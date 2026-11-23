@@ -9,11 +9,12 @@ etl:
 	@echo "=================================================="
 	@echo "🚀 RUNNING GEO ETL PIPELINE..."
 	@echo "=================================================="
-	@$(EXEC_PY) main.py
+	@$(EXEC_PY) main.py $(if $(dag),--dag "$(dag)",)
 
 activate:
-	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-52\" [release=...] [dataset=...] [toi=...]"; exit 1; fi
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-52\" [dag=iso] [release=...] [dataset=...] [toi=...]"; exit 1; fi
 	@CMD="python tools/toggle_aliases.py --aliases \"$(aliases)\""; \
+	if [ -n "$(dag)" ]; then CMD="$$CMD --dag \"$(dag)\""; fi; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \

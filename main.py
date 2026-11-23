@@ -1,15 +1,18 @@
 # main.py
 
+import argparse
 from datetime import datetime
 import logging
 from pathlib import Path
 import sys
 import time
+from typing import Any, Dict, List, Optional
 
-from config.settings import CONFIG
+from config.settings import CONFIG, load_config
 from core.engine import ConnectionTracker, clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_dispatcher import execute_dag_stages
+from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_execution import resolve_dependencies
 from core.utils.utils_logging_cli import (
     COLOR_GREEN,
@@ -53,35 +56,47 @@ logger.addHandler(console_handler)
 main_logger = logging.getLogger("main")
 
 
-def main() -> None:
+def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None) -> None:
+    """[GLOBAL-ARC-35] & [GLOBAL-ARC-52] Multi-DAG pipeline entrypoint forging dynamic Time Capsule run IDs."""
     start_time = time.time()
-    release = str(CONFIG["ingest_overture_transit.overture_release"])
-    dataset = str(CONFIG["ingest_overture_transit.overture_source_dataset"])
-    toi = (
-        str(CONFIG["global.active_toi"])
-        if "global.active_toi" in CONFIG else str(CONFIG["global.toi_name"])
+    active_cfg: Dict[str, Any] = (
+        config if config is not None else (load_config(dag_name=dag_name) if dag_name is not None else CONFIG)
     )
+    dag_spec = get_dag_spec(active_cfg, dag_name)
+    active_dag = str(dag_spec["name"])
+    prefix = str(dag_spec["prefix"])
+    field_vals: List[str] = []
+    for fkey in dag_spec["run_id_fields"]:
+        if fkey == "global.active_toi":
+            val = (
+                str(active_cfg["global.active_toi"])
+                if "global.active_toi" in active_cfg
+                else str(active_cfg["global.toi_name"])
+            )
+        else:
+            val = str(active_cfg[fkey])
+        field_vals.append(val)
     ts_str = datetime.now().strftime("%Y%m%dT%H%M%S")
-    run_id = f"ISO_{ts_str}_{release}_{dataset}_{toi}"
-    base_dir = Path(str(CONFIG["global.output_base_dir"]))
+    run_id = "_".join([prefix, ts_str] + field_vals)
+    base_dir = Path(str(active_cfg["global.output_base_dir"]))
     run_dir = base_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
     setup_run_logger(run_dir)
     latest_version = get_latest_doc_version()
-    freeze_run_artifacts(run_dir, CONFIG, version=latest_version)
-    display_global_execution_plan(main_logger, run_id, run_dir, CONFIG)
+    freeze_run_artifacts(run_dir, active_cfg, version=latest_version, dag_name=active_dag)
+    display_global_execution_plan(main_logger, run_id, run_dir, active_cfg, dag_name=active_dag)
 
     try:
-        execute_dag_stages(CONFIG, run_dir, main_logger)
-        clean_temp_spill(CONFIG)
+        execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
+        clean_temp_spill(active_cfg)
         main_logger.info("")
         elapsed = time.time() - start_time
         main_logger.info(
             f"🎉 {COLOR_GREEN}ETL DAG PIPELINE FINISHED{COLOR_RESET} (Time: {elapsed:.2f}s)"
         )
     except Exception as e:
-        clean_temp_spill(CONFIG)
+        clean_temp_spill(active_cfg)
         main_logger.error("")
         elapsed = time.time() - start_time
         main_logger.error(
@@ -96,4 +111,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    cli_parser = argparse.ArgumentParser(description="GEO ETL Multi-DAG Pipeline Dispatcher")
+    cli_parser.add_argument("--dag", type=str, default=None)
+    cli_args = cli_parser.parse_args()
+    main(dag_name=cli_args.dag, config=load_config(dag_name=cli_args.dag))

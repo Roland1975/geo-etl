@@ -171,14 +171,17 @@ def _resolve_active_run_dir(run_dir: Optional[Path] = None) -> Optional[Path]:
         return run_dir
     if _ACTIVE_RUN_DIR is not None and _ACTIVE_RUN_DIR.is_dir():
         return _ACTIVE_RUN_DIR
+    from config.settings import CONFIG
+    from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags
+
+    prefixes = tuple(f"{get_dag_spec(CONFIG, d)['prefix']}_" for d in list_registered_dags(CONFIG))
     run_cands = [
         Path(getattr(h, "baseFilename", "")).parent
         for h in logging.getLogger().handlers
-        if isinstance(h, logging.FileHandler) and Path(getattr(h, "baseFilename", "")).parent.name.startswith("ISO_")
+        if isinstance(h, logging.FileHandler) and Path(getattr(h, "baseFilename", "")).parent.name.startswith(prefixes)
     ]
     if run_cands and run_cands[-1].is_dir():
         return run_cands[-1]
-    from config.settings import CONFIG
     if "global.active_run_dir" in CONFIG and str(CONFIG["global.active_run_dir"]).strip():
         cand = Path(str(CONFIG["global.active_run_dir"]).strip())
         if cand.is_dir():

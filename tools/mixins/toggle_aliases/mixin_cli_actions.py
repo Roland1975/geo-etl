@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, get_latest_override_file, load_config
+from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_logging_cli import format_dag_routing_lines
 
 
@@ -84,38 +85,53 @@ class ToggleCliActionsMixin:
         release_override: Optional[str] = None,
         runs_base_dir: Optional[Path] = None,
         input_fn: Optional[Callable[[str], str]] = None,
+        dag_name: Optional[str] = None,
     ) -> Path:
-        target_override_dir = override_dir if override_dir is not None else Path("override")
-        target_override_dir.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now().strftime("%Y%m%d%H%M%S")
-        override_path = target_override_dir / f"ISO_{ts}_override.ini"
-        header_block = f"; {override_path.as_posix()}"
-
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         if "dag.execution_order" not in base_config:
             base_config["dag.execution_order"] = execution_order
+        dag_spec = get_dag_spec(base_config, dag_name)
+        if dag_spec["order_key"] not in base_config:
+            base_config[dag_spec["order_key"]] = execution_order
+        prefix = str(dag_spec["prefix"])
+        run_id_fields = list(dag_spec["run_id_fields"])
+
+        target_override_dir = override_dir if override_dir is not None else Path("override")
+        target_override_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d%H%M%S")
+        override_path = target_override_dir / f"{prefix}_{ts}_override.ini"
+        header_block = f"; {override_path.as_posix()}"
 
         resolved_toi = cls._resolve_override_param(
             toi_override, "global.active_toi", base_config, "uccle_churchill"
         )
-        resolved_dataset = cls._resolve_and_validate_dataset_bounds(
-            resolved_toi, dataset_override, base_config
-        )
-        resolved_release = cls._resolve_override_param(
-            release_override,
-            "ingest_overture_transit.overture_release",
-            base_config,
-            "2026-10-21.0",
-        )
         target_runs_dir = (
             runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
         )
-        triplet_glob = f"ISO_*_{resolved_release}_{resolved_dataset}_{resolved_toi}"
+        if "ingest_overture_transit.overture_source_dataset" in run_id_fields:
+            resolved_dataset = cls._resolve_and_validate_dataset_bounds(
+                resolved_toi, dataset_override, base_config
+            )
+            resolved_release = cls._resolve_override_param(
+                release_override,
+                "ingest_overture_transit.overture_release",
+                base_config,
+                "2026-10-21.0",
+            )
+            triplet_glob = f"{prefix}_*_{resolved_release}_{resolved_dataset}_{resolved_toi}"
+            ingest_header = (
+                f"overture_release = {resolved_release}\n"
+                f"overture_source_dataset = {resolved_dataset}"
+            )
+        else:
+            ingest_header = ""
+            field_vals = [
+                resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*")
+                for fk in run_id_fields
+            ]
+            triplet_glob = f"{prefix}_*_{'_'.join(field_vals)}" if field_vals else f"{prefix}_*"
+
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
-        ingest_header = (
-            f"overture_release = {resolved_release}\n"
-            f"overture_source_dataset = {resolved_dataset}"
-        )
         sections_blocks = cls.build_override_sections(
             normalized_order=cls._normalize_execution_order(execution_order),
             active_aliases=active_aliases,
@@ -133,16 +149,24 @@ class ToggleCliActionsMixin:
 
     @staticmethod
     def print_audit(
-        execution_order: List[Any], ini_dir_name: str = "ini", override_dir: Optional[Path] = None
+        execution_order: List[Any],
+        ini_dir_name: str = "ini",
+        override_dir: Optional[Path] = None,
+        dag_name: Optional[str] = None,
     ) -> None:
-        latest_override = get_latest_override_file(override_dir)
+        base_cfg = load_config(ini_dir_name=ini_dir_name, apply_override=False)
+        if "dag.execution_order" not in base_cfg:
+            base_cfg["dag.execution_order"] = execution_order
+        dag_spec = get_dag_spec(base_cfg, dag_name)
+        active_dag, prefix = str(dag_spec["name"]), str(dag_spec["prefix"])
+        latest_override = get_latest_override_file(override_dir, dag_prefix=prefix)
         ov_str = latest_override.as_posix() if latest_override else "NONE"
         print(f"\n🔍 Active Override: {ov_str}")
         ov_dir_str = override_dir.as_posix() if override_dir else None
         config = load_config(
-            ini_dir_name=ini_dir_name, override_dir_name=ov_dir_str, apply_override=True
+            ini_dir_name=ini_dir_name, override_dir_name=ov_dir_str, apply_override=True, dag_name=dag_name
         )
-        if "dag.execution_order" not in config:
-            config["dag.execution_order"] = execution_order
-        for line in format_dag_routing_lines(config, colorize=True):
+        if dag_spec["order_key"] not in config:
+            config[dag_spec["order_key"]] = execution_order
+        for line in format_dag_routing_lines(config, colorize=True, dag_name=active_dag):
             print(line)

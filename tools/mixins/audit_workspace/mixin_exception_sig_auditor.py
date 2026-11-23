@@ -7,20 +7,18 @@ import re
 from typing import Dict, List, Set, Tuple
 import yaml
 
-from config.settings import load_config
+from config.settings import CONFIG, load_config
+from core.utils.utils_dag_routing import (
+    get_all_dag_stage_ids,
+    get_dag_spec,
+    list_registered_dags,
+)
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
 _INLINE_SQL_RE = re.compile(r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b", re.IGNORECASE)
-_HARDCODED_STAGE_IDX_RE = re.compile(
-    r"^(?:\d{2}_(?:ingest_overture_transit|build_entity_store|build_entity_clipped_store|"
-    r"filter_entity_store|build_division_store|build_road_magnets_res12|snap_facade_entities_res12|"
-    r"compute_local_nuisances_res12|build_daas_index_res12|prep_origins_res11|"
-    r"build_pyramid_poles_nms|prep_targets_0d_point|prep_targets_1d_line|"
-    r"prep_targets_2d_single_street|prep_targets_2d_multi_street|route_valhalla_sparse_res11|"
-    r"probe_regional_macro_routes|backprop_tt_edges_res12|compute_tt_matrix_res12|"
-    r"build_wide_feature_table_res12)|stage_\d{2})$"
-)
+_ALL_STAGE_ALT = "|".join(sorted(re.escape(s) for s in get_all_dag_stage_ids(CONFIG)))
+_HARDCODED_STAGE_IDX_RE = re.compile(rf"^(?:\d{{2}}_(?:{_ALL_STAGE_ALT})|stage_\d{{2}})$")
 
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): ("target_res", "parent_res"),
@@ -95,8 +93,7 @@ class ExceptionAndSignatureAuditorMixin:
             return []
         issues: List[str] = []
         cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
-        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
-        dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
+        all_dag_ids = get_all_dag_stage_ids(cfg)
 
         pq_producers: Dict[str, Set[str]] = {}
         contract_ids: Set[str] = set()
@@ -105,8 +102,8 @@ class ExceptionAndSignatureAuditorMixin:
             for cf in sorted(contracts_dir.rglob("*.yaml")):
                 if cf.parent == contracts_dir and cf.name.startswith("contract_"):
                     c_stem = cf.stem.removeprefix("contract_")
-                    if c_stem not in dag_pos and c_stem not in ("telemetry", "valhalla_cache", "valhalla_isochrones_res9"):
-                        issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in dag.execution_order")
+                    if c_stem not in all_dag_ids and c_stem not in ("telemetry", "valhalla_cache", "valhalla_isochrones_res9"):
+                        issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in registered DAGs")
                 data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
                 for c_blk in data.get("contracts", []):
                     if "contract_id" in c_blk:
@@ -115,47 +112,50 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in dag_pos and ex_sid not in ("telemetry", "core.telemetry_docker", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
-                        issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in dag.execution_order")
+                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("telemetry", "core.telemetry_docker", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
+                        issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in registered DAGs")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
-                    if fp and "*" not in fp and "{" not in fp and ex_sid in dag_pos:
+                    if fp and "*" not in fp and "{" not in fp and ex_sid in all_dag_ids:
                         pq_producers.setdefault(fp, set()).add(ex_sid)
         for fp, prods in sorted(pq_producers.items()):
             if len(prods) > 1:
                 issues.append(f"Duplicate Parquet file_pattern '{fp}' across executors: {sorted(prods)}")
 
-        for sid in dag_ids:
-            for rel_p in (f"config/ini/{sid}.ini", f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
-                if not (root_dir / rel_p).exists():
-                    issues.append(f"Missing DAG stage file: {rel_p}")
-            deps = [str(d) for d in cfg[f"{sid}.depends_on"]]
-            for dep in deps:
-                if dep not in dag_pos:
-                    issues.append(f"{sid}.depends_on references unknown stage '{dep}'")
-                elif dag_pos[dep] >= dag_pos[sid]:
-                    issues.append(f"{sid}.depends_on topological inversion: '{dep}' ({dag_pos[dep]}) >= '{sid}' ({dag_pos[sid]})")
-                if f"{sid}.load_{dep}_current_run" not in cfg:
-                    issues.append(f"{sid}: missing routing key '{sid}.load_{dep}_current_run'")
-            for k in cfg.keys():
-                if k.startswith(f"{sid}.load_") and k.endswith("_current_run"):
-                    dep_k = k[len(f"{sid}.load_") : -len("_current_run")]
-                    if dep_k not in deps:
-                        issues.append(f"{sid}: orphan routing key '{k}' not in {sid}.depends_on")
-            exec_p = root_dir / f"executors/exec_{sid}.py"
-            if exec_p.exists():
-                exec_txt = exec_p.read_text(encoding="utf-8")
-                consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
-                if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
-                    consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
-                for pq_n in re.findall(r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
-                    prods = pq_producers.get(pq_n, set())
-                    if prods:
-                        if not (prods & set(deps)):
-                            issues.append(f"{sid}: reads upstream '{pq_n}' from {sorted(prods)} not in {sid}.depends_on")
-                        consumed.update(prods & set(deps))
+        for d_name in list_registered_dags(cfg):
+            dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in get_dag_spec(cfg, d_name)["execution_order"]]
+            dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
+            for sid in dag_ids:
+                for rel_p in (f"config/ini/{sid}.ini", f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
+                    if not (root_dir / rel_p).exists():
+                        issues.append(f"Missing DAG stage file: {rel_p}")
+                deps = [str(d) for d in cfg[f"{sid}.depends_on"]]
                 for dep in deps:
-                    if dep not in consumed:
-                        issues.append(f"{sid}: dependency '{dep}' declared in depends_on but unconsumed in exec_{sid}.py")
+                    if dep not in dag_pos:
+                        issues.append(f"{sid}.depends_on references stage '{dep}' outside DAG '{d_name}'")
+                    elif dag_pos[dep] >= dag_pos[sid]:
+                        issues.append(f"{sid}.depends_on topological inversion: '{dep}' ({dag_pos[dep]}) >= '{sid}' ({dag_pos[sid]})")
+                    if f"{sid}.load_{dep}_current_run" not in cfg:
+                        issues.append(f"{sid}: missing routing key '{sid}.load_{dep}_current_run'")
+                for k in cfg.keys():
+                    if k.startswith(f"{sid}.load_") and k.endswith("_current_run"):
+                        dep_k = k[len(f"{sid}.load_") : -len("_current_run")]
+                        if dep_k not in deps:
+                            issues.append(f"{sid}: orphan routing key '{k}' not in {sid}.depends_on")
+                exec_p = root_dir / f"executors/exec_{sid}.py"
+                if exec_p.exists():
+                    exec_txt = exec_p.read_text(encoding="utf-8")
+                    consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
+                    if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
+                        consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
+                    for pq_n in re.findall(r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
+                        prods = pq_producers.get(pq_n, set())
+                        if prods:
+                            if not (prods & set(deps)):
+                                issues.append(f"{sid}: reads upstream '{pq_n}' from {sorted(prods)} not in {sid}.depends_on")
+                            consumed.update(prods & set(deps))
+                    for dep in deps:
+                        if dep not in consumed:
+                            issues.append(f"{sid}: dependency '{dep}' declared in depends_on but unconsumed in exec_{sid}.py")
 
         csv_dir = root_dir / "config/csv"
         if csv_dir.exists():
@@ -169,15 +169,15 @@ class ExceptionAndSignatureAuditorMixin:
                         c_clean = cref.split(":")[0].strip()
                         if not (root_dir / c_clean).exists() and not (contracts_dir / c_clean).exists() and c_clean not in contract_ids and cref not in contract_ids:
                             issues.append(f"config/csv/{csv_f.name}: invalid contract_ref '{cref}'")
-                    if s_stg and s_stg not in dag_pos:
+                    if s_stg and s_stg not in all_dag_ids:
                         issues.append(f"config/csv/{csv_f.name}: unknown source_stage '{s_stg}'")
 
         sql_root = root_dir / "core/sql"
         if sql_root.exists():
             for sf in sorted(sql_root.rglob("*.sql")):
                 stg = sf.parent.name
-                if stg not in dag_pos:
-                    issues.append(f"core/sql/{stg}/{sf.name}: parent dir '{stg}' not in dag.execution_order")
+                if stg not in all_dag_ids:
+                    issues.append(f"core/sql/{stg}/{sf.name}: parent dir '{stg}' not in registered DAGs")
                 py_cands = [root_dir / f"core/logic_{stg}.py"] + sorted((root_dir / f"core/mixins/{stg}").glob("*.py"))
                 if sf.name not in "\n".join(p.read_text(encoding="utf-8") for p in py_cands if p.exists()):
                     issues.append(f"core/sql/{stg}/{sf.name}: unreferenced in core/logic_{stg}.py or core/mixins/{stg}/")

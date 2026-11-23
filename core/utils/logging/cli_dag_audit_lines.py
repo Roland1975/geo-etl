@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core.utils.logging.cli_log_formatters import (
     COLOR_GREEN,
@@ -36,9 +36,13 @@ def setup_run_logger(run_dir: Path) -> None:
     root_logger.addHandler(ev_handler)
 
 
-def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False) -> List[str]:
+def format_dag_routing_lines(
+    config: Dict[str, Any], colorize: bool = False, dag_name: Optional[str] = None
+) -> List[str]:
+    from core.utils.dag.dag_registry import get_dag_spec
+
     lines: List[str] = []
-    exec_order = config["dag.execution_order"]
+    exec_order = get_dag_spec(config, dag_name)["execution_order"]
     if not isinstance(exec_order, list):
         return lines
     for pos, entry in enumerate(exec_order):

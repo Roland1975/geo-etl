@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
 from core.utils.logging.cli_log_formatters import (
@@ -15,9 +15,17 @@ from core.utils.logging.cli_log_formatters import (
 
 
 def display_global_execution_plan(
-    main_logger: logging.Logger, run_id: str, run_dir: Path, config: Dict[str, Any]
+    main_logger: logging.Logger,
+    run_id: str,
+    run_dir: Path,
+    config: Dict[str, Any],
+    dag_name: Optional[str] = None,
 ) -> None:
-    exec_order = config["dag.execution_order"]
+    from core.utils.dag.dag_registry import get_dag_spec
+
+    dag_spec = get_dag_spec(config, dag_name)
+    active_dag = str(dag_spec["name"])
+    exec_order = dag_spec["execution_order"]
     active_cnt = sum(
         1
         for entry in (exec_order if isinstance(exec_order, list) else [])
@@ -28,7 +36,7 @@ def display_global_execution_plan(
         f"🚀 {COLOR_BOLD_YELLOW}STARTING GEO ETL DAG DISPATCHER{COLOR_RESET} "
         f"| Run: {COLOR_CYAN}{run_id}{COLOR_RESET} | Active stages: {active_cnt}"
     )
-    for line in format_dag_routing_lines(config, colorize=True):
+    for line in format_dag_routing_lines(config, colorize=True, dag_name=active_dag):
         main_logger.info(line)
 
 

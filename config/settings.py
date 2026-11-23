@@ -36,12 +36,16 @@ class StrictConfig(dict):
         )
 
 
-def get_latest_override_file(override_dir: Optional[Path] = None) -> Optional[Path]:
-    """[GLOBAL-ARC-35] Returns the most recent override/*_override.ini file if any exists."""
+def get_latest_override_file(
+    override_dir: Optional[Path] = None,
+    dag_prefix: Optional[str] = None,
+) -> Optional[Path]:
+    """[GLOBAL-ARC-35] & [GLOBAL-ARC-52] Returns the most recent override/<PREFIX>_*_override.ini file if any exists."""
     target = override_dir if override_dir is not None else (Path(__file__).parent.parent / "override")
     if not target.exists() or not target.is_dir():
         return None
-    files = sorted(target.glob("*_override.ini"), reverse=True)
+    pattern = f"{dag_prefix.strip()}_*_override.ini" if (dag_prefix is not None and dag_prefix.strip()) else "*_override.ini"
+    files = sorted(target.glob(pattern), reverse=True)
     return files[0] if files else None
 
 
@@ -49,8 +53,9 @@ def load_config(
     ini_dir_name: str = "ini",
     override_dir_name: Optional[str] = None,
     apply_override: bool = True,
+    dag_name: Optional[str] = None,
 ) -> StrictConfig:
-    """[GLOBAL-CFG-1] & [GLOBAL-ARC-35] Loads INI fragments and latest override into StrictConfig."""
+    """[GLOBAL-CFG-1], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Loads INI fragments and DAG-namespaced override into StrictConfig."""
     config_dir = Path(__file__).parent / ini_dir_name
     if not config_dir.exists():
         raise FileNotFoundError(f"[GLOBAL-ARC-25] Missing configuration directory: {config_dir}")
@@ -61,6 +66,22 @@ def load_config(
     parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     parser.read([str(f) for f in ini_files], encoding="utf-8")
 
+    dag_prefix: Optional[str] = None
+    if dag_name is not None and str(dag_name).strip():
+        clean_dag = str(dag_name).strip()
+        if not (parser.has_section(f"dags.{clean_dag}") and parser.has_option(f"dags.{clean_dag}", "prefix")):
+            raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Unknown DAG '{clean_dag}' in [dags] registry.")
+        if parser.has_option("dags", "registry"):
+            reg_vals = ast.literal_eval(parser["dags"]["registry"].strip())
+            if not isinstance(reg_vals, list) or clean_dag not in [str(d).strip() for d in reg_vals]:
+                raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Unknown DAG '{clean_dag}' in [dags] registry.")
+        dag_prefix = parser[f"dags.{clean_dag}"]["prefix"].strip()
+    elif parser.has_option("dags", "default_dag"):
+        eff_dag = parser["dags"]["default_dag"].strip()
+        if not (parser.has_section(f"dags.{eff_dag}") and parser.has_option(f"dags.{eff_dag}", "prefix")):
+            raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Default DAG '{eff_dag}' missing [dags.{eff_dag}].prefix.")
+        dag_prefix = parser[f"dags.{eff_dag}"]["prefix"].strip()
+
     if apply_override:
         if override_dir_name is not None:
             ov_dir = Path(override_dir_name)
@@ -68,7 +89,14 @@ def load_config(
             ov_dir = Path(__file__).parent.parent / "override"
         else:
             ov_dir = Path(ini_dir_name) / "override"
-        latest_ov = get_latest_override_file(ov_dir)
+        latest_ov = get_latest_override_file(ov_dir, dag_prefix=dag_prefix)
+        if (
+            latest_ov is None
+            and dag_name is None
+            and override_dir_name is not None
+            and (ov_dir / "test_override.ini").is_file()
+        ):
+            latest_ov = ov_dir / "test_override.ini"
         if latest_ov is not None:
             parser.read(str(latest_ov), encoding="utf-8")
 

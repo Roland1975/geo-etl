@@ -1,18 +1,22 @@
 # tools/mixins/export_validate/mixin_run_resolver.py
 
 from pathlib import Path
-from typing import Any, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
+from config.settings import CONFIG
+from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
 from tools.mixins.toggle_aliases import AliasParserMixin
 
 
 class ValidationRunResolverMixin:
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Resolves target ISO_* run directory and incl filter tokens."""
+    """[TOOL-DEVEX-01], [GLOBAL-ARC-27] & [GLOBAL-ARC-52] Resolves target multi-DAG run directory and incl filter tokens."""
 
     @staticmethod
     def resolve_validation_run_dir(
         run_override: Optional[str] = None,
         runs_base_dir: Path = Path("data/runs"),
+        dag_name: Optional[str] = None,
+        config: Optional[Dict[str, Any]] = None,
     ) -> Path:
         if run_override and run_override.strip():
             raw = run_override.strip()
@@ -31,14 +35,21 @@ class ValidationRunResolverMixin:
                 f"[GLOBAL-ARC-27] Runs directory does not exist: '{runs_base_dir.as_posix()}'."
             )
 
+        cfg = config if config is not None else CONFIG
+        prefixes = (
+            (f"{get_dag_spec(cfg, dag_name)['prefix']}_",)
+            if (dag_name and dag_name.strip())
+            else tuple(f"{get_dag_spec(cfg, d)['prefix']}_" for d in list_registered_dags(cfg))
+        )
         candidates = sorted(
-            [d for d in runs_base_dir.glob("ISO_*") if d.is_dir()],
-            key=lambda p: (p.name, p.stat().st_mtime),
+            [d for d in runs_base_dir.iterdir() if d.is_dir() and d.name.startswith(prefixes)],
+            key=lambda d: (d.name.split("_", 2)[1] if "_" in d.name else "", d.stat().st_mtime, d.name),
             reverse=True,
         )
         if not candidates:
+            lbl = "/".join(f"{p}*" for p in prefixes)
             raise FileNotFoundError(
-                f"[GLOBAL-ARC-27] No 'ISO_*' run directories found in '{runs_base_dir.as_posix()}'."
+                f"[GLOBAL-ARC-27] No '{lbl}' run directories found in '{runs_base_dir.as_posix()}'."
             )
         return candidates[0]
 

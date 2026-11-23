@@ -6,7 +6,11 @@ import re
 from typing import Dict, List, Set, Tuple
 import yaml
 
-from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBDIRS
+from core.utils.utils_dag_routing import get_all_dag_stage_ids
+from tools.mixins.audit_workspace.mixin_stray_scanner import (
+    EXPECTED_MIXIN_SUBDIRS,
+    StrayScannerMixin,
+)
 
 _TAG_7L_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
 
@@ -53,7 +57,18 @@ class StemAstAuditorMixin:
                 stem_map.setdefault(py_f.stem, []).append(py_f.relative_to(root_dir).as_posix())
         dup_stems = {k: v for k, v in stem_map.items() if len(v) > 1}
 
-        missing_subdirs = [d for d in EXPECTED_MIXIN_SUBDIRS if not ((root_dir / d).is_dir() and (root_dir / d / "__init__.py").exists())]
+        has_local_ini = (root_dir / "config/ini/00_global.ini").exists()
+        from config.settings import CONFIG, load_config
+
+        local_cfg = (
+            load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
+            if has_local_ini
+            else CONFIG
+        )
+        expected_subdirs = (
+            StrayScannerMixin.resolve_expected_mixin_subdirs(local_cfg) if has_local_ini else EXPECTED_MIXIN_SUBDIRS
+        )
+        missing_subdirs = [d for d in expected_subdirs if not ((root_dir / d).is_dir() and (root_dir / d / "__init__.py").exists())]
         mixin_micro_files = [
             p for m_rel in ("core/mixins", "executors/mixins", "tools/mixins")
             if (root_dir / m_rel).exists()
@@ -83,13 +98,12 @@ class StemAstAuditorMixin:
                     ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
         sql_root = root_dir / "core/sql"
         if sql_root.exists():
-            from config.settings import CONFIG
-            valid_dag_ids = {str(e["id"]) if isinstance(e, dict) else str(e) for e in CONFIG["dag.execution_order"]}
+            valid_dag_ids = get_all_dag_stage_ids(local_cfg)
             for flat_sql in sorted(sql_root.glob("*.sql")):
                 ast_errors.append(f"{flat_sql.relative_to(root_dir).as_posix()}: flat SQL in core/sql/ forbidden")
             for sub_sql in sorted(sql_root.iterdir()):
                 if sub_sql.is_dir() and sub_sql.name not in valid_dag_ids:
-                    ast_errors.append(f"{sub_sql.relative_to(root_dir).as_posix()}: SQL dir not in dag.execution_order")
+                    ast_errors.append(f"{sub_sql.relative_to(root_dir).as_posix()}: SQL dir not in registered DAGs")
         return stem_map, dup_stems, missing_subdirs, mixin_micro_files, ast_errors
 
     @staticmethod
@@ -134,14 +148,14 @@ class StemAstAuditorMixin:
         from config.settings import load_config
 
         issues: List[str] = []
-        cfg = load_config(apply_override=False)
+        cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
         docs_dir = root_dir / "docs"
         ver_dirs = sorted(d.name for d in docs_dir.glob("v*.*") if d.is_dir()) if docs_dir.exists() else []
         if not ver_dirs:
             return issues
         ver = ver_dirs[-1]
         pipe_dir, specs_dir = docs_dir / ver / "yaml/pipeline", docs_dir / ver / "yaml/specs"
-        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
+        dag_ids = sorted(get_all_dag_stage_ids(cfg))
         for sid in dag_ids:
             yf = pipe_dir / f"{sid}.yaml"
             y_data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {} if yf.exists() else {}

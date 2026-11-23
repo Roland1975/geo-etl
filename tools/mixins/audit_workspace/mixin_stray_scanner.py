@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import shutil
-from typing import List, Tuple
+from typing import Any, List, Mapping, Optional, Tuple
 
 LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "core/filters.py",
@@ -48,30 +48,13 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "tools/watch_patches_tuxedo1.sh",
 )
 
-EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
+BASE_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/base_processor",
     "core/mixins/base_mapreduce",
-    "core/mixins/ingest_overture_transit",
-    "core/mixins/build_entity_store",
-    "core/mixins/build_entity_clipped_store",
-    "core/mixins/filter_entity_store",
-    "core/mixins/build_division_store",
-    "core/mixins/build_road_magnets_res12",
-    "core/mixins/snap_facade_entities_res12",
-    "core/mixins/compute_local_nuisances_res12",
-    "core/mixins/build_daas_index_res12",
-    "core/mixins/prep_origins_res11",
-    "core/mixins/build_pyramid_poles_nms",
-    "core/mixins/prep_targets_0d_point",
-    "core/mixins/prep_targets_1d_line",
-    "core/mixins/prep_targets_2d_single_street",
-    "core/mixins/prep_targets_2d_multi_street",
-    "core/mixins/route_valhalla_sparse_res11",
-    "core/mixins/probe_regional_macro_routes",
-    "core/mixins/backprop_tt_edges_res12",
-    "core/mixins/compute_tt_matrix_res12",
-    "core/mixins/build_wide_feature_table_res12",
     "executors/mixins/base_executor",
+)
+
+TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/audit_fractal",
     "tools/mixins/audit_overture",
     "tools/mixins/audit_workspace",
@@ -87,7 +70,16 @@ EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
 
 
 class StrayScannerMixin:
-    """[GLOBAL-ARC-31] Detects and purges legacy files and empty deleted package directories."""
+    """[GLOBAL-ARC-31] & [GLOBAL-ARC-52] Detects and purges legacy files and empty deleted package directories."""
+
+    @staticmethod
+    def resolve_expected_mixin_subdirs(config: Optional[Mapping[str, Any]] = None) -> Tuple[str, ...]:
+        from config.settings import CONFIG
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids
+
+        active_cfg = config if config is not None else CONFIG
+        stage_dirs = tuple(f"core/mixins/{sid}" for sid in sorted(get_all_dag_stage_ids(active_cfg)))
+        return BASE_MIXIN_SUBDIRS + stage_dirs + TOOL_MIXIN_SUBDIRS
 
     @staticmethod
     def collect_stray_files(
@@ -122,3 +114,6 @@ class StrayScannerMixin:
                 cleaned.append(rel_s)
             stray = [p for p in stray if p.exists()]
         return stray, cleaned
+
+
+EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = StrayScannerMixin.resolve_expected_mixin_subdirs()

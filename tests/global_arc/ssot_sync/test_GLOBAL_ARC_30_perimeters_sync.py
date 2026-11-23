@@ -12,6 +12,7 @@ from core.audit.utils_parquet_contracts import (
     normalize_executor_id,
     resolve_contract_columns,
 )
+from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
@@ -21,7 +22,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)
-        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
+        dag_ids = sorted(get_all_dag_stage_ids(cfg))
         perimeters = self.load_all_spec_perimeters()
 
         code_10: Set[str] = set()

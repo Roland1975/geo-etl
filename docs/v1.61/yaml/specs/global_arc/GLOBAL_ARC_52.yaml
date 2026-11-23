@@ -1,0 +1,24 @@
+# docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_52.yaml
+specifications:
+  - id: "GLOBAL-ARC-52"
+    perimeters:
+      - "GLOBAL"
+      - "CONFIG"
+      - "DEVEX"
+    title: "Generic N-DAG Registry, Strict Override Namespacing & Multi-DAG SSOT Governance"
+    description: >
+      Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry, default_dag et
+      [dags.<name>] prefix, order_key, run_id_fields) exploité par les 4 helpers stateless de
+      core/utils/dag/dag_registry.py (list_registered_dags, get_dag_spec, get_all_dag_stage_ids,
+      resolve_stage_dag). Impose le namespacing strict override/<PREFIX>_<TS>_override.ini dans
+      config/settings.py et tools/toggle_aliases.py afin d'empêcher toute collision alphabétique
+      (ISO_ vs INFRA_) tout en préservant le repli ciblé test_override.ini uniquement lorsque
+      dag_name is None et override_dir_name is not None. Ouvre main.py (signature sans argparse dans main()
+      pour compatibilité sys.argv Pytest), la Time Capsule, core/telemetry_docker.py, tools/inspect_capsule.py
+      et tools/export_validate.py au paramètre --dag avec tri chronologique multi-préfixes. Impose un import
+      paresseux de core.utils.dag.dag_registry dans core/utils/logging/ (cli_dag_audit_lines, cli_step_banners)
+      pour éviter tout cycle d'initialisation de package avec dag_dispatcher_runner. Applique la gouvernance
+      SSOT en union globale (répertoires, contrats, SQL, CSV) avec topologie depends_on strictement scopée
+      par DAG (rejet explicite des dépendances inter-DAG).
+    implementation: "config/ini/00_global.ini, config/settings.py, core/utils/dag/dag_registry.py, core/utils/dag/dag_dispatcher_runner.py, core/utils/dag/dag_stage_paths.py, core/utils/dag/dag_dep_resolver.py, core/telemetry_docker.py, core/utils/time_capsule/capsule_artifact_freezer.py, main.py, tools/toggle_aliases.py, tools/inspect_capsule.py, tools/export_validate.py & tools/mixins/audit_workspace/mixin_*.py"
+    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py"

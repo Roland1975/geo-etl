@@ -4,7 +4,7 @@ import importlib
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from core.telemetry_docker import (
     format_stage_initial_telemetry,
@@ -12,6 +12,7 @@ from core.telemetry_docker import (
     init_telemetry_db,
 )
 from core.utils.dag.dag_dep_resolver import resolve_dependencies
+from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution.exec_perf_logger import heartbeat_monitor
 from core.utils.logging.cli_step_banners import log_step_context
@@ -19,19 +20,21 @@ from core.utils.logging.parquet_telemetry_sink import _HEARTBEAT_BUFFER, _TELEME
 
 
 def execute_dag_stages(
-    config: Dict[str, Any], run_dir: Path, main_logger: logging.Logger
+    config: Dict[str, Any],
+    run_dir: Path,
+    main_logger: logging.Logger,
+    dag_name: Optional[str] = None,
 ) -> None:
     """
-    [GLOBAL-ARC-25], [GLOBAL-ARC-27] & [GLOBAL-ARC-35] Iterates through dag.execution_order,
-    resolves stage dependencies, and dispatches each active executor module.
+    [GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Iterates through the selected DAG's
+    execution_order, resolves stage dependencies, and dispatches each active executor module.
     """
-    if "dag.execution_order" not in config:
-        raise KeyError(
-            "[GLOBAL-ARC-25] Strict Config Enforcement: Missing 'dag.execution_order'."
-        )
+    dag_spec = get_dag_spec(config, dag_name)
+    active_dag = str(dag_spec["name"])
+    exec_order = dag_spec["execution_order"]
 
     init_telemetry_db(run_dir)
-    for entry in config["dag.execution_order"]:
+    for entry in exec_order:
         dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
         enabled_key = f"{dag_id}.enabled"
         if enabled_key in config and bool(config[enabled_key]):
@@ -42,10 +45,10 @@ def execute_dag_stages(
                 executor_module = f"executors.exec_{dag_id}"
 
             stage_title = dag_id
-            stg_dir_name = get_stage_dir_name(config, dag_id)
+            stg_dir_name = get_stage_dir_name(config, dag_id, dag_name=active_dag)
             t0_stg = time.time()
             main_logger.info(f"▶ [{stg_dir_name}] START")
-            inputs_dict = resolve_dependencies(config, run_dir, dag_id)
+            inputs_dict = resolve_dependencies(config, run_dir, dag_id, dag_name=active_dag)
             log_step_context(main_logger, dag_id, config, run_dir, inputs_dict)
             main_logger.info(format_stage_initial_telemetry(dag_id, stage_title, run_dir=run_dir))
 

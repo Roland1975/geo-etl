@@ -8,11 +8,11 @@ help:
 	@echo "================================================================================"
 	@echo "📖 GEO-ETL MAKEFILE COMMAND REFERENCE"
 	@echo "================================================================================"
-	@echo "  make etl                      : Run the active GEO-ETL pipeline"
-	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, toi, release, dataset)"
+	@echo "  make etl [dag=...]            : Run the active GEO-ETL pipeline ([dag=iso])"
+	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, dag, toi, release, dataset)"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
-	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [stage=...] [compare=...] [logs=1])"
+	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [dag=...] [stage=...] [compare=...] [logs=1])"
 	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...|all] [sql=...] [run=...] [sample_blocks=...] [analyze=1])"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
 	@echo "  make view [h3=...] [geojson=]: Launch QA GeoJSON Visual Debugger CLI (tools/qa_viewer.py)"
@@ -66,6 +66,7 @@ budget:
 capsule-inspect:
 	@$(EXEC_PY) tools/inspect_capsule.py \
 		$(if $(run),--run "$(run)",) \
+		$(if $(dag),--dag "$(dag)",) \
 		$(if $(stage),--stage "$(stage)",) \
 		$(if $(compare),--compare "$(compare)",) \
 		$(if $(filter 1 true TRUE yes,$(logs)),--logs,)
@@ -115,6 +116,7 @@ export_validate export_validation:
 	@echo "=================================================="
 	@CMD="python tools/export_validate.py"; \
 	if [ -n "$(run)" ]; then CMD="$$CMD --run \"$(run)\""; fi; \
+	if [ -n "$(dag)" ]; then CMD="$$CMD --dag \"$(dag)\""; fi; \
 	if [ -n "$(incl)" ]; then CMD="$$CMD --incl \"$(incl)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 

@@ -25,14 +25,15 @@ class OverrideBuilderMixin:
         sections_blocks: List[str] = [header_block, f"[global]\nactive_toi = {resolved_toi}"]
 
         if valid_ids and set(valid_ids).issubset(active_aliases):
-            sections_blocks.append(f"[ingest_overture_transit]\n{ingest_header}")
+            if ingest_header.strip():
+                sections_blocks.append(f"[ingest_overture_transit]\n{ingest_header}")
             return sections_blocks
 
         has_ingest_section = False
         for _, dag_id in normalized_order:
             is_active = dag_id in active_aliases
             block_lines = [f"[{dag_id}]"]
-            if dag_id == "ingest_overture_transit":
+            if dag_id == "ingest_overture_transit" and ingest_header.strip():
                 has_ingest_section = True
                 block_lines.append(ingest_header)
 
@@ -53,6 +54,6 @@ class OverrideBuilderMixin:
 
             sections_blocks.append("\n".join(block_lines))
 
-        if not has_ingest_section:
+        if not has_ingest_section and ingest_header.strip():
             sections_blocks.insert(2, f"[ingest_overture_transit]\n{ingest_header}")
         return sections_blocks

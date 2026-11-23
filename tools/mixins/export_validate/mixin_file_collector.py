@@ -2,13 +2,13 @@
 
 import fnmatch
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
-from core.utils.utils_execution import get_stage_dir_name
+from core.utils.utils_dag_routing import get_dag_spec, get_stage_dir_name, list_registered_dags
 
 
 class ValidationFileCollectorMixin:
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-31] Collects validation text, log, and direct stage ASCII report files."""
+    """[TOOL-DEVEX-01], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Collects validation text, log, and direct stage ASCII report files."""
 
     @staticmethod
     def _add_unique_file(p: Path, collected: List[Path], seen: Set[Path]) -> None:
@@ -24,6 +24,7 @@ class ValidationFileCollectorMixin:
         run_dir: Path,
         config: Dict[str, Any],
         incl_str: str = "",
+        dag_name: Optional[str] = None,
     ) -> List[Path]:
         collected: List[Path] = []
         seen: Set[Path] = set()
@@ -32,7 +33,13 @@ class ValidationFileCollectorMixin:
         for log_f in sorted(run_dir.glob("execution*.log")):
             cls._add_unique_file(log_f, collected, seen)
 
-        exec_order = config["dag.execution_order"]
+        eff_dag = dag_name
+        if not eff_dag:
+            for d_name in list_registered_dags(config):
+                if run_dir.name.startswith(f"{get_dag_spec(config, d_name)['prefix']}_"):
+                    eff_dag = d_name
+                    break
+        exec_order = get_dag_spec(config, eff_dag)["execution_order"]
 
         if not incl_str or not incl_str.strip():
             for pat in ("*/audit_schema_*.txt", "*/audit_samples_*.txt", "*/reports/*.txt"):
@@ -42,7 +49,7 @@ class ValidationFileCollectorMixin:
 
         stage_ids, glob_patterns = cls._parse_incl_tokens(incl_str, exec_order)
         for stg_id in sorted(stage_ids):
-            stg_dir = run_dir / get_stage_dir_name(config, stg_id)
+            stg_dir = run_dir / get_stage_dir_name(config, stg_id, dag_name=eff_dag)
             if not stg_dir.exists():
                 stg_dir = next(run_dir.glob(f"*_{stg_id}"), run_dir / stg_id)
             if stg_dir.exists():

@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Set
 import pytest
 import yaml
 
+from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 
@@ -18,13 +19,10 @@ ALLOWED_BASE_MIXIN_DIRS: Set[str] = {
 
 def assert_mixins_dag_id_alignment(config: Dict[str, Any]) -> None:
     """
-    [GLOBAL-ARC-30] & [GLOBAL-ARC-31] Enforces strict <dag_id> | base_* alignment
+    [GLOBAL-ARC-30], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Enforces strict <dag_id> | base_* alignment
     and cross-stage import isolation across core/mixins/ and executors/mixins/.
     """
-    valid_dag_ids = {
-        str(e["id"]) if isinstance(e, dict) else str(e)
-        for e in config["dag.execution_order"]
-    }
+    valid_dag_ids = get_all_dag_stage_ids(config)
     allowed_dirs = valid_dag_ids | ALLOWED_BASE_MIXIN_DIRS
     violations: List[str] = []
 

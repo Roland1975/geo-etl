@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
+from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
@@ -21,7 +22,9 @@ _CAPSULE_REQUIRED_ARTIFACTS = (
 class InspectCapsuleTool(BaseCLITool):
     """[GLOBAL-ARC-46] & [TOOL-DEVEX-06] Read-only Time Capsule Forensics Inspector (telemetry_*.parquet, parquet_metadata, ASCII alerts, --compare, --logs)."""
 
-    def resolve_run_dir(self, run_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs")) -> Path:
+    def resolve_run_dir(
+        self, run_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"), dag_name: Optional[str] = None
+    ) -> Path:
         base = runs_base_dir if runs_base_dir.is_absolute() else (self.root_dir / runs_base_dir)
         if run_override and run_override.strip():
             raw_p = Path(run_override.strip())
@@ -29,9 +32,16 @@ class InspectCapsuleTool(BaseCLITool):
             if not cand.is_dir():
                 raise FileNotFoundError(f"[TOOL-DEVEX-06] Time Capsule run directory not found: '{run_override}'.")
             return cand
-        runs = sorted([d for d in base.glob("ISO_*") if d.is_dir()], reverse=True) if base.is_dir() else []
+        prefixes = (
+            (f"{get_dag_spec(self.config, dag_name)['prefix']}_",) if (dag_name and dag_name.strip())
+            else tuple(f"{get_dag_spec(self.config, d)['prefix']}_" for d in list_registered_dags(self.config))
+        )
+        runs = sorted(
+            [d for d in base.iterdir() if d.is_dir() and d.name.startswith(prefixes)],
+            key=lambda d: (d.name.split("_", 2)[1] if "_" in d.name else "", d.stat().st_mtime, d.name), reverse=True,
+        ) if base.is_dir() else []
         if not runs:
-            raise FileNotFoundError(f"[TOOL-DEVEX-06] No ISO_* Time Capsule directory found in '{base.as_posix()}'.")
+            raise FileNotFoundError(f"[TOOL-DEVEX-06] No {'/'.join(f'{p}*' for p in prefixes)} Time Capsule directory found in '{base.as_posix()}'.")
         return runs[0]
 
     def inspect_telemetry_parquets(
@@ -139,12 +149,13 @@ class InspectCapsuleTool(BaseCLITool):
 
     def execute(
         self, run_override: Optional[str] = None, stage_filter: Optional[str] = None,
-        compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"), include_logs: bool = False,
+        compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"),
+        include_logs: bool = False, dag_name: Optional[str] = None,
     ) -> Dict[str, Any]:
-        run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir)
+        run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)
         if stage_filter and stage_filter.strip():
             clean_stg = stage_filter.strip()
-            known_ids = {s if isinstance(s, str) else str(s["id"]) for s in self.config["dag.execution_order"]}
+            known_ids = {s if isinstance(s, str) else str(s["id"]) for s in get_dag_spec(self.config, dag_name)["execution_order"]} if (dag_name and dag_name.strip()) else get_all_dag_stage_ids(self.config)
             if clean_stg not in known_ids and not any(clean_stg in d.name for d in run_dir.iterdir() if d.is_dir()):
                 raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown DAG stage filter: '{stage_filter}'.")
         r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(run_dir, stage_filter=stage_filter, include_logs=include_logs)
@@ -170,11 +181,12 @@ class InspectCapsuleTool(BaseCLITool):
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Inspect Time Capsule telemetry_*.parquet, Parquets, and ASCII alerts.")
     parser.add_argument("--run", type=str, default=None)
+    parser.add_argument("--dag", type=str, default=None)
     parser.add_argument("--stage", type=str, default=None)
     parser.add_argument("--compare", type=str, default=None)
     parser.add_argument("--logs", action="store_true")
     args = parser.parse_args(argv)
-    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs))
+    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs), dag_name=args.dag)
     if int(res["exit_code"]) != 0:
         sys.exit(int(res["exit_code"]))
 

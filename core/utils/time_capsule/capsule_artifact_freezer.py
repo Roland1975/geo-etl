@@ -10,6 +10,7 @@ import yaml
 
 from config.settings import get_latest_override_file
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
 from core.utils.logging.cli_doc_consolidator import build_consolidated_yaml
 from core.utils.time_capsule.capsule_csv_consolidator import consolidate_run_csv_configs
@@ -25,7 +26,10 @@ logger = logging.getLogger("main")
 
 
 def _write_capsule_ini_and_audit(
-    run_dir: Path, config: Dict[str, Any], csv_audit_lines: Optional[List[str]] = None
+    run_dir: Path,
+    config: Dict[str, Any],
+    csv_audit_lines: Optional[List[str]] = None,
+    dag_name: Optional[str] = None,
 ) -> None:
     parser = configparser.ConfigParser()
     for flat_key, val in config.items():
@@ -37,13 +41,15 @@ def _write_capsule_ini_and_audit(
     with open(run_dir / "settings.ini", "w", encoding="utf-8") as f:
         parser.write(f)
 
-    latest_override = get_latest_override_file()
+    dag_spec = get_dag_spec(config, dag_name)
+    active_dag, prefix = str(dag_spec["name"]), str(dag_spec["prefix"])
+    latest_override = get_latest_override_file(dag_prefix=prefix)
     override_trace = "NONE (Default SSOT config/ini/*.ini)"
     if latest_override is not None and latest_override.exists():
         shutil.copy(str(latest_override), str(run_dir / latest_override.name))
         override_trace = latest_override.name
 
-    dag_lines = format_dag_routing_lines(config, colorize=False)
+    dag_lines = format_dag_routing_lines(config, colorize=False, dag_name=active_dag)
     if dag_lines or csv_audit_lines:
         with open(run_dir / "dag_routing_audit.txt", "w", encoding="utf-8") as f:
             f.write("==================================================\n")
@@ -60,13 +66,15 @@ def _write_capsule_ini_and_audit(
             f.write("==================================================\n")
 
 
-def freeze_run_artifacts(run_dir: Path, config: Dict[str, Any], version: str) -> None:
+def freeze_run_artifacts(
+    run_dir: Path, config: Dict[str, Any], version: str, dag_name: Optional[str] = None
+) -> None:
     """
-    [GLOBAL-ARC-4] & [GLOBAL-ARC-35] Consolidates *_cfg.csv files into run_dir/csv/,
+    [GLOBAL-ARC-4], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Consolidates *_cfg.csv files into run_dir/csv/,
     freezes merged configuration, active override file, DAG routing audit, SSOT YAMLs, and HTML docs.
     """
     csv_audit_lines = consolidate_run_csv_configs(run_dir, config)
-    _write_capsule_ini_and_audit(run_dir, config, csv_audit_lines=csv_audit_lines)
+    _write_capsule_ini_and_audit(run_dir, config, csv_audit_lines=csv_audit_lines, dag_name=dag_name)
     src_p = Path("config/settings.py")
     if src_p.exists():
         shutil.copy(str(src_p), str(run_dir / "settings.py"))

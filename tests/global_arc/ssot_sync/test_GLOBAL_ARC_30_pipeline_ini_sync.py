@@ -8,12 +8,17 @@ import pytest
 import yaml
 
 from config.settings import load_config
+from core.utils.utils_dag_routing import (
+    get_all_dag_stage_ids,
+    get_dag_spec,
+    list_registered_dags,
+)
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-35] Bidirectional Pipeline YAML <-> INI, DAG Topology & CSV Synchronization."""
+    """[GLOBAL-ARC-30], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Bidirectional Pipeline YAML <-> INI, Multi-DAG Topology & CSV Synchronization."""
 
     def test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync(self) -> None:
         cfg = load_config(apply_override=False)
@@ -21,8 +26,8 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         ini_dir = Path("config/ini")
         assert pipeline_yaml_dir.exists() and ini_dir.exists()
 
-        dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in cfg["dag.execution_order"]]
-        dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
+        all_dag_ids = sorted(get_all_dag_stage_ids(cfg))
+        all_dag_set = set(all_dag_ids)
         missing_stage_files: List[str] = []
         topo_and_routing_errors: List[str] = []
 
@@ -44,38 +49,41 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             if len(prods) != 1:
                 topo_and_routing_errors.append(f"Parquet '{fp}' has non-unique producers: {sorted(prods)}")
 
-        for dag_id in dag_ids:
-            if not (ini_dir / f"{dag_id}.ini").exists():
-                missing_stage_files.append(f"{dag_id}.ini")
-            if not (pipeline_yaml_dir / f"{dag_id}.yaml").exists():
-                missing_stage_files.append(f"{dag_id}.yaml")
-            deps = [str(d) for d in cfg[f"{dag_id}.depends_on"]]
-            for dep in deps:
-                if dep not in dag_pos or dag_pos[dep] >= dag_pos[dag_id]:
-                    topo_and_routing_errors.append(f"Topological order violation: {dag_id} -> {dep}")
-                if f"{dag_id}.load_{dep}_current_run" not in cfg:
-                    topo_and_routing_errors.append(f"Missing load_{dep}_current_run for {dag_id}")
-            for k in cfg.keys():
-                if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run"):
-                    dep_k = k[len(f"{dag_id}.load_") : -len("_current_run")]
-                    if dep_k not in deps:
-                        topo_and_routing_errors.append(f"Orphan routing switch: {k}")
-            exec_txt = Path(f"executors/exec_{dag_id}.py").read_text(encoding="utf-8")
-            consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
-            if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
-                consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
-            for pq_name in re.findall(
-                r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']",
-                exec_txt,
-            ):
-                prods = pq_producers.get(pq_name, set())
-                if prods:
-                    if not (prods & set(deps)):
-                        topo_and_routing_errors.append(f"{dag_id} reads '{pq_name}' from {prods} not in depends_on={deps}")
-                    consumed.update(prods & set(deps))
-            for dep in deps:
-                if dep not in consumed:
-                    topo_and_routing_errors.append(f"{dag_id} declares unconsumed dependency '{dep}' in depends_on")
+        for d_name in list_registered_dags(cfg):
+            dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in get_dag_spec(cfg, d_name)["execution_order"]]
+            dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
+            for dag_id in dag_ids:
+                if not (ini_dir / f"{dag_id}.ini").exists():
+                    missing_stage_files.append(f"{dag_id}.ini")
+                if not (pipeline_yaml_dir / f"{dag_id}.yaml").exists():
+                    missing_stage_files.append(f"{dag_id}.yaml")
+                deps = [str(d) for d in cfg[f"{dag_id}.depends_on"]]
+                for dep in deps:
+                    if dep not in dag_pos or dag_pos[dep] >= dag_pos[dag_id]:
+                        topo_and_routing_errors.append(f"Topological/cross-DAG violation in '{d_name}': {dag_id} -> {dep}")
+                    if f"{dag_id}.load_{dep}_current_run" not in cfg:
+                        topo_and_routing_errors.append(f"Missing load_{dep}_current_run for {dag_id}")
+                for k in cfg.keys():
+                    if k.startswith(f"{dag_id}.load_") and k.endswith("_current_run"):
+                        dep_k = k[len(f"{dag_id}.load_") : -len("_current_run")]
+                        if dep_k not in deps:
+                            topo_and_routing_errors.append(f"Orphan routing switch: {k}")
+                exec_txt = Path(f"executors/exec_{dag_id}.py").read_text(encoding="utf-8")
+                consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
+                if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
+                    consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
+                for pq_name in re.findall(
+                    r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']",
+                    exec_txt,
+                ):
+                    prods = pq_producers.get(pq_name, set())
+                    if prods:
+                        if not (prods & set(deps)):
+                            topo_and_routing_errors.append(f"{dag_id} reads '{pq_name}' from {prods} not in depends_on={deps}")
+                        consumed.update(prods & set(deps))
+                for dep in deps:
+                    if dep not in consumed:
+                        topo_and_routing_errors.append(f"{dag_id} declares unconsumed dependency '{dep}' in depends_on")
 
         for csv_f in sorted(Path("config/csv").glob("*.csv")):
             rows = [ln for ln in csv_f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
@@ -89,7 +97,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     if not Path(c_clean).exists() and not (Path("config/contracts") / c_clean).exists() and c_clean not in contract_ids and cref not in contract_ids:
                         topo_and_routing_errors.append(f"{csv_f.name}: invalid contract_ref '{cref}'")
                 s_stg = (row.get("source_stage") or "").strip()
-                if s_stg and s_stg not in dag_pos:
+                if s_stg and s_stg not in all_dag_set:
                     topo_and_routing_errors.append(f"{csv_f.name}: unknown source_stage '{s_stg}'")
 
         missing_ini_keys: List[str] = []
@@ -109,7 +117,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     if key_name not in cfg and not any(k.startswith(f"{key_name}.") for k in cfg.keys()):
                         missing_ini_keys.append(f"{yf.name} [{step_id}] -> '{key_name}'")
 
-        for dag_id in dag_ids:
+        for dag_id in all_dag_ids:
             y_keys = yaml_keys_by_stage.get(dag_id, set())
             has_wc = any("[" in k for k in y_keys)
             for k in cfg.keys():
@@ -123,7 +131,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             for b in ("core", "executors", "tools")
             for p in Path(b).rglob("*") if p.is_file() and p.suffix in (".py", ".sql")
         )
-        for dag_id in dag_ids:
+        for dag_id in all_dag_ids:
             for k in cfg.keys():
                 if not k.startswith(f"{dag_id}."):
                     continue

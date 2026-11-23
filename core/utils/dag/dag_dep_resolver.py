@@ -2,16 +2,18 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core.utils.dag.dag_stage_paths import get_stage_run_dir
 
 logger = logging.getLogger(__name__)
 
 
-def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> Dict[str, Path]:
+def resolve_dependencies(
+    config: Dict[str, Any], run_dir: Path, dag_id: str, dag_name: Optional[str] = None
+) -> Dict[str, Path]:
     """
-    [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'.
+    [REG-GEN-SRC-01] & [GLOBAL-ARC-52] Resolves DAG input directories per primary key 'dag_id'.
     """
     inputs_dict: Dict[str, Path] = {}
     depends_on_key = f"{dag_id}.depends_on"
@@ -30,7 +32,7 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
             raise KeyError(f"[GLOBAL-ARC-25] Missing routing strategy key: {routing_key}") from e
 
         if use_current:
-            inputs_dict[dep] = get_stage_run_dir(config, run_dir, dep)
+            inputs_dict[dep] = get_stage_run_dir(config, run_dir, dep, dag_name=dag_name)
         else:
             local_run_id_key = f"{dag_id}.fallback_{dep}_run_id"
             local_fallback_key = f"{dag_id}.fallback_{dep}_dir"
@@ -43,7 +45,9 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
                     fallback_dir = raw_path
                 else:
                     base_runs_dir = Path(str(config["global.output_base_dir"]))
-                    cand_prefixed = get_stage_run_dir(config, base_runs_dir / raw_run_id, dep)
+                    cand_prefixed = get_stage_run_dir(
+                        config, base_runs_dir / raw_run_id, dep, dag_name=dag_name
+                    )
                     fallback_dir = (
                         cand_prefixed if cand_prefixed.exists() else (base_runs_dir / raw_run_id / dep)
                     )

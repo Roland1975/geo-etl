@@ -7,6 +7,7 @@ from typing import Any
 
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import load_config
+from core.utils.utils_dag_routing import get_dag_spec
 from tools.base_tool import BaseCLITool
 from tools.mixins.toggle_aliases import (
     AliasParserMixin,
@@ -52,18 +53,21 @@ __all__ = [
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Stages")
     parser.add_argument("--aliases", type=str, required=True)
+    parser.add_argument("--dag", type=str, default=None)
     parser.add_argument("--release", type=str, default=None)
     parser.add_argument("--toi", type=str, default=None)
     parser.add_argument("--dataset", type=str, default=None)
     args = parser.parse_args()
     base_cfg = load_config(apply_override=False)
-    exec_order = base_cfg["dag.execution_order"]
+    dag_spec = get_dag_spec(base_cfg, args.dag)
+    exec_order = dag_spec["execution_order"]
     created = generate_override_file(
         parse_aliases(args.aliases, exec_order),
         exec_order,
         toi_override=args.toi,
         dataset_override=args.dataset,
         release_override=args.release,
+        dag_name=str(dag_spec["name"]),
     )
     print(f"✅ Override file generated: {created.as_posix()}")
-    print_audit(exec_order)
+    print_audit(exec_order, dag_name=str(dag_spec["name"]))
