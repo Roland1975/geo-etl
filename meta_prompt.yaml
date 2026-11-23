@@ -145,26 +145,29 @@ ast_symbol_tree_guide:
 
 spec_routing_index:
   add_or_update_dag_stage:
-    specs: ["GLOBAL-CFG-2", "REG-GEN-SRC-01", "GLOBAL-ARC-10", "GLOBAL-ARC-11", "GLOBAL-ARC-14", "GLOBAL-ARC-20", "GLOBAL-ARC-30", "GLOBAL-ARC-36", "GLOBAL-ARC-43", "GLOBAL-ARC-49", "GLOBAL-ARC-50", "GLOBAL-ARC-51", "REG-VAL-09", "TOOL-AUDIT-00"]
-    transverse_files: ["config/ini/00_global.ini", "config/ini/<stage_id>.ini", "docs/v${VERSION}/yaml/pipeline/<stage_id>.yaml", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"]
+    specs: ["GLOBAL-CFG-2", "REG-GEN-SRC-01", "GLOBAL-ARC-10", "GLOBAL-ARC-11", "GLOBAL-ARC-14", "GLOBAL-ARC-20", "GLOBAL-ARC-30", "GLOBAL-ARC-36", "GLOBAL-ARC-43", "GLOBAL-ARC-49", "GLOBAL-ARC-50", "GLOBAL-ARC-51", "REG-VAL-09", "REG-VAL-10", "REG-VAL-11", "REG-VAL-12", "REG-WIDE-02", "TOOL-AUDIT-00"]
+    transverse_files: ["config/ini/00_global.ini", "config/ini/<stage_id>.ini", "docs/v${VERSION}/yaml/pipeline/<stage_id>.yaml", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/scale_up/test_GLOBAL_ARC_50_z_order_stability.py"]
   add_or_update_parquet_contract:
-    specs: ["GLOBAL-ARC-36", "GLOBAL-ARC-37", "GLOBAL-ARC-38", "GLOBAL-ARC-43", "GLOBAL-ARC-45", "GLOBAL-ARC-46", "GLOBAL-ARC-50", "REG-H3-SCH-01", "REG-H3-SCH-03"]
-    transverse_files: ["config/contracts/contract_<stage_id>.yaml", "config/contracts/contract_telemetry.yaml", "core/parquet_contracts.py", "core/audit/utils_contract_validator.py", "core/audit/utils_parquet_contracts.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py"]
+    specs: ["GLOBAL-ARC-36", "GLOBAL-ARC-37", "GLOBAL-ARC-38", "GLOBAL-ARC-43", "GLOBAL-ARC-45", "GLOBAL-ARC-46", "GLOBAL-ARC-50", "REG-H3-SCH-01", "REG-H3-SCH-03", "REG-VAL-11", "REG-VAL-12", "REG-WIDE-02"]
+    transverse_files: ["config/contracts/contract_<stage_id>.yaml", "config/contracts/contract_telemetry.yaml", "config/contracts/contract_valhalla_cache.yaml", "config/contracts/contract_valhalla_isochrones_res9.yaml", "core/parquet_contracts.py", "core/audit/utils_contract_validator.py", "core/audit/utils_parquet_contracts.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py", "tests/global_arc/scale_up/test_GLOBAL_ARC_50_z_order_stability.py"]
   add_or_update_sql_or_udf:
-    specs: ["GLOBAL-ARC-10", "GLOBAL-ARC-20", "GLOBAL-ARC-31", "GLOBAL-ARC-33", "GLOBAL-ARC-45", "GLOBAL-ARC-49", "GLOBAL-ARC-51", "REG-H3-RES-01", "REG-VAL-09"]
+    specs: ["GLOBAL-ARC-10", "GLOBAL-ARC-20", "GLOBAL-ARC-31", "GLOBAL-ARC-33", "GLOBAL-ARC-45", "GLOBAL-ARC-49", "GLOBAL-ARC-51", "REG-H3-RES-01", "REG-VAL-09", "REG-VAL-10", "REG-VAL-11", "REG-VAL-12"]
     transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", "tools/sql_probe.py", "docs/v${VERSION}/yaml/specs/global_arc/GLOBAL_ARC_49.yaml", "docs/v${VERSION}/yaml/specs/global_arc/GLOBAL_ARC_51.yaml", "tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py", "tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py"]
   add_or_update_mixin_or_util:
     specs: ["GLOBAL-ARC-24", "GLOBAL-ARC-30", "GLOBAL-ARC-31"]
-    transverse_files: ["tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]
+    transverse_files: ["tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]
   add_or_update_cli_tool_or_test:
-    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-CFG-2", "TOOL-DEVEX-01", "TOOL-DEVEX-04", "TOOL-DEVEX-05", "TOOL-DEVEX-06", "TOOL-DEVEX-07"]
-    transverse_files: ["docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tools/inspect_capsule.py", "tools/sql_probe.py", "tools/audit_fractal.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", "tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py"]
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-CFG-2", "REG-VAL-12", "TOOL-DEVEX-01", "TOOL-DEVEX-04", "TOOL-DEVEX-05", "TOOL-DEVEX-06", "TOOL-DEVEX-07"]
+    transverse_files: ["docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_*.yaml", "tools/check_qa.py", "tools/batch_scheduler.py", "tools/build_valhalla_isochrones.py", "tools/inspect_capsule.py", "tools/sql_probe.py", "tools/audit_fractal.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", "tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py"]
+  add_or_update_csv_ssot:
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "REG-VAL-08"]
+    transverse_files: ["config/csv/*_cfg.csv", "core/mixins/base_processor/mixin_relation_introspection.py", "tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py"]
 
 known_pitfalls:
   - id: "Z_ORDER_PARQUET_SORTING"
     tags: ["GLOBAL-ARC-50"]
     file: "core/audit/utils_contract_validator.py"
-    rule: "Tri obligatoire avant export Parquet : ORDER BY h3_res11 ASC (si h3_res11 sans h3_res12), ORDER BY h3_res12 ASC (si h3_res12 sans entity_role), ORDER BY origin_res11 ASC, ORDER BY target_node_id ASC, ORDER BY target_res11 ASC (si sans entry_strategy), ORDER BY (h3_cell, hierarchy_level, division_id) pour division_h3_res9_bridge, et ORDER BY origin_res12 pour tt_edges."
+    rule: "Tri obligatoire avant export Parquet : ORDER BY h3_res11 ASC (si h3_res11 sans h3_res12), ORDER BY h3_res12 ASC (si h3_res12 sans entity_role), ORDER BY origin_res11 ASC, ORDER BY target_node_id ASC, ORDER BY target_res11 ASC sur Stages 25/31/32 (targets_1d_line_res11 inclus : target_res11, tuple_slug, entity_id), ORDER BY parent_res9 ASC (Stage 36), ORDER BY (h3_cell, hierarchy_level, division_id) pour division_h3_res9_bridge, ORDER BY (origin_res12, target_res12, mode) pour res12_tt_edges (détection schema-driven), ORDER BY (mode, origin_h3, target_res9) pour valhalla_isochrones_res9 et tables valhalla_cache ; _verify_z_order_sorting() bascule temporairement PRAGMA preserve_insertion_order=true dans un try/finally."
   - id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID"
     tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"]
     file: "tools/mixins/audit_workspace/mixin_stray_scanner.py"
@@ -180,7 +183,7 @@ known_pitfalls:
   - id: "ANTI_BLIND_MOCKS_GIVEN_TABLE"
     tags: ["GLOBAL-ARC-28", "GLOBAL-ARC-30"]
     file: "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"
-    rule: "CREATE [TEMP] TABLE et COPY (SELECT ...) sont bannis dans tests/**/*.py ; utiliser exclusivement self.given_table(...), self.export_table_to_parquet(...) ou ContractMockBuilder. Chaque test_*.py a strictement 1 def test_* et est lié dans test_binding d'une spec YAML (<= 45L)."
+    rule: "CREATE [TEMP] TABLE et COPY (SELECT ...) sont bannis dans tests/**/*.py ; utiliser exclusivement self.given_table(...), self.given_parquet(...) ou ContractMockBuilder. Chaque test_*.py a strictement 1 def test_* et est lié dans test_binding d'une spec YAML (<= 45L)."
   - id: "BIDIRECTIONAL_PERIMETERS_SYNC"
     tags: ["GLOBAL-ARC-30"]
     file: "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py"
@@ -196,7 +199,7 @@ known_pitfalls:
   - id: "FRACTAL_NEAR_CEILING_ISO_LINE_EDIT"
     tags: ["GLOBAL-ARC-31"]
     file: "tools/audit_fractal.py"
-    rule: "Vérifier systématiquement la marge (MAXL - NL) dans tmp/repo_tree.txt avant toute édition d'un fichier .sql (<= 120L) ou .py (<= 350L / 250L) en zone NEAR (ex: 01_targets_0d_and_hygiene.sql à 118/120L, 02_reachable_counts.sql, 03_tt_matrix_pivot.sql et 02_buildings_addresses_pois_links.sql à 117/120L, 01_macro_parents_and_targets.sql à 116/120L -> édition strictement à iso-lignes ou compression)."
+    rule: "Vérifier systématiquement la marge (MAXL - NL) dans tmp/repo_tree.txt et via make budget (NEAR >= 85%, objectif strict 0 OVER et 0 NEAR) avant toute édition d'un fichier .sql (<= 120L) ou .py (<= 350L / 250L) -> édition strictement à iso-lignes ou compression."
   - id: "TOI_DATASET_BBOX_INCLUSION_GUARD"
     tags: ["GLOBAL-CFG-2", "TOOL-DEVEX-05"]
     file: "tools/mixins/toggle_aliases/mixin_cli_actions.py"

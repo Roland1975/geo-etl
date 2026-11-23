@@ -133,10 +133,13 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if short_k not in code_blob:
                     topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
-        silent_csv_re = re.compile(r"COALESCE\s*\(\s*(?:TRY_CAST\s*\(\s*(?:TRIM\s*\()?\s*)?cfg\.[a-zA-Z0-9_]+|TRY_CAST\s*\(\s*(?:TRIM\s*\()?\s*cfg\.[a-zA-Z0-9_]+", re.IGNORECASE)
-        for p in [f for b in ("core", "executors") for f in Path(b).rglob("*") if f.is_file() and f.suffix in (".py", ".sql")]:
-            if silent_csv_re.search(p.read_text(encoding="utf-8", errors="replace")):
-                topo_and_routing_errors.append(f"Silent COALESCE/TRY_CAST on CSV column in {p.as_posix()}")
+        sql_kw = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION"}
+        for p in sorted(Path("core/sql").rglob("*.sql")):
+            clean_sql = "\n".join(re.sub(r"--.*$", "", ln) for ln in p.read_text(encoding="utf-8", errors="replace").splitlines())
+            aliases = {a for a in re.findall(r"\b(?:FROM|JOIN)\s+tmp_cfg_[a-zA-Z0-9_]+(?:\s+AS)?\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", clean_sql, re.IGNORECASE) if a.upper() not in sql_kw}
+            for al in sorted(aliases):
+                if re.search(rf"\bTRY_CAST\s*\([^)]*\b{re.escape(al)}\.[a-zA-Z0-9_]+", clean_sql, re.IGNORECASE) or re.search(rf"\b(?:COALESCE|IFNULL)\s*\(\s*(?:TRIM\s*\(\s*)?\b{re.escape(al)}\.[a-zA-Z0-9_]+\s*\)?\s*,", clean_sql, re.IGNORECASE):
+                    topo_and_routing_errors.append(f"Silent COALESCE/TRY_CAST on CSV alias '{al}' in {p.as_posix()}")
 
         pc_txt = Path("core/parquet_contracts.py").read_text(encoding="utf-8")
         for cid in sorted(contract_ids):

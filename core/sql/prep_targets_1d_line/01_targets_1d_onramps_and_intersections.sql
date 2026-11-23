@@ -81,4 +81,4 @@ dedup AS (
     WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE'
     QUALIFY row_number() OVER (PARTITION BY q.tuple_slug, q.target_res11 ORDER BY q.is_true_intersection DESC, q.is_colocated_origin_res11 DESC, q.d_tgt_offset_m ASC, q.entity_id ASC) = 1
 )
-SELECT * FROM dedup ORDER BY tuple_slug ASC, target_res11 ASC;
+SELECT * FROM dedup ORDER BY target_res11 ASC, tuple_slug ASC, entity_id ASC;

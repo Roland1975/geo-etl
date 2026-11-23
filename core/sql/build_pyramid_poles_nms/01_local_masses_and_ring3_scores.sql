@@ -56,10 +56,10 @@ SELECT d.entity_id, d.entity_role, d.tuple_slug, d.routing_stratum, d.quota_grou
 FROM dedup_entities d LEFT JOIN matched_labels m ON d.clean_label = m.clean_label AND d.primary_cat = m.primary_cat;
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_cell_masses AS
-SELECT TRIM(ps.pole_stratum_slug)::VARCHAR AS pole_stratum_slug, TRY_CAST(TRIM(ps.h3_res) AS SMALLINT) AS h3_res,
-    (CASE TRY_CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END)::BIGINT AS cell_h3,
+SELECT TRIM(ps.pole_stratum_slug)::VARCHAR AS pole_stratum_slug, CAST(TRIM(ps.h3_res) AS SMALLINT) AS h3_res,
+    (CASE CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END)::BIGINT AS cell_h3,
     COUNT(*)::INTEGER AS entity_cnt, ROUND(SUM(w.w_raw), 4)::DOUBLE AS local_raw,
     ROUND(SUM(w.w_aff), 4)::DOUBLE AS local_aff, ROUND(SUM(w.w_loco), 4)::DOUBLE AS local_loco
 FROM tmp_pyramid_weighted_entities w JOIN tmp_cfg_pyramid_strata_25 ps ON LOWER(TRIM(ps.enabled)) = 'true'
   AND (TRIM(ps.input_quota_groups_pipe) = '*' OR list_contains(string_split(TRIM(ps.input_quota_groups_pipe), '|'), w.quota_group_slug))
-WHERE (CASE TRY_CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END) > 0 GROUP BY 1, 2, 3;
+WHERE (CASE CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END) > 0 GROUP BY 1, 2, 3;

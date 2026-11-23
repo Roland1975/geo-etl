@@ -2,14 +2,14 @@
 
 # Guide 23 — Frontière Architecturale CQRS `[GLOBAL-ARC-34]` avec `geo-etl-qa` (FastAPI, DuckDB, MapLibre GL JS), Contrat de Schéma Consolidé Post-`OM-C3` & Dimensionnement Flandre (`BE-VLG`) / Wallonie (`BE-WAL`) / Belgique (`BE`)
 
-Ce guide appartient à la collection des **`24` guides techniques et métier (`01..24`, complétée par le [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md))** et documente la frontière de découplage **CQRS (*Command Query Responsibility Segregation*, `[GLOBAL-ARC-34]`)** entre le moteur batch **`geo-etl`** (`v1.59`) et l'application d'exploration visuelle **`geo-etl-qa`**, le contrat de schéma GeoParquet consolidé post-`OM-C3` (`Delta Contrat CQRS -> geo-etl-qa`), et le dimensionnement du passage à l'échelle de Bruxelles vers la Flandre (`BE-VLG`), la Wallonie (`BE-WAL`) et la Belgique entière (`toi_belgium`) avec le Scénario C Hybride (`valhalla_cache` + `valhalla_isochrones_res9.parquet`) (`[GLOBAL-ARC-34]`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-48]`, `[GLOBAL-ARC-50]`, `[GLOBAL-CFG-2]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-05]`, `[REG-VAL-08]`, `[REG-VAL-11]`, `[REG-VAL-12]`).
+Ce guide appartient à la collection des **`24` guides techniques et métier (`01..24`, complétée par le [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md))** et documente la frontière de découplage **CQRS (*Command Query Responsibility Segregation*, `[GLOBAL-ARC-34]`)** entre le moteur batch **`geo-etl`** (`v1.60`) et l'application d'exploration visuelle **`geo-etl-qa`**, le contrat de schéma GeoParquet consolidé post-`OM-C3` (`Delta Contrat CQRS -> geo-etl-qa`), et le dimensionnement du passage à l'échelle de Bruxelles vers la Flandre (`BE-VLG`), la Wallonie (`BE-WAL`) et la Belgique entière (`toi_belgium`) avec le Scénario C Hybride (`valhalla_cache` + `valhalla_isochrones_res9.parquet`) (`[GLOBAL-ARC-34]`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-48]`, `[GLOBAL-ARC-50]`, `[GLOBAL-CFG-2]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-05]`, `[REG-VAL-08]`, `[REG-VAL-11]`, `[REG-VAL-12]`).
 
 ---
 
 ## 1. Frontière Architecturale CQRS (`[GLOBAL-ARC-34]`) : `geo-etl` (*Command / OLAP Compute*) vs `geo-etl-qa` (*Query / Web-Mapping & Visual QA*)
 
 ### 1.1. Pourquoi `geo-etl` Est un Pur Moteur Batch *Zero-Server*
-Conformément à la spécification **`[GLOBAL-ARC-34]`** (`docs/v1.59/yaml/specs/global_arc/GLOBAL_ARC_34.yaml`), le dépôt **`geo-etl`** est strictement dédié au calcul OLAP massif (*Command side*) :
+Conformément à la spécification **`[GLOBAL-ARC-34]`** (`docs/v1.60/yaml/specs/global_arc/GLOBAL_ARC_34.yaml`), le dépôt **`geo-etl`** est strictement dédié au calcul OLAP massif (*Command side*) :
 - Il ne contient aucun serveur web applicatif, aucune base relationnelle transactionnelle PostgreSQL/PostGIS, ni aucun bundle JavaScript front-end ;
 - Son unique responsabilité est de transformer les sources brutes (Overture Maps + GTFS multi-opérateurs + graphe routier Valhalla) en une **Time Capsule immuable et auto-contenue** sous `data/runs/ISO_<timestamp>_<release>_<dataset>_<toi>/` (`[GLOBAL-ARC-4]`), accompagnée en interne de deux briques légères de requêtage et de débogage CLI :
   1. **`WideTableQueryEngine` (`core/logic_wide_query.py`)** : moteur analytique DuckDB/PyArrow en lecture seule exposant les primitives `query_by_isochrone()` et `query_by_polygon()` ;
@@ -42,7 +42,7 @@ Le dépôt compagnon **`geo-etl-qa`** (*Query side*) monte directement le réper
 
 ## 2. Contrat de Schéma Consolidé Post-`OM-C3` (`Delta Contrat CQRS -> geo-etl-qa`)
 
-La table ci-dessous constitue le référentiel de transfert (**Handoff Contract CQRS**) entre `geo-etl` (`v1.59`) et `geo-etl-qa`, récapitulant l'ensemble des livrables GeoParquet d'une Time Capsule `data/runs/ISO_*/`, leur contrat YAML SSOT, leur nombre exact de colonnes, leur clé de tri Z-Order et leur volumétrie réelle sur le jalon Bruxelles post-`OM-C3` (`ISO_20261122T180658_2026-10-21.0_brussels_brussels`, `160.26 s` à chaud) :
+La table ci-dessous constitue le référentiel de transfert (**Handoff Contract CQRS**) entre `geo-etl` (`v1.60`) et `geo-etl-qa`, récapitulant l'ensemble des livrables GeoParquet d'une Time Capsule `data/runs/ISO_*/`, leur contrat YAML SSOT, leur nombre exact de colonnes, leur clé de tri Z-Order et leur volumétrie réelle sur le jalon Bruxelles post-`OM-C3` (`ISO_20261122T180658_2026-10-21.0_brussels_brussels`, `160.26 s` à chaud) :
 
 | Étape DAG (`<idx:02d>_<dag_id>`) | Fichier GeoParquet Exposé à `geo-etl-qa` | Contrat YAML (`config/contracts/`) | Nb Cols | Clé Primaire / Tri Spatial Z-Order (`[GLOBAL-ARC-50]`) | Lignes Réelles Bruxelles (`ISO_20261122T180658`) |
 | :--- | :--- | :--- | :---: | :--- | :---: |

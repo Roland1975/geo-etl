@@ -16,8 +16,11 @@ from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 
 _UNBOUNDED_CROSS_JOIN_RE = re.compile(r"\bCROSS\s+JOIN\b(?!\s*\(\s*(?:VALUES|SELECT\s+unnest\(\[)|\s+tmp_cfg_)", re.IGNORECASE)
+_JOIN_ALWAYS_TRUE_RE = re.compile(r"\bJOIN\b[\s\S]{0,120}?\bON\s+(?:TRUE|1\s*=\s*1)\b", re.IGNORECASE)
+_COMMA_JOIN_RE = re.compile(r"\bFROM\s+[a-zA-Z_0-9.{}]+(?:\s+(?:AS\s+)?(?!WHERE\b|JOIN\b|LEFT\b|RIGHT\b|INNER\b|OUTER\b|CROSS\b|ON\b|GROUP\b|ORDER\b|LIMIT\b|UNION\b|QUALIFY\b)[a-zA-Z_][a-zA-Z0-9_]*)?\s*,\s*(?!LATERAL\b)(?!\s*\(\s*VALUES\b)[a-zA-Z_0-9.{}]+", re.IGNORECASE)
+_SPATIAL_PRED_RE = re.compile(r"\bST_(?:DWithin|Intersects|Contains|Within|Distance|Touches|Overlaps|Covers)\s*\(", re.IGNORECASE)
 _SPATIAL_PAIRING_SCRIPTS = {"01_unify_targets_and_blocks.sql", "01_macro_parents_and_targets.sql", "01_local_nuisances_and_perimeters.sql", "01_transit_and_land_use_links.sql", "02_buildings_addresses_pois_links.sql", "01_poly_perimeter_candidates.sql", "01_targets_1d_onramps_and_intersections.sql"}
-_SPATIAL_GUARD_TOKENS = ("gx", "gy", "h3_res8", "block_res8", "ring_r9", "&&", "max_walk_d2", "max_bike_d2", "max_auto_d2")
+_SPATIAL_GUARD_TOKENS = ("gx", "gy", "h3_res8", "block_res8", "ring_r9", "&&", "max_walk_d2", "max_bike_d2", "max_auto_d2", "h3_cell", "ST_MakeEnvelope")
 
 
 class SqlProbeTool(BaseCLITool):
@@ -28,9 +31,10 @@ class SqlProbeTool(BaseCLITool):
         violations: List[str] = []
         for sf in (p for p in targets if p.is_file()):
             clean_sql = "\n".join(re.sub(r"--.*$", "", ln) for ln in sf.read_text(encoding="utf-8", errors="replace").splitlines())
-            if _UNBOUNDED_CROSS_JOIN_RE.search(clean_sql):
-                violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: forbidden unbounded CROSS JOIN detected.")
-            if sf.name in _SPATIAL_PAIRING_SCRIPTS and not any(tok in clean_sql for tok in _SPATIAL_GUARD_TOKENS):
+            if _UNBOUNDED_CROSS_JOIN_RE.search(clean_sql) or _JOIN_ALWAYS_TRUE_RE.search(clean_sql) or _COMMA_JOIN_RE.search(clean_sql):
+                violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: forbidden unbounded CROSS/TRUE/comma JOIN detected.")
+            is_spatial_join = bool(re.search(r"\bJOIN\b", clean_sql, re.IGNORECASE) and _SPATIAL_PRED_RE.search(clean_sql))
+            if (sf.name in _SPATIAL_PAIRING_SCRIPTS or is_spatial_join) and not any(tok in clean_sql for tok in _SPATIAL_GUARD_TOKENS):
                 violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
         return violations
 

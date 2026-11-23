@@ -55,10 +55,10 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
             if rule_enum == "SPINE_IDENTITY" and col_name != "dist_to_parent_anchor_m":
                 continue
             stratum = str(row_cfg["routing_stratum"]).strip()
-            lvl_id = _STRATUM_TO_LEVEL_ID.get(stratum, "LEVEL_0_DISCRETE")
+            lvl_id = _STRATUM_TO_LEVEL_ID[stratum]
             r_mode = str(row_cfg["routing_mode"]).strip()
-            max_tt = float(row_cfg["max_tt_filter_s"] or 0.0)
-            f_cap = float(row_cfg["floor_or_cap_val"] or 0.0)
+            max_tt = float(row_cfg["max_tt_filter_s"])
+            f_cap = float(row_cfg["floor_or_cap_val"])
             if rule_enum in ("KTH_NEAREST_TT_S", "DELTA_TT_K_MINUS_1_S") and max_tt > 0:
                 uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {max_tt}"
             elif rule_enum in ("STAGE20_NUISANCE_DIST", "MEDIAN_CIRCUITY_RATIO") and f_cap > 0:

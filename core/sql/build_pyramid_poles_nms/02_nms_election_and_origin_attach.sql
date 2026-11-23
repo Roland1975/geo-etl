@@ -5,9 +5,9 @@ CREATE OR REPLACE TEMP TABLE tmp_pyramid_ring3_scores AS
 SELECT m.pole_stratum_slug::VARCHAR AS pole_stratum_slug, m.h3_res::SMALLINT AS h3_res, r.center_cell::BIGINT AS cell_h3, h3_to_parent_macro(r.center_cell, 8)::BIGINT AS h3_res8,
     COALESCE(MAX(m.entity_cnt) FILTER (WHERE r.ring_dist = 0), 0)::INTEGER AS local_entity_cnt, SUM(m.entity_cnt)::INTEGER AS entity_count_in_ring3,
     ROUND(COALESCE(MAX(m.local_raw) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_raw, ROUND(COALESCE(MAX(m.local_aff) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_aff, ROUND(COALESCE(MAX(m.local_loco) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_loco,
-    ROUND(SUM(m.local_raw * TRY_CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_raw,
-    ROUND(SUM(m.local_aff * TRY_CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_aff,
-    ROUND(SUM(m.local_loco * TRY_CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_loco
+    ROUND(SUM(m.local_raw * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_raw,
+    ROUND(SUM(m.local_aff * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_aff,
+    ROUND(SUM(m.local_loco * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_loco
 FROM tmp_ring3_expansion_pairs r JOIN tmp_pyramid_cell_masses m ON r.neighbor_cell = m.cell_h3 JOIN tmp_cfg_pyramid_strata_25 cfg ON m.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) GROUP BY 1, 2, 3, 4;
 
 CREATE OR REPLACE TABLE {out_pyramid_scores_table} AS

@@ -111,8 +111,8 @@ class IngestAuditReportMixin:
                 raise KeyError(f"[GLOBAL-ARC-25] Schema '{sk}' missing from ingest_overture_transit_cfg.csv")
             row_cfg = cfg_rows[sk]
             src_kind, card, hyg = row_cfg["source_kind"], row_cfg["cardinality"], row_cfg["hygiene_rule_enum"]
-            d1_raw = row_cfg["filter_in_dim1"] or "NULL"
-            d2_raw = row_cfg["filter_in_dim2"] or "NULL"
+            d1_raw = row_cfg["filter_in_dim1"]
+            d2_raw = row_cfg["filter_in_dim2"]
             pq_s = pq_path.as_posix()
             res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM read_parquet('{pq_s}')").fetchone()
             m_keys = set(get_top_level_struct_keys(str(res_m[1]))) if res_m else set()

@@ -8,7 +8,7 @@ from tools.sql_probe import SqlProbeTool
 class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
     """
     [GLOBAL-ARC-51] Validates static and EXPLAIN (FORMAT JSON) spatial/relational join guardrails
-    across all 39 core/sql/**/*.sql scripts and rejects unbounded CROSS JOINs.
+    across all core/sql/**/*.sql scripts and rejects unbounded CROSS/TRUE/comma JOINs.
     """
 
     def test_GLOBAL_ARC_51_spatial_and_relational_join_guard(self) -> None:
@@ -18,16 +18,16 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             f"[GLOBAL-ARC-51] Static SQL join violations found: {static_violations}"
         )
 
-        bad_cross_sql = self.tmp_path / "bad_unbounded_cross.sql"
-        bad_cross_sql.write_text(
-            "-- synthetic unbounded cross join\n"
-            "SELECT a.origin_res11, b.target_res11\n"
-            "FROM tbl_origins a\n"
-            "CROSS JOIN tbl_targets b;\n",
-            encoding="utf-8",
-        )
-        cross_errs = probe.audit_static_sql_joins([bad_cross_sql])
-        assert len(cross_errs) == 1 and "[GLOBAL-ARC-51]" in cross_errs[0]
+        for fname, sql_txt in (
+            ("bad_unbounded_cross.sql", "SELECT a.origin_res11, b.target_res11 FROM tbl_origins a CROSS JOIN tbl_targets b;\n"),
+            ("bad_join_on_true.sql", "SELECT a.id, b.id FROM tbl_origins a JOIN tbl_targets b ON TRUE;\n"),
+            ("bad_join_on_1eq1.sql", "SELECT a.id, b.id FROM tbl_origins a LEFT JOIN tbl_targets b ON 1 = 1;\n"),
+            ("bad_comma_join.sql", "SELECT a.id, b.id FROM t1 a, t2 b WHERE a.x = b.x;\n"),
+        ):
+            bad_f = self.tmp_path / fname
+            bad_f.write_text(sql_txt, encoding="utf-8")
+            errs = probe.audit_static_sql_joins([bad_f])
+            assert len(errs) == 1 and "[GLOBAL-ARC-51]" in errs[0], f"Expected violation for {fname}, got {errs}"
 
         allowed_values_sql = self.tmp_path / "allowed_values_cross.sql"
         allowed_values_sql.write_text(
@@ -36,13 +36,16 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         )
         assert probe.audit_static_sql_joins([allowed_values_sql]) == []
 
-        unguarded_spatial = self.tmp_path / "01_unify_targets_and_blocks.sql"
-        unguarded_spatial.write_text(
-            "SELECT a.id, b.id FROM tbl_origins a JOIN tbl_targets b ON a.id = b.id;\n",
-            encoding="utf-8",
-        )
-        guard_errs = probe.audit_static_sql_joins([unguarded_spatial])
-        assert len(guard_errs) == 1 and "missing spatial partitioning guard" in guard_errs[0]
+        for fname, sql_txt in (
+            ("01_unify_targets_and_blocks.sql", "SELECT a.id, b.id FROM tbl_origins a JOIN tbl_targets b ON a.id = b.id;\n"),
+            ("99_custom_spatial.sql", "SELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
+        ):
+            ug_f = self.tmp_path / fname
+            ug_f.write_text(sql_txt, encoding="utf-8")
+            guard_errs = probe.audit_static_sql_joins([ug_f])
+            assert len(guard_errs) == 1 and "missing spatial partitioning guard" in guard_errs[0], (
+                f"Expected spatial guard violation for {fname}, got {guard_errs}"
+            )
 
         sum_35, viol_35 = probe.probe_sql_explain("route_valhalla_sparse_res11", sample_blocks=2)
         assert len(sum_35) >= 7 and viol_35 == []

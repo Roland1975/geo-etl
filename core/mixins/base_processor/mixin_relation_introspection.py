@@ -101,11 +101,15 @@ class RelationIntrospectionMixin:
                         f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{pk}' with knn_quota > 0 in routing_tuples_cfg.csv must have enabled=true and STRATUM_0_DISCRETE_POLE."
                     )
             elif target_csv == "pyramid_strata_nms_cfg.csv":
+                ring_k = int(row["ring_k"].strip())
+                rw_parts = [p.strip() for p in row["ring_weights_pipe"].strip().split("|")]
                 if (
                     stratum not in {"STRATUM_1_PROXIMITY_R11", "STRATUM_2_QUARTER_R10", "STRATUM_3_CATCHMENT_R9"}
                     or int(row["h3_res"].strip()) not in (9, 10, 11)
-                    or int(row["ring_k"].strip()) != 3
+                    or ring_k != 3
                     or int(row["nms_k"].strip()) != 3
+                    or len(rw_parts) != ring_k + 1
+                    or any(float(w) <= 0.0 for w in rw_parts)
                     or float(row["tau_abs_floor"].strip()) <= 0
                     or float(row["tau_med_urban"].strip()) < float(row["tau_abs_floor"].strip())
                     or int(row["knn_quota"].strip()) < 1

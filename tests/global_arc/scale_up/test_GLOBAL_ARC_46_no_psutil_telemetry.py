@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 import time
+import yaml
 
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import (
@@ -12,7 +13,11 @@ from core.telemetry_docker import (
     reset_docker_peaks,
 )
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
-from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler
+from core.utils.logging.parquet_telemetry_sink import (
+    _EVENT_SCHEMA,
+    _HEARTBEAT_SCHEMA,
+    ParquetRunEventHandler,
+)
 from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
@@ -172,14 +177,23 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert len(nested_rows) >= 2 and max(float(r[5]) for r in nested_rows) < 0.12
 
             ev_rows = self.db.execute(
-                f"SELECT stage_id, level, message FROM read_parquet('{ev_path.as_posix()}') ORDER BY id ASC"
+                f"SELECT id, stage_id, level, message FROM read_parquet('{ev_path.as_posix()}')"
             ).fetchall()
-            ev_msgs = "\n".join(str(r[2]) for r in ev_rows)
-            assert "🔗 Routing" in ev_msgs
-            assert "📊" in ev_msgs
-            assert "[TELEMETRY START]" in ev_msgs
-            assert "[TELEMETRY SUMMARY]" in ev_msgs
-            assert any(r[1] == "WARNING" and "Synthetic stage telemetry warning" in str(r[2]) for r in ev_rows)
+            hb_ids = [int(r[0]) for r in self.db.execute(f"SELECT id FROM read_parquet('{hb_path.as_posix()}')").fetchall()]
+            ev_ids = [int(r[0]) for r in ev_rows]
+            assert hb_ids and all(a < b for a, b in zip(hb_ids, hb_ids[1:]))
+            assert ev_ids and all(a < b for a, b in zip(ev_ids, ev_ids[1:]))
+            ev_msgs = "\n".join(str(r[3]) for r in ev_rows)
+            assert "🔗 Routing" in ev_msgs and "📊" in ev_msgs and "[TELEMETRY START]" in ev_msgs and "[TELEMETRY SUMMARY]" in ev_msgs
+            assert any(r[2] == "WARNING" and "Synthetic stage telemetry warning" in str(r[3]) for r in ev_rows)
+
+            pa_map = {"int64": "BIGINT", "string": "VARCHAR", "double": "DOUBLE"}
+            meta_tbls = (yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8")) or {})["telemetry_parquet_contracts"]["tables"]
+            ctr_tbls = {c["contract_id"]: [(col["name"], col["type"]) for col in c["columns"]] for c in (yaml.safe_load(Path("config/contracts/contract_telemetry.yaml").read_text(encoding="utf-8")) or {})["contracts"]}
+            for tid, pa_schema in (("telemetry_heartbeats", _HEARTBEAT_SCHEMA), ("telemetry_events", _EVENT_SCHEMA)):
+                meta_cols = [(str(k), str(v)) for k, v in meta_tbls[tid]["columns"].items()]
+                pa_cols = [(f.name, pa_map[str(f.type)]) for f in pa_schema]
+                assert meta_cols == ctr_tbls[tid] == pa_cols, f"[GLOBAL-ARC-46] Telemetry SSOT drift on {tid}"
         finally:
             root_logger = logging.getLogger()
             for h in list(root_logger.handlers):

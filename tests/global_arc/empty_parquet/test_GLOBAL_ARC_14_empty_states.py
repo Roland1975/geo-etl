@@ -152,3 +152,30 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             self.assert_count(tbl, 0)
         for p in _get_arc_14_perimeters():
             assert p in tested_stage_tables, f"[GLOBAL-ARC-14] Stage '{p}' declared in YAML perimeters but not tested."
+
+        # Partially empty rural/border territory: 1 road magnet & origin, 0 transit/highway/POI/NMS poles
+        c12, c11, c9, c8 = 631195506436276223, 626691906808905727, 617684707554164735, 613181107926794239
+        self.given_table("rur_idx", ParquetContractValidator.get_super_magnet_index_contract(), [{"h3_res12": c12, "h3_res11": c11, "h3_res9": c9, "h3_res8": c8}])
+        self.given_table("rur_orig", ParquetContractValidator.get_origins_res11_contract(), [{"origin_res11": c11, "h3_res9": c9, "h3_res8": c8, "x_3812": 150000.0, "y_3812": 165000.0, "lon": 4.35, "lat": 50.81}])
+        self.given_table("rur_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), [{"h3_res12": c12, "origin_res11": c11, "h3_res9": c9, "h3_res8": c8}])
+        self.given_table("rur_feat", ParquetContractValidator.get_super_magnet_features_contract(), [])
+        self.given_table("rur_hw", ParquetContractValidator.get_highway_access_targets_contract(), [])
+        self.given_table("rur_topo", ParquetContractValidator.get_road_topology_res12_contract(), [])
+        BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms("rur_feat", "rur_idx", "rur_orig", "rur_25_sc", "rur_25_pl")
+        PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point("rur_feat", "rur_orig", "rur_omap", "rur_31_0d", elected_poles_expr="rur_25_pl")
+        PrepTargets1dLineProcessor(self.db, config=self.config).process_targets_1d_line("rur_topo", "rur_hw", "rur_orig", "rur_32_1d")
+        RouteValhallaSparseRes11Processor(self.db, config=self.config).process_sparse_valhalla_res11("rur_orig", "rur_31_0d", "rur_32_1d", None, None, "rur_35_sp")
+        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", None, None, "rur_35_sp", None, "rur_37_bp")
+        ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
+        WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
+        self.assert_count("rur_25_pl", 0)
+        self.assert_count("rur_31_0d", 0)
+        self.assert_count("rur_32_1d", 0)
+        self.assert_count("rur_35_sp", 0)
+        self.assert_count("rur_37_bp", 0)
+        self.assert_count("rur_38_tt", 0)
+        assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75
+        self.assert_count("rur_52_bool", 1)
+        self.assert_count("rur_52_cnt", 1)
+        empty_geom_pq = self.given_parquet("rur_empty_geom", ParquetContractValidator.get_road_magnets_res12_contract(), [], filename="empty_road_magnets.parquet")
+        assert ParquetContractValidator.validate_file(self.db, empty_geom_pq, ParquetContractValidator.get_road_magnets_res12_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-38]")

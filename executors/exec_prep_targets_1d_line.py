@@ -52,7 +52,7 @@ class PrepTargets1dLineExecutor(BaseExecutor):
                 ParquetContractValidator.get_targets_1d_line_res11_contract(),
                 rule_tag="[REG-VAL-05]",
                 require_misc=False,
-                order_by="tuple_slug, target_res11",
+                order_by="target_res11, tuple_slug, entity_id",
                 strict_row_group=True,
             )
             logger.info(

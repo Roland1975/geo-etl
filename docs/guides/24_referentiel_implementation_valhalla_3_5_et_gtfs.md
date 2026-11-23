@@ -1,6 +1,6 @@
 # docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md
 
-# Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs & Précision Spatiale H3 (`v1.59`)
+# Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs & Précision Spatiale H3 (`v1.60`)
 
 Ce vade-mecum technique et opérationnel formalise les invariants internes de **Valhalla `3.5.1`**, de son intégration **GTFS multi-opérateurs** (`STIB`, `TEC`, `De Lijn`, `SNCB`), de son contrat d'API HTTP et de sa précision spatiale sur grille **H3 (`Res 8..12`)** (`[REG-GEN-DAT-01]`, `[REG-GTFS-01]`, `[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`, `[REG-VAL-11]`, `[REG-VAL-12]`). Il sert de socle d'ingénierie direct pour l'exploitation courante et pour l'architecture Hybride déployée (`OM-C1` cache incrémental Parquet, `OM-C2` isochrones offline `Res 9`, `OM-C3` bascule Stage `52` `K = ∞` & pré-filtre Stage `35`).
 
@@ -143,7 +143,7 @@ make prune-valhalla-cache
 
 ### 4.2. Table de Correspondance SSOT (`REG_VAL_05` à `REG_VAL_12`)
 
-| Règle SSOT | Fichier Spec (`docs/v1.59/yaml/specs/reg/`) | Périmètre Principal | Test Unitaire Lié (`tests/reg/valhalla/`) |
+| Règle SSOT | Fichier Spec (`docs/v1.60/yaml/specs/reg/`) | Périmètre Principal | Test Unitaire Lié (`tests/reg/valhalla/`) |
 | :--- | :--- | :--- | :--- |
 | **`[REG-VAL-05]`** | `REG_VAL_05.yaml` | Routage sparse `Res 11`, rétro-propagation `Res 12`, `ONEWAY` exclusif `auto`, matrice 75 KPIs | `test_REG_VAL_05_tt_matrix_res12.py` |
 | **`[REG-VAL-06]`** | `REG_VAL_06.yaml` | Préfixes `tuple_slug` sans joker `_`, garde-fou `make check-valhalla`, repli SQL `tt_transit_hub_s` | `test_REG_VAL_06_slug_prefix_and_macro_fallback.py` |

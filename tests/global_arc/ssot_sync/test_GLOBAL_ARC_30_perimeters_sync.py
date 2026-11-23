@@ -7,6 +7,11 @@ from typing import List, Set
 import pytest
 
 from config.settings import load_config
+from core.audit.utils_parquet_contracts import (
+    load_ssot_contracts_yaml,
+    normalize_executor_id,
+    resolve_contract_columns,
+)
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
@@ -92,12 +97,24 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     if req_p - supplied_kw:
                         sql_param_errors.append(f"{stage_id}/{sf.name}: missing render_sql params {sorted(req_p - supplied_kw)}")
 
+        contracts_data = load_ssot_contracts_yaml()
+        code_38: Set[str] = set()
+        dag_set = set(dag_ids)
+        for ctr in contracts_data.get("contracts", []):
+            norm_exec = normalize_executor_id(str(ctr.get("executor", "")))
+            stg = norm_exec[5:] if norm_exec.startswith("exec_") else norm_exec
+            if stg in dag_set:
+                cols = resolve_contract_columns(contracts_data, str(ctr.get("executor", "")), ctr.get("theme"), ctr.get("type"))
+                if any(str(t).upper().startswith("GEOMETRY") for t in cols.values()):
+                    code_38.add(stg)
+
         violations: List[str] = list(sql_param_errors)
         for spec_id, c_stages in (
             ("GLOBAL-ARC-10", code_10),
             ("GLOBAL-ARC-11", code_11),
             ("GLOBAL-ARC-14", code_14),
             ("GLOBAL-ARC-36", code_36),
+            ("GLOBAL-ARC-38", code_38),
             ("GLOBAL-ARC-43", code_43),
             ("GLOBAL-ARC-44", code_44),
             ("GLOBAL-ARC-48", code_48),
@@ -111,7 +128,6 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     f"{spec_id}: missing={sorted(c_stages - y_stages)}, extra={sorted(y_stages - c_stages)}"
                 )
         tag_re = re.compile(r"\[((?:GLOBAL-ARC|REG)-[A-Z0-9_-]+)\]")
-        dag_set = set(dag_ids)
         dag_scoped_specs = {sid: pset for sid, pset in perimeters.items() if pset and pset.issubset(dag_set)}
         for stage_id in dag_ids:
             stage_raw = "\n".join(

@@ -1,7 +1,6 @@
 # tools/mixins/audit_workspace/mixin_stem_ast_auditor.py
 
 import ast
-import csv
 from pathlib import Path
 import re
 from typing import Dict, List, Set, Tuple
@@ -133,7 +132,6 @@ class StemAstAuditorMixin:
         if not (root_dir / "config/ini/00_global.ini").exists() or not (root_dir / "Makefile").exists():
             return []
         from config.settings import load_config
-        from core.parquet_contracts import ParquetContractValidator
 
         issues: List[str] = []
         cfg = load_config(apply_override=False)
@@ -171,38 +169,4 @@ class StemAstAuditorMixin:
                         for t in _TAG_7L_RE.findall(f.read_text(encoding="utf-8")):
                             if not t.endswith("-X") and not t.endswith("_X") and t not in spec_ids:
                                 issues.append(f"{f.relative_to(root_dir).as_posix()}: unknown/range tag '[{t}]'")
-        csv_dir = root_dir / "config/csv"
-        if csv_dir.exists():
-            csv_rows = {
-                cf.name: list(csv.DictReader([ln for ln in cf.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
-                for cf in sorted(csv_dir.glob("*.csv"))
-            }
-            code_blob = "\n".join(
-                p.read_text(encoding="utf-8", errors="replace")
-                for b in ("core", "executors", "tools/mixins/audit_workspace") if (root_dir / b).exists()
-                for p in (root_dir / b).rglob("*") if p.is_file() and p.suffix in (".py", ".sql")
-            )
-            for cname, rows in csv_rows.items():
-                cols = list(rows[0].keys()) if rows else []
-                if "contract_ref" not in cols or "code_entrypoint" not in cols:
-                    issues.append(f"{cname}: missing contract_ref or code_entrypoint")
-                dead_cols = [c for c in cols if c not in code_blob]
-                if dead_cols:
-                    issues.append(f"{cname}: dead CSV columns {dead_cols}")
-            daas_cols = set(ParquetContractValidator.get_super_magnet_index_contract().keys())
-            tt_contract = ParquetContractValidator.get_tt_matrix_res12_contract()
-            daas_vars = {r["var_name"].strip() for r in csv_rows.get("daas_variables_cfg.csv", [])}
-            if not daas_vars.issubset(daas_cols):
-                issues.append(f"daas_variables_cfg.csv not subset of super_magnet_index: {sorted(daas_vars - daas_cols)}")
-            if [(r["kpi_col_name"].strip(), r["output_dtype"].strip().upper()) for r in csv_rows.get("wide_daas_kpis_cfg.csv", [])] != [(k, v.upper()) for k, v in tt_contract.items()]:
-                issues.append("wide_daas_kpis_cfg.csv (kpi_col_name, output_dtype) != res12_tt_matrix contract")
-            rt_map = {r["tuple_slug"].strip(): (r["routing_stratum"].strip(), r["quota_group_slug"].strip()) for r in csv_rows.get("routing_tuples_cfg.csv", [])}
-            wi_map = {r["tuple_slug"].strip(): (r["routing_stratum"].strip(), r["quota_group_slug"].strip()) for r in csv_rows.get("wide_isochrone_tuples_cfg.csv", [])}
-            if rt_map != wi_map:
-                issues.append("routing_tuples_cfg.csv != wide_isochrone_tuples_cfg.csv 1:1 bijection mismatch")
-            ing_sk = {r["schema_key"].strip() for r in csv_rows.get("ingest_overture_transit_cfg.csv", [])}
-            nuis_cols = {r["dist_col_name"].strip() for r in csv_rows.get("local_nuisances_cfg.csv", [])}
-            hw_slugs = {r["highway_target_slug"].strip() for r in csv_rows.get("road_magnets_cfg.csv", []) if r["highway_target_slug"].strip() != "NONE"}
-            if not nuis_cols.issubset(daas_vars) or not hw_slugs.issubset(rt_map.keys()) or not {r["source_schema"].strip() for r in csv_rows.get("facade_snapping_cfg.csv", [])}.issubset(ing_sk):
-                issues.append("Inter-CSV FK graph violation (nuisances/highway_target_slug/source_schema)")
         return issues

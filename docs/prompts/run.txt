@@ -18,4 +18,4 @@ Consigne toutes les sorties de commandes dans {LOG_FILE} :
 - Statut `make check-q` (`4/4 OK`) et inventaire chiffré des GeoParquet et rapports d'audit produits
 - Commande `git add -A && git commit -m "..."` prête à exécuter.
 
-- Capitalisation SSOT obligatoire avant tollgate : toute subtilité technique critique découverte lors de l'implémentation (contraintes d'API, workarounds moteur, effets de bord) doit être persistée dans `docs/v1.59/yaml/specs/` (`<= 45 L`) puis compilée via `make doc`, et non laissée uniquement dans `tmp/audit_report_*.md`.
+- Capitalisation SSOT obligatoire avant tollgate : toute subtilité technique critique découverte lors de l'implémentation (contraintes d'API, workarounds moteur, effets de bord) doit être persistée dans `docs/v{VERSION}/yaml/specs/` (`<= 45 L`) puis compilée via `make doc`, et non laissée uniquement dans `tmp/audit_report_*.md`.

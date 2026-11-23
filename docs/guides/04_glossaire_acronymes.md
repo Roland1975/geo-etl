@@ -1,8 +1,8 @@
 # docs/guides/04_glossaire_acronymes.md
 
-# Glossaire Architectural & Dictionnaire des Acronymes (`GEO-ETL v1.57`)
+# Glossaire Architectural & Dictionnaire des Acronymes (`GEO-ETL v1.60`)
 
-Ce guide constitue le référentiel terminologique officiel du moteur `GEO-ETL v1.57`. Il formalise les concepts d'architecture système, de gouvernance des contrats, d'indexation spatiale multi-résolution H3, de gravité commerciale, d'élection pyramidale NMS et de routage multimodal matriciel.
+Ce guide constitue le référentiel terminologique officiel du moteur `GEO-ETL v1.60`. Il formalise les concepts d'architecture système, de gouvernance des contrats, d'indexation spatiale multi-résolution H3, de gravité commerciale, d'élection pyramidale NMS et de routage multimodal matriciel.
 
 ---
 
@@ -10,9 +10,9 @@ Ce guide constitue le référentiel terminologique officiel du moteur `GEO-ETL v
 
 ### `SSOT` (*Single Source of Truth* — Gouvernance Tripartite `[GLOBAL-ARC-4]`, `[GLOBAL-ARC-30]`)
 Architecture de gouvernance déclarative interdisant toute constante métier, colonne SQL ou catégorie sémantique codée en dur dans le code Python. L'Unique Source de Vérité repose sur l'alignement bidirectionnel strict de trois piliers, vérifié statiquement à chaque exécution de `make check-q` par la suite `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_*.py` :
-1. **`config/contracts/*.yaml` (`28` contrats YAML)** : `10` sous-contrats thématiques d'ingestion (`config/contracts/ingest_overture_transit/01..10_*.yaml`) et `18` contrats d'étapes DAG (`contract_build_entity_store.yaml` à `contract_build_wide_feature_table_res12.yaml`), définissant les noms et types DuckDB/Arrow exacts de chaque table GeoParquet via `ParquetContractValidator` (`core/parquet_contracts.py`).
+1. **`config/contracts/*.yaml` (`31` contrats YAML dont `3` hors-DAG)** : `10` sous-contrats thématiques d'ingestion (`config/contracts/ingest_overture_transit/01..10_*.yaml`), `18` contrats d'étapes DAG (`contract_build_entity_store.yaml` à `contract_build_wide_feature_table_res12.yaml`) et `3` contrats hors-DAG (`contract_telemetry.yaml`, `contract_valhalla_cache.yaml`, `contract_valhalla_isochrones_res9.yaml`), définissant les noms et types DuckDB/Arrow exacts de chaque table GeoParquet via `ParquetContractValidator` (`core/parquet_contracts.py`).
 2. **`config/csv/*_cfg.csv` (`13` tables paramétriques CSV)** : tables relationnelles chargées dynamiquement dans DuckDB via `RelationIntrospectionMixin.load_cfg_csv_to_temp_table()` (`read_csv_auto(..., comment='#', header=true, all_varchar=true)`), pilotant l'ingestion, le filtrage, les divisions, les aimants de voirie, le rattachement de façades, les nuisances, l'indice DaaS, la gravité des enseignes, la pyramide NMS, les tuples de routage et les matrices analytiques.
-3. **`docs/v1.57/yaml/` (`pipeline/*.yaml` & `specs/**/*.yaml`)** : `20` contrats d'étapes pipeline (+ `pre_flight.yaml` et `meta_schema.yaml`) et `65` spécifications micro-fractalisées (`<= 45` lignes) liant chaque règle `[GLOBAL-ARC-X]`, `[REG-X]` et `[TOOL-X]` à ses fichiers d'implémentation (`perimeters`) et à ses tests unitaires (`test_binding`).
+3. **`docs/v1.60/yaml/` (`pipeline/*.yaml` & `specs/**/*.yaml`)** : `20` contrats d'étapes pipeline (+ `pre_flight.yaml` et `meta_schema.yaml`) et `74` spécifications micro-fractalisées (`<= 45` lignes) liant chaque règle `[GLOBAL-ARC-X]`, `[REG-X]` et `[TOOL-X]` à ses fichiers d'implémentation (`perimeters`) et à ses tests unitaires (`test_binding`).
 À l'initialisation de chaque run (`freeze_run_artifacts` dans `core/utils/time_capsule/capsule_artifact_freezer.py`), ces trois piliers sont figés dans la Time Capsule `data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/` (`yaml/`, `csv/`, `html/`, `md/`, `settings.ini`, `dag_routing_audit.txt`).
 
 ### `1NF` (*First Normal Form* — Schéma Relationnel Plat `[GLOBAL-ARC-45]`)
@@ -103,7 +103,7 @@ Algorithme de détection de pics spatiaux exécuté par `BuildPyramidPolesNmsPro
    où $\text{is\_rural\_block}(b_8) \iff \text{n\_orig\_r11}(b_8) \le \text{rural\_max\_origins\_res8}\;(60) \;\land\; \max_{c' \in b_8} \text{r3\_score\_loco}(c') < \tau_{\text{med\_urban}}$.
 
 ### `Variante B` (*Architecture Hybride à Deux Régimes de Routage & Couture Diffuse* `[REG-VAL-08]`)
-Paradigme central du graphe de routage `v1.57` résolvant le compromis entre précision topologique et explosion combinatoire :
+Paradigme central du graphe de routage `v1.60` résolvant le compromis entre précision topologique et explosion combinatoire :
 - **Régime 1 — Routage Individuel K-NN (`STRATUM_0_DISCRETE_POLE`, Niveau 0)** : les **`51` tuples** d'équipements structurants discrets (hôpitaux, écoles des 5 cycles, supermarchés, pharmacies, gares SNCB, arrêts STIB/TEC/De Lijn, mairies, grands parcs, accès autoroutiers `1D`) sont routés individuellement vers leurs ancres `Res 11` (`0D`, `1D`, `2D`) avec un quota `knn_quota + knn_safety_margin` par `quota_group_slug` (`21` groupes discrets).
 - **Régime 2 — Routage Pyramidal vers Pôles NMS (`STRATUM_1_PROXIMITY_R11`, `STRATUM_2_QUARTER_R10`, `STRATUM_3_CATCHMENT_R9`, Niveaux 1..3)** : les **`324` tuples** de commerces, restaurants, services et cabinets médicaux diffus ne sont **jamais** routés individuellement dans Valhalla. Ils sont agrégés en étape `25` pour élire les pôles NMS des **`6` strates pyramidales**, lesquels sont injectés en étape `31` (`entity_role = 'NMS_POLE'`) et routés avec un quota strict `knn_quota = 1` (+ `knn_safety_margin`).
 - **Couture Diffuse en Étape `52` (`02_reachable_counts.sql`)** : lors du calcul des tables larges `wide_feature_bool_res12` et `wide_feature_count_res12`, les `6` pôles NMS portent les colonnes d'isochrones individuelles (`nms_n1_*`, `nms_n2_*`, `nms_n3_*`), tandis que chaque entité physique diffuse de `STRATUM_1..3` est rattachée par Hash Join `Res 7` (`r11_pole_map`) à l'`anchor_res12` de son pôle NMS élu le plus proche pour alimenter les compteurs consolidés des **`9` `macro_feature_group`** (`macro_cat_*`) avec déduplication exacte `DISTINCT_ENTITY_ID`.
