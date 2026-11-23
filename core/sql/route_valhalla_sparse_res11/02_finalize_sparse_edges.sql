@@ -8,7 +8,7 @@ WITH combined AS (
     FROM tmp_shortcircuit_d0_edges_res11
     UNION ALL
     SELECT r.origin_res11::BIGINT AS origin_res11, r.target_res11::BIGINT AS target_res11, r.mode::VARCHAR AS mode,
-        LEAST(32000, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m, FALSE::BOOLEAN AS is_short_circuit_d0
+        LEAST({max_stored_tt_sec}, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m, FALSE::BOOLEAN AS is_short_circuit_d0
     FROM v_sparse_valhalla_raw r WHERE r.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0
 ),
 dedup AS (

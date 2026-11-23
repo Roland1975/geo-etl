@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import duckdb
 
-from core.utils.utils_execution import coalesce_valhalla_r7_tasks
+from core.utils.utils_execution import coalesce_valhalla_r7_tasks, load_valhalla_routing_profiles_csv
 from core.utils.utils_stats import format_ascii_table
 
 
@@ -34,17 +34,22 @@ class MacroRoutesAuditMixin:
         Dict[int, Tuple[int, float, float]],
         Dict[int, List[int]],
     ]:
-        """1. Coalesces sibling block_res8 macro matrix batches by H3 Res 7 parent and deduplicates regional /route probes."""
+        """1. Coalesces sibling block_res8 macro matrix batches by configured parent H3 res and deduplicates /route probes."""
+        matrix_modes = [p["mode"] for p in load_valhalla_routing_profiles_csv(self.config) if p["is_matrix_routable"]]
+        coalesce_res = int(self.config["global.valhalla_coalesce_parent_h3_res"])
+        dedup_min_parents = int(self.config["probe_regional_macro_routes.probe_dedup_min_parents"])
+        hub_min_dist_m = float(self.config["probe_regional_macro_routes.hub_min_dist_m"])
+        hub_prio_cats = [str(x) for x in self.config["probe_regional_macro_routes.hub_priority_macro_cats"]]
         block_mode_items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]] = []
         for blk, s_list, t_map in batches:
-            for m in ("auto", "bicycle", "pedestrian"):
+            for m in matrix_modes:
                 if t_map.get(m):
                     t_list = t_map[m]
                     t_ids = frozenset(pt[0] for pt in t_list)
                     block_mode_items.append((blk, m, [(s[0], s[1], s[2], t_ids) for s in s_list], t_list))
-        tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step)
+        tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step, coalesce_res)
 
-        if len(parent_origins) > 256:
+        if len(parent_origins) > dedup_min_parents:
             probe_origins: List[Tuple[int, float, float]] = []
             fanout_by_rep: Dict[int, List[int]] = {}
             rep_by_blk: Dict[int, int] = {}
@@ -64,13 +69,16 @@ class MacroRoutesAuditMixin:
             fanout_by_rep = {orig[0]: [orig[0]] for orig in parent_origins}
             p_src_sql = "tmp_macro_sampled_parents"
 
+        hub_cats_sql = ", ".join(f"'{cat}'" for cat in hub_prio_cats)
+        hub_primary = hub_prio_cats[0]
+        hub_min_d2 = hub_min_dist_m * hub_min_dist_m
         q_hubs = (
             f"SELECT p.parent_res9, t.target_res11, t.lat, t.lon, "
             f"((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) AS d2 "
             f"FROM {p_src_sql} p JOIN tmp_macro_unique_targets t "
-            f"ON t.macro_cat IN ('nms_n3_urban_core_hub', 'sncb_rail') "
-            f"AND ((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) > 250000.0 "
-            f"QUALIFY row_number() OVER (PARTITION BY p.parent_res9 ORDER BY (t.macro_cat = 'nms_n3_urban_core_hub') DESC, d2 ASC, t.target_res11 ASC) = 1"
+            f"ON t.macro_cat IN ({hub_cats_sql}) "
+            f"AND ((t.x_3812 - p.x_3812)*(t.x_3812 - p.x_3812) + (t.y_3812 - p.y_3812)*(t.y_3812 - p.y_3812)) > {hub_min_d2} "
+            f"QUALIFY row_number() OVER (PARTITION BY p.parent_res9 ORDER BY (t.macro_cat = '{hub_primary}') DESC, d2 ASC, t.target_res11 ASC) = 1"
         )
         hub_by_r9 = {int(r[0]): (int(r[1]), float(r[2]), float(r[3])) for r in self.conn.execute(q_hubs).fetchall()}
         return tasks_spec, probe_origins, hub_by_r9, fanout_by_rep

@@ -1,0 +1,20 @@
+# config/csv/valhalla_routing_profiles_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Unified Valhalla Routing & Isochrone Profiles
+# ==============================================================================
+# 1. is_matrix_routable:
+#    - Strict boolean ('true' | 'false'); must be 'false' for multimodal costing (Valhalla 3.5.1 max_matrix_location_pairs=0) [REG-VAL-10]
+# 2. is_isochrone_enabled:
+#    - Strict boolean ('true' | 'false') activating offline Res 9 /isochrone generation [REG-VAL-12]
+# 3. isochrone_contours_min_pipe:
+#    - Pipe-separated ascending minute contours (1 <= count <= valhalla_isochrone_max_contours)
+# 4. costing_opt_key / costing_opt_value:
+#    - Dotted '<section>.<param>' key and numeric value reconstructing Valhalla costing_options payload
+# 5. date_time_type:
+#    - 0 = no date_time injected; 1 = depart_at using transit_reference_date/time [REG-GEN-DAT-01]
+# ==============================================================================
+mode,valhalla_costing,enabled,is_matrix_routable,is_isochrone_enabled,origin_res,target_res,isochrone_contours_min_pipe,denoise,generalize,costing_opt_key,costing_opt_value,date_time_type,contract_ref,code_entrypoint
+pedestrian,pedestrian,true,true,true,9,9,5|10|15,0.05,5.0,pedestrian.walking_speed,4.8,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+bicycle,bicycle,true,true,true,9,9,5|10|15|20,0.10,20.0,bicycle.cycling_speed,18.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+transit,multimodal,true,false,true,9,9,15|30|45,0.25,50.0,pedestrian.walking_speed,4.8,1,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+auto,auto,true,true,true,8,9,5|10|15,0.25,50.0,auto.top_speed,120.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py

@@ -8,6 +8,7 @@ import pyarrow.parquet as pq
 import shapely.geometry
 
 from core.udfs.udfs_polyfill_flat import _h3_int_to_parent, h3_polyfill_udf
+from core.utils.execution.exec_valhalla_isochrone_mask import load_valhalla_routing_profiles_csv
 
 logger = logging.getLogger(__name__)
 
@@ -36,45 +37,15 @@ class IsoOriginsMixin:
     def resolve_active_isochrone_profiles(
         config: Dict[str, Any], modes_override: Optional[str] = None
     ) -> List[Dict[str, Any]]:
-        raw_profiles = config["global.valhalla_isochrone_profiles"]
-        if not isinstance(raw_profiles, list) or not raw_profiles:
-            tagged_msg = "[REG-VAL-12] [GLOBAL-ARC-25] 'global.valhalla_isochrone_profiles' must be a non-empty list."
+        iso_profiles = [
+            p for p in load_valhalla_routing_profiles_csv(config) if p["is_isochrone_enabled"]
+        ]
+        if not iso_profiles:
+            tagged_msg = "[REG-VAL-12] [GLOBAL-ARC-25] No isochrone-enabled profiles in valhalla_routing_profiles_cfg.csv."
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
-
-        by_mode: Dict[str, Dict[str, Any]] = {}
-        ordered_modes: List[str] = []
-        for entry in raw_profiles:
-            mode = str(entry["mode"]).strip().lower()
-            contours = [int(c) for c in entry["contours"]]
-            if not (1 <= len(contours) <= 4):
-                tagged_msg = (
-                    f"[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-27] Profile '{mode}' has {len(contours)} contours; "
-                    f"Valhalla 3.5.1 service_limits.isochrone.max_contours requires 1 <= len(contours) <= 4."
-                )
-                logger.error(tagged_msg)
-                raise ValueError(tagged_msg)
-            origin_res = int(entry["origin_res"])
-            target_res = int(entry["target_res"])
-            if origin_res not in (8, 9) or target_res != 9:
-                tagged_msg = (
-                    f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported H3 resolutions for '{mode}': "
-                    f"origin_res={origin_res}, target_res={target_res}."
-                )
-                logger.error(tagged_msg)
-                raise ValueError(tagged_msg)
-            by_mode[mode] = {
-                "mode": mode,
-                "costing": str(entry["costing"]).strip(),
-                "origin_res": origin_res,
-                "target_res": target_res,
-                "contours": sorted(set(contours)),
-                "denoise": float(entry["denoise"]),
-                "generalize": float(entry["generalize"]),
-                "costing_options": dict(entry["costing_options"]),
-            }
-            ordered_modes.append(mode)
-
+        by_mode: Dict[str, Dict[str, Any]] = {str(p["mode"]): p for p in iso_profiles}
+        ordered_modes: List[str] = [str(p["mode"]) for p in iso_profiles]
         if modes_override and str(modes_override).strip():
             req_modes = [m.strip().lower() for m in str(modes_override).split(",") if m.strip()]
             unknown = [m for m in req_modes if m not in by_mode]

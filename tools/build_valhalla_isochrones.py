@@ -164,7 +164,8 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
             mode_stats = self.reduce_and_export_isochrones_atomic(
                 active_cfg, tmp_chunks_dir, out_path, selected_modes, merge_existing=bool(modes_override)
             )
-            ratio = self.verify_multimodal_gtfs_coverage(mode_stats)
+            min_tr_ratio = float(active_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
+            ratio = self.verify_multimodal_gtfs_coverage(mode_stats, min_ratio=min_tr_ratio)
             elapsed_s = time.perf_counter() - t0
             summary = self.format_and_persist_manifest(cache_info, toi_name, mode_stats, out_path, elapsed_s)
             logger.info("\n" + summary)

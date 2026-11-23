@@ -10,7 +10,7 @@ _RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_sncb_rail_fallbac
 
 
 class IngestRailFallbackMixin:
-    """[REG-DL-01], [REG-DL-02], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Overture standard_gauge rail replacement mixin for SNCB routes."""
+    """[REG-DL-01], [REG-DL-02], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] CSV-driven Overture standard_gauge rail replacement mixin."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
@@ -34,15 +34,27 @@ class IngestRailFallbackMixin:
         if not seg_file.exists():
             return
 
+        gtfs_sources = self.load_cfg_csv_to_temp_table(
+            "ingest_overture_transit.gtfs_sources_cfg_csv", "tmp_cfg_gtfs_sources_00"
+        )
+        fallback_ops = [
+            row_cfg
+            for row_cfg in gtfs_sources.values()
+            if str(row_cfg["enabled"]).strip().lower() == "true"
+            and str(row_cfg["rail_fallback_mode"]).strip() == "OVERTURE_STANDARD_GAUGE"
+        ]
+        if not fallback_ops:
+            return
+
         seg_str = seg_file.as_posix()
         try:
             seg_cols = set(self.get_relation_columns(f"read_parquet('{seg_str}')"))
-            extra_clauses: List[str] = []
+            base_clauses: List[str] = []
             centroid_geom = "geometry"
             if "global.toi" in self.config:
                 min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
                 toi_env = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
-                extra_clauses.append(
+                base_clauses.append(
                     f"AND ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} "
                     f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}"
                 )
@@ -50,21 +62,31 @@ class IngestRailFallbackMixin:
                     f"CASE WHEN ST_Intersects(geometry, {toi_env}) "
                     f"THEN ST_Intersection(geometry, {toi_env}) ELSE geometry END"
                 )
-            if "subclass" in seg_cols:
-                extra_clauses.append(
-                    "AND LOWER(COALESCE(CAST(subclass AS VARCHAR), '')) "
-                    "NOT IN ('tram', 'light_rail', 'subway', 'monorail', 'funicular', 'siding', 'spur', 'yard', 'crossover')"
-                )
             if "service" in seg_cols:
-                extra_clauses.append("AND service IS NULL")
+                base_clauses.append("AND service IS NULL")
             sql_tpl = _RAIL_FALLBACK_SQL.read_text(encoding="utf-8")
-            self.conn.execute(
-                self.render_sql(
-                    sql_tpl,
-                    seg_str=seg_str,
-                    centroid_geom=centroid_geom,
-                    extra_rail_filters=" ".join(extra_clauses),
+            for row_cfg in fallback_ops:
+                extra_clauses = list(base_clauses)
+                raw_excl = str(row_cfg["rail_fallback_exclude_subclasses_pipe"]).strip()
+                if "subclass" in seg_cols and raw_excl.upper() != "NONE":
+                    excl_vals = [v.strip().lower() for v in raw_excl.split("|") if v.strip()]
+                    if excl_vals:
+                        in_list = ", ".join(f"'{v}'" for v in excl_vals)
+                        extra_clauses.append(
+                            f"AND LOWER(COALESCE(CAST(subclass AS VARCHAR), '')) NOT IN ({in_list})"
+                        )
+                op_name = str(row_cfg["operator_name"]).strip()
+                self.conn.execute(
+                    self.render_sql(
+                        sql_tpl,
+                        seg_str=seg_str,
+                        centroid_geom=centroid_geom,
+                        extra_rail_filters=" ".join(extra_clauses),
+                        operator_name=op_name,
+                        id_prefix=str(row_cfg["id_prefix"]).strip(),
+                        default_route_label=str(row_cfg["default_route_label"]).strip(),
+                        fallback_line_label=f"{op_name} Rail Line",
+                    )
                 )
-            )
         except duckdb.Error as e:
             logger.debug(f"[REG-DL-01] Overture rail segment replacement skipped: {e}")

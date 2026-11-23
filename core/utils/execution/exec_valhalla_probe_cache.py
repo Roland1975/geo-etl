@@ -72,6 +72,7 @@ def upsert_probe_cache_atomic(
     new_rows: List[Tuple[int, int, int, int, float, int]],
     rg_size: int,
     expected_contract: Dict[str, str],
+    max_stored_tt_sec: int,
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD probe cache."""
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,12 +88,13 @@ def upsert_probe_cache_atomic(
             "d_auto_m": pa.array([r[5] for r in new_rows], type=pa.int32()),
         }),
     )
+    max_tt = int(max_stored_tt_sec)
     delta_sql = (
-        "SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
-        "LEAST(32000, GREATEST(-1, tt_transit_hub_s))::SMALLINT AS tt_transit_hub_s, "
-        "LEAST(32000, GREATEST(-1, tt_auto_hub_s))::SMALLINT AS tt_auto_hub_s, "
-        "tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, GREATEST(-1, d_auto_m)::INTEGER AS d_auto_m "
-        "FROM v_probe_cache_delta"
+        f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
+        f"LEAST({max_tt}, GREATEST(-1, tt_transit_hub_s))::SMALLINT AS tt_transit_hub_s, "
+        f"LEAST({max_tt}, GREATEST(-1, tt_auto_hub_s))::SMALLINT AS tt_auto_hub_s, "
+        f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, GREATEST(-1, d_auto_m)::INTEGER AS d_auto_m "
+        f"FROM v_probe_cache_delta"
     )
     if cache_path.is_file():
         merged_sql = (
@@ -170,6 +172,7 @@ def finalize_valhalla_edge_cache_view(
     n_hits: int,
     n_delta: int,
     manifest_key: str,
+    max_stored_tt_sec: int,
 ) -> Dict[str, Any]:
     """[REG-VAL-11] Atomically upserts Valhalla edge cache chunks and binds the raw view for SQL finalization."""
     stats: Dict[str, Any] = {}
@@ -177,7 +180,9 @@ def finalize_valhalla_edge_cache_view(
         if chunks_dir is not None:
             had_prev = cache_path.is_file()
             proc.create_chunks_view(delta_view, chunks_dir)
-            c_rows = upsert_edge_cache_atomic(proc.conn, cache_path, delta_view, origin_col, rg_size, contract)
+            c_rows = upsert_edge_cache_atomic(
+                proc.conn, cache_path, delta_view, origin_col, rg_size, contract, max_stored_tt_sec
+            )
             stats[manifest_key] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
             if had_prev:
                 bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)

@@ -25,7 +25,8 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"|if\s+f?['\"](?:engine\.temp_dir|global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
             r"build_isochrones\.habitable_roads_classes|compute_metrics\.included_schemas|"
             r"global\.cube_theme_dimensions|global\.transit_route_types|"
-            r"(?:[a-z0-9_]+|\{self\.dag_id\})\.(?:levels_cfg_csv|export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
+            r"global\.gtfs_sources_cfg_csv|global\.gtfs_route_types_cfg_csv|global\.valhalla_routing_profiles_cfg_csv|"
+            r"(?:[a-z0-9_]+|\{self\.dag_id\})\.(?:levels_cfg_csv|gtfs_sources_cfg_csv|export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
             r"true_intersection_max_dist_m|h3_res8_halo_ring_k|barrier_floor_m|"
             r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
@@ -40,6 +41,14 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                 for idx, line in enumerate(clean_code.splitlines(), start=1):
                     if forbidden_re.search(line):
                         violations.append(f"{py_file.as_posix()}:{idx}: {line.strip()}")
+
+        op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn)['\"]")
+        for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("core/mixins/ingest_overture_transit")):
+            for py_file in sorted(op_dir.glob("*.py")):
+                clean_code = read_code_without_comments(py_file)
+                for idx, line in enumerate(clean_code.splitlines(), start=1):
+                    if op_re.search(line):
+                        violations.append(f"{py_file.as_posix()}:{idx}: hardcoded GTFS operator literal -> {line.strip()}")
 
         if violations:
             pytest.fail(

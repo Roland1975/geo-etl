@@ -79,13 +79,15 @@ def coalesce_valhalla_r7_tasks(
     block_mode_items: List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]],
     src_step: int,
     tgt_step: int,
+    parent_res: int,
 ) -> List[Tuple[str, List[Any], List[Tuple[int, float, float]]]]:
-    """[REG-VAL-09] & [REG-VAL-11] Coalesces sibling block_res8 matrix items by parent H3 Res 7."""
+    """[REG-VAL-09] & [REG-VAL-11] Coalesces sibling block_res8 matrix items by parent H3 resolution."""
+    p_res = int(parent_res)
     by_r7_mode: Dict[Tuple[int, str], List[Tuple[List[Any], List[Tuple[int, float, float]]]]] = {}
     for blk, mode, s_list, t_list in block_mode_items:
         if not s_list or not t_list:
             continue
-        r7 = _h3_int_to_parent(int(blk), 7) if int(blk) > 0 else int(blk)
+        r7 = _h3_int_to_parent(int(blk), p_res) if int(blk) > 0 else int(blk)
         by_r7_mode.setdefault((r7, mode), []).append((s_list, t_list))
 
     tasks_spec: List[Tuple[str, List[Any], List[Tuple[int, float, float]]]] = []
@@ -117,13 +119,15 @@ def upsert_edge_cache_atomic(
     origin_col: str,
     rg_size: int,
     expected_contract: Dict[str, str],
+    max_stored_tt_sec: int,
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD edge cache."""
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = cache_path.parent / f".{cache_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
+    max_tt = int(max_stored_tt_sec)
     delta_sql = (
         f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
-        f"LEAST(32000, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
+        f"LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
         f"GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}"
     )
     if cache_path.is_file():

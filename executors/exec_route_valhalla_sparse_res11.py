@@ -38,9 +38,13 @@ class RouteValhallaSparseRes11Executor(BaseExecutor):
             "valhalla_api_urls",
             "post_valhalla_reject_warn_pct",
             "extreme_circuity_threshold",
+            "circuity_min_euclid_soft_m",
+            "circuity_min_euclid_auto_m",
             "use_valhalla_cache",
             "use_isochrones_prefilter",
             "isochrone_prefilter_ring_k",
+            "isochrone_prefilter_tc_trigger_sec",
+            "isochrone_prefilter_tc_max_contour_min",
             "valhalla_fetch_margin_cap",
         )
 

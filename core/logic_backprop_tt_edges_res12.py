@@ -9,7 +9,7 @@ import duckdb
 from core.base_processor import BaseProcessor
 from core.mixins.backprop_tt_edges_res12 import BackpropRes12AuditMixin
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import heartbeat_monitor, log_perf
+from core.utils.utils_execution import heartbeat_monitor, load_valhalla_routing_profiles_csv, log_perf
 
 logger = logging.getLogger(__name__)
 _BACKPROP_SQL_DIR = Path("core/sql/backprop_tt_edges_res12")
@@ -82,7 +82,9 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         tram_mps = float(self.config["backprop_tt_edges_res12.transit_tram_rail_speed_mps"])
         bus_mps = float(self.config["backprop_tt_edges_res12.transit_bus_speed_mps"])
         cfg_max_edge = int(self.config["backprop_tt_edges_res12.max_edge_tt_sec"])
-        max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
+        routable_profs = [p for p in load_valhalla_routing_profiles_csv(self.config) if p["is_matrix_routable"]]
+        max_edge_sec = max([cfg_max_edge] + [int(c) * 60 for p in routable_profs for c in p["contours"]])
+        max_stored_tt = int(self.config["global.valhalla_max_stored_tt_sec"])
         enable_tc_sql = "TRUE" if bool(self.config["backprop_tt_edges_res12.enable_transit_synthesis"]) else "FALSE"
 
         s1 = (_BACKPROP_SQL_DIR / "01_prepare_backprop_targets.sql").read_text(encoding="utf-8")
@@ -117,6 +119,7 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
                 transit_tram_rail_speed_mps=tram_mps,
                 transit_bus_speed_mps=bus_mps,
                 max_edge_tt_sec=max_edge_sec,
+                max_stored_tt_sec=max_stored_tt,
                 enable_transit_synthesis_sql=enable_tc_sql,
                 out_edges_table=out_edges_table,
             )

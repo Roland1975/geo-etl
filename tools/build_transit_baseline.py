@@ -48,6 +48,8 @@ _prune_and_patch_gtfs = TransitBaselineTool._prune_and_patch_gtfs
 _extract_gtfs_parquets = TransitBaselineTool._extract_gtfs_parquets
 build_baseline = TransitBaselineTool.build_baseline
 check_valhalla_multimodal_health = TransitBaselineTool.check_valhalla_multimodal_health
+load_gtfs_sources_cfg = TransitBaselineTool.load_gtfs_sources_cfg
+load_gtfs_route_types_cfg = TransitBaselineTool.load_gtfs_route_types_cfg
 
 __all__ = [
     "TransitBaselineTool",
@@ -56,6 +58,8 @@ __all__ = [
     "_extract_gtfs_parquets",
     "build_baseline",
     "check_valhalla_multimodal_health",
+    "load_gtfs_sources_cfg",
+    "load_gtfs_route_types_cfg",
     "prune_valhalla_cache",
 ]
 

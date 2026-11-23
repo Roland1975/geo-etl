@@ -1,5 +1,6 @@
 # core/utils/execution/exec_valhalla_isochrone_mask.py
 
+import csv
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -9,6 +10,61 @@ from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_tabl
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 
 logger = logging.getLogger(__name__)
+_PROFILE_COLS = (
+    "mode", "valhalla_costing", "enabled", "is_matrix_routable", "is_isochrone_enabled",
+    "origin_res", "target_res", "isochrone_contours_min_pipe", "denoise", "generalize",
+    "costing_opt_key", "costing_opt_value", "date_time_type", "contract_ref", "code_entrypoint",
+)
+
+
+def load_valhalla_routing_profiles_csv(config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-25] Strictly loads and validates unified Valhalla profiles CSV."""
+    csv_path = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]))
+    if not csv_path.is_file():
+        raise FileNotFoundError(f"[REG-VAL-12] [GLOBAL-ARC-25] Missing Valhalla profiles CSV: {csv_path}")
+    max_contours = int(config["global.valhalla_isochrone_max_contours"])
+    allowed_o_res = {int(r) for r in config["global.valhalla_isochrone_allowed_origin_res"]}
+    exp_t_res = int(config["global.valhalla_isochrone_target_res"])
+    lines = [ln for ln in csv_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    reader = csv.DictReader(lines)
+    if not reader.fieldnames or any(c not in reader.fieldnames for c in _PROFILE_COLS):
+        raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid columns in {csv_path}: {reader.fieldnames}")
+    profiles: List[Dict[str, Any]] = []
+    for idx, raw_row in enumerate(reader, start=1):
+        for col in _PROFILE_COLS:
+            val = raw_row[col]
+            if val is None or not val.strip() or val.strip().upper() == "NULL":
+                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Empty/NULL '{col}' at row {idx} of {csv_path}")
+        for bcol in ("enabled", "is_matrix_routable", "is_isochrone_enabled"):
+            if raw_row[bcol].strip() not in ("true", "false"):
+                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid {bcol}='{raw_row[bcol]}' at row {idx}")
+        if raw_row["enabled"].strip() != "true":
+            continue
+        mode = raw_row["mode"].strip().lower()
+        costing = raw_row["valhalla_costing"].strip()
+        o_res, t_res = int(raw_row["origin_res"].strip()), int(raw_row["target_res"].strip())
+        if o_res not in allowed_o_res or t_res != exp_t_res:
+            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported H3 resolutions for '{mode}': origin_res={o_res}, target_res={t_res}.")
+        contours = sorted({int(c.strip()) for c in raw_row["isochrone_contours_min_pipe"].split("|") if c.strip()})
+        if not (1 <= len(contours) <= max_contours):
+            raise ValueError(f"[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-27] Profile '{mode}' has {len(contours)} contours (max={max_contours}).")
+        opt_key = raw_row["costing_opt_key"].strip()
+        if "." not in opt_key:
+            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid costing_opt_key='{opt_key}' at row {idx}")
+        sec, param = opt_key.split(".", 1)
+        f_val = float(raw_row["costing_opt_value"].strip())
+        opt_val: Any = int(f_val) if f_val.is_integer() else f_val
+        profiles.append({
+            "mode": mode, "valhalla_costing": costing, "costing": costing,
+            "is_matrix_routable": raw_row["is_matrix_routable"].strip() == "true",
+            "is_isochrone_enabled": raw_row["is_isochrone_enabled"].strip() == "true",
+            "origin_res": o_res, "target_res": t_res, "contours": contours,
+            "denoise": float(raw_row["denoise"].strip()), "generalize": float(raw_row["generalize"].strip()),
+            "costing_options": {sec: {param: opt_val}}, "date_time_type": int(raw_row["date_time_type"].strip()),
+        })
+    if not profiles:
+        raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] No enabled profiles in {csv_path}")
+    return profiles
 
 
 def resolve_isochrones_res9_mask_info(
@@ -19,7 +75,7 @@ def resolve_isochrones_res9_mask_info(
     r9_col: str,
     r8_col: str,
 ) -> Tuple[Optional[Path], Dict[str, int]]:
-    """[REG-VAL-10] & [REG-VAL-12] Resolves offline valhalla_isochrones_res9.parquet and verifies >= 50% origin coverage per mode."""
+    """[REG-VAL-10] & [REG-VAL-12] Resolves offline valhalla_isochrones_res9.parquet and verifies origin coverage per mode."""
     iso_path = Path(resolve_valhalla_cache_paths(config)["isochrones_res9_path"])
     if not iso_path.is_file():
         logger.warning(f"[REG-VAL-10] [REG-VAL-12] Offline isochrones mask missing at {iso_path.as_posix()}; falling back.")
@@ -27,6 +83,7 @@ def resolve_isochrones_res9_mask_info(
     modes_in = ", ".join(f"'{m}'" for m in active_modes)
     if not modes_in:
         return None, {}
+    min_cov_ratio = float(config["global.valhalla_isochrone_min_coverage_ratio"])
     iso_res_rows = conn.execute(
         f"SELECT mode::VARCHAR, MIN(origin_res)::INTEGER FROM read_parquet('{iso_path.as_posix()}') "
         f"WHERE mode IN ({modes_in}) GROUP BY 1"
@@ -47,11 +104,11 @@ def resolve_isochrones_res9_mask_info(
         ).fetchone()
         tot_o = int(cov_row[0]) if (cov_row and cov_row[0]) else 0
         cov_o = int(cov_row[1]) if (cov_row and cov_row[1]) else 0
-        if tot_o > 0 and (cov_o / tot_o) >= 0.5:
+        if tot_o > 0 and (cov_o / tot_o) >= min_cov_ratio:
             mode_res_map[m_name] = o_res
         else:
             logger.warning(
-                f"[REG-VAL-10] [REG-VAL-12] Isochrone mask coverage for mode='{m_name}' is {cov_o}/{tot_o} (< 50%); falling back."
+                f"[REG-VAL-10] [REG-VAL-12] Isochrone mask coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); falling back."
             )
     if not mode_res_map:
         return None, {}
@@ -65,7 +122,7 @@ def apply_sparse_isochrone_prefilter(
     origin_col: str,
     ring_k: int,
 ) -> Tuple[int, int, float]:
-    """[REG-VAL-05], [REG-VAL-07], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse margin candidates (rk > knn_quota) via Res 9 isochrone SEMI JOIN while exempting core K-NN ranks."""
+    """[REG-VAL-05], [REG-VAL-07], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse margin candidates via Res 9 isochrone SEMI JOIN."""
     cnt_row = conn.execute(
         f"SELECT COUNT(*), COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE)) FROM {cand_view_name}"
     ).fetchone()
@@ -79,10 +136,14 @@ def apply_sparse_isochrone_prefilter(
             f"kept={n_before:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned=0 (0.0%)."
         )
         return n_before, 0, 0.0
+    tc_trigger_s = int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_trigger_sec"])
+    tc_max_c = int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_max_contour_min"])
+    profiles = load_valhalla_routing_profiles_csv(config)
+    active_modes = tuple(p["mode"] for p in profiles if p["is_isochrone_enabled"])
     iso_path, mode_res_map = resolve_isochrones_res9_mask_info(
-        conn, config, ("pedestrian", "bicycle", "auto", "transit"), "tmp_sparse_origins", "h3_res9", "block_res8"
+        conn, config, active_modes, "tmp_sparse_origins", "h3_res9", "block_res8"
     )
-    routed_modes = [m for m in ("pedestrian", "bicycle", "auto") if m in mode_res_map]
+    routed_modes = [p["mode"] for p in profiles if p["is_matrix_routable"] and p["mode"] in mode_res_map]
     if iso_path is None or not routed_modes:
         return n_before, 0, 0.0
     unique_t9 = [
@@ -120,7 +181,7 @@ def apply_sparse_isochrone_prefilter(
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cand_r9 AS "
         f"SELECT c.mode::VARCHAR AS mode, ({o_h3_expr})::BIGINT AS origin_h3, o.h3_res9::BIGINT AS origin_res9, "
-        f"tm.target_res9::BIGINT AS target_res9, BOOL_OR(tm.tc_max_s > 900) AS need_tc "
+        f"tm.target_res9::BIGINT AS target_res9, BOOL_OR(tm.tc_max_s > {tc_trigger_s}) AS need_tc "
         f"FROM {cand_view_name} c "
         f"JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
         f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 "
@@ -142,7 +203,7 @@ def apply_sparse_isochrone_prefilter(
             f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
             f"JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
             f"SEMI JOIN read_parquet('{iso_pq}') i "
-            f"ON i.mode = 'transit' AND i.origin_res = {tc_res} AND i.min_contour_min <= 30 "
+            f"ON i.mode = 'transit' AND i.origin_res = {tc_res} AND i.min_contour_min <= {tc_max_c} "
             f"AND i.origin_h3 = c.origin_res9 AND i.target_res9 = r.ring_res9 "
             f"WHERE c.mode = 'pedestrian' AND c.need_tc"
         )

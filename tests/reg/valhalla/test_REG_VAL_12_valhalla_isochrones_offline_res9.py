@@ -14,6 +14,7 @@ import yaml
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
+from core.utils.execution.exec_valhalla_isochrone_mask import load_valhalla_routing_profiles_csv
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
@@ -24,14 +25,14 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
 
     def test_REG_VAL_12_offline_isochrones_res9_pipeline_and_contract(self) -> None:
         prod_cfg = load_config(apply_override=False)
-        profs = prod_cfg["global.valhalla_isochrone_profiles"]
+        profs = load_valhalla_routing_profiles_csv(prod_cfg)
         assert [p["mode"] for p in profs] == ["pedestrian", "bicycle", "transit", "auto"]
         for p in profs:
-            assert 1 <= len(p["contours"]) <= 4
+            assert 1 <= len(p["contours"]) <= int(prod_cfg["global.valhalla_isochrone_max_contours"])
         assert [p["contours"] for p in profs] == [[5, 10, 15], [5, 10, 15, 20], [15, 30, 45], [5, 10, 15]]
         assert {p["mode"]: p["origin_res"] for p in profs} == {"pedestrian": 9, "bicycle": 9, "transit": 9, "auto": 8}
-        assert len(prod_cfg["global.routing_profiles"]) == 9
-        assert all(p["mode"] != "transit" and p["contour"] <= 15 for p in prod_cfg["global.routing_profiles"])
+        matrix_profs = [p for p in profs if p["is_matrix_routable"]]
+        assert [p["mode"] for p in matrix_profs] == ["pedestrian", "bicycle", "auto"]
 
         assert "build-valhalla-isochrones:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
         spec_p = Path(f"docs/{get_latest_doc_version()}/yaml/specs/reg/REG_VAL_12.yaml")
@@ -136,11 +137,17 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
             )
         assert set(res_partial["mode_stats"].keys()) == {"auto", "bicycle", "pedestrian", "transit"}
 
+        min_tr_ratio = float(prod_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         with pytest.raises(RuntimeError, match="REG-VAL-10"):
             tool.verify_multimodal_gtfs_coverage({
                 "pedestrian": {"origins": 10, "avg_targets_per_origin": 40.0},
                 "transit": {"origins": 10, "avg_targets_per_origin": 35.0},
-            })
+            }, min_ratio=min_tr_ratio)
+        with pytest.raises(RuntimeError, match="REG-VAL-10"):
+            tool.verify_multimodal_gtfs_coverage({
+                "pedestrian": {"origins": 10, "avg_targets_per_origin": 40.0},
+                "transit": {"origins": 10, "avg_targets_per_origin": 60.0},
+            }, min_ratio=2.0)
 
         bad_pq = self.tmp_path / "unsorted_iso.parquet"
         bad_tbl = pa.Table.from_pydict({

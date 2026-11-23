@@ -1,6 +1,8 @@
 # tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py
 
+import os
 from pathlib import Path
+import time
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 import h3
@@ -192,15 +194,18 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         stale_dir.mkdir(parents=True, exist_ok=True)
         (stale_dir / "old.parquet").write_bytes(b"stale")
         pruned_keep = prune_valhalla_cache(cfg, prune_all=False)
-        assert fp2 in pruned_keep["kept"] and "0000000000000000" in pruned_keep["removed"]
-        assert not stale_dir.exists() and cache_info["cache_dir"].exists()
+        assert fp2 in pruned_keep["kept"] and "0000000000000000" in pruned_keep["removed"] and not stale_dir.exists()
 
-        pruned_all = prune_valhalla_cache(cfg, prune_all=True)
-        assert fp2 in pruned_all["removed"] and not cache_info["cache_dir"].exists()
+        old_ts = time.time() - 5 * 86400
+        os.utime(cache_info["manifest_path"], (old_ts, old_ts))
+        cfg_ttl = dict(cfg, **{"global.valhalla_cache_ttl_days": 2})
+        pruned_ttl = prune_valhalla_cache(cfg_ttl, prune_all=False)
+        assert fp2 in pruned_ttl["removed"] and not cache_info["cache_dir"].exists()
 
         resp_442 = MagicMock(status_code=400, json=lambda: {"error_code": 442, "error": "No path"})
         with patch("requests.Session.post", return_value=resp_442):
             neg_rows = RouteValhallaSparseRes11Processor._call_valhalla_sparse_batch(
-                ["http://mock"], "auto", [(c_orig, 4.355, 50.812)], [(c_ok1, 4.358, 50.814)], 5, 10, 10, 0, True
+                ["http://mock"], "auto", [(c_orig, 4.355, 50.812)], [(c_ok1, 4.358, 50.814)], 5, 10, 10, 0, True,
+                cfg["global.valhalla_negative_cache_error_codes"],
             )
         assert neg_rows == [(c_orig, c_ok1, "auto", -1, -1)]

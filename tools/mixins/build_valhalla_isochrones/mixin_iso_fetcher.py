@@ -27,8 +27,9 @@ class IsoFetcherMixin:
             "generalize": float(profile["generalize"]),
             "costing_options": dict(profile["costing_options"]),
         }
-        if str(profile["costing"]) == "multimodal":
-            payload["date_time"] = {"type": 1, "value": transit_dt}
+        dt_type = int(profile["date_time_type"])
+        if dt_type > 0:
+            payload["date_time"] = {"type": dt_type, "value": transit_dt}
         return payload
 
     @classmethod

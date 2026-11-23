@@ -33,6 +33,7 @@ from core.utils.execution.exec_valhalla_cache_sql import (
 from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
+    load_valhalla_routing_profiles_csv,
     resolve_isochrones_res9_mask_info,
 )
 from core.utils.execution.exec_valhalla_probe_cache import (
@@ -59,6 +60,7 @@ __all__ = [
     "coalesce_valhalla_r7_tasks",
     "upsert_edge_cache_atomic",
     "bind_cached_edges_view",
+    "load_valhalla_routing_profiles_csv",
     "resolve_isochrones_res9_mask_info",
     "apply_sparse_isochrone_prefilter",
     "build_sparse_delta_items_from_view",

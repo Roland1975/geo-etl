@@ -10,9 +10,14 @@ _CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {
     "brands_affluence_cfg.csv": ["filter_entity_store"],
     "road_magnets_cfg.csv": ["build_daas_index_res12"],
     "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"],
+    "gtfs_sources_cfg.csv": ["ingest_overture_transit"],
+    "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12"],
+}
+_CSV_EXTRA_FILES: Dict[str, List[str]] = {
+    "valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"],
 }
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
-_CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg"}
+_CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row"}
 _FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet")
 _EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh))\b")
 
@@ -43,7 +48,15 @@ class CsvSovereigntyAuditorMixin:
             if "contract_ref" not in cols or "code_entrypoint" not in cols:
                 issues.append(f"{cname}: missing contract_ref or code_entrypoint")
             stages = set(ini_consumers.get(cname, set())) | set(_CSV_TRANSVERSE_CONSUMERS.get(cname, []))
-            scoped_files: Set[Path] = set(base_files) | {root_dir / (r.get("code_entrypoint") or "").strip() for r in rows if (r.get("code_entrypoint") or "").strip() and (root_dir / (r.get("code_entrypoint") or "").strip()).is_file()}
+            scoped_files: Set[Path] = set(base_files)
+            for ep in {(r.get("code_entrypoint") or "").strip() for r in rows if (r.get("code_entrypoint") or "").strip()}:
+                if (root_dir / ep).is_file():
+                    scoped_files.add(root_dir / ep)
+                if ep.startswith("tools/") and (root_dir / "tools/mixins" / Path(ep).stem).is_dir():
+                    scoped_files.update((root_dir / "tools/mixins" / Path(ep).stem).glob("*.py"))
+            for extra_p in _CSV_EXTRA_FILES.get(cname, []):
+                if (root_dir / extra_p).is_file():
+                    scoped_files.add(root_dir / extra_p)
             for sid in stages:
                 for p in (root_dir / f"core/logic_{sid}.py", root_dir / f"executors/exec_{sid}.py"):
                     if p.is_file():
@@ -112,15 +125,26 @@ class CsvSovereigntyAuditorMixin:
                 bad_nuis = {r["nuisance_or_perim_col"].strip() for r in csv_rows["wide_daas_kpis_cfg.csv"]} - nuis_c
                 if bad_tgts or bad_nuis:
                     issues.append(f"FK violation wide_daas_kpis_cfg (targets={sorted(bad_tgts)}, nuis={sorted(bad_nuis)})")
+        if "gtfs_sources_cfg.csv" in csv_rows and "gtfs_route_types_cfg.csv" in csv_rows:
+            rt_stops = {r["stop_label"].strip() for r in csv_rows["gtfs_route_types_cfg.csv"]}
+            rt_routes = {r["route_label"].strip() for r in csv_rows["gtfs_route_types_cfg.csv"]}
+            if not {r["default_stop_label"].strip() for r in csv_rows["gtfs_sources_cfg.csv"]}.issubset(rt_stops) or not {r["default_route_label"].strip() for r in csv_rows["gtfs_sources_cfg.csv"]}.issubset(rt_routes):
+                issues.append("FK violation gtfs_sources_cfg default labels -> gtfs_route_types_cfg")
+        if "valhalla_routing_profiles_cfg.csv" in csv_rows:
+            bad_m = [r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"] if (r["is_matrix_routable"].strip() == "true") != (r["valhalla_costing"].strip() != "multimodal")]
+            if bad_m:
+                issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
         return issues
 
     @staticmethod
     def collect_csv_silent_fallback_issues(root_dir: Path) -> List[str]:
         issues: List[str] = []
-        for base in ("core", "executors"):
+        for base in ("core", "executors", "tools"):
             bp = root_dir / base
             for pf in sorted(bp.rglob("*.py")) if bp.is_dir() else []:
                 rel = pf.relative_to(root_dir).as_posix()
+                if "tools/mixins/audit_workspace" in rel:
+                    continue
                 tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
                 csv_vars: Set[str] = set(_CSV_DICT_VARS)
                 for node in ast.walk(tree):

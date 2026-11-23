@@ -50,6 +50,10 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
         logger.info(f"Starting Executor: Zero-HTTP H3 Res 12 Centrality KPIs Matrix under stage '{self.dag_id}'.")
         self.require_config_keys(
             "wide_daas_kpis_cfg_csv",
+            "offset_walk_speed_mps",
+            "offset_bike_speed_mps",
+            "offset_auto_speed_mps",
+            "max_edge_tt_sec",
             "hansen_gravity_beta",
             "transit_wait_penalty_sec",
             "transit_tram_rail_speed_mps",

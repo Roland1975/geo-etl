@@ -31,11 +31,6 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         "toi_test_toi": [4.34, 50.80, 4.37, 50.82],
         "transit_baseline_dir": "data/baselines/transit",
         "valhalla_cache_dir": "tmp/test_valhalla_cache",
-        "routing_profiles": [
-            {"mode": "pedestrian", "contour": 5, "origin_res": 9, "target_res": 9},
-            {"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9},
-            {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9},
-        ],
     },
     "ingest_overture_transit": {
         "overture_source_dataset": "overture",
@@ -56,13 +51,11 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         ],
     },
     "route_valhalla_sparse_res11": {
-        "valhalla_api_url": "http://localhost:8002",
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
         "use_valhalla_cache": False,
         "use_isochrones_prefilter": False,
     },
     "probe_regional_macro_routes": {
-        "valhalla_api_url": "http://localhost:8002",
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
         "use_valhalla_cache": False,
     },

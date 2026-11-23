@@ -28,7 +28,7 @@ WITH base_res12 AS (
     SELECT
         om.h3_res12::BIGINT AS origin_res12, t.target_res12::BIGINT AS target_res12, e.mode::VARCHAR AS mode,
         CASE e.mode WHEN 'pedestrian' THEN t.walk_max_s WHEN 'bicycle' THEN t.bike_max_s ELSE t.auto_max_s END::INTEGER AS mode_max_s,
-        LEAST(32000, GREATEST(0, e.travel_time_sec + CAST(ROUND(
+        LEAST({max_stored_tt_sec}, GREATEST(0, e.travel_time_sec + CAST(ROUND(
             (COALESCE(om.d_orig_offset_m, 0.0) * CASE WHEN e.mode = 'auto' AND COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN {oneway_detour_factor} ELSE 1.0 END + t.min_tgt_offset_m)
             / CASE e.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END
         ) AS INTEGER)))::SMALLINT AS travel_time_sec,
@@ -44,7 +44,7 @@ transit_synth AS (
     SELECT
         om.h3_res12::BIGINT AS origin_res12, t.target_res12::BIGINT AS target_res12, 'transit'::VARCHAR AS mode,
         t.tc_max_s::INTEGER AS mode_max_s,
-        LEAST(32000, GREATEST(0, LEAST(
+        LEAST({max_stored_tt_sec}, GREATEST(0, LEAST(
             e.travel_time_sec + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER),
             COALESCE(LEAST(
                 sa.min_tram_rail_walk_s + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER)

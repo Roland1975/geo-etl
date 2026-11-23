@@ -25,6 +25,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
             _ = str(self.config[f"{self.dag_id}.schemas_cfg_csv"])
+            _ = str(self.config[f"{self.dag_id}.gtfs_sources_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
             _ = int(self.config["global.parquet_row_group_size"])
         except KeyError as e:

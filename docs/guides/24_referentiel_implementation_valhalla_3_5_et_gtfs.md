@@ -73,9 +73,11 @@ Contrairement à `/route` `multimodal` qui lève explicitement `HTTP 400` lorsqu
 | **Déconnecté / absent** (repli piéton silencieux) | **`214` cellules `H3 Res 9`** | $\approx 22{,}5\text{ km}^2$ | **ANOMALIE** (facteur **`10x`** inférieur au nominal) |
 | **Nominal (`225` tuiles, `512 663` `kTransitConnection`)** | **`2 134` cellules `H3 Res 9`** | $\approx 224{,}7\text{ km}^2$ | **OK** (`STIB` + `SNCB` + `TEC` + `De Lijn` actifs) |
 
-### 2.3. Paramètres de Requêtage Dual-Valhalla (`config/ini/`)
-- **Instances Round-Robin** : `valhalla_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]` ;
-- **Concurrence & découpage** : `valhalla_io_workers = 24`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`, `valhalla_timeout_sec = 30` ;
+### 2.3. Paramètres de Requêtage Dual-Valhalla & Référentiels CSV/INI (`config/csv/`, `config/ini/`)
+- **Référentiels métier CSV 1NF** : `config/csv/gtfs_sources_cfg.csv` (`global.gtfs_sources_cfg_csv`), `config/csv/gtfs_route_types_cfg.csv` (`global.gtfs_route_types_cfg_csv`) et `config/csv/valhalla_routing_profiles_cfg.csv` (`global.valhalla_routing_profiles_cfg_csv`, encodant `is_matrix_routable = false` sur `transit/multimodal` et les contours isochrones) ;
+- **Instances Round-Robin & santé** : `valhalla_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]` (Stages `35`/`36`) et `global.valhalla_health_*` (`make check-valhalla`) ;
+- **Concurrence, cache & TTL** : `valhalla_io_workers = 24`, `valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`, `valhalla_timeout_sec = 30`, `global.valhalla_max_inflight_multiplier = 4`, `global.valhalla_coalesce_parent_h3_res = 7`, `global.valhalla_cache_schema_version = "om_c1_v1"`, `global.valhalla_cache_ttl_days = 0`, `global.valhalla_negative_cache_error_codes = [171, 442]`, `global.valhalla_max_stored_tt_sec = 32000` ;
+- **Garde-fous isochrones offline** : `global.valhalla_isochrone_max_contours = 4`, `global.valhalla_isochrone_allowed_origin_res = [8, 9]`, `global.valhalla_isochrone_target_res = 9`, `global.valhalla_isochrone_min_coverage_ratio = 0.5`, `global.valhalla_isochrone_min_transit_vs_ped_ratio = 1.0` ;
 - **Pas dynamique `eff_src_step`** : lorsque le nombre de cibles dédupliquées d'un super-bloc `(h3_res7, mode)` est inférieur à `60`, le client ajuste dynamiquement `eff_src_step` pour saturer jusqu'à **`2 400` paires** par requête HTTP tout en filtrant les résultats sur `allowed_tgts`.
 
 ---

@@ -4,7 +4,7 @@ from datetime import datetime
 import logging
 import os
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict
 import zipfile
 import duckdb
 
@@ -38,10 +38,17 @@ class GtfsPrunerMixin:
 
     @staticmethod
     def _prune_and_patch_gtfs(
-        op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_date_str: str
+        op_dir: Path,
+        conn: duckdb.DuckDBPyConnection,
+        ref_date_str: str,
+        config: Dict[str, Any],
     ) -> None:
         dt = datetime.strptime(ref_date_str, "%Y-%m-%d")
         gtfs_date, weekday = dt.strftime("%Y%m%d"), dt.strftime("%A").lower()
+        prune_wkt = str(config["global.gtfs_prune_polygon_wkt"])
+        min_stops = int(config["global.gtfs_min_stops_per_trip"])
+        patch_start = str(config["global.gtfs_calendar_patch_start_date"])
+        patch_end = str(config["global.gtfs_calendar_patch_end_date"])
         cal_exists = (op_dir / "calendar.txt").exists()
         dates_exists = (op_dir / "calendar_dates.txt").exists()
         if not cal_exists and not dates_exists:
@@ -67,17 +74,12 @@ class GtfsPrunerMixin:
             )
         conn.execute(f"CREATE OR REPLACE TEMP TABLE active_services AS {u_sql}")
 
-        bel_wkt = (
-            "POLYGON((2.40 51.15, 2.50 50.70, 2.90 50.60, 3.30 50.30, 3.90 49.90, 4.40 49.80, "
-            "4.80 49.70, 5.30 49.40, 5.90 49.40, 6.10 49.90, 6.30 50.10, 6.55 50.35, 6.30 50.85, "
-            "5.95 51.20, 5.10 51.55, 4.80 51.55, 4.40 51.50, 3.30 51.45, 2.40 51.15))"
-        )
         if (op_dir / "stops.txt").exists():
             conn.execute(
                 f"CREATE OR REPLACE TEMP TABLE valid_stops AS "
                 f"SELECT * FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE) "
                 f"WHERE ST_Within(ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)), "
-                f"ST_GeomFromText('{bel_wkt}'))"
+                f"ST_GeomFromText('{prune_wkt}'))"
             )
             conn.execute(f"COPY (SELECT * FROM valid_stops) TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
 
@@ -88,7 +90,7 @@ class GtfsPrunerMixin:
                 f"SELECT st.trip_id FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st "
                 f"JOIN read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id "
                 f"JOIN active_services a ON t.service_id = a.service_id "
-                f"JOIN valid_stops s ON st.stop_id = s.stop_id GROUP BY st.trip_id HAVING COUNT(*) >= 2"
+                f"JOIN valid_stops s ON st.stop_id = s.stop_id GROUP BY st.trip_id HAVING COUNT(*) >= {min_stops}"
             )
             res_v = conn.execute("SELECT COUNT(*) FROM valid_trips").fetchone()
             if res_v and res_v[0] > 0:
@@ -103,7 +105,7 @@ class GtfsPrunerMixin:
             conn.execute(
                 f"COPY (SELECT DISTINCT t.service_id, '1' AS monday, '1' AS tuesday, '1' AS wednesday, "
                 f"'1' AS thursday, '1' AS friday, '1' AS saturday, '1' AS sunday, "
-                f"'20250101' AS start_date, '20301231' AS end_date "
+                f"'{patch_start}' AS start_date, '{patch_end}' AS end_date "
                 f"FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t) "
                 f"TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )

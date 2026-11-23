@@ -7,7 +7,7 @@ import duckdb
 import numpy as np
 import pyarrow as pa
 
-from core.utils.utils_execution import resolve_isochrones_res9_mask_info
+from core.utils.utils_execution import load_valhalla_routing_profiles_csv, resolve_isochrones_res9_mask_info
 
 logger = logging.getLogger(__name__)
 _WIDE12_WIN_SQL = Path("core/sql/build_wide_feature_table_res12/03_window_reachability.sql")
@@ -197,11 +197,14 @@ class WideRes12MatrixMixin:
         iso_col_specs: List[Tuple[str, str, int, str]] = []
         has_edges = bool(tt_edges_expr and self.get_relation_columns(tt_edges_expr))
         use_iso_mask = bool(self.config["build_wide_feature_table_res12.use_isochrones_res9_mask"])
+        profiles = load_valhalla_routing_profiles_csv(self.config)
+        ordered_modes = tuple(str(p["mode"]) for p in profiles)
         iso_path: Optional[Path] = None
         mode_res_map: Dict[str, int] = {}
         if num_slugs > 0 and use_iso_mask:
+            iso_modes = tuple(str(p["mode"]) for p in profiles if p["is_isochrone_enabled"])
             iso_path, mode_res_map = resolve_isochrones_res9_mask_info(
-                self.conn, self.config, ("pedestrian", "bicycle", "transit", "auto"), "tmp_wide12_spine", "h3_res9", "h3_res8"
+                self.conn, self.config, iso_modes, "tmp_wide12_spine", "h3_res9", "h3_res8"
             )
             if iso_path is not None and mode_res_map:
                 logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 Res 9 isochrones mask active for modes={mode_res_map}.")
@@ -211,9 +214,9 @@ class WideRes12MatrixMixin:
                 {str(r[0]) for r in self.conn.execute(f"SELECT DISTINCT mode FROM {tt_edges_expr}").fetchall() if r[0]}
                 if (has_edges and tt_edges_expr is not None) else set()
             )
-            prof_modes: Set[str] = {str(p["mode"]) for p in self.config["global.routing_profiles"]} if has_edges else set()
+            prof_modes: Set[str] = {str(p["mode"]) for p in profiles if p["is_matrix_routable"]} if has_edges else set()
             present_modes = edge_modes | prof_modes | set(mode_res_map.keys())
-            active_modes = [m for m in ("pedestrian", "bicycle", "transit", "auto") if m in present_modes]
+            active_modes = [m for m in ordered_modes if m in present_modes]
 
             iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, np.ndarray]] = {}
             if iso_path is not None and mode_res_map:

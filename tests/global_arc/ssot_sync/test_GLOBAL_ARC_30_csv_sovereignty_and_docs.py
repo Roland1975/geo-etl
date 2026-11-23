@@ -12,6 +12,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
+        assert len(list((root / "config/csv").glob("*.csv"))) == 16
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(root) == []
@@ -83,3 +84,26 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert any("docs/v1.57/" in e for e in doc_errs)
         assert any("tools/run_patches.py" in e for e in doc_errs)
         assert any("make night-audit" in e for e in doc_errs)
+
+        # 6) GTFS/Valhalla CSV FK & tools/ silent fallback detection
+        sim6 = self.tmp_path / "sim_gtfs_val"
+        (sim6 / "config/csv").mkdir(parents=True)
+        (sim6 / "tools/demo").mkdir(parents=True)
+        (sim6 / "config/csv/gtfs_sources_cfg.csv").write_text(
+            "operator_name,default_stop_label,default_route_label,contract_ref,code_entrypoint\n"
+            "X,bad_stop,bad_route,NONE,NONE\n", encoding="utf-8",
+        )
+        (sim6 / "config/csv/gtfs_route_types_cfg.csv").write_text(
+            "gtfs_route_type_code,stop_label,route_label,contract_ref,code_entrypoint\n"
+            "3,stop_bus,route_bus,NONE,NONE\n", encoding="utf-8",
+        )
+        (sim6 / "config/csv/valhalla_routing_profiles_cfg.csv").write_text(
+            "mode,valhalla_costing,is_matrix_routable,contract_ref,code_entrypoint\n"
+            "transit,multimodal,true,NONE,NONE\n", encoding="utf-8",
+        )
+        (sim6 / "tools/demo/bad_tool.py").write_text("def g(raw_row):\n    return raw_row.get('mode', 'auto')\n", encoding="utf-8")
+        gv_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim6)
+        assert any("gtfs_sources_cfg" in e for e in gv_errs)
+        assert any("valhalla_routing_profiles_cfg.csv" in e for e in gv_errs)
+        tool_fb_errs = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim6)
+        assert any("bad_tool.py" in e for e in tool_fb_errs)

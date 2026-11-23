@@ -7,18 +7,21 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
-_SAMPLE_BYTES = 65536
 
 
 def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
-    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic 16-hex graph fingerprint and manifest metadata."""
+    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic graph fingerprint and manifest metadata."""
     tiles_path = Path(str(config["global.valhalla_tiles_tar_path"]).strip().strip('"').strip("'"))
     baseline_dir = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
     ref_date = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
     ref_time = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
+    sample_bytes = int(config["global.valhalla_cache_fingerprint_sample_bytes"])
+    schema_version = str(config["global.valhalla_cache_schema_version"]).strip().strip('"').strip("'")
+    hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
 
     v_json = tiles_path.parent / "valhalla.json"
     v_json_sha = hashlib.sha256(v_json.read_bytes()).hexdigest() if v_json.is_file() else "missing"
@@ -26,11 +29,11 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
         st = tiles_path.stat()
         h_tiles = hashlib.sha256()
         with tiles_path.open("rb") as f:
-            head = f.read(_SAMPLE_BYTES)
+            head = f.read(sample_bytes)
             h_tiles.update(head)
-            if st.st_size > _SAMPLE_BYTES:
-                f.seek(max(0, st.st_size - _SAMPLE_BYTES))
-                h_tiles.update(f.read(_SAMPLE_BYTES))
+            if st.st_size > sample_bytes:
+                f.seek(max(0, st.st_size - sample_bytes))
+                h_tiles.update(f.read(sample_bytes))
             else:
                 h_tiles.update(head)
         tiles_meta: Dict[str, Any] = {
@@ -56,14 +59,14 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
             baseline_meta.append({"name": fname, "status": "missing"})
 
     manifest: Dict[str, Any] = {
-        "schema_version": "om_c1_v1",
+        "schema_version": schema_version,
         "valhalla_tiles": tiles_meta,
         "transit_baseline": baseline_meta,
         "transit_reference_date": ref_date,
         "transit_reference_time": ref_time,
     }
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    fp = hashlib.sha256(payload).hexdigest()[:16]
+    fp = hashlib.sha256(payload).hexdigest()[:hex_len]
     return fp, manifest
 
 
@@ -119,17 +122,29 @@ def write_valhalla_cache_manifest(
 
 
 def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dict[str, Any]:
-    """[REG-VAL-11] Removes obsolete fingerprinted cache dirs and orphan temp files."""
+    """[REG-VAL-11] Removes obsolete or TTL-expired fingerprinted cache dirs and orphan temp files."""
     info = resolve_valhalla_cache_paths(config)
     active_fp = str(info["fingerprint"])
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+    ttl_days = int(config["global.valhalla_cache_ttl_days"])
+    ttl_sec = ttl_days * 86400.0
+    now_ts = time.time()
     kept: List[str] = []
     removed: List[str] = []
     freed_bytes = 0
     if root_dir.exists():
         for entry in sorted(root_dir.iterdir()):
             if entry.is_dir():
-                if prune_all or entry.name != active_fp:
+                is_expired = False
+                if ttl_days > 0:
+                    manifest_p = entry / "cache_manifest.json"
+                    ref_mtime = (
+                        manifest_p.stat().st_mtime
+                        if manifest_p.is_file()
+                        else max((p.stat().st_mtime for p in entry.rglob("*") if p.is_file()), default=entry.stat().st_mtime)
+                    )
+                    is_expired = (now_ts - ref_mtime) > ttl_sec
+                if prune_all or is_expired or entry.name != active_fp:
                     freed_bytes += sum(p.stat().st_size for p in entry.rglob("*") if p.is_file())
                     shutil.rmtree(entry)
                     removed.append(entry.name)

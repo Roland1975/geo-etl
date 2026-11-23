@@ -133,6 +133,22 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if short_k not in code_blob:
                     topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
+        pf_keys = yaml_keys_by_stage.get("pre_flight", set())
+        cube_ini_lines = Path("config/ini/01_global_routing_cube.ini").read_text(encoding="utf-8").splitlines()
+        cube_keys = [
+            f"global.{ln.split('=', 1)[0].strip()}"
+            for ln in cube_ini_lines
+            if "=" in ln and not ln.lstrip().startswith((";", "#", "["))
+        ]
+        for gk in cube_keys:
+            short_g = gk.split(".", 1)[1]
+            if short_g.startswith("toi_") or isinstance(cfg[gk], bool):
+                continue
+            if gk not in pf_keys:
+                missing_ini_keys.append(f"01_global_routing_cube.ini -> '{gk}' missing from pre_flight.yaml")
+            if short_g not in code_blob:
+                topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
+
         sql_kw = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION"}
         for p in sorted(Path("core/sql").rglob("*.sql")):
             clean_sql = "\n".join(re.sub(r"--.*$", "", ln) for ln in p.read_text(encoding="utf-8", errors="replace").splitlines())

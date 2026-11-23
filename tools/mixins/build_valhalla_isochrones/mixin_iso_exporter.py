@@ -96,7 +96,10 @@ class IsoExporterMixin:
             conn.close()
 
     @staticmethod
-    def verify_multimodal_gtfs_coverage(mode_stats: Dict[str, Dict[str, Any]]) -> Optional[float]:
+    def verify_multimodal_gtfs_coverage(
+        mode_stats: Dict[str, Dict[str, Any]],
+        min_ratio: float,
+    ) -> Optional[float]:
         if "transit" not in mode_stats or "pedestrian" not in mode_stats:
             return None
         tr = mode_stats["transit"]
@@ -105,10 +108,10 @@ class IsoExporterMixin:
             return None
         tr_avg = float(tr["avg_targets_per_origin"])
         ped_avg = float(ped["avg_targets_per_origin"])
-        if ped_avg <= 0.0 or tr_avg <= ped_avg:
+        if ped_avg <= 0.0 or (tr_avg / ped_avg) <= float(min_ratio):
             tagged_msg = (
                 f"[REG-VAL-10] [REG-VAL-12] Multimodal GTFS coverage degradation detected: "
-                f"transit avg targets/origin ({tr_avg:.2f}) <= pedestrian ({ped_avg:.2f})."
+                f"transit avg targets/origin ({tr_avg:.2f}) / pedestrian ({ped_avg:.2f}) <= {float(min_ratio):.2f}."
             )
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)

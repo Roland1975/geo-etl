@@ -9,106 +9,220 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 
-================================================================================
-📋 ORDRE DE MISSION — OM 92 (`fix_stage12_brands_lexical_rescue_false_positives`)
-Purge Déclarative des 3 Faux Positifs de Sauvetage Lexical dans `config/csv/brands_affluence_cfg.csv` (Stage 12)
-================================================================================
+# ORDRE DE MISSION 93 — `extract_gtfs_valhalla_cache_to_ini_csv` (`v1.60`)
+## Extraction Intégrale des Paramètres Techniques & Règles Métier GTFS, Valhalla, Isochrones & Cache vers INI/CSV (Prérequis Chantier `INFRA`)
 
-### 1. Contexte & Diagnostic Forensique (`[META-TELEMETRY-FIRST]`)
-L'inspection de la Time Capsule de référence `ISO_20261123T003157_2026-10-21.0_brussels_brussels` (`make capsule-inspect run=ISO_20261123T003157_2026-10-21.0_brussels_brussels`) et des tables d'audit pré-agrégées `12_filter_entity_store/reports/audit_filter_low_conf_and_brands_rescue.parquet` et `21_build_daas_index_res12/reports/audit_poi_brands_inventory.parquet` confirme les 3 faux positifs de sauvetage lexical (`AUDIT_NULL_CATEGORY_NAMED_RESCUE` / `PROBE_LEXICAL_RESCUE_BALANCE` : `null_cat_matched=186 | null_cat_survived=183 | null_cat_rejected=1,460`) :
-
-1. **`domino` (ligne 129 de `config/csv/brands_affluence_cfg.csv`)** :
-   - État actuel : `domino,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py`.
-   - Défaut observé : `Domino Dagcentrum` (centre de jour néerlandophone à `basic_category IS NULL`) matche `domino` en frontière de mots UTF-8 et survit en Stage 12 comme `fast_food_restaurant` (`AUDIT_NULL_CATEGORY_NAMED_RESCUE`: `fast_food_restaurant` = `2` matched / `2` survived : `Domino Dagcentrum | Pizza Hut Bruxelles Bourse`).
-   - Constat Stage 21 (`02_inventory_poi_brands_and_chains.txt`) : les `15` vraies enseignes bruxelloises portent le libellé `Domino's Pizza` avec `primary_cat = 'restaurant'` (et non `fast_food_restaurant`). Un simple passage de `domino` à `requires_brand_or_exact = true` risquerait de perdre les `Domino's Pizza` sans tag `misc.brand` explicite lorsque `primary_cat = 'restaurant'`.
-   - **Remédiation purement déclarative** : remplacer la clé `brand_pattern` de `domino` en **`domino's`** (avec `requires_brand_or_exact = false`). En DuckDB (`read_csv_auto`, `contains` + `regexp_matches` UTF-8), `domino's` matche `Domino's` et `Domino's Pizza` (même sans `misc.brand` et quel que soit `primary_cat`), tout en rejetant à 100 % `Domino Dagcentrum` et les homonymes (`Café Domino`, `Le Domino`).
-
-2. **`gamma` (ligne 122 de `config/csv/brands_affluence_cfg.csv`)** :
-   - État actuel : `gamma,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py`.
-   - Défaut observé : `Gamma GT` (`basic_category IS NULL`) matche `gamma` en Stage 12 (`AUDIT_NULL_CATEGORY_NAMED_RESCUE`: `hardware_home_and_garden_store / hardware_store` = `1` matched / `0` survived / `1` rejected sur confiance `< 0.70` ; tout POI homonyme `Gamma *` à confiance `>= 0.70` serait sauvé à tort en `hardware_store`).
-   - Constat Stage 21 (`02_inventory_poi_brands_and_chains.txt`) : les vrais magasins bruxellois sont `GAMMA Be` (`7` POIs, `hardware_home_and_garden_store`) et `Gamma` (`3` POIs, `hardware_home_and_garden_store`, match exact).
-   - **Remédiation purement déclarative** : basculer **`requires_brand_or_exact = true`** sur `gamma`. En Stage 12, `Gamma GT` (`has_explicit_brand = false`, `clean_label != 'gamma'`) n'est plus matché (`0` matched), tandis que `GAMMA` (match exact) et `GAMMA Be` (avec `misc.brand` explicite) restent sauvés ; en Stages 21 & 25, `p.primary_cat = b.fb_bc` (`hardware_home_and_garden_store`) préserve 100 % des magasins `GAMMA` / `GAMMA Be`. Le nombre de motifs `requires_brand_or_exact = true` passe ainsi de **`9` à `10`**.
-
-3. **`ladbrokes` (ligne 140 de `config/csv/brands_affluence_cfg.csv`)** :
-   - État actuel : `ladbrokes,discount,20.0,0.20,bar,bar,false,true,super_magnet_index,core/logic_build_daas_index_res12.py`.
-   - Défaut observé : `56` agences de paris sportifs `Ladbrokes.be` (`basic_category IS NULL`, mais dotées d'un tag `misc.brand` explicite) sont sauvées à tort comme `bar` (`AUDIT_NULL_CATEGORY_NAMED_RESCUE`: `bar / bar` = `56` matched / `56` survived : `Ladbrokes.be`), ce qui pollue `poi_bar__bar`, `macro_cat_restaurant_all` (Stage 52), `dist_nightlife_m` (Stage 20) et `day_vs_night_ratio` (Stage 21). NB : basculer uniquement `requires_brand_or_exact = true` ne bloquerait PAS ces `56` POIs car `has_explicit_brand = true`.
-   - **Mécanisme SQL déjà natif en Stage 12 (`core/logic_filter_entity_store.py:112` & `core/mixins/filter_entity_store/mixin_filter_2d_audit.py:130`)** :
-     `WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')`.
-   - **Remédiation purement déclarative** : définir **`fallback_basic_category = NONE`** et **`fallback_category = NONE`** sur `ladbrokes` (tout en conservant `affluence_tier = discount`, `affluence_score = 20.0`, `gravity_weight = 0.20`, `requires_brand_or_exact = false`, `enabled = true`). Effet :
-     - En Stage 12 : `ladbrokes` est exclu de `active_b` (sauvetage de catégorie nulle) -> les `56` `Ladbrokes.be` sans catégorie ne sont plus fabriqués en `bar` et sont élagués proprement par `allowed_dim1_pipe` ;
-     - En Stages 21 & 25 : toute agence `Ladbrokes` déjà légitimement catégorisée dans Overture continue de recevoir `discount` (`affluence_score = 20.0`, `gravity_weight = 0.20`, `is_chain = TRUE`).
+### 0. Contexte, Frontière Gelée & Runs de Référence (`[TOOL-DEVEX-04]`)
+- **Objectif** : assainir et externaliser **100 %** des paramètres techniques (`.ini`) et règles métier (`.csv`) liés à GTFS, Transit Baseline, Valhalla `3.5.1`, aux isochrones offline `H3 Res 9` et au cache incrémental `[REG-VAL-11]` avant la refonte Multi-DAG `INFRA` (`OM 94`).
+- **Frontière stricte (PÉRIMÈTRE GELÉ)** :
+  - **NE DÉPLACER AUCUN RÉPERTOIRE `data/`** : conserver inchangés `data/in/gtfs/20261002`, `data/in/transit_baseline`, `data/in/valhalla_cache`, `data/valhalla_tiles`, `data/in/osm/2026-09-09/belgium.osm.pbf`.
+  - **NE PAS MODIFIER** la topologie des DAGs (`00_global.ini`), `docker-compose.yml`, ni les 4 cibles canoniques/workarounds binaires de `makefiles/02_datalake_valhalla.mk` (`build-valhalla: build-support build-transit build-tiles build-extract-transit`, `/tmp/vbt`, `-4789`, `0x4004` verrouillés par `[REG-VAL-10]`).
+  - **Préservation bit-à-bit de l'empreinte de cache** : `global.valhalla_cache_schema_version = "om_c1_v1"`, `global.valhalla_cache_fingerprint_sample_bytes = 65536`, `global.valhalla_cache_fingerprint_hex_len = 16` et `global.valhalla_cache_ttl_days = 0` garantissent l'invariance exacte du fingerprint disque `90bd965b5ab4a51a` (0 invalidation de cache, rejeu chaud `Delta_Rows = +0`).
+- **Runs de Référence & Triplets (`target_runs`)** :
+  - `<ref_run_id>` = `ISO_20261123T073334_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261123T073334_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)` | 20/20 étapes validées (`total_rows`: Stage 00=`1,818,768`, Stage 35=`9,811,623`, Stage 36=`210,432`, Stage 37=`35,691,173`, Stage 38=`266,702`, Stage 52=`533,404`).
+  - **Commande de rejeu iso-périmètre obligatoire** (code pipeline impacté sur Stages `00`, `35`, `36`, `37`, `38`, `52`) :
+    ```bash
+    make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
+    ```
+  - **Commande de comparaison anti-régression obligatoire** (`Delta_Rows = +0` sur 20/20 étapes) :
+    ```bash
+    make capsule-inspect run=<new_run_id> compare=ISO_20261123T073334_2026-10-21.0_brussels_brussels
+    ```
+- **Livrable obligatoire (`SYSTEMATIC_MD_REPORT_ON_AGY_RUN`)** : `tmp/audit_report_extract_gtfs_valhalla_cache_to_ini_csv.md`.
 
 ---
 
-### 2. Runs de Référence & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
-- **Run de référence unique (`<ref_run_id>`) et triplet `(release, dataset, toi)`** :
-  - `ISO_20261123T003157_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261123T003157_2026-10-21.0_brussels_brussels`) -> triplet **`release=2026-10-21.0 dataset=brussels toi=brussels`**
-- **Commande de rejeu iso-périmètre obligatoire** (`config/csv/brands_affluence_cfg.csv` impacte les résultats pipeline Stage 12 -> 52) :
-  ```bash
-  make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-  ```
-- **Commande de comparaison anti-régression obligatoire** :
-  ```bash
-  make capsule-inspect run=<new_run_id> compare=ISO_20261123T003157_2026-10-21.0_brussels_brussels
-  ```
-  - **Critère `Delta_Rows = +0` & bilan attendu des écarts fonctionnels intentionnels** :
-    - **`Delta_Rows = +0` strict** sur toutes les étapes non impactées par la purge des POIs faux positifs : `00_ingest_overture_transit`, `10_build_entity_store`, `11_build_entity_clipped_store`, `15_build_division_store`, `18_build_road_magnets_res12`, `20_compute_local_nuisances_res12` (`266,702`), `21_build_daas_index_res12` (`266,702`), `30_prep_origins_res11`, `32_prep_targets_1d_line`, `33_prep_targets_2d_single_street`, `34_prep_targets_2d_multi_street`, `36_probe_regional_macro_routes`, `38_compute_tt_matrix_res12` (`266,702`), `52_build_wide_feature_table_res12` (`533,404`).
-    - **Écart intentionnel attendu et à prouver dans le rapport** :
-      - `12_filter_entity_store` : `Delta_Rows = -57` (`56` `Ladbrokes.be` + `1` `Domino Dagcentrum` purgés de `places_place.parquet` ; `Gamma GT` avait déjà `survived = 0`). Vérifier dans `12_filter_entity_store/reports/audit_filter_low_conf_and_brands_rescue.parquet` (`SELECT *` autorisé `[META-PARQUET-METADATA-ONLY]`) : `null_cat_matched` passe de `186` à `128` (`-58`), `null_cat_survived` de `183` à `126` (`-57`), `bar = 0`, `hardware_home_and_garden_store = 0`, `fast_food_restaurant = 1` (`Pizza Hut Bruxelles Bourse` seul, sans `Domino Dagcentrum`).
-      - `19_snap_facade_entities_res12` : `Delta_Rows ≈ -57` sur `super_magnet_features.parquet` (`+0` sur `magnet_bosa_stats_res12` et `building_3d_bosa_res12`).
-      - `21_build_daas_index_res12/reports/02_inventory_poi_brands_and_chains.txt` : disparition de `Ladbrokes.be | bar (56)` et préservation intégrale de `Domino's Pizza | restaurant (15)`, `GAMMA Be | hardware_home_and_garden_store (7)` et `Gamma | hardware_home_and_garden_store (3)`.
-      - `25_build_pyramid_poles_nms`, `31_prep_targets_0d_point`, `35_route_valhalla_sparse_res11`, `37_backprop_tt_edges_res12` : `Delta_Rows = +0` attendu (`poi_bar__bar` et `poi_fast_food_restaurant__fast_food_restaurant` sont en `STRATUM_2_QUARTER_R10`, non routés individuellement en 0D ; consigner tout éventuel micro-décalage `±0..2` de pôle NMS si une cellule de bordure franchit `tau`).
+### 1. Chantier 1 — Souveraineté Métier CSV : Création de 3 Référentiels 1NF (`config/csv/`)
+Règle absolue : **règles métier, opérateurs, correspondances `route_type` et profils modaux dans les `.csv` ; chemins, seuils numériques scalaires, URLs et politiques d'exécution dans les `.ini`**. Chaque CSV respecte l'en-tête 1 ligne (`# config/csv/<name>.csv` `[GLOBAL-ARC-31]`), le bloc `# [BUSINESS RULES & ENUMS DICTIONARY]` en anglais, `0` cellule vide/NULL, `0` colonne morte (`CsvSovereigntyAuditorMixin`), `contract_ref` & `code_entrypoint` valides, et `CAST` / accès direct strict sans `.get()` ni repli silencieux (`[GLOBAL-ARC-25]`).
+
+1. **`config/csv/gtfs_sources_cfg.csv` `[CREATE]`** — Remplace `global.gtfs_folders` et élimine tous les `'SNCB'`/`'STIB'`/`'TEC'`/`'De Lijn'` codés en dur dans `mixin_gtfs_queries.py`, `mixin_gtfs_exporter.py`, `mixin_ingest_rail_fallback.py` et `01_sncb_rail_fallback.sql` :
+   - **Colonnes (10)** : `operator_name,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint`
+   - **Lignes (4)** :
+     - `STIB,stib,STIB_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py`
+     - `TEC,tec,TEC_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py`
+     - `De Lijn,delijn,De Lijn_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py`
+     - `SNCB,sncb,SNCB_,true,stop_rail,route_rail,OVERTURE_STANDARD_GAUGE,tram|light_rail|subway|monorail|funicular|siding|spur|yard|crossover,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
+   - **Pointeurs INI** : `global.gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv` (`01_global_routing_cube.ini`) ET `ingest_overture_transit.gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv` (`ingest_overture_transit.ini`) afin que `Stage 00` la charge via `self.load_cfg_csv_to_temp_table(...)` et que `consolidate_run_csv_configs` la fige dans `run_dir/csv/gtfs_sources_cfg.csv`.
+
+2. **`config/csv/gtfs_route_types_cfg.csv` `[CREATE]`** — Remplace le dictionnaire INI `global.transit_route_types` et couvre les codes GTFS standards + ferroviaires européens étendus (aligné avec `08_transit_route.yaml`) :
+   - **Colonnes (8)** : `gtfs_route_type_code,mode,category,stop_label,route_label,enabled,contract_ref,code_entrypoint`
+   - **Lignes (12)** :
+     - `0,tram,heavy_surface,stop_tram,route_tram,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
+     - `1,metro,heavy_grade_separated,stop_metro,route_metro,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
+     - `2,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
+     - `3,bus,surface_bus,stop_bus,route_bus,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
+     - `100..103,105..107,109` (8 lignes) : `rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
+   - **Pointeur INI** : `global.gtfs_route_types_cfg_csv = config/csv/gtfs_route_types_cfg.csv`.
+   - **Validation stricte à la lecture** : `load_gtfs_route_types_cfg(config)` valide activement `mode in {"tram","metro","rail","bus"}` et `category in {"heavy_surface","heavy_grade_separated","heavy_national_rail","surface_bus"}` (garantissant `0` colonne morte et Fail-Fast `[REG-GTFS-01] [GLOBAL-ARC-25]`).
+
+3. **`config/csv/valhalla_routing_profiles_cfg.csv` `[CREATE]`** — Unifie et remplace à la fois `global.routing_profiles` (legacy 9 lignes) et `global.valhalla_isochrone_profiles` (4 lignes) en une table métier unique SSOT :
+   - **Colonnes (15)** : `mode,valhalla_costing,enabled,is_matrix_routable,is_isochrone_enabled,origin_res,target_res,isochrone_contours_min_pipe,denoise,generalize,costing_opt_key,costing_opt_value,date_time_type,contract_ref,code_entrypoint`
+   - **Lignes (4)** :
+     - `pedestrian,pedestrian,true,true,true,9,9,5|10|15,0.05,5.0,pedestrian.walking_speed,4.8,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
+     - `bicycle,bicycle,true,true,true,9,9,5|10|15|20,0.10,20.0,bicycle.cycling_speed,18.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
+     - `transit,multimodal,true,false,true,9,9,15|30|45,0.25,50.0,pedestrian.walking_speed,4.8,1,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
+     - `auto,auto,true,true,true,8,9,5|10|15,0.25,50.0,auto.top_speed,120.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
+   - **Pointeur INI** : `global.valhalla_routing_profiles_cfg_csv = config/csv/valhalla_routing_profiles_cfg.csv`.
+   - **Note payload Valhalla** : `costing_opt_key` (`"<section>.<param>"`) reconstitue exactement `{"pedestrian": {"walking_speed": 4.8}}`, `{"bicycle": {"cycling_speed": 18.0}}`, `{"auto": {"top_speed": 120}}` (cast `int` si entier ou `float`), et `date_time_type == 1` injecte `"date_time": {"type": 1, "value": transit_dt}` (`0` = aucun `date_time`). `is_matrix_routable = false` sur `transit` encode formellement l'invariant Valhalla `3.5.1` `service_limits.multimodal.max_matrix_location_pairs = 0` (`[REG-VAL-10]`).
 
 ---
 
-### 3. Plan d'Édition In-Place Exhaustif & Budgets Fractals (`[META-BUDGET-PREFLIGHT]`)
+### 2. Chantier 2 — Souveraineté Technique INI (`config/ini/`, `<= 118L` soit `< 85%` de `140L`, `0` commentaire inline `[GLOBAL-ARC-25]`)
 
-**Invariant absolu — Souveraineté 100 % CSV (`SSOT_YAML_AND_CSV_COMPLIANCE` & `[GLOBAL-ARC-25]`)** :
-- **ZÉRO modification dans `core/`, `executors/` ou `core/sql/`** : aucune liste d'exclusion ni condition spécifique à `domino`, `gamma` ou `ladbrokes` ne doit être codée en dur en Python ou SQL.
+1. **`config/ini/01_global_routing_cube.ini` `[MODIFY]`** (`102L -> ~110/140L`, strictement `< 119L` NEAR) :
+   - **SUPPRIMER** les 4 structures métier migrées en CSV : `gtfs_folders`, `transit_route_types`, `routing_profiles`, `valhalla_isochrone_profiles` (`-27L`).
+   - **AJOUTER** (regroupés sous commentaires `; [TAG]` dédiés sur ligne précédente) :
+     - Pointeurs CSV : `gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv`, `gtfs_route_types_cfg_csv = config/csv/gtfs_route_types_cfg.csv`, `valhalla_routing_profiles_cfg_csv = config/csv/valhalla_routing_profiles_cfg.csv`.
+     - Élagage & patch calendrier GTFS (`[REG-GEN-DAT-01]`) :
+       - `gtfs_prune_polygon_wkt = "POLYGON((2.40 51.15, 2.50 50.70, 2.90 50.60, 3.30 50.30, 3.90 49.90, 4.40 49.80, 4.80 49.70, 5.30 49.40, 5.90 49.40, 6.10 49.90, 6.30 50.10, 6.55 50.35, 6.30 50.85, 5.95 51.20, 5.10 51.55, 4.80 51.55, 4.40 51.50, 3.30 51.45, 2.40 51.15))"`
+       - `gtfs_min_stops_per_trip = 2`
+       - `gtfs_calendar_patch_start_date = "20250101"`
+       - `gtfs_calendar_patch_end_date = "20301231"`
+     - Sonde santé multimodale Valhalla (`[REG-VAL-06]`, découplée de Stage 36) :
+       - `valhalla_health_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]`
+       - `valhalla_health_timeout_sec = 30`
+       - `valhalla_health_probe_origin_lat = 50.8456`
+       - `valhalla_health_probe_origin_lon = 4.3571`
+       - `valhalla_health_probe_target_lat = 50.8126`
+       - `valhalla_health_probe_target_lon = 4.3547`
+       - `valhalla_health_transit_radius_m = 5000`
+       - `valhalla_health_min_route_time_sec = 1`
+     - Politiques cache, empreinte, negative caching & concurrence Valhalla (`[REG-VAL-09]`, `[REG-VAL-11]`) :
+       - `valhalla_cache_schema_version = "om_c1_v1"`
+       - `valhalla_cache_fingerprint_sample_bytes = 65536`
+       - `valhalla_cache_fingerprint_hex_len = 16`
+       - `valhalla_cache_ttl_days = 0`
+       - `valhalla_negative_cache_error_codes = [171, 442]`
+       - `valhalla_max_stored_tt_sec = 32000`
+       - `valhalla_coalesce_parent_h3_res = 7`
+       - `valhalla_max_inflight_multiplier = 4`
+     - Garde-fous isochrones offline Res 9 (`[REG-VAL-10]`, `[REG-VAL-12]`) :
+       - `valhalla_isochrone_max_contours = 4`
+       - `valhalla_isochrone_allowed_origin_res = [8, 9]`
+       - `valhalla_isochrone_target_res = 9`
+       - `valhalla_isochrone_min_coverage_ratio = 0.5`
+       - `valhalla_isochrone_min_transit_vs_ped_ratio = 1.0`
+   - *Vigilance plafond INI* : regrouper les commentaires `; [TAG]` par bloc thématique pour rester **strictement `<= 118L`** (`0 NEAR`).
 
-| Fichier | Action | Budget Actuel (`tmp/repo_tree.txt`) | Modification Exacte In-Place |
-| :--- | :---: | :---: | :--- |
-| `config/csv/brands_affluence_cfg.csv` | **MODIFY** | `180L` (`158` rows × `10` cols) | 1) En-tête dictionnaire EN (lignes 15–20) : documenter `NONE` pour les motifs scoring-only (`ladbrokes`) et `10 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto)`. 2) Ligne `gamma` : `requires_brand_or_exact` `false -> true`. 3) Ligne `domino` : `brand_pattern` `domino -> domino's` (`requires_brand_or_exact` reste `false`). 4) Ligne `ladbrokes` : `fallback_basic_category,fallback_category` `bar,bar -> NONE,NONE` (`enabled = true`, `gravity_weight = 0.20` conservés). Conserver exactement `158` lignes de données × `10` colonnes, `0` cellule vide/NULL. |
-| `docs/v1.60/yaml/specs/reg/REG_FLT_SEM_01.yaml` | **MODIFY** | `9/45L` | Enrichir `description` (exclusion des motifs `fallback_basic_category = NONE` tels que `ladbrokes`, verrou `requires_brand_or_exact` dont `gamma` et motif qualifié `domino's`) et ajouter `test_REG_FLT_SEM_01_brands_lexical_rescue_false_positives.py` dans `test_binding` (rester `<= 15/45L`). |
-| `docs/v1.60/yaml/specs/reg/REG_SUPER_02.yaml` | **MODIFY** | `12/45L` | Mettre à jour `les 9 homonymes courts` -> `les 10 homonymes courts` (`di, paul, casa, action, boss, levi, gamma, circus, kik, netto`) et préciser le rôle de `fallback_basic_category = NONE` pour les enseignes scoring-only (`ladbrokes`) sans sauvetage lexical Stage 12 (rester `<= 15/45L`). |
-| `docs/v1.60/yaml/pipeline/filter_entity_store.yaml` | **MODIFY** | `56L` | Capitaliser dans `tasks[id=1]` et `business_logic` le sauvetage lexical Stage 12 piloté par `config/csv/brands_affluence_cfg.csv` (`rescue_null_dim1_via_brands = true`, exclusion `fallback_basic_category NOT IN ('', 'NONE')`, verrou `requires_brand_or_exact = true` et sonde `PROBE_LEXICAL_RESCUE_BALANCE`). |
-| `docs/guides/13_csv_brands_affluence_et_referentiels.md` | **MODIFY** | `249L` | Synchroniser : Section 1.2 (`domino -> domino's`), Section 1.4 (`9 -> 10` homonymes courts : `3` `premium` + `7` `discount`, ajout de `gamma`), Section 2.1 (`fallback_basic_category` & `fallback_category` : `bar` `6 -> 5`, `NONE` `1 -> 2` [`<DEFAULT_NEUTRAL>`, `ladbrokes`] ; `requires_brand_or_exact` : `false` `149 -> 148`, `true` `9 -> 10`), Section 3 (`Axe A_2`), et Section 5.2 (snippet `ladbrokes` avec `NONE,NONE` expliquant le blocage du faux sauvetage `bar` en Stage 12 tout en gardant `affluence_score = 20.0` et `gravity_weight = 0.20` en Stages 21/25). |
-| `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py` | **MODIFY** | `176/250L \| def=1/1` | Ligne 55 (iso-lignes) : mettre à jour `assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 9` en **`== 10`** (car `gamma` rejoint les homonymes courts). |
-| `tests/reg/super_entity/test_REG_SUPER_02_brands_and_road_cfg.py` | **MODIFY** | `165/250L \| def=1/1` | Ajouter ~8 lignes (cible `~173/250L`, `< 85%`) de POIs catégorisés (`Domino's Pizza` en `restaurant`, `GAMMA Anderlecht` en `hardware_home_and_garden_store`, `Gamma GT` en `restaurant`, `Ladbrokes.be` en `bar`) pour prouver en Stage 21 (`tmp_poi_brands_classified`) que `Domino's Pizza` (`discount`, `20.0`, `1.0`), `GAMMA Anderlecht` (`discount`, `20.0`, `1.4`) et `Ladbrokes.be` catégorisé (`discount`, `20.0`, `0.2`) sont bien scorés tandis que `Gamma GT` reste `neutral` (`50.0`, `1.0`). |
-| `tests/reg/filtering/test_REG_FLT_SEM_01_brands_lexical_rescue_false_positives.py` | **CREATE** | `~105/250L \| def=1/1` | Nouveau test de non-régression lexicale Stage 12 (`BaseGeoETLTest`, strictement `1` `def test_*`, `self.given_master_table`, `self.db`, zéro `CREATE TABLE` / `COPY (SELECT ...)` `[GLOBAL-ARC-28]`, en-tête 1 ligne `# tests/reg/filtering/test_REG_FLT_SEM_01_brands_lexical_rescue_false_positives.py`, lié dans `REG_FLT_SEM_01.yaml`). Vérifie : 1) intégrité SSOT de `brands_affluence_cfg.csv` (`158` rows × `10` cols, `0` cellule vide, `domino's` présent / `domino` absent, `gamma` `requires_brand_or_exact=true`, `ladbrokes` `fallback_basic_category=NONE` & `fallback_category=NONE` & `enabled=true`), 2) élimination Stage 12 des 3 faux positifs à catégorie nulle (`Domino Dagcentrum`, `Gamma GT`, `Ladbrokes.be` même avec `brand='Ladbrokes.be'`), 3) sauvetage effectif des vraies enseignes à catégorie nulle (`Domino's Pizza` -> `fast_food_restaurant`, `GAMMA` exact & `GAMMA Be` avec `brand='GAMMA'` -> `hardware_home_and_garden_store/hardware_store`), 4) préservation des POIs déjà catégorisés (`Domino's Pizza` `restaurant`, `GAMMA Anderlecht` `hardware_home_and_garden_store`), et 5) absence des 3 faux positifs dans `audit_filter_low_conf_and_brands_rescue.parquet` (`AUDIT_NULL_CATEGORY_NAMED_RESCUE`) émis par `generate_filter_2d_audit_report()`. |
+2. **`config/ini/ingest_overture_transit.ini` `[MODIFY]`** (`18L -> 20/140L`) :
+   - Ajouter `gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv`.
+
+3. **`config/ini/route_valhalla_sparse_res11.ini` `[MODIFY]`** (`55L -> ~62/140L`) :
+   - Supprimer la clé orpheline `valhalla_api_url` (seule `valhalla_api_urls` est utilisée).
+   - Ajouter : `circuity_min_euclid_soft_m = 100.0`, `circuity_min_euclid_auto_m = 250.0`, `isochrone_prefilter_tc_trigger_sec = 900`, `isochrone_prefilter_tc_max_contour_min = 30`.
+
+4. **`config/ini/probe_regional_macro_routes.ini` `[MODIFY]`** (`49L -> ~66/140L`) :
+   - Supprimer la clé orpheline `valhalla_api_url` (seule `valhalla_api_urls` est utilisée).
+   - Ajouter les 11 paramètres extraits de Stage 36 (notamment `02_finalize_macro_edges.sql` et `mixin_macro_routes_audit.py`) :
+     `offset_walk_speed_mps = 1.33`, `transit_wait_penalty_sec = 180`, `transit_tram_rail_speed_mps = 6.5`, `transit_bus_speed_mps = 4.8`, `transit_fallback_walk_sec = 300`, `probe_fallback_tt_sec = 900`, `probe_fallback_min_auto_dist_m = 1000`, `probe_dedup_min_parents = 256`, `hub_min_dist_m = 500.0`, `hub_priority_macro_cats = ["nms_n3_urban_core_hub", "sncb_rail"]`, `stop_access_grid_m = 3000.0`.
 
 ---
 
-### 4. Points d'Attention & Pièges Connus (`known_pitfalls`)
-1. **Assertion cachée dans `REG-VAL-08`** : `tests/reg/valhalla/test_REG_VAL_08_routing_stratum_and_be_calibration.py:55` vérifie `assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 9`. Sans sa mise à jour à `10`, `make check-q` échouera en `4. PYTEST`.
-2. **Bidirectional `test_binding` (`[GLOBAL-ARC-30]`)** : tout nouveau fichier `tests/**/test_*.py` doit être déclaré dans `test_binding` d'une spec YAML sous `docs/v1.60/yaml/specs/` (`REG_FLT_SEM_01.yaml`), sinon `test_GLOBAL_ARC_30_test_binding_sync.py` échouera sur `orphan_tests`.
-3. **Anti-Blind-Mocks & Fixtures (`[GLOBAL-ARC-28]`)** : utiliser exclusivement `self.given_master_table(...)` / `self.given_table(...)` et `self.db` dans `BaseGeoETLTest` ; zéro `CREATE [TEMP] TABLE` ni `COPY (SELECT ...)` dans `tests/**/*.py`.
-4. **En-tête 1 ligne strict (`[GLOBAL-ARC-31]`)** : aucun en-tête `VERSION ID` n'est autorisé ; exécuter systématiquement `python tools/sync_headers.py && make tree`.
-5. **Plafonds fractals (`Total OVER: 0 | NEAR >= 85%: 0`)** : vérifier `make budget` après édition.
+### 3. Chantier 3 — Câblage Production, SQL & Outils CLI (Respect strict `[META-BUDGET-PREFLIGHT]`, `1 <= def <= 4` sur mixins/micro-modules, zéro `.get()`, zéro défaut caché)
+
+1. **GTFS & Transit Baseline (`tools/mixins/build_transit_baseline/`, `core/mixins/ingest_overture_transit/`)** :
+   - `tools/mixins/build_transit_baseline/mixin_gtfs_queries.py` (`80/250L | def=2/4 -> ~145/250L | def=4/4`) :
+     - Ajouter `@staticmethod def load_gtfs_sources_cfg(config: Dict[str, Any]) -> List[Dict[str, str]]` et `@staticmethod def load_gtfs_route_types_cfg(config: Dict[str, Any]) -> List[Dict[str, str]]` (lecture `csv.DictReader` hors commentaires `#`, rejet Fail-Fast `[REG-GTFS-01] [GLOBAL-ARC-25]` si cellule vide/NULL, booléen invalide, `mode`/`category`/`rail_fallback_mode` hors enum, zéro `.get()`).
+     - Supprimer `'SNCB'` et `HAVING COUNT(*) >= 2` codés en dur dans `build_operator_stop_query` et `build_operator_route_query` : passer `id_prefix`, `default_stop_label` / `default_route_label` et `min_stops_per_trip` en paramètres explicites sans valeur par défaut cachée.
+   - `tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py` (`114/250L | def=2/4 -> ~122/250L | def=2/4`) :
+     - Faire évoluer `_prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_date_str: str, config: Dict[str, Any]) -> None` pour lire `global.gtfs_prune_polygon_wkt`, `global.gtfs_min_stops_per_trip`, `global.gtfs_calendar_patch_start_date`, `global.gtfs_calendar_patch_end_date` depuis `config` (zéro WKT Belgique ni `20250101`/`20301231`/`>= 2` en dur).
+   - `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` (`168/250L | def=3/4 -> ~185/250L | def=3/4`, `< 212L`) :
+     - Dans `check_valhalla_multimodal_health` : lire `global.valhalla_health_api_urls`, `global.valhalla_health_timeout_sec`, `global.valhalla_health_probe_origin_lat`, `global.valhalla_health_probe_origin_lon`, `global.valhalla_health_probe_target_lat`, `global.valhalla_health_probe_target_lon`, `global.valhalla_health_transit_radius_m`, `global.valhalla_health_min_route_time_sec`.
+     - Dans `_extract_gtfs_parquets` et `build_baseline` : consommer `cls.load_gtfs_sources_cfg(config)` (filtré sur `enabled == "true"`) et `cls.load_gtfs_route_types_cfg(config)` (filtré sur `enabled == "true"`), transmettre `id_prefix`, `default_stop_label`, `default_route_label`, `min_stops_per_trip` et `config`.
+   - `tools/mixins/build_transit_baseline/__init__.py` & `tools/build_transit_baseline.py` : ré-exporter `load_gtfs_sources_cfg` et `load_gtfs_route_types_cfg`.
+   - `core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py` (`70/350L | def=1/4 -> ~95/350L`) & `core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql` (`30/120L`) :
+     - Charger `ingest_overture_transit.gtfs_sources_cfg_csv` via `self.load_cfg_csv_to_temp_table("ingest_overture_transit.gtfs_sources_cfg_csv", "tmp_cfg_gtfs_sources_00")`, itérer sur les opérateurs `enabled == 'true'` ayant `rail_fallback_mode == 'OVERTURE_STANDARD_GAUGE'`, construire la clause `NOT IN (...)` depuis `rail_fallback_exclude_subclasses_pipe` et injecter `{operator_name}`, `{id_prefix}`, `{default_route_label}`, `{fallback_line_label}` dans `01_sncb_rail_fallback.sql` (zéro `'SNCB'` ni liste de subclasses en dur).
+
+2. **Profils Valhalla & Isochrones Offline Res 9 (`core/utils/execution/exec_valhalla_isochrone_mask.py`, `tools/mixins/build_valhalla_isochrones/`, `tools/build_valhalla_isochrones.py`)** :
+   - `core/utils/execution/exec_valhalla_isochrone_mask.py` (`224/350L | def=3/4 -> ~268/350L | def=4/4`, `< 297L`) :
+     - Ajouter `def load_valhalla_routing_profiles_csv(config: Dict[str, Any]) -> List[Dict[str, Any]]` (strict `csv.DictReader`, zéro `.get()`, zéro cellule vide, parse `isochrone_contours_min_pipe`, `costing_opt_key`/`costing_opt_value`, `date_time_type`, `is_matrix_routable`, `is_isochrone_enabled`, vérifie `1 <= len(contours) <= int(config["global.valhalla_isochrone_max_contours"])`, `origin_res in config["global.valhalla_isochrone_allowed_origin_res"]`, `target_res == int(config["global.valhalla_isochrone_target_res"])`).
+     - Dans `resolve_isochrones_res9_mask_info` : remplacer `0.5` en dur par `float(config["global.valhalla_isochrone_min_coverage_ratio"])`.
+     - Dans `apply_sparse_isochrone_prefilter` : remplacer `900` par `int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_trigger_sec"])`, `30` par `int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_max_contour_min"])`, et dériver les modes actifs et `routed_modes` (`is_matrix_routable == True`) depuis `load_valhalla_routing_profiles_csv(config)`.
+   - Ré-exporter `load_valhalla_routing_profiles_csv` dans `core/utils/execution/__init__.py` et `core/utils/utils_execution.py`.
+   - `tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py` (`140/250L | def=3/4`) : déléguer `resolve_active_isochrone_profiles` à `load_valhalla_routing_profiles_csv(config)` (filtré sur `is_isochrone_enabled`), appliquer `--modes`.
+   - `tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py` (`137/250L | def=3/4`) : utiliser `int(profile["date_time_type"]) > 0` pour injecter `{"type": int(profile["date_time_type"]), "value": transit_dt}` au lieu de `costing == "multimodal"`.
+   - `tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py` (`164/250L | def=3/4`) & `tools/build_valhalla_isochrones.py` (`191/250L`) : paramétrer `verify_multimodal_gtfs_coverage(mode_stats, min_ratio: float)` avec `float(active_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"])` (sans défaut caché ; Fail-Fast si `tr_avg / ped_avg <= min_ratio`).
+
+3. **Cache Incrémental, Client HTTP & Politique TTL (`core/utils/execution/`)** :
+   - `core/utils/execution/exec_valhalla_cache.py` (`152/350L | def=4/4 -> ~178/350L`) :
+     - Supprimer `_SAMPLE_BYTES = 65536`, `"om_c1_v1"`, `[:16]` codés en dur ; lire `global.valhalla_cache_fingerprint_sample_bytes`, `global.valhalla_cache_schema_version`, `global.valhalla_cache_fingerprint_hex_len` depuis `config`.
+     - Dans `prune_valhalla_cache` : lire `ttl_days = int(config["global.valhalla_cache_ttl_days"])` ; si `ttl_days > 0`, purger également tout sous-répertoire dont l'âge (`time.time() - max_mtime`, ou `manifest_path.stat().st_mtime`) excède `ttl_days * 86400` (y compris l'empreinte active si périmée).
+   - `core/utils/execution/exec_batch_runner.py` (`174/350L | def=4/4 -> ~180/350L`) :
+     - Ajouter le paramètre `negative_cache_error_codes: Sequence[int] = (171, 442)`? **NON** (`[GLOBAL-ARC-25]` zéro défaut métier caché) : passer `negative_cache_error_codes: Sequence[int]` explicitement depuis les appelants (`config["global.valhalla_negative_cache_error_codes"]`), ou `Optional[Sequence[int]] = None` strictement requis lorsque `include_unreachable=True` (levant `ValueError("[REG-VAL-11] [GLOBAL-ARC-25] ...")` si `include_unreachable and not negative_cache_error_codes` — préserve la compatibilité des tests unitaires `include_unreachable=False` tout en interdisant tout `(171, 442)` en dur !).
+   - `core/utils/execution/exec_valhalla_cache_sql.py` (`182/350L | def=4/4 -> ~196/350L`) & `core/utils/execution/exec_valhalla_probe_cache.py` (`192/350L | def=4/4 -> ~198/350L`) :
+     - Passer `parent_res: int` (`global.valhalla_coalesce_parent_h3_res`) à `coalesce_valhalla_r7_tasks` et `max_stored_tt_sec: int` (`global.valhalla_max_stored_tt_sec`) à `upsert_edge_cache_atomic` & `upsert_probe_cache_atomic` (zéro `7` ni `32000` en dur).
+
+4. **Stages Pipeline `35`, `36`, `37`, `38`, `52`, Query Engine & `sql_probe.py`** :
+   - **Stage 35** (`core/logic_route_valhalla_sparse_res11.py`, `core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py`, `core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql`, `executors/exec_route_valhalla_sparse_res11.py`) :
+     - Câbler `valhalla_max_inflight_multiplier`, `valhalla_negative_cache_error_codes`, `valhalla_coalesce_parent_h3_res`, `valhalla_max_stored_tt_sec` (`{max_stored_tt_sec}` dans `02_finalize_sparse_edges.sql`), `circuity_min_euclid_soft_m`, `circuity_min_euclid_auto_m`, modes matriciels depuis `load_valhalla_routing_profiles_csv(self.config)`. Durcir `require_config_keys(...)` dans l'exécuteur.
+   - **Stage 36** (`core/logic_probe_regional_macro_routes.py`, `core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py`, `core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql`, `executors/exec_probe_regional_macro_routes.py`) :
+     - Câbler `probe_fallback_min_auto_dist_m`, `valhalla_max_inflight_multiplier`, `valhalla_negative_cache_error_codes`, `valhalla_coalesce_parent_h3_res`, `valhalla_max_stored_tt_sec`, `probe_dedup_min_parents`, `hub_min_dist_m`, `hub_priority_macro_cats`, et injecter dans `02_finalize_macro_edges.sql` : `{max_stored_tt_sec}`, `{stop_access_grid_m}`, `{offset_walk_mps}`, `{transit_fallback_walk_sec}`, `{transit_wait_penalty_sec}`, `{offset_auto_mps}`, `{transit_tram_rail_speed_mps}`, `{transit_bus_speed_mps}`, `{probe_fallback_tt_sec}` (zéro `1.33`, `300.0`, `180.0`, `9.7`, `6.5`, `4.8`, `900`, `3000.0`, `32000`, `256`, `250000.0`, `1000` en dur). Durcir `require_config_keys(...)`.
+   - **Stages 37 & 38** (`core/logic_backprop_tt_edges_res12.py`, `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`, `executors/exec_backprop_tt_edges_res12.py`, `core/logic_compute_tt_matrix_res12.py`, `core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` **[édition strictement iso-lignes 100/120L]**, `executors/exec_compute_tt_matrix_res12.py`) :
+     - Remplacer `self.config["global.routing_profiles"]` par `load_valhalla_routing_profiles_csv(self.config)` (calcul `max_edge_sec` sur les contours des profils `is_matrix_routable == True`), injecter `{max_stored_tt_sec}` dans les 2 SQL, et durcir `require_config_keys(...)`.
+   - **Stage 52 & CQRS** (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`, `core/logic_wide_query.py`) :
+     - Dériver les modes actifs et `prof_modes` depuis `load_valhalla_routing_profiles_csv(self.config)` (zéro `global.routing_profiles` ni tuple codé en dur).
+   - **Exécuteur Stage 00** (`executors/exec_ingest_overture_transit.py`) : exiger `ingest_overture_transit.gtfs_sources_cfg_csv` en pré-vol.
+   - **`tools/sql_probe.py`** (`202/250L` -> **vigilance NEAR `<= 212L`**) : hydrater les nouveaux paramètres SQL (`operator_name`, `id_prefix`, `default_route_label`, `fallback_line_label`, `max_stored_tt_sec`, `stop_access_grid_m`, `transit_fallback_walk_sec`, `probe_fallback_tt_sec`) de façon compacte depuis `self.config`.
+
+5. **Auditeurs Workspace (`tools/mixins/audit_workspace/`)** :
+   - `tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py` (`181/250L -> <= 210/250L`, `def=3/4`) :
+     - Étendre le scan de couverture des colonnes CSV aux sous-dossiers `tools/mixins/<Path(ep).stem>/*.py` lorsque `code_entrypoint` démarre par `tools/`, et déclarer les consommateurs transverses (`"gtfs_sources_cfg.csv": ["ingest_overture_transit"]`, `"valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12"]` + `core/utils/execution/exec_valhalla_isochrone_mask.py`).
+     - Étendre `collect_csv_silent_fallback_issues` aux modules `tools/` (en excluant `tools/mixins/audit_workspace/`) pour bannir `.get()` et les replis silencieux sur les nouveaux CSVs d'outillage.
+     - Ajouter un contrôle de cohérence inter-CSV sur les 3 nouveaux fichiers (`gtfs_sources_cfg.csv`: `default_stop_label` / `default_route_label` $\subseteq$ `gtfs_route_types_cfg.csv` ; `valhalla_routing_profiles_cfg.csv`: `is_matrix_routable` cohérent avec `valhalla_costing != 'multimodal'`).
+   - `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` (`199/250L -> <= 210/250L`) : ajouter dans `FORBIDDEN_DEFAULT_SIGNATURES` les nouvelles signatures strictes (`("tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py", "_prune_and_patch_gtfs"): ("config",)`, `("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py", "verify_multimodal_gtfs_coverage"): ("min_ratio",)`).
 
 ---
 
-### 5. Séquence de Validation & Livrables Obligatoires (Tollgate)
-1. **Synchronisation en-têtes, arbre AST, budgets & QA (`4/4 OK`)** :
+### 4. Chantier 4 — Capitalisation SSOT (`docs/v1.60/yaml/` & `docs/guides/`) & Verrouillage Tests (`tests/`)
+
+1. **Fichiers `docs/v1.60/yaml/pipeline/` à enrichir** :
+   - `docs/v1.60/yaml/pipeline/pre_flight.yaml` : remplacer les 4 clés migrées par les 3 pointeurs `*_cfg_csv` et l'ensemble des nouvelles clés scalaires `global.*` de `01_global_routing_cube.ini`.
+   - `docs/v1.60/yaml/pipeline/ingest_overture_transit.yaml` : ajouter `ingest_overture_transit.gtfs_sources_cfg_csv`.
+   - `docs/v1.60/yaml/pipeline/route_valhalla_sparse_res11.yaml` : supprimer `valhalla_api_url` ; ajouter les 4 nouvelles clés Stage 35.
+   - `docs/v1.60/yaml/pipeline/probe_regional_macro_routes.yaml` : supprimer `valhalla_api_url` ; ajouter les 11 nouvelles clés Stage 36.
+2. **Fichiers `docs/v1.60/yaml/specs/` à enrichir (`<= 38L`, plafond `45L`)** :
+   - `docs/v1.60/yaml/specs/reg/REG_GTFS_01.yaml` : documenter la souveraineté `config/csv/gtfs_sources_cfg.csv` & `config/csv/gtfs_route_types_cfg.csv` (zéro opérateur ni `route_type` en dur).
+   - `docs/v1.60/yaml/specs/reg/REG_GEN_DAT_01.yaml` : documenter l'externalisation INI (`gtfs_prune_polygon_wkt`, `gtfs_min_stops_per_trip`, `gtfs_calendar_patch_start_date`/`end_date`).
+   - `docs/v1.60/yaml/specs/reg/REG_VAL_06.yaml` : documenter les clés `global.valhalla_health_*` et l'externalisation complète des vitesses/pénalités de repli Stage 36.
+   - `docs/v1.60/yaml/specs/reg/REG_VAL_10.yaml` : documenter l'encodage déclaratif de `is_matrix_routable = false` sur `transit` et `valhalla_isochrone_max_contours = 4` dans `valhalla_routing_profiles_cfg.csv` + INI.
+   - `docs/v1.60/yaml/specs/reg/REG_VAL_11.yaml` : documenter `valhalla_cache_schema_version`, `valhalla_cache_fingerprint_sample_bytes`, `valhalla_cache_fingerprint_hex_len`, `valhalla_cache_ttl_days`, `valhalla_negative_cache_error_codes` et `valhalla_max_stored_tt_sec`.
+   - `docs/v1.60/yaml/specs/reg/REG_VAL_12.yaml` : documenter la migration vers `config/csv/valhalla_routing_profiles_cfg.csv`, `valhalla_isochrone_min_coverage_ratio` et `valhalla_isochrone_min_transit_vs_ped_ratio`.
+3. **Guides (`docs/guides/`, conserver exactement 24 guides `01..24`)** :
+   - `docs/guides/07_cartographie_globale_des_csv.md` : passer le référentiel de `13` à **`16` CSV SSOT** (`14. gtfs_sources_cfg.csv`, `15. gtfs_route_types_cfg.csv`, `16. valhalla_routing_profiles_cfg.csv`), version `v1.60`.
+   - `docs/guides/03_valhalla_and_gtfs_baseline.md` & `docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md` : synchroniser avec les 3 nouveaux CSV et les clés INI extraites (zéro référence obsolète à `global.gtfs_folders` / `valhalla_api_url`).
+4. **Tests de Non-Régression (`tests/`, `<= 212L` par fichier pour `0 NEAR`)** :
+   - `tests/mock_config/__init__.py` & `tests/base_test.py` : purger `routing_profiles` & `valhalla_api_url` ; ajouter `global.valhalla_health_api_urls = ["http://mock", "http://mock-2"]` dans `BaseValhallaTest`.
+   - `tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py` : valider le chargement strict des 3 nouveaux CSV et le parsing des nouvelles listes/scalaires INI.
+   - `tests/reg/ingest_and_divisions/test_REG_GTFS_01_id_prefixing.py` : tester `gtfs_sources_cfg.csv` personnalisé (custom `id_prefix`, `default_stop_label`, `default_route_label` sans `'SNCB'` en dur).
+   - `tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_valhalla_patch.py` : passer `self.config` à `_prune_and_patch_gtfs` et tester la surcharge INI de la fenêtre calendrier et du seuil `gtfs_min_stops_per_trip`.
+   - `tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py` : étendre le bannissement statique aux nouveaux pointeurs `*_cfg_csv` et interdire tout opérateur GTFS (`"SNCB"`, `"STIB"`, `"TEC"`, `"De Lijn"`) codé en dur dans `tools/mixins/build_transit_baseline/` et `core/mixins/ingest_overture_transit/`.
+   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py` : couvrir les `16` CSV, les consommateurs `tools/mixins/`, les FKs GTFS/Valhalla et les silent fallbacks sous `tools/`.
+   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`<= 212L`) : vérifier la bijection complète `01_global_routing_cube.ini <-> pre_flight.yaml` (hors `toi_*` et flags schémas thématiques) et `0` clé globale orpheline non lue dans le code.
+   - `tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py` : ajouter des assertions statiques vérifiant l'absence des constantes GTFS/Valhalla/isochrones/cache extraites en dur (`bel_wkt`, `20250101`, `(171, 442)`, `50.8456`, `/ 1.33`, `/ 6.5`, `/ 4.8`) dans les modules de production.
+   - `tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py` (**édition compacte `<= 212L`!**) : valider `valhalla_cache_ttl_days > 0` (purge TTL) et `valhalla_negative_cache_error_codes` depuis `config`.
+   - `tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py` : basculer vers `load_valhalla_routing_profiles_csv(prod_cfg)` et tester `valhalla_isochrone_min_transit_vs_ped_ratio`.
+
+---
+
+### 5. Séquence de Validation Complète & Tollgate Final (Exécution Directe CLI)
+1. **Synchronisation, Budgets & QA 4/4 OK** :
    ```bash
    python tools/sync_headers.py && make tree && make budget && make check-q
    ```
-   *(Debug rapide ciblé si besoin : `make test k="REG_FLT_SEM_01 or REG_SUPER_02 or REG_VAL_08 or GLOBAL_ARC_28 or GLOBAL_ARC_30 or GLOBAL_ARC_31"`)*
-2. **Rejeu iso-périmètre sur Bruxelles** :
+   Critères bloquants : `4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`.
+2. **Benchmark SQL Statique & Dynamique (`[GLOBAL-ARC-51]`)** :
+   ```bash
+   make sql-probe stage=all sample_blocks=5
+   ```
+   Critère bloquant : `0` violation `[GLOBAL-ARC-51]`.
+3. **Rejeu Iso-Périmètre & Comparaison Anti-Régression (`Delta_Rows = +0`)** :
    ```bash
    make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-   ```
-3. **Inspection forensique & comparaison anti-régression** :
-   ```bash
-   make capsule-inspect run=<new_run_id> compare=ISO_20261123T003157_2026-10-21.0_brussels_brussels
-   ```
-   Puis interroger en lecture seule `data/runs/<new_run_id>/12_filter_entity_store/reports/audit_filter_low_conf_and_brands_rescue.parquet` et `data/runs/<new_run_id>/21_build_daas_index_res12/reports/audit_poi_brands_inventory.parquet` (`SELECT *` autorisé `[META-PARQUET-METADATA-ONLY]`) pour prouver la purge de `Domino Dagcentrum`, `Gamma GT` et `Ladbrokes.be` et la survie de `Domino's Pizza` et `GAMMA` / `GAMMA Be`.
-4. **Génération documentation HTML Time Capsule** :
-   ```bash
+   make capsule-inspect run=<new_run_id> compare=ISO_20261123T073334_2026-10-21.0_brussels_brussels
    make doc r=data/runs/<new_run_id>
    ```
-5. **Rapport structuré de clôture** :
-   Persister `tmp/audit_report_fix_stage12_brands_lexical_rescue_false_positives.md` résumant les constats Avant/Après (`PROBE_LEXICAL_RESCUE_BALANCE`, `AUDIT_NULL_CATEGORY_NAMED_RESCUE`, `02_inventory_poi_brands_and_chains.txt`), la comparaison `compare=ISO_20261123T003157_2026-10-21.0_brussels_brussels`, les fichiers modifiés/créés, `make budget` (`Total OVER: 0 | NEAR >= 85%: 0`) et `make check-q` (`4/4 OK`).
+   Critères bloquants : `Delta_Rows = +0` sur **20/20** étapes, empreinte cache `90bd965b5ab4a51a` préservée (`delta = 0`, `http_reqs = 0` sur Stages `35`/`36`), `16` CSV consolidés dans `run_dir/csv/`, `make doc` OK.
+4. **Persistance du Rapport Final** : rédiger `tmp/audit_report_extract_gtfs_valhalla_cache_to_ini_csv.md` (constats avant/après, inventaire des 3 CSV + clés INI extraites, matrice `make check-q` `4/4 OK`, `make budget` `0 OVER / 0 NEAR`, `make sql-probe`, `make capsule-inspect` `Delta_Rows = +0`).
 
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================

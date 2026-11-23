@@ -1,12 +1,12 @@
 # docs/guides/07_cartographie_globale_des_csv.md
 
-# Cartographie Globale des 13 CSV SSOT : Schémas, Jointures Inter-Étapes & Garde-Fous (`v1.57`)
+# Cartographie Globale des 16 CSV SSOT : Schémas, Jointures Inter-Étapes & Garde-Fous (`v1.60`)
 
-Ce guide dresse l'inventaire exhaustif des **13 tables de configuration paramétrique `config/csv/*_cfg.csv`** qui pilotent le pipeline `GEO-ETL v1.57`. Il documente leurs schémas exacts, leurs clés `.ini`, le graphe de leurs jointures SQL à travers les 20 étapes du DAG (`00` à `52`), leur projection dans l'Hypercube `4 Axes × 6 Modalités` et les mécanismes de surcharge non-destructive Time Capsule.
+Ce guide dresse l'inventaire exhaustif des **16 tables de configuration paramétrique `config/csv/*_cfg.csv`** qui pilotent le pipeline `GEO-ETL v1.60` (13 tables DAG métier + 3 référentiels GTFS/Valhalla). Il documente leurs schémas exacts, leurs clés `.ini`, le graphe de leurs jointures SQL à travers les 20 étapes du DAG (`00` à `52`), leur projection dans l'Hypercube `4 Axes × 6 Modalités` et les mécanismes de surcharge non-destructive Time Capsule.
 
 ---
 
-## 1. Tableau Maître des 13 Fichiers `config/csv/*_cfg.csv`
+## 1. Tableau Maître des 16 Fichiers `config/csv/*_cfg.csv`
 
 Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un dictionnaire documentaire en anglais (`# [BUSINESS RULES & ENUMS DICTIONARY]`), une ligne d'en-tête CSV dont la première colonne (`col[0]`) constitue la clé primaire immuable, et des colonnes de traçabilité (`contract_ref`, `code_entrypoint`) auditées statiquement par `tools/audit_workspace.py`.
 
@@ -25,6 +25,9 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 | **`11`** | `routing_tuples_cfg.csv` | **`795`** | `22` | `tuple_slug` | `tuple_slug, entity_role, primary_cat, secondary_cat, routing_stratum, quota_group_slug, geom_family, entry_strategy, s1_facade_tiers, sn_perim_tiers, area_overflow_m2, overflow_target_res, walk_s_m, bike_s_m, tc_s_m, auto_s_m, knn_quota, knn_safety_margin, is_macro_regional_target, enabled, contract_ref, code_entrypoint` | `<stage>.routing_tuples_cfg_csv` (`25`, `31..37`) | `25`, `31`, `32`, `33`, `34`, `35`, `36`, `37`, `38`, `52` | `targets_0d_point_res11`, `targets_1d_line_res11`, `targets_2d_*`, `elected_nms_poles_res11`, `NONE` | `core/logic_route_valhalla_sparse_res11.py` |
 | **`12`** | `wide_daas_kpis_cfg.csv` | **`75`** | `14` | `kpi_col_name` | `kpi_col_name, output_dtype, enabled, calc_rule_enum, target_group_or_slug, routing_stratum, routing_mode, nuisance_or_perim_col, param_1, param_2, floor_or_cap_val, max_tt_filter_s, contract_ref, code_entrypoint` | `compute_tt_matrix_res12.wide_daas_kpis_cfg_csv` | `38` (`compute_tt_matrix_res12`) | `res12_tt_matrix` (`contract_compute_tt_matrix_res12.yaml`) | `core/logic_compute_tt_matrix_res12.py` |
 | **`13`** | `wide_isochrone_tuples_cfg.csv` | **`795`** | `19` | `tuple_slug` | `tuple_slug, entity_role, primary_cat, secondary_cat, routing_stratum, quota_group_slug, enabled, emit_local_col, emit_individual_iso_cols, macro_feature_group, gravity_group, dedup_rule_enum, min_footprint_pct_override, walk_contours_min_m, bike_contours_min_m, tc_contours_min_m, auto_contours_min_m, contract_ref, code_entrypoint` | `build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv` | `52` (`build_wide_feature_table_res12`) | `wide_feature_bool_res12`, `wide_feature_count_res12` (`contract_build_wide_feature_table_res12.yaml`) | `core/logic_build_wide_feature_table_res12.py` |
+| **`14`** | `gtfs_sources_cfg.csv` | **`4`** | `10` | `operator_name` | `operator_name, folder_name, id_prefix, enabled, default_stop_label, default_route_label, rail_fallback_mode, rail_fallback_exclude_subclasses_pipe, contract_ref, code_entrypoint` | `global.gtfs_sources_cfg_csv`, `ingest_overture_transit.gtfs_sources_cfg_csv` | `00` (`ingest_overture_transit`), `prep-transit` | `config/contracts/ingest_overture_transit/07_transit_stop.yaml`, `08_transit_route.yaml` | `tools/build_transit_baseline.py` |
+| **`15`** | `gtfs_route_types_cfg.csv` | **`12`** | `8` | `gtfs_route_type_code` | `gtfs_route_type_code, mode, category, stop_label, route_label, enabled, contract_ref, code_entrypoint` | `global.gtfs_route_types_cfg_csv` | `prep-transit` | `config/contracts/ingest_overture_transit/08_transit_route.yaml` | `tools/build_transit_baseline.py` |
+| **`16`** | `valhalla_routing_profiles_cfg.csv` | **`4`** | `15` | `mode` | `mode, valhalla_costing, enabled, is_matrix_routable, is_isochrone_enabled, origin_res, target_res, isochrone_contours_min_pipe, denoise, generalize, costing_opt_key, costing_opt_value, date_time_type, contract_ref, code_entrypoint` | `global.valhalla_routing_profiles_cfg_csv` | `35`, `36`, `37`, `38`, `52`, `build-valhalla-isochrones` | `valhalla_isochrones_res9` (`contract_valhalla_isochrones_res9.yaml`) | `tools/build_valhalla_isochrones.py` |
 
 ---
 
@@ -83,7 +86,7 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 
 ---
 
-## 3. Matrice de Projection des 13 CSV dans l'Hypercube `4 Axes × 6 Modalités`
+## 3. Matrice de Projection des 16 CSV dans l'Hypercube `4 Axes × 6 Modalités`
 
 | Fichier CSV (`config/csv/`) | $A_1$ (`level_id`) | $A_2$ (`routing_stratum`) | $A_3$ (`quota_group` / `macro_grp`) | $A_4$ (`calc_rule_enum`) | $M_1$ (`Mode`) | $M_2$ (`Rang K-NN`) | $M_3$ (`Local` vs `Iso`) | $M_4$ (`raw/aff/loco`) | $M_5$ (`Urbain/Rural`) | $M_6$ (`Type/Monotonie`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -100,6 +103,9 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 | `11. routing_tuples_cfg.csv` | **`X`** (`Res 12..9`) | **`X`** (`5` strates) | **`X`** (`27` `quota_group`) | `entry_strategy` | **`X`** (`s:m`) | **`X`** (`q + m`) | `tiers R1/R2/R3` | - | `is_macro` | `0D / 1D / 2D` |
 | `12. wide_daas_kpis_cfg.csv` | **`X`** (`L0..L3`) | **`X`** (`5` strates) | **`X`** (`target_group`) | **`X`** (`11` familles) | **`X`** (`mode`) | **`X`** (`k=1,2,3`) | `max_tt_filter` | `Hansen / Scale` | - | **`X`** (`SMALLINT/DOUBLE`) |
 | `13. wide_isochrone_tuples_cfg.csv` | **`X`** (`L0..L3`) | **`X`** (`5` strates + `MACRO`) | **`X`** (`9` `macro_cat_*`) | `dedup_rule_enum` | **`X`** (`4` modes) | - | **`X`** (`local` vs `c:d`) | `entity_weight` | `min_footprint` | **`X`** (`BOOLEAN/INTEGER`) |
+| `14. gtfs_sources_cfg.csv` | `L0` | - | `operator_name` | `rail_fallback_mode` | `transit` | - | `id_prefix` | - | - | `1:1_OP` |
+| `15. gtfs_route_types_cfg.csv` | `L0` | - | `category` | `route_type_code` | `tram/metro/rail/bus` | - | `stop/route_label` | - | - | `1:1_CODE` |
+| `16. valhalla_routing_profiles_cfg.csv` | `Res 8 / 9` | - | `valhalla_costing` | `is_matrix_routable` | **`X`** (`4` modes) | - | `contours_pipe` | `costing_opt` | `date_time_type` | `isochrones_res9` |
 
 ---
 
@@ -131,7 +137,7 @@ Lors de l'appel à `freeze_run_artifacts(run_dir, config, version)` au démarrag
 
 ### 4.3. Validation Croisée `1:1` (`mixin_wide_res12_tuples.py`) & Graphe de Traçabilité (`mixin_exception_sig_auditor.py`)
 - **En exécution (`Stage 52`)** : `WideRes12TuplesMixin.get_wide_isochrone_tuples_cfg()` vérifie que chaque `tuple_slug` de `wide_isochrone_tuples_cfg.csv` existe dans `routing_tuples_cfg.csv` avec le même `routing_stratum`, et que tout tuple activant `emit_individual_iso_cols = true` possède `enabled = true` et `knn_quota >= 1` dans `routing_tuples_cfg.csv`.
-- **En audit statique pré-vol (`make check-q` $\to$ `1. WORKSPACE`)** : `ExceptionAndSignatureAuditorMixin.collect_traceability_graph_issues()` (`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`) inspecte chacune des lignes des 13 fichiers `config/csv/*.csv` et vérifie que :
+- **En audit statique pré-vol (`make check-q` $\to$ `1. WORKSPACE`)** : `ExceptionAndSignatureAuditorMixin.collect_traceability_graph_issues()` (`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`) inspecte chacune des lignes des 16 fichiers `config/csv/*.csv` et vérifie que :
   1. Le fichier Python pointé par `code_entrypoint` existe physiquement dans `/app` ;
   2. Le contrat YAML ou `contract_id` pointé par `contract_ref` existe dans `config/contracts/` ;
   3. L'étape `source_stage` (dans `local_nuisances_cfg.csv`) appartient à `dag.execution_order`.

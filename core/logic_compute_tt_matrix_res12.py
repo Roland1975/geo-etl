@@ -12,7 +12,7 @@ from core.mixins.compute_tt_matrix_res12 import (
     TtMatrixValhallaClientMixin,
 )
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import heartbeat_monitor, log_perf
+from core.utils.utils_execution import heartbeat_monitor, load_valhalla_routing_profiles_csv, log_perf
 
 logger = logging.getLogger(__name__)
 _TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
@@ -159,7 +159,9 @@ class ComputeTtMatrixRes12Processor(
             raise KeyError("[GLOBAL-ARC-25] KPI 'gravity_food_walk' missing from wide_daas_kpis_cfg.csv")
         max_food_tt_s = int(float(cfg_rows["gravity_food_walk"]["max_tt_filter_s"]))
         cfg_max_edge = int(self.config["compute_tt_matrix_res12.max_edge_tt_sec"])
-        max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
+        routable_profs = [p for p in load_valhalla_routing_profiles_csv(self.config) if p["is_matrix_routable"]]
+        max_edge_sec = max([cfg_max_edge] + [int(c) * 60 for p in routable_profs for c in p["contours"]])
+        max_stored_tt = int(self.config["global.valhalla_max_stored_tt_sec"])
         barrier_floor_m = float(cfg_rows["barrier_ratio_park_walk"]["floor_or_cap_val"])
         _ = (float(cfg_rows["circuity_walk"]["param_1"]), float(cfg_rows["circuity_walk"]["param_2"]), float(cfg_rows["gravity_food_walk"]["param_1"]))
 
@@ -170,6 +172,7 @@ class ComputeTtMatrixRes12Processor(
                 tt_edges_expr=edges_s,
                 macro_edges_expr=mac_s,
                 max_edge_tt_sec=max_edge_sec,
+                max_stored_tt_sec=max_stored_tt,
                 offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),
                 offset_bike_mps=float(self.config["compute_tt_matrix_res12.offset_bike_speed_mps"]),
                 offset_auto_mps=float(self.config["compute_tt_matrix_res12.offset_auto_speed_mps"]),

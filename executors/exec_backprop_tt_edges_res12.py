@@ -49,6 +49,11 @@ class BackpropTtEdgesRes12Executor(BaseExecutor):
             "routing_tuples_cfg_csv",
             "oneway_detour_factor",
             "offset_walk_speed_mps",
+            "offset_bike_speed_mps",
+            "offset_auto_speed_mps",
+            "transit_wait_penalty_sec",
+            "transit_tram_rail_speed_mps",
+            "transit_bus_speed_mps",
             "max_edge_tt_sec",
             "enable_transit_synthesis",
         )

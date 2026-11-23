@@ -1,6 +1,6 @@
 # docs/guides/03_valhalla_and_gtfs_baseline.md
 
-# Multimodal Valhalla 3.5.1 Routing Graph, GTFS Transit Baseline & Matrix Routing (`v1.59`)
+# Multimodal Valhalla 3.5.1 Routing Graph, GTFS Transit Baseline & Matrix Routing (`v1.60`)
 
 Source: [https://data.gtfs.be](https://data.gtfs.be)
 
@@ -56,21 +56,20 @@ GTFS preparation is decoupled from the dynamic ETL. Raw GTFS feeds are pruned on
 ### OOP Mixin Architecture & "Universal Time Travel Patch" (`[REG-GEN-DAT-01]`, `[REG-GTFS-01]`)
 To prevent Valhalla C++ crashes (`std::bad_array_new_length`) and OOM errors caused by atypical SNCB calendars, `make prep-transit` invokes `TransitBaselineTool` (`tools/build_transit_baseline.py`), structured into 3 orthogonal mixins under `tools/mixins/build_transit_baseline/`:
 1. **`GtfsPrunerMixin` (`mixin_gtfs_pruner.py`)**:
-   - Unzips operator archives (`stib`, `tec`, `delijn`, `sncb`) from `global.gtfs_folders` and applies `0755` permissions.
+   - Unzips enabled operator archives declared in `config/csv/gtfs_sources_cfg.csv` (`global.gtfs_sources_cfg_csv`) and applies `0755` permissions.
    - Prunes schedules to a single reference date (`global.transit_reference_date = "2026-10-13"`).
-   - Filters stops spatially within the Belgium polygon using `TRY_CAST` resilience.
-   - Cascades deletion of orphan trips with `< 2` valid stops.
-   - Overwrites `calendar.txt` (without CSV quotes) so all surviving trips remain active 24/7 from `20250101` to `20301231`, and empties `calendar_dates.txt`.
+   - Filters stops spatially within `global.gtfs_prune_polygon_wkt` using `TRY_CAST` resilience.
+   - Cascades deletion of orphan trips with `< global.gtfs_min_stops_per_trip` valid stops.
+   - Overwrites `calendar.txt` (without CSV quotes) so all surviving trips remain active 24/7 from `global.gtfs_calendar_patch_start_date` to `global.gtfs_calendar_patch_end_date`, and empties `calendar_dates.txt`.
 2. **`GtfsQueriesMixin` (`mixin_gtfs_queries.py`)**:
-   - Builds operator-prefixed DuckDB SQL projections enforcing strict `<operator>_` ID prefixing (`[REG-GTFS-01]`) and canonical multimodal labels (`stop_tram`, `stop_metro`, `stop_rail`, `stop_bus`, `route_tram`, `route_metro`, `route_rail`, `route_bus`).
+   - Loads `config/csv/gtfs_sources_cfg.csv` and `config/csv/gtfs_route_types_cfg.csv` strictly (zero hardcoded operators or route types) and builds operator-prefixed DuckDB SQL projections enforcing strict `id_prefix` prefixing (`[REG-GTFS-01]`) and canonical multimodal labels.
 3. **`GtfsExporterMixin` (`mixin_gtfs_exporter.py`)**:
    - Extracts `transit_stop_baseline.parquet` and `transit_route_baseline.parquet` into `data/in/transit_baseline/` with ZSTD compression and throttled `ROW_GROUP_SIZE` (`[GLOBAL-ARC-43]`).
-   - Exposes `check_valhalla_multimodal_health()` for blocking pre-flight health checks (`make check-valhalla`, `[REG-VAL-06]`).
+   - Exposes `check_valhalla_multimodal_health()` driven by `global.valhalla_health_*` INI keys for blocking pre-flight health checks (`make check-valhalla`, `[REG-VAL-06]`).
 
-### Physical Overture `standard_gauge` Rail Replacement for SNCB Chords (`[REG-DL-01]`, `[REG-DL-02]`)
-Because raw GTFS `shapes.txt` / stop-to-stop sequences represent SNCB rail lines as straight Euclidean chords between stations, Stage `00` (`ingest_overture_transit`) applies `hygiene_rule_enum = GTFS_SNCB_RAIL_REPLACE` on `transit_route` (`IngestRailFallbackMixin._inject_overture_rail_fallback_if_missing` via `core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql`):
-- Purges coarse GTFS SNCB station-to-station chords (`LOWER(CAST(misc.operator AS VARCHAR)) = 'sncb'`).
-- Injects physical Overture `transportation_segment` railway tracks (`subtype = 'rail'` and `class = 'standard_gauge'`, excluding `service`, `spur`, `siding`, `yard`, `crossover`) within a BBOX halo around the active Territory of Interest (`[REG-DL-02]`), ensuring realistic Euclidean track-distance nuisance metrics (`dist_rail_track_m`) in Stage `20`.
+### Physical Overture `standard_gauge` Rail Replacement (`[REG-DL-01]`, `[REG-DL-02]`)
+Because raw GTFS `shapes.txt` / stop-to-stop sequences represent national rail lines as straight Euclidean chords between stations, Stage `00` (`ingest_overture_transit`) applies `hygiene_rule_enum = GTFS_SNCB_RAIL_REPLACE` on `transit_route` (`IngestRailFallbackMixin._inject_overture_rail_fallback_if_missing` via `core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql` driven by `ingest_overture_transit.gtfs_sources_cfg_csv`):
+- Iterates over enabled operators with `rail_fallback_mode = OVERTURE_STANDARD_GAUGE`, purges coarse GTFS rail chords, and injects physical Overture `transportation_segment` railway tracks (`subtype = 'rail'`, `class = 'standard_gauge'`, excluding `rail_fallback_exclude_subclasses_pipe` and `service IS NOT NULL`) within a BBOX halo around the active Territory of Interest (`[REG-DL-02]`).
 
 ```bash
 make prep-transit
@@ -111,8 +110,8 @@ make build-valhalla-isochrones toi=brussels  # 5. Build offline Res 9 isochrones
 make prune-valhalla-cache               # 6. Prune obsolete fingerprinted cache dirs (or all=1 to wipe active) [REG-VAL-11]
 ```
 
-### Matrix, Incremental Cache & Offline Isochrones Routing Pipeline (`v1.59` — Stages `35` to `38` & `52`)
-The `v1.59` engine executes a **Hybrid Scenario C architecture** combining fingerprinted incremental Parquet caching (`data/in/valhalla_cache/<graph_fingerprint>/`), offline `Res 9` isochrones (`valhalla_isochrones_res9.parquet`), and zero-HTTP vectorized SQL (`[REG-VAL-05]..[REG-VAL-12]`):
+### Matrix, Incremental Cache & Offline Isochrones Routing Pipeline (`v1.60` — Stages `35` to `38` & `52`)
+The `v1.60` engine executes a **Hybrid Scenario C architecture** driven by `config/csv/valhalla_routing_profiles_cfg.csv` (`global.valhalla_routing_profiles_cfg_csv`) and `config/ini/01_global_routing_cube.ini`, combining fingerprinted incremental Parquet caching (`data/in/valhalla_cache/<graph_fingerprint>/`), offline `Res 9` isochrones (`valhalla_isochrones_res9.parquet`), and zero-HTTP vectorized SQL (`[REG-VAL-05]..[REG-VAL-12]`):
 1. **Stage `35` (`route_valhalla_sparse_res11`)**:
    - Pre-computes zero-latency `d=0` colocation short-circuits (`origin_res11 == target_res11` $\Rightarrow$ `0 s, 0 m`) in DuckDB.
    - Applies the anti-barrier topological Hash `SEMI JOIN` pre-filter (`use_isochrones_prefilter = True`, `isochrone_prefilter_ring_k = 1`, `[REG-VAL-09]`, `[REG-VAL-12]`) and resolves only missing `(origin_res11, target_res11, mode)` delta pairs via DuckDB `ANTI JOIN` against `edges_res11_cache.parquet` (`use_valhalla_cache = True`, `[REG-VAL-11]`).

@@ -104,8 +104,14 @@ def call_valhalla_matrix_batch(
     batch_idx: int = 0,
     skip_self_loop: bool = True,
     include_unreachable: bool = False,
+    negative_cache_error_codes: Optional[Sequence[int]] = None,
 ) -> List[Tuple[int, int, str, int, int]]:
     """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets in Round-Robin across api_urls."""
+    if include_unreachable and not negative_cache_error_codes:
+        raise ValueError(
+            "[REG-VAL-11] [GLOBAL-ARC-25] negative_cache_error_codes is required when include_unreachable=True."
+        )
+    neg_codes = {int(c) for c in negative_cache_error_codes} if negative_cache_error_codes else set()
     urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
     session = get_thread_valhalla_session(max(4, len(urls) * 2))
     rows: List[Tuple[int, int, str, int, int]] = []
@@ -136,7 +142,7 @@ def call_valhalla_matrix_batch(
                             break
                         if resp.status_code == 400:
                             try:
-                                unreach_400 = resp.json().get("error_code") in (171, 442)
+                                unreach_400 = resp.json().get("error_code") in neg_codes
                             except ValueError:
                                 unreach_400 = False
                             break

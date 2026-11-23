@@ -31,8 +31,14 @@ class GtfsExporterMixin:
             logger.info("[REG-VAL-06] Valhalla compilation prerequisites verified (OSM PBF & GTFS folder OK).")
             return {"prereqs_ok": True, "endpoints": {}}
 
-        api_urls = [str(u).rstrip("/") for u in config["probe_regional_macro_routes.valhalla_api_urls"]]
-        timeout_s = int(config["probe_regional_macro_routes.valhalla_timeout_sec"])
+        api_urls = [str(u).rstrip("/") for u in config["global.valhalla_health_api_urls"]]
+        timeout_s = int(config["global.valhalla_health_timeout_sec"])
+        orig_lat = float(config["global.valhalla_health_probe_origin_lat"])
+        orig_lon = float(config["global.valhalla_health_probe_origin_lon"])
+        tgt_lat = float(config["global.valhalla_health_probe_target_lat"])
+        tgt_lon = float(config["global.valhalla_health_probe_target_lon"])
+        transit_radius_m = int(config["global.valhalla_health_transit_radius_m"])
+        min_route_time_s = float(config["global.valhalla_health_min_route_time_sec"])
         ref_d = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
         ref_t = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
         dt_val = f"{ref_d}T{ref_t}"
@@ -45,7 +51,7 @@ class GtfsExporterMixin:
                 try:
                     r_avail = session.post(
                         f"{api_url}/transit_available",
-                        json={"locations": [{"lat": 50.8456, "lon": 4.3571, "radius": 5000}]},
+                        json={"locations": [{"lat": orig_lat, "lon": orig_lon, "radius": transit_radius_m}]},
                         timeout=timeout_s,
                     )
                     avail_body = r_avail.json() if r_avail.status_code == 200 else getattr(r_avail, "text", "")
@@ -71,7 +77,7 @@ class GtfsExporterMixin:
                     r_route = session.post(
                         f"{api_url}/route",
                         json={
-                            "locations": [{"lat": 50.8456, "lon": 4.3571}, {"lat": 50.8126, "lon": 4.3547}],
+                            "locations": [{"lat": orig_lat, "lon": orig_lon}, {"lat": tgt_lat, "lon": tgt_lon}],
                             "costing": "multimodal",
                             "date_time": {"type": 1, "value": dt_val},
                         },
@@ -82,7 +88,7 @@ class GtfsExporterMixin:
                         route_time_s = float(route_body.get("trip", {}).get("summary", {}).get("time", 0) or 0)
                 except Exception as exc:
                     route_body, route_time_s = str(exc), 0.0
-                if getattr(r_route, "status_code", 0) != 200 or route_time_s <= 0:
+                if getattr(r_route, "status_code", 0) != 200 or route_time_s < min_route_time_s:
                     logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url}: {route_body}")
                     raise RuntimeError(
                         f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url} at {dt_val} (status={getattr(r_route, 'status_code', 'ERR')}, body={route_body})"
@@ -97,33 +103,39 @@ class GtfsExporterMixin:
     @classmethod
     def _extract_gtfs_parquets(cls: Any, config: Dict[str, Any], baseline_dir: Path) -> None:
         base_dir = Path(str(config["global.gtfs_base_dir"]))
-        folders = config["global.gtfs_folders"]
-        rt_map = config["global.transit_route_types"]
+        sources = [r for r in cls.load_gtfs_sources_cfg(config) if r["enabled"] == "true"]
+        rt_rows = [r for r in cls.load_gtfs_route_types_cfg(config) if r["enabled"] == "true"]
+        min_stops = int(config["global.gtfs_min_stops_per_trip"])
         rg_size = int(config["global.parquet_row_group_size"])
 
         stop_cases = " ".join([
-            f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['stop_label']}'"
-            for k, v in rt_map.items()
+            f"WHEN CAST(r.route_type AS VARCHAR) = '{rt['gtfs_route_type_code']}' THEN '{rt['stop_label']}'"
+            for rt in rt_rows
         ])
         route_cases = " ".join([
-            f"WHEN CAST(r.route_type AS VARCHAR) = '{k}' THEN '{v['route_label']}'"
-            for k, v in rt_map.items()
+            f"WHEN CAST(r.route_type AS VARCHAR) = '{rt['gtfs_route_type_code']}' THEN '{rt['route_label']}'"
+            for rt in rt_rows
         ])
         stops_queries: List[str] = []
         routes_queries: List[str] = []
 
         conn = get_duckdb_connection(config, context_id="gtfs_extraction")
         try:
-            for operator_name, folder_name in folders.items():
-                op_dir = base_dir / folder_name
+            for src in sources:
+                operator_name = src["operator_name"]
+                op_dir = base_dir / src["folder_name"]
                 if not op_dir.exists() or not op_dir.is_dir():
                     raise FileNotFoundError(
                         f"[GLOBAL-ARC-27] GTFS directory missing for '{operator_name}': {op_dir}"
                     )
                 stops_queries.append(
-                    cls.build_operator_stop_query(conn, operator_name, op_dir, stop_cases)
+                    cls.build_operator_stop_query(
+                        conn, operator_name, op_dir, stop_cases, src["id_prefix"], src["default_stop_label"]
+                    )
                 )
-                route_q = cls.build_operator_route_query(operator_name, op_dir, route_cases)
+                route_q = cls.build_operator_route_query(
+                    operator_name, op_dir, route_cases, src["id_prefix"], src["default_route_label"], min_stops
+                )
                 if route_q is not None:
                     routes_queries.append(route_q)
 
@@ -146,7 +158,8 @@ class GtfsExporterMixin:
     @classmethod
     def build_baseline(cls: Any, config: Dict[str, Any]) -> None:
         base_dir = Path(str(config["global.gtfs_base_dir"]))
-        folders = config["global.gtfs_folders"]
+        sources = [r for r in cls.load_gtfs_sources_cfg(config) if r["enabled"] == "true"]
+        folders = {r["operator_name"]: r["folder_name"] for r in sources}
         baseline_dir = Path(str(config["global.transit_baseline_dir"]))
         baseline_dir.mkdir(parents=True, exist_ok=True)
 
@@ -157,7 +170,7 @@ class GtfsExporterMixin:
             for _, folder_name in folders.items():
                 op_dir = base_dir / folder_name
                 if op_dir.exists() and op_dir.is_dir():
-                    cls._prune_and_patch_gtfs(op_dir, conn, ref_date)
+                    cls._prune_and_patch_gtfs(op_dir, conn, ref_date, config)
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical failure during GTFS calendar patching: {e}")
             raise RuntimeError(

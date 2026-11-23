@@ -1,0 +1,17 @@
+# config/csv/gtfs_sources_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — GTFS Operator Sources & Rail Fallback
+# ==============================================================================
+# 1. enabled:
+#    - Strict lowercase boolean ('true' | 'false') activating operator ingestion [REG-GTFS-01]
+# 2. rail_fallback_mode:
+#    - NONE                    : No Overture rail geometry fallback required
+#    - OVERTURE_STANDARD_GAUGE : Synthesizes standard-gauge rail routes from Overture transportation segments if GTFS shapes are missing [REG-DL-01]
+# 3. rail_fallback_exclude_subclasses_pipe:
+#    - Pipe-separated Overture rail subclasses excluded from standard-gauge fallback ('NONE' when unused)
+# ==============================================================================
+operator_name,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint
+STIB,stib,STIB_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
+TEC,tec,TEC_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
+De Lijn,delijn,De Lijn_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
+SNCB,sncb,SNCB_,true,stop_rail,route_rail,OVERTURE_STANDARD_GAUGE,tram|light_rail|subway|monorail|funicular|siding|spur|yard|crossover,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py

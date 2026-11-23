@@ -1,23 +1,36 @@
 # tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py
 
 from config.settings import load_config
+from core.utils.utils_execution import load_valhalla_routing_profiles_csv
 from tests.base_test import BaseGeoETLTest
+from tools.build_transit_baseline import load_gtfs_route_types_cfg, load_gtfs_sources_cfg
 
 
 class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
-    """[GLOBAL-CFG-1] Validates stringified dictionary and list evaluation via load_config."""
+    """[GLOBAL-CFG-1] Validates sovereign GTFS/Valhalla CSV loaders and INI list/scalar parsing via load_config."""
 
     def test_GLOBAL_CFG_01_dynamic_gtfs_dict_parsing(self) -> None:
         prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
-        gtfs_folders = prod_cfg["global.gtfs_folders"]
-        assert isinstance(gtfs_folders, dict)
-        assert set(gtfs_folders.keys()) == {"STIB", "TEC", "De Lijn", "SNCB"}
-        assert gtfs_folders["STIB"] == "stib" and gtfs_folders["TEC"] == "tec"
+        for legacy_k in ("global.gtfs_folders", "global.transit_route_types", "global.routing_profiles", "global.valhalla_isochrone_profiles"):
+            assert legacy_k not in prod_cfg
 
-        route_types = prod_cfg["global.transit_route_types"]
-        assert isinstance(route_types, dict) and set(route_types.keys()) == {"0", "1", "2", "3"}
-        assert route_types["0"]["mode"] == "tram" and route_types["2"]["mode"] == "rail"
+        sources = load_gtfs_sources_cfg(prod_cfg)
+        assert {r["operator_name"] for r in sources} == {"STIB", "TEC", "De Lijn", "SNCB"}
+        assert {r["operator_name"]: r["folder_name"] for r in sources}["STIB"] == "stib"
 
-        h3_res = prod_cfg["global.h3_resolutions"]
-        assert isinstance(h3_res, list) and h3_res == [8, 9, 10]
-        assert all(isinstance(r, int) for r in h3_res)
+        route_types = load_gtfs_route_types_cfg(prod_cfg)
+        rt_by_code = {r["gtfs_route_type_code"]: r for r in route_types}
+        assert len(rt_by_code) == 12
+        assert rt_by_code["0"]["mode"] == "tram" and rt_by_code["2"]["mode"] == "rail" and rt_by_code["100"]["mode"] == "rail"
+
+        profiles = load_valhalla_routing_profiles_csv(prod_cfg)
+        p_by_mode = {p["mode"]: p for p in profiles}
+        assert set(p_by_mode.keys()) == {"pedestrian", "bicycle", "transit", "auto"}
+        assert p_by_mode["transit"]["is_matrix_routable"] is False and p_by_mode["transit"]["date_time_type"] == 1
+        assert p_by_mode["auto"]["costing_options"] == {"auto": {"top_speed": 120}}
+
+        assert prod_cfg["global.h3_resolutions"] == [8, 9, 10]
+        assert prod_cfg["global.valhalla_negative_cache_error_codes"] == [171, 442]
+        assert prod_cfg["global.valhalla_isochrone_allowed_origin_res"] == [8, 9]
+        assert prod_cfg["global.valhalla_cache_schema_version"] == "om_c1_v1"
+        assert int(prod_cfg["global.gtfs_min_stops_per_trip"]) == 2

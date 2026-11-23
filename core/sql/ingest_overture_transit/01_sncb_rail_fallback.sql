@@ -2,12 +2,12 @@
 -- [REG-DL-01] & [GLOBAL-DEF-TOI] Replaces coarse GTFS rail chords with TOI-bounded physical Overture standard_gauge rail segments.
 
 DELETE FROM tmp_ingest_mapped
-WHERE misc.route_type = 'route_rail'
-   OR UPPER(COALESCE(misc.operator, '')) = 'SNCB';
+WHERE misc.route_type = '{default_route_label}'
+   OR UPPER(COALESCE(misc.operator, '')) = UPPER('{operator_name}');
 
 INSERT INTO tmp_ingest_mapped
 SELECT
-    ('SNCB_' || id)::VARCHAR AS id,
+    ('{id_prefix}' || id)::VARCHAR AS id,
     COALESCE(
         h3_latlng_to_cell_udf(ST_Y(ST_Centroid({centroid_geom})), ST_X(ST_Centroid({centroid_geom})), 9),
         0
@@ -18,10 +18,10 @@ SELECT
     COALESCE(version, 1)::INTEGER AS version,
     TRUE::BOOLEAN AS has_name,
     {
-        'operator': 'SNCB',
-        'route_short_name': 'SNCB',
-        'route_long_name': COALESCE(NULLIF(TRIM(names.primary), ''), 'SNCB Rail Line'),
-        'route_type': 'route_rail'
+        'operator': '{operator_name}',
+        'route_short_name': '{operator_name}',
+        'route_long_name': COALESCE(NULLIF(TRIM(names.primary), ''), '{fallback_line_label}'),
+        'route_type': '{default_route_label}'
     } AS misc
 FROM read_parquet('{seg_str}')
 WHERE geometry IS NOT NULL

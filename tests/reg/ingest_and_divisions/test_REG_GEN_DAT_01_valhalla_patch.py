@@ -74,7 +74,7 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
         )
         self.db.execute(f"COPY mock_st TO '{op_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
 
-        _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14")
+        _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
 
         res_cal = self.db.execute(f"SELECT * FROM read_csv_auto('{op_dir}/calendar.txt', ALL_VARCHAR=TRUE)").fetchall()
         assert len(res_cal) == 1
@@ -88,3 +88,14 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
         res_stops = self.db.execute(f"SELECT stop_id FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE)").fetchall()
         assert res_stops == [("stop_in",)]
         assert '"' not in (op_dir / "calendar.txt").read_text(encoding="utf-8")
+
+        self.config["global.gtfs_calendar_patch_start_date"] = "20260101"
+        self.config["global.gtfs_calendar_patch_end_date"] = "20281231"
+        self.config["global.gtfs_min_stops_per_trip"] = 2
+        _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
+        res_cal2 = self.db.execute(f"SELECT start_date, end_date FROM read_csv_auto('{op_dir}/calendar.txt', ALL_VARCHAR=TRUE)").fetchall()
+        assert res_cal2 == [("20260101", "20281231")]
+
+        self.config["global.gtfs_min_stops_per_trip"] = 3
+        _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
+        assert self.db.execute("SELECT COUNT(*) FROM valid_trips").fetchone() == (0,)

@@ -108,6 +108,8 @@ class ValhallaSparseAuditMixin:
         rg_size = int(self.config["global.parquet_row_group_size"])
         warn_pct = float(self.config["route_valhalla_sparse_res11.post_valhalla_reject_warn_pct"])
         ext_circ = float(self.config["route_valhalla_sparse_res11.extreme_circuity_threshold"])
+        circ_min_soft = float(self.config["route_valhalla_sparse_res11.circuity_min_euclid_soft_m"])
+        circ_min_auto = float(self.config["route_valhalla_sparse_res11.circuity_min_euclid_auto_m"])
 
         q_audit = (
             "SELECT mode, "
@@ -147,7 +149,7 @@ class ValhallaSparseAuditMixin:
         circ_rows = self.conn.execute(
             f"SELECT origin_res11, target_res11, mode, ROUND(network_dist_m / NULLIF(euclid_dist_m, 0.0), 2) AS circ, COUNT(*) OVER () "
             f"FROM tmp_all_candidate_edges_res11 "
-            f"WHERE is_accepted AND ((mode != 'auto' AND euclid_dist_m >= 100.0) OR (mode = 'auto' AND euclid_dist_m >= 250.0)) "
+            f"WHERE is_accepted AND ((mode != 'auto' AND euclid_dist_m >= {circ_min_soft}) OR (mode = 'auto' AND euclid_dist_m >= {circ_min_auto})) "
             f"AND (network_dist_m / NULLIF(euclid_dist_m, 0.0)) > {ext_circ} ORDER BY circ DESC LIMIT 5"
         ).fetchall()
         circ_tot = int(circ_rows[0][4]) if circ_rows else 0

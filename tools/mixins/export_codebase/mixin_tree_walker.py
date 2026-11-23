@@ -114,15 +114,19 @@ class ExportTreeWalkerMixin:
             out = [f"{head_prefix}{tags_s}{exp_s}"]
             for c_node in cls_nodes:
                 bases = f"({','.join(ast.unparse(b) for b in c_node.bases)})" if c_node.bases else ""
-                m_sigs = [
-                    f"{'async def' if isinstance(m, ast.AsyncFunctionDef) else 'def'} {m.name}({','.join(a.arg for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ('self', 'cls'))})"
-                    for m in c_node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
-                ]
+                m_sigs: List[str] = []
+                for m in c_node.body:
+                    if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        args_l = [a.arg for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ("self", "cls")]
+                        a_str = ",".join(args_l[:5]) + (f",+{len(args_l) - 5}" if len(args_l) > 5 else "")
+                        m_sigs.append(f"{'async def' if isinstance(m, ast.AsyncFunctionDef) else 'def'} {m.name}({a_str})")
                 out.append(f"  class {c_node.name}{bases}: {';'.join(m_sigs)}" if m_sigs else f"  class {c_node.name}{bases}")
-            f_sigs = [
-                f"{'async def' if isinstance(fn, ast.AsyncFunctionDef) else 'def'} {fn.name}({','.join(a.arg for a in (fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs) if a.arg not in ('self', 'cls'))})"
-                for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
-            ]
+            f_sigs: List[str] = []
+            for fn in tree.body:
+                if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    args_l = [a.arg for a in (fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs) if a.arg not in ("self", "cls")]
+                    a_str = ",".join(args_l[:5]) + (f",+{len(args_l) - 5}" if len(args_l) > 5 else "")
+                    f_sigs.append(f"{'async def' if isinstance(fn, ast.AsyncFunctionDef) else 'def'} {fn.name}({a_str})")
             if f_sigs:
                 out.append(f"  {';'.join(f_sigs)}")
             return out

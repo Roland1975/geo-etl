@@ -72,3 +72,15 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
         ]
         for token in ("--check-valhalla", "/transit_available", "istransit=True", "[REG-VAL-10]"):
             assert token in desc_06, f"REG_VAL_06.yaml description missing invariant token: {token}"
+
+        banned_literals = (
+            ("tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py", ("bel_wkt", "20250101", "20301231")),
+            ("tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py", ("50.8456", "50.8126")),
+            ("core/utils/execution/exec_batch_runner.py", ("(171, 442)",)),
+            ("core/utils/execution/exec_valhalla_cache.py", ("_SAMPLE_BYTES = 65536", '"om_c1_v1"')),
+            ("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql", ("/ 1.33", "/ 6.5", "/ 4.8")),
+        )
+        for rel_p, tokens in banned_literals:
+            txt = Path(rel_p).read_text(encoding="utf-8")
+            for tok in tokens:
+                assert tok not in txt, f"[REG-VAL-10] Extracted constant '{tok}' must not remain hardcoded in {rel_p}"

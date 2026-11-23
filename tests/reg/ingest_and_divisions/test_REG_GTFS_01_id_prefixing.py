@@ -5,25 +5,34 @@ from tools.build_transit_baseline import _extract_gtfs_parquets
 
 
 class TestRegGtfs01IdPrefixing(BaseGeoETLTest):
-    """[REG-GTFS-01] Strict Multi-GTFS Operator ID Prefixing (Anti-Collision)."""
+    """[REG-GTFS-01] Strict Multi-GTFS Operator ID Prefixing & Sovereign CSV Labels (Anti-Collision)."""
 
     def test_REG_GTFS_01_strict_id_prefixing_and_collision_prevention(self) -> None:
         base_dir = self.tmp_path / "gtfs_base"
-        tec_dir = base_dir / "tec"
-        sncb_dir = base_dir / "sncb"
-        tec_dir.mkdir(parents=True)
-        sncb_dir.mkdir(parents=True)
+        op_a_dir = base_dir / "op_alpha"
+        op_b_dir = base_dir / "op_beta"
+        op_a_dir.mkdir(parents=True)
+        op_b_dir.mkdir(parents=True)
 
-        (tec_dir / "stops.txt").write_text(
-            "stop_id,stop_name,stop_lat,stop_lon\n123,Arrêt TEC,50.80,4.30\n", encoding="utf-8"
+        (op_a_dir / "stops.txt").write_text(
+            "stop_id,stop_name,stop_lat,stop_lon\n123,Arret Alpha,50.80,4.30\n", encoding="utf-8"
         )
-        (sncb_dir / "stops.txt").write_text(
-            "stop_id,stop_name,stop_lat,stop_lon\n123,Gare SNCB,50.81,4.31\n", encoding="utf-8"
+        (op_b_dir / "stops.txt").write_text(
+            "stop_id,stop_name,stop_lat,stop_lon\n123,Gare Beta,50.81,4.31\n", encoding="utf-8"
+        )
+
+        custom_csv = self.tmp_path / "custom_gtfs_sources_cfg.csv"
+        custom_csv.write_text(
+            "# custom\n"
+            "operator_name,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint\n"
+            "ALPHA,op_alpha,ALP_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py\n"
+            "BETA,op_beta,BET_,true,stop_rail,route_rail,NONE,NONE,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py\n",
+            encoding="utf-8",
         )
 
         self.config["engine.temp_dir"] = (self.tmp_path / "spill").as_posix()
         self.config["global.gtfs_base_dir"] = base_dir.as_posix()
-        self.config["global.gtfs_folders"] = {"TEC": "tec", "SNCB": "sncb"}
+        self.config["global.gtfs_sources_cfg_csv"] = custom_csv.as_posix()
 
         out_dir = self.tmp_path / "out"
         out_dir.mkdir()
@@ -33,8 +42,6 @@ class TestRegGtfs01IdPrefixing(BaseGeoETLTest):
         assert stops_file.exists()
 
         res = self.db.execute(
-            f"SELECT id, misc['operator'] FROM read_parquet('{stops_file.as_posix()}') ORDER BY id"
+            f"SELECT id, misc['operator'], misc['route_type'] FROM read_parquet('{stops_file.as_posix()}') ORDER BY id"
         ).fetchall()
-        ids = [r[0] for r in res]
-        assert len(res) == 2
-        assert "TEC_123" in ids and "SNCB_123" in ids
+        assert res == [("ALP_123", "ALPHA", "stop_bus"), ("BET_123", "BETA", "stop_rail")]

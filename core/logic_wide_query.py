@@ -10,10 +10,10 @@ import shapely.wkb
 
 from core.base_processor import BaseProcessor
 from core.udfs.udfs_h3_indexing import _h3_polygon_wkb_to_cells_udf
+from core.utils.utils_execution import load_valhalla_routing_profiles_csv
 
 logger = logging.getLogger(__name__)
 _SAFE_COL_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
-_VALID_COSTING_MODES = ("pedestrian", "bicycle", "transit", "auto")
 
 
 class WideTableQueryEngine(BaseProcessor):
@@ -79,7 +79,8 @@ class WideTableQueryEngine(BaseProcessor):
     ) -> pa.Table:
         orig_int = self._parse_h3_int(origin_h3_cell)
         clean_mode = str(costing).strip().lower()
-        if clean_mode not in _VALID_COSTING_MODES:
+        valid_modes = {str(p["mode"]) for p in load_valhalla_routing_profiles_csv(self.config)}
+        if clean_mode not in valid_modes:
             raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid costing mode: '{costing}'")
         if int(contour) <= 0:
             raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid isochrone contour: '{contour}'")

@@ -16,7 +16,7 @@ raw_pairs AS (
     SELECT parent_res9, origin_res11, target_res11, mode, travel_time_sec, network_dist_m FROM d0_pairs
     UNION ALL
     SELECT p.parent_res9, p.origin_res11, r.target_res11::BIGINT AS target_res11, r.mode::VARCHAR AS mode,
-        LEAST(32000, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m
+        LEAST({max_stored_tt_sec}, GREATEST(0, r.travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(0, r.network_dist_m)::INTEGER AS network_dist_m
     FROM v_macro_valhalla_raw r JOIN tmp_macro_sampled_parents p ON r.parent_res9 = p.parent_res9 WHERE p.origin_res11 != r.target_res11 AND r.travel_time_sec >= 0
 ),
 dedup_anchor AS (
@@ -32,18 +32,18 @@ ORDER BY a.parent_res9 ASC, a.target_res11 ASC, a.mode ASC, e.entity_id ASC;
 
 CREATE OR REPLACE TABLE {out_probes_table} AS
 WITH stops_grid AS (
-    SELECT t.tuple_slug, t.x_3812, t.y_3812, CAST(FLOOR(t.x_3812 / 3000.0) AS INTEGER) AS gx, CAST(FLOOR(t.y_3812 / 3000.0) AS INTEGER) AS gy
+    SELECT t.tuple_slug, t.x_3812, t.y_3812, CAST(FLOOR(t.x_3812 / {stop_access_grid_m}) AS INTEGER) AS gx, CAST(FLOOR(t.y_3812 / {stop_access_grid_m}) AS INTEGER) AS gy
     FROM {targets_0d_expr} t WHERE starts_with(t.tuple_slug, 'stop_')
 ),
 parents_grid AS (
-    SELECT p.parent_res9, p.x_3812, p.y_3812, CAST(FLOOR(p.x_3812 / 3000.0) AS INTEGER) + dx.x AS gx, CAST(FLOOR(p.y_3812 / 3000.0) AS INTEGER) + dy.y AS gy
+    SELECT p.parent_res9, p.x_3812, p.y_3812, CAST(FLOOR(p.x_3812 / {stop_access_grid_m}) AS INTEGER) + dx.x AS gx, CAST(FLOOR(p.y_3812 / {stop_access_grid_m}) AS INTEGER) + dy.y AS gy
     FROM tmp_macro_sampled_parents p, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)
 ),
 stop_access AS (
     SELECT p.parent_res9,
-        MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / 1.33)
+        MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / {offset_walk_mps})
             FILTER (WHERE ends_with(t.tuple_slug, '__stop_tram') OR ends_with(t.tuple_slug, '__stop_metro') OR ends_with(t.tuple_slug, '__stop_rail')) AS walk_tram_s,
-        MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / 1.33)
+        MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / {offset_walk_mps})
             FILTER (WHERE ends_with(t.tuple_slug, '__stop_bus')) AS walk_bus_s
     FROM parents_grid p JOIN stops_grid t ON p.gx = t.gx AND p.gy = t.gy GROUP BY 1
 ),
@@ -52,15 +52,15 @@ synthesized AS (
         CASE
             WHEN COALESCE(tc.tt_transit_hub_s, 0) > 0 THEN tc.tt_transit_hub_s
             WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN CAST(ROUND(LEAST(
-                COALESCE(s.walk_tram_s, 300.0) + 180.0 + COALESCE(tc.d_auto_m, tc.tt_auto_hub_s * 9.7) / 6.5,
-                COALESCE(s.walk_bus_s, 300.0) + 180.0 + COALESCE(tc.d_auto_m, tc.tt_auto_hub_s * 9.7) / 4.8
+                COALESCE(s.walk_tram_s, {transit_fallback_walk_sec}) + {transit_wait_penalty_sec} + COALESCE(tc.d_auto_m, tc.tt_auto_hub_s * {offset_auto_mps}) / {transit_tram_rail_speed_mps},
+                COALESCE(s.walk_bus_s, {transit_fallback_walk_sec}) + {transit_wait_penalty_sec} + COALESCE(tc.d_auto_m, tc.tt_auto_hub_s * {offset_auto_mps}) / {transit_bus_speed_mps}
             )) AS INTEGER)
-            ELSE 900
+            ELSE {probe_fallback_tt_sec}
         END AS tt_tc_s,
-        CASE WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN tc.tt_auto_hub_s ELSE 900 END AS tt_au_s
+        CASE WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN tc.tt_auto_hub_s ELSE {probe_fallback_tt_sec} END AS tt_au_s
     FROM tmp_macro_sampled_parents p LEFT JOIN v_macro_tc_probes tc ON p.parent_res9 = tc.parent_res9 LEFT JOIN stop_access s ON p.parent_res9 = s.parent_res9
 )
 SELECT parent_res9::BIGINT AS parent_res9, origin_res11::BIGINT AS origin_res11,
-    LEAST(32000, GREATEST(1, tt_tc_s))::SMALLINT AS tt_transit_hub_s, LEAST(32000, GREATEST(1, tt_au_s))::SMALLINT AS tt_auto_hub_s,
+    LEAST({max_stored_tt_sec}, GREATEST(1, tt_tc_s))::SMALLINT AS tt_transit_hub_s, LEAST({max_stored_tt_sec}, GREATEST(1, tt_au_s))::SMALLINT AS tt_auto_hub_s,
     ROUND(tt_tc_s::DOUBLE / GREATEST(1.0, tt_au_s::DOUBLE), 2)::DOUBLE AS tc_vs_car_ratio
 FROM synthesized ORDER BY parent_res9 ASC;
