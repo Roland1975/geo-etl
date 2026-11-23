@@ -155,14 +155,21 @@ class BatchWorkerMixin:
                     has_m, has_im = bool(model and model.strip()), bool(inv_model and inv_model.strip())
                     has_rm, has_ef = bool(run_model and run_model.strip()), bool(effort and effort.strip())
                     if has_m or has_im or has_rm or has_ef:
-                        c_im, c_ie, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+                        c_im, c_ie, c_rm, c_re = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+                        exp_eff = (effort or "").strip().lower()
                         if has_m:
                             env["BATCH_MODEL"] = c_im if not has_im else AgySettingsMixin.resolve_model_and_effort(model, effort)[0]
                         if has_im or has_m:
-                            env["BATCH_INV_MODEL"] = c_im
+                            env["BATCH_INV_MODEL"], env["BATCH_INV_EFFORT"] = c_im, c_ie
+                        elif has_ef:
+                            env["BATCH_INV_EFFORT"] = exp_eff
                         if has_rm or has_m:
-                            env["BATCH_RUN_MODEL"] = c_rm
-                        if has_ef or (has_m and c_im.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS):
+                            env["BATCH_RUN_MODEL"], env["BATCH_RUN_EFFORT"] = c_rm, c_re
+                        elif has_ef:
+                            env["BATCH_RUN_EFFORT"] = exp_eff
+                        if has_ef:
+                            env["BATCH_EFFORT"] = exp_eff
+                        elif has_m and c_im.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS:
                             env["BATCH_EFFORT"] = c_ie
                 master_log, log_mode = batch_dir / "batch_master.log", ("a" if is_resume else "w")
                 with open(master_log, log_mode, encoding="utf-8") as log_f:

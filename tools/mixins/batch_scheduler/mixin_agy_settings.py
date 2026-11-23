@@ -40,7 +40,8 @@ class AgySettingsMixin:
         if raw_eff and raw_eff not in VALID_EFFORT_LEVELS:
             raise ValueError(f"[TOOL-DEVEX-04] Invalid effort level '{raw_eff}'.")
         suffix = clean_model.rsplit("-", 1)[-1].lower() if "-" in clean_model else ""
-        clean_effort = suffix if suffix in VALID_EFFORT_LEVELS else (raw_eff or DEFAULT_AGY_EFFORT)
+        is_gemini4 = clean_model.lower().startswith("gemini-4-")
+        clean_effort = suffix if suffix in VALID_EFFORT_LEVELS else (raw_eff or (DEFAULT_AGY_EFFORT if is_gemini4 else ""))
         return clean_model, clean_effort
 
     @staticmethod

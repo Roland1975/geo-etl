@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, has_custom_mission_brief, prepare_isolated_prompt_initio, run_pty_session
+from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, has_custom_mission_brief, prepare_isolated_prompt_initio, resolve_model_and_effort, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
 
@@ -115,13 +115,15 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert f'BATCH_DIR="data/batches/{batch_dir.name}"' in script_txt and "/datadisk" not in script_txt
         assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-gemini-4-neon-high}}"' in script_txt
         assert 'BATCH_RUN_MODEL="${BATCH_RUN_MODEL:-${BATCH_MODEL:-gemini-4-neon-medium}}"' in script_txt
-        assert 'BATCH_EFFORT="${BATCH_EFFORT:-}"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"}' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"}' in script_txt
-        assert '[ ! -s "${STEP_DIR}/final_report.md" ]' in script_txt
+        assert 'BATCH_INV_EFFORT="${BATCH_INV_EFFORT-${BATCH_EFFORT:-}}"' in script_txt and 'BATCH_RUN_EFFORT="${BATCH_RUN_EFFORT-${BATCH_EFFORT:-}}"' in script_txt and 'BATCH_EFFORT="${BATCH_EFFORT:-}"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"}' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"}' in script_txt
+        assert '[ ! -s "${STEP_DIR}/final_report.md" ]' in script_txt and "--allow-empty" not in script_txt
+        assert 'COMMIT_SHA="READ_ONLY"' in script_txt and 'COMMIT_SHA="NO_CHANGES"' in script_txt and "MODE:[[:space:]]*READ_ONLY" in script_txt and "MODE:[[:space:]]*WRITE_COMMIT" in script_txt
         assert all(bad not in script_txt for bad in ("make agy-inv", "make agy-run", "tmp/agy_logs", "tmp/audit_report_"))
         assert "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt
+        assert resolve_model_and_effort("claude-sonnet-5-5") == ("claude-sonnet-5-5", "") and resolve_model_and_effort("gemini-4-neon") == ("gemini-4-neon", "high")
 
         r_uccle = sim_root / "data/runs/ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill"
         r_bru = sim_root / "data/runs/ISO_20261120T120627_2026-10-21.0_brussels_brussels"
@@ -142,58 +144,66 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert 'make activate aliases="0-100" release=2026-10-21.0 dataset=uccle_churchill toi=uccle_churchill && make etl' in lot9_draft
         assert f"compare={r_uccle.name}" in lot9_draft and f"compare={r_bru.name}" in lot9_draft and m11.read_text(encoding="utf-8") == m11_orig
         lot9_sh = (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
-        assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-claude-sonnet-5-5}}"' in lot9_sh and 'BATCH_EFFORT="${BATCH_EFFORT:-xhigh}"' in lot9_sh
+        assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-claude-sonnet-5-5}}"' in lot9_sh and 'BATCH_INV_EFFORT="${BATCH_INV_EFFORT-${BATCH_EFFORT:-xhigh}}"' in lot9_sh and 'BATCH_RUN_EFFORT="${BATCH_RUN_EFFORT-${BATCH_EFFORT:-xhigh}}"' in lot9_sh
         lot10_dir = next((sim_root / "data/batches").glob("ISO_*_lot10"))
         lot10_plan = yaml.safe_load((lot10_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert lot10_plan["inv_model"] == "gemini-4-neon-xhigh" and lot10_plan["run_model"] == "gemini-4-argon-medium"
 
         repo_root = Path(__file__).resolve().parents[3]
         mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
-        assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt
-        assert all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
-        assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt
-        assert '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
+        assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt and all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
+        assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt and '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout and "| SEQ | ID | SLUG" in st_res.stdout
+        cln_res = subprocess.run(["make", "-n", "clean"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert all(tok in cln_res.stdout for tok in ("tmp/sessions", "tmp/draft_*", "tmp/run_lot*.sh", "tmp/*.md")) and "repo_tree.txt" not in cln_res.stdout and "last_error_report.txt" not in cln_res.stdout
 
-        script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV SUP=$BATCH_SUPERVISED INV=$BATCH_INV_MODEL RUN=$BATCH_RUN_MODEL MODEL=$BATCH_MODEL EFFORT=$BATCH_EFFORT\"\n", encoding="utf-8")
+        script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV SUP=$BATCH_SUPERVISED INV=$BATCH_INV_MODEL RUN=$BATCH_RUN_MODEL MODEL=$BATCH_MODEL EFFORT=$BATCH_EFFORT INV_EFF=$BATCH_INV_EFFORT RUN_EFF=$BATCH_RUN_EFFORT\"\n", encoding="utf-8")
         os.chmod(script_p, 0o755)
-        for q_dir in (lot9_dir, lot10_dir):
-            tool.mutate_queue_row(q_dir.name, updates={"status": "DONE"})
+        for q_dir in (lot9_dir, lot10_dir): tool.mutate_queue_row(q_dir.name, updates={"status": "DONE"})
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            rc = tool.resume_batch(batch_dir.name, reinv=False, bg=False, model="claude-opus-5-5-medium")
-        assert rc == 0 and "RESUMED=1 REINV=0 SUP=1 INV=claude-opus-5-5-medium RUN=claude-opus-5-5-medium MODEL=claude-opus-5-5-medium EFFORT=medium" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+            assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, model="claude-opus-5-5-medium") == 0
+        assert "RESUMED=1 REINV=0 SUP=1 INV=claude-opus-5-5-medium RUN=claude-opus-5-5-medium MODEL=claude-opus-5-5-medium EFFORT=medium INV_EFF=medium RUN_EFF=medium" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
         tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            rc2 = tool.resume_batch(batch_dir.name, reinv=False, bg=False, inv_model="argon-high", run_model="neon-low")
-        assert rc2 == 0 and pq.read_table(state_p).to_pylist()[1]["inv_model"] == "gemini-4-argon-high" and pq.read_table(state_p).to_pylist()[1]["run_model"] == "gemini-4-neon-low"
+            assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, inv_model="argon-high", run_model="neon-low") == 0
+        assert "INV_EFF=high RUN_EFF=low" in (batch_dir / "batch_master.log").read_text(encoding="utf-8") and pq.read_table(state_p).to_pylist()[1]["inv_model"] == "gemini-4-argon-high" and pq.read_table(state_p).to_pylist()[1]["run_model"] == "gemini-4-neon-low"
+        tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, run_model="claude-sonnet-5-5") == 0
+        assert "RUN=claude-sonnet-5-5" in (batch_dir / "batch_master.log").read_text(encoding="utf-8") and "RUN_EFF=\n" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+
+        # Real bash READ_ONLY guard vs WRITE_COMMIT mentioning MODE: READ_ONLY in prose
+        ro_repo = self.tmp_path / "ro_guard_git"; ro_repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=str(ro_repo), check=True)
+        subprocess.run(["git", "config", "user.email", "t@t"], cwd=str(ro_repo), check=True); subprocess.run(["git", "config", "user.name", "t"], cwd=str(ro_repo), check=True)
+        (ro_repo / "f.txt").write_text("init\n", encoding="utf-8"); subprocess.run(["git", "add", "."], cwd=str(ro_repo), check=True); subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(ro_repo), check=True)
+        guard_sh = 'IS_RO=0; if ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*WRITE_COMMIT\\b\' "$1" 2>/dev/null && grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY\\b\' "$1" "$2" 2>/dev/null; then IS_RO=1; fi; if [ "$IS_RO" = "1" ]; then [ -n "$(git status --porcelain)" ] && exit 1; echo READ_ONLY; else echo WRITE_COMMIT; fi'
+        (ro_repo / "d_ro.md").write_text("<!-- MODE: READ_ONLY -->\n", encoding="utf-8"); (ro_repo / "p_ro.txt").write_text("x\n", encoding="utf-8")
+        (ro_repo / "d_wc.md").write_text("<!-- MODE: WRITE_COMMIT -->\nMentions <!-- MODE: READ_ONLY --> in prose\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=str(ro_repo), check=True); subprocess.run(["git", "commit", "-q", "-m", "docs"], cwd=str(ro_repo), check=True)
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_ro.md", "p_ro.txt"], cwd=str(ro_repo), capture_output=True, text=True, check=True).stdout.strip() == "READ_ONLY"
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_wc.md", "p_ro.txt"], cwd=str(ro_repo), capture_output=True, text=True, check=True).stdout.strip() == "WRITE_COMMIT"
+        (ro_repo / "f.txt").write_text("mutated\n", encoding="utf-8")
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_ro.md", "p_ro.txt"], cwd=str(ro_repo), capture_output=True, text=True).returncode == 1
 
         p_init = sim_root / "docs/v1.58/prompt_initio.txt"
-        p_init.write_text(
-            "# docs/v1.58/prompt_initio.txt\nHEADER_BLOCK\n"
-            ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSECOND_STALE_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n",
-            encoding="utf-8",
-        )
+        p_init.write_text("# docs/v1.58/prompt_initio.txt\nHEADER_BLOCK\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSECOND_STALE_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n", encoding="utf-8")
         c_step = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence"
         c_prompt, c_log, c_raw = c_step / "prompt_initio.txt", c_step / "inv_thinking.log", c_step / "inv_raw.log"
         c_log.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\n[TÉLÉMÉTRIE FIN]\n", encoding="utf-8")
         prepare_isolated_prompt_initio(p_init, c_prompt)
-        assert "SECOND_STALE_BRIEF_CONTENT" not in c_prompt.read_text(encoding="utf-8") and not has_custom_mission_brief(c_prompt)
-        assert "SECOND_STALE_BRIEF_CONTENT" in p_init.read_text(encoding="utf-8")
+        assert "SECOND_STALE_BRIEF_CONTENT" not in c_prompt.read_text(encoding="utf-8") and not has_custom_mission_brief(c_prompt) and "SECOND_STALE_BRIEF_CONTENT" in p_init.read_text(encoding="utf-8")
         assert not _is_mission_deliverable_ready("inv", "slug_test", sim_root, "1.58", c_log, 0.0, prompt_initio_path=c_prompt)
         parsed = build_arg_parser().parse_args(["inv", "--om", "slug_test", "--draft-file", "d.md", "--prompt-file", "custom/prompt_initio.txt", "--log-file", "custom/inv_thinking.log", "--raw-log-file", "custom/inv_raw.log"])
         assert parsed.prompt_file == "custom/prompt_initio.txt" and parsed.log_file == "custom/inv_thinking.log" and parsed.raw_log_file == "custom/inv_raw.log"
-        mock_cli = (
-            "import sys\nsys.stdout.write('>\\n? for shortcuts')\nsys.stdout.flush()\n"
-            "buf = ''\nwhile True:\n    ch = sys.stdin.read(1)\n    if not ch: break\n"
-            "    if ch == '\\x1b': sys.stdout.write('\\n? for shortcuts'); sys.stdout.flush(); continue\n"
-            "    buf += ch\n    if ch in ('\\r', '\\n'):\n        ln, buf = buf.strip(), ''\n"
-            "        if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n"
-            "        elif '/exit' in ln: break\n        elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
-        )
-        c_log.write_text("RESIDUAL_STALE_THINKING_LOG_TAIL\n", encoding="utf-8")
-        c_raw.write_text("RESIDUAL_STALE_RAW_LOG_TAIL\n", encoding="utf-8")
+        mock_cli = "import sys\nsys.stdout.write('>\\n? for shortcuts'); sys.stdout.flush()\nbuf = ''\nwhile True:\n    ch = sys.stdin.read(1)\n    if not ch: break\n    if ch == '\\x1b': sys.stdout.write('\\n? for shortcuts'); sys.stdout.flush(); continue\n    buf += ch\n    if ch in ('\\r', '\\n'):\n        ln, buf = buf.strip(), ''\n        if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n        elif '/exit' in ln: break\n        elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
+        c_log.write_text("RESIDUAL_STALE_THINKING_LOG_TAIL\n", encoding="utf-8"); c_raw.write_text("RESIDUAL_STALE_RAW_LOG_TAIL\n", encoding="utf-8")
         out_log = run_pty_session("inv", "audit_resilience_memoire_duckdb_et_concurrence", draft_file=m11, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
-        assert out_log == c_log and "RESIDUAL_STALE_THINKING_LOG_TAIL" not in c_log.read_text(encoding="utf-8")
-        assert c_log.read_text(encoding="utf-8").rstrip().splitlines()[-1].startswith("=== [TÉLÉMÉTRIE FIN]")
+        assert out_log == c_log and "RESIDUAL_STALE_THINKING_LOG_TAIL" not in c_log.read_text(encoding="utf-8") and c_log.read_text(encoding="utf-8").rstrip().splitlines()[-1].startswith("=== [TÉLÉMÉTRIE FIN]")
         assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"] and not (sim_root / "tmp/agy_logs").exists()
+        # Verify --effort omitted for non-Gemini model without explicit effort
+        fake_proc = MagicMock(pid=99999); fake_proc.poll.return_value = 0
+        with patch("tools.agy_run.subprocess.Popen", return_value=fake_proc) as m_pop, patch("tools.agy_run._read_until_prompt_ready", return_value=""), patch("tools.agy_run._write_all"):
+            run_pty_session("run", "slug_x", root_dir=sim_root, model="claude-sonnet-5-5", log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
+            assert "--effort" not in m_pop.call_args[0][0] and "--model" in m_pop.call_args[0][0]

@@ -74,7 +74,19 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert cancelled["status"] == "CANCELLED" and not lot5_dir.exists()
         assert tool.detect_next_lot_number() == 6
 
-        # 4. Sliding window status (centered on RUNNING: 1 before + RUNNING + 2 after; left-shift near end) + CLI -4 normalization
+        # 4. Deterministic resolve-log (RUNNING beats newer-mtime QUEUED, explicit lotN/N/batch_id, rejects CANCELLED/unknown) + Sliding window status
+        os.utime(lot3_dir / "batch_master.log", (1700000000, 1700000000))
+        os.utime(lot4_dir / "batch_master.log", (1900000000, 1900000000))
+        assert tool.resolve_batch_log_path() == lot3_dir / "batch_master.log"
+        assert tool.resolve_batch_log_path("lot4") == lot4_dir / "batch_master.log"
+        assert tool.resolve_batch_log_path("4") == lot4_dir / "batch_master.log"
+        assert tool.resolve_batch_log_path(lot4_dir.name) == lot4_dir / "batch_master.log"
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*CANCELLED"):
+            tool.resolve_batch_log_path("lot5")
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*not found"):
+            tool.resolve_batch_log_path("lot999")
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
+            assert batch_main(["resolve-log"]) == 0 and batch_main(["resolve-log", "--id", "lot4"]) == 0
         lot6_dir = tool.plan_batch("02", auto_start=False)
         st_txt = tool.render_batch_status(window=4)
         assert "🟢 [BATCH STATUS]" in st_txt and "lot2" in st_txt and "lot3" in st_txt and "lot4" in st_txt and "lot5" in st_txt and "lot1" not in st_txt
@@ -86,6 +98,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             assert batch_main(["status", "-4"]) == 0
         (sim_root / "data/batches/batch_active.pid").unlink()
         tool.mutate_queue_row(lot6_dir.name, updates={"status": "QUEUED", "pid": 0})
+        assert tool.resolve_batch_log_path() == lot6_dir / "batch_master.log"
 
         # 5. FIFO worker drainage (2 batches -> DONE), Fail-Fast on script failure, Fail-Fast on dirty git, resume + auto-drain
         (lot4_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT4_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n", encoding="utf-8")
@@ -141,6 +154,10 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         r_dash = subprocess.run(["make", "-n", "batch-status", "--", "-4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_n4 = subprocess.run(["make", "-n", "batch-status", "n=4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_res = subprocess.run(["make", "-n", "batch-plan", "resume=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_tail = subprocess.run(["make", "-n", "batch-tail"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_tail_id = subprocess.run(["make", "-n", "batch-tail", "id=lot4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "batch_scheduler.py status" in r_dash.stdout and "-4" in r_dash.stdout
         assert "batch_scheduler.py status" in r_n4.stdout and '--last "4"' in r_n4.stdout
         assert "batch_scheduler.py resume" in r_res.stdout
+        assert "batch_scheduler.py resolve-log" in r_tail.stdout and "ls -1t" not in r_tail.stdout
+        assert 'batch_scheduler.py resolve-log --id "lot4"' in r_tail_id.stdout

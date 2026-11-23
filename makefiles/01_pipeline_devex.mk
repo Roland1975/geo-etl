@@ -114,15 +114,6 @@ batch-export-reports:
 
 batch-tail:
 	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin id)),id="$(id)",)
-	@if [ -n "$(if $(filter command line,$(origin id)),$(id),)" ]; then \
-		if [ -f "$(id)/batch_master.log" ]; then LATEST="$(id)/batch_master.log"; \
-		elif [ -f "data/batches/$(id)/batch_master.log" ]; then LATEST="data/batches/$(id)/batch_master.log"; \
-		else LATEST=""; fi; \
-	else \
-		LATEST=$$(ls -1t data/batches/ISO_*/batch_master.log 2>/dev/null | head -n 1); \
-	fi; \
-	if [ -z "$$LATEST" ]; then \
-		echo "❌ No batch_master.log found in data/batches/ISO_*/batch_master.log"; exit 1; \
-	fi; \
-	echo "📡 Tailing latest batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)"; \
+	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin id)),--id "$(id)",)) && \
+	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
 	tail -f "$$LATEST"

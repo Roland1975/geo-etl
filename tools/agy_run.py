@@ -141,7 +141,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
     has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
-    cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if not has_sfx else [])]
+    cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if resolved_effort and not has_sfx else [])]
     proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
     os.close(slave_fd)
     try:

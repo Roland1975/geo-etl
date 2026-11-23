@@ -47,7 +47,7 @@ help:
 	@echo "                                  Overridable with filters, e.g.: make tree incl=\"docs/v\$${VERSION}/yaml,core/sql\""
 	@echo "  make export_validate (export_validation): Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [dag=...] [incl=...])"
 	@echo "  make release m=\"...\" [v=vX.XX]: Create a versioned release commit & tag via tools/release.sh"
-	@echo "  make clean                    : Clean local .mypy_cache, .pytest_cache and __pycache__ directories"
+	@echo "  make clean                    : Clean caches (__pycache__, mypy, pytest) and non-canonical tmp/ residues (preserves repo_tree & reports)"
 	@echo "  make update_paths v=vX.XX     : Rewrite internal docs/vX.XX/ version paths inside docs/\$$(v)/"
 	@echo "================================================================================"
 
@@ -158,7 +158,7 @@ clean:
 	@echo "=================================================="
 	@echo "🧹 CLEANING CACHES AND ARTIFACTS..."
 	@echo "=================================================="
-	rm -rf .mypy_cache .pytest_cache
+	rm -rf .mypy_cache .pytest_cache tmp/sessions tmp/agy_logs tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 

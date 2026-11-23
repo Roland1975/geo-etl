@@ -24,15 +24,15 @@ BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string())
 class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
 
-    def detect_next_lot_number(self, lot_override: Optional[int] = None) -> int:
+    def detect_next_lot_number(self, lot_override: Optional[int] = None, q_rows: Optional[List[Dict[str, Any]]] = None) -> int:
         if lot_override is not None:
             if int(lot_override) <= 0: raise ValueError(f"[TOOL-DEVEX-04] lot_override must be strictly positive, got {lot_override}.")
             return int(lot_override)
         batches_dir = self.root_dir / "data/batches"; found: List[int] = []
         if batches_dir.is_dir():
             found.extend(int(m.group(1)) for d in batches_dir.glob("*_lot*") if d.is_dir() and (m := _LOT_DIR_RE.search(d.name)) is not None)
-            if (q_path := batches_dir / "batch_queue.parquet").is_file():
-                found.extend(int(r["lot"]) for r in pq.read_table(q_path).to_pylist() if r.get("lot") is not None)
+            rows_src = q_rows if q_rows is not None else (pq.read_table(batches_dir / "batch_queue.parquet").to_pylist() if (batches_dir / "batch_queue.parquet").is_file() else [])
+            found.extend(int(r["lot"]) for r in rows_src if r.get("lot") is not None)
         return max(found, default=0) + 1
 
     def resolve_mission_queue(self, ids_str: str) -> List[Tuple[str, str, str, Path]]:
@@ -42,12 +42,10 @@ class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin,
         if not missions_dir.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Missions directory not found: {missions_dir.as_posix()}")
         queue: List[Tuple[str, str, str, Path]] = []
         for idx, raw_tok in enumerate(tokens, start=1):
-            if not raw_tok.isdigit() or not (1 <= int(raw_tok) <= 99):
-                raise ValueError(f"[TOOL-DEVEX-04] Invalid mission ID token '{raw_tok}'. Expected 2-digit number.")
+            if not raw_tok.isdigit() or not (1 <= int(raw_tok) <= 99): raise ValueError(f"[TOOL-DEVEX-04] Invalid mission ID token '{raw_tok}'. Expected 2-digit number.")
             src_id = f"{int(raw_tok):02d}"
             matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file() and _MISSION_FILE_RE.match(p.name)]
-            if len(matches) != 1:
-                raise ValueError(f"[TOOL-DEVEX-04] Expected exactly 1 mission file for ID '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
+            if len(matches) != 1: raise ValueError(f"[TOOL-DEVEX-04] Expected exactly 1 mission file for ID '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
             m = _MISSION_FILE_RE.match(matches[0].name)
             if m is None: raise ValueError(f"[TOOL-DEVEX-04] Mission filename '{matches[0].name}' violates '<XX>_<slug>.md' pattern.")
             queue.append((f"{idx:02d}", src_id, m.group(2), matches[0]))
@@ -59,13 +57,8 @@ class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin,
         if res.stdout.strip(): raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Git working tree is not clean:\n{res.stdout.strip()}")
 
     def _check_no_active_pid(self) -> None:
-        for rel_pid in ("data/batches/batch_active.pid",):
-            pf = self.root_dir / rel_pid
-            if pf.is_file() and (raw := pf.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
-                pid, alive = int(raw), False
-                try: os.kill(pid, 0); alive = True
-                except OSError: alive = False
-                if alive: raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Active runner process already running (PID={pid} in {rel_pid}).")
+        if (pid := self.get_active_worker_pid()) is not None:
+            raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Active runner process already running (PID={pid} in data/batches/batch_active.pid).")
 
     def write_state_parquet_atomic(self, batch_dir: Path, rows: List[Dict[str, Any]]) -> Path:
         state_path, tmp_path = batch_dir / "batch_state.parquet", batch_dir / "batch_state.parquet.tmp"
@@ -84,8 +77,7 @@ class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin,
                 q_rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
                 worker_pid = self.get_active_worker_pid()
                 if worker_pid is None: self._check_git_clean(); self._check_no_active_pid()
-                lot_num = int(lot_override) if lot_override is not None else max([int(r["lot"]) for r in q_rows] + [int(m.group(1)) for d in batches_dir.glob("*_lot*") if d.is_dir() and (m := _LOT_DIR_RE.search(d.name)) is not None], default=0) + 1
-                if lot_override is not None and lot_num <= 0: raise ValueError(f"[TOOL-DEVEX-04] lot_override must be strictly positive, got {lot_override}.")
+                lot_num = self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows)
                 now_dt = datetime.now(); now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
                 batch_id = f"ISO_{now_dt.strftime('%Y%m%d_%H%M%S')}_lot{lot_num}"
                 batch_dir = batches_dir / batch_id; batch_dir.mkdir(parents=True, exist_ok=True)
@@ -192,6 +184,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_can = sub.add_parser("cancel"); p_can.add_argument("--id", required=True, type=str); sub.add_parser("stop")
     p_st = sub.add_parser("status"); p_st.add_argument("--last", default=4, type=int); p_st.add_argument("--id", default=None, type=str)
+    p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", default=None, type=str)
     p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--last", default=1, type=int); p_exp.add_argument("--output", default=None, type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
@@ -201,6 +194,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "cancel": cancelled = tool.cancel_batch(args.id); print(f"🗑️ [BATCH CANCELLED] {cancelled['batch_id']} (lot{cancelled['lot']})"); return 0
     if args.cmd == "stop": pid = tool.stop_active_batch(); print(f"🛑 [BATCH STOPPED] Terminated active worker PID={pid}" if pid is not None else "⚪ [BATCH STOPPED] No active worker PID; reconciled stale RUNNING states."); return 0
     if args.cmd == "status": print(tool.render_batch_status(window=args.last, batch_ref=args.id)); return 0
+    if args.cmd == "resolve-log":
+        log_p, root_r = tool.resolve_batch_log_path(args.id).resolve(), tool.root_dir.resolve()
+        print(log_p.relative_to(root_r).as_posix() if log_p.is_relative_to(root_r) else log_p.as_posix()); return 0
     if args.cmd == "export-reports": res = tool.export_batch_reports(window=args.last, output_path=args.output); print(f"📦 [BATCH REPORTS EXPORTED] lots={res['lots_count']} | reports={res['reports_found']}/{res['missions_total']} (missing={res['reports_missing']}) -> {res['output_path']}"); return 0
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha); return 0
 
