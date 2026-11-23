@@ -20,8 +20,8 @@ CREATE OR REPLACE TEMP TABLE tmp_pyramid_weighted_entities AS
 WITH active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat,
         '(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])' AS rx,
-        TRY_CAST(affluence_score AS DOUBLE) AS score, COALESCE(TRY_CAST(gravity_weight AS DOUBLE), 1.0) AS gw,
-        TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact
+        CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
+        TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact
     FROM tmp_cfg_brands_affluence_25 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'
 ),
 distinct_labels AS (

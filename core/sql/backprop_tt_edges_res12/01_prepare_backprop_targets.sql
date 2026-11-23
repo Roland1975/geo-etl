@@ -37,18 +37,18 @@ SELECT
     u.tuple_slug,
     TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug,
     u.d_tgt_offset_m,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER), 0) AS walk_max_s,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER), 0) AS bike_max_s,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER), 0) AS tc_max_s,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) AS auto_max_s,
-    COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota,
+    CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER) AS walk_max_s,
+    CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER) AS bike_max_s,
+    CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER) AS tc_max_s,
+    CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER) AS auto_max_s,
+    CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota,
     (starts_with(u.tuple_slug, 'stop_') AND (ends_with(u.tuple_slug, '__stop_tram') OR ends_with(u.tuple_slug, '__stop_metro') OR ends_with(u.tuple_slug, '__stop_rail'))) AS is_tram_rail_stop,
     (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_bus')) AS is_bus_stop
 FROM raw_union u
 JOIN tmp_cfg_routing_tuples_37 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
 LEFT JOIN tmp_bp_origins_r11 o ON u.anchor_res11 = o.origin_res11
 WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) != 'STRATUM_0_NON_ROUTED'
-  AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0
+  AND CAST(TRIM(cfg.knn_quota) AS INTEGER) > 0
   AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0
   AND COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12)) > 0;
 

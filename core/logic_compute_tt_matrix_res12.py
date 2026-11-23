@@ -67,6 +67,20 @@ class ComputeTtMatrixRes12Processor(
         self.load_cfg_csv_to_temp_table(
             "route_valhalla_sparse_res11.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_38"
         )
+        self.load_cfg_csv_to_temp_table(
+            "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv", "tmp_cfg_wide_iso_38"
+        )
+        nuis_cfg = self.load_cfg_csv_to_temp_table(
+            "compute_local_nuisances_res12.local_nuisances_cfg_csv", "tmp_cfg_local_nuisances_38"
+        )
+        contract_38 = ParquetContractValidator.get_tt_matrix_res12_contract()
+        csv_types = {k: r["output_dtype"].strip().upper() for k, r in cfg_rows.items() if r["enabled"].strip().lower() == "true"}
+        if csv_types != {k: v.strip().upper() for k, v in contract_38.items()}:
+            raise ValueError("[REG-VAL-05] [GLOBAL-ARC-36] wide_daas_kpis_cfg.csv (kpi_col_name, output_dtype) diverges from res12_tt_matrix contract.")
+        for kpi_col, r in cfg_rows.items():
+            np_col = r["nuisance_or_perim_col"].strip()
+            if np_col not in ("NONE", "euclid_dist_m") and np_col not in nuis_cfg:
+                raise ValueError(f"[REG-VAL-05] [GLOBAL-ARC-25] Invalid nuisance_or_perim_col='{np_col}' for KPI '{kpi_col}'.")
         if not magnet_index_expr or not self.get_relation_columns(magnet_index_expr):
             return 0
 
@@ -129,6 +143,12 @@ class ComputeTtMatrixRes12Processor(
                 hw_targets_expr=hw_s,
                 pyramid_scores_expr=pscores_s,
                 elected_poles_expr=epoles_s,
+                fb_mw=float(cfg_rows["dist_motorway_track_m"]["floor_or_cap_val"]),
+                fb_pr=float(cfg_rows["dist_primary_track_m"]["floor_or_cap_val"]),
+                fb_rl=float(cfg_rows["dist_rail_track_m"]["floor_or_cap_val"]),
+                fb_tr=float(cfg_rows["dist_tram_track_m"]["floor_or_cap_val"]),
+                fb_pk=float(nuis_cfg["dist_park_perim_m"]["fallback_max_dist_m"]),
+                fb_cp=float(nuis_cfg["dist_campus_perim_m"]["fallback_max_dist_m"]),
             )
         )
         n_mag = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_road_magnets").fetchone()
@@ -140,7 +160,8 @@ class ComputeTtMatrixRes12Processor(
         max_food_tt_s = int(float(cfg_rows["gravity_food_walk"]["max_tt_filter_s"]))
         cfg_max_edge = int(self.config["compute_tt_matrix_res12.max_edge_tt_sec"])
         max_edge_sec = max([cfg_max_edge] + [int(p["contour"]) * 60 for p in self.config["global.routing_profiles"]])
-        barrier_floor_m = float(self.config["compute_tt_matrix_res12.barrier_floor_m"])
+        barrier_floor_m = float(cfg_rows["barrier_ratio_park_walk"]["floor_or_cap_val"])
+        _ = (float(cfg_rows["circuity_walk"]["param_1"]), float(cfg_rows["circuity_walk"]["param_2"]), float(cfg_rows["gravity_food_walk"]["param_1"]))
 
         s2 = (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -176,6 +197,12 @@ class ComputeTtMatrixRes12Processor(
                 probes_expr=prb_s,
                 barrier_floor_m=barrier_floor_m,
                 default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
+                fl_quiet_mw=float(cfg_rows["quiet_motorway_access_ratio"]["floor_or_cap_val"]),
+                fl_quiet_pr=float(cfg_rows["quiet_primary_access_ratio"]["floor_or_cap_val"]),
+                fl_quiet_tr=float(cfg_rows["quiet_tram_access_ratio"]["floor_or_cap_val"]),
+                fl_disp=float(cfg_rows["disp_ratio_hospital_auto"]["floor_or_cap_val"]),
+                fl_modal=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["floor_or_cap_val"]),
+                fl_tc_car=float(cfg_rows["tc_vs_car_ratio"]["floor_or_cap_val"]),
             )
         )
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()

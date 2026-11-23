@@ -16,14 +16,14 @@ WITH raw_union AS (
 )
 SELECT u.entity_id, u.tuple_slug, TRIM(cfg.routing_stratum)::VARCHAR AS routing_stratum, TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug, u.anchor_res11,
     COALESCE(o.x_3812, u.x_3812)::DOUBLE AS x_3812, COALESCE(o.y_3812, u.y_3812)::DOUBLE AS y_3812, COALESCE(o.lon, u.lon)::DOUBLE AS lon, COALESCE(o.lat, u.lat)::DOUBLE AS lat,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER), 0) AS walk_max_s, COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 2) AS DOUBLE), 0.0) AS walk_max_m,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER), 0) AS bike_max_s, COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 2) AS DOUBLE), 0.0) AS bike_max_m,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER), 0) AS tc_max_s, COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 2) AS DOUBLE), 0.0) AS tc_max_m,
-    COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) AS auto_max_s, COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 2) AS DOUBLE), 0.0) AS auto_max_m,
-    COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota, COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin
+    CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER) AS walk_max_s, CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 2) AS DOUBLE) AS walk_max_m,
+    CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER) AS bike_max_s, CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 2) AS DOUBLE) AS bike_max_m,
+    CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER) AS tc_max_s, CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 2) AS DOUBLE) AS tc_max_m,
+    CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER) AS auto_max_s, CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 2) AS DOUBLE) AS auto_max_m,
+    CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS INTEGER) AS knn_safety_margin
 FROM raw_union u JOIN tmp_cfg_routing_tuples_35 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug) LEFT JOIN tmp_sparse_origins o ON u.anchor_res11 = o.origin_res11
 WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10')
-  AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;
+  AND CAST(TRIM(cfg.knn_quota) AS INTEGER) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_unique_target_anchors_res11 AS
 SELECT anchor_res11::BIGINT AS target_res11, FIRST(tuple_slug ORDER BY knn_quota DESC, tuple_slug ASC)::VARCHAR AS primary_slug,

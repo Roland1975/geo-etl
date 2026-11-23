@@ -21,10 +21,19 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
     config: Dict[str, Any]
 
     def get_daas_variables_cfg(self: Any) -> Dict[str, Dict[str, str]]:
-        """1. Loads daas_variables_cfg.csv into tmp_cfg_daas_variables and caches row dicts."""
-        return self.load_cfg_csv_to_temp_table(
+        """1. Loads daas_variables_cfg.csv into tmp_cfg_daas_variables and validates required schema fields."""
+        rows = self.load_cfg_csv_to_temp_table(
             "build_daas_index_res12.daas_variables_cfg_csv", "tmp_cfg_daas_variables"
         )
+        valid_scopes = {"H3_RES9", "H3_RES10_RING3", "H3_RES9_RING3", "H3_RES12_HALO_R8", "H3_RES12"}
+        for vn, r in rows.items():
+            if r["enabled"].strip().lower() not in {"true", "false"}:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid enabled='{r['enabled']}' for '{vn}'.")
+            if r["aggregation_scope"].strip() not in valid_scopes:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid aggregation_scope='{r['aggregation_scope']}' for '{vn}'.")
+            if not r["formula_rule_enum"].strip():
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Empty formula_rule_enum for '{vn}'.")
+        return rows
 
     def get_brands_affluence_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads brands_affluence_cfg.csv into tmp_cfg_brands_affluence and caches row dicts."""
@@ -42,8 +51,14 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         )
         r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
         fl_h = float(self.config["build_daas_index_res12.default_floor_height_m"])
-        speeds = self.config["build_daas_index_res12.legal_speed_defaults_kmh"]
-        default_speed_sql = "CASE " + " ".join(f"WHEN road_class = '{k}' THEN {int(v)}" for k, v in speeds.items()) + " ELSE 30 END"
+        cobble_in = ", ".join(f"'{v.strip()}'" for v in var_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip())
+        canopy_in = ", ".join(f"'{v.strip()}'" for v in var_cfg["true_canopy_ratio"]["param_2"].split("|") if v.strip())
+        calm_max_spd = int(float(var_cfg["calm_street_ratio"]["param_1"]))
+        dead_lo = float(var_cfg["dead_end_node_ratio"]["param_1"])
+        dead_hi = float(var_cfg["dead_end_node_ratio"]["param_2"])
+        w_surf = float(var_cfg["conf_road_attrs"]["param_1"])
+        w_spd = float(var_cfg["conf_road_attrs"]["param_2"])
+        res_cat = var_cfg["residential_purity_3d"]["param_1"].strip()
 
         r_cols = self.get_relation_columns(road_src_expr) if road_src_expr else []
         res_m = self.conn.execute(f"DESCRIBE SELECT misc FROM {road_src_expr}").fetchone() if "misc" in r_cols else None
@@ -51,8 +66,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         sub_cls_e = "LOWER(COALESCE(CAST(r.misc.subclass AS VARCHAR), ''))" if "subclass" in m_keys else "''::VARCHAR"
         speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS INTEGER)' if "speed_limits" in m_keys else "NULL::INTEGER"
         cobble_e = (
-            'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN '
-            "('cobblestone', 'sett', 'unhewn_cobblestone', 'paving_stones'), FALSE)"
+            f'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN ({cobble_in}), FALSE)'
             if "road_surface" in m_keys
             else "FALSE"
         )
@@ -64,7 +78,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 f"SELECT h3_cell AS h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS dead_end_node_ratio "
                 f"FROM (SELECT MIN(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT id) AS deg "
                 f"FROM (SELECT id, h3_cell, unnest(misc.connectors) AS c FROM {road_src_expr} WHERE misc.connectors IS NOT NULL) "
-                f'WHERE c."at" <= 0.001 OR c."at" >= 0.999 GROUP BY c.connector_id) GROUP BY h3_cell'
+                f'WHERE c."at" <= {dead_lo} OR c."at" >= {dead_hi} GROUP BY c.connector_id) GROUP BY h3_cell'
             )
         else:
             dead_cte = "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0"
@@ -81,9 +95,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS "
                 f"SELECT h3_cell::BIGINT AS h3_res9, ST_Area(geometry)::DOUBLE AS area_m2 FROM {lu_src} "
-                f"WHERE h3_cell > 0 AND geometry IS NOT NULL AND ("
-                f"{sub_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture') OR "
-                f"{cls_e} IN ('park', 'recreation', 'protected', 'nature_reserve', 'forest', 'garden', 'horticulture')) "
+                f"WHERE h3_cell > 0 AND geometry IS NOT NULL AND ({sub_e} IN ({canopy_in}) OR {cls_e} IN ({canopy_in})) "
                 f"AND ({has_nm_e} OR ST_Area(geometry) >= {min_gr})"
             )
         else:
@@ -100,9 +112,12 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 s1,
                 h3_res9_avg_area_m2=r9_area,
                 default_floor_height_m=fl_h,
+                res_primary_cat=res_cat,
+                calm_max_speed_kmh=calm_max_spd,
+                conf_road_w_surf=w_surf,
+                conf_road_w_spd=w_spd,
                 fb_conf_morpho=float(var_cfg["conf_3d_morpho"]["fallback_default"]),
                 speed_expr=speed_e,
-                default_speed_case_sql=default_speed_sql,
                 cobble_expr=cobble_e,
                 has_surf_expr=has_surf_e,
                 has_spd_expr=has_spd_e,
@@ -121,6 +136,16 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         brands_cfg = self.get_brands_affluence_cfg()
         neutral_score = float(brands_cfg["<DEFAULT_NEUTRAL>"]["affluence_score"])
         min_occ = int(self.config["build_daas_index_res12.min_chain_occurrences"])
+        day_list = [v.strip() for v in var_cfg["day_vs_night_ratio"]["param_1"].split("|") if v.strip()]
+        night_list = [v.strip() for v in var_cfg["day_vs_night_ratio"]["param_2"].split("|") if v.strip()]
+        med_spec_list = [v.strip() for v in var_cfg["med_specialist_ratio"]["param_1"].split("|") if v.strip()]
+        med_gen_list = [v.strip() for v in var_cfg["med_specialist_ratio"]["param_2"].split("|") if v.strip()]
+        w_m = float(var_cfg["conf_3d_morpho"]["confidence_weight"])
+        w_r = float(var_cfg["conf_road_attrs"]["confidence_weight"])
+        w_s = float(var_cfg["conf_socio_poi"]["confidence_weight"])
+        w_sum = w_m + w_r + w_s
+        if w_sum <= 0.0:
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Sum of confidence_weight must be > 0.")
 
         s2 = (_DAAS_SQL_DIR / "02_socio_and_super_magnet_index.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -129,6 +154,19 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 min_chain_occurrences=min_occ,
                 score_neutral=neutral_score,
                 out_magnet_index_table=out_magnet_index_table,
+                socio_ring_k=int(float(var_cfg["poi_shannon_entropy"]["param_1"])),
+                entropy_eps=float(var_cfg["poi_shannon_entropy"]["param_2"]),
+                day_cats_in=", ".join(f"'{v}'" for v in day_list),
+                day_night_cats_in=", ".join(f"'{v}'" for v in day_list + night_list),
+                med_spec_cats_in=", ".join(f"'{v}'" for v in med_spec_list),
+                med_all_cats_in=", ".join(f"'{v}'" for v in med_gen_list + med_spec_list),
+                conf_socio_scale=float(var_cfg["conf_socio_poi"]["param_1"]),
+                grad_ring_k=int(float(var_cfg["local_gradient_k3"]["param_1"])),
+                fb_day_night=float(var_cfg["day_vs_night_ratio"]["fallback_default"]),
+                w_conf_morpho=w_m,
+                w_conf_road=w_r,
+                w_conf_socio=w_s,
+                w_conf_sum=w_sum,
                 fb_calm=float(var_cfg["calm_street_ratio"]["fallback_default"]),
                 fb_stress=float(var_cfg["traffic_stress_index"]["fallback_default"]),
                 fb_mw=float(var_cfg["dist_motorway_track_m"]["fallback_default"]),

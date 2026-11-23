@@ -56,7 +56,14 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         out_elected_poles_table: str,
     ) -> int:
         """1. Executes 01_local_masses_and_ring3_scores.sql, Zero-UNNEST PyArrow ring-3 expansion, and 02_nms_election_and_origin_attach.sql."""
-        self.get_pyramid_strata_nms_cfg()
+        pyramid_cfg = self.get_pyramid_strata_nms_cfg()
+        active_strata = [r for r in pyramid_cfg.values() if r["enabled"].strip().lower() == "true"]
+        if not active_strata:
+            raise ValueError("[REG-VAL-08] [GLOBAL-ARC-25] No enabled strata in pyramid_strata_nms_cfg.csv.")
+        ring_k = max(int(r["ring_k"].strip()) for r in active_strata)
+        nms_k = max(int(r["nms_k"].strip()) for r in active_strata)
+        if ring_k <= 0 or nms_k <= 0:
+            raise ValueError(f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid ring_k={ring_k} or nms_k={nms_k} in pyramid_strata_nms_cfg.csv.")
         f_cols = self.get_relation_columns(magnet_features_expr) if magnet_features_expr else []
         i_cols = self.get_relation_columns(magnet_index_expr) if magnet_index_expr else []
         if not f_cols and not i_cols:
@@ -79,10 +86,12 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         )
 
         n_row = self.conn.execute(
-            "SELECT COALESCE(TRY_CAST(affluence_score AS DOUBLE), 50.0) "
+            "SELECT CAST(TRIM(affluence_score) AS DOUBLE) "
             "FROM tmp_cfg_brands_affluence_25 WHERE TRIM(brand_pattern) = '<DEFAULT_NEUTRAL>' LIMIT 1"
         ).fetchone()
-        score_neutral = float(n_row[0]) if n_row else 50.0
+        if not n_row or n_row[0] is None:
+            raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing <DEFAULT_NEUTRAL> row in brands_affluence_cfg.csv.")
+        score_neutral = float(n_row[0])
 
         s1 = (_PYRAMID_NMS_SQL_DIR / "01_local_masses_and_ring3_scores.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -103,13 +112,13 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
                 "SELECT DISTINCT cell_h3 FROM tmp_pyramid_cell_masses WHERE cell_h3 > 0 ORDER BY 1"
             ).fetchall()
         ]
-        seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, 3, include_center=True)
+        seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, ring_k, include_center=True)
         cand_cells = sorted(set(seed_arrow.column("neighbor_cell").to_pylist()))
-        r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, 3, include_center=True)
+        r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, max(ring_k, nms_k), include_center=True)
         self.conn.register("tmp_ring3_expansion_arrow", r3_arrow)
         self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM tmp_ring3_expansion_arrow")
         self.conn.unregister("tmp_ring3_expansion_arrow")
-        self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist >= 1")
+        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND {nms_k}")
 
         s2 = (_PYRAMID_NMS_SQL_DIR / "02_nms_election_and_origin_attach.sql").read_text(encoding="utf-8")
         self.conn.execute(

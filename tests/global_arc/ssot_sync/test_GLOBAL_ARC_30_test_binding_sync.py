@@ -25,7 +25,7 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         missing_impls: List[str] = []
         bound_test_names: Set[str] = set()
         declared_spec_ids: Set[str] = set()
-        impl_path_re = re.compile(r"\b(?:config|core|executors|tools|tests)/[A-Za-z0-9_./*-]+\.(?:py|sql|yaml|ini)\b")
+        impl_path_re = re.compile(r"\b(?:config|core|executors|tools|tests|makefiles)/[A-Za-z0-9_./*-]+\.(?:py|sql|yaml|ini|csv|mk|j2|sh)\b")
         tag_re = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
         req_keys = {"id", "perimeters", "title", "description", "implementation", "test_binding"}
 

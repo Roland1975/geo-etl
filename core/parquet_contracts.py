@@ -55,11 +55,11 @@ class ParquetContractValidator:
 
     @classmethod
     def get_division_contour_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_division_store", feature_type="contour")
+        return cls._get_contract("division_level_contour")
 
     @classmethod
     def get_division_bridge_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("exec_build_division_store", feature_type="bridge")
+        return cls._get_contract("division_h3_res9_bridge")
 
     @classmethod
     def get_road_topology_res12_contract(cls) -> Dict[str, str]:

@@ -78,7 +78,7 @@ class FacadeSnappingAuditMixin:
             f"ROUND(COALESCE(QUANTILE_CONT(c11, 0.90), 0.0), 2)::DOUBLE AS p90_per_res11 FROM r11_d GROUP BY 1) "
             f"SELECT TRIM(c.tuple_slug)::VARCHAR AS tuple_slug, TRIM(c.entity_role)::VARCHAR AS entity_role, "
             f"TRIM(c.routing_stratum)::VARCHAR AS routing_stratum, TRIM(c.geom_family)::VARCHAR AS geom_family, "
-            f"(LOWER(TRIM(c.enabled)) = 'true')::BOOLEAN AS enabled, COALESCE(TRY_CAST(c.knn_quota AS INTEGER), 0)::INTEGER AS knn_quota, "
+            f"(LOWER(TRIM(c.enabled)) = 'true')::BOOLEAN AS enabled, CAST(TRIM(c.knn_quota) AS INTEGER)::INTEGER AS knn_quota, "
             f"COALESCE(f.entity_count, 0)::BIGINT AS entity_count, COALESCE(f.distinct_res11, 0)::BIGINT AS distinct_res11, "
             f"COALESCE(f.distinct_res10, 0)::BIGINT AS distinct_res10, COALESCE(f.distinct_res9, 0)::BIGINT AS distinct_res9, "
             f"COALESCE(s.mean_per_res11, 0.0)::DOUBLE AS mean_per_res11, COALESCE(s.p90_per_res11, 0.0)::DOUBLE AS p90_per_res11 "

@@ -11,8 +11,8 @@ WITH raw_seg AS (
     FROM {road_src_expr} WHERE geometry IS NOT NULL AND COALESCE(CAST(misc.subclass AS VARCHAR), '') NOT IN ('sidewalk', 'crosswalk')
 ),
 raw_hab AS (
-    SELECT r.segment_id, r.eff_road_class AS road_class, r.road_subclass, TRY_CAST(cfg.class_prio AS SMALLINT) AS class_prio,
-        TRY_CAST(cfg.default_speed_kmh AS SMALLINT) AS cfg_speed_kmh, COALESCE(NULLIF(TRY_CAST(cfg.densify_step_m AS DOUBLE), 0.0), {road_densify_step_m}) AS densify_step_m,
+    SELECT r.segment_id, r.eff_road_class AS road_class, r.road_subclass, CAST(TRIM(cfg.class_prio) AS SMALLINT) AS class_prio,
+        CAST(TRIM(cfg.default_speed_kmh) AS SMALLINT) AS cfg_speed_kmh, CASE WHEN CAST(TRIM(cfg.densify_step_m) AS DOUBLE) > 0.0 THEN CAST(TRIM(cfg.densify_step_m) AS DOUBLE) ELSE {road_densify_step_m} END AS densify_step_m,
         r.flow_dir, r.conn_ids, r.street_fr, r.street_nl, r.seg_speed_kmh, r.is_cobble, r.geometry
     FROM raw_seg r JOIN tmp_cfg_road_magnets cfg ON r.eff_road_class = LOWER(TRIM(cfg.road_class))
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND LOWER(TRIM(cfg.is_habitable_magnet)) = 'true'

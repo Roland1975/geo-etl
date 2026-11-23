@@ -67,8 +67,24 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         if n_mags == 0:
             return 0
         cfg = self.get_local_nuisances_cfg()
-        road_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in cfg.values() if r["filter_sql_rule_enum"] == "ROAD_CLASS_IN"))
-        poly_in_sql = self._pipe_to_sql_in_list("|".join([r["filter_values_pipe"] for r in cfg.values() if r["filter_sql_rule_enum"] == "SUBTYPE_OR_CLASS_IN"] + ["railway"]))
+        valid_meas = {"LINE_TRACE_DISTANCE_M", "POLY_BOUNDARY_DISTANCE_M", "POINT_CLUSTER_DISTANCE_M"}
+        ini_halo_k = int(self.config["compute_local_nuisances_res12.h3_res8_halo_ring_k"])
+        active_cfg = {}
+        for col_name, r in cfg.items():
+            en_v = r["enabled"].strip().lower()
+            if en_v not in {"true", "false"}:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid enabled='{r['enabled']}' for '{col_name}'.")
+            if not r["source_stage"].strip() or not r["source_table_or_schema"].strip():
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Empty source_stage/source_table_or_schema for '{col_name}'.")
+            if r["geom_measurement_rule_enum"].strip() not in valid_meas:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid geom_measurement_rule_enum='{r['geom_measurement_rule_enum']}' for '{col_name}'.")
+            csv_k = int(r["h3_res8_halo_ring_k"].strip())
+            if csv_k != ini_halo_k:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Mismatch h3_res8_halo_ring_k={csv_k} vs INI={ini_halo_k} for '{col_name}'.")
+            if en_v == "true":
+                active_cfg[col_name] = r
+        road_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "ROAD_CLASS_IN"))
+        poly_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "SUBTYPE_OR_CLASS_IN"))
 
         road_src = (
             clip_road_expr

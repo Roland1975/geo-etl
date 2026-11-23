@@ -35,9 +35,13 @@ class WideRes12TuplesMixin:
                 raise ValueError(
                     f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'."
                 )
+            if not w_row["secondary_cat"].strip() or w_row["dedup_rule_enum"].strip() not in ("DISTINCT_ENTITY_ID", "NONE"):
+                raise ValueError(
+                    f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid secondary_cat or dedup_rule_enum='{w_row['dedup_rule_enum']}' for '{slug}'."
+                )
             if w_row["enabled"].lower() == "true" and w_row["emit_individual_iso_cols"].lower() == "true":
                 rt_row = rt_cfg[slug]
-                if rt_row["enabled"].lower() != "true" or int(rt_row["knn_quota"] or "0") < 1:
+                if rt_row["enabled"].lower() != "true" or int(rt_row["knn_quota"]) < 1:
                     raise ValueError(
                         f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{slug}' sets emit_individual_iso_cols=true in Stage 52 but has knn_quota=0 or enabled=false in routing_tuples_cfg.csv."
                     )
@@ -188,9 +192,9 @@ class WideRes12TuplesMixin:
 
         q_cross = (
             f"SELECT CASE WHEN a.feature_kind = 'MACRO_GROUP' THEN 'MACRO_GROUP_CONSOLIDATED' "
-            f"ELSE COALESCE(NULLIF(TRIM(cfg.routing_stratum), ''), 'STRATUM_0_NON_ROUTED') END AS routing_stratum, "
+            f"WHEN cfg.tuple_slug IS NULL THEN 'STRATUM_0_NON_ROUTED' ELSE TRIM(cfg.routing_stratum) END AS routing_stratum, "
             f"CASE WHEN a.feature_kind = 'MACRO_GROUP' THEN a.tuple_slug "
-            f"ELSE COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''), 'NONE') END AS macro_grp, "
+            f"WHEN cfg.tuple_slug IS NULL THEN 'NONE' ELSE TRIM(cfg.macro_feature_group) END AS macro_grp, "
             f"COUNT(DISTINCT a.tuple_slug), COUNT(*) FILTER (WHERE a.mode = 'local'), COUNT(*) FILTER (WHERE a.mode != 'local'), "
             f"ROUND(COALESCE(MEDIAN(a.nonzero_pct) FILTER (WHERE a.mode = 'pedestrian' AND a.contour_min = 10), 0.0), 2), "
             f"ROUND(COALESCE(MEDIAN(a.nonzero_pct) FILTER (WHERE a.mode = 'transit' AND a.contour_min = 15), 0.0), 2), "

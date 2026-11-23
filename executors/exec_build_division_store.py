@@ -62,9 +62,11 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                 bridge_table_name=bridge_table,
             )
 
+            div_cfg = processor.get_division_levels_cfg()
+            fname_by_lvl = {int(r["hierarchy_level"]): r["output_filename"].strip() for r in div_cfg.values()}
             total_contours = 0
             for lvl, label, _ in DIVISION_LEVELS:
-                out_pq = self.out_dir / f"division_{label}.parquet"
+                out_pq = self.out_dir / fname_by_lvl[lvl]
                 cnt = self.export_and_validate(
                     conn=conn,
                     table_name=level_tables[lvl],

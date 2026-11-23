@@ -110,5 +110,21 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 violations.append(
                     f"{spec_id}: missing={sorted(c_stages - y_stages)}, extra={sorted(y_stages - c_stages)}"
                 )
+        tag_re = re.compile(r"\[((?:GLOBAL-ARC|REG)-[A-Z0-9_-]+)\]")
+        dag_set = set(dag_ids)
+        dag_scoped_specs = {sid: pset for sid, pset in perimeters.items() if pset and pset.issubset(dag_set)}
+        for stage_id in dag_ids:
+            stage_raw = "\n".join(
+                p.read_text(encoding="utf-8")
+                for p in (
+                    [Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")]
+                    + (sorted(Path(f"core/mixins/{stage_id}").glob("*.py")) if Path(f"core/mixins/{stage_id}").exists() else [])
+                    + (sorted(Path(f"core/sql/{stage_id}").glob("*.sql")) if Path(f"core/sql/{stage_id}").exists() else [])
+                )
+                if p.exists()
+            )
+            for tag_id in sorted(set(tag_re.findall(stage_raw))):
+                if tag_id in dag_scoped_specs and stage_id not in dag_scoped_specs[tag_id]:
+                    violations.append(f"{tag_id}: referenced in stage '{stage_id}' but missing from YAML perimeters")
         if violations:
             pytest.fail("[GLOBAL-ARC-30] Bidirectional Code <-> YAML perimeters/SQL drift:\n" + "\n".join(violations))

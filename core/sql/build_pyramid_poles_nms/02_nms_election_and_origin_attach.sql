@@ -52,11 +52,11 @@ SELECT s.*, (NOT c.dom_raw AND s.r3_score_raw > 0)::BOOLEAN AS is_max_raw, (NOT 
     (SUM(s.r3_score_raw) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_raw_res8,
     (SUM(s.r3_score_aff) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_aff_res8,
     (SUM(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_loco_res8,
-    (COALESCE(o8.n_orig_r11, 0) <= COALESCE(TRY_CAST(TRIM(cfg.rural_max_origins_res8) AS INTEGER), 60) AND MAX(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) < TRY_CAST(cfg.tau_med_urban AS DOUBLE))::BOOLEAN AS is_rural_block,
+    (COALESCE(o8.n_orig_r11, 0) <= CAST(TRIM(cfg.rural_max_origins_res8) AS INTEGER) AND MAX(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) < CAST(TRIM(cfg.tau_med_urban) AS DOUBLE))::BOOLEAN AS is_rural_block,
     TRIM(cfg.routing_stratum)::VARCHAR AS routing_stratum, TRIM(cfg.level_id)::VARCHAR AS level_id,
-    TRY_CAST(cfg.tau_low AS DOUBLE) AS tau_low, TRY_CAST(cfg.tau_med_urban AS DOUBLE) AS tau_med_urban, TRY_CAST(cfg.tau_high AS DOUBLE) AS tau_high, TRY_CAST(cfg.tau_abs_floor AS DOUBLE) AS tau_abs_floor, TRY_CAST(cfg.rel_res8_ratio AS DOUBLE) AS rel_res8_ratio,
+    CAST(TRIM(cfg.tau_low) AS DOUBLE) AS tau_low, CAST(TRIM(cfg.tau_med_urban) AS DOUBLE) AS tau_med_urban, CAST(TRIM(cfg.tau_high) AS DOUBLE) AS tau_high, CAST(TRIM(cfg.tau_abs_floor) AS DOUBLE) AS tau_abs_floor, CAST(TRIM(cfg.rel_res8_ratio) AS DOUBLE) AS rel_res8_ratio,
     TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m, TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m,
-    TRY_CAST(cfg.knn_quota AS SMALLINT) AS knn_quota, TRY_CAST(cfg.knn_safety_margin AS SMALLINT) AS knn_safety_margin
+    CAST(TRIM(cfg.knn_quota) AS SMALLINT) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS SMALLINT) AS knn_safety_margin
 FROM tmp_pyramid_ring3_scores s JOIN nbr_cmp c ON s.pole_stratum_slug = c.pole_stratum_slug AND s.cell_h3 = c.cell_h3
 JOIN tmp_cfg_pyramid_strata_25 cfg ON s.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) LEFT JOIN orig_r8 o8 ON s.h3_res8 = o8.h3_res8 WHERE LOWER(TRIM(cfg.enabled)) = 'true';
 

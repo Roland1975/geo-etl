@@ -124,9 +124,9 @@ class FilterEntityStoreAuditMixin:
 
         wb_re = r"'(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'"
         q_nc = (
-            f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRY_CAST(affluence_score AS DOUBLE) AS sc, "
+            f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, CAST(TRIM(affluence_score) AS DOUBLE) AS sc, "
             f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat, "
-            f"(LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
+            f"(LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
             f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
             f"n_ent AS (SELECT eid, h_nm, nm, cl, h_br, cf FROM tmp_up_places_audit WHERE bc IS NULL), "
             f"m_ent AS (SELECT e.*, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_bc, "
@@ -148,7 +148,7 @@ class FilterEntityStoreAuditMixin:
         p12_br = '(NULLIF(TRIM(CAST(p.misc."brand" AS VARCHAR)), \'\') IS NOT NULL)' if "brand" in p12_keys else "FALSE"
         q_br = (
             f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRIM(affluence_tier) AS tier, "
-            f"TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(COALESCE(requires_brand_or_exact, 'false'))) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
+            f"TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
             f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'), "
             f"p12 AS (SELECT entity_id, FIRST({p12_cl}) AS cl, BOOL_OR({p12_br}) AS h_br FROM {pq12_s} p GROUP BY 1) "
             f"INSERT INTO tmp_audit_filter_rescue SELECT 'PROBE_BRANDS_SURVIVAL_STAGE12', b.pat, b.tier, "

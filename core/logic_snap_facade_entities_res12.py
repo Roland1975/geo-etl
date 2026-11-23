@@ -83,7 +83,10 @@ class SnapFacadeEntitiesRes12Processor(
         """1. Prepares tmp_road_magnets with all_norms_fr/nl from Stage 18 road_magnets_res12 and road_topology_res12."""
         if not road_magnets_expr or not self.get_relation_columns(road_magnets_expr):
             return 0
-        self.get_facade_snapping_cfg()
+        snap_cfg = self.get_facade_snapping_cfg()
+        for role_k, r in snap_cfg.items():
+            if not r["source_schema"].strip() or not r["snapping_rule_enum"].strip():
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Empty source_schema/snapping_rule_enum for '{role_k}'.")
         self.register_street_lexical_macro(self.conn, self.config, "snap_facade_entities_res12")
         has_topo = bool(road_topo_expr and self.get_relation_columns(road_topo_expr))
         topo_cte = (

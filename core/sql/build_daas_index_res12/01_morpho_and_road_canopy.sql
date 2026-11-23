@@ -21,7 +21,7 @@ SELECT
     ROUND(COALESCE(STDDEV_POP(est_floors * {default_floor_height_m}) / NULLIF(AVG(est_floors * {default_floor_height_m}), 0.0), 0.0), 4)::DOUBLE AS height_harmony_cv,
     ROUND(COALESCE(
         SUM(CASE
-            WHEN primary_cat = 'residential' OR is_residential_locked THEN area_2d_m2 * est_floors
+            WHEN primary_cat = '{res_primary_cat}' OR is_residential_locked THEN area_2d_m2 * est_floors
             WHEN n_units > 0 THEN area_2d_m2 * GREATEST(est_floors - 1.0, 1.0)
             ELSE 0.0
         END) / NULLIF(SUM(area_2d_m2 * est_floors), 0.0),
@@ -37,12 +37,12 @@ WITH segs AS (
         r.h3_cell AS h3_res9,
         LOWER(TRIM(cfg.road_class)) AS road_class,
         (LOWER(TRIM(cfg.is_calm_class)) = 'true') AS is_calm_cls,
-        TRY_CAST(cfg.stress_weight_base AS DOUBLE) AS w_base,
-        TRY_CAST(cfg.stress_weight_30kmh AS DOUBLE) AS w_30,
+        CAST(TRIM(cfg.stress_weight_base) AS DOUBLE) AS w_base,
+        CAST(TRIM(cfg.stress_weight_30kmh) AS DOUBLE) AS w_30,
         ST_Length(r.geometry) AS seg_len_m,
-        COALESCE({speed_expr}, TRY_CAST(cfg.default_speed_kmh AS INTEGER), {default_speed_case_sql})::INTEGER AS eff_spd,
+        COALESCE({speed_expr}, CAST(TRIM(cfg.default_speed_kmh) AS INTEGER))::INTEGER AS eff_spd,
         COALESCE({cobble_expr}, FALSE) AS is_cobble,
-        (0.5 * CAST({has_surf_expr} AS INT) + 0.5 * CAST({has_spd_expr} AS INT)) AS tag_conf
+        ({conf_road_w_surf} * CAST({has_surf_expr} AS INT) + {conf_road_w_spd} * CAST({has_spd_expr} AS INT)) AS tag_conf
     FROM {road_src_expr} r
     JOIN tmp_cfg_road_magnets cfg
       ON (CASE WHEN LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), '')) IN ('motorway', 'trunk')
@@ -55,8 +55,8 @@ WITH segs AS (
 road_r9 AS (
     SELECT
         h3_res9,
-        ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_calm_cls OR eff_spd <= 30) / NULLIF(SUM(seg_len_m), 0.0), {fb_calm}), 4) AS calm_street_ratio,
-        ROUND(COALESCE(SUM(seg_len_m * CASE WHEN eff_spd <= 30 THEN w_30 ELSE w_base END) / NULLIF(SUM(seg_len_m), 0.0), {fb_stress}), 3) AS traffic_stress_index,
+        ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_calm_cls OR eff_spd <= {calm_max_speed_kmh}) / NULLIF(SUM(seg_len_m), 0.0), {fb_calm}), 4) AS calm_street_ratio,
+        ROUND(COALESCE(SUM(seg_len_m * CASE WHEN eff_spd <= {calm_max_speed_kmh} THEN w_30 ELSE w_base END) / NULLIF(SUM(seg_len_m), 0.0), {fb_stress}), 3) AS traffic_stress_index,
         ROUND(COALESCE(SUM(seg_len_m) FILTER (WHERE is_cobble) / NULLIF(SUM(seg_len_m), 0.0), 0.0), 4) AS cobblestone_ratio,
         ROUND(COALESCE(SUM(seg_len_m * tag_conf) / NULLIF(SUM(seg_len_m), 0.0), {fb_conf_road}), 4) AS conf_road_attrs
     FROM segs

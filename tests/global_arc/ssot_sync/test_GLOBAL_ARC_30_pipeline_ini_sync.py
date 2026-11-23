@@ -118,6 +118,31 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if k not in y_keys and not (has_wc and (dag_id == "ingest_overture_transit" or k.endswith("_filter_values"))):
                     missing_ini_keys.append(f"{dag_id}.ini -> '{k}' missing from {dag_id}.yaml ini_keys")
 
+        code_blob = "\n".join(
+            p.read_text(encoding="utf-8", errors="replace")
+            for b in ("core", "executors", "tools")
+            for p in Path(b).rglob("*") if p.is_file() and p.suffix in (".py", ".sql")
+        )
+        for dag_id in dag_ids:
+            for k in cfg.keys():
+                if not k.startswith(f"{dag_id}."):
+                    continue
+                short_k = k.split(".", 1)[1]
+                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")) or short_k.endswith("_filter_values") or dag_id == "ingest_overture_transit":
+                    continue
+                if short_k not in code_blob:
+                    topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
+
+        silent_csv_re = re.compile(r"COALESCE\s*\(\s*(?:TRY_CAST\s*\(\s*(?:TRIM\s*\()?\s*)?cfg\.[a-zA-Z0-9_]+|TRY_CAST\s*\(\s*(?:TRIM\s*\()?\s*cfg\.[a-zA-Z0-9_]+", re.IGNORECASE)
+        for p in [f for b in ("core", "executors") for f in Path(b).rglob("*") if f.is_file() and f.suffix in (".py", ".sql")]:
+            if silent_csv_re.search(p.read_text(encoding="utf-8", errors="replace")):
+                topo_and_routing_errors.append(f"Silent COALESCE/TRY_CAST on CSV column in {p.as_posix()}")
+
+        pc_txt = Path("core/parquet_contracts.py").read_text(encoding="utf-8")
+        for cid in sorted(contract_ids):
+            if f'"{cid}"' not in pc_txt:
+                topo_and_routing_errors.append(f"contract_id '{cid}' missing from core/parquet_contracts.py")
+
         if missing_stage_files or missing_ini_keys or topo_and_routing_errors:
             pytest.fail(
                 f"[GLOBAL-ARC-30] Pipeline YAML <-> INI/DAG/CSV sync violation: "

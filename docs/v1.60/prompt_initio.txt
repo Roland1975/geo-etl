@@ -9,116 +9,154 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
-📋 ORDRE DE MISSION — `audit_hygiene_dette_technique_et_fractales` (Demande Récurrente 01 — docs/v1.60/)
+📋 ORDRE DE MISSION ACTIF — `audit_alignement_ssot_ast_et_cfg`
+   Demande Récurrente 03 : Alignement Bidirectionnel des 7 Couches SSOT,
+   Contrats CSV Stricts & Fidélité Complète de la Carte AST (`tmp/repo_tree.txt`)
 ================================================================================
 
-### 1. Objectif & Baseline Mesurée (Session d'Investigation)
-Effectuer la passe d'assainissement complète sur `/app` (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `tests/` et SSOT `docs/v1.60/yaml/`) afin d'éliminer les valeurs de repli silencieuses résiduelles, le code/paramètre mort, les poches de duplication structurelles et le dépassement préventif `NEAR >= 85%` (notamment l'angle mort `tests/conftest.py` à `57/60L = 95,0%` non signalé par `tools/audit_fractal.py`), **sans jamais fusionner ni renommer aucun micro-fichier existant** (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`).
+### 0. Runs Cibles, Rejeu Iso-Périmètre & Garde-Fous Forensiques (`[TOOL-DEVEX-04]`)
+- **Run de référence `<ref_run_id>`** :
+  - `ISO_20261122T202434_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T202434_2026-10-21.0_brussels_brussels`)
+  - Triplet : `release=2026-10-21.0`, `dataset=brussels`, `toi=brussels` (20/20 étapes exécutées, 0 erreur, 24/24 GeoParquets nommés conformes aux contrats SSOT).
+  - Inspection télémétrique préalable (`[META-TELEMETRY-FIRST]`) : `make capsule-inspect run=ISO_20261122T202434_2026-10-21.0_brussels_brussels`
+- **Validation SQL/Plan en lecture seule (`[META-DRY-BENCHMARK]`, `core/sql/` modifié)** :
+  - `make sql-probe stage=all sample_blocks=5` (exigence : `0 CROSS_PRODUCT` et plans valides sous plafond 4 GB).
+- **Rejeu iso-périmètre obligatoire (code pipeline `core/`, `executors/`, `config/` impacté)** :
+  - `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+- **Comparaison anti-régression obligatoire** :
+  - `make capsule-inspect run=<new_run_id> compare=ISO_20261122T202434_2026-10-21.0_brussels_brussels`
+  - Critère strict : **`Delta_Rows = +0` sur 20/20 étapes** (et valeurs numériques KPIs Stage 20/21/25/38/52 strictement préservées).
+- **Garde-fous absolus** :
+  - Exécution 100 % directe *in-place* sur `/app` en CLI (zéro archive `.zip`, zéro `"SUIVANT"`).
+  - `[META-BUDGET-PREFLIGHT]` : vérifier `make budget` après chaque lot d'éditions — **`Total OVER: 0 | NEAR >= 85%: 0`** (soit `PROD <= 297L`, `SQL <= 101L`, `TOOL <= 212L`, `TEST <= 212L`, `INI <= 118L`, `YAML_SPEC <= 38L`, `CONFTEST <= 50L`) et strict respect `1 <= def <= 4` sur tous les mixins.
+  - `PRIMARY_KEY_ID_NOMENCLATURE` : désigner chaque étape exclusivement par son `stage_id` (jamais `idx`, `step_X` ni `alias_XX__*`).
+  - `[META-NO-SAMPLES-TXT-SCAN]` & `[META-PARQUET-METADATA-ONLY]` : ne jamais scanner `*/audit_samples_*.txt` ni exécuter `SELECT *`/`SUMMARIZE` sur `<idx>_<stage>/*.parquet`.
 
-- **Baseline QA vérifiée** : `make check-q` `4/4 OK` (`WORKSPACE`, `FRACTAL`, `MYPY` 378 fichiers, `PYTEST` 100%).
-- **Baseline Capsule de Référence inspectée (`[META-TELEMETRY-FIRST]`)** :
-  - `<ref_run_id>` : `ISO_20261122T202434_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261122T202434_2026-10-21.0_brussels_brussels`)
-  - Triplet : `(release=2026-10-21.0, dataset=brussels, toi=brussels)`
-  - Volumes clés de référence (20/20 étapes) : `ingest_overture_transit`=1 818 768, `build_entity_store`=1 755 456, `build_entity_clipped_store`=1 918 990, `filter_entity_store`=1 763 090, `build_division_store`=31 680, `build_road_magnets_res12`=612 616, `snap_facade_entities_res12`=1 474 808, `compute_local_nuisances_res12`=266 702, `build_daas_index_res12`=266 702, `build_pyramid_poles_nms`=267 020, `prep_origins_res11`=358 895, `prep_targets_0d_point`=7 837, `prep_targets_1d_line`=5 363, `prep_targets_2d_single_street`=1 657, `prep_targets_2d_multi_street`=4 861, `route_valhalla_sparse_res11`=9 811 623, `probe_regional_macro_routes`=210 603, `backprop_tt_edges_res12`=35 695 826, `compute_tt_matrix_res12`=266 702, `build_wide_feature_table_res12`=533 404.
+---
 
-### 2. Garde-Fous Absolus & Pièges Identifiés
-- **`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`** : ne fusionner ni supprimer aucun micro-fichier de stage (`exec_<stage_id>.py`, `logic_<stage_id>.py`, `core/mixins/<stage_id>/mixin_*.py`, `core/sql/<stage_id>/*.sql`). Factoriser *in-place* dans `BaseProcessor`, `BaseExecutor` ou `core/utils/execution/`.
-- **`PRIMARY_KEY_ID_NOMENCLATURE`** : désigner les étapes exclusivement par leur `stage_id` immuable (zéro `alias_XX__`, `step_X` ou `idx` dans le code et les logs).
-- **Piège AST `collect_traceability_graph_issues` (`mixin_exception_sig_auditor.py` L140-155)** : chaque dépendance de `<stage_id>.depends_on` doit rester référencée littéralement (`"<dep_id>"` ou `self._resolve_pq("<dep_id>", ...)`) dans `executors/exec_<stage_id>.py` pour passer le contrôle statique du graphe de dépendances.
-- **Piège Tests Valhalla** : conserver les méthodes statiques `_call_valhalla_sparse_batch` (`logic_route_valhalla_sparse_res11.py`) et `_call_valhalla_macro_batch` (`logic_probe_regional_macro_routes.py`), explicitement appelées/patchées par `test_GLOBAL_ARC_39_no_sql_in_callbacks.py`, `test_REG_VAL_09_modal_bounds_and_coalescing.py` et `test_REG_VAL_11_valhalla_incremental_cache.py`.
-- **Budget AST Mixins/Utils (`[GLOBAL-ARC-31]`)** : `core/utils/utils_*.py` = strictement `0 def` ; chaque micro-module `core/utils/<pkg>/*.py` et chaque `*/mixins/**/*.py` = `1 <= count(def) <= 4` sans `def` imbriqué (`core/base_processor.py` `[89/350L]` et `executors/base_executor.py` `[64/350L]` ne sont pas soumis au plafond `4 def`).
+### 1. Diagnostic Forensique Vérifié (Dérives Réelles à Éliminer)
+L'investigation sur les 7 couches SSOT (`docs/v1.60/yaml/`, `config/ini/`, `config/contracts/`, `config/csv/`, `core/`, `executors/`, `tools/`, `tests/`, `tmp/repo_tree.txt`) a identifié 5 familles de dérives concrètes :
+1. **Clés INI fantômes / redondantes & descriptions YAML obsolètes** :
+   - 4 clés INI déclarées dans `config/ini/<stage_id>.ini` et `docs/v1.60/yaml/pipeline/<stage_id>.yaml` ne sont **jamais lues** par leur étape : `build_daas_index_res12.gross_area_per_unit_m2`, `build_daas_index_res12.street_prefixes_fr_nl`, `build_daas_index_res12.street_suffixes_nl`, `compute_tt_matrix_res12.oneway_detour_factor`.
+   - `build_daas_index_res12.legal_speed_defaults_kmh` duplique `road_magnets_cfg.csv.default_speed_kmh` (déjà joint en `INNER JOIN` dans `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql`).
+   - `docs/v1.60/yaml/pipeline/compute_tt_matrix_res12.yaml` affiche 4 valeurs numériques obsolètes face à `config/ini/compute_tt_matrix_res12.ini` (`circuity_min_net_dist_m`: 30 vs `15`, `circuity_min_euclid_m`: 50 vs `25.0`, `circuity_max_euclid_m`: 1200 vs `600.0`, `default_circuity_walk`: 1.35 vs `1.25`).
+   - `docs/v1.60/yaml/pipeline/pre_flight.yaml` omet plusieurs clés globales/moteur actives de `config/ini/00_global.ini` et `config/ini/01_global_routing_cube.ini` (`dag.execution_order`, `engine.temp_dir`, `global.fractal_max_lines_ini`, `global.valhalla_cache_dir`, `global.valhalla_tiles_tar_path`, `global.valhalla_isochrone_*`, etc.).
+   - `core/parquet_contracts.py` résout `division_level_contour` et `division_h3_res9_bridge` par `(executor, feature_type)` au lieu de leur `contract_id` exact.
+2. **Colonnes CSV mortes & règles métier codées en dur en contournement des CSV** :
+   - `daas_variables_cfg.csv` : 5 colonnes fonctionnelles mortes (`aggregation_scope`, `formula_rule_enum`, `param_1`, `param_2`, `confidence_weight`) ; dérive réelle sur `day_vs_night_ratio.param_1` (CSV omet `coffee_shop`, présent en dur dans `02_socio_and_super_magnet_index.sql:33`) et sur `RING1_*` / `param_1=1` vs `H3_RES10_RING3` / `k=3` en SQL ; listes `cobblestone`, `true_canopy`, `day_vs_night`, `med_specialist` et seuils (`30`, `0.001/0.999`, `1e-9`, `10.0`, `0.5`, `/3.0`) codés en dur dans `mixin_daas_index_variables.py` et `01..02_*.sql`.
+   - `local_nuisances_cfg.csv` : `enabled`, `source_stage`, `source_table_or_schema`, `geom_measurement_rule_enum`, `h3_res8_halo_ring_k` non consommés par `logic_compute_local_nuisances_res12.py` ; `+ ["railway"]` codé en dur ligne 71.
+   - `pyramid_strata_nms_cfg.csv` : `ring_k` et `nms_k` non lus (`3` codé en dur dans `logic_build_pyramid_poles_nms.py:106,108`).
+   - `wide_daas_kpis_cfg.csv` : `output_dtype`, `nuisance_or_perim_col`, `param_1`, `param_2` morts ; contradiction `floor_or_cap_val` (`5000.0`/`3000.0` vs `2500.0`/`1500.0` dans `local_nuisances_cfg.csv` & `daas_variables_cfg.csv`) ; `QUALIFY rk <= CASE ...` codé en dur dans `02_tt_matrix_and_edges.sql:70-73` et planchers `30.0`/`15.0`/`60.0` codés en dur dans `03_tt_matrix_pivot.sql:78-87` ; fallbacks nuisances codés en dur dans `01_targets_and_parents.sql:15-20`.
+   - `wide_isochrone_tuples_cfg.csv` : `gravity_group` (`4` slugs obsolètes incluant `poi_restaurant__restaurant`) contourné par `TRIM(cfg.quota_group_slug) IN ('supermarket_anchor', 'nms_n1_retail_daily')` (`34` slugs) dans `compute_tt_matrix_res12/01_targets_and_parents.sql:79` ; `dedup_rule_enum` et `secondary_cat` non lus ; fallback regex `macro_feature_group` (`CASE WHEN s.tuple_slug LIKE '%pharmacy%' ...`) et contours par défaut codés en dur dans `build_wide_feature_table_res12/01_selected_tuples_and_spine.sql:36-48`.
+   - Autres colonnes mortes à activer ou purger : `division_levels_cfg.csv` (`output_filename` non lu par `exec_build_division_store.py`), `facade_snapping_cfg.csv` (`source_schema`, `snapping_rule_enum`), `build_entity_store_cfg.csv` & `ingest_overture_transit_cfg.csv` (`enabled` non vérifié au runtime), colonnes décoratives à 0 lecteur (`cardinality_stage10`, `cardinality_stage11`, `cardinality_topo`, `cardinality_magnet`, `compute_perim_dist`, `base_target_res`, et `cardinality` hors `ingest_overture_transit_cfg.csv`), et absence de `contract_ref` dans `road_magnets_cfg.csv` et `routing_tuples_cfg.csv`.
+3. **Valeurs par défaut silencieuses (`COALESCE` / `TRY_CAST`) sur colonnes CSV** :
+   - Présentes dans `core/base_processor.py`, `core/logic_build_pyramid_poles_nms.py`, `core/logic_filter_entity_store.py`, `core/mixins/base_processor/mixin_empty_contract.py`, `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py`, `core/mixins/filter_entity_store/mixin_filter_2d_audit.py`, `core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py`, `core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py`, `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py` et 6 fichiers SQL (`backprop_tt_edges_res12/01`, `build_daas_index_res12/02`, `build_pyramid_poles_nms/01..02`, `probe_regional_macro_routes/01`, `route_valhalla_sparse_res11/01`). Vérification faite : **0 cellule vide** dans les colonnes concernées -> le passage au `CAST` strict Fail-Fast est 100 % iso-sortie.
+4. **Angles morts de la carte symbolique AST `tmp/repo_tree.txt`** (`tools/mixins/export_codebase/mixin_tree_walker.py`) :
+   - `depends_on` multi-lignes invisible sur **14/20** fichiers `config/ini/<stage_id>.ini` (regex mono-ligne).
+   - Colonnes CSV tronquées à `[:12]` sur **10/13** CSV (jusqu'à 11 colonnes masquées dans `routing_tuples_cfg.csv` et `pyramid_strata_nms_cfg.csv`).
+   - Paramètres SQL tronqués à `[:10]` sur **10** fichiers SQL (jusqu'à 25 params masqués dans `02_buildings_addresses_pois_links.sql`).
+   - Clés INI tronquées à `[:14]` sur **5** fichiers INI ; tags tronqués à `[:4]` sur 139 fichiers ; **11** fichiers sans métadonnées structurelles (`Makefile`, `makefiles/01_pipeline_devex.mk`, `tools/templates/*.html.j2`, `tools/release.sh`, etc.) ; `def test_*` absent des lignes `tests/**/test_*.py` ; `__all__` ignoré dès que le fichier définit une classe.
+5. **Périmètres YAML incomplets & lacunes d'audit automatisé** :
+   - `docs/v1.60/yaml/specs/reg/REG_DL_02.yaml` omet `build_road_magnets_res12` dans `perimeters`.
+   - `docs/v1.60/yaml/specs/reg/REG_SUPER_02.yaml` omet `filter_entity_store` et `build_pyramid_poles_nms` dans `perimeters`.
+   - `test_GLOBAL_ARC_30_test_binding_sync.py` ne valide pas les chemins `.csv`/`.mk`/`.j2`/`.sh` dans `implementation`.
 
-### 3. Plan d'Exécution Chirurgical In-Place (4 Chantiers)
+---
 
-#### Chantier A — Zéro Valeur par Défaut Cachée & Conformité INI (`[GLOBAL-ARC-14]` / `[GLOBAL-ARC-25]` / `[GLOBAL-ARC-27]`)
-1. **`executors/exec_build_division_store.py` `[111/350L]`** : supprimer la garde silencieuse `if f"{self.dag_id}.levels_cfg_csv" in self.config:` (L42-43) au profit d'un accès strict direct (`self.require_config_keys("global.toi", "global.active_h3_resolution", "global.export_parquet", "levels_cfg_csv")`).
-2. **`core/telemetry_docker.py` `[269/350L]`** : remplacer L204 (`if "engine.temp_dir" in CONFIG ... else Path("data/temp_spill")`) par l'accès strict `Path(str(CONFIG["engine.temp_dir"]).strip())` (vérifier la compatibilité de `test_GLOBAL_ARC_46_no_psutil_telemetry.py`).
-3. **`config/ini/probe_regional_macro_routes.ini` `[47/140L]` + `core/logic_probe_regional_macro_routes.py` `[289/350L]` + `docs/v1.60/yaml/pipeline/probe_regional_macro_routes.yaml`** :
-   - Rapatrier la vitesse de repli `9.7` m/s (L83 de `logic_probe_regional_macro_routes.py`) dans `config/ini/probe_regional_macro_routes.ini` sous `offset_auto_speed_mps = 9.70` précédé d'un commentaire `; [REG-VAL-05]` (zéro commentaire en ligne) ;
-   - Déclarer `probe_regional_macro_routes.offset_auto_speed_mps` dans `docs/v1.60/yaml/pipeline/probe_regional_macro_routes.yaml` (`ini_keys`) ;
-   - Lire `float(self.config["probe_regional_macro_routes.offset_auto_speed_mps"])` et le transmettre explicitement à `_probe_single_parent_route(...)` (sans défaut caché).
-4. **`config/ini/01_global_routing_cube.ini` `[100/140L]` + `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` `[167/250L | def=3/4]` + `docs/v1.60/yaml/pipeline/pre_flight.yaml`** :
-   - Rapatrier le chemin daté codé en dur `data/in/osm/2026-09-09/belgium.osm.pbf` (L20 de `mixin_gtfs_exporter.py`) dans `config/ini/01_global_routing_cube.ini` sous `valhalla_osm_pbf_path = "data/in/osm/2026-09-09/belgium.osm.pbf"` précédé de `; [REG-VAL-06]` ;
-   - Déclarer `global.valhalla_osm_pbf_path` dans `docs/v1.60/yaml/pipeline/pre_flight.yaml` (`ini_keys`) ;
-   - Changer la signature de `check_valhalla_multimodal_health(..., osm_pbf_path: Optional[Path] = None, ...)` pour résoudre `osm_pbf_path if osm_pbf_path is not None else Path(str(config["global.valhalla_osm_pbf_path"]))`.
-5. **`tools/audit_workspace.py` `[107/250L]` + `tools/mixins/audit_workspace/mixin_line_header_auditor.py` `[132/250L | def=2/4]` + `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` `[197/250L | def=3/4]`** :
-   - Supprimer le défaut obsolète `max_tools: int = 110` (L66) et les plafonds codés en dur `60` / `45` (L92-93) de `collect_line_and_header_issues(...)` en lisant `fractal_limits.max_lines_conftest` et `fractal_limits.max_lines_yaml_spec` depuis `self.config` dans `tools/audit_workspace.py` ;
-   - Enrichir `FORBIDDEN_DEFAULT_SIGNATURES` (`mixin_exception_sig_auditor.py` L25-30) avec `("tools/mixins/audit_workspace/mixin_line_header_auditor.py", "collect_line_and_header_issues"): ("max_tools", "max_conftest", "max_yaml_spec")` et `("core/logic_probe_regional_macro_routes.py", "_probe_single_parent_route"): ("offset_auto_speed_mps",)` ;
-   - Mettre à jour `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_workspace_integrity.py` (supprimer `if "global.fractal_max_lines_tools" in CONFIG else 100` et la mention docstring obsolète `tools <= 100 lines`) et `tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py` (étendre `forbidden_re` aux gardes silencieuses sur `engine.temp_dir` et `build_division_store.levels_cfg_csv`).
-6. **`core/utils/logging/cli_doc_consolidator.py` `[53/350L | def=2/4]`** :
-   - Remplacer L41 (`if "dag.execution_order" in CONFIG else []`) par un accès strict `CONFIG["dag.execution_order"]` et supprimer le legacy `split("__", 1)[-1]` (L46, L50) incompatible avec `PRIMARY_KEY_ID_NOMENCLATURE` / `[GLOBAL-ARC-35]`.
+### 2. Plan d'Exécution Chirurgical In-Place (WP1 à WP5)
 
-#### Chantier B — Élimination du Code Mort, Exports Orphelins & Artefacts `[cite: 1]` (`[GLOBAL-ARC-31]`)
-1. **Wrappers redondants sans appelant externe** : supprimer `_write_sparse_chunk_parquet` dans `core/logic_route_valhalla_sparse_res11.py` (L56-63) et `_write_macro_chunk_parquet` dans `core/logic_probe_regional_macro_routes.py` (L46-49), et appeler directement `write_valhalla_chunk_parquet(..., origin_col="origin_res11" | "parent_res9")`.
-2. **Paramètre mort dans `tools/sql_probe.py` `[209/250L]`** : supprimer la clé obsolète `"oneway_offset_penalty_factor": 1.35` (L105, non référencée par aucun `.sql`) et vérifier qu'aucun autre paramètre mort ne subsiste dans `_hydrate_stage_context`.
-3. **Re-export orphelin** : vérifier et nettoyer `get_docker_stats` dans `core/utils/utils_execution.py` `[86/350L | def=0/0]` s'il n'a aucun consommateur externe hors `core/telemetry_docker.py` (tout en maintenant strictement `0 def` dans les 6 façades `core/utils/utils_*.py`).
-4. **Purge des 22 artefacts `[cite: 1]` dans les docstrings** : nettoyer les 22 occurrences dans `core/base_processor.py`, `core/mixins/base_mapreduce/__init__.py`, `core/mixins/base_processor/mixin_empty_contract.py`, `core/mixins/ingest_overture_transit/mixin_ingest_safe_path.py`, `core/utils/dag/{dag_dep_resolver,dag_dispatcher_runner,dag_stage_paths}.py`, `tools/audit_workspace.py`, `tools/mixins/audit_fractal/mixin_ini_ceiling_loader.py`, `tools/mixins/audit_workspace/mixin_line_header_auditor.py`, `tools/mixins/build_transit_baseline/mixin_gtfs_queries.py`, et les 7 fichiers de `tests/` concernés.
-5. **Mixin de test vide `tests/reg/wide_tables/mixin_wide_tables.py` `[7/250L | def=0/-]`** : y factoriser *in-place* le montage commun minimal partagé par `test_REG_WIDE_01_wide_res12_and_query.py` (`182L`) et `test_REG_WIDE_02_unsnapped_zero_guard.py` (`171L`) pour éliminer le stub vide tout en réduisant ces deux tests.
+#### WP1 — Bijection INI <-> Pipeline YAML <-> Contrats YAML (`[GLOBAL-ARC-30]` / `[GLOBAL-ARC-36]`)
+1. `config/ini/build_daas_index_res12.ini` (`63/140L`) & `docs/v1.60/yaml/pipeline/build_daas_index_res12.yaml` :
+   - Retirer les clés orphelines `gross_area_per_unit_m2`, `street_prefixes_fr_nl`, `street_suffixes_nl` et la clé redondante `legal_speed_defaults_kmh`.
+   - Dans `executors/exec_build_daas_index_res12.py` (`107/350L`), retirer `"legal_speed_defaults_kmh"` de `require_config_keys(...)`.
+   - Dans `core/mixins/build_daas_index_res12/mixin_daas_index_variables.py` (`148/350L | def=4/4`) et `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql` (`82/120L`), supprimer `default_speed_case_sql` et lire `COALESCE({speed_expr}, CAST(TRIM(cfg.default_speed_kmh) AS INTEGER))` directement depuis `tmp_cfg_road_magnets`.
+2. `config/ini/compute_tt_matrix_res12.ini` (`59/140L`) & `docs/v1.60/yaml/pipeline/compute_tt_matrix_res12.yaml` :
+   - Retirer la clé orpheline `oneway_detour_factor` et corriger les descriptions des 4 clés de circuité (`15`, `25.0`, `600.0`, `1.25`) dans `compute_tt_matrix_res12.yaml`.
+3. `docs/v1.60/yaml/pipeline/pre_flight.yaml` :
+   - Documenter les clés actives manquantes de `00_global.ini` et `01_global_routing_cube.ini` (`dag.execution_order`, `engine.temp_dir`, `engine.profiles.[name]`, `fractal_limits.max_lines_python`, `global.export_parquet`, `global.output_base_dir`, `global.fractal_max_lines_ini`, `global.export_validation_max_lines_subreports`, `global.audit_*`, `global.overture_base_dir`, `global.active_toi`, `global.toi_[name]`, `global.gtfs_*`, `global.transit_*`, `global.h3_resolutions`, `global.active_h3_resolution`, `global.segmentize_step_m`, `global.routing_profiles`, `global.valhalla_cache_dir`, `global.valhalla_tiles_tar_path`, `global.valhalla_isochrone_*`).
+4. `core/parquet_contracts.py` (`219/350L`) :
+   - Remplacer `cls._get_contract("exec_build_division_store", feature_type="contour"/"bridge")` par `cls._get_contract("division_level_contour")` et `cls._get_contract("division_h3_res9_bridge")`.
 
-#### Chantier C — Factorisation *In-Place* des Poches de Duplication
-1. **Factorisation des pipelines & audits 2D (`prep_targets_2d_single_street` <-> `prep_targets_2d_multi_street`, 95,5 % / 95,6 % identiques)** :
-   - Ajouter *in-place* dans `core/base_processor.py` (`89/350L`) deux helpers paramétriques :
-     - `_execute_2d_polygon_target_sql(...)` (appelé par `_build_single_street_targets` et `_build_multi_street_targets`, conservant les 2 fichiers `core/logic_prep_targets_2d_*_street.py`) ;
-     - `_emit_2d_polygon_target_audit_report(...)` (appelé par `generate_prep_targets_2d_single_audit_report` et `generate_prep_targets_2d_multi_audit_report`, éliminant les 56 blocs de 6L dupliqués entre les 2 mixins tout en gardant `2/4 def` dans chacun).
-2. **Factorisation des blocs Valhalla (`logic_route_valhalla_sparse_res11.py` `[294/350L]` <-> `logic_probe_regional_macro_routes.py` `[289/350L]`)** :
-   - Factoriser *in-place* dans `core/utils/execution/exec_valhalla_probe_cache.py` (`128/350L | def=2/4` -> `4/4`, ré-exporté dans `core/utils/execution/__init__.py` et `core/utils/utils_execution.py`) ou dans `core/base_processor.py` (`89/350L`) :
-     - `fetch_valhalla_block_batches(conn, srcs_tbl, orig_col, tgts_tbl)` (factorise la lecture/tri LPT de `srcs_by_blk`/`tgts_by_blk`) ;
-     - `finalize_valhalla_edge_cache_view(proc, use_cache, cache_path, cache_info, chunks_dir, origin_col, rg_size, contract, delta_view, raw_view, n_hits, n_delta, manifest_key)` (factorise le bloc upsert/bind cache/manifest identique aux deux étapes).
-   - Cible de taille : faire descendre `logic_route_valhalla_sparse_res11.py` sous `<= 250/350L` et `logic_probe_regional_macro_routes.py` sous `<= 250/350L`.
-3. **Factorisation des matrices croisées `STRATUM -> LEVEL` (`mixin_prep_targets_0d_audit.py` `[175/350L]` <-> `mixin_valhalla_sparse_audit.py` `[281/350L]`)** :
-   - Factoriser le calcul/formatage de la table croisée `(level_id, routing_stratum, quota_group_slug)` *in-place* dans `core/base_processor.py` afin de supprimer les 13 blocs dupliqués et ramener `mixin_valhalla_sparse_audit.py` sous `<= 235/350L`.
+#### WP2 — Consommation Stricte des 13 CSV, Zéro Colonne Morte & Zéro Règle Métier Codée en Dur
+1. **`daas_variables_cfg.csv` <-> `build_daas_index_res12`** :
+   - Corriger `config/csv/daas_variables_cfg.csv` : ajouter `coffee_shop` dans `day_vs_night_ratio.param_1`, passer `formula_rule_enum` à `RING3_*` et `param_1` à `3` sur les 5 variables `H3_RES10_RING3`.
+   - Dans `core/mixins/build_daas_index_res12/mixin_daas_index_variables.py` (`def=4/4`, **ne pas ajouter de `def`**, rester `<= 260L`), valider `enabled`, `aggregation_scope`, `formula_rule_enum` et injecter via `render_sql()` les paramètres `param_1`, `param_2`, `fallback_default`, `confidence_weight` dans `01_morpho_and_road_canopy.sql` (`<= 101L`) et `02_socio_and_super_magnet_index.sql` (`<= 101L`) pour supprimer toutes les listes/seuils codés en dur (`cobblestone`, `true_canopy`, `calm <= 30`, `dead_end 0.001/0.999`, `day_vs_night`, `med_specialist`, `entropy 1e-9`, `conf_road 0.5/0.5`, `conf_socio 10.0`, `ring3 k=3`, `confidence_weight` de `daas_confidence_score`).
+2. **`local_nuisances_cfg.csv` <-> `compute_local_nuisances_res12`** :
+   - Dans `core/logic_compute_local_nuisances_res12.py` (`224/350L`, rester `<= 290L`), supprimer `+ ["railway"]` ligne 71 ; lire et valider fail-fast `enabled`, `source_stage`, `source_table_or_schema`, `geom_measurement_rule_enum`, `h3_res8_halo_ring_k` depuis `cfg` (utiliser `int(cfg[col]["h3_res8_halo_ring_k"])` vérifié cohérent avec `compute_local_nuisances_res12.h3_res8_halo_ring_k`).
+3. **`pyramid_strata_nms_cfg.csv` <-> `build_pyramid_poles_nms`** :
+   - Dans `core/logic_build_pyramid_poles_nms.py` (`160/350L`), extraire `ring_k` et `nms_k` depuis `pyramid_strata_nms_cfg.csv` pour piloter `expand_h3_grid_rings_to_flat_arrow_table(mass_cells, ring_k, ...)` et `(cand_cells, nms_k, ...)` au lieu des littéraux `3`.
+4. **`wide_daas_kpis_cfg.csv` & `wide_isochrone_tuples_cfg.csv` <-> `compute_tt_matrix_res12` & `build_wide_feature_table_res12`** :
+   - Corriger `config/csv/wide_daas_kpis_cfg.csv` : `dist_motorway_track_m` `floor_or_cap_val=2500.0`, `dist_primary_track_m` `floor_or_cap_val=1500.0` (alignement inter-CSV avec `local_nuisances_cfg.csv` & `daas_variables_cfg.csv`).
+   - Synchroniser `config/csv/wide_isochrone_tuples_cfg.csv.gravity_group = 'food_walk'` exactement sur les 34 slugs de `quota_group_slug IN ('supermarket_anchor', 'nms_n1_retail_daily')` (et `NONE` sur `poi_restaurant__restaurant`), puis dans `core/logic_compute_tt_matrix_res12.py` (`233/350L`, rester `<= 290L`) charger `wide_isochrone_tuples_cfg.csv` (`tmp_cfg_wide_iso_38`) afin que `core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql` (`90/120L`, rester `<= 101L`) calcule `is_food_slug` via `TRIM(wi.gravity_group) = 'food_walk'` et lise les 6 fallbacks nuisances depuis `cfg_rows`/`local_nuisances_cfg.csv` (zéro valeur `5000.0`/`3000.0`/`2000.0` codée en dur).
+   - Dans `core/logic_compute_tt_matrix_res12.py` : valider en Fail-Fast que `(kpi_col_name, output_dtype)` de `wide_daas_kpis_cfg.csv` est en bijection 1:1 avec `ParquetContractValidator.get_tt_matrix_res12_contract()`, lire `param_1`, `param_2`, `floor_or_cap_val`, `nuisance_or_perim_col`, `max_tt_filter_s` depuis `cfg_rows`, et injecter ces paramètres dans `02_tt_matrix_and_edges.sql` (`<= 101L` : remplacer `QUALIFY rk <= CASE ...` par un `JOIN` sur `MAX(CAST(TRIM(param_1) AS INTEGER))` groupé par `(routing_mode, target_group_or_slug)` depuis `tmp_cfg_wide_daas_kpis_38`) et `03_tt_matrix_pivot.sql` (`<= 101L` : injecter les planchers de ratios depuis `floor_or_cap_val`).
+   - Dans `core/sql/build_wide_feature_table_res12/01_selected_tuples_and_spine.sql` (`77/120L`, rester `<= 101L`) et `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`260/350L | def=4/4`, rester `<= 295L`) : supprimer le `CASE WHEN s.tuple_slug LIKE '%pharmacy%' ...` codé en dur (L36-43) et les chaînes de contours par défaut (L45-48) ; traiter explicitement `s.entity_role = 'ROAD_SEGMENT'` (local-only, hors `wide_isochrone_tuples_cfg.csv`) et consommer strictement `cfg.macro_feature_group`, `cfg.secondary_cat`, `cfg.dedup_rule_enum`, `cfg.walk/bike/tc/auto_contours_min_m` sans repli silencieux.
+5. **Activation / purge des dernières colonnes mortes & uniformisation `contract_ref` (13/13 CSV)** :
+   - `executors/exec_build_division_store.py` (`106/350L`) : lire `output_filename` depuis `division_levels_cfg.csv` au lieu de hardcoder `f"division_{slug}.parquet"`.
+   - `core/logic_snap_facade_entities_res12.py` (`274/350L`, rester `<= 295L`) : valider `source_schema` et `snapping_rule_enum` depuis `facade_snapping_cfg.csv`.
+   - `executors/exec_ingest_overture_transit.py` (`109/350L`), `executors/exec_build_entity_store.py` (`86/350L`), `executors/exec_build_entity_clipped_store.py` (`80/350L`) : appliquer strictement le filtre `enabled == 'true'` de `ingest_overture_transit_cfg.csv` et `build_entity_store_cfg.csv`.
+   - Purger des CSV les colonnes purement décoratives à 0 lecteur (`build_entity_store_cfg.csv`: `cardinality_stage10`, `cardinality_stage11` ; `division_levels_cfg.csv`, `facade_snapping_cfg.csv`, `filter_entity_store_cfg.csv`, `wide_daas_kpis_cfg.csv`, `wide_isochrone_tuples_cfg.csv`: `cardinality` ; `road_magnets_cfg.csv`: `cardinality_topo`, `cardinality_magnet` ; `routing_tuples_cfg.csv`: `compute_perim_dist`, `base_target_res`). Conserver `ingest_overture_transit_cfg.csv.cardinality` (consommée par `02_ingest_audit_probes.sql`).
+   - Ajouter `contract_ref` dans `road_magnets_cfg.csv` (`road_magnets_res12` / `highway_access_targets` / `NONE`) et `routing_tuples_cfg.csv` (contrat cible `targets_0d_point_res11` / `targets_1d_line_res11` / `targets_2d_single_street` / `targets_2d_multi_street` / `elected_nms_poles_res11` / `NONE`) pour obtenir **13/13 CSV** dotés de `(contract_ref, code_entrypoint)`.
+   - Mettre à jour en cohérence les tableaux de schéma dans `docs/guides/07_cartographie_globale_des_csv.md` à `docs/guides/13_csv_brands_affluence_et_referentiels.md` si des colonnes ont été ajoutées/purgées.
 
-#### Chantier D — Relief Fractal Préventif (`make budget`, `NEAR >= 85%`) & Correction Angle Mort `CONFTEST`/`YAML_SPEC`
-1. **Correction de `tools/audit_fractal.py` (`tools/mixins/audit_fractal/mixin_{ini_ceiling_loader,workspace_scanner,ascii_table_renderer}.py`)** :
-   - Charger `fractal_limits.max_lines_conftest` (`60L`) et `fractal_limits.max_lines_yaml_spec` (`45L`) dans `IniCeilingLoaderMixin` ;
-   - Dans `WorkspaceScannerMixin`, appliquer le plafond `CONFTEST` (`60L`) à `tests/conftest.py` (au lieu de `TEST=250L`) et scanner `docs/v*/yaml/specs/**/*.yaml` sous catégorie `YAML_SPEC` (`45L`) ;
-   - Adapter `AsciiTableRendererMixin` (sans casser les assertions existantes de `test_GLOBAL_ARC_31_audit_workspace_cli.py` et `test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py`) et ajouter une assertion dédiée dans `test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py` vérifiant que `tests/conftest.py` est audité contre `60L`.
-2. **Compaction *in-place* de `tests/conftest.py` (`57/60L = 95,0%`, vrai `NEAR >= 85%`)** :
-   - Compacter `tests/conftest.py` à iso-sémantique jusqu'à `<= 48/60L` (`<= 80%`, `delta <= -12`).
-3. **Relief préventif *in-place* des fichiers en zone de vigilance `80–84 %` (à iso-sémantique, zéro renommage/découpage `.sql`)** :
-   - `SQL` (`<= 101/120L`, cible `<= 92/120L`) :
-     - `core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql` (`100/120L`) -> `<= 90/120L` ;
-     - `core/sql/prep_targets_2d_single_street/02_single_street_tiers.sql` (`100/120L`) -> `<= 82/120L` ;
-     - `core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql` (`97/120L`) -> `<= 88/120L`.
-   - `PROD` (`<= 297/350L`, cible `<= 265/350L`) :
-     - `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py` (`292/350L`, `83,4%`) -> `<= 265/350L` (compacter les listes de colonnes spine L196-214 et la requête `tmp_wide12_iso_uncovered_origins` L143-158) ;
-     - `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`284/350L`, `81,1%`) -> `<= 265/350L` (factoriser les 2 boucles `col_stats_queries` L168-186) ;
-     - `core/logic_route_valhalla_sparse_res11.py` (`294L` -> `<= 250L`), `core/logic_probe_regional_macro_routes.py` (`289L` -> `<= 250L`) et `core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py` (`281L` -> `<= 235L`) via Chantiers B+C.
-   - `TOOL` (`<= 212/250L`, cible `<= 198/250L`) :
-     - `tools/sql_probe.py` (`209/250L`, `83,6%`) -> `<= 198/250L`.
+#### WP3 — Zéro Valeur par Défaut Silencieuse sur Colonnes CSV (`[GLOBAL-ARC-25]`)
+- Remplacer tous les `COALESCE(TRY_CAST(TRIM(cfg.<col>) AS <TYPE>), <default>)` et `COALESCE(cfg.<col>, '<default>')` par des `CAST(TRIM(cfg.<col>) AS <TYPE>)` stricts dans :
+  - `core/base_processor.py` (`235/350L`, L187-188)
+  - `core/logic_build_pyramid_poles_nms.py` (`160/350L`, L81-85 : lever `ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] ...")` si `<DEFAULT_NEUTRAL>` absent)
+  - `core/logic_filter_entity_store.py` (`220/350L`, L111) & `core/mixins/filter_entity_store/mixin_filter_2d_audit.py` (`256/350L`, L129, L151)
+  - `core/mixins/base_processor/mixin_empty_contract.py` (`187/350L`, L134-135)
+  - `core/mixins/build_wide_feature_table_res12/mixin_wide_res12_tuples.py` (`260/350L`, L191, L193)
+  - `core/mixins/prep_targets_0d_point/mixin_prep_targets_0d_audit.py` (`136/350L`, L32), `core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py` (`227/350L`, L33), `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py` (`233/350L`, L81)
+  - `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` (`94/120L`, L40-44, L51)
+  - `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` (`72/120L`, L7-8)
+  - `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` (`65/120L`, L23-24) & `02_nms_election_and_origin_attach.sql` (`89/120L`, L55)
+  - `core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql` (`75/120L`, L26-35)
+  - `core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql` (`84/120L`, L19-26)
+- Dans `core/mixins/base_processor/mixin_relation_introspection.py` (`175/350L | def=4/4`, rester `<= 250L` sans ajouter de `def`), renforcer `load_cfg_csv_to_temp_table()` pour lever `ValueError("[GLOBAL-ARC-25] ...")` dès qu'une cellule CSV est vide/NULL.
 
-### 4. Capitalisation SSOT (`docs/v1.60/yaml/`)
-Enrichir explicitement les contrats SSOT de la version active **`docs/v1.60/`** :
-- `docs/v1.60/yaml/pipeline/probe_regional_macro_routes.yaml` : ajouter `probe_regional_macro_routes.offset_auto_speed_mps` (`[REG-VAL-05]`).
-- `docs/v1.60/yaml/pipeline/pre_flight.yaml` : ajouter `global.valhalla_osm_pbf_path` (`[REG-VAL-06]`), `fractal_limits.max_lines_conftest` et `fractal_limits.max_lines_yaml_spec` (`[GLOBAL-ARC-31]`).
-- `docs/v1.60/yaml/specs/global_arc/GLOBAL_ARC_25.yaml` (`9/45L`) : préciser le rejet des gardes silencieuses sur `engine.temp_dir`, `levels_cfg_csv` et des paramètres/chemins de repli codés en dur (`offset_auto_speed_mps`, `valhalla_osm_pbf_path`).
-- `docs/v1.60/yaml/specs/global_arc/GLOBAL_ARC_31.yaml` (`21/45L`) & `docs/v1.60/yaml/specs/tool/TOOL_DEVEX_06.yaml` (`10/45L`) : documenter la surveillance explicite `CONFTEST` (`60L`) & `YAML_SPEC` (`45L`) dans `tools/audit_fractal.py` (`make budget`) et la lecture 100 % INI des plafonds dans `LineHeaderAuditorMixin`.
+#### WP4 — Fidélité Complète de `tmp/repo_tree.txt` & Capitalisation SSOT (`docs/v1.60/yaml/`)
+1. `tools/mixins/export_codebase/mixin_tree_walker.py` (`170/250L | def=4/4` -> rester **`def=4/4`** et **`<= 212L`** hors zone NEAR !) :
+   - **INI** : capturer `depends_on = [...]` en mode multi-lignes (`re.DOTALL`, espaces normalisés) pour exposer **20/20** `depends_on=[...]`, ajouter `loads=N` (compteur `load_*_current_run`), et supprimer la troncature `[:14]` sur `keys=[...]`.
+   - **CSV** : supprimer la troncature `[:12]` pour exposer **100 % des colonnes** de chaque CSV.
+   - **SQL** : supprimer la troncature `[:10]` sur `params=[...]` pour exposer **100 % des paramètres `{param}`**.
+   - **Python / Tests / Autres** : exposer `def test_*` sur les lignes `tests/**/test_*.py`, exposer `__all__` même si le module contient des classes (sans troncature `[:8]`), exposer les `targets=[...]` pour `Makefile`/`makefiles/*.mk`, les titres H1/H2 principaux pour `docs/guides/*.md` & `docs/missions/*.md`, les variables/blocs pour `tools/templates/*.html.j2`, et tous les tags (sans troncature `[:4]` silencieuse). Vérifier après `make tree` que chaque tranche de 225 lignes de `tmp/repo_tree.txt` reste `< 46 080` octets.
+2. **Capitalisation SSOT explicite dans `docs/v1.60/yaml/specs/` & `docs/v1.60/yaml/pipeline/`** :
+   - `docs/v1.60/yaml/specs/reg/REG_DL_02.yaml` (`11/45L`) : ajouter `build_road_magnets_res12` dans `perimeters`.
+   - `docs/v1.60/yaml/specs/reg/REG_SUPER_02.yaml` (`10/45L`) : ajouter `filter_entity_store` et `build_pyramid_poles_nms` dans `perimeters`.
+   - `docs/v1.60/yaml/specs/global_arc/GLOBAL_ARC_30.yaml` (`9/45L`) : formaliser la bijection 7 couches incluant 0 clé INI orpheline, 0 colonne CSV morte, 0 repli silencieux (`COALESCE`/`TRY_CAST`/`.get`) sur colonnes CSV et graphe FK inter-CSV fermé.
+   - `docs/v1.60/yaml/specs/tool/TOOL_DEVEX_04.yaml` (`10/45L`) : formaliser la fidélité sans troncature de `tmp/repo_tree.txt` (100 % colonnes CSV, 100 % `{params}` SQL, 20/20 `depends_on` INI multi-lignes, targets `.mk`, `def test_*`).
+   - `docs/v1.60/yaml/pipeline/{pre_flight,build_daas_index_res12,compute_tt_matrix_res12}.yaml` : mis à jour au WP1.
 
-### 5. Tollgate de Validation, Rejeu Iso-Périmètre & Livrable
-Exécuter dans cet ordre strict et n'arrêter qu'à 100 % de succès :
-1. **Synchronisation & QA (`4/4 OK`, `0 OVER`, `0 NEAR >= 85%`)** :
+#### WP5 — Verrouillage Automatisé 7 Couches (`audit_workspace.py` & Suite Pytest SSOT)
+1. `tools/mixins/audit_workspace/mixin_stem_ast_auditor.py` (`188/250L | def=4/4` -> rester **`def=4/4`** et **`<= 212L`**) :
+   - Étendre `collect_ssot_7layers_alignment_issues()` pour auditer : (a) graphe FK inter-CSV complet (`routing_stratum`, `tuple_slug`, `quota_group_slug`, `dist_col_name`, `var_name`, `kpi_col_name`, `schema_key`/`source_schema`, `highway_target_slug`), (b) présence obligatoire de `contract_ref` & `code_entrypoint` sur 13/13 CSV, (c) zéro colonne CSV morte (chaque colonne déclarée doit être référencée dans `core/`, `executors/` ou `tools/mixins/audit_workspace/`).
+2. `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`125/250L | def=1/1` -> `<= 212L`) :
+   - Ajouter les assertions anti-régression : (a) 0 clé INI orpheline non consommée par son étape, (b) 0 colonne CSV morte sur les 13 CSV, (c) 0 `COALESCE`/`TRY_CAST`/`.get()` silencieux sur colonnes CSV `cfg.*` dans `core/` et `executors/`, (d) graphe FK inter-CSV fermé (y compris `output_dtype` de `wide_daas_kpis_cfg.csv` == types `res12_tt_matrix`), (e) bijection 1:1 des `contract_id` YAML dans `core/parquet_contracts.py`.
+3. `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py` (`114/250L | def=1/1` -> `<= 212L`) :
+   - Ajouter la vérification bidirectionnelle que tout tag `[SPEC-ID]` présent dans le code d'une étape `<stage_id>` dont la spec déclare des `perimeters` d'étapes DAG figure bien dans `perimeters`.
+4. `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py` (`89/250L | def=1/1` -> `<= 212L`) :
+   - Étendre `impl_path_re` pour valider aussi les chemins `.csv`, `.mk`, `.j2`, `.sh` référencés dans `implementation`.
+5. `tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py` (`85/250L | def=1/1` -> `<= 212L`) :
+   - Vérifier que `tmp/repo_tree.txt` expose les 20/20 `depends_on` INI (y compris multi-lignes), 100 % des colonnes de `routing_tuples_cfg.csv` (23 cols) et `pyramid_strata_nms_cfg.csv` (23 cols), 100 % des `{params}` de `02_buildings_addresses_pois_links.sql` (35 params), les targets `.mk` et les `def test_*`.
+
+---
+
+### 3. Séquence de Validation & Tollgate de Clôture (`4/4 OK` + Rejeu Iso-Périmètre)
+1. **Synchronisation & QA Statique/Unitaire (`4/4 OK`, `0 OVER`, `0 NEAR >= 85%`)** :
    ```bash
-   python tools/sync_headers.py && make tree && make budget && python tools/audit_fractal.py --all && make check-q
+   python tools/sync_headers.py && make tree && make budget && make check-q
    ```
-   Critère bloquant : `1. WORKSPACE : OK`, `2. FRACTAL : OK`, `3. MYPY : Success`, `4. PYTEST : 100%`, **`Total OVER: 0 | NEAR >= 85%: 0`** (incluant `tests/conftest.py <= 48/60L` et `YAML_SPEC <= 38/45L`).
-2. **Validation Plans SQL (`[META-DRY-BENCHMARK]`, obligatoire car `.sql` compactés)** :
+   (Pytest ciblé si debug : `make test k="GLOBAL_ARC_30 or GLOBAL_ARC_31 or GLOBAL_ARC_25 or REG_DL_01 or REG_DL_02 or REG_SUPER_01 or REG_SUPER_02 or REG_VAL_05 or REG_VAL_08 or REG_WIDE_01 or TOOL_DEVEX_04"`)
+2. **Sonde SQL en lecture seule (`[META-DRY-BENCHMARK]`)** :
    ```bash
    make sql-probe stage=all sample_blocks=5
    ```
-   Critère bloquant : `0` violation `[GLOBAL-ARC-51]` / `0 CROSS_PRODUCT`.
-3. **Rejeu Iso-Périmètre Obligatoire (code pipeline `core/`, `executors/`, `config/ini/` modifié)** :
-   - Triplet cible : `release=2026-10-21.0 dataset=brussels toi=brussels` (référence : `ISO_20261122T202434_2026-10-21.0_brussels_brussels`)
+3. **Rejeu Iso-Périmètre & Comparaison Anti-Régression (`Delta_Rows = +0`)** :
    ```bash
    make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-   ```
-4. **Comparaison Anti-Régression Obligatoire (`[META-TELEMETRY-FIRST]`)** :
-   ```bash
    make capsule-inspect run=<new_run_id> compare=ISO_20261122T202434_2026-10-21.0_brussels_brussels
    ```
-   Critère bloquant : **`Delta_Rows = +0`** sur les 20 étapes du DAG (tolérance zéro).
-5. **Régénération Documentation Time Capsule & Rapport Final** :
-   - Exécuter `make doc r=data/runs/<new_run_id>` (si non généré par `make etl`, vérifier la présence de la documentation HTML à jour).
-   - Persister le rapport structuré complet dans **`tmp/audit_report_audit_hygiene_dette_technique_et_fractales.md`** (avec en-tête 1 ligne `<!-- tmp/audit_report_audit_hygiene_dette_technique_et_fractales.md -->`) résumant : constats & corrections par chantier (A/B/C/D), tableau des fichiers modifiés et marges fractales Avant/Après, statut `4/4 OK` de `make check-q`, résultats `make sql-probe`, comparaison anti-régression `Delta_Rows = +0` vs `ISO_20261122T202434_2026-10-21.0_brussels_brussels` et mises à jour SSOT `docs/v1.60/yaml/`.
+4. **Livrable Obligatoire** :
+   - Persister le rapport complet dans `tmp/audit_report_audit_alignement_ssot_ast_et_cfg.md` (constats avant/après sur les 7 couches SSOT, tableau des 13 CSV 0 colonne morte / 0 repli silencieux / 0 règle codée en dur, métriques de fidélité `tmp/repo_tree.txt`, statut `4/4 OK` de `make check-q`, `make budget` `0 OVER / 0 NEAR`, `make sql-probe`, et comparaison `Delta_Rows = +0` vs `ISO_20261122T202434_2026-10-21.0_brussels_brussels`).
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 

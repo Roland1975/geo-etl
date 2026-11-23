@@ -31,7 +31,10 @@ class ActiveSchemasMixin:
         if schema not in cfg_rows:
             raise KeyError(f"[GLOBAL-ARC-25] Active schema '{schema}' missing from the '{self.dag_id}' CSV config.")
         row_cfg = cfg_rows[schema]
-        if str(row_cfg["enabled"]).strip().lower() == "false":
+        en_val = str(row_cfg["enabled"]).strip().lower()
+        if en_val not in {"true", "false"}:
+            raise ValueError(f"[GLOBAL-ARC-25] Invalid enabled='{row_cfg['enabled']}' for schema '{schema}' in '{self.dag_id}' CSV config.")
+        if en_val != "true":
             logger.info(f"   -> Skipping '{schema}' (disabled via '{self.dag_id}' CSV config override).")
             return None
         return row_cfg

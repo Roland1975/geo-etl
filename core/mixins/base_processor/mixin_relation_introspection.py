@@ -161,14 +161,16 @@ class RelationIntrospectionMixin:
             return {}
 
         out: Dict[str, Dict[str, str]] = {}
-        for row in records:
-            row_dict = {
-                col_names[i]: (str(row[i]).strip() if row[i] is not None else "")
-                for i in range(len(col_names))
-            }
-            pk = row_dict[col_names[0]]
-            if pk:
-                out[pk] = row_dict
+        for row_idx, row in enumerate(records, start=1):
+            row_dict: Dict[str, str] = {}
+            for i in range(len(col_names)):
+                val = str(row[i]).strip() if row[i] is not None else ""
+                if not val:
+                    raise ValueError(
+                        f"[GLOBAL-ARC-25] Empty/NULL cell in '{csv_path.name}' at row {row_idx}, column '{col_names[i]}'."
+                    )
+                row_dict[col_names[i]] = val
+            out[row_dict[col_names[0]]] = row_dict
         self._validate_routing_stratum_csv(csv_path.name, out)
         if hasattr(self, "_csv_cfg_cache"):
             self._csv_cfg_cache[table_name] = out

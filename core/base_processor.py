@@ -184,8 +184,8 @@ class BaseProcessor(SchemaIntrospectionMixin):
             f"WHEN 'STRATUM_1_PROXIMITY_R11' THEN 'LEVEL_1_RES11_NMS' WHEN 'STRATUM_2_QUARTER_R10' THEN 'LEVEL_2_RES10_NMS' "
             f"ELSE 'LEVEL_3_RES9_NMS' END AS level_id, TRIM(routing_stratum) AS routing_stratum, "
             f"TRIM(quota_group_slug) AS quota_group_slug, TRIM(tuple_slug) AS tuple_slug, "
-            f"COALESCE(TRY_CAST(TRIM(knn_quota) AS INTEGER), 0) AS knn_q, "
-            f"COALESCE(TRY_CAST(TRIM(knn_safety_margin) AS INTEGER), 0) AS knn_m "
+            f"CAST(TRIM(knn_quota) AS INTEGER) AS knn_q, "
+            f"CAST(TRIM(knn_safety_margin) AS INTEGER) AS knn_m "
             f"FROM {cfg_table} WHERE {cfg_where}"
         )
         self.conn.execute(q_cfg)

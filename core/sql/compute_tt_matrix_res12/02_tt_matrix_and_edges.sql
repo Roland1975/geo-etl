@@ -63,14 +63,18 @@ entity_best_all AS (
     SELECT origin_res12, mode, cat_key, entity_idx, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m,
         MIN(euclid_dist_m)::DOUBLE AS euclid_dist_m, FIRST(entity_label ORDER BY travel_time_sec ASC) AS entity_label
     FROM (SELECT * FROM entity_best_base UNION ALL SELECT * FROM transit_fallback) GROUP BY 1, 2, 3, 4
+),
+max_rk_by_mode_cat AS (
+    SELECT TRIM(routing_mode)::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key,
+        MAX(GREATEST(1, CAST(TRIM(param_1) AS INTEGER), CAST(TRIM(param_2) AS INTEGER)))::INTEGER AS max_rk
+    FROM tmp_cfg_wide_daas_kpis_38
+    WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(calc_rule_enum) IN ('KTH_NEAREST_TT_S', 'DELTA_TT_K_MINUS_1_S', 'DISPERSION_RATIO_TT2_TT1')
+    GROUP BY 1, 2
 )
-SELECT origin_res12, mode, cat_key, entity_idx, travel_time_sec, network_dist_m, euclid_dist_m, entity_label,
-    row_number() OVER (PARTITION BY origin_res12, mode, cat_key ORDER BY travel_time_sec ASC, network_dist_m ASC, entity_idx ASC)::INTEGER AS rk
-FROM entity_best_all
-QUALIFY rk <= CASE
-    WHEN mode = 'pedestrian' AND cat_key IN ('major_park', 'pharmacy') THEN 3
-    WHEN (mode = 'pedestrian' AND cat_key IN ('supermarket_anchor', 'edu_kindergarten_primary')) OR (mode = 'auto' AND cat_key IN ('sncb_rail', 'hospital')) THEN 2
-    ELSE 1 END;
+SELECT eba.origin_res12, eba.mode, eba.cat_key, eba.entity_idx, eba.travel_time_sec, eba.network_dist_m, eba.euclid_dist_m, eba.entity_label,
+    row_number() OVER (PARTITION BY eba.origin_res12, eba.mode, eba.cat_key ORDER BY eba.travel_time_sec ASC, eba.network_dist_m ASC, eba.entity_idx ASC)::INTEGER AS rk
+FROM entity_best_all eba LEFT JOIN max_rk_by_mode_cat mr ON eba.mode = mr.mode AND eba.cat_key = mr.cat_key
+QUALIFY rk <= COALESCE(mr.max_rk, 1);
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_gravity_circuity AS
 WITH walk_pairs AS (

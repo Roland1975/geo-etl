@@ -30,7 +30,7 @@ class ValhallaSparseAuditMixin:
             cfg_where=(
                 "LOWER(TRIM(enabled)) = 'true' "
                 "AND TRIM(routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10') "
-                "AND COALESCE(TRY_CAST(TRIM(knn_quota) AS INTEGER), 0) > 0"
+                "AND CAST(TRIM(knn_quota) AS INTEGER) > 0"
             ),
             tmp_cfg_table="tmp_35_audit_cfg_grps",
             target_table="tmp_unified_entity_targets",

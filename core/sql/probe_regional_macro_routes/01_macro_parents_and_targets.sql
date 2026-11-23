@@ -23,16 +23,16 @@ WITH raw_union AS (
 ),
 classified AS (
     SELECT u.entity_id, u.tuple_slug, TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug,
-        CASE WHEN LOWER(TRIM(COALESCE(cfg.is_macro_regional_target, 'false'))) = 'true'
+        CASE WHEN LOWER(TRIM(cfg.is_macro_regional_target)) = 'true'
              THEN REPLACE(REPLACE(TRIM(cfg.quota_group_slug), 'highway_motorway_axis', 'motorway_onramp'), 'highway_', '') ELSE NULL END::VARCHAR AS macro_cat,
         u.target_res11, u.x_3812, u.y_3812, u.lon, u.lat,
-        COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) AS knn_quota, COALESCE(TRY_CAST(TRIM(cfg.knn_safety_margin) AS INTEGER), 0) AS knn_safety_margin,
-        (COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER), 0) > 0 OR COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER), 0) > 0)::BOOLEAN AS elig_walk,
-        (COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER), 0) > 0)::BOOLEAN AS elig_bike,
-        (COALESCE(TRY_CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER), 0) > 0)::BOOLEAN AS elig_auto
+        CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS INTEGER) AS knn_safety_margin,
+        (CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER) > 0 OR CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER) > 0)::BOOLEAN AS elig_walk,
+        (CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER) > 0)::BOOLEAN AS elig_bike,
+        (CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER) > 0)::BOOLEAN AS elig_auto
     FROM raw_union u JOIN tmp_cfg_routing_tuples_36 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_3_CATCHMENT_R9')
-      AND COALESCE(TRY_CAST(TRIM(cfg.knn_quota) AS INTEGER), 0) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0
+      AND CAST(TRIM(cfg.knn_quota) AS INTEGER) > 0 AND u.target_res11 IS NOT NULL AND u.target_res11 > 0
 )
 SELECT entity_id, tuple_slug, quota_group_slug, macro_cat, target_res11,
     FIRST(x_3812 ORDER BY entity_id ASC) AS x_3812, FIRST(y_3812 ORDER BY entity_id ASC) AS y_3812, FIRST(lon ORDER BY entity_id ASC) AS lon, FIRST(lat ORDER BY entity_id ASC) AS lat, MAX(knn_quota) AS knn_quota, MAX(knn_safety_margin) AS knn_safety_margin,

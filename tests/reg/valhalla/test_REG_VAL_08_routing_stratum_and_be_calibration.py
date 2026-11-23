@@ -57,8 +57,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         bad_rt = self.tmp_path / "bad_routing_tuples_cfg.csv"
         bad_rt.write_text(
             rt_text.replace(
-                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,2,0,false,true",
-                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,0,0,false,true",
+                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,2,0,false,true",
+                "poi_pharmacy_and_drug_store__pharmacy,POI,pharmacy_and_drug_store,pharmacy,STRATUM_0_DISCRETE_POLE,pharmacy,0D_POINT,SNAP_MAGNET_RES11,NONE,NONE,0,11,900:1200,600:2500,1200:4500,600:4500,0,0,false,true",
             ),
             encoding="utf-8",
         )
@@ -68,8 +68,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         bad_wi = self.tmp_path / "bad_wide_isochrone_tuples_cfg.csv"
         bad_wi.write_text(
             wi_text.replace(
-                "poi_cafe__cafe,POI,cafe,cafe,STRATUM_1_PROXIMITY_R11,nms_n1_retail_daily,true,1:M,true,false",
-                "poi_cafe__cafe,POI,cafe,cafe,STRATUM_1_PROXIMITY_R11,nms_n1_retail_daily,true,1:M,true,true",
+                "poi_cafe__cafe,POI,cafe,cafe,STRATUM_1_PROXIMITY_R11,nms_n1_retail_daily,true,true,false",
+                "poi_cafe__cafe,POI,cafe,cafe,STRATUM_1_PROXIMITY_R11,nms_n1_retail_daily,true,true,true",
             ),
             encoding="utf-8",
         )

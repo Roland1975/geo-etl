@@ -29,23 +29,18 @@ routed_slugs AS (
 ),
 enriched_indiv AS (
     SELECT s.entity_role, s.tuple_slug, 'INDIVIDUAL_TUPLE'::VARCHAR AS feature_kind,
-        COALESCE(LOWER(TRIM(cfg.enabled)) = 'true', s.entity_role = 'ROAD_SEGMENT') AS is_enabled,
-        (COALESCE(LOWER(TRIM(cfg.emit_local_col)) = 'true', s.entity_role = 'ROAD_SEGMENT') AND s.local_cnt > 0)::BOOLEAN AS emit_local_col,
-        (COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND COALESCE(LOWER(TRIM(rt.enabled)) = 'true', FALSE)
-         AND COALESCE(TRY_CAST(TRIM(rt.knn_quota) AS INTEGER), 0) > 0 AND (s.tuple_slug IN (SELECT tuple_slug FROM routed_slugs) OR NOT EXISTS (SELECT 1 FROM routed_slugs)))::BOOLEAN AS emit_individual_iso_cols,
-        COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
-            CASE WHEN s.tuple_slug LIKE '%pharmacy%' OR s.tuple_slug LIKE '%hospital%' OR s.tuple_slug LIKE '%medical%' OR s.tuple_slug LIKE '%clinic%' OR s.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
-                 WHEN starts_with(s.tuple_slug, 'lu_park__') OR starts_with(s.tuple_slug, 'lu_recreation__') OR starts_with(s.tuple_slug, 'poi_park__') THEN 'macro_cat_park'
-                 WHEN s.tuple_slug LIKE '%grocery%' OR s.tuple_slug LIKE '%supermarket%' OR s.tuple_slug LIKE '%bakery%' OR contains(s.tuple_slug, 'convenience_store') THEN 'macro_cat_grocery'
-                 WHEN s.tuple_slug LIKE '%restaurant%' OR s.tuple_slug LIKE '%cafe%' OR s.tuple_slug LIKE '%eatery%' THEN 'macro_cat_restaurant_all'
-                 WHEN s.tuple_slug LIKE '%school%' OR s.tuple_slug LIKE '%education%' OR s.tuple_slug LIKE '%university%' OR s.tuple_slug LIKE '%college%' THEN 'macro_cat_education'
-                 WHEN s.entity_role = 'TRANSIT_STOP' THEN 'macro_cat_public_transit' WHEN s.entity_role = 'HIGHWAY_ACCESS' THEN 'macro_cat_highway_access' ELSE 'NONE' END
-        )::VARCHAR AS macro_feature_group,
-        COALESCE(NULLIF(TRY_CAST(TRIM(cfg.min_footprint_pct_override) AS DOUBLE), -1.0), {min_footprint_pct}) AS eff_min_pct,
-        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.walk_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.walk_contours_min_m), ''), '5:400|10:800|15:1200') END::VARCHAR AS walk_contours_min_m,
-        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.bike_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.bike_contours_min_m), ''), '5:1500|10:3000|15:4500') END::VARCHAR AS bike_contours_min_m,
-        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.tc_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.tc_contours_min_m), ''), 'OFF') END::VARCHAR AS tc_contours_min_m,
-        CASE WHEN COALESCE(LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true', FALSE) AND TRIM(rt.auto_s_m) = '0:0' THEN 'OFF' ELSE COALESCE(NULLIF(TRIM(cfg.auto_contours_min_m), ''), '5:3000|10:6000|15:10000') END::VARCHAR AS auto_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN TRUE ELSE LOWER(TRIM(cfg.enabled)) = 'true' END AS is_enabled,
+        (CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN TRUE ELSE LOWER(TRIM(cfg.emit_local_col)) = 'true' END AND s.local_cnt > 0)::BOOLEAN AS emit_local_col,
+        (CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN FALSE ELSE LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' END AND LOWER(TRIM(rt.enabled)) = 'true'
+         AND CAST(TRIM(rt.knn_quota) AS INTEGER) > 0 AND (s.tuple_slug IN (SELECT tuple_slug FROM routed_slugs) OR NOT EXISTS (SELECT 1 FROM routed_slugs)))::BOOLEAN AS emit_individual_iso_cols,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'NONE' ELSE TRIM(cfg.macro_feature_group) END::VARCHAR AS macro_feature_group,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN {min_footprint_pct}
+             WHEN CAST(TRIM(cfg.min_footprint_pct_override) AS DOUBLE) < 0.0 THEN {min_footprint_pct}
+             ELSE CAST(TRIM(cfg.min_footprint_pct_override) AS DOUBLE) END AS eff_min_pct,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.walk_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.walk_contours_min_m) END::VARCHAR AS walk_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.bike_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.bike_contours_min_m) END::VARCHAR AS bike_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.tc_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.tc_contours_min_m) END::VARCHAR AS tc_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.auto_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.auto_contours_min_m) END::VARCHAR AS auto_contours_min_m,
         s.entity_cnt, s.footprint_pct
     FROM tuple_stats s LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON s.tuple_slug = TRIM(cfg.tuple_slug)
     LEFT JOIN tmp_cfg_routing_tuples_52 rt ON s.tuple_slug = TRIM(rt.tuple_slug) AND TRIM(cfg.routing_stratum) = TRIM(rt.routing_stratum)

@@ -14,15 +14,15 @@
 #    - Official Commune (L4_locality) : subtype='locality' with parent_subtype != 'locality' AND require_area_polygon=true
 #    - 1977 Section / Hamlet (L5)     : subtype='locality' with parent_subtype == 'locality' OR lacking an area polygon
 # ==============================================================================
-rule_id,region_scope,hierarchy_level,level_slug,output_filename,cardinality,overture_subtypes_pipe,parent_subtypes_pipe,require_area_polygon,point_fallback_buffer_m,fallback_to_level,contract_ref,code_entrypoint
-L1_ALL,ALL,1,L1_country,division_L1_country.parquet,1:1_CONTOUR,country|dependency,ANY,false,25.0,0,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L2_ALL,ALL,2,L2_region,division_L2_region.parquet,1:1_CONTOUR,region|macroregion,country|dependency|ANY,false,25.0,1,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L3_BRU,BE-BRU,3,L3_admin,division_L3_admin.parquet,1:1_CONTOUR,localadmin|county|macrocounty,region|macroregion|country|ANY,false,25.0,2,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L3_WAL,BE-WAL,3,L3_admin,division_L3_admin.parquet,1:1_CONTOUR,county|macrocounty,region|macroregion|country|ANY,false,25.0,2,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L3_VLG,BE-VLG,3,L3_admin,division_L3_admin.parquet,1:1_CONTOUR,county|macrocounty,region|macroregion|country|ANY,false,25.0,2,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L4_BRU,BE-BRU,4,L4_locality,division_L4_locality.parquet,1:1_CONTOUR,locality,localadmin|region|country|ANY,true,25.0,3,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L4_WAL,BE-WAL,4,L4_locality,division_L4_locality.parquet,1:1_CONTOUR,locality,localadmin|county|region|ANY,true,25.0,3,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L4_VLG,BE-VLG,4,L4_locality,division_L4_locality.parquet,1:1_CONTOUR,locality,localadmin|county|region|ANY,true,25.0,3,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L5_BRU,BE-BRU,5,L5_neighborhood,division_L5_neighborhood.parquet,1:1_CONTOUR,macrohood|neighborhood|microhood|borough|locality,locality|macrohood|neighborhood|localadmin|ANY,false,120.0,4,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L5_WAL,BE-WAL,5,L5_neighborhood,division_L5_neighborhood.parquet,1:1_CONTOUR,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|ANY,false,250.0,4,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
-L5_VLG,BE-VLG,5,L5_neighborhood,division_L5_neighborhood.parquet,1:1_CONTOUR,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|ANY,false,200.0,4,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+rule_id,region_scope,hierarchy_level,level_slug,output_filename,overture_subtypes_pipe,parent_subtypes_pipe,require_area_polygon,point_fallback_buffer_m,fallback_to_level,contract_ref,code_entrypoint
+L1_ALL,ALL,1,L1_country,division_L1_country.parquet,country|dependency,ANY,false,25.0,0,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L2_ALL,ALL,2,L2_region,division_L2_region.parquet,region|macroregion,country|dependency|ANY,false,25.0,1,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L3_BRU,BE-BRU,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|ANY,false,25.0,2,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L3_WAL,BE-WAL,3,L3_admin,division_L3_admin.parquet,county|macrocounty,region|macroregion|country|ANY,false,25.0,2,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L3_VLG,BE-VLG,3,L3_admin,division_L3_admin.parquet,county|macrocounty,region|macroregion|country|ANY,false,25.0,2,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L4_BRU,BE-BRU,4,L4_locality,division_L4_locality.parquet,locality,localadmin|region|country|ANY,true,25.0,3,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L4_WAL,BE-WAL,4,L4_locality,division_L4_locality.parquet,locality,localadmin|county|region|ANY,true,25.0,3,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L4_VLG,BE-VLG,4,L4_locality,division_L4_locality.parquet,locality,localadmin|county|region|ANY,true,25.0,3,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L5_BRU,BE-BRU,5,L5_neighborhood,division_L5_neighborhood.parquet,macrohood|neighborhood|microhood|borough|locality,locality|macrohood|neighborhood|localadmin|ANY,false,120.0,4,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L5_WAL,BE-WAL,5,L5_neighborhood,division_L5_neighborhood.parquet,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|ANY,false,250.0,4,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py
+L5_VLG,BE-VLG,5,L5_neighborhood,division_L5_neighborhood.parquet,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|ANY,false,200.0,4,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py

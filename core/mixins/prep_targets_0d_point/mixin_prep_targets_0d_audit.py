@@ -29,7 +29,7 @@ class PrepTargets0dAuditMixin:
             cfg_table="tmp_cfg_routing_tuples",
             cfg_where=(
                 "UPPER(TRIM(geom_family)) = '0D_POINT' AND LOWER(TRIM(enabled)) = 'true' "
-                "AND COALESCE(TRY_CAST(TRIM(knn_quota) AS INTEGER), 0) > 0"
+                "AND CAST(TRIM(knn_quota) AS INTEGER) > 0"
             ),
             tmp_cfg_table="tmp_0d_audit_cfg_grps",
             target_table=out_targets_0d_table,
@@ -52,8 +52,8 @@ class PrepTargets0dAuditMixin:
         rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_audit = (
-            f"SELECT t.entity_role, COALESCE(cfg.primary_cat, 'unclassified')::VARCHAR AS primary_cat, "
-            f"COALESCE(cfg.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat, t.tuple_slug, "
+            f"SELECT t.entity_role, CASE WHEN cfg.tuple_slug IS NULL THEN 'unclassified' ELSE TRIM(cfg.primary_cat) END::VARCHAR AS primary_cat, "
+            f"CASE WHEN cfg.tuple_slug IS NULL THEN 'unclassified' ELSE TRIM(cfg.secondary_cat) END::VARCHAR AS secondary_cat, t.tuple_slug, "
             f"COUNT(*)::BIGINT AS ent_cnt, COUNT(DISTINCT t.target_res11)::BIGINT AS uniq_target_res11, "
             f"ROUND(COALESCE(COUNT(*) FILTER (WHERE t.is_colocated_origin_res11) * 100.0 / NULLIF(COUNT(*), 0), 0.0), 2)::DOUBLE AS colocated_origin_res11_pct, "
             f"ROUND(COALESCE(MEDIAN(t.d_tgt_offset_m), 0.0), 2)::DOUBLE AS med_offset_m "

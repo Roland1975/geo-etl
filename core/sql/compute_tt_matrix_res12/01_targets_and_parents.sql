@@ -12,12 +12,12 @@ SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res11::BIGINT AS h3_res11,
     COALESCE(NULLIF(m.h3_res9, 0), h3_to_parent_macro(m.h3_res12, 9))::BIGINT AS h3_res9,
     COALESCE(NULLIF(m.h3_res8, 0), h3_to_parent_macro(m.h3_res12, 8))::BIGINT AS h3_res8,
     COALESCE(m.street_fr, 'UNKNOWN')::VARCHAR AS street_fr, COALESCE(m.road_class, 'residential')::VARCHAR AS road_class,
-    COALESCE(n.dist_motorway_track_m, m.dist_motorway_track_m, 5000.0)::DOUBLE AS dist_motorway_track_m,
-    COALESCE(n.dist_primary_track_m, m.dist_primary_track_m, 3000.0)::DOUBLE AS dist_primary_track_m,
-    COALESCE(n.dist_rail_track_m, m.dist_rail_track_m, 2000.0)::DOUBLE AS dist_rail_track_m,
-    COALESCE(n.dist_tram_track_m, m.dist_tram_track_m, 1500.0)::DOUBLE AS dist_tram_track_m,
-    COALESCE(n.dist_park_perim_m, m.dist_park_perim_m, 1500.0)::DOUBLE AS dist_park_perim_m,
-    COALESCE(n.dist_campus_perim_m, m.dist_campus_perim_m, 2000.0)::DOUBLE AS dist_campus_perim_m,
+    COALESCE(n.dist_motorway_track_m, m.dist_motorway_track_m, {fb_mw})::DOUBLE AS dist_motorway_track_m,
+    COALESCE(n.dist_primary_track_m, m.dist_primary_track_m, {fb_pr})::DOUBLE AS dist_primary_track_m,
+    COALESCE(n.dist_rail_track_m, m.dist_rail_track_m, {fb_rl})::DOUBLE AS dist_rail_track_m,
+    COALESCE(n.dist_tram_track_m, m.dist_tram_track_m, {fb_tr})::DOUBLE AS dist_tram_track_m,
+    COALESCE(n.dist_park_perim_m, m.dist_park_perim_m, {fb_pk})::DOUBLE AS dist_park_perim_m,
+    COALESCE(n.dist_campus_perim_m, m.dist_campus_perim_m, {fb_cp})::DOUBLE AS dist_campus_perim_m,
     ST_X(ST_Centroid(m.geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(m.geometry))::DOUBLE AS y_3812,
     ST_X(ST_Transform(ST_Centroid(m.geometry), 'EPSG:3812', 'OGC:CRS84', true))::DOUBLE AS lon,
     ST_Y(ST_Transform(ST_Centroid(m.geometry), 'EPSG:3812', 'OGC:CRS84', true))::DOUBLE AS lat,
@@ -76,10 +76,11 @@ WITH classified AS (
             THEN CASE WHEN TRIM(cfg.quota_group_slug) = 'highway_motorway_axis' THEN 'highway_motorway_onramp' ELSE NULLIF(TRIM(cfg.quota_group_slug), 'NONE') END
             ELSE NULL
         END::VARCHAR AS cat_key,
-        TRIM(cfg.quota_group_slug) IN ('supermarket_anchor', 'nms_n1_retail_daily')::BOOLEAN AS is_food_slug,
+        COALESCE(TRIM(wi.gravity_group) = 'food_walk', FALSE)::BOOLEAN AS is_food_slug,
         MAX(rt.entity_weight)::INTEGER AS entity_weight
     FROM tmp_tt_raw_targets rt
     LEFT JOIN tmp_cfg_routing_tuples_38 cfg ON rt.tuple_slug = TRIM(cfg.tuple_slug)
+    LEFT JOIN tmp_cfg_wide_iso_38 wi ON rt.tuple_slug = TRIM(wi.tuple_slug)
     WHERE rt.target_res12 IS NOT NULL AND rt.target_res12 > 0
     GROUP BY 1, 2, 3, 7, 8
 )

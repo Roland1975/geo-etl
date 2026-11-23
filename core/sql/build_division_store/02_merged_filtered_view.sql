@@ -58,8 +58,8 @@ matched_rules AS (
         CAST(cfg.hierarchy_level AS INTEGER) AS hierarchy_level,
         cfg.rule_id,
         cfg.level_slug,
-        TRY_CAST(cfg.point_fallback_buffer_m AS DOUBLE) AS rule_buffer_m,
-        TRY_CAST(cfg.fallback_to_level AS INTEGER) AS fallback_to_level,
+        CAST(TRIM(cfg.point_fallback_buffer_m) AS DOUBLE) AS rule_buffer_m,
+        CAST(TRIM(cfg.fallback_to_level) AS INTEGER) AS fallback_to_level,
         CASE WHEN cfg.region_scope = m.region THEN 0 ELSE 1 END AS scope_prio
     FROM merged m
     JOIN tmp_cfg_division_levels cfg

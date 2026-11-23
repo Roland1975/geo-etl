@@ -71,7 +71,19 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "creates=[" in tree_txt and "params=[" in tree_txt
         assert "spec_id=" in tree_txt and "contracts=[" in tree_txt and "stage_id=" in tree_txt
         assert "sections=[" in tree_txt and "rows=" in tree_txt and "cols(" in tree_txt
-        assert "tests/" in tree_txt
+        assert "tests/" in tree_txt and "def test_" in tree_txt and "targets=[" in tree_txt
+        assert "config/ini/compute_tt_matrix_res12.ini [" in tree_txt
+        ini_dep_lines = [ln for ln in tree_txt.splitlines() if ln.startswith("config/ini/") and "depends_on=[" in ln]
+        assert len(ini_dep_lines) == 20, f"Expected 20 stage INIs with depends_on=, got {len(ini_dep_lines)}"
+        rt_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/routing_tuples_cfg.csv "))
+        pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
+        assert "cols(22)=[" in rt_line and "code_entrypoint]" in rt_line
+        assert "cols(23)=[" in pyr_line and "code_entrypoint]" in pyr_line
+        s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
+        assert "poi_to_bld_max_dist_m" in s19_line and "bld_active_facade_max_dist_m" in s19_line
+        t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
+        for st in range(0, len(t_lines), 225):
+            assert sum(len(x.encode("utf-8")) for x in t_lines[st : st + 225]) < 46080
         assert "# core/engine.py\n" not in tree_txt
         assert "VERSION ID:" not in tree_txt
 
