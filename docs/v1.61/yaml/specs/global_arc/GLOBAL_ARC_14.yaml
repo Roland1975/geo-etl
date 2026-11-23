@@ -2,6 +2,7 @@
 specifications:
   - id: "GLOBAL-ARC-14"
     perimeters:
+      - "ingest_overture_transit"
       - "build_entity_store"
       - "build_entity_clipped_store"
       - "filter_entity_store"
@@ -21,7 +22,7 @@ specifications:
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
-    title: "Empty State Resilience & Short-Circuit"
-    description: "Les tables ou résultats d'API vides déclenchent une sortie anticipée propre, générant une table ou vue vide mais strictement typée selon le contrat SSOT avec préservation explicite du CRS EPSG:3812."
-    implementation: "BaseProcessor.create_empty_contract_relation()"
-    test_binding: "test_GLOBAL_ARC_14_empty_states.py"
+    title: "Empty State Resilience, INFRA -> ISO Pre-Flight Contract & Zero Silent Fallbacks"
+    description: "Les tables ou résultats d'API vides déclenchent une sortie anticipée propre typée EPSG:3812 ; à la frontière INFRA -> ISO, verify_infra_preflight() sous verrou LOCK_SH contrôle en Fail-Fast infra_manifest.json, graph_hash, symlink active, baselines GTFS, isochrones offline Res 9 et santé HTTP Valhalla, tout en bannissant les skips et fallbacks silencieux."
+    implementation: "core/base_processor.py, core/utils/dag/infra_preflight_guard.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py"

@@ -1,0 +1,193 @@
+# tests/global_arc/fail_fast/test_GLOBAL_ARC_14_infra_preflight_fail_fast.py
+
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict
+from unittest.mock import patch
+import h3.api.basic_int as h3_int
+import pytest
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
+from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
+from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
+from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
+from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE
+from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
+import main as main_mod
+from tests.base_test import BaseValhallaTest
+
+
+class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
+    """[GLOBAL-ARC-14], [GLOBAL-ARC-52], [REG-GTFS-01], [REG-VAL-06], [REG-VAL-11] & [REG-VAL-12] INFRA->ISO Fail-Fast pre-flight contract."""
+
+    def test_GLOBAL_ARC_14_infra_preflight_fail_fast(self) -> None:
+        cfg: Dict[str, Any] = dict(self.config)
+        infra_root = self.tmp_path / "data" / "infra"
+        gtfs_rel = str(cfg["global.gtfs_release"]).strip().strip('"').strip("'")
+        osm_rel = str(cfg["global.osm_release"]).strip().strip('"').strip("'")
+        ref_date = str(cfg["global.transit_reference_date"]).strip().strip('"').strip("'")
+        ref_time = str(cfg["global.transit_reference_time"]).strip().strip('"').strip("'")
+        cfg["global.output_base_dir"] = (self.tmp_path / "data" / "runs").as_posix()
+        cfg["global.export_parquet"] = False
+        cfg["global.infra_manifest_path"] = (infra_root / "manifests" / "infra_manifest.json").as_posix()
+        cfg["global.valhalla_tiles_base_dir"] = (infra_root / "valhalla_tiles").as_posix()
+        cfg["global.valhalla_cache_dir"] = (infra_root / "valhalla_cache").as_posix()
+        cfg["global.transit_baseline_dir"] = (infra_root / "transit_baseline").as_posix()
+        cfg["global.active_toi"] = "brussels"
+        cfg["ingest_overture_transit.enabled"] = True
+        cfg["route_valhalla_sparse_res11.enabled"] = True
+        cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"] = True
+        cfg["build_wide_feature_table_res12.enabled"] = True
+        cfg["build_wide_feature_table_res12.use_isochrones_res9_mask"] = True
+        cfg["probe_regional_macro_routes.enabled"] = True
+
+        live_hash, _ = compute_valhalla_graph_fingerprint(cfg)
+        tiles_hash_dir = infra_root / "valhalla_tiles" / live_hash
+        tiles_hash_dir.mkdir(parents=True, exist_ok=True)
+        active_link = infra_root / "valhalla_tiles" / "active"
+        os.symlink(live_hash, active_link)
+
+        tb_dir = infra_root / "transit_baseline" / gtfs_rel
+        tb_dir.mkdir(parents=True, exist_ok=True)
+        stop_pq = self.given_parquet(
+            "mock_pf_stop", ParquetContractValidator.get_transit_stop_baseline_contract(),
+            [{"id": "'STIB_1'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')"}],
+            filename="pf_stop.parquet",
+        )
+        route_pq = self.given_parquet(
+            "mock_pf_route", ParquetContractValidator.get_transit_route_baseline_contract(),
+            [{"id": "'STIB_R1'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.81, 4.36 50.82)')"}],
+            filename="pf_route.parquet",
+        )
+        tb_stop = tb_dir / "transit_stop_baseline.parquet"
+        tb_route = tb_dir / "transit_route_baseline.parquet"
+        tb_stop.write_bytes(stop_pq.read_bytes())
+        tb_route.write_bytes(route_pq.read_bytes())
+        (tb_dir / "transit_baseline_manifest.json").write_text(json.dumps({
+            "schema_version": "infra_v2",
+            "files": {
+                "transit_stop_baseline.parquet": {"rows": 1, "size_bytes": tb_stop.stat().st_size},
+                "transit_route_baseline.parquet": {"rows": 1, "size_bytes": tb_route.stat().st_size},
+            },
+        }), encoding="utf-8")
+
+        c9 = int(h3_int.latlng_to_cell(50.812, 4.355, 9))
+        c8 = int(h3_int.cell_to_parent(c9, 8))
+        iso_dir = infra_root / "valhalla_cache" / live_hash
+        iso_dir.mkdir(parents=True, exist_ok=True)
+        iso_src = self.given_parquet(
+            "mock_pf_iso", ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
+            [{"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}],
+            filename="pf_iso.parquet",
+        )
+        iso_pq = iso_dir / "valhalla_isochrones_res9.parquet"
+        iso_pq.write_bytes(iso_src.read_bytes())
+
+        manifest_doc: Dict[str, Any] = {
+            "schema_version": "infra_v2", "graph_hash": live_hash, "osm_release": osm_rel,
+            "gtfs_release": gtfs_rel, "transit_reference_date": ref_date, "transit_reference_time": ref_time,
+            "isochrones_coverage_tois": ["brussels"],
+            "active_artifacts": {"transit_baseline": tb_dir.as_posix(), "valhalla_cache": iso_dir.as_posix()},
+        }
+        manifest_p = Path(cfg["global.infra_manifest_path"])
+        manifest_p.parent.mkdir(parents=True, exist_ok=True)
+        manifest_p.write_text(json.dumps(manifest_doc), encoding="utf-8")
+
+        all_active = ["ingest_overture_transit", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "build_wide_feature_table_res12"]
+        with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", return_value={"ok": True}) as mock_hp:
+            res = verify_infra_preflight(cfg, all_active)
+            assert res == {"graph_hash": live_hash, "transit_checked": ["transit_stop", "transit_route"], "isochrones_checked": True, "valhalla_http_checked": True}
+            assert mock_hp.call_count == 1
+            cfg_sub = dict(cfg, **{"global.active_toi": "uccle_churchill"})
+            assert verify_infra_preflight(cfg_sub, all_active)["isochrones_checked"] is True
+            with infra_read_lock(cfg):
+                with pytest.raises(TimeoutError, match=r"\[GLOBAL-ARC-52\]"):
+                    with infra_swap_lock(resolve_infra_swap_lock_path(cfg), exclusive=True, timeout_sec=0.1):
+                        pass
+            try:
+                with patch("main.freeze_run_artifacts"), patch("main.execute_dag_stages") as mock_exec:
+                    main_mod.main(dag_name="iso", config=cfg)
+                    assert mock_exec.call_count == 1
+            finally:
+                for h in list(logging.getLogger().handlers):
+                    if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
+                        logging.getLogger().removeHandler(h)
+                        h.close()
+                _SINK_STATE["run_dir"] = None
+
+            # Rupture #1: missing / malformed / wrong schema_version manifest + main.main() propagation
+            manifest_p.unlink()
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-25\]"):
+                verify_infra_preflight(cfg, all_active)
+            try:
+                with patch("main.freeze_run_artifacts"), patch("main.execute_dag_stages"):
+                    with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\].*\[GLOBAL-ARC-14\]"):
+                        main_mod.main(dag_name="iso", config=cfg)
+            finally:
+                for h in list(logging.getLogger().handlers):
+                    if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
+                        logging.getLogger().removeHandler(h)
+                        h.close()
+                _SINK_STATE["run_dir"] = None
+            manifest_p.write_text("{bad json", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-25\]"):
+                verify_infra_preflight(cfg, all_active)
+            manifest_p.write_text(json.dumps(dict(manifest_doc, schema_version="legacy_v1")), encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-25\]"):
+                verify_infra_preflight(cfg, all_active)
+
+            # Rupture #2: graph_hash drift & broken active symlink
+            manifest_p.write_text(json.dumps(dict(manifest_doc, graph_hash="deadbeef00000000")), encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            manifest_p.write_text(json.dumps(manifest_doc), encoding="utf-8")
+            active_link.unlink()
+            with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            os.symlink(live_hash, active_link)
+
+            # Rupture #3: missing/corrupted transit baseline in preflight & Stage 00 executor + opt-out
+            tb_stop.unlink()
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
+                verify_infra_preflight(cfg, all_active)
+            run_s00 = self.tmp_path / "data" / "runs" / "ISO_S00_FAIL"
+            run_s00.mkdir(parents=True, exist_ok=True)
+            cfg_s00 = dict(cfg, **{"global.transit_stop": True, "global.transit_route": False, "global.places_place": False, "global.buildings_building": False, "global.addresses_address": False, "global.transportation_segment": False, "global.base_land_use": False, "global.base_water": False, "ingest_overture_transit.divisions_division": False, "ingest_overture_transit.divisions_division_area": False})
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
+                IngestOvertureTransitExecutor(cfg_s00, run_s00, "ingest_overture_transit", {}).execute()
+            tb_stop.write_bytes(b"corrupted_parquet_bytes")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
+                verify_infra_preflight(cfg, all_active)
+            cfg_no_tr = dict(cfg, **{"global.transit_stop": False, "global.transit_route": False})
+            assert verify_infra_preflight(cfg_no_tr, all_active)["transit_checked"] == []
+            tb_stop.write_bytes(stop_pq.read_bytes())
+
+            # Rupture #4: missing isochrones, out-of-coverage TOI, low modal coverage + INI opt-out
+            iso_pq.unlink()
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                verify_infra_preflight(cfg, all_active)
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_pf_orig", "h3_res9", "h3_res8")
+            cfg_no_iso = dict(cfg, **{"route_valhalla_sparse_res11.use_isochrones_prefilter": False, "build_wide_feature_table_res12.use_isochrones_res9_mask": False})
+            assert verify_infra_preflight(cfg_no_iso, all_active)["isochrones_checked"] is False
+            iso_pq.write_bytes(iso_src.read_bytes())
+            cfg_namur = dict(cfg, **{"global.active_toi": "namur"})
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                verify_infra_preflight(cfg_namur, all_active)
+            c9_far = int(h3_int.latlng_to_cell(50.466, 4.867, 9))
+            self.given_table(
+                "mock_pf_orig", ParquetContractValidator.get_origins_res11_contract(),
+                [{"origin_res11": int(h3_int.cell_to_center_child(c9_far, 11)), "h3_res9": c9_far, "h3_res8": c8}],
+            )
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_pf_orig", "h3_res9", "h3_res8")
+
+        # Rupture #5: Valhalla HTTP health failure when Stage 35/36 active, bypass when inactive
+        with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] down")):
+            with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\]"):
+                verify_infra_preflight(cfg, ["route_valhalla_sparse_res11"])
+            res_bypass = verify_infra_preflight(cfg, ["ingest_overture_transit"])
+            assert res_bypass["valhalla_http_checked"] is False

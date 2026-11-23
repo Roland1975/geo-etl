@@ -16,6 +16,7 @@ class DagDispatcherSuiteMixin(BaseGeoETLTest):
     def prepare_in_memory_dag_config(self) -> Dict[str, Any]:
         self.config["global.export_parquet"] = False
         self.config["global.output_base_dir"] = self.tmp_path.as_posix()
+        self.config["global.valhalla_tiles_base_dir"] = (self.tmp_path / "valhalla_tiles").as_posix()
         return self.config
 
     @contextmanager
@@ -23,12 +24,15 @@ class DagDispatcherSuiteMixin(BaseGeoETLTest):
         """Patches the DAG executor import target hermetically and cleans up root_logger handlers."""
         real_import = importlib.import_module
         try:
-            with patch(
-                "core.utils.dag.dag_dispatcher_runner.importlib.import_module",
-                side_effect=lambda name, package=None: (
-                    mock_exec_module if str(name).startswith("executors.") else real_import(name, package)
-                ),
-            ) as mock_import:
+            with (
+                patch("main.verify_infra_preflight", return_value={"graph_hash": "mock"}),
+                patch(
+                    "core.utils.dag.dag_dispatcher_runner.importlib.import_module",
+                    side_effect=lambda name, package=None: (
+                        mock_exec_module if str(name).startswith("executors.") else real_import(name, package)
+                    ),
+                ) as mock_import,
+            ):
                 yield mock_import
         finally:
             root_logger = logging.getLogger()

@@ -14,8 +14,8 @@ logger = logging.getLogger(__name__)
 
 class IngestOvertureTransitExecutor(BaseExecutor):
     """
-    [GLOBAL-ARC-12], [GLOBAL-ARC-31] & [REG-DL-01] Pure Semantic Mapping Engine driven by
-    BaseExecutor and run-consolidated schemas_cfg_csv.
+    [GLOBAL-ARC-12], [GLOBAL-ARC-14], [GLOBAL-ARC-31], [REG-DL-01] & [REG-GTFS-01] Pure Semantic Mapping Engine
+    driven by BaseExecutor and run-consolidated schemas_cfg_csv with Fail-Fast GTFS baseline enforcement.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic Mapping (Data-Driven) under stage '{self.dag_id}'.")
@@ -80,8 +80,14 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                 if src_kind == "GTFS_BASELINE":
                     raw_file = transit_baseline_dir / f"{schema}_baseline.parquet"
                     if not raw_file.exists():
-                        logger.warning(f"Transit baseline not found at {raw_file}. Skipping.")
-                        continue
+                        logger.error(
+                            f"[GLOBAL-ARC-14] [REG-GTFS-01] Missing transit baseline Parquet at {raw_file.as_posix()} "
+                            f"for active schema '{schema}'; run 'make infra' or disable global.{schema} in 01_global_routing_cube.ini."
+                        )
+                        raise FileNotFoundError(
+                            f"[GLOBAL-ARC-14] [REG-GTFS-01] Missing transit baseline Parquet at {raw_file.as_posix()} "
+                            f"for active schema '{schema}'; run 'make infra' or disable global.{schema} in 01_global_routing_cube.ini."
+                        )
                     logger.info(f"   -> Mapping Local Baseline: '{schema}' via CSV & SSOT Contract...")
                 else:
                     raw_file = overture_in_dir / f"raw_{schema}_{source_dataset}.parquet"

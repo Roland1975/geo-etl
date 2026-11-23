@@ -75,11 +75,11 @@ def resolve_isochrones_res9_mask_info(
     r9_col: str,
     r8_col: str,
 ) -> Tuple[Optional[Path], Dict[str, int]]:
-    """[REG-VAL-10] & [REG-VAL-12] Resolves offline valhalla_isochrones_res9.parquet and verifies origin coverage per mode."""
+    """[GLOBAL-ARC-14], [REG-VAL-10] & [REG-VAL-12] Resolves offline valhalla_isochrones_res9.parquet and verifies origin coverage per mode (Fail-Fast)."""
     iso_path = Path(resolve_valhalla_cache_paths(config)["isochrones_res9_path"])
     if not iso_path.is_file():
-        logger.warning(f"[REG-VAL-10] [REG-VAL-12] Offline isochrones mask missing at {iso_path.as_posix()}; falling back.")
-        return None, {}
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
+        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
     modes_in = ", ".join(f"'{m}'" for m in active_modes)
     if not modes_in:
         return None, {}
@@ -104,14 +104,16 @@ def resolve_isochrones_res9_mask_info(
         ).fetchone()
         tot_o = int(cov_row[0]) if (cov_row and cov_row[0]) else 0
         cov_o = int(cov_row[1]) if (cov_row and cov_row[1]) else 0
-        if tot_o > 0 and (cov_o / tot_o) >= min_cov_ratio:
+        if tot_o == 0:
+            continue
+        if (cov_o / tot_o) >= min_cov_ratio:
             mode_res_map[m_name] = o_res
         else:
-            logger.warning(
-                f"[REG-VAL-10] [REG-VAL-12] Isochrone mask coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); falling back."
-            )
+            logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI.")
+            raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI.")
     if not mode_res_map:
-        return None, {}
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {iso_path.as_posix()}.")
+        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {iso_path.as_posix()}.")
     return iso_path, mode_res_map
 
 

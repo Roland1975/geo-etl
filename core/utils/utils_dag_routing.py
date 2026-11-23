@@ -11,14 +11,17 @@ from core.utils.dag.dag_registry import (
     resolve_stage_dag,
 )
 from core.utils.dag.dag_stage_paths import get_stage_dir_name, get_stage_run_dir
+from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
 
 __all__ = [
     "get_all_dag_stage_ids",
     "get_dag_spec",
     "get_stage_dir_name",
     "get_stage_run_dir",
+    "infra_read_lock",
     "list_registered_dags",
     "resolve_dependencies",
     "resolve_stage_dag",
     "trigger_continuous_audits",
+    "verify_infra_preflight",
 ]

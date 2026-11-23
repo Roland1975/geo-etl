@@ -13,7 +13,7 @@ steps:
         description: "Ordre canonique d'exécution des 20 étapes du DAG (couples idx et id immuable)."
       - key: "dags.registry"
         tag: "[GLOBAL-ARC-52]"
-        description: "Liste ordonnée des DAGs enregistrés dans le registre paramétrique N-DAG (ex: ['iso'])."
+        description: "Liste ordonnée des DAGs enregistrés dans le registre paramétrique N-DAG (['iso', 'infra'])."
       - key: "dags.default_dag"
         tag: "[GLOBAL-ARC-52]"
         description: "Nom du DAG sélectionné par défaut lorsque l'option CLI --dag est omise."
@@ -258,8 +258,15 @@ steps:
         details:
           - "Freeze execution parameters, generate dag_routing_audit.txt, archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts and all HTML documentation files (4 YAML dashboards + README.html + docs/guides/*.html)."
           - "Initialize a single background telemetry daemon thread strictly restricted to MainProcess polling /var/run/docker.sock (stream=false&one-shot=true) and writing atomic snapshots to /dev/shm [GLOBAL-ARC-46]."
+      - id: "4"
+        name: "INFRA -> ISO Pre-Flight Contract Guard & Shared Read Lock [GLOBAL-ARC-14] [GLOBAL-ARC-52]"
+        details:
+          - "Acquire POSIX shared lock LOCK_SH via infra_read_lock() for ISO runs (never on INFRA runs) from pre-flight through execute_dag_stages(), allowing concurrent ISO runs while blocking atomic Valhalla tile swaps (LOCK_EX)."
+          - "Run 5 Fail-Fast controls in verify_infra_preflight(): (1) infra_manifest.json schema_version=infra_v2 & required keys [GLOBAL-ARC-14] [GLOBAL-ARC-25], (2) deterministic graph_hash & active symlink alignment [REG-VAL-10] [REG-VAL-11], (3) active transit_{stop,route}_baseline.parquet O(1) footer & manifest concordance [REG-GTFS-01], (4) valhalla_isochrones_res9.parquet O(1) footer & active_toi BBOX coverage [REG-VAL-12], and (5) live Valhalla multimodal HTTP health [REG-VAL-06] when Stages 35/36 are enabled."
+          - "Eliminate silent skips and fallbacks in Stage 00 GTFS ingestion and offline Res 9 isochrone mask resolution (explicit INI opt-out required)."
     business_logic: >
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales.
       L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui génère un fichier d'override horodaté non-destructif [GLOBAL-ARC-35] et résout la logique de fallback dynamiquement [REG-GEN-SRC-01].
       Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25], applique les plafonds fractaux paramétriques abaissés [GLOBAL-ARC-31] et calibre la Factory `get_duckdb_connection()` [GLOBAL-ARC-1] selon une stratégie d'allocation asymétrique [GLOBAL-ARC-42].
       L'observabilité Docker Cgroups [GLOBAL-ARC-46] démarre un démon unique dans `MainProcess`, tandis que la Time Capsule fige `dag_routing_audit.txt`, les 3 contrats YAML, les sources Markdown (`md/`) et l'intégralité des documentations HTML (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html` et `docs/guides/*.html`) incluant la consolidation Pre-Flight des fichiers `run_dir/csv/*_cfg.csv` [GLOBAL-ARC-4] [GLOBAL-ARC-35].
+      Pour tout run du DAG `iso`, le garde-fou `verify_infra_preflight()` sous verrou partagé `LOCK_SH` (`infra_read_lock()`) verrouille la frontière contractuelle `INFRA -> ISO` [GLOBAL-ARC-14] [GLOBAL-ARC-52] en vérifiant en *Fail-Fast* le manifeste `infra_v2`, le `graph_hash` + symlink `active`, les baselines GTFS, la couverture `active_toi` des isochrones offline Res 9 et la santé HTTP Valhalla, interdisant tout skip ou fallback silencieux.

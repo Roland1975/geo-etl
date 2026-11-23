@@ -1,6 +1,7 @@
 # main.py
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime
 import logging
 from pathlib import Path
@@ -12,7 +13,11 @@ from config.settings import CONFIG, load_config
 from core.engine import ConnectionTracker, clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_dispatcher import execute_dag_stages
-from core.utils.utils_dag_routing import get_dag_spec
+from core.utils.utils_dag_routing import (
+    get_dag_spec,
+    infra_read_lock,
+    verify_infra_preflight,
+)
 from core.utils.utils_execution import resolve_dependencies
 from core.utils.utils_logging_cli import (
     COLOR_GREEN,
@@ -87,8 +92,19 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
     freeze_run_artifacts(run_dir, active_cfg, version=latest_version, dag_name=active_dag)
     display_global_execution_plan(main_logger, run_id, run_dir, active_cfg, dag_name=active_dag)
 
+    active_stages: List[str] = []
+    for entry in dag_spec["execution_order"]:
+        stage_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
+        enabled_key = f"{stage_id}.enabled"
+        if enabled_key in active_cfg and bool(active_cfg[enabled_key]):
+            active_stages.append(stage_id)
+
     try:
-        execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
+        lock_ctx: Any = infra_read_lock(active_cfg) if active_dag == "iso" else nullcontext()
+        with lock_ctx:
+            if active_dag == "iso":
+                verify_infra_preflight(active_cfg, active_stages)
+            execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
         clean_temp_spill(active_cfg)
         main_logger.info("")
         elapsed = time.time() - start_time
@@ -103,6 +119,8 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             f"❌ {COLOR_RED}ETL PIPELINE ABORTED CRITICALLY{COLOR_RESET} (Time: {elapsed:.2f}s)"
         )
         main_logger.error(f"Reason: {str(e)}")
+        if isinstance(e, FileNotFoundError):
+            raise FileNotFoundError(f"[GLOBAL-ARC-27] {e}") from e
         if isinstance(e, ValueError):
             raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
         raise RuntimeError(f"[GLOBAL-ARC-27] ETL pipeline aborted critically: {e}") from e

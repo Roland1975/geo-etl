@@ -33,7 +33,7 @@ def _get_arc_14_perimeters() -> List[str]:
     for yf in sorted(specs_dir.rglob("*.yaml")) if specs_dir.exists() else []:
         for spec in (yaml.safe_load(yf.read_text(encoding="utf-8")) or {}).get("specifications", []):
             if spec.get("id") == "GLOBAL-ARC-14":
-                return [str(p) for p in spec.get("perimeters", []) if str(p) != "GLOBAL"]
+                return [str(p) for p in spec.get("perimeters", []) if str(p) not in ("GLOBAL", "ingest_overture_transit")]
     return []
 
 

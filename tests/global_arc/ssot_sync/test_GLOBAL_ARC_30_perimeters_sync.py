@@ -69,7 +69,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_10.add(stage_id)
             if "managed_processor(" in exec_c or "get_duckdb_connection(" in all_c:
                 code_11.add(stage_id)
-            if any(k in logic_c for k in ("create_empty_contract_relation(", "_create_empty", "_create_all_empty", "[GLOBAL-ARC-14]")):
+            if any(k in logic_c for k in ("create_empty_contract_relation(", "_create_empty", "_create_all_empty", "[GLOBAL-ARC-14]")) or "[GLOBAL-ARC-14]" in exec_c:
                 code_14.add(stage_id)
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)

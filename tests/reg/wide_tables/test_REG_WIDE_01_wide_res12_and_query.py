@@ -156,9 +156,16 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
         iso_pq.unlink()
         run_dir_fb = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_FB"
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+            run_build_wide_feature_table_res12(
+                cfg_iso, run_dir_fb, "build_wide_feature_table_res12",
+                {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
+            )
+        cfg_fb = dict(cfg_iso)
+        cfg_fb["build_wide_feature_table_res12.use_isochrones_res9_mask"] = False
         run_build_wide_feature_table_res12(
-            cfg_iso, run_dir_fb, "build_wide_feature_table_res12",
+            cfg_fb, run_dir_fb, "build_wide_feature_table_res12",
             {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
         )
-        pq_cnt_fb = get_stage_run_dir(cfg_iso, run_dir_fb, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
+        pq_cnt_fb = get_stage_run_dir(cfg_fb, run_dir_fb, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
         assert int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{pq_cnt_fb.as_posix()}')").fetchone() or (0,))[0]) == 1
