@@ -48,7 +48,7 @@ class SemanticFilteringProcessor(
             row_cfg.update({str(k): str(v) for k, v in self.config[ov_key].items()})
         resolved_conf = (
             float(confidence_threshold) if confidence_threshold is not None
-            else float(row_cfg["min_confidence"] or self.config["filter_entity_store.confidence"])
+            else float(row_cfg["min_confidence"])
         )
         csv_dedup = int(row_cfg["dedup_points_h3_res"])
         resolved_dedup_res = int(dedup_h3_resolution) if dedup_h3_resolution is not None else (csv_dedup if csv_dedup > 0 else int(self.config["filter_entity_store.dedup_h3_resolution"]))
@@ -160,7 +160,7 @@ class SemanticFilteringProcessor(
             except duckdb.BinderException:
                 pass
 
-        low_min_conf = float(row_cfg["low_min_confidence"] or resolved_conf)
+        low_min_conf = float(row_cfg["low_min_confidence"])
         low_cats_raw = str(row_cfg["low_conf_categories_pipe"]).strip()
         low_cats = [c.strip() for c in low_cats_raw.split("|") if c.strip() and c.strip().upper() != "NONE"]
         try:

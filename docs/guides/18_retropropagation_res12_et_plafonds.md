@@ -2,7 +2,7 @@
 
 # Guide 18 — Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY` Exclusivement `auto`, Synthèse `transit` & Re-Classement K-NN
 
-Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backprop_tt_edges_res12`**) en version **`v1.59`** (métriques finales post-`OM-C3` issues du jalon `ISO_20261122T180658_2026-10-21.0_brussels_brussels`), exécutée par `BackpropTtEdgesRes12Processor` (`core/logic_backprop_tt_edges_res12.py`) et les deux micro-SQL `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` et `02_backprop_res12_edges.sql` (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backprop_tt_edges_res12`**) en version **`v1.61`** (métriques finales post-`OM-C3` issues du jalon `ISO_20261122T180658_2026-10-21.0_brussels_brussels`), exécutée par `BackpropTtEdgesRes12Processor` (`core/logic_backprop_tt_edges_res12.py`) et les deux micro-SQL `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` et `02_backprop_res12_edges.sql` (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 

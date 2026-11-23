@@ -240,6 +240,12 @@ steps:
       - key: "global.valhalla_isochrone_min_transit_vs_ped_ratio"
         tag: "[REG-VAL-12]"
         description: "Ratio minimal de couverture moyenne transit/piéton (1.0) exigé après génération d'isochrones."
+      - key: "infra_dag.execution_order"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Ordre d'exécution canonique des 5 étapes du DAG infra (config/ini/00_infra_dag.ini)."
+      - key: "global.[schema_name]"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule booléenne d'activation par schéma métier Overture/GTFS (config/ini/01_global_routing_cube.ini)."
     data_flow:
       read: "Static codebase, Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
       write: "Secured run directory (data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, yaml/, md/, html/)."

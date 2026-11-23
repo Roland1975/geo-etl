@@ -103,6 +103,16 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         m54_line = next(ln for ln in t_plain if ln.startswith("docs/missions/54_compact_repo_tree_ast_and_budget_markers.md "))
         assert "[READ_ONLY]" in m07_line and "[WRITE_COMMIT]" in m54_line
         assert not any("— docs/missions/" in ln for ln in t_plain if ln.startswith("docs/missions/"))
+        mk_line = next(ln for ln in t_plain if ln.startswith("Makefile "))
+        sh_line = next(ln for ln in t_plain if ln.startswith("tools/release.sh "))
+        dc_line = next(ln for ln in t_plain if ln.startswith("docker-compose.yml "))
+        mp_line = next(ln for ln in t_plain if ln.startswith("mypy.ini "))
+        rq_line = next(ln for ln in t_plain if ln.startswith("requirements.txt "))
+        ce_line = next(ln for ln in t_plain if ln.startswith("config/contracts/contract_build_entity_store.yaml "))
+        assert "includes=[" in mk_line and "targets=[]" not in tree_txt
+        assert "vars=[" in sh_line and "vars=[]" not in tree_txt
+        assert "services=[" in dc_line and "sections=[" in mp_line and "pkgs=" in rq_line
+        assert "exec_filter_entity_store:ALL_ACTIVE_THEMES(+1c)" in ce_line
         ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
         (self.tmp_path / "tools").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "core/sql/dummy").mkdir(parents=True, exist_ok=True)

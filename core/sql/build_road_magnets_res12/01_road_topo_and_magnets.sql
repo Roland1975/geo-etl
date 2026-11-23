@@ -29,7 +29,7 @@ grouped AS (
 SELECT segment_id, road_class, road_subclass, class_prio, densify_step_m,
     CASE WHEN road_class = 'pedestrian' THEN 'PEDESTRIAN_ONLY' ELSE COALESCE(flow_direction, 'TWOWAY') END::VARCHAR AS flow_direction,
     conn_ids, street_fr, street_nl, norm_lex(street_fr) AS street_norm_fr, norm_lex(street_nl) AS street_norm_nl,
-    COALESCE(raw_speed_kmh, cfg_speed_kmh, 30)::SMALLINT AS max_speed_kmh, COALESCE(is_cobblestone_seg, FALSE)::BOOLEAN AS is_cobblestone_seg, geometry
+    COALESCE(raw_speed_kmh, cfg_speed_kmh)::SMALLINT AS max_speed_kmh, COALESCE(is_cobblestone_seg, FALSE)::BOOLEAN AS is_cobblestone_seg, geometry
 FROM grouped WHERE geometry IS NOT NULL AND ST_IsEmpty(geometry) = FALSE;
 
 CREATE OR REPLACE TEMP TABLE tmp_road_topo AS

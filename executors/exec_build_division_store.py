@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
+from core.logic_build_division_store import DivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
@@ -46,7 +46,8 @@ class BuildDivisionStoreExecutor(BaseExecutor):
         contour_contract = ParquetContractValidator.get_division_contour_contract()
         bridge_contract = ParquetContractValidator.get_division_bridge_contract()
 
-        level_tables = {lvl: f"out_div_{label}" for lvl, label, _ in DIVISION_LEVELS}
+        level_specs = DivisionStoreProcessor.resolve_division_level_specs(self.config)
+        level_tables = {lvl: f"out_div_{label}" for lvl, label, _ in level_specs}
         bridge_table = "out_div_h3_res9_bridge"
 
         with self.managed_processor(
@@ -62,11 +63,9 @@ class BuildDivisionStoreExecutor(BaseExecutor):
                 bridge_table_name=bridge_table,
             )
 
-            div_cfg = processor.get_division_levels_cfg()
-            fname_by_lvl = {int(r["hierarchy_level"]): r["output_filename"].strip() for r in div_cfg.values()}
             total_contours = 0
-            for lvl, label, _ in DIVISION_LEVELS:
-                out_pq = self.out_dir / fname_by_lvl[lvl]
+            for lvl, label, out_fname in level_specs:
+                out_pq = self.out_dir / out_fname
                 cnt = self.export_and_validate(
                     conn=conn,
                     table_name=level_tables[lvl],

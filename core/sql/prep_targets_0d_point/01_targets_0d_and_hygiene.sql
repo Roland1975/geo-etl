@@ -10,8 +10,8 @@ FROM {magnet_features_expr} WHERE COALESCE(NULLIF(h3_res11, 0), h3_to_parent_mac
 CREATE OR REPLACE TEMP TABLE tmp_0d_candidates AS
 WITH raw_0d AS (
     SELECT f.entity_id::VARCHAR AS entity_id, f.entity_role::VARCHAR AS entity_role,
-        COALESCE(f.primary_cat, cfg.primary_cat, 'unclassified')::VARCHAR AS primary_cat,
-        COALESCE(f.secondary_cat, cfg.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat,
+        COALESCE(f.primary_cat, TRIM(cfg.primary_cat))::VARCHAR AS primary_cat,
+        COALESCE(f.secondary_cat, TRIM(cfg.secondary_cat))::VARCHAR AS secondary_cat,
         f.tuple_slug::VARCHAR AS tuple_slug,
         COALESCE(NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), f.tuple_slug)::VARCHAR AS label,
         LOWER(COALESCE(f.name_fr, f.name_nl, '')) AS low_name,

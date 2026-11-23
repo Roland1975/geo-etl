@@ -18,15 +18,10 @@ dedup_local AS (SELECT DISTINCT target_res12, tuple_slug, entity_id, DENSE_RANK(
 local_indiv AS (SELECT dl.target_res12, st.slug_idx::SMALLINT AS slug_idx, dl.entity_idx FROM dedup_local dl JOIN tmp_wide12_selected_tuples st ON dl.tuple_slug = st.tuple_slug AND st.feature_kind = 'INDIVIDUAL_TUPLE'),
 local_macro AS (
     SELECT dl.target_res12, st_m.slug_idx::SMALLINT AS slug_idx, dl.entity_idx
-    FROM dedup_local dl LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON dl.tuple_slug = TRIM(cfg.tuple_slug)
+    FROM dedup_local dl
+    JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON dl.tuple_slug = TRIM(cfg.tuple_slug)
     JOIN tmp_wide12_selected_tuples st_m ON st_m.feature_kind = 'MACRO_GROUP'
-     AND st_m.tuple_slug = COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
-            CASE WHEN dl.tuple_slug LIKE '%pharmacy%' OR dl.tuple_slug LIKE '%hospital%' OR dl.tuple_slug LIKE '%medical%' OR dl.tuple_slug LIKE '%clinic%' OR dl.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
-                 WHEN starts_with(dl.tuple_slug, 'lu_park__') OR starts_with(dl.tuple_slug, 'lu_recreation__') OR starts_with(dl.tuple_slug, 'poi_park__') THEN 'macro_cat_park'
-                 WHEN dl.tuple_slug LIKE '%grocery%' OR dl.tuple_slug LIKE '%supermarket%' OR dl.tuple_slug LIKE '%bakery%' OR contains(dl.tuple_slug, 'convenience_store') THEN 'macro_cat_grocery'
-                 WHEN dl.tuple_slug LIKE '%restaurant%' OR dl.tuple_slug LIKE '%cafe%' OR dl.tuple_slug LIKE '%eatery%' THEN 'macro_cat_restaurant_all'
-                 WHEN dl.tuple_slug LIKE '%school%' OR dl.tuple_slug LIKE '%education%' OR dl.tuple_slug LIKE '%university%' OR dl.tuple_slug LIKE '%college%' THEN 'macro_cat_education'
-                 WHEN starts_with(dl.tuple_slug, 'stop_') THEN 'macro_cat_public_transit' WHEN starts_with(dl.tuple_slug, 'highway_') THEN 'macro_cat_highway_access' ELSE 'NONE' END)
+     AND st_m.tuple_slug = TRIM(cfg.macro_feature_group)
 )
 SELECT DISTINCT target_res12, slug_idx, entity_idx FROM (SELECT * FROM local_indiv UNION ALL SELECT * FROM local_macro) ORDER BY target_res12 ASC, slug_idx ASC, entity_idx ASC;
 
@@ -75,14 +70,9 @@ dedup_entities AS (SELECT target_res12, tuple_slug, entity_id, MAX(entity_weight
 indiv_links AS (SELECT de.target_res12, st.slug_idx::SMALLINT AS slug_idx, de.entity_idx, de.entity_weight FROM dedup_entities de JOIN tmp_wide12_selected_tuples st ON de.tuple_slug = st.tuple_slug AND st.feature_kind = 'INDIVIDUAL_TUPLE' AND st.emit_individual_iso_cols),
 macro_links AS (
     SELECT de.target_res12, st_m.slug_idx::SMALLINT AS slug_idx, de.entity_idx, 1::INTEGER AS entity_weight
-    FROM dedup_entities de LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON de.tuple_slug = TRIM(cfg.tuple_slug)
+    FROM dedup_entities de
+    JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON de.tuple_slug = TRIM(cfg.tuple_slug)
     JOIN tmp_wide12_selected_tuples st_m ON st_m.feature_kind = 'MACRO_GROUP' AND st_m.emit_individual_iso_cols AND NOT de.is_nms_pole
-     AND st_m.tuple_slug = COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
-            CASE WHEN de.tuple_slug LIKE '%pharmacy%' OR de.tuple_slug LIKE '%hospital%' OR de.tuple_slug LIKE '%medical%' OR de.tuple_slug LIKE '%clinic%' OR de.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
-                 WHEN starts_with(de.tuple_slug, 'lu_park__') OR starts_with(de.tuple_slug, 'lu_recreation__') OR starts_with(de.tuple_slug, 'poi_park__') THEN 'macro_cat_park'
-                 WHEN de.tuple_slug LIKE '%grocery%' OR de.tuple_slug LIKE '%supermarket%' OR de.tuple_slug LIKE '%bakery%' OR contains(de.tuple_slug, 'convenience_store') THEN 'macro_cat_grocery'
-                 WHEN de.tuple_slug LIKE '%restaurant%' OR de.tuple_slug LIKE '%cafe%' OR de.tuple_slug LIKE '%eatery%' THEN 'macro_cat_restaurant_all'
-                 WHEN de.tuple_slug LIKE '%school%' OR de.tuple_slug LIKE '%education%' OR de.tuple_slug LIKE '%university%' OR de.tuple_slug LIKE '%college%' THEN 'macro_cat_education'
-                 WHEN starts_with(de.tuple_slug, 'stop_') THEN 'macro_cat_public_transit' WHEN starts_with(de.tuple_slug, 'highway_') THEN 'macro_cat_highway_access' ELSE 'NONE' END)
+     AND st_m.tuple_slug = TRIM(cfg.macro_feature_group)
 )
 SELECT target_res12, slug_idx, entity_idx, MAX(entity_weight)::INTEGER AS entity_weight FROM (SELECT * FROM indiv_links UNION ALL SELECT * FROM macro_links) GROUP BY 1, 2, 3 ORDER BY target_res12 ASC, slug_idx ASC, entity_idx ASC;

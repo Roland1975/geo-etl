@@ -7,7 +7,9 @@ WITH poly_stats AS (
     FROM tmp_poly_raw_r11_links GROUP BY 1
 )
 SELECT p.entity_id, p.entity_role, p.primary_cat, p.secondary_cat, p.tuple_slug, p.label,
-    p.entry_strategy, p.area_overflow_m2, p.overflow_target_res, p.walk_s_m, p.bike_s_m, p.tc_s_m, p.auto_s_m, p.area_m2,
+    p.entry_strategy, p.area_overflow_m2, p.overflow_target_res,
+    p.sn_r1_lo, p.sn_r1_hi, p.sn_r1_k, p.sn_r2_lo, p.sn_r2_hi, p.sn_r2_k, p.sn_r3_lo,
+    p.walk_s_m, p.bike_s_m, p.tc_s_m, p.auto_s_m, p.area_m2,
     ps.n_adjacent_streets, ps.raw_r11_cnt, l.h3_res11, l.street_key, l.h3_res9, l.h3_res8, l.dist_to_bnd_m, l.x_3812, l.y_3812, l.lon, l.lat,
     COALESCE(bd.has_true_bosa_door, FALSE)::BOOLEAN AS has_true_bosa_door,
     COALESCE(pc.has_path_crossing, FALSE)::BOOLEAN AS has_path_crossing,
@@ -40,24 +42,24 @@ r1_selected AS (
         'R1_1_AT_RES11'::VARCHAR AS tier_rule, n_adjacent_streets, raw_r11_cnt, area_m2, has_true_bosa_door, has_path_crossing,
         h3_res11::BIGINT AS target_node_id, 11::SMALLINT AS target_h3_res, h3_res11::BIGINT AS anchor_res11,
         h3_res9 AS target_res9, h3_res8 AS target_res8, dist_to_bnd_m AS d_tgt_offset_m, x_3812, y_3812, lon, lat, walk_s_m, bike_s_m, tc_s_m, auto_s_m
-    FROM strat_filtered WHERE raw_r11_cnt BETWEEN 1 AND 3 AND area_m2 < area_overflow_m2
-    QUALIFY row_number() OVER (PARTITION BY entity_id ORDER BY has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) = 1
+    FROM strat_filtered WHERE raw_r11_cnt BETWEEN sn_r1_lo AND sn_r1_hi AND area_m2 < area_overflow_m2
+    QUALIFY row_number() OVER (PARTITION BY entity_id ORDER BY has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) <= sn_r1_k
 ),
 r2_selected AS (
     SELECT entity_id, entity_role, primary_cat, secondary_cat, tuple_slug, label, entry_strategy,
         'R2_3_AT_RES11'::VARCHAR AS tier_rule, n_adjacent_streets, raw_r11_cnt, area_m2, has_true_bosa_door, has_path_crossing,
         h3_res11::BIGINT AS target_node_id, 11::SMALLINT AS target_h3_res, h3_res11::BIGINT AS anchor_res11,
         h3_res9 AS target_res9, h3_res8 AS target_res8, dist_to_bnd_m AS d_tgt_offset_m, x_3812, y_3812, lon, lat, walk_s_m, bike_s_m, tc_s_m, auto_s_m
-    FROM strat_filtered WHERE raw_r11_cnt BETWEEN 4 AND 10 AND area_m2 < area_overflow_m2
-    QUALIFY row_number() OVER (PARTITION BY entity_id ORDER BY st_rk ASC, has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) <= 3
+    FROM strat_filtered WHERE raw_r11_cnt BETWEEN sn_r2_lo AND sn_r2_hi AND area_m2 < area_overflow_m2
+    QUALIFY row_number() OVER (PARTITION BY entity_id ORDER BY st_rk ASC, has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) <= sn_r2_k
 ),
 r3_selected AS (
     SELECT entity_id, entity_role, primary_cat, secondary_cat, tuple_slug, label, entry_strategy,
         'R3_ALL_AT_RES10'::VARCHAR AS tier_rule, n_adjacent_streets, raw_r11_cnt, area_m2, has_true_bosa_door, has_path_crossing,
-        h3_to_parent_macro(h3_res11, 10)::BIGINT AS target_node_id, overflow_target_res::SMALLINT AS target_h3_res, h3_res11::BIGINT AS anchor_res11,
+        h3_to_parent_macro(h3_res11, overflow_target_res)::BIGINT AS target_node_id, overflow_target_res::SMALLINT AS target_h3_res, h3_res11::BIGINT AS anchor_res11,
         h3_res9 AS target_res9, h3_res8 AS target_res8, dist_to_bnd_m AS d_tgt_offset_m, x_3812, y_3812, lon, lat, walk_s_m, bike_s_m, tc_s_m, auto_s_m
-    FROM strat_filtered WHERE raw_r11_cnt >= 11 OR area_m2 >= area_overflow_m2
-    QUALIFY row_number() OVER (PARTITION BY entity_id, h3_to_parent_macro(h3_res11, 10) ORDER BY has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) = 1
+    FROM strat_filtered WHERE raw_r11_cnt >= sn_r3_lo OR area_m2 >= area_overflow_m2
+    QUALIFY row_number() OVER (PARTITION BY entity_id, h3_to_parent_macro(h3_res11, overflow_target_res) ORDER BY has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) = 1
 ),
 combined AS (SELECT * FROM r1_selected UNION ALL SELECT * FROM r2_selected UNION ALL SELECT * FROM r3_selected)
 SELECT * FROM combined ORDER BY target_node_id ASC, tuple_slug ASC, entity_id ASC;

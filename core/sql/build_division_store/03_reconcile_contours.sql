@@ -21,19 +21,19 @@ SELECT
     f.hierarchy_level::INTEGER AS hierarchy_level, f.subtype::VARCHAR AS subtype, f.admin_level::INTEGER AS admin_level,
     f.country::VARCHAR AS country, f.region::VARCHAR AS region, f.name::VARCHAR AS name, f.name_fr::VARCHAR AS name_fr, f.name_nl::VARCHAR AS name_nl,
     f.has_area_poly::BOOLEAN AS has_area_poly, f.parent_subtype::VARCHAR AS parent_subtype, f.rule_id::VARCHAR AS rule_id,
-    COALESCE(f.rule_buffer_m, {point_fallback_buffer_m})::DOUBLE AS applied_buffer_m,
+    f.rule_buffer_m::DOUBLE AS applied_buffer_m,
     CASE
         WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
             THEN ST_Multi(ST_Transform(f.area_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true))::GEOMETRY('EPSG:3812')
         WHEN f.node_geom_wgs84 IS NOT NULL AND ST_GeometryType(f.node_geom_wgs84) IN ('POLYGON', 'MULTIPOLYGON')
             THEN ST_Multi(ST_Transform(f.node_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true))::GEOMETRY('EPSG:3812')
-        ELSE ST_Multi(ST_Buffer(ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true), COALESCE(f.rule_buffer_m, {point_fallback_buffer_m})))::GEOMETRY('EPSG:3812')
+        ELSE ST_Multi(ST_Buffer(ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true), f.rule_buffer_m))::GEOMETRY('EPSG:3812')
     END AS geometry,
     CASE
         WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
             THEN ST_AsWKB(ST_Intersection(f.area_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
         ELSE ST_AsWKB(ST_Multi(ST_Intersection(
-            ST_Transform(ST_Buffer(ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true), COALESCE(f.rule_buffer_m, {point_fallback_buffer_m})), 'EPSG:3812', 'OGC:CRS84', true),
+            ST_Transform(ST_Buffer(ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true), f.rule_buffer_m), 'EPSG:3812', 'OGC:CRS84', true),
             ST_GeomFromText('{bbox_wkt}')
         )))
     END AS geom_wkb_wgs84

@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from core.logic_build_division_store import DIVISION_LEVELS
+from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import trigger_continuous_audits
@@ -33,8 +33,8 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
         )
         div_bridge_expr = self._resolve_pq("build_division_store", "division_h3_res9_bridge.parquet")
         div_contours: Dict[int, str] = {}
-        for lvl, label, _ in DIVISION_LEVELS:
-            c_expr = self._resolve_pq("build_division_store", f"division_{label}.parquet")
+        for lvl, _, out_fname in DivisionStoreProcessor.resolve_division_level_specs(self.config):
+            c_expr = self._resolve_pq("build_division_store", out_fname)
             if c_expr:
                 div_contours[lvl] = c_expr
         return road_src_expr, div_bridge_expr, div_contours

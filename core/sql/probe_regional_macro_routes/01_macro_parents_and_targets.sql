@@ -7,14 +7,21 @@ WITH ranked_r9 AS (
         COALESCE(NULLIF(o.h3_res8, 0), h3_to_parent_macro(o.origin_res11, 8))::BIGINT AS block_res8,
         o.origin_res11::BIGINT AS origin_res11, o.x_3812::DOUBLE AS x_3812, o.y_3812::DOUBLE AS y_3812, o.lon::DOUBLE AS lon, o.lat::DOUBLE AS lat,
         (UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY'
-            AND LOWER(COALESCE(o.road_class, '')) NOT IN ('pedestrian', 'footway', 'cycleway', 'path', 'steps', 'bridleway', 'track'))::BOOLEAN AS is_auto_routable,
+            AND rm.road_class IS NOT NULL
+            AND CAST(TRIM(rm.default_speed_kmh) AS INTEGER) >= 15)::BOOLEAN AS is_auto_routable,
         row_number() OVER (
             PARTITION BY COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9))
             ORDER BY
                 CASE
-                    WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY' AND LOWER(COALESCE(o.road_class, '')) IN ('primary', 'secondary', 'tertiary', 'residential') THEN 0
-                    WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY' AND LOWER(COALESCE(o.road_class, '')) = 'living_street' THEN 1
-                    WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY' AND LOWER(COALESCE(o.road_class, '')) NOT IN ('pedestrian', 'footway', 'cycleway', 'path', 'steps', 'bridleway', 'track') THEN 2
+                    WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY'
+                        AND LOWER(TRIM(rm.is_habitable_magnet)) = 'true'
+                        AND CAST(TRIM(rm.class_prio) AS INTEGER) BETWEEN 1 AND 4 THEN 0
+                    WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY'
+                        AND LOWER(TRIM(rm.is_habitable_magnet)) = 'true'
+                        AND CAST(TRIM(rm.class_prio) AS INTEGER) = 5 THEN 1
+                    WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY'
+                        AND rm.road_class IS NOT NULL
+                        AND CAST(TRIM(rm.default_speed_kmh) AS INTEGER) >= 15 THEN 2
                     ELSE 3
                 END ASC,
                 CASE WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) = 'TWOWAY' THEN 0 WHEN UPPER(COALESCE(o.flow_direction, '')) IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN 1 ELSE 2 END ASC,
@@ -22,7 +29,9 @@ WITH ranked_r9 AS (
                 COALESCE(o.n_child_res12, 1) DESC,
                 o.origin_res11 ASC
         ) AS rk
-    FROM {origins_res11_expr} o WHERE o.origin_res11 IS NOT NULL AND o.origin_res11 > 0
+    FROM {origins_res11_expr} o
+    LEFT JOIN tmp_cfg_road_magnets_36 rm ON LOWER(COALESCE(o.road_class, '')) = LOWER(TRIM(rm.road_class))
+    WHERE o.origin_res11 IS NOT NULL AND o.origin_res11 > 0
 )
 SELECT parent_res9, block_res8, origin_res11, x_3812, y_3812, lon, lat, is_auto_routable FROM ranked_r9 WHERE rk = 1 ORDER BY parent_res9 ASC;
 

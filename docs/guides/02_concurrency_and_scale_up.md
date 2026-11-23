@@ -1,6 +1,6 @@
 # docs/guides/02_concurrency_and_scale_up.md
 
-# High-Concurrency Scale-Up Architecture (`v1.57`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
+# High-Concurrency Scale-Up Architecture (`v1.61`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
 
 Scaling the **20-stage canonical DAG pipeline (`00` to `52`)** to metropolitan (`brussels`) and national (`belgium`) datasets on `tuxedo2` (AMD Ryzen 9 9950X, 16 Physical Cores / 32 Threads, 128 GB RAM) combines:
 1. **Multi-Resolution H3 Spatial Hierarchy (`Res 7` to `Res 12` + `Res 15` anti-stacking)**:

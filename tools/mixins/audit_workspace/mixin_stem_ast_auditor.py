@@ -157,11 +157,19 @@ class StemAstAuditorMixin:
         ver = ver_dirs[-1]
         pipe_dir, specs_dir = docs_dir / ver / "yaml/pipeline", docs_dir / ver / "yaml/specs"
         dag_ids = sorted(get_all_dag_stage_ids(cfg))
+        valid_perims = set(dag_ids) | {"GLOBAL", "CONFIG", "TESTS", "DEVEX", "INFRA"}
+        pf_y = yaml.safe_load((pipe_dir / "pre_flight.yaml").read_text(encoding="utf-8")) or {} if (pipe_dir / "pre_flight.yaml").exists() else {}
+        pf_keys = {str(ko.get("key", "")).strip() for st in pf_y.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
+        if "infra_dag.execution_order" not in pf_keys:
+            issues.append("00_infra_dag.ini -> key 'infra_dag.execution_order' missing from pre_flight.yaml")
         for sid in dag_ids:
             yf = pipe_dir / f"{sid}.yaml"
             y_data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {} if yf.exists() else {}
             y_keys = {str(ko.get("key", "")).strip() for st in y_data.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
             has_wc = any("[" in k for k in y_keys)
+            if f"{sid}.depends_on" in cfg and bool(cfg[f"{sid}.depends_on"]):
+                if f"{sid}.load_[dep]_current_run" not in y_keys:
+                    issues.append(f"{sid}.ini -> key '{sid}.load_[dep]_current_run' missing from {yf.name}")
             for k in cfg.keys():
                 if not k.startswith(f"{sid}.") or k == f"{sid}.executor" or (k.startswith(f"{sid}.load_") and k.endswith("_current_run")):
                     continue
@@ -176,6 +184,9 @@ class StemAstAuditorMixin:
                 spec_ids.add(sp_id)
                 if not req_keys.issubset(sp.keys()) or "business_logic" in sp or str(sp.get("test_binding", "N/A")).strip().upper() == "N/A":
                     issues.append(f"{sf.name} [{sp_id}]: invalid spec schema or test_binding=N/A")
+                bad_p = sorted({str(p).strip() for p in sp.get("perimeters", [])} - valid_perims)
+                if bad_p:
+                    issues.append(f"{sf.name} [{sp_id}]: invalid perimeters {bad_p}")
         for base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml", "docs/guides", "docs/missions"):
             bp = root_dir / base
             if bp.exists():

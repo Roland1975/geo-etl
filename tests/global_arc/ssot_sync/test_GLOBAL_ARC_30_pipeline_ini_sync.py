@@ -120,6 +120,8 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         for dag_id in all_dag_ids:
             y_keys = yaml_keys_by_stage.get(dag_id, set())
             has_wc = any("[" in k for k in y_keys)
+            if bool(cfg[f"{dag_id}.depends_on"]) and f"{dag_id}.load_[dep]_current_run" not in y_keys:
+                missing_ini_keys.append(f"{dag_id}.ini -> '{dag_id}.load_[dep]_current_run' missing from {dag_id}.yaml ini_keys")
             for k in cfg.keys():
                 if not k.startswith(f"{dag_id}.") or k == f"{dag_id}.executor" or (k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")):
                     continue
@@ -142,6 +144,8 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
         pf_keys = yaml_keys_by_stage.get("pre_flight", set())
+        if "infra_dag.execution_order" not in pf_keys:
+            missing_ini_keys.append("00_infra_dag.ini -> 'infra_dag.execution_order' missing from pre_flight.yaml")
         cube_ini_lines = Path("config/ini/01_global_routing_cube.ini").read_text(encoding="utf-8").splitlines()
         cube_keys = [
             f"global.{ln.split('=', 1)[0].strip()}"

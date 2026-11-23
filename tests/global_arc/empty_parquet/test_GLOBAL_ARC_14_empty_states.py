@@ -6,7 +6,7 @@ import yaml
 
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
-from core.logic_build_division_store import DIVISION_LEVELS, DivisionStoreProcessor
+from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
@@ -50,7 +50,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         )
         SemanticFilteringProcessor(self.db, config=self.config).process_feature("out_empty_11", "out_empty_12", "places", "place")
 
-        empty_div_levels = {lvl: f"out_empty_15_{lbl}" for lvl, lbl, _ in DIVISION_LEVELS}
+        empty_div_levels = {
+            lvl: f"out_empty_15_{lbl}"
+            for lvl, lbl, _ in DivisionStoreProcessor.resolve_division_level_specs(self.config)
+        }
         DivisionStoreProcessor(self.db, config=self.config).process_divisions(None, None, empty_div_levels, "out_empty_15_bridge")
         RoadMagnetsRes12Processor(self.db, config=self.config).process_road_magnets_res12(
             None, None, {},

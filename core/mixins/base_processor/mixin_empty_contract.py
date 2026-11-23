@@ -1,5 +1,6 @@
 # core/mixins/base_processor/mixin_empty_contract.py
 
+import re
 from typing import Any, Dict, List, Optional
 import duckdb
 
@@ -123,6 +124,46 @@ class EmptyContractMixin:
             if has_feat
             else "SELECT ''::VARCHAR AS entity_id, ''::VARCHAR AS entity_role, ''::VARCHAR AS primary_cat, ''::VARCHAR AS secondary_cat, ''::VARCHAR AS tuple_slug, NULL::VARCHAR AS feat_label WHERE 1=0"
         )
+        tier_re = re.compile(
+            r"^(\d+)-(\d+):(\d+)@(\d+)\|(\d+)-(\d+):(\d+)@(\d+)\|(\d+)\+:(\d+|ALL)@(\d+)$"
+        )
+        tier_rows = self.conn.execute(
+            f"SELECT TRIM(tuple_slug), TRIM(s1_facade_tiers), TRIM(sn_perim_tiers) FROM {cfg_table_name} "
+            f"WHERE UPPER(TRIM(geom_family)) = '2D_POLY' AND LOWER(TRIM(enabled)) = 'true' "
+            f"AND TRIM(routing_stratum) = 'STRATUM_0_DISCRETE_POLE'"
+        ).fetchall()
+        for t_slug, raw_s1, raw_sn in tier_rows:
+            for col_lbl, raw_val in (("s1_facade_tiers", str(raw_s1)), ("sn_perim_tiers", str(raw_sn))):
+                m_tier = tier_re.match(raw_val)
+                if (
+                    not m_tier
+                    or int(m_tier.group(1)) > int(m_tier.group(2))
+                    or int(m_tier.group(5)) > int(m_tier.group(6))
+                    or int(m_tier.group(9)) <= int(m_tier.group(6))
+                ):
+                    raise ValueError(
+                        f"[REG-VAL-05] [GLOBAL-ARC-25] Invalid {col_lbl} format for 2D_POLY tuple '{t_slug}': '{raw_val}'."
+                    )
+
+        s1_proj = (
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 1), ':', 1), '-', 1) AS SMALLINT) AS s1_r1_lo, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 1), ':', 1), '-', 2) AS SMALLINT) AS s1_r1_hi, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 1), ':', 2), '@', 1) AS SMALLINT) AS s1_r1_k, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 2), ':', 1), '-', 1) AS SMALLINT) AS s1_r2_lo, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 2), ':', 1), '-', 2) AS SMALLINT) AS s1_r2_hi, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 2), ':', 2), '@', 1) AS SMALLINT) AS s1_r2_k, "
+            "CAST(REPLACE(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 3), ':', 1), '+', '') AS SMALLINT) AS s1_r3_lo, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 3), ':', 2), '@', 1) AS SMALLINT) AS s1_r3_k"
+        )
+        sn_proj = (
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 1), ':', 1), '-', 1) AS SMALLINT) AS sn_r1_lo, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 1), ':', 1), '-', 2) AS SMALLINT) AS sn_r1_hi, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 1), ':', 2), '@', 1) AS SMALLINT) AS sn_r1_k, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 2), ':', 1), '-', 1) AS SMALLINT) AS sn_r2_lo, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 2), ':', 1), '-', 2) AS SMALLINT) AS sn_r2_hi, "
+            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 2), ':', 2), '@', 1) AS SMALLINT) AS sn_r2_k, "
+            "CAST(REPLACE(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 3), ':', 1), '+', '') AS SMALLINT) AS sn_r3_lo"
+        )
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_2d_master_polys AS WITH feat_meta AS ({feat_cte}), merged AS ("
             f"SELECT g.entity_id, COALESCE(NULLIF(f.entity_role, ''), g.entity_role) AS entity_role, "
@@ -132,7 +173,7 @@ class EmptyContractMixin:
             f"FROM tmp_2d_raw_geoms g LEFT JOIN feat_meta f ON g.entity_id = f.entity_id) "
             f"SELECT m.entity_id, m.entity_role, m.primary_cat, m.secondary_cat, m.tuple_slug, m.label, "
             f"TRIM(cfg.entry_strategy)::VARCHAR AS entry_strategy, CAST(TRIM(cfg.area_overflow_m2) AS DOUBLE)::DOUBLE AS area_overflow_m2, "
-            f"CAST(TRIM(cfg.overflow_target_res) AS SMALLINT)::SMALLINT AS overflow_target_res, "
+            f"CAST(TRIM(cfg.overflow_target_res) AS SMALLINT)::SMALLINT AS overflow_target_res, {s1_proj}, {sn_proj}, "
             f"TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m, TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m, "
             f"m.poly_geom, ST_Boundary(ST_SimplifyPreserveTopology(m.poly_geom, 0.5)) AS bnd_geom, ROUND(ST_Area(m.poly_geom), 2)::DOUBLE AS area_m2, "
             f"ST_XMin(m.poly_geom) AS xmin, ST_XMax(m.poly_geom) AS xmax, ST_YMin(m.poly_geom) AS ymin, ST_YMax(m.poly_geom) AS ymax "

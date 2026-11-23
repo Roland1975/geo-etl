@@ -112,6 +112,11 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     code_38.add(stg)
 
         violations: List[str] = list(sql_param_errors)
+        valid_perims = dag_set | {"GLOBAL", "CONFIG", "TESTS", "DEVEX", "INFRA"}
+        for spec_id, y_stages in sorted(perimeters.items()):
+            bad_p = sorted(y_stages - valid_perims)
+            if bad_p:
+                violations.append(f"{spec_id}: non-canonical perimeters {bad_p}")
         for spec_id, c_stages in (
             ("GLOBAL-ARC-10", code_10),
             ("GLOBAL-ARC-11", code_11),

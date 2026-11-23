@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
@@ -15,14 +15,6 @@ from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
 _DIV_SQL_DIR = Path("core/sql/build_division_store")
-
-DIVISION_LEVELS: List[Tuple[int, str, Tuple[str, ...]]] = [
-    (1, "L1_country", ("country", "dependency")),
-    (2, "L2_region", ("region", "macroregion")),
-    (3, "L3_admin", ("county", "localadmin", "macrocounty")),
-    (4, "L4_locality", ("locality", "borough")),
-    (5, "L5_neighborhood", ("neighborhood", "microhood", "macrohood", "locality")),
-]
 
 
 class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
@@ -140,12 +132,11 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
         self.conn.execute(
             self.render_sql(
                 (_DIV_SQL_DIR / "03_reconcile_contours.sql").read_text(encoding="utf-8"),
-                point_fallback_buffer_m=self.point_fallback_buffer_m,
                 bbox_wkt=bbox_wkt,
             )
         )
 
-        for lvl, _, _ in DIVISION_LEVELS:
+        for lvl, _, _ in self.resolve_division_level_specs(self.config):
             tbl_name = level_tables[lvl]
             self.conn.execute(
                 f"CREATE TABLE {tbl_name} AS "

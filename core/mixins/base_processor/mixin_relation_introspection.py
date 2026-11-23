@@ -81,7 +81,7 @@ class RelationIntrospectionMixin:
                 )
             if target_csv == "routing_tuples_cfg.csv":
                 is_enabled = row["enabled"].strip().lower() == "true"
-                quota = int(row["knn_quota"].strip() or "0")
+                quota = int(row["knn_quota"].strip())
                 q_grp = row["quota_group_slug"].strip() if "quota_group_slug" in row else ""
                 e_role = row["entity_role"].strip() if "entity_role" in row else ""
                 if not q_grp:

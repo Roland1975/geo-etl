@@ -46,15 +46,10 @@ indiv_links AS (
 ),
 macro_links AS (
     SELECT de.target_res9, st_m.slug_idx::SMALLINT AS slug_idx, de.entity_idx, 1::INTEGER AS entity_weight
-    FROM dedup_r9 de LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON de.tuple_slug = TRIM(cfg.tuple_slug)
+    FROM dedup_r9 de
+    JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON de.tuple_slug = TRIM(cfg.tuple_slug)
     JOIN tmp_wide12_selected_tuples st_m ON st_m.feature_kind = 'MACRO_GROUP' AND st_m.emit_individual_iso_cols AND NOT de.is_nms_pole
-     AND st_m.tuple_slug = COALESCE(NULLIF(TRIM(cfg.macro_feature_group), ''),
-            CASE WHEN de.tuple_slug LIKE '%pharmacy%' OR de.tuple_slug LIKE '%hospital%' OR de.tuple_slug LIKE '%medical%' OR de.tuple_slug LIKE '%clinic%' OR de.tuple_slug LIKE '%doctor%' THEN 'macro_cat_healthcare'
-                 WHEN starts_with(de.tuple_slug, 'lu_park__') OR starts_with(de.tuple_slug, 'lu_recreation__') OR starts_with(de.tuple_slug, 'poi_park__') THEN 'macro_cat_park'
-                 WHEN de.tuple_slug LIKE '%grocery%' OR de.tuple_slug LIKE '%supermarket%' OR de.tuple_slug LIKE '%bakery%' OR contains(de.tuple_slug, 'convenience_store') THEN 'macro_cat_grocery'
-                 WHEN de.tuple_slug LIKE '%restaurant%' OR de.tuple_slug LIKE '%cafe%' OR de.tuple_slug LIKE '%eatery%' THEN 'macro_cat_restaurant_all'
-                 WHEN de.tuple_slug LIKE '%school%' OR de.tuple_slug LIKE '%education%' OR de.tuple_slug LIKE '%university%' OR de.tuple_slug LIKE '%college%' THEN 'macro_cat_education'
-                 WHEN starts_with(de.tuple_slug, 'stop_') THEN 'macro_cat_public_transit' WHEN starts_with(de.tuple_slug, 'highway_') THEN 'macro_cat_highway_access' ELSE 'NONE' END)
+     AND st_m.tuple_slug = TRIM(cfg.macro_feature_group)
 ),
 merged_r9 AS (
     SELECT target_res9, slug_idx, entity_idx, MAX(entity_weight)::INTEGER AS entity_weight

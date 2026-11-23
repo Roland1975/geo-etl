@@ -1,6 +1,6 @@
 # docs/guides/05_hypercube_4_axes_6_modalites.md
 
-# Modèle Mathématique de l'Hypercube Analytique Creux (`4 Axes × 6 Modalités` — `v1.57`)
+# Modèle Mathématique de l'Hypercube Analytique Creux (`4 Axes × 6 Modalités` — `v1.61`)
 
 Ce guide formalise l'espace mathématique à 10 dimensions — structuré en **4 Axes structurels** $(A_1, A_2, A_3, A_4)$ et **6 Modalités orthogonales** $(M_1, M_2, M_3, M_4, M_5, M_6)$ — qui gouverne l'élection pyramidale NMS (`étape 25`), la préparation des cibles et le routage sparse/macro (`étapes 30..37`), le pivot des 75 KPIs de centralité DaaS (`étape 38`) et l'assemblage des tables larges duales à résolution H3 12 (`étape 52`).
 
@@ -8,7 +8,7 @@ Ce guide formalise l'espace mathématique à 10 dimensions — structuré en **4
 
 ## 1. Définition Formelle du Tenseur Analytique Creux $\mathcal{H}$
 
-Pour tout aimant de voirie habitable $x \in \Omega_{\text{Res12}}$ (`road_magnets_res12.parquet`), l'état analytique produit par le pipeline `GEO-ETL v1.57` s'exprime comme une projection parcimonieuse d'un tenseur d'ordre 10 :
+Pour tout aimant de voirie habitable $x \in \Omega_{\text{Res12}}$ (`road_magnets_res12.parquet`), l'état analytique produit par le pipeline `GEO-ETL v1.61` s'exprime comme une projection parcimonieuse d'un tenseur d'ordre 10 :
 
 $$\mathcal{H}(x) \subset \underbrace{\big(A_1 \times A_2 \times A_3 \times A_4\big)}_{\text{4 Axes Structurels (Topologie \& Métier)}} \;\otimes\; \underbrace{\big(M_1 \times M_2 \times M_3 \times M_4 \times M_5 \times M_6\big)}_{\text{6 Modalités Orthogonales (Cinématique \& Mesure)}}$$
 

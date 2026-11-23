@@ -1,5 +1,6 @@
 # core/mixins/build_division_store/mixin_division_audit_report.py
 
+import csv
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import duckdb
@@ -16,6 +17,29 @@ class DivisionAuditReportMixin:
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+
+    @staticmethod
+    def resolve_division_level_specs(config: Dict[str, Any]) -> List[Tuple[int, str, str]]:
+        """[REG-DL-01] & [GLOBAL-ARC-25] Resolves deterministic sorted (hierarchy_level, level_slug, output_filename) specs from division_levels_cfg.csv."""
+        raw_path = str(config["build_division_store.levels_cfg_csv"]).strip()
+        csv_path = Path(raw_path)
+        if not csv_path.exists():
+            fallback_path = Path("config/csv") / csv_path.name
+            if fallback_path.exists():
+                csv_path = fallback_path
+            else:
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-25] Missing division_levels_cfg.csv: '{csv_path.as_posix()}'."
+                )
+        specs_by_lvl: Dict[int, Tuple[int, str, str]] = {}
+        with csv_path.open("r", encoding="utf-8", newline="") as fh:
+            lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+        for row in csv.DictReader(lines):
+            lvl = int(row["hierarchy_level"].strip())
+            slug = row["level_slug"].strip()
+            out_fname = row["output_filename"].strip()
+            specs_by_lvl[lvl] = (lvl, slug, out_fname)
+        return [specs_by_lvl[k] for k in sorted(specs_by_lvl)]
 
     def get_division_levels_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(
