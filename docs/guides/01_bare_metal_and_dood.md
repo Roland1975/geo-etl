@@ -1,6 +1,6 @@
 # docs/guides/01_bare_metal_and_dood.md
 
-# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.60`)
+# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.61`)
 
 ## 1. Distributed Hardware Architecture
 - **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB).
@@ -67,27 +67,27 @@ ssh tuxedo2
 mkdir -p ~/Projets && cd ~/Projets
 git clone <YOUR_GIT_REPO_URL> geo-etl && cd geo-etl
 rm -rf data && ln -s /datadisk/geo-etl-data data
-mkdir -p data/in data/out data/runs data/valhalla_tiles tmp ~/.gemini
+mkdir -p data/in data/infra data/out data/runs tmp ~/.gemini
 echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 ```
 
 ---
 
-## 2. Storage Architecture & `/datadisk` Layout (`v1.60` — 20-Stage Canonical DAG)
+## 2. Storage Architecture & `/datadisk` Layout (`v1.61` — 25-Stage Multi-DAG: `20 ISO + 5 INFRA`)
 - **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
 - **Directory Layout in `/datadisk/geo-etl-data/`**:
-  - `in/`: Raw inputs (`osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/2026-10-21.0/<dataset>/`) and `transit_baseline/` (`transit_stop_baseline.parquet`, `transit_route_baseline.parquet`).
-  - `runs/`: Timestamped Time Capsule execution directories `ISO_<datetime>_<release>_<dataset>_<toi>/` across the **20-stage canonical DAG (`00` to `52`)** (`[GLOBAL-ARC-4]`, `[REG-GEN-SRC-01]`):
+  - `in/` (strict `:ro` immutable raw inputs): `osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/2026-10-21.0/<dataset>/` (zero compiled artifacts; `transit_baseline/`, `gtfs_patched/`, `valhalla_tiles/`, and `valhalla_cache/` live under `data/infra/`).
+  - `runs/`: Timestamped Time Capsule execution directories `ISO_<datetime>_<release>_<dataset>_<toi>/` and `INFRA_<datetime>_<osm>_<gtfs>_<toi>/` across the **25-stage Multi-DAG (`20 ISO + 5 INFRA`)** (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-52]`, `[REG-GEN-SRC-01]`):
     - `<idx:02d>_<id>/`: Stage output directory (e.g., `00_ingest_overture_transit/`, `18_build_road_magnets_res12/`, `19_snap_facade_entities_res12/`, `21_build_daas_index_res12/`, `25_build_pyramid_poles_nms/`, `35_route_valhalla_sparse_res11/`, `38_compute_tt_matrix_res12/`, `52_build_wide_feature_table_res12/`) containing:
       - Stage output GeoParquet / Parquet files sorted in Z-Order (`[GLOBAL-ARC-50]`),
       - `reports/01_report_*.txt` and `reports/audit_*.parquet` (Parquet-First analytical stage reports),
       - `audit/audit_schema_<id>.txt` and `audit/audit_samples_<id>.txt` (continuous streamed pure-ASCII vertical schema and hydrated samples audit `[TOOL-AUDIT-00]`).
     - `yaml/`: Consolidated `pipeline.yaml`, `specs.yaml`, and `parquet_contracts.yaml` frozen at run startup (`[GLOBAL-ARC-4]`).
-    - `csv/`: Consolidated `*_cfg.csv` (`13` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
+    - `csv/`: Consolidated `*_cfg.csv` (`16` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
     - `html/` & `md/`: Standalone Jinja2 HTML documentation (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html`, and all `01_*.html` .. `24_*.html` guides) plus frozen Markdown sources.
     - `settings.ini`, `dag_routing_audit.txt`, `execution_<run_id>.log`, and `logs/telemetry_{heartbeats,events}.parquet`: Exact effective INI snapshot, upstream fallback routing table, compact executive transcript, and ZSTD Parquet telemetry tables (`[GLOBAL-ARC-46]`).
   - `batches/`: Unified headless batch execution queues (`queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
-  - `valhalla_tiles/`: Mounted to `/custom_files` for compiled Valhalla multimodal routing tiles.
+  - `infra/` (`infra_v2`): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/`, `valhalla_tiles/<graph_hash>/`, `valhalla_cache/<graph_hash>/`, `manifests/infra_manifest.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
 - **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
   - `tmp/repo_tree.txt`: AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
   - `tmp/audit_report_<slug>.md`: Structured Markdown audit and mission closure reports persisted after every `make agy-run om=<slug>` session.

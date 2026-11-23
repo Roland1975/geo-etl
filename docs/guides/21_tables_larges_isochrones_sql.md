@@ -14,7 +14,7 @@ Dans l'architecture antérieure (reconstruction depuis `res12_tt_edges.parquet`)
 2. **Inversions modales (`a15 < w15`)** : sur des tuples denses comme `poi_food_and_beverage_store__grocery_store` (`max(a15) = 6 < max(w15) = 8`) ou `macro_cat_grocery`, la combinaison des quotas K-NN et de la couture diffuse `r11_pole_map` produisait moins d'entités atteintes en `15 min auto` qu'en `15 min pedestrian` ;
 3. **Mode `transit` synthétique** : `res12_tt_edges.parquet` reposait sur la synthèse SQL `transit_synth` (vitesse moyenne fixe) et non sur les horaires GTFS réels de Valhalla `3.5.1`.
 
-Depuis `OM-C2`/`OM-C3`, le générateur offline `tools/build_valhalla_isochrones.py` pré-calcule une seule fois par empreinte de graphe le masque plat ZSTD **`data/in/valhalla_cache/<fp>/valhalla_isochrones_res9.parquet`** (`10,400,175` lignes, `7.566 MB` sur Bruxelles) :
+Depuis `OM-C2`/`OM-C3` (et orchestré par `INFRA 40` `infra_build_isochrones_res9` depuis `v1.61`), le générateur offline `core/logic_infra_build_isochrones_res9.py` / `tools/build_valhalla_isochrones.py` pré-calcule une seule fois par `graph_hash` le masque plat ZSTD **`data/infra/valhalla_cache/<graph_hash>/valhalla_isochrones_res9.parquet`** (`10,400,175` lignes, `7.566 MB` sur Bruxelles) :
 - **`pedestrian`** (`origin_res = 9`, contours `[5, 10, 15]`) ;
 - **`bicycle`** (`origin_res = 9`, contours `[5, 10, 15, 20]`) ;
 - **`transit`** (`origin_res = 9`, contours `[15, 30, 45]` — vrais horaires GTFS Niveau 3 `STIB`/`TEC`/`De Lijn`/`SNCB`, ratio `transit/pedestrian = 14.19x`) ;
@@ -30,7 +30,7 @@ Pour évaluer le catalogue complet **sans censure K-NN (`K = ∞`)** et **sans j
    - L'agrégation SQL ne traite que **`859` origines `Res 8`** en `auto` et **`4,904` origines `Res 9`** en `pedestrian`/`bicycle`/`transit` (`0 CROSS_PRODUCT`, `0 UNNEST`) ;
    - Les rares cellules de bordure absentes du masque reçoivent une auto-réflexivité via `tmp_wide12_iso_uncovered_origins` ;
    - La matrice compacte `orig_mat` `(num_orig, num_slugs)` est projetée sur les `266,702` aimants `Res 12` en une seule opération NumPy `orig_mat[spine_o_idx, j]` ;
-   - **Repli sûr automatique (`[REG-VAL-10] [REG-VAL-12]`)** : si `use_isochrones_res9_mask = False`, si le fichier est absent ou si la couverture d'un mode est `< 50 %` des origines du TOI, `resolve_isochrones_res9_mask_info()` journalise un avertissement et bascule automatiquement sur `_compute_mode_profile_matrices()` (`03_window_reachability.sql` sur `res12_tt_edges.parquet`).
+   - **Contrat Fail-Fast (`[GLOBAL-ARC-14] [REG-VAL-12]`)** : tant que `use_isochrones_res9_mask = True`, tout fichier absent, mode actif manquant ou couverture `< 50 %` des origines du TOI interrompt l'exécution en *Fail-Fast* dans `resolve_isochrones_res9_mask_info()` (repli sur `_compute_mode_profile_matrices()` / `03_window_reachability.sql` exclusivement sur opt-out INI explicite `use_isochrones_res9_mask = False`).
 
 ---
 

@@ -8,15 +8,16 @@ specifications:
     title: "Generic N-DAG Registry, INFRA DAG (5 Stages), Flock Locks & Atomic Valhalla Swap"
     description: >
       Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry=['iso','infra'],
-      default_dag='iso', [dags.<name>] prefix, order_key, run_id_fields) via core/utils/dag/dag_registry.py et
-      namespacing strict override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA en 5 étapes canoniques
-      (config/ini/00_infra_dag.ini : 00 infra_prep_gtfs, 10 infra_build_transit_baseline,
-      20 infra_build_valhalla_graph, 30 infra_swap_and_healthcheck, 40 infra_build_isochrones_res9) exécutées
-      en UID 1000:1000 (suppression définitive de clean-valhalla root 59999 et de tout .log dans data/) avec
-      DooD HOST_PWD et résolution de repli persistant data/infra/ dans toggle_aliases. Sécurise la concurrence
-      inter-processus via fcntl.flock dans core/utils/execution/exec_infra_locks.py (infra_swap_lock LOCK_EX/LOCK_SH
-      sur .infra_swap.lock et valhalla_cache_write_lock LOCK_EX sur .cache_write.lock), la bascule atomique du
-      symlink active -> <graph_hash> avec rollback automatique sur échec de sonde [REG-VAL-06], la publication
-      atomique de infra_manifest.json et les cibles CLI make infra, infra-activate, infra-status et infra-check.
+      default_dag='iso', [dags.<name>] prefix, order_key, run_id_fields, requires_infra_preflight) via
+      core/utils/dag/dag_registry.py (sans branchement binaire dans main.py) et namespacing strict
+      override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA en 5 étapes canoniques (config/ini/00_infra_dag.ini :
+      00 infra_prep_gtfs, 10 infra_build_transit_baseline, 20 infra_build_valhalla_graph, 30 infra_swap_and_healthcheck,
+      40 infra_build_isochrones_res9) exécutées en UID 1000:1000 avec DooD HOST_PWD. Dans toggle_aliases, résout
+      prioritairement le repli persistant data/infra/ avant tout scan de capsules (en excluant logs/telemetry_*.parquet
+      de compat_runs) et synchronise valhalla_osm_pbf_path/gtfs_base_dir lors des overrides --osm-release/--gtfs-release.
+      Sécurise la concurrence via fcntl.flock (exec_infra_locks.py), le swap atomique active -> <graph_hash> avec
+      rollback et polling silencieux (quiet_errors=True sur retries [REG-VAL-06]), la publication atomique de
+      infra_manifest.json isolant isochrones_coverage_tois et legacy_fingerprint par graph_hash, ainsi que
+      make infra-status et make infra-check (vérifiant les 4 manifestes infra_v2 dont cache_manifest.json).
     implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py & makefiles/01_pipeline_devex.mk"
     test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py"

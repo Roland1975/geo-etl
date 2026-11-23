@@ -66,7 +66,9 @@ class InfraAtomicSwapMixin:
         while True:
             attempt += 1
             try:
-                return TransitBaselineTool.check_valhalla_multimodal_health(config, check_http=True)
+                return TransitBaselineTool.check_valhalla_multimodal_health(
+                    config, check_http=True, quiet_errors=True
+                )
             except Exception as exc:
                 last_err = str(exc)
                 if time.monotonic() >= deadline:

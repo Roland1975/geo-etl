@@ -95,10 +95,20 @@ class ToggleCliActionsMixin:
             clean_osm = str(osm_release_override).strip().strip('"').strip("'")
             base_config["global.osm_release"] = clean_osm
             extra_global_lines.append(f'osm_release = "{clean_osm}"')
+            if "global.valhalla_osm_pbf_path" in base_config:
+                orig_pbf = Path(str(base_config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
+                new_pbf = (orig_pbf.parents[1] / clean_osm / orig_pbf.name).as_posix()
+                base_config["global.valhalla_osm_pbf_path"] = new_pbf
+                extra_global_lines.append(f'valhalla_osm_pbf_path = "{new_pbf}"')
         if gtfs_release_override is not None and str(gtfs_release_override).strip():
             clean_gtfs = str(gtfs_release_override).strip().strip('"').strip("'")
             base_config["global.gtfs_release"] = clean_gtfs
             extra_global_lines.append(f'gtfs_release = "{clean_gtfs}"')
+            if "global.gtfs_base_dir" in base_config:
+                orig_gtfs = Path(str(base_config["global.gtfs_base_dir"]).strip().strip('"').strip("'"))
+                new_gtfs = (orig_gtfs.parent / clean_gtfs).as_posix()
+                base_config["global.gtfs_base_dir"] = new_gtfs
+                extra_global_lines.append(f'gtfs_base_dir = "{new_gtfs}"')
         if "dag.execution_order" not in base_config:
             base_config["dag.execution_order"] = execution_order
         dag_spec = get_dag_spec(base_config, dag_name)

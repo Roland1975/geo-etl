@@ -36,7 +36,7 @@ DAG INFRA (make infra-activate / make infra -> data/runs/INFRA_<TS>_<osm>_<gtfs>
   │            └── gtfs_patched_manifest.json
   │
   ├──► [10] infra_build_transit_baseline
-  │      └─► data/infra/transit_baseline/<gtfs_release>_<ref_date>/
+  │      └─► data/infra/transit_baseline/<gtfs_release>/
   │            ├── transit_stop_baseline.parquet      (contract_infra_build_transit_baseline.yaml)
   │            ├── transit_route_baseline.parquet     (ZSTD, ROW_GROUP_SIZE=100000)
   │            └── transit_baseline_manifest.json
@@ -45,7 +45,7 @@ DAG INFRA (make infra-activate / make infra -> data/runs/INFRA_<TS>_<osm>_<gtfs>
   │      └─► data/infra/valhalla_tiles/<graph_hash>/
   │            ├── valhalla.json, admin_data/, timezone_data/, transit_tiles/
   │            ├── valhalla_tiles.tar                 (225 tiles: 138 road L0..2 + 87 transit L3)
-  │            └── tiles_manifest.json
+  │            └── valhalla_tiles_manifest.json
   │
   ├──► [30] infra_swap_and_healthcheck  (fcntl.flock exclusive lock + atomic swap + rollback)
   │      └─► data/infra/valhalla_tiles/active -> <graph_hash>   (atomic symlink, Dual-Valhalla 8002/8003 OK)
@@ -65,12 +65,12 @@ DAG INFRA (make infra-activate / make infra -> data/runs/INFRA_<TS>_<osm>_<gtfs>
 ## 2. Deterministic `graph_hash`, File Locks & 5-Stage `INFRA` DAG (`[GLOBAL-ARC-52]`, `[REG-VAL-10]`, `[REG-VAL-11]`)
 
 ### Deterministic `graph_hash` (Zero `path` / Zero `mtime`)
-`compute_valhalla_graph_fingerprint()` (`core/utils/execution/exec_valhalla_cache.py`) computes a 16-hex deterministic `graph_hash` (e.g. `f6e25d2d53bb8481`) exclusively from content invariants: `osm_pbf_sha256` (or content digest), `gtfs_release`, `transit_reference_date`, `transit_reference_time`, `valhalla_docker_image`, `valhalla_cache_schema_version`, and sorted CSV hashes (`gtfs_sources_cfg.csv`, `gtfs_route_types_cfg.csv`, `valhalla_routing_profiles_cfg.csv`). Absolute paths and filesystem `mtime` are strictly excluded so identical inputs always yield the exact same `graph_hash` across hosts and rebuilds.
+`compute_valhalla_graph_fingerprint()` (`core/utils/execution/exec_valhalla_cache.py`) computes a 16-hex deterministic `graph_hash` (e.g. `f6e25d2d53bb8481`) exclusively from content invariants: `osm_release`, `osm_pbf` size & head/tail `sample_sha256`, `gtfs_release`, `transit_reference_date`, `transit_reference_time`, `gtfs_prune_polygon_sha256`, `gtfs_min_stops_per_trip`, `calendar_patch_window`, `valhalla_cache_schema_version`, `mjolnir_max_cache_size`, `valhalla_workarounds`, and sorted CSV hashes (`gtfs_sources_cfg.csv`, `gtfs_route_types_cfg.csv`, `valhalla_routing_profiles_cfg.csv`). Absolute paths and filesystem `mtime` are strictly excluded so identical inputs always yield the exact same `graph_hash` across hosts and rebuilds.
 
 ### The 5 Stages of the `INFRA` DAG (`config/ini/00_infra_dag.ini`)
 1. **`00` — `infra_prep_gtfs` (`core/logic_infra_prep_gtfs.py`)**: extracts raw archives from `data/in/gtfs/<gtfs_release>/` in read-only mode, applies spatial pruning (`global.gtfs_prune_polygon_wkt`) and the Universal Time Travel Calendar Patch (`[REG-GEN-DAT-01]`) via `GtfsPrunerMixin`, and atomically writes `gtfs_patched_manifest.json`.
-2. **`10` — `infra_build_transit_baseline` (`core/logic_infra_build_transit_baseline.py`)**: materializes `transit_stop_baseline.parquet` and `transit_route_baseline.parquet` under `data/infra/transit_baseline/<gtfs_release>_<ref_date>/` validated against `config/contracts/contract_infra_build_transit_baseline.yaml` (`[REG-GTFS-01]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`), plus `transit_baseline_manifest.json`.
-3. **`20` — `infra_build_valhalla_graph` (`core/logic_infra_build_valhalla_graph.py`)**: compiles the full graph in an isolated `data/infra/valhalla_tiles/<graph_hash>/` directory under **UID `1000:1000`** (eliminating legacy UID `59999` root/permission issues) in strict order `valhalla_build_config -> build-support -> build-transit (L3) -> build-tiles (/tmp/vbt + 0x4004 cleanup) -> valhalla_build_extract` (`[REG-VAL-10]`), and writes `tiles_manifest.json`.
+2. **`10` — `infra_build_transit_baseline` (`core/logic_infra_build_transit_baseline.py`)**: materializes `transit_stop_baseline.parquet` and `transit_route_baseline.parquet` under `data/infra/transit_baseline/<gtfs_release>/` validated against `config/contracts/contract_infra_build_transit_baseline.yaml` (`[REG-GTFS-01]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`), plus `transit_baseline_manifest.json`.
+3. **`20` — `infra_build_valhalla_graph` (`core/logic_infra_build_valhalla_graph.py`)**: compiles the full graph in an isolated `data/infra/valhalla_tiles/<graph_hash>/` directory under **UID `1000:1000`** (eliminating legacy UID `59999` root/permission issues) in strict order `valhalla_build_config -> build-support -> build-transit (L3) -> build-tiles (/tmp/vbt + 0x4004 cleanup) -> valhalla_build_extract` (`[REG-VAL-10]`), and writes `valhalla_tiles_manifest.json`.
 4. **`30` — `infra_swap_and_healthcheck` (`core/logic_infra_swap_and_healthcheck.py`)**: acquires an exclusive `fcntl.flock` lock (`core/utils/execution/exec_infra_locks.py`), performs an **atomic symlink swap** (`data/infra/valhalla_tiles/active -> <graph_hash>`), recreates `valhalla` and `valhalla-2`, and runs blocking multimodal health probes (`/transit_available` + `/route` `multimodal`, `[REG-VAL-06]`). On healthcheck failure, it **automatically rolls back** the `active` symlink to the previous healthy `graph_hash` and re-raises a tagged error.
 5. **`40` — `infra_build_isochrones_res9` (`core/logic_infra_build_isochrones_res9.py`)**: acquires `valhalla_cache_write_lock` (`fcntl.flock`), builds or reuses `valhalla_isochrones_res9.parquet` (`[REG-VAL-12]`), optionally prunes obsolete cache directories, and atomically publishes `data/infra/manifests/infra_manifest.json`.
 
@@ -82,11 +82,12 @@ In DAG `ISO` Stage `00` (`ingest_overture_transit`), `hygiene_rule_enum = GTFS_S
 ## 3. Fail-Fast `INFRA -> ISO` Contract & Official Operational CLI (`[GLOBAL-ARC-14]`, `[TOOL-DEVEX-01]`)
 
 ### Blocking `INFRA -> ISO` Pre-Flight Guard (`core/utils/dag/infra_preflight_guard.py`)
-Before executing any `ISO` stage requiring transit baseline, Valhalla HTTP routing, or offline isochrones, `verify_infra_preflight()` (invoked under shared `infra_read_lock()` in `dag_dispatcher_runner.py`) enforces 4 blocking checks (`[GLOBAL-ARC-14]`):
-1. Presence and schema validity of `data/infra/manifests/infra_manifest.json` with `status == "READY"`;
-2. Exact equality between `manifest["graph_hash"]`, the `active` symlink target (`data/infra/valhalla_tiles/active`), and the live `compute_valhalla_graph_fingerprint(config)`;
-3. Presence of `transit_stop_baseline.parquet` / `transit_route_baseline.parquet` (when Stage `00` is active) and `valhalla_isochrones_res9.parquet` with full `H3 Res 9` TOI coverage (when Stages `35` or `52` are active with isochrones enabled);
-4. Live Dual-Valhalla multimodal health (`valhalla:8002` and `valhalla-2:8002`) when routing stages `35`/`36` are active.
+Before executing any `ISO` stage (or any DAG declaring `requires_infra_preflight = true`), `verify_infra_preflight()` (invoked under shared `infra_read_lock()` in `main.py`) enforces 5 blocking checks (`[GLOBAL-ARC-14]`):
+1. Presence, JSON validity, required keys, and `schema_version == "infra_v2"` of `data/infra/manifests/infra_manifest.json`;
+2. Exact equality between `manifest["graph_hash"]` (plus `osm_release`/`gtfs_release`/`transit_reference_date`/`transit_reference_time`), the non-dangling `active` symlink target (`data/infra/valhalla_tiles/active`), and the live `compute_valhalla_graph_fingerprint(config)`;
+3. Presence of mandatory `transit_baseline_manifest.json` and `transit_stop_baseline.parquet` / `transit_route_baseline.parquet` with $O(1)$ Parquet footer & manifest concordance (when Stage `00` is active with transit enabled);
+4. Presence of `valhalla_isochrones_res9.parquet` ($O(1)$ non-empty footer) and `active_toi` BBOX coverage in `isochrones_coverage_tois` (when Stages `35` or `52` are active with isochrones enabled);
+5. Live Dual-Valhalla multimodal health (`valhalla:8002` and `valhalla-2:8002`) when routing stages `35`/`36` are active.
 
 ### Official `INFRA` & `ISO` Commands (`makefiles/01_pipeline_devex.mk`, `makefiles/02_datalake_valhalla.mk`)
 ```bash
@@ -127,7 +128,7 @@ The `v1.61` Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% config
 
 1. **Register the DAG in `config/ini/00_global.ini`**:
    - Append `"overture"` to `[dags].registry = ["iso", "infra", "overture"]`;
-   - Add section `[dags.overture]` declaring `prefix = OVERTURE`, `order_key = overture_dag.execution_order`, and `run_id_fields = ["ingest_overture_transit.overture_release", "global.active_toi"]`.
+   - Add section `[dags.overture]` declaring `prefix = OVERTURE`, `order_key = overture_dag.execution_order`, `run_id_fields = ["ingest_overture_transit.overture_release", "global.active_toi"]`, and `requires_infra_preflight = false`.
 2. **Declare the stage order in `00_overture_dag.ini`** (`config/ini/<dag>_dag.ini`):
    - Define `[overture_dag]` with `execution_order = [{"idx": 0, "id": "<stage_id>"}, ...]`, plus one `config/ini/<stage_id>.ini` per stage.
 3. **Implement stages & SSOT contracts**:

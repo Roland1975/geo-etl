@@ -89,10 +89,12 @@ def resolve_isochrones_res9_mask_info(
         f"WHERE mode IN ({modes_in}) GROUP BY 1"
     ).fetchall()
     iso_modes = {str(r[0]): int(r[1]) for r in iso_res_rows if r[0] is not None and r[1] is not None}
+    missing_modes = [m for m in active_modes if m not in iso_modes]
+    if missing_modes:
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
+        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
     mode_res_map: Dict[str, int] = {}
     for m_name in active_modes:
-        if m_name not in iso_modes:
-            continue
         o_res = iso_modes[m_name]
         o_col = r8_col if o_res == 8 else r9_col
         cov_row = conn.execute(

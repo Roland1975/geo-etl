@@ -41,7 +41,7 @@ class InfraManifestPublisherMixin:
             if manifest_path.is_file():
                 raw_txt = manifest_path.read_text(encoding="utf-8")
                 existing = json.loads(raw_txt)
-                if isinstance(existing, dict):
+                if isinstance(existing, dict) and existing.get("graph_hash") == graph_hash:
                     if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
                         legacy_fp = existing["legacy_fingerprint"]
                     prev_tois = existing.get("isochrones_coverage_tois")

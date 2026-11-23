@@ -21,6 +21,7 @@ class GtfsExporterMixin:
         config: Dict[str, Any],
         osm_pbf_path: Optional[Path] = None,
         check_http: bool = True,
+        quiet_errors: bool = False,
     ) -> Dict[str, Any]:
         resolved_pbf = osm_pbf_path if osm_pbf_path is not None else Path(str(config["global.valhalla_osm_pbf_path"]))
         gtfs_dir = Path(str(config["global.gtfs_base_dir"]))
@@ -67,7 +68,8 @@ class GtfsExporterMixin:
                 except Exception as exc:
                     avail_body, is_transit = str(exc), False
                 if not is_transit:
-                    logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: {avail_body}")
+                    if not quiet_errors:
+                        logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: {avail_body}")
                     raise RuntimeError(
                         f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla /transit_available probe failed on {api_url}: istransit=False or invalid response (status={getattr(r_avail, 'status_code', 'ERR')}, body={avail_body})"
                     )
@@ -91,7 +93,8 @@ class GtfsExporterMixin:
                 except Exception as exc:
                     route_body, route_time_s = str(exc), 0.0
                 if getattr(r_route, "status_code", 0) != 200 or route_time_s < min_route_time_s:
-                    logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url}: {route_body}")
+                    if not quiet_errors:
+                        logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url}: {route_body}")
                     raise RuntimeError(
                         f"[REG-VAL-06] [GLOBAL-ARC-27] Valhalla multimodal /route probe failed on {api_url} at {dt_val} (status={getattr(r_route, 'status_code', 'ERR')}, body={route_body})"
                     )

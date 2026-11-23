@@ -59,6 +59,11 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
         csv_p = Path(str(config[cfg_key]).strip().strip('"').strip("'"))
         csv_sha[label] = hashlib.sha256(csv_p.read_bytes()).hexdigest() if csv_p.is_file() else "missing"
 
+    mjolnir_cache = (
+        int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
+        if "infra_build_valhalla_graph.mjolnir_max_cache_size" in config
+        else 536870912
+    )
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v2",
         "schema_version": schema_version,
@@ -76,7 +81,7 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
         "valhalla_build_contract": {
             "valhalla_routing_profiles_cfg_sha256": csv_sha["valhalla_routing_profiles_cfg"],
             "valhalla_workarounds": ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"],
-            "mjolnir_max_cache_size": 536870912,
+            "mjolnir_max_cache_size": mjolnir_cache,
         },
     }
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")

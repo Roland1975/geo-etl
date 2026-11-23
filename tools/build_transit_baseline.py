@@ -102,12 +102,9 @@ class TransitBaselineTool(
         manifest_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
         tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
         gtfs_rel = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
-        tb_manifest_p = (
-            Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
-            / gtfs_rel
-            / "transit_baseline_manifest.json"
-        )
+        tb_manifest_p = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_rel / "transit_baseline_manifest.json"
         tiles_manifest_p = tiles_base / live_hash / "valhalla_tiles_manifest.json"
+        cache_manifest_p = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / live_hash / "cache_manifest.json"
         active_link = tiles_base / "active"
 
         errors: List[str] = []
@@ -128,6 +125,10 @@ class TransitBaselineTool(
                 errors.append(f"valhalla_tiles_manifest graph_hash={tm_doc.get('graph_hash')} != live={live_hash}")
         if not tb_manifest_p.is_file():
             errors.append(f"Missing transit_baseline_manifest.json: {tb_manifest_p}")
+        if not cache_manifest_p.is_file():
+            errors.append(f"Missing cache_manifest.json: {cache_manifest_p}")
+        elif json.loads(cache_manifest_p.read_text(encoding="utf-8")).get("graph_fingerprint") != live_hash:
+            errors.append(f"cache_manifest graph_fingerprint != live={live_hash}")
         if errors:
             tagged_msg = "[REG-VAL-06] [GLOBAL-ARC-52] Infra check failed: " + " ; ".join(errors)
             logger.error(tagged_msg)

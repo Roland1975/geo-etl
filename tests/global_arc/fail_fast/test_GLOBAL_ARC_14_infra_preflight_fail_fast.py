@@ -139,7 +139,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-25\]"):
                 verify_infra_preflight(cfg, all_active)
 
-            # Rupture #2: graph_hash drift & broken active symlink
+            # Rupture #2: graph_hash drift, missing & dangling active symlink
             manifest_p.write_text(json.dumps(dict(manifest_doc, graph_hash="deadbeef00000000")), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, all_active)
@@ -148,8 +148,18 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, all_active)
             os.symlink(live_hash, active_link)
+            tiles_hash_dir.rmdir()
+            with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            tiles_hash_dir.mkdir(parents=True, exist_ok=True)
 
-            # Rupture #3: missing/corrupted transit baseline in preflight & Stage 00 executor + opt-out
+            # Rupture #3: missing manifest / missing / corrupted transit baseline in preflight & Stage 00 + opt-out
+            tb_man_p = tb_dir / "transit_baseline_manifest.json"
+            tb_man_bak = tb_man_p.read_text(encoding="utf-8")
+            tb_man_p.unlink()
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
+                verify_infra_preflight(cfg, all_active)
+            tb_man_p.write_text(tb_man_bak, encoding="utf-8")
             tb_stop.unlink()
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
                 verify_infra_preflight(cfg, all_active)
@@ -184,6 +194,8 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             )
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_pf_orig", "h3_res9", "h3_res8")
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian", "bicycle"), "mock_pf_orig", "h3_res9", "h3_res8")
 
         # Rupture #5: Valhalla HTTP health failure when Stage 35/36 active, bypass when inactive
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] down")):

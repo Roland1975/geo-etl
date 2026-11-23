@@ -20,7 +20,7 @@ from tests.global_arc.dag_dispatcher.mixin_dag_dispatcher import DagDispatcherSu
 from tools.export_validate import resolve_validation_run_dir
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.audit_workspace.mixin_exception_sig_auditor import ExceptionAndSignatureAuditorMixin
-from tools.toggle_aliases import generate_override_file
+from tools.toggle_aliases import _resolve_stage_fallback, generate_override_file
 
 
 class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
@@ -49,7 +49,10 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         assert list_registered_dags(cfg2) == ["iso", "infra"]
         infra_spec = get_dag_spec(cfg2, "infra")
         assert infra_spec["prefix"] == "INFRA" and infra_spec["order_key"] == "infra_dag.execution_order"
-        assert get_dag_spec(cfg2)["name"] == "iso"
+        assert infra_spec["requires_infra_preflight"] is False
+        assert get_dag_spec(cfg2)["name"] == "iso" and get_dag_spec(cfg2)["requires_infra_preflight"] is True
+        cfg3 = dict(cfg2, **{"dags.registry": ["iso", "infra", "overture"], "dags.overture.prefix": "OVERTURE", "dags.overture.order_key": "infra_dag.execution_order", "dags.overture.run_id_fields": [], "dags.overture.requires_infra_preflight": False})
+        assert get_dag_spec(cfg3, "overture")["requires_infra_preflight"] is False
         all_ids = get_all_dag_stage_ids(cfg2)
         assert "ingest_overture_transit" in all_ids and "infra_prep_osm" in all_ids and "infra_build_tiles" in all_ids
         assert resolve_stage_dag(cfg2, "infra_build_tiles") == "infra"
@@ -80,6 +83,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
             "[infra_dag]\nexecution_order = [{'idx': 1, 'id': 'infra_prep_osm'}]\n"
             "[infra]\nosm_tag = osm2026\ngtfs_tag = gtfs2026\n"
             "[global]\noutput_base_dir = data/runs\nactive_toi = uccle_churchill\n"
+            "valhalla_osm_pbf_path = data/in/osm/2026-09-09/belgium.osm.pbf\ngtfs_base_dir = data/in/gtfs/20261002\n"
             "toi_uccle_churchill = [4.34, 50.80, 4.38, 50.82]\n"
             "[iso_stage_a]\nenabled = true\ndepends_on = []\n"
             "[infra_prep_osm]\nenabled = true\ndepends_on = []\n",
@@ -106,10 +110,14 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
             ini_dir_name=ini_dir.as_posix(),
             override_dir=gen_ov_dir,
             dag_name="infra",
+            osm_release_override="2026-11-01",
+            gtfs_release_override="20261115",
         )
         gen_txt = gen_ov.read_text(encoding="utf-8")
         assert gen_ov.name.startswith("INFRA_") and gen_ov.name.endswith("_override.ini")
         assert "[ingest_overture_transit]" not in gen_txt and "overture_source_dataset" not in gen_txt
+        assert 'valhalla_osm_pbf_path = "data/in/osm/2026-11-01/belgium.osm.pbf"' in gen_txt
+        assert 'gtfs_base_dir = "data/in/gtfs/20261115"' in gen_txt
 
         # 3) Multi-DAG dispatch, dynamic Run ID, capsule freezer & telemetry prefix discovery
         dispatched = []
@@ -159,6 +167,10 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         assert resolve_validation_run_dir(None, runs_base_dir=runs_root, config=cfg2) == r_inf
         assert resolve_validation_run_dir(None, runs_base_dir=runs_root, dag_name="iso", config=cfg2) == r_iso
         assert resolve_validation_run_dir(None, runs_base_dir=runs_root, dag_name="infra", config=cfg2) == r_inf
+        (r_inf / "logs").mkdir(parents=True, exist_ok=True)
+        (r_inf / "logs" / "telemetry_events.parquet").write_bytes(b"PAR1")
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
+            _resolve_stage_fallback("infra_prep_osm", cfg2, runs_root, "INFRA_*_osm2026_gtfs2026_brussels", {})
 
         # 5) Multi-DAG SSOT governance: global union accepted, cross-DAG depends_on rejected
         ws = self.tmp_path / "mini_ws"

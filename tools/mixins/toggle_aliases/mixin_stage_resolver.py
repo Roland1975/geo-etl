@@ -60,6 +60,13 @@ class StageFallbackResolverMixin:
         chosen_cache: Dict[Tuple[str, ...], Path],
         input_fn: Optional[Callable[[str], str]] = None,
     ) -> Path:
+        infra_persistent = cls._resolve_infra_persistent_fallback(dep_id, base_config)
+        if infra_persistent is not None:
+            print(
+                f"ℹ️ INFRA persistent fallback resolved for '{dep_id}': '{infra_persistent.as_posix()}'."
+            )
+            return infra_persistent
+
         stage_dir_name = get_stage_dir_name(base_config, dep_id)
         compat_runs: List[Path] = []
         candidates: List[Path] = []
@@ -67,7 +74,7 @@ class StageFallbackResolverMixin:
             for run_dir in sorted(target_runs_dir.glob(triplet_glob), reverse=True):
                 if not run_dir.is_dir():
                     continue
-                if any(run_dir.rglob("*.parquet")):
+                if any(p for p in run_dir.rglob("*.parquet") if p.parent.name != "logs"):
                     compat_runs.append(run_dir)
                 stage_dir = run_dir / stage_dir_name
                 if stage_dir.exists() and stage_dir.is_dir() and any(stage_dir.glob("*.parquet")):
@@ -80,12 +87,6 @@ class StageFallbackResolverMixin:
                     f"'{triplet_glob}'. Binding fallback to '{compat_runs[0].name}/{stage_dir_name}'."
                 )
                 return compat_runs[0] / stage_dir_name
-            infra_persistent = cls._resolve_infra_persistent_fallback(dep_id, base_config)
-            if infra_persistent is not None:
-                print(
-                    f"ℹ️ INFRA persistent fallback resolved for '{dep_id}': '{infra_persistent.as_posix()}'."
-                )
-                return infra_persistent
             raise FileNotFoundError(
                 f"[GLOBAL-ARC-27] Fail-Fast: No compatible run '{triplet_glob}' with non-empty stage "
                 f"'{stage_dir_name}' found in '{target_runs_dir.as_posix()}'."

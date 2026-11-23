@@ -28,13 +28,13 @@ make infra-activate aliases="0-40" toi=brussels && make infra
   │                └─► data/infra/gtfs_patched/<gtfs_release>_<ref_date>/ (élagage + patch calendrier + manifeste)
   │
   ├─► [INFRA 10] infra_build_transit_baseline (core/logic_infra_build_transit_baseline.py)
-  │                └─► data/infra/transit_baseline/<gtfs_release>_<ref_date>/*.parquet (ZSTD + contrat YAML)
+  │                └─► data/infra/transit_baseline/<gtfs_release>/*.parquet (ZSTD + contrat YAML)
   │
   ├─► [INFRA 20] infra_build_valhalla_graph (core/logic_infra_build_valhalla_graph.py, UID 1000:1000)
-  │                ├─► [1/4] valhalla_build_config -> data/infra/valhalla_tiles/<graph_hash>/valhalla.json
-  │                ├─► [2/4] valhalla_build_admins + valhalla_build_timezones
-  │                ├─► [3/4] valhalla_ingest_transit + valhalla_convert_transit (DOIT PRÉCÉDER build_tiles !)
-  │                └─► [4/4] Patch /tmp/vbt (-4789) + nettoyage 0x4004 (630 055 arêtes) + valhalla_build_extract
+  │                ├─► [20.1_config_support] valhalla_build_config + valhalla_build_admins + valhalla_build_timezones
+  │                ├─► [20.2_ingest_convert_transit] valhalla_ingest_transit + valhalla_convert_transit (DOIT PRÉCÉDER build_tiles !)
+  │                ├─► [20.3_build_tiles] Patch /tmp/vbt (-4789) + /tmp/vbt + nettoyage 0x4004 (630 055 arêtes)
+  │                └─► [20.4_build_tar] valhalla_build_extract
   │                          -> data/infra/valhalla_tiles/<graph_hash>/valhalla_tiles.tar (225 tuiles)
   │
   ├─► [INFRA 30] infra_swap_and_healthcheck (core/logic_infra_swap_and_healthcheck.py)

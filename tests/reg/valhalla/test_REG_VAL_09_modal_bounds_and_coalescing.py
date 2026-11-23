@@ -163,8 +163,10 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
             "mock_val09_iso",
             ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
             [
+                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"},
                 {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_mid_margin_ring1}::BIGINT", "mode": "'bicycle'", "min_contour_min": "10::SMALLINT"},
                 {"origin_h3": f"{c8_blk}::BIGINT", "origin_res": "8::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'auto'", "min_contour_min": "5::SMALLINT"},
+                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'transit'", "min_contour_min": "15::SMALLINT"},
             ],
         )
         self.db.execute(f"COPY mock_val09_iso TO '{iso_path.as_posix()}' (FORMAT PARQUET)")

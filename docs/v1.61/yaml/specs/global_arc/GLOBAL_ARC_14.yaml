@@ -23,6 +23,12 @@ specifications:
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
     title: "Empty State Resilience, INFRA -> ISO Pre-Flight Contract & Zero Silent Fallbacks"
-    description: "Les tables ou résultats d'API vides déclenchent une sortie anticipée propre typée EPSG:3812 ; à la frontière INFRA -> ISO, verify_infra_preflight() sous verrou LOCK_SH contrôle en Fail-Fast infra_manifest.json, graph_hash, symlink active, baselines GTFS, isochrones offline Res 9 et santé HTTP Valhalla, tout en bannissant les skips et fallbacks silencieux."
+    description: >
+      Les tables ou résultats d'API vides déclenchent une sortie anticipée propre typée EPSG:3812 ; à la frontière
+      INFRA -> ISO (pilotée par requires_infra_preflight), verify_infra_preflight() sous verrou LOCK_SH contrôle en
+      Fail-Fast infra_manifest.json, graph_hash, symlink active non-dangling (is_symlink & is_dir), présence obligatoire
+      de transit_baseline_manifest.json et des baselines GTFS, isochrones offline Res 9 et santé HTTP Valhalla ;
+      resolve_isochrones_res9_mask_info() rejette en Fail-Fast tout mode actif manquant ([GLOBAL-ARC-14] [REG-VAL-12]),
+      bannissant tout skip ou fallback silencieux.
     implementation: "core/base_processor.py, core/utils/dag/infra_preflight_guard.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"
     test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py"

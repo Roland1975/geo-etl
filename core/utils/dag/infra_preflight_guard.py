@@ -53,7 +53,7 @@ def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, A
             logger.error(f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}.")
             raise ValueError(f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}.")
     active_link = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / "active"
-    if not active_link.is_symlink() or Path(os.readlink(active_link)).name != live_hash:
+    if not active_link.is_symlink() or not active_link.is_dir() or Path(os.readlink(active_link)).name != live_hash:
         logger.error(f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_hash}).")
         raise ValueError(f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_hash}).")
     return manifest, live_hash
@@ -102,14 +102,15 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
         if need_transit:
             tb_dir = Path(str(artifacts["transit_baseline"]))
             tb_manifest_p = tb_dir / "transit_baseline_manifest.json"
-            tb_files: Dict[str, Any] = {}
-            if tb_manifest_p.is_file():
-                try:
-                    tb_doc = json.loads(tb_manifest_p.read_text(encoding="utf-8"))
-                    tb_files = tb_doc["files"] if isinstance(tb_doc, dict) and isinstance(tb_doc.get("files"), dict) else {}
-                except (OSError, ValueError) as exc:
-                    logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] Invalid transit_baseline_manifest.json: {exc}")
-                    raise ValueError(f"[GLOBAL-ARC-14] [REG-GTFS-01] Invalid transit_baseline_manifest.json: {exc}") from exc
+            if not tb_manifest_p.is_file():
+                logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] Missing transit_baseline_manifest.json at {tb_manifest_p.as_posix()}.")
+                raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-GTFS-01] Missing transit_baseline_manifest.json at {tb_manifest_p.as_posix()}.")
+            try:
+                tb_doc = json.loads(tb_manifest_p.read_text(encoding="utf-8"))
+                tb_files: Dict[str, Any] = tb_doc["files"] if isinstance(tb_doc, dict) and isinstance(tb_doc.get("files"), dict) else {}
+            except (OSError, ValueError) as exc:
+                logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] Invalid transit_baseline_manifest.json: {exc}")
+                raise ValueError(f"[GLOBAL-ARC-14] [REG-GTFS-01] Invalid transit_baseline_manifest.json: {exc}") from exc
             for schema in need_transit:
                 pq_path = tb_dir / f"{schema}_baseline.parquet"
                 if not pq_path.is_file():

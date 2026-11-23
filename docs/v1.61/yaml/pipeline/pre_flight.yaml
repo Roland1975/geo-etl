@@ -27,6 +27,9 @@ steps:
       - key: "dags.[name].run_id_fields"
         tag: "[GLOBAL-ARC-52]"
         description: "Liste ordonnée des clés INI interpolées dans l'identifiant de Time Capsule du DAG."
+      - key: "dags.[name].requires_infra_preflight"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Drapeau booléen déclaratif activant le verrou partagé infra_read_lock() et verify_infra_preflight() dans main.py (true pour iso, false pour infra)."
       - key: "engine.active_profile"
         tag: "[GLOBAL-CFG-1]"
         description: "Injecte dynamiquement un profil matériel encapsulant la concurrence CPU/I/O, le plafond de RAM global (max_memory_global), la limite par thread (max_memory_per_thread) et le buffer Parquet (parquet_row_group_size)."
@@ -262,9 +265,9 @@ steps:
       - id: "4"
         name: "INFRA -> ISO Pre-Flight Contract Guard & Shared Read Lock [GLOBAL-ARC-14] [GLOBAL-ARC-52]"
         details:
-          - "Acquire POSIX shared lock LOCK_SH via infra_read_lock() for ISO runs (never on INFRA runs) from pre-flight through execute_dag_stages(), allowing concurrent ISO runs while blocking atomic Valhalla tile swaps (LOCK_EX)."
-          - "Run 5 Fail-Fast controls in verify_infra_preflight(): (1) infra_manifest.json schema_version=infra_v2 & required keys [GLOBAL-ARC-14] [GLOBAL-ARC-25], (2) deterministic graph_hash & active symlink alignment [REG-VAL-10] [REG-VAL-11], (3) active transit_{stop,route}_baseline.parquet O(1) footer & manifest concordance [REG-GTFS-01], (4) valhalla_isochrones_res9.parquet O(1) footer & active_toi BBOX coverage [REG-VAL-12], and (5) live Valhalla multimodal HTTP health [REG-VAL-06] when Stages 35/36 are enabled."
-          - "Eliminate silent skips and fallbacks in Stage 00 GTFS ingestion and offline Res 9 isochrone mask resolution (explicit INI opt-out required)."
+          - "Pilotage déclaratif par [dags.<name>].requires_infra_preflight dans main.py : acquiert le verrou POSIX partagé LOCK_SH via infra_read_lock() uniquement sur les DAGs consommateurs (ex. iso, jamais sur infra) du pre-flight jusqu'à execute_dag_stages(), autorisant des runs ISO concurrents tout en bloquant le swap atomique Valhalla (LOCK_EX)."
+          - "Run 5 Fail-Fast controls in verify_infra_preflight(): (1) infra_manifest.json schema_version=infra_v2 & required keys [GLOBAL-ARC-14] [GLOBAL-ARC-25], (2) deterministic graph_hash & non-dangling active symlink alignment [REG-VAL-10] [REG-VAL-11], (3) mandatory transit_baseline_manifest.json + active transit_{stop,route}_baseline.parquet O(1) footer concordance [REG-GTFS-01], (4) valhalla_isochrones_res9.parquet O(1) footer & active_toi BBOX coverage [REG-VAL-12], and (5) live Valhalla multimodal HTTP health [REG-VAL-06] when Stages 35/36 are enabled."
+          - "Eliminate silent skips and fallbacks in Stage 00 GTFS ingestion and offline Res 9 isochrone mask resolution (missing mode rejected in Fail-Fast; explicit INI opt-out required)."
     business_logic: >
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales.
       L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui génère un fichier d'override horodaté non-destructif [GLOBAL-ARC-35] et résout la logique de fallback dynamiquement [REG-GEN-SRC-01].
