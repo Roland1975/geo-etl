@@ -9,16 +9,16 @@ from tools.check_qa import CheckQaTool, main as check_qa_main
 
 
 class TestToolDevex01CheckQa(BaseGeoETLTest):
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Validates autonomous CheckQaTool 4/4 QA tollgate, error report generation & Makefile surface."""
+    """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Validates autonomous CheckQaTool 4/4 QA tollgate, --fast Fail-Fast loop & Makefile surface."""
 
     def test_TOOL_DEVEX_01_check_qa_and_makefile_surface(self) -> None:
         ws = self.tmp_path / "qa_repo"
         (ws / "core").mkdir(parents=True)
+        (ws / "tests/unit").mkdir(parents=True)
         sample_py = ws / "core/sample_mod.py"
-        sample_py.write_text(
-            "# core/sample_mod.py\n\nx: int = 'bad'\ny = 2\n",
-            encoding="utf-8",
-        )
+        sample_py.write_text("# core/sample_mod.py\n\nx: int = 'bad'\ny = 2\n", encoding="utf-8")
+        sample_test = ws / "tests/unit/test_sample_mod.py"
+        sample_test.write_text("# tests/unit/test_sample_mod.py\nfrom core.sample_mod import y\n", encoding="utf-8")
 
         tool = CheckQaTool(root_dir=ws)
         ok_res = [
@@ -53,9 +53,62 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
             assert check_qa_main(["--report-path", custom_rep.as_posix()]) == 1
         assert custom_rep.is_file()
 
+        # 1. --fast nominal path with explicit --files and --k
+        fast_ok = [
+            MagicMock(returncode=0, stdout="OK\n", stderr=""),
+            MagicMock(returncode=0, stdout="Total OVER: 0\n", stderr=""),
+            MagicMock(returncode=0, stdout="Success: no issues found\n", stderr=""),
+            MagicMock(returncode=0, stdout="1 passed in 0.25s\n", stderr=""),
+        ]
+        with patch("tools.check_qa.subprocess.run", side_effect=fast_ok) as m_run:
+            assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 0
+        cmds = [c.args[0] for c in m_run.call_args_list]
+        assert len(cmds) == 4
+        assert "tools/sync_headers.py" in cmds[0]
+        assert cmds[1][-3:] == ["--dirty", "--files", "core/sample_mod.py"]
+        assert cmds[2][-2:] == ["mypy", "core/sample_mod.py"]
+        assert cmds[3][-3:] == ["tests/", "-k", "sample_mod"]
+
+        # 2. --fast auto-detection via git status --porcelain
+        git_auto = [
+            MagicMock(returncode=0, stdout=" M core/sample_mod.py\n", stderr=""),
+            MagicMock(returncode=0, stdout="OK\n", stderr=""),
+            MagicMock(returncode=0, stdout="Total OVER: 0\n", stderr=""),
+            MagicMock(returncode=0, stdout="Success: no issues found\n", stderr=""),
+            MagicMock(returncode=0, stdout="1 passed in 0.20s\n", stderr=""),
+        ]
+        with patch("tools.check_qa.subprocess.run", side_effect=git_auto) as m_git:
+            assert tool.execute(fast=True) == 0
+        git_cmds = [c.args[0] for c in m_git.call_args_list]
+        assert git_cmds[0] == ["git", "status", "--porcelain"]
+        assert git_cmds[3][-2:] == ["mypy", "core/sample_mod.py"]
+        assert "tests/unit/test_sample_mod.py" in git_cmds[4]
+
+        # 3. --fast strict Fail-Fast: stops immediately on 2. FRACTAL failure
+        rep.unlink(missing_ok=True)
+        fast_fail = [
+            MagicMock(returncode=0, stdout="OK\n", stderr=""),
+            MagicMock(returncode=0, stdout="Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n", stderr=""),
+        ]
+        with patch("tools.check_qa.subprocess.run", side_effect=fast_fail) as m_ff:
+            assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
+        assert m_ff.call_count == 2
+        assert rep.is_file() and "--- FAILED CHECK: 2. FRACTAL ---" in rep.read_text(encoding="utf-8")
+
+        # 4. Makefile surface: check-q, check-fast & make help documentation
         repo_root = Path(__file__).resolve().parents[3]
         mk_qa = (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
         for obsolete in ("session:", "patch:", "rollback:", "export-delta", "export_delta", "run_patches.py"):
             assert obsolete not in mk_qa
+        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "prune-valhalla-cache"):
+            assert doc_target in mk_qa
         dry = subprocess.run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/check_qa.py" in dry.stdout
+        dry_fast = subprocess.run(
+            ["make", "-n", "check-fast", "files=tools/check_qa.py", "k=check_qa"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "--fast" in dry_fast.stdout and "--files" in dry_fast.stdout and "--k" in dry_fast.stdout

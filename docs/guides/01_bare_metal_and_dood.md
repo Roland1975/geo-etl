@@ -114,11 +114,14 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 3. **Native Antigravity CLI & Batch Scheduler Commands**:
    ```bash
-   # 1. Synchronize 1-line path headers, regenerate tmp/repo_tree.txt, and run the 4-stage QA Tollgate
+   # 1. Fast intermediate Fail-Fast QA loop (< 4.5s sync: headers, dirty fractal, targeted mypy, filtered pytest)
+   make check-fast [files="..."] [k="..."]
+
+   # 2. Synchronize 1-line path headers, regenerate tmp/repo_tree.txt, and run the final 4-stage QA Tollgate
    #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST)
    python tools/sync_headers.py && make tree && make budget && make check-q
 
-   # 2. Plan & auto-start/queue single or multi-mission headless batches (sole canonical entrypoint, FIFO auto-queue)
+   # 3. Plan & auto-start/queue single or multi-mission headless batches (sole canonical entrypoint, FIFO auto-queue)
    make batch-plan ids="95"
    make batch-plan ids="01,04" runs="ISO_..."
    make batch-status

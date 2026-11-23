@@ -33,6 +33,8 @@ class ExportTreeWalkerMixin:
                 rel_path = os.path.join(rel_root, file).replace("\\", "/").lstrip("/")
                 if (rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")) or (rel_path.startswith("docs/missions/") and not rel_path.endswith(".md")):
                     continue
+                if file == "__init__.py" and not _TAG_RE.search(raw_i := Path(rel_path).read_text(encoding="utf-8", errors="replace")) and "__all__" not in raw_i and not re.search(r"^\s*(?:async\s+)?(?:def|class)\b", raw_i, re.MULTILINE):
+                    continue
                 all_files.append(rel_path)
         return sorted(all_files)
 

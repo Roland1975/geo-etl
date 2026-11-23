@@ -1,43 +1,45 @@
 # docs/missions/13_audit_ergonomie_agents_outils_et_empreinte_tokens.md
-# Audit Générique 13 — Ergonomie des Outils Agents (agy / Gemini), Empreinte Tokens & Alignement SSOT
+# Audit Générique 13 — Ergonomie des Outils Agents (INV / RUN), Empreinte Tokens & Alignement SSOT
 
-## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-06] (futur TOOL-DEVEX-08)`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Mode audit récurrent FinOps & DevEx agents (lecture seule sur `data/batches/`, `tools/`, `makefiles/`, `docs/prompts/`, `docs/v${VERSION}/prompt_initio.txt`, `docs/v${VERSION}/yaml/specs/tool/` et `docs/guides/` ; aucune modification du code de production ni des données).
+- Mode audit récurrent FinOps & DevEx agents en lecture seule sur les `8` à `10` derniers lots `DONE` de `data/batches/` (`batch_queue.parquet`, `batch_state.parquet`, `*_raw.log`, `*_thinking.log`, `final_report.md`), `tools/`, `makefiles/`, `docs/prompts/`, `docs/v1.61/prompt_initio.txt`, `meta_prompt.yaml`, `docs/v1.61/yaml/specs/tool/` et `docs/guides/` (`0` mutation de code, de données ni de specs SSOT ; rejeu ETL sauté légitimement).
 <!-- <<< [TARGET_RUNS_END] -->
 
-## Contexte & Distinction avec les Missions Existantes
-- **Positionnement dédié** :
-  - `07_audit_agy_forensics_et_guardrails.md` vérifie la *conformité aux protocoles et garde-fous* d'`agy` (isolation du prompt dans la capsule batch, absence de mutation dans Git).
-  - `10_audit_regles_tool_et_corrections.md` contrôle la *conformité normative* des règles `[TOOL-DEVEX-*]`.
-  - **Cette mission (`13_`) cible exclusivement l'efficacité opérationnelle des agents (`agy` / Gemini), la réduction de l'empreinte tokens / KV-cache et l'alignement SSOT des outils mis à leur disposition.**
-- **Invariants architecturaux** :
-  - `make batch-plan` est le point d'entrée unique (`make agy-inv` et `make agy-run` standalone étant supprimés).
-  - Chaque capsule de séquence (`data/batches/<BATCH_ID>/<seq>__<slug>/`) fonctionne comme un **îlot auto-suffisant** regroupant `draft.md`, `prompt_initio.txt`, `repo_tree.txt`, `meta_prompt.yaml`, `inv.txt`, `run.txt`, les journaux `inv_*.log` / `run_*.log` et le rapport final.
-  - `/app/tmp/` est strictement limité à `tmp/repo_tree.txt` généré par `make tree`.
+## Positionnement & Invariants Post-`v1.61` (`OM 95` / `OM 96` / `OM 50` / `OM 51`)
+- **Distinction claire avec `07_` et `10_`** :
+  - `07_audit_agy_forensics_et_guardrails.md` contrôle le respect des protocoles et l'isolation capsule ;
+  - `10_audit_regles_tool_et_corrections.md` audite la conformité normative des règles `[TOOL-DEVEX-*]` ;
+  - **Cette mission (`13_`) mesure empiriquement l'efficacité opérationnelle des agents (`agy` / Gemini), la consommation de tokens / KV-cache / quota 5h et le ROI net des outils d'investigation.**
+- **Invariants de référence** :
+  - `make batch-plan` est le point d'entrée unique (`agy-inv` / `agy-run` standalone supprimés) ; chaque séquence (`data/batches/<BATCH_ID>/<seq>__<slug>/`) est un îlot auto-suffisant, et `/app/tmp/` est limité à `tmp/repo_tree.txt` et `tmp/batch_reports_last_<N>.txt`.
+  - Budget bootstrap sous contrôle : `docs/v1.61/prompt_initio.txt` vierge `<= 35 L` (`< 3 500 B`) et `tmp/repo_tree.txt` lu en **`5` tranches parallèles de `200` lignes (`1..1000`)**, chaque tranche `< 46 080 B` préfixe `f"{lineno}: "` inclus.
 
 ## Axes d'Audit Empirique (5 Volets)
-1. **Télémétrie Empirique des Lots Récents (`data/batches/batch_queue.parquet` & Capsules)** :
-   - Extraire sur les 5 à 10 derniers lots terminés (`STATUS = DONE`) : durée `INV` vs `RUN`, taille des journaux `inv_raw.log`, `inv_thinking.log`, `run_raw.log`, `run_thinking.log`, nombre de tours et fréquence des commandes exploratoires répétitives (`rg`/`grep` multi-passes, scripts DuckDB ad hoc, relectures multiples des mêmes fichiers).
-   - Identifier les goulots d'étranglement responsables des pics de tokens ou de temps mur en phase `INV` et `RUN`.
-2. **Audit d'Usage, Densité & ROI des Outils d'Investigation (`FinOps / Stop-Loss`)** :
-   - Évaluer l'adoption réelle et la densité de sortie (ratio signal/bruit en octets) des outils mis à disposition des agents (`make tree`, `make budget`, `make check-q`, `make sql-probe`, `make capsule-inspect`, et futurs outils `make impact`, `make schema-probe`, `make probe-query`, `make check-fast`, `context_bundle.md`).
-   - Appliquer le critère **Stop-Loss anti-contre-productivité** : signaler tout artefact de contexte pré-assemblé ou sortie CLI trop verbeuse (`> 8 Ko` sans réduction mesurée des tours) ou tout outil mort/sous-utilisé à simplifier ou retirer.
-3. **Isolation Îlot Capsule & Hygiène `/app/tmp/`** :
-   - Vérifier qu'aucune exécution batch n'écrit de logs, brouillons ou rapports doublons dans `/app/tmp/` ou dans l'arbre Git suivi (`docs/v${VERSION}/prompt_initio.txt` vierge de tout *Mission Brief*).
-   - Contrôler que `tmp/repo_tree.txt` reste compact, fidèle et bien copié dans chaque capsule de séquence.
+1. **Autopsie Quantitative `INV` vs `RUN` (`data/batches/` & Journaux PTY)** :
+   - Extraire sur les `8` à `10` derniers lots `DONE` : durée mur `INV` vs `RUN`, temps de réflexion (`Thought for`), consommation réelle du quota `Five Hour Limit Remaining` via `/usage` (en ignorant la fenêtre glissante `Weekly Limit`), et volume des journaux `*_raw.log` / `*_thinking.log`.
+   - Décomposer les appels d'outils (`● Explored`, `● Ran`, `● Edited`) et identifier les **5 schémas de gaspillage les plus coûteux** (cascades `grep`/`python3 -c`, relectures redondantes entre `INV` et `RUN`, relances multiples de `make check-q` complet au lieu de `make check-fast`).
+2. **Audit du Budget Fixe de Bootstrap & Pagination `repo_tree.txt`** :
+   - Mesurer la taille réelle en octets/tokens de `docs/v1.61/prompt_initio.txt`, `meta_prompt.yaml`, `docs/prompts/{inv,run}.txt` et `tmp/repo_tree.txt`.
+   - Vérifier l'absence de troncature `read_file` (`> 46 080 B` avec préfixe de numéro de ligne) sur les `5` tranches `1..200` .. `801..1000` et l'absence de matrice historique morte dans `prompt_initio.txt`.
+3. **Évaluation ROI & Critère *Stop-Loss* de l'Outillage Agent** :
+   - Mesurer l'adoption, la latence (`< 5 s` synchrone sous le seuil `10 s` de bascule tâche de fond `agy`) et la densité de sortie des commandes :
+     - `make check-fast [files="..."] [k="..."]` vs `make check-q` (`<= 1,3` exécution complète par mission) ;
+     - `make impact target=<path|symbol|TAG>` (`<= 4 096 B`) vs `grep` / AST inline ;
+     - `make schema-probe [run=...] [dag=...] stage=<id>` (`<= 4 096 B`, metadata/LIMIT 0 uniquement) vs `python3 -c` DuckDB ;
+     - `make capsule-inspect` global compact (`~7,8 Ko`, `R2_SubSteps` masqué par défaut hors `stage=` ou `full=1`).
+   - Appliquer le critère **Stop-Loss** : recommander la compaction (`CONDENSER`) ou le retrait (`SUPPRIMER`) de tout outil verbeux (`> 4 Ko` sans gain mesuré de tours) ou mort.
 4. **Alignement SSOT & Documentation des Outils Agents** :
-   - Vérifier que chaque outil CLI / cible `Makefile` destiné aux agents est fidèlement déclaré dans `docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_*.yaml` (`<= 45L`), documenté dans `docs/guides/01_bare_metal_and_dood.md` et référencé de manière cohérente dans `docs/v${VERSION}/prompt_initio.txt`, `docs/prompts/inv.txt` et `docs/prompts/run.txt` (zéro référence morte à `agy-inv` / `agy-run` ou `tmp/agy_logs/`).
-5. **Recommandations Priorisées par Gain Net (Tokens & Temps Mur)** :
-   - Proposer 3 à 5 actions concrètes, chiffrées en gain attendu (réduction de tours `INV`, économie de tokens en entrée, accélération boucle courte `RUN`) et directement formulables en ordres de mission atomiques.
+   - Vérifier la synchronisation bidirectionnelle entre `makefiles/*.mk` (`make help`), `tools/*.py`, `docs/v1.61/yaml/specs/tool/TOOL_DEVEX_*.yaml` (`<= 45 L`), `meta_prompt.yaml`, `docs/prompts/{inv,run}.txt` et `docs/guides/01_bare_metal_and_dood.md` (zéro référence morte à `agy-inv`, `agy-run`, `4x225` ou `rg`).
+5. **Feuille de Route d'Optimisation Priorisée par ROI Net** :
+   - Formuler dans `final_report.md` `1` à `2` propositions d'OM atomiques (`50`–`99`) avec périmètre fichiers exact, budgets fractals prévisionnels (`0 OVER / 0 NEAR`) et gains chiffrés (`%` tokens d'entrée, tours `INV`, secondes `RUN`).
 
-## Livrable Attendu
-Produire le rapport d'audit structuré (dans la capsule de lot `${STEP_DIR}/final_report.md`) comprenant :
-1. Tableau de métriques empiriques des lots récents (`DURATION_S`, tailles `inv_raw`/`run_raw`, appels exploratoires).
-2. Matrice d'efficacité & ROI par outil agent (adoption, taille moyenne de sortie, verdicts `CONSERVER` / `CONDENSER` / `SUPPRIMER`).
-3. Checklist de conformité Îlot Capsule, `/app/tmp/` et alignement SSOT (`YAML_SPEC` / `Makefile` / `guides` / `prompts`).
-4. Plan d'action priorisé par ROI net.
+## Livrable Attendu (`final_report.md` dans la Capsule Batch)
+1. Tableau maître des métriques empiriques `INV` vs `RUN` (`DURATION_S`, `Δ5h`, volumes logs, appels `check-q` / `check-fast` / `impact` / `schema-probe`).
+2. Audit du budget fixe de bootstrap (`prompt_initio.txt` + tranches `repo_tree.txt`).
+3. Matrice ROI & *Stop-Loss* par outil (`CONSERVER` / `CONDENSER` / `COMPLÉTER` / `SUPPRIMER`) et écarts SSOT.
+4. Plan d'action priorisé prêt à empiler.
 
 ## Contraintes Non-Négociables
-- **Audit pur en lecture seule** : ne modifier aucun fichier suivi dans Git (`tools/`, `core/`, `config/`, `Makefile`, `docs/`).
-- **Respect strict des conventions `v${VERSION}`** (`[TOOL-DEVEX-04]`, `[GLOBAL-ARC-31]`).
+- **Audit pur en lecture seule** : ne modifier aucun fichier suivi dans Git ni aucune donnée sous `data/`.
+- **Respect strict des conventions `v1.61`** (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-06] (futur TOOL-DEVEX-08)`, `[GLOBAL-ARC-31]`).

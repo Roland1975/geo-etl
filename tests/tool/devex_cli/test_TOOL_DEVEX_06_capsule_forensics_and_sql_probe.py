@@ -1,7 +1,10 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
 
+import contextlib
+import io
 import logging
 from pathlib import Path
+import subprocess
 import pytest
 import yaml
 
@@ -78,14 +81,21 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
                 tool.execute(run_override=run_new.name, stage_filter="unknown_stage", runs_base_dir=runs_root)
 
-            res_ok = tool.execute(
-                run_override=run_new.name,
-                compare_override=run_ref.name,
-                runs_base_dir=runs_root,
-                include_logs=True,
-            )
-            assert res_ok["exit_code"] == 0
-            assert len(res_ok["r1_stages"]) == 1 and len(res_ok["r2_substeps"]) == 1
+            buf_compact = io.StringIO()
+            with contextlib.redirect_stdout(buf_compact):
+                res_ok = tool.execute(run_override=run_new.name, compare_override=run_ref.name, runs_base_dir=runs_root, include_logs=True)
+            out_compact = buf_compact.getvalue()
+            assert res_ok["exit_code"] == 0 and len(res_ok["r1_stages"]) == 1 and len(res_ok["r2_substeps"]) == 1
+            assert "R2_SubSteps: 1 rows omitted (use stage=<id> or full=1)" in out_compact and "30.1 Build Origins" not in out_compact
+            buf_full, buf_stg = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_full):
+                tool.execute(run_override=run_new.name, runs_base_dir=runs_root, full=True)
+            with contextlib.redirect_stdout(buf_stg):
+                tool.execute(run_override=run_new.name, stage_filter="prep_origins_res11", runs_base_dir=runs_root)
+            assert "30.1 Build Origins" in buf_full.getvalue() and "rows omitted" not in buf_full.getvalue()
+            assert "30.1 Build Origins" in buf_stg.getvalue() and "rows omitted" not in buf_stg.getvalue()
+            dry_full = subprocess.run(["make", "-n", "capsule-inspect", "full=1"], cwd=str(Path(__file__).resolve().parents[3]), capture_output=True, text=True, check=True)
+            assert "--full" in dry_full.stdout
             assert res_ok["r4_parquets"][0][2] == "3" and len(res_ok["events"]) >= 1
             assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
             assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
@@ -143,8 +153,12 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 force_flush=True,
             )
 
-            res_fail = tool.execute(run_override=run_new.name, runs_base_dir=runs_root, include_logs=True)
+            buf_fail = io.StringIO()
+            with contextlib.redirect_stdout(buf_fail):
+                res_fail = tool.execute(run_override=run_new.name, runs_base_dir=runs_root, include_logs=True)
+            out_fail = buf_fail.getvalue()
             assert res_fail["exit_code"] == 1
+            assert "[WARN-VALHALLA-ASYMMETRY]" in out_fail and "[FAIL-TEMP-SPILL-LEAK]" in out_fail
             assert any("[WARN-VALHALLA-ASYMMETRY]" in a for a in res_fail["anomalies"])
             assert any("[FAIL-TEMP-SPILL-LEAK]" in a for a in res_fail["anomalies"])
             assert any("[EVENT-WARNING]" in a and "Synthetic Valhalla retry warning" in a for a in res_fail["anomalies"])

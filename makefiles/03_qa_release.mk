@@ -2,7 +2,7 @@
 
 tree ?= 0
 
-.PHONY: help check-q audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe test doc export tree export_validate export_validation release clean update_paths
+.PHONY: help check-q check-fast audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe test doc export tree export_validate export_validation release clean update_paths
 
 help:
 	@echo "================================================================================"
@@ -15,14 +15,18 @@ help:
 	@echo "  make infra-status             : Display infra_v2 manifests, active symlink, Parquet volumes & Valhalla health"
 	@echo "  make infra-check              : Fail-Fast check of infra_v2 manifests, symlink & live Valhalla probes"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
+	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, targeted mypy, filtered pytest)"
+	@echo "  make audit-workspace [clean=1]: Audit workspace integrity, headers, AST mixins, CSV sovereignty & repo tree drift"
+	@echo "  make audit-fractal [all=1]    : Audit fractal line & AST def ceilings across workspace"
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
-	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [dag=...] [stage=...] [compare=...] [logs=1])"
+	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [dag=...] [stage=...] [compare=...] [full=1] [logs=1])"
 	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...|all] [sql=...] [run=...] [sample_blocks=...] [analyze=1])"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
 	@echo "  make view [h3=...] [geojson=]: Launch QA GeoJSON Visual Debugger CLI (tools/qa_viewer.py)"
 	@echo "  make doc r=data/runs/<ISO|INFRA>_... : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX])"
 	@echo "  make fetch-overture           : Fetch Overture Maps Data Lake Parquets ([dataset=...] [lean=1] [all=1])"
 	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
+	@echo "  make prune-valhalla-cache [all=1]: Prune stale Valhalla cache directories (or all with all=1)"
 	@echo "  make prep-transit             : [DEPRECATED] Build GTFS Transit Baseline (use 'make infra' instead)"
 	@echo "  make infra-migrate            : Lossless migration to data/infra/ layout ([dry_run=1] [rollback=1])"
 	@echo "  make build-valhalla-isochrones: [DEPRECATED] Build offline Valhalla H3 Res 9 isochrones (use 'make infra' instead)"
@@ -44,6 +48,11 @@ help:
 
 check-q:
 	@$(EXEC_PY) tools/check_qa.py
+
+check-fast:
+	@$(EXEC_PY) tools/check_qa.py --fast \
+		$(if $(files),--files "$(files)",) \
+		$(if $(k),--k "$(k)",)
 
 audit-workspace:
 	@echo "=================================================="
@@ -72,6 +81,7 @@ capsule-inspect:
 		$(if $(dag),--dag "$(dag)",) \
 		$(if $(stage),--stage "$(stage)",) \
 		$(if $(compare),--compare "$(compare)",) \
+		$(if $(filter 1 true TRUE yes,$(full)),--full,) \
 		$(if $(filter 1 true TRUE yes,$(logs)),--logs,)
 
 sql-probe:

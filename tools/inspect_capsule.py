@@ -150,7 +150,7 @@ class InspectCapsuleTool(BaseCLITool):
     def execute(
         self, run_override: Optional[str] = None, stage_filter: Optional[str] = None,
         compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"),
-        include_logs: bool = False, dag_name: Optional[str] = None,
+        include_logs: bool = False, dag_name: Optional[str] = None, full: bool = False,
     ) -> Dict[str, Any]:
         run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)
         if stage_filter and stage_filter.strip():
@@ -165,7 +165,10 @@ class InspectCapsuleTool(BaseCLITool):
         if r1_rows:
             print(format_ascii_table(("ID", "Stage_ID", "Ticks", "Dur_s", "CPU_Min", "CPU_Max", "CPU_Avg", "RAM_Min", "RAM_Max", "V1_CPU", "V1_RAM", "V2_CPU", "V2_RAM", "Spill_F", "Spill_MB", "Out_F"), [tuple(str(x) for x in r) for r in r1_rows]))
         if r2_rows:
-            print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]))
+            if full or (stage_filter and stage_filter.strip()):
+                print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]))
+            else:
+                print(f"R2_SubSteps: {len(r2_rows)} rows omitted (use stage=<id> or full=1)")
         if r4_rows:
             print(format_ascii_table(("Stage_Dir", "Parquets", "Total_Rows", "Row_Groups", "Size_MB"), r4_rows))
         if event_rows:
@@ -184,9 +187,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--dag", type=str, default=None)
     parser.add_argument("--stage", type=str, default=None)
     parser.add_argument("--compare", type=str, default=None)
+    parser.add_argument("--full", action="store_true")
     parser.add_argument("--logs", action="store_true")
     args = parser.parse_args(argv)
-    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs), dag_name=args.dag)
+    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs), dag_name=args.dag, full=bool(args.full))
     if int(res["exit_code"]) != 0:
         sys.exit(int(res["exit_code"]))
 

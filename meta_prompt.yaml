@@ -37,10 +37,10 @@ ai_directives:
 
   methodology_and_memory_limits:
     - id: "SURGICAL_DIRECT_DISK_WORKFLOW"
-      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Économise drastiquement les Thinking Tokens et le KV-Cache : consulte d'abord la carte symbolique AST tmp/repo_tree.txt ainsi que spec_routing_index et known_pitfalls pour localiser les classes, signatures, tables SQL et budgets de lignes sans lancer de grep exploratoire, lis uniquement les fichiers ciblés par l'OM directement sur le disque dans /app (ne lis jamais d'export massif tmp/export_*.txt), applique les modifications directement sur le disque, puis valide systématiquement via 'python tools/sync_headers.py && make tree && make budget && make check-q'."
+      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Économise drastiquement les Thinking Tokens et le KV-Cache : consulte d'abord la carte symbolique AST tmp/repo_tree.txt ainsi que spec_routing_index et known_pitfalls pour localiser les classes, signatures, tables SQL et budgets de lignes sans lancer de grep exploratoire, lis uniquement les fichiers ciblés par l'OM directement sur le disque dans /app (ne lis jamais d'export massif tmp/export_*.txt), applique les modifications directement sur le disque, itère en boucle rapide via 'make check-fast [files=\"...\"] [k=\"...\"]' (< 4,5 s synchrones), puis valide le tollgate final via 'python tools/sync_headers.py && make tree && make budget && make check-q'."
 
     - id: "AUTONOMOUS_QA_TOLLGATE_LOOP"
-      rule: "[META-QA-BEFORE-ETL] Après l'édition directe des fichiers sur le disque dans /app, exécute systématiquement la séquence formelle 'python tools/sync_headers.py && make tree && make budget && make check-q' (1. WORKSPACE incluant l'audit [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST). Si l'un des 4 contrôles échoue, corrige immédiatement sur le disque et relance jusqu'à obtenir 4/4 OK avant d'exécuter le smoke-run 'make etl' (avec 'make activate' uniquement si le périmètre d'étapes ou le TOI doit être modifié) suivi de 'make capsule-inspect'."
+      rule: "[META-QA-BEFORE-ETL] Pendant l'implémentation, utilise 'make check-fast [files=\"...\"] [k=\"...\"]' (boucle Fail-Fast < 4,5 s synchrones : sync_headers, audit_fractal --dirty, mypy ciblé, pytest filtré) puis exécute systématiquement le tollgate final 'python tools/sync_headers.py && make tree && make budget && make check-q' (1. WORKSPACE incluant [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST) jusqu'à obtenir 4/4 OK avant tout smoke-run 'make etl' suivi de 'make capsule-inspect'. Ne relance pas 'make check-q' après la seule écriture de 'final_report.md' si aucun fichier suivi Git n'a été modifié depuis le dernier '4/4 OK'."
 
     - id: "FRACTAL_ARCHITECTURE"
       rule: "Respecte strictement les plafonds INI mis à jour : PROD <= 350L, SQL <= 120L, TOOL <= 250L, TEST <= 250L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L, max_lines_python <= 400L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
@@ -49,7 +49,7 @@ ai_directives:
       rule: "Toute exécution de phase 'run' via 'make batch-plan' (tools/agy_run.py, qu'elle soit en lecture seule ou en remédiation) doit persister un rapport structuré unique dans la capsule 'data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md' (${STEP_DIR}/final_report.md) résumant les constats, les fichiers modifiés, le statut 4/4 OK de 'make check-q' et les métriques de validation."
 
     - id: "META_TELEMETRY_FIRST"
-      rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' (qui interroge logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet via DuckDB) en tout premier lors de tout audit de run ; la lecture de <run_dir>/execution_*.log (format exécutif compact < 90 lignes) et des rapports **/reports/*.txt est explicitement autorisée après 'make capsule-inspect'."
+      rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' (mode global compact par défaut : table R2_SubSteps masquée derrière un résumé 1 ligne sauf avec stage=<id> ou full=1, interrogeant logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet via DuckDB) en tout premier lors de tout audit de run ; la lecture de <run_dir>/execution_*.log (format exécutif compact < 90 lignes) et des rapports **/reports/*.txt est explicitement autorisée après 'make capsule-inspect'."
 
     - id: "META_BUDGET_PREFLIGHT"
       rule: "[META-BUDGET-PREFLIGHT] Vérifie systématiquement les budgets [NL/MAXL | def=N/MAX] dès la lecture unique de tmp/repo_tree.txt et via 'make budget' (tools/audit_fractal.py --dirty), en respectant le plafond 1 <= def <= 4 des mixins et l'édition à iso-lignes sur les fichiers NEAR >= 85%."
@@ -111,7 +111,7 @@ run_audit_protocol:
     - "tmp/export_geo-etl_full_*.txt"
     - "data/runs/ISO_*/**/audit_samples_*.txt"
   targeted_inspection_sources:
-    - "data/runs/ISO_*/logs/telemetry_heartbeats.parquet et data/runs/ISO_*/logs/telemetry_events.parquet (via make capsule-inspect [stage=...] [logs=1] en priorité [META-TELEMETRY-FIRST])"
+    - "data/runs/ISO_*/logs/telemetry_heartbeats.parquet et data/runs/ISO_*/logs/telemetry_events.parquet (via make capsule-inspect [stage=...] [full=1] [logs=1] en priorité [META-TELEMETRY-FIRST] ; mode global compact par défaut masquant R2_SubSteps)"
     - "data/runs/ISO_*/execution_*.log (< 90 lignes exécutives compactes, lisible après make capsule-inspect)"
     - "data/runs/ISO_*/**/reports/*.txt et */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
     - "data/runs/ISO_*/<idx>_<stage>/*.parquet via parquet_metadata() uniquement ; SELECT * autorisé sur data/runs/ISO_*/logs/telemetry_*.parquet et data/runs/ISO_*/**/reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
@@ -120,7 +120,8 @@ run_audit_protocol:
     Lors d'un audit de run ou d'une session de phase run via make batch-plan (tools/agy_run.py),
     il est formellement interdit de lire intégralement les bundles monolithiques tmp/validation_ISO_*.txt,
     tmp/export_geo-etl_full_*.txt et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect'
-    en premier, consulte ensuite si nécessaire execution_*.log (< 90 lignes) et les rapports ASCII individuels
+    en premier (mode global compact par défaut omettant R2_SubSteps ; ajouter stage=<id> ou full=1 pour le détail),
+    consulte ensuite si nécessaire execution_*.log (< 90 lignes) et les rapports ASCII individuels
     data/runs/ISO_*/**/reports/*.txt, interroge les GeoParquet de données via parquet_metadata()
     (SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet), puis consigne
     systématiquement le rapport structuré dans data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md (${STEP_DIR}/final_report.md).
@@ -136,8 +137,8 @@ ast_symbol_tree_guide:
     - "Borne 4 (Fin phase run via make batch-plan) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
   usage_protocol: >
     Consulte systématiquement tmp/repo_tree.txt en début de session (en un seul tour d'outil
-    via 4 appels read_file parallèles par tranches de 225 lignes : StartLine=1..225, 226..450,
-    451..675, 676..900 sous le plafond de 46 080 octets) pour identifier directement :
+    via 5 appels read_file parallèles par tranches de 200 lignes : StartLine=1..200, 201..400,
+    401..600, 601..800, 801..1000 sous le plafond de 46 080 octets, préfixe de numéro de ligne inclus) pour identifier directement :
     1) la marge de lignes disponible avant plafond fractal (MAXL - NL) et le budget AST def (def=N/MAX),
     2) la hiérarchie des classes/mixins et les signatures compactes des méthodes (def/async def) sans grep exploratoire,
     3) les tables/vues/macros créées (creates=[...]) et paramètres ({param}) des fichiers core/sql/**/*.sql,

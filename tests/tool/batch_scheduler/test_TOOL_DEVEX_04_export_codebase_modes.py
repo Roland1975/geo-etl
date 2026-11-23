@@ -1,5 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py
 
+from pathlib import Path
 import pytest
 
 from core.utils.utils_logging_cli import get_latest_doc_version
@@ -82,8 +83,15 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
         assert "poi_to_bld_max_dist_m" in s19_line and "bld_active_facade_max_dist_m" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
-        for st in range(0, len(t_lines), 225):
-            assert sum(len(x.encode("utf-8")) for x in t_lines[st : st + 225]) < 46080
+        assert len(t_lines) <= 1000
+        for st in range(0, len(t_lines), 200):
+            slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
+            assert slice_bytes < 46080
+        assert "core/__init__.py [" not in tree_txt
+        assert "tools/mixins/export_codebase/__init__.py [" in tree_txt
+        tpl_path = Path(f"docs/{ver}/prompt_initio.txt")
+        tpl_raw = tpl_path.read_text(encoding="utf-8")
+        assert len(tpl_raw.splitlines()) <= 35 and len(tpl_raw.encode("utf-8")) < 3500
         assert "# core/engine.py\n" not in tree_txt
         assert "VERSION ID:" not in tree_txt
 
