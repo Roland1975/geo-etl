@@ -48,13 +48,14 @@ class GeoETLAssertionsMixin:
         table_name: str,
         contract: Dict[str, str],
         rows: Optional[List[Dict[str, Any]]] = None,
-        filename: Optional[str] = None
+        filename: Optional[str] = None,
+        compression: str = "ZSTD",
     ) -> Path:
         ContractMockBuilder.create_table(self.db, table_name, contract, rows)
         out_name = filename if filename is not None else f"{table_name}.parquet"
         pq_path = self.tmp_path / out_name
         pq_path.parent.mkdir(parents=True, exist_ok=True)
-        self.db.execute(f"COPY {table_name} TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY {table_name} TO '{pq_path.as_posix()}' (FORMAT PARQUET, COMPRESSION '{compression}')")
         return pq_path
 
     def assert_count(self, table_name: str, expected: int) -> None:

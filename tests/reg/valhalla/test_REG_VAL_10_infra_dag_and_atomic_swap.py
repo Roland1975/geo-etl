@@ -106,7 +106,8 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
             self.db, cache_info["transit_probes_res9_path"], [(100, 200, 600, 300, 2.0, 5000)], 1000,
             ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), 32000,
         ) == 1
-        assert write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 1}}).is_file()
+        cm_written = write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 1}})
+        assert cm_written.is_file() and json.loads(cm_written.read_text(encoding="utf-8"))["schema_version"] == "infra_v2"
 
         # 4) Atomic symlink swap + automatic rollback on health probe failure
         graph_hash = compute_valhalla_graph_fingerprint(cfg)[0]
@@ -183,7 +184,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         assert f"fallback_infra_build_valhalla_graph_dir = {(tiles_base / graph_hash).as_posix()}" in ov_txt
         assert f"fallback_infra_build_transit_baseline_dir = {(Path(cfg['global.transit_baseline_dir']) / gtfs_rel).as_posix()}" in ov_txt
 
-        # 6) run_infra_check() validates cache_manifest.json (missing & fingerprint mismatch)
+        # 6) run_infra_check() validates cache_manifest.json & ZSTD compression on transit_baseline
         tb_dir = Path(cfg["global.transit_baseline_dir"]) / gtfs_rel
         (tb_dir / "transit_baseline_manifest.json").write_text('{"schema_version":"infra_v2"}', encoding="utf-8")
         cm_p = cache_info["manifest_path"]
@@ -195,3 +196,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         with pytest.raises(RuntimeError, match=r"cache_manifest graph_fingerprint"):
             TransitBaselineTool.run_infra_check(cfg)
         cm_p.write_text(cm_bak, encoding="utf-8")
+        snappy_tb = self.given_parquet("t_stop_snappy", stop_c, [{"id": "'stib_1'", "geometry": "ST_Multi(ST_GeomFromText('POINT(4.35 50.84)'))", "theme": "'transit'", "type": "'stop'", "version": "1::INTEGER", "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.35, 'ymax': 50.84}", "update_time": "'2026-10-13T08:00:00'", "misc": "{'operator': 'STIB', 'name': 'Gare', 'stop_code': '101', 'route_type': 'stop_metro', 'route_types': ['stop_metro']::VARCHAR[]}"}], filename="snappy_stop.parquet", compression="SNAPPY")
+        (tb_dir / "transit_stop_baseline.parquet").write_bytes(snappy_tb.read_bytes())
+        with pytest.raises(RuntimeError, match=r"Non-ZSTD compression"):
+            TransitBaselineTool.run_infra_check(cfg)

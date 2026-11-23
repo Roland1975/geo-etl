@@ -11,6 +11,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
+from config.settings import CONFIG
+from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
 VALID_QUEUE_STATUSES = ("QUEUED", "RUNNING", "DONE", "FAILED", "CANCELLED", "ABORTED")
@@ -31,18 +33,22 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("error_reason", pa.string()),
 ])
 _QUEUE_LOT_RE = re.compile(r"_lot(\d+)$")
-_QUEUE_ISO_TS_RE = re.compile(r"^ISO_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_")
 
 
 class BatchQueueMixin:
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin managing data/batches/batch_queue.parquet with flock atomicity."""
+    """[TOOL-DEVEX-07], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Orthogonal mixin managing data/batches/batch_queue.parquet with flock atomicity."""
 
     def bootstrap_queue_from_batches(self: Any) -> List[Dict[str, Any]]:
         batches_dir = self.root_dir / "data/batches"
         if not batches_dir.is_dir():
             return []
+        cfg = getattr(self, "config", None) or CONFIG
+        prefixes = [str(get_dag_spec(cfg, d)["prefix"]).strip() for d in list_registered_dags(cfg)]
+        prefix_pat = "|".join(re.escape(p) for p in prefixes)
+        ts_re = re.compile(rf"^(?:{prefix_pat})_(\d{{4}})(\d{{2}})(\d{{2}})_(\d{{2}})(\d{{2}})(\d{{2}})_")
         rows: List[Dict[str, Any]] = []
-        for bdir in sorted(d for d in batches_dir.glob("ISO_*_lot*") if d.is_dir()):
+        batch_dirs = sorted({d for p in prefixes for d in batches_dir.glob(f"{p}_*_lot*") if d.is_dir()})
+        for bdir in batch_dirs:
             m_lot = _QUEUE_LOT_RE.search(bdir.name)
             if m_lot is None:
                 continue
@@ -63,7 +69,7 @@ class BatchQueueMixin:
             inv_m = str(plan.get("inv_model") or plan.get("model") or (s_rows[0].get("inv_model") if s_rows else "") or DEFAULT_AGY_INV_MODEL)
             run_m = str(plan.get("run_model") or plan.get("model") or (s_rows[0].get("run_model") if s_rows else "") or DEFAULT_AGY_RUN_MODEL)
             queued_at = str(plan.get("created_at") or "")
-            if not queued_at and (m_ts := _QUEUE_ISO_TS_RE.match(bdir.name)):
+            if not queued_at and (m_ts := ts_re.match(bdir.name)):
                 queued_at = f"{m_ts.group(1)}-{m_ts.group(2)}-{m_ts.group(3)} {m_ts.group(4)}:{m_ts.group(5)}:{m_ts.group(6)}"
             pid_val, pid_alive = 0, False
             if pid_p.is_file() and (raw_pid := pid_p.read_text(encoding="utf-8", errors="replace").strip()).isdigit():

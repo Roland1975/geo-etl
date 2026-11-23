@@ -21,6 +21,9 @@ steps:
       - key: "infra_build_transit_baseline.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte le rapport ASCII de synthèse dans la capsule INFRA."
+      - key: "infra_build_transit_baseline.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
       read: "Flux GTFS patchés dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ et CSV gtfs_sources_cfg.csv / gtfs_route_types_cfg.csv."
       write: "transit_stop_baseline.parquet, transit_route_baseline.parquet et transit_baseline_manifest.json dans data/infra/transit_baseline/<gtfs_release>/."

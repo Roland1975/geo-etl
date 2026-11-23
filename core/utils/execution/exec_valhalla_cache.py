@@ -129,6 +129,7 @@ def write_valhalla_cache_manifest(
         if table_stats:
             merged_tables.update(table_stats)
         doc: Dict[str, Any] = {
+            "schema_version": "infra_v2",
             "graph_fingerprint": cache_info["fingerprint"],
             "updated_at_utc": datetime.now(timezone.utc).isoformat(),
             "fingerprint_inputs": cache_info["manifest"],

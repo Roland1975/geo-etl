@@ -52,10 +52,41 @@ def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, A
         if str(manifest[field]) != expected:
             logger.error(f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}.")
             raise ValueError(f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}.")
-    active_link = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / "active"
+    tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
+    active_link = tiles_base / "active"
     if not active_link.is_symlink() or not active_link.is_dir() or Path(os.readlink(active_link)).name != live_hash:
         logger.error(f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_hash}).")
         raise ValueError(f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_hash}).")
+    tiles_manifest_p = tiles_base / live_hash / "valhalla_tiles_manifest.json"
+    if not tiles_manifest_p.is_file():
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Missing valhalla_tiles_manifest.json at {tiles_manifest_p.as_posix()}.")
+        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Missing valhalla_tiles_manifest.json at {tiles_manifest_p.as_posix()}.")
+    try:
+        tm_doc = json.loads(tiles_manifest_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Invalid valhalla_tiles_manifest.json {tiles_manifest_p.as_posix()}: {exc}")
+        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Invalid valhalla_tiles_manifest.json {tiles_manifest_p.as_posix()}: {exc}") from exc
+    if not isinstance(tm_doc, dict) or "graph_hash" not in tm_doc or str(tm_doc["graph_hash"]) != live_hash:
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] valhalla_tiles_manifest graph_hash drift at {tiles_manifest_p.as_posix()} (expected {live_hash}).")
+        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] valhalla_tiles_manifest graph_hash drift at {tiles_manifest_p.as_posix()} (expected {live_hash}).")
+    artifacts = manifest["active_artifacts"]
+    cache_dir = (
+        Path(str(artifacts["valhalla_cache"]))
+        if "valhalla_cache" in artifacts
+        else Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / live_hash
+    )
+    cache_manifest_p = cache_dir / "cache_manifest.json"
+    if not cache_manifest_p.is_file():
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Missing cache_manifest.json at {cache_manifest_p.as_posix()}.")
+        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-11] Missing cache_manifest.json at {cache_manifest_p.as_posix()}.")
+    try:
+        cm_doc = json.loads(cache_manifest_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid cache_manifest.json {cache_manifest_p.as_posix()}: {exc}")
+        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid cache_manifest.json {cache_manifest_p.as_posix()}: {exc}") from exc
+    if not isinstance(cm_doc, dict) or "graph_fingerprint" not in cm_doc or str(cm_doc["graph_fingerprint"]) != live_hash:
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] cache_manifest graph_fingerprint drift at {cache_manifest_p.as_posix()} (expected {live_hash}).")
+        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] cache_manifest graph_fingerprint drift at {cache_manifest_p.as_posix()} (expected {live_hash}).")
     return manifest, live_hash
 
 
@@ -124,6 +155,14 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
                 if int(meta.num_rows) <= 0:
                     logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] Empty transit baseline Parquet {pq_path.as_posix()} (0 rows).")
                     raise ValueError(f"[GLOBAL-ARC-14] [REG-GTFS-01] Empty transit baseline Parquet {pq_path.as_posix()} (0 rows).")
+                codec = (
+                    str(meta.row_group(0).column(0).compression).upper()
+                    if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0
+                    else "UNKNOWN"
+                )
+                if codec != "ZSTD":
+                    logger.error(f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-GTFS-01] Non-ZSTD transit baseline Parquet {pq_path.as_posix()} (compression={codec}).")
+                    raise ValueError(f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-GTFS-01] Non-ZSTD transit baseline Parquet {pq_path.as_posix()} (compression={codec}).")
                 if pq_path.name in tb_files:
                     entry = tb_files[pq_path.name]
                     if int(entry["rows"]) != int(meta.num_rows) or int(entry["size_bytes"]) != int(pq_path.stat().st_size):

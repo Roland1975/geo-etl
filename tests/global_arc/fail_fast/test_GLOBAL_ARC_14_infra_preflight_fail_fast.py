@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import shutil
 from typing import Any, Dict
 from unittest.mock import patch
 import h3.api.basic_int as h3_int
@@ -47,42 +48,29 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         live_hash, _ = compute_valhalla_graph_fingerprint(cfg)
         tiles_hash_dir = infra_root / "valhalla_tiles" / live_hash
         tiles_hash_dir.mkdir(parents=True, exist_ok=True)
+        tm_p = tiles_hash_dir / "valhalla_tiles_manifest.json"
+        tm_ok = json.dumps({"schema_version": "infra_v2", "graph_hash": live_hash})
+        tm_p.write_text(tm_ok, encoding="utf-8")
         active_link = infra_root / "valhalla_tiles" / "active"
         os.symlink(live_hash, active_link)
 
         tb_dir = infra_root / "transit_baseline" / gtfs_rel
         tb_dir.mkdir(parents=True, exist_ok=True)
-        stop_pq = self.given_parquet(
-            "mock_pf_stop", ParquetContractValidator.get_transit_stop_baseline_contract(),
-            [{"id": "'STIB_1'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')"}],
-            filename="pf_stop.parquet",
-        )
-        route_pq = self.given_parquet(
-            "mock_pf_route", ParquetContractValidator.get_transit_route_baseline_contract(),
-            [{"id": "'STIB_R1'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.81, 4.36 50.82)')"}],
-            filename="pf_route.parquet",
-        )
-        tb_stop = tb_dir / "transit_stop_baseline.parquet"
-        tb_route = tb_dir / "transit_route_baseline.parquet"
+        stop_pq = self.given_parquet("mock_pf_stop", ParquetContractValidator.get_transit_stop_baseline_contract(), [{"id": "'STIB_1'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')"}], filename="pf_stop.parquet")
+        route_pq = self.given_parquet("mock_pf_route", ParquetContractValidator.get_transit_route_baseline_contract(), [{"id": "'STIB_R1'", "geometry": "ST_GeomFromText('LINESTRING(4.35 50.81, 4.36 50.82)')"}], filename="pf_route.parquet")
+        tb_stop, tb_route = tb_dir / "transit_stop_baseline.parquet", tb_dir / "transit_route_baseline.parquet"
         tb_stop.write_bytes(stop_pq.read_bytes())
         tb_route.write_bytes(route_pq.read_bytes())
-        (tb_dir / "transit_baseline_manifest.json").write_text(json.dumps({
-            "schema_version": "infra_v2",
-            "files": {
-                "transit_stop_baseline.parquet": {"rows": 1, "size_bytes": tb_stop.stat().st_size},
-                "transit_route_baseline.parquet": {"rows": 1, "size_bytes": tb_route.stat().st_size},
-            },
-        }), encoding="utf-8")
+        (tb_dir / "transit_baseline_manifest.json").write_text(json.dumps({"schema_version": "infra_v2", "files": {"transit_stop_baseline.parquet": {"rows": 1, "size_bytes": tb_stop.stat().st_size}, "transit_route_baseline.parquet": {"rows": 1, "size_bytes": tb_route.stat().st_size}}}), encoding="utf-8")
 
         c9 = int(h3_int.latlng_to_cell(50.812, 4.355, 9))
         c8 = int(h3_int.cell_to_parent(c9, 8))
         iso_dir = infra_root / "valhalla_cache" / live_hash
         iso_dir.mkdir(parents=True, exist_ok=True)
-        iso_src = self.given_parquet(
-            "mock_pf_iso", ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
-            [{"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}],
-            filename="pf_iso.parquet",
-        )
+        cm_p = iso_dir / "cache_manifest.json"
+        cm_ok = json.dumps({"schema_version": "infra_v2", "graph_fingerprint": live_hash, "tables": {}})
+        cm_p.write_text(cm_ok, encoding="utf-8")
+        iso_src = self.given_parquet("mock_pf_iso", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [{"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}], filename="pf_iso.parquet")
         iso_pq = iso_dir / "valhalla_isochrones_res9.parquet"
         iso_pq.write_bytes(iso_src.read_bytes())
 
@@ -139,7 +127,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-25\]"):
                 verify_infra_preflight(cfg, all_active)
 
-            # Rupture #2: graph_hash drift, missing & dangling active symlink
+            # Rupture #2: graph_hash drift, symlink, valhalla_tiles_manifest & cache_manifest
             manifest_p.write_text(json.dumps(dict(manifest_doc, graph_hash="deadbeef00000000")), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, all_active)
@@ -148,12 +136,25 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, all_active)
             os.symlink(live_hash, active_link)
-            tiles_hash_dir.rmdir()
+            shutil.rmtree(tiles_hash_dir)
             with pytest.raises(ValueError, match=r"\[REG-VAL-10\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, all_active)
             tiles_hash_dir.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-10\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            tm_p.write_text(json.dumps({"schema_version": "infra_v2", "graph_hash": "badhash"}), encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-10\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            tm_p.write_text(tm_ok, encoding="utf-8")
+            cm_p.unlink()
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            cm_p.write_text(json.dumps({"schema_version": "infra_v2", "graph_fingerprint": "badfp"}), encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
+                verify_infra_preflight(cfg, all_active)
+            cm_p.write_text(cm_ok, encoding="utf-8")
 
-            # Rupture #3: missing manifest / missing / corrupted transit baseline in preflight & Stage 00 + opt-out
+            # Rupture #3: missing/corrupted/SNAPPY transit baseline & zero unversioned fallback in Stage 00
             tb_man_p = tb_dir / "transit_baseline_manifest.json"
             tb_man_bak = tb_man_p.read_text(encoding="utf-8")
             tb_man_p.unlink()
@@ -163,16 +164,22 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             tb_stop.unlink()
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
                 verify_infra_preflight(cfg, all_active)
+            root_unver = infra_root / "transit_baseline" / "transit_stop_baseline.parquet"
+            root_unver.write_bytes(stop_pq.read_bytes())
             run_s00 = self.tmp_path / "data" / "runs" / "ISO_S00_FAIL"
             run_s00.mkdir(parents=True, exist_ok=True)
             cfg_s00 = dict(cfg, **{"global.transit_stop": True, "global.transit_route": False, "global.places_place": False, "global.buildings_building": False, "global.addresses_address": False, "global.transportation_segment": False, "global.base_land_use": False, "global.base_water": False, "ingest_overture_transit.divisions_division": False, "ingest_overture_transit.divisions_division_area": False})
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
                 IngestOvertureTransitExecutor(cfg_s00, run_s00, "ingest_overture_transit", {}).execute()
+            root_unver.unlink()
+            snappy_pq = self.given_parquet("mock_pf_snappy", ParquetContractValidator.get_transit_stop_baseline_contract(), [{"id": "'STIB_1'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')"}], filename="pf_snappy.parquet", compression="SNAPPY")
+            tb_stop.write_bytes(snappy_pq.read_bytes())
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-43\].*\[REG-GTFS-01\]"):
+                verify_infra_preflight(cfg, all_active)
             tb_stop.write_bytes(b"corrupted_parquet_bytes")
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
                 verify_infra_preflight(cfg, all_active)
-            cfg_no_tr = dict(cfg, **{"global.transit_stop": False, "global.transit_route": False})
-            assert verify_infra_preflight(cfg_no_tr, all_active)["transit_checked"] == []
+            assert verify_infra_preflight(dict(cfg, **{"global.transit_stop": False, "global.transit_route": False}), all_active)["transit_checked"] == []
             tb_stop.write_bytes(stop_pq.read_bytes())
 
             # Rupture #4: missing isochrones, out-of-coverage TOI, low modal coverage + INI opt-out

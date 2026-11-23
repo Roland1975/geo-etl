@@ -172,7 +172,7 @@ class MigrateInfraLayoutTool(BaseCLITool):
         vc_dir.mkdir(parents=True, exist_ok=True)
         cm_p = vc_dir / "cache_manifest.json"
         cm_doc: Dict[str, Any] = json.loads(cm_p.read_text(encoding="utf-8")) if cm_p.is_file() else {"tables": {}}
-        cm_doc.update({"graph_fingerprint": new_hash, "legacy_fingerprint": legacy_fp, "fingerprint_inputs": fp_manifest, "updated_at_utc": now_utc})
+        cm_doc.update({"schema_version": "infra_v2", "graph_fingerprint": new_hash, "legacy_fingerprint": legacy_fp, "fingerprint_inputs": fp_manifest, "updated_at_utc": now_utc})
         self._atomic_write_json(cm_p, cm_doc)
         if raw_gtfs.is_dir() and not (patched_dir / "gtfs_patched_manifest.json").is_file():
             shutil.copytree(raw_gtfs, patched_dir, dirs_exist_ok=True)

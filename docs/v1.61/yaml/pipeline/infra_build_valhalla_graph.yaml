@@ -30,6 +30,9 @@ steps:
       - key: "infra_build_valhalla_graph.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte le rapport ASCII de synthèse dans la capsule INFRA."
+      - key: "infra_build_valhalla_graph.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
       read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/."
       write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json dans data/infra/valhalla_tiles/<graph_hash>/."

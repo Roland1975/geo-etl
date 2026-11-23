@@ -129,7 +129,7 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         assert os.readlink(sb / "data/infra/valhalla_tiles/active") == new_hash
         assert (sb / "data/infra/valhalla_cache" / new_hash / "edges_res11_cache.parquet").is_file()
         cm = json.loads((sb / "data/infra/valhalla_cache" / new_hash / "cache_manifest.json").read_text(encoding="utf-8"))
-        assert cm["legacy_fingerprint"] == legacy_fp and cm["graph_fingerprint"] == new_hash
+        assert cm["schema_version"] == "infra_v2" and cm["legacy_fingerprint"] == legacy_fp and cm["graph_fingerprint"] == new_hash
         assert cm["tables"]["edges_res11_cache"]["rows"] == 1
         assert (sb / "data/infra/gtfs_patched/20261002_2026-10-13/stib/stops.txt").is_file()
         assert (sb / "data/in/gtfs/20261002/stib/stops.txt").is_file()

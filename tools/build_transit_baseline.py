@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Tuple
+import pyarrow.parquet as pq
 
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG
@@ -102,7 +103,8 @@ class TransitBaselineTool(
         manifest_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
         tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
         gtfs_rel = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
-        tb_manifest_p = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_rel / "transit_baseline_manifest.json"
+        tb_dir = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_rel
+        tb_manifest_p = tb_dir / "transit_baseline_manifest.json"
         tiles_manifest_p = tiles_base / live_hash / "valhalla_tiles_manifest.json"
         cache_manifest_p = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / live_hash / "cache_manifest.json"
         active_link = tiles_base / "active"
@@ -110,21 +112,23 @@ class TransitBaselineTool(
         errors: List[str] = []
         if not manifest_p.is_file():
             errors.append(f"Missing infra_manifest.json: {manifest_p}")
-        else:
-            m_doc = json.loads(manifest_p.read_text(encoding="utf-8"))
-            if m_doc.get("graph_hash") != live_hash:
-                errors.append(f"infra_manifest graph_hash={m_doc.get('graph_hash')} != live={live_hash}")
+        elif json.loads(manifest_p.read_text(encoding="utf-8")).get("graph_hash") != live_hash:
+            errors.append(f"infra_manifest graph_hash != live={live_hash}")
         if not active_link.is_symlink() or os.readlink(active_link) != live_hash:
             cur_t = os.readlink(active_link) if active_link.is_symlink() else "MISSING"
             errors.append(f"active symlink mismatch: {cur_t} != {live_hash}")
         if not tiles_manifest_p.is_file():
             errors.append(f"Missing valhalla_tiles_manifest.json: {tiles_manifest_p}")
-        else:
-            tm_doc = json.loads(tiles_manifest_p.read_text(encoding="utf-8"))
-            if tm_doc.get("graph_hash") != live_hash:
-                errors.append(f"valhalla_tiles_manifest graph_hash={tm_doc.get('graph_hash')} != live={live_hash}")
+        elif json.loads(tiles_manifest_p.read_text(encoding="utf-8")).get("graph_hash") != live_hash:
+            errors.append(f"valhalla_tiles_manifest graph_hash != live={live_hash}")
         if not tb_manifest_p.is_file():
             errors.append(f"Missing transit_baseline_manifest.json: {tb_manifest_p}")
+        if tb_dir.is_dir():
+            for pf in sorted(tb_dir.glob("*.parquet")):
+                meta = pq.read_metadata(pf.as_posix())
+                codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"
+                if codec != "ZSTD":
+                    errors.append(f"Non-ZSTD compression on {pf.name}: {codec}")
         if not cache_manifest_p.is_file():
             errors.append(f"Missing cache_manifest.json: {cache_manifest_p}")
         elif json.loads(cache_manifest_p.read_text(encoding="utf-8")).get("graph_fingerprint") != live_hash:
@@ -135,9 +139,7 @@ class TransitBaselineTool(
             raise RuntimeError(tagged_msg)
 
         hc = cls.check_valhalla_multimodal_health(config, check_http=True)
-        logger.info(
-            f"[REG-VAL-06] [GLOBAL-ARC-52] Infra check OK (graph_hash={live_hash}, active->{live_hash})."
-        )
+        logger.info(f"[REG-VAL-06] [GLOBAL-ARC-52] Infra check OK (graph_hash={live_hash}, active->{live_hash}).")
         return {"graph_hash": live_hash, "health": hc}
 
     def execute(

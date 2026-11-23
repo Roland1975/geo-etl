@@ -1,6 +1,7 @@
 # tools/mixins/toggle_aliases/mixin_stage_resolver.py
 
 from pathlib import Path
+import re
 import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -25,29 +26,34 @@ class StageFallbackResolverMixin:
         return fallback
 
     @staticmethod
-    def _resolve_infra_persistent_fallback(dep_id: str, base_config: Any) -> Optional[Path]:
-        try:
-            owner_dag = resolve_stage_dag(base_config, dep_id)
-        except (KeyError, ValueError):
-            return None
-        if owner_dag != "infra":
-            return None
-        gtfs_rel = str(base_config["global.gtfs_release"]).strip().strip('"').strip("'")
-        ref_date = str(base_config["global.transit_reference_date"]).strip().strip('"').strip("'")
-        if dep_id == "infra_prep_gtfs":
-            cand = Path(str(base_config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'")) / f"{gtfs_rel}_{ref_date}"
-        elif dep_id == "infra_build_transit_baseline":
-            cand = Path(str(base_config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_rel
-        elif dep_id == "infra_build_valhalla_graph":
-            graph_hash = compute_valhalla_graph_fingerprint(base_config)[0]
-            cand = Path(str(base_config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / graph_hash
-        elif dep_id == "infra_swap_and_healthcheck":
-            cand = Path(str(base_config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / "active"
-        elif dep_id == "infra_build_isochrones_res9":
-            graph_hash = compute_valhalla_graph_fingerprint(base_config)[0]
-            cand = Path(str(base_config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / graph_hash
+    def _resolve_persistent_fallback(dep_id: str, base_config: Any) -> Optional[Path]:
+        template: Optional[str] = None
+        stage_key = f"{dep_id}.persistent_fallback_dir"
+        if stage_key in base_config and str(base_config[stage_key]).strip():
+            template = str(base_config[stage_key]).strip().strip('"').strip("'")
         else:
+            try:
+                owner_dag = resolve_stage_dag(base_config, dep_id)
+                dag_map_key = f"dags.{owner_dag}.persistent_fallback_dirs"
+                if dag_map_key in base_config and isinstance(base_config[dag_map_key], dict) and dep_id in base_config[dag_map_key]:
+                    template = str(base_config[dag_map_key][dep_id]).strip().strip('"').strip("'")
+            except (KeyError, ValueError):
+                return None
+        if not template:
             return None
+        resolved = template
+        graph_hash_cache: Optional[str] = None
+        for token in re.findall(r"\{([^{}]+)\}", template):
+            if token == "graph_hash":
+                if graph_hash_cache is None:
+                    graph_hash_cache = compute_valhalla_graph_fingerprint(base_config)[0]
+                val = graph_hash_cache
+            elif token in base_config:
+                val = str(base_config[token]).strip().strip('"').strip("'")
+            else:
+                return None
+            resolved = resolved.replace(f"{{{token}}}", val)
+        cand = Path(resolved)
         return cand if cand.is_dir() else None
 
     @classmethod
@@ -60,12 +66,12 @@ class StageFallbackResolverMixin:
         chosen_cache: Dict[Tuple[str, ...], Path],
         input_fn: Optional[Callable[[str], str]] = None,
     ) -> Path:
-        infra_persistent = cls._resolve_infra_persistent_fallback(dep_id, base_config)
-        if infra_persistent is not None:
+        persistent_dir = cls._resolve_persistent_fallback(dep_id, base_config)
+        if persistent_dir is not None:
             print(
-                f"ℹ️ INFRA persistent fallback resolved for '{dep_id}': '{infra_persistent.as_posix()}'."
+                f"ℹ️ Persistent fallback resolved for '{dep_id}': '{persistent_dir.as_posix()}'."
             )
-            return infra_persistent
+            return persistent_dir
 
         stage_dir_name = get_stage_dir_name(base_config, dep_id)
         compat_runs: List[Path] = []

@@ -17,6 +17,7 @@ from core.utils.utils_time_capsule import freeze_run_artifacts
 import main
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.dag_dispatcher.mixin_dag_dispatcher import DagDispatcherSuiteMixin
+from tools.batch_scheduler import BatchSchedulerTool
 from tools.export_validate import resolve_validation_run_dir
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.audit_workspace.mixin_exception_sig_auditor import ExceptionAndSignatureAuditorMixin
@@ -29,30 +30,35 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
     def test_GLOBAL_ARC_52_multi_dag_registry_namespacing_and_ssot_governance(self) -> None:
         # 1) Registry helpers & Fail-Fast guards on synthetic 2-DAG config
         cfg2 = dict(self.prepare_in_memory_dag_config())
-        cfg2["dags.registry"] = ["iso", "infra"]
-        cfg2["dags.default_dag"] = "iso"
-        cfg2["dags.infra.prefix"] = "INFRA"
-        cfg2["dags.infra.order_key"] = "infra_dag.execution_order"
-        cfg2["dags.infra.run_id_fields"] = ["infra.osm_tag", "infra.gtfs_tag", "global.active_toi"]
-        cfg2["infra_dag.execution_order"] = [
-            {"idx": 1, "id": "infra_prep_osm"},
-            {"idx": 2, "id": "infra_build_tiles"},
-        ]
-        cfg2["infra.osm_tag"] = "osm2026"
-        cfg2["infra.gtfs_tag"] = "gtfs2026"
-        cfg2["infra_prep_osm.enabled"] = True
-        cfg2["infra_prep_osm.depends_on"] = []
-        cfg2["infra_build_tiles.enabled"] = True
-        cfg2["infra_build_tiles.depends_on"] = ["infra_prep_osm"]
-        cfg2["infra_build_tiles.load_infra_prep_osm_current_run"] = True
+        cfg2.update({
+            "dags.registry": ["iso", "infra"], "dags.default_dag": "iso",
+            "dags.infra.prefix": "INFRA", "dags.infra.order_key": "infra_dag.execution_order",
+            "dags.infra.run_id_fields": ["infra.osm_tag", "infra.gtfs_tag", "global.active_toi"],
+            "infra_dag.execution_order": [{"idx": 1, "id": "infra_prep_osm"}, {"idx": 2, "id": "infra_build_tiles"}],
+            "infra.osm_tag": "osm2026", "infra.gtfs_tag": "gtfs2026",
+            "infra_prep_osm.enabled": True, "infra_prep_osm.depends_on": [],
+            "infra_build_tiles.enabled": True, "infra_build_tiles.depends_on": ["infra_prep_osm"],
+            "infra_build_tiles.load_infra_prep_osm_current_run": True,
+        })
 
         assert list_registered_dags(cfg2) == ["iso", "infra"]
         infra_spec = get_dag_spec(cfg2, "infra")
         assert infra_spec["prefix"] == "INFRA" and infra_spec["order_key"] == "infra_dag.execution_order"
         assert infra_spec["requires_infra_preflight"] is False
         assert get_dag_spec(cfg2)["name"] == "iso" and get_dag_spec(cfg2)["requires_infra_preflight"] is True
-        cfg3 = dict(cfg2, **{"dags.registry": ["iso", "infra", "overture"], "dags.overture.prefix": "OVERTURE", "dags.overture.order_key": "infra_dag.execution_order", "dags.overture.run_id_fields": [], "dags.overture.requires_infra_preflight": False})
+        cfg3 = dict(cfg2, **{"dags.registry": ["iso", "infra", "overture"], "dags.overture.prefix": "OVERTURE", "dags.overture.order_key": "overture_dag.execution_order", "dags.overture.run_id_fields": [], "dags.overture.requires_infra_preflight": False, "overture_dag.execution_order": [{"idx": 1, "id": "ov_fetch_raw"}], "overture.release_tag": "2026-10-21.0", "ov_fetch_raw.persistent_fallback_dir": (self.tmp_path / "ov_cache/{overture.release_tag}").as_posix()})
         assert get_dag_spec(cfg3, "overture")["requires_infra_preflight"] is False
+        ov_fb_dir = self.tmp_path / "ov_cache" / "2026-10-21.0"
+        ov_fb_dir.mkdir(parents=True, exist_ok=True)
+        assert _resolve_stage_fallback("ov_fetch_raw", cfg3, self.tmp_path / "empty_runs", "OVERTURE_*", {}) == ov_fb_dir
+        bs_root = self.tmp_path / "bs_ndag"
+        (bs_root / "data/batches/OVERTURE_20261125_120000_lot99").mkdir(parents=True, exist_ok=True)
+        (bs_root / "data/runs/OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels").mkdir(parents=True, exist_ok=True)
+        bs_tool = BatchSchedulerTool(root_dir=bs_root, config=cfg3)
+        assert [r["batch_id"] for r in bs_tool.bootstrap_queue_from_batches()] == ["OVERTURE_20261125_120000_lot99"]
+        ov_targets = bs_tool.resolve_target_runs("OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels")
+        assert len(ov_targets) == 1 and ov_targets[0]["release"] == "2026-10-21.0" and ov_targets[0]["toi"] == "brussels"
+        assert bs_tool.resolve_target_runs()[0]["run_id"] == "OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels"
         all_ids = get_all_dag_stage_ids(cfg2)
         assert "ingest_overture_transit" in all_ids and "infra_prep_osm" in all_ids and "infra_build_tiles" in all_ids
         assert resolve_stage_dag(cfg2, "infra_build_tiles") == "infra"

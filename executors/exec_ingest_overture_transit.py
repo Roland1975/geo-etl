@@ -37,9 +37,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
 
         base_dir = self.run_dir.parents[2]
         overture_in_dir = base_dir / overture_base / release_version / source_dataset
-        transit_baseline_root = base_dir / transit_baseline_rel
-        versioned_baseline_dir = transit_baseline_root / gtfs_release
-        transit_baseline_dir = versioned_baseline_dir if versioned_baseline_dir.is_dir() else transit_baseline_root
+        transit_baseline_dir = base_dir / transit_baseline_rel / gtfs_release
 
         schemas_to_run = self.get_active_schemas()
         if not schemas_to_run:
