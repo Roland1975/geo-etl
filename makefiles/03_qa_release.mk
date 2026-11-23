@@ -2,7 +2,7 @@
 
 tree ?= 0
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe test doc export tree export_validate export_validation release clean update_paths
+.PHONY: help check-q check-fast audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe impact schema-probe test doc export tree export_validate export_validation release clean update_paths
 
 help:
 	@echo "================================================================================"
@@ -21,6 +21,8 @@ help:
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
 	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [dag=...] [stage=...] [compare=...] [full=1] [logs=1])"
 	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...|all] [sql=...] [run=...] [sample_blocks=...] [analyze=1])"
+	@echo "  make impact target=<...>      : Trace static AST/SQL/Config/SSOT/Test impact for a file, symbol, or [TAG] ([max_bytes=4096])"
+	@echo "  make schema-probe stage=<id>  : Probe O(1) Parquet metadata/schema, audit_*.parquet & report alerts ([run=...] [dag=...] [max_bytes=4096])"
 	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
 	@echo "  make view [h3=...] [geojson=]: Launch QA GeoJSON Visual Debugger CLI (tools/qa_viewer.py)"
 	@echo "  make doc r=data/runs/<ISO|INFRA>_... : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX])"
@@ -91,6 +93,17 @@ sql-probe:
 		$(if $(run),--run "$(run)",) \
 		$(if $(sample_blocks),--sample-blocks "$(sample_blocks)",) \
 		$(if $(filter 1 true TRUE yes,$(analyze)),--analyze,)
+
+impact:
+	@if [ -z "$(target)" ]; then echo "❌ Usage : make impact target=<path|symbol|TAG> [max_bytes=4096]"; exit 1; fi
+	@$(EXEC_PY) tools/impact_graph.py --target "$(target)" $(if $(max_bytes),--max-bytes "$(max_bytes)",)
+
+schema-probe:
+	@if [ -z "$(stage)" ]; then echo "❌ Usage : make schema-probe stage=<stage_id> [run=...] [dag=...] [max_bytes=4096]"; exit 1; fi
+	@$(EXEC_PY) tools/schema_probe.py --stage "$(stage)" \
+		$(if $(run),--run "$(run)",) \
+		$(if $(dag),--dag "$(dag)",) \
+		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
 test:
 	@echo "=================================================="
