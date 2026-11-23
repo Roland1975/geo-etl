@@ -87,7 +87,6 @@ class BatchControlMixin:
                         pass
             stopped_pid = pid
         (batches_dir / "batch_active.pid").unlink(missing_ok=True)
-        (self.root_dir / "tmp/agy_logs/agy_active.pid").unlink(missing_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)

@@ -1,6 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_prompt_initio_isolation.py
 
-import hashlib, subprocess, sys, time
+import hashlib, sys, time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -8,6 +8,7 @@ import pytest
 from tests.base_test import BaseGeoETLTest
 from tools.agy_run import (
     _is_mission_deliverable_ready,
+    build_arg_parser,
     build_consolidated_prompt,
     detect_latest_version,
     has_custom_mission_brief,
@@ -28,7 +29,7 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
             "INV V={VERSION}|OM={OM_SLUG}|PF={PROMPT_FILE}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8"
         )
         (sim_root / "docs/prompts/run.txt").write_text(
-            "RUN V={VERSION}|OM={OM_SLUG}|PF={PROMPT_FILE}|LOG={LOG_FILE}", encoding="utf-8"
+            "RUN V={VERSION}|OM={OM_SLUG}|PF={PROMPT_FILE}|RF={REPORT_FILE}|LOG={LOG_FILE}", encoding="utf-8"
         )
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
         draft_p = sim_root / "docs/missions/95_isolate_prompt.md"
@@ -59,30 +60,39 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         assert step_prompt.is_file() and has_custom_mission_brief(step_prompt) is False
         assert hashlib.sha256(tpl_p.read_bytes()).hexdigest() == orig_sha
 
-        # 3. Fail-Fast guardrails against writing/binding docs/v*/prompt_initio.txt
+        # 3. Fail-Fast guardrails against writing/binding docs/v*/prompt_initio.txt, tmp/ paths, or missing mandatory args
+        step_dir = batch_dir / "01__95_isolate_prompt"
+        c_inv_log, c_inv_raw = step_dir / "inv_thinking.log", step_dir / "inv_raw.log"
+        c_run_log, c_run_raw, c_report = step_dir / "run_thinking.log", step_dir / "run_raw.log", step_dir / "final_report.md"
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
             prepare_isolated_prompt_initio(tpl_p, tpl_p)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
             prepare_isolated_prompt_initio(tpl_p, sim_root / "docs/v1.99/prompt_initio.txt")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+            prepare_isolated_prompt_initio(tpl_p, sim_root / "tmp/agy_logs/prompt_initio_x.txt")
         for m_mode in ("inv", "run"):
+            for bad_pf in (None, "docs/v1.60/prompt_initio.txt", "tmp/agy_logs/prompt_initio_x.txt"):
+                with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+                    build_consolidated_prompt(m_mode, "1.60", "om_test", "data/batches/x/l.log", draft_file=draft_p if m_mode == "inv" else None, prompts_dir=sim_root / "docs/prompts", prompt_file_rel=bad_pf)
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
-                build_consolidated_prompt(
-                    m_mode, "1.60", "om_test", "tmp/agy_logs/l.log",
-                    draft_file=draft_p if m_mode == "inv" else None,
-                    prompts_dir=sim_root / "docs/prompts",
-                    prompt_file_rel="docs/v1.60/prompt_initio.txt",
-                )
-            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
-                run_pty_session(
-                    m_mode, "om_test",
-                    draft_file=draft_p if m_mode == "inv" else None,
-                    root_dir=sim_root,
-                    agy_cmd=[sys.executable, "-c", "pass"],
-                    prompt_file=Path("docs/v1.60/prompt_initio.txt"),
-                )
+                build_consolidated_prompt(m_mode, "1.60", "om_test", "data/batches/x/l.log", draft_file=draft_p if m_mode == "inv" else None, prompts_dir=sim_root / "docs/prompts", prompt_file_rel="data/batches/x/prompt_initio.txt", report_file_rel="tmp/audit_report_om_test.md")
+            for bad_kw in (
+                {"prompt_file": None, "log_file": c_inv_log, "raw_log_file": c_inv_raw},
+                {"prompt_file": step_prompt, "log_file": None, "raw_log_file": c_inv_raw},
+                {"prompt_file": step_prompt, "log_file": c_inv_log, "raw_log_file": None},
+                {"prompt_file": Path("docs/v1.60/prompt_initio.txt"), "log_file": c_inv_log, "raw_log_file": c_inv_raw},
+                {"prompt_file": Path("tmp/agy_logs/prompt_initio_x.txt"), "log_file": c_inv_log, "raw_log_file": c_inv_raw},
+                {"prompt_file": step_prompt, "log_file": Path("tmp/agy_logs/l.log"), "raw_log_file": c_inv_raw},
+                {"prompt_file": step_prompt, "log_file": c_inv_log, "raw_log_file": c_inv_raw, "report_file": Path("tmp/audit_report_om.md")},
+            ):
+                with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+                    run_pty_session(m_mode, "om_test", draft_file=draft_p if m_mode == "inv" else None, root_dir=sim_root, agy_cmd=[sys.executable, "-c", "pass"], **bad_kw)  # type: ignore[arg-type]
+        for bad_argv in (["run", "--om", "x", "--log-file", "a", "--raw-log-file", "b"], ["run", "--om", "x", "--prompt-file", "p", "--raw-log-file", "b"], ["run", "--om", "x", "--prompt-file", "p", "--log-file", "a"]):
+            with pytest.raises(SystemExit):
+                build_arg_parser().parse_args(bad_argv)
         assert hashlib.sha256(tpl_p.read_bytes()).hexdigest() == orig_sha
 
-        # 4. PTY inv/run with explicit capsule prompt_file and standalone fallback tmp/agy_logs/prompt_initio_<slug>.txt
+        # 4. PTY inv/run with explicit capsule paths; sim_root/tmp contains exclusively repo_tree.txt
         mock_cli = (
             "import sys\nsys.stdout.write('>\\n? for shortcuts')\nsys.stdout.flush()\n"
             "buf = ''\nwhile True:\n    ch = sys.stdin.read(1)\n    if not ch: break\n"
@@ -91,18 +101,14 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
             "        if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n"
             "        elif '/exit' in ln: break\n        elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
         )
-        inv_log = run_pty_session("inv", "om_cap", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, prompt_file=step_prompt)
-        run_log = run_pty_session("run", "om_cap", root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, prompt_file=step_prompt)
-        exp_rel = step_prompt.relative_to(sim_root).as_posix()
-        assert f"PF={exp_rel}" in inv_log.read_text(encoding="utf-8") and f"PF={exp_rel}" in run_log.read_text(encoding="utf-8")
-        inv_fb = run_pty_session("inv", "om_standalone", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0)
-        run_fb = run_pty_session("run", "om_standalone", root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0)
-        assert (sim_root / "tmp/agy_logs/prompt_initio_om_standalone.txt").is_file()
-        assert "PF=tmp/agy_logs/prompt_initio_om_standalone.txt" in inv_fb.read_text(encoding="utf-8")
-        assert "PF=tmp/agy_logs/prompt_initio_om_standalone.txt" in run_fb.read_text(encoding="utf-8")
+        inv_log = run_pty_session("inv", "om_cap", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, prompt_file=step_prompt, log_file=c_inv_log, raw_log_file=c_inv_raw)
+        run_log = run_pty_session("run", "om_cap", root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, prompt_file=step_prompt, report_file=c_report, log_file=c_run_log, raw_log_file=c_run_raw)
+        exp_pf, exp_rf = step_prompt.relative_to(sim_root).as_posix(), c_report.relative_to(sim_root).as_posix()
+        assert f"PF={exp_pf}" in inv_log.read_text(encoding="utf-8") and f"PF={exp_pf}|RF={exp_rf}" in run_log.read_text(encoding="utf-8")
+        assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"]
         assert hashlib.sha256(tpl_p.read_bytes()).hexdigest() == orig_sha
 
-        # 5. Isolated deliverable readiness independent of repo template
+        # 5. Isolated deliverable readiness independent of repo template & run_batch.sh cleanliness
         t0 = time.time() - 5.0
         assert _is_mission_deliverable_ready("inv", "om_cap", sim_root, "1.60", inv_log, t0, prompt_initio_path=step_prompt) is False
         step_prompt.write_text(
@@ -111,16 +117,11 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         )
         assert has_custom_mission_brief(step_prompt) is True
         assert _is_mission_deliverable_ready("inv", "om_cap", sim_root, "1.60", inv_log, t0, prompt_initio_path=step_prompt) is True
+        sh_txt = (batch_dir / "run_batch.sh").read_text(encoding="utf-8")
+        assert "make agy-inv" not in sh_txt and "make agy-run" not in sh_txt and "python3 tools/agy_run.py inv" in sh_txt and "python3 tools/agy_run.py run" in sh_txt
 
-        # 6. Makefile dry-run propagation of prompt_file -> --prompt-file (bg=0 & bg=1)
+        # 6. Real repository template invariant: exists, has custom zone markers, and has zero residual brief
         repo_root = Path(__file__).resolve().parents[3]
-        for bg_flag in ("0", "1"):
-            inv_mk = subprocess.run(["make", "-n", "agy-inv", "om=om95", "draft=tmp/d.md", "prompt_file=data/batches/x/prompt_initio.txt", f"bg={bg_flag}"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-            run_mk = subprocess.run(["make", "-n", "agy-run", "om=om95", "prompt_file=data/batches/x/prompt_initio.txt", f"bg={bg_flag}"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-            assert '--prompt-file "data/batches/x/prompt_initio.txt"' in inv_mk
-            assert '--prompt-file "data/batches/x/prompt_initio.txt"' in run_mk
-
-        # 7. Real repository template invariant: exists, has custom zone markers, and has zero residual brief
         real_ver = detect_latest_version(repo_root / "docs")
         real_tpl = repo_root / f"docs/v{real_ver}/prompt_initio.txt"
         assert real_tpl.is_file()

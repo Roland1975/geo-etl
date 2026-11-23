@@ -46,7 +46,7 @@ ai_directives:
       rule: "Respecte strictement les plafonds INI mis à jour : PROD <= 350L, SQL <= 120L, TOOL <= 250L, TEST <= 250L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L, max_lines_python <= 400L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
 
     - id: "SYSTEMATIC_MD_REPORT_ON_AGY_RUN"
-      rule: "Toute exécution 'make agy-run om=<slug>' (qu'elle soit en lecture seule ou en remédiation) doit persister un rapport structuré unique 'tmp/audit_report_<slug>.md' résumant les constats, les fichiers modifiés, le statut 4/4 OK de 'make check-q' et les métriques de validation."
+      rule: "Toute exécution de phase 'run' via 'make batch-plan' (tools/agy_run.py, qu'elle soit en lecture seule ou en remédiation) doit persister un rapport structuré unique dans la capsule 'data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md' (${STEP_DIR}/final_report.md) résumant les constats, les fichiers modifiés, le statut 4/4 OK de 'make check-q' et les métriques de validation."
 
     - id: "META_TELEMETRY_FIRST"
       rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' (qui interroge logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet via DuckDB) en tout premier lors de tout audit de run ; la lecture de <run_dir>/execution_*.log (format exécutif compact < 90 lignes) et des rapports **/reports/*.txt est explicitement autorisée après 'make capsule-inspect'."
@@ -115,25 +115,25 @@ run_audit_protocol:
     - "data/runs/ISO_*/execution_*.log (< 90 lignes exécutives compactes, lisible après make capsule-inspect)"
     - "data/runs/ISO_*/**/reports/*.txt et */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
     - "data/runs/ISO_*/<idx>_<stage>/*.parquet via parquet_metadata() uniquement ; SELECT * autorisé sur data/runs/ISO_*/logs/telemetry_*.parquet et data/runs/ISO_*/**/reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
-  mandatory_deliverable: "tmp/audit_report_<om_slug>.md"
+  mandatory_deliverable: "data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md"
   rule: >
-    Lors d'un audit de run ou d'une session agy-run, il est formellement interdit de lire
-    intégralement les bundles monolithiques tmp/validation_ISO_*.txt, tmp/export_geo-etl_full_*.txt
-    et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect' en premier,
-    consulte ensuite si nécessaire execution_*.log (< 90 lignes) et les rapports ASCII individuels
+    Lors d'un audit de run ou d'une session de phase run via make batch-plan (tools/agy_run.py),
+    il est formellement interdit de lire intégralement les bundles monolithiques tmp/validation_ISO_*.txt,
+    tmp/export_geo-etl_full_*.txt et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect'
+    en premier, consulte ensuite si nécessaire execution_*.log (< 90 lignes) et les rapports ASCII individuels
     data/runs/ISO_*/**/reports/*.txt, interroge les GeoParquet de données via parquet_metadata()
     (SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet), puis consigne
-    systématiquement le rapport structuré dans tmp/audit_report_<om_slug>.md.
+    systématiquement le rapport structuré dans data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md (${STEP_DIR}/final_report.md).
 
 ast_symbol_tree_guide:
   path: "tmp/repo_tree.txt"
   command: "make tree"
   line_format: "<filepath> [NL/MAXL | def=N/MAX] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)"
   synchronization_bounds:
-    - "Borne 1 (Début agy-inv) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
-    - "Borne 2 (Fin agy-inv) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
-    - "Borne 3 (Début agy-run) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
-    - "Borne 4 (Fin agy-run) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
+    - "Borne 1 (Début phase inv via make batch-plan) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
+    - "Borne 2 (Fin phase inv via make batch-plan) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
+    - "Borne 3 (Début phase run via make batch-plan) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
+    - "Borne 4 (Fin phase run via make batch-plan) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
   usage_protocol: >
     Consulte systématiquement tmp/repo_tree.txt en début de session (en un seul tour d'outil
     via 4 appels read_file parallèles par tranches de 225 lignes : StartLine=1..225, 226..450,

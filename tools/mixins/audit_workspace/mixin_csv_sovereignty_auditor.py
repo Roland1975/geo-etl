@@ -19,7 +19,7 @@ _CSV_EXTRA_FILES: Dict[str, List[str]] = {
 }
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row"}
-_FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet")
+_FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "tmp/agy_logs/", "tmp/audit_report_")
 _EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh))\b")
 
 

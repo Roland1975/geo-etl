@@ -59,7 +59,7 @@ class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin,
         if res.stdout.strip(): raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Git working tree is not clean:\n{res.stdout.strip()}")
 
     def _check_no_active_pid(self) -> None:
-        for rel_pid in ("data/batches/batch_active.pid", "tmp/agy_logs/agy_active.pid"):
+        for rel_pid in ("data/batches/batch_active.pid",):
             pf = self.root_dir / rel_pid
             if pf.is_file() and (raw := pf.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
                 pid, alive = int(raw), False
@@ -98,7 +98,7 @@ class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin,
                     for src_f, dst_n in ((self.root_dir / "docs/prompts/inv.txt", "inv.txt"), (self.root_dir / "docs/prompts/run.txt", "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")): shutil.copy2(src_f, step_dir / dst_n)
                     AgyPromptContractMixin.prepare_isolated_prompt_initio(self.root_dir / f"docs/v{version}/prompt_initio.txt", step_dir / "prompt_initio.txt")
                     for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
-                    plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"data/batches/{batch_id}/{step_name}/prompt_initio.txt", "draft_sha256": draft_sha})
+                    plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"data/batches/{batch_id}/{step_name}/prompt_initio.txt", "report_file": f"data/batches/{batch_id}/{step_name}/final_report.md", "draft_sha256": draft_sha})
                     state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0})
                 plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_iso, "target_runs": target_runs, "missions": plan_missions}
                 (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")

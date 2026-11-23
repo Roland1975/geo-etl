@@ -89,9 +89,8 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
   - `batches/`: Unified headless batch execution queues (`batch_queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
   - `infra/` (`infra_v2`): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/`, `valhalla_tiles/<graph_hash>/`, `valhalla_cache/<graph_hash>/`, `manifests/infra_manifest.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
 - **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
-  - `tmp/repo_tree.txt`: AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
-  - `tmp/audit_report_<slug>.md`: Structured Markdown audit and mission closure reports persisted after every `make agy-run om=<slug>` session.
-  - `tmp/validation_<run_id>.txt`: Streamed validation bundle generated on demand via `make export_validate` (`[TOOL-DEVEX-01]`).
+  - `tmp/repo_tree.txt`: Sole active producer under `./tmp/` during autonomous execution — AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
+  - Mission closure reports reside exclusively inside each batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`). On-demand manual exports (`make export_validate` -> `tmp/validation_<run_id>.txt`, `make batch-export-reports` -> `tmp/batch_reports_last_<N>.txt`, `make export`) and QA failure diagnostics (`tools/check_qa.py` -> `tmp/last_error_report.txt`) remain unchanged.
 
 ---
 
@@ -109,9 +108,9 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-neon-high` for `inv`, `gemini-4-neon-medium` for `run`) are persisted on `tuxedo2` in `~/.gemini/`.
 
 2. **Mission Drafts & Unified Batch Queue (`docs/missions/` & `tools/batch_scheduler.py`)**:
-   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` and orchestrated in FIFO order by `tools/batch_scheduler.py` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`):
-   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`) or `tmp/agy_logs/prompt_initio_<om_slug>.txt` (standalone via `prompt_file=...`), leaving the Git-tracked static template `docs/v${VERSION}/prompt_initio.txt` strictly immutable.
-   - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy, `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and `tmp/audit_report_<slug>.md` closure.
+   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` and orchestrated in FIFO order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="95"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`):
+   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`), leaving the Git-tracked static template `docs/v${VERSION}/prompt_initio.txt` strictly immutable.
+   - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy, `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and capsule closure report `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`.
 
 3. **Native Antigravity CLI & Batch Scheduler Commands**:
    ```bash
@@ -119,13 +118,8 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST)
    python tools/sync_headers.py && make tree && make budget && make check-q
 
-   # 2. Calibrate an isolated prompt_initio.txt copy (tmp/agy_logs/prompt_initio_<om_slug>.txt or prompt_file=...) from a draft brief (docs/v${VERSION}/prompt_initio.txt stays immutable)
-   make agy-inv om=<om_slug> draft=<path_to_draft.md> [prompt_file=...]
-
-   # 3. Execute the active Mission Brief from the isolated prompt_initio.txt copy in-place on disk with PTY telemetry and Markdown report
-   make agy-run om=<om_slug> [prompt_file=...]
-
-   # 4. Plan, monitor, export reports, cancel, or stop headless mission batches (FIFO auto-queue)
+   # 2. Plan & auto-start/queue single or multi-mission headless batches (sole canonical entrypoint, FIFO auto-queue)
+   make batch-plan ids="95"
    make batch-plan ids="01,04" runs="ISO_..."
    make batch-status
    make batch-export-reports [N] # Default N=1 -> tmp/batch_reports_last_<N>.txt

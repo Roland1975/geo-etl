@@ -77,13 +77,12 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         (sim5 / "docs/guides").mkdir(parents=True)
         (sim5 / "docs/prompts").mkdir(parents=True)
         (sim5 / "docs/guides/01_test.md").write_text(
-            "See docs/v1.57/yaml/specs/ and run tools/run_patches.py or make night-audit.\n",
+            "See docs/v1.57/yaml/specs/ and run tools/run_patches.py, make night-audit, make agy-run, tmp/agy_logs/ or tmp/audit_report_x.md.\n",
             encoding="utf-8",
         )
         doc_errs = CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(sim5)
-        assert any("docs/v1.57/" in e for e in doc_errs)
-        assert any("tools/run_patches.py" in e for e in doc_errs)
-        assert any("make night-audit" in e for e in doc_errs)
+        for exp_ref in ("docs/v1.57/", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_"):
+            assert any(exp_ref in e for e in doc_errs), f"Expected '{exp_ref}' in {doc_errs}"
 
         # 6) GTFS/Valhalla CSV FK & tools/ silent fallback detection
         sim6 = self.tmp_path / "sim_gtfs_val"

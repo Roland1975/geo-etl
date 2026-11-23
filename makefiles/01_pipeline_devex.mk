@@ -3,7 +3,7 @@
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate infra infra-activate view agy-inv agy-run agy-tail agy-stop batch-plan batch-cancel batch-stop batch-status batch-export-reports batch-tail
+.PHONY: etl activate infra infra-activate view batch-plan batch-cancel batch-stop batch-status batch-export-reports batch-tail
 
 etl:
 	@echo "=================================================="
@@ -44,88 +44,15 @@ view:
 	fi
 
 # ==============================================================================
-# NON-INTERACTIVE ANTIGRAVITY CLI (AGY) TWO-PHASE WORKFLOW (PTY RUNNER)
+# UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07])
 # ==============================================================================
-# Phase 1 (Investigation & OM Drafting in isolated prompt_initio.txt — data/batches/... or tmp/agy_logs/prompt_initio_<om>.txt; docs/v<VERSION>/prompt_initio.txt is immutable):
-#   make agy-inv om=om6 draft=tmp/draft_om6.md [prompt_file=...] [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
-#
-# Phase 2 (Autonomous In-Place Execution, 4/4 QA Tollgate & Official Smoke-Run):
-#   make agy-run om=om6 [prompt_file=...] [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
-#
-# Detached Background Monitoring & Control:
-#   make agy-tail
-#   make agy-stop
-#
-# Execution Rules:
-# - Default inv_model is gemini-4-neon-high and run_model is gemini-4-neon-medium (effort auto-deduced from model suffix). Override with inv_model=..., run_model=..., or model=...
-# - Intrinsic SIGHUP resilience (`signal.SIG_IGN`, `start_new_session=True`,
-#   and `OSError`-tolerant `_emit_dual`) + optional detached background mode
-#   `bg=1` (`nohup ... </dev/null >/dev/null 2>&1 &`, PID stored in
-#   `tmp/agy_logs/agy_active.pid`).
-# - Dual timeout guardrails: idle_timeout=1800.0s (inactivity, overrideable via
-#   idle_timeout=... or AGY_IDLE_TIMEOUT) & max_timeout=14400.0s (overrideable via
-#   timeout=... or AGY_TIMEOUT).
-# - Pipeline smoke-runs & iso-perimeter replays triggered during Phase 2 always run
-#   through the official dispatcher (`make activate aliases="..." release=<r> dataset=<d> toi=<t> && make etl`
-#   for each distinct target_runs triplet + `make capsule-inspect run=<new_run> compare=<ref_run>`,
-#   or fallback `toi=uccle_churchill dataset=uccle_churchill`) or stage executors (`exec_<stage>.py`).
-# - Zero automatic full codebase export: `make export` (`tmp/export_geo-etl_full_v*.txt`)
-#   is never invoked by `agy-inv` or `agy-run` (only `sync_repo_tree()` updates
-#   `tmp/repo_tree.txt` at the 4 bounds); `make export` remains a manual on-demand target.
-# - Every `make agy-run om=<om>` execution persists a structured Markdown report in
-#   `tmp/audit_report_<om>.md` (or `tmp/report_<om>.md`).
-# - Dual timestamped PTY logs (clean stream .thinking.log & raw stream .raw.log):
-#   tmp/agy_logs/v<VERSION>_<om>_<inv|run>_<YYYYMMDD_HHMMSS>.{thinking,raw}.log
+# `make batch-plan` is the sole canonical entrypoint (including single-mission
+# runs such as `make batch-plan ids="95"`). `tools/agy_run.py` is an internal
+# PTY runner invoked exclusively by `run_batch.sh`; all session artifacts
+# (isolated `prompt_initio.txt`, logs, `final_report.md`) reside in the batch
+# capsule `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt`
+# via `make tree` is produced under `tmp/` during autonomous execution).
 # ==============================================================================
-agy-inv:
-	@if [ -z "$(om)" ] || [ -z "$(draft)" ]; then \
-		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [prompt_file=...] [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
-	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",))
-
-agy-run:
-	@if [ -z "$(om)" ]; then \
-		echo "❌ Usage: make agy-run om=<om_slug> [prompt_file=...] [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
-	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",))
-
-agy-tail:
-	@if [ -f tmp/agy_logs/agy_active.pid ]; then \
-		PID=$$(cat tmp/agy_logs/agy_active.pid 2>/dev/null | tr -d '[:space:]'); \
-		if [ -n "$$PID" ] && kill -0 "$$PID" 2>/dev/null; then \
-			echo "🟢 [AGY STATUS] Active detached runner PID=$$PID (RUNNING)"; \
-		else \
-			echo "⚪ [AGY STATUS] Last recorded PID=$$PID (FINISHED / NOT RUNNING)"; \
-		fi; \
-	else \
-		echo "⚪ [AGY STATUS] No tmp/agy_logs/agy_active.pid file found"; \
-	fi; \
-	LATEST=$$(for f in $$(ls -1t tmp/agy_logs/*.thinking.log data/batches/ISO_*/*__*/*_thinking.log 2>/dev/null); do [ -s "$$f" ] && echo "$$f" && break; done); \
-	[ -z "$$LATEST" ] && LATEST=$$(ls -1t tmp/agy_logs/*.thinking.log data/batches/ISO_*/*__*/*_thinking.log 2>/dev/null | head -n 1); \
-	if [ -z "$$LATEST" ]; then \
-		echo "❌ No thinking log found in tmp/agy_logs/*.thinking.log or data/batches/ISO_*/*__*/*_thinking.log"; exit 1; \
-	fi; \
-	echo "📡 Tailing latest thinking log: $$LATEST (Ctrl+C detaches tail without stopping AGY)"; \
-	tail -f "$$LATEST"
-
-agy-stop:
-	@if [ -f tmp/agy_logs/agy_active.pid ]; then \
-		PID=$$(cat tmp/agy_logs/agy_active.pid 2>/dev/null | tr -d '[:space:]'); \
-		if [ -n "$$PID" ] && kill -0 "$$PID" 2>/dev/null; then \
-			echo "🛑 Stopping active AGY runner PID=$$PID and child processes..."; \
-			pkill -TERM -P "$$PID" 2>/dev/null || true; \
-			kill -TERM -"$$PID" 2>/dev/null || kill -TERM "$$PID" 2>/dev/null || true; \
-			rm -f tmp/agy_logs/agy_active.pid; \
-			echo "✅ AGY runner PID=$$PID stopped and tmp/agy_logs/agy_active.pid removed."; \
-		else \
-			rm -f tmp/agy_logs/agy_active.pid; \
-			echo "⚪ Process PID=$$PID is already finished; cleaned up tmp/agy_logs/agy_active.pid."; \
-		fi; \
-	else \
-		rm -f tmp/agy_logs/agy_active.pid; \
-		echo "⚪ No active AGY runner PID file (tmp/agy_logs/agy_active.pid)."; \
-	fi
-
 batch-plan:
 	@if [ "$(filter 1,$(resume))" = "1" ]; then \
 		python3 tools/batch_scheduler.py resume \

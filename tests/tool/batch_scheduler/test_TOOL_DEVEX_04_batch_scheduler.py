@@ -64,6 +64,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert len(plan_doc["missions"][0]["draft_sha256"]) == 64
         assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
         assert plan_doc["missions"][0]["prompt_file"] == f"data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/prompt_initio.txt"
+        assert plan_doc["missions"][0]["report_file"] == f"data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/final_report.md"
         assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
 
         for step_sub in ("01__11_audit_resilience_memoire_duckdb_et_concurrence", "02__02_audit_performance_run_et_telemetrie"):
@@ -115,8 +116,10 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-gemini-4-neon-high}}"' in script_txt
         assert 'BATCH_RUN_MODEL="${BATCH_RUN_MODEL:-${BATCH_MODEL:-gemini-4-neon-medium}}"' in script_txt
         assert 'BATCH_EFFORT="${BATCH_EFFORT:-}"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" prompt_file="${STEP_DIR}/prompt_initio.txt"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" prompt_file="${STEP_DIR}/prompt_initio.txt"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"}' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"}' in script_txt
+        assert '[ ! -s "${STEP_DIR}/final_report.md" ]' in script_txt
+        assert all(bad not in script_txt for bad in ("make agy-inv", "make agy-run", "tmp/agy_logs", "tmp/audit_report_"))
         assert "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt
 
@@ -147,6 +150,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt
+        assert all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
         assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt
         assert '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
@@ -189,6 +193,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         )
         c_log.write_text("RESIDUAL_STALE_THINKING_LOG_TAIL\n", encoding="utf-8")
         c_raw.write_text("RESIDUAL_STALE_RAW_LOG_TAIL\n", encoding="utf-8")
-        out_log = run_pty_session("inv", "audit_resilience_memoire_duckdb_et_concurrence", draft_file=m11, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, log_file=c_log, raw_log_file=c_raw)
+        out_log = run_pty_session("inv", "audit_resilience_memoire_duckdb_et_concurrence", draft_file=m11, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.15, max_timeout=10.0, log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
         assert out_log == c_log and "RESIDUAL_STALE_THINKING_LOG_TAIL" not in c_log.read_text(encoding="utf-8")
         assert c_log.read_text(encoding="utf-8").rstrip().splitlines()[-1].startswith("=== [TÉLÉMÉTRIE FIN]")
+        assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"] and not (sim_root / "tmp/agy_logs").exists()

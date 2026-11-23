@@ -92,8 +92,8 @@ class BatchRunsMixin:
                     triplets.append(tr)
             replay_cmds = " ; ".join(f'`make activate aliases="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
             cmp_cmds = " ; ".join(f"`make capsule-inspect run=<new_run_id> compare={r['run_id']}` (`Delta_Rows = +0`)" for r in target_runs)
-            lines.append(f"- Rejeu iso-périmètre obligatoire (`agy-run`, si code pipeline modifié) : {replay_cmds}")
-            lines.append(f"- Comparaison anti-régression obligatoire (`agy-run`) : {cmp_cmds}")
+            lines.append(f"- Rejeu iso-périmètre obligatoire (phase `run`, si code pipeline modifié) : {replay_cmds}")
+            lines.append(f"- Comparaison anti-régression obligatoire (phase `run`) : {cmp_cmds}")
         else:
             lines.append(
                 '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'
@@ -127,24 +127,25 @@ class BatchRunsMixin:
             'cd "${ROOT_DIR}" && mkdir -p "${ROOT_DIR}/data/batches"',
             'echo "$$" > "${BATCH_DIR}/batch.pid"',
             'if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid"; fi',
-            'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${BATCH_DIR}/batch.pid" "${ROOT_DIR}/tmp/agy_logs/agy_active.pid"; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then rm -f "${ROOT_DIR}/data/batches/batch_active.pid"; fi\' EXIT',
+            'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${BATCH_DIR}/batch.pid"; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then rm -f "${ROOT_DIR}/data/batches/batch_active.pid"; fi\' EXIT',
             "run_step() {",
-            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA',
+            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA ; local -a EFFORT_ARGS=()',
+            '  if [ -n "${BATCH_EFFORT}" ]; then EFFORT_ARGS=(--effort "${BATCH_EFFORT}"); fi',
             '  STEP_STATUS=$(python3 -c "import pyarrow.parquet as pq; rows = pq.read_table(\'${BATCH_DIR}/batch_state.parquet\').to_pylist(); print(next((r[\'status\'] for r in rows if r[\'seq\'] == \'${SEQ}\'), \'PENDING\'))")',
             '  if [ "${BATCH_RESUME}" = "1" ] && [ "${STEP_STATUS}" = "DONE" ]; then echo "⏭️ [SKIP DONE] ${SEQ}__${SOURCE_ID}_${SLUG}"; return 0; fi',
-            '  rm -f "tmp/audit_report_${SLUG}.md" "tmp/report_${SLUG}.md" && make tree && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"',
+            '  make tree && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"',
             '  if [ "${BATCH_RESUME}" = "1" ] && [ "${BATCH_REINV}" != "1" ] && python3 -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then',
             '    echo "⏭️ [REUSE BRIEF] ${STEP_DIR}/prompt_initio.txt"',
             "  else",
-            '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
-            '    if ! env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" prompt_file="${STEP_DIR}/prompt_initio.txt" log_file="${STEP_DIR}/inv_thinking.log" raw_log_file="${STEP_DIR}/inv_raw.log" || ! python3 -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then',
+            '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
+            '    if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} || ! python3 -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then',
             '      python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             "    fi",
             "  fi",
-            '  rm -f "${STEP_DIR}/final_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
-            '  if ! env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" prompt_file="${STEP_DIR}/prompt_initio.txt" log_file="${STEP_DIR}/run_thinking.log" raw_log_file="${STEP_DIR}/run_raw.log" || [ ! -s "tmp/audit_report_${SLUG}.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
+            '  rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
+            '  if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} || [ ! -s "${STEP_DIR}/final_report.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
-            '  fi; cp "tmp/audit_report_${SLUG}.md" "${STEP_DIR}/final_report.md"',
+            "  fi",
             '  if ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
             '  git add -A && git commit --allow-empty -m "batch(${BATCH_ID}): [${SEQ}__${SOURCE_ID}_${SLUG}] automated checkpoint" && COMMIT_SHA=$(git rev-parse --short HEAD)',
             '  python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status DONE --exit-code 0 --commit-sha "${COMMIT_SHA}"',

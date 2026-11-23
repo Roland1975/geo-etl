@@ -3,7 +3,7 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Mode audit récurrent FinOps & DevEx agents (lecture seule sur `data/batches/`, `tools/`, `makefiles/`, `docs/prompts/`, `docs/v1.60/prompt_initio.txt`, `docs/v1.60/yaml/specs/tool/` et `docs/guides/` ; aucune modification du code de production ni des données).
+- Mode audit récurrent FinOps & DevEx agents (lecture seule sur `data/batches/`, `tools/`, `makefiles/`, `docs/prompts/`, `docs/v${VERSION}/prompt_initio.txt`, `docs/v${VERSION}/yaml/specs/tool/` et `docs/guides/` ; aucune modification du code de production ni des données).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Contexte & Distinction avec les Missions Existantes
@@ -24,15 +24,15 @@
    - Évaluer l'adoption réelle et la densité de sortie (ratio signal/bruit en octets) des outils mis à disposition des agents (`make tree`, `make budget`, `make check-q`, `make sql-probe`, `make capsule-inspect`, et futurs outils `make impact`, `make schema-probe`, `make probe-query`, `make check-fast`, `context_bundle.md`).
    - Appliquer le critère **Stop-Loss anti-contre-productivité** : signaler tout artefact de contexte pré-assemblé ou sortie CLI trop verbeuse (`> 8 Ko` sans réduction mesurée des tours) ou tout outil mort/sous-utilisé à simplifier ou retirer.
 3. **Isolation Îlot Capsule & Hygiène `/app/tmp/`** :
-   - Vérifier qu'aucune exécution batch n'écrit de logs, brouillons ou rapports doublons dans `/app/tmp/` ou dans l'arbre Git suivi (`docs/v1.60/prompt_initio.txt` vierge de tout *Mission Brief*).
+   - Vérifier qu'aucune exécution batch n'écrit de logs, brouillons ou rapports doublons dans `/app/tmp/` ou dans l'arbre Git suivi (`docs/v${VERSION}/prompt_initio.txt` vierge de tout *Mission Brief*).
    - Contrôler que `tmp/repo_tree.txt` reste compact, fidèle et bien copié dans chaque capsule de séquence.
 4. **Alignement SSOT & Documentation des Outils Agents** :
-   - Vérifier que chaque outil CLI / cible `Makefile` destiné aux agents est fidèlement déclaré dans `docs/v1.60/yaml/specs/tool/TOOL_DEVEX_*.yaml` (`<= 45L`), documenté dans `docs/guides/23_workflow_batch_scheduler_agy.md` et référencé de manière cohérente dans `docs/v1.60/prompt_initio.txt`, `docs/prompts/inv.txt` et `docs/prompts/run.txt` (zéro référence morte à `agy-inv` / `agy-run` ou `tmp/agy_logs/`).
+   - Vérifier que chaque outil CLI / cible `Makefile` destiné aux agents est fidèlement déclaré dans `docs/v${VERSION}/yaml/specs/tool/TOOL_DEVEX_*.yaml` (`<= 45L`), documenté dans `docs/guides/01_bare_metal_and_dood.md` et référencé de manière cohérente dans `docs/v${VERSION}/prompt_initio.txt`, `docs/prompts/inv.txt` et `docs/prompts/run.txt` (zéro référence morte à `agy-inv` / `agy-run` ou `tmp/agy_logs/`).
 5. **Recommandations Priorisées par Gain Net (Tokens & Temps Mur)** :
    - Proposer 3 à 5 actions concrètes, chiffrées en gain attendu (réduction de tours `INV`, économie de tokens en entrée, accélération boucle courte `RUN`) et directement formulables en ordres de mission atomiques.
 
 ## Livrable Attendu
-Produire le rapport d'audit structuré (dans la capsule de lot et/ou `tmp/audit_report_audit_ergonomie_agents_outils_et_empreinte_tokens.md`) comprenant :
+Produire le rapport d'audit structuré (dans la capsule de lot `${STEP_DIR}/final_report.md`) comprenant :
 1. Tableau de métriques empiriques des lots récents (`DURATION_S`, tailles `inv_raw`/`run_raw`, appels exploratoires).
 2. Matrice d'efficacité & ROI par outil agent (adoption, taille moyenne de sortie, verdicts `CONSERVER` / `CONDENSER` / `SUPPRIMER`).
 3. Checklist de conformité Îlot Capsule, `/app/tmp/` et alignement SSOT (`YAML_SPEC` / `Makefile` / `guides` / `prompts`).
@@ -40,4 +40,4 @@ Produire le rapport d'audit structuré (dans la capsule de lot et/ou `tmp/audit_
 
 ## Contraintes Non-Négociables
 - **Audit pur en lecture seule** : ne modifier aucun fichier suivi dans Git (`tools/`, `core/`, `config/`, `Makefile`, `docs/`).
-- **Respect strict des conventions `v1.60`** (`[TOOL-DEVEX-04]`, `[GLOBAL-ARC-31]`).
+- **Respect strict des conventions `v${VERSION}`** (`[TOOL-DEVEX-04]`, `[GLOBAL-ARC-31]`).

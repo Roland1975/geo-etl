@@ -3,7 +3,7 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[GLOBAL-ARC-52]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Mode audit récurrent d'intégrité infrastructure & gouvernance Multi-DAG (lecture seule sur `data/in/`, `data/infra/`, `data/runs/INFRA_*`, `data/runs/ISO_*`, `config/ini/`, `config/contracts/`, `core/utils/dag/`, `core/utils/execution/`, `docker-compose.yml` et `docs/v1.60/` ; aucune modification des fichiers ni des données).
+- Mode audit récurrent d'intégrité infrastructure & gouvernance Multi-DAG (lecture seule sur `data/in/`, `data/infra/`, `data/runs/INFRA_*`, `data/runs/ISO_*`, `config/ini/`, `config/contracts/`, `core/utils/dag/`, `core/utils/execution/`, `docker-compose.yml` et `docs/v${VERSION}/` ; aucune modification des fichiers ni des données).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Contexte & Périmètre Dédié
@@ -43,4 +43,4 @@ Produire un rapport d'audit structuré comprenant :
 
 ## Contraintes Non-Négociables
 - **Audit pur en lecture seule** : ne modifier aucun fichier suivi dans Git ni aucun répertoire sous `data/`.
-- **Respect strict des conventions `v1.60`** (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-52]`, `[REG-VAL-06]` à `[REG-VAL-12]`).
+- **Respect strict des conventions `v${VERSION}`** (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-52]`, `[REG-VAL-06]` à `[REG-VAL-12]`).

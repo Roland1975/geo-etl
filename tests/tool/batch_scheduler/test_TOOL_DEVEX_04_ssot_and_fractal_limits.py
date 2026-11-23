@@ -39,7 +39,8 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         devex_mk = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         qa_mk = Path("makefiles/03_qa_release.mk").read_text(encoding="utf-8")
         root_mk = Path("Makefile").read_text(encoding="utf-8")
-        assert "agy-inv:" in devex_mk and "agy-run:" in devex_mk and "--timeout" in devex_mk and "--idle-timeout" in devex_mk
+        assert all(t not in devex_mk for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
+        assert all(t not in qa_mk for t in ("make agy-inv", "make agy-run", "make agy-tail", "make agy-stop"))
         assert "night-audit:" not in devex_mk and "om-agy:" not in devex_mk
         assert "session:" not in qa_mk and "patch:" not in qa_mk and "rollback:" not in qa_mk
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk and "DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high" in root_mk and "DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium" in root_mk
@@ -59,7 +60,8 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             assert resolve_max_timeout() == 10800.0 and resolve_max_timeout(1800.0) == 1800.0
             assert resolve_idle_timeout() == 1200.0 and resolve_idle_timeout(450.0) == 450.0
         help_res = subprocess.run([sys.executable, "tools/agy_run.py", "--help"], capture_output=True, text=True, check=True)
-        assert "make agy-inv" in help_res.stdout and "gemini-4-neon-high" in help_res.stdout and "gemini-4-neon-medium" in help_res.stdout and "--inv-model" in help_res.stdout and "--run-model" in help_res.stdout and "--idle-timeout" in help_res.stdout
+        assert "make agy-inv" not in help_res.stdout and "make agy-run" not in help_res.stdout and "make batch-plan" in help_res.stdout
+        assert "gemini-4-neon-high" in help_res.stdout and "gemini-4-neon-medium" in help_res.stdout and "--inv-model" in help_res.stdout and "--run-model" in help_res.stdout and "--idle-timeout" in help_res.stdout and "--report-file" in help_res.stdout
         ver = detect_latest_version(Path("docs"))
         assert not ver.startswith("v") and "." in ver
         assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
@@ -78,10 +80,13 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         (sim_root / f"docs/v{ver}").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
+        cap_dir = sim_root / "data/batches/ISO_20261123_000001_lot1/01__95_om_test"
+        cap_dir.mkdir(parents=True, exist_ok=True)
+        cap_prompt, cap_inv_log, cap_inv_raw = cap_dir / "prompt_initio.txt", cap_dir / "inv_thinking.log", cap_dir / "inv_raw.log"
         draft_p = sim_root / "draft_om_test.md"
         draft_p.write_text("Test mission draft payload", encoding="utf-8")
-        rendered = build_consolidated_prompt("inv", ver, "om_test", "tmp/agy_logs/test.thinking.log", draft_file=draft_p, prompts_dir=sim_root / "docs/prompts")
-        assert f"V={ver}|OM=om_test|LOG=tmp/agy_logs/test.thinking.log|DRAFT=Test mission draft payload" == rendered
+        rendered = build_consolidated_prompt("inv", ver, "om_test", "data/batches/ISO_20261123_000001_lot1/01__95_om_test/inv_thinking.log", draft_file=draft_p, prompts_dir=sim_root / "docs/prompts", prompt_file_rel="data/batches/ISO_20261123_000001_lot1/01__95_om_test/prompt_initio.txt")
+        assert f"V={ver}|OM=om_test|LOG=data/batches/ISO_20261123_000001_lot1/01__95_om_test/inv_thinking.log|DRAFT=Test mission draft payload" == rendered
         mock_cli_code = (
             "import sys\n"
             "sys.stdout.write('>\\n? for shortcuts')\n"
@@ -106,12 +111,12 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             " + '└ Tip: To disable tips, toggle Show Tips in /settings.\\n⣽ Working...\\n? for shortcuts'); sys.stdout.flush()\n"
         )
         session_start_epoch = time.time()
-        log_path = run_pty_session("inv", "om_test", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli_code], idle_timeout=0.15, max_timeout=15.0)
+        log_path = run_pty_session("inv", "om_test", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli_code], idle_timeout=0.15, max_timeout=15.0, log_file=cap_inv_log, raw_log_file=cap_inv_raw, prompt_file=cap_prompt)
         sim_tree_file = sim_root / "tmp/repo_tree.txt"
         assert sim_tree_file.is_file() and "draft_om_test.md [1 / -]" in sim_tree_file.read_text(encoding="utf-8")
-        raw_log_path = Path(str(log_path).replace(".thinking.log", ".raw.log"))
-        assert log_path.name.endswith(".thinking.log") and log_path.is_file() and raw_log_path.is_file()
-        log_txt, raw_txt = log_path.read_text(encoding="utf-8"), raw_log_path.read_text(encoding="utf-8")
+        assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"]
+        assert log_path == cap_inv_log and cap_inv_log.is_file() and cap_inv_raw.is_file()
+        log_txt, raw_txt = log_path.read_text(encoding="utf-8"), cap_inv_raw.read_text(encoding="utf-8")
         assert "Generating..." in raw_txt and "Working..." in raw_txt
         assert log_txt.count("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===") == 1
         assert "--- [USAGE DÉBUT] ---" in log_txt and "Weekly Limit Remaining 89%" in log_txt
@@ -156,14 +161,16 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         thought_after_sc = ">\n? for shortcuts\n○ Thought for 15s (Working on SQL, Loading CSV and Generating report)\n>\nGemini 4 Argon · high\n"
         assert AgyPtyFilterMixin.is_turn_or_prompt_ready(thought_after_sc, 5.0) is True
         assert AgyPtyFilterMixin.is_turn_or_prompt_ready("? for shortcuts\n⣽ Generating...\n", 5.0) is False
-        run_log_p = sim_root / "tmp/agy_logs/run_deliverable.thinking.log"
+        run_log_p = cap_dir / "run_thinking.log"
+        cap_report = cap_dir / "final_report.md"
         run_log_p.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=== RAPPORT DE CLÔTURE ===\n=================================\n● Ran pytest\n", encoding="utf-8")
-        assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is False
-        rep_p = sim_root / "tmp/audit_report_om_test.md"
-        rep_p.write_text("<!-- tmp/audit_report_om_test.md -->\n# Report\n", encoding="utf-8")
-        assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is False
+        assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch, prompt_initio_path=cap_prompt, report_path=cap_report) is False
+        legacy_rep = sim_root / "tmp/audit_report_om_test.md"
+        legacy_rep.write_text("<!-- tmp/audit_report_om_test.md -->\n# Legacy\n", encoding="utf-8")
         run_log_p.write_text(run_log_p.read_text(encoding="utf-8") + "=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
-        assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch) is True
+        assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch, prompt_initio_path=cap_prompt, report_path=cap_report) is False
+        cap_report.write_text("<!-- final_report.md -->\n# Capsule Report\n", encoding="utf-8")
+        assert _is_mission_deliverable_ready("run", "om_test", sim_root, ver, run_log_p, session_start_epoch, prompt_initio_path=cap_prompt, report_path=cap_report) is True
         agy_run_src = Path("tools/agy_run.py").read_text(encoding="utf-8")
         assert "signal.signal(signal.SIGHUP, signal.SIG_IGN)" in agy_run_src and "start_new_session=True" in agy_run_src
         if hasattr(signal, "SIGHUP"):
@@ -174,15 +181,6 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         with patch.object(sys.stdout, "write", side_effect=OSError(5, "Input/output error")):
             _emit_dual(buf_log, "resilient line\n", buf_raw)
         assert buf_log.getvalue() == "resilient line\n" and buf_raw.getvalue() == "resilient line\n"
-        inv_bg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md", "bg=1", "inv_model=argon-high"], capture_output=True, text=True, check=True).stdout
-        assert 'nohup python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md" --inv-model "argon-high"' in inv_bg and "</dev/null >/dev/null 2>&1 &" in inv_bg
-        inv_fg = subprocess.run(["make", "-n", "agy-inv", "om=lot10a_test", "draft=tmp/draft.md"], capture_output=True, text=True, check=True).stdout
-        assert "nohup" not in inv_fg and 'python3 tools/agy_run.py inv --om "lot10a_test" --draft-file "tmp/draft.md"' in inv_fg
-        run_bg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test", "bg=1", "run_model=argon-medium"], capture_output=True, text=True, check=True).stdout
-        assert 'nohup python3 tools/agy_run.py run --om "lot10a_test" --run-model "argon-medium"' in run_bg and "tmp/agy_logs/agy_active.pid" in run_bg
-        run_fg = subprocess.run(["make", "-n", "agy-run", "om=lot10a_test"], capture_output=True, text=True, check=True).stdout
-        assert "nohup" not in run_fg and 'python3 tools/agy_run.py run --om "lot10a_test"' in run_fg
-        tail_n = subprocess.run(["make", "-n", "agy-tail"], capture_output=True, text=True, check=True).stdout
-        assert "tmp/agy_logs/agy_active.pid" in tail_n and "tmp/agy_logs/*.thinking.log" in tail_n and "tail -f" in tail_n
-        stop_n = subprocess.run(["make", "-n", "agy-stop"], capture_output=True, text=True, check=True).stdout
-        assert "tmp/agy_logs/agy_active.pid" in stop_n and "kill" in stop_n and "rm -f tmp/agy_logs/agy_active.pid" in stop_n
+        for dead_t in ("agy-inv", "agy-run", "agy-tail", "agy-stop"):
+            assert subprocess.run(["make", "-n", dead_t], capture_output=True, text=True).returncode != 0
+        assert subprocess.run(["make", "-n", "batch-status"], capture_output=True, text=True, check=True).returncode == 0

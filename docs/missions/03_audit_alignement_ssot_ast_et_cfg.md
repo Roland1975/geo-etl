@@ -3,7 +3,7 @@
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `agy-inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `agy-run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
@@ -17,11 +17,11 @@
   - **Zéro règle métier codée en dur** : aucune règle métier relevant du paramétrage référentiel (listes de catégories/classes Overture, seuils de distance/temps, pondérations, pénalités modales, quotas ou filtres de tuples) ne doit être figée en dur dans `core/` ou `executors/` en contournant `config/csv/*_cfg.csv`.
 - **Complétude `perimeters` / `test_binding` & Carte AST** : Chaque spécification `docs/v${VERSION}/yaml/specs/**/*.yaml` reflète fidèlement son périmètre réel, et `tmp/repo_tree.txt` expose sans angle mort les métadonnées structurelles de chaque fichier du dépôt.
 
-## Pistes d'Exploration (`agy-inv`)
+## Pistes d'Exploration (phase `inv`)
 - Croiser dynamiquement les 7 couches SSOT sans présupposer de compteurs figés afin de débusquer les clés non référencées, les `perimeters` incomplets ou les fichiers sous-documentés dans `tmp/repo_tree.txt` (via `tools/export_codebase.py` et ses mixins).
 - Auditer systématiquement chaque `config/csv/*_cfg.csv` en bijection avec ses lecteurs Python/SQL (`core/`, `executors/`) : lister toute colonne CSV non consommée, tout accès avec valeur par défaut (`.get(..., default)`, `COALESCE`), et réciproquement repérer dans le code les constantes/listes métier littérales à rapatrier dans les CSV.
 - Vérifier la cohérence des graphes `depends_on` et `load_<dep_id>_current_run` entre `config/ini/00_global.ini` et les fichiers `config/ini/<stage_id>.ini`.
 
 ## Contraintes Non-Négociables & Tollgate
 - **`[META-BUDGET-PREFLIGHT]` & `PRIMARY_KEY_ID_NOMENCLATURE`** : Désigner les étapes exclusivement par leur `stage_id` ; respecter tous les plafonds fractals hors zone `NEAR` (`Total OVER: 0 | NEAR >= 85%: 0`).
-- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, zéro `[REPO TREE DRIFT]`), puis rapport complet dans `tmp/audit_report_<om_slug>.md`.
+- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, zéro `[REPO TREE DRIFT]`), puis rapport complet dans `${STEP_DIR}/final_report.md`.
