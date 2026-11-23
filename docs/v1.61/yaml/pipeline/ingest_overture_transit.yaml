@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "ingest_overture_transit"
+    dag: "iso"
     title: "Ingest Overture Transit: Semantic Engine"
     qa_role: "semantic_mapping"
     ini_keys:

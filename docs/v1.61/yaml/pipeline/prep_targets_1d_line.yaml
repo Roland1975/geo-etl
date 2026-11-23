@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "prep_targets_1d_line"
+    dag: "iso"
     title: "Prepare Targets 1D Line: Motorway Onramp Junctions vs Primary/Secondary True Intersections"
     qa_role: "prep_targets_1d_line"
     ini_keys:

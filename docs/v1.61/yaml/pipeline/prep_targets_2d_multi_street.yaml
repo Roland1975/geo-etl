@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "prep_targets_2d_multi_street"
+    dag: "iso"
     title: "Prepare Targets 2D Multi-Street: 3 Entry Strategies & sn_perim_tiers (R1/R2@Res11, R3@Res10)"
     qa_role: "prep_targets_2d_multi_street"
     ini_keys:

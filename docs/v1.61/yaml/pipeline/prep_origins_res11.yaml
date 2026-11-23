@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "prep_origins_res11"
+    dag: "iso"
     title: "Prepare Origins Res 11: H3 Res 12 -> Origin Res 11 Reduction & Pure Euclidean Offset Map"
     qa_role: "prep_origins_res11"
     ini_keys:

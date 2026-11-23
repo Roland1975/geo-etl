@@ -55,6 +55,7 @@ def _write_capsule_ini_and_audit(
             f.write("==================================================\n")
             f.write("🔍 TIME CAPSULE: DAG CONFIGURATION & FALLBACK AUDIT\n")
             f.write("==================================================\n")
+            f.write(f"Active DAG: {active_dag} ({prefix})\n")
             f.write(f"Active Override: {override_trace}\n")
             if csv_audit_lines:
                 f.write("--------------------------------------------------\n")
@@ -93,12 +94,19 @@ def freeze_run_artifacts(
         else ParquetContractValidator
     )
     gen_docs_fn = getattr(main_mod, "_generate_docs", _generate_docs) if main_mod else _generate_docs
+    dag_spec = get_dag_spec(config, dag_name)
+    active_dag, prefix = str(dag_spec["name"]), str(dag_spec["prefix"])
 
     for fname, payload in [
         ("pipeline.yaml", consolidate_fn(Path(f"docs/{version}/yaml/pipeline"), "steps")),
         ("specs.yaml", consolidate_fn(Path(f"docs/{version}/yaml/specs"), "specifications")),
         ("parquet_contracts.yaml", validator_cls._load_yaml()),
     ]:
+        if fname == "pipeline.yaml" and isinstance(payload, dict) and payload:
+            doc_meta = payload.setdefault("document", {})
+            if isinstance(doc_meta, dict):
+                doc_meta["active_dag"] = active_dag
+                doc_meta["dag_prefix"] = prefix
         if payload:
             with open(yaml_run_dir / fname, "w", encoding="utf-8") as f:
                 yaml.dump(payload, f, sort_keys=False, allow_unicode=True)

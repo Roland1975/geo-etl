@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "backprop_tt_edges_res12"
+    dag: "iso"
     title: "Backprop TT Edges Res 12: Vectorized Res 11/9 -> Res 12 Backpropagation, ONEWAY Penalty & Transit Synthesis"
     qa_role: "backprop_tt_edges_res12"
     ini_keys:

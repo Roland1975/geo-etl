@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "route_valhalla_sparse_res11"
+    dag: "iso"
     title: "Route Valhalla Sparse Res 11: Tuple-Driven Modal Pruning & d=0 Short-Circuit"
     qa_role: "route_valhalla_sparse_res11"
     ini_keys:

@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_wide_feature_table_res12"
+    dag: "iso"
     title: "Build Wide Feature Table Res 12: 4-Mode Dual Boolean & Count Analytical Matrices"
     qa_role: "wide_feature_table_res12"
     ini_keys:

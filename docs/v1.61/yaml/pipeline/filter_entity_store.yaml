@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "filter_entity_store"
+    dag: "iso"
     title: "Filter Entity Store: Semantic Pruning & Quality Filtering"
     qa_role: "semantic_filtering"
     ini_keys:

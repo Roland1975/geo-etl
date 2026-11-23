@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_division_store"
+    dag: "iso"
     title: "Build Division Store: Regionalized 5-Level Administrative Contours & Flat H3 Res 9 Bridge"
     qa_role: "division_store"
     ini_keys:

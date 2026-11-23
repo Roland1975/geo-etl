@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_road_magnets_res12"
+    dag: "iso"
     title: "Build Road Magnets Res 12: 1:N Road Topology, 1:1 H3 Res 12 Magnets, 0D Divisions & Highway Targets"
     qa_role: "road_magnets_res12"
     ini_keys:

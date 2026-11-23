@@ -4,16 +4,20 @@ from pathlib import Path
 import re
 from unittest.mock import patch
 import pytest
+import yaml
 
+from core.utils.dag.dag_registry import resolve_stage_dag
 from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
+from tools.generate_docs import generate_html_docs
 
 
 class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
     """
-    [GLOBAL-ARC-4], [GLOBAL-ARC-25] & [GLOBAL-ARC-35] Validates that 3 YAMLs, consolidated
-    run_dir/csv/*_cfg.csv with non-destructive stage overrides, and all HTMLs/MDs are frozen.
+    [GLOBAL-ARC-4], [GLOBAL-ARC-25], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Validates that 3 YAMLs,
+    consolidated run_dir/csv/*_cfg.csv with non-destructive stage overrides, Multi-DAG HTML grouping
+    (ISO_* and INFRA_*), and all HTMLs/MDs are frozen.
     """
 
     def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(self) -> None:
@@ -79,3 +83,75 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         bad_col_cfg["ingest_overture_transit.override.transit_route"] = {"non_existent_col": "NONE"}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*non_existent_col"):
             freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, latest_ver)
+
+        # Multi-DAG INFRA_* Time Capsule freeze verification
+        infra_run_dir = self.make_run_dir("INFRA_TEST")
+        infra_cfg = dict(self.config)
+        infra_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
+        infra_cfg.pop("ingest_overture_transit.override.transit_route", None)
+        infra_cfg.pop("ingest_overture_transit.override.divisions_division", None)
+        multi_dag_pipeline = {
+            "document": {"title": "GEO ETL Pipeline", "description": "Multi-DAG Test"},
+            "steps": [
+                {
+                    "id": "pre_flight",
+                    "dag": "global",
+                    "title": "Pre-Flight",
+                    "ini_keys": [{"key": "dags.registry", "tag": "[GLOBAL-ARC-52]", "description": "Registry"}],
+                    "tasks": [],
+                },
+                {
+                    "id": "ingest_overture_transit",
+                    "dag": "iso",
+                    "title": "ISO 00",
+                    "ini_keys": [{"key": "ingest_overture_transit.enabled", "tag": "[GLOBAL-CFG-2]", "description": "Toggle"}],
+                    "tasks": [],
+                },
+                {
+                    "id": "infra_prep_gtfs",
+                    "dag": "infra",
+                    "title": "INFRA 00",
+                    "ini_keys": [{"key": "infra_prep_gtfs.enabled", "tag": "[GLOBAL-CFG-2]", "description": "Toggle"}],
+                    "tasks": [],
+                },
+            ],
+        }
+        with patch("main.build_consolidated_yaml", side_effect=[multi_dag_pipeline, mock_specs]):
+            with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
+                freeze_run_artifacts(infra_run_dir, infra_cfg, latest_ver, dag_name="infra")
+
+        infra_audit_txt = (infra_run_dir / "dag_routing_audit.txt").read_text(encoding="utf-8")
+        assert "Active DAG: infra (INFRA)" in infra_audit_txt
+        infra_pipe_yaml = yaml.safe_load((infra_run_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
+        assert infra_pipe_yaml["document"]["active_dag"] == "infra"
+        assert infra_pipe_yaml["document"]["dag_prefix"] == "INFRA"
+        for expected_html in self.EXPECTED_HTML_FILES:
+            assert (infra_run_dir / "html" / expected_html).exists()
+        for html_name in ("pipeline.html", "configuration.html"):
+            html_txt = (infra_run_dir / "html" / html_name).read_text(encoding="utf-8")
+            assert 'id="dag-global"' in html_txt
+            assert 'id="dag-iso"' in html_txt
+            assert 'id="dag-infra"' in html_txt
+            assert 'id="dag-infra" class="dag-section active-dag"' in html_txt
+            assert "ACTIVE CAPSULE DAG" in html_txt
+
+        # Standalone mode on real docs/<latest_ver>/yaml/pipeline/ with INFRA_* auto-detection
+        standalone_infra_dir = self.tmp_path / "INFRA_STANDALONE_TEST"
+        generate_html_docs(standalone_infra_dir, latest_ver, refresh_yaml=True)
+        standalone_pipe = yaml.safe_load(
+            (standalone_infra_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8")
+        )
+        assert standalone_pipe["document"]["active_dag"] == "infra"
+        assert standalone_pipe["document"]["dag_prefix"] == "INFRA"
+        steps = standalone_pipe["steps"]
+        assert steps[0]["id"] == "pre_flight" and steps[0]["dag"] == "global"
+        iso_steps = [s for s in steps if s.get("dag") == "iso"]
+        infra_steps = [s for s in steps if s.get("dag") == "infra"]
+        assert len(iso_steps) == 20 and len(infra_steps) == 5
+        for st in iso_steps + infra_steps:
+            assert st["dag"] == resolve_stage_dag(self.config, st["id"])
+        for html_name in ("pipeline.html", "configuration.html"):
+            st_html = (standalone_infra_dir / "html" / html_name).read_text(encoding="utf-8")
+            assert 'id="dag-global"' in st_html
+            assert 'id="dag-iso"' in st_html
+            assert 'id="dag-infra" class="dag-section active-dag"' in st_html

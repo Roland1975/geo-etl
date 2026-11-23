@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "compute_local_nuisances_res12"
+    dag: "iso"
     title: "Compute Local Nuisances Res 12: Vectorized h3_res8 Halo 1D_TRACE & 2D_POLY_BOUNDARY Distances"
     qa_role: "compute_local_nuisances_res12"
     ini_keys:

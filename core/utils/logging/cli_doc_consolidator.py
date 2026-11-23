@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import re
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 import yaml
 
 
@@ -37,13 +37,32 @@ def build_consolidated_yaml(yaml_dir: Path, array_key: str) -> Dict[str, Any]:
             consolidated[array_key].extend(data[array_key])
     if array_key == "steps" and consolidated[array_key]:
         from config.settings import CONFIG
+        from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags
 
-        exec_order = CONFIG["dag.execution_order"]
-        order_map: Dict[str, int] = {"pre_flight": -1}
-        for pos, entry in enumerate(exec_order):
-            dag_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
-            order_map[dag_id] = pos
+        dag_rank: Dict[str, int] = {"global": 0}
+        stage_order_map: Dict[str, Tuple[str, int, int]] = {"pre_flight": ("global", 0, -1)}
+        for rank_idx, d_name in enumerate(list_registered_dags(CONFIG), start=1):
+            dag_rank[d_name] = rank_idx
+            spec = get_dag_spec(CONFIG, d_name)
+            for pos, entry in enumerate(spec["execution_order"]):
+                stage_id = str(entry["id"]) if isinstance(entry, dict) else str(entry)
+                stage_order_map[stage_id] = (d_name, rank_idx, pos)
+        for step in consolidated[array_key]:
+            step_id = str(step.get("id", ""))
+            if not str(step.get("dag", "")).strip():
+                if step_id == "pre_flight":
+                    step["dag"] = "global"
+                elif step_id in stage_order_map:
+                    step["dag"] = stage_order_map[step_id][0]
+                else:
+                    step["dag"] = "iso"
         consolidated[array_key].sort(
-            key=lambda s: order_map.get(str(s.get("id", "")), 999)
+            key=lambda s: (
+                dag_rank.get(str(s.get("dag", "")), 999),
+                stage_order_map[str(s.get("id", ""))][2]
+                if str(s.get("id", "")) in stage_order_map
+                else 999,
+                str(s.get("id", "")),
+            )
         )
     return consolidated

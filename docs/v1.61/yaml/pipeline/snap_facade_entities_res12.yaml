@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "snap_facade_entities_res12"
+    dag: "iso"
     title: "Snap Facade Entities Res 12: Spawn LPT h3_res8 1-M Facade Links, BOSA Lock & 3D Floor Cascade"
     qa_role: "snap_facade_entities_res12"
     ini_keys:

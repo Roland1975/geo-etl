@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "compute_tt_matrix_res12"
+    dag: "iso"
     title: "Compute TT Matrix Res 12: Zero-HTTP SQL Pivot of 75 DaaS Centrality KPIs & 4 Ratio Families"
     qa_role: "tt_matrix_res12"
     ini_keys:

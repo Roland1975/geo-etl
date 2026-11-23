@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "probe_regional_macro_routes"
+    dag: "iso"
     title: "Probe Regional Macro Routes: Parent Res 9 K-NN Macro Routing & Multimodal Hub Probes"
     qa_role: "probe_regional_macro_routes"
     ini_keys:

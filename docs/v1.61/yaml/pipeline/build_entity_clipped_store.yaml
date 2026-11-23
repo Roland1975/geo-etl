@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_entity_clipped_store"
+    dag: "iso"
     title: "Build Entity Clipped Store: Physical H3 Cell Geometry Clipping"
     qa_role: "spatial_clipping"
     ini_keys:

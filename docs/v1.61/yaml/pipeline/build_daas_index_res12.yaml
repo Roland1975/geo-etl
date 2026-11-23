@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_daas_index_res12"
+    dag: "iso"
     title: "Build DaaS Index Res 12: 3D BOSA Morphology, Commercial Brands & 63-Column Super Magnet Index"
     qa_role: "build_daas_index_res12"
     ini_keys:

@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "pre_flight"
+    dag: "global"
     title: "Pre-Flight: Static Auditing & Tollgates"
     qa_role: "N/A"
     ini_keys:

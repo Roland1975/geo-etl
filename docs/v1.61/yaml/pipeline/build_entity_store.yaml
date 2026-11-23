@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_entity_store"
+    dag: "iso"
     title: "Build Entity Store: Spatial Anchoring, Simplification & Master Densification"
     qa_role: "spatial_indexing"
     ini_keys:

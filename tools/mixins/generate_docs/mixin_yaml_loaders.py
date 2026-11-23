@@ -6,7 +6,19 @@ import yaml
 
 
 class YamlLoadersMixin:
-    """[GLOBAL-ARC-4] & [GLOBAL-ARC-31] Time Capsule YAML consolidation and Markdown source discovery mixin."""
+    """[GLOBAL-ARC-4], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Time Capsule YAML consolidation and Markdown source discovery mixin."""
+
+    @staticmethod
+    def _detect_capsule_dag(run_dir: Path) -> Tuple[str, str]:
+        from config.settings import CONFIG
+        from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags
+
+        run_name = run_dir.name
+        for d_name in list_registered_dags(CONFIG):
+            prefix = str(get_dag_spec(CONFIG, d_name)["prefix"]).strip().upper()
+            if prefix and run_name.startswith(f"{prefix}_"):
+                return d_name, prefix
+        return "", ""
 
     @staticmethod
     def _populate_yaml_capsule(run_dir: Path, version: str, root_dir: Path) -> None:
@@ -15,6 +27,7 @@ class YamlLoadersMixin:
 
         yaml_dir = run_dir / "yaml"
         yaml_dir.mkdir(parents=True, exist_ok=True)
+        active_dag, dag_prefix = YamlLoadersMixin._detect_capsule_dag(run_dir)
         payloads = [
             (
                 "pipeline.yaml",
@@ -29,6 +42,11 @@ class YamlLoadersMixin:
             ("parquet_contracts.yaml", ParquetContractValidator._load_yaml()),
         ]
         for fname, payload in payloads:
+            if fname == "pipeline.yaml" and isinstance(payload, dict) and payload and active_dag:
+                doc_meta = payload.setdefault("document", {})
+                if isinstance(doc_meta, dict):
+                    doc_meta["active_dag"] = active_dag
+                    doc_meta["dag_prefix"] = dag_prefix
             if payload:
                 with open(yaml_dir / fname, "w", encoding="utf-8") as f:
                     yaml.dump(payload, f, sort_keys=False, allow_unicode=True)

@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "prep_targets_0d_point"
+    dag: "iso"
     title: "Prepare Targets 0D Point: Sovereign Hygiene Filter & Origin Res 11 Colocation"
     qa_role: "prep_targets_0d_point"
     ini_keys:

@@ -5,6 +5,7 @@ document:
 
 steps:
   - id: "build_pyramid_poles_nms"
+    dag: "iso"
     title: "Build Pyramid Poles NMS: Multi-Scale Ring-3 Scores & Adaptive NMS (k=3) Pole Election"
     qa_role: "build_pyramid_poles_nms"
     ini_keys:

@@ -6,6 +6,7 @@ document:
 meta_schema:
   stage_definition:
     id: "Immutable primary key declared in global INI (e.g., ingest_overture_transit)."
+    dag: "Owner DAG identifier registered in [dags].registry (e.g., 'iso', 'infra', 'overture', or 'global' for shared pre_flight)."
     title: "Titre lisible de l'étape pour la Time Capsule HTML."
     qa_role: "Semantic tag used by the QA Portal to dynamically target directories for MVC audits (e.g., semantic_mapping)."
     ini_keys:
