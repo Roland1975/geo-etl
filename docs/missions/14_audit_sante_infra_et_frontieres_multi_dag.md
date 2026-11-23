@@ -10,8 +10,8 @@
 ## Contexte & Périmètre Dédié
 - **Finalité** : Auditer périodiquement la santé physique, contractuelle et opérationnelle de la couche d'infrastructure (`data/infra/`, tuiles Valhalla, caches incrémentaux, isochrones `Res 9`, baseline GTFS) ainsi que l'étanchéité de la frontière entre les DAGs enregistrés (`INFRA_*`, `ISO_*`, et futur `OVERTURE_*`).
 - **Complémentarité** :
-  - `02_audit_performance_run_et_telemetrie.md` analyse les performances d'exécution des étapes analytiques ;
-  - `11_audit_resilience_memoire_duckdb_et_concurrence.md` audite la gestion RAM/spill DuckDB ;
+  - `02_fix_performance_run_et_telemetrie.md` analyse les performances d'exécution des étapes analytiques ;
+  - `11_fix_resilience_memoire_duckdb_et_concurrence.md` audite la gestion RAM/spill DuckDB ;
   - **Cette mission (`14_`) contrôle spécifiquement l'intégrité des artefacts `data/infra/`, la cohérence des manifestes et `graph_hash`, la disponibilité Docker Valhalla et le respect du contrat *Fail-Fast* `INFRA -> ISO`.**
 
 ## Axes d'Audit (5 Volets)
