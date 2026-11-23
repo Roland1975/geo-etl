@@ -1,9 +1,10 @@
 # docs/missions/12_audit_suite_tests_couverture_et_rapidite.md
-# Demande Récurrente 12 — Audit de la Suite `pytest`, Isolation Hermétique, Anti-Blind Mocks & Vélocité
+# Mission 12 [READ_ONLY] — Audit de la Suite `pytest`, Isolation Hermétique, Anti-Blind Mocks & Vélocité
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en **lecture seule** (`make capsule-inspect run=<ref_run>`, `make schema-probe`, `make impact`) en phases `inv` et `run` (`0` mutation de fichier suivi dans Git, rejeu `make etl` sauté légitimement).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
@@ -20,3 +21,4 @@ Garantir que la suite de tests (`tests/{global_arc,reg,tool}/**`) soit simultan�
 
 ## Contraintes Non-Négociables & Tollgate
 - **`[META-BUDGET-PREFLIGHT]`** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), complété par une exécution isolée des tests corrigés (dont `test_TOOL_DEVEX_06`) et le rapport avec profilage `--durations=15` avant/après dans `${STEP_DIR}/final_report.md`.
+- **`MODE: READ_ONLY` (Audit pur en lecture seule)** : Ne modifier, créer ou supprimer aucun fichier suivi dans Git ni aucune donnée sous `data/` (`0` commit attendu) ; sauter le rejeu `make etl` et formuler les corrections proposées sous forme de spécifications d'OM atomiques (`50`–`99`) dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).

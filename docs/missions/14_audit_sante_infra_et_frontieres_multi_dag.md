@@ -1,5 +1,6 @@
 # docs/missions/14_audit_sante_infra_et_frontieres_multi_dag.md
-# Audit Générique 14 — Santé de l'Infrastructure (data/infra), Multi-DAG (INFRA / ISO) & Frontières Contractuelles
+# Mission 14 [READ_ONLY] — Santé de l'Infrastructure (`data/infra`), Multi-DAG (`INFRA` / `ISO`) & Frontières Contractuelles
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
 ## Runs Cibles & Périmètre d'Inspection (`[GLOBAL-ARC-52]`)
 <!-- >>> [TARGET_RUNS_START] -->

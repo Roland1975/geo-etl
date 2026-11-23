@@ -1,9 +1,10 @@
 # docs/missions/06_audit_surface_cli_makefile_et_contrat_cqrs.md
-# Demande Récurrente 06 — Audit de la Surface CLI (`Makefile`, `tools/`), Time Capsules HTML/YAML & Contrat CQRS
+# Mission 06 [READ_ONLY] — Audit de la Surface CLI (`Makefile`, `tools/`), Time Capsules HTML/YAML & Contrat CQRS
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en **lecture seule** (`make capsule-inspect run=<ref_run>`, `make schema-probe`, `make impact`) en phases `inv` et `run` (`0` mutation de fichier suivi dans Git, rejeu `make etl` sauté légitimement).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Esprit & Problème à Résoudre
@@ -21,3 +22,4 @@ Garantir que toutes les interfaces exposées à l'opérateur (cibles `Makefile` 
 ## Contraintes Non-Négociables & Tollgate
 - **`[META-BUDGET-PREFLIGHT]`** : Maintenir `tools/*.py` et `tools/mixins/**/*.py` sous `<= 212/250L` (`0 NEAR >= 85%`, `1 <= count(def) <= 4` par mixin).
 - **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`), test réel des cibles CLI non destructives (`make help`, `make budget`, `make capsule-inspect`, `make sql-probe`), et rapport dans `${STEP_DIR}/final_report.md`.
+- **`MODE: READ_ONLY` (Audit pur en lecture seule)** : Ne modifier, créer ou supprimer aucun fichier suivi dans Git ni aucune donnée sous `data/` (`0` commit attendu) ; sauter le rejeu `make etl` et formuler les corrections proposées sous forme de spécifications d'OM atomiques (`50`–`99`) dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).

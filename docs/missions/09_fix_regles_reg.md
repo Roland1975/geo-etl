@@ -1,5 +1,6 @@
-# docs/missions/09_audit_regles_reg_et_corrections.md
-# Demande Récurrente 09 — Audit Exhaustif des Règles Métier & Géospatiales (`REG-*`)
+# docs/missions/09_fix_regles_reg.md
+# Mission 09 [WRITE_COMMIT] — Audit & Remédiation des Règles Métier & Géospatiales (`REG-*`)
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->

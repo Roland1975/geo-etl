@@ -1,5 +1,6 @@
-# docs/missions/10_audit_regles_tool_et_corrections.md
-# Demande Récurrente 10 — Audit Exhaustif des Règles d'Outillage (`TOOL-*`) & Corrections
+# docs/missions/10_fix_regles_tool.md
+# Mission 10 [WRITE_COMMIT] — Audit & Remédiation des Règles d'Outillage (`TOOL-*`)
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
@@ -7,7 +8,7 @@
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Contexte & Objectif
-Auditer l'ensemble des spécifications d'outillage CLI, d'audit continu et d'automatisation DevEx (`docs/v${VERSION}/yaml/specs/tool/TOOL_*.yaml` : `TOOL-AUDIT-00`, `TOOL-DEVEX-01` à `TOOL-DEVEX-06`), vérifier leur alignement exact avec `core/audit/*.py`, `tools/*.py`, `tools/mixins/**/*.py`, `makefiles/*.mk` et `tests/tool/**`, et corriger toute divergence fonctionnelle ou documentaire.
+Auditer l'ensemble des spécifications d'outillage CLI, d'audit continu et d'automatisation DevEx (`docs/v${VERSION}/yaml/specs/tool/TOOL_*.yaml` : `TOOL-AUDIT-00`, `TOOL-DEVEX-01` à `TOOL-DEVEX-08`), vérifier leur alignement exact avec `core/audit/*.py`, `tools/*.py`, `tools/mixins/**/*.py`, `makefiles/*.mk` et `tests/tool/**`, et corriger toute divergence fonctionnelle ou documentaire.
 
 ## Garde-Fous Méthodologiques Obligatoires
 - **`[META-BUDGET-PREFLIGHT]`** : Lire `tmp/repo_tree.txt` en une seule passe et exécuter `make budget` pour maintenir chaque fichier `tools/**/*.py` et `tests/tool/**/*.py` sous `< 212/250L` (`0 NEAR >= 85%`).
@@ -20,7 +21,7 @@ Auditer l'ensemble des spécifications d'outillage CLI, d'audit continu et d'aut
 2. **Orchestrateurs DevEx, Patchs Transactionnels, QA Viewer & Data Lake CLI (`[TOOL-DEVEX-01]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-03]`, `[TOOL-DEVEX-05]`)** :
    - Vérifier `tools/toggle_aliases.py` (et le garde-fou d'inclusion spatiale BBOX `toi <= dataset` `[TOOL-DEVEX-05]`), `tools/run_patches.py`, `tools/export_validate.py`, `tools/qa_viewer.py`, `tools/fetch_overture.py` et `tools/audit_overture.py`.
 3. **Automatisation AGY PTY/Batch, Carte AST & Forensique Time Capsule / SQL Probe (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-06]`)** :
-   - Vérifier l'alignement complet de `TOOL_DEVEX_04.yaml` et `TOOL_DEVEX_06.yaml` avec `tools/export_codebase.py`, `tools/night_auditor.py`, `tools/run_om_agy.py`, `tools/agy_run.py`, `tools/batch_scheduler.py` (si présent), `tools/inspect_capsule.py`, `tools/sql_probe.py` et `tools/audit_fractal.py`.
+   - Vérifier l'alignement complet de `TOOL_DEVEX_04.yaml`, `TOOL_DEVEX_06.yaml` et `TOOL_DEVEX_08.yaml` avec `tools/export_codebase.py`, `tools/agy_run.py`, `tools/batch_scheduler.py`, `tools/inspect_capsule.py`, `tools/sql_probe.py`, `tools/impact_graph.py`, `tools/schema_probe.py` et `tools/audit_fractal.py`.
    - Vérifier que chaque fichier de `tests/tool/{continuous_audit,devex_cli,night_auditor,overture_fetch}/test_*.py` est référencé dans le `test_binding` de sa spécification `TOOL_*.yaml` et teste les cas d'erreur `Fail-Fast`.
 
 ## Tollgate de Validation & Livrable

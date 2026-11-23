@@ -1,9 +1,10 @@
 # docs/missions/01_audit_hygiene_dette_technique_et_fractales.md
-# Demande Récurrente 01 — Audit d'Hygiène, Dette Technique, Fail-Fast INI & Relief Fractal
+# Mission 01 [READ_ONLY] — Audit d'Hygiène, Dette Technique, Fail-Fast INI & Relief Fractal
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, puis rejeu iso-périmètre `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` et comparaison `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) en phase `run` (repli `uccle_churchill` uniquement si `target_runs` est vide).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en **lecture seule** (`make capsule-inspect run=<ref_run>`, `make schema-probe`, `make impact`) en phases `inv` et `run` (`0` mutation de fichier suivi dans Git, rejeu `make etl` sauté légitimement).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Contexte & Objectif
@@ -36,3 +37,4 @@ Effectuer une passe périodique d'assainissement sur l'ensemble du code source (
 2. Si au moins un fichier `core/sql/**/*.sql` ou `core/udfs/*.py` a été compacté, valider les plans d'exécution via `make sql-probe` (`[META-DRY-BENCHMARK]`).
 3. Si le code d'exécution du pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié, rejouer chaque triplet `(release, dataset, toi)` de `target_runs` via `make activate aliases="0-100" release=<r> dataset=<d> toi=<t> && make etl` suivi de `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`, ou repli `toi=uccle_churchill dataset=uccle_churchill` si `target_runs` est vide).
 4. Rédiger le rapport complet dans `${STEP_DIR}/final_report.md` (avec en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).
+- **`MODE: READ_ONLY` (Audit pur en lecture seule)** : Ne modifier, créer ou supprimer aucun fichier suivi dans Git ni aucune donnée sous `data/` (`0` commit attendu) ; sauter le rejeu `make etl` et formuler les corrections proposées sous forme de spécifications d'OM atomiques (`50`–`99`) dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).

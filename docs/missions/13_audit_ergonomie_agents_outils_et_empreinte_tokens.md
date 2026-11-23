@@ -1,5 +1,6 @@
 # docs/missions/13_audit_ergonomie_agents_outils_et_empreinte_tokens.md
-# Audit Générique 13 — Ergonomie des Outils Agents (INV / RUN), Empreinte Tokens & Alignement SSOT
+# Mission 13 [READ_ONLY] — Ergonomie des Outils Agents (INV / RUN), Empreinte Tokens & Alignement SSOT
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-08]`)
 <!-- >>> [TARGET_RUNS_START] -->
@@ -9,7 +10,7 @@
 ## Positionnement & Invariants Post-`v1.61` (`OM 95` / `OM 96` / `OM 50` / `OM 51`)
 - **Distinction claire avec `07_` et `10_`** :
   - `07_audit_agy_forensics_et_guardrails.md` contrôle le respect des protocoles et l'isolation capsule ;
-  - `10_audit_regles_tool_et_corrections.md` audite la conformité normative des règles `[TOOL-DEVEX-*]` ;
+  - `10_fix_regles_tool.md` audite la conformité normative des règles `[TOOL-DEVEX-*]` ;
   - **Cette mission (`13_`) mesure empiriquement l'efficacité opérationnelle des agents (`agy` / Gemini), la consommation de tokens / KV-cache / quota 5h et le ROI net des outils d'investigation.**
 - **Invariants de référence** :
   - `make batch-plan` est le point d'entrée unique (`agy-inv` / `agy-run` standalone supprimés) ; chaque séquence (`data/batches/<BATCH_ID>/<seq>__<slug>/`) est un îlot auto-suffisant, et `/app/tmp/` est limité à `tmp/repo_tree.txt` et `tmp/batch_reports_last_<N>.txt`.

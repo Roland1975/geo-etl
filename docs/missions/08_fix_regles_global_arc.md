@@ -1,5 +1,6 @@
-# docs/missions/08_audit_regles_global_arc_et_corrections.md
-# Demande Récurrente 08 — Audit Exhaustif des Règles Architecturales (`GLOBAL-ARC`, `GLOBAL-CFG`, `GLOBAL-DEF`)
+# docs/missions/08_fix_regles_global_arc.md
+# Mission 08 [WRITE_COMMIT] — Audit & Remédiation des Règles Architecturales (`GLOBAL-ARC`, `GLOBAL-CFG`, `GLOBAL-DEF`)
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 
 ## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
