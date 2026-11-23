@@ -8,222 +8,98 @@ Le dépôt local sous `/app`, les contrats `config/contracts/*.yaml`, les tables
 
 ================================================================================
 >>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]
+================================================================================
+📋 ORDRE DE MISSION 94 (`analyse_refonte_infra_gtfs_valhalla_cache`)
+ANALYSE ARCHITECTURALE PURE — REFONTE INFRA : PIPELINE DÉDIÉ GTFS, TUILES VALHALLA, ISOCHRONES & CACHE (MULTI-DAG `INFRA_*` / `ISO_*` & EXTENSIBILITÉ *N*-DAG)
+================================================================================
 
-# ORDRE DE MISSION 93 — `extract_gtfs_valhalla_cache_to_ini_csv` (`v1.60`)
-## Extraction Intégrale des Paramètres Techniques & Règles Métier GTFS, Valhalla, Isochrones & Cache vers INI/CSV (Prérequis Chantier `INFRA`)
+### 1. Nature de la Mission & Contrainte Absolue de Lecture Seule
+- **Type** : **Audit architectural pur & conception de roadmap (PHASE D'ANALYSE EN LECTURE SEULE)**.
+- **Interdiction absolue de modification** : Ne modifie **AUCUN** fichier de code, configuration, test, Makefile, Docker ou documentation SSOT (`core/`, `executors/`, `tools/`, `config/`, `makefiles/`, `Makefile`, `docker-compose.yml`, `tests/`, `docs/v1.60/yaml/`, `docs/guides/`, `meta_prompt.yaml`), et ne déplace/supprime **AUCUN** fichier sous `data/` durant l'exécution de cet OM `94`.
+- **Unique livrable disque autorisé** : persister le rapport d'architecture complet, chiffré et directement exploitable dans `tmp/audit_report_analyse_refonte_infra_gtfs_valhalla_cache.md`.
 
-### 0. Contexte, Frontière Gelée & Runs de Référence (`[TOOL-DEVEX-04]`)
-- **Objectif** : assainir et externaliser **100 %** des paramètres techniques (`.ini`) et règles métier (`.csv`) liés à GTFS, Transit Baseline, Valhalla `3.5.1`, aux isochrones offline `H3 Res 9` et au cache incrémental `[REG-VAL-11]` avant la refonte Multi-DAG `INFRA` (`OM 94`).
-- **Frontière stricte (PÉRIMÈTRE GELÉ)** :
-  - **NE DÉPLACER AUCUN RÉPERTOIRE `data/`** : conserver inchangés `data/in/gtfs/20261002`, `data/in/transit_baseline`, `data/in/valhalla_cache`, `data/valhalla_tiles`, `data/in/osm/2026-09-09/belgium.osm.pbf`.
-  - **NE PAS MODIFIER** la topologie des DAGs (`00_global.ini`), `docker-compose.yml`, ni les 4 cibles canoniques/workarounds binaires de `makefiles/02_datalake_valhalla.mk` (`build-valhalla: build-support build-transit build-tiles build-extract-transit`, `/tmp/vbt`, `-4789`, `0x4004` verrouillés par `[REG-VAL-10]`).
-  - **Préservation bit-à-bit de l'empreinte de cache** : `global.valhalla_cache_schema_version = "om_c1_v1"`, `global.valhalla_cache_fingerprint_sample_bytes = 65536`, `global.valhalla_cache_fingerprint_hex_len = 16` et `global.valhalla_cache_ttl_days = 0` garantissent l'invariance exacte du fingerprint disque `90bd965b5ab4a51a` (0 invalidation de cache, rejeu chaud `Delta_Rows = +0`).
-- **Runs de Référence & Triplets (`target_runs`)** :
-  - `<ref_run_id>` = `ISO_20261123T073334_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261123T073334_2026-10-21.0_brussels_brussels`) -> triplet `(release=2026-10-21.0, dataset=brussels, toi=brussels)` | 20/20 étapes validées (`total_rows`: Stage 00=`1,818,768`, Stage 35=`9,811,623`, Stage 36=`210,432`, Stage 37=`35,691,173`, Stage 38=`266,702`, Stage 52=`533,404`).
-  - **Commande de rejeu iso-périmètre obligatoire** (code pipeline impacté sur Stages `00`, `35`, `36`, `37`, `38`, `52`) :
-    ```bash
-    make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-    ```
-  - **Commande de comparaison anti-régression obligatoire** (`Delta_Rows = +0` sur 20/20 étapes) :
-    ```bash
-    make capsule-inspect run=<new_run_id> compare=ISO_20261123T073334_2026-10-21.0_brussels_brussels
-    ```
-- **Livrable obligatoire (`SYSTEMATIC_MD_REPORT_ON_AGY_RUN`)** : `tmp/audit_report_extract_gtfs_valhalla_cache_to_ini_csv.md`.
+### 2. Runs Cibles, Triplets de Référence & Politique Anti-Régression (`[TOOL-DEVEX-04]`)
+- **Run de référence cible** :
+  - `<ref_run_id>` = `ISO_20261123T082456_2026-10-21.0_brussels_brussels` (`data/runs/ISO_20261123T082456_2026-10-21.0_brussels_brussels`)
+  - Triplet exact : `(release=2026-10-21.0, dataset=brussels, toi=brussels)`
+- **Inspection forensique obligatoire en entrée (`[META-TELEMETRY-FIRST]`)** :
+  - `make capsule-inspect run=ISO_20261123T082456_2026-10-21.0_brussels_brussels`
+  - Comparaison de contrôle en lecture seule (OM 94 sans diff code) : `make capsule-inspect run=ISO_20261123T082456_2026-10-21.0_brussels_brussels compare=ISO_20261123T082456_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` sur 20/20 étapes).
+- **Rejeu iso-périmètre & comparaison anti-régression (à NE PAS exécuter en OM 94 car zéro code pipeline modifié ; à reporter impérativement comme critère d'acceptation de chaque futur OM d'implémentation `OM 95..OM 99`)** :
+  - Rejeu iso-périmètre : `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl`
+  - Comparaison anti-régression : `make capsule-inspect run=<new_run_id> compare=ISO_20261123T082456_2026-10-21.0_brussels_brussels` (critère impératif : `Delta_Rows = +0` sur l'ensemble des 20 étapes `ISO_*`).
 
----
+### 3. Constats Forensiques Vérifiés sur `/app` (Base Factuelle à Consolider & Approfondir)
+Vérifie en lecture seule et intègre systématiquement les constats factuels suivants dans le rapport :
+1. **État disque réel sous `data/`** :
+   - `data/in/` (`3.4 GB`) mélange des sources Bronze immuables (`osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002/{delijn,sncb,stib,tec}/*.txt`, `overture/2026-10-21.0/{arlon,brussels,colfontaine_commune,hainaut,leuven,namur,uccle_churchill,uccle_commune}`) et deux répertoires compilés : `data/in/transit_baseline/` (`102 MB` à plat : `transit_route_baseline.parquet` `97 MB`, `transit_stop_baseline.parquet` `4.6 MB`) et `data/in/valhalla_cache/90bd965b5ab4a51a/` (`51 MB` : `edges_res11_cache.parquet` `42 MB` / `11,437,444` lignes, `macro_edges_res9_cache.parquet` `767 KB` / `166,675` lignes, `transit_probes_res9_cache.parquet` `11 KB` / `859` lignes, `valhalla_isochrones_res9.parquet` `7.6 MB` / `10,400,175` lignes calculées en `114.16 s` avec ratio `transit/pedestrian = 14.19x`, `cache_manifest.json` `2.0 KB`).
+   - **Racine `data/` polluée** : `data/valhalla_tiles/` (`1.6 GB` dont `valhalla_tiles.tar` `573.5 MB`, `valhalla.json`, `valhalla_tiles/`, `transit_tiles/`, `admin_data/`, `timezone_data/`), `7` fichiers `.log` en vrac (`data/prep_transit.log`, `data/valhalla_step{0..5}_*.log`), et `data/tmp/` (`1.2 GB` contenant 2 anciens runs Oct 31 + copies Oct 4 des logs, avec `0` référence dans le code source).
+2. **Angles morts critiques identifiés dans le code `v1.60`** :
+   - **Mutation in-place de `data/in/gtfs/`** : `tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py` (`_unzip_and_set_permissions`, `_prune_and_patch_gtfs`, lignes 20–116) décompresse et écrase `stops.txt`, `stop_times.txt`, `trips.txt`, `calendar.txt`, `calendar_dates.txt` directement dans `data/in/gtfs/20261002/`, ce qui bloque le montage `:ro` strict de `data/in/` tant que les flux patchés ne sont pas externalisés sous `data/infra/`.
+   - **Couplage circulaire `path` + `mtime` dans le fingerprint `90bd965b5ab4a51a`** : `core/utils/execution/exec_valhalla_cache.py::compute_valhalla_graph_fingerprint()` (`L39-57`) injecte `"path": tiles_path.as_posix()` et `"mtime"` dans le JSON SHA-256. Tout déplacement de `data/valhalla_tiles/` vers `data/infra/valhalla_tiles/<graph_hash>/` ou copie altérant `mtime` provoquerait une circularité de nommage ou une invalidation complète du cache `90bd965b5ab4a51a`.
+   - **Échecs silencieux à la frontière `INFRA -> ISO`** : `executors/exec_ingest_overture_transit.py` (`L79-81` : `logger.warning` + `continue` si `transit_*_baseline.parquet` absent) et `core/utils/execution/exec_valhalla_isochrone_mask.py` (`L80-82` : fallback silencieux si `valhalla_isochrones_res9.parquet` absent) contredisent l'exigence *Fail-Fast* en `pre_flight`.
+   - **Incohérence UID Docker & conteneur root** : `makefiles/02_datalake_valhalla.mk:66` lance `condaforge/miniforge3:latest` en `-u root` avec `chown -R 59999:59999`, alors que `docker-compose.yml` (`L70, L97`) exécute `valhalla` et `valhalla-2` sous `user: "1000:1000"` et code en dur `./data/valhalla_tiles:/custom_files`, `./data/in/osm/2026-09-09:/osm:ro`, `./data/in/gtfs/20261002:/gtfs_feeds:ro`.
+   - **Couplages mono-DAG & préfixe `ISO_*` codés en dur** :
+     - Orchestration & configuration : `main.py` (`L58-65`), `config/settings.py::get_latest_override_file` (`L44` : `sorted(glob("*_override.ini"), reverse=True)` provoquerait une collision alphabétique `ISO_` > `INFRA_` sans préfixe par DAG !), `core/utils/dag/{dag_dispatcher_runner,dag_stage_paths,dag_dep_resolver}.py`, `core/utils/logging/{cli_dag_audit_lines,cli_step_banners}.py`, `core/telemetry_docker.py` (`L177` `startswith("ISO_")`).
+     - DevEx CLI & Capsules : `tools/toggle_aliases.py` + `tools/mixins/toggle_aliases/{mixin_cli_actions,mixin_override_builder}.py` (`ISO_{ts}_override.ini`, `ISO_*_`), `tools/inspect_capsule.py` (`L32` `glob("ISO_*")`, `L147` `dag.execution_order`), `tools/mixins/export_validate/mixin_run_resolver.py` (`L35` `glob("ISO_*")`), `core/utils/time_capsule/capsule_artifact_freezer.py`, `tools/mixins/generate_docs/mixin_doc_renderer.py`.
+     - Gouvernance SSOT & Tests : `tools/mixins/audit_workspace/{mixin_stray_scanner,mixin_stem_ast_auditor,mixin_exception_sig_auditor,mixin_csv_sovereignty_auditor}.py` (`dag.execution_order`, `EXPECTED_MIXIN_SUBDIRS`, `_HARDCODED_STAGE_IDX_RE`, whitelist `telemetry`/`valhalla_cache`/`valhalla_isochrones_res9` en `L108,L118`), `tests/global_arc/ssot_sync/{mixin_ssot_sync,test_GLOBAL_ARC_30_pipeline_ini_sync,test_GLOBAL_ARC_30_perimeters_sync}.py`, `tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py` (qui asserte littéralement des chaînes de `makefiles/02_datalake_valhalla.mk`, lignes 14–30).
+   - **Acquis OM 93 déjà en place** : `0` chemin `data/in/transit_baseline`, `data/in/valhalla_cache`, `data/valhalla_tiles` codé en dur dans `core/`, `executors/`, `tools/`, `tests/` (tous centralisés dans `config/ini/01_global_routing_cube.ini:52-56` et les 3 CSV `gtfs_sources_cfg.csv`, `gtfs_route_types_cfg.csv`, `valhalla_routing_profiles_cfg.csv`).
 
-### 1. Chantier 1 — Souveraineté Métier CSV : Création de 3 Référentiels 1NF (`config/csv/`)
-Règle absolue : **règles métier, opérateurs, correspondances `route_type` et profils modaux dans les `.csv` ; chemins, seuils numériques scalaires, URLs et politiques d'exécution dans les `.ini`**. Chaque CSV respecte l'en-tête 1 ligne (`# config/csv/<name>.csv` `[GLOBAL-ARC-31]`), le bloc `# [BUSINESS RULES & ENUMS DICTIONARY]` en anglais, `0` cellule vide/NULL, `0` colonne morte (`CsvSovereigntyAuditorMixin`), `contract_ref` & `code_entrypoint` valides, et `CAST` / accès direct strict sans `.get()` ni repli silencieux (`[GLOBAL-ARC-25]`).
+### 4. Contenu Exhaustif Attendu dans `tmp/audit_report_analyse_refonte_infra_gtfs_valhalla_cache.md`
+Le rapport doit être structuré en 4 grandes parties actionnables, référencer explicitement les tags `[GLOBAL-ARC-*]`, `[GLOBAL-CFG-*]`, `[REG-GTFS-01]`, `[REG-GEN-DAT-01]`, `[REG-VAL-06/10/11/12]` et `[TOOL-DEVEX-*]`, et respecter les plafonds fractals `v1.60` (`PROD <= 350L`, `SQL <= 120L`, `TOOL <= 250L`, `TEST <= 250L`, `INI <= 140L`, `YAML_SPEC <= 45L`, `conftest <= 60L`, mixins `1 <= def <= 4`) :
 
-1. **`config/csv/gtfs_sources_cfg.csv` `[CREATE]`** — Remplace `global.gtfs_folders` et élimine tous les `'SNCB'`/`'STIB'`/`'TEC'`/`'De Lijn'` codés en dur dans `mixin_gtfs_queries.py`, `mixin_gtfs_exporter.py`, `mixin_ingest_rail_fallback.py` et `01_sncb_rail_fallback.sql` :
-   - **Colonnes (10)** : `operator_name,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint`
-   - **Lignes (4)** :
-     - `STIB,stib,STIB_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py`
-     - `TEC,tec,TEC_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py`
-     - `De Lijn,delijn,De Lijn_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py`
-     - `SNCB,sncb,SNCB_,true,stop_rail,route_rail,OVERTURE_STANDARD_GAUGE,tram|light_rail|subway|monorail|funicular|siding|spur|yard|crossover,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
-   - **Pointeurs INI** : `global.gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv` (`01_global_routing_cube.ini`) ET `ingest_overture_transit.gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv` (`ingest_overture_transit.ini`) afin que `Stage 00` la charge via `self.load_cfg_csv_to_temp_table(...)` et que `consolidate_run_csv_configs` la fige dans `run_dir/csv/gtfs_sources_cfg.csv`.
+1. **Partie 1 — Cartographie & Diagnostic Forensique de l'Existant (`v1.60`)** :
+   - Inventaire tabulaire complet des scripts (`tools/build_transit_baseline.py`, `tools/mixins/build_transit_baseline/*`, `tools/build_valhalla_isochrones.py`, `tools/mixins/build_valhalla_isochrones/*`, `core/utils/execution/exec_valhalla_*.py`), des `15` cibles `makefiles/02_datalake_valhalla.mk`, des entrées/sorties `data/` (tailles, volumes lignes), des contrats Parquet (`contract_valhalla_cache.yaml`, `contract_valhalla_isochrones_res9.yaml`, `07_transit_stop.yaml`, `08_transit_route.yaml`, `contract_telemetry.yaml`), et de la matrice complète des points de couplage mono-DAG / `ISO_*`.
+   - Rappel chiffré de la baseline de référence `ISO_20261123T082456_2026-10-21.0_brussels_brussels` (20 étapes, `make check-q` `4/4 OK`, `make budget` `0 OVER | 0 NEAR`).
 
-2. **`config/csv/gtfs_route_types_cfg.csv` `[CREATE]`** — Remplace le dictionnaire INI `global.transit_route_types` et couvre les codes GTFS standards + ferroviaires européens étendus (aligné avec `08_transit_route.yaml`) :
-   - **Colonnes (8)** : `gtfs_route_type_code,mode,category,stop_label,route_label,enabled,contract_ref,code_entrypoint`
-   - **Lignes (12)** :
-     - `0,tram,heavy_surface,stop_tram,route_tram,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
-     - `1,metro,heavy_grade_separated,stop_metro,route_metro,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
-     - `2,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
-     - `3,bus,surface_bus,stop_bus,route_bus,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
-     - `100..103,105..107,109` (8 lignes) : `rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py`
-   - **Pointeur INI** : `global.gtfs_route_types_cfg_csv = config/csv/gtfs_route_types_cfg.csv`.
-   - **Validation stricte à la lecture** : `load_gtfs_route_types_cfg(config)` valide activement `mode in {"tram","metro","rail","bus"}` et `category in {"heavy_surface","heavy_grade_separated","heavy_national_rail","surface_bus"}` (garantissant `0` colonne morte et Fail-Fast `[REG-GTFS-01] [GLOBAL-ARC-25]`).
+2. **Partie 2 — Architecture Cible Multi-DAG (`INFRA_*` / `ISO_*` & Registre Générique *N*-DAG `OVERTURE_*`)** :
+   Arbitrer et spécifier avec précision les **6 axes obligatoires** + l'extensibilité *N*-DAG :
+   - **Axe 1 (Stockage `data/in/` `:ro` vs `data/infra/` versionné vs `data/runs/`)** :
+     - Arborescence cible complète (`data/in/{osm,gtfs,overture}` strictement `:ro`, `data/infra/gtfs_patched/<gtfs_release>_<ref_date>/`, `data/infra/transit_baseline/<gtfs_release>/`, `data/infra/valhalla_tiles/<graph_hash>/`, `data/infra/valhalla_cache/<graph_hash>/`, `data/infra/manifests/`).
+     - Définition mathématique déterministe du `graph_hash` (strictement indépendant de `path` et `mtime` : fonction uniquement des inputs immuables OSM + GTFS + `transit_reference_date/time` + CSV/params Valhalla + workarounds `[REG-VAL-10]`) et **plan de migration sans perte** des artefacts déjà calculés (`20261002`, `valhalla_tiles.tar` `573.5 MB`, cache `90bd965b5ab4a51a` `51 MB` / `11.4M` arêtes + `10.4M` isochrones) sans recompilation.
+   - **Axe 2 (Assainissement racine `data/` & scratch unique)** :
+     - `0` fichier `.log` à la racine `data/`, routage intégral vers `data/runs/INFRA_*/logs/` (et `tmp/` en CLI hors run), suppression définitive de `data/tmp/` (`1.2 GB`) et unification du scratch sous `engine.temp_dir` (`data/temp_spill/`).
+   - **Axe 3 (DAG `INFRA`, Registre *N*-DAG & Ergonomie CLI / `Makefile`)** :
+     - Registre générique *N*-DAG dans `config/ini/00_global.ini` (`[dags]` : `registry = ["iso", "infra"]`, chaque DAG déclaré via son fichier dédié `00_infra_dag.ini`, préfixe de capsule, préfixe d'override `override/<DAG_PREFIX>_<TS>_override.ini`, conservant `dag.execution_order` comme alias rétrocompatible pour `iso`).
+     - Topologie exacte, ordonnée et KISS des étapes du DAG `INFRA` (`data/runs/INFRA_<TS>_<OSM_REL>_<GTFS_REL>_<TOI>/`), incluant : validation/élagage/patch GTFS hors `data/in/`, génération `transit_baseline` (avec contrats Parquet SSOT & ZSTD `[GLOBAL-ARC-36/43]`), compilation Valhalla (`config + support`, `ingest/convert transit`, `build_tiles` avec invariants `[REG-VAL-10]`, `extract_tar`), bascule atomique + healthcheck multimodal `[REG-VAL-06]`, et pré-calcul/préchauffage isochrones `Res 9` `[REG-VAL-12]` (+ gestion/purge cache `[REG-VAL-11]`).
+     - Cibles `Makefile` cibles (`make infra`, `make infra-activate aliases="..."`, `make infra-status`, `make infra-check`, `make infra-migrate`, support `dag=infra|iso` dans `make capsule-inspect` / `make doc`), et politique de dépréciation propre des anciennes cibles ad hoc de `02_datalake_valhalla.mk`.
+   - **Axe 4 (Frontière Contractuelle `INFRA -> ISO` & Garde-Fou `pre_flight` *Fail-Fast*)** :
+     - Schémas JSON complets de `transit_baseline_manifest.json`, `valhalla_tiles_manifest.json`, `infra_manifest.json` (reliant `osm_release`, `gtfs_release`, `transit_reference_date/time`, `toi_coverage`, `graph_hash`, empreintes SHA-256, `producer_run_id`) et articulation avec `cache_manifest.json`.
+     - Matrice exhaustive des contrôles *Fail-Fast* exécutés en `pre_flight` d'`ISO_*` (erreurs taguées `[GLOBAL-ARC-14]` / `[GLOBAL-ARC-25]` / `[REG-VAL-10/11/12]`), supprimant tout skip ou fallback silencieux sur `transit_baseline` et `valhalla_isochrones_res9.parquet` (tout en conservant l'opt-out explicite par booléen INI `use_isochrones_res9_mask = False` / `use_isochrones_prefilter = False` si désiré).
+   - **Axe 5 (Isolation Docker, Verrous Concurrents & Bascule Atomique Valhalla)** :
+     - Modèle de verrous `fcntl.flock` (`LOCK_SH` pour runs `ISO_*` en lecture, `LOCK_EX` pour le swap Valhalla ou l'upsert cache), build isolé dans un conteneur Valhalla éphémère montant `data/infra/valhalla_tiles/<new_graph_hash>:/custom_files:rw` sans toucher aux serveurs actifs `valhalla`/`valhalla-2` (ports `8002`/`8003`), bascule atomique (symlink `data/infra/valhalla_tiles/active -> <graph_hash>` ou `.env` + recreate contrôlé) + vérification santé `[REG-VAL-06]`, et harmonisation UID `1000:1000` (suppression du conteneur `root` `59999:59999`).
+   - **Axe 6 (Gouvernance SSOT Multi-DAG *N*-DAG & Ouverture `OVERTURE_*`)** :
+     - Adaptations précises sur `tools/audit_workspace.py`, `StrayScannerMixin`, `StemAstAuditorMixin`, `ExceptionAndSignatureAuditorMixin`, `CsvSovereigntyAuditorMixin`, `ExportTreeWalkerMixin`, `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_*.py`, `toggle_aliases.py`, `inspect_capsule.py` et `generate_docs.py` : union globale des `dag_id` de tous les DAGs pour les dossiers `core/sql/<id>`, `core/mixins/<id>`, `config/contracts/`, mais validation topologique `depends_on` & clés `load_<dep>_current_run` strictement **scopée par DAG** ; zéro faux positif de clés/colonnes « orphelines » entre DAGs ; et démonstration de l'ajout ultérieur à coût marginal minimal d'un 3e DAG `OVERTURE_*` (`make overture-*`).
 
-3. **`config/csv/valhalla_routing_profiles_cfg.csv` `[CREATE]`** — Unifie et remplace à la fois `global.routing_profiles` (legacy 9 lignes) et `global.valhalla_isochrone_profiles` (4 lignes) en une table métier unique SSOT :
-   - **Colonnes (15)** : `mode,valhalla_costing,enabled,is_matrix_routable,is_isochrone_enabled,origin_res,target_res,isochrone_contours_min_pipe,denoise,generalize,costing_opt_key,costing_opt_value,date_time_type,contract_ref,code_entrypoint`
-   - **Lignes (4)** :
-     - `pedestrian,pedestrian,true,true,true,9,9,5|10|15,0.05,5.0,pedestrian.walking_speed,4.8,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
-     - `bicycle,bicycle,true,true,true,9,9,5|10|15|20,0.10,20.0,bicycle.cycling_speed,18.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
-     - `transit,multimodal,true,false,true,9,9,15|30|45,0.25,50.0,pedestrian.walking_speed,4.8,1,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
-     - `auto,auto,true,true,true,8,9,5|10|15,0.25,50.0,auto.top_speed,120.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py`
-   - **Pointeur INI** : `global.valhalla_routing_profiles_cfg_csv = config/csv/valhalla_routing_profiles_cfg.csv`.
-   - **Note payload Valhalla** : `costing_opt_key` (`"<section>.<param>"`) reconstitue exactement `{"pedestrian": {"walking_speed": 4.8}}`, `{"bicycle": {"cycling_speed": 18.0}}`, `{"auto": {"top_speed": 120}}` (cast `int` si entier ou `float`), et `date_time_type == 1` injecte `"date_time": {"type": 1, "value": transit_dt}` (`0` = aucun `date_time`). `is_matrix_routable = false` sur `transit` encode formellement l'invariant Valhalla `3.5.1` `service_limits.multimodal.max_matrix_location_pairs = 0` (`[REG-VAL-10]`).
+3. **Partie 3 — Plan d'Itération Complet, Chiffré & Séquencé (`OM 95 -> OM 99`)** :
+   - Découpage en **5 ordres de mission atomiques** (ou 6 si nécessaire, sans tunnel), ordonnés par graphe de dépendances strict :
+     - **OM 95** : Socle Registre Multi-DAG Générique (*N*-DAG), Namespacing `override/<DAG>_*_override.ini` & Adaptation Gouvernance SSOT (`audit_workspace`, `GLOBAL_ARC_30`, `toggle_aliases`, `inspect_capsule`, `telemetry_docker`).
+     - **OM 96** : Normalisation Disque `data/in/` (`:ro`) vs `data/infra/`, Fingerprint Déterministe sans `path`/`mtime`, Découplage GTFS Patché (`data/infra/gtfs_patched/`), Script/Cible de Migration Sans Perte (`20261002`, `90bd965b5ab4a51a`, `valhalla_tiles.tar`) & Purge `data/tmp/` + `data/*.log`.
+     - **OM 97** : Implémentation du DAG `INFRA` (`00_infra_dag.ini`, Exécuteurs & Logiques `INFRA`, Contrats Parquet `transit_baseline`, Isolation Build Docker + Verrous `flock` + Bascule Atomique Valhalla `8002`/`8003`, Cibles `Makefile`, Alignement `test_REG_VAL_10`).
+     - **OM 98** : Frontière Contractuelle Producteur/Consommateur (`infra_manifest.json`), Garde-Fou `pre_flight` *Fail-Fast* dans `ISO_*` & Élimination des Skips/Fallbacks Silencieux.
+     - **OM 99** : Time Capsule HTML Multi-DAG (`generate_docs` / templates Jinja2), Consolidation Guides & Specs SSOT `docs/v1.60/yaml/`, Validation Bout-en-Bout (`INFRA_*` + `ISO_*`) & Patron d'Extension `OVERTURE_*`.
+   - **Tableau détaillé par OM (`OM 95..OM 99`)** précisant impérativement :
+     1. Objectif précis et livrables ;
+     2. Périmètre exact des fichiers impactés (`CREATE` / `MODIFY` / `DELETE`) avec marges fractales pré-vérifiées (`MAXL - NL` et budget AST `def` issus de `tmp/repo_tree.txt`) ;
+     3. Prérequis & dépendances inter-OM ;
+     4. Risques techniques, mitigations et procédure de rollback ;
+     5. Plan de migration des données existantes (si applicable) ;
+     6. Critères de validation obligatoires (`python tools/sync_headers.py && make tree && make budget && make check-q` `4/4 OK`, `0 OVER`, `0 NEAR`, `make sql-probe stage=all sample_blocks=5` si SQL impacté, rejeu iso-périmètre `make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl` + `make capsule-inspect run=<new_run_id> compare=ISO_20261123T082456_2026-10-21.0_brussels_brussels` avec `Delta_Rows = +0`).
+   - **Stratégie d'exécution `agy` recommandée** : recommandation explicite par lot des modèles/efforts (`inv_model=gemini-4-neon-high`, `run_model=gemini-4-neon-medium` ou `high` pour les lots critiques `OM 95`/`OM 97`), séquençage en vagues `make batch-plan` et points de contrôle humains intermédiaires (notamment avant bascule physique `data/infra/` en `OM 96` et bascule Docker Valhalla en `OM 97`).
 
----
+4. **Partie 4 — Plan de Capitalisation SSOT (`docs/v1.60/yaml/specs/` & `docs/v1.60/yaml/pipeline/`)** :
+   - Lister explicitement chaque fichier YAML à créer ou enrichir au fil des OM `95..99` (en respectant strictement `YAML_SPEC <= 45L`) :
+     - `docs/v1.60/yaml/specs/global_arc/` : `GLOBAL_ARC_04.yaml` (Time Capsule Multi-DAG), `GLOBAL_ARC_14.yaml` (contrat Producteur/Consommateur & Fail-Fast), `GLOBAL_ARC_30.yaml` & `GLOBAL_ARC_31.yaml` (gouvernance SSOT *N*-DAG), `GLOBAL_ARC_35.yaml` (overrides namespacés par DAG), + nouvelle spec éventuelle `GLOBAL_ARC_52.yaml` (Registre Multi-DAG & Isolation Infrastructure/Verrous) ;
+     - `docs/v1.60/yaml/specs/reg/` : `REG_GTFS_01.yaml`, `REG_GEN_DAT_01.yaml`, `REG_VAL_06.yaml`, `REG_VAL_10.yaml`, `REG_VAL_11.yaml`, `REG_VAL_12.yaml` ;
+     - `docs/v1.60/yaml/specs/tool/` : `TOOL_DEVEX_01.yaml`, `TOOL_DEVEX_05.yaml`, `TOOL_DEVEX_06.yaml` ;
+     - `docs/v1.60/yaml/pipeline/` : `meta_schema.yaml` (ajout attribut `dag`), `pre_flight.yaml` (garde-fou `INFRA -> ISO`), et les fichiers YAML dédiés de chaque étape du DAG `INFRA` ;
+     - `docs/guides/` : `03_valhalla_and_gtfs_baseline.md`, `07_cartographie_globale_des_csv.md`, `17_mutualisation_et_routage_valhalla.md`, `22_gardefous_qa_et_audits_ascii.md`, `24_referentiel_implementation_valhalla_3_5_et_gtfs.md`.
 
-### 2. Chantier 2 — Souveraineté Technique INI (`config/ini/`, `<= 118L` soit `< 85%` de `140L`, `0` commentaire inline `[GLOBAL-ARC-25]`)
-
-1. **`config/ini/01_global_routing_cube.ini` `[MODIFY]`** (`102L -> ~110/140L`, strictement `< 119L` NEAR) :
-   - **SUPPRIMER** les 4 structures métier migrées en CSV : `gtfs_folders`, `transit_route_types`, `routing_profiles`, `valhalla_isochrone_profiles` (`-27L`).
-   - **AJOUTER** (regroupés sous commentaires `; [TAG]` dédiés sur ligne précédente) :
-     - Pointeurs CSV : `gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv`, `gtfs_route_types_cfg_csv = config/csv/gtfs_route_types_cfg.csv`, `valhalla_routing_profiles_cfg_csv = config/csv/valhalla_routing_profiles_cfg.csv`.
-     - Élagage & patch calendrier GTFS (`[REG-GEN-DAT-01]`) :
-       - `gtfs_prune_polygon_wkt = "POLYGON((2.40 51.15, 2.50 50.70, 2.90 50.60, 3.30 50.30, 3.90 49.90, 4.40 49.80, 4.80 49.70, 5.30 49.40, 5.90 49.40, 6.10 49.90, 6.30 50.10, 6.55 50.35, 6.30 50.85, 5.95 51.20, 5.10 51.55, 4.80 51.55, 4.40 51.50, 3.30 51.45, 2.40 51.15))"`
-       - `gtfs_min_stops_per_trip = 2`
-       - `gtfs_calendar_patch_start_date = "20250101"`
-       - `gtfs_calendar_patch_end_date = "20301231"`
-     - Sonde santé multimodale Valhalla (`[REG-VAL-06]`, découplée de Stage 36) :
-       - `valhalla_health_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]`
-       - `valhalla_health_timeout_sec = 30`
-       - `valhalla_health_probe_origin_lat = 50.8456`
-       - `valhalla_health_probe_origin_lon = 4.3571`
-       - `valhalla_health_probe_target_lat = 50.8126`
-       - `valhalla_health_probe_target_lon = 4.3547`
-       - `valhalla_health_transit_radius_m = 5000`
-       - `valhalla_health_min_route_time_sec = 1`
-     - Politiques cache, empreinte, negative caching & concurrence Valhalla (`[REG-VAL-09]`, `[REG-VAL-11]`) :
-       - `valhalla_cache_schema_version = "om_c1_v1"`
-       - `valhalla_cache_fingerprint_sample_bytes = 65536`
-       - `valhalla_cache_fingerprint_hex_len = 16`
-       - `valhalla_cache_ttl_days = 0`
-       - `valhalla_negative_cache_error_codes = [171, 442]`
-       - `valhalla_max_stored_tt_sec = 32000`
-       - `valhalla_coalesce_parent_h3_res = 7`
-       - `valhalla_max_inflight_multiplier = 4`
-     - Garde-fous isochrones offline Res 9 (`[REG-VAL-10]`, `[REG-VAL-12]`) :
-       - `valhalla_isochrone_max_contours = 4`
-       - `valhalla_isochrone_allowed_origin_res = [8, 9]`
-       - `valhalla_isochrone_target_res = 9`
-       - `valhalla_isochrone_min_coverage_ratio = 0.5`
-       - `valhalla_isochrone_min_transit_vs_ped_ratio = 1.0`
-   - *Vigilance plafond INI* : regrouper les commentaires `; [TAG]` par bloc thématique pour rester **strictement `<= 118L`** (`0 NEAR`).
-
-2. **`config/ini/ingest_overture_transit.ini` `[MODIFY]`** (`18L -> 20/140L`) :
-   - Ajouter `gtfs_sources_cfg_csv = config/csv/gtfs_sources_cfg.csv`.
-
-3. **`config/ini/route_valhalla_sparse_res11.ini` `[MODIFY]`** (`55L -> ~62/140L`) :
-   - Supprimer la clé orpheline `valhalla_api_url` (seule `valhalla_api_urls` est utilisée).
-   - Ajouter : `circuity_min_euclid_soft_m = 100.0`, `circuity_min_euclid_auto_m = 250.0`, `isochrone_prefilter_tc_trigger_sec = 900`, `isochrone_prefilter_tc_max_contour_min = 30`.
-
-4. **`config/ini/probe_regional_macro_routes.ini` `[MODIFY]`** (`49L -> ~66/140L`) :
-   - Supprimer la clé orpheline `valhalla_api_url` (seule `valhalla_api_urls` est utilisée).
-   - Ajouter les 11 paramètres extraits de Stage 36 (notamment `02_finalize_macro_edges.sql` et `mixin_macro_routes_audit.py`) :
-     `offset_walk_speed_mps = 1.33`, `transit_wait_penalty_sec = 180`, `transit_tram_rail_speed_mps = 6.5`, `transit_bus_speed_mps = 4.8`, `transit_fallback_walk_sec = 300`, `probe_fallback_tt_sec = 900`, `probe_fallback_min_auto_dist_m = 1000`, `probe_dedup_min_parents = 256`, `hub_min_dist_m = 500.0`, `hub_priority_macro_cats = ["nms_n3_urban_core_hub", "sncb_rail"]`, `stop_access_grid_m = 3000.0`.
-
----
-
-### 3. Chantier 3 — Câblage Production, SQL & Outils CLI (Respect strict `[META-BUDGET-PREFLIGHT]`, `1 <= def <= 4` sur mixins/micro-modules, zéro `.get()`, zéro défaut caché)
-
-1. **GTFS & Transit Baseline (`tools/mixins/build_transit_baseline/`, `core/mixins/ingest_overture_transit/`)** :
-   - `tools/mixins/build_transit_baseline/mixin_gtfs_queries.py` (`80/250L | def=2/4 -> ~145/250L | def=4/4`) :
-     - Ajouter `@staticmethod def load_gtfs_sources_cfg(config: Dict[str, Any]) -> List[Dict[str, str]]` et `@staticmethod def load_gtfs_route_types_cfg(config: Dict[str, Any]) -> List[Dict[str, str]]` (lecture `csv.DictReader` hors commentaires `#`, rejet Fail-Fast `[REG-GTFS-01] [GLOBAL-ARC-25]` si cellule vide/NULL, booléen invalide, `mode`/`category`/`rail_fallback_mode` hors enum, zéro `.get()`).
-     - Supprimer `'SNCB'` et `HAVING COUNT(*) >= 2` codés en dur dans `build_operator_stop_query` et `build_operator_route_query` : passer `id_prefix`, `default_stop_label` / `default_route_label` et `min_stops_per_trip` en paramètres explicites sans valeur par défaut cachée.
-   - `tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py` (`114/250L | def=2/4 -> ~122/250L | def=2/4`) :
-     - Faire évoluer `_prune_and_patch_gtfs(op_dir: Path, conn: duckdb.DuckDBPyConnection, ref_date_str: str, config: Dict[str, Any]) -> None` pour lire `global.gtfs_prune_polygon_wkt`, `global.gtfs_min_stops_per_trip`, `global.gtfs_calendar_patch_start_date`, `global.gtfs_calendar_patch_end_date` depuis `config` (zéro WKT Belgique ni `20250101`/`20301231`/`>= 2` en dur).
-   - `tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py` (`168/250L | def=3/4 -> ~185/250L | def=3/4`, `< 212L`) :
-     - Dans `check_valhalla_multimodal_health` : lire `global.valhalla_health_api_urls`, `global.valhalla_health_timeout_sec`, `global.valhalla_health_probe_origin_lat`, `global.valhalla_health_probe_origin_lon`, `global.valhalla_health_probe_target_lat`, `global.valhalla_health_probe_target_lon`, `global.valhalla_health_transit_radius_m`, `global.valhalla_health_min_route_time_sec`.
-     - Dans `_extract_gtfs_parquets` et `build_baseline` : consommer `cls.load_gtfs_sources_cfg(config)` (filtré sur `enabled == "true"`) et `cls.load_gtfs_route_types_cfg(config)` (filtré sur `enabled == "true"`), transmettre `id_prefix`, `default_stop_label`, `default_route_label`, `min_stops_per_trip` et `config`.
-   - `tools/mixins/build_transit_baseline/__init__.py` & `tools/build_transit_baseline.py` : ré-exporter `load_gtfs_sources_cfg` et `load_gtfs_route_types_cfg`.
-   - `core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py` (`70/350L | def=1/4 -> ~95/350L`) & `core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql` (`30/120L`) :
-     - Charger `ingest_overture_transit.gtfs_sources_cfg_csv` via `self.load_cfg_csv_to_temp_table("ingest_overture_transit.gtfs_sources_cfg_csv", "tmp_cfg_gtfs_sources_00")`, itérer sur les opérateurs `enabled == 'true'` ayant `rail_fallback_mode == 'OVERTURE_STANDARD_GAUGE'`, construire la clause `NOT IN (...)` depuis `rail_fallback_exclude_subclasses_pipe` et injecter `{operator_name}`, `{id_prefix}`, `{default_route_label}`, `{fallback_line_label}` dans `01_sncb_rail_fallback.sql` (zéro `'SNCB'` ni liste de subclasses en dur).
-
-2. **Profils Valhalla & Isochrones Offline Res 9 (`core/utils/execution/exec_valhalla_isochrone_mask.py`, `tools/mixins/build_valhalla_isochrones/`, `tools/build_valhalla_isochrones.py`)** :
-   - `core/utils/execution/exec_valhalla_isochrone_mask.py` (`224/350L | def=3/4 -> ~268/350L | def=4/4`, `< 297L`) :
-     - Ajouter `def load_valhalla_routing_profiles_csv(config: Dict[str, Any]) -> List[Dict[str, Any]]` (strict `csv.DictReader`, zéro `.get()`, zéro cellule vide, parse `isochrone_contours_min_pipe`, `costing_opt_key`/`costing_opt_value`, `date_time_type`, `is_matrix_routable`, `is_isochrone_enabled`, vérifie `1 <= len(contours) <= int(config["global.valhalla_isochrone_max_contours"])`, `origin_res in config["global.valhalla_isochrone_allowed_origin_res"]`, `target_res == int(config["global.valhalla_isochrone_target_res"])`).
-     - Dans `resolve_isochrones_res9_mask_info` : remplacer `0.5` en dur par `float(config["global.valhalla_isochrone_min_coverage_ratio"])`.
-     - Dans `apply_sparse_isochrone_prefilter` : remplacer `900` par `int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_trigger_sec"])`, `30` par `int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_max_contour_min"])`, et dériver les modes actifs et `routed_modes` (`is_matrix_routable == True`) depuis `load_valhalla_routing_profiles_csv(config)`.
-   - Ré-exporter `load_valhalla_routing_profiles_csv` dans `core/utils/execution/__init__.py` et `core/utils/utils_execution.py`.
-   - `tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py` (`140/250L | def=3/4`) : déléguer `resolve_active_isochrone_profiles` à `load_valhalla_routing_profiles_csv(config)` (filtré sur `is_isochrone_enabled`), appliquer `--modes`.
-   - `tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py` (`137/250L | def=3/4`) : utiliser `int(profile["date_time_type"]) > 0` pour injecter `{"type": int(profile["date_time_type"]), "value": transit_dt}` au lieu de `costing == "multimodal"`.
-   - `tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py` (`164/250L | def=3/4`) & `tools/build_valhalla_isochrones.py` (`191/250L`) : paramétrer `verify_multimodal_gtfs_coverage(mode_stats, min_ratio: float)` avec `float(active_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"])` (sans défaut caché ; Fail-Fast si `tr_avg / ped_avg <= min_ratio`).
-
-3. **Cache Incrémental, Client HTTP & Politique TTL (`core/utils/execution/`)** :
-   - `core/utils/execution/exec_valhalla_cache.py` (`152/350L | def=4/4 -> ~178/350L`) :
-     - Supprimer `_SAMPLE_BYTES = 65536`, `"om_c1_v1"`, `[:16]` codés en dur ; lire `global.valhalla_cache_fingerprint_sample_bytes`, `global.valhalla_cache_schema_version`, `global.valhalla_cache_fingerprint_hex_len` depuis `config`.
-     - Dans `prune_valhalla_cache` : lire `ttl_days = int(config["global.valhalla_cache_ttl_days"])` ; si `ttl_days > 0`, purger également tout sous-répertoire dont l'âge (`time.time() - max_mtime`, ou `manifest_path.stat().st_mtime`) excède `ttl_days * 86400` (y compris l'empreinte active si périmée).
-   - `core/utils/execution/exec_batch_runner.py` (`174/350L | def=4/4 -> ~180/350L`) :
-     - Ajouter le paramètre `negative_cache_error_codes: Sequence[int] = (171, 442)`? **NON** (`[GLOBAL-ARC-25]` zéro défaut métier caché) : passer `negative_cache_error_codes: Sequence[int]` explicitement depuis les appelants (`config["global.valhalla_negative_cache_error_codes"]`), ou `Optional[Sequence[int]] = None` strictement requis lorsque `include_unreachable=True` (levant `ValueError("[REG-VAL-11] [GLOBAL-ARC-25] ...")` si `include_unreachable and not negative_cache_error_codes` — préserve la compatibilité des tests unitaires `include_unreachable=False` tout en interdisant tout `(171, 442)` en dur !).
-   - `core/utils/execution/exec_valhalla_cache_sql.py` (`182/350L | def=4/4 -> ~196/350L`) & `core/utils/execution/exec_valhalla_probe_cache.py` (`192/350L | def=4/4 -> ~198/350L`) :
-     - Passer `parent_res: int` (`global.valhalla_coalesce_parent_h3_res`) à `coalesce_valhalla_r7_tasks` et `max_stored_tt_sec: int` (`global.valhalla_max_stored_tt_sec`) à `upsert_edge_cache_atomic` & `upsert_probe_cache_atomic` (zéro `7` ni `32000` en dur).
-
-4. **Stages Pipeline `35`, `36`, `37`, `38`, `52`, Query Engine & `sql_probe.py`** :
-   - **Stage 35** (`core/logic_route_valhalla_sparse_res11.py`, `core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py`, `core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql`, `executors/exec_route_valhalla_sparse_res11.py`) :
-     - Câbler `valhalla_max_inflight_multiplier`, `valhalla_negative_cache_error_codes`, `valhalla_coalesce_parent_h3_res`, `valhalla_max_stored_tt_sec` (`{max_stored_tt_sec}` dans `02_finalize_sparse_edges.sql`), `circuity_min_euclid_soft_m`, `circuity_min_euclid_auto_m`, modes matriciels depuis `load_valhalla_routing_profiles_csv(self.config)`. Durcir `require_config_keys(...)` dans l'exécuteur.
-   - **Stage 36** (`core/logic_probe_regional_macro_routes.py`, `core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py`, `core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql`, `executors/exec_probe_regional_macro_routes.py`) :
-     - Câbler `probe_fallback_min_auto_dist_m`, `valhalla_max_inflight_multiplier`, `valhalla_negative_cache_error_codes`, `valhalla_coalesce_parent_h3_res`, `valhalla_max_stored_tt_sec`, `probe_dedup_min_parents`, `hub_min_dist_m`, `hub_priority_macro_cats`, et injecter dans `02_finalize_macro_edges.sql` : `{max_stored_tt_sec}`, `{stop_access_grid_m}`, `{offset_walk_mps}`, `{transit_fallback_walk_sec}`, `{transit_wait_penalty_sec}`, `{offset_auto_mps}`, `{transit_tram_rail_speed_mps}`, `{transit_bus_speed_mps}`, `{probe_fallback_tt_sec}` (zéro `1.33`, `300.0`, `180.0`, `9.7`, `6.5`, `4.8`, `900`, `3000.0`, `32000`, `256`, `250000.0`, `1000` en dur). Durcir `require_config_keys(...)`.
-   - **Stages 37 & 38** (`core/logic_backprop_tt_edges_res12.py`, `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`, `executors/exec_backprop_tt_edges_res12.py`, `core/logic_compute_tt_matrix_res12.py`, `core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` **[édition strictement iso-lignes 100/120L]**, `executors/exec_compute_tt_matrix_res12.py`) :
-     - Remplacer `self.config["global.routing_profiles"]` par `load_valhalla_routing_profiles_csv(self.config)` (calcul `max_edge_sec` sur les contours des profils `is_matrix_routable == True`), injecter `{max_stored_tt_sec}` dans les 2 SQL, et durcir `require_config_keys(...)`.
-   - **Stage 52 & CQRS** (`core/mixins/build_wide_feature_table_res12/mixin_wide_res12_matrix.py`, `core/logic_wide_query.py`) :
-     - Dériver les modes actifs et `prof_modes` depuis `load_valhalla_routing_profiles_csv(self.config)` (zéro `global.routing_profiles` ni tuple codé en dur).
-   - **Exécuteur Stage 00** (`executors/exec_ingest_overture_transit.py`) : exiger `ingest_overture_transit.gtfs_sources_cfg_csv` en pré-vol.
-   - **`tools/sql_probe.py`** (`202/250L` -> **vigilance NEAR `<= 212L`**) : hydrater les nouveaux paramètres SQL (`operator_name`, `id_prefix`, `default_route_label`, `fallback_line_label`, `max_stored_tt_sec`, `stop_access_grid_m`, `transit_fallback_walk_sec`, `probe_fallback_tt_sec`) de façon compacte depuis `self.config`.
-
-5. **Auditeurs Workspace (`tools/mixins/audit_workspace/`)** :
-   - `tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py` (`181/250L -> <= 210/250L`, `def=3/4`) :
-     - Étendre le scan de couverture des colonnes CSV aux sous-dossiers `tools/mixins/<Path(ep).stem>/*.py` lorsque `code_entrypoint` démarre par `tools/`, et déclarer les consommateurs transverses (`"gtfs_sources_cfg.csv": ["ingest_overture_transit"]`, `"valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12"]` + `core/utils/execution/exec_valhalla_isochrone_mask.py`).
-     - Étendre `collect_csv_silent_fallback_issues` aux modules `tools/` (en excluant `tools/mixins/audit_workspace/`) pour bannir `.get()` et les replis silencieux sur les nouveaux CSVs d'outillage.
-     - Ajouter un contrôle de cohérence inter-CSV sur les 3 nouveaux fichiers (`gtfs_sources_cfg.csv`: `default_stop_label` / `default_route_label` $\subseteq$ `gtfs_route_types_cfg.csv` ; `valhalla_routing_profiles_cfg.csv`: `is_matrix_routable` cohérent avec `valhalla_costing != 'multimodal'`).
-   - `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py` (`199/250L -> <= 210/250L`) : ajouter dans `FORBIDDEN_DEFAULT_SIGNATURES` les nouvelles signatures strictes (`("tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py", "_prune_and_patch_gtfs"): ("config",)`, `("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py", "verify_multimodal_gtfs_coverage"): ("min_ratio",)`).
-
----
-
-### 4. Chantier 4 — Capitalisation SSOT (`docs/v1.60/yaml/` & `docs/guides/`) & Verrouillage Tests (`tests/`)
-
-1. **Fichiers `docs/v1.60/yaml/pipeline/` à enrichir** :
-   - `docs/v1.60/yaml/pipeline/pre_flight.yaml` : remplacer les 4 clés migrées par les 3 pointeurs `*_cfg_csv` et l'ensemble des nouvelles clés scalaires `global.*` de `01_global_routing_cube.ini`.
-   - `docs/v1.60/yaml/pipeline/ingest_overture_transit.yaml` : ajouter `ingest_overture_transit.gtfs_sources_cfg_csv`.
-   - `docs/v1.60/yaml/pipeline/route_valhalla_sparse_res11.yaml` : supprimer `valhalla_api_url` ; ajouter les 4 nouvelles clés Stage 35.
-   - `docs/v1.60/yaml/pipeline/probe_regional_macro_routes.yaml` : supprimer `valhalla_api_url` ; ajouter les 11 nouvelles clés Stage 36.
-2. **Fichiers `docs/v1.60/yaml/specs/` à enrichir (`<= 38L`, plafond `45L`)** :
-   - `docs/v1.60/yaml/specs/reg/REG_GTFS_01.yaml` : documenter la souveraineté `config/csv/gtfs_sources_cfg.csv` & `config/csv/gtfs_route_types_cfg.csv` (zéro opérateur ni `route_type` en dur).
-   - `docs/v1.60/yaml/specs/reg/REG_GEN_DAT_01.yaml` : documenter l'externalisation INI (`gtfs_prune_polygon_wkt`, `gtfs_min_stops_per_trip`, `gtfs_calendar_patch_start_date`/`end_date`).
-   - `docs/v1.60/yaml/specs/reg/REG_VAL_06.yaml` : documenter les clés `global.valhalla_health_*` et l'externalisation complète des vitesses/pénalités de repli Stage 36.
-   - `docs/v1.60/yaml/specs/reg/REG_VAL_10.yaml` : documenter l'encodage déclaratif de `is_matrix_routable = false` sur `transit` et `valhalla_isochrone_max_contours = 4` dans `valhalla_routing_profiles_cfg.csv` + INI.
-   - `docs/v1.60/yaml/specs/reg/REG_VAL_11.yaml` : documenter `valhalla_cache_schema_version`, `valhalla_cache_fingerprint_sample_bytes`, `valhalla_cache_fingerprint_hex_len`, `valhalla_cache_ttl_days`, `valhalla_negative_cache_error_codes` et `valhalla_max_stored_tt_sec`.
-   - `docs/v1.60/yaml/specs/reg/REG_VAL_12.yaml` : documenter la migration vers `config/csv/valhalla_routing_profiles_cfg.csv`, `valhalla_isochrone_min_coverage_ratio` et `valhalla_isochrone_min_transit_vs_ped_ratio`.
-3. **Guides (`docs/guides/`, conserver exactement 24 guides `01..24`)** :
-   - `docs/guides/07_cartographie_globale_des_csv.md` : passer le référentiel de `13` à **`16` CSV SSOT** (`14. gtfs_sources_cfg.csv`, `15. gtfs_route_types_cfg.csv`, `16. valhalla_routing_profiles_cfg.csv`), version `v1.60`.
-   - `docs/guides/03_valhalla_and_gtfs_baseline.md` & `docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md` : synchroniser avec les 3 nouveaux CSV et les clés INI extraites (zéro référence obsolète à `global.gtfs_folders` / `valhalla_api_url`).
-4. **Tests de Non-Régression (`tests/`, `<= 212L` par fichier pour `0 NEAR`)** :
-   - `tests/mock_config/__init__.py` & `tests/base_test.py` : purger `routing_profiles` & `valhalla_api_url` ; ajouter `global.valhalla_health_api_urls = ["http://mock", "http://mock-2"]` dans `BaseValhallaTest`.
-   - `tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py` : valider le chargement strict des 3 nouveaux CSV et le parsing des nouvelles listes/scalaires INI.
-   - `tests/reg/ingest_and_divisions/test_REG_GTFS_01_id_prefixing.py` : tester `gtfs_sources_cfg.csv` personnalisé (custom `id_prefix`, `default_stop_label`, `default_route_label` sans `'SNCB'` en dur).
-   - `tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_valhalla_patch.py` : passer `self.config` à `_prune_and_patch_gtfs` et tester la surcharge INI de la fenêtre calendrier et du seuil `gtfs_min_stops_per_trip`.
-   - `tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py` : étendre le bannissement statique aux nouveaux pointeurs `*_cfg_csv` et interdire tout opérateur GTFS (`"SNCB"`, `"STIB"`, `"TEC"`, `"De Lijn"`) codé en dur dans `tools/mixins/build_transit_baseline/` et `core/mixins/ingest_overture_transit/`.
-   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py` : couvrir les `16` CSV, les consommateurs `tools/mixins/`, les FKs GTFS/Valhalla et les silent fallbacks sous `tools/`.
-   - `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py` (`<= 212L`) : vérifier la bijection complète `01_global_routing_cube.ini <-> pre_flight.yaml` (hors `toi_*` et flags schémas thématiques) et `0` clé globale orpheline non lue dans le code.
-   - `tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py` : ajouter des assertions statiques vérifiant l'absence des constantes GTFS/Valhalla/isochrones/cache extraites en dur (`bel_wkt`, `20250101`, `(171, 442)`, `50.8456`, `/ 1.33`, `/ 6.5`, `/ 4.8`) dans les modules de production.
-   - `tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py` (**édition compacte `<= 212L`!**) : valider `valhalla_cache_ttl_days > 0` (purge TTL) et `valhalla_negative_cache_error_codes` depuis `config`.
-   - `tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py` : basculer vers `load_valhalla_routing_profiles_csv(prod_cfg)` et tester `valhalla_isochrone_min_transit_vs_ped_ratio`.
-
----
-
-### 5. Séquence de Validation Complète & Tollgate Final (Exécution Directe CLI)
-1. **Synchronisation, Budgets & QA 4/4 OK** :
-   ```bash
-   python tools/sync_headers.py && make tree && make budget && make check-q
-   ```
-   Critères bloquants : `4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`.
-2. **Benchmark SQL Statique & Dynamique (`[GLOBAL-ARC-51]`)** :
-   ```bash
-   make sql-probe stage=all sample_blocks=5
-   ```
-   Critère bloquant : `0` violation `[GLOBAL-ARC-51]`.
-3. **Rejeu Iso-Périmètre & Comparaison Anti-Régression (`Delta_Rows = +0`)** :
-   ```bash
-   make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels && make etl
-   make capsule-inspect run=<new_run_id> compare=ISO_20261123T073334_2026-10-21.0_brussels_brussels
-   make doc r=data/runs/<new_run_id>
-   ```
-   Critères bloquants : `Delta_Rows = +0` sur **20/20** étapes, empreinte cache `90bd965b5ab4a51a` préservée (`delta = 0`, `http_reqs = 0` sur Stages `35`/`36`), `16` CSV consolidés dans `run_dir/csv/`, `make doc` OK.
-4. **Persistance du Rapport Final** : rédiger `tmp/audit_report_extract_gtfs_valhalla_cache_to_ini_csv.md` (constats avant/après, inventaire des 3 CSV + clés INI extraites, matrice `make check-q` `4/4 OK`, `make budget` `0 OVER / 0 NEAR`, `make sql-probe`, `make capsule-inspect` `Delta_Rows = +0`).
-
+### 5. Séquence de Validation Finale (OM 94 — Lecture Seule)
+1. Produire `tmp/audit_report_analyse_refonte_infra_gtfs_valhalla_cache.md` complet et auto-portant.
+2. Vérifier l'intégrité stricte lecture seule : `git status --short` (zéro modification suivie sur le dépôt, hormis le rapport dans `tmp/` ignoré par git).
+3. Exécuter la validation QA complète : `make budget && make check-q` (`4/4 OK`, `0 OVER`, `0 NEAR`).
+4. Confirmer la télémétrie de référence en lecture seule : `make capsule-inspect run=ISO_20261123T082456_2026-10-21.0_brussels_brussels compare=ISO_20261123T082456_2026-10-21.0_brussels_brussels` (`Delta_Rows = +0` 20/20).
 <<< [ FIN ZONE CUSTOM : MISSION BRIEF ]
 ================================================================================
 
