@@ -1,0 +1,10 @@
+# docs/v1.61/yaml/specs/reg/REG_VAL_12.yaml
+specifications:
+  - id: "REG-VAL-12"
+    perimeters:
+      - "build_wide_feature_table_res12"
+      - "route_valhalla_sparse_res11"
+    title: "Offline Valhalla Isochrones H3 Res 9 Generator, Spawn Polyfill & Z-Order Parquet Contract"
+    description: "Générateur offline d'isochrones Valhalla H3 Res 9 (tools/build_valhalla_isochrones.py, make build-valhalla-isochrones) piloté par le référentiel unifié config/csv/valhalla_routing_profiles_cfg.csv (load_valhalla_routing_profiles_csv) et les garde-fous INI (valhalla_isochrone_max_contours=4, valhalla_isochrone_allowed_origin_res=[8,9], valhalla_isochrone_target_res=9, valhalla_isochrone_min_coverage_ratio=0.5, valhalla_isochrone_min_transit_vs_ped_ratio=1.0). Persisté sous data/in/valhalla_cache/<graph_fingerprint>/valhalla_isochrones_res9.parquet et consommé par Stage 52 (use_isochrones_res9_mask=True) et Stage 35 (use_isochrones_prefilter=True, ring_k=1, isochrone_prefilter_tc_trigger_sec=900, isochrone_prefilter_tc_max_contour_min=30, exemption rk <= knn_quota [REG-VAL-07]) avec polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50] et ZSTD [GLOBAL-ARC-43]."
+    implementation: "config/csv/valhalla_routing_profiles_cfg.csv, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/, core/utils/execution/exec_valhalla_isochrone_mask.py, config/contracts/contract_valhalla_isochrones_res9.yaml, config/ini/01_global_routing_cube.ini, core/parquet_contracts.py, core/audit/utils_contract_validator.py, core/utils/execution/exec_valhalla_cache.py & makefiles/02_datalake_valhalla.mk"
+    test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py"

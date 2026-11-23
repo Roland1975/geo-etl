@@ -1,0 +1,25 @@
+# docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_50.yaml
+specifications:
+  - id: "GLOBAL-ARC-50"
+    perimeters:
+      - "build_division_store"
+      - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
+      - "prep_origins_res11"
+      - "build_pyramid_poles_nms"
+      - "prep_targets_0d_point"
+      - "prep_targets_1d_line"
+      - "prep_targets_2d_single_street"
+      - "prep_targets_2d_multi_street"
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+      - "backprop_tt_edges_res12"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "Parquet Spatial Z-Ordering & Hash Joins"
+    description: "Impose un tri physique Z-Order strict sur les 16 étapes DAG avant écriture Parquet ((h3_cell, hierarchy_level, division_id) sur 15, h3_res12 sur 18..21/25/30/38/52, origin_res11 sur 30/35, target_res11 sur 25/31..32 dont targets_1d_line_res11 par (target_res11, tuple_slug, entity_id), target_node_id sur 33..34, parent_res9 sur 36, détection schema-driven composite (origin_res12, target_res12, mode) sur 37) ainsi que sur les artefacts hors-DAG du Scénario C Hybride validés par _verify_z_order_sorting() sous PRAGMA preserve_insertion_order=true temporaire (try/finally) avec rejet des NULL intercalés : (mode, origin_h3, target_res9) pour valhalla_isochrones_res9.parquet [REG-VAL-12] et les 3 tables de cache valhalla_cache (origin_res11, parent_res9) [REG-VAL-11]."
+    implementation: "ORDER BY (h3_cell, hierarchy_level, division_id) / h3_res12 / origin_res11 / target_res11 / target_node_id / parent_res9 / (origin_res12, target_res12, mode) / (mode, origin_h3, target_res9) + _verify_z_order_sorting(preserve_insertion_order=true)"
+    test_binding: "test_GLOBAL_ARC_50_z_order_stability.py, test_REG_H3_SCH_02_03_contracts_compliance.py, test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py, test_REG_WIDE_01_wide_res12_and_query.py"
+

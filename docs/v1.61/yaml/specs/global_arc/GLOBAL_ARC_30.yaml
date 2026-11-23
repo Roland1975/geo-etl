@@ -1,0 +1,9 @@
+# docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_30.yaml
+specifications:
+  - id: "GLOBAL-ARC-30"
+    perimeters:
+      - "GLOBAL"
+    title: "Contract-Driven Runtime, 7-Layer SSOT Bijection, Strict CSV Contracts & <dag_id> Alignment"
+    description: "Désigne config/contracts/*.yaml, config/csv/*_cfg.csv, docs/<ver>/yaml/pipeline/*.yaml, docs/<ver>/yaml/specs/**/*.yaml et config/ini/*.ini comme l'Unique Source de Vérité (SSOT) synchronisée bidirectionnellement sur les 7 couches : 0 clé INI orpheline non consommée, audit CSV scopé par consommateur (excluant l'auditeur) sans colonne morte (13/13 CSV dotés de contract_ref et code_entrypoint), interdiction AST Python (.get/or) et SQL (COALESCE/IFNULL/TRY_CAST sur tous les alias tmp_cfg_*) des replis silencieux CSV, graphe FK inter-CSV complet sur 13/13 CSV, cohérence documentaire (versions/outils supprimés/chemins), bijection 1:1 des contract_id YAML dans core/parquet_contracts.py et alignement strict core/sql/<dag_id>, core/mixins/<dag_id> et executors/mixins/<dag_id> sur dag.execution_order."
+    implementation: "ParquetContractValidator._load_yaml(), assert_mixins_dag_id_alignment() & tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py"
+    test_binding: "test_GLOBAL_ARC_30_yaml_syntax.py, test_GLOBAL_ARC_30_test_binding_sync.py, test_GLOBAL_ARC_30_pipeline_ini_sync.py, test_GLOBAL_ARC_30_perimeters_sync.py, test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py, test_GLOBAL_ARC_31_guardrails.py"
