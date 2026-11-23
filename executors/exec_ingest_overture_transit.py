@@ -24,6 +24,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             overture_base = str(self.config["global.overture_base_dir"])
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
+            gtfs_release = str(self.config["global.gtfs_release"]).strip().strip('"').strip("'")
             _ = str(self.config[f"{self.dag_id}.schemas_cfg_csv"])
             _ = str(self.config[f"{self.dag_id}.gtfs_sources_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
@@ -36,7 +37,9 @@ class IngestOvertureTransitExecutor(BaseExecutor):
 
         base_dir = self.run_dir.parents[2]
         overture_in_dir = base_dir / overture_base / release_version / source_dataset
-        transit_baseline_dir = base_dir / transit_baseline_rel
+        transit_baseline_root = base_dir / transit_baseline_rel
+        versioned_baseline_dir = transit_baseline_root / gtfs_release
+        transit_baseline_dir = versioned_baseline_dir if versioned_baseline_dir.is_dir() else transit_baseline_root
 
         schemas_to_run = self.get_active_schemas()
         if not schemas_to_run:

@@ -29,14 +29,13 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         assert prod_cfg["probe_regional_macro_routes.use_valhalla_cache"] is True
         assert "prune-valhalla-cache:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
 
-        tiles_dir = self.tmp_path / "valhalla_tiles"
-        tiles_dir.mkdir(parents=True, exist_ok=True)
-        tiles_tar = tiles_dir / "valhalla_tiles.tar"
-        tiles_tar.write_bytes(b"VALHALLA_TILE_PAYLOAD_V1" * 100)
-        (tiles_dir / "valhalla.json").write_text('{"mjolnir": {"tile_extract": "v1"}}', encoding="utf-8")
+        pbf_dir = self.tmp_path / "osm_in"
+        pbf_dir.mkdir(parents=True, exist_ok=True)
+        osm_pbf = pbf_dir / "belgium.osm.pbf"
+        osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V1" * 100)
 
         cfg: Dict[str, Any] = dict(self.config)
-        cfg["global.valhalla_tiles_tar_path"] = tiles_tar.as_posix()
+        cfg["global.valhalla_osm_pbf_path"] = osm_pbf.as_posix()
         cfg["global.valhalla_cache_dir"] = (self.tmp_path / "valhalla_cache").as_posix()
         cfg["route_valhalla_sparse_res11.use_valhalla_cache"] = True
         cfg["probe_regional_macro_routes.use_valhalla_cache"] = True
@@ -50,7 +49,7 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         fp_date, _ = compute_valhalla_graph_fingerprint(cfg_date)
         assert fp_date != fp1
 
-        tiles_tar.write_bytes(b"VALHALLA_TILE_PAYLOAD_V2_UPDATED" * 120)
+        osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V2_UPDATED" * 120)
         fp2, _ = compute_valhalla_graph_fingerprint(cfg)
         assert fp2 != fp1
 

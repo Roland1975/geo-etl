@@ -4,7 +4,8 @@ from datetime import datetime
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict
+import shutil
+from typing import Any, Dict, Optional
 import zipfile
 import duckdb
 
@@ -15,26 +16,40 @@ class GtfsPrunerMixin:
     """[REG-GEN-DAT-01] & [GLOBAL-ARC-27] GTFS archive extraction, date pruning, and calendar patching mixin."""
 
     @staticmethod
-    def _unzip_and_set_permissions(base_dir: Path, folders: Dict[str, str]) -> None:
-        logger.info("   -> Extracting GTFS archives and applying 755 permissions...")
+    def _unzip_and_set_permissions(
+        base_dir: Path,
+        folders: Dict[str, str],
+        target_dir: Optional[Path] = None,
+    ) -> Path:
+        if target_dir is None or target_dir.resolve() == base_dir.resolve():
+            logger.error(f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Refusing in-place GTFS extraction/chmod inside read-only source directory: {base_dir}")
+            raise ValueError(
+                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Refusing in-place GTFS extraction/chmod inside read-only source directory: {base_dir}"
+            )
+        logger.info("   -> Extracting GTFS archives into isolated staging dir and applying 755 permissions...")
+        target_dir.mkdir(parents=True, exist_ok=True)
         for operator_name, folder_name in folders.items():
             zip_path = base_dir / f"{folder_name}.zip"
-            extract_dir = base_dir / folder_name
-            if zip_path.exists():
+            src_dir = base_dir / folder_name
+            extract_dir = target_dir / folder_name
+            if zip_path.is_file():
                 extract_dir.mkdir(parents=True, exist_ok=True)
                 with zipfile.ZipFile(zip_path, "r") as zip_ref:
                     zip_ref.extractall(extract_dir)
-            elif not extract_dir.exists():
+            elif src_dir.is_dir():
+                shutil.copytree(src_dir, extract_dir, dirs_exist_ok=True)
+            else:
                 logger.error(f"[GLOBAL-ARC-27] Missing GTFS source for '{operator_name}' in {base_dir}.")
                 raise FileNotFoundError(
                     f"[GLOBAL-ARC-27] Missing GTFS source for '{operator_name}' in {base_dir}."
                 )
 
-        for root, dirs, files in os.walk(base_dir):
+        for root, dirs, files in os.walk(target_dir):
             for d in dirs:
                 os.chmod(os.path.join(root, d), 0o755)
             for f in files:
                 os.chmod(os.path.join(root, f), 0o755)
+        return target_dir
 
     @staticmethod
     def _prune_and_patch_gtfs(
@@ -42,7 +57,10 @@ class GtfsPrunerMixin:
         conn: duckdb.DuckDBPyConnection,
         ref_date_str: str,
         config: Dict[str, Any],
+        out_dir: Optional[Path] = None,
     ) -> None:
+        dest_dir = out_dir if out_dir is not None else op_dir
+        dest_dir.mkdir(parents=True, exist_ok=True)
         dt = datetime.strptime(ref_date_str, "%Y-%m-%d")
         gtfs_date, weekday = dt.strftime("%Y%m%d"), dt.strftime("%A").lower()
         prune_wkt = str(config["global.gtfs_prune_polygon_wkt"])
@@ -81,7 +99,7 @@ class GtfsPrunerMixin:
                 f"WHERE ST_Within(ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)), "
                 f"ST_GeomFromText('{prune_wkt}'))"
             )
-            conn.execute(f"COPY (SELECT * FROM valid_stops) TO '{op_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
+            conn.execute(f"COPY (SELECT * FROM valid_stops) TO '{dest_dir}/stops.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')")
 
         has_valid_trips = False
         if (op_dir / "stop_times.txt").exists() and (op_dir / "trips.txt").exists():
@@ -99,18 +117,18 @@ class GtfsPrunerMixin:
                     conn.execute(
                         f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/{fn}', ALL_VARCHAR=TRUE) src "
                         f"JOIN valid_trips vt ON src.trip_id = vt.trip_id) "
-                        f"TO '{op_dir}/{fn}' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                        f"TO '{dest_dir}/{fn}' (FORMAT CSV, HEADER TRUE, QUOTE '')"
                     )
         if has_valid_trips:
             conn.execute(
                 f"COPY (SELECT DISTINCT t.service_id, '1' AS monday, '1' AS tuesday, '1' AS wednesday, "
                 f"'1' AS thursday, '1' AS friday, '1' AS saturday, '1' AS sunday, "
                 f"'{patch_start}' AS start_date, '{patch_end}' AS end_date "
-                f"FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t) "
-                f"TO '{op_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                f"FROM read_csv_auto('{dest_dir}/trips.txt', ALL_VARCHAR=TRUE) t) "
+                f"TO '{dest_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )
         if dates_exists:
             conn.execute(
                 f"COPY (SELECT * FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) LIMIT 0) "
-                f"TO '{op_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                f"TO '{dest_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )

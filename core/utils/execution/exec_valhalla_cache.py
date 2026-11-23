@@ -14,56 +14,68 @@ logger = logging.getLogger(__name__)
 
 
 def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
-    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic graph fingerprint and manifest metadata."""
-    tiles_path = Path(str(config["global.valhalla_tiles_tar_path"]).strip().strip('"').strip("'"))
-    baseline_dir = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
+    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic infra_v2 graph hash from immutable inputs (path/mtime-free)."""
+    schema_version = str(config["global.valhalla_cache_schema_version"]).strip().strip('"').strip("'")
+    sample_bytes = int(config["global.valhalla_cache_fingerprint_sample_bytes"])
+    hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
+    osm_release = str(config["global.osm_release"]).strip().strip('"').strip("'")
+    osm_pbf_path = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
+    gtfs_release = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
     ref_date = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
     ref_time = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
-    sample_bytes = int(config["global.valhalla_cache_fingerprint_sample_bytes"])
-    schema_version = str(config["global.valhalla_cache_schema_version"]).strip().strip('"').strip("'")
-    hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
+    prune_wkt = str(config["global.gtfs_prune_polygon_wkt"]).strip().strip('"').strip("'")
+    min_stops = int(config["global.gtfs_min_stops_per_trip"])
+    patch_start = str(config["global.gtfs_calendar_patch_start_date"]).strip().strip('"').strip("'")
+    patch_end = str(config["global.gtfs_calendar_patch_end_date"]).strip().strip('"').strip("'")
 
-    v_json = tiles_path.parent / "valhalla.json"
-    v_json_sha = hashlib.sha256(v_json.read_bytes()).hexdigest() if v_json.is_file() else "missing"
-    if tiles_path.is_file():
-        st = tiles_path.stat()
-        h_tiles = hashlib.sha256()
-        with tiles_path.open("rb") as f:
+    if osm_pbf_path.is_file():
+        st = osm_pbf_path.stat()
+        h_pbf = hashlib.sha256()
+        with osm_pbf_path.open("rb") as f:
             head = f.read(sample_bytes)
-            h_tiles.update(head)
+            h_pbf.update(head)
             if st.st_size > sample_bytes:
                 f.seek(max(0, st.st_size - sample_bytes))
-                h_tiles.update(f.read(sample_bytes))
+                h_pbf.update(f.read(sample_bytes))
             else:
-                h_tiles.update(head)
-        tiles_meta: Dict[str, Any] = {
-            "path": tiles_path.as_posix(),
+                h_pbf.update(head)
+        osm_meta: Dict[str, Any] = {
+            "release": osm_release,
             "size": int(st.st_size),
-            "mtime": int(st.st_mtime),
-            "sample_sha256": h_tiles.hexdigest(),
-            "valhalla_json_sha256": v_json_sha,
+            "sample_sha256": h_pbf.hexdigest(),
         }
     else:
-        tiles_meta = {
-            "status": f"missing:{tiles_path.as_posix()}",
-            "valhalla_json_sha256": v_json_sha,
-        }
+        osm_meta = {"release": osm_release, "status": "missing"}
 
-    baseline_meta: List[Dict[str, Any]] = []
-    for fname in ("transit_stop_baseline.parquet", "transit_route_baseline.parquet"):
-        bp = baseline_dir / fname
-        if bp.is_file():
-            bst = bp.stat()
-            baseline_meta.append({"name": fname, "size": int(bst.st_size), "mtime": int(bst.st_mtime)})
-        else:
-            baseline_meta.append({"name": fname, "status": "missing"})
+    csv_keys = (
+        ("gtfs_sources_cfg", "global.gtfs_sources_cfg_csv"),
+        ("gtfs_route_types_cfg", "global.gtfs_route_types_cfg_csv"),
+        ("valhalla_routing_profiles_cfg", "global.valhalla_routing_profiles_cfg_csv"),
+    )
+    csv_sha: Dict[str, str] = {}
+    for label, cfg_key in csv_keys:
+        csv_p = Path(str(config[cfg_key]).strip().strip('"').strip("'"))
+        csv_sha[label] = hashlib.sha256(csv_p.read_bytes()).hexdigest() if csv_p.is_file() else "missing"
 
     manifest: Dict[str, Any] = {
+        "hash_algorithm_version": "infra_v2",
         "schema_version": schema_version,
-        "valhalla_tiles": tiles_meta,
-        "transit_baseline": baseline_meta,
-        "transit_reference_date": ref_date,
-        "transit_reference_time": ref_time,
+        "osm_pbf": osm_meta,
+        "gtfs_release": gtfs_release,
+        "gtfs_params": {
+            "transit_reference_date": ref_date,
+            "transit_reference_time": ref_time,
+            "gtfs_prune_polygon_sha256": hashlib.sha256(prune_wkt.encode("utf-8")).hexdigest(),
+            "gtfs_min_stops_per_trip": min_stops,
+            "calendar_patch_window": [patch_start, patch_end],
+            "gtfs_sources_cfg_sha256": csv_sha["gtfs_sources_cfg"],
+            "gtfs_route_types_cfg_sha256": csv_sha["gtfs_route_types_cfg"],
+        },
+        "valhalla_build_contract": {
+            "valhalla_routing_profiles_cfg_sha256": csv_sha["valhalla_routing_profiles_cfg"],
+            "valhalla_workarounds": ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"],
+            "mjolnir_max_cache_size": 536870912,
+        },
     }
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
     fp = hashlib.sha256(payload).hexdigest()[:hex_len]
@@ -95,11 +107,15 @@ def write_valhalla_cache_manifest(
     manifest_path: Path = cache_info["manifest_path"]
     cache_dir.mkdir(parents=True, exist_ok=True)
     merged_tables: Dict[str, Any] = {}
+    legacy_fp: Optional[str] = None
     if manifest_path.is_file():
         try:
             existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(existing, dict) and isinstance(existing.get("tables"), dict):
-                merged_tables.update(existing["tables"])
+            if isinstance(existing, dict):
+                if isinstance(existing.get("tables"), dict):
+                    merged_tables.update(existing["tables"])
+                if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
+                    legacy_fp = existing["legacy_fingerprint"]
         except (OSError, ValueError) as err:
             logger.warning(f"[REG-VAL-11] Ignoring unreadable existing manifest {manifest_path}: {err}")
     if table_stats:
@@ -110,6 +126,8 @@ def write_valhalla_cache_manifest(
         "fingerprint_inputs": cache_info["manifest"],
         "tables": merged_tables,
     }
+    if legacy_fp is not None:
+        doc["legacy_fingerprint"] = legacy_fp
     tmp_path = cache_dir / f".cache_manifest.json.tmp.{os.getpid()}"
     try:
         tmp_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")

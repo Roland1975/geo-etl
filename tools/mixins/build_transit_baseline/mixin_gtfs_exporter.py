@@ -1,7 +1,9 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py
 
 import logging
+import os
 from pathlib import Path
+import shutil
 from typing import Any, Dict, List, Optional
 import requests
 
@@ -101,8 +103,13 @@ class GtfsExporterMixin:
         return {"prereqs_ok": True, "date_time": dt_val, "endpoints": results_by_url}
 
     @classmethod
-    def _extract_gtfs_parquets(cls: Any, config: Dict[str, Any], baseline_dir: Path) -> None:
-        base_dir = Path(str(config["global.gtfs_base_dir"]))
+    def _extract_gtfs_parquets(
+        cls: Any,
+        config: Dict[str, Any],
+        baseline_dir: Path,
+        gtfs_source_dir: Optional[Path] = None,
+    ) -> None:
+        base_dir = gtfs_source_dir if gtfs_source_dir is not None else Path(str(config["global.gtfs_base_dir"]))
         sources = [r for r in cls.load_gtfs_sources_cfg(config) if r["enabled"] == "true"]
         rt_rows = [r for r in cls.load_gtfs_route_types_cfg(config) if r["enabled"] == "true"]
         min_stops = int(config["global.gtfs_min_stops_per_trip"])
@@ -157,25 +164,33 @@ class GtfsExporterMixin:
 
     @classmethod
     def build_baseline(cls: Any, config: Dict[str, Any]) -> None:
-        base_dir = Path(str(config["global.gtfs_base_dir"]))
+        raw_gtfs_dir = Path(str(config["global.gtfs_base_dir"]))
+        gtfs_release = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
+        ref_date = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
+        patched_root = Path(str(config["global.gtfs_patched_base_dir"]))
+        baseline_dir = Path(str(config["global.transit_baseline_dir"])) / gtfs_release
+        temp_root = Path(str(config["engine.temp_dir"]))
         sources = [r for r in cls.load_gtfs_sources_cfg(config) if r["enabled"] == "true"]
         folders = {r["operator_name"]: r["folder_name"] for r in sources}
-        baseline_dir = Path(str(config["global.transit_baseline_dir"]))
         baseline_dir.mkdir(parents=True, exist_ok=True)
-
-        cls._unzip_and_set_permissions(base_dir, folders)
-        ref_date = str(config["global.transit_reference_date"])
+        patched_root.mkdir(parents=True, exist_ok=True)
+        stage_dir = temp_root / f"gtfs_patched_stage_{os.getpid()}"
+        patched_dir = patched_root / f"{gtfs_release}_{ref_date}"
         conn = get_duckdb_connection(config, context_id="gtfs_patch")
         try:
-            for _, folder_name in folders.items():
-                op_dir = base_dir / folder_name
-                if op_dir.exists() and op_dir.is_dir():
+            cls._unzip_and_set_permissions(raw_gtfs_dir, folders, target_dir=stage_dir)
+            for folder_name in folders.values():
+                op_dir = stage_dir / folder_name
+                if op_dir.is_dir():
                     cls._prune_and_patch_gtfs(op_dir, conn, ref_date, config)
+            if patched_dir.exists():
+                shutil.rmtree(patched_dir)
+            shutil.move(stage_dir.as_posix(), patched_dir.as_posix())
         except Exception as e:
             logger.error(f"[GLOBAL-ARC-27] Critical failure during GTFS calendar patching: {e}")
-            raise RuntimeError(
-                f"[GLOBAL-ARC-27] Critical failure during GTFS calendar patching: {e}"
-            ) from e
+            raise RuntimeError(f"[GLOBAL-ARC-27] Critical failure during GTFS calendar patching: {e}") from e
         finally:
             conn.close()
-        cls._extract_gtfs_parquets(config, baseline_dir)
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir, ignore_errors=True)
+        cls._extract_gtfs_parquets(config, baseline_dir, gtfs_source_dir=patched_dir)

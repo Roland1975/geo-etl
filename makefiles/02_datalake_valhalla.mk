@@ -1,6 +1,6 @@
 # makefiles/02_datalake_valhalla.mk
 
-.PHONY: fetch-overture audit-overture prep-transit check-valhalla build-valhalla-isochrones prune-valhalla-cache clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
+.PHONY: fetch-overture audit-overture prep-transit check-valhalla build-valhalla-isochrones prune-valhalla-cache infra-migrate clean-valhalla build-config build-support build-tiles build-extract build-transit build-extract-transit build-valhalla start-valhalla
 
 fetch-overture:
 	@echo "=================================================="
@@ -28,8 +28,18 @@ prep-transit:
 	@echo "=================================================="
 	@echo "🚌 BUILDING TRANSIT BASELINE..."
 	@echo "=================================================="
-	@$(EXEC_SH) "python tools/build_transit_baseline.py 2>&1 | tee data/prep_transit.log"
-	@echo "✅ Transit Baseline ready. Logs saved to data/prep_transit.log."
+	@$(EXEC_SH) "mkdir -p tmp && python tools/build_transit_baseline.py 2>&1 | tee tmp/prep_transit.log"
+	@echo "✅ Transit Baseline ready. Logs saved to tmp/prep_transit.log."
+
+infra-migrate:
+	@echo "=================================================="
+	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2) [REG-VAL-11]..."
+	@echo "=================================================="
+	@CMD="python tools/migrate_infra_layout.py"; \
+	if [ -n "$(dry_run)" ]; then CMD="$$CMD --dry-run"; fi; \
+	if [ -n "$(rollback)" ]; then CMD="$$CMD --rollback"; fi; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Infra disk layout operation completed."
 
 check-valhalla:
 	@echo "=================================================="

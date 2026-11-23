@@ -1,7 +1,10 @@
 # tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_valhalla_patch.py
 
+import os
+import pytest
+
 from tests.base_test import BaseGeoETLTest
-from tools.build_transit_baseline import _prune_and_patch_gtfs
+from tools.build_transit_baseline import _prune_and_patch_gtfs, _unzip_and_set_permissions
 
 
 class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
@@ -99,3 +102,26 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
         self.config["global.gtfs_min_stops_per_trip"] = 3
         _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
         assert self.db.execute("SELECT COUNT(*) FROM valid_trips").fetchone() == (0,)
+
+        raw_root = self.tmp_path / "ro_gtfs_raw"
+        raw_op = raw_root / "stib"
+        raw_op.mkdir(parents=True, exist_ok=True)
+        for fn in ("stops.txt", "calendar.txt", "trips.txt", "stop_times.txt"):
+            (raw_op / fn).write_text((op_dir / fn).read_text(encoding="utf-8"), encoding="utf-8")
+        orig_cal_bytes = (raw_op / "calendar.txt").read_bytes()
+        patched_root = self.tmp_path / "gtfs_patched_out"
+        patched_op = self.tmp_path / "gtfs_patched_direct"
+        os.chmod(raw_op, 0o555)
+        os.chmod(raw_root, 0o555)
+        try:
+            with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+                _unzip_and_set_permissions(raw_root, {"STIB": "stib"}, target_dir=raw_root)
+            out_stage = _unzip_and_set_permissions(raw_root, {"STIB": "stib"}, target_dir=patched_root)
+            assert (out_stage / "stib" / "stops.txt").is_file()
+            self.config["global.gtfs_min_stops_per_trip"] = 2
+            _prune_and_patch_gtfs(raw_op, self.db, "2026-10-14", self.config, out_dir=patched_op)
+            assert (patched_op / "stops.txt").is_file()
+            assert (raw_op / "calendar.txt").read_bytes() == orig_cal_bytes
+        finally:
+            os.chmod(raw_root, 0o755)
+            os.chmod(raw_op, 0o755)
