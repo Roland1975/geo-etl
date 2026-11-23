@@ -12,12 +12,27 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 
 _FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")
+_NEAR_COUNT_RE = re.compile(r"NEAR >= 85%:\s*(\d+)")
 _GENERIC_DIRS = frozenset({"core", "executors", "tools", "tests", "config", "docs", "mixins", "utils", "makefiles", "sql", "yaml", "specs", "pipeline"})
 _STEM_PREFIX_RE = re.compile(r"^(?:logic_|exec_|mixin_|utils_)")
 
 
 class CheckQaTool(BaseCLITool):
     """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Autonomous 4/4 QA Tollgate and fast Fail-Fast loop runner with contextual error reporting."""
+
+    @staticmethod
+    def _format_step_status(label: str, stdout: str, ok: bool) -> str:
+        """Format compact per-step QA status including explicit NEAR >= 85% visibility for FRACTAL."""
+        if not ok:
+            return "FAIL"
+        if "FRACTAL" in label:
+            m = _NEAR_COUNT_RE.search(stdout)
+            near_cnt = int(m.group(1)) if m else 0
+            return f"OK (NEAR: {near_cnt})" if near_cnt > 0 else "OK"
+        if "MYPY" in label or "PYTEST" in label:
+            lines = stdout.strip().splitlines()
+            return lines[-1] if lines else "OK"
+        return "OK"
 
     @staticmethod
     def write_error_diagnostic_report(root_dir: Path, failed_blocks: List[Tuple[str, str]], report_path: Optional[Path] = None) -> Path:
@@ -84,10 +99,12 @@ class CheckQaTool(BaseCLITool):
         return matched
 
     def _run_fast_loop(self, report_path: Optional[Path], files: Optional[str], k_expr: Optional[str]) -> int:
-        """Execute Fail-Fast intermediate QA loop (sync_headers -> audit_fractal --dirty -> targeted mypy -> filtered pytest)."""
+        """Execute Fail-Fast intermediate QA loop (sync_headers -> audit_fractal --dirty -> audit_workspace --dirty -> mypy -> pytest)."""
         targets = self.resolve_fast_targets(self.root_dir, files_arg=files)
         explicit_files = bool(files and files.strip())
-        fractal_cmd = [sys.executable, "tools/audit_fractal.py", "--dirty"] + (["--files", ",".join(targets)] if explicit_files and targets else [])
+        files_flags = ["--files", ",".join(targets)] if explicit_files and targets else []
+        fractal_cmd = [sys.executable, "tools/audit_fractal.py", "--dirty", *files_flags]
+        workspace_cmd = [sys.executable, "tools/audit_workspace.py", "--dirty", *files_flags]
         mypy_targets = [t for t in targets if t.endswith(".py") and (self.root_dir / t).is_file()]
         impacted_tests = self.resolve_impacted_tests(self.root_dir, targets)
         pytest_cmd: Optional[List[str]] = (
@@ -98,8 +115,9 @@ class CheckQaTool(BaseCLITool):
         steps: List[Tuple[str, Optional[List[str]], str]] = [
             ("1. HEADERS  ", [sys.executable, "tools/sync_headers.py"], ""),
             ("2. FRACTAL  ", fractal_cmd, ""),
-            ("3. MYPY     ", [sys.executable, "-m", "mypy", *mypy_targets] if mypy_targets else None, "SKIP (no modified .py files)"),
-            ("4. PYTEST   ", pytest_cmd, "SKIP (no impacted test files)"),
+            ("3. WORKSPACE", workspace_cmd, ""),
+            ("4. MYPY     ", [sys.executable, "-m", "mypy", *mypy_targets] if mypy_targets else None, "SKIP (no modified .py files)"),
+            ("5. PYTEST   ", pytest_cmd, "SKIP (no impacted test files)"),
         ]
         for label, cmd, skip_msg in steps:
             if cmd is None:
@@ -107,8 +125,7 @@ class CheckQaTool(BaseCLITool):
                 continue
             r = subprocess.run(cmd, cwd=self.root_dir.as_posix(), capture_output=True, text=True)
             ok = r.returncode == 0 and ("FRACTAL" not in label or "Zero files exceed" in r.stdout or "Total OVER: 0" in r.stdout)
-            tail = r.stdout.strip().splitlines()[-1] if (r.stdout.strip() and label.startswith(("3.", "4."))) else ("OK" if ok else "FAIL")
-            print(f"{label} : {tail if ok else 'FAIL'}")
+            print(f"{label} : {self._format_step_status(label, r.stdout, ok)}")
             if not ok:
                 raw_err = (r.stdout + "\n" + r.stderr).strip()
                 print(raw_err)
@@ -123,7 +140,7 @@ class CheckQaTool(BaseCLITool):
             return self._run_fast_loop(report_path=report_path, files=files, k_expr=k_expr)
         cmds = (
             ("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"]),
-            ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py"]),
+            ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty"]),
             ("3. MYPY     ", [sys.executable, "-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"]),
             ("4. PYTEST   ", [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/"]),
         )
@@ -131,8 +148,7 @@ class CheckQaTool(BaseCLITool):
         for label, cmd in cmds:
             r = subprocess.run(cmd, cwd=self.root_dir.as_posix(), capture_output=True, text=True)
             ok = r.returncode == 0 and ("FRACTAL" not in label or "Zero files exceed" in r.stdout or "Total OVER: 0" in r.stdout)
-            tail = r.stdout.strip().splitlines()[-1] if (r.stdout.strip() and label.startswith(("3.", "4."))) else ("OK" if ok else "FAIL")
-            print(f"{label} : {tail if ok else 'FAIL'}")
+            print(f"{label} : {self._format_step_status(label, r.stdout, ok)}")
             if not ok:
                 raw_err = (r.stdout + "\n" + r.stderr).strip()
                 failed_blocks.append((label.strip(), raw_err))
@@ -148,7 +164,7 @@ class CheckQaTool(BaseCLITool):
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-01] Autonomous 4/4 QA Tollgate & fast Fail-Fast loop.")
     parser.add_argument("--report-path", type=str, default=None, help="Optional custom error diagnostic report path.")
-    parser.add_argument("--fast", action="store_true", help="Run fast Fail-Fast loop (headers, dirty fractal, targeted mypy, filtered pytest).")
+    parser.add_argument("--fast", action="store_true", help="Run fast Fail-Fast loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest).")
     parser.add_argument("--files", type=str, default=None, help="Comma/space-separated relative paths for --fast mode.")
     parser.add_argument("--k", type=str, default=None, help="Pytest -k filter expression for --fast mode.")
     args = parser.parse_args(argv)

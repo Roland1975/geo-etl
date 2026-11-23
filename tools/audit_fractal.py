@@ -78,7 +78,7 @@ def run_fractal_audit(
     )
 
 
-def main(argv: Optional[List[str]] = None) -> None:
+def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Audit and simulate fractal line ceilings and AST def budgets.")
     parser.add_argument("--prod", type=int, default=None)
     parser.add_argument("--sql", type=int, default=None)
@@ -90,7 +90,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--files", type=str, default=None)
     args = parser.parse_args(argv)
     files_list = [f.strip() for f in str(args.files).split(",") if f.strip()] if args.files else None
-    run_fractal_audit(
+    rows = run_fractal_audit(
         prod_sim=args.prod,
         sql_sim=args.sql,
         tool_sim=args.tool,
@@ -100,10 +100,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         dirty_only=bool(args.dirty),
         files_filter=files_list,
     )
+    return 1 if any(int(r[5]) > 0 or str(r[6]) == "OVER" for r in rows) else 0
 
 
 __all__ = ["AuditFractalTool", "run_fractal_audit", "main"]
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

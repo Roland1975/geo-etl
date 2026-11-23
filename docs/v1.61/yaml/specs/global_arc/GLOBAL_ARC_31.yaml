@@ -22,6 +22,12 @@ specifications:
       ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(),
       et pilote les plafonds fractals (incluant CONFTEST <= 60L et YAML_SPEC <= 45L lus à 100%
       depuis config/ini/00_global.ini dans LineHeaderAuditorMixin et tools/audit_fractal.py)
-      via make budget / make audit-fractal.
+      via make budget / make audit-fractal. Supporte un mode ciblé rapide (< 0,5 s) via
+      tools/audit_workspace.py --dirty [--files ...] contrôlant plafonds, en-têtes 1 ligne,
+      AST mixins/core/utils/SQL, raises tagués, signatures/SQL inline et imports inutilisés
+      sur les seuls fichiers ciblés, et exempte les ordres de mission ponctuels futurs
+      docs/missions/[5-9][0-9]_*.md de la vérification immédiate des tags prospectifs dans
+      [SSOT 7-LAYER] (StemAstAuditorMixin.collect_ssot_7layers_alignment_issues()) tout en
+      maintenant leur contrôle d'en-tête 1 ligne.
     implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py"

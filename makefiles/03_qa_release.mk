@@ -16,7 +16,7 @@ help:
 	@echo "  make infra-status             : Display infra_v2 manifests, active symlink, Parquet volumes & Valhalla health"
 	@echo "  make infra-check              : Fail-Fast check of infra_v2 manifests, symlink & live Valhalla probes"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
-	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, targeted mypy, filtered pytest)"
+	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest)"
 	@echo "  make audit-workspace [clean=1]: Audit workspace integrity, headers, AST mixins, CSV sovereignty & repo tree drift"
 	@echo "  make audit-fractal (audit_fractal): Audit fractal ceilings ([prod=.. sql=.. tool=.. test=.. ini=.. files=.. all=1])"
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"

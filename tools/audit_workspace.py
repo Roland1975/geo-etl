@@ -1,14 +1,17 @@
 # tools/audit_workspace.py
 
 import argparse
+import ast
 from pathlib import Path
+import re
 import sys
-from typing import List, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.export_codebase import sync_repo_tree
+from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.mixins.audit_workspace import (
     EXPECTED_MIXIN_SUBDIRS,
     LEGACY_FILES_TO_ELIMINATE,
@@ -30,7 +33,68 @@ class AuditWorkspaceTool(
 ):
     """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
 
-    def execute(self, clean_stray: bool = False) -> int:
+    def _execute_targeted(
+        self, ceilings: Dict[str, int], dirty_only: bool, files_filter: Optional[List[str]]
+    ) -> int:
+        if files_filter:
+            rel_targets = list(dict.fromkeys(f.strip().replace("\\", "/").lstrip("./") for f in files_filter if f.strip()))
+        elif dirty_only:
+            rel_targets = sorted(WorkspaceScannerMixin.resolve_dirty_files(self.root_dir))
+        else:
+            rel_targets = []
+        target_paths = [self.root_dir / r for r in rel_targets if (self.root_dir / r).is_file()]
+        line_err, hdr_err = self.collect_targeted_line_and_header_issues(self.root_dir, target_paths, ceilings)
+        ast_err: List[str] = []
+        utils_root = self.root_dir / "core/utils"
+        sql_root = self.root_dir / "core/sql"
+        for p in target_paths:
+            rel = p.relative_to(self.root_dir).as_posix()
+            if p.suffix == ".py" and p.name != "__init__.py" and rel.startswith(("core/mixins/", "executors/mixins/", "tools/mixins/")):
+                sibling_classes: Set[str] = set()
+                for sib in sorted(p.parent.glob("*.py")):
+                    if sib.name != "__init__.py":
+                        s_tree = ast.parse(sib.read_text(encoding="utf-8"), filename=sib.name)
+                        sibling_classes.update(n.name for n in s_tree.body if isinstance(n, ast.ClassDef))
+                ast_err.extend(self._audit_single_mixin_ast(p, rel, sibling_classes))
+            elif p.suffix == ".py" and p.name != "__init__.py" and rel.startswith("core/utils/"):
+                u_tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
+                u_defs = [n.name for n in ast.walk(u_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                if p.parent == utils_root:
+                    if u_defs:
+                        ast_err.append(f"{rel}: facade must have 0 def, found {u_defs}")
+                elif not (1 <= len(u_defs) <= 4):
+                    ast_err.append(f"{rel}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+            elif p.suffix == ".sql" and p.parent == sql_root:
+                ast_err.append(f"{rel}: flat SQL in core/sql/ forbidden")
+        target_prod_py = [
+            p for p in target_paths
+            if p.suffix == ".py" and (
+                p.relative_to(self.root_dir).as_posix() == "main.py"
+                or p.relative_to(self.root_dir).as_posix().startswith(("config/", "core/", "executors/", "tools/"))
+            )
+        ]
+        target_all_py = target_prod_py + [
+            p for p in target_paths if p.suffix == ".py" and p.relative_to(self.root_dir).as_posix().startswith("tests/")
+        ]
+        raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, target_prod_py)
+        imp_err = self.collect_ast_unused_imports_issues(self.root_dir, target_all_py)
+        issues = (
+            [f"[MIXIN AST] {e}" for e in ast_err]
+            + [f"[LINE CEILING] {e}" for e in line_err]
+            + [f"[HEADER] {e}" for e in hdr_err]
+            + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
+            + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
+            + [f"[UNUSED IMPORT] {e}" for e in imp_err]
+        )
+        if issues:
+            print("❌ DETAILED TARGETED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))
+            return 1
+        print(f"✅ TARGETED WORKSPACE AUDIT OK ({len(target_paths)} file(s) verified).")
+        return 0
+
+    def execute(
+        self, clean_stray: bool = False, dirty_only: bool = False, files_filter: Optional[List[str]] = None
+    ) -> int:
         max_prod = int(self.config["global.fractal_max_lines_prod"])
         max_sql = int(self.config["global.fractal_max_lines_sql_and_helpers"])
         max_test = int(self.config["global.fractal_max_lines_test"])
@@ -38,6 +102,12 @@ class AuditWorkspaceTool(
         max_ini = int(self.config["global.fractal_max_lines_ini"])
         max_conftest = int(self.config["fractal_limits.max_lines_conftest"])
         max_yaml_spec = int(self.config["fractal_limits.max_lines_yaml_spec"])
+        ceilings: Dict[str, int] = {
+            "PROD": max_prod, "SQL": max_sql, "TEST": max_test, "TOOL": max_tools,
+            "INI": max_ini, "CONFTEST": max_conftest, "YAML_SPEC": max_yaml_spec,
+        }
+        if dirty_only or files_filter is not None:
+            return self._execute_targeted(ceilings, dirty_only=dirty_only, files_filter=files_filter)
         stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray)
         prod_py: List[Path] = (
             ([self.root_dir / "main.py"] if (self.root_dir / "main.py").exists() else [])
@@ -104,15 +174,29 @@ class AuditWorkspaceTool(
         return 0
 
 
-def run_workspace_audit(root_dir: Path = Path("."), clean_stray: bool = False) -> int:
-    return AuditWorkspaceTool(root_dir=root_dir).execute(clean_stray=clean_stray)
+def run_workspace_audit(
+    root_dir: Path = Path("."),
+    clean_stray: bool = False,
+    dirty_only: bool = False,
+    files_filter: Optional[List[str]] = None,
+) -> int:
+    return AuditWorkspaceTool(root_dir=root_dir).execute(
+        clean_stray=clean_stray, dirty_only=dirty_only, files_filter=files_filter
+    )
 
 
-__all__ = ["AuditWorkspaceTool", "LEGACY_FILES_TO_ELIMINATE", "EXPECTED_MIXIN_SUBDIRS", "run_workspace_audit"]
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Audit workspace headers, directories, and fractal limits.")
+    parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--dirty", action="store_true")
+    parser.add_argument("--files", type=str, default=None)
+    args = parser.parse_args(argv)
+    files_list = [f.strip() for f in re.split(r"[\s,]+", str(args.files).strip()) if f.strip()] if args.files else None
+    return run_workspace_audit(clean_stray=bool(args.clean), dirty_only=bool(args.dirty), files_filter=files_list)
+
+
+__all__ = ["AuditWorkspaceTool", "LEGACY_FILES_TO_ELIMINATE", "EXPECTED_MIXIN_SUBDIRS", "run_workspace_audit", "main"]
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Audit workspace headers, directories, and fractal limits.")
-    parser.add_argument("--clean", action="store_true")
-    args = parser.parse_args()
-    sys.exit(run_workspace_audit(clean_stray=args.clean))
+    sys.exit(main())

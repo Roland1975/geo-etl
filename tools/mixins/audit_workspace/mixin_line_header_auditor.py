@@ -2,10 +2,11 @@
 
 import os
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tools.export_codebase import EXCLUDED_DIRS, EXCLUDED_EXTS, EXCLUDED_FILES, ExportCodebaseTool
+from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.sync_headers import validate_file_header
 
 
@@ -132,3 +133,54 @@ class LineHeaderAuditorMixin:
                 except ValueError as e:
                     header_errors.append(str(e))
         return line_violations, header_targets, header_errors
+
+    @staticmethod
+    def collect_targeted_line_and_header_issues(
+        root_dir: Path,
+        target_paths: List[Path],
+        ceilings: Dict[str, int],
+    ) -> Tuple[List[str], List[str]]:
+        line_violations: List[str] = []
+        header_errors: List[str] = []
+        root_governed = {"Dockerfile", "Makefile", "docker-compose.yml", "requirements.txt", "README.md", "meta_prompt.yaml"}
+        for fpath in target_paths:
+            if not fpath.is_file():
+                continue
+            rel_parts = fpath.relative_to(root_dir).parts
+            if any(part in EXCLUDED_DIRS for part in rel_parts):
+                continue
+            rel = fpath.relative_to(root_dir).as_posix()
+            content = fpath.read_text(encoding="utf-8", errors="replace")
+            cat = WorkspaceScannerMixin.classify_fractal_category(rel)
+            if cat is not None and cat in ceilings:
+                cnt = len(content.splitlines())
+                if cnt > ceilings[cat]:
+                    line_violations.append(f"{rel} ({cnt} > {ceilings[cat]})")
+            is_governed = (
+                rel == "main.py"
+                or (rel.endswith(".py") and rel.startswith(("config/", "core/", "executors/", "tools/", "tests/")))
+                or (rel.startswith("core/sql/") and rel.endswith(".sql"))
+                or (rel.startswith("makefiles/") and rel.endswith(".mk") and rel.count("/") == 1)
+                or (rel.startswith("config/") and rel.endswith(".yaml"))
+                or (rel.startswith("config/ini/") and rel.endswith(".ini") and rel.count("/") == 2)
+                or (rel.startswith("config/csv/") and rel.endswith(".csv") and rel.count("/") == 2)
+                or (rel.startswith("override/") and rel.endswith(".ini") and rel.count("/") == 1)
+                or (rel.startswith("tools/templates/") and rel.endswith(".j2") and rel.count("/") == 2)
+                or (rel.startswith("tools/") and rel.endswith(".sh") and rel.count("/") == 1)
+                or (rel.startswith("docs/guides/") and rel.endswith(".md") and rel.count("/") == 2)
+                or (rel.startswith("docs/missions/") and rel.endswith(".md") and rel.count("/") == 2)
+                or rel in root_governed
+                or (
+                    rel.startswith("docs/v")
+                    and (
+                        (rel.endswith("/prompt_initio.txt") and rel.count("/") == 2)
+                        or ("/yaml/" in rel and rel.endswith(".yaml"))
+                    )
+                )
+            )
+            if is_governed:
+                try:
+                    validate_file_header(rel, content)
+                except ValueError as e:
+                    header_errors.append(str(e))
+        return line_violations, header_errors

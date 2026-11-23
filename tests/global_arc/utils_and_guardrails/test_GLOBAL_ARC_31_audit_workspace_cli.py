@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import run_fractal_audit
-from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, run_workspace_audit
+from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, main as audit_workspace_main, run_workspace_audit
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
@@ -78,3 +78,45 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         )
         imp_errs = AuditWorkspaceTool.collect_ast_unused_imports_issues(self.tmp_path, [unused_imp_py])
         assert len(imp_errs) == 2 and any("math" in e for e in imp_errs) and any("Any" in e for e in imp_errs)
+
+        # Targeted --files / main() mode checks
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/mixins/base_processor/mixin_sample.py"]) == 0
+        assert audit_workspace_main(["--files", "tools/audit_workspace.py"]) == 0
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/unused_imp.py"]) == 1
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/bad_inline_sql.py"]) == 1
+
+        untagged_py = self.tmp_path / "core/untagged_err.py"
+        untagged_py.write_text("# core/untagged_err.py\n\ndef fail_now() -> None:\n    raise ValueError('untagged')\n", encoding="utf-8")
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/untagged_err.py"]) == 1
+
+        bad_hdr_py = self.tmp_path / "core/bad_hdr.py"
+        bad_hdr_py.write_text("# wrong/header.py\nx = 1\n", encoding="utf-8")
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/bad_hdr.py"]) == 1
+
+        # SSOT 7-layer exemption for future punctual missions (docs/missions/[5-9][0-9]_*.md)
+        sim_root = self.tmp_path / "ssot_sim"
+        for rel_d in ("config/ini", "docs/v1.61/yaml/specs/tool", "docs/v1.61/yaml/pipeline", "docs/missions", "docs/guides", "core"):
+            (sim_root / rel_d).mkdir(parents=True, exist_ok=True)
+        (sim_root / "Makefile").write_text("# Makefile\n", encoding="utf-8")
+        (sim_root / "config/ini/00_global.ini").write_text(
+            "; config/ini/00_global.ini\n[dags]\nregistry = [\"iso\"]\ndefault_dag = iso\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\n"
+            "[dag]\nexecution_order = []\n",
+            encoding="utf-8",
+        )
+        (sim_root / "docs/v1.61/yaml/specs/tool/TOOL_DEVEX_01.yaml").write_text(
+            "# docs/v1.61/yaml/specs/tool/TOOL_DEVEX_01.yaml\nspecifications:\n  - id: \"TOOL-DEVEX-01\"\n"
+            "    perimeters: [\"DEVEX\"]\n    title: \"T\"\n    description: \"D\"\n    implementation: \"I\"\n    test_binding: \"test.py\"\n",
+            encoding="utf-8",
+        )
+        fake_tag = "[" + "TOOL-DEVEX-" + "99]"
+        (sim_root / "docs/missions/55_future_mission.md").write_text(f"<!-- docs/missions/55_future_mission.md -->\nFuture {fake_tag}\n", encoding="utf-8")
+        (sim_root / "docs/missions/07_generic_mission.md").write_text(f"<!-- docs/missions/07_generic_mission.md -->\nBad {fake_tag}\n", encoding="utf-8")
+        (sim_root / "docs/guides/01_guide.md").write_text(f"<!-- docs/guides/01_guide.md -->\nBad {fake_tag}\n", encoding="utf-8")
+        (sim_root / "core/sample.py").write_text(f"# core/sample.py\n# {fake_tag}\n", encoding="utf-8")
+
+        ssot_errs = AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(sim_root)
+        assert not any("55_future_mission.md" in e for e in ssot_errs)
+        assert any("07_generic_mission.md" in e and fake_tag in e for e in ssot_errs)
+        assert any("01_guide.md" in e and fake_tag in e for e in ssot_errs)
+        assert any("core/sample.py" in e and fake_tag in e for e in ssot_errs)

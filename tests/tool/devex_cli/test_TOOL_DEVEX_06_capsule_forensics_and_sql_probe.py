@@ -5,6 +5,7 @@ import io
 import logging
 from pathlib import Path
 import subprocess
+import sys
 import pytest
 import yaml
 
@@ -14,7 +15,7 @@ from core.utils.logging.cli_dag_audit_lines import setup_run_logger
 from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE, append_heartbeat_row
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
-from tools.audit_fractal import run_fractal_audit
+from tools.audit_fractal import main as audit_fractal_main, run_fractal_audit
 from tools.inspect_capsule import InspectCapsuleTool, _ALERT_LINE_RE
 from tools.sql_probe import SqlProbeTool
 
@@ -161,6 +162,13 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
             run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=0)
+
+        assert audit_fractal_main(["--dirty"]) == 0
+        assert audit_fractal_main(["--dirty", "--prod", "300"]) == 0
+        assert audit_fractal_main(["--prod", "80"]) == 1
+        repo_root = Path(__file__).resolve().parents[3]
+        assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--prod", "80"], cwd=str(repo_root), capture_output=True, text=True).returncode == 1
+        assert subprocess.run([sys.executable, "tools/audit_fractal.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 0
 
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt
