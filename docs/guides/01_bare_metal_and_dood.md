@@ -110,8 +110,8 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 2. **Mission Drafts & Unified Batch Queue (`docs/missions/` & `tools/batch_scheduler.py`)**:
    Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` and orchestrated in FIFO order by `tools/batch_scheduler.py` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`):
-   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of `docs/v${VERSION}/prompt_initio.txt`.
-   - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation, `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and `tmp/audit_report_<slug>.md` closure.
+   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`) or `tmp/agy_logs/prompt_initio_<om_slug>.txt` (standalone via `prompt_file=...`), leaving the Git-tracked static template `docs/v${VERSION}/prompt_initio.txt` strictly immutable.
+   - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy, `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and `tmp/audit_report_<slug>.md` closure.
 
 3. **Native Antigravity CLI & Batch Scheduler Commands**:
    ```bash
@@ -119,11 +119,11 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST)
    python tools/sync_headers.py && make tree && make budget && make check-q
 
-   # 2. Calibrate docs/v${VERSION}/prompt_initio.txt from a draft brief (read-only investigation)
-   make agy-inv om=<om_slug> draft=<path_to_draft.md>
+   # 2. Calibrate an isolated prompt_initio.txt copy (tmp/agy_logs/prompt_initio_<om_slug>.txt or prompt_file=...) from a draft brief (docs/v${VERSION}/prompt_initio.txt stays immutable)
+   make agy-inv om=<om_slug> draft=<path_to_draft.md> [prompt_file=...]
 
-   # 3. Execute the active Mission Brief in-place on disk with PTY telemetry and Markdown report
-   make agy-run om=<om_slug>
+   # 3. Execute the active Mission Brief from the isolated prompt_initio.txt copy in-place on disk with PTY telemetry and Markdown report
+   make agy-run om=<om_slug> [prompt_file=...]
 
    # 4. Plan, monitor, cancel, or stop headless mission batches (FIFO auto-queue)
    make batch-plan ids="01,04" runs="ISO_..."

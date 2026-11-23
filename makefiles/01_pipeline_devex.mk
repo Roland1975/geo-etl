@@ -31,11 +31,11 @@ view:
 # ==============================================================================
 # NON-INTERACTIVE ANTIGRAVITY CLI (AGY) TWO-PHASE WORKFLOW (PTY RUNNER)
 # ==============================================================================
-# Phase 1 (Investigation & OM Drafting in docs/v<VERSION>/prompt_initio.txt):
-#   make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
+# Phase 1 (Investigation & OM Drafting in isolated prompt_initio.txt — data/batches/... or tmp/agy_logs/prompt_initio_<om>.txt; docs/v<VERSION>/prompt_initio.txt is immutable):
+#   make agy-inv om=om6 draft=tmp/draft_om6.md [prompt_file=...] [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
 #
 # Phase 2 (Autonomous In-Place Execution, 4/4 QA Tollgate & Official Smoke-Run):
-#   make agy-run om=om6 [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
+#   make agy-run om=om6 [prompt_file=...] [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800]
 #
 # Detached Background Monitoring & Control:
 #   make agy-tail
@@ -64,15 +64,15 @@ view:
 # ==============================================================================
 agy-inv:
 	@if [ -z "$(om)" ] || [ -z "$(draft)" ]; then \
-		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
+		echo "❌ Usage: make agy-inv om=<om_slug> draft=<path_to_draft> [prompt_file=...] [bg=1] [inv_model=gemini-4-neon-high] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
 	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-INV BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py inv --om "$(om)" --draft-file "$(draft)" $(if $(inv_model),--inv-model "$(inv_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",))
 
 agy-run:
 	@if [ -z "$(om)" ]; then \
-		echo "❌ Usage: make agy-run om=<om_slug> [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
+		echo "❌ Usage: make agy-run om=<om_slug> [prompt_file=...] [bg=1] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=14400] [idle_timeout=1800] [log_file=...] [raw_log_file=...]"; exit 1; \
 	fi
-	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",))
+	@$(if $(filter 1,$(bg)),mkdir -p tmp/agy_logs && nohup python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",) </dev/null >/dev/null 2>&1 & PID=$$!; echo "$$PID" > tmp/agy_logs/agy_active.pid; echo "🚀 [AGY-RUN BG] Detached PID=$$PID (tmp/agy_logs/agy_active.pid) | Follow: make agy-tail | Stop: make agy-stop",python3 tools/agy_run.py run --om "$(om)" $(if $(run_model),--run-model "$(run_model)",) $(if $(model),--model "$(model)",) $(if $(effort),--effort "$(effort)",) $(if $(timeout),--timeout "$(timeout)",) $(if $(idle_timeout),--idle-timeout "$(idle_timeout)",) $(if $(log_file),--log-file "$(log_file)",) $(if $(raw_log_file),--raw-log-file "$(raw_log_file)",) $(if $(prompt_file),--prompt-file "$(prompt_file)",))
 
 agy-tail:
 	@if [ -f tmp/agy_logs/agy_active.pid ]; then \

@@ -7,6 +7,7 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     DEFAULT_AGY_RUN_MODEL,
     VALID_EFFORT_LEVELS,
     _CUSTOM_BRIEF_RE,
+    _IMMUTABLE_TEMPLATE_RE,
     AgyPromptContractMixin,
 )
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
@@ -35,6 +36,7 @@ __all__ = [
     "TARGET_RUNS_START_MARKER",
     "TARGET_RUNS_END_MARKER",
     "_CUSTOM_BRIEF_RE",
+    "_IMMUTABLE_TEMPLATE_RE",
     "BatchControlMixin",
     "BatchQueueMixin",
     "BatchRunsMixin",

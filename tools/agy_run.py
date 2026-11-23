@@ -9,14 +9,14 @@ from typing import IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
-from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, AgyPromptContractMixin
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS = 1800.0, 14400.0, 3
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
 clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
-purge_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.purge_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
+prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
 resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
 
 def install_sighup_shield() -> None:
@@ -97,14 +97,18 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
         _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
 
-def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> Path:
+def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, prompt_file: Optional[Path] = None) -> Path:
     install_sighup_shield(); clean_slug = om_slug.strip()
     if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
     c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort)
     resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
     version = detect_latest_version(root_dir / "docs")
-    if mode == "inv": purge_custom_mission_brief(root_dir / f"docs/v{version}/prompt_initio.txt")
+    tpl_prompt = root_dir / f"docs/v{version}/prompt_initio.txt"
+    prompt_path = (prompt_file if prompt_file.is_absolute() else root_dir / prompt_file) if prompt_file is not None else (root_dir / f"tmp/agy_logs/prompt_initio_{clean_slug}.txt")
+    if mode == "inv": prepare_isolated_prompt_initio(tpl_prompt, prompt_path)
+    elif prompt_path.resolve() == tpl_prompt.resolve() or _IMMUTABLE_TEMPLATE_RE.search(prompt_path.resolve().as_posix()):
+        raise ValueError(f"[TOOL-DEVEX-04] Refusing to bind immutable template '{prompt_path.as_posix()}' in 'run' mode; use an isolated capsule or tmp/ path.")
     session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version)
     if log_file is None or raw_log_file is None: (root_dir / "tmp/agy_logs").mkdir(parents=True, exist_ok=True)
     stem_rel = f"tmp/agy_logs/v{version}_{clean_slug}_{mode}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -112,10 +116,11 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     raw_log_path = (raw_log_file if raw_log_file.is_absolute() else root_dir / raw_log_file) if raw_log_file is not None else (root_dir / f"{stem_rel}.raw.log")
     log_path.parent.mkdir(parents=True, exist_ok=True); raw_log_path.parent.mkdir(parents=True, exist_ok=True)
     log_path.write_text("", encoding="utf-8"); raw_log_path.write_text("", encoding="utf-8")
-    root_abs, log_abs, raw_abs = Path(os.path.abspath(root_dir)), Path(os.path.abspath(log_path)), Path(os.path.abspath(raw_log_path))
+    root_abs, log_abs, raw_abs, prompt_abs = Path(os.path.abspath(root_dir)), Path(os.path.abspath(log_path)), Path(os.path.abspath(raw_log_path)), Path(os.path.abspath(prompt_path))
     log_rel = log_abs.relative_to(root_abs).as_posix() if log_abs.is_relative_to(root_abs) else log_path.as_posix()
     raw_rel = raw_abs.relative_to(root_abs).as_posix() if raw_abs.is_relative_to(root_abs) else raw_log_path.as_posix()
-    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts")
+    prompt_rel = prompt_abs.relative_to(root_abs).as_posix() if prompt_abs.is_relative_to(root_abs) else prompt_path.as_posix()
+    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts", prompt_file_rel=prompt_rel)
     start_wall, master_fd, slave_fd = time.monotonic(), *pty.openpty()
     fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
     has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
@@ -130,8 +135,8 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
             _write_all(master_fd, f"\x1b[200~{prompt_text}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
             _read_until_prompt_ready(master_fd, proc, eff_idle, eff_max, log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0)
             for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
-                if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch) or (time.monotonic() - start_wall) >= eff_max: break
-                cont_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport tmp/audit_report_{clean_slug}.md ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport tmp/audit_report_{clean_slug}.md, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}." if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans docs/v{version}/prompt_initio.txt, exécute python tools/sync_headers.py && make tree et affiche [TÉLÉMÉTRIE FIN]."
+                if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path) or (time.monotonic() - start_wall) >= eff_max: break
+                cont_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport tmp/audit_report_{clean_slug}.md ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport tmp/audit_report_{clean_slug}.md, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}." if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
                 _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                 _write_all(master_fd, f"\x1b[200~{cont_msg}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0)
@@ -150,11 +155,12 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     return log_path
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [bg=1] [inv_model=gemini-4-neon-high] [model=...] [timeout=14400] [idle_timeout=1800]\n  make agy-run om=om6 [bg=1] [run_model=gemini-4-neon-medium] [model=...] [timeout=14400] [idle_timeout=1800]\n  make agy-tail\n  make agy-stop\n"
+    epilog = "Examples:\n  make agy-inv om=om6 draft=tmp/draft_om6.md [prompt_file=...] [bg=1] [inv_model=gemini-4-neon-high] [model=...] [timeout=14400] [idle_timeout=1800]\n  make agy-run om=om6 [prompt_file=...] [bg=1] [run_model=gemini-4-neon-medium] [model=...] [timeout=14400] [idle_timeout=1800]\n  make agy-tail\n  make agy-stop\n"
     parser = argparse.ArgumentParser(description="Non-interactive PTY runner for Antigravity CLI (inv / run workflows).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
     parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
     parser.add_argument("--draft-file", default=None, type=str, help="Path to draft file (required when mode='inv').")
+    parser.add_argument("--prompt-file", default=None, type=str, help="Isolated prompt_initio.txt path override (never docs/v*/prompt_initio.txt).")
     parser.add_argument("--model", default=None, type=str, help="AGY model shortcut override (inv default: gemini-4-neon-high, run default: gemini-4-neon-medium).")
     parser.add_argument("--inv-model", default=None, type=str, help="AGY model override for 'inv' phase (default: gemini-4-neon-high).")
     parser.add_argument("--run-model", default=None, type=str, help="AGY model override for 'run' phase (default: gemini-4-neon-medium).")
@@ -167,10 +173,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
-    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file) if args.log_file else None, raw_log_file=Path(args.raw_log_file) if args.raw_log_file else None, inv_model=args.inv_model, run_model=args.run_model)
+    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file) if args.log_file else None, raw_log_file=Path(args.raw_log_file) if args.raw_log_file else None, inv_model=args.inv_model, run_model=args.run_model, prompt_file=Path(args.prompt_file) if args.prompt_file else None)
     return 0
 
-__all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "install_sighup_shield", "main", "purge_custom_mission_brief", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
+__all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
 
 if __name__ == "__main__":
     sys.exit(main())

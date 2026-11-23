@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, purge_custom_mission_brief, run_pty_session
+from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, has_custom_mission_brief, prepare_isolated_prompt_initio, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
 
@@ -63,11 +63,13 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert plan_doc["target_runs"] == [] and len(plan_doc["missions"]) == 2
         assert len(plan_doc["missions"][0]["draft_sha256"]) == 64
         assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
+        assert plan_doc["missions"][0]["prompt_file"] == f"data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/prompt_initio.txt"
         assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
 
         for step_sub in ("01__11_audit_resilience_memoire_duckdb_et_concurrence", "02__02_audit_performance_run_et_telemetrie"):
             sd = batch_dir / step_sub
-            assert all((sd / fn).is_file() and (sd / fn).stat().st_size > 0 for fn in ("draft.md", "inv.txt", "run.txt", "meta_prompt.yaml"))
+            assert all((sd / fn).is_file() and (sd / fn).stat().st_size > 0 for fn in ("draft.md", "inv.txt", "run.txt", "meta_prompt.yaml", "prompt_initio.txt"))
+            assert not has_custom_mission_brief(sd / "prompt_initio.txt")
             assert all((sd / ln).is_file() and (sd / ln).stat().st_size == 0 for ln in STEP_LOG_FILES)
             d_txt = (sd / "draft.md").read_text(encoding="utf-8")
             assert TARGET_RUNS_START_MARKER in d_txt and TARGET_RUNS_END_MARKER in d_txt and "target_runs: []" in d_txt
@@ -113,8 +115,9 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-gemini-4-neon-high}}"' in script_txt
         assert 'BATCH_RUN_MODEL="${BATCH_RUN_MODEL:-${BATCH_MODEL:-gemini-4-neon-medium}}"' in script_txt
         assert 'BATCH_EFFORT="${BATCH_EFFORT:-}"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}"' in script_txt
-        assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS make agy-inv bg=0 inv_model="${BATCH_INV_MODEL}" model="${BATCH_INV_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" draft="${STEP_DIR}/draft.md" prompt_file="${STEP_DIR}/prompt_initio.txt"' in script_txt
+        assert 'env -u MAKEFLAGS -u MFLAGS make agy-run bg=0 run_model="${BATCH_RUN_MODEL}" model="${BATCH_RUN_MODEL}" effort="${BATCH_EFFORT}" om="${SLUG}" prompt_file="${STEP_DIR}/prompt_initio.txt"' in script_txt
+        assert "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt
 
         r_uccle = sim_root / "data/runs/ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill"
@@ -167,14 +170,15 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
             ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSECOND_STALE_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n",
             encoding="utf-8",
         )
-        c_log = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_thinking.log"
-        c_raw = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/inv_raw.log"
+        c_step = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence"
+        c_prompt, c_log, c_raw = c_step / "prompt_initio.txt", c_step / "inv_thinking.log", c_step / "inv_raw.log"
         c_log.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\n[TÉLÉMÉTRIE FIN]\n", encoding="utf-8")
-        purge_custom_mission_brief(p_init)
-        assert "SECOND_STALE_BRIEF_CONTENT" not in p_init.read_text(encoding="utf-8")
-        assert not _is_mission_deliverable_ready("inv", "slug_test", sim_root, "1.58", c_log, 0.0)
-        parsed = build_arg_parser().parse_args(["inv", "--om", "slug_test", "--draft-file", "d.md", "--log-file", "custom/inv_thinking.log", "--raw-log-file", "custom/inv_raw.log"])
-        assert parsed.log_file == "custom/inv_thinking.log" and parsed.raw_log_file == "custom/inv_raw.log"
+        prepare_isolated_prompt_initio(p_init, c_prompt)
+        assert "SECOND_STALE_BRIEF_CONTENT" not in c_prompt.read_text(encoding="utf-8") and not has_custom_mission_brief(c_prompt)
+        assert "SECOND_STALE_BRIEF_CONTENT" in p_init.read_text(encoding="utf-8")
+        assert not _is_mission_deliverable_ready("inv", "slug_test", sim_root, "1.58", c_log, 0.0, prompt_initio_path=c_prompt)
+        parsed = build_arg_parser().parse_args(["inv", "--om", "slug_test", "--draft-file", "d.md", "--prompt-file", "custom/prompt_initio.txt", "--log-file", "custom/inv_thinking.log", "--raw-log-file", "custom/inv_raw.log"])
+        assert parsed.prompt_file == "custom/prompt_initio.txt" and parsed.log_file == "custom/inv_thinking.log" and parsed.raw_log_file == "custom/inv_raw.log"
         mock_cli = (
             "import sys\nsys.stdout.write('>\\n? for shortcuts')\nsys.stdout.flush()\n"
             "buf = ''\nwhile True:\n    ch = sys.stdin.read(1)\n    if not ch: break\n"
