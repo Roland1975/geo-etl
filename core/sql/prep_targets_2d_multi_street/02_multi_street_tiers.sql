@@ -24,10 +24,11 @@ WHERE ps.n_adjacent_streets > 1;
 
 CREATE OR REPLACE TABLE {out_targets_2d_table} AS
 WITH poly_flags AS (
-    SELECT entity_id, BOOL_OR(has_path_crossing) AS any_cross, BOOL_OR(has_true_bosa_door OR has_path_crossing) AS any_addr_or_cross,
-        BOOL_OR(is_terminal_cell) AS any_term,
-        row_number() OVER (PARTITION BY entity_id, street_key ORDER BY dist_to_bnd_m ASC, h3_res11 ASC) AS st_fac_rk, h3_res11
-    FROM tmp_poly_qualified_candidates GROUP BY entity_id, street_key, dist_to_bnd_m, h3_res11
+    SELECT entity_id, h3_res11,
+        BOOL_OR(has_path_crossing) OVER (PARTITION BY entity_id) AS any_cross,
+        BOOL_OR(has_true_bosa_door OR has_path_crossing) OVER (PARTITION BY entity_id) AS any_addr_or_cross,
+        row_number() OVER (PARTITION BY entity_id, street_key ORDER BY dist_to_bnd_m ASC, h3_res11 ASC) AS st_fac_rk
+    FROM tmp_poly_qualified_candidates
 ),
 strat_filtered AS (
     SELECT c.*,

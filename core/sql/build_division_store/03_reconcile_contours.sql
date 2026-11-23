@@ -32,6 +32,8 @@ SELECT
     CASE
         WHEN f.area_geom_wgs84 IS NOT NULL AND ST_IsEmpty(f.area_geom_wgs84) = FALSE
             THEN ST_AsWKB(ST_Intersection(f.area_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
+        WHEN f.node_geom_wgs84 IS NOT NULL AND ST_GeometryType(f.node_geom_wgs84) IN ('POLYGON', 'MULTIPOLYGON')
+            THEN ST_AsWKB(ST_Intersection(f.node_geom_wgs84, ST_GeomFromText('{bbox_wkt}')))
         ELSE ST_AsWKB(ST_Multi(ST_Intersection(
             ST_Transform(ST_Buffer(ST_Transform(f.eff_geom_wgs84, 'OGC:CRS84', 'EPSG:3812', true), f.rule_buffer_m), 'EPSG:3812', 'OGC:CRS84', true),
             ST_GeomFromText('{bbox_wkt}')

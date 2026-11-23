@@ -96,15 +96,30 @@ class TestRegDl02RailHaloAndL5Clip(BaseGeoETLTest):
             "{'division_id': 'div_uccle', 'subtype': 'locality', 'name': 'Uccle'}, "
             "{'division_id': 'div_border_l5', 'subtype': 'neighborhood', 'name': 'Border L5'}]"
         )
+        node_poly_wkt = "POLYGON((4.355 50.812, 4.355 50.8135, 4.357 50.8135, 4.357 50.812, 4.355 50.812))"
+        hier_poly_str = (
+            "[{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}, "
+            "{'division_id': 'div_bru', 'subtype': 'region', 'name': 'Bruxelles-Capitale'}, "
+            "{'division_id': 'div_uccle', 'subtype': 'locality', 'name': 'Uccle'}, "
+            "{'division_id': 'div_node_poly_l5', 'subtype': 'neighborhood', 'name': 'Node Poly L5'}]"
+        )
         self.given_table(
             "mock_dl02_divs",
             div_contract,
-            [{
-                "id": "'div_border_l5'",
-                "geometry": "ST_Multi(ST_GeomFromText('POINT(4.3401 50.8081)'))::GEOMETRY('OGC:CRS84')",
-                "theme": "'divisions'", "type": "'division'", "version": "1",
-                "misc": f"{{'name': 'Border L5', 'name_fr': 'Border L5', 'name_nl': 'Border L5', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': {hier_str}}}",
-            }],
+            [
+                {
+                    "id": "'div_border_l5'",
+                    "geometry": "ST_Multi(ST_GeomFromText('POINT(4.3401 50.8081)'))::GEOMETRY('OGC:CRS84')",
+                    "theme": "'divisions'", "type": "'division'", "version": "1",
+                    "misc": f"{{'name': 'Border L5', 'name_fr': 'Border L5', 'name_nl': 'Border L5', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': {hier_str}}}",
+                },
+                {
+                    "id": "'div_node_poly_l5'",
+                    "geometry": f"ST_Multi(ST_GeomFromText('{node_poly_wkt}'))::GEOMETRY('OGC:CRS84')",
+                    "theme": "'divisions'", "type": "'division'", "version": "1",
+                    "misc": f"{{'name': 'Node Poly L5', 'name_fr': 'Node Poly L5', 'name_nl': 'Node Poly L5', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': {hier_poly_str}}}",
+                },
+            ],
         )
         self.given_table(
             "mock_dl02_areas",
@@ -135,3 +150,7 @@ class TestRegDl02RailHaloAndL5Clip(BaseGeoETLTest):
             f") WHERE NOT has_upper"
         ).fetchone()
         assert orphan_l5_cells == (0,)
+        node_poly_cells = self.db.execute(
+            f"SELECT COUNT(*) FROM read_parquet('{bridge_pq.as_posix()}') WHERE division_id = 'div_node_poly_l5'"
+        ).fetchone()
+        assert node_poly_cells is not None and 1 <= int(node_poly_cells[0]) <= 4

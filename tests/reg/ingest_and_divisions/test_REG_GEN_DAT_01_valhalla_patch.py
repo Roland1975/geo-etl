@@ -60,6 +60,7 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
             trip_contract,
             [
                 {"route_id": "'r1'", "service_id": "'svc_1'", "trip_id": "'trip_good'"},
+                {"route_id": "'r1'", "service_id": "'svc_1'", "trip_id": "'trip_cross'"},
                 {"route_id": "'r2'", "service_id": "'svc_2'", "trip_id": "'trip_bad'"},
             ],
         )
@@ -71,6 +72,9 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
             [
                 {"trip_id": "'trip_good'", "stop_id": "'stop_in'", "stop_sequence": "1"},
                 {"trip_id": "'trip_good'", "stop_id": "'stop_in'", "stop_sequence": "2"},
+                {"trip_id": "'trip_cross'", "stop_id": "'stop_in'", "stop_sequence": "1"},
+                {"trip_id": "'trip_cross'", "stop_id": "'stop_in'", "stop_sequence": "2"},
+                {"trip_id": "'trip_cross'", "stop_id": "'stop_out'", "stop_sequence": "3"},
                 {"trip_id": "'trip_bad'", "stop_id": "'stop_in'", "stop_sequence": "1"},
                 {"trip_id": "'trip_bad'", "stop_id": "'stop_out'", "stop_sequence": "2"},
             ],
@@ -85,8 +89,11 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
         assert svc == "svc_1" and (mon, tue, wed, thu, fri, sat, sun) == ("1", "1", "1", "1", "1", "1", "1")
         assert start_d == "20250101" and end_d == "20301231"
 
-        res_trips = self.db.execute(f"SELECT trip_id FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE)").fetchall()
-        assert res_trips == [("trip_good",)]
+        res_trips = self.db.execute(f"SELECT trip_id FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) ORDER BY trip_id").fetchall()
+        assert res_trips == [("trip_cross",), ("trip_good",)]
+
+        res_st = self.db.execute(f"SELECT DISTINCT stop_id FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE)").fetchall()
+        assert res_st == [("stop_in",)]
 
         res_stops = self.db.execute(f"SELECT stop_id FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE)").fetchall()
         assert res_stops == [("stop_in",)]

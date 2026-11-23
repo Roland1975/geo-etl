@@ -185,7 +185,7 @@ class SemanticFilteringProcessor(
 
         if csv_dedup > 0:
             cand_paths = (
-                ("misc.postcode", "misc.street_fr", "misc.street", 'misc."number"', "misc.unit")
+                ("misc.postcode", "misc.street_fr", "misc.street_nl", "misc.street", 'misc."number"', "misc.unit")
                 if schema_key == "addresses_address"
                 else (csv_d1 or "", str(row_cfg["preserve_dim2"]).strip())
             )

@@ -84,6 +84,7 @@ class ValhallaSuiteMixin(BaseValhallaTest):
                 {"entity_id": "'hosp_valid'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Hopital Saint-Pierre'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "3.0", "x_3812": "649005.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
                 {"entity_id": "'bld_school_1'", "entity_role": "'BUILDING'", "primary_cat": "'education'", "secondary_cat": "'school'", "tuple_slug": "'bld_education__school'", "name_fr": "'Ecole Uccle'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
                 {"entity_id": "'lu_park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc Brugmann'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
+                {"entity_id": "'lu_park_2'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc Sans Sentier'", "has_name": "TRUE", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
             ],
         )
         self.db.execute(f"COPY mock_p31_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -98,7 +99,10 @@ class ValhallaSuiteMixin(BaseValhallaTest):
 
         self.given_table(
             "mock_p34_lu", c_ent,
-            [{"id": "'lu_park_1'", "entity_id": "'lu_park_1'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 665002, 649020 665002, 649020 665018, 649000 665018, 649000 665002))'))::GEOMETRY('EPSG:3812')"}],
+            [
+                {"id": "'lu_park_1'", "entity_id": "'lu_park_1'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 665002, 650300 665002, 650300 665010, 649000 665010, 649000 665002))'))::GEOMETRY('EPSG:3812')"},
+                {"id": "'lu_park_2'", "entity_id": "'lu_park_2'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649012 665008, 651612 665008, 651612 665012, 649012 665012, 649012 665008))'))::GEOMETRY('EPSG:3812')"},
+            ],
         )
         self.db.execute(f"COPY mock_p34_lu TO '{(flt_dir / 'base_land_use.parquet').as_posix()}' (FORMAT PARQUET)")
 
@@ -135,8 +139,12 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         assert "axis_viaduct" not in ids_1d and {"onramp_1", "axis_ok"}.issubset(ids_1d)
         r_s1 = self.db.execute(f"SELECT entity_id, n_adjacent_streets, has_true_bosa_door, tier_rule FROM read_parquet('{t2d_s1_pq.as_posix()}')").fetchone()
         assert r_s1 == ("bld_school_1", 1, True, "R1_1_AT_RES11")
-        r_sn = self.db.execute(f"SELECT entity_id, n_adjacent_streets, has_path_crossing FROM read_parquet('{t2d_sn_pq.as_posix()}')").fetchone()
-        assert r_sn == ("lu_park_1", 2, True)
+        r_sn_rows = self.db.execute(
+            f"SELECT entity_id, n_adjacent_streets, has_path_crossing FROM read_parquet('{t2d_sn_pq.as_posix()}') ORDER BY entity_id ASC, has_path_crossing DESC"
+        ).fetchall()
+        assert [r for r in r_sn_rows if r[0] == "lu_park_1"] == [("lu_park_1", 2, True)]
+        p2_rows = [r for r in r_sn_rows if r[0] == "lu_park_2"]
+        assert len(p2_rows) == 2 and all(r == ("lu_park_2", 2, False) for r in p2_rows)
 
     def verify_routing_stages_35_to_37(self, run_dir: Path) -> None:
         """[REG-VAL-05] Validates DAG stages 35 -> 36 -> 37 and their GeoParquets + ASCII reports."""

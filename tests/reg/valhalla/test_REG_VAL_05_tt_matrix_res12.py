@@ -162,7 +162,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert "h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)" in sql_25
         assert "rural_max_origins_res8" in sql_25 and "is_rural_block" in sql_25
         sql_35 = Path("core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
-        assert "tmp_sparse_blk_knn_cands" in sql_35 and "ABS(u.lat - bc.b_lat) <= 0.35" in sql_35
+        assert "tmp_sparse_blk_knn_cands" in sql_35 and "SQRT({max_auto_d2})" in sql_35 and "u.gx = bc.gx AND u.gy = bc.gy" in sql_35 and "is_rare_grp" not in sql_35
         assert "{max_walk_d2}" in sql_35 and "{max_bike_d2}" in sql_35 and "{max_auto_d2}" in sql_35
         mixin_35 = Path("core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py").read_text(encoding="utf-8")
         assert "CROSS JOIN tmp_unified_entity_targets" not in mixin_35

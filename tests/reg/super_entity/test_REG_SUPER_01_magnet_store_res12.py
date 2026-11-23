@@ -131,6 +131,12 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
             f"SELECT COUNT(*) FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '40'"
         ).fetchone()
         assert addr_defl_cnt is not None and int(addr_defl_cnt[0]) == 1
+        nl_streets = [
+            str(r[0]) for r in self.db.execute(
+                f"SELECT street_nl FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '10' ORDER BY street_nl ASC"
+            ).fetchall()
+        ]
+        assert nl_streets == ["Kerkstraat", "Molenstraat"]
         assert (snap_dir / "reports" / "audit_facade_top_magnets.parquet").exists()
         assert (snap_dir / "reports" / "audit_tuples_inventory_stage19.parquet").exists()
         rep19_txt = (snap_dir / "reports" / "01_report_top5_magnets_and_bosa_blindspots.txt").read_text(encoding="utf-8")

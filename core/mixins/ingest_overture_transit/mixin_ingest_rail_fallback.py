@@ -89,4 +89,5 @@ class IngestRailFallbackMixin:
                     )
                 )
         except duckdb.Error as e:
-            logger.debug(f"[REG-DL-01] Overture rail segment replacement skipped: {e}")
+            logger.error(f"[GLOBAL-ARC-27] [REG-DL-01] Overture rail segment replacement failed: {e}")
+            raise duckdb.Error(f"[GLOBAL-ARC-27] [REG-DL-01] Overture rail segment replacement failed: {e}") from e

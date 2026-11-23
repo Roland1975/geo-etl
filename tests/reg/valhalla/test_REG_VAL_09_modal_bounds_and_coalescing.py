@@ -34,10 +34,12 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
         raw_orig = lat_fn(50.8120, 4.3550, 11)
         raw_near = lat_fn(50.8150, 4.3600, 11)
         raw_mid = lat_fn(50.8500, 4.4100, 11)
+        raw_border = lat_fn(50.8120, 4.5180, 11)
         raw_far = lat_fn(50.9400, 4.5500, 11)
         c11_orig = raw_orig if isinstance(raw_orig, int) else int(raw_orig, 16)
         c11_near = raw_near if isinstance(raw_near, int) else int(raw_near, 16)
         c11_mid = raw_mid if isinstance(raw_mid, int) else int(raw_mid, 16)
+        c11_border = raw_border if isinstance(raw_border, int) else int(raw_border, 16)
         c11_far = raw_far if isinstance(raw_far, int) else int(raw_far, 16)
         c8_blk = _h3_int_to_parent(c11_orig, 8)
         c9_par = _h3_int_to_parent(c11_orig, 9)
@@ -74,6 +76,15 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
                     "lat": "50.8500",
                 },
                 {
+                    "entity_id": "'poi_border_11_5km'",
+                    "tuple_slug": "'poi_government_office__town_hall'",
+                    "target_res11": f"{c11_border}::BIGINT",
+                    "x_3812": "661500.0",
+                    "y_3812": "665000.0",
+                    "lon": "4.5180",
+                    "lat": "50.8120",
+                },
+                {
                     "entity_id": "'poi_far_15km'",
                     "tuple_slug": "'poi_government_office__town_hall'",
                     "target_res11": f"{c11_far}::BIGINT",
@@ -96,7 +107,7 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
         _, _, t_map35 = batches35[0]
         assert [t[0] for t in t_map35["pedestrian"]] == []
         assert [t[0] for t in t_map35["bicycle"]] == [c11_mid]
-        assert [t[0] for t in t_map35["auto"]] == [c11_mid]
+        assert [t[0] for t in t_map35["auto"]] == [c11_mid, c11_border] and c11_far not in [t[0] for t in t_map35["auto"]]
 
         fake_resp = MagicMock()
         fake_resp.status_code = 200

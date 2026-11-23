@@ -45,27 +45,23 @@ SELECT block_res8, origin_res11, lon, lat FROM tmp_sparse_origins ORDER BY block
 
 CREATE OR REPLACE TEMP TABLE tmp_sparse_blk_knn_cands AS
 WITH blk_centers AS (
-    SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by, AVG(lat) AS b_lat, AVG(lon) AS b_lon,
-        CAST(FLOOR(AVG(lat) / 0.12) AS INTEGER) AS gx, CAST(FLOOR(AVG(lon) / 0.18) AS INTEGER) AS gy FROM tmp_sparse_origins GROUP BY 1
+    SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by,
+        CAST(FLOOR(AVG(x_3812) / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gx,
+        CAST(FLOOR(AVG(y_3812) / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gy FROM tmp_sparse_origins GROUP BY 1
 ),
-blk_grid AS (SELECT bc.block_res8, bc.bx, bc.by, bc.b_lat, bc.b_lon, bc.gx + dx.x AS gx, bc.gy + dy.y AS gy FROM blk_centers bc, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)),
-grp_cnt AS (SELECT quota_group_slug, COUNT(*) AS n_anchors FROM tmp_unified_entity_targets GROUP BY 1),
+blk_grid AS (SELECT bc.block_res8, bc.bx, bc.by, bc.gx + dx.x AS gx, bc.gy + dy.y AS gy FROM blk_centers bc, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)),
 u_prep AS (
     SELECT u.*, (COUNT(*) OVER (PARTITION BY u.quota_group_slug, u.entity_id) = 1) AS is_single_anc,
-        (g.n_anchors <= 50) AS is_rare_grp, CAST(FLOOR(u.lat / 0.12) AS INTEGER) AS gx, CAST(FLOOR(u.lon / 0.18) AS INTEGER) AS gy
-    FROM tmp_unified_entity_targets u JOIN grp_cnt g USING (quota_group_slug)
+        CAST(FLOOR(u.x_3812 / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gx,
+        CAST(FLOOR(u.y_3812 / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gy
+    FROM tmp_unified_entity_targets u
 ),
 raw_cands AS (
     SELECT bc.block_res8, u.routing_stratum, u.quota_group_slug, u.tuple_slug, u.entity_id, u.anchor_res11::BIGINT AS target_res11,
         u.lon, u.lat, (u.walk_max_s > 0 OR u.tc_max_s > 0) AS elig_walk, (u.bike_max_s > 0) AS elig_bike, (u.auto_max_s > 0) AS elig_auto,
         u.knn_quota, u.knn_safety_margin, u.is_single_anc, (u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2
-    FROM blk_grid bc JOIN u_prep u ON NOT u.is_rare_grp AND u.gx = bc.gx AND u.gy = bc.gy
-    WHERE ABS(u.lat - bc.b_lat) <= 0.35 AND ABS(u.lon - bc.b_lon) <= 0.50 AND ((u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by)) <= {max_auto_d2}
-    UNION ALL
-    SELECT bc.block_res8, u.routing_stratum, u.quota_group_slug, u.tuple_slug, u.entity_id, u.anchor_res11::BIGINT AS target_res11,
-        u.lon, u.lat, (u.walk_max_s > 0 OR u.tc_max_s > 0) AS elig_walk, (u.bike_max_s > 0) AS elig_bike, (u.auto_max_s > 0) AS elig_auto,
-        u.knn_quota, u.knn_safety_margin, u.is_single_anc, (u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2
-    FROM blk_centers bc JOIN u_prep u ON u.is_rare_grp AND ((u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by)) <= {max_auto_d2}
+    FROM blk_grid bc JOIN u_prep u ON u.gx = bc.gx AND u.gy = bc.gy
+    WHERE ((u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by)) <= {max_auto_d2}
 )
 SELECT * FROM raw_cands WHERE is_single_anc
 UNION ALL SELECT * FROM raw_cands WHERE NOT is_single_anc QUALIFY row_number() OVER (PARTITION BY block_res8, quota_group_slug, entity_id ORDER BY d2 ASC, target_res11 ASC) = 1;

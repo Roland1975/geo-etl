@@ -113,12 +113,17 @@ class GtfsPrunerMixin:
             res_v = conn.execute("SELECT COUNT(*) FROM valid_trips").fetchone()
             if res_v and res_v[0] > 0:
                 has_valid_trips = True
-                for fn in ("stop_times.txt", "trips.txt"):
-                    conn.execute(
-                        f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/{fn}', ALL_VARCHAR=TRUE) src "
-                        f"JOIN valid_trips vt ON src.trip_id = vt.trip_id) "
-                        f"TO '{dest_dir}/{fn}' (FORMAT CSV, HEADER TRUE, QUOTE '')"
-                    )
+                conn.execute(
+                    f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) src "
+                    f"JOIN valid_trips vt ON src.trip_id = vt.trip_id "
+                    f"JOIN valid_stops vs ON src.stop_id = vs.stop_id) "
+                    f"TO '{dest_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                )
+                conn.execute(
+                    f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) src "
+                    f"JOIN valid_trips vt ON src.trip_id = vt.trip_id) "
+                    f"TO '{dest_dir}/trips.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                )
         if has_valid_trips:
             conn.execute(
                 f"COPY (SELECT DISTINCT t.service_id, '1' AS monday, '1' AS tuesday, '1' AS wednesday, "

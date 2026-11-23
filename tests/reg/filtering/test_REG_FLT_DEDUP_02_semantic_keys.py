@@ -41,30 +41,53 @@ class TestRegFltDedup02SemanticKeys(BaseGeoETLTest):
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649010 665010)'))",
                 "theme": "'addresses'", "type": "'address'",
                 "has_name": "TRUE",
-                "misc": "{'postcode': '1180', 'street_fr': 'Avenue Winston Churchill', 'number': '120', 'unit': '0101'}",
+                "misc": "{'postcode': '1180', 'street_fr': 'Avenue Winston Churchill', 'street_nl': 'Winston Churchilllaan', 'number': '120', 'unit': '0101'}",
             },
             {
                 "id": "'bosa_u0101_dup'",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649010 665010)'))",
                 "theme": "'addresses'", "type": "'address'",
                 "has_name": "TRUE",
-                "misc": "{'postcode': '1180', 'street_fr': 'Avenue Winston Churchill', 'number': '120', 'unit': '0101'}",
+                "misc": "{'postcode': '1180', 'street_fr': 'Avenue Winston Churchill', 'street_nl': 'Winston Churchilllaan', 'number': '120', 'unit': '0101'}",
             },
             {
                 "id": "'bosa_u0201'",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649010 665010)'))",
                 "theme": "'addresses'", "type": "'address'",
                 "has_name": "TRUE",
-                "misc": "{'postcode': '1180', 'street_fr': 'Avenue Winston Churchill', 'number': '120', 'unit': '0201'}",
+                "misc": "{'postcode': '1180', 'street_fr': 'Avenue Winston Churchill', 'street_nl': 'Winston Churchilllaan', 'number': '120', 'unit': '0201'}",
+            },
+            {
+                "id": "'bosa_nl_kerk_a'",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(649020 665020)'))",
+                "theme": "'addresses'", "type": "'address'",
+                "has_name": "TRUE",
+                "misc": "{'postcode': '3000', 'street_fr': NULL, 'street_nl': 'Kerkstraat', 'number': '10', 'unit': ''}",
+            },
+            {
+                "id": "'bosa_nl_kerk_dup'",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(649020 665020)'))",
+                "theme": "'addresses'", "type": "'address'",
+                "has_name": "TRUE",
+                "misc": "{'postcode': '3000', 'street_fr': NULL, 'street_nl': 'Kerkstraat', 'number': '10', 'unit': ''}",
+            },
+            {
+                "id": "'bosa_nl_molen'",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(649020 665020)'))",
+                "theme": "'addresses'", "type": "'address'",
+                "has_name": "TRUE",
+                "misc": "{'postcode': '3000', 'street_fr': NULL, 'street_nl': 'Molenstraat', 'number': '10', 'unit': ''}",
             },
         ]
         self.given_master_table("mock_dedup02_addrs", rows=addr_rows, resolutions=[9], include_siblings=False)
         proc.process_feature("mock_dedup02_addrs", "out_dedup02_addrs", "addresses", "address", ["*"], 0.0)
-        self.assert_count("out_dedup02_addrs", 2)
+        self.assert_count("out_dedup02_addrs", 4)
         addr_res = self.db.execute(
-            "SELECT id, misc.unit, siblings_ids FROM out_dedup02_addrs ORDER BY id ASC"
+            "SELECT id, misc.street_nl, misc.unit, siblings_ids FROM out_dedup02_addrs ORDER BY id ASC"
         ).fetchall()
         assert addr_res == [
-            ("bosa_u0101_a", "0101", ["bosa_u0101_dup"]),
-            ("bosa_u0201", "0201", []),
+            ("bosa_nl_kerk_a", "Kerkstraat", "", ["bosa_nl_kerk_dup"]),
+            ("bosa_nl_molen", "Molenstraat", "", []),
+            ("bosa_u0101_a", "Winston Churchilllaan", "0101", ["bosa_u0101_dup"]),
+            ("bosa_u0201", "Winston Churchilllaan", "0201", []),
         ]
