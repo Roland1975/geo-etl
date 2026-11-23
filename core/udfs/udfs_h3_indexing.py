@@ -130,7 +130,7 @@ def _h3_grid_disk_udf(h3_index: Optional[int], k: int) -> List[int]:
         return []
     try:
         return sorted(c if isinstance(c, int) else int(c, 16) for c in _GRID_DISK(hex(int(h3_index))[2:], int(k)))
-    except Exception:
+    except (h3.H3BaseException, ValueError):
         return [int(h3_index)]
 
 

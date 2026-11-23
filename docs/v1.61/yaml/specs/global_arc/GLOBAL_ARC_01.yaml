@@ -4,6 +4,6 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Dual-Engine Architecture"
-    description: "Bascule dynamique entre le mode d'exécution en mémoire (optimisé pour la vitesse) et le mode disque (spill-to-disk permettant une mise à l'échelle Out-of-Core)."
-    implementation: "get_duckdb_connection()"
+    description: "Bascule dynamique entre le mode d'exécution en mémoire (optimisé pour la vitesse) et le mode disque (spill-to-disk permettant une mise à l'échelle Out-of-Core), avec validation Fail-Fast stricte de engine.mode in ('memory', 'disk') dans get_duckdb_connection()/clean_temp_spill() et du format de limite RAM dans _parse_memory_gb()."
+    implementation: "core/engine.py::get_duckdb_connection(), clean_temp_spill() & _parse_memory_gb()"
     test_binding: "test_GLOBAL_ARC_23_no_direct_connect.py"

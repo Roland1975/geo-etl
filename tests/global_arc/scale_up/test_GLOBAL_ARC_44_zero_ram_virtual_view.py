@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 import pytest
 
-from tests.base_test import BaseGeoETLTest
+from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 
 
@@ -13,17 +13,27 @@ class TestGlobalArc44ZeroRamVirtualView(ScaleUpSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_44_zero_ram_reduce_view(self) -> None:
         arc_44_stages = self.get_spec_perimeters("GLOBAL-ARC-44")
-        target_files = [Path("core/base_processor.py")] + [Path(f"core/logic_{s}.py") for s in arc_44_stages]
-        forbidden_sql_regex = "CREA" + "TE" + r"\s+" + "TA" + "BLE" + r"\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet"
-        expected_sql_regex = r"CREATE\s+(OR\s+REPLACE\s+TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT"
+        forbidden_sql_re = re.compile(
+            "CREA" + "TE" + r"\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+|TEMPORARY\s+)?"
+            + "TA" + "BLE" + r"\s+\S+\s+AS\s+SELECT[\s\S]{0,200}?FROM\s+read_parquet\([^)]*\*\.parquet",
+            re.IGNORECASE,
+        )
+        expected_sql_re = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT", re.IGNORECASE)
 
-        for logic_file in target_files:
+        base_code = read_code_without_comments(Path("core/base_processor.py"), strip_sql_comments=True)
+        assert not forbidden_sql_re.search(base_code)
+        assert expected_sql_re.search(base_code)
+
+        for sid in arc_44_stages:
+            logic_file = Path(f"core/logic_{sid}.py")
             assert logic_file.exists(), f"Missing {logic_file}"
-            content = logic_file.read_text(encoding="utf-8")
-            if re.search(forbidden_sql_regex, content, re.IGNORECASE):
-                pytest.fail(f"[GLOBAL-ARC-44] Found materialized table from read_parquet in {logic_file.name}.")
-            has_direct_view = re.search(expected_sql_regex, content, re.IGNORECASE) is not None
-            has_delegated_view = "self.create_chunks_view(" in content
-            assert has_direct_view or has_delegated_view, (
-                f"[GLOBAL-ARC-44] {logic_file.name} must implement or invoke a virtual VIEW for chunk assembly."
-            )
+            stage_files = [logic_file]
+            if Path(f"core/mixins/{sid}").exists():
+                stage_files.extend(sorted(Path(f"core/mixins/{sid}").glob("*.py")))
+            if Path(f"core/sql/{sid}").exists():
+                stage_files.extend(sorted(Path(f"core/sql/{sid}").glob("*.sql")))
+            combined = "\n".join(read_code_without_comments(p, strip_sql_comments=True) for p in stage_files)
+            if forbidden_sql_re.search(combined):
+                pytest.fail(f"[GLOBAL-ARC-44] Found materialized table from read_parquet(*.parquet) in stage '{sid}'.")
+            if not (expected_sql_re.search(combined) or "self.create_chunks_view(" in combined):
+                pytest.fail(f"[GLOBAL-ARC-44] Stage '{sid}' must implement or invoke a virtual VIEW for chunk assembly.")

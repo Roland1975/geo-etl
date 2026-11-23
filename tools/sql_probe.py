@@ -16,11 +16,12 @@ from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 
 _UNBOUNDED_CROSS_JOIN_RE = re.compile(r"\bCROSS\s+JOIN\b(?!\s*\(\s*(?:VALUES|SELECT\s+unnest\(\[)|\s+tmp_cfg_)", re.IGNORECASE)
-_JOIN_ALWAYS_TRUE_RE = re.compile(r"\bJOIN\b[\s\S]{0,120}?\bON\s+(?:TRUE|1\s*=\s*1)\b", re.IGNORECASE)
+_JOIN_ALWAYS_TRUE_RE = re.compile(r"\bJOIN\b[^;]{0,300}?\bON\s+(?:TRUE|1\s*=\s*1)\b", re.IGNORECASE)
 _COMMA_JOIN_RE = re.compile(r"\bFROM\s+[a-zA-Z_0-9.{}]+(?:\s+(?:AS\s+)?(?!WHERE\b|JOIN\b|LEFT\b|RIGHT\b|INNER\b|OUTER\b|CROSS\b|ON\b|GROUP\b|ORDER\b|LIMIT\b|UNION\b|QUALIFY\b)[a-zA-Z_][a-zA-Z0-9_]*)?\s*,\s*(?!LATERAL\b)(?!\s*\(\s*VALUES\b)[a-zA-Z_0-9.{}]+", re.IGNORECASE)
 _SPATIAL_PRED_RE = re.compile(r"\bST_(?:DWithin|Intersects|Contains|Within|Distance|Touches|Overlaps|Covers)\s*\(", re.IGNORECASE)
 _SPATIAL_PAIRING_SCRIPTS = {"01_unify_targets_and_blocks.sql", "01_macro_parents_and_targets.sql", "01_local_nuisances_and_perimeters.sql", "01_transit_and_land_use_links.sql", "02_buildings_addresses_pois_links.sql", "01_poly_perimeter_candidates.sql", "01_targets_1d_onramps_and_intersections.sql"}
 _SPATIAL_GUARD_TOKENS = ("gx", "gy", "h3_res8", "block_res8", "ring_r9", "&&", "max_walk_d2", "max_bike_d2", "max_auto_d2", "h3_cell", "ST_MakeEnvelope")
+_SPATIAL_GUARD_RE = re.compile(r"&&|\b(?:" + "|".join(re.escape(t) for t in _SPATIAL_GUARD_TOKENS if t != "&&") + r")\b")
 
 
 class SqlProbeTool(BaseCLITool):
@@ -34,7 +35,7 @@ class SqlProbeTool(BaseCLITool):
             if _UNBOUNDED_CROSS_JOIN_RE.search(clean_sql) or _JOIN_ALWAYS_TRUE_RE.search(clean_sql) or _COMMA_JOIN_RE.search(clean_sql):
                 violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: forbidden unbounded CROSS/TRUE/comma JOIN detected.")
             is_spatial_join = bool(re.search(r"\bJOIN\b", clean_sql, re.IGNORECASE) and _SPATIAL_PRED_RE.search(clean_sql))
-            if (sf.name in _SPATIAL_PAIRING_SCRIPTS or is_spatial_join) and not any(tok in clean_sql for tok in _SPATIAL_GUARD_TOKENS):
+            if (sf.name in _SPATIAL_PAIRING_SCRIPTS or is_spatial_join) and not _SPATIAL_GUARD_RE.search(clean_sql):
                 violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
         return violations
 
@@ -73,7 +74,7 @@ class SqlProbeTool(BaseCLITool):
         conn.execute(
             "CREATE OR REPLACE TEMP TABLE tmp_prb_ent AS SELECT 'id'::VARCHAR AS id, 'id'::VARCHAR AS entity_id, 0::INTEGER AS batch_id, 0::BIGINT AS h3_cell, []::VARCHAR[] AS siblings_ids, NULL::GEOMETRY AS geometry, 'places'::VARCHAR AS theme, 'place'::VARCHAR AS type, 1::INTEGER AS version, TRUE::BOOLEAN AS has_name, 'rail'::VARCHAR AS subtype, 'standard_gauge'::VARCHAR AS \"class\", {'primary': 'n'} AS names, "
             "[]::BIGINT[] AS h3_index_res9, []::BIGINT[] AS h3_index_res10, []::BIGINT[] AS h3_res9, []::BIGINT[] AS h3_res10, {'subtype': 'x', 'subclass': 'x', 'class': 'x', 'basic_category': 'x', 'category': 'x', 'route_type': 'x', 'operator': 'x', 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'x', 'admin_level': 1, 'name': 'x', 'name_fr': 'x', 'name_nl': 'x', 'number': '1', 'unit': '1', 'postcode': '1000', "
-            f"'hierarchy': [{{'division_id': 'd', 'subtype': 'locality', 'name': 'n'}}]}} AS misc WHERE 1=0; COPY (SELECT * EXCLUDE (geometry), ST_GeomFromText('MULTIPOLYGON(((4.35 50.81,4.36 50.81,4.36 50.82,4.35 50.81)))') AS geometry FROM (SELECT 1) LEFT JOIN tmp_prb_ent ON TRUE) TO '{prb_pq}' (FORMAT PARQUET); CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS SELECT *, 4::SMALLINT AS class_prio, ['']::VARCHAR[] AS all_norms_fr, ['']::VARCHAR[] AS all_norms_nl, ST_Centroid(geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812, ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 FROM {params['magnets_src_expr']} LIMIT 500; "
+            f"'hierarchy': [{{'division_id': 'd', 'subtype': 'locality', 'name': 'n'}}]}} AS misc WHERE 1=0; COPY (SELECT * EXCLUDE (geometry), ST_GeomFromText('MULTIPOLYGON(((4.35 50.81,4.36 50.81,4.36 50.82,4.35 50.81)))') AS geometry FROM (SELECT 1) LEFT JOIN tmp_prb_ent ON TRUE) TO '{prb_pq}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE 100000); CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS SELECT *, 4::SMALLINT AS class_prio, ['']::VARCHAR[] AS all_norms_fr, ['']::VARCHAR[] AS all_norms_nl, ST_Centroid(geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812, ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 FROM {params['magnets_src_expr']} LIMIT 500; "
             "CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS SELECT 'id'::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY AS geometry, 'transit'::VARCHAR AS theme, 'route'::VARCHAR AS type, 1::INTEGER AS version, TRUE::BOOLEAN AS has_name, {'operator': 'SNCB', 'route_short_name': 'SNCB', 'route_long_name': 'SNCB', 'route_type': 'route_rail'} AS misc WHERE 1=0; "
             "CREATE OR REPLACE TEMP TABLE tmp_ingest_audit_summary (schema_key VARCHAR, source_kind VARCHAR, cardinality VARCHAR, total_rows BIGINT, distinct_ids BIGINT, distinct_h3_res9 BIGINT, geom_types_found VARCHAR, null_name_pct DOUBLE, top_dim1_dim2_sample VARCHAR, hygiene_rule_applied VARCHAR, anomaly_status VARCHAR); CREATE OR REPLACE TEMP TABLE tmp_ingest_top5_pairs (schema_key VARCHAR, dim1_val VARCHAR, dim2_val VARCHAR, row_cnt BIGINT); "
             "CREATE OR REPLACE TEMP TABLE tmp_entity_store_audit (schema_key VARCHAR, h3_index_strategy VARCHAR, input_rows BIGINT, kept_rows BIGINT, pruned_rows BIGINT, avg_h3_res9_per_entity DOUBLE, p90_h3_res10_per_entity DOUBLE, zero_h3_cell_cnt BIGINT); CREATE OR REPLACE TEMP TABLE tmp_clipped_fragmentation_audit (schema_key VARCHAR, distinct_master_entities BIGINT, total_clipped_fragments BIGINT, fragmentation_ratio DOUBLE, single_cell_bypass_pct DOUBLE, multi_cell_intersected_pct DOUBLE, max_fragments_per_entity BIGINT); "
@@ -118,7 +119,7 @@ class SqlProbeTool(BaseCLITool):
         return params
 
     @staticmethod
-    def _inspect_plan_nodes(nodes: List[Dict[str, Any]], label: str, ops: List[str], violations: List[str]) -> None:
+    def _inspect_plan_nodes(nodes: List[Dict[str, Any]], label: str, ops: List[str], violations: List[str], is_spatial: bool = False) -> None:
         for node in nodes:
             name = str(node.get("name") or node.get("operator_type") or node.get("operator_name") or "").strip()
             if name and name != "EXPLAIN_ANALYZE":
@@ -133,10 +134,10 @@ class SqlProbeTool(BaseCLITool):
                     blob = json.dumps(node)
                     if not ((cards and min(cards) <= 64) or "COLUMN_DATA_SCAN" in blob or "is_rare_grp" in blob or "is_dense_grp" in blob):
                         violations.append(f"[GLOBAL-ARC-51] {label}: unbounded CROSS_PRODUCT in execution plan (cards={cards}).")
-                elif label.split("#", 1)[0] in _SPATIAL_PAIRING_SCRIPTS and cards and min(cards) > 64:
+                elif (is_spatial or label.split("#", 1)[0] in _SPATIAL_PAIRING_SCRIPTS) and cards and min(cards) > 64:
                     violations.append(f"[GLOBAL-ARC-51] {label}: unbounded {name} in spatial pairing plan (cards={cards}).")
             if isinstance(children, list):
-                SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations)
+                SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations, is_spatial)
 
     def probe_sql_explain(self, stage_id: str = "route_valhalla_sparse_res11", sql_path: Optional[Path] = None, run_override: Optional[str] = None, sample_blocks: int = 0, analyze: bool = False) -> Tuple[List[str], List[str]]:
         if sample_blocks < 0:
@@ -162,16 +163,17 @@ class SqlProbeTool(BaseCLITool):
             violations: List[str] = []
             exp_kw = "EXPLAIN (ANALYZE, FORMAT JSON)" if analyze else "EXPLAIN (FORMAT JSON)"
             for sf in all_scripts:
-                stmts = [s.strip() for s in proc.render_sql(sf.read_text(encoding="utf-8"), **params).split(";") if s.strip()]
+                raw_sql = sf.read_text(encoding="utf-8")
+                is_sp = sf.name in _SPATIAL_PAIRING_SCRIPTS or bool(re.search(r"\bJOIN\b", raw_sql, re.IGNORECASE) and _SPATIAL_PRED_RE.search(raw_sql))
                 is_target = sf.resolve() in target_set
-                for idx, stmt in enumerate(stmts, start=1):
+                for idx, stmt in enumerate([s.strip() for s in proc.render_sql(raw_sql, **params).split(";") if s.strip()], start=1):
                     if is_target:
                         ops: List[str] = []
                         for _, plan_json_str in conn.execute(f"{exp_kw} {stmt}").fetchall():
                             parsed = json.loads(plan_json_str)
                             nodes = [parsed] if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
                             if nodes:
-                                self._inspect_plan_nodes(nodes, f"{sf.name}#{idx}", ops, violations)
+                                self._inspect_plan_nodes(nodes, f"{sf.name}#{idx}", ops, violations, is_sp)
                         summaries.append(f"{sf.name}#{idx}: ops={ops[:8]}")
                     if not (is_target and analyze):
                         conn.execute(stmt)
@@ -191,8 +193,7 @@ class SqlProbeTool(BaseCLITool):
             s_sum, s_viol = self.probe_sql_explain(stage_id=s_id, sql_path=sql_p, run_override=run_override, sample_blocks=sample_blocks, analyze=analyze)
             summaries.extend(s_sum)
             plan_v.extend(s_viol)
-        print(f"=== 🧪 SQL PLAN PROBE: stage={stg} | sample_blocks={sample_blocks} | analyze={analyze} ===")
-        print("\n".join([*(f"  [PLAN] {s}" for s in summaries), *(f"  ❌ {v}" for v in static_v + plan_v)]))
+        print(f"=== 🧪 SQL PLAN PROBE: stage={stg} | sample_blocks={sample_blocks} | analyze={analyze} ===\n" + "\n".join([*(f"  [PLAN] {s}" for s in summaries), *(f"  ❌ {v}" for v in static_v + plan_v)]))
         return 1 if (static_v or plan_v) else 0
 
 

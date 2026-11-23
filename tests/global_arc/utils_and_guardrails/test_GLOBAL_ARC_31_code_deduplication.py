@@ -2,8 +2,10 @@
 
 import ast
 from pathlib import Path
+import h3
 
 from core.parquet_contracts import ParquetContractValidator
+from core.udfs.udfs_spatial import register_core_spatial_udfs
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
@@ -62,3 +64,20 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             tree = ast.parse(exec_file.read_text(encoding="utf-8"), filename=exec_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
             assert "BaseExecutor" in bases
+
+        register_core_spatial_udfs(self.db)
+        sample_h3 = int(h3.latlng_to_cell(50.8123, 4.3512, 12), 16)
+        for r in range(0, 13):
+            expected = int(h3.cell_to_parent(hex(sample_h3)[2:], r), 16)
+            got = self.db.execute(f"SELECT h3_to_parent_macro({sample_h3}::BIGINT, {r})").fetchone()
+            assert got is not None and got[0] == expected
+        for edge_sql in ("NULL::BIGINT", "0::BIGINT", "-1::BIGINT"):
+            edge_got = self.db.execute(f"SELECT h3_to_parent_macro({edge_sql}, 8)").fetchone()
+            assert edge_got is not None and edge_got[0] == 0
+
+        for src_p in sorted(Path("core/sql").rglob("*.sql")) + sorted(Path("core").glob("logic_*.py")) + sorted(Path("core/mixins").rglob("*.py")):
+            src_txt = read_code_without_comments(src_p, strip_sql_comments=(src_p.suffix == ".sql"))
+            assert "h3_to_parent_udf(" not in src_txt, f"[GLOBAL-ARC-49] Forbidden h3_to_parent_udf() in {src_p.as_posix()}"
+
+        ent_store_code = read_code_without_comments(Path("core/logic_build_entity_store.py"))
+        assert "h3_latlng_to_cell_udf(" in ent_store_code and "h3_to_parent_macro(" not in ent_store_code

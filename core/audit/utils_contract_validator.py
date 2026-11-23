@@ -30,6 +30,8 @@ def _verify_z_order_sorting(
     z_order_col: str = "",
     is_iso_res9: bool = False,
     is_tt_edges: bool = False,
+    is_magnet_features: bool = False,
+    is_targets_1d: bool = False,
 ) -> None:
     prev_row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
     prev_preserve = str(prev_row[0]).lower() == "true" if prev_row else False
@@ -49,19 +51,38 @@ def _verify_z_order_sorting(
                     f"Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).",
                     ValueError,
                 )
-        if is_tt_edges:
-            utt = conn.execute(
-                f"SELECT COUNT(*) FROM (SELECT origin_res12, target_res12, mode, "
-                f"LAG(origin_res12) OVER () AS po, LAG(target_res12) OVER () AS pt, "
-                f"LAG(mode) OVER () AS pm, ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
-                f"WHERE rn > 1 AND ((po IS NULL AND origin_res12 IS NOT NULL) OR po > origin_res12 "
-                f"OR (po = origin_res12 AND ((pt IS NULL AND target_res12 IS NOT NULL) OR pt > target_res12)) "
-                f"OR (po = origin_res12 AND pt = target_res12 AND ((pm IS NULL AND mode IS NOT NULL) OR pm > mode)))"
+        for active, c1, c2, c3 in (
+            (is_tt_edges, "origin_res12", "target_res12", "mode"),
+            (is_div_bridge, "h3_cell", "hierarchy_level", "division_id"),
+            (is_iso_res9, "mode", "origin_h3", "target_res9"),
+            (is_targets_1d, "target_res11", "tuple_slug", "entity_id"),
+        ):
+            if active:
+                u3 = conn.execute(
+                    f"SELECT COUNT(*) FROM (SELECT {c1}, {c2}, {c3}, "
+                    f"LAG({c1}) OVER () AS p1, LAG({c2}) OVER () AS p2, LAG({c3}) OVER () AS p3, "
+                    f"ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
+                    f"WHERE rn > 1 AND ((p1 IS NULL AND {c1} IS NOT NULL) OR p1 > {c1} "
+                    f"OR (p1 = {c1} AND ((p2 IS NULL AND {c2} IS NOT NULL) OR p2 > {c2})) "
+                    f"OR (p1 = {c1} AND p2 = {c2} AND ((p3 IS NULL AND {c3} IS NOT NULL) OR p3 > {c3})))"
+                ).fetchone()
+                if u3 and u3[0] > 0:
+                    _raise_contract_error(
+                        f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: not ordered by ({c1}, {c2}, {c3}).",
+                        ValueError,
+                    )
+        if is_magnet_features:
+            umf = conn.execute(
+                f"SELECT COUNT(*) FROM (SELECT COALESCE(h3_res12, 0) AS k1, entity_role AS k2, entity_id AS k3, "
+                f"LAG(COALESCE(h3_res12, 0)) OVER () AS p1, LAG(entity_role) OVER () AS p2, "
+                f"LAG(entity_id) OVER () AS p3, ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
+                f"WHERE k2 IS NULL OR k3 IS NULL OR (rn > 1 AND (p1 > k1 OR (p1 = k1 AND p2 > k2) "
+                f"OR (p1 = k1 AND p2 = k2 AND p3 > k3)))"
             ).fetchone()
-            if utt and utt[0] > 0:
+            if umf and umf[0] > 0:
                 _raise_contract_error(
                     f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: "
-                    f"not ordered by (origin_res12, target_res12, mode).",
+                    f"not ordered by (COALESCE(h3_res12, 0), entity_role, entity_id) or NULL entity_role/entity_id.",
                     ValueError,
                 )
         for z_col, active in (
@@ -80,36 +101,6 @@ def _verify_z_order_sorting(
                         f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: not ordered by {z_col}.",
                         ValueError,
                     )
-        if is_div_bridge:
-            udiv = conn.execute(
-                f"SELECT COUNT(*) FROM (SELECT h3_cell, hierarchy_level, division_id, "
-                f"LAG(h3_cell) OVER () AS ph, LAG(hierarchy_level) OVER () AS pl, "
-                f"LAG(division_id) OVER () AS pd, ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
-                f"WHERE rn > 1 AND ((ph IS NULL AND h3_cell IS NOT NULL) OR ph > h3_cell "
-                f"OR (ph = h3_cell AND ((pl IS NULL AND hierarchy_level IS NOT NULL) OR pl > hierarchy_level)) "
-                f"OR (ph = h3_cell AND pl = hierarchy_level AND ((pd IS NULL AND division_id IS NOT NULL) OR pd > division_id)))"
-            ).fetchone()
-            if udiv and udiv[0] > 0:
-                _raise_contract_error(
-                    f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: "
-                    f"not ordered by (h3_cell, hierarchy_level, division_id).",
-                    ValueError,
-                )
-        if is_iso_res9:
-            uiso = conn.execute(
-                f"SELECT COUNT(*) FROM (SELECT mode, origin_h3, target_res9, "
-                f"LAG(mode) OVER () AS pm, LAG(origin_h3) OVER () AS po, "
-                f"LAG(target_res9) OVER () AS pt, ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
-                f"WHERE rn > 1 AND ((pm IS NULL AND mode IS NOT NULL) OR pm > mode "
-                f"OR (pm = mode AND ((po IS NULL AND origin_h3 IS NOT NULL) OR po > origin_h3)) "
-                f"OR (pm = mode AND po = origin_h3 AND ((pt IS NULL AND target_res9 IS NOT NULL) OR pt > target_res9)))"
-            ).fetchone()
-            if uiso and uiso[0] > 0:
-                _raise_contract_error(
-                    f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: "
-                    f"not ordered by (mode, origin_h3, target_res9).",
-                    ValueError,
-                )
     finally:
         conn.execute(f"PRAGMA preserve_insertion_order={'true' if prev_preserve else 'false'}")
 
@@ -132,6 +123,8 @@ def validate_parquet_file_contract(
         is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(expected_contract))
         is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
+        is_magnet_features = "h3_res12" in expected_contract and "entity_role" in expected_contract and "entity_id" in expected_contract
+        is_targets_1d = "target_res11" in expected_contract and "tuple_slug" in expected_contract and "entity_id" in expected_contract and "target_node_id" not in expected_contract and "parent_res9" not in expected_contract
         is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
         is_iso_res9 = "origin_h3" in expected_contract and "target_res9" in expected_contract
         is_prep_flat = any(
@@ -213,6 +206,8 @@ def validate_parquet_file_contract(
                 z_order_col,
                 is_iso_res9,
                 "origin_res12" in expected_contract,
+                is_magnet_features,
+                is_targets_1d,
             )
         return True
     except duckdb.Error as e:

@@ -64,7 +64,7 @@ class ExceptionAndSignatureAuditorMixin:
                         raise_issues.append(f"{rel}:{node.lineno}: bare 'raise' or 'raise <var>' forbidden [GLOBAL-ARC-27]")
                     elif isinstance(node.exc, ast.Call):
                         unparsed = ast.unparse(node.exc)
-                        if not any(t in unparsed for t in ("[", "rule_tag", "tagged_msg")):
+                        if not (_TAG_ID_RE.search(unparsed) or "rule_tag" in unparsed or "tagged_msg" in unparsed):
                             raise_issues.append(f"{rel}:{node.lineno}: exception raised without [TAG] -> {unparsed}")
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     key = (rel, node.name)

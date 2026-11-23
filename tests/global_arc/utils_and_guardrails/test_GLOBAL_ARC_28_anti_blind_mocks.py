@@ -17,8 +17,8 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
     def test_GLOBAL_ARC_28_strict_mock_compliance(self) -> None:
         tests_dir = Path("tests")
         forbidden_patterns = [
-            re.compile(r"CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+", re.IGNORECASE),
-            re.compile(r"COPY\s*\(\s*SELECT", re.IGNORECASE),
+            re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+", re.IGNORECASE | re.DOTALL),
+            re.compile(r"COPY\s*\(\s*SELECT", re.IGNORECASE | re.DOTALL),
         ]
         allowed_files = {
             "utils_mock.py",
@@ -30,13 +30,14 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
         for py_file in sorted(tests_dir.rglob("*.py")):
             if py_file.name in allowed_files:
                 continue
-            clean_lines = read_code_without_comments(py_file).splitlines()
-            for i, line in enumerate(clean_lines):
-                if not line.strip():
-                    continue
-                for pattern in forbidden_patterns:
-                    if pattern.search(line):
-                        violations.append(f"{py_file.name} (Line {i + 1}): {line.strip()}")
+            clean_code = read_code_without_comments(py_file)
+            for pattern in forbidden_patterns:
+                for m in pattern.finditer(clean_code):
+                    line_no = clean_code[:m.start()].count("\n") + 1
+                    violations.append(f"{py_file.name} (Line {line_no}): {m.group(0).strip()}")
+
+        assert forbidden_patterns[0].search("CREATE OR REPLACE TEMP TABLE foo AS SELECT 1")
+        assert forbidden_patterns[1].search("COPY (\n  SELECT 1\n) TO 'x.parquet'")
 
         if violations:
             pytest.fail(

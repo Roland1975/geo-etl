@@ -27,20 +27,18 @@ class ExportAndAuditMixin:
         rule_tag: str = "[GLOBAL-ARC-36]",
         require_misc: bool = False,
         order_by: Optional[str] = None,
-        strict_row_group: bool = False,
+        strict_row_group: bool = True,
     ) -> int:
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         raw_cnt = res[0] if res else 0
         count = int(raw_cnt) if isinstance(raw_cnt, (int, float)) else 0
         if bool(self.config["global.export_parquet"]):
-            if strict_row_group or "global.parquet_row_group_size" in self.config:
-                try:
-                    rg_size = int(self.config["global.parquet_row_group_size"])
-                except KeyError as e:
-                    raise KeyError("[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config.") from e
-                rg_clause = f", ROW_GROUP_SIZE {rg_size}"
-            else:
-                rg_clause = ""
+            try:
+                rg_size = int(self.config["global.parquet_row_group_size"])
+            except KeyError as e:
+                raise KeyError("[GLOBAL-ARC-25] [GLOBAL-ARC-43] Missing 'global.parquet_row_group_size' in config.") from e
+            _ = strict_row_group
+            rg_clause = f", ROW_GROUP_SIZE {rg_size}"
             order_clause = f" ORDER BY {order_by}" if order_by else ""
             conn.execute(
                 f"COPY (SELECT * FROM {table_name}{order_clause}) "

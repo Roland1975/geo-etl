@@ -1,7 +1,9 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py
 
+import ast
 from pathlib import Path
 import re
+from typing import List
 import pytest
 
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -9,7 +11,7 @@ from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 
 
 class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-25] Static Meta-Test forbidding config.get(), inputs_dict.get() and silent fallbacks."""
+    """[GLOBAL-ARC-25] Static & AST Meta-Test forbidding config.get(), alias .get() and silent fallbacks."""
 
     def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase(self) -> None:
         assert not Path("core/filters.py").exists(), "[GLOBAL-ARC-25] Residual core/filters.py must be deleted."
@@ -32,15 +34,34 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
             r"street_prefixes_fr_nl|street_suffixes_nl))['\"]\s+in\s+(?:(?:self\.)?config|CONFIG)"
         )
-        violations = []
-        for d in (Path("core"), Path("executors"), Path("tools")):
-            if not d.exists():
+        cfg_aliases = {"config", "CONFIG", "cfg", "active_cfg", "base_config", "inputs_dict"}
+        cfg_prefixes = ("global.", "engine.", "dag.", "dags.", "infra_dag.")
+        violations: List[str] = []
+        scan_files = [Path("main.py")]
+        for d in (Path("config"), Path("core"), Path("executors"), Path("tools")):
+            if d.exists():
+                scan_files.extend(sorted(d.rglob("*.py")))
+        for py_file in scan_files:
+            if not py_file.exists():
                 continue
-            for py_file in sorted(d.rglob("*.py")):
-                clean_code = read_code_without_comments(py_file)
-                for idx, line in enumerate(clean_code.splitlines(), start=1):
-                    if forbidden_re.search(line):
-                        violations.append(f"{py_file.as_posix()}:{idx}: {line.strip()}")
+            rel = py_file.as_posix()
+            clean_code = read_code_without_comments(py_file)
+            for idx, line in enumerate(clean_code.splitlines(), start=1):
+                if forbidden_re.search(line):
+                    violations.append(f"{rel}:{idx}: {line.strip()}")
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+                    if rel == "config/settings.py":
+                        continue
+                    recv = node.func.value
+                    is_cfg_recv = (
+                        (isinstance(recv, ast.Name) and recv.id in cfg_aliases)
+                        or (isinstance(recv, ast.Attribute) and isinstance(recv.value, ast.Name) and recv.value.id == "self" and recv.attr in cfg_aliases)
+                    )
+                    first_key = node.args[0].value if (node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)) else ""
+                    if is_cfg_recv or first_key.startswith(cfg_prefixes):
+                        violations.append(f"{rel}:{node.lineno}: AST forbidden .get() -> {ast.unparse(node)}")
 
         op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn)['\"]")
         for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("core/mixins/ingest_overture_transit")):

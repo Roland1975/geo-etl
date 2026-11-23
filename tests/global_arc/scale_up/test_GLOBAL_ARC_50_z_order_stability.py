@@ -34,14 +34,28 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 "target_res11_1d",
                 ParquetContractValidator.get_targets_1d_line_res11_contract(),
                 [
-                    {"target_res11": 10, "tuple_slug": "'b'", "entry_strategy": "'S1'"},
-                    {"target_res11": 20, "tuple_slug": "'a'", "entry_strategy": "'S1'"},
+                    {"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'", "entry_strategy": "'S1'"},
+                    {"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'", "entry_strategy": "'S1'"},
                 ],
                 [
-                    {"target_res11": 20, "tuple_slug": "'a'", "entry_strategy": "'S1'"},
-                    {"target_res11": 10, "tuple_slug": "'b'", "entry_strategy": "'S1'"},
+                    {"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'", "entry_strategy": "'S1'"},
+                    {"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'", "entry_strategy": "'S1'"},
                 ],
                 "tgt_1d",
+            ),
+            (
+                "super_magnet_features",
+                ParquetContractValidator.get_super_magnet_features_contract(),
+                [
+                    {"h3_res12": "NULL", "entity_role": "'building'", "entity_id": "'b1'"},
+                    {"h3_res12": 100, "entity_role": "'address'", "entity_id": "'a1'"},
+                    {"h3_res12": 100, "entity_role": "'poi'", "entity_id": "'p1'"},
+                ],
+                [
+                    {"h3_res12": 100, "entity_role": "'poi'", "entity_id": "'p1'"},
+                    {"h3_res12": 100, "entity_role": "'address'", "entity_id": "'a1'"},
+                ],
+                "mag_feat",
             ),
             (
                 "target_node_id",
@@ -160,13 +174,16 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
         for stage_id in perims:
             exec_path = Path(f"executors/exec_{stage_id}.py")
             tree = ast.parse(exec_path.read_text(encoding="utf-8"))
+            export_calls = [
+                n for n in ast.walk(tree)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "export_and_validate"
+            ]
+            assert export_calls, f"[GLOBAL-ARC-50] No export_and_validate() call in {exec_path}"
             order_vals: List[str] = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call):
-                    for kw in node.keywords:
-                        if kw.arg == "order_by" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                            order_vals.append(kw.value.value)
-            assert order_vals, f"[GLOBAL-ARC-50] Missing order_by= in {exec_path}"
+            for call in export_calls:
+                ob_kw = [kw for kw in call.keywords if kw.arg == "order_by" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str) and kw.value.value.strip()]
+                assert ob_kw, f"[GLOBAL-ARC-50] export_and_validate() without non-empty order_by= at {exec_path}:{call.lineno}"
+                order_vals.append(str(ob_kw[0].value.value))  # type: ignore[attr-defined]
             if stage_id == "prep_targets_1d_line":
                 assert all(v.strip().startswith("target_res11") for v in order_vals), (
                     f"[GLOBAL-ARC-50] exec_prep_targets_1d_line.py must order by target_res11 first, got {order_vals}"

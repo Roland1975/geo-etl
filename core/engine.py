@@ -15,9 +15,9 @@ _EXTENSION_LOCK = threading.Lock()
 
 
 def _parse_memory_gb(val_str: str) -> float:
-    m = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]*)\s*$", val_str)
-    if not m:
-        return 2.0
+    m = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(GB|G|MB|M|)\s*$", str(val_str), re.IGNORECASE)
+    if not m or float(m.group(1)) <= 0:
+        raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid memory limit specification: '{val_str}'")
     amt, unit = float(m.group(1)), m.group(2).upper()
     return max(0.5, amt / 1024.0) if unit in ("MB", "M") else max(0.5, amt)
 
@@ -80,11 +80,19 @@ class TrackedDuckDBConnection:
 def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> duckdb.DuckDBPyConnection:
     """[GLOBAL-ARC-1], [GLOBAL-ARC-10], [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Connection factory."""
     global _SPATIAL_INSTALLED
+    try:
+        mode = str(config["engine.mode"]).lower()
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-25] Missing engine configuration: {e}")
+        raise KeyError(f"[GLOBAL-ARC-25] Missing engine configuration: {e}") from e
+    if mode not in ("memory", "disk"):
+        logger.error(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
+        raise ValueError(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
     conn = duckdb.connect(":memory:")
     conn.execute("PRAGMA preserve_insertion_order=false")
     thread_temp_dir: Optional[Path] = None
     try:
-        if str(config["engine.mode"]).lower() == "disk":
+        if mode == "disk":
             base_temp_dir = Path(str(config["engine.temp_dir"]))
             if "worker" in context_id.lower():
                 raw_pt = str(config["engine.max_memory_per_thread"])
@@ -104,8 +112,13 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
             conn.execute(f"PRAGMA threads={threads_limit}")
             conn.execute("PRAGMA disable_progress_bar")
     except KeyError as e:
+        conn.close()
         logger.error(f"[GLOBAL-ARC-25] Missing engine configuration: {e}")
         raise KeyError(f"[GLOBAL-ARC-25] Missing engine configuration: {e}") from e
+    except ValueError as e:
+        conn.close()
+        logger.error(f"[GLOBAL-ARC-23] Invalid engine parameter: {e}")
+        raise ValueError(f"[GLOBAL-ARC-23] {e}") from e
 
     with _EXTENSION_LOCK:
         try:
@@ -122,5 +135,8 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
 
 
 def clean_temp_spill(config: Dict[str, Any]) -> None:
-    if str(config["engine.mode"]).lower() == "disk":
+    mode = str(config["engine.mode"]).lower()
+    if mode not in ("memory", "disk"):
+        raise ValueError(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
+    if mode == "disk":
         shutil.rmtree(Path(str(config["engine.temp_dir"])), ignore_errors=True)

@@ -196,7 +196,7 @@ def compute_h3_center_child_grid_dist_arrow_table(
         else:
             try:
                 dist_r11 = int(h3_int.grid_distance(o_val, center_r11))
-            except Exception:
+            except (h3.H3BaseException, ValueError):
                 dist_r11 = 99
         f_cell.append(c_val)
         f_res.append(r_val)

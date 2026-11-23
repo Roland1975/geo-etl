@@ -12,10 +12,14 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
 
     def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql(self) -> None:
         forbidden_re = re.compile(r"['\"]EPSG:4326['\"]", re.IGNORECASE)
-        deprecated_lambda_re = re.compile(r"\b(?:list_transform|list_filter)\s*\([^;)]*->", re.IGNORECASE | re.DOTALL)
+        deprecated_lambda_re = re.compile(r"\b(?:list_transform|list_filter|list_reduce|list_sort|array_transform)\s*\([^;)]*->", re.IGNORECASE | re.DOTALL)
+        always_xy_re = re.compile(r",\s*true\s*\)$", flags=re.IGNORECASE | re.DOTALL)
         target_files = (
-            sorted(Path("core").rglob("*.py"))
+            [Path("main.py")]
+            + sorted(Path("config").rglob("*.py"))
+            + sorted(Path("core").rglob("*.py"))
             + sorted(Path("executors").rglob("*.py"))
+            + sorted(Path("tools").rglob("*.py"))
             + sorted(Path("core/sql").rglob("*.sql"))
             + sorted(Path("tests/reg").rglob("*.py"))
         )
@@ -40,9 +44,18 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
                     depth += (1 if clean_code[idx] == "(" else (-1 if clean_code[idx] == ")" else 0))
                     idx += 1
                 call_expr = clean_code[match.start():idx]
-                if not re.search(r",\s*true\s*\)$", call_expr, flags=re.IGNORECASE | re.DOTALL):
+                if not always_xy_re.search(call_expr):
                     line_num = clean_code[:match.start()].count("\n") + 1
                     violations.append(f"{fpath.as_posix()}:{line_num}: ST_Transform without always_xy=true -> {call_expr.strip()}")
+
+        bad_transform = "SELECT ST_Transform(g, 'OGC:CRS84', 'EPSG:3812') FROM t"
+        bad_match = re.search(r"ST_Transform\s*\(", bad_transform)
+        assert bad_match is not None
+        b_idx, b_depth = bad_match.end(), 1
+        while b_idx < len(bad_transform) and b_depth > 0:
+            b_depth += (1 if bad_transform[b_idx] == "(" else (-1 if bad_transform[b_idx] == ")" else 0))
+            b_idx += 1
+        assert not always_xy_re.search(bad_transform[bad_match.start():b_idx])
 
         for line_no, raw_req in enumerate(Path("requirements.txt").read_text(encoding="utf-8").splitlines(), start=1):
             clean_req = raw_req.split("#")[0].strip()

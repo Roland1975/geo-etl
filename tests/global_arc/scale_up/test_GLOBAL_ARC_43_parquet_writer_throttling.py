@@ -13,22 +13,28 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_43_parquet_writer_throttling(self) -> None:
         copy_format_re = re.compile(r"\(\s*FORMAT\s+PARQUET([^)]*)\)", re.IGNORECASE | re.DOTALL)
-        prod_files = sorted(Path("core").rglob("*.py")) + sorted(Path("executors").rglob("*.py"))
+        prod_files = (
+            sorted(Path("core").rglob("*.py"))
+            + sorted(Path("executors").rglob("*.py"))
+            + sorted(Path("tools").rglob("*.py"))
+            + sorted(Path("core/sql").rglob("*.sql"))
+        )
         violations = []
 
         matched_copies = 0
-        for py_file in prod_files:
-            clean_code = read_code_without_comments(py_file, strip_sql_comments=True)
+        for src_file in prod_files:
+            clean_code = read_code_without_comments(src_file, strip_sql_comments=True)
             for match in copy_format_re.finditer(clean_code):
                 matched_copies += 1
                 opts = match.group(1)
-                if "ROW_GROUP_SIZE" not in opts.upper() and "{rg_clause}" not in opts:
+                opts_u = opts.upper()
+                if ("ROW_GROUP_SIZE" not in opts_u and "{rg_clause}" not in opts) or "ZSTD" not in opts_u:
                     line_no = clean_code[:match.start()].count("\n") + 1
                     violations.append(
-                        f"{py_file.as_posix()}:{line_no}: Parquet COPY missing ROW_GROUP_SIZE -> ({match.group(0)})"
+                        f"{src_file.as_posix()}:{line_no}: Parquet COPY missing ROW_GROUP_SIZE or ZSTD -> ({match.group(0)})"
                     )
 
-        assert matched_copies >= 5, "Expected at least 5 Parquet COPY blocks across core/ and executors/."
+        assert matched_copies >= 5, "Expected at least 5 Parquet COPY blocks across core/, executors/, tools/ and core/sql/."
 
         for stage_id in self.get_spec_perimeters("GLOBAL-ARC-43"):
             exec_file, logic_file = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")

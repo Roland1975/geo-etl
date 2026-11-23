@@ -15,11 +15,13 @@ from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
+from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.logic_infra_build_transit_baseline import InfraBuildTransitBaselineProcessor
 from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
 from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
+from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
@@ -28,6 +30,7 @@ from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetPr
 from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Processor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
+from core.logic_wide_query import WideTableQueryEngine
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import AuditFractalTool
@@ -41,6 +44,11 @@ from tools.check_qa import CheckQaTool
 from tools.export_codebase import ExportCodebaseTool
 from tools.export_validate import ExportValidateTool
 from tools.generate_docs import GenerateDocsTool
+from tools.impact_graph import ImpactGraphTool
+from tools.inspect_capsule import InspectCapsuleTool
+from tools.migrate_infra_layout import MigrateInfraLayoutTool
+from tools.schema_probe import SchemaProbeTool
+from tools.sql_probe import SqlProbeTool
 from tools.sync_headers import SyncHeadersTool
 from tools.toggle_aliases import ToggleAliasesTool
 
@@ -99,6 +107,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         assert any("forbidden ': Callable' attribute" in e for e in neg_errs)
 
         for proc_cls in (
+            SemanticMappingProcessor, SemanticFilteringProcessor, WideTableQueryEngine,
             SpatialIndexingProcessor, EntityClippedStoreProcessor, DivisionStoreProcessor,
             RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor,
             ComputeLocalNuisancesRes12Processor, BuildDaasIndexRes12Processor,
@@ -118,7 +127,8 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         for tool_cls in (
             AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool,
             TransitBaselineTool, ValhallaIsochronesTool, CheckQaTool, ExportCodebaseTool, ExportValidateTool,
-            GenerateDocsTool, SyncHeadersTool, ToggleAliasesTool,
+            GenerateDocsTool, ImpactGraphTool, InspectCapsuleTool, MigrateInfraLayoutTool,
+            SchemaProbeTool, SqlProbeTool, SyncHeadersTool, ToggleAliasesTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 

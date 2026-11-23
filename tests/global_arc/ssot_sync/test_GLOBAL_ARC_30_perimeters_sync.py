@@ -28,7 +28,9 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         code_10: Set[str] = set()
         code_11: Set[str] = set()
         code_14: Set[str] = set()
+        code_22: Set[str] = set()
         code_36: Set[str] = set()
+        code_37: Set[str] = set()
         code_43: Set[str] = set()
         code_44: Set[str] = set()
         code_48: Set[str] = set()
@@ -36,6 +38,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         code_50: Set[str] = set()
         code_audit_00: Set[str] = set()
         sql_param_errors: List[str] = []
+        deg_re = re.compile(r"ST_ExtractMultiParts_UDF|ST_GeometryType\([^)]*\)\s+IN\s*\(\s*'(?:POLYGON|LINESTRING)", re.IGNORECASE)
 
         udf_re = re.compile(
             r"\b(ST_Segmentize_UDF|ST_DumpPoints_UDF|ST_ExtractMultiParts_UDF|h3_latlng_to_cell_udf|"
@@ -61,7 +64,8 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 read_code_without_comments(sf, strip_sql_comments=True)
                 for sf in sorted(sql_dir.glob("*.sql"))
             ) if sql_dir.exists() else ""
-            all_c = f"{exec_c}\n{logic_c}\n{mixin_c}\n{sql_c}"
+            lm_sql = f"{logic_c}\n{mixin_c}\n{sql_c}"
+            all_c = f"{exec_c}\n{lm_sql}"
 
             if re.search(r"\bST_", all_c) or any(
                 k in all_c for k in ("GEOMETRY", "enforce_strict_multipart_geometry", "require_misc")
@@ -71,8 +75,12 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_11.add(stage_id)
             if any(k in logic_c for k in ("create_empty_contract_relation(", "_create_empty", "_create_all_empty", "[GLOBAL-ARC-14]")) or "[GLOBAL-ARC-14]" in exec_c:
                 code_14.add(stage_id)
+            if deg_re.search(lm_sql):
+                code_22.add(stage_id)
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
+            if "::GEOMETRY('EPSG:3812')" in lm_sql:
+                code_37.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c:
                 code_43.add(stage_id)
             if view_re.search(logic_c):
@@ -121,7 +129,9 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             ("GLOBAL-ARC-10", code_10),
             ("GLOBAL-ARC-11", code_11),
             ("GLOBAL-ARC-14", code_14),
+            ("GLOBAL-ARC-22", code_22),
             ("GLOBAL-ARC-36", code_36),
+            ("GLOBAL-ARC-37", code_37),
             ("GLOBAL-ARC-38", code_38),
             ("GLOBAL-ARC-43", code_43),
             ("GLOBAL-ARC-44", code_44),
