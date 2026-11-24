@@ -73,6 +73,9 @@ class ComputeTtMatrixRes12Processor(
         nuis_cfg = self.load_cfg_csv_to_temp_table(
             "compute_local_nuisances_res12.local_nuisances_cfg_csv", "tmp_cfg_local_nuisances_38"
         )
+        self.load_cfg_csv_to_temp_table(
+            "compute_tt_matrix_res12.targets_0d_hygiene_cfg_csv", "tmp_cfg_targets_0d_hygiene_38"
+        )
         contract_38 = ParquetContractValidator.get_tt_matrix_res12_contract()
         csv_types = {k: r["output_dtype"].strip().upper() for k, r in cfg_rows.items() if r["enabled"].strip().lower() == "true"}
         if csv_types != {k: v.strip().upper() for k, v in contract_38.items()}:

@@ -26,12 +26,11 @@ base_cells AS (
         COALESCE(NULLIF(m.road_class, ''), NULLIF(t.road_class, ''), 'residential')::VARCHAR AS road_class,
         COALESCE(NULLIF(t.flow_direction, ''), {mag_flow_expr}, 'TWOWAY')::VARCHAR AS flow_direction,
         COALESCE(t.is_true_intersection, {mag_int_expr}, FALSE)::BOOLEAN AS is_true_intersection,
-        COALESCE(t.class_prio, CASE COALESCE(m.road_class, t.road_class, '')
-            WHEN 'primary' THEN 1 WHEN 'secondary' THEN 2 WHEN 'tertiary' THEN 3
-            WHEN 'residential' THEN 4 WHEN 'living_street' THEN 5 WHEN 'pedestrian' THEN 6 ELSE 7 END)::SMALLINT AS class_prio,
+        CASE WHEN t.class_prio IS NOT NULL THEN t.class_prio WHEN rm.road_class IS NOT NULL THEN CAST(TRIM(rm.class_prio) AS SMALLINT) ELSE 7 END::SMALLINT AS class_prio,
         COALESCE(ST_Centroid(m.geometry), t.topo_pt_3812) AS pt_3812
     FROM {magnets_src_expr} m
     FULL OUTER JOIN topo_win t ON m.h3_res12 = t.h3_res12
+    LEFT JOIN tmp_cfg_road_magnets_30 rm ON LOWER(COALESCE(m.road_class, t.road_class, '')) = LOWER(TRIM(rm.road_class))
     WHERE COALESCE(m.h3_res12, t.h3_res12, 0) > 0 AND COALESCE(ST_Centroid(m.geometry), t.topo_pt_3812) IS NOT NULL
 )
 SELECT bc.*,

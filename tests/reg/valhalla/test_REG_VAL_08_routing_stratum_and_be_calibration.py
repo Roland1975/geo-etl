@@ -50,9 +50,17 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         active_wi_0_3 = [r for r in wi_rows if r["routing_stratum"] != "STRATUM_0_NON_ROUTED"]
         assert len(active_wi_0_3) == 375 and all(r["macro_feature_group"] != "NONE" for r in active_wi_0_3)
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 6 and sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 6
-        assert all("rural_max_origins_res8" in r and "input_quota_groups_pipe" in r for r in ps_rows) and all("is_macro_regional_target" in r for r in rt_rows)
+        assert all("rural_max_origins_res8" in r and "input_quota_groups_pipe" in r and "rel_res8_mean_floor" in r for r in ps_rows)
+        assert all("is_macro_regional_target" in r and "canonical_cat_key" in r and "is_2d_terminal_node" in r for r in rt_rows)
+        assert rt_map["highway_motorway_axis"]["canonical_cat_key"] == "highway_motorway_onramp"
+        assert sum(1 for r in rt_rows if r["is_2d_terminal_node"] == "true") == 3
         br_rows = list(csv.DictReader([ln for ln in Path("config/csv/brands_affluence_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
         assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 10
+
+        bad_ps = self.tmp_path / "bad_pyramid_strata_nms_cfg.csv"
+        bad_ps.write_text(ps_text.replace(",2.0,0.5,60,", ",2.0,0.0,60,", 1), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-VAL-08\]"):
+            PrepTargets0dPointProcessor(self.db, config={**self.config, "build_pyramid_poles_nms.pyramid_strata_nms_cfg_csv": bad_ps.as_posix()}).load_cfg_csv_to_temp_table("build_pyramid_poles_nms.pyramid_strata_nms_cfg_csv", "tmp_bad_ps_test")
 
         bad_rt = self.tmp_path / "bad_routing_tuples_cfg.csv"
         bad_rt.write_text(

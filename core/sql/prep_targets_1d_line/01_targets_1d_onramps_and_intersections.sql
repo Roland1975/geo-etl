@@ -7,7 +7,8 @@ SELECT origin_res11, h3_res9, h3_res8, is_true_intersection, x_3812, y_3812, lon
 CREATE OR REPLACE TEMP TABLE tmp_1d_onramps AS
 WITH h_raw AS (
     SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, h.target_res12, h3_to_parent_macro(h.target_res12, 11) AS r11, h.target_res9, h.target_res8, h.x_3812, h.y_3812, h.lon, h.lat, CAST(FLOOR(h.x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(h.y_3812 / 250.0) AS BIGINT) AS gy
-    FROM {hw_targets_expr} h WHERE h.target_slug = 'highway_motorway_onramp' AND h.target_res12 > 0
+    FROM {hw_targets_expr} h JOIN tmp_cfg_routing_tuples_1d cfg ON h.target_slug = TRIM(cfg.tuple_slug)
+    WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'ONRAMP_JUNCTION_RES11' AND TRIM(cfg.tuple_slug) = TRIM(cfg.canonical_cat_key) AND LOWER(TRIM(cfg.enabled)) = 'true' AND h.target_res12 > 0
 ),
 best_o AS (
     SELECT h.entity_id, h.r11, o.origin_res11, o.h3_res9, o.h3_res8, o.is_true_intersection, o.x_3812, o.y_3812, o.lon, o.lat, ROUND(SQRT((h.x_3812 - o.x_3812)*(h.x_3812 - o.x_3812) + (h.y_3812 - o.y_3812)*(h.y_3812 - o.y_3812)), 2)::DOUBLE AS d_m
@@ -26,7 +27,8 @@ CREATE OR REPLACE TEMP TABLE tmp_1d_axis_candidates AS
 WITH r_grid AS (SELECT target_res11, raw_x_3812, raw_y_3812, CAST(FLOOR(raw_x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(raw_y_3812 / 250.0) AS BIGINT) AS gy FROM tmp_1d_onramps),
 axis_raw AS (
     SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, h.target_res12, h.target_res9, h.target_res8, h.x_3812, h.y_3812, h.lon, h.lat, h3_to_parent_macro(h.target_res12, 11) AS r11, CAST(FLOOR(h.x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(h.y_3812 / 250.0) AS BIGINT) AS gy
-    FROM {hw_targets_expr} h WHERE h.target_slug = 'highway_motorway_axis' AND h.target_res12 > 0
+    FROM {hw_targets_expr} h JOIN tmp_cfg_routing_tuples_1d cfg ON h.target_slug = TRIM(cfg.tuple_slug)
+    WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'ONRAMP_JUNCTION_RES11' AND TRIM(cfg.tuple_slug) != TRIM(cfg.canonical_cat_key) AND LOWER(TRIM(cfg.enabled)) = 'true' AND h.target_res12 > 0
 ),
 near_r11 AS (SELECT DISTINCT target_res11 FROM tmp_1d_onramps),
 near_geo AS (
@@ -38,21 +40,21 @@ SELECT a.entity_id, a.tuple_slug, a.target_res12, a.r11, a.target_res9, a.target
 FROM axis_raw a LEFT JOIN near_r11 n1 ON a.r11 = n1.target_res11 LEFT JOIN near_geo n2 ON a.entity_id = n2.entity_id AND a.target_res12 = n2.target_res12;
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_arterial_candidates AS
-SELECT t.segment_id::VARCHAR AS entity_id, CASE WHEN t.road_class = 'primary' THEN 'highway_primary_road' ELSE 'highway_secondary_road' END::VARCHAR AS tuple_slug,
+SELECT t.segment_id::VARCHAR AS entity_id, TRIM(cfg.tuple_slug)::VARCHAR AS tuple_slug,
     COALESCE(NULLIF(t.h3_res11, 0), h3_to_parent_macro(t.h3_res12, 11))::BIGINT AS target_res11, COALESCE(NULLIF(t.h3_res9, 0), h3_to_parent_macro(t.h3_res12, 9))::BIGINT AS target_res9,
     COALESCE(NULLIF(t.h3_res8, 0), h3_to_parent_macro(t.h3_res12, 8))::BIGINT AS target_res8, COALESCE(t.is_true_intersection, FALSE)::BOOLEAN AS is_true_intersection, (o.origin_res11 IS NOT NULL)::BOOLEAN AS is_colocated_origin_res11,
     ROUND(COALESCE(SQRT((ST_X(ST_Centroid(t.geometry)) - o.x_3812)*(ST_X(ST_Centroid(t.geometry)) - o.x_3812) + (ST_Y(ST_Centroid(t.geometry)) - o.y_3812)*(ST_Y(ST_Centroid(t.geometry)) - o.y_3812)), 0.0), 2)::DOUBLE AS d_tgt_offset_m,
     COALESCE(o.x_3812, ST_X(ST_Centroid(t.geometry)))::DOUBLE AS x_3812, COALESCE(o.y_3812, ST_Y(ST_Centroid(t.geometry)))::DOUBLE AS y_3812,
     COALESCE(o.lon, ST_X(ST_Transform(ST_Centroid(t.geometry), 'EPSG:3812', 'OGC:CRS84', true)))::DOUBLE AS lon, COALESCE(o.lat, ST_Y(ST_Transform(ST_Centroid(t.geometry), 'EPSG:3812', 'OGC:CRS84', true)))::DOUBLE AS lat
-FROM {road_topo_expr} t LEFT JOIN tmp_1d_orig_grid o ON COALESCE(NULLIF(t.h3_res11, 0), h3_to_parent_macro(t.h3_res12, 11)) = o.origin_res11
-WHERE {has_topo_sql} AND t.road_class IN ('primary', 'secondary') AND t.h3_res12 > 0
+FROM {road_topo_expr} t JOIN tmp_cfg_routing_tuples_1d cfg ON LOWER(t.road_class) = LOWER(TRIM(cfg.primary_cat)) LEFT JOIN tmp_1d_orig_grid o ON COALESCE(NULLIF(t.h3_res11, 0), h3_to_parent_macro(t.h3_res12, 11)) = o.origin_res11
+WHERE {has_topo_sql} AND UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'TRUE_INTERSECTION_RES11' AND LOWER(TRIM(cfg.enabled)) = 'true' AND t.h3_res12 > 0
 UNION ALL
 SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, COALESCE(o.origin_res11, h3_to_parent_macro(h.target_res12, 11))::BIGINT AS target_res11,
     COALESCE(o.h3_res9, NULLIF(h.target_res9, 0), h3_to_parent_macro(h.target_res12, 9))::BIGINT AS target_res9, COALESCE(o.h3_res8, NULLIF(h.target_res8, 0), h3_to_parent_macro(h.target_res12, 8))::BIGINT AS target_res8,
     TRUE::BOOLEAN AS is_true_intersection, (o.origin_res11 IS NOT NULL)::BOOLEAN AS is_colocated_origin_res11, 0.0::DOUBLE AS d_tgt_offset_m,
     COALESCE(o.x_3812, h.x_3812)::DOUBLE AS x_3812, COALESCE(o.y_3812, h.y_3812)::DOUBLE AS y_3812, COALESCE(o.lon, h.lon)::DOUBLE AS lon, COALESCE(o.lat, h.lat)::DOUBLE AS lat
-FROM {hw_targets_expr} h LEFT JOIN tmp_1d_orig_grid o ON h3_to_parent_macro(h.target_res12, 11) = o.origin_res11
-WHERE NOT {has_topo_sql} AND h.target_slug IN ('highway_primary_road', 'highway_secondary_road') AND h.target_res12 > 0;
+FROM {hw_targets_expr} h JOIN tmp_cfg_routing_tuples_1d cfg ON h.target_slug = TRIM(cfg.tuple_slug) LEFT JOIN tmp_1d_orig_grid o ON h3_to_parent_macro(h.target_res12, 11) = o.origin_res11
+WHERE NOT {has_topo_sql} AND UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'TRUE_INTERSECTION_RES11' AND LOWER(TRIM(cfg.enabled)) = 'true' AND h.target_res12 > 0;
 
 CREATE OR REPLACE TABLE {out_targets_1d_table} AS
 WITH axis_ok AS (SELECT * FROM tmp_1d_axis_candidates WHERE has_nearby_onramp OR no_onramps_in_toi),

@@ -29,7 +29,7 @@ class PrepOriginsRes11Executor(BaseExecutor):
     def execute(self) -> None:
         """1. Runs PrepOriginsRes11Processor and exports/validates origins_res11.parquet and origin_res12_to_res11_map.parquet."""
         logger.info(f"Starting Executor: Prepare Origins Res 11 & Offset Map under stage '{self.dag_id}'.")
-        self.require_config_keys("max_offset_alert_m")
+        self.require_config_keys("road_magnets_cfg_csv", "max_offset_alert_m")
 
         road_topo_expr, magnets_expr = self._discover_prep_origins_inputs()
         t_orig = "out_origins_res11"

@@ -42,8 +42,8 @@ SELECT
     CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER) AS tc_max_s,
     CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER) AS auto_max_s,
     CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota,
-    (starts_with(u.tuple_slug, 'stop_') AND (ends_with(u.tuple_slug, '__stop_tram') OR ends_with(u.tuple_slug, '__stop_metro') OR ends_with(u.tuple_slug, '__stop_rail'))) AS is_tram_rail_stop,
-    (starts_with(u.tuple_slug, 'stop_') AND ends_with(u.tuple_slug, '__stop_bus')) AS is_bus_stop
+    (starts_with(u.tuple_slug, 'stop_') AND SPLIT_PART(u.tuple_slug, '__', 2) IN (SELECT DISTINCT TRIM(g.stop_label) FROM tmp_cfg_gtfs_route_types_37 g WHERE LOWER(TRIM(g.enabled)) = 'true' AND starts_with(LOWER(TRIM(g.category)), 'heavy_'))) AS is_tram_rail_stop,
+    (starts_with(u.tuple_slug, 'stop_') AND SPLIT_PART(u.tuple_slug, '__', 2) IN (SELECT DISTINCT TRIM(g.stop_label) FROM tmp_cfg_gtfs_route_types_37 g WHERE LOWER(TRIM(g.enabled)) = 'true' AND LOWER(TRIM(g.category)) = 'surface_bus')) AS is_bus_stop
 FROM raw_union u
 JOIN tmp_cfg_routing_tuples_37 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
 LEFT JOIN tmp_bp_origins_r11 o ON u.anchor_res11 = o.origin_res11

@@ -46,6 +46,9 @@ class PrepTargets0dPointProcessor(PrepTargets0dAuditMixin, BaseProcessor):
     ) -> int:
         """1. Executes 01_targets_0d_and_hygiene.sql and returns qualified 0D + NMS_POLE target count."""
         self.get_routing_tuples_0d_cfg()
+        self.load_cfg_csv_to_temp_table(
+            "prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_cfg_targets_0d_hygiene"
+        )
         f_cols = self.get_relation_columns(magnet_features_expr) if magnet_features_expr else []
         p_cols = self.get_relation_columns(elected_poles_expr) if elected_poles_expr else []
         has_feat = bool(f_cols and "entity_id" in f_cols)

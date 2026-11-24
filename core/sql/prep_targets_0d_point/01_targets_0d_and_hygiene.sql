@@ -2,10 +2,19 @@
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 0D point routing targets, sovereign hygiene filter, NMS poles & origin_res11 colocation.
 
 CREATE OR REPLACE TEMP TABLE tmp_corrob_bld_lu_r11 AS
-SELECT COALESCE(NULLIF(h3_res11, 0), h3_to_parent_macro(h3_res12, 11))::BIGINT AS h3_res11,
-    BOOL_OR(entity_role = 'BUILDING' AND COALESCE(has_name, FALSE) AND LOWER(COALESCE(secondary_cat, '')) IN ('town_hall', 'government_office', 'government')) AS has_named_gov_bld,
-    BOOL_OR(entity_role IN ('BUILDING', 'LAND_USE') AND COALESCE(has_name, FALSE) AND LOWER(COALESCE(secondary_cat, '')) = 'hospital') AS has_named_hosp_poly
-FROM {magnet_features_expr} WHERE COALESCE(NULLIF(h3_res11, 0), h3_to_parent_macro(h3_res12, 11)) > 0 GROUP BY 1;
+WITH hyg_corrob AS (
+    SELECT TRIM(h.tuple_slug) AS tuple_slug,
+        string_agg(DISTINCT TRIM(h.corrob_roles_pipe), '|') AS corrob_roles_pipe,
+        string_agg(DISTINCT TRIM(h.corrob_sec_cats_pipe), '|') AS corrob_sec_cats_pipe
+    FROM tmp_cfg_targets_0d_hygiene h
+    WHERE LOWER(TRIM(h.enabled)) = 'true' AND TRIM(h.corrob_roles_pipe) != 'NONE' AND TRIM(h.corrob_sec_cats_pipe) != 'NONE'
+    GROUP BY 1
+)
+SELECT DISTINCT COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11))::BIGINT AS h3_res11, hc.tuple_slug::VARCHAR AS tuple_slug
+FROM {magnet_features_expr} f JOIN hyg_corrob hc
+  ON list_contains(string_split(hc.corrob_roles_pipe, '|'), f.entity_role)
+ AND list_contains(string_split(hc.corrob_sec_cats_pipe, '|'), LOWER(COALESCE(f.secondary_cat, '')))
+WHERE COALESCE(f.has_name, FALSE) AND COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11)) > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_0d_candidates AS
 WITH raw_0d AS (
@@ -28,24 +37,30 @@ WITH raw_0d AS (
     WHERE UPPER(TRIM(cfg.geom_family)) = '0D_POINT' AND f.entity_role != 'NMS_POLE'
       AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE'
       AND COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11)) > 0
+),
+hyg_rules AS (
+    SELECT TRIM(h.tuple_slug) AS tuple_slug,
+        string_agg(TRIM(h.exclude_name_regex), '|' ORDER BY TRIM(h.rule_id)) FILTER (WHERE TRIM(h.exclude_name_regex) != 'NONE') AS excl_re,
+        string_agg(TRIM(h.include_name_regex), '|' ORDER BY TRIM(h.rule_id)) FILTER (WHERE TRIM(h.include_name_regex) != 'NONE') AS incl_re,
+        BOOL_OR(TRIM(h.corrob_roles_pipe) != 'NONE' AND TRIM(h.corrob_sec_cats_pipe) != 'NONE') AS has_corrob,
+        BOOL_OR(LOWER(TRIM(h.allow_explicit_brand)) = 'true') AS allow_brand
+    FROM tmp_cfg_targets_0d_hygiene h WHERE LOWER(TRIM(h.enabled)) = 'true' GROUP BY 1
 )
 SELECT r.*,
     CASE
-        WHEN NOT {enable_hygiene_sql} THEN TRUE
-        WHEN r.tuple_slug IN ('poi_government_office__town_hall', 'poi_government_office__government_office') THEN (
-            NOT REGEXP_MATCHES(r.low_name, 'auto-ecole|auto-école|annexe|antenne|depot|dépôt|parking')
-            AND (COALESCE(c.has_named_gov_bld, FALSE) OR REGEXP_MATCHES(r.low_name, 'maison communale|h[ôo]tel de ville|stadhuis|gemeentehuis|administration communale|gemeentebestuur'))
+        WHEN NOT {enable_hygiene_sql} OR hr.tuple_slug IS NULL THEN TRUE
+        ELSE (
+            (hr.excl_re IS NULL OR NOT REGEXP_MATCHES(r.low_name, hr.excl_re))
+            AND (
+                (hr.has_corrob AND c.h3_res11 IS NOT NULL)
+                OR (hr.allow_brand AND r.has_explicit_brand)
+                OR (hr.incl_re IS NOT NULL AND REGEXP_MATCHES(r.low_name, hr.incl_re))
+            )
         )
-        WHEN r.tuple_slug = 'poi_hospital__hospital' THEN (
-            NOT REGEXP_MATCHES(r.low_name, 'dent|kine|kiné|morgue|opti|auto-ecole|auto-école|veterin|vétérin|pharmacie')
-            AND (COALESCE(c.has_named_hosp_poly, FALSE) OR REGEXP_MATCHES(r.low_name, 'h[ôo]pital|hospital|clinique|ziekenhuis|kliniek|chu|uz|chirec|cavell|moli[èe]re|brugmann|erasme|saint-luc|saint-pierre|bordet|delta|iris|huderf|valida'))
-        )
-        WHEN r.tuple_slug = 'poi_food_and_beverage_store__grocery_store' THEN (
-            r.has_explicit_brand OR REGEXP_MATCHES(r.low_name, 'delhaize|proxy|shop\s*&\s*go|carrefour|aldi|lidl|colruyt|okay|intermarch|spar|match|albert\s*heijn|jumbo|bio[- ]?planet|f[äa]rm|sequoia|delitraiteur|rob|picard|cora|makro|leader\s*price|netto|atac|tanger|supermarch|supermarkt')
-        )
-        ELSE TRUE
     END::BOOLEAN AS is_hygiene_valid
-FROM raw_0d r LEFT JOIN tmp_corrob_bld_lu_r11 c ON r.target_res11 = c.h3_res11;
+FROM raw_0d r
+LEFT JOIN hyg_rules hr ON r.tuple_slug = hr.tuple_slug
+LEFT JOIN tmp_corrob_bld_lu_r11 c ON r.target_res11 = c.h3_res11 AND r.tuple_slug = c.tuple_slug;
 
 CREATE OR REPLACE TABLE {out_targets_0d_table} AS
 WITH joined AS (

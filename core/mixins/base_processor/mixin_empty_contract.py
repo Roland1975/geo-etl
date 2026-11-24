@@ -229,9 +229,11 @@ class EmptyContractMixin:
             if has_feat:
                 self.conn.execute(
                     f"CREATE OR REPLACE TEMP VIEW tmp_2d_terminal_r11 AS "
-                    f"SELECT DISTINCT h3_res11::BIGINT AS h3_res11, TRUE AS has_terminal_node "
-                    f"FROM {magnet_features_expr} "
-                    f"WHERE h3_res11 > 0 AND LOWER(COALESCE(secondary_cat, '')) IN ('train_station', 'stop_rail', 'aerodrome', 'airport')"
+                    f"SELECT DISTINCT f.h3_res11::BIGINT AS h3_res11, TRUE AS has_terminal_node "
+                    f"FROM {magnet_features_expr} f "
+                    f"JOIN (SELECT DISTINCT LOWER(TRIM(secondary_cat)) AS sec_cat FROM {cfg_table_name} "
+                    f"WHERE LOWER(TRIM(is_2d_terminal_node)) = 'true') tn ON LOWER(COALESCE(f.secondary_cat, '')) = tn.sec_cat "
+                    f"WHERE f.h3_res11 > 0"
                 )
             else:
                 self.conn.execute(

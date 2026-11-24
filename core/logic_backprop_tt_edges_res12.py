@@ -50,6 +50,9 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
     ) -> int:
         """1. Executes 01_prepare_backprop_targets.sql and 02_backprop_res12_edges.sql."""
         self.get_routing_tuples_37_cfg()
+        self.load_cfg_csv_to_temp_table(
+            "backprop_tt_edges_res12.gtfs_route_types_cfg_csv", "tmp_cfg_gtfs_route_types_37"
+        )
         if not origins_res11_expr or not origin_map_expr:
             return 0
         if not self.get_relation_columns(origins_res11_expr) or not self.get_relation_columns(origin_map_expr):

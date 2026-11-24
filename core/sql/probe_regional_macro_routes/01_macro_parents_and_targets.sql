@@ -45,7 +45,7 @@ WITH raw_union AS (
 classified AS (
     SELECT u.entity_id, u.tuple_slug, TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug,
         CASE WHEN LOWER(TRIM(cfg.is_macro_regional_target)) = 'true'
-             THEN REPLACE(REPLACE(TRIM(cfg.quota_group_slug), 'highway_motorway_axis', 'motorway_onramp'), 'highway_', '') ELSE NULL END::VARCHAR AS macro_cat,
+             THEN REPLACE(TRIM(cfg.canonical_cat_key), 'highway_', '') ELSE NULL END::VARCHAR AS macro_cat,
         u.target_res11, u.x_3812, u.y_3812, u.lon, u.lat,
         CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS INTEGER) AS knn_safety_margin,
         (CAST(SPLIT_PART(TRIM(cfg.walk_s_m), ':', 1) AS INTEGER) > 0 OR CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER) > 0)::BOOLEAN AS elig_walk,

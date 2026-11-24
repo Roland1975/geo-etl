@@ -32,7 +32,7 @@ class PrepTargets0dPointExecutor(BaseExecutor):
     def execute(self) -> None:
         """1. Runs PrepTargets0dPointProcessor and exports/validates targets_0d_point_res11.parquet."""
         logger.info(f"Starting Executor: Prepare 0D Point Routing Targets Res 11 under stage '{self.dag_id}'.")
-        self.require_config_keys("routing_tuples_cfg_csv", "enable_sovereign_hygiene_filter")
+        self.require_config_keys("routing_tuples_cfg_csv", "targets_0d_hygiene_cfg_csv", "enable_sovereign_hygiene_filter")
 
         mag_feats, orig_r11, orig_map, elected_poles = self._discover_targets_0d_inputs()
         t_0d = "out_targets_0d_point_res11"

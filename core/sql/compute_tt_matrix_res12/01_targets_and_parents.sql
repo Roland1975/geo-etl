@@ -55,7 +55,7 @@ SELECT f.entity_id::VARCHAR AS entity_id, f.tuple_slug::VARCHAR AS tuple_slug,
     m.h3_res12 AS target_res12, m.x_3812, m.y_3812, 1::INTEGER AS entity_weight
 FROM {magnet_features_expr} f JOIN tmp_tt_road_magnets m ON f.h3_res12 = m.h3_res12
 WHERE COALESCE(f.primary_cat, '') != 'green_space_unnamed'
-  AND f.tuple_slug NOT IN ('poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office')
+  AND f.tuple_slug NOT IN (SELECT DISTINCT TRIM(h.tuple_slug) FROM tmp_cfg_targets_0d_hygiene_38 h WHERE LOWER(TRIM(h.enabled)) = 'true' AND LOWER(TRIM(h.guard_in_tt_matrix)) = 'true')
   AND f.tuple_slug NOT IN (SELECT tuple_slug FROM routed_slugs)
 UNION ALL
 SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug,
@@ -71,11 +71,7 @@ CREATE OR REPLACE TEMP TABLE tmp_tt_entity_targets AS
 WITH classified AS (
     SELECT rt.target_res12, rt.tuple_slug, rt.entity_id,
         FIRST(rt.label) AS label, FIRST(rt.x_3812) AS x_3812, FIRST(rt.y_3812) AS y_3812,
-        CASE
-            WHEN TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE' OR TRIM(cfg.entity_role) = 'NMS_POLE'
-            THEN CASE WHEN TRIM(cfg.quota_group_slug) = 'highway_motorway_axis' THEN 'highway_motorway_onramp' ELSE NULLIF(TRIM(cfg.quota_group_slug), 'NONE') END
-            ELSE NULL
-        END::VARCHAR AS cat_key,
+        CASE WHEN TRIM(cfg.canonical_cat_key) != 'NONE' THEN TRIM(cfg.canonical_cat_key) ELSE NULL END::VARCHAR AS cat_key,
         COALESCE(TRIM(wi.gravity_group) = 'food_walk', FALSE)::BOOLEAN AS is_food_slug,
         MAX(rt.entity_weight)::INTEGER AS entity_weight
     FROM tmp_tt_raw_targets rt

@@ -114,6 +114,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         """1. Prepares parent_res9 anchors and K-NN macro targets per h3_res8 block."""
         self.get_routing_tuples_36_cfg()
         self.load_cfg_csv_to_temp_table("build_road_magnets_res12.road_magnets_cfg_csv", "tmp_cfg_road_magnets_36")
+        self.load_cfg_csv_to_temp_table("probe_regional_macro_routes.gtfs_route_types_cfg_csv", "tmp_cfg_gtfs_route_types_36")
         if not origins_res11_expr or not self.get_relation_columns(origins_res11_expr):
             return [], []
         t0d_s, t1d_s, t2d_s1, t2d_sn = [

@@ -8,7 +8,7 @@ CREATE OR REPLACE TEMP TABLE tmp_wide12_local_entities AS
 WITH raw_local AS (
     SELECT f.h3_res12::BIGINT AS target_res12, f.tuple_slug::VARCHAR AS tuple_slug, f.entity_id::VARCHAR AS entity_id
     FROM {magnet_features_expr} f WHERE f.h3_res12 IS NOT NULL AND f.h3_res12 > 0
-      AND (f.tuple_slug NOT IN ('poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office', 'poi_food_and_beverage_store__grocery_store')
+      AND (f.tuple_slug NOT IN (SELECT DISTINCT TRIM(h.tuple_slug) FROM tmp_cfg_targets_0d_hygiene_52 h WHERE LOWER(TRIM(h.enabled)) = 'true' AND LOWER(TRIM(h.guard_in_wide_res12)) = 'true')
            OR NOT EXISTS (SELECT 1 FROM {targets_0d_expr}) OR f.entity_id IN (SELECT entity_id FROM {targets_0d_expr}))
     UNION ALL
     SELECT m.h3_res12::BIGINT AS target_res12, LOWER(REGEXP_REPLACE('road_' || m.road_class || '__' || m.road_subclass, '[^a-zA-Z0-9_]+', '_', 'g')) AS tuple_slug, m.segment_id::VARCHAR AS entity_id

@@ -6,7 +6,7 @@ WITH raw_occurrences AS (
     SELECT entity_role::VARCHAR AS entity_role, tuple_slug::VARCHAR AS tuple_slug, entity_id::VARCHAR AS entity_id, h3_res9::BIGINT AS h3_res9, TRUE::BOOLEAN AS is_local_occ
     FROM {magnet_features_expr}
     WHERE entity_role IN ('BUILDING', 'LAND_USE', 'POI', 'TRANSIT_STOP') AND COALESCE(h3_res12, 0) > 0 AND COALESCE(primary_cat, 'unclassified') != 'unclassified'
-      AND (tuple_slug NOT IN ('poi_hospital__hospital', 'poi_government_office__town_hall', 'poi_government_office__government_office', 'poi_food_and_beverage_store__grocery_store')
+      AND (tuple_slug NOT IN (SELECT DISTINCT TRIM(h.tuple_slug) FROM tmp_cfg_targets_0d_hygiene_52 h WHERE LOWER(TRIM(h.enabled)) = 'true' AND LOWER(TRIM(h.guard_in_wide_res12)) = 'true')
            OR NOT EXISTS (SELECT 1 FROM {targets_0d_expr}) OR entity_id IN (SELECT entity_id FROM {targets_0d_expr}))
     UNION ALL
     SELECT 'ROAD_SEGMENT'::VARCHAR AS entity_role, LOWER(REGEXP_REPLACE('road_' || road_class || '__' || road_subclass, '[^a-zA-Z0-9_]+', '_', 'g')) AS tuple_slug,

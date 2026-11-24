@@ -42,9 +42,9 @@ parents_grid AS (
 stop_access AS (
     SELECT p.parent_res9,
         MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / {offset_walk_mps})
-            FILTER (WHERE ends_with(t.tuple_slug, '__stop_tram') OR ends_with(t.tuple_slug, '__stop_metro') OR ends_with(t.tuple_slug, '__stop_rail')) AS walk_tram_s,
+            FILTER (WHERE SPLIT_PART(t.tuple_slug, '__', 2) IN (SELECT DISTINCT TRIM(g.stop_label) FROM tmp_cfg_gtfs_route_types_36 g WHERE LOWER(TRIM(g.enabled)) = 'true' AND starts_with(LOWER(TRIM(g.category)), 'heavy_'))) AS walk_tram_s,
         MIN(SQRT((p.x_3812 - t.x_3812)*(p.x_3812 - t.x_3812) + (p.y_3812 - t.y_3812)*(p.y_3812 - t.y_3812)) / {offset_walk_mps})
-            FILTER (WHERE ends_with(t.tuple_slug, '__stop_bus')) AS walk_bus_s
+            FILTER (WHERE SPLIT_PART(t.tuple_slug, '__', 2) IN (SELECT DISTINCT TRIM(g.stop_label) FROM tmp_cfg_gtfs_route_types_36 g WHERE LOWER(TRIM(g.enabled)) = 'true' AND LOWER(TRIM(g.category)) = 'surface_bus')) AS walk_bus_s
     FROM parents_grid p JOIN stops_grid t ON p.gx = t.gx AND p.gy = t.gy GROUP BY 1
 ),
 synthesized AS (

@@ -50,6 +50,9 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
         out_map_table: str,
     ) -> int:
         """1. Executes 01_origins_and_res12_map.sql and returns origin_res11 count."""
+        self.load_cfg_csv_to_temp_table(
+            "prep_origins_res11.road_magnets_cfg_csv", "tmp_cfg_road_magnets_30"
+        )
         t_cols = self.get_relation_columns(road_topo_expr) if road_topo_expr else []
         m_cols = self.get_relation_columns(magnets_expr) if magnets_expr else []
         if (not t_cols or "geometry" not in t_cols) and (not m_cols or "geometry" not in m_cols):

@@ -54,7 +54,7 @@ SELECT s.*, (NOT c.dom_raw AND s.r3_score_raw > 0)::BOOLEAN AS is_max_raw, (NOT 
     (SUM(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) / GREATEST(COUNT(*) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8), CASE WHEN s.h3_res = 11 THEN COALESCE(o8.n_orig_r11, 1) WHEN s.h3_res = 10 THEN COALESCE(o8.n_orig_r10, 1) ELSE COALESCE(o8.n_orig_r9, 1) END))::DOUBLE AS mean_loco_res8,
     (COALESCE(o8.n_orig_r11, 0) <= CAST(TRIM(cfg.rural_max_origins_res8) AS INTEGER) AND MAX(s.r3_score_loco) OVER (PARTITION BY s.pole_stratum_slug, s.h3_res8) < CAST(TRIM(cfg.tau_med_urban) AS DOUBLE))::BOOLEAN AS is_rural_block,
     TRIM(cfg.routing_stratum)::VARCHAR AS routing_stratum, TRIM(cfg.level_id)::VARCHAR AS level_id,
-    CAST(TRIM(cfg.tau_low) AS DOUBLE) AS tau_low, CAST(TRIM(cfg.tau_med_urban) AS DOUBLE) AS tau_med_urban, CAST(TRIM(cfg.tau_high) AS DOUBLE) AS tau_high, CAST(TRIM(cfg.tau_abs_floor) AS DOUBLE) AS tau_abs_floor, CAST(TRIM(cfg.rel_res8_ratio) AS DOUBLE) AS rel_res8_ratio,
+    CAST(TRIM(cfg.tau_low) AS DOUBLE) AS tau_low, CAST(TRIM(cfg.tau_med_urban) AS DOUBLE) AS tau_med_urban, CAST(TRIM(cfg.tau_high) AS DOUBLE) AS tau_high, CAST(TRIM(cfg.tau_abs_floor) AS DOUBLE) AS tau_abs_floor, CAST(TRIM(cfg.rel_res8_ratio) AS DOUBLE) AS rel_res8_ratio, CAST(TRIM(cfg.rel_res8_mean_floor) AS DOUBLE) AS rel_res8_mean_floor,
     TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m, TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m,
     CAST(TRIM(cfg.knn_quota) AS SMALLINT) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS SMALLINT) AS knn_safety_margin
 FROM tmp_pyramid_ring3_scores s JOIN nbr_cmp c ON s.pole_stratum_slug = c.pole_stratum_slug AND s.cell_h3 = c.cell_h3
@@ -66,7 +66,7 @@ WITH elected AS (
         ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', 'EPSG:3812', true)) AS cx_3812,
         ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', 'EPSG:3812', true)) AS cy_3812
     FROM tmp_pyramid_nms_evaluated
-    WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (is_rural_block AND (r3_score_loco / GREATEST(0.5, mean_loco_res8)) >= rel_res8_ratio))
+    WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (is_rural_block AND (r3_score_loco / GREATEST(rel_res8_mean_floor, mean_loco_res8)) >= rel_res8_ratio))
 )
 SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS pole_id,
     e.pole_stratum_slug::VARCHAR AS pole_stratum_slug, e.routing_stratum::VARCHAR AS routing_stratum, e.level_id::VARCHAR AS level_id,

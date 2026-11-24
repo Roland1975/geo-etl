@@ -35,6 +35,7 @@ class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
         logger.info(f"Starting Executor: Probe Regional Macro Routes & Multimodal Hub under stage '{self.dag_id}'.")
         self.require_config_keys(
             "routing_tuples_cfg_csv",
+            "gtfs_route_types_cfg_csv",
             "valhalla_api_urls",
             "central_hub_lat",
             "offset_walk_speed_mps",

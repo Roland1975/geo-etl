@@ -47,6 +47,7 @@ class BackpropTtEdgesRes12Executor(BaseExecutor):
         logger.info(f"Starting Executor: Backpropagate TT Edges Res 12 under stage '{self.dag_id}'.")
         self.require_config_keys(
             "routing_tuples_cfg_csv",
+            "gtfs_route_types_cfg_csv",
             "oneway_detour_factor",
             "offset_walk_speed_mps",
             "offset_bike_speed_mps",

@@ -30,6 +30,10 @@ class WideRes12TuplesMixin:
             "route_valhalla_sparse_res11.routing_tuples_cfg_csv",
             "tmp_cfg_routing_tuples_52",
         )
+        self.load_cfg_csv_to_temp_table(
+            "build_wide_feature_table_res12.targets_0d_hygiene_cfg_csv",
+            "tmp_cfg_targets_0d_hygiene_52",
+        )
         for slug, w_row in wide_cfg.items():
             if slug not in rt_cfg or w_row["routing_stratum"] != rt_cfg[slug]["routing_stratum"]:
                 raise ValueError(

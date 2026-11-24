@@ -1,0 +1,35 @@
+# config/csv/targets_0d_hygiene_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Sovereign Hygiene Filter (Stages 31, 38, 52)
+# ==============================================================================
+# 1. country_iso2:
+#    - '*' (universal) or ISO 3166-1 alpha-2 country code (e.g. 'BE', 'FR', 'DE', 'LU')
+#    - Filtered automatically by global.active_countries on load [GLOBAL-ARC-25]
+# 2. corrob_roles_pipe / corrob_sec_cats_pipe:
+#    - Pipe-separated entity_role and secondary_cat values on same H3 Res 11 cell
+#      that corroborate a named facility (or 'NONE' if no spatial corroboration).
+# 3. exclude_name_regex / include_name_regex:
+#    - Case-insensitive DuckDB regex patterns aggregated per tuple_slug (or 'NONE').
+# 4. allow_explicit_brand / guard_in_tt_matrix / guard_in_wide_res12 / enabled:
+#    - Strict lowercase booleans ('true' | 'false') controlling brand rescue and
+#      downstream hygiene-guard exclusion in Stages 38 and 52 [REG-VAL-05] [REG-VAL-08].
+# ==============================================================================
+rule_id,country_iso2,tuple_slug,corrob_roles_pipe,corrob_sec_cats_pipe,exclude_name_regex,include_name_regex,allow_explicit_brand,guard_in_tt_matrix,guard_in_wide_res12,enabled,contract_ref,code_entrypoint
+HYG_TOWN_HALL_STAR,*,poi_government_office__town_hall,BUILDING,town_hall|government_office|government,auto-ecole|auto-école|annexe|antenne|depot|dépôt|parking,maison communale|h[ôo]tel de ville|stadhuis|gemeentehuis|administration communale|gemeentebestuur,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GOV_OFFICE_STAR,*,poi_government_office__government_office,BUILDING,town_hall|government_office|government,auto-ecole|auto-école|annexe|antenne|depot|dépôt|parking,maison communale|h[ôo]tel de ville|stadhuis|gemeentehuis|administration communale|gemeentebestuur,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_HOSPITAL_STAR,*,poi_hospital__hospital,BUILDING|LAND_USE,hospital,dent|kine|kiné|morgue|opti|auto-ecole|auto-école|veterin|vétérin|pharmacie,h[ôo]pital|hospital|clinique|ziekenhuis|kliniek|chu|uz,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_HOSPITAL_BE,BE,poi_hospital__hospital,NONE,NONE,NONE,chirec|cavell|moli[èe]re|brugmann|erasme|saint-luc|saint-pierre|bordet|delta|iris|huderf|valida,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GROCERY_STAR,*,poi_food_and_beverage_store__grocery_store,NONE,NONE,NONE,carrefour|aldi|lidl|intermarch|spar|match|albert\s*heijn|jumbo|picard|cora|makro|leader\s*price|netto|atac|tanger|supermarch|supermarkt,true,false,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GROCERY_BE,BE,poi_food_and_beverage_store__grocery_store,NONE,NONE,NONE,delhaize|proxy|shop\s*&\s*go|colruyt|okay|bio[- ]?planet|f[äa]rm|sequoia|delitraiteur|rob,true,false,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_TOWN_HALL_FR,FR,poi_government_office__town_hall,NONE,NONE,NONE,mairie,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_TOWN_HALL_DE,DE,poi_government_office__town_hall,NONE,NONE,NONE,rathaus|bürgeramt,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_TOWN_HALL_LU,LU,poi_government_office__town_hall,NONE,NONE,NONE,gemeng|mairie|stadhaus,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GOV_OFFICE_FR,FR,poi_government_office__government_office,NONE,NONE,NONE,mairie,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GOV_OFFICE_DE,DE,poi_government_office__government_office,NONE,NONE,NONE,rathaus|bürgeramt,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GOV_OFFICE_LU,LU,poi_government_office__government_office,NONE,NONE,NONE,gemeng|mairie|stadhaus,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_HOSPITAL_FR,FR,poi_hospital__hospital,NONE,NONE,NONE,chr|chru|centre hospitalier,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_HOSPITAL_DE,DE,poi_hospital__hospital,NONE,NONE,NONE,krankenhaus|klinikum|uniklinik,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_HOSPITAL_LU,LU,poi_hospital__hospital,NONE,NONE,NONE,chl|hopitaux robert schuman|chem,false,true,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GROCERY_FR,FR,poi_food_and_beverage_store__grocery_store,NONE,NONE,NONE,leclerc|auchan|monoprix|franprix|casino|syst[èe]me u|super u,true,false,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GROCERY_DE,DE,poi_food_and_beverage_store__grocery_store,NONE,NONE,NONE,rewe|edeka|kaufland|penny,true,false,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
+HYG_GROCERY_LU,LU,poi_food_and_beverage_store__grocery_store,NONE,NONE,NONE,cactus|pall center,true,false,true,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
