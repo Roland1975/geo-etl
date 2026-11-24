@@ -50,13 +50,15 @@ qualifying_indiv AS (
     FROM enriched_indiv WHERE is_enabled AND (emit_local_col OR emit_individual_iso_cols) AND footprint_pct >= eff_min_pct
 ),
 macro_groups AS (
-    SELECT 'MACRO_GROUP'::VARCHAR AS entity_role, macro_feature_group AS tuple_slug, 'MACRO_GROUP'::VARCHAR AS feature_kind,
-        BOOL_OR(emit_local_col)::BOOLEAN AS emit_local_col, TRUE AS emit_individual_iso_cols, macro_feature_group,
-        CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_urban_core') THEN 'OFF' ELSE '5:400|10:800|15:1200' END::VARCHAR AS walk_contours_min_m,
-        CASE WHEN macro_feature_group = 'macro_cat_highway_access' THEN 'OFF' ELSE '5:1500|10:3000|15:4500' END::VARCHAR AS bike_contours_min_m,
-        CASE WHEN macro_feature_group IN ('macro_cat_highway_access', 'macro_cat_restaurant_all', 'macro_cat_quarter_commercial') THEN 'OFF' ELSE '15:5000|30:12000' END::VARCHAR AS tc_contours_min_m,
-        '5:3000|10:6000|15:10000'::VARCHAR AS auto_contours_min_m, SUM(entity_cnt)::BIGINT AS entity_cnt, MAX(footprint_pct)::DOUBLE AS footprint_pct
-    FROM enriched_indiv WHERE is_enabled AND macro_feature_group IS NOT NULL AND macro_feature_group != 'NONE' GROUP BY macro_feature_group
+    SELECT 'MACRO_GROUP'::VARCHAR AS entity_role, e.macro_feature_group AS tuple_slug, 'MACRO_GROUP'::VARCHAR AS feature_kind,
+        BOOL_OR(e.emit_local_col)::BOOLEAN AS emit_local_col, TRUE AS emit_individual_iso_cols, e.macro_feature_group,
+        TRIM(mg.walk_contours_min_m)::VARCHAR AS walk_contours_min_m, TRIM(mg.bike_contours_min_m)::VARCHAR AS bike_contours_min_m,
+        TRIM(mg.tc_contours_min_m)::VARCHAR AS tc_contours_min_m, TRIM(mg.auto_contours_min_m)::VARCHAR AS auto_contours_min_m,
+        SUM(e.entity_cnt)::BIGINT AS entity_cnt, MAX(e.footprint_pct)::DOUBLE AS footprint_pct
+    FROM enriched_indiv e
+    JOIN tmp_cfg_macro_feature_groups_52 mg ON TRIM(mg.macro_feature_group) = e.macro_feature_group AND LOWER(TRIM(mg.enabled)) = 'true'
+    WHERE e.is_enabled AND e.macro_feature_group IS NOT NULL AND e.macro_feature_group != 'NONE'
+    GROUP BY e.macro_feature_group, TRIM(mg.walk_contours_min_m), TRIM(mg.bike_contours_min_m), TRIM(mg.tc_contours_min_m), TRIM(mg.auto_contours_min_m)
 ),
 combined AS (SELECT * FROM qualifying_indiv UNION ALL SELECT * FROM macro_groups)
 SELECT (row_number() OVER (ORDER BY CASE WHEN feature_kind = 'INDIVIDUAL_TUPLE' THEN 0 ELSE 1 END ASC, entity_role ASC, footprint_pct DESC, tuple_slug ASC) - 1)::INTEGER AS slug_idx, *

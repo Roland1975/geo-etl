@@ -18,7 +18,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
         ]
         br_rows = list(csv.DictReader(raw_lines))
         assert len(br_rows) == 158
-        assert all(len(r) == 10 and all(str(v or "").strip() != "" for v in r.values()) for r in br_rows)
+        assert all(len(r) == 11 and r["country_iso2"] in ("*", "BE") and all(str(v or "").strip() != "" for v in r.values()) for r in br_rows)
         br_map = {r["brand_pattern"]: r for r in br_rows}
         assert "domino" not in br_map and "domino's" in br_map
         assert br_map["domino's"]["requires_brand_or_exact"] == "false"

@@ -14,7 +14,7 @@ steps:
         description: "Feature Toggle activant ou désactivant le calcul de la matrice des KPIs de centralité H3 Res 12."
       - key: "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv"
         tag: "[REG-VAL-05]"
-        description: "Chemin vers la table SSOT config/csv/wide_daas_kpis_cfg.csv définissant les 75 colonnes et formules KPI."
+        description: "Chemin vers la table SSOT config/csv/wide_daas_kpis_cfg.csv définissant les 75 colonnes, formules KPI et constantes de repli (fallback_num_s, fallback_den_s) du pivot 03_tt_matrix_pivot.sql."
       - key: "compute_tt_matrix_res12.targets_0d_hygiene_cfg_csv"
         tag: "[REG-VAL-05]"
         description: "Chemin vers config/csv/targets_0d_hygiene_cfg.csv pilotant l'exclusion des slugs gardés (guard_in_tt_matrix=true) sur le repli magnet_features."

@@ -24,10 +24,10 @@ _CLEAR_BIKE_BIT_CMD = (
     'for q5 in [struct.unpack(fq,b[40:48])[0]] '
     'for nc,ec,tc in [(q5&0x1fffff,(q5>>21)&0x1fffff,struct.unpack(fi,b[48:52])[0]&0x3fffff)] '
     'for eo in [272+nc*32+tc*8] '
-    'if any(b.__setitem__(slice(eo+i*48+24,eo+i*48+32),'
-    'struct.pack(fq,struct.unpack(fq,b[eo+i*48+24:eo+i*48+32])[0]&~0x4004)) or True '
+    'if [b.__setitem__(slice(eo+i*48+24,eo+i*48+32),'
+    'struct.pack(fq,struct.unpack(fq,b[eo+i*48+24:eo+i*48+32])[0]&~0x4004)) '
     'for i in range(ec) if (m in p or (struct.unpack(fq,b[eo+i*48:eo+i*48+8])[0]&7)==3) '
-    'and (struct.unpack(fq,b[eo+i*48+24:eo+i*48+32])[0]&0x4004))]" '
+    'and (struct.unpack(fq,b[eo+i*48+24:eo+i*48+32])[0]&0x4004)]]" '
     '"/custom_files/valhalla_tiles/[0123]/000/*/*.gph" rb wb "<Q" "<I" "/3/"'
 )
 

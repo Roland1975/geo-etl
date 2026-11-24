@@ -34,10 +34,24 @@ class WideRes12TuplesMixin:
             "build_wide_feature_table_res12.targets_0d_hygiene_cfg_csv",
             "tmp_cfg_targets_0d_hygiene_52",
         )
+        macro_cfg = self.load_cfg_csv_to_temp_table(
+            "build_wide_feature_table_res12.macro_feature_groups_cfg_csv",
+            "tmp_cfg_macro_feature_groups_52",
+        )
+        for mg_name, mg_row in macro_cfg.items():
+            if mg_row["enabled"].strip().lower() not in ("true", "false") or any(
+                not mg_row[k].strip() for k in ("walk_contours_min_m", "bike_contours_min_m", "tc_contours_min_m", "auto_contours_min_m")
+            ):
+                raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid macro_feature_groups_cfg.csv row '{mg_name}'.")
         for slug, w_row in wide_cfg.items():
             if slug not in rt_cfg or w_row["routing_stratum"] != rt_cfg[slug]["routing_stratum"]:
                 raise ValueError(
                     f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'."
+                )
+            mg_ref = w_row["macro_feature_group"].strip()
+            if mg_ref != "NONE" and mg_ref not in macro_cfg:
+                raise ValueError(
+                    f"[REG-WIDE-01] [GLOBAL-ARC-30] Unknown macro_feature_group='{mg_ref}' for tuple '{slug}'."
                 )
             if not w_row["secondary_cat"].strip() or w_row["dedup_rule_enum"].strip() not in ("DISTINCT_ENTITY_ID", "NONE"):
                 raise ValueError(

@@ -16,6 +16,7 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
 
         sources = load_gtfs_sources_cfg(prod_cfg)
         assert {r["operator_name"] for r in sources} == {"STIB", "TEC", "De Lijn", "SNCB"}
+        assert all(r["country_iso2"] == "BE" for r in sources)
         assert {r["operator_name"]: r["folder_name"] for r in sources}["STIB"] == "stib"
 
         route_types = load_gtfs_route_types_cfg(prod_cfg)

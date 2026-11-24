@@ -209,6 +209,12 @@ class ComputeTtMatrixRes12Processor(
                 fl_disp=float(cfg_rows["disp_ratio_hospital_auto"]["floor_or_cap_val"]),
                 fl_modal=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["floor_or_cap_val"]),
                 fl_tc_car=float(cfg_rows["tc_vs_car_ratio"]["floor_or_cap_val"]),
+                fb_mw_au1=float(cfg_rows["quiet_motorway_access_ratio"]["fallback_den_s"]),
+                fb_pr_au1=float(cfg_rows["quiet_primary_access_ratio"]["fallback_den_s"]),
+                fb_tr_tt1=float(cfg_rows["quiet_tram_access_ratio"]["fallback_den_s"]),
+                fb_disp_num=float(cfg_rows["disp_ratio_hospital_auto"]["fallback_num_s"]),
+                fb_modal_num=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_num_s"]),
+                fb_modal_den=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_den_s"]),
             )
         )
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()

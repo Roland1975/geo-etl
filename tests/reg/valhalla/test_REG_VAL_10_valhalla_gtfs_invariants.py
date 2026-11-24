@@ -27,8 +27,8 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
         assert "/tmp/vbt" in graph_logic and "-4789" in graph_logic, (
             "infra_build_valhalla_graph must retain the TransitBuilder::Build SIGSEGV (-4789 /tmp/vbt) workaround"
         )
-        assert "0x4004" in graph_logic, (
-            "infra_build_valhalla_graph must clear kBicycleAccess (0x4004) on Level-3 transit/connection edges"
+        assert "0x4004" in graph_logic and "if any(" not in graph_logic, (
+            "infra_build_valhalla_graph must clear kBicycleAccess (0x4004) on ALL Level-3 transit/connection edges without any() short-circuiting"
         )
         assert "valhalla_build_extract" in graph_logic, (
             "infra_build_valhalla_graph must build valhalla_tiles.tar via valhalla_build_extract"

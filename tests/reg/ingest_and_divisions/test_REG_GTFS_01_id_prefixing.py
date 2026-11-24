@@ -24,9 +24,10 @@ class TestRegGtfs01IdPrefixing(BaseGeoETLTest):
         custom_csv = self.tmp_path / "custom_gtfs_sources_cfg.csv"
         custom_csv.write_text(
             "# custom\n"
-            "operator_name,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint\n"
-            "ALPHA,op_alpha,ALP_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py\n"
-            "BETA,op_beta,BET_,true,stop_rail,route_rail,NONE,NONE,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py\n",
+            "operator_name,country_iso2,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint\n"
+            "ALPHA,*,op_alpha,ALP_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py\n"
+            "BETA,BE,op_beta,BET_,true,stop_rail,route_rail,NONE,NONE,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py\n"
+            "GAMMA_FR,FR,op_gamma,GAM_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py\n",
             encoding="utf-8",
         )
 

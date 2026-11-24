@@ -175,7 +175,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         sql_38 = Path("core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
         assert sql_38.count("cat_key IN ('edu_higher_university', 'hospital') AND rk = 1") == 2
         assert sql_38.count("cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1") == 2
-        assert "COALESCE(p.n3_uc_tc1, 1800)" in sql_38 and "COALESCE(p.ho_tc1, 1800)" in sql_38
+        assert "COALESCE(p.n3_uc_tc1, {fb_modal_num})" in sql_38 and "COALESCE(p.ho_tc1, {fb_modal_num})" in sql_38 and "{fb_mw_au1}" in sql_38 and "{fb_disp_num}" in sql_38 and "{fb_modal_den}" in sql_38
 
         custom_spill = self.tmp_path / "custom_spill_dir"
         cfg_spill = dict(self.config)

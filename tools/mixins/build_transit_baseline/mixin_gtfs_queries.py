@@ -2,6 +2,7 @@
 
 import csv
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional
 import duckdb
 
@@ -9,7 +10,7 @@ _VALID_GTFS_MODES = {"tram", "metro", "rail", "bus"}
 _VALID_GTFS_CATEGORIES = {"heavy_surface", "heavy_grade_separated", "heavy_national_rail", "surface_bus"}
 _VALID_FALLBACK_MODES = {"NONE", "OVERTURE_STANDARD_GAUGE"}
 _SOURCES_COLS = (
-    "operator_name", "folder_name", "id_prefix", "enabled", "default_stop_label",
+    "operator_name", "country_iso2", "folder_name", "id_prefix", "enabled", "default_stop_label",
     "default_route_label", "rail_fallback_mode", "rail_fallback_exclude_subclasses_pipe",
     "contract_ref", "code_entrypoint",
 )
@@ -31,6 +32,7 @@ class GtfsQueriesMixin:
         reader = csv.DictReader(lines)
         if not reader.fieldnames or any(c not in reader.fieldnames for c in _SOURCES_COLS):
             raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid columns in {csv_path}: {reader.fieldnames}")
+        active_countries = {str(c).strip() for c in config["global.active_countries"] if str(c).strip()}
         rows: List[Dict[str, str]] = []
         for idx, raw_row in enumerate(reader, start=1):
             clean_row: Dict[str, str] = {}
@@ -39,13 +41,16 @@ class GtfsQueriesMixin:
                 if val is None or not val.strip() or val.strip().upper() == "NULL":
                     raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Empty/NULL '{col}' at row {idx} of {csv_path}")
                 clean_row[col] = val.strip()
+            if not re.fullmatch(r"\*|[A-Z]{2}", clean_row["country_iso2"]):
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid country_iso2='{clean_row['country_iso2']}' at row {idx}")
             if clean_row["enabled"] not in ("true", "false"):
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid enabled='{clean_row['enabled']}' at row {idx}")
             if clean_row["rail_fallback_mode"] not in _VALID_FALLBACK_MODES:
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid rail_fallback_mode='{clean_row['rail_fallback_mode']}' at row {idx}")
-            rows.append(clean_row)
+            if clean_row["country_iso2"] in active_countries:
+                rows.append(clean_row)
         if not rows:
-            raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Empty GTFS sources CSV: {csv_path}")
+            raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Empty GTFS sources CSV for active_countries={sorted(active_countries)}: {csv_path}")
         return rows
 
     @staticmethod

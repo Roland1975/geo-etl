@@ -17,7 +17,7 @@ _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 20-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 21-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
 
     @staticmethod
     def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:
@@ -101,6 +101,10 @@ class CsvSovereigntyAuditorMixin:
         if "building_3d_rules_cfg.csv" in csv_rows:
             bad_rf = sorted({r["rule_family"].strip() for r in csv_rows["building_3d_rules_cfg.csv"]} - {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"})
             if bad_rf: issues.append(f"building_3d_rules_cfg.csv: invalid rule_family values {bad_rf}")
+        if "macro_feature_groups_cfg.csv" in csv_rows:
+            mg_rows = csv_rows["macro_feature_groups_cfg.csv"]
+            if any(r["enabled"].strip().lower() not in ("true", "false") for r in mg_rows): issues.append("macro_feature_groups_cfg.csv: invalid enabled boolean")
+            if "wide_isochrone_tuples_cfg.csv" in csv_rows and not {r["macro_feature_group"].strip() for r in csv_rows["wide_isochrone_tuples_cfg.csv"] if r["macro_feature_group"].strip() != "NONE"}.issubset({r["macro_feature_group"].strip() for r in mg_rows}): issues.append("FK violation wide_isochrone_tuples_cfg.macro_feature_group -> macro_feature_groups_cfg")
         return issues
 
     @classmethod
