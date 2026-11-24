@@ -1,7 +1,8 @@
 # core/mixins/base_processor/mixin_empty_contract.py
 
+from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
@@ -60,20 +61,64 @@ class EmptyContractMixin:
     @staticmethod
     def register_street_lexical_macro(
         target_conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], stage_id: str
-    ) -> None:
-        """[REG-SUPER-01] & [GLOBAL-ARC-31] Compiles FR/NL street prefixes and suffixes into DuckDB norm_lex(s) macro."""
-        prefixes = [str(p).strip().lower() for p in config[f"{stage_id}.street_prefixes_fr_nl"] if str(p).strip()]
-        suffixes = [str(s).strip().lower() for s in config[f"{stage_id}.street_suffixes_nl"] if str(s).strip()]
+    ) -> Dict[str, str]:
+        """[REG-SUPER-01], [GLOBAL-ARC-25] & [GLOBAL-ARC-31] Loads street_lexical_rules_cfg.csv and compiles norm_lex(s)."""
+        raw_path = str(config[f"{stage_id}.street_lexical_rules_cfg_csv"]).strip()
+        active_countries: Set[str] = {str(c).strip() for c in config["global.active_countries"] if str(c).strip()}
+        if not active_countries:
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty global.active_countries.")
+        csv_path = Path(raw_path)
+        if not csv_path.exists():
+            fallback_path = Path("config/csv") / csv_path.name
+            if not fallback_path.exists():
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-25] CSV configuration file missing for '{stage_id}.street_lexical_rules_cfg_csv': '{csv_path.as_posix()}'."
+                )
+            csv_path = fallback_path
+        target_conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE tmp_cfg_street_lexical_rules AS "
+            f"SELECT * FROM read_csv_auto('{csv_path.as_posix()}', comment='#', header=true, all_varchar=true)"
+        )
+        cur = target_conn.execute("SELECT * FROM tmp_cfg_street_lexical_rules")
+        col_names = [str(desc[0]) for desc in (cur.description or [])]
+        seen_pks: Set[str] = set()
+        active_rows: List[Dict[str, str]] = []
+        for row_idx, row in enumerate(cur.fetchall(), start=1):
+            rec: Dict[str, str] = {}
+            for i in range(len(col_names)):
+                val = str(row[i]).strip() if row[i] is not None else ""
+                if not val:
+                    raise ValueError(f"[GLOBAL-ARC-25] Empty/NULL cell in '{csv_path.name}' at row {row_idx}, column '{col_names[i]}'.")
+                rec[col_names[i]] = val
+            rid, c_iso = rec["rule_id"], rec["country_iso2"]
+            if rid in seen_pks:
+                raise ValueError(f"[GLOBAL-ARC-25] Duplicate primary key '{rid}' in '{csv_path.name}' at row {row_idx}.")
+            seen_pks.add(rid)
+            if not re.fullmatch(r"\*|[A-Z]{2}", c_iso):
+                raise ValueError(f"[GLOBAL-ARC-25] Invalid country_iso2 '{c_iso}' in '{csv_path.name}' at row {row_idx}.")
+            if c_iso in active_countries and rec["enabled"].lower() == "true":
+                active_rows.append(rec)
+        active_rows.sort(key=lambda r: (int(r["priority"]), r["rule_id"]))
+        prefixes = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "PREFIX"]
+        suffixes = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "SUFFIX"]
+        stopwords = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "STOPWORD"]
         pref_re = "^(" + "|".join(sorted(prefixes, key=len, reverse=True)) + ")\\b\\s*" if prefixes else "^$"
         suff_re = "\\s*(" + "|".join(sorted(suffixes, key=len, reverse=True)) + ")\\b$" if suffixes else "^$"
-        macro_sql = (
-            f"CREATE OR REPLACE MACRO norm_lex(s) AS ("
-            f"TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace("
-            f"strip_accents(LOWER(COALESCE(s, ''))), "
-            f"'\\b(de|du|des|la|le|les|l|d|van|den|der|het|ter|ten)\\b', ' ', 'g'), "
-            f"'[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
+        stop_re = "\\b(" + "|".join(sorted(stopwords, key=len, reverse=True)) + ")\\b" if stopwords else "^$"
+        target_conn.execute(
+            f"CREATE OR REPLACE MACRO norm_lex(s) AS (TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace("
+            f"strip_accents(LOWER(COALESCE(s, ''))), '{stop_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
         )
-        target_conn.execute(macro_sql)
+        lex_meta: Dict[str, str] = {}
+        for kind, out_k in (("POSTCODE_CLEAN_RE", "postcode_clean_re"), ("HOUSE_NUM_STRIP_RE", "house_num_strip_re"), ("HOUSE_NUM_EXTRACT_RE", "house_num_extract_re"), ("BILINGUAL_SPLIT_SEP", "bilingual_split_sep")):
+            for r in active_rows:
+                if r["rule_kind"] == kind:
+                    lex_meta[out_k] = r["token_or_regex"]
+                    break
+        missing = [k for k in ("postcode_clean_re", "house_num_strip_re", "house_num_extract_re") if k not in lex_meta]
+        if missing:
+            raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Missing required regex rule(s) in '{csv_path.name}': {missing}.")
+        return lex_meta
 
     def prepare_2d_polygon_target_sources(
         self: Any,

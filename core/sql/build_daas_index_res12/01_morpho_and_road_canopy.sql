@@ -50,7 +50,7 @@ WITH segs AS (
                THEN LOWER(CAST(r.misc.class AS VARCHAR)) || '_link'
                ELSE LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), 'unclassified')) END) = LOWER(TRIM(cfg.road_class))
     WHERE r.geometry IS NOT NULL AND LOWER(TRIM(cfg.enabled)) = 'true'
-      AND {road_subclass_expr} NOT IN ('sidewalk', 'crosswalk')
+      AND {road_subclass_expr} NOT IN ({exclude_road_subclasses_in})
 ),
 road_r9 AS (
     SELECT

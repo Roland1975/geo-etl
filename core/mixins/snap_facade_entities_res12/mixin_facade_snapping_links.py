@@ -52,6 +52,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
     ) -> Dict[str, Any]:
         """1. Resolves CSV config, relation expressions, and SQL templates once in master for spawn workers."""
         cfg = self.get_facade_snapping_cfg()
+        lex_meta = self.register_street_lexical_macro(self.conn, self.config, "snap_facade_entities_res12")
         empty_flt = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'operator': NULL, 'route_type': NULL, 'subtype': NULL, 'class': NULL} AS misc, []::BIGINT[] AS h3_res9 WHERE 1=0)"
         rt_expr = flt_tables["transit_route"] if "transit_route" in flt_tables else empty_flt
         st_expr = flt_tables["transit_stop"] if "transit_stop" in flt_tables else empty_flt
@@ -108,6 +109,9 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
             "flt_poi": flt_poi, "poi_id": self.resolve_entity_id_expr(flt_poi) if "places_place" in flt_tables else "id",
             "p_fr": p_fr, "p_nl": p_nl, "ps_fr": ps_fr, "ps_nl": ps_nl,
             "brand_e": "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in pm_keys else "NULL::VARCHAR",
+            "postcode_clean_re": lex_meta["postcode_clean_re"],
+            "house_num_strip_re": lex_meta["house_num_strip_re"],
+            "house_num_extract_re": lex_meta["house_num_extract_re"],
         }
 
     def _build_transit_and_land_use_links(
@@ -221,5 +225,8 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
                 poi_street_nl_expr=meta["ps_nl"],
                 poi_to_bld_max_dist_m=float(poi_cfg["to_building_max_dist_m"]),
                 poi_snap_max_dist_m=float(poi_cfg["snap_max_dist_m"]),
+                postcode_clean_re=meta["postcode_clean_re"],
+                house_num_strip_re=meta["house_num_strip_re"],
+                house_num_extract_re=meta["house_num_extract_re"],
             )
         )

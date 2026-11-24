@@ -9,7 +9,7 @@ Ce guide appartient à la collection des **`24` guides techniques et métier (`0
 ## 1. Frontière Architecturale CQRS (`[GLOBAL-ARC-34]`) : `geo-etl` (*Command / OLAP Compute*) vs `geo-etl-qa` (*Query / Web-Mapping & Visual QA*)
 
 ### 1.1. Pourquoi `geo-etl` Est un Pur Moteur Batch *Zero-Server*
-Conformément à la spécification **`[GLOBAL-ARC-34]`** (`docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_34.yaml`), le dépôt **`geo-etl`** est strictement dédié au calcul OLAP massif (*Command side*) :
+Conformément à la spécification **`[GLOBAL-ARC-34]`** (`docs/v1.62/yaml/specs/global_arc/GLOBAL_ARC_34.yaml`), le dépôt **`geo-etl`** est strictement dédié au calcul OLAP massif (*Command side*) :
 - Il ne contient aucun serveur web applicatif, aucune base relationnelle transactionnelle PostgreSQL/PostGIS, ni aucun bundle JavaScript front-end ;
 - Son unique responsabilité est de transformer les sources brutes (Overture Maps + GTFS multi-opérateurs + graphe routier Valhalla) en une **Time Capsule immuable et auto-contenue** sous `data/runs/ISO_<timestamp>_<release>_<dataset>_<toi>/` (`[GLOBAL-ARC-4]`), accompagnée en interne de deux briques légères de requêtage et de débogage CLI :
   1. **`WideTableQueryEngine` (`core/logic_wide_query.py`)** : moteur analytique DuckDB/PyArrow en lecture seule exposant les primitives `query_by_isochrone()` et `query_by_polygon()` ;

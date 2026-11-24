@@ -44,7 +44,10 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
         """1. Runs SnapFacadeEntitiesRes12Processor and exports/validates the 3 GeoParquet tables."""
         logger.info(f"Starting Executor: Snap Facade Entities H3 Res 12 & BOSA 3D under stage '{self.dag_id}'.")
         self.require_config_keys(
-            "facade_snapping_cfg_csv", "r8_micro_batch_size", "default_floor_height_m"
+            "facade_snapping_cfg_csv",
+            "street_lexical_rules_cfg_csv",
+            "r8_micro_batch_size",
+            "default_floor_height_m",
         )
 
         flt_tables, ent_bld, road_mags, road_topo = self._discover_facade_snapping_inputs()

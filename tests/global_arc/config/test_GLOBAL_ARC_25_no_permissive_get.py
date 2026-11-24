@@ -32,7 +32,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"true_intersection_max_dist_m|h3_res8_halo_ring_k|barrier_floor_m|"
             r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
-            r"street_prefixes_fr_nl|street_suffixes_nl))['\"]\s+in\s+(?:(?:self\.)?config|CONFIG)"
+            r"street_lexical_rules_cfg_csv))['\"]\s+in\s+(?:(?:self\.)?config|CONFIG)"
         )
         cfg_aliases = {"config", "CONFIG", "cfg", "active_cfg", "base_config", "inputs_dict"}
         cfg_prefixes = ("global.", "engine.", "dag.", "dags.", "infra_dag.")

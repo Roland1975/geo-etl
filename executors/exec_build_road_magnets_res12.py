@@ -43,7 +43,12 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
         """1. Runs RoadMagnetsRes12Processor and exports/validates the 4 GeoParquet tables."""
         logger.info(f"Starting Executor: Road Topology 1:N & Road Magnets H3 Res 12 under stage '{self.dag_id}'.")
         self.require_config_keys(
-            "road_magnets_cfg_csv", "road_densify_step_m", "true_intersection_max_dist_m"
+            "road_magnets_cfg_csv",
+            "street_lexical_rules_cfg_csv",
+            "daas_variables_cfg_csv",
+            "filter_cfg_csv",
+            "road_densify_step_m",
+            "true_intersection_max_dist_m",
         )
 
         road_src, div_br, div_cts = self._discover_road_magnet_inputs()

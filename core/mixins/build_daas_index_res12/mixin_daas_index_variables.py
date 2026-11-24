@@ -49,6 +49,15 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         self.load_cfg_csv_to_temp_table(
             "build_road_magnets_res12.road_magnets_cfg_csv", "tmp_cfg_road_magnets"
         )
+        flt_cfg = self.load_cfg_csv_to_temp_table(
+            "build_daas_index_res12.filter_cfg_csv", "tmp_cfg_filter_entity_store_21"
+        )
+        excl_vals = [
+            v.strip()
+            for v in flt_cfg["transportation_segment"]["exclude_dim2_pipe"].split("|")
+            if v.strip() and v.strip().upper() != "NONE"
+        ]
+        excl_sub_in = ", ".join(f"'{v}'" for v in excl_vals) if excl_vals else "''"
         r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
         fl_h = float(self.config["build_daas_index_res12.default_floor_height_m"])
         cobble_in = ", ".join(f"'{v.strip()}'" for v in var_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip())
@@ -123,6 +132,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 has_spd_expr=has_spd_e,
                 road_src_expr=eff_road,
                 road_subclass_expr=sub_cls_e,
+                exclude_road_subclasses_in=excl_sub_in,
                 fb_calm=float(var_cfg["calm_street_ratio"]["fallback_default"]),
                 fb_stress=float(var_cfg["traffic_stress_index"]["fallback_default"]),
                 fb_conf_road=float(var_cfg["conf_road_attrs"]["fallback_default"]),

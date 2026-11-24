@@ -132,7 +132,7 @@ The `v1.61` Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% config
 2. **Declare the stage order in `00_overture_dag.ini`** (`config/ini/<dag>_dag.ini`):
    - Define `[overture_dag]` with `execution_order = [{"idx": 0, "id": "<stage_id>"}, ...]`, plus one `config/ini/<stage_id>.ini` per stage.
 3. **Implement stages & SSOT contracts**:
-   - Create `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/v1.61/yaml/pipeline/<stage_id>.yaml` with `dag: "overture"`.
+   - Create `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/v1.62/yaml/pipeline/<stage_id>.yaml` with `dag: "overture"`.
 4. **Expose DevEx shortcuts (`makefiles/01_pipeline_devex.mk`)**:
    - Add thin targets `make overture` (`python main.py --dag overture`) and `make overture-activate` (`python tools/toggle_aliases.py --dag overture ...`).
    - All downstream tooling (`tools/audit_workspace.py`, `tools/inspect_capsule.py`, `tools/generate_docs.py`, `pipeline.html` / `configuration.html` Multi-DAG grouping, and `test_GLOBAL_ARC_30_pipeline_ini_sync.py`) discovers the new DAG automatically from `[dags].registry`.

@@ -8,7 +8,7 @@ WITH raw_seg AS (
              THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END AS eff_road_class,
         COALESCE(NULLIF(TRIM(CAST(misc.subclass AS VARCHAR)), ''), LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified'))) AS road_subclass,
         {flow_dir_expr} AS flow_dir, {conn_ids_expr} AS conn_ids, {st_fr_expr} AS street_fr, {st_nl_expr} AS street_nl, {speed_expr} AS seg_speed_kmh, {cobble_expr} AS is_cobble, geometry
-    FROM {road_src_expr} WHERE geometry IS NOT NULL AND COALESCE(CAST(misc.subclass AS VARCHAR), '') NOT IN ('sidewalk', 'crosswalk')
+    FROM {road_src_expr} WHERE geometry IS NOT NULL AND COALESCE(CAST(misc.subclass AS VARCHAR), '') NOT IN ({exclude_road_subclasses_in})
 ),
 raw_hab AS (
     SELECT r.segment_id, r.eff_road_class AS road_class, r.road_subclass, CAST(TRIM(cfg.class_prio) AS SMALLINT) AS class_prio,

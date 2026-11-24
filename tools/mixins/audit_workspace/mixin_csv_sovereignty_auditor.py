@@ -6,54 +6,37 @@ from pathlib import Path
 import re
 from typing import Dict, List, Set
 
-_CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {
-    "brands_affluence_cfg.csv": ["filter_entity_store"],
-    "road_magnets_cfg.csv": ["build_daas_index_res12", "probe_regional_macro_routes"],
-    "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"],
-    "gtfs_sources_cfg.csv": ["ingest_overture_transit", "infra_prep_gtfs", "infra_build_transit_baseline"],
-    "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"],
-    "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"],
-}
+_CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {"brands_affluence_cfg.csv": ["filter_entity_store"], "road_magnets_cfg.csv": ["build_daas_index_res12", "probe_regional_macro_routes"], "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"], "gtfs_sources_cfg.csv": ["ingest_overture_transit", "infra_prep_gtfs", "infra_build_transit_baseline"], "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"], "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"]}
 _CSV_EXTRA_FILES: Dict[str, List[str]] = {"valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"]}
+_VALID_LEX_RULE_KINDS = {"PREFIX", "SUFFIX", "STOPWORD", "POSTCODE_CLEAN_RE", "HOUSE_NUM_STRIP_RE", "HOUSE_NUM_EXTRACT_RE", "BILINGUAL_SPLIT_SEP"}
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row"}
-_FORBIDDEN_DOC_REFS = (
-    "tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions",
-    "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail",
-    "make agy-stop", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage",
-)
+_FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage")
 _EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh))\b")
 _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY|ORDER\s+BY)\b", re.IGNORECASE)
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 16-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 17-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
 
     @staticmethod
     def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:
         issues: List[str] = []
         if (root_dir / "config/contracts").is_dir() and "daas_variables_cfg.csv" in csv_rows:
             from core.parquet_contracts import ParquetContractValidator
-            daas_vars = {r["var_name"].strip() for r in csv_rows["daas_variables_cfg.csv"]}
-            daas_cols = set(ParquetContractValidator.get_super_magnet_index_contract().keys())
-            if not daas_vars.issubset(daas_cols):
-                issues.append(f"daas_variables_cfg.csv not subset of super_magnet_index: {sorted(daas_vars - daas_cols)}")
-            if "wide_daas_kpis_cfg.csv" in csv_rows and [(r["kpi_col_name"].strip(), r["output_dtype"].strip().upper()) for r in csv_rows["wide_daas_kpis_cfg.csv"]] != [(k, v.upper()) for k, v in ParquetContractValidator.get_tt_matrix_res12_contract().items()]:
-                issues.append("wide_daas_kpis_cfg.csv (kpi_col_name, output_dtype) != res12_tt_matrix contract")
+            daas_vars, daas_cols = {r["var_name"].strip() for r in csv_rows["daas_variables_cfg.csv"]}, set(ParquetContractValidator.get_super_magnet_index_contract().keys())
+            if not daas_vars.issubset(daas_cols): issues.append(f"daas_variables_cfg.csv not subset of super_magnet_index: {sorted(daas_vars - daas_cols)}")
+            if "wide_daas_kpis_cfg.csv" in csv_rows and [(r["kpi_col_name"].strip(), r["output_dtype"].strip().upper()) for r in csv_rows["wide_daas_kpis_cfg.csv"]] != [(k, v.upper()) for k, v in ParquetContractValidator.get_tt_matrix_res12_contract().items()]: issues.append("wide_daas_kpis_cfg.csv (kpi_col_name, output_dtype) != res12_tt_matrix contract")
         if "routing_tuples_cfg.csv" in csv_rows and "wide_isochrone_tuples_cfg.csv" in csv_rows:
             sh = ("entity_role", "primary_cat", "secondary_cat", "routing_stratum", "quota_group_slug")
-            if {r["tuple_slug"].strip(): tuple(r[k].strip() for k in sh if k in r) for r in csv_rows["routing_tuples_cfg.csv"]} != {r["tuple_slug"].strip(): tuple(r[k].strip() for k in sh if k in r) for r in csv_rows["wide_isochrone_tuples_cfg.csv"]}:
-                issues.append("routing_tuples_cfg.csv != wide_isochrone_tuples_cfg.csv 5-col bijection mismatch")
+            if {r["tuple_slug"].strip(): tuple(r[k].strip() for k in sh if k in r) for r in csv_rows["routing_tuples_cfg.csv"]} != {r["tuple_slug"].strip(): tuple(r[k].strip() for k in sh if k in r) for r in csv_rows["wide_isochrone_tuples_cfg.csv"]}: issues.append("routing_tuples_cfg.csv != wide_isochrone_tuples_cfg.csv 5-col bijection mismatch")
         if "ingest_overture_transit_cfg.csv" in csv_rows:
             ing_sk = {r["schema_key"].strip() for r in csv_rows["ingest_overture_transit_cfg.csv"]}
             if "build_entity_store_cfg.csv" in csv_rows:
                 bld_sk = {r["schema_key"].strip() for r in csv_rows["build_entity_store_cfg.csv"]}
-                if not bld_sk.issubset(ing_sk):
-                    issues.append(f"FK violation build_entity_store_cfg.schema_key -> ingest: {sorted(bld_sk - ing_sk)}")
-                if "filter_entity_store_cfg.csv" in csv_rows and not {r["schema_key"].strip() for r in csv_rows["filter_entity_store_cfg.csv"]}.issubset(bld_sk):
-                    issues.append("FK violation filter_entity_store_cfg.schema_key -> build_entity_store")
-            if "facade_snapping_cfg.csv" in csv_rows and not {r["source_schema"].strip() for r in csv_rows["facade_snapping_cfg.csv"]}.issubset(ing_sk):
-                issues.append("FK violation facade_snapping_cfg.source_schema -> ingest")
+                if not bld_sk.issubset(ing_sk): issues.append(f"FK violation build_entity_store_cfg.schema_key -> ingest: {sorted(bld_sk - ing_sk)}")
+                if "filter_entity_store_cfg.csv" in csv_rows and not {r["schema_key"].strip() for r in csv_rows["filter_entity_store_cfg.csv"]}.issubset(bld_sk): issues.append("FK violation filter_entity_store_cfg.schema_key -> build_entity_store")
+            if "facade_snapping_cfg.csv" in csv_rows and not {r["source_schema"].strip() for r in csv_rows["facade_snapping_cfg.csv"]}.issubset(ing_sk): issues.append("FK violation facade_snapping_cfg.source_schema -> ingest")
         if "filter_entity_store_cfg.csv" in csv_rows:
             flt_sk = {r["schema_key"].strip(): r for r in csv_rows["filter_entity_store_cfg.csv"]}
             if "brands_affluence_cfg.csv" in csv_rows and "places_place" in flt_sk:
@@ -101,6 +84,20 @@ class CsvSovereigntyAuditorMixin:
             bad_m = [r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"] if (r["is_matrix_routable"].strip() == "true") != (r["valhalla_costing"].strip() != "multimodal")]
             if bad_m:
                 issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
+        for cname, rows in csv_rows.items():
+            if not rows:
+                continue
+            pk_col = next(iter(rows[0].keys()))
+            if len([r[pk_col].strip() for r in rows]) != len({r[pk_col].strip() for r in rows}):
+                issues.append(f"{cname}: duplicate primary key in col 0 '{pk_col}'")
+            if "country_iso2" in rows[0]:
+                bad_c = sorted({r["country_iso2"].strip() for r in rows if not re.fullmatch(r"\*|[A-Z]{2}", r["country_iso2"].strip())})
+                if bad_c:
+                    issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
+        if "street_lexical_rules_cfg.csv" in csv_rows:
+            bad_rk = sorted({r["rule_kind"].strip() for r in csv_rows["street_lexical_rules_cfg.csv"]} - _VALID_LEX_RULE_KINDS)
+            if bad_rk:
+                issues.append(f"street_lexical_rules_cfg.csv: invalid rule_kind values {bad_rk}")
         return issues
 
     @classmethod

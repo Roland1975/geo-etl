@@ -86,10 +86,11 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
             self.db, pq_rm_hw, ParquetContractValidator.get_highway_access_targets_contract(), require_misc=False
         )
         topo_chk = self.db.execute(
-            f"SELECT COUNT(*), BOOL_OR(is_true_intersection), BOOL_OR(flow_direction = 'TWOWAY') "
+            f"SELECT COUNT(*), BOOL_OR(is_true_intersection), BOOL_OR(flow_direction = 'TWOWAY'), "
+            f"BOOL_OR(street_norm_fr = 'stalle' AND street_norm_nl = 'stalle') "
             f"FROM read_parquet('{pq_rm_topo.as_posix()}')"
         ).fetchone()
-        assert topo_chk is not None and int(topo_chk[0]) >= 2 and bool(topo_chk[1]) and bool(topo_chk[2])
+        assert topo_chk is not None and int(topo_chk[0]) >= 2 and all(topo_chk[1:])
         assert (rm_dir / "reports" / "audit_road_magnets_topo.parquet").exists()
         assert (rm_dir / "reports" / "01_report_road_topology_and_divisions.txt").exists()
 
@@ -137,6 +138,10 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
             ).fetchall()
         ]
         assert nl_streets == ["Kerkstraat", "Molenstraat"]
+        poi_row = self.db.execute(
+            f"SELECT postcode, house_number FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_id = 'poi_pharma'"
+        ).fetchone()
+        assert poi_row == ("1180", "40")
         assert (snap_dir / "reports" / "audit_facade_top_magnets.parquet").exists()
         assert (snap_dir / "reports" / "audit_tuples_inventory_stage19.parquet").exists()
         rep19_txt = (snap_dir / "reports" / "01_report_top5_magnets_and_bosa_blindspots.txt").read_text(encoding="utf-8")

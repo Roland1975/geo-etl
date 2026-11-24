@@ -65,6 +65,22 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
     ) -> int:
         """1. Executes 01_road_topo_and_magnets.sql and 02_divisions_and_hw_targets.sql."""
         self.get_road_magnets_cfg()
+        daas_cfg = self.load_cfg_csv_to_temp_table(
+            "build_road_magnets_res12.daas_variables_cfg_csv", "tmp_cfg_daas_variables_18"
+        )
+        flt_cfg = self.load_cfg_csv_to_temp_table(
+            "build_road_magnets_res12.filter_cfg_csv", "tmp_cfg_filter_entity_store_18"
+        )
+        cobble_vals = [v.strip() for v in daas_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip()]
+        if not cobble_vals:
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty cobblestone_ratio param_1 in daas_variables_cfg.csv.")
+        cobble_in = ", ".join(f"'{v}'" for v in cobble_vals)
+        excl_vals = [
+            v.strip()
+            for v in flt_cfg["transportation_segment"]["exclude_dim2_pipe"].split("|")
+            if v.strip() and v.strip().upper() != "NONE"
+        ]
+        excl_sub_in = ", ".join(f"'{v}'" for v in excl_vals) if excl_vals else "''"
         self.register_street_lexical_macro(self.conn, self.config, "build_road_magnets_res12")
         r_cols = self.get_relation_columns(road_src_expr)
         if not r_cols or "geometry" not in r_cols:
@@ -85,8 +101,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         )
         speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS SMALLINT)' if "speed_limits" in m_keys else "NULL::SMALLINT"
         cobble_e = (
-            'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN '
-            "('cobblestone', 'sett', 'unhewn_cobblestone', 'paving_stones'), FALSE)"
+            f'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN ({cobble_in}), FALSE)'
             if "road_surface" in m_keys
             else "FALSE"
         )
@@ -139,6 +154,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
                 speed_expr=speed_e,
                 cobble_expr=cobble_e,
                 road_src_expr=road_src_expr,
+                exclude_road_subclasses_in=excl_sub_in,
                 road_densify_step_m=float(self.config["build_road_magnets_res12.road_densify_step_m"]),
                 true_intersection_max_dist_m=dist_m,
                 out_road_topo_table=out_road_topo_table,

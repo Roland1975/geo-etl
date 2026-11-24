@@ -14,7 +14,7 @@ SELECT *, ST_X(centroid_3812) AS cx, ST_Y(centroid_3812) AS cy FROM raw_b QUALIF
 CREATE OR REPLACE TEMP TABLE tmp_addr_bld AS
 WITH raw_addr_0 AS (
     SELECT {addr_id_expr}::VARCHAR AS entity_id, {addr_street_fr_expr} AS street_fr, {addr_street_nl_expr} AS street_nl, norm_lex({addr_street_fr_expr}) AS a_norm_fr, norm_lex({addr_street_nl_expr}) AS a_norm_nl, NULLIF(TRIM(CAST(misc.number AS VARCHAR)), '') AS house_number, NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') AS unit,
-        (NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') IS NOT NULL) AS has_u, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '^[A-Za-z\-\s]+', ''), '') AS postcode, h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812
+        (NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') IS NOT NULL) AS has_u, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '{postcode_clean_re}', ''), '') AS postcode, h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812
     FROM {flt_addr_expr} WHERE {addr_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
 ), raw_addr AS (SELECT *, ST_X(pt_3812) AS ax, ST_Y(pt_3812) AS ay FROM raw_addr_0),
 u_pts AS (SELECT ax, ay, has_u, FIRST(pt_3812) AS pt_3812, CAST(FLOOR(ax / 250.0) AS BIGINT) AS gx FROM raw_addr GROUP BY 1, 2, 3),
@@ -55,8 +55,8 @@ WITH raw_pois_0 AS (
     SELECT {poi_id_expr}::VARCHAR AS entity_id, COALESCE(has_name, TRUE)::BOOLEAN AS has_name,
         COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified') AS primary_cat, COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified') AS secondary_cat,
         {poi_name_fr_expr} AS name_fr, {poi_name_nl_expr} AS name_nl, {poi_brand_expr} AS brand_name, {poi_street_fr_expr} AS raw_st_fr, {poi_street_nl_expr} AS raw_st_nl,
-        norm_lex(regexp_replace(COALESCE({poi_street_fr_expr}, ''), '^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$', '', 'g')) AS p_norm_fr, norm_lex(regexp_replace(COALESCE({poi_street_nl_expr}, ''), '^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$', '', 'g')) AS p_norm_nl,
-        NULLIF(regexp_extract(COALESCE({poi_street_fr_expr}, ''), '(?:^|\s)([0-9]+[A-Za-z]?)(?:\s|$)', 1), '') AS house_number, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '^[A-Za-z\-\s]+', ''), '') AS postcode,
+        norm_lex(regexp_replace(COALESCE({poi_street_fr_expr}, ''), '{house_num_strip_re}', '', 'g')) AS p_norm_fr, norm_lex(regexp_replace(COALESCE({poi_street_nl_expr}, ''), '{house_num_strip_re}', '', 'g')) AS p_norm_nl,
+        NULLIF(regexp_extract(COALESCE({poi_street_fr_expr}, ''), '{house_num_extract_re}', 1), '') AS house_number, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '{postcode_clean_re}', ''), '') AS postcode,
         h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812
     FROM {flt_poi_expr} WHERE {poi_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
 ), raw_pois AS (SELECT *, ST_X(pt_3812) AS px, ST_Y(pt_3812) AS py, CAST(FLOOR(ST_X(pt_3812) / 250.0) AS BIGINT) AS gx FROM raw_pois_0),

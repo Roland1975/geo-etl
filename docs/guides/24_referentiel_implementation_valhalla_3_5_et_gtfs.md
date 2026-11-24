@@ -150,7 +150,7 @@ make prune-valhalla-cache
 
 ### 4.2. Table de Correspondance SSOT (`REG_VAL_05` à `REG_VAL_12`, `GLOBAL_ARC_14` & `GLOBAL_ARC_52`)
 
-| Règle SSOT | Fichier Spec (`docs/v1.61/yaml/specs/`) | Périmètre Principal | Test(s) Unitaire(s) Lié(s) (`tests/`) |
+| Règle SSOT | Fichier Spec (`docs/v1.62/yaml/specs/`) | Périmètre Principal | Test(s) Unitaire(s) Lié(s) (`tests/`) |
 | :--- | :--- | :--- | :--- |
 | **`[REG-VAL-05]`** | `reg/REG_VAL_05.yaml` | Routage sparse `Res 11`, rétro-propagation `Res 12`, `ONEWAY` exclusif `auto`, matrice 75 KPIs | `test_REG_VAL_05_tt_matrix_res12.py`, `test_REG_VAL_05_macro_res9_auto_anchor.py` |
 | **`[REG-VAL-06]`** | `reg/REG_VAL_06.yaml` | Préfixes `tuple_slug` sans joker `_`, garde-fou `INFRA 30` / `make infra-check`, repli SQL `tt_transit_hub_s` | `test_REG_VAL_06_slug_prefix_and_macro_fallback.py` |

@@ -56,7 +56,7 @@ class BuildDaasIndexRes12Executor(BaseExecutor):
         """1. Runs BuildDaasIndexRes12Processor and exports/validates super_magnet_index.parquet."""
         logger.info(f"Starting Executor: Build DaaS Index Res 12 & Super Magnet Index under stage '{self.dag_id}'.")
         self.require_config_keys(
-            "daas_variables_cfg_csv", "brands_affluence_cfg_csv"
+            "daas_variables_cfg_csv", "brands_affluence_cfg_csv", "filter_cfg_csv"
         )
 
         (

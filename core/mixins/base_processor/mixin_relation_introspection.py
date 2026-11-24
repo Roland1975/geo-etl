@@ -1,7 +1,8 @@
 # core/mixins/base_processor/mixin_relation_introspection.py
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional, Set
 import duckdb
 
 _VALID_ROUTING_STRATA = {
@@ -164,7 +165,16 @@ class RelationIntrospectionMixin:
         if not col_names:
             return {}
 
+        has_country = "country_iso2" in col_names
+        active_countries: Set[str] = set()
+        if has_country:
+            active_countries = {
+                str(c).strip() for c in self.config["global.active_countries"] if str(c).strip()
+            }
+            if not active_countries:
+                raise ValueError("[GLOBAL-ARC-25] Empty global.active_countries.")
         out: Dict[str, Dict[str, str]] = {}
+        seen_pks: Set[str] = set()
         for row_idx, row in enumerate(records, start=1):
             row_dict: Dict[str, str] = {}
             for i in range(len(col_names)):
@@ -174,7 +184,28 @@ class RelationIntrospectionMixin:
                         f"[GLOBAL-ARC-25] Empty/NULL cell in '{csv_path.name}' at row {row_idx}, column '{col_names[i]}'."
                     )
                 row_dict[col_names[i]] = val
-            out[row_dict[col_names[0]]] = row_dict
+            pk = row_dict[col_names[0]]
+            if pk in seen_pks:
+                raise ValueError(
+                    f"[GLOBAL-ARC-25] Duplicate primary key '{pk}' in '{csv_path.name}' at row {row_idx}."
+                )
+            seen_pks.add(pk)
+            if has_country:
+                c_iso = row_dict["country_iso2"]
+                if not re.fullmatch(r"\*|[A-Z]{2}", c_iso):
+                    raise ValueError(
+                        f"[GLOBAL-ARC-25] Invalid country_iso2 '{c_iso}' in '{csv_path.name}' at row {row_idx}."
+                    )
+                if c_iso not in active_countries:
+                    continue
+            out[pk] = row_dict
+        if has_country:
+            in_sql = ", ".join(
+                f"'{c.replace(chr(39), chr(39) * 2)}'" for c in sorted(active_countries)
+            )
+            self.conn.execute(
+                f"DELETE FROM {table_name} WHERE TRIM(country_iso2) NOT IN ({in_sql})"
+            )
         self._validate_routing_stratum_csv(csv_path.name, out)
         if hasattr(self, "_csv_cfg_cache"):
             self._csv_cfg_cache[table_name] = out

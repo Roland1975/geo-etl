@@ -1,18 +1,20 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py
 
 from pathlib import Path
+import pytest
 
+from core.base_processor import BaseProcessor
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 16-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
+    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 17-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 16
+        assert len(list((root / "config/csv").glob("*.csv"))) == 17
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(root) == []
@@ -129,3 +131,38 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert any("valhalla_routing_profiles_cfg.csv" in e for e in gv_errs)
         tool_fb_errs = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim6)
         assert any("bad_tool.py" in e for e in tool_fb_errs)
+
+        # 7) Duplicate PK col 0, invalid country_iso2, active_countries filtering, verbatim regexes & invalid rule_kind
+        proc = BaseProcessor(self.db, config=self.config, load_spatial=False)
+        dup_csv = self.tmp_path / "dup_pk.csv"
+        dup_csv.write_text("rule_id,country_iso2,val\nR1,*,a\nR1,BE,b\n", encoding="utf-8")
+        self.config["test.dup_csv"] = dup_csv.as_posix()
+        with pytest.raises(ValueError, match="Duplicate primary key"):
+            proc.load_cfg_csv_to_temp_table("test.dup_csv", "tmp_test_dup")
+
+        bad_c_csv = self.tmp_path / "bad_country.csv"
+        bad_c_csv.write_text("rule_id,country_iso2,val\nR1,bel,a\n", encoding="utf-8")
+        self.config["test.bad_c_csv"] = bad_c_csv.as_posix()
+        with pytest.raises(ValueError, match="Invalid country_iso2"):
+            proc.load_cfg_csv_to_temp_table("test.bad_c_csv", "tmp_test_bad_c")
+
+        lex_rows = proc.load_cfg_csv_to_temp_table(
+            "build_road_magnets_res12.street_lexical_rules_cfg_csv", "tmp_test_lex_rules"
+        )
+        assert "PFX_STAR_RUE" in lex_rows and "SEP_BE_BILINGUAL_SPLIT" in lex_rows
+        assert "PFX_FR_IMP" not in lex_rows and "SFX_DE_STRASSE" not in lex_rows
+        db_cnt = self.db.execute("SELECT COUNT(*) FROM tmp_test_lex_rules WHERE country_iso2 NOT IN ('*', 'BE')").fetchone()
+        assert db_cnt == (0,)
+        assert lex_rows["RE_STAR_POSTCODE_CLEAN"]["token_or_regex"] == r"^[A-Za-z\-\s]+"
+        assert lex_rows["RE_STAR_HOUSE_NUM_STRIP"]["token_or_regex"] == r"^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$"
+        assert lex_rows["RE_STAR_HOUSE_NUM_EXTRACT"]["token_or_regex"] == r"(?:^|\s)([0-9]+[A-Za-z]?)(?:\s|$)"
+
+        sim7 = self.tmp_path / "sim_bad_lex"
+        (sim7 / "config/csv").mkdir(parents=True)
+        (sim7 / "config/csv/street_lexical_rules_cfg.csv").write_text(
+            "rule_id,country_iso2,rule_kind,token_or_regex,priority,enabled,contract_ref,code_entrypoint\n"
+            "BAD_1,*,UNKNOWN_KIND,foo,10,true,road_topology_res12,NONE\n",
+            encoding="utf-8",
+        )
+        lex_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim7)
+        assert any("invalid rule_kind" in e for e in lex_errs), f"Expected invalid rule_kind error, got {lex_errs}"
