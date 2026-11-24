@@ -52,6 +52,40 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
     ) -> Dict[str, Any]:
         """1. Resolves CSV config, relation expressions, and SQL templates once in master for spawn workers."""
         cfg = self.get_facade_snapping_cfg()
+        gtfs_rt_cfg = self.load_cfg_csv_to_temp_table(
+            "snap_facade_entities_res12.gtfs_route_types_cfg_csv", "tmp_cfg_gtfs_route_types_19"
+        )
+        rt_whens: List[str] = []
+        default_route_lbl, stop_default_type = "", ""
+        for code_k, r_rt in gtfs_rt_cfg.items():
+            en_rt = r_rt["enabled"].strip().lower()
+            if en_rt not in {"true", "false"}:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid enabled='{r_rt['enabled']}' in gtfs_route_types_cfg for '{code_k}'.")
+            if en_rt != "true":
+                continue
+            r_lbl, s_lbl = r_rt["route_label"].strip().replace("'", "''"), r_rt["stop_label"].strip().replace("'", "''")
+            if not r_lbl or not s_lbl:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Empty route_label/stop_label in gtfs_route_types_cfg for '{code_k}'.")
+            rt_whens.append(f"WHEN '{code_k.strip().replace(chr(39), chr(39) * 2)}' THEN '{r_lbl}'")
+            if code_k.strip() == "3" or (not default_route_lbl and r_rt["mode"].strip().lower() == "bus"):
+                default_route_lbl, stop_default_type = r_lbl, s_lbl
+        if not rt_whens or not default_route_lbl or not stop_default_type:
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Missing active bus route_type in gtfs_route_types_cfg.csv.")
+        route_type_case_sql = (
+            f"CASE COALESCE(CAST(misc.route_type AS VARCHAR), '') {' '.join(rt_whens)} "
+            f"ELSE COALESCE(CAST(misc.route_type AS VARCHAR), '{default_route_lbl}') END"
+        )
+        stop_op_raw = cfg["TRANSIT_STOP"]["default_operator_fallback"].strip()
+        if not stop_op_raw or stop_op_raw.upper() == "NONE":
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty or NONE default_operator_fallback for TRANSIT_STOP.")
+        stop_default_op = stop_op_raw.replace("'", "''")
+        lu_exc_raw, lu_grn_raw = cfg["LAND_USE"]["exclude_subtypes_pipe"].strip(), cfg["LAND_USE"]["unnamed_green_subtypes_pipe"].strip()
+        if not lu_exc_raw or not lu_grn_raw:
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty exclude_subtypes_pipe/unnamed_green_subtypes_pipe for LAND_USE.")
+        lu_exc_vals = [] if lu_exc_raw.upper() == "NONE" else [v.strip().lower().replace("'", "''") for v in lu_exc_raw.split("|") if v.strip()]
+        lu_grn_vals = [] if lu_grn_raw.upper() == "NONE" else [v.strip().lower().replace("'", "''") for v in lu_grn_raw.split("|") if v.strip()]
+        lu_exclude_in = ", ".join(f"'{v}'" for v in lu_exc_vals) if lu_exc_vals else "'__NONE__'"
+        lu_green_in = ", ".join(f"'{v}'" for v in lu_grn_vals) if lu_grn_vals else "'__NONE__'"
         lex_meta = self.register_street_lexical_macro(self.conn, self.config, "snap_facade_entities_res12")
         empty_flt = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'operator': NULL, 'route_type': NULL, 'subtype': NULL, 'class': NULL} AS misc, []::BIGINT[] AS h3_res9 WHERE 1=0)"
         rt_expr = flt_tables["transit_route"] if "transit_route" in flt_tables else empty_flt
@@ -112,6 +146,11 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
             "postcode_clean_re": lex_meta["postcode_clean_re"],
             "house_num_strip_re": lex_meta["house_num_strip_re"],
             "house_num_extract_re": lex_meta["house_num_extract_re"],
+            "route_type_case_sql": route_type_case_sql,
+            "stop_default_op": stop_default_op,
+            "stop_default_type": stop_default_type,
+            "lu_exclude_in": lu_exclude_in,
+            "lu_green_in": lu_green_in,
         }
 
     def _build_transit_and_land_use_links(
@@ -163,6 +202,11 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
                 lu_bbox_pad_m=float(lu_cfg["bbox_pad_m"]),
                 lu_snap_max_dist_m=float(lu_cfg["snap_max_dist_m"]),
                 lu_active_facade_max_dist_m=float(lu_cfg["active_facade_max_dist_m"]),
+                route_type_case_sql=meta["route_type_case_sql"],
+                stop_default_op=meta["stop_default_op"],
+                stop_default_type=meta["stop_default_type"],
+                lu_exclude_in=meta["lu_exclude_in"],
+                lu_green_in=meta["lu_green_in"],
             )
         )
 

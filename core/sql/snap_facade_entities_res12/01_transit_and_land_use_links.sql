@@ -10,8 +10,7 @@ FROM {magnets_src_expr} WHERE {mag_halo_r8_filter};
 CREATE OR REPLACE TEMP TABLE tmp_magnet_routes AS
 WITH route_segs AS (
     SELECT {route_id_expr}::VARCHAR AS route_id,
-        CASE COALESCE(CAST(misc.route_type AS VARCHAR), '') WHEN '0' THEN 'route_tram' WHEN '1' THEN 'route_metro'
-            WHEN '2' THEN 'route_rail' WHEN '3' THEN 'route_bus' ELSE COALESCE(CAST(misc.route_type AS VARCHAR), 'route_bus') END AS r_mode,
+        {route_type_case_sql} AS r_mode,
         h3_cell AS h3_r9, geometry, ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
     FROM {flt_route_expr} WHERE {route_enabled_sql} AND geometry IS NOT NULL AND {halo_r8_filter}
 )
@@ -28,7 +27,7 @@ GROUP BY m.h3_res12;
 CREATE OR REPLACE TEMP TABLE tmp_stop_magnet_links AS
 WITH raw_stops_0 AS (
     SELECT {stop_id_expr}::VARCHAR AS entity_id, COALESCE(has_name, TRUE)::BOOLEAN AS has_name,
-        COALESCE(CAST(misc.operator AS VARCHAR), 'STIB') AS primary_cat, COALESCE(CAST(misc.route_type AS VARCHAR), 'stop_bus') AS secondary_cat,
+        COALESCE(CAST(misc.operator AS VARCHAR), '{stop_default_op}') AS primary_cat, COALESCE(CAST(misc.route_type AS VARCHAR), '{stop_default_type}') AS secondary_cat,
         CAST(misc.name AS VARCHAR) AS name_fr, CAST(misc.name AS VARCHAR) AS name_nl, h3_cell AS h3_r9, ST_Centroid(geometry) AS pt_3812
     FROM {flt_stop_expr} WHERE {stop_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
 ),
@@ -56,15 +55,15 @@ WITH grouped AS (
         MIN(h3_cell) AS h3_r9, list_distinct(flatten(list(COALESCE(h3_res9, [h3_cell])))) AS cells_r9,
         ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('EPSG:3812') AS geometry
     FROM {flt_lu_expr} WHERE {lu_enabled_sql} AND geometry IS NOT NULL AND {halo_r8_filter}
-      AND COALESCE(CAST(misc.subtype AS VARCHAR), '') NOT IN ('residential', 'developed', 'horticulture') GROUP BY 1
+      AND COALESCE(CAST(misc.subtype AS VARCHAR), '') NOT IN ({lu_exclude_in}) GROUP BY 1
 )
 SELECT entity_id, has_name,
-    CASE WHEN NOT has_name AND (raw_sub IN ('park', 'recreation', 'garden', 'nature_reserve', 'protected') OR raw_cls IN ('park', 'recreation', 'garden', 'nature_reserve')) THEN 'green_space_unnamed' ELSE raw_sub END AS primary_cat,
+    CASE WHEN NOT has_name AND (raw_sub IN ({lu_green_in}) OR raw_cls IN ({lu_green_in})) THEN 'green_space_unnamed' ELSE raw_sub END AS primary_cat,
     raw_cls AS secondary_cat, name_fr, name_nl, h3_r9, cells_r9, geometry,
     ST_Boundary(ST_SimplifyPreserveTopology(geometry, {lu_boundary_simplify_tol_m})) AS boundary_geom, ST_Area(geometry) AS area_m2,
     ST_X(ST_Centroid(geometry)) AS cx, ST_Y(ST_Centroid(geometry)) AS cy,
     ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
-FROM grouped WHERE {owner_lu_r8_filter} AND (has_name OR ST_Area(geometry) >= {min_unnamed_green_area_m2} OR (raw_sub NOT IN ('park', 'recreation', 'garden', 'nature_reserve', 'protected') AND raw_cls NOT IN ('park', 'recreation', 'garden', 'nature_reserve')));
+FROM grouped WHERE {owner_lu_r8_filter} AND (has_name OR ST_Area(geometry) >= {min_unnamed_green_area_m2} OR (raw_sub NOT IN ({lu_green_in}) AND raw_cls NOT IN ({lu_green_in})));
 
 CREATE OR REPLACE TEMP TABLE tmp_lu_magnet_links AS
 WITH lu_cells AS (SELECT entity_id, unnest(cells_r9)::BIGINT AS cell_r9 FROM tmp_master_lu),

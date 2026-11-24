@@ -81,10 +81,14 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
             csv_k = int(r["h3_res8_halo_ring_k"].strip())
             if csv_k != ini_halo_k:
                 raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Mismatch h3_res8_halo_ring_k={csv_k} vs INI={ini_halo_k} for '{col_name}'.")
+            if not r["extra_poly_classes_pipe"].strip():
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Empty extra_poly_classes_pipe for '{col_name}'.")
             if en_v == "true":
                 active_cfg[col_name] = r
         road_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "ROAD_CLASS_IN"))
-        poly_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "SUBTYPE_OR_CLASS_IN"))
+        poly_parts = [r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "SUBTYPE_OR_CLASS_IN"]
+        poly_parts.extend(r["extra_poly_classes_pipe"] for r in active_cfg.values() if r["extra_poly_classes_pipe"].strip().upper() != "NONE")
+        poly_in_sql = self._pipe_to_sql_in_list("|".join(poly_parts))
 
         road_src = (
             clip_road_expr
@@ -199,12 +203,15 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
 
             cfg = self.get_local_nuisances_cfg()
             halo_k = int(self.config["compute_local_nuisances_res12.h3_res8_halo_ring_k"])
+            rl_extra_raw = cfg["dist_rail_track_m"]["extra_poly_classes_pipe"].strip()
+            rl_poly_cls_in = "''" if rl_extra_raw.upper() == "NONE" else self._pipe_to_sql_in_list(rl_extra_raw)
             s1 = (_NUIS_SQL_DIR / "01_local_nuisances_and_perimeters.sql").read_text(encoding="utf-8")
             self.conn.execute(
                 self.render_sql(
                     s1,
                     out_nuisances_table=out_nuisances_table,
                     halo_ring_k=halo_k,
+                    rl_poly_cls_in=rl_poly_cls_in,
                     mw_vals=self._pipe_to_sql_in_list(cfg["dist_motorway_track_m"]["filter_values_pipe"]),
                     pr_vals=self._pipe_to_sql_in_list(cfg["dist_primary_track_m"]["filter_values_pipe"]),
                     rl_vals=self._pipe_to_sql_in_list(cfg["dist_rail_track_m"]["filter_values_pipe"]),

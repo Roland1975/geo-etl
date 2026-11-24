@@ -10,7 +10,7 @@ layer_raw AS (
     SELECT 1::SMALLINT AS lid, r8, {fb_mw}::DOUBLE AS fb, geometry AS g FROM tmp_nuis_roads WHERE road_class IN ({mw_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 2::SMALLINT, r8, {fb_pr}::DOUBLE, geometry FROM tmp_nuis_roads WHERE road_class IN ({pr_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 3::SMALLINT, r8, {fb_rl}::DOUBLE, geometry FROM tmp_nuis_routes WHERE route_type IN ({rl_vals}) AND geometry IS NOT NULL
-    UNION ALL SELECT 3::SMALLINT, r8, {fb_rl}::DOUBLE, ST_Boundary(geometry) FROM tmp_nuis_polys WHERE cls_val = 'railway' AND geometry IS NOT NULL
+    UNION ALL SELECT 3::SMALLINT, r8, {fb_rl}::DOUBLE, ST_Boundary(geometry) FROM tmp_nuis_polys WHERE cls_val != '' AND cls_val IN ({rl_poly_cls_in}) AND geometry IS NOT NULL
     UNION ALL SELECT 4::SMALLINT, r8, {fb_tr}::DOUBLE, geometry FROM tmp_nuis_routes WHERE route_type IN ({tr_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 5::SMALLINT, r8, {fb_bu}::DOUBLE, geometry FROM tmp_nuis_routes WHERE route_type IN ({bu_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 6::SMALLINT, r8, {fb_in}::DOUBLE, geometry FROM tmp_nuis_polys WHERE (sub_cls IN ({in_vals}) OR cls_val IN ({in_vals})) AND geometry IS NOT NULL

@@ -105,6 +105,14 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
         ):
             self.db.execute(f"UPDATE {tbl} SET h3_cell = {true_c9}::BIGINT, h3_res9 = [{true_c9}]::BIGINT[]")
             self.db.execute(f"COPY {tbl} TO '{(stage_dirs['filter_entity_store'] / fname).as_posix()}' (FORMAT PARQUET)")
+        stop_contract = dict(ParquetContractValidator.get_master_schema_contract([8, 9], include_siblings=True))
+        stop_contract["misc"] = "STRUCT(name VARCHAR, operator VARCHAR, route_type VARCHAR)"
+        self.given_table(
+            "flt_stop_02",
+            stop_contract,
+            rows=[{"id": "'stop_no_op'", "entity_id": "'stop_no_op'", "h3_cell": f"{true_c9}::BIGINT", "h3_res9": f"[{true_c9}]::BIGINT[]", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649030 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'transit'", "type": "'stop'", "misc": "{'name': 'Gare Test', 'operator': NULL, 'route_type': NULL}"}],
+        )
+        self.db.execute(f"COPY flt_stop_02 TO '{(stage_dirs['filter_entity_store'] / 'transit_stop.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.db.execute(f"UPDATE div_bridge SET h3_cell = {true_c9}::BIGINT")
         self.db.execute(f"COPY div_bridge TO '{(stage_dirs['build_division_store'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -170,3 +178,29 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
             "SELECT MAX(cobblestone_ratio), MIN(dist_rail_track_m) < 200.0, MAX(true_canopy_ratio) < 0.06 FROM out_super_magnet_idx_02"
         ).fetchone()
         assert row_daas == (0.0, True, True)
+
+        lu_excl = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{feat_pq}') WHERE entity_id = 'lu_res_big'").fetchone()
+        assert lu_excl == (0,)
+        stop_def = self.db.execute(f"SELECT primary_cat, secondary_cat FROM read_parquet('{feat_pq}') WHERE entity_id = 'stop_no_op'").fetchone()
+        assert stop_def == ("STIB", "stop_bus")
+        snap_csv_ovr = self.tmp_path / "facade_snapping_ovr.csv"
+        snap_csv_ovr.write_text(
+            open("config/csv/facade_snapping_cfg.csv", encoding="utf-8").read().replace(",STIB,NONE,", ",SNCF,NONE,").replace(",NONE,addr_bosa,", ",NONE,addr_ban,"),
+            encoding="utf-8",
+        )
+        nuis_csv_ovr = self.tmp_path / "local_nuisances_ovr.csv"
+        nuis_csv_ovr.write_text(
+            open("config/csv/local_nuisances_cfg.csv", encoding="utf-8").read().replace(",NUISANCE_TRANSIT,railway,", ",NUISANCE_TRANSIT,NONE,"),
+            encoding="utf-8",
+        )
+        cfg_ovr = dict(self.config)
+        cfg_ovr["snap_facade_entities_res12.facade_snapping_cfg_csv"] = snap_csv_ovr.as_posix()
+        cfg_ovr["compute_local_nuisances_res12.local_nuisances_cfg_csv"] = nuis_csv_ovr.as_posix()
+        run_ovr = self.tmp_path / "data" / "runs" / "ISO_SUPER_OVR"
+        run_snap_facade_entities_res12(cfg_ovr, run_ovr, "snap_facade_entities_res12", stage_dirs)
+        ovr_feat_pq = (get_stage_run_dir(cfg_ovr, run_ovr, "snap_facade_entities_res12") / "super_magnet_features.parquet").as_posix()
+        assert self.db.execute(f"SELECT primary_cat, secondary_cat FROM read_parquet('{ovr_feat_pq}') WHERE entity_id = 'stop_no_op'").fetchone() == ("SNCF", "stop_bus")
+        assert self.db.execute(f"SELECT BOOL_AND(tuple_slug = 'addr_ban') FROM read_parquet('{ovr_feat_pq}') WHERE entity_role = 'ADDRESS'").fetchone() == (True,)
+        run_compute_local_nuisances_res12(cfg_ovr, run_ovr, "compute_local_nuisances_res12", stage_dirs)
+        ovr_nuis_pq = (get_stage_run_dir(cfg_ovr, run_ovr, "compute_local_nuisances_res12") / "magnet_nuisances_res12.parquet").as_posix()
+        assert self.db.execute(f"SELECT MIN(dist_rail_track_m) FROM read_parquet('{ovr_nuis_pq}')").fetchone() == (2000.0,)

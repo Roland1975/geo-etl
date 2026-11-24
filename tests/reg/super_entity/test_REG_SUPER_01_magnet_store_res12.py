@@ -129,9 +129,13 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         ).fetchone()
         assert dup_lu_cnt == (0,)
         addr_defl_cnt = self.db.execute(
-            f"SELECT COUNT(*) FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '40'"
+            f"SELECT COUNT(*), BOOL_AND(tuple_slug = 'addr_bosa') FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '40'"
         ).fetchone()
-        assert addr_defl_cnt is not None and int(addr_defl_cnt[0]) == 1
+        assert addr_defl_cnt == (1, True)
+        snap_hdr = [ln for ln in open("config/csv/facade_snapping_cfg.csv", encoding="utf-8") if ln.strip() and not ln.lstrip().startswith("#")][0]
+        assert all(c in snap_hdr for c in ("country_iso2", "exclude_subtypes_pipe", "unnamed_green_subtypes_pipe", "default_operator_fallback", "address_tuple_slug"))
+        nuis_hdr = [ln for ln in open("config/csv/local_nuisances_cfg.csv", encoding="utf-8") if ln.strip() and not ln.lstrip().startswith("#")][0]
+        assert "extra_poly_classes_pipe" in nuis_hdr
         nl_streets = [
             str(r[0]) for r in self.db.execute(
                 f"SELECT street_nl FROM read_parquet('{pq_s_feat.as_posix()}') WHERE entity_role = 'ADDRESS' AND house_number = '10' ORDER BY street_nl ASC"

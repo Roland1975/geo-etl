@@ -34,6 +34,9 @@ class FacadeSnappingAuditMixin:
         cfg = self.get_facade_snapping_cfg()
         bld_cfg, addr_cfg = cfg["BUILDING"], cfg["ADDRESS"]
         agg_by_hn = addr_cfg["export_rows_mode"].strip().upper() == "AGGREGATE_BY_HOUSE_NUMBER"
+        addr_slug = addr_cfg["address_tuple_slug"].strip()
+        if not addr_slug or addr_slug.upper() == "NONE":
+            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty or NONE address_tuple_slug for ADDRESS.")
 
         s3 = (_SNAP_SQL_DIR / "03_bosa_3d_and_final_tables.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -44,6 +47,7 @@ class FacadeSnappingAuditMixin:
                 default_floor_height_m=float(self.config["snap_facade_entities_res12.default_floor_height_m"]),
                 gross_area_per_unit_m2=float(self.config["snap_facade_entities_res12.gross_area_per_unit_m2"]),
                 addr_agg_by_hn_sql="TRUE" if agg_by_hn else "FALSE",
+                address_tuple_slug=addr_slug.replace("'", "''"),
                 out_building_3d_table=out_building_3d_table,
                 out_magnet_bosa_stats_table=out_magnet_bosa_stats_table,
                 out_magnet_features_table=out_magnet_features_table,

@@ -46,6 +46,7 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
         self.require_config_keys(
             "facade_snapping_cfg_csv",
             "street_lexical_rules_cfg_csv",
+            "gtfs_route_types_cfg_csv",
             "r8_micro_batch_size",
             "default_floor_height_m",
         )
