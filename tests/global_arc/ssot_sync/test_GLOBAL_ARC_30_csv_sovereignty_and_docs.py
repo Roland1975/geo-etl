@@ -10,11 +10,11 @@ from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovere
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 17-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
+    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 19-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 17
+        assert len(list((root / "config/csv").glob("*.csv"))) == 19
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(root) == []
@@ -164,5 +164,22 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             "BAD_1,*,UNKNOWN_KIND,foo,10,true,road_topology_res12,NONE\n",
             encoding="utf-8",
         )
+        (sim7 / "config/csv/poi_to_building_cat_cfg.csv").write_text(
+            "rule_id,country_iso2,poi_primary_cat_pattern,match_mode,building_primary_cat,priority,enabled,contract_ref,code_entrypoint\n"
+            "P1,*,hospital,BAD_MODE,medical,10,true,building_3d_bosa_res12,NONE\n",
+            encoding="utf-8",
+        )
+        (sim7 / "config/csv/building_3d_rules_cfg.csv").write_text(
+            "rule_id,country_iso2,rule_family,rule_key,regex_or_cats_pipe,num_val_1,num_val_2,enabled,contract_ref,code_entrypoint\n"
+            "B1,*,BAD_FAMILY,k,NONE,1,2,true,building_3d_bosa_res12,NONE\n",
+            encoding="utf-8",
+        )
         lex_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim7)
         assert any("invalid rule_kind" in e for e in lex_errs), f"Expected invalid rule_kind error, got {lex_errs}"
+        assert any("invalid match_mode" in e for e in lex_errs) and any("missing enabled DEFAULT" in e for e in lex_errs)
+        assert any("invalid rule_family" in e for e in lex_errs)
+
+        poi_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.poi_to_building_cat_cfg_csv", "tmp_test_poi_bld")
+        b3d_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.building_3d_rules_cfg_csv", "tmp_test_b3d_rules")
+        assert len(poi_rows) == 55 and "P2B_STAR_DEFAULT" in poi_rows and "P2B_STAR_SFX_PLACE_OF_WORSHIP" in poi_rows
+        assert len(b3d_rows) == 20 and "B3D_BE_UNIT_EXCLUDE_BOX" in b3d_rows and "B3D_STAR_MORPHO_MIXED_OFFSET" in b3d_rows

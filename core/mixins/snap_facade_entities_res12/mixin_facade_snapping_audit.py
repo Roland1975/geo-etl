@@ -30,7 +30,7 @@ class FacadeSnappingAuditMixin:
         out_magnet_bosa_stats_table: str,
         out_magnet_features_table: str,
     ) -> None:
-        """1. Executes 03_bosa_3d_and_final_tables.sql and enforces strict MULTIPOINT on building_3d_bosa_res12."""
+        """1. Executes 03_bosa_3d_and_final_tables.sql using CSV SSOT rules and enforces strict MULTIPOINT."""
         cfg = self.get_facade_snapping_cfg()
         bld_cfg, addr_cfg = cfg["BUILDING"], cfg["ADDRESS"]
         agg_by_hn = addr_cfg["export_rows_mode"].strip().upper() == "AGGREGATE_BY_HOUSE_NUMBER"
@@ -38,24 +38,71 @@ class FacadeSnappingAuditMixin:
         if not addr_slug or addr_slug.upper() == "NONE":
             raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty or NONE address_tuple_slug for ADDRESS.")
 
+        poi_cfg = self.load_cfg_csv_to_temp_table("snap_facade_entities_res12.poi_to_building_cat_cfg_csv", "tmp_cfg_poi_to_bld_19")
+        b3d_cfg = self.load_cfg_csv_to_temp_table("snap_facade_entities_res12.building_3d_rules_cfg_csv", "tmp_cfg_bld_3d_rules_19")
+        def_poi_rows: List[Tuple[int, str, str]] = []
+        for _, r in poi_cfg.items():
+            mm, en, prio = r["match_mode"].strip().upper(), r["enabled"].strip().lower(), int(r["priority"].strip())
+            if mm not in {"EXACT", "SUFFIX", "DEFAULT"} or en not in {"true", "false"}:
+                raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Invalid poi_to_building_cat_cfg row '{r['rule_id']}': mode={mm}, enabled={en}.")
+            if en == "true" and mm == "DEFAULT":
+                def_poi_rows.append((prio, r["rule_id"].strip(), r["building_primary_cat"].strip()))
+        if not def_poi_rows:
+            raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing enabled DEFAULT rule in poi_to_building_cat_cfg.csv.")
+        poi_default_bld_cat = sorted(def_poi_rows)[0][2].replace("'", "''")
+
+        valid_fams = {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"}
+        excl_res: List[str] = []
+        hund_res: List[str] = []
+        pfx_res: List[str] = []
+        b3d_map: Dict[Tuple[str, str], Tuple[str, float, float]] = {}
+        for _, r in sorted(b3d_cfg.items(), key=lambda kv: kv[1]["rule_id"].strip()):
+            fam, rkey, en = r["rule_family"].strip(), r["rule_key"].strip(), r["enabled"].strip().lower()
+            if fam not in valid_fams or en not in {"true", "false"}:
+                raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Invalid building_3d_rules_cfg row '{r['rule_id']}': fam={fam}, enabled={en}.")
+            if en != "true":
+                continue
+            pat, v1, v2 = r["regex_or_cats_pipe"].strip(), float(r["num_val_1"].strip()), float(r["num_val_2"].strip())
+            if fam == "UNIT_EXCLUDE_RE": excl_res.append(pat)
+            elif fam == "UNIT_HUNDRED_RE": hund_res.append(pat)
+            elif fam == "UNIT_PREFIX_RE": pfx_res.append(pat)
+            else: b3d_map[(fam, rkey)] = (pat, v1, v2)
+
+        req_keys = (("FLOOR_BOUNDS", "hundred_unit_range"), ("FLOOR_BOUNDS", "hundred_mod_range"), ("FLOOR_BOUNDS", "pfx_floor_range"), ("FLOOR_BOUNDS", "unit_decoded_floors"), ("FLOOR_BOUNDS", "density_units_floors"), ("FLOOR_BOUNDS", "density_addrs_floors"), ("FLOOR_BOUNDS", "density_trigger_counts"), ("DEFAULT_FLOORS_BY_CAT", "non_residential_default"), ("DEFAULT_FLOORS_BY_CAT", "default_floors_residential"), ("CONFIDENCE_SCORE", "conf_raw_measured"), ("CONFIDENCE_SCORE", "conf_unit_decoded"), ("CONFIDENCE_SCORE", "conf_density_est"), ("CONFIDENCE_SCORE", "conf_fallback"), ("MORPHOLOGY_PARAM", "default_floor_height_m"), ("MORPHOLOGY_PARAM", "min_units_per_floor"))
+        for rk in req_keys:
+            if rk not in b3d_map:
+                raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Missing enabled rule {rk} in building_3d_rules_cfg.csv.")
+
+        sq = "'"
+        unit_exclude_sql = f"AND NOT regexp_matches(UPPER(TRIM(COALESCE(unit, ''))), '{'|'.join(f'(?:{p})' for p in excl_res).replace(sq, sq * 2)}')" if excl_res else ""
+        h_parts = [f"TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '{p.replace(sq, sq * 2)}', 1) AS INTEGER)" for p in hund_res] + ["TRY_CAST(regexp_replace(TRIM(COALESCE(unit, '')), '^0+', '') AS INTEGER)"]
+        unit_hundred_expr_sql = h_parts[0] if len(h_parts) == 1 else f"COALESCE({', '.join(h_parts)})"
+        p_parts = [f"TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '{p.replace(sq, sq * 2)}', 1) AS INTEGER)" for p in pfx_res]
+        unit_pfx_expr_sql = (p_parts[0] if len(p_parts) == 1 else f"COALESCE({', '.join(p_parts)})") if p_parts else "NULL::INTEGER"
+        nonres_cats = [c.strip() for c in b3d_map[("DEFAULT_FLOORS_BY_CAT", "non_residential_default")][0].split("|") if c.strip() and c.strip().upper() != "NONE"]
+        nonres_in = ", ".join(f"'{c.replace(sq, sq * 2)}'" for c in nonres_cats) if nonres_cats else "'__NONE__'"
+
         s3 = (_SNAP_SQL_DIR / "03_bosa_3d_and_final_tables.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s3,
-                min_bosa_units_lock_res=int(bld_cfg["min_bosa_units_lock_res"]),
-                min_bosa_addrs_lock_res=int(bld_cfg["min_bosa_addrs_lock_res"]),
-                default_floor_height_m=float(self.config["snap_facade_entities_res12.default_floor_height_m"]),
-                gross_area_per_unit_m2=float(self.config["snap_facade_entities_res12.gross_area_per_unit_m2"]),
-                addr_agg_by_hn_sql="TRUE" if agg_by_hn else "FALSE",
-                address_tuple_slug=addr_slug.replace("'", "''"),
-                out_building_3d_table=out_building_3d_table,
-                out_magnet_bosa_stats_table=out_magnet_bosa_stats_table,
-                out_magnet_features_table=out_magnet_features_table,
-            )
-        )
-        enforce_strict_multipart_geometry(
-            self.conn, out_building_3d_table, "geometry", "MULTIPOINT"
-        )
+        self.conn.execute(self.render_sql(
+            s3, min_bosa_units_lock_res=int(bld_cfg["min_bosa_units_lock_res"]), min_bosa_addrs_lock_res=int(bld_cfg["min_bosa_addrs_lock_res"]),
+            default_floor_height_m=b3d_map[("MORPHOLOGY_PARAM", "default_floor_height_m")][1], min_units_per_floor=b3d_map[("MORPHOLOGY_PARAM", "min_units_per_floor")][1],
+            gross_area_per_unit_m2=float(self.config["snap_facade_entities_res12.gross_area_per_unit_m2"]), poi_default_bld_cat=poi_default_bld_cat,
+            unit_exclude_sql=unit_exclude_sql, unit_hundred_expr_sql=unit_hundred_expr_sql, unit_pfx_expr_sql=unit_pfx_expr_sql,
+            hundred_u_min=int(b3d_map[("FLOOR_BOUNDS", "hundred_unit_range")][1]), hundred_u_max=int(b3d_map[("FLOOR_BOUNDS", "hundred_unit_range")][2]),
+            hundred_mod_min=int(b3d_map[("FLOOR_BOUNDS", "hundred_mod_range")][1]), hundred_mod_max=int(b3d_map[("FLOOR_BOUNDS", "hundred_mod_range")][2]),
+            pfx_floor_min=int(b3d_map[("FLOOR_BOUNDS", "pfx_floor_range")][1]), pfx_floor_max=int(b3d_map[("FLOOR_BOUNDS", "pfx_floor_range")][2]),
+            min_hundred_units=int(b3d_map[("FLOOR_BOUNDS", "unit_decoded_floors")][1]), max_unit_decoded_floors=b3d_map[("FLOOR_BOUNDS", "unit_decoded_floors")][2],
+            density_units_min_fl=b3d_map[("FLOOR_BOUNDS", "density_units_floors")][1], density_units_max_fl=b3d_map[("FLOOR_BOUNDS", "density_units_floors")][2],
+            density_addrs_min_fl=b3d_map[("FLOOR_BOUNDS", "density_addrs_floors")][1], density_addrs_max_fl=b3d_map[("FLOOR_BOUNDS", "density_addrs_floors")][2],
+            density_min_units=int(b3d_map[("FLOOR_BOUNDS", "density_trigger_counts")][1]), density_min_addrs=int(b3d_map[("FLOOR_BOUNDS", "density_trigger_counts")][2]),
+            nonres_default_cats_in=nonres_in, nonres_default_floors=b3d_map[("DEFAULT_FLOORS_BY_CAT", "non_residential_default")][1],
+            default_floors_residential=b3d_map[("DEFAULT_FLOORS_BY_CAT", "default_floors_residential")][1], conf_raw_measured=b3d_map[("CONFIDENCE_SCORE", "conf_raw_measured")][1],
+            conf_unit_decoded=b3d_map[("CONFIDENCE_SCORE", "conf_unit_decoded")][1], conf_density_est=b3d_map[("CONFIDENCE_SCORE", "conf_density_est")][1],
+            conf_fallback=b3d_map[("CONFIDENCE_SCORE", "conf_fallback")][1], addr_agg_by_hn_sql="TRUE" if agg_by_hn else "FALSE",
+            address_tuple_slug=addr_slug.replace("'", "''"), out_building_3d_table=out_building_3d_table,
+            out_magnet_bosa_stats_table=out_magnet_bosa_stats_table, out_magnet_features_table=out_magnet_features_table,
+        ))
+        enforce_strict_multipart_geometry(self.conn, out_building_3d_table, "geometry", "MULTIPOINT")
 
     def _build_stage19_tuples_inventory(
         self: Any,

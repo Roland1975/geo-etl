@@ -22,7 +22,7 @@ SELECT
     ROUND(COALESCE(
         SUM(CASE
             WHEN primary_cat = '{res_primary_cat}' OR is_residential_locked THEN area_2d_m2 * est_floors
-            WHEN n_units > 0 THEN area_2d_m2 * GREATEST(est_floors - 1.0, 1.0)
+            WHEN n_units > 0 THEN area_2d_m2 * GREATEST(est_floors - {mixed_ground_floor_offset}, {mixed_min_res_floors})
             ELSE 0.0
         END) / NULLIF(SUM(area_2d_m2 * est_floors), 0.0),
         0.0

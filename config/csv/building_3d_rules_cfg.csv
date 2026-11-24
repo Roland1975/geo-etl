@@ -1,0 +1,48 @@
+# config/csv/building_3d_rules_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Multi-Country 3D Building & Unit Decoding Rules
+# ==============================================================================
+# 1. rule_id:
+#    - Unique primary key identifying the 3D/unit rule.
+# 2. country_iso2:
+#    - '*' (universal baseline) or ISO 3166-1 alpha-2 country code (e.g. BE, FR, DE, LU, NL).
+#      Filtered at runtime against global.active_countries [GLOBAL-ARC-25].
+# 3. rule_family:
+#    - UNIT_EXCLUDE_RE       : Regex excluding non-floor unit codes (e.g. Belgian BOSA mailboxes).
+#    - UNIT_HUNDRED_RE       : Regex capturing block-hundred unit integers (group 1).
+#    - UNIT_PREFIX_RE        : Regex capturing explicit floor prefixes (group 1).
+#    - FLOOR_BOUNDS          : Numeric bounds, triggers and caps for the 3D floor cascade (Stage 19).
+#    - DEFAULT_FLOORS_BY_CAT : Category-based fallback floor counts (Stage 19 & Stage 21 fallback).
+#    - CONFIDENCE_SCORE      : 3D estimation confidence scores by cascade tier (Stages 19 & 21).
+#    - MORPHOLOGY_PARAM      : Shared 3D morphology parameters (floor height, min UPF, mixed offset).
+# 4. rule_key:
+#    - Semantic parameter key resolved Fail-Fast by Stages 19 and 21 [REG-SUPER-02].
+# 5. regex_or_cats_pipe:
+#    - DuckDB RE2 regex (UNIT_*_RE), pipe-delimited building categories or 'DEFAULT'
+#      (DEFAULT_FLOORS_BY_CAT), or 'NONE' when not applicable.
+# 6. num_val_1 / num_val_2:
+#    - Primary and secondary numeric thresholds/parameters (0 or 0.0 when unused).
+# 7. enabled:
+#    - Boolean flag ('true' or 'false') activating or deactivating the rule.
+# ==============================================================================
+rule_id,country_iso2,rule_family,rule_key,regex_or_cats_pipe,num_val_1,num_val_2,enabled,contract_ref,code_entrypoint
+B3D_BE_UNIT_EXCLUDE_BOX,BE,UNIT_EXCLUDE_RE,bosa_mailbox,^B(?:T|TE|OITE)?[\./\-_ ]*[0-9]+$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_BE_UNIT_HUNDRED_BLOCK,BE,UNIT_HUNDRED_RE,bosa_block_hundred,^[A-D][\./\-_]?([1-9][0-2][0-9])$,101,2529,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_BE_UNIT_PFX_PLUS,BE,UNIT_PREFIX_RE,bosa_rc_plus,(?:^|RC)\s*\+\s*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME|AV|AR|D|G)?$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_BE_UNIT_PFX_NUM,BE,UNIT_PREFIX_RE,bosa_num_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:[\./\-_][0-9A-Z]+|AV|AR|E|ER|EME|[A-H])$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_HUNDRED_INT,*,FLOOR_BOUNDS,hundred_unit_range,NONE,101,2529,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_HUNDRED_MOD,*,FLOOR_BOUNDS,hundred_mod_range,NONE,1,29,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_PFX_FLOOR,*,FLOOR_BOUNDS,pfx_floor_range,NONE,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_UNIT_DECODED,*,FLOOR_BOUNDS,unit_decoded_floors,NONE,2,25.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_DENSITY_UNITS,*,FLOOR_BOUNDS,density_units_floors,NONE,2.0,12.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_DENSITY_ADDRS,*,FLOOR_BOUNDS,density_addrs_floors,NONE,2.0,6.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_BOUNDS_DENSITY_MIN_CNT,*,FLOOR_BOUNDS,density_trigger_counts,NONE,2,3,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_DEF_FLOORS_NONRES,*,DEFAULT_FLOORS_BY_CAT,non_residential_default,commercial|education|medical|civic,3.0,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_DEF_FLOORS_RES,*,DEFAULT_FLOORS_BY_CAT,default_floors_residential,DEFAULT,2.0,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_CONF_RAW_MEASURED,*,CONFIDENCE_SCORE,conf_raw_measured,NONE,1.0,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_CONF_UNIT_DECODED,*,CONFIDENCE_SCORE,conf_unit_decoded,NONE,0.95,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_CONF_DENSITY_EST,*,CONFIDENCE_SCORE,conf_density_est,NONE,0.80,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_CONF_FALLBACK,*,CONFIDENCE_SCORE,conf_fallback,NONE,0.35,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_MORPHO_FLOOR_HEIGHT,*,MORPHOLOGY_PARAM,default_floor_height_m,NONE,3.1,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_MORPHO_MIN_UPF,*,MORPHOLOGY_PARAM,min_units_per_floor,NONE,1.5,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_STAR_MORPHO_MIXED_OFFSET,*,MORPHOLOGY_PARAM,mixed_ground_floor_offset,NONE,1.0,1.0,true,super_magnet_index,core/mixins/build_daas_index_res12/mixin_daas_index_variables.py

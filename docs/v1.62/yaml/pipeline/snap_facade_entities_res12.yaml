@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/snap_facade_entities_res12.yaml
 document:
   title: "GEO ETL Pipeline - Snap Facade Entities Res 12 (Spawn LPT 1-M Facade Snapping & BOSA 3D Cascade)"
-  description: "Rattachement de façade 1-M Data-Driven (config/csv/facade_snapping_cfg.csv multi-pays avec country_iso2, exclude_subtypes_pipe, unnamed_green_subtypes_pipe, default_operator_fallback, address_tuple_slug et config/csv/gtfs_route_types_cfg.csv pour le mapping route_type) distribué en ProcessPoolExecutor('spawn') par micro-lots LPT h3_res8, réconciliation ADDRESS -> BUILDING -> Aimant, verrou résidentiel BOSA anti-clonage POI -> BUILDING, déflation AGGREGATE_BY_HOUSE_NUMBER de super_magnet_features, agrégats magnet_bosa_stats_res12, cascade 3D building_3d_bosa_res12 et rapport d'audit Parquet-First -> ASCII [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-42] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Rattachement de façade 1-M Data-Driven (config/csv/facade_snapping_cfg.csv multi-pays avec country_iso2, exclude_subtypes_pipe, unnamed_green_subtypes_pipe, default_operator_fallback, address_tuple_slug, config/csv/gtfs_route_types_cfg.csv pour le mapping route_type, config/csv/poi_to_building_cat_cfg.csv pour le mapping POI -> bâtiment et config/csv/building_3d_rules_cfg.csv pour les regex BOSA, bornes/abaques/confiances 3D et default_floor_height_m) distribué en ProcessPoolExecutor('spawn') par micro-lots LPT h3_res8, réconciliation ADDRESS -> BUILDING -> Aimant, verrou résidentiel BOSA anti-clonage POI -> BUILDING, déflation AGGREGATE_BY_HOUSE_NUMBER de super_magnet_features, agrégats magnet_bosa_stats_res12, cascade 3D building_3d_bosa_res12 et rapport d'audit Parquet-First -> ASCII [REG-SUPER-01] [REG-SUPER-02] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-42] [GLOBAL-ARC-43] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "snap_facade_entities_res12"
@@ -21,6 +21,12 @@ steps:
       - key: "snap_facade_entities_res12.gtfs_route_types_cfg_csv"
         tag: "[REG-SUPER-01]"
         description: "Chemin vers le référentiel CSV de taxonomie GTFS route_type standard et EU Rail (config/csv/gtfs_route_types_cfg.csv)."
+      - key: "snap_facade_entities_res12.poi_to_building_cat_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers le référentiel CSV multi-pays du mapping POI primary_cat -> catégorie primaire de bâtiment (config/csv/poi_to_building_cat_cfg.csv)."
+      - key: "snap_facade_entities_res12.building_3d_rules_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers le référentiel CSV multi-pays des regex BOSA sur unit, bornes/abaques/confiances 3D et default_floor_height_m (config/csv/building_3d_rules_cfg.csv)."
       - key: "snap_facade_entities_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Dépendances amont (build_entity_store, filter_entity_store, build_road_magnets_res12)."
@@ -36,9 +42,6 @@ steps:
       - key: "snap_facade_entities_res12.min_unnamed_green_area_m2"
         tag: "[REG-SUPER-01]"
         description: "Surface minimale (1000.0 m2) requise pour conserver les espaces verts non nommés."
-      - key: "snap_facade_entities_res12.default_floor_height_m"
-        tag: "[GLOBAL-ARC-25]"
-        description: "Hauteur d'étage par défaut (3.1 m) pour la conversion hauteur -> étages dans la cascade 3D."
       - key: "snap_facade_entities_res12.gross_area_per_unit_m2"
         tag: "[GLOBAL-ARC-25]"
         description: "Surface brute de plancher par logement (95.0 m2) pour l'estimation du nombre d'étages via la densité BOSA."
@@ -58,4 +61,4 @@ steps:
           - "Materialize building_3d_bosa_res12.parquet, magnet_bosa_stats_res12.parquet, and house-number-deflated super_magnet_features.parquet."
     business_logic: >
       L'étape `snap_facade_entities_res12` exécute le snapping de façade `1-M` piloté par `config/csv/facade_snapping_cfg.csv` (multi-pays `country_iso2`, `exclude_subtypes_pipe`, `unnamed_green_subtypes_pipe`, `default_operator_fallback`, `address_tuple_slug`) et `config/csv/gtfs_route_types_cfg.csv` (mapping `route_type` et fallback `stop_label`) en `ProcessPoolExecutor('spawn')` par micro-lots LPT `h3_res8` [GLOBAL-ARC-48] avec assemblage Zero-RAM via `VIEW` virtuelle [GLOBAL-ARC-44], alignement `ROW_GROUP_SIZE` sur `prepped_road_magnets.parquet`, résolution unique des métadonnées SQL/CSV dans le master (`_resolve_snapping_sql_meta`), pré-filtres BBOX + `INNER JOIN` CTE garantissant zéro `BLOCKWISE_NL_JOIN` (`stop_cands`, `pt_bld`, `direct_pt`, `poi_mag`) et déduplication `ST_Centroid` [GLOBAL-ARC-51].
-      Elle réconcilie la chaîne `ADDRESS -> BUILDING -> Aimant` (`OFFICIAL_BOSA_DOOR`), applique le verrou résidentiel BOSA anti-clonage `POI -> BUILDING` (`is_residential_locked`), déflate les boîtes d'appartements par numéro de police dans `super_magnet_features.parquet` et produit `magnet_bosa_stats_res12.parquet` ainsi que `building_3d_bosa_res12.parquet` [REG-SUPER-01] [GLOBAL-ARC-50].
+      Elle réconcilie la chaîne `ADDRESS -> BUILDING -> Aimant` (`OFFICIAL_BOSA_DOOR`), applique le verrou résidentiel BOSA anti-clonage `POI -> BUILDING` (`is_residential_locked`), impute `poi_sub` via `config/csv/poi_to_building_cat_cfg.csv` (`EXACT` HASH_JOIN + `SUFFIX` sur `DISTINCT poi_cls` + `DEFAULT`) et pilote la cascade 3D (regex BOSA `UNIT_EXCLUDE_RE`/`UNIT_HUNDRED_RE`/`UNIT_PREFIX_RE`, bornes, abaques, confiances et `default_floor_height_m`) via `config/csv/building_3d_rules_cfg.csv`, déflate les boîtes d'appartements par numéro de police dans `super_magnet_features.parquet` et produit `magnet_bosa_stats_res12.parquet` ainsi que `building_3d_bosa_res12.parquet` [REG-SUPER-01] [REG-SUPER-02] [GLOBAL-ARC-50].

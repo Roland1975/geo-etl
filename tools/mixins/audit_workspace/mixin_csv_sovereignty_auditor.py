@@ -17,7 +17,7 @@ _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 17-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 19-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
 
     @staticmethod
     def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:
@@ -85,19 +85,23 @@ class CsvSovereigntyAuditorMixin:
             if bad_m:
                 issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
         for cname, rows in csv_rows.items():
-            if not rows:
-                continue
+            if not rows: continue
             pk_col = next(iter(rows[0].keys()))
-            if len([r[pk_col].strip() for r in rows]) != len({r[pk_col].strip() for r in rows}):
-                issues.append(f"{cname}: duplicate primary key in col 0 '{pk_col}'")
+            if len([r[pk_col].strip() for r in rows]) != len({r[pk_col].strip() for r in rows}): issues.append(f"{cname}: duplicate primary key in col 0 '{pk_col}'")
             if "country_iso2" in rows[0]:
                 bad_c = sorted({r["country_iso2"].strip() for r in rows if not re.fullmatch(r"\*|[A-Z]{2}", r["country_iso2"].strip())})
-                if bad_c:
-                    issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
+                if bad_c: issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
         if "street_lexical_rules_cfg.csv" in csv_rows:
             bad_rk = sorted({r["rule_kind"].strip() for r in csv_rows["street_lexical_rules_cfg.csv"]} - _VALID_LEX_RULE_KINDS)
-            if bad_rk:
-                issues.append(f"street_lexical_rules_cfg.csv: invalid rule_kind values {bad_rk}")
+            if bad_rk: issues.append(f"street_lexical_rules_cfg.csv: invalid rule_kind values {bad_rk}")
+        if "poi_to_building_cat_cfg.csv" in csv_rows:
+            p_rows = csv_rows["poi_to_building_cat_cfg.csv"]
+            bad_mm = sorted({r["match_mode"].strip().upper() for r in p_rows} - {"EXACT", "SUFFIX", "DEFAULT"})
+            if bad_mm: issues.append(f"poi_to_building_cat_cfg.csv: invalid match_mode values {bad_mm}")
+            if not any(r["match_mode"].strip().upper() == "DEFAULT" and r["enabled"].strip().lower() == "true" for r in p_rows): issues.append("poi_to_building_cat_cfg.csv: missing enabled DEFAULT rule")
+        if "building_3d_rules_cfg.csv" in csv_rows:
+            bad_rf = sorted({r["rule_family"].strip() for r in csv_rows["building_3d_rules_cfg.csv"]} - {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"})
+            if bad_rf: issues.append(f"building_3d_rules_cfg.csv: invalid rule_family values {bad_rf}")
         return issues
 
     @classmethod

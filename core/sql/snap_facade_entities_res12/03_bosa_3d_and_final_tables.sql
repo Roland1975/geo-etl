@@ -3,23 +3,24 @@
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_3d_enriched AS
 WITH bosa_parsed AS (
-    SELECT entity_id, building_id, street_fr, street_nl, house_number, unit, postcode,
-        COALESCE(TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '^[A-D][\./\-_]?([1-9][0-2][0-9])$', 1) AS INTEGER), TRY_CAST(regexp_replace(TRIM(COALESCE(unit, '')), '^0+', '') AS INTEGER)) AS u_int,
-        COALESCE(TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '(?:^|RC)\s*\+\s*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME|AV|AR|D|G)?$', 1) AS INTEGER), TRY_CAST(regexp_extract(UPPER(TRIM(COALESCE(unit, ''))), '^0*([1-9]|1[0-9]|2[0-5])(?:[\./\-_][0-9A-Z]+|AV|AR|E|ER|EME|[A-H])$', 1) AS INTEGER)) AS u_pfx_floor
-    FROM tmp_addr_magnet_links WHERE building_id IS NOT NULL AND NOT regexp_matches(UPPER(TRIM(COALESCE(unit, ''))), '^B(?:T|TE|OITE)?[\./\-_ ]*[0-9]+$')
+    SELECT entity_id, building_id, street_fr, street_nl, house_number, unit, postcode, {unit_hundred_expr_sql} AS u_int, {unit_pfx_expr_sql} AS u_pfx_floor
+    FROM tmp_addr_magnet_links WHERE building_id IS NOT NULL {unit_exclude_sql}
 ), bosa_agg AS (
     SELECT building_id, COUNT(*)::INTEGER AS n_addrs, COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '')::INTEGER AS n_units,
         FIRST(street_fr ORDER BY entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS bosa_st_fr, FIRST(street_nl ORDER BY entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS bosa_st_nl,
         FIRST(house_number ORDER BY entity_id ASC) FILTER (WHERE house_number IS NOT NULL) AS bosa_num, FIRST(unit ORDER BY entity_id ASC) FILTER (WHERE unit IS NOT NULL) AS bosa_unit, FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS bosa_pc,
-        MAX(FLOOR(u_int / 100.0)) FILTER (WHERE u_int BETWEEN 101 AND 2529 AND (u_int % 100) BETWEEN 1 AND 29)::DOUBLE AS max_hundred_floor,
-        COUNT(DISTINCT unit) FILTER (WHERE u_int BETWEEN 101 AND 2529 AND (u_int % 100) BETWEEN 1 AND 29)::INTEGER AS n_hundred_units, MAX(u_pfx_floor) FILTER (WHERE u_pfx_floor BETWEEN 1 AND 25)::DOUBLE AS max_pfx_floor
+        MAX(FLOOR(u_int / 100.0)) FILTER (WHERE u_int BETWEEN {hundred_u_min} AND {hundred_u_max} AND (u_int % 100) BETWEEN {hundred_mod_min} AND {hundred_mod_max})::DOUBLE AS max_hundred_floor,
+        COUNT(DISTINCT unit) FILTER (WHERE u_int BETWEEN {hundred_u_min} AND {hundred_u_max} AND (u_int % 100) BETWEEN {hundred_mod_min} AND {hundred_mod_max})::INTEGER AS n_hundred_units, MAX(u_pfx_floor) FILTER (WHERE u_pfx_floor BETWEEN {pfx_floor_min} AND {pfx_floor_max})::DOUBLE AS max_pfx_floor
     FROM bosa_parsed GROUP BY 1
-), poi_imp AS (
+), poi_rules AS (SELECT TRIM(rule_id) AS rule_id, TRIM(poi_primary_cat_pattern) AS pat, UPPER(TRIM(match_mode)) AS m_mode, TRIM(building_primary_cat) AS bld_cat, CAST(TRIM(priority) AS INTEGER) AS prio FROM tmp_cfg_poi_to_bld_19 WHERE LOWER(TRIM(enabled)) = 'true'),
+poi_ex AS (SELECT pat, FIRST(bld_cat ORDER BY prio ASC, rule_id ASC) AS bld_cat FROM poi_rules WHERE m_mode = 'EXACT' GROUP BY 1),
+poi_raw AS (
     SELECT building_id, FIRST(primary_cat ORDER BY dist_facade_m ASC, entity_id ASC) AS poi_cls,
-        FIRST(CASE WHEN primary_cat IN ('place_of_learning', 'elementary_school', 'middle_school', 'high_school', 'college_university', 'preschool', 'education', 'specialty_school', 'child_care_and_day_care', 'day_care_preschool', 'campus_building', 'educational_facility') THEN 'education' WHEN primary_cat IN ('hospital', 'pharmacy', 'pharmacy_and_drug_store', 'doctors_office', 'dental_clinic', 'health_care', 'outpatient_care_facility', 'specialized_health_care', 'physical_medicine_and_rehabilitation', 'physical_therapy', 'behavioral_or_mental_health_clinic', 'pediatric_clinic', 'vision_or_eye_care_clinic', 'primary_care_or_general_clinic', 'urgent_care_clinic', 'diagnostics_imaging_or_lab_service') THEN 'medical' WHEN primary_cat LIKE '%_place_of_worship' THEN 'religious' WHEN primary_cat IN ('government_office', 'post_office', 'library', 'museum', 'cultural_center', 'community_center') THEN 'civic' WHEN primary_cat IN ('sport_or_fitness_facility', 'gym', 'fitness_studio', 'theatre_venue', 'stadium_arena', 'swimming_pool', 'sport_or_recreation_club', 'sports_and_recreation', 'sport_court', 'sport_field', 'playground', 'movie_theater') THEN 'entertainment' WHEN primary_cat IN ('train_station', 'metro_station', 'bus_station', 'parking', 'parking_garage', 'park_and_ride', 'ev_charging_station') THEN 'transportation' ELSE 'commercial' END ORDER BY dist_facade_m ASC, entity_id ASC) AS poi_sub,
         FIRST(street_fr ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS poi_st_fr, FIRST(street_nl ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS poi_st_nl, FIRST(house_number ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE house_number IS NOT NULL) AS poi_num, FIRST(postcode ORDER BY dist_facade_m ASC, entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS poi_pc
     FROM tmp_poi_magnet_links WHERE building_id IS NOT NULL GROUP BY 1
-), base_3d AS (
+), poi_sfx AS (SELECT d.poi_cls, FIRST(r.bld_cat ORDER BY r.prio ASC, r.rule_id ASC) AS bld_cat FROM (SELECT DISTINCT poi_cls FROM poi_raw WHERE poi_cls IS NOT NULL) d JOIN poi_rules r ON r.m_mode = 'SUFFIX' AND ends_with(d.poi_cls, r.pat) GROUP BY 1),
+poi_imp AS (SELECT pr.building_id, pr.poi_cls, COALESCE(ex.bld_cat, sfx.bld_cat, '{poi_default_bld_cat}') AS poi_sub, pr.poi_st_fr, pr.poi_st_nl, pr.poi_num, pr.poi_pc FROM poi_raw pr LEFT JOIN poi_ex ex ON pr.poi_cls = ex.pat LEFT JOIN poi_sfx sfx ON pr.poi_cls = sfx.poi_cls),
+base_3d AS (
     SELECT b.entity_id, b.has_name, b.raw_subtype, b.raw_class, b.name_fr, b.name_nl, b.h3_r9, b.area_2d_m2, b.geometry,
         CASE WHEN b.raw_subtype NOT IN ('unclassified', '<NULL>', '') THEN b.raw_subtype WHEN COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res} THEN 'residential'
              WHEN pi.poi_sub IS NOT NULL AND COALESCE(ba.n_units, 0) = 0 AND COALESCE(ba.n_addrs, 0) <= 1 THEN pi.poi_sub WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'residential' ELSE 'unclassified' END AS primary_cat,
@@ -28,13 +29,13 @@ WITH bosa_parsed AS (
              WHEN COALESCE(ba.n_addrs, 0) > 0 THEN 'house' ELSE 'unclassified' END AS secondary_cat,
         (b.raw_subtype IN ('unclassified', '<NULL>', '') AND (COALESCE(ba.n_units, 0) >= {min_bosa_units_lock_res} OR COALESCE(ba.n_addrs, 0) >= {min_bosa_addrs_lock_res}) AND pi.poi_sub IS NOT NULL)::BOOLEAN AS is_residential_locked,
         COALESCE(ba.n_addrs, 0)::INTEGER AS n_addrs, COALESCE(ba.n_units, 0)::INTEGER AS n_units, COALESCE(ba.bosa_st_fr, pi.poi_st_fr) AS bosa_street_fr, COALESCE(ba.bosa_st_nl, pi.poi_st_nl) AS bosa_street_nl, COALESCE(ba.bosa_num, pi.poi_num) AS bosa_number, ba.bosa_unit, COALESCE(ba.bosa_pc, pi.poi_pc) AS bosa_postcode,
-        CASE WHEN ba.n_hundred_units >= 2 AND ba.max_hundred_floor IS NOT NULL THEN LEAST(25.0, ba.max_hundred_floor + 1.0) WHEN ba.max_pfx_floor IS NOT NULL THEN LEAST(25.0, ba.max_pfx_floor + 1.0) ELSE NULL END AS unit_decoded_floors,
-        LEAST(12.0, GREATEST(2.0, CEIL(COALESCE(ba.n_units, 0) / GREATEST(1.5, b.area_2d_m2 / {gross_area_per_unit_m2})))) AS density_est_floors, b.raw_floors, b.raw_height_m
+        CASE WHEN ba.n_hundred_units >= {min_hundred_units} AND ba.max_hundred_floor IS NOT NULL THEN LEAST({max_unit_decoded_floors}, ba.max_hundred_floor + 1.0) WHEN ba.max_pfx_floor IS NOT NULL THEN LEAST({max_unit_decoded_floors}, ba.max_pfx_floor + 1.0) ELSE NULL END AS unit_decoded_floors,
+        LEAST({density_units_max_fl}, GREATEST({density_units_min_fl}, CEIL(COALESCE(ba.n_units, 0) / GREATEST({min_units_per_floor}, b.area_2d_m2 / {gross_area_per_unit_m2})))) AS density_est_floors, b.raw_floors, b.raw_height_m
     FROM tmp_master_buildings b LEFT JOIN bosa_agg ba ON b.entity_id = ba.building_id LEFT JOIN poi_imp pi ON b.entity_id = pi.building_id
 )
 SELECT *, LOWER(REGEXP_REPLACE('bld_' || primary_cat || '__' || secondary_cat, '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS tuple_slug,
-    COALESCE(CAST(raw_floors AS DOUBLE), ROUND(CAST(raw_height_m AS DOUBLE) / {default_floor_height_m}), unit_decoded_floors, CASE WHEN n_units >= 2 THEN density_est_floors WHEN n_addrs >= 3 THEN LEAST(6.0, GREATEST(2.0, CEIL(n_addrs / GREATEST(1.5, area_2d_m2 / {gross_area_per_unit_m2})))) WHEN primary_cat IN ('commercial', 'education', 'medical', 'civic') THEN 3.0 ELSE 2.0 END)::DOUBLE AS est_floors,
-    CASE WHEN raw_height_m IS NOT NULL OR raw_floors IS NOT NULL THEN 1.0 WHEN unit_decoded_floors IS NOT NULL THEN 0.95 WHEN n_units >= 2 OR n_addrs >= 3 THEN 0.80 ELSE 0.35 END::DOUBLE AS bld_3d_conf
+    COALESCE(CAST(raw_floors AS DOUBLE), ROUND(CAST(raw_height_m AS DOUBLE) / {default_floor_height_m}), unit_decoded_floors, CASE WHEN n_units >= {density_min_units} THEN density_est_floors WHEN n_addrs >= {density_min_addrs} THEN LEAST({density_addrs_max_fl}, GREATEST({density_addrs_min_fl}, CEIL(n_addrs / GREATEST({min_units_per_floor}, area_2d_m2 / {gross_area_per_unit_m2})))) WHEN primary_cat IN ({nonres_default_cats_in}) THEN {nonres_default_floors} ELSE {default_floors_residential} END)::DOUBLE AS est_floors,
+    CASE WHEN raw_height_m IS NOT NULL OR raw_floors IS NOT NULL THEN {conf_raw_measured} WHEN unit_decoded_floors IS NOT NULL THEN {conf_unit_decoded} WHEN n_units >= {density_min_units} OR n_addrs >= {density_min_addrs} THEN {conf_density_est} ELSE {conf_fallback} END::DOUBLE AS bld_3d_conf
 FROM base_3d;
 
 CREATE OR REPLACE TABLE {out_building_3d_table} AS

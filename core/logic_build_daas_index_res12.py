@@ -82,6 +82,19 @@ class BuildDaasIndexRes12Processor(
             )
             b_cols = self.get_relation_columns(bld_src) if bld_src else []
             if b_cols and "geometry" in b_cols:
+                b3d_cfg = self.load_cfg_csv_to_temp_table(
+                    "build_daas_index_res12.building_3d_rules_cfg_csv", "tmp_cfg_bld_3d_rules_21"
+                )
+                b3d_fb: Dict[str, float] = {}
+                for _, r in b3d_cfg.items():
+                    if r["enabled"].strip().lower() == "true":
+                        fam, rkey = r["rule_family"].strip(), r["rule_key"].strip()
+                        if fam == "DEFAULT_FLOORS_BY_CAT" and rkey == "default_floors_residential":
+                            b3d_fb["default_floors_residential"] = float(r["num_val_1"].strip())
+                        elif fam == "CONFIDENCE_SCORE" and rkey == "conf_fallback":
+                            b3d_fb["conf_fallback"] = float(r["num_val_1"].strip())
+                if "default_floors_residential" not in b3d_fb or "conf_fallback" not in b3d_fb:
+                    raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing default_floors_residential or conf_fallback in building_3d_rules_cfg.csv.")
                 res_b = self.conn.execute(f"DESCRIBE SELECT misc FROM {bld_src}").fetchone() if "misc" in b_cols else None
                 b_keys = set(get_top_level_struct_keys(str(res_b[1]))) if res_b else set()
                 sub_e = "COALESCE(NULLIF(TRIM(CAST(misc.subtype AS VARCHAR)), ''), 'unclassified')" if "subtype" in b_keys else "'unclassified'::VARCHAR"
@@ -91,7 +104,7 @@ class BuildDaasIndexRes12Processor(
                     f"CREATE OR REPLACE TEMP VIEW tmp_bld_3d_enriched AS "
                     f"SELECT {id_e}::VARCHAR AS entity_id, {sub_e} AS primary_cat, {cls_e} AS secondary_cat, "
                     f"FALSE::BOOLEAN AS is_residential_locked, 0::INTEGER AS n_addrs, 0::INTEGER AS n_units, "
-                    f"ST_Area(geometry)::DOUBLE AS area_2d_m2, 2.0::DOUBLE AS est_floors, 0.35::DOUBLE AS bld_3d_conf, "
+                    f"ST_Area(geometry)::DOUBLE AS area_2d_m2, {b3d_fb['default_floors_residential']}::DOUBLE AS est_floors, {b3d_fb['conf_fallback']}::DOUBLE AS bld_3d_conf, "
                     f"NULL::VARCHAR AS magnet_id, []::VARCHAR[] AS magnet_ids, h3_cell::BIGINT AS h3_res9 "
                     f"FROM {bld_src} WHERE h3_cell > 0 AND geometry IS NOT NULL"
                 )

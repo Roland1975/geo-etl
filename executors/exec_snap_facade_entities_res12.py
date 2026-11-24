@@ -47,8 +47,10 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
             "facade_snapping_cfg_csv",
             "street_lexical_rules_cfg_csv",
             "gtfs_route_types_cfg_csv",
+            "poi_to_building_cat_cfg_csv",
+            "building_3d_rules_cfg_csv",
             "r8_micro_batch_size",
-            "default_floor_height_m",
+            "gross_area_per_unit_m2",
         )
 
         flt_tables, ent_bld, road_mags, road_topo = self._discover_facade_snapping_inputs()

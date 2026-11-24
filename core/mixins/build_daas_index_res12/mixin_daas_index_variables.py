@@ -52,6 +52,15 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         flt_cfg = self.load_cfg_csv_to_temp_table(
             "build_daas_index_res12.filter_cfg_csv", "tmp_cfg_filter_entity_store_21"
         )
+        b3d_cfg = self.load_cfg_csv_to_temp_table(
+            "build_daas_index_res12.building_3d_rules_cfg_csv", "tmp_cfg_bld_3d_rules_21"
+        )
+        morpho_p: Dict[str, Any] = {}
+        for _, r in b3d_cfg.items():
+            if r["enabled"].strip().lower() == "true" and r["rule_family"].strip() == "MORPHOLOGY_PARAM":
+                morpho_p[r["rule_key"].strip()] = (float(r["num_val_1"].strip()), float(r["num_val_2"].strip()))
+        if "default_floor_height_m" not in morpho_p or "mixed_ground_floor_offset" not in morpho_p:
+            raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing default_floor_height_m or mixed_ground_floor_offset in building_3d_rules_cfg.csv.")
         excl_vals = [
             v.strip()
             for v in flt_cfg["transportation_segment"]["exclude_dim2_pipe"].split("|")
@@ -59,7 +68,8 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         ]
         excl_sub_in = ", ".join(f"'{v}'" for v in excl_vals) if excl_vals else "''"
         r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
-        fl_h = float(self.config["build_daas_index_res12.default_floor_height_m"])
+        fl_h = morpho_p["default_floor_height_m"][0]
+        mixed_gf_off, mixed_min_res_fl = morpho_p["mixed_ground_floor_offset"]
         cobble_in = ", ".join(f"'{v.strip()}'" for v in var_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip())
         canopy_in = ", ".join(f"'{v.strip()}'" for v in var_cfg["true_canopy_ratio"]["param_2"].split("|") if v.strip())
         calm_max_spd = int(float(var_cfg["calm_street_ratio"]["param_1"]))
@@ -121,6 +131,8 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 s1,
                 h3_res9_avg_area_m2=r9_area,
                 default_floor_height_m=fl_h,
+                mixed_ground_floor_offset=mixed_gf_off,
+                mixed_min_res_floors=mixed_min_res_fl,
                 res_primary_cat=res_cat,
                 calm_max_speed_kmh=calm_max_spd,
                 conf_road_w_surf=w_surf,
