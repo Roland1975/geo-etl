@@ -17,8 +17,8 @@
 # ==============================================================================
 var_name,var_family,enabled,aggregation_scope,formula_rule_enum,param_1,param_2,fallback_default,confidence_weight,contract_ref,code_entrypoint
 built_coverage_2d,3D_MORPHO,true,H3_RES9,SUM_AREA_2D_OVER_RES9_AREA,105332.5,1.0,0.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
-floor_area_ratio_3d,3D_MORPHO,true,H3_RES9,SUM_AREA_3D_OVER_RES9_AREA,105332.5,3.1,0.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
-height_harmony_cv,3D_MORPHO,true,H3_RES9,STDDEV_OVER_MEAN_HEIGHT_3D,3.1,95.0,0.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
+floor_area_ratio_3d,3D_MORPHO,true,H3_RES9,SUM_AREA_3D_OVER_RES9_AREA,105332.5,NONE,0.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
+height_harmony_cv,3D_MORPHO,true,H3_RES9,STDDEV_OVER_MEAN_HEIGHT_3D,NONE,95.0,0.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
 residential_purity_3d,3D_MORPHO,true,H3_RES9,RESIDENTIAL_FLOOR_AREA_SHARE_3D,residential,apartments,0.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
 calm_street_ratio,ROAD_CANOPY,true,H3_RES9,CALM_OR_LE30KMH_LENGTH_SHARE,30,residential|living_street|pedestrian,0.5,0.0,super_magnet_index,core/logic_build_daas_index_res12.py
 traffic_stress_index,ROAD_CANOPY,true,H3_RES9,LENGTH_WEIGHTED_STRESS_INDEX,1.0,4.0,2.0,0.0,super_magnet_index,core/logic_build_daas_index_res12.py

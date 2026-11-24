@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/build_division_store.yaml
 document:
   title: "GEO ETL Pipeline - Build Division Store"
-  description: "Construction Data-Driven (config/csv/division_levels_cfg.csv) des 5 tables hiérarchiques régionalisées (BE-BRU, BE-WAL, BE-VLG : L1 Country à L5 Neighborhood en EPSG:3812) avec synthèse des parents via hierarchies[1], saut du localadmin vers county en Wallonie/Flandre, séparation Commune L4 vs Section 1977 L5, pont plat H3 Res 9 sans UNNEST et rapport d'audit ASCII [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-33] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
+  description: "Construction Data-Driven multi-pays (config/csv/division_levels_cfg.csv avec country_iso2 et is_extra_provincial_fallback, replis global.default_country_iso2 et global.default_region_scope) des 5 tables hiérarchiques régionalisées (L1 Country à L5 Neighborhood en EPSG:3812) avec synthèse des parents via hierarchies[1], saut du localadmin vers county hors régions extra-provinciales, séparation Commune L4 vs Section 1977 L5, pont plat H3 Res 9 sans UNNEST et rapport d'audit ASCII [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-33] [GLOBAL-ARC-36] [GLOBAL-ARC-37] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50]."
 
 steps:
   - id: "build_division_store"
@@ -30,6 +30,12 @@ steps:
       - key: "global.active_h3_resolution"
         tag: "[REG-H3-RES-01]"
         description: "Résolution H3 active (9) utilisée pour construire la table de pont relationnelle plate."
+      - key: "global.default_country_iso2"
+        tag: "[REG-DL-01]"
+        description: "Code pays ISO2 par défaut injecté dans les SQL Stage 15 lorsque les métadonnées pays d'une division sont absentes."
+      - key: "global.default_region_scope"
+        tag: "[REG-DL-01]"
+        description: "Code région par défaut injecté dans 02_merged_filtered_view.sql lorsque les métadonnées région d'une division sont absentes."
     data_flow:
       read: "GeoParquets divisions_division.parquet et divisions_division_area.parquet résolus dynamiquement depuis ingest_overture_transit."
       write: "5 fichiers de contours (division_L1_country.parquet à division_L5_neighborhood.parquet en EPSG:3812) et 1 fichier de pont plat (division_h3_res9_bridge.parquet) dans data/runs/ISO_XXXXXX/15_build_division_store/."

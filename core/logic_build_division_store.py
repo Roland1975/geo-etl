@@ -72,6 +72,10 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
     ) -> None:
         t0 = time.time()
         self.get_division_levels_cfg()
+        default_country = str(self.config["global.default_country_iso2"]).strip()
+        default_region = str(self.config["global.default_region_scope"]).strip()
+        if not default_country or not default_region:
+            raise ValueError("[GLOBAL-ARC-25] [REG-DL-01] Empty global.default_country_iso2 or global.default_region_scope.")
         if not div_expr and not area_expr:
             self._create_all_empty(level_tables, bridge_table_name)
             return
@@ -111,7 +115,7 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
 
         if div_expr and self.get_relation_columns(div_expr):
             nodes_sql = (_DIV_SQL_DIR / "01_nodes_and_links.sql").read_text(encoding="utf-8")
-            self.conn.execute(self.render_sql(nodes_sql, div_expr=div_expr, bbox_cond=bbox_cond))
+            self.conn.execute(self.render_sql(nodes_sql, div_expr=div_expr, bbox_cond=bbox_cond, default_country_iso2=default_country))
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP TABLE tmp_div_nodes AS "
@@ -128,7 +132,13 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
                 "''::VARCHAR AS inferred_region, NULL::GEOMETRY AS synth_geom_wgs84 WHERE 1=0"
             )
 
-        self.conn.execute((_DIV_SQL_DIR / "02_merged_filtered_view.sql").read_text(encoding="utf-8"))
+        self.conn.execute(
+            self.render_sql(
+                (_DIV_SQL_DIR / "02_merged_filtered_view.sql").read_text(encoding="utf-8"),
+                default_country_iso2=default_country,
+                default_region_scope=default_region,
+            )
+        )
         self.conn.execute(
             self.render_sql(
                 (_DIV_SQL_DIR / "03_reconcile_contours.sql").read_text(encoding="utf-8"),

@@ -16,8 +16,8 @@
 #    - NONE                   : No post-mapping filter
 #    - DIV_NODE_NON_MARITIME  : Enforces COALESCE(LOWER(CAST(misc."class" AS VARCHAR)), '') != 'maritime'
 #    - DIV_AREA_LAND_ONLY     : Enforces COALESCE(misc.is_land, TRUE) = TRUE AND LOWER(misc."class") != 'maritime'
-#    - GTFS_SNCB_RAIL_REPLACE : Purges coarse GTFS SNCB chords and injects physical Overture standard_gauge
-#                               rail segments via 01_sncb_rail_fallback.sql [REG-DL-01]
+#    - GTFS_STANDARD_GAUGE_RAIL_REPLACE : Purges coarse GTFS rail chords and injects physical Overture
+#                               standard_gauge rail segments via 01_standard_gauge_rail_fallback.sql [REG-DL-01]
 # ==============================================================================
 schema_key,theme,type,source_kind,enabled,cardinality,geom_norm_rule,bbox_clip_rule,hygiene_rule_enum,filter_in_dim1,filter_in_dim2,contract_ref,code_entrypoint
 addresses_address,addresses,address,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.postcode,misc.street_fr,config/contracts/ingest_overture_transit/01_addresses_address.yaml,core/logic_ingest_overture_transit.py
@@ -27,6 +27,6 @@ buildings_building,buildings,building,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_C
 places_place,places,place,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.basic_category,misc.category,config/contracts/ingest_overture_transit/04_places_place.yaml,core/logic_ingest_overture_transit.py
 transportation_segment,transportation,segment,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.class,misc.subclass,config/contracts/ingest_overture_transit/06_transportation_segment.yaml,core/logic_ingest_overture_transit.py
 transit_stop,transit,stop,GTFS_BASELINE,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.operator,misc.route_type,config/contracts/ingest_overture_transit/07_transit_stop.yaml,core/logic_ingest_overture_transit.py
-transit_route,transit,route,GTFS_BASELINE,true,1:N_RAIL_SEG,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,GTFS_SNCB_RAIL_REPLACE,misc.operator,misc.route_type,config/contracts/ingest_overture_transit/08_transit_route.yaml,core/logic_ingest_overture_transit.py
+transit_route,transit,route,GTFS_BASELINE,true,1:N_RAIL_SEG,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,GTFS_STANDARD_GAUGE_RAIL_REPLACE,misc.operator,misc.route_type,config/contracts/ingest_overture_transit/08_transit_route.yaml,core/logic_ingest_overture_transit.py
 divisions_division,divisions,division,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,KEEP_ALL_GLOBAL_NODES,DIV_NODE_NON_MARITIME,misc.subtype,misc.region,config/contracts/ingest_overture_transit/09_divisions_division.yaml,core/logic_ingest_overture_transit.py
 divisions_division_area,divisions,division_area,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,DIV_AREA_LAND_ONLY,misc.subtype,misc.region,config/contracts/ingest_overture_transit/10_divisions_division_area.yaml,core/logic_ingest_overture_transit.py

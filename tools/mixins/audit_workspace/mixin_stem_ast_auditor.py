@@ -173,7 +173,7 @@ class StemAstAuditorMixin:
             for k in cfg.keys():
                 if not k.startswith(f"{sid}.") or k == f"{sid}.executor" or (k.startswith(f"{sid}.load_") and k.endswith("_current_run")):
                     continue
-                if k not in y_keys and not (has_wc and (sid == "ingest_overture_transit" or k.endswith("_filter_values"))):
+                if k not in y_keys and not (has_wc and sid == "ingest_overture_transit"):
                     issues.append(f"{sid}.ini -> key '{k}' missing from {yf.name}")
         req_keys, spec_ids = {"id", "perimeters", "title", "description", "implementation", "test_binding"}, set()
         for sf in sorted(specs_dir.rglob("*.yaml")):

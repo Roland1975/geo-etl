@@ -60,7 +60,7 @@ WITH direct_nodes AS (
 ),
 synth_nodes AS (
     SELECT hl.child_id AS division_id, hl.parent_id AS parent_division_id, hl.step_subtype AS subtype, NULL::INTEGER AS admin_level,
-        COALESCE(hl.inferred_country, 'BE') AS country,
+        COALESCE(hl.inferred_country, '{default_country_iso2}') AS country,
         CASE WHEN hl.step_subtype IN ('country', 'dependency') THEN NULL ELSE hl.inferred_region END AS region,
         hl.step_name AS name,
         CASE WHEN strpos(COALESCE(hl.step_name, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(hl.step_name, ' - ', 1)), '') ELSE hl.step_name END AS name_fr,

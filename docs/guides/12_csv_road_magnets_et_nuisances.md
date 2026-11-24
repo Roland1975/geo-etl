@@ -229,7 +229,7 @@ dist_aerodrome_perim_m,true,filter_entity_store,base_land_use|buildings_building
 
 - **Justification architecturale de ces deux métriques ferroviaires et aéroportuaires (`[REG-SUPER-02]`, `[REG-DL-01]`)** :
   1. **L'union hybride `1D` + `2D` de `dist_rail_track_m` (`01_local_nuisances_and_perimeters.sql:18-23`)** :
-     - En étape `00` (`ingest_overture_transit`), la règle `GTFS_SNCB_RAIL_REPLACE` (`01_sncb_rail_fallback.sql`) a déjà remplacé les cordes théoriques gare-à-gare du GTFS SNCB par les segments physiques de rails Overture `standard_gauge` dans `transit_route.parquet`.
+     - En étape `00` (`ingest_overture_transit`), la règle `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`01_standard_gauge_rail_fallback.sql`) a déjà remplacé les cordes théoriques gare-à-gare du GTFS par les segments physiques de rails Overture `standard_gauge` dans `transit_route.parquet`.
      - Toutefois, le long d'une grande gare de triage ou d'un faisceau ferroviaire large de $150\text{ m}$ (ex. Schaerbeek-Formation, Bruxelles-Midi), mesurer la distance uniquement par rapport à l'axe `1D` central sous-estimerait la proximité réelle des maisons riveraines du talus ferroviaire !
      - C'est pourquoi la CTE `rl_r8` (`01_local_nuisances_and_perimeters.sql:18-23`) unit en SQL **les deux représentations géométriques** :
        ```sql

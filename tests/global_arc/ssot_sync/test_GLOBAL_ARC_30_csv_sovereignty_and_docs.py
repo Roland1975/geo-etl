@@ -186,6 +186,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         )
         (sim7 / "config/csv/wide_isochrone_tuples_cfg.csv").write_text("tuple_slug,routing_stratum,quota_group_slug,macro_feature_group,contract_ref,code_entrypoint\npoi_hospital__hospital,STRATUM_0_DISCRETE_POLE,hospital,macro_cat_ghost,NONE,NONE\n", encoding="utf-8")
         (sim7 / "config/csv/macro_feature_groups_cfg.csv").write_text("macro_feature_group,country_iso2,walk_contours_min_m,bike_contours_min_m,tc_contours_min_m,auto_contours_min_m,enabled,contract_ref,code_entrypoint\nmacro_cat_park,*,OFF,OFF,OFF,OFF,maybe,NONE,NONE\n", encoding="utf-8")
+        (sim7 / "config/csv/division_levels_cfg.csv").write_text("rule_id,country_iso2,region_scope,hierarchy_level,fallback_to_level,is_extra_provincial_fallback,contract_ref,code_entrypoint\nL1,*,ALL,1,0,maybe,NONE,NONE\n", encoding="utf-8")
         lex_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim7)
         assert any("invalid rule_kind" in e for e in lex_errs), f"Expected invalid rule_kind error, got {lex_errs}"
         assert any("invalid match_mode" in e for e in lex_errs) and any("missing enabled DEFAULT" in e for e in lex_errs)
@@ -194,6 +195,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert any("targets_0d_hygiene_cfg.csv: invalid boolean value" in e for e in lex_errs)
         assert any("FK violation wide_isochrone_tuples_cfg.macro_feature_group" in e for e in lex_errs)
         assert any("macro_feature_groups_cfg.csv: invalid enabled boolean" in e for e in lex_errs)
+        assert any("division_levels_cfg.csv: missing country_iso2 or invalid is_extra_provincial_fallback" in e for e in lex_errs)
 
         poi_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.poi_to_building_cat_cfg_csv", "tmp_test_poi_bld")
         b3d_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.building_3d_rules_cfg_csv", "tmp_test_b3d_rules")

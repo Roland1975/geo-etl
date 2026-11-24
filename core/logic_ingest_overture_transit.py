@@ -30,7 +30,7 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
     def _build_hygiene_where_clause(
         hygiene_rule: str, misc_mapping: Dict[str, Any]
     ) -> str:
-        if hygiene_rule in ("NONE", "GTFS_SNCB_RAIL_REPLACE", ""):
+        if hygiene_rule in ("NONE", "GTFS_STANDARD_GAUGE_RAIL_REPLACE", ""):
             return ""
         if hygiene_rule == "DIV_NODE_NON_MARITIME":
             cls_c = (
@@ -139,7 +139,7 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
         )
         try:
             self.conn.execute(sql)
-            if hygiene_rule == "GTFS_SNCB_RAIL_REPLACE":
+            if hygiene_rule == "GTFS_STANDARD_GAUGE_RAIL_REPLACE":
                 self._inject_overture_rail_fallback_if_missing(raw_parquet_path)
             res = self.conn.execute("SELECT COUNT(*) FROM tmp_ingest_mapped").fetchone()
             count = res[0] if res else 0

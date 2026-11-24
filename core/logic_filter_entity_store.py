@@ -54,14 +54,11 @@ class SemanticFilteringProcessor(
         resolved_dedup_res = int(dedup_h3_resolution) if dedup_h3_resolution is not None else (csv_dedup if csv_dedup > 0 else int(self.config["filter_entity_store.dedup_h3_resolution"]))
         resolved_min_area = float(building_min_area_m2) if building_min_area_m2 is not None else float(self.config["build_entity_store.building_min_area_m2"])
 
-        filter_key = f"filter_entity_store.{schema_key}_filter_values"
         pipe_cats = [c.strip() for c in row_cfg["allowed_dim1_pipe"].split("|") if c.strip()]
         if categories_filter is not None:
             resolved_cats: Optional[List[str]] = categories_filter
         elif pipe_cats:
             resolved_cats = pipe_cats
-        elif filter_key in self.config:
-            resolved_cats = [str(c) for c in self.config[filter_key]]
         else:
             resolved_cats = None
 

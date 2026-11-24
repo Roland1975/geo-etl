@@ -72,7 +72,7 @@ Mécanisme de réconciliation topologique et lexicale bilingue FR/NL entre les a
 Socle multimodal des transports publics belges consolidé par `TransitBaselineTool` (`tools/build_transit_baseline.py`) :
 - Unifie les 4 opérateurs nationaux et régionaux : **`STIB`** (Bruxelles), **`TEC`** (Wallonie), **`De Lijn`** (Flandre) et **`SNCB`** (rail national).
 - Applique le préfixage strict `<operator>_<id>` (`[REG-GTFS-01]`) pour éliminer toute collision d'identifiants entre opérateurs, élague les horaires sur `global.transit_reference_date` et réécrit un calendrier universel `20250101..20301231` (`[REG-GEN-DAT-01]`).
-- En étape `00` (`ingest_overture_transit`), remplace les cordes géométriques abstraites des lignes ferroviaires GTFS `sncb` par les segments physiques Overture `transportation_segment` (`subtype = 'rail'`, `class = 'standard_gauge'`) avec halo BBOX (`01_sncb_rail_fallback.sql`, `[REG-DL-01]`, `[REG-DL-02]`).
+- En étape `00` (`ingest_overture_transit`), remplace les cordes géométriques abstraites des lignes ferroviaires GTFS par les segments physiques Overture `transportation_segment` (`subtype = 'rail'`, `class = 'standard_gauge'`) avec halo BBOX (`01_standard_gauge_rail_fallback.sql`, `[REG-DL-01]`, `[REG-DL-02]`).
 
 ---
 

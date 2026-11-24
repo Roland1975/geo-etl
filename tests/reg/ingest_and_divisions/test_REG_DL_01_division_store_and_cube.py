@@ -1,5 +1,6 @@
 # tests/reg/ingest_and_divisions/test_REG_DL_01_division_store_and_cube.py
 
+from core.logic_build_division_store import DivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_division_store import run as run_build_division_store
@@ -99,3 +100,60 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         assert "PROBE_WAL_VLG_L3_COLLISION" in rep_txt and "polluting_localadmin_in_L3=0" in rep_txt
         assert "PROBE_L4_SECTIONS_LEAK" in rep_txt and "invalid_sections_or_pt_in_L4=0" in rep_txt
         assert "PROBE_ORPHAN_PARENTS" in rep_txt and "dangling_parent_ref_in_L2_L5=0" in rep_txt and "orphan_l4_communes=0" in rep_txt
+
+        # Multi-country non-BE scenario (FR / FR-HDF): default_country_iso2, default_region_scope & is_extra_provincial_fallback
+        fr_csv = self.tmp_path / "fr_division_levels_cfg.csv"
+        fr_csv.write_text(
+            "rule_id,country_iso2,region_scope,hierarchy_level,level_slug,output_filename,overture_subtypes_pipe,parent_subtypes_pipe,require_area_polygon,point_fallback_buffer_m,fallback_to_level,is_extra_provincial_fallback,contract_ref,code_entrypoint\n"
+            "L1_ALL,*,ALL,1,L1_country,division_L1_country.parquet,country|dependency,ANY,false,25.0,0,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L2_ALL,*,ALL,2,L2_region,division_L2_region.parquet,region|macroregion,country|dependency|ANY,false,25.0,1,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L3_BRU,BE,BE-BRU,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|ANY,false,25.0,2,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L3_FR_METRO,FR,FR-IDF,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|ANY,false,25.0,2,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L4_FR,FR,FR-HDF,4,L4_locality,division_L4_locality.parquet,locality,localadmin|region|country|ANY,true,25.0,3,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L5_FR,FR,FR-HDF,5,L5_neighborhood,division_L5_neighborhood.parquet,neighborhood|locality,locality|localadmin|ANY,false,120.0,4,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n",
+            encoding="utf-8",
+        )
+        fr_cfg = dict(self.config)
+        fr_cfg["global.active_countries"] = ["*", "BE", "FR"]
+        fr_cfg["global.default_country_iso2"] = "FR"
+        fr_cfg["global.default_region_scope"] = "FR-HDF"
+        fr_cfg["build_division_store.levels_cfg_csv"] = fr_csv.as_posix()
+
+        fr_run_dir = self.tmp_path / "data" / "runs" / "ISO_DIV_FR_TEST"
+        fr_in = get_stage_run_dir(fr_cfg, fr_run_dir, "ingest_overture_transit")
+        fr_in.mkdir(parents=True, exist_ok=True)
+        self.given_table(
+            "mock_fr_divs",
+            div_contract,
+            [
+                {"id": "'div_lille_metro'", "geometry": "ST_Multi(ST_GeomFromText('POINT(4.352 50.812)'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division'", "version": "1", "misc": "{'name': 'Lille Metropole', 'name_fr': 'Lille Metropole', 'name_nl': 'Rijsel', 'subtype': 'localadmin', 'admin_level': NULL, 'class': NULL, 'country': NULL, 'region': NULL, 'parent_division_id': 'div_fr', 'hierarchy': [{'division_id': 'div_fr', 'subtype': 'country', 'name': 'France'}, {'division_id': 'div_lille_metro', 'subtype': 'localadmin', 'name': 'Lille Metropole'}]}"},
+            ],
+        )
+        self.given_table(
+            "mock_fr_areas",
+            area_contract,
+            [
+                {"id": "'a_fr'", "geometry": f"ST_Multi(ST_GeomFromText('{poly_box}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_fr', 'name': 'France', 'name_fr': 'France', 'name_nl': 'Frankrijk', 'subtype': 'country', 'admin_level': 1, 'class': 'land', 'country': 'FR', 'region': NULL, 'is_land': TRUE, 'is_territorial': TRUE}"},
+                {"id": "'a_lille_metro'", "geometry": f"ST_Multi(ST_GeomFromText('{poly_box}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_lille_metro', 'name': 'Lille Metropole', 'name_fr': 'Lille Metropole', 'name_nl': 'Rijsel', 'subtype': 'localadmin', 'admin_level': NULL, 'class': 'land', 'country': NULL, 'region': NULL, 'is_land': TRUE, 'is_territorial': TRUE}"},
+                {"id": "'a_lille'", "geometry": f"ST_Multi(ST_GeomFromText('{poly_box}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_lille', 'name': 'Lille', 'name_fr': 'Lille', 'name_nl': 'Rijsel', 'subtype': 'locality', 'admin_level': NULL, 'class': 'land', 'country': 'FR', 'region': 'FR-HDF', 'is_land': TRUE, 'is_territorial': TRUE}"},
+            ],
+        )
+        self.db.execute(f"COPY mock_fr_divs TO '{(fr_in / 'divisions_division.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_fr_areas TO '{(fr_in / 'divisions_division_area.parquet').as_posix()}' (FORMAT PARQUET)")
+
+        run_build_division_store(fr_cfg, fr_run_dir, "build_division_store", {"ingest_overture_transit": fr_in})
+        fr_out = get_stage_run_dir(fr_cfg, fr_run_dir, "build_division_store")
+        l3_fr = self.db.execute(f"SELECT division_id, country, region FROM read_parquet('{(fr_out / 'division_L3_admin.parquet').as_posix()}')").fetchall()
+        l4_fr = self.db.execute(f"SELECT division_id, country, region FROM read_parquet('{(fr_out / 'division_L4_locality.parquet').as_posix()}')").fetchall()
+        assert l3_fr == [("div_lille_metro", "FR", "FR-HDF")]
+        assert l4_fr == [("div_lille", "FR", "FR-HDF")]
+        fr_proc = DivisionStoreProcessor(self.db, config=fr_cfg)
+        fr_proc.process_divisions(
+            div_expr=f"read_parquet('{(fr_in / 'divisions_division.parquet').as_posix()}')",
+            area_expr=f"read_parquet('{(fr_in / 'divisions_division_area.parquet').as_posix()}')",
+            level_tables={lvl: f"out_fr_div_L{lvl}" for lvl in range(1, 6)},
+            bridge_table_name="out_fr_div_bridge",
+        )
+        fr_rules = dict(self.db.execute("SELECT division_id, rule_id FROM tmp_reconciled_divisions").fetchall())
+        assert fr_rules["div_lille_metro"] == "L3_FR_METRO" and fr_rules["div_lille"] == "L4_FR"
+        assert all(not rid.endswith("_BRU") for rid in fr_rules.values())

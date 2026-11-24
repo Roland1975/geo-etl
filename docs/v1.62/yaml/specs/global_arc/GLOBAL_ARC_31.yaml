@@ -16,12 +16,11 @@ specifications:
       HeaderValidatorMixin / tools/audit_workspace.py, génère la carte symbolique AST déterministe
       tmp/repo_tree.txt ([NL / MAXL], classes/mixins, signatures def, .sql, .yaml, .ini, .csv)
       avec contrôle statique de non-dérive [REPO TREE DRIFT], audite la souveraineté CSV
-      (couverture scopée hors auditeur, FK 16/16, interdiction AST/SQL des replis silencieux)
+      (couverture scopée hors auditeur, FK 21/21, interdiction AST/SQL des replis silencieux)
       et la cohérence documentaire dans tools/audit_workspace.py (CsvSovereigntyAuditorMixin),
       dérive dynamiquement EXPECTED_MIXIN_SUBDIRS et _HARDCODED_STAGE_IDX_RE depuis le registre N-DAG
       ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(),
-      et pilote les plafonds fractals (incluant CONFTEST <= 60L et YAML_SPEC <= 45L lus à 100%
-      depuis config/ini/00_global.ini dans LineHeaderAuditorMixin et tools/audit_fractal.py)
+      et pilote les plafonds fractals (incluant CONFTEST <= 60L, YAML_SPEC <= 45L et vigie marge NEAR sur tools/sql_probe.py <= 212/250L)
       via make budget / make audit-fractal. Supporte un mode ciblé rapide (< 0,5 s) via
       tools/audit_workspace.py --dirty [--files ...] contrôlant plafonds, en-têtes 1 ligne,
       AST mixins/core/utils/SQL, raises tagués, signatures/SQL inline et imports inutilisés

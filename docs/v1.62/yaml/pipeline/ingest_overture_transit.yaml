@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/ingest_overture_transit.yaml
 document:
   title: "GEO ETL Pipeline - Ingest Overture Transit"
-  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG supportant la release Overture 2026-10-21.0, le bilinguisme FR/NL, le remplacement des cordes GTFS SNCB par les voies ferrées physiques Overture standard_gauge, le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
+  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG supportant la release Overture 2026-10-21.0, le bilinguisme FR/NL, le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE), le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
 
 steps:
   - id: "ingest_overture_transit"
@@ -50,7 +50,7 @@ steps:
         details:
           - "Parse config/csv/ingest_overture_transit_cfg.csv and SSOT Contracts for each enabled theme."
           - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc."
-          - "Replace coarse GTFS SNCB rail chords in transit_route with physical Overture standard_gauge rail segments (excluding tram, light_rail, subway, and service)."
+          - "Replace coarse GTFS rail chords in transit_route via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, driven by gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) with physical Overture standard_gauge rail segments (excluding configured subclasses)."
           - "Enforce ST_Intersects(geometry, ST_MakeEnvelope(...)) on divisions_division_area polygons while preserving all land divisions_division nodes so that build_division_store retains 100% of parent hierarchy metadata."
       - id: "3"
         name: "Zero Trust & Continuous Audit [TOOL-AUDIT-00]"
@@ -60,6 +60,6 @@ steps:
     business_logic: >
       L'étape `ingest_overture_transit` consacre l'architecture strictement "Data-Driven" [REG-DL-01] pilotée par `config/csv/ingest_overture_transit_cfg.csv` et consolidée en Pre-Flight dans la Time Capsule (`run_dir/csv/ingest_overture_transit_cfg.csv`).
       L'orchestrateur lit le référentiel CSV et le contrat SSOT, génère la requête SQL de projection à la volée,
-      remplace sur `transit_route` les cordes droites GTFS SNCB par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`, hors `tram`/`light_rail`/`service`),
+      remplace sur `transit_route` les cordes droites GTFS rail via `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`01_standard_gauge_rail_fallback.sql`, piloté par `gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE`) par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`),
       filtre géométriquement par `ST_Intersects` et exclusion `maritime` les polygones `divisions_division_area` tout en conservant les nœuds `divisions_division` des entités englobantes, et encapsule les métadonnées dans un STRUCT `misc` fortement typé.
       Le livrable est validé via le ParquetContractValidator [GLOBAL-ARC-36], audité continuellement [TOOL-AUDIT-00] et résumé dans le rapport ASCII `01_report_ingest_health_and_blindspots.txt`.

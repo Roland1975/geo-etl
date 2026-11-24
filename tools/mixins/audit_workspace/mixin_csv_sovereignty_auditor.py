@@ -75,9 +75,9 @@ class CsvSovereigntyAuditorMixin:
                     bad_rm = {r["routing_mode"].strip() for r in csv_rows["wide_daas_kpis_cfg.csv"]} - ({r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"]} | {"NONE", "local", "pedestrian_vs_auto", "transit_vs_auto", "pedestrian_vs_transit"})
                     if bad_rm: issues.append(f"FK violation wide_daas_kpis_cfg.routing_mode -> valhalla_routing_profiles_cfg: {sorted(bad_rm)}")
         if "division_levels_cfg.csv" in csv_rows:
-            lvls = {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"]}
-            bad_fb = [r["rule_id"].strip() for r in csv_rows["division_levels_cfg.csv"] if not (0 <= int(r["fallback_to_level"].strip()) < int(r["hierarchy_level"].strip()) and int(r["fallback_to_level"].strip()) in (lvls | {0}))]
-            if bad_fb: issues.append(f"FK violation division_levels_cfg.fallback_to_level: {bad_fb}")
+            d_rows, lvls = csv_rows["division_levels_cfg.csv"], {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"]}
+            if [r["rule_id"].strip() for r in d_rows if not (0 <= int(r["fallback_to_level"].strip()) < int(r["hierarchy_level"].strip()) and int(r["fallback_to_level"].strip()) in (lvls | {0}))]: issues.append("FK violation division_levels_cfg.fallback_to_level")
+            if d_rows and ("country_iso2" not in d_rows[0] or "is_extra_provincial_fallback" not in d_rows[0] or any(r["is_extra_provincial_fallback"].strip().lower() not in ("true", "false") for r in d_rows)): issues.append("division_levels_cfg.csv: missing country_iso2 or invalid is_extra_provincial_fallback boolean")
         if "gtfs_sources_cfg.csv" in csv_rows and "gtfs_route_types_cfg.csv" in csv_rows and (not {r["default_stop_label"].strip() for r in csv_rows["gtfs_sources_cfg.csv"]}.issubset({r["stop_label"].strip() for r in csv_rows["gtfs_route_types_cfg.csv"]}) or not {r["default_route_label"].strip() for r in csv_rows["gtfs_sources_cfg.csv"]}.issubset({r["route_label"].strip() for r in csv_rows["gtfs_route_types_cfg.csv"]})):
             issues.append("FK violation gtfs_sources_cfg default labels -> gtfs_route_types_cfg")
         if "valhalla_routing_profiles_cfg.csv" in csv_rows:

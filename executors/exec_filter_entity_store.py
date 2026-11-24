@@ -23,6 +23,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
             dedup_res = int(self.config[f"{self.dag_id}.dedup_h3_resolution"])
             h3_resolutions = self.config["global.h3_resolutions"]
             _ = str(self.config[f"{self.dag_id}.filter_cfg_csv"])
+            _ = float(self.config[f"{self.dag_id}.confidence"])
             export_pq = bool(self.config["global.export_parquet"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
@@ -40,17 +41,6 @@ class FilterEntityStoreExecutor(BaseExecutor):
             if not local_in:
                 logger.warning(f"Source file for {schema} not found in any upstream dependency. Skipping.")
                 continue
-
-            try:
-                cat_filter = self.config[f"{self.dag_id}.{schema}_filter_values"]
-                if not isinstance(cat_filter, list):
-                    raise TypeError(f"[GLOBAL-ARC-25] {self.dag_id}.{schema}_filter_values must be a list.")
-                _ = float(self.config[f"{self.dag_id}.confidence"])
-            except KeyError as e:
-                logger.error(f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}")
-                raise KeyError(
-                    f"[GLOBAL-ARC-25] Missing required semantic configuration for active schema {schema}: {e}"
-                ) from e
 
             table_name = f"out_filtered_{schema}"
             out_parquet = self.out_dir / f"{schema}.parquet"

@@ -90,7 +90,7 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
   - `enabled` (`col[4]`) : `true` (`10`) ; `cardinality` (`col[5]`) : `1:1_ENTITY` (`9`), `1:N_RAIL_SEG` (`1` : `transit_route`) ;
   - `geom_norm_rule` (`col[6]`) : `FORCE_MULTI_CRS84` (`10`, forçant `ST_Multi(geometry)::GEOMETRY('OGC:CRS84')` `[GLOBAL-ARC-10]`) ;
   - `bbox_clip_rule` (`col[7]`) : `CLIP_AND_INTERSECTS_TOI` (`9`) vs `KEEP_ALL_GLOBAL_NODES` (`1` sur `divisions_division`, préservant 100 % des nœuds parents administratifs hors BBOX `[REG-DL-01]`) ;
-  - `hygiene_rule_enum` (`col[8]`) : `NONE` (`7`), `GTFS_SNCB_RAIL_REPLACE` (`1` sur `transit_route`, remplaçant les cordes GTFS SNCB par les rails Overture `standard_gauge` via `01_sncb_rail_fallback.sql`), `DIV_NODE_NON_MARITIME` (`1` sur `divisions_division`), `DIV_AREA_LAND_ONLY` (`1` sur `divisions_division_area`) ;
+  - `hygiene_rule_enum` (`col[8]`) : `NONE` (`7`), `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`1` sur `transit_route`, remplaçant les cordes GTFS rail par les rails Overture `standard_gauge` via `01_standard_gauge_rail_fallback.sql`), `DIV_NODE_NON_MARITIME` (`1` sur `divisions_division`), `DIV_AREA_LAND_ONLY` (`1` sur `divisions_division_area`) ;
   - `filter_in_dim1` / `filter_in_dim2` (`col[9..10]`) : paires de dimensions d'audit Top-5 (`misc.postcode`/`misc.street_fr`, `misc.subtype`/`misc.class`, `misc.class`/`misc.subtype`, `misc.basic_category`/`misc.category`, `misc.class`/`misc.subclass`, `misc.operator`/`misc.route_type`, `misc.subtype`/`misc.region`).
 
 #### 2. `config/csv/build_entity_store_cfg.csv` (`21` lignes physiques = **`8` lignes de données** $\times$ **`13` colonnes**, Étapes `10` `build_entity_store` & `11` `build_entity_clipped_store`)
@@ -112,13 +112,13 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
   - `exclude_dim2_pipe` (`col[13]`) : `NONE` (`7`), `sidewalk|crosswalk` (`1` sur `transportation_segment`) ;
   - `allowed_dim1_pipe` (`col[14]`) : `*` (`3` : `addresses_address`, `transit_stop`, `transit_route`) et listes blanches explicites sur les `5` autres schémas (`93` catégories autorisées sur `places_place`, `16` sur `base_land_use`, `11` sur `transportation_segment`, `9` sur `buildings_building`, `8` sur `base_water`).
 
-#### 4. `config/csv/division_levels_cfg.csv` (`28` lignes physiques = **`11` lignes de données** $\times$ **`13` colonnes**, Étape `15` `build_division_store`)
+#### 4. `config/csv/division_levels_cfg.csv` (`32` lignes physiques = **`11` lignes de données** $\times$ **`14` colonnes**, Étape `15` `build_division_store`)
 - **Clé primaire & `.ini`** : `col[0] = rule_id` (`11` règles : `L1_ALL`, `L2_ALL`, `L3_BRU`, `L3_WAL`, `L3_VLG`, `L4_BRU`, `L4_WAL`, `L4_VLG`, `L5_BRU`, `L5_WAL`, `L5_VLG`) ; clé `build_division_store.levels_cfg_csv` (`core/logic_build_division_store.py`).
-- **Énumérations exactes des `13` colonnes** :
-  - `region_scope` (`col[1]`) : `ALL` (`2`), `BE-BRU` (`3`), `BE-WAL` (`3`), `BE-VLG` (`3`) ;
-  - `hierarchy_level` (`col[2]`) & `level_slug` (`col[3]`) : `1` `L1_country` (`1`), `2` `L2_region` (`1`), `3` `L3_admin` (`3` : `localadmin|county|macrocounty` à Bruxelles extra-provinciale vs `county|macrocounty` Provinces en Wallonie/Flandre), `4` `L4_locality` (`3` : communes officielles), `5` `L5_neighborhood` (`3` : quartiers, anciennes communes fusionnées de 1977 et deelgemeenten) ;
+- **Énumérations exactes des `14` colonnes** :
+  - `country_iso2` (`col[1]`) & `region_scope` (`col[2]`) : `*` / `ALL` (`2`), `BE` / `BE-BRU` (`3`), `BE` / `BE-WAL` (`3`), `BE` / `BE-VLG` (`3`) ;
+  - `hierarchy_level` (`col[3]`) & `level_slug` (`col[4]`) : `1` `L1_country` (`1`), `2` `L2_region` (`1`), `3` `L3_admin` (`3` : `localadmin|county|macrocounty` à Bruxelles extra-provinciale vs `county|macrocounty` Provinces en Wallonie/Flandre), `4` `L4_locality` (`3` : communes officielles), `5` `L5_neighborhood` (`3` : quartiers, anciennes communes fusionnées de 1977 et deelgemeenten) ;
   - `require_area_polygon` (`col[8]`) : `true` (`3` : uniquement sur `L4_BRU`, `L4_WAL`, `L4_VLG`, exigeant un polygone physique dans `divisions_division_area` pour empêcher les points-lieux-dits de polluer les communes `L4`), `false` (`8`) ;
-  - `point_fallback_buffer_m` (`col[9]`) : `25.0` m (`8` : `L1..L4`), `120.0` m (`1` : `L5_BRU`), `250.0` m (`1` : `L5_WAL`), `200.0` m (`1` : `L5_VLG`).
+  - `point_fallback_buffer_m` (`col[9]`) & `is_extra_provincial_fallback` (`col[11]`) : `25.0` m (`8` : `L1..L4`), `120.0` m (`1` : `L5_BRU`), `250.0` m (`1` : `L5_WAL`), `200.0` m (`1` : `L5_VLG`) ; `is_extra_provincial_fallback = true` sur `L3_BRU` (`false` sur les `10` autres règles).
 
 #### 5. `config/csv/facade_snapping_cfg.csv` (`30` lignes physiques = **`6` lignes de données** $\times$ **`15` colonnes**, Étape `19` `snap_facade_entities_res12`)
 - **Clé primaire & `.ini`** : `col[0] = entity_role` (`6` rôles : `TRANSIT_ROUTE`, `TRANSIT_STOP`, `LAND_USE`, `BUILDING`, `ADDRESS`, `POI`) ; clé `snap_facade_entities_res12.facade_snapping_cfg_csv` (`core/logic_snap_facade_entities_res12.py`).

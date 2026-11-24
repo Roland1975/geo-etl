@@ -45,6 +45,7 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         )
         proc = SemanticMappingProcessor(self.db, config=self.config)
         cfg_rows = proc.get_schemas_cfg()
+        assert cfg_rows["transit_route"]["hygiene_rule_enum"] == "GTFS_STANDARD_GAUGE_RAIL_REPLACE"
         proc.process_raw_download(raw_file, out_file, places_contract, schema_cfg=cfg_rows["places_place"])
 
         res = self.db.execute(

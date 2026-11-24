@@ -125,7 +125,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             for k in cfg.keys():
                 if not k.startswith(f"{dag_id}.") or k == f"{dag_id}.executor" or (k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")):
                     continue
-                if k not in y_keys and not (has_wc and (dag_id == "ingest_overture_transit" or k.endswith("_filter_values"))):
+                if k not in y_keys and not (has_wc and dag_id == "ingest_overture_transit"):
                     missing_ini_keys.append(f"{dag_id}.ini -> '{k}' missing from {dag_id}.yaml ini_keys")
 
         code_blob = "\n".join(
@@ -138,7 +138,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if not k.startswith(f"{dag_id}."):
                     continue
                 short_k = k.split(".", 1)[1]
-                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")) or short_k.endswith("_filter_values") or dag_id == "ingest_overture_transit":
+                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")) or dag_id == "ingest_overture_transit":
                     continue
                 if short_k not in code_blob:
                     topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")

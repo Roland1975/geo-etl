@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 import duckdb
 
 logger = logging.getLogger(__name__)
-_RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_sncb_rail_fallback.sql")
+_RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_standard_gauge_rail_fallback.sql")
 
 
 class IngestRailFallbackMixin:

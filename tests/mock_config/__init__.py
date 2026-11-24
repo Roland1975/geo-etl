@@ -40,21 +40,6 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "ingest_overture_transit": {
         "overture_source_dataset": "overture",
     },
-    "filter_entity_store": {
-        "base_land_use_filter_values": [
-            "residential", "developed", "park", "recreation", "protected", "nature_reserve", "garden"
-        ],
-        "base_water_filter_values": ["river", "canal", "pond"],
-        "places_place_filter_values": [
-            "cafe", "restaurant", "pharmacy", "pharmacy_and_drug_store", "doctors_office",
-            "school", "college_university", "park", "nature_reserve"
-        ],
-        "buildings_building_filter_values": ["*"],
-        "transportation_segment_filter_values": [
-            "motorway", "trunk", "primary", "secondary", "tertiary", "residential",
-            "living_street", "unclassified", "pedestrian", "service", "footway"
-        ],
-    },
     "route_valhalla_sparse_res11": {
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
         "use_valhalla_cache": False,

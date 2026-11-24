@@ -1,12 +1,12 @@
 -- core/sql/build_division_store/02_merged_filtered_view.sql
--- [REG-DL-01] Data-Driven regionalized classification (BE-BRU, BE-WAL, BE-VLG) via division_levels_cfg.csv.
+-- [REG-DL-01] Data-Driven multi-country regionalized classification via division_levels_cfg.csv.
 
 CREATE OR REPLACE TEMP VIEW v_div_filtered AS
 WITH default_reg AS (
     SELECT COALESCE(
         (SELECT FIRST(region) FROM tmp_div_areas WHERE region IS NOT NULL AND TRIM(region) != ''),
         (SELECT FIRST(region) FROM tmp_div_nodes WHERE region IS NOT NULL AND TRIM(region) != ''),
-        'BE-BRU'
+        '{default_region_scope}'
     ) AS fallback_region
 ),
 merged_raw AS (
@@ -15,7 +15,7 @@ merged_raw AS (
         COALESCE(n.parent_division_id, hl.parent_id) AS parent_division_id,
         LOWER(TRIM(COALESCE(NULLIF(a.subtype, ''), n.subtype, hl.step_subtype))) AS subtype,
         COALESCE(a.admin_level, n.admin_level) AS admin_level,
-        COALESCE(NULLIF(a.country, ''), n.country, hl.inferred_country, 'BE') AS country,
+        COALESCE(NULLIF(a.country, ''), n.country, hl.inferred_country, '{default_country_iso2}') AS country,
         CASE
             WHEN LOWER(TRIM(COALESCE(NULLIF(a.subtype, ''), n.subtype, hl.step_subtype))) IN ('country', 'dependency') THEN NULL
             ELSE COALESCE(NULLIF(a.region, ''), n.region, hl.inferred_region, (SELECT fallback_region FROM default_reg))
@@ -63,10 +63,10 @@ matched_rules AS (
         CASE WHEN cfg.region_scope = m.region THEN 0 ELSE 1 END AS scope_prio
     FROM merged m
     JOIN tmp_cfg_division_levels cfg
-      ON (
+      ON (TRIM(cfg.country_iso2) = '*' OR TRIM(cfg.country_iso2) = m.country) AND (
           cfg.region_scope = 'ALL'
-          OR cfg.region_scope = COALESCE(m.region, 'BE-BRU')
-          OR (m.subtype = 'localadmin' AND NOT m.region_has_county AND cfg.rule_id = 'L3_BRU')
+          OR cfg.region_scope = COALESCE(m.region, '{default_region_scope}')
+          OR (m.subtype = 'localadmin' AND NOT m.region_has_county AND LOWER(TRIM(cfg.is_extra_provincial_fallback)) = 'true')
       )
      AND list_contains(string_split(cfg.overture_subtypes_pipe, '|'), m.subtype)
      AND (
