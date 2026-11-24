@@ -13,15 +13,15 @@ from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.batch_scheduler import (
     BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL,
-    VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchControlMixin,
-    BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
+    VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin,
+    BatchControlMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
 )
 
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
 
 
-class BatchSchedulerTool(BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
 
     def detect_next_lot_number(self, lot_override: Optional[int] = None, q_rows: Optional[List[Dict[str, Any]]] = None) -> int:
@@ -183,6 +183,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_res = sub.add_parser("resume"); p_res.add_argument("--id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_res.add_argument("--bg", dest="bg", action="store_true", default=True); p_res.add_argument("--fg", dest="bg", action="store_false"); p_res.add_argument("--model", default=None, type=str); p_res.add_argument("--inv-model", default=None, type=str); p_res.add_argument("--run-model", default=None, type=str); p_res.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_can = sub.add_parser("cancel"); p_can.add_argument("--id", required=True, type=str); sub.add_parser("stop")
+    p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
+    p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str)
     p_st = sub.add_parser("status"); p_st.add_argument("--last", default=4, type=int); p_st.add_argument("--id", default=None, type=str)
     p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", default=None, type=str)
     p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--last", default=1, type=int); p_exp.add_argument("--output", default=None, type=str)
@@ -192,6 +194,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "resume": return tool.resume_batch(batch_id=args.id, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
     if args.cmd == "worker": return tool.run_worker_loop(start_batch_id=args.start_id, resume=args.resume, reinv=args.reinv, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
     if args.cmd == "cancel": cancelled = tool.cancel_batch(args.id); print(f"🗑️ [BATCH CANCELLED] {cancelled['batch_id']} (lot{cancelled['lot']})"); return 0
+    if args.cmd == "update": tool.update_batch_status(args.lot, args.status); return 0
+    if args.cmd == "delete": tool.delete_batch(args.lot); return 0
     if args.cmd == "stop": pid = tool.stop_active_batch(); print(f"🛑 [BATCH STOPPED] Terminated active worker PID={pid}" if pid is not None else "⚪ [BATCH STOPPED] No active worker PID; reconciled stale RUNNING states."); return 0
     if args.cmd == "status": print(tool.render_batch_status(window=args.last, batch_ref=args.id)); return 0
     if args.cmd == "resolve-log":

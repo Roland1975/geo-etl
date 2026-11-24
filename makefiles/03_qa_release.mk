@@ -35,6 +35,8 @@ help:
 	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [id=...] [reinv=1] [inv_model=...] [run_model=...] [model=...] [effort=...])"
 	@echo "  make batch-cancel id=...      : Cancel a QUEUED batch (<batch_id|lotN|N>) and remove its directory (rejects RUNNING)"
 	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
+	@echo "  make batch-update lot=.. status=..: Manually update a non-active batch status in batch_queue.parquet (+ batch_state.parquet)"
+	@echo "  make batch-delete lot=...     : Atomically delete a non-active batch from batch_queue.parquet and purge data/batches/<batch_id>"
 	@echo "  make batch-status / batch-tail: Display sliding-window batch queue ([n=4 | -- -N] [id=...]) or follow live batch logs"
 	@echo "  make batch-export-reports [N] : Export status, details & final reports of last N lots (default N=1 -> tmp/batch_reports_last_<N>.txt)"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"

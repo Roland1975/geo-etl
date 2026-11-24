@@ -12,6 +12,7 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
 )
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
+from tools.mixins.batch_scheduler.mixin_batch_admin import VALID_ADMIN_UPDATE_STATUSES, BatchAdminMixin
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_queue import (
     BATCH_QUEUE_SCHEMA,
@@ -29,6 +30,7 @@ from tools.mixins.batch_scheduler.mixin_batch_worker import BatchWorkerMixin
 __all__ = [
     "BATCH_QUEUE_SCHEMA",
     "VALID_QUEUE_STATUSES",
+    "VALID_ADMIN_UPDATE_STATUSES",
     "DEFAULT_AGY_INV_MODEL",
     "DEFAULT_AGY_RUN_MODEL",
     "DEFAULT_AGY_MODEL",
@@ -38,6 +40,7 @@ __all__ = [
     "TARGET_RUNS_END_MARKER",
     "_CUSTOM_BRIEF_RE",
     "_IMMUTABLE_TEMPLATE_RE",
+    "BatchAdminMixin",
     "BatchControlMixin",
     "BatchQueueMixin",
     "BatchReportsMixin",

@@ -3,7 +3,7 @@
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate infra infra-activate view batch-plan batch-cancel batch-stop batch-status batch-export-reports batch-tail
+.PHONY: etl activate infra infra-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-status batch-export-reports batch-tail
 
 etl:
 	@echo "=================================================="
@@ -85,6 +85,20 @@ batch-cancel:
 
 batch-stop:
 	@python3 tools/batch_scheduler.py stop
+
+batch-update:
+	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ] || [ -z "$(status)" ]; then \
+		echo "❌ Usage: make batch-update lot=<batch_id|lotN|N> status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING>"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(status)"
+
+batch-delete:
+	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ]; then \
+		echo "❌ Usage: make batch-delete lot=<batch_id|lotN|N>"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
 
 ifeq (batch-status,$(firstword $(MAKECMDGOALS)))
 BATCH_STATUS_EXTRA := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
