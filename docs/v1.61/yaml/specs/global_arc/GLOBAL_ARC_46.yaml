@@ -1,9 +1,0 @@
-# docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_46.yaml
-specifications:
-  - id: "GLOBAL-ARC-46"
-    perimeters:
-      - "GLOBAL"
-    title: "Real-Time 3-Container Docker Cgroups Telemetry, ZSTD Parquet Heartbeats/Events & Executive Compact Logs"
-    description: "Abandon complet de psutil et de SQLite. Un thread démon unique dans MainProcess interroge /var/run/docker.sock (~2ms) sur les 3 conteneurs (geo-etl, valhalla, valhalla-2), calcule le % CPU sur fenêtre glissante de 5s et maintient les pics dans /dev/shm/geo_etl_docker_stats.json. Chaque run persiste atomiquement deux tables Parquet compressées en ZSTD sous <run_dir>/logs/ conformes au contrat SSOT config/contracts/contract_telemetry.yaml : 1) telemetry_heartbeats.parquet (18 colonnes : CPU/RAM des 3 conteneurs, temp_spill_files, temp_spill_mb, stage_out_files et ProgressTracker) et 2) telemetry_events.parquet (7 colonnes : journal structuré complet INFO/WARNING/ERROR incluant l'arbre DAG, le routage amont, [TELEMETRY START] et [TELEMETRY SUMMARY]). Le fichier <run_dir>/execution_*.log est filtré par ExecutionCompactFilter pour ne conserver que les bannières exécutives de cycle de vie (START/DONE par étape) et les WARNING/ERROR (< 90 lignes)."
-    implementation: "config/contracts/contract_telemetry.yaml, core/telemetry_docker.py, core/utils/logging/parquet_telemetry_sink.py, core/utils/logging/cli_log_formatters.py, core/utils/execution/exec_progress_tracker.py & core/utils/execution/exec_perf_logger.py"
-    test_binding: "test_GLOBAL_ARC_46_no_psutil_telemetry.py"

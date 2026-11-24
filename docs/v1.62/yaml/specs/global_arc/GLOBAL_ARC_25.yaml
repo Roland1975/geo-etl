@@ -1,0 +1,9 @@
+# docs/v1.62/yaml/specs/global_arc/GLOBAL_ARC_25.yaml
+specifications:
+  - id: "GLOBAL-ARC-25"
+    perimeters:
+      - "CONFIG"
+    title: "Strict Configuration Enforcement"
+    description: "Interdit l'accès permissif aux variables (pas de fallback par défaut dans le code), les gardes silencieuses sur engine.temp_dir ou levels_cfg_csv et les paramètres/chemins de repli codés en dur (offset_auto_speed_mps, valhalla_osm_pbf_path). Lève immédiatement une KeyError (Fail-Fast) si des clés manquent dans le dictionnaire StrictConfig. Résout dynamiquement les profils matériels (CPU, I/O, RAM par thread)."
+    implementation: "StrictConfig"
+    test_binding: "test_GLOBAL_ARC_25_strict_dict.py, test_GLOBAL_ARC_25_ini_comments_parsing.py, test_GLOBAL_ARC_25_physical_ini_no_inline_comments.py, test_GLOBAL_ARC_25_no_permissive_get.py, test_GLOBAL_ARC_25_executor_strict_compliance.py, test_GLOBAL_ARC_25_max_threads.py"

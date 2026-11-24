@@ -1,0 +1,9 @@
+# docs/v1.62/yaml/specs/global_arc/GLOBAL_ARC_39.yaml
+specifications:
+  - id: "GLOBAL-ARC-39"
+    perimeters:
+      - "GLOBAL"
+    title: "Zero-Nested Threading (Anti-Deadlock)"
+    description: "Interdiction d'exécuter du SQL dans une UDF Python appelée par DuckDB. Le ThreadPoolExecutor intra-UDF a été éradiqué au profit d'un worker synchrone isolé. La concurrence réseau est désormais exclusivement dictée par le pool externe de workers I/O (Map-Reduce)."
+    implementation: "core/utils/execution/exec_batch_runner.py::get_thread_valhalla_session (HTTPAdapter(pool_connections=pool_size, pool_maxsize=pool_size)) & core/udfs/udfs_*.py"
+    test_binding: "test_GLOBAL_ARC_39_no_sql_in_callbacks.py, test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py"

@@ -1,0 +1,15 @@
+# docs/v1.62/yaml/specs/reg/REG_VAL_10.yaml
+specifications:
+  - id: "REG-VAL-10"
+    perimeters:
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+      - "backprop_tt_edges_res12"
+      - "build_wide_feature_table_res12"
+      - "infra_build_valhalla_graph"
+      - "infra_swap_and_healthcheck"
+      - "infra_build_isochrones_res9"
+    title: "Valhalla 3.5.1 Isolated UID 1000:1000 Graph Compilation, GTFS Level-3 Linking & API Limits"
+    description: "Verrouille les 5 invariants internes de Valhalla 3.5.1 et son exécution isolée UID 1000:1000 dans core/logic_infra_build_valhalla_graph.py (suppression définitive de clean-valhalla root 59999 et des .log racine data/) : (1) Ordre canonique config+support -> transit -> tiles -> valhalla_build_extract reliant les 87 tuiles GTFS Niveau 3 au graphe Niveau 2 ; (2) Contournement du SIGSEGV (exit 139) de TransitBuilder::Build (patch binaire /tmp/vbt offset 2705487 saut -4789) ; (3) Nettoyage post-compilation du bit kBicycleAccess (0x4004) sur les arêtes Niveau 3 ; (4) Limites d'API Valhalla 3.5.1 dans config/csv/valhalla_routing_profiles_cfg.csv (max_matrix_location_pairs = 0) et config/ini/01_global_routing_cube.ini (max_contours = 4) ; (5) Montage Docker serveur lecture seule (:ro) sur ./data/infra/valhalla_tiles/active:/custom_files:ro avec entrypoint direct valhalla_service."
+    implementation: "core/logic_infra_build_valhalla_graph.py, core/mixins/infra_build_valhalla_graph/mixin_infra_valhalla_docker.py, executors/exec_infra_build_valhalla_graph.py, makefiles/02_datalake_valhalla.mk, tools/build_transit_baseline.py, tools/build_valhalla_isochrones.py & core/utils/execution/exec_valhalla_isochrone_mask.py"
+    test_binding: "test_REG_VAL_10_valhalla_gtfs_invariants.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py"

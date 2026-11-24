@@ -1,0 +1,11 @@
+# docs/v1.62/yaml/specs/reg/REG_VAL_12.yaml
+specifications:
+  - id: "REG-VAL-12"
+    perimeters:
+      - "build_wide_feature_table_res12"
+      - "route_valhalla_sparse_res11"
+      - "infra_build_isochrones_res9"
+    title: "Offline Valhalla Isochrones H3 Res 9 Generator, Flock Lock, Infra Manifest & Z-Order Contract"
+    description: "Générateur offline d'isochrones Valhalla H3 Res 9 rattaché à l'étape INFRA 40 (exec_infra_build_isochrones_res9, config/contracts/contract_valhalla_isochrones_res9.yaml) et piloté par config/csv/valhalla_routing_profiles_cfg.csv + garde-fous INI. Persisté atomiquement sous verrou fcntl.flock (valhalla_cache_write_lock) dans data/infra/valhalla_cache/<graph_hash>/valhalla_isochrones_res9.parquet, scellé par infra_manifest.json (sous infra_swap_lock), et consommé en Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12] (zéro fallback silencieux en cas d'absence ou sous-couverture ; opt-out INI explicite via use_isochrones_prefilter=False / use_isochrones_res9_mask=False) par Stage 52 et Stage 35 avec polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50] et ZSTD [GLOBAL-ARC-43]."
+    implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
+    test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py"

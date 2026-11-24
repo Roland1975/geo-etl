@@ -1,9 +1,0 @@
-# docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_51.yaml
-specifications:
-  - id: "GLOBAL-ARC-51"
-    perimeters:
-      - "GLOBAL"
-    title: "Data-Scale Spatial & Relational Join Guard (Zero Unbounded Cross-Join)"
-    description: "Interdit statiquement tout CROSS JOIN, JOIN ... ON TRUE / 1=1 (jusqu'à 300 car. sans franchir ';') ou produit cartésien implicite par virgule non-LATERAL entre tables de données dans core/sql/**/*.sql, vérifie par frontière de mot (\\b<tok>\\b, anti-faux-positif gy dans strategy/topology) la présence d'une garde spatiale sur tout JOIN contenant un prédicat spatial (ST_DWithin/ST_Intersects/ST_Contains/ST_Within/ST_Distance/ST_Touches/ST_Overlaps/ST_Covers), et interdit dynamiquement tout NESTED_LOOP_JOIN ou BLOCKWISE_NL_JOIN non borné (min_card > 64) sur toute jointure spatiale. Règles DuckDB capitalisées : réécrire tout LEFT JOIN ... ST_DWithin/ST_Contains en CTE INNER JOIN + LEFT JOIN sur clé d'égalité, scinder WHERE cond OR NOT EXISTS (...) en UNION ALL, partitionner les PiP L1..L4 par bridge H3 Res 9 et L5 par grille métrique 500m (gx, gy), et marquer AS MATERIALIZED les CTE multi-référencées massives (entity_best_base, dedup, all_res12). Toute jointure spatiale ou d'appariement origine-cible applique un pré-filtre de partitionnement spatial (grille 250m/500m gx/gy, h3_res8/9, block_res8, BBOX) et/ou une borne euclidienne carrée d2 <= max_*_d2, vérifiés statiquement et par EXPLAIN (FORMAT JSON) dans tools/sql_probe.py."
-    implementation: "tools/sql_probe.py, core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql, core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql, core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql & core/sql/prep_targets_2d_*/01_poly_perimeter_candidates.sql"
-    test_binding: "test_GLOBAL_ARC_51_spatial_join_guard.py"

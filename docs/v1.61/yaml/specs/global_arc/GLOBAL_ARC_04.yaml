@@ -1,9 +1,0 @@
-# docs/v1.61/yaml/specs/global_arc/GLOBAL_ARC_04.yaml
-specifications:
-  - id: "GLOBAL-ARC-4"
-    perimeters:
-      - "GLOBAL"
-    title: "Multi-DAG Time Capsule & Traceability Tollgate"
-    description: "Le système fige la configuration au moment de l'exécution via une capsule temporelle Multi-DAG (ISO_*, INFRA_*, patron extensible N-DAG OVERTURE_*) garantissant une reproductibilité totale (incluant Active DAG dans dag_routing_audit.txt, active_dag/dag_prefix dans yaml/pipeline.yaml et les sources Markdown dans md/). L'attribut dag déclaré dans docs/v1.61/yaml/pipeline/meta_schema.yaml et docs/v1.61/yaml/pipeline/*.yaml pilote le tri déterministe Multi-DAG (build_consolidated_yaml) et le regroupement par section DAG dans pipeline.html et configuration.html (avec badge ACTIVE CAPSULE DAG). Agit comme un Tollgate strict (Fail-Fast) : la non-génération d'un seul des 3 contrats YAML ou des documentations HTML (les 4 tableaux de bord YAML ainsi que README.html et docs/guides/*.html) provoque l'arrêt immédiat du pipeline."
-    implementation: "freeze_run_artifacts(), build_consolidated_yaml() & generate_html_docs()"
-    test_binding: "test_GLOBAL_ARC_04_strict_enforcement.py, test_GLOBAL_ARC_04_fail_fast.py, test_GLOBAL_ARC_04_standalone_docs.py"

@@ -1,0 +1,52 @@
+# docs/v1.62/yaml/pipeline/infra_build_valhalla_graph.yaml
+document:
+  title: "GEO ETL INFRA Pipeline - Build Valhalla Graph"
+  description: "Compilation isolée en conteneur Docker éphémère non-root UID 1000:1000 du graphe multimodal Valhalla 3.5.1 (4 sous-étapes canoniques avec patch SIGSEGV -4789 et nettoyage 0x4004) sous data/infra/valhalla_tiles/<graph_hash>/ [REG-VAL-10] [REG-VAL-11] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "infra_build_valhalla_graph"
+    dag: "infra"
+    title: "INFRA 20: Isolated UID 1000:1000 Valhalla 3.5.1 Multimodal Graph Build"
+    qa_role: "infra_build_valhalla_graph"
+    ini_keys:
+      - key: "infra_build_valhalla_graph.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore la compilation Docker du graphe multimodal Valhalla."
+      - key: "infra_build_valhalla_graph.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG INFRA (['infra_prep_gtfs'])."
+      - key: "infra_build_valhalla_graph.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
+      - key: "infra_build_valhalla_graph.valhalla_docker_image"
+        tag: "[REG-VAL-10]"
+        description: "Image Docker Valhalla utilisée pour les conteneurs éphémères de compilation."
+      - key: "infra_build_valhalla_graph.valhalla_docker_uid_gid"
+        tag: "[REG-VAL-10]"
+        description: "Identité UID:GID non-root (1000:1000) transmise à docker run --user."
+      - key: "infra_build_valhalla_graph.mjolnir_max_cache_size"
+        tag: "[REG-VAL-10]"
+        description: "Plafond mémoire cache Mjolnir transmis à valhalla_build_config (536870912 octets)."
+      - key: "infra_build_valhalla_graph.force_rebuild"
+        tag: "[REG-VAL-11]"
+        description: "Force la recompilation complète même si valhalla_tiles_manifest.json correspond au graph_hash."
+      - key: "infra_build_valhalla_graph.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport ASCII de synthèse dans la capsule INFRA."
+      - key: "infra_build_valhalla_graph.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
+    data_flow:
+      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/."
+      write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json dans data/infra/valhalla_tiles/<graph_hash>/."
+    tasks:
+      - id: "1"
+        name: "Deterministic Graph Hash & Idempotence Guard [REG-VAL-11]"
+        details:
+          - "Compute infra_v2 graph_hash from immutable inputs and skip Docker compilation when valhalla_tiles_manifest.json, valhalla.json and valhalla_tiles.tar match."
+      - id: "2"
+        name: "4-Stage Canonical Ephemeral Docker Build (UID 1000:1000) [REG-VAL-10] [GLOBAL-ARC-52]"
+        details:
+          - "Run config+admins+timezones -> ingest+convert_transit -> patched /tmp/vbt (-4789) + clear kBicycleAccess (0x4004) -> valhalla_build_extract with DooD HOST_PWD mounts and heartbeat telemetry."
+    business_logic: >
+      L'étape `infra_build_valhalla_graph` remplace les cibles Makefile monolithiques et élimine définitivement toute exécution `root` / `chown 59999` [REG-VAL-10]. Elle orchestre en UID `1000:1000` l'ordre canonique Valhalla 3.5.1 et publie atomiquement `valhalla_tiles_manifest.json` dans `data/infra/valhalla_tiles/<graph_hash>/` sans écrire aucun `.log` à la racine `data/` [GLOBAL-ARC-52].

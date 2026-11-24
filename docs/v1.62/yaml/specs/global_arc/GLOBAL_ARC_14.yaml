@@ -1,0 +1,33 @@
+# docs/v1.62/yaml/specs/global_arc/GLOBAL_ARC_14.yaml
+specifications:
+  - id: "GLOBAL-ARC-14"
+    perimeters:
+      - "ingest_overture_transit"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "build_division_store"
+      - "build_road_magnets_res12"
+      - "snap_facade_entities_res12"
+      - "compute_local_nuisances_res12"
+      - "build_daas_index_res12"
+      - "prep_origins_res11"
+      - "build_pyramid_poles_nms"
+      - "prep_targets_0d_point"
+      - "prep_targets_1d_line"
+      - "prep_targets_2d_single_street"
+      - "prep_targets_2d_multi_street"
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+      - "backprop_tt_edges_res12"
+      - "compute_tt_matrix_res12"
+      - "build_wide_feature_table_res12"
+    title: "Empty State Resilience, INFRA -> ISO Pre-Flight Contract & Zero Silent Fallbacks"
+    description: >
+      Les tables ou résultats d'API vides déclenchent une sortie anticipée propre typée EPSG:3812 ; à la frontière
+      INFRA -> ISO (pilotée par requires_infra_preflight), verify_infra_preflight() sous verrou LOCK_SH contrôle en
+      Fail-Fast infra_manifest.json, graph_hash, symlink active non-dangling, valhalla_tiles_manifest.json,
+      cache_manifest.json, transit_baseline_manifest.json + codec ZSTD [GLOBAL-ARC-43] des baselines GTFS (zéro repli
+      non versionné dans exec_ingest_overture_transit.py), isochrones offline Res 9 (zéro mode manquant [REG-VAL-12]) et santé HTTP Valhalla.
+    implementation: "core/base_processor.py, core/utils/dag/infra_preflight_guard.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py"
