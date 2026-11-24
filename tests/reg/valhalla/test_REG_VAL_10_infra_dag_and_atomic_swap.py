@@ -14,9 +14,9 @@ from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcess
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags, resolve_stage_dag
 from core.utils.utils_execution import (
-    compute_valhalla_graph_fingerprint, infra_swap_lock, resolve_infra_swap_lock_path,
-    resolve_valhalla_cache_paths, upsert_edge_cache_atomic, upsert_probe_cache_atomic,
-    valhalla_cache_write_lock, write_valhalla_cache_manifest,
+    compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint, infra_swap_lock,
+    resolve_infra_swap_lock_path, resolve_valhalla_cache_paths, upsert_edge_cache_atomic,
+    upsert_probe_cache_atomic, valhalla_cache_write_lock, write_valhalla_cache_manifest,
 )
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
@@ -67,6 +67,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         pbf_p.parent.mkdir(parents=True, exist_ok=True)
         pbf_p.write_bytes(b"MOCK_OSM_PBF_INFRA_TEST_" * 100)
         cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
+        cfg["global.gtfs_root_dir"] = (sb / "in/gtfs").as_posix()
         cfg["global.gtfs_base_dir"] = (sb / "in/gtfs").as_posix()
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
         cfg["global.gtfs_patched_base_dir"] = (sb / "infra/gtfs_patched").as_posix()
@@ -169,7 +170,8 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         im_doc = json.loads(im_path.read_text(encoding="utf-8"))
         assert im_doc["graph_hash"] == graph_hash and im_doc["isochrones_coverage_tois"] == ["brussels"] and "legacy_fingerprint" not in im_doc
 
-        gtfs_rel = str(cfg["global.gtfs_release"])
+        gtfs_rel, gtfs_bundle_hash = str(cfg["global.gtfs_release"]), compute_gtfs_bundle_fingerprint(cfg)[0]
+        (Path(cfg["global.transit_baseline_dir"]) / gtfs_bundle_hash).mkdir(parents=True, exist_ok=True)
         (Path(cfg["global.transit_baseline_dir"]) / gtfs_rel).mkdir(parents=True, exist_ok=True)
         prev_cap = sb / "prior_runs" / f"INFRA_20261123T090000_{cfg['global.osm_release']}_{gtfs_rel}_brussels" / "logs"
         prev_cap.mkdir(parents=True, exist_ok=True)
@@ -182,7 +184,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
             )
         ov_txt = ov_p.read_text(encoding="utf-8")
         assert f"fallback_infra_build_valhalla_graph_dir = {(tiles_base / graph_hash).as_posix()}" in ov_txt
-        assert f"fallback_infra_build_transit_baseline_dir = {(Path(cfg['global.transit_baseline_dir']) / gtfs_rel).as_posix()}" in ov_txt
+        assert f"fallback_infra_build_transit_baseline_dir = {(Path(cfg['global.transit_baseline_dir']) / gtfs_bundle_hash).as_posix()}" in ov_txt
 
         # 6) run_infra_check() validates cache_manifest.json & ZSTD compression on transit_baseline
         tb_dir = Path(cfg["global.transit_baseline_dir"]) / gtfs_rel

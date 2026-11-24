@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/infra_prep_gtfs.yaml
 document:
   title: "GEO ETL INFRA Pipeline - Prep GTFS"
-  description: "Extraction isolée en lecture seule (:ro) depuis data/in/gtfs/<gtfs_release>/, élagage spatial sur le polygone belge et patch calendrier universel vers data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ avec manifeste atomique gtfs_patched_manifest.json [REG-GEN-DAT-01] [REG-GTFS-01] [GLOBAL-ARC-52]."
+  description: "Extraction isolée en lecture seule (:ro) depuis global.gtfs_root_dir par opérateur (avec fallback explicite tracé), élagage spatial/horaire par profil et patch calendrier universel vers data/infra/gtfs_patched/<gtfs_bundle_hash>/ avec manifeste atomique infra_v3 gtfs_patched_manifest.json [REG-GEN-DAT-01] [REG-GTFS-01] [GLOBAL-ARC-52]."
 
 steps:
   - id: "infra_prep_gtfs"
@@ -25,18 +25,18 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Archives GTFS brutes en lecture seule (:ro) dans data/in/gtfs/<gtfs_release>/ et référentiel config/csv/gtfs_sources_cfg.csv."
-      write: "Flux GTFS élagués/patchés et gtfs_patched_manifest.json dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/."
+      read: "Archives GTFS brutes multi-releases en lecture seule (:ro) sous global.gtfs_root_dir, profil actif gtfs_profiles_cfg.csv / gtfs_prune_polygons_cfg.csv et catalogue config/csv/gtfs_sources_cfg.csv."
+      write: "Flux GTFS élagués/patchés et gtfs_patched_manifest.json (infra_v3) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
     tasks:
       - id: "1"
-        name: "Read-Only Bronze Verification & Idempotent Manifest Check [REG-GEN-DAT-01]"
+        name: "Read-Only Bronze Catalog Resolution, 4-Check Quality Gate & Idempotent Check [REG-GEN-DAT-01] [REG-GTFS-01]"
         details:
-          - "Verify OSM PBF and raw GTFS source directory existence without any write or chmod inside data/in/."
-          - "Skip patching when force_repatch is False and gtfs_patched_manifest.json plus all active operator folders exist."
+          - "Verify OSM PBF and global.gtfs_root_dir existence without any write or chmod inside data/in/."
+          - "Resolve per-operator release (with explicit traced fallback) via GtfsCatalogMixin, compute gtfs_bundle_hash and skip when manifest plus operator folders exist."
       - id: "2"
-        name: "Isolated Staging, Spatial Pruning & Atomic Manifest Publish [REG-GEN-DAT-01] [REG-GTFS-01]"
+        name: "Isolated Staging, Per-Operator Spatial/Window Pruning & Atomic Manifest Publish [REG-GEN-DAT-01] [REG-GTFS-01]"
         details:
-          - "Extract archives into engine.temp_dir staging directory, apply spatial polygon clip and universal calendar patch via TransitBaselineTool."
-          - "Move staged output to data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ and atomically write gtfs_patched_manifest.json."
+          - "Extract each resolved operator feed into engine.temp_dir staging, apply per-operator prune_wkt, stop_times_window and universal calendar patch via TransitBaselineTool."
+          - "Move staged output to data/infra/gtfs_patched/<gtfs_bundle_hash>/ and atomically write infra_v3 gtfs_patched_manifest.json."
     business_logic: >
-      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze `data/in/` [REG-GEN-DAT-01] en effectuant toute décompression, élagage spatial et réécriture de `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/` et son manifeste atomique `gtfs_patched_manifest.json` [GLOBAL-ARC-52].
+      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze `data/in/` [REG-GEN-DAT-01] en résolvant chaque opérateur depuis `global.gtfs_root_dir` avec 4 contrôles qualité et fallback tracé [REG-GTFS-01], en effectuant décompression, élagage spatial/horaire et patch `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_bundle_hash>/` et son manifeste atomique `infra_v3` `gtfs_patched_manifest.json` [GLOBAL-ARC-52].

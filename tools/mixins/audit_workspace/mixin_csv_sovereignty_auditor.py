@@ -16,6 +16,7 @@ _SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = 
     ("targets_0d_hygiene_cfg.csv", "tuple_slug", "routing_tuples_cfg.csv", "tuple_slug", (), "targets_0d_hygiene_cfg.tuple_slug -> routing_tuples_cfg"),
     ("wide_isochrone_tuples_cfg.csv", "macro_feature_group", "macro_feature_groups_cfg.csv", "macro_feature_group", ("NONE",), "wide_isochrone_tuples_cfg.macro_feature_group -> macro_feature_groups_cfg"),
     ("gtfs_profiles_cfg.csv", "prune_polygon_scope", "gtfs_prune_polygons_cfg.csv", "prune_polygon_scope", (), "gtfs_profiles_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg"),
+    ("gtfs_sources_cfg.csv", "prune_polygon_scope", "gtfs_prune_polygons_cfg.csv", "prune_polygon_scope", ("INHERIT",), "gtfs_sources_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg"),
     ("gtfs_sources_cfg.csv", "default_stop_label", "gtfs_route_types_cfg.csv", "stop_label", (), "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"),
     ("gtfs_sources_cfg.csv", "default_route_label", "gtfs_route_types_cfg.csv", "route_label", (), "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"),
     ("wide_daas_kpis_cfg.csv", "routing_mode", "valhalla_routing_profiles_cfg.csv", "mode", ("NONE", "local", "pedestrian_vs_auto", "transit_vs_auto", "pedestrian_vs_transit"), "wide_daas_kpis_cfg.routing_mode -> valhalla_routing_profiles_cfg"),

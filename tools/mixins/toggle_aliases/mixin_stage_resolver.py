@@ -7,7 +7,13 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from config.settings import CONFIG
 from core.utils.utils_dag_routing import resolve_stage_dag
-from core.utils.utils_execution import compute_valhalla_graph_fingerprint, get_stage_dir_name
+from core.utils.utils_execution import (
+    compute_gtfs_bundle_fingerprint,
+    compute_valhalla_graph_fingerprint,
+    get_stage_dir_name,
+    resolve_active_gtfs_profile,
+)
+from tools.build_transit_baseline import TransitBaselineTool
 
 
 class StageFallbackResolverMixin:
@@ -43,11 +49,26 @@ class StageFallbackResolverMixin:
             return None
         resolved = template
         graph_hash_cache: Optional[str] = None
+        gtfs_hash_cache: Optional[str] = None
         for token in re.findall(r"\{([^{}]+)\}", template):
             if token == "graph_hash":
                 if graph_hash_cache is None:
                     graph_hash_cache = compute_valhalla_graph_fingerprint(base_config)[0]
                 val = graph_hash_cache
+            elif token == "gtfs_bundle_hash":
+                if gtfs_hash_cache is None:
+                    gtfs_root = Path(str(base_config["global.gtfs_root_dir"]).strip().strip('"').strip("'")) if "global.gtfs_root_dir" in base_config else None
+                    if gtfs_root is not None and gtfs_root.is_dir():
+                        try:
+                            prof = resolve_active_gtfs_profile(base_config)
+                            ops = TransitBaselineTool.resolve_all_operator_sources(base_config, prof, conn=None)
+                            fp_ops = [{"operator_name": o["operator_name"], "resolved_release_tag": o["resolved_release_tag"], "feed_sha256": o["feed_sha256"], "prune_polygon_scope": o["prune_polygon_scope"], "used_fallback": bool(o["used_fallback"])} for o in ops]
+                            gtfs_hash_cache = compute_gtfs_bundle_fingerprint(base_config, operators_resolved=fp_ops)[0]
+                        except (FileNotFoundError, RuntimeError, ValueError):
+                            gtfs_hash_cache = compute_gtfs_bundle_fingerprint(base_config)[0]
+                    else:
+                        gtfs_hash_cache = compute_gtfs_bundle_fingerprint(base_config)[0]
+                val = gtfs_hash_cache
             elif token in base_config:
                 val = str(base_config[token]).strip().strip('"').strip("'")
             else:

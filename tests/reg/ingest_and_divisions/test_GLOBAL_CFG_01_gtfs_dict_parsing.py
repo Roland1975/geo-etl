@@ -18,6 +18,11 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         assert {r["operator_name"] for r in sources} == {"STIB", "TEC", "De Lijn", "SNCB"}
         assert all(r["country_iso2"] == "BE" for r in sources)
         assert {r["operator_name"]: r["folder_name"] for r in sources}["STIB"] == "stib"
+        assert all(
+            r["operator_release_tag"] == "20261002" and r["fallback_release_tag"] == "NONE"
+            and r["valid_from"] == "2026-09-01" and r["valid_to"] == "2026-12-31" and r["prune_polygon_scope"] == "INHERIT"
+            for r in sources
+        )
 
         route_types = load_gtfs_route_types_cfg(prod_cfg)
         rt_by_code = {r["gtfs_route_type_code"]: r for r in route_types}

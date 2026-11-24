@@ -9,6 +9,7 @@ import duckdb
 from core.base_processor import BaseProcessor
 from core.mixins.infra_build_transit_baseline import InfraTransitManifestMixin
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from tools.build_transit_baseline import TransitBaselineTool
 
 logger = logging.getLogger(__name__)
@@ -52,15 +53,29 @@ class InfraBuildTransitBaselineProcessor(InfraTransitManifestMixin, BaseProcesso
             ) from exc
 
     def process_build_transit_baseline(self, run_dir: Path, out_dir: Path) -> Dict[str, Any]:
-        gtfs_rel = str(self.config["global.gtfs_release"]).strip().strip('"').strip("'")
-        ref_date = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
-        ref_time = str(self.config["global.transit_reference_time"]).strip().strip('"').strip("'")
+        active_profile = resolve_active_gtfs_profile(self.config)
+        profile_id = str(active_profile["profile_id"])
+        ref_date = str(active_profile["transit_reference_date"])
+        ref_time = str(active_profile["transit_reference_time"])
+        resolved_ops = TransitBaselineTool.resolve_all_operator_sources(self.config, active_profile, conn=self.conn)
+        fp_ops = [
+            {
+                "operator_name": o["operator_name"],
+                "resolved_release_tag": o["resolved_release_tag"],
+                "feed_sha256": o["feed_sha256"],
+                "prune_polygon_scope": o["prune_polygon_scope"],
+                "used_fallback": bool(o["used_fallback"]),
+            }
+            for o in resolved_ops
+        ]
+        gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(self.config, operators_resolved=fp_ops)
         patched_dir = (
             Path(str(self.config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
-            / f"{gtfs_rel}_{ref_date}"
+            / gtfs_bundle_hash
         )
         baseline_dir = (
-            Path(str(self.config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_rel
+            Path(str(self.config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
+            / gtfs_bundle_hash
         )
         stop_pq = baseline_dir / "transit_stop_baseline.parquet"
         route_pq = baseline_dir / "transit_route_baseline.parquet"
@@ -90,9 +105,8 @@ class InfraBuildTransitBaselineProcessor(InfraTransitManifestMixin, BaseProcesso
                     f"[REG-GTFS-01] [GLOBAL-ARC-27] Missing patched GTFS directory: {patched_dir}"
                 )
             baseline_dir.mkdir(parents=True, exist_ok=True)
-            sources = [r for r in TransitBaselineTool.load_gtfs_sources_cfg(self.config) if r["enabled"] == "true"]
             rt_rows = [r for r in TransitBaselineTool.load_gtfs_route_types_cfg(self.config) if r["enabled"] == "true"]
-            min_stops = int(self.config["global.gtfs_min_stops_per_trip"])
+            min_stops = int(active_profile["gtfs_min_stops_per_trip"])
             rg_size = int(self.config["global.parquet_row_group_size"])
             stop_cases = " ".join(
                 f"WHEN CAST(r.route_type AS VARCHAR) = '{rt['gtfs_route_type_code']}' THEN '{rt['stop_label']}'"
@@ -104,7 +118,7 @@ class InfraBuildTransitBaselineProcessor(InfraTransitManifestMixin, BaseProcesso
             )
             stops_queries: List[str] = []
             routes_queries: List[str] = []
-            for src in sources:
+            for src in resolved_ops:
                 op_name = src["operator_name"]
                 op_dir = patched_dir / src["folder_name"]
                 if not op_dir.is_dir():
@@ -130,9 +144,11 @@ class InfraBuildTransitBaselineProcessor(InfraTransitManifestMixin, BaseProcesso
             )
             self.write_transit_baseline_manifest_atomic(
                 baseline_dir=baseline_dir,
-                gtfs_release=gtfs_rel,
+                gtfs_bundle_hash=gtfs_bundle_hash,
+                profile_id=profile_id,
                 ref_date=ref_date,
                 ref_time=ref_time,
+                operators_resolved=fp_ops,
                 producer_run_id=run_dir.name,
                 files_meta={
                     stop_pq.name: {"rows": stop_cnt, "size_bytes": stop_sz, "sha256": stop_sha},
@@ -143,12 +159,14 @@ class InfraBuildTransitBaselineProcessor(InfraTransitManifestMixin, BaseProcesso
 
         summary: Dict[str, Any] = {
             "status": status,
-            "gtfs_release": gtfs_rel,
+            "gtfs_bundle_hash": gtfs_bundle_hash,
+            "profile_id": profile_id,
             "baseline_dir": baseline_dir.as_posix(),
             "stop_parquet": stop_pq,
             "route_parquet": route_pq,
             "stop_rows": stop_cnt,
             "route_rows": route_cnt,
+            "operators_resolved": fp_ops,
             "manifest_path": manifest_path.as_posix(),
         }
         if bool(self.config["infra_build_transit_baseline.export_ascii_reports"]):

@@ -9,6 +9,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_prep_gtfs import InfraPrepGtfsAuditMixin
+from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from tools.build_transit_baseline import TransitBaselineTool
 
 logger = logging.getLogger(__name__)
@@ -22,28 +23,40 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
 
     def process_prep_gtfs(self, run_dir: Path, out_dir: Path) -> Dict[str, Any]:
         osm_pbf_path = Path(str(self.config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
-        raw_gtfs_dir = Path(str(self.config["global.gtfs_base_dir"]).strip().strip('"').strip("'"))
-        if not osm_pbf_path.is_file() or not raw_gtfs_dir.is_dir():
+        gtfs_root_dir = Path(str(self.config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
+        if not osm_pbf_path.is_file() or not gtfs_root_dir.is_dir():
             logger.error(
                 f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
-                f"pbf={osm_pbf_path} (exists={osm_pbf_path.is_file()}), gtfs={raw_gtfs_dir} (exists={raw_gtfs_dir.is_dir()})"
+                f"pbf={osm_pbf_path} (exists={osm_pbf_path.is_file()}), gtfs_root={gtfs_root_dir} (exists={gtfs_root_dir.is_dir()})"
             )
             raise FileNotFoundError(
                 f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
-                f"pbf={osm_pbf_path}, gtfs={raw_gtfs_dir}"
+                f"pbf={osm_pbf_path}, gtfs_root={gtfs_root_dir}"
             )
 
-        gtfs_rel = str(self.config["global.gtfs_release"]).strip().strip('"').strip("'")
-        ref_date = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
+        active_profile = resolve_active_gtfs_profile(self.config)
+        profile_id = str(active_profile["profile_id"])
+        ref_date = str(active_profile["transit_reference_date"])
+        st_win = str(active_profile["stop_times_window"])
+        resolved_ops = TransitBaselineTool.resolve_all_operator_sources(self.config, active_profile, conn=self.conn)
+        fp_ops = [
+            {
+                "operator_name": o["operator_name"],
+                "resolved_release_tag": o["resolved_release_tag"],
+                "feed_sha256": o["feed_sha256"],
+                "prune_polygon_scope": o["prune_polygon_scope"],
+                "used_fallback": bool(o["used_fallback"]),
+            }
+            for o in resolved_ops
+        ]
+        gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(self.config, operators_resolved=fp_ops)
         patched_root = Path(str(self.config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
-        patched_dir = patched_root / f"{gtfs_rel}_{ref_date}"
+        patched_dir = patched_root / gtfs_bundle_hash
         manifest_path = patched_dir / "gtfs_patched_manifest.json"
         force_repatch = bool(self.config["infra_prep_gtfs.force_repatch"])
 
-        sources = [r for r in TransitBaselineTool.load_gtfs_sources_cfg(self.config) if r["enabled"] == "true"]
-        folders = {r["operator_name"]: r["folder_name"] for r in sources}
-        operators = sorted(folders.keys())
-        all_ops_present = all((patched_dir / fn).is_dir() for fn in folders.values())
+        operators = [o["operator_name"] for o in resolved_ops]
+        all_ops_present = all((patched_dir / o["folder_name"]).is_dir() for o in resolved_ops)
 
         if not force_repatch and manifest_path.is_file() and all_ops_present:
             logger.info(
@@ -56,20 +69,32 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
             stage_dir = temp_root / f"gtfs_patched_stage_{os.getpid()}"
             shutil.rmtree(stage_dir, ignore_errors=True)
             try:
-                TransitBaselineTool._unzip_and_set_permissions(raw_gtfs_dir, folders, target_dir=stage_dir)
-                for folder_name in folders.values():
-                    op_dir = stage_dir / folder_name
-                    if op_dir.is_dir():
-                        TransitBaselineTool._prune_and_patch_gtfs(op_dir, self.conn, ref_date, self.config)
+                for op in resolved_ops:
+                    op_parent = Path(str(op["source_path"])).parent
+                    TransitBaselineTool._unzip_and_set_permissions(
+                        op_parent, {op["operator_name"]: op["folder_name"]}, target_dir=stage_dir
+                    )
+                    op_dir = stage_dir / op["folder_name"]
+                    trips_cnt = TransitBaselineTool._prune_and_patch_gtfs(
+                        op_dir, self.conn, ref_date, self.config,
+                        prune_wkt=str(op["prune_wkt"]), stop_times_window=st_win,
+                    )
+                    if trips_cnt <= 0:
+                        raise RuntimeError(
+                            f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Zero valid trips after pruning for operator '{op['operator_name']}'"
+                        )
                 if patched_dir.exists():
                     shutil.rmtree(patched_dir)
                 shutil.move(stage_dir.as_posix(), patched_dir.as_posix())
                 self.write_gtfs_patched_manifest_atomic(
                     patched_dir=patched_dir,
-                    gtfs_release=gtfs_rel,
+                    gtfs_bundle_hash=gtfs_bundle_hash,
+                    profile_id=profile_id,
                     ref_date=ref_date,
-                    source_dir=raw_gtfs_dir.as_posix(),
+                    stop_times_window=st_win,
+                    source_dir=gtfs_root_dir.as_posix(),
                     operators=operators,
+                    operators_resolved=fp_ops,
                     producer_run_id=run_dir.name,
                 )
             except Exception as exc:
@@ -82,11 +107,14 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
 
         summary: Dict[str, Any] = {
             "status": status,
-            "gtfs_release": gtfs_rel,
+            "gtfs_bundle_hash": gtfs_bundle_hash,
+            "profile_id": profile_id,
             "transit_reference_date": ref_date,
-            "source_dir": raw_gtfs_dir.as_posix(),
+            "stop_times_window": st_win,
+            "source_dir": gtfs_root_dir.as_posix(),
             "patched_dir": patched_dir.as_posix(),
             "operators": operators,
+            "operators_resolved": fp_ops,
             "manifest_path": manifest_path.as_posix(),
         }
         if bool(self.config["infra_prep_gtfs.export_ascii_reports"]):

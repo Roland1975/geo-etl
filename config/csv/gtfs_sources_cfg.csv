@@ -11,9 +11,17 @@
 #    - Pipe-separated Overture rail subclasses excluded from standard-gauge fallback ('NONE' when unused)
 # 4. country_iso2:
 #    - Multi-country scope ('*' or uppercase ISO-3166-1 alpha-2) filtered by global.active_countries in load_gtfs_sources_cfg [REG-GTFS-01]
+# 5. operator_release_tag:
+#    - Per-operator primary Bronze GTFS release subdirectory under global.gtfs_root_dir (regex ^[A-Za-z0-9._-]+$) [REG-GTFS-01]
+# 6. fallback_release_tag:
+#    - Explicit traced fallback release subdirectory ('NONE' or regex ^[A-Za-z0-9._-]+$) attempted only if primary fails quality checks [REG-GTFS-01]
+# 7. valid_from / valid_to:
+#    - Inclusive ISO YYYY-MM-DD validity window (valid_from <= valid_to) checked against active profile transit_reference_date on primary [REG-GTFS-01]
+# 8. prune_polygon_scope:
+#    - Spatial pruning polygon FK to gtfs_prune_polygons_cfg.csv or 'INHERIT' to inherit active profile polygon [REG-GTFS-01]
 # ==============================================================================
-operator_name,country_iso2,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,contract_ref,code_entrypoint
-STIB,BE,stib,STIB_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
-TEC,BE,tec,TEC_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
-De Lijn,BE,delijn,De Lijn_,true,stop_bus,route_bus,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
-SNCB,BE,sncb,SNCB_,true,stop_rail,route_rail,OVERTURE_STANDARD_GAUGE,tram|light_rail|subway|monorail|funicular|siding|spur|yard|crossover,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+operator_name,country_iso2,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,operator_release_tag,fallback_release_tag,valid_from,valid_to,prune_polygon_scope,contract_ref,code_entrypoint
+STIB,BE,stib,STIB_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
+TEC,BE,tec,TEC_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
+De Lijn,BE,delijn,De Lijn_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py
+SNCB,BE,sncb,SNCB_,true,stop_rail,route_rail,OVERTURE_STANDARD_GAUGE,tram|light_rail|subway|monorail|funicular|siding|spur|yard|crossover,20261002,NONE,2026-09-01,2026-12-31,INHERIT,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py

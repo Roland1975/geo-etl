@@ -1,17 +1,21 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_queries.py
 
 import csv
+from datetime import datetime
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import duckdb
 
 _VALID_GTFS_MODES = {"tram", "metro", "rail", "bus"}
 _VALID_GTFS_CATEGORIES = {"heavy_surface", "heavy_grade_separated", "heavy_national_rail", "surface_bus"}
 _VALID_FALLBACK_MODES = {"NONE", "OVERTURE_STANDARD_GAUGE"}
+_RELEASE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_PRUNE_SCOPE_RE = re.compile(r"^[A-Z0-9_]+$")
 _SOURCES_COLS = (
     "operator_name", "country_iso2", "folder_name", "id_prefix", "enabled", "default_stop_label",
     "default_route_label", "rail_fallback_mode", "rail_fallback_exclude_subclasses_pipe",
+    "operator_release_tag", "fallback_release_tag", "valid_from", "valid_to", "prune_polygon_scope",
     "contract_ref", "code_entrypoint",
 )
 _ROUTE_TYPES_COLS = (
@@ -33,6 +37,7 @@ class GtfsQueriesMixin:
         if not reader.fieldnames or any(c not in reader.fieldnames for c in _SOURCES_COLS):
             raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid columns in {csv_path}: {reader.fieldnames}")
         active_countries = {str(c).strip() for c in config["global.active_countries"] if str(c).strip()}
+        seen_ops: Set[str] = set()
         rows: List[Dict[str, str]] = []
         for idx, raw_row in enumerate(reader, start=1):
             clean_row: Dict[str, str] = {}
@@ -41,12 +46,28 @@ class GtfsQueriesMixin:
                 if val is None or not val.strip() or val.strip().upper() == "NULL":
                     raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Empty/NULL '{col}' at row {idx} of {csv_path}")
                 clean_row[col] = val.strip()
+            if clean_row["operator_name"] in seen_ops:
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Duplicate operator_name='{clean_row['operator_name']}' at row {idx}")
+            seen_ops.add(clean_row["operator_name"])
             if not re.fullmatch(r"\*|[A-Z]{2}", clean_row["country_iso2"]):
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid country_iso2='{clean_row['country_iso2']}' at row {idx}")
             if clean_row["enabled"] not in ("true", "false"):
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid enabled='{clean_row['enabled']}' at row {idx}")
             if clean_row["rail_fallback_mode"] not in _VALID_FALLBACK_MODES:
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid rail_fallback_mode='{clean_row['rail_fallback_mode']}' at row {idx}")
+            if not _RELEASE_TAG_RE.fullmatch(clean_row["operator_release_tag"]) or clean_row["operator_release_tag"] == "NONE":
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid operator_release_tag='{clean_row['operator_release_tag']}' at row {idx}")
+            if clean_row["fallback_release_tag"] != "NONE" and not _RELEASE_TAG_RE.fullmatch(clean_row["fallback_release_tag"]):
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid fallback_release_tag='{clean_row['fallback_release_tag']}' at row {idx}")
+            try:
+                v_from = datetime.strptime(clean_row["valid_from"], "%Y-%m-%d")
+                v_to = datetime.strptime(clean_row["valid_to"], "%Y-%m-%d")
+            except ValueError as exc:
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid valid_from/valid_to dates at row {idx}") from exc
+            if v_from > v_to:
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Inverted validity window '{clean_row['valid_from']}' > '{clean_row['valid_to']}' at row {idx}")
+            if clean_row["prune_polygon_scope"] != "INHERIT" and not _PRUNE_SCOPE_RE.fullmatch(clean_row["prune_polygon_scope"]):
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid prune_polygon_scope='{clean_row['prune_polygon_scope']}' at row {idx}")
             if clean_row["country_iso2"] in active_countries:
                 rows.append(clean_row)
         if not rows:
@@ -102,7 +123,7 @@ class GtfsQueriesMixin:
         desc = conn.execute(
             f"DESCRIBE SELECT * FROM read_csv_auto('{stops_file.as_posix()}', header=true, ALL_VARCHAR=TRUE)"
         ).fetchall()
-        stop_code_expr = "s.stop_code" if "stop_code" in [r[0] for r in desc] else "NULL"
+        stop_code_expr = "s.stop_code" if "stop_code" in [r[0] for r in desc] else "CAST(NULL AS VARCHAR)"
         has_sched = all((op_dir / f).exists() for f in ("stop_times.txt", "trips.txt", "routes.txt"))
 
         base_sel = (

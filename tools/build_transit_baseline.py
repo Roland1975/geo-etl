@@ -19,18 +19,12 @@ from core.utils.utils_execution import (
     resolve_valhalla_cache_paths,
 )
 from tools.base_tool import BaseCLITool
-from tools.mixins.build_transit_baseline import (
-    GtfsExporterMixin,
-    GtfsPrunerMixin,
-    GtfsQueriesMixin,
-)
+from tools.mixins.build_transit_baseline import GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin
 
 logger = logging.getLogger(__name__)
 
 
-class TransitBaselineTool(
-    GtfsExporterMixin, GtfsQueriesMixin, GtfsPrunerMixin, BaseCLITool
-):
+class TransitBaselineTool(GtfsCatalogMixin, GtfsExporterMixin, GtfsQueriesMixin, GtfsPrunerMixin, BaseCLITool):
     """[REG-GEN-DAT-01], [REG-GTFS-01], [REG-VAL-06], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] GTFS Baseline Builder, Infra Status & Health Guard."""
 
     @classmethod

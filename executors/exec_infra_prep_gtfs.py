@@ -18,10 +18,9 @@ class InfraPrepGtfsExecutor(BaseExecutor):
             "force_repatch",
             "export_ascii_reports",
             "global.valhalla_osm_pbf_path",
-            "global.gtfs_base_dir",
+            "global.gtfs_root_dir",
+            "global.active_gtfs_profile",
             "global.gtfs_patched_base_dir",
-            "global.gtfs_release",
-            "global.transit_reference_date",
         )
         with self.managed_processor(InfraPrepGtfsProcessor, context_id="infra_prep_gtfs") as (_, proc):
             res = proc.process_prep_gtfs(self.run_dir, self.out_dir)

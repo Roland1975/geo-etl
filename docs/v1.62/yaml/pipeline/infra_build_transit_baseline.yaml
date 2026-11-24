@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/infra_build_transit_baseline.yaml
 document:
   title: "GEO ETL INFRA Pipeline - Build Transit Baseline"
-  description: "Compilation souveraine CSV des 2 GeoParquets ZSTD transit_stop_baseline.parquet et transit_route_baseline.parquet sous data/infra/transit_baseline/<gtfs_release>/ avec validation contrat SSOT [REG-GTFS-01] [GLOBAL-ARC-36] [GLOBAL-ARC-38] [GLOBAL-ARC-43] [GLOBAL-ARC-52]."
+  description: "Compilation souveraine CSV des 2 GeoParquets ZSTD transit_stop_baseline.parquet et transit_route_baseline.parquet sous data/infra/transit_baseline/<gtfs_bundle_hash>/ (symétrique avec gtfs_patched/<gtfs_bundle_hash>/) avec validation contrat SSOT [REG-GTFS-01] [GLOBAL-ARC-36] [GLOBAL-ARC-38] [GLOBAL-ARC-43] [GLOBAL-ARC-52]."
 
 steps:
   - id: "infra_build_transit_baseline"
@@ -28,17 +28,17 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Flux GTFS patchés dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/ et CSV gtfs_sources_cfg.csv / gtfs_route_types_cfg.csv."
-      write: "transit_stop_baseline.parquet, transit_route_baseline.parquet et transit_baseline_manifest.json dans data/infra/transit_baseline/<gtfs_release>/."
+      read: "Flux GTFS patchés dans data/infra/gtfs_patched/<gtfs_bundle_hash>/, profil actif gtfs_profiles_cfg.csv et CSV gtfs_sources_cfg.csv / gtfs_route_types_cfg.csv."
+      write: "transit_stop_baseline.parquet, transit_route_baseline.parquet et transit_baseline_manifest.json (infra_v3) dans data/infra/transit_baseline/<gtfs_bundle_hash>/."
     tasks:
       - id: "1"
         name: "Atomic ZSTD GeoParquet Compilation & Contract Validation [REG-GTFS-01] [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
         details:
-          - "Compile operator-prefixed stop and route projections via TransitBaselineTool queries with ROW_GROUP_SIZE throttling into temporary .tmp files."
+          - "Resolve identical gtfs_bundle_hash via GtfsCatalogMixin, compile operator-prefixed stop and route projections with ROW_GROUP_SIZE throttling into temporary .tmp files."
           - "Validate each GeoParquet against contract_infra_build_transit_baseline.yaml before os.replace() and emit audit_schema/audit_samples [TOOL-AUDIT-00]."
       - id: "2"
-        name: "SHA-256 Manifest Publication [REG-GTFS-01] [GLOBAL-ARC-52]"
+        name: "SHA-256 infra_v3 Manifest Publication [REG-GTFS-01] [GLOBAL-ARC-52]"
         details:
-          - "Compute row counts, byte sizes and SHA-256 digests and atomically write transit_baseline_manifest.json."
+          - "Compute row counts, byte sizes and SHA-256 digests and atomically write transit_baseline_manifest.json with gtfs_bundle_hash, profile_id and operators_resolved."
     business_logic: >
-      L'étape `infra_build_transit_baseline` matérialise les 2 tables GeoParquet ZSTD souveraines `transit_stop_baseline.parquet` et `transit_route_baseline.parquet` [REG-GTFS-01] dans `data/infra/transit_baseline/<gtfs_release>/`, validées contre `config/contracts/contract_infra_build_transit_baseline.yaml` [GLOBAL-ARC-36] [GLOBAL-ARC-38] et scellées par `transit_baseline_manifest.json` [GLOBAL-ARC-52].
+      L'étape `infra_build_transit_baseline` matérialise les 2 tables GeoParquet ZSTD souveraines `transit_stop_baseline.parquet` et `transit_route_baseline.parquet` [REG-GTFS-01] dans `data/infra/transit_baseline/<gtfs_bundle_hash>/` (symétrie stricte avec `data/infra/gtfs_patched/<gtfs_bundle_hash>/`), validées contre `config/contracts/contract_infra_build_transit_baseline.yaml` [GLOBAL-ARC-36] [GLOBAL-ARC-38] et scellées par `transit_baseline_manifest.json` (`infra_v3`) [GLOBAL-ARC-52].
