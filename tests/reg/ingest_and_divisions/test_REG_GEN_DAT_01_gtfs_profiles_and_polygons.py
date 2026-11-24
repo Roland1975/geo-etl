@@ -1,0 +1,113 @@
+# tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_gtfs_profiles_and_polygons.py
+
+import hashlib
+import pytest
+
+from core.utils.utils_execution import (
+    compute_gtfs_bundle_fingerprint,
+    load_gtfs_profiles_cfg,
+    load_gtfs_prune_polygons_cfg,
+    resolve_active_gtfs_profile,
+)
+from tests.base_test import BaseGeoETLTest
+from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
+
+
+class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
+    """[REG-GEN-DAT-01] Verifies declarative GTFS pruning polygons, temporal profiles, transitional INI parity & bundle hash."""
+
+    def test_REG_GEN_DAT_01_gtfs_profiles_and_polygons(self) -> None:
+        # 1) Load real SSOT CSV tables & verify BE_NATIONAL SHA-256 strict parity with legacy INI WKT
+        polygons = load_gtfs_prune_polygons_cfg(self.config)
+        profiles = load_gtfs_profiles_cfg(self.config)
+        assert set(polygons.keys()) == {"BE_NATIONAL", "BE_CROSSBORDER_HALO"}
+        assert set(profiles.keys()) == {
+            "weekday_peak_0800",
+            "weekday_offpeak_1400",
+            "weekend_sat_1100",
+            "be_crossborder_peak_0800",
+        }
+        expected_sha = "5f8be33aff03c6dbb6bef280e145c5de9d5d017ecea8d25b0bd5f05503910197"
+        ini_wkt = str(self.config["global.gtfs_prune_polygon_wkt"]).strip().strip('"').strip("'")
+        assert polygons["BE_NATIONAL"]["polygon_wkt_sha256"] == expected_sha
+        assert hashlib.sha256(ini_wkt.encode("utf-8")).hexdigest() == expected_sha
+        assert polygons["BE_NATIONAL"]["polygon_wkt"] == ini_wkt
+
+        # 2) Active profile resolution & transit_reference_datetime enrichment
+        active = resolve_active_gtfs_profile(self.config)
+        assert active["profile_id"] == "weekday_peak_0800"
+        assert active["transit_reference_datetime"] == "2026-10-13T08:00"
+        assert active["polygon_wkt_sha256"] == expected_sha
+
+        # 3) Temporal invariance of compute_gtfs_bundle_fingerprint (time excluded, date/window included)
+        h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekday_peak_0800")
+        h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekday_offpeak_1400")
+        h_weekend, m_weekend = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekend_sat_1100")
+        assert h_peak == h_offpeak and m_peak == m_offpeak
+        assert "transit_reference_time" not in m_peak
+        assert h_weekend != h_peak and m_weekend["transit_reference_date"] == "2026-10-17"
+
+        # 4) Fail-Fast rejections on unknown/disabled/out-of-country profiles & transitional INI divergence
+        with pytest.raises(KeyError, match="REG-GEN-DAT-01"):
+            resolve_active_gtfs_profile(self.config, profile_id_override="ghost_profile")
+        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+            resolve_active_gtfs_profile(self.config, profile_id_override="be_crossborder_peak_0800")
+
+        cfg_country = dict(self.config)
+        cfg_country["global.active_countries"] = ["*"]
+        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+            resolve_active_gtfs_profile(cfg_country)
+
+        cfg_div = dict(self.config)
+        cfg_div["global.transit_reference_time"] = "09:00"
+        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+            resolve_active_gtfs_profile(cfg_div)
+
+        # 5) Corrupted temporary CSVs validation (polygons & profiles)
+        valid_poly_hdr = "prune_polygon_scope,country_iso2,polygon_wkt,description,enabled,contract_ref,code_entrypoint\n"
+        valid_poly_row = 'BE_NATIONAL,BE,"POLYGON((2.4 51.1, 6.5 51.1, 6.5 49.4, 2.4 49.4, 2.4 51.1))",BE box,true,NONE,NONE\n'
+        valid_prof_hdr = "profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,enabled,contract_ref,code_entrypoint\n"
+
+        poly_csv = self.tmp_path / "poly.csv"
+        prof_csv = self.tmp_path / "prof.csv"
+        cfg_tmp = dict(self.config)
+        cfg_tmp["global.gtfs_prune_polygons_cfg_csv"] = poly_csv.as_posix()
+        cfg_tmp["global.gtfs_profiles_cfg_csv"] = prof_csv.as_posix()
+
+        bad_poly_rows = [
+            'BE_NATIONAL,BE,"POINT(4.35 50.85)",not poly,true,NONE,NONE\n',
+            valid_poly_row + valid_poly_row,
+            'BE_NATIONAL,bel,"POLYGON((2.4 51.1, 6.5 51.1, 6.5 49.4, 2.4 49.4, 2.4 51.1))",bad iso,true,NONE,NONE\n',
+        ]
+        for bad_body in bad_poly_rows:
+            poly_csv.write_text(valid_poly_hdr + bad_body, encoding="utf-8")
+            with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+                load_gtfs_prune_polygons_cfg(cfg_tmp)
+
+        poly_csv.write_text(valid_poly_hdr + valid_poly_row, encoding="utf-8")
+        bad_prof_rows = [
+            "p1,BE,2026-99-99,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,25:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,1,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20301231,20250101,ALL_DAY,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,14:00-08:00,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,GHOST_SCOPE,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n"
+            "p1,BE,2026-10-14,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            "p1,bel,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+        ]
+        for bad_body in bad_prof_rows:
+            prof_csv.write_text(valid_prof_hdr + bad_body, encoding="utf-8")
+            with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+                load_gtfs_profiles_cfg(cfg_tmp)
+
+        # 6) CsvSovereigntyAuditorMixin broken FK gtfs_profiles_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg
+        sim = self.tmp_path / "sim_gtfs_fk"
+        (sim / "config/csv").mkdir(parents=True)
+        (sim / "config/csv/gtfs_prune_polygons_cfg.csv").write_text(valid_poly_hdr + valid_poly_row, encoding="utf-8")
+        (sim / "config/csv/gtfs_profiles_cfg.csv").write_text(
+            valid_prof_hdr + "p1,BE,2026-10-13,08:00,GHOST_SCOPE,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            encoding="utf-8",
+        )
+        fk_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim)
+        assert any("gtfs_profiles_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg" in e for e in fk_errs), f"Got {fk_errs}"

@@ -12,6 +12,12 @@ from core.utils.execution.exec_batch_runner import (
     get_thread_valhalla_session,
     write_valhalla_chunk_parquet,
 )
+from core.utils.execution.exec_gtfs_profiles import (
+    compute_gtfs_bundle_fingerprint,
+    load_gtfs_profiles_cfg,
+    load_gtfs_prune_polygons_cfg,
+    resolve_active_gtfs_profile,
+)
 from core.utils.execution.exec_infra_locks import (
     infra_swap_lock,
     resolve_infra_swap_lock_path,
@@ -57,6 +63,10 @@ __all__ = [
     "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
+    "load_gtfs_prune_polygons_cfg",
+    "load_gtfs_profiles_cfg",
+    "resolve_active_gtfs_profile",
+    "compute_gtfs_bundle_fingerprint",
     "resolve_infra_swap_lock_path",
     "infra_swap_lock",
     "valhalla_cache_write_lock",
