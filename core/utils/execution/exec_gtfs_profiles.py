@@ -12,14 +12,6 @@ from shapely import wkt as shapely_wkt
 
 _PRUNE_POLYGON_COLS = ("prune_polygon_scope", "country_iso2", "polygon_wkt", "description", "enabled", "contract_ref", "code_entrypoint")
 _GTFS_PROFILE_COLS = ("profile_id", "country_iso2", "transit_reference_date", "transit_reference_time", "prune_polygon_scope", "gtfs_min_stops_per_trip", "calendar_patch_start_date", "calendar_patch_end_date", "stop_times_window", "enabled", "contract_ref", "code_entrypoint")
-_LEGACY_INI_PARITY_KEYS = (
-    ("global.transit_reference_date", "transit_reference_date"),
-    ("global.transit_reference_time", "transit_reference_time"),
-    ("global.gtfs_prune_polygon_wkt", "polygon_wkt"),
-    ("global.gtfs_min_stops_per_trip", "gtfs_min_stops_per_trip"),
-    ("global.gtfs_calendar_patch_start_date", "calendar_patch_start_date"),
-    ("global.gtfs_calendar_patch_end_date", "calendar_patch_end_date"),
-)
 _SCOPE_RE = re.compile(r"^[A-Z0-9_]+$")
 _PROFILE_ID_RE = re.compile(r"^[a-z0-9_]+$")
 _COUNTRY_RE = re.compile(r"^(?:\*|[A-Z]{2})$")
@@ -128,7 +120,7 @@ def load_gtfs_profiles_cfg(config: Mapping[str, Any]) -> Dict[str, Dict[str, Any
 
 
 def resolve_active_gtfs_profile(config: Mapping[str, Any], profile_id_override: Optional[str] = None) -> Dict[str, Any]:
-    """[REG-GEN-DAT-01] [GLOBAL-ARC-25] Resolves active GTFS profile with country scope & transitional INI parity guards."""
+    """[REG-GEN-DAT-01] [GLOBAL-ARC-25] Resolves active GTFS profile from CSV SSOT with country scope enforcement."""
     polygons, profiles = load_gtfs_prune_polygons_cfg(config), load_gtfs_profiles_cfg(config)
     pid = (profile_id_override if profile_id_override is not None else str(config["global.active_gtfs_profile"])).strip().strip('"').strip("'")
     if pid not in profiles:
@@ -139,13 +131,6 @@ def resolve_active_gtfs_profile(config: Mapping[str, Any], profile_id_override: 
     active_countries = {str(c).strip() for c in config["global.active_countries"]}
     if prof["country_iso2"] not in active_countries or poly["country_iso2"] not in active_countries:
         raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] GTFS profile '{pid}' country scope out of active_countries {sorted(active_countries)}")
-    if profile_id_override is None:
-        for ini_key, prof_key in _LEGACY_INI_PARITY_KEYS:
-            if ini_key in config:
-                ini_val = int(config[ini_key]) if prof_key == "gtfs_min_stops_per_trip" else str(config[ini_key]).strip().strip('"').strip("'")
-                prof_val = int(prof[prof_key]) if prof_key == "gtfs_min_stops_per_trip" else str(prof[prof_key]).strip()
-                if ini_val != prof_val:
-                    raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] Transitional INI parity divergence on '{ini_key}' vs profile '{pid}.{prof_key}': {ini_val!r} != {prof_val!r}")
     resolved = dict(prof)
     resolved["transit_reference_datetime"] = f"{prof['transit_reference_date']}T{prof['transit_reference_time']}"
     return resolved
@@ -177,13 +162,7 @@ def compute_gtfs_bundle_fingerprint(
                 from tools.build_transit_baseline import TransitBaselineTool
                 ops = TransitBaselineTool.resolve_all_operator_sources(dict(config), prof, conn=None)
                 operators_resolved = [
-                    {
-                        "operator_name": o["operator_name"],
-                        "resolved_release_tag": o["resolved_release_tag"],
-                        "feed_sha256": o["feed_sha256"],
-                        "prune_polygon_scope": o["prune_polygon_scope"],
-                        "used_fallback": bool(o["used_fallback"]),
-                    }
+                    {"operator_name": o["operator_name"], "resolved_release_tag": o["resolved_release_tag"], "feed_sha256": o["feed_sha256"], "prune_polygon_scope": o["prune_polygon_scope"], "used_fallback": bool(o["used_fallback"])}
                     for o in ops
                 ]
             except (FileNotFoundError, RuntimeError, ValueError, KeyError):

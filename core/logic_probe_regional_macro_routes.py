@@ -15,8 +15,8 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
     ProgressTracker, call_valhalla_matrix_batch, coalesce_valhalla_r7_tasks, fetch_valhalla_block_batches,
     finalize_valhalla_edge_cache_view, get_thread_valhalla_session, heartbeat_monitor, log_perf,
-    resolve_valhalla_cache_paths, split_edge_cache_delta, split_probe_cache_delta, upsert_probe_cache_atomic,
-    write_valhalla_cache_manifest, write_valhalla_chunk_parquet,
+    resolve_active_gtfs_profile, resolve_valhalla_cache_paths, split_edge_cache_delta, split_probe_cache_delta,
+    upsert_probe_cache_atomic, write_valhalla_cache_manifest, write_valhalla_chunk_parquet,
 )
 
 logger = logging.getLogger(__name__)
@@ -157,7 +157,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         api_urls = [str(u) for u in c["probe_regional_macro_routes.valhalla_api_urls"]]
         timeout_s, src_step, tgt_step = int(c["probe_regional_macro_routes.valhalla_timeout_sec"]), int(c["probe_regional_macro_routes.valhalla_matrix_src_chunk"]), int(c["probe_regional_macro_routes.valhalla_matrix_tgt_chunk"])
         hub_lat, hub_lon, auto_speed_mps = float(c["probe_regional_macro_routes.central_hub_lat"]), float(c["probe_regional_macro_routes.central_hub_lon"]), float(c["probe_regional_macro_routes.offset_auto_speed_mps"])
-        ref_d, ref_t = str(c["global.transit_reference_date"]).strip().strip('"').strip("'"), str(c["global.transit_reference_time"]).strip().strip('"').strip("'")
+        transit_dt = str(resolve_active_gtfs_profile(c)["transit_reference_datetime"])
         io_workers = max(1, min(int(c["probe_regional_macro_routes.valhalla_io_workers"]), int(c["global.io_max_workers"])))
         rg_size, flush_min_rows = int(c["global.parquet_row_group_size"]), int(c["probe_regional_macro_routes.chunk_flush_min_rows"])
         neg_codes = [int(x) for x in c["global.valhalla_negative_cache_error_codes"]]
@@ -213,7 +213,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                                     nxt_p = next(prb_iter, None)
                                     if nxt_p is not None:
                                         idx, (r9, lon, lat, h_r11, h_lat, h_lon) = nxt_p
-                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls, f"{ref_d}T{ref_t}", (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, use_cache, fallback_min_auto_m, idx)] = ("probe", h_r11)
+                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls, transit_dt, (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, use_cache, fallback_min_auto_m, idx)] = ("probe", h_r11)
                                         continue
                                     break
                                 if not all_futs:

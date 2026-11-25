@@ -42,6 +42,6 @@ steps:
       - id: "2"
         name: "Atomic Infra Manifest Publication & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
-          - "Publish data/infra/manifests/infra_manifest.json atomically under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois."
+          - "Publish data/infra/manifests/infra_manifest.json atomically in infra_v3 format (active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
     business_logic: >
-      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en garantissant la présence d'un fichier `valhalla_isochrones_res9.parquet` isolé sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et scellé dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36], puis en publiant atomiquement le contrat maître `data/infra/manifests/infra_manifest.json` consommé par le DAG `ISO` [GLOBAL-ARC-52].
+      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en garantissant la présence d'un fichier `valhalla_isochrones_res9.parquet` isolé sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et scellé dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36], puis en publiant atomiquement le contrat maître `data/infra/manifests/infra_manifest.json` en `infra_v3` (`active_gtfs_profile`, `gtfs_bundle_hash`, `tiles_hash`/`graph_hash`, `active_artifacts.valhalla_profile_cache`) consommé par le DAG `ISO` [GLOBAL-ARC-52].

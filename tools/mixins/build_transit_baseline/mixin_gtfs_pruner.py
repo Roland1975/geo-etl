@@ -10,6 +10,8 @@ from typing import Any, Dict, Optional
 import zipfile
 import duckdb
 
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
+
 logger = logging.getLogger(__name__)
 _WINDOW_RE = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$")
 
@@ -67,8 +69,9 @@ class GtfsPrunerMixin:
         dest_dir.mkdir(parents=True, exist_ok=True)
         dt = datetime.strptime(ref_date_str, "%Y-%m-%d")
         gtfs_date, weekday = dt.strftime("%Y%m%d"), dt.strftime("%A").lower()
-        eff_wkt = prune_wkt if prune_wkt is not None else str(config["global.gtfs_prune_polygon_wkt"])
-        eff_win = stop_times_window.strip() if stop_times_window is not None else "ALL_DAY"
+        active_profile = resolve_active_gtfs_profile(config)
+        eff_wkt = prune_wkt if prune_wkt is not None else str(active_profile["polygon_wkt"])
+        eff_win = stop_times_window.strip() if stop_times_window is not None else str(active_profile["stop_times_window"]).strip()
         win_filter_st, win_filter_src = "", ""
         if eff_win != "ALL_DAY":
             m_win = _WINDOW_RE.fullmatch(eff_win)
@@ -86,9 +89,9 @@ class GtfsPrunerMixin:
                     win_filter_st = clause
                 else:
                     win_filter_src = clause
-        min_stops = int(config["global.gtfs_min_stops_per_trip"])
-        patch_start = str(config["global.gtfs_calendar_patch_start_date"])
-        patch_end = str(config["global.gtfs_calendar_patch_end_date"])
+        min_stops = int(active_profile["gtfs_min_stops_per_trip"])
+        patch_start = str(active_profile["calendar_patch_start_date"])
+        patch_end = str(active_profile["calendar_patch_end_date"])
         cal_exists = (op_dir / "calendar.txt").exists()
         dates_exists = (op_dir / "calendar_dates.txt").exists()
         if not cal_exists and not dates_exists:

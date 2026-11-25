@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/infra_swap_and_healthcheck.yaml
 document:
   title: "GEO ETL INFRA Pipeline - Atomic Valhalla Swap & Healthcheck"
-  description: "Bascule atomique sous verrou POSIX fcntl.flock exclusif du symlink data/infra/valhalla_tiles/active -> <graph_hash>, recréation Docker Compose valhalla/valhalla-2, sondes multimodales [REG-VAL-06] et rollback automatique [GLOBAL-ARC-52]."
+  description: "Bascule atomique sous verrou POSIX fcntl.flock exclusif du symlink data/infra/valhalla_tiles/active -> <tiles_hash> (infra_v3), recréation Docker Compose valhalla/valhalla-2, sondes multimodales pilotées par resolve_active_gtfs_profile(config) [REG-VAL-06] et rollback automatique [GLOBAL-ARC-52]."
 
 steps:
   - id: "infra_swap_and_healthcheck"
@@ -40,8 +40,8 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Snapshot compilé data/infra/valhalla_tiles/<graph_hash>/{valhalla_tiles.tar,valhalla.json,valhalla_tiles_manifest.json}."
-      write: "Symlink atomique data/infra/valhalla_tiles/active -> <graph_hash> et champ health_verified_at_utc dans valhalla_tiles_manifest.json."
+      read: "Snapshot compilé data/infra/valhalla_tiles/<tiles_hash>/{valhalla_tiles.tar,valhalla.json,valhalla_tiles_manifest.json} (infra_v3, tiles_hash & gtfs_bundle_hash)."
+      write: "Symlink atomique data/infra/valhalla_tiles/active -> <tiles_hash> et champ health_verified_at_utc dans valhalla_tiles_manifest.json."
     tasks:
       - id: "1"
         name: "Exclusive Flock Swap & Docker Compose Recreate [GLOBAL-ARC-52]"

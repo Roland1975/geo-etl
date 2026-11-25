@@ -32,12 +32,11 @@ class TestRegGtfs01IdPrefixing(BaseGeoETLTest):
         )
 
         self.config["engine.temp_dir"] = (self.tmp_path / "spill").as_posix()
-        self.config["global.gtfs_base_dir"] = base_dir.as_posix()
         self.config["global.gtfs_sources_cfg_csv"] = custom_csv.as_posix()
 
         out_dir = self.tmp_path / "out"
         out_dir.mkdir()
-        _extract_gtfs_parquets(self.config, out_dir)
+        _extract_gtfs_parquets(self.config, out_dir, gtfs_source_dir=base_dir)
 
         stops_file = out_dir / "transit_stop_baseline.parquet"
         assert stops_file.exists()

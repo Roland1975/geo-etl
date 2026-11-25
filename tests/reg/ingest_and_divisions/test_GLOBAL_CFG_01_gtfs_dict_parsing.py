@@ -1,7 +1,7 @@
 # tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py
 
 from config.settings import load_config
-from core.utils.utils_execution import load_valhalla_routing_profiles_csv
+from core.utils.utils_execution import load_valhalla_routing_profiles_csv, resolve_active_gtfs_profile
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import load_gtfs_route_types_cfg, load_gtfs_sources_cfg
 
@@ -39,4 +39,10 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         assert prod_cfg["global.valhalla_negative_cache_error_codes"] == [171, 442]
         assert prod_cfg["global.valhalla_isochrone_allowed_origin_res"] == [8, 9]
         assert prod_cfg["global.valhalla_cache_schema_version"] == "om_c1_v1"
-        assert int(prod_cfg["global.gtfs_min_stops_per_trip"]) == 2
+        for purged_k in (
+            "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
+            "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date",
+            "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir",
+        ):
+            assert purged_k not in prod_cfg
+        assert resolve_active_gtfs_profile(prod_cfg)["gtfs_min_stops_per_trip"] == 2

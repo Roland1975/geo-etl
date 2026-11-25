@@ -99,14 +99,25 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
         assert res_stops == [("stop_in",)]
         assert '"' not in (op_dir / "calendar.txt").read_text(encoding="utf-8")
 
-        self.config["global.gtfs_calendar_patch_start_date"] = "20260101"
-        self.config["global.gtfs_calendar_patch_end_date"] = "20281231"
-        self.config["global.gtfs_min_stops_per_trip"] = 2
+        prof_csv = self.tmp_path / "custom_gtfs_profiles_cfg.csv"
+        prof_hdr = (
+            "profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,"
+            "gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,"
+            "enabled,contract_ref,code_entrypoint\n"
+        )
+        prof_csv.write_text(
+            prof_hdr + "weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20260101,20281231,ALL_DAY,true,NONE,NONE\n",
+            encoding="utf-8",
+        )
+        self.config["global.gtfs_profiles_cfg_csv"] = prof_csv.as_posix()
         _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
         res_cal2 = self.db.execute(f"SELECT start_date, end_date FROM read_csv_auto('{op_dir}/calendar.txt', ALL_VARCHAR=TRUE)").fetchall()
         assert res_cal2 == [("20260101", "20281231")]
 
-        self.config["global.gtfs_min_stops_per_trip"] = 3
+        prof_csv.write_text(
+            prof_hdr + "weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,3,20260101,20281231,ALL_DAY,true,NONE,NONE\n",
+            encoding="utf-8",
+        )
         _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
         assert self.db.execute("SELECT COUNT(*) FROM valid_trips").fetchone() == (0,)
 
@@ -125,7 +136,10 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
                 _unzip_and_set_permissions(raw_root, {"STIB": "stib"}, target_dir=raw_root)
             out_stage = _unzip_and_set_permissions(raw_root, {"STIB": "stib"}, target_dir=patched_root)
             assert (out_stage / "stib" / "stops.txt").is_file()
-            self.config["global.gtfs_min_stops_per_trip"] = 2
+            prof_csv.write_text(
+                prof_hdr + "weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20260101,20281231,ALL_DAY,true,NONE,NONE\n",
+                encoding="utf-8",
+            )
             _prune_and_patch_gtfs(raw_op, self.db, "2026-10-14", self.config, out_dir=patched_op)
             assert (patched_op / "stops.txt").is_file()
             assert (raw_op / "calendar.txt").read_bytes() == orig_cal_bytes

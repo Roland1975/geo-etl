@@ -188,7 +188,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         mock_pbf.write_bytes(b"pbf")
         mock_gtfs = self.tmp_path / "gtfs"
         mock_gtfs.mkdir(parents=True, exist_ok=True)
-        self.config["global.gtfs_base_dir"] = mock_gtfs.as_posix()
+        self.config["global.gtfs_root_dir"] = mock_gtfs.as_posix()
         with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*\[GLOBAL-ARC-27\]"):
             check_valhalla_multimodal_health(self.config, osm_pbf_path=mock_pbf)
         r_avail_ok = MagicMock(status_code=200)

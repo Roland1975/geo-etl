@@ -1,6 +1,5 @@
 # tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_gtfs_profiles_and_polygons.py
 
-import hashlib
 import pytest
 
 from core.utils.utils_execution import (
@@ -28,10 +27,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             "be_crossborder_peak_0800",
         }
         expected_sha = "5f8be33aff03c6dbb6bef280e145c5de9d5d017ecea8d25b0bd5f05503910197"
-        ini_wkt = str(self.config["global.gtfs_prune_polygon_wkt"]).strip().strip('"').strip("'")
         assert polygons["BE_NATIONAL"]["polygon_wkt_sha256"] == expected_sha
-        assert hashlib.sha256(ini_wkt.encode("utf-8")).hexdigest() == expected_sha
-        assert polygons["BE_NATIONAL"]["polygon_wkt"] == ini_wkt
 
         # 2) Active profile resolution & transit_reference_datetime enrichment
         active = resolve_active_gtfs_profile(self.config)
@@ -58,10 +54,12 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
             resolve_active_gtfs_profile(cfg_country)
 
-        cfg_div = dict(self.config)
-        cfg_div["global.transit_reference_time"] = "09:00"
-        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
-            resolve_active_gtfs_profile(cfg_div)
+        for purged_k in (
+            "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
+            "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date",
+            "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir",
+        ):
+            assert purged_k not in self.config
 
         # 5) Corrupted temporary CSVs validation (polygons & profiles)
         valid_poly_hdr = "prune_polygon_scope,country_iso2,polygon_wkt,description,enabled,contract_ref,code_entrypoint\n"

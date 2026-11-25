@@ -26,8 +26,10 @@ specifications:
     description: >
       Les tables ou résultats d'API vides déclenchent une sortie anticipée propre typée EPSG:3812 ; à la frontière
       INFRA -> ISO (pilotée par requires_infra_preflight), verify_infra_preflight() sous verrou LOCK_SH contrôle en
-      Fail-Fast infra_manifest.json, graph_hash, symlink active non-dangling, valhalla_tiles_manifest.json,
-      cache_manifest.json, transit_baseline_manifest.json + codec ZSTD [GLOBAL-ARC-43] des baselines GTFS (zéro repli
-      non versionné dans exec_ingest_overture_transit.py), isochrones offline Res 9 (zéro mode manquant [REG-VAL-12]) et santé HTTP Valhalla.
+      Fail-Fast le contrat infra_v3 : infra_manifest.json (schema_version=infra_v3, active_gtfs_profile,
+      gtfs_bundle_hash, tiles_hash/graph_hash, active_artifacts.valhalla_profile_cache), symlink active non-dangling,
+      valhalla_tiles_manifest.json, cache_manifest.json, profile_cache_manifest.json, transit_baseline_manifest.json
+      (gtfs_bundle_hash + codec ZSTD [GLOBAL-ARC-43], zéro repli non versionné dans exec_ingest_overture_transit.py),
+      isochrones offline Res 9 sous profiles/<profile_id>/valhalla_isochrones_res9.parquet ([REG-VAL-12]) et santé HTTP Valhalla.
     implementation: "core/base_processor.py, core/utils/dag/infra_preflight_guard.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"
-    test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py, test_GLOBAL_ARC_14_infra_profiles_preflight.py"

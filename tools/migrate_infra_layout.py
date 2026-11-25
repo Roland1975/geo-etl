@@ -11,6 +11,7 @@ import shutil
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 from tools.base_tool import BaseCLITool
 
@@ -119,15 +120,15 @@ class MigrateInfraLayoutTool(BaseCLITool):
         new_hash, fp_manifest = self._compute_resolved_fingerprint()
         osm_rel = str(self.config["global.osm_release"]).strip().strip('"').strip("'")
         gtfs_rel = str(self.config["global.gtfs_release"]).strip().strip('"').strip("'")
-        ref_date = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
-        ref_time = str(self.config["global.transit_reference_time"]).strip().strip('"').strip("'")
+        active_prof = resolve_active_gtfs_profile(self.config)
+        ref_date, ref_time = str(active_prof["transit_reference_date"]), str(active_prof["transit_reference_time"])
         tb_dir = self._resolve(str(self.config["global.transit_baseline_dir"])) / gtfs_rel
         vt_base = self._resolve(str(self.config["global.valhalla_tiles_base_dir"]))
         vt_tar_active = self._resolve(str(self.config["global.valhalla_tiles_tar_path"]))
         vt_dir = vt_base / new_hash
         vc_base = self._resolve(str(self.config["global.valhalla_cache_dir"]))
         vc_dir = vc_base / new_hash
-        raw_gtfs = self._resolve(str(self.config["global.gtfs_base_dir"]))
+        raw_gtfs = self._resolve(str(self.config["global.gtfs_root_dir"])) / gtfs_rel
         patched_dir = self._resolve(str(self.config["global.gtfs_patched_base_dir"])) / f"{gtfs_rel}_{ref_date}"
         infra_manifest_p = self._resolve(str(self.config["global.infra_manifest_path"]))
         legacy_fp = self._detect_legacy_fingerprint(new_hash, vc_base, infra_manifest_p)

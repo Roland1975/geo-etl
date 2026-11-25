@@ -17,8 +17,7 @@ import pyarrow.parquet as pq
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG
 from core.udfs.udfs_polyfill_flat import polyfill_wkb_to_flat_arrow_table
-from core.utils.execution.exec_batch_runner import get_thread_valhalla_session
-from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from core.utils.utils_execution import get_thread_valhalla_session, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.mixins.build_valhalla_isochrones import IsoExporterMixin, IsoFetcherMixin, IsoOriginsMixin
@@ -109,9 +108,7 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
         timeout_sec = int(active_cfg["global.valhalla_isochrone_timeout_sec"])
         chunk_size = max(1, int(active_cfg["global.valhalla_isochrone_chunk_size"]))
         rg_size = int(active_cfg["global.parquet_row_group_size"])
-        ref_d = str(active_cfg["global.transit_reference_date"]).strip().strip('"').strip("'")
-        ref_t = str(active_cfg["global.transit_reference_time"]).strip().strip('"').strip("'")
-        transit_dt = f"{ref_d}T{ref_t}"
+        transit_dt = str(resolve_active_gtfs_profile(active_cfg)["transit_reference_datetime"])
 
         tmp_chunks_dir: Path = cache_info["cache_dir"] / f".iso_chunks_{os.getpid()}"
         shutil.rmtree(tmp_chunks_dir, ignore_errors=True)

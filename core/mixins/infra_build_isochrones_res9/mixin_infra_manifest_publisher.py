@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class InfraManifestPublisherMixin:
-    """[REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] Atomic infra_manifest.json publisher and ASCII reporter."""
+    """[REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] Atomic infra_v3 infra_manifest.json publisher and ASCII reporter."""
 
     @staticmethod
     def publish_infra_manifest_atomic(
@@ -25,10 +26,14 @@ class InfraManifestPublisherMixin:
     ) -> Path:
         manifest_path = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        tiles_hash = str(graph_hash).strip()
+        active_profile = resolve_active_gtfs_profile(config)
+        profile_id = str(active_profile["profile_id"])
+        ref_date = str(active_profile["transit_reference_date"])
+        ref_time = str(active_profile["transit_reference_time"])
+        gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(config)
         osm_rel = str(config["global.osm_release"]).strip().strip('"').strip("'")
         gtfs_rel = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
-        ref_date = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
-        ref_time = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
         gtfs_patched_base = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
         transit_base = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
         tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
@@ -39,21 +44,25 @@ class InfraManifestPublisherMixin:
             legacy_fp: Optional[str] = None
             tois_set = {toi_name}
             if manifest_path.is_file():
-                raw_txt = manifest_path.read_text(encoding="utf-8")
-                existing = json.loads(raw_txt)
-                if isinstance(existing, dict) and existing.get("graph_hash") == graph_hash:
-                    if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
+                existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(existing, dict):
+                    same_tiles = existing.get("tiles_hash") == tiles_hash or existing.get("graph_hash") == tiles_hash
+                    if same_tiles and isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
                         legacy_fp = existing["legacy_fingerprint"]
-                    prev_tois = existing.get("isochrones_coverage_tois")
-                    if isinstance(prev_tois, list):
-                        for t in prev_tois:
-                            if isinstance(t, str) and t.strip():
-                                tois_set.add(t.strip())
+                    if same_tiles and existing.get("active_gtfs_profile") == profile_id:
+                        prev_tois = existing.get("isochrones_coverage_tois")
+                        if isinstance(prev_tois, list):
+                            for t in prev_tois:
+                                if isinstance(t, str) and t.strip():
+                                    tois_set.add(t.strip())
 
             coverage_tois: List[str] = sorted(tois_set)
             doc: Dict[str, Any] = {
-                "schema_version": "infra_v2",
-                "graph_hash": graph_hash,
+                "schema_version": "infra_v3",
+                "active_gtfs_profile": profile_id,
+                "gtfs_bundle_hash": gtfs_bundle_hash,
+                "tiles_hash": tiles_hash,
+                "graph_hash": tiles_hash,
                 "osm_release": osm_rel,
                 "gtfs_release": gtfs_rel,
                 "transit_reference_date": ref_date,
@@ -62,12 +71,13 @@ class InfraManifestPublisherMixin:
                 "updated_at_utc": datetime.now(timezone.utc).isoformat(),
                 "isochrones_coverage_tois": coverage_tois,
                 "active_artifacts": {
-                    "gtfs_patched": (gtfs_patched_base / f"{gtfs_rel}_{ref_date}").as_posix(),
-                    "transit_baseline": (transit_base / gtfs_rel).as_posix(),
-                    "valhalla_tiles": (tiles_base / graph_hash).as_posix(),
+                    "gtfs_patched": (gtfs_patched_base / gtfs_bundle_hash).as_posix(),
+                    "transit_baseline": (transit_base / gtfs_bundle_hash).as_posix(),
+                    "valhalla_tiles": (tiles_base / tiles_hash).as_posix(),
                     "valhalla_tiles_active": (tiles_base / "active").as_posix(),
                     "valhalla_tiles_tar": (tiles_base / "active" / "valhalla_tiles.tar").as_posix(),
-                    "valhalla_cache": (cache_base / graph_hash).as_posix(),
+                    "valhalla_cache": (cache_base / tiles_hash).as_posix(),
+                    "valhalla_profile_cache": (cache_base / tiles_hash / "profiles" / profile_id).as_posix(),
                 },
             }
             if legacy_fp is not None:

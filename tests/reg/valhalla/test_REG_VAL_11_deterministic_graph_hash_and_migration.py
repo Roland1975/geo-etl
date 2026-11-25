@@ -122,7 +122,7 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
 
         sb_cfg: Dict[str, Any] = dict(base_cfg)
         sb_cfg["global.valhalla_osm_pbf_path"] = "data/in/osm/2026-09-09/belgium.osm.pbf"
-        sb_cfg["global.gtfs_base_dir"] = "data/in/gtfs/20261002"
+        sb_cfg["global.gtfs_root_dir"] = "data/in/gtfs"
         sb_cfg["global.gtfs_patched_base_dir"] = "data/infra/gtfs_patched"
         sb_cfg["global.transit_baseline_dir"] = "data/infra/transit_baseline"
         sb_cfg["global.valhalla_tiles_base_dir"] = "data/infra/valhalla_tiles"
@@ -130,7 +130,6 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         sb_cfg["global.infra_manifest_path"] = "data/infra/manifests/infra_manifest.json"
         sb_cfg["global.osm_release"] = "2026-09-09"
         sb_cfg["global.gtfs_release"] = "20261002"
-        sb_cfg["global.transit_reference_date"] = "2026-10-13"
 
         tool = MigrateInfraLayoutTool(root_dir=sb, config=sb_cfg)
         dry = tool.execute(dry_run=True)

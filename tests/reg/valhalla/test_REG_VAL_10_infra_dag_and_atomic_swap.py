@@ -68,7 +68,6 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         pbf_p.write_bytes(b"MOCK_OSM_PBF_INFRA_TEST_" * 100)
         cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
         cfg["global.gtfs_root_dir"] = (sb / "in/gtfs").as_posix()
-        cfg["global.gtfs_base_dir"] = (sb / "in/gtfs").as_posix()
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
         cfg["global.gtfs_patched_base_dir"] = (sb / "infra/gtfs_patched").as_posix()
         cfg["global.transit_baseline_dir"] = (sb / "infra/transit_baseline").as_posix()
@@ -168,6 +167,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         iso_res = iso_proc.process_build_isochrones_res9(run_dir, run_dir / "40_infra_build_isochrones_res9")
         assert iso_res["status"] == "skipped_idempotent" and cache_info["profile_manifest_path"].is_file()
         im_doc = json.loads(im_path.read_text(encoding="utf-8"))
+        assert im_doc["schema_version"] == "infra_v3" and im_doc["active_gtfs_profile"] == "weekday_peak_0800"
         assert im_doc["graph_hash"] == graph_hash and im_doc["isochrones_coverage_tois"] == ["brussels"] and "legacy_fingerprint" not in im_doc
 
         gtfs_rel, gtfs_bundle_hash = str(cfg["global.gtfs_release"]), compute_gtfs_bundle_fingerprint(cfg)[0]
