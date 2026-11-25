@@ -26,7 +26,7 @@ steps:
         description: "Dossier racine pour les téléchargements bruts d'Overture Maps."
       - key: "ingest_overture_transit.overture_release"
         tag: "[GLOBAL-CFG-1]"
-        description: "Version exacte du schéma Overture Maps (2026-10-21.0) utilisée pour résoudre le chemin de lecture."
+        description: "Version exacte du schéma Overture Maps (ex: 2026-10-21.0) ou mot-clé 'active' résolu dynamiquement via overture_manifest.json / symlink active [REG-DL-03]."
       - key: "global.active_toi"
         tag: "[GLOBAL-DEF-TOI]"
         description: "Clé pivot définissant le Territoire d'Intérêt (Data Mart) actif pour le découpage spatial."
@@ -44,7 +44,7 @@ steps:
         name: "Secure Remote Baseline Resolution [REG-GEN-SRC-01] [REG-GTFS-01]"
         details:
           - "Resolve immutable reading paths dynamically utilizing global keys, ingest_overture_transit.overture_source_dataset, and strict versioned <transit_baseline_dir>/<gtfs_bundle_hash>/ (with strict subdirectory fallback via infra_manifest.json enforcing gtfs_bundle_hash parity Fail-Fast RuntimeError [GLOBAL-ARC-14] [REG-GTFS-01]; zero unversioned root fallback)."
-          - "Fail-Fast with FileNotFoundError [GLOBAL-ARC-14] [REG-GTFS-01] if an active GTFS baseline Parquet is missing; skip raw Overture schemas absent from the local Data Lake sanctuary."
+          - "Enforce OVERTURE -> ISO pre-flight guard verify_overture_preflight() under shared LOCK_SH (overture_read_lock chained after infra_read_lock) and Fail-Fast with FileNotFoundError [GLOBAL-ARC-14] [REG-DL-03] if an active raw Overture Parquet is missing (and [GLOBAL-ARC-14] [REG-GTFS-01] for active GTFS baselines)."
       - id: "2"
         name: "Data-Driven Semantic Mapping, Standard-Gauge Rail Replacement & ST_Intersects Division Hygiene [REG-DL-01]"
         details:

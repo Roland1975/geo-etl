@@ -16,7 +16,9 @@ from core.utils.utils_dag_dispatcher import execute_dag_stages
 from core.utils.utils_dag_routing import (
     get_dag_spec,
     infra_read_lock,
+    overture_read_lock,
     verify_infra_preflight,
+    verify_overture_preflight,
 )
 from core.utils.utils_execution import (
     resolve_active_overture_release,
@@ -106,11 +108,16 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
 
     try:
         requires_infra = bool(dag_spec["requires_infra_preflight"])
-        lock_ctx: Any = infra_read_lock(active_cfg) if requires_infra else nullcontext()
-        with lock_ctx:
-            if requires_infra:
-                verify_infra_preflight(active_cfg, active_stages)
-            execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
+        requires_overture = bool(dag_spec["requires_overture_preflight"])
+        infra_lock_ctx: Any = infra_read_lock(active_cfg) if requires_infra else nullcontext()
+        overture_lock_ctx: Any = overture_read_lock(active_cfg) if requires_overture else nullcontext()
+        with infra_lock_ctx:
+            with overture_lock_ctx:
+                if requires_infra:
+                    verify_infra_preflight(active_cfg, active_stages)
+                if requires_overture:
+                    verify_overture_preflight(active_cfg, active_stages)
+                execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
         main_logger.info("")
         elapsed = time.time() - start_time
         main_logger.info(

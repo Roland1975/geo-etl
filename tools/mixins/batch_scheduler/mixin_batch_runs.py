@@ -1,6 +1,7 @@
 # tools/mixins/batch_scheduler/mixin_batch_runs.py
 
 import configparser
+import json
 import os
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
+from core.utils.utils_execution import resolve_active_overture_release
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
@@ -22,7 +24,7 @@ class BatchRunsMixin:
 
     @staticmethod
     def extract_run_triplet(run_dir: Path, root_dir: Path = Path(".")) -> Tuple[str, str, str]:
-        release, dataset, toi = "2026-10-21.0", "uccle_churchill", "uccle_churchill"
+        release, dataset, toi = "", "uccle_churchill", "uccle_churchill"
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
             release, rem = m.group(1).strip(), m.group(2).strip()
             known_tois: Set[str] = set(KNOWN_TOI_SLUGS)
@@ -44,13 +46,31 @@ class BatchRunsMixin:
         if (ini_p := run_dir / "settings.ini").is_file():
             cp = configparser.ConfigParser()
             cp.read(ini_p, encoding="utf-8")
-            if cp.has_option("ingest_overture_transit", "overture_release") and cp["ingest_overture_transit"]["overture_release"].strip():
-                release = cp["ingest_overture_transit"]["overture_release"].strip()
+            if cp.has_option("ingest_overture_transit", "overture_release"):
+                ini_rel = cp["ingest_overture_transit"]["overture_release"].strip()
+                if ini_rel and not (ini_rel.lower() == "active" and release and release.lower() != "active"):
+                    release = ini_rel
             if cp.has_option("ingest_overture_transit", "overture_source_dataset") and cp["ingest_overture_transit"]["overture_source_dataset"].strip():
                 dataset = cp["ingest_overture_transit"]["overture_source_dataset"].strip()
             if cp.has_option("global", "active_toi") and cp["global"]["active_toi"].strip():
                 toi = cp["global"]["active_toi"].strip()
-        return release, dataset, toi
+        if not release or release.lower() == "active":
+            try:
+                release = resolve_active_overture_release(CONFIG)
+            except (KeyError, ValueError, FileNotFoundError):
+                ing_ini = root_dir / "config/ini/ingest_overture_transit.ini"
+                if ing_ini.is_file():
+                    icp = configparser.ConfigParser()
+                    icp.read(ing_ini, encoding="utf-8")
+                    if icp.has_option("ingest_overture_transit", "overture_release"):
+                        release = icp["ingest_overture_transit"]["overture_release"].strip()
+                if not release or release.lower() == "active":
+                    ov_man = root_dir / "data/in/overture/manifests/overture_manifest.json"
+                    if ov_man.is_file():
+                        mdoc = json.loads(ov_man.read_text(encoding="utf-8"))
+                        if isinstance(mdoc, dict) and str(mdoc.get("active_release", "")).strip():
+                            release = str(mdoc["active_release"]).strip()
+        return release or "active", dataset, toi
 
     def resolve_target_runs(self: Any, runs_str: Optional[str] = None) -> List[Dict[str, str]]:
         runs_base = self.root_dir / "data/runs"

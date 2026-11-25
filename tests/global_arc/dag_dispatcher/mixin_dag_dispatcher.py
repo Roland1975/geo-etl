@@ -17,6 +17,7 @@ class DagDispatcherSuiteMixin(BaseGeoETLTest):
         self.config["global.export_parquet"] = False
         self.config["global.output_base_dir"] = self.tmp_path.as_posix()
         self.config["global.valhalla_tiles_base_dir"] = (self.tmp_path / "valhalla_tiles").as_posix()
+        self.config["global.overture_base_dir"] = (self.tmp_path / "overture").as_posix()
         return self.config
 
     @contextmanager
@@ -26,6 +27,7 @@ class DagDispatcherSuiteMixin(BaseGeoETLTest):
         try:
             with (
                 patch("main.verify_infra_preflight", return_value={"graph_hash": "mock"}),
+                patch("main.verify_overture_preflight", return_value={"checked": True}),
                 patch(
                     "core.utils.dag.dag_dispatcher_runner.importlib.import_module",
                     side_effect=lambda name, package=None: (

@@ -3,7 +3,7 @@
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate infra infra-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-status batch-export-reports batch-tail
+.PHONY: etl activate infra infra-activate overture overture-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-status batch-export-reports batch-tail
 
 etl:
 	@echo "=================================================="
@@ -34,6 +34,17 @@ infra-activate:
 	if [ -n "$(profile)" ]; then CMD="$$CMD --gtfs-profile \"$(profile)\""; fi; \
 	if [ -n "$(osm_release)" ]; then CMD="$$CMD --osm-release \"$(osm_release)\""; fi; \
 	if [ -n "$(gtfs_release)" ]; then CMD="$$CMD --gtfs-release \"$(gtfs_release)\""; fi; \
+	$(EXEC_SH) "$$CMD"
+
+overture:
+	@echo "=================================================="
+	@echo "🌍 RUNNING GEO ETL OVERTURE BRONZE DAG..."
+	@echo "=================================================="
+	@$(EXEC_PY) main.py --dag overture
+
+overture-activate:
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make overture-activate aliases=\"0-20\" [release=...] [dataset=...] [lean=1]"; exit 1; fi
+	@CMD="python tools/toggle_aliases.py --dag overture --aliases \"$(aliases)\"$(if $(release), --release \"$(release)\",)$(if $(dataset), --dataset \"$(dataset)\",)$(if $(filter 1 true TRUE yes,$(lean)), --lean,)"; \
 	$(EXEC_SH) "$$CMD"
 
 view:

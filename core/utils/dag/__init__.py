@@ -13,6 +13,7 @@ from core.utils.dag.dag_registry import (
 )
 from core.utils.dag.dag_stage_paths import get_stage_dir_name, get_stage_run_dir
 from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
+from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
 
 __all__ = [
     "execute_dag_stages",
@@ -22,8 +23,10 @@ __all__ = [
     "get_stage_run_dir",
     "infra_read_lock",
     "list_registered_dags",
+    "overture_read_lock",
     "resolve_dependencies",
     "resolve_stage_dag",
     "trigger_continuous_audits",
     "verify_infra_preflight",
+    "verify_overture_preflight",
 ]

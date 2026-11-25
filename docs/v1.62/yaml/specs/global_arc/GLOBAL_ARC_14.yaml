@@ -22,17 +22,15 @@ specifications:
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
-    title: "Empty State Resilience, INFRA -> ISO Pre-Flight Contract & Zero Silent Fallbacks"
+    title: "Empty State Resilience, INFRA/OVERTURE -> ISO Pre-Flight Contracts & Zero Silent Fallbacks"
     description: >
-      Les tables ou résultats d'API vides déclenchent une sortie anticipée propre typée EPSG:3812 ; à la frontière
-      INFRA -> ISO (pilotée par requires_infra_preflight), verify_infra_preflight() sous verrou LOCK_SH contrôle en
-      Fail-Fast le contrat infra_v3 : infra_manifest.json (schema_version=infra_v3, active_gtfs_profile,
-      gtfs_bundle_hash, tiles_hash/graph_hash, cache_layout, isochrones_covered/complete_h3_res6_count,
-      active_artifacts.valhalla_profile_cache), symlink active non-dangling, valhalla_tiles_manifest.json,
-      cache_manifest.json, profile_cache_manifest.json, transit_baseline_manifest.json (gtfs_bundle_hash + codec ZSTD
-      [GLOBAL-ARC-43], zéro repli non versionné dans exec_ingest_overture_transit.py), contrôle ensembliste exact
-      required_h3_res6(active_toi) <= covered_h3_res6 + contrôle physique O(1) ZSTD sur chaque partition
-      profiles/<profile_id>/valhalla_isochrones_res9/h3_res6=<hex>.parquet ([REG-VAL-12], pushdown
-      hive_partitioning=false sur touched_h3_res6 dans Stages 35/52, repli monolithe transitoire pré-OM 83) et santé HTTP Valhalla.
-    implementation: "core/base_processor.py, core/utils/dag/infra_preflight_guard.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"
-    test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py, test_GLOBAL_ARC_14_infra_profiles_preflight.py, test_GLOBAL_ARC_14_h3_res6_preflight_coverage.py"
+      Sortie anticipée propre EPSG:3812 sur tables/API vides. À la frontière INFRA -> ISO (requires_infra_preflight),
+      verify_infra_preflight() sous infra_read_lock (LOCK_SH) contrôle Fail-Fast infra_v3 (infra_manifest.json,
+      symlink active, valhalla_tiles/cache/profile_cache/transit_baseline_manifest.json, codec ZSTD [GLOBAL-ARC-43],
+      zéro repli non versionné, couverture exacte required_h3_res6(active_toi) <= covered_h3_res6 [REG-VAL-12], santé
+      HTTP Valhalla). À la frontière OVERTURE -> ISO (requires_overture_preflight), verify_overture_preflight() sous
+      overture_read_lock (LOCK_SH, ordre strict infra_swap_lock -> overture_swap_lock) contrôle overture_v1, symlink
+      active, contract_compatible/diff_severity != BREAKING et O(1) Bronze Parquets (SNAPPY|NONE|ZSTD) ; Stage 00
+      rejette Fail-Fast FileNotFoundError [GLOBAL-ARC-14] [REG-DL-03] tout Parquet Overture actif absent.
+    implementation: "core/base_processor.py, core/utils/dag/infra_preflight_guard.py, core/utils/dag/overture_preflight_guard.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"
+    test_binding: "test_GLOBAL_ARC_14_empty_states.py, test_GLOBAL_ARC_14_infra_preflight_fail_fast.py, test_GLOBAL_ARC_14_infra_profiles_preflight.py, test_GLOBAL_ARC_14_h3_res6_preflight_coverage.py, test_GLOBAL_ARC_14_overture_preflight_guard.py"

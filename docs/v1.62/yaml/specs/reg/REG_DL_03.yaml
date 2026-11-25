@@ -8,23 +8,20 @@ specifications:
       - "overture_fetch_raw"
       - "overture_validate_contracts"
       - "overture_diff_and_audit"
-    title: "Overture Bronze DAG Registry, Atomic Fetch, Contract Dry-Probe & Diff Severity Matrix"
+    title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Pre-Flight & Lifecycle CLI"
     description: >
-      Enregistre le 3e DAG Bronze OVERTURE (00_global.ini [dags.overture], 00_overture_dag.ini) et gouverne le cycle de
-      vie des releases Overture Maps sous contrat overture_v1 (overture_manifest.json), verrou POSIX fcntl.flock
-      (overture_swap_lock), résolution dynamique de overture_release='active' dans main.py et activation découplée
-      ([overture_fetch_raw]) dans toggle_aliases.
-      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/<release>/<dataset>_<pid>/) des 15 schémas (ou 8 en
-      lean_mode), audit O(1) pyarrow acceptant SNAPPY/NONE (sans exiger ZSTD), idempotence, déplacement atomique sous
-      overture_swap_lock(exclusive=True), dataset_manifest.json et rapport ASCII.
-      Étape 10 overture_validate_contracts : audit physique O(1) des 8 schémas actifs et 7 passifs (0 ligne/absence
-      passifs tolérés INFO), contrôle BBOX (bbox_tolerance_deg), dry-probe SQL strict LIMIT 0 des expressions
-      semantic_mapping.root/misc sans masquage BinderException (names.common absent -> WARN si repli names.primary
-      valide, sinon BREAKING), fusion atomique dataset_manifest.json et fail_on_contract_break.
-      Étape 20 overture_diff_and_audit : résolution baseline active_release (ou baseline_release_override) avec bascule
-      automatique BOOTSTRAP, diff récursif Arrow O(1) (STRUCT/MAP/LIST), deltas volumétrie/taille/BBOX et stats DuckDB
-      (null_rate, Top-10 modalités) sur les 8 actifs, matrice de sévérité INFO/WARN/BREAKING pilotée par INI
-      (promotion_eligible = INFO, force_warn_allowed = WARN), persistance atomique overture_diff_report.json, fusion
-      non-destructive dataset_manifest.json sous overture_swap_lock(exclusive=True) et rapport ASCII.
-    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, config/ini/overture_validate_contracts.ini, config/ini/overture_diff_and_audit.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, core/mixins/overture_validate_contracts/mixin_overture_contract_probe.py, core/logic_overture_validate_contracts.py, executors/exec_overture_validate_contracts.py, core/mixins/overture_diff_and_audit/mixin_overture_schema_diff.py, core/mixins/overture_diff_and_audit/mixin_overture_stats_diff.py, core/logic_overture_diff_and_audit.py, executors/exec_overture_diff_and_audit.py, main.py, tools/fetch_overture.py & tools/toggle_aliases.py"
-    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py"
+      Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], 00_overture_dag.ini) sous contrat overture_v1
+      (overture_manifest.json), verrou POSIX fcntl.flock (overture_swap_lock), résolution dynamique 'active' et
+      activation découplée ([overture_fetch_raw]).
+      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow acceptant SNAPPY/NONE/ZSTD,
+      déplacement atomique sous overture_swap_lock(exclusive=True), dataset_manifest.json et rapport ASCII.
+      Étape 10 overture_validate_contracts : audit O(1) 8 actifs/7 passifs, BBOX (bbox_tolerance_deg), dry-probe SQL
+      LIMIT 0 (names.common absent -> WARN si repli names.primary valide, sinon BREAKING), fail_on_contract_break.
+      Étape 20 overture_diff_and_audit : baseline active_release (ou BOOTSTRAP), diff Arrow O(1), deltas volume/BBOX,
+      stats DuckDB (null_rate, Top-10) sur les 8 actifs, matrice INFO/WARN/BREAKING, overture_diff_report.json.
+      Garde Pré-Vol OVERTURE -> ISO (overture_preflight_guard.py) : verrou LOCK_SH chaîné après infra_swap_lock dans
+      main.py, vérification overture_v1/symlink active/O(1) Bronze (SNAPPY|NONE|ZSTD), rejet Fail-Fast Stage 00
+      (exec_ingest_overture_transit.py, mixin_ingest_rail_fallback.py). CLI tools/overture_admin.py (bootstrap, status,
+      check, diff, promote INFO/WARN+--force-warn/BREAKING bloqué, rollback O(1) OVERTURE_REV_*, --sync-ini atomique).
+    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, config/ini/overture_validate_contracts.ini, config/ini/overture_diff_and_audit.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, core/mixins/overture_validate_contracts/mixin_overture_contract_probe.py, core/logic_overture_validate_contracts.py, executors/exec_overture_validate_contracts.py, core/mixins/overture_diff_and_audit/mixin_overture_schema_diff.py, core/mixins/overture_diff_and_audit/mixin_overture_stats_diff.py, core/logic_overture_diff_and_audit.py, executors/exec_overture_diff_and_audit.py, executors/exec_ingest_overture_transit.py, core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, main.py, tools/overture_admin.py, tools/mixins/overture_admin/mixin_overture_lifecycle.py, tools/mixins/overture_admin/mixin_overture_bootstrap.py, tools/fetch_overture.py & tools/toggle_aliases.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py"

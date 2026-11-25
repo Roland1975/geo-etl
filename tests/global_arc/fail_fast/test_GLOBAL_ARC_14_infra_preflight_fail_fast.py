@@ -35,7 +35,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             "global.infra_manifest_path": (infra_root / "manifests" / "infra_manifest.json").as_posix(),
             "global.valhalla_tiles_base_dir": (infra_root / "valhalla_tiles").as_posix(),
             "global.valhalla_cache_dir": (infra_root / "valhalla_cache").as_posix(),
-            "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(),
+            "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(), "global.overture_base_dir": (self.tmp_path / "ov").as_posix(),
             "global.active_toi": "brussels",
             "ingest_overture_transit.enabled": True,
             "route_valhalla_sparse_res11.enabled": True,
@@ -100,7 +100,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
                     with infra_swap_lock(resolve_infra_swap_lock_path(cfg), exclusive=True, timeout_sec=0.1):
                         pass
             try:
-                with patch("main.freeze_run_artifacts"), patch("main.execute_dag_stages") as mock_exec:
+                with patch("main.freeze_run_artifacts"), patch("main.verify_overture_preflight"), patch("main.execute_dag_stages") as mock_exec:
                     main_mod.main(dag_name="iso", config=cfg)
                     assert mock_exec.call_count == 1
             finally:

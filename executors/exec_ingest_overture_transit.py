@@ -7,7 +7,11 @@ from typing import Any, Dict, List
 
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, trigger_continuous_audits
+from core.utils.utils_execution import (
+    compute_gtfs_bundle_fingerprint,
+    resolve_active_overture_release,
+    trigger_continuous_audits,
+)
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -21,7 +25,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic Mapping (Data-Driven) under stage '{self.dag_id}'.")
         try:
-            release_version = str(self.config[f"{self.dag_id}.overture_release"])
+            _ = str(self.config[f"{self.dag_id}.overture_release"])
             overture_base = str(self.config["global.overture_base_dir"])
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
@@ -34,6 +38,8 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             raise KeyError(
                 f"[GLOBAL-ARC-25] Missing required key in executor initialization: {e}"
             ) from e
+
+        release_version = resolve_active_overture_release(self.config)
 
         base_dir = self.run_dir.parents[2]
         overture_in_dir = base_dir / overture_base / release_version / source_dataset
@@ -111,8 +117,15 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                 else:
                     raw_file = overture_in_dir / f"raw_{schema}_{source_dataset}.parquet"
                     if not raw_file.exists():
-                        logger.warning(f"Raw Overture file not found at {raw_file}. Skipping.")
-                        continue
+                        logger.error(
+                            f"[GLOBAL-ARC-14] [REG-DL-03] Missing raw Overture Parquet at {raw_file.as_posix()} "
+                            f"for active schema '{schema}' (release={release_version}, dataset={source_dataset})."
+                        )
+                        raise FileNotFoundError(
+                            f"[GLOBAL-ARC-14] [REG-DL-03] Missing raw Overture Parquet at {raw_file.as_posix()} "
+                            f"for active schema '{schema}' (release={release_version}, dataset={source_dataset}); "
+                            f'run \'make overture-activate aliases="0-20" release={release_version} dataset={source_dataset} && make overture\'.'
+                        )
                     logger.info(f"   -> Mapping Overture Raw Data: '{schema}' via CSV & SSOT Contract...")
 
                 count = processor.process_raw_download(raw_file, out_file, contract, schema_cfg=row_cfg)

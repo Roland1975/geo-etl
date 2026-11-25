@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 import duckdb
 
+from core.utils.utils_execution import resolve_active_overture_release
+
 logger = logging.getLogger(__name__)
 _RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_standard_gauge_rail_fallback.sql")
 
@@ -18,7 +20,7 @@ class IngestRailFallbackMixin:
         try:
             base_dir = raw_parquet_path.parents[2]
             overture_base = str(self.config["global.overture_base_dir"])
-            release_ver = str(self.config["ingest_overture_transit.overture_release"])
+            release_ver = resolve_active_overture_release(self.config)
             src_dataset = str(self.config["ingest_overture_transit.overture_source_dataset"])
             seg_file = (
                 base_dir / overture_base / release_ver / src_dataset
@@ -29,7 +31,7 @@ class IngestRailFallbackMixin:
                     Path(overture_base) / release_ver / src_dataset
                     / f"raw_transportation_segment_{src_dataset}.parquet"
                 )
-        except (KeyError, IndexError):
+        except (KeyError, IndexError, FileNotFoundError, ValueError):
             return
         if not seg_file.exists():
             return
