@@ -14,6 +14,7 @@ from core.utils.execution.exec_valhalla_cache import (
     resolve_valhalla_cache_paths,
 )
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
+from core.utils.geometry.halo_envelope import compute_halo_bbox
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.mixins.build_valhalla_isochrones.mixin_iso_exporter import IsoExporterMixin
 from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
@@ -116,7 +117,9 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         iso_dir: Path = cache_info["isochrones_res9_dir"]
         profile_manifest_path: Path = cache_info["profile_manifest_path"]
         toi_name, toi_bbox = IsoOriginsMixin.resolve_toi_bbox(self.config)
-        req_tiles = compute_required_h3_res6(toi_bbox)
+        halo_km = float(self.config["global.halo_buffer_km"]) if "global.halo_buffer_km" in self.config else 0.0
+        eff_bbox = compute_halo_bbox(toi_bbox, halo_km)
+        req_tiles = compute_required_h3_res6(eff_bbox)
         min_tr_ratio = float(self.config["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         force_rebuild = bool(self.config["infra_build_isochrones_res9.force_rebuild_isochrones"])
 
@@ -127,7 +130,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             missing_tiles, skipped_tiles, reused_ratio = list(req_tiles), [], None
         else:
             missing_tiles, skipped_tiles, reused_ratio = self._inspect_tile_coverage(
-                cache_info, toi_name, toi_bbox, req_tiles, min_tr_ratio
+                cache_info, toi_name, eff_bbox, req_tiles, min_tr_ratio
             )
 
         if reused_ratio is not None and not missing_tiles:

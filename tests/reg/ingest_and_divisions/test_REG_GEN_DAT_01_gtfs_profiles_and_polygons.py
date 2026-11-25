@@ -53,11 +53,15 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             assert m_warn.called and "[REG-GTFS-01]" in str(m_warn.call_args.args[0])
             assert "gtfs_release" in m_fb and "operators_resolved" not in m_fb
 
-        # 4) Fail-Fast rejections on unknown/disabled/out-of-country profiles & transitional INI divergence
+        # 4) Active cross-border profile & Fail-Fast rejections on unknown/disabled/out-of-country profiles
+        cb_prof = resolve_active_gtfs_profile(self.config, profile_id_override="be_crossborder_peak_0800")
+        assert cb_prof["profile_id"] == "be_crossborder_peak_0800"
+        assert cb_prof["transit_reference_date"] == "2026-11-24"
+        assert cb_prof["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
+        assert cb_prof["enabled"] is True
+
         with pytest.raises(KeyError, match="REG-GEN-DAT-01"):
             resolve_active_gtfs_profile(self.config, profile_id_override="ghost_profile")
-        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
-            resolve_active_gtfs_profile(self.config, profile_id_override="be_crossborder_peak_0800")
 
         cfg_country = dict(self.config)
         cfg_country["global.active_countries"] = ["*"]
@@ -108,6 +112,13 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             prof_csv.write_text(valid_prof_hdr + bad_body, encoding="utf-8")
             with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
                 load_gtfs_profiles_cfg(cfg_tmp)
+
+        prof_csv.write_text(
+            valid_prof_hdr + "disabled_prof,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,false,NONE,NONE\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+            resolve_active_gtfs_profile(cfg_tmp, profile_id_override="disabled_prof")
 
         # 6) CsvSovereigntyAuditorMixin broken FK gtfs_profiles_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg
         sim = self.tmp_path / "sim_gtfs_fk"

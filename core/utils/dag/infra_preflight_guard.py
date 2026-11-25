@@ -15,6 +15,7 @@ from core.utils.execution.exec_valhalla_h3_partitions import (
     compute_required_h3_res6,
     list_h3_res6_partitions,
 )
+from core.utils.geometry.halo_envelope import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
 _REQUIRED_MANIFEST_KEYS = (
@@ -141,7 +142,8 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Unknown active_toi BBOX key '{active_key}' for H3 Res 6 preflight."
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)
-        ab = [float(x) for x in config[active_key]]
+        halo_km = float(config["global.halo_buffer_km"]) if "global.halo_buffer_km" in config else 0.0
+        ab = compute_halo_bbox([float(x) for x in config[active_key]], halo_km)
         req_tiles = compute_required_h3_res6(ab)
         pm_tables = pm_doc.get("tables") if isinstance(pm_doc, dict) else None
         iso_entry = pm_tables.get("valhalla_isochrones_res9") if isinstance(pm_tables, dict) else None

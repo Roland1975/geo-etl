@@ -1,0 +1,195 @@
+# tests/reg/valhalla/test_REG_VAL_11_multi_pbf_fingerprint_parity.py
+
+import json
+from pathlib import Path
+from typing import Any, List
+from unittest.mock import patch
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from config.settings import load_config
+from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
+from core.utils.dag.infra_preflight_guard import verify_infra_preflight
+from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
+from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
+from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
+from core.utils.geometry.halo_envelope import compute_halo_bbox
+from tests.base_test import BaseValhallaTest
+
+
+class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
+    """[REG-VAL-11] [REG-VAL-10] [GLOBAL-ARC-14] Multi-PBF fingerprint parity, osmium merge idempotence & halo preflight."""
+
+    def test_REG_VAL_11_multi_pbf_fingerprint_parity_osmium_and_halo_preflight(self) -> None:
+        # 1) Live BE mono-PBF strict parity against historical production hashes
+        prod_cfg = load_config(apply_override=False)
+        live_gh, _ = compute_gtfs_bundle_fingerprint(prod_cfg)
+        live_th, live_man = compute_valhalla_graph_fingerprint(prod_cfg)
+        assert live_gh == "8597b1464faf49a4"
+        assert live_th == "8f8e102a8e5d2ab3"
+        assert "osm_pbf" in live_man and "osm_pbfs" not in live_man
+
+        # 2) Country-scoped gtfs_sources_cfg_sha256: BE invariance vs BE+LU sensitivity
+        gtfs_csv_full = Path("config/csv/gtfs_sources_cfg.csv").read_text(encoding="utf-8")
+        be_only_csv = self.tmp_path / "gtfs_be_only.csv"
+        be_only_lines = [
+            ln for ln in gtfs_csv_full.splitlines(keepends=True)
+            if ln.lstrip().startswith("#") or ln.startswith("operator_name,") or ",BE," in ln
+        ]
+        be_only_csv.write_text("".join(be_only_lines), encoding="utf-8")
+        cfg_be_full = dict(prod_cfg, **{"global.active_countries": ["*", "BE"]})
+        cfg_be_trim = dict(cfg_be_full, **{"global.gtfs_sources_cfg_csv": be_only_csv.as_posix()})
+        h_be_full, m_be_full = compute_gtfs_bundle_fingerprint(cfg_be_full, operators_resolved=[])
+        h_be_trim, m_be_trim = compute_gtfs_bundle_fingerprint(cfg_be_trim, operators_resolved=[])
+        assert h_be_full == h_be_trim
+        assert m_be_full["gtfs_sources_cfg_sha256"] == m_be_trim["gtfs_sources_cfg_sha256"]
+
+        cfg_belu = dict(prod_cfg, **{"global.active_countries": ["*", "BE", "LU"]})
+        h_belu, m_belu = compute_gtfs_bundle_fingerprint(cfg_belu, operators_resolved=[])
+        assert m_belu["gtfs_sources_cfg_sha256"] != m_be_full["gtfs_sources_cfg_sha256"]
+        assert h_belu != h_be_full
+
+        # 3) Multi-PBF deterministic fingerprint: sorted by merge_order, no path/mtime, mutation-sensitive, Fail-Fast
+        osm_dir = self.tmp_path / "osm_in" / "20261002"
+        osm_dir.mkdir(parents=True)
+        pbf_be = osm_dir / "belgium.osm.pbf"
+        pbf_lu = osm_dir / "luxembourg.osm.pbf"
+        pbf_be.write_bytes(b"BE_PBF_PAYLOAD_V1" * 16)
+        pbf_lu.write_bytes(b"LU_PBF_PAYLOAD_V1" * 16)
+        osm_csv = self.tmp_path / "osm_sources_cfg.csv"
+        osm_hdr = "osm_source_id,osm_bundle_id,country_iso2,pbf_filename,geofabrik_region,merge_order,enabled,contract_ref,code_entrypoint\n"
+        osm_csv.write_text(
+            osm_hdr
+            + "OSM_BE_NATIONAL_BE,be_national,BE,belgium.osm.pbf,europe/belgium,1,true,NONE,core/logic_infra_build_valhalla_graph.py\n"
+            + "OSM_BE_LU_LU,be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,2,true,NONE,core/logic_infra_build_valhalla_graph.py\n"
+            + "OSM_BE_LU_BE,be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,1,true,NONE,core/logic_infra_build_valhalla_graph.py\n",
+            encoding="utf-8",
+        )
+        cfg_multi = dict(
+            self.config,
+            **{
+                "global.osm_sources_cfg_csv": osm_csv.as_posix(),
+                "global.active_osm_bundle": "be_lu_crossborder",
+                "global.valhalla_osm_pbf_path": pbf_be.as_posix(),
+                "global.gtfs_root_dir": (self.tmp_path / "no_gtfs").as_posix(),
+            },
+        )
+        th1, man1 = compute_valhalla_graph_fingerprint(cfg_multi)
+        th2, _ = compute_valhalla_graph_fingerprint(cfg_multi)
+        assert th1 == th2
+        assert "osm_pbfs" in man1 and "osm_pbf" not in man1
+        assert [e["osm_source_id"] for e in man1["osm_pbfs"]] == ["OSM_BE_LU_BE", "OSM_BE_LU_LU"]
+        assert all("path" not in e and "mtime" not in e for e in man1["osm_pbfs"])
+
+        pbf_lu.write_bytes(b"LU_PBF_PAYLOAD_V2" * 16)
+        th_mut, _ = compute_valhalla_graph_fingerprint(cfg_multi)
+        assert th_mut != th1
+
+        osm_csv_swapped = self.tmp_path / "osm_sources_swapped.csv"
+        osm_csv_swapped.write_text(
+            osm_hdr
+            + "OSM_BE_LU_LU,be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,1,true,NONE,core/logic_infra_build_valhalla_graph.py\n"
+            + "OSM_BE_LU_BE,be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,2,true,NONE,core/logic_infra_build_valhalla_graph.py\n",
+            encoding="utf-8",
+        )
+        th_ord, _ = compute_valhalla_graph_fingerprint(dict(cfg_multi, **{"global.osm_sources_cfg_csv": osm_csv_swapped.as_posix()}))
+        assert th_ord != th_mut
+
+        with pytest.raises(ValueError, match="REG-VAL-11"):
+            compute_valhalla_graph_fingerprint(dict(cfg_multi, **{"global.active_osm_bundle": "ghost_bundle"}))
+
+        # 4) InfraBuildValhallaGraphProcessor: 0 osmium in mono-PBF, idempotent osmium merge + sidecar in multi-PBF
+        tiles_base = self.tmp_path / "infra" / "valhalla_tiles"
+        proc_mono = InfraBuildValhallaGraphProcessor(self.db, config=dict(cfg_multi, **{"global.active_osm_bundle": "be_national"}))
+        _, mono_man = compute_valhalla_graph_fingerprint(proc_mono.config)
+        b_mono, pbfs_mono = proc_mono._resolve_osm_bundle_pbfs(pbf_be)
+        with patch("core.logic_infra_build_valhalla_graph.subprocess.run") as m_sub_mono:
+            eff_mono = proc_mono._prepare_input_pbf(b_mono, pbfs_mono, "20261002", tiles_base, mono_man)
+            assert eff_mono == pbf_be and not m_sub_mono.called
+
+        proc_multi = InfraBuildValhallaGraphProcessor(self.db, config=cfg_multi)
+        b_mul, pbfs_mul = proc_multi._resolve_osm_bundle_pbfs(pbf_be)
+        _, mul_man = compute_valhalla_graph_fingerprint(cfg_multi)
+        osmium_calls: List[List[str]] = []
+
+        def _fake_osmium_run(cmd: List[str], **_kwargs: Any) -> None:
+            osmium_calls.append(cmd)
+            out_idx = cmd.index("-o") + 1
+            Path(cmd[out_idx]).write_bytes(b"MERGED_PBF_BYTES")
+
+        with patch("core.logic_infra_build_valhalla_graph.shutil.which", return_value="/usr/bin/osmium"), \
+             patch("core.logic_infra_build_valhalla_graph.subprocess.run", side_effect=_fake_osmium_run):
+            merged_1 = proc_multi._prepare_input_pbf(b_mul, pbfs_mul, "20261002", tiles_base, mul_man)
+            assert merged_1 == tiles_base.parent / "osm_merged" / "20261002" / "be_lu_crossborder.osm.pbf"
+            assert merged_1.is_file() and Path(f"{merged_1.as_posix()}.sha256").is_file()
+            assert len(osmium_calls) == 1 and "merge" in osmium_calls[0] and "--overwrite" in osmium_calls[0]
+            # 2nd call -> cache hit, 0 osmium call
+            merged_2 = proc_multi._prepare_input_pbf(b_mul, pbfs_mul, "20261002", tiles_base, mul_man)
+            assert merged_2 == merged_1 and len(osmium_calls) == 1
+            # Mutate source PBF -> recompute manifest -> triggers re-merge
+            pbf_lu.write_bytes(b"LU_PBF_PAYLOAD_V3" * 16)
+            _, mul_man_v3 = compute_valhalla_graph_fingerprint(cfg_multi)
+            merged_3 = proc_multi._prepare_input_pbf(b_mul, pbfs_mul, "20261002", tiles_base, mul_man_v3)
+            assert merged_3 == merged_1 and len(osmium_calls) == 2
+
+        # 5) verify_infra_preflight with halo_buffer_km=15.0 requires halo H3 Res 6 tiles
+        infra_root = self.tmp_path / "infra_halo"
+        toi_bbox = [5.75, 49.55, 6.22, 49.75]
+        core_tiles = set(compute_required_h3_res6(toi_bbox))
+        halo_tiles = compute_required_h3_res6(compute_halo_bbox(toi_bbox, 15.0))
+        assert len(halo_tiles) > len(core_tiles)
+
+        cfg_halo = dict(
+            cfg_multi,
+            **{
+                "global.active_toi": "arlon_luxembourg",
+                "global.toi_arlon_luxembourg": toi_bbox,
+                "global.halo_buffer_km": 15.0,
+                "global.infra_manifest_path": (infra_root / "manifests" / "infra_manifest.json").as_posix(),
+                "global.valhalla_tiles_base_dir": (infra_root / "valhalla_tiles").as_posix(),
+                "global.valhalla_cache_dir": (infra_root / "valhalla_cache").as_posix(),
+                "global.gtfs_patched_base_dir": (infra_root / "gtfs_patched").as_posix(),
+                "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(),
+                "route_valhalla_sparse_res11.use_isochrones_prefilter": False,
+                "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
+            },
+        )
+        t_hash, t_man = compute_valhalla_graph_fingerprint(cfg_halo)
+        b_hash = str(t_man["gtfs_bundle_hash"])
+        t_dir = infra_root / "valhalla_tiles" / t_hash
+        t_dir.mkdir(parents=True)
+        (t_dir / "valhalla_tiles_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_hash": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
+        (infra_root / "valhalla_tiles" / "active").symlink_to(t_dir)
+        c_dir = infra_root / "valhalla_cache" / t_hash
+        p_dir = c_dir / "profiles" / "weekday_peak_0800"
+        iso_dir = p_dir / "valhalla_isochrones_res9"
+        iso_dir.mkdir(parents=True)
+        (c_dir / "cache_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_fingerprint": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
+        tiles_idx = {h: {"status": "complete", "covered_tois": ["arlon_luxembourg"]} for h in halo_tiles}
+        (p_dir / "profile_cache_manifest.json").write_text(
+            json.dumps({
+                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "weekday_peak_0800",
+                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-10-13",
+                "transit_reference_time": "08:00", "tables": {"valhalla_isochrones_res9": {"tiles": tiles_idx}},
+            }),
+            encoding="utf-8",
+        )
+        (infra_root / "manifests").mkdir(parents=True)
+        (infra_root / "manifests" / "infra_manifest.json").write_text(
+            json.dumps({
+                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "active_gtfs_profile": "weekday_peak_0800",
+                "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
+                "transit_reference_date": "2026-10-13", "transit_reference_time": "08:00",
+                "active_artifacts": {"valhalla_cache": c_dir.as_posix(), "valhalla_profile_cache": p_dir.as_posix()},
+            }),
+            encoding="utf-8",
+        )
+        dummy_tbl = pa.table({"mode": ["auto"]})
+        for h in halo_tiles[:-1]:
+            pq.write_table(dummy_tbl, (iso_dir / f"h3_res6={h}.parquet").as_posix(), compression="zstd")
+        with pytest.raises(FileNotFoundError, match="REG-VAL-12"):
+            verify_infra_preflight(cfg_halo, ["build_wide_feature_table_res12"])
+        pq.write_table(dummy_tbl, (iso_dir / f"h3_res6={halo_tiles[-1]}.parquet").as_posix(), compression="zstd")
+        res_ok = verify_infra_preflight(cfg_halo, ["build_wide_feature_table_res12"])
+        assert res_ok["isochrones_checked"] is True

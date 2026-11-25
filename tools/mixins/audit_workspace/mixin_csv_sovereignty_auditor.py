@@ -7,7 +7,7 @@ import re
 from typing import Dict, List, Set, Tuple
 
 _CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {"brands_affluence_cfg.csv": ["filter_entity_store"], "road_magnets_cfg.csv": ["build_daas_index_res12", "probe_regional_macro_routes"], "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"], "gtfs_sources_cfg.csv": ["ingest_overture_transit", "infra_prep_gtfs", "infra_build_transit_baseline"], "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"], "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"]}
-_CSV_EXTRA_FILES: Dict[str, List[str]] = {"valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"], "gtfs_profiles_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "gtfs_prune_polygons_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "perimeters_toi_cfg.csv": ["core/utils/geometry/halo_envelope.py", "tools/mixins/toggle_aliases/mixin_cli_actions.py", "tools/mixins/toggle_aliases/mixin_override_builder.py"]}
+_CSV_EXTRA_FILES: Dict[str, List[str]] = {"valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"], "gtfs_profiles_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "gtfs_prune_polygons_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "perimeters_toi_cfg.csv": ["core/utils/geometry/halo_envelope.py", "tools/mixins/toggle_aliases/mixin_cli_actions.py", "tools/mixins/toggle_aliases/mixin_override_builder.py"], "osm_sources_cfg.csv": ["core/utils/execution/exec_valhalla_cache.py", "core/logic_infra_build_valhalla_graph.py"]}
 _SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
     ("build_entity_store_cfg.csv", "schema_key", "ingest_overture_transit_cfg.csv", "schema_key", (), "build_entity_store_cfg.schema_key -> ingest"),
     ("filter_entity_store_cfg.csv", "schema_key", "build_entity_store_cfg.csv", "schema_key", (), "filter_entity_store_cfg.schema_key -> build_entity_store"),
@@ -21,6 +21,7 @@ _SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = 
     ("gtfs_sources_cfg.csv", "default_route_label", "gtfs_route_types_cfg.csv", "route_label", (), "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"),
     ("wide_daas_kpis_cfg.csv", "routing_mode", "valhalla_routing_profiles_cfg.csv", "mode", ("NONE", "local", "pedestrian_vs_auto", "transit_vs_auto", "pedestrian_vs_transit"), "wide_daas_kpis_cfg.routing_mode -> valhalla_routing_profiles_cfg"),
     ("perimeters_toi_cfg.csv", "default_gtfs_profile", "gtfs_profiles_cfg.csv", "profile_id", (), "perimeters_toi_cfg.default_gtfs_profile -> gtfs_profiles_cfg"),
+    ("perimeters_toi_cfg.csv", "osm_bundle_id", "osm_sources_cfg.csv", "osm_bundle_id", (), "perimeters_toi_cfg.osm_bundle_id -> osm_sources_cfg"),
 )
 _ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
     ("street_lexical_rules_cfg.csv", "rule_kind", {"PREFIX", "SUFFIX", "STOPWORD", "POSTCODE_CLEAN_RE", "HOUSE_NUM_STRIP_RE", "HOUSE_NUM_EXTRACT_RE", "BILINGUAL_SPLIT_SEP"}, False, "invalid rule_kind values"),
@@ -28,7 +29,7 @@ _ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
     ("building_3d_rules_cfg.csv", "rule_family", {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"}, False, "invalid rule_family values"),
     ("perimeters_toi_cfg.csv", "metric_crs", {"EPSG:3812", "EPSG:3035"}, False, "invalid metric_crs values"),
 )
-_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12", "enabled"), "invalid boolean value"), ("macro_feature_groups_cfg.csv", ("enabled",), "invalid enabled boolean"), ("gtfs_prune_polygons_cfg.csv", ("enabled",), "invalid enabled boolean"), ("gtfs_profiles_cfg.csv", ("enabled",), "invalid enabled boolean"), ("perimeters_toi_cfg.csv", ("enabled",), "invalid enabled boolean"))
+_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12", "enabled"), "invalid boolean value"), ("macro_feature_groups_cfg.csv", ("enabled",), "invalid enabled boolean"), ("gtfs_prune_polygons_cfg.csv", ("enabled",), "invalid enabled boolean"), ("gtfs_profiles_cfg.csv", ("enabled",), "invalid enabled boolean"), ("perimeters_toi_cfg.csv", ("enabled",), "invalid enabled boolean"), ("osm_sources_cfg.csv", ("enabled",), "invalid enabled boolean"))
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row"}
 _FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage")
@@ -37,7 +38,7 @@ _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 24-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 25-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
 
     @staticmethod
     def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:

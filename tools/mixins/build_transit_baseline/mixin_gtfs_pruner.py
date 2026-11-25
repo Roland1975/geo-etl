@@ -147,7 +147,7 @@ class GtfsPrunerMixin:
                 conn.execute(
                     f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) src "
                     f"JOIN valid_trips vt ON src.trip_id = vt.trip_id) "
-                    f"TO '{dest_dir}/trips.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                    f"TO '{dest_dir}/trips.txt' (FORMAT CSV, HEADER TRUE)"
                 )
         if valid_trips_cnt > 0:
             conn.execute(

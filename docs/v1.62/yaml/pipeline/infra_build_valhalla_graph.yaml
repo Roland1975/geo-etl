@@ -37,13 +37,13 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
-      write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json (infra_v3) dans data/infra/valhalla_tiles/<tiles_hash>/."
+      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ (résolus par config/csv/osm_sources_cfg.csv, fusionnés idempotemment via osmium merge dans data/infra/osm_merged/<osm_release>/<osm_bundle_id>.osm.pbf en multi-PBF) et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
+      write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json (infra_v3, osm_bundle_id) dans data/infra/valhalla_tiles/<tiles_hash>/."
     tasks:
       - id: "1"
-        name: "Deterministic Tiles Hash (infra_v3) & Idempotence Guard [REG-VAL-11]"
+        name: "Deterministic Tiles Hash (infra_v3), Multi-PBF Osmium Merge & Idempotence Guard [REG-VAL-11]"
         details:
-          - "Compute infra_v3 tiles_hash (alias graph_hash, decoupled from transit_reference_time under ALL_DAY) from OSM PBF, gtfs_bundle_hash and Valhalla build contract, skipping Docker compilation when valhalla_tiles_manifest.json, valhalla.json and valhalla_tiles.tar match."
+          - "Compute infra_v3 tiles_hash (mono-PBF 'osm_pbf' parity vs multi-PBF 'osm_pbfs' sorted by merge_order) from osm_sources_cfg.csv, gtfs_bundle_hash and Valhalla build contract; merge multi-PBF bundles idempotently via osmium merge --overwrite + atomic .sha256 sidecar (0 osmium call in mono-PBF), skipping Docker compilation when valhalla_tiles_manifest.json, valhalla.json and valhalla_tiles.tar match."
       - id: "2"
         name: "4-Stage Canonical Ephemeral Docker Build (UID 1000:1000) [REG-VAL-10] [GLOBAL-ARC-52]"
         details:

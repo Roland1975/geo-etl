@@ -166,7 +166,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=True)
         assert im_path.read_text(encoding="utf-8") == before_manifest and os.readlink(active_link) == before_link
         with pytest.raises(ValueError, match=r"REG-GEN-DAT-01"):
-            TransitBaselineTool.promote_infra_profile(cfg, "be_crossborder_peak_0800", skip_docker_recreate=True)
+            TransitBaselineTool.promote_infra_profile(dict(cfg, **{"global.active_countries": ["*"]}), "weekday_peak_0800", skip_docker_recreate=True)
         im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
         with pytest.raises(ValueError, match=r"no previous_revision_id"):
             TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=True)
@@ -193,8 +193,8 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             assert 'active_gtfs_profile = "weekday_offpeak_1400"' in ov_iso.read_text(encoding="utf-8")
             ov_inf = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="weekend_sat_1100", dag_name="infra")
             assert 'active_gtfs_profile = "weekend_sat_1100"' in ov_inf.read_text(encoding="utf-8")
-            with pytest.raises(ValueError, match=r"REG-GEN-DAT-01"):
-                generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="be_crossborder_peak_0800", dag_name="infra")
+            ov_cb = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="be_crossborder_peak_0800", dag_name="infra")
+            assert 'active_gtfs_profile = "be_crossborder_peak_0800"' in ov_cb.read_text(encoding="utf-8")
             with pytest.raises(KeyError, match=r"REG-GEN-DAT-01"):
                 generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="nonexistent_prof", dag_name="infra")
 

@@ -13,6 +13,7 @@ from core.utils.execution.exec_valhalla_h3_partitions import (
     compute_required_h3_res6,
     list_h3_res6_partitions,
 )
+from core.utils.geometry.halo_envelope import compute_halo_bbox, load_perimeter_spec
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
@@ -118,7 +119,9 @@ class InfraManifestPublisherMixin:
                 for c_toi in sorted(cand_tois):
                     c_key = f"global.toi_{c_toi}"
                     if c_key in config:
-                        ab = [float(x) for x in config[c_key]]
+                        spec_c = load_perimeter_spec(config, c_toi)
+                        c_halo = float(spec_c["halo_buffer_km"]) if spec_c is not None else (float(config["global.halo_buffer_km"]) if "global.halo_buffer_km" in config else 0.0)
+                        ab = compute_halo_bbox([float(x) for x in config[c_key]], c_halo)
                         req_t = compute_required_h3_res6(ab)
                         all_ok = bool(req_t)
                         for t_hex in req_t:

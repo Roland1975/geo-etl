@@ -23,4 +23,4 @@ profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_poly
 weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
 weekday_offpeak_1400,BE,2026-10-13,14:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
 weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
-be_crossborder_peak_0800,*,2026-10-13,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+be_crossborder_peak_0800,*,2026-11-24,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py

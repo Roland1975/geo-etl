@@ -149,13 +149,30 @@ def compute_gtfs_bundle_fingerprint(
     hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
     src_p = Path(str(config["global.gtfs_sources_cfg_csv"]).strip().strip('"').strip("'"))
     rt_p = Path(str(config["global.gtfs_route_types_cfg_csv"]).strip().strip('"').strip("'"))
+    src_sha = "missing"
+    if src_p.is_file():
+        raw_src = src_p.read_bytes()
+        if "global.active_countries" in config:
+            act_c = {str(c).strip() for c in config["global.active_countries"]}
+            lines = raw_src.decode("utf-8").splitlines(keepends=True)
+            hdr_i = next((i for i, ln in enumerate(lines) if ln.strip() and not ln.lstrip().startswith("#")), None)
+            hdr_cols = next(csv.reader([lines[hdr_i]])) if hdr_i is not None else []
+            if hdr_i is not None and "country_iso2" in hdr_cols:
+                c_idx = hdr_cols.index("country_iso2")
+                kept = [
+                    ln for i, ln in enumerate(lines)
+                    if i <= hdr_i or not ln.strip() or ln.lstrip().startswith("#")
+                    or (len(row_c := next(csv.reader([ln]))) > c_idx and row_c[c_idx].strip() in act_c)
+                ]
+                raw_src = "".join(kept).encode("utf-8")
+        src_sha = hashlib.sha256(raw_src).hexdigest()
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3_gtfs_bundle", "transit_reference_date": prof["transit_reference_date"],
         "prune_polygon_scope": prof["prune_polygon_scope"], "gtfs_prune_polygon_sha256": prof["polygon_wkt_sha256"],
         "gtfs_min_stops_per_trip": prof["gtfs_min_stops_per_trip"],
         "calendar_patch_window": [prof["calendar_patch_start_date"], prof["calendar_patch_end_date"]],
         "stop_times_window": prof["stop_times_window"],
-        "gtfs_sources_cfg_sha256": hashlib.sha256(src_p.read_bytes()).hexdigest() if src_p.is_file() else "missing",
+        "gtfs_sources_cfg_sha256": src_sha,
         "gtfs_route_types_cfg_sha256": hashlib.sha256(rt_p.read_bytes()).hexdigest() if rt_p.is_file() else "missing",
     }
     if operators_resolved is None and "global.gtfs_root_dir" in config:

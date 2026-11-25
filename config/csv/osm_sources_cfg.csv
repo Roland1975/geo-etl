@@ -1,0 +1,30 @@
+# config/csv/osm_sources_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — OSM PBF Sources & Multi-PBF Merge Bundles
+# ==============================================================================
+# 1. osm_source_id:
+#    - Unique uppercase identifier (PK col 0) for each bundle-source entry [REG-VAL-11]
+# 2. osm_bundle_id:
+#    - Logical OSM bundle identifier referenced by perimeters_toi_cfg.osm_bundle_id [REG-VAL-10]
+# 3. country_iso2:
+#    - Uppercase ISO-3166-1 alpha-2 country code for the source PBF extract
+# 4. pbf_filename / geofabrik_region:
+#    - Local PBF filename under data/in/osm/<osm_release>/ and upstream Geofabrik region path
+# 5. merge_order / enabled:
+#    - Deterministic positive integer ordering for osmium merge and lowercase boolean ('true'|'false')
+# ==============================================================================
+osm_source_id,osm_bundle_id,country_iso2,pbf_filename,geofabrik_region,merge_order,enabled,contract_ref,code_entrypoint
+OSM_BE_NATIONAL_BE,be_national,BE,belgium.osm.pbf,europe/belgium,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_LU_BE,be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_LU_LU,be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,2,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_FR_BE,be_fr_nord,BE,belgium.osm.pbf,europe/belgium,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_FR_NORD,be_fr_nord,FR,nord-pas-de-calais.osm.pbf,europe/france/nord-pas-de-calais,2,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_NL_BE,be_nl_limburg,BE,belgium.osm.pbf,europe/belgium,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_NL_NL,be_nl_limburg,NL,netherlands.osm.pbf,europe/netherlands,2,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_DE_BE,be_de_aachen,BE,belgium.osm.pbf,europe/belgium,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BE_DE_NRW,be_de_aachen,DE,nordrhein-westfalen.osm.pbf,europe/germany/nordrhein-westfalen,2,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BENELUX_BE,benelux_border_corridor,BE,belgium.osm.pbf,europe/belgium,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BENELUX_LU,benelux_border_corridor,LU,luxembourg.osm.pbf,europe/luxembourg,2,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BENELUX_FR,benelux_border_corridor,FR,nord-pas-de-calais.osm.pbf,europe/france/nord-pas-de-calais,3,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BENELUX_NL,benelux_border_corridor,NL,netherlands.osm.pbf,europe/netherlands,4,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BENELUX_DE,benelux_border_corridor,DE,nordrhein-westfalen.osm.pbf,europe/germany/nordrhein-westfalen,5,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py

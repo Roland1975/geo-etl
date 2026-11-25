@@ -1,9 +1,13 @@
 # core/logic_infra_build_valhalla_graph.py
 
+import csv
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
+import shutil
+import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
@@ -53,6 +57,83 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
             return doc
         return None
 
+    def _resolve_osm_bundle_pbfs(self, osm_pbf_path: Path) -> Tuple[str, List[Path]]:
+        bundle_id = (
+            str(self.config["global.active_osm_bundle"]).strip().strip('"').strip("'")
+            if "global.active_osm_bundle" in self.config
+            else "be_national"
+        )
+        if "global.osm_sources_cfg_csv" not in self.config:
+            return bundle_id, [osm_pbf_path]
+        cfg_p = Path(str(self.config["global.osm_sources_cfg_csv"]).strip().strip('"').strip("'"))
+        if not cfg_p.is_file():
+            raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-25] Missing osm_sources_cfg CSV: {cfg_p}")
+        reader = csv.DictReader(
+            [ln for ln in cfg_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        )
+        rows = [
+            r for r in reader
+            if r["osm_bundle_id"].strip() == bundle_id and r["enabled"].strip().lower() == "true"
+        ]
+        if not rows:
+            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or empty active_osm_bundle '{bundle_id}' in {cfg_p}")
+        rows.sort(key=lambda r: (int(r["merge_order"].strip()), r["osm_source_id"].strip()))
+        if len(rows) == 1:
+            return bundle_id, [osm_pbf_path]
+        return bundle_id, [osm_pbf_path.parent / r["pbf_filename"].strip() for r in rows]
+
+    def _prepare_input_pbf(
+        self,
+        bundle_id: str,
+        pbf_paths: List[Path],
+        osm_rel: str,
+        tiles_base: Path,
+        fp_manifest: Dict[str, Any],
+    ) -> Path:
+        if len(pbf_paths) == 1:
+            return pbf_paths[0]
+        for p in pbf_paths:
+            if not p.is_file():
+                raise FileNotFoundError(
+                    f"[REG-VAL-10] [GLOBAL-ARC-27] Missing multi-PBF source for bundle '{bundle_id}': {p}"
+                )
+        expected_sha = hashlib.sha256(
+            json.dumps(fp_manifest["osm_pbfs"], sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        merged_dir = tiles_base.parent / "osm_merged" / osm_rel
+        merged_pbf = merged_dir / f"{bundle_id}.osm.pbf"
+        sidecar = Path(f"{merged_pbf.as_posix()}.sha256")
+        if merged_pbf.is_file() and sidecar.is_file() and sidecar.read_text(encoding="utf-8").strip() == expected_sha:
+            logger.info(
+                f"[REG-VAL-10] [REG-VAL-11] Reusing cached merged PBF for bundle '{bundle_id}': {merged_pbf.as_posix()}."
+            )
+            return merged_pbf
+        osmium_bin = shutil.which("osmium")
+        if osmium_bin is None:
+            raise FileNotFoundError(
+                f"[REG-VAL-10] [GLOBAL-ARC-27] Required 'osmium' binary not found in PATH for multi-PBF bundle '{bundle_id}'."
+            )
+        merged_dir.mkdir(parents=True, exist_ok=True)
+        tmp_pbf = merged_dir / f".{bundle_id}.osm.pbf.tmp.{os.getpid()}"
+        tmp_sha = merged_dir / f".{bundle_id}.osm.pbf.sha256.tmp.{os.getpid()}"
+        cmd = [osmium_bin, "merge", "--overwrite", "-o", tmp_pbf.as_posix(), *[p.as_posix() for p in pbf_paths]]
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            os.replace(tmp_pbf, merged_pbf)
+            tmp_sha.write_text(f"{expected_sha}\n", encoding="utf-8")
+            os.replace(tmp_sha, sidecar)
+        except Exception as exc:
+            tmp_pbf.unlink(missing_ok=True)
+            tmp_sha.unlink(missing_ok=True)
+            logger.error(f"[REG-VAL-10] [GLOBAL-ARC-27] osmium merge failed for bundle '{bundle_id}': {exc}")
+            raise RuntimeError(
+                f"[REG-VAL-10] [GLOBAL-ARC-27] osmium merge failed for bundle '{bundle_id}': {exc}"
+            ) from exc
+        logger.info(
+            f"[REG-VAL-10] [REG-VAL-11] Merged {len(pbf_paths)} PBFs into {merged_pbf.as_posix()} (sha256={expected_sha[:16]})."
+        )
+        return merged_pbf
+
     def process_build_valhalla_graph(self, run_dir: Path, out_dir: Path) -> Dict[str, Any]:
         tiles_hash, fp_manifest = compute_valhalla_graph_fingerprint(self.config)
         gtfs_bundle_hash = str(fp_manifest["gtfs_bundle_hash"])
@@ -62,6 +143,11 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
         manifest_path = tiles_dir / "valhalla_tiles_manifest.json"
         force_rebuild = bool(self.config["infra_build_valhalla_graph.force_rebuild"])
         workarounds = ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"]
+        osm_bundle_id = (
+            str(self.config["global.active_osm_bundle"]).strip().strip('"').strip("'")
+            if "global.active_osm_bundle" in self.config
+            else "be_national"
+        )
 
         existing_manifest = None if force_rebuild else self._is_graph_idempotent(tiles_dir, tiles_hash)
         if existing_manifest is not None:
@@ -80,11 +166,13 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
                 Path(str(self.config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
                 / gtfs_bundle_hash
             )
-            if not osm_pbf_path.is_file() or not gtfs_patched_dir.is_dir():
+            osm_bundle_id, pbf_paths = self._resolve_osm_bundle_pbfs(osm_pbf_path)
+            if not gtfs_patched_dir.is_dir() or (len(pbf_paths) == 1 and not pbf_paths[0].is_file()):
                 raise FileNotFoundError(
                     f"[REG-VAL-10] [GLOBAL-ARC-27] Missing Valhalla build inputs: "
-                    f"pbf={osm_pbf_path}, gtfs_patched={gtfs_patched_dir}"
+                    f"pbf={pbf_paths[0]}, gtfs_patched={gtfs_patched_dir}"
                 )
+            effective_pbf = self._prepare_input_pbf(osm_bundle_id, pbf_paths, osm_rel, tiles_base, fp_manifest)
             for sub in ("admin_data", "transit_tiles", "timezone_data", "valhalla_tiles"):
                 (tiles_dir / sub).mkdir(parents=True, exist_ok=True)
 
@@ -93,10 +181,10 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
             max_cache = int(self.config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
             mounts: List[Tuple[str, str, str]] = [
                 (self.resolve_dood_host_path(tiles_dir), "/custom_files", "rw"),
-                (self.resolve_dood_host_path(osm_pbf_path.parent), "/osm", "ro"),
+                (self.resolve_dood_host_path(effective_pbf.parent), "/osm", "ro"),
                 (self.resolve_dood_host_path(gtfs_patched_dir), "/gtfs_feeds", "ro"),
             ]
-            pbf_name = osm_pbf_path.name
+            pbf_name = effective_pbf.name
             substeps = [
                 (
                     "20.1_config_support",
@@ -144,6 +232,7 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
                     "tiles_hash": tiles_hash,
                     "graph_hash": tiles_hash,
                     "gtfs_bundle_hash": gtfs_bundle_hash,
+                    "osm_bundle_id": osm_bundle_id,
                     "osm_release": osm_rel,
                     "transit_reference_date": ref_date,
                     "stop_times_window": st_win,
@@ -160,6 +249,7 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
             "tiles_hash": tiles_hash,
             "graph_hash": tiles_hash,
             "gtfs_bundle_hash": gtfs_bundle_hash,
+            "osm_bundle_id": osm_bundle_id,
             "tiles_dir": tiles_dir.as_posix(),
             "valhalla_tiles_tar_size_bytes": tar_size,
             "valhalla_json_sha256": vjson_sha,

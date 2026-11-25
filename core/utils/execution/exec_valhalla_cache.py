@@ -1,5 +1,6 @@
 # core/utils/execution/exec_valhalla_cache.py
 
+import csv
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -18,35 +19,73 @@ from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 
 logger = logging.getLogger(__name__)
 _PROFILE_SCOPED_TABLES = frozenset({"transit_probes_res9_cache", "valhalla_isochrones_res9"})
+_OSM_SOURCES_COLS = ("osm_source_id", "osm_bundle_id", "country_iso2", "pbf_filename", "geofabrik_region", "merge_order", "enabled")
 
 
 def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
-    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic infra_v3 tiles_hash (decoupled from transit_reference_time)."""
+    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic infra_v3 tiles_hash (mono-PBF parity & multi-PBF bundles)."""
     schema_version = str(config["global.valhalla_cache_schema_version"]).strip().strip('"').strip("'")
     sample_bytes = int(config["global.valhalla_cache_fingerprint_sample_bytes"])
     hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
     osm_release = str(config["global.osm_release"]).strip().strip('"').strip("'")
     osm_pbf_path = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
     gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(config)
+    active_bundle = str(config["global.active_osm_bundle"]).strip().strip('"').strip("'") if "global.active_osm_bundle" in config else "be_national"
+    osm_cfg_raw = str(config["global.osm_sources_cfg_csv"]).strip().strip('"').strip("'") if "global.osm_sources_cfg_csv" in config else ""
+    bundle_rows: List[Dict[str, str]] = []
+    if osm_cfg_raw:
+        osm_cfg_p = Path(osm_cfg_raw)
+        if not osm_cfg_p.is_file():
+            raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-25] Missing osm_sources_cfg CSV: {osm_cfg_p}")
+        osm_reader = csv.DictReader([ln for ln in osm_cfg_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])
+        if osm_reader.fieldnames is None or not set(_OSM_SOURCES_COLS).issubset(set(osm_reader.fieldnames)):
+            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Invalid columns in {osm_cfg_p}: expected {_OSM_SOURCES_COLS}")
+        for r_osm in osm_reader:
+            for col in _OSM_SOURCES_COLS:
+                if r_osm[col] is None or not r_osm[col].strip():
+                    raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Empty value in column '{col}' of {osm_cfg_p}")
+            if r_osm["osm_bundle_id"].strip() == active_bundle and r_osm["enabled"].strip().lower() == "true":
+                _ = (r_osm["geofabrik_region"].strip(), int(r_osm["merge_order"].strip()))
+                bundle_rows.append(r_osm)
+        if not bundle_rows:
+            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or empty active_osm_bundle '{active_bundle}' in {osm_cfg_p}")
+        bundle_rows.sort(key=lambda r: (int(r["merge_order"].strip()), r["osm_source_id"].strip()))
 
-    if osm_pbf_path.is_file():
-        st = osm_pbf_path.stat()
-        h_pbf = hashlib.sha256()
-        with osm_pbf_path.open("rb") as f:
-            head = f.read(sample_bytes)
-            h_pbf.update(head)
-            if st.st_size > sample_bytes:
-                f.seek(max(0, st.st_size - sample_bytes))
-                h_pbf.update(f.read(sample_bytes))
-            else:
+    osm_field_key = "osm_pbf"
+    osm_field_val: Any = None
+    if len(bundle_rows) <= 1:
+        if osm_pbf_path.is_file():
+            st, h_pbf = osm_pbf_path.stat(), hashlib.sha256()
+            with osm_pbf_path.open("rb") as f:
+                head = f.read(sample_bytes)
                 h_pbf.update(head)
-        osm_meta: Dict[str, Any] = {
-            "release": osm_release,
-            "size": int(st.st_size),
-            "sample_sha256": h_pbf.hexdigest(),
-        }
+                f.seek(max(0, st.st_size - sample_bytes)) if st.st_size > sample_bytes else None
+                h_pbf.update(f.read(sample_bytes) if st.st_size > sample_bytes else head)
+            osm_field_val = {"release": osm_release, "size": int(st.st_size), "sample_sha256": h_pbf.hexdigest()}
+        else:
+            osm_field_val = {"release": osm_release, "status": "missing"}
     else:
-        osm_meta = {"release": osm_release, "status": "missing"}
+        osm_field_key = "osm_pbfs"
+        pbfs_meta: List[Dict[str, Any]] = []
+        for br in bundle_rows:
+            pbf_fn = br["pbf_filename"].strip()
+            src_pbf = osm_pbf_path.parent / pbf_fn
+            entry: Dict[str, Any] = {
+                "osm_source_id": br["osm_source_id"].strip(), "country_iso2": br["country_iso2"].strip(),
+                "pbf_filename": pbf_fn, "merge_order": int(br["merge_order"].strip()), "release": osm_release,
+            }
+            if src_pbf.is_file():
+                st, h_pbf = src_pbf.stat(), hashlib.sha256()
+                with src_pbf.open("rb") as f:
+                    head = f.read(sample_bytes)
+                    h_pbf.update(head)
+                    f.seek(max(0, st.st_size - sample_bytes)) if st.st_size > sample_bytes else None
+                    h_pbf.update(f.read(sample_bytes) if st.st_size > sample_bytes else head)
+                entry["size"], entry["sample_sha256"] = int(st.st_size), h_pbf.hexdigest()
+            else:
+                entry["status"] = "missing"
+            pbfs_meta.append(entry)
+        osm_field_val = pbfs_meta
 
     val_prof_p = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]).strip().strip('"').strip("'"))
     val_prof_sha = hashlib.sha256(val_prof_p.read_bytes()).hexdigest() if val_prof_p.is_file() else "missing"
@@ -58,7 +97,7 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3",
         "schema_version": schema_version,
-        "osm_pbf": osm_meta,
+        osm_field_key: osm_field_val,
         "gtfs_bundle_hash": gtfs_bundle_hash,
         "valhalla_build_contract": {
             "valhalla_routing_profiles_cfg_sha256": val_prof_sha,
