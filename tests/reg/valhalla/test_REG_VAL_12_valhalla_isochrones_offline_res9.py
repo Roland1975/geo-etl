@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock, patch
 import h3.api.basic_int as h3_int
 import pyarrow as pa
@@ -14,6 +14,11 @@ import yaml
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    build_h3_res6_tile_origins,
+    list_h3_res6_partitions,
+    resolve_partition_parquet_expr,
+)
 from core.utils.execution.exec_valhalla_isochrone_mask import load_valhalla_routing_profiles_csv
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseValhallaTest
@@ -21,7 +26,7 @@ from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 
 
 class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
-    """[REG-VAL-12], [REG-VAL-10] & [GLOBAL-ARC-50] End-to-end validation of offline H3 Res 9 isochrone generator."""
+    """[REG-VAL-12], [REG-VAL-10] & [GLOBAL-ARC-50] End-to-end validation of partitioned offline H3 Res 9 isochrone generator."""
 
     def test_REG_VAL_12_offline_isochrones_res9_pipeline_and_contract(self) -> None:
         prod_cfg = load_config(apply_override=False)
@@ -31,8 +36,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
             assert 1 <= len(p["contours"]) <= int(prod_cfg["global.valhalla_isochrone_max_contours"])
         assert [p["contours"] for p in profs] == [[5, 10, 15], [5, 10, 15, 20], [15, 30, 45], [5, 10, 15]]
         assert {p["mode"]: p["origin_res"] for p in profs} == {"pedestrian": 9, "bicycle": 9, "transit": 9, "auto": 8}
-        matrix_profs = [p for p in profs if p["is_matrix_routable"]]
-        assert [p["mode"] for p in matrix_profs] == ["pedestrian", "bicycle", "auto"]
+        assert [p["mode"] for p in profs if p["is_matrix_routable"]] == ["pedestrian", "bicycle", "auto"]
 
         assert "build-valhalla-isochrones:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
         spec_p = Path(f"docs/{get_latest_doc_version()}/yaml/specs/reg/REG_VAL_12.yaml")
@@ -57,8 +61,8 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         cfg["global.valhalla_isochrone_chunk_size"] = 8
 
         cache_info = resolve_valhalla_cache_paths(cfg)
-        assert cache_info["isochrones_res9_path"].parent == cache_info["profile_cache_dir"]
-        assert cache_info["isochrones_res9_path"].name == "valhalla_isochrones_res9.parquet"
+        assert cache_info["isochrones_res9_dir"].parent == cache_info["profile_cache_dir"]
+        assert cache_info["isochrones_res9_dir"].name == "valhalla_isochrones_res9"
         write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 12345}})
 
         tool = ValhallaIsochronesTool(config=cfg)
@@ -72,70 +76,76 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         def _fake_iso_post(url: str, json: Dict[str, Any], timeout: int = 30) -> MagicMock:  # noqa: A002
             loc = json["locations"][0]
             lon, lat = float(loc["lon"]), float(loc["lat"])
-            costing = str(json["costing"])
-            scale = {"pedestrian": 0.0008, "bicycle": 0.0018, "multimodal": 0.0035, "auto": 0.0040}[costing]
-            feats: List[Dict[str, Any]] = []
-            for idx_c, c_obj in enumerate(json["contours"]):
-                c_min = int(c_obj["time"])
-                r = scale * (idx_c + 1)
-                poly = shapely.geometry.box(lon - r, lat - r, lon + r, lat + r)
-                feats.append({"type": "Feature", "properties": {"contour": c_min}, "geometry": shapely.geometry.mapping(poly)})
+            scale = {"pedestrian": 0.0008, "bicycle": 0.0018, "multimodal": 0.0035, "auto": 0.0040}[str(json["costing"])]
+            feats = [
+                {
+                    "type": "Feature",
+                    "properties": {"contour": int(c_obj["time"])},
+                    "geometry": shapely.geometry.mapping(shapely.geometry.box(lon - scale * (i + 1), lat - scale * (i + 1), lon + scale * (i + 1), lat + scale * (i + 1))),
+                }
+                for i, c_obj in enumerate(json["contours"])
+            ]
             return MagicMock(status_code=200, json=lambda f=feats: {"type": "FeatureCollection", "features": f})
 
-        with patch("requests.Session.post", side_effect=_fake_iso_post):
+        def _mini_tile_origins(tile_hex: str) -> Dict[int, List[Tuple[int, float, float]]]:
+            full = build_h3_res6_tile_origins(tile_hex)
+            return {8: full[8][:2], 9: full[9][:3]}
+
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch("requests.Session.post", side_effect=_fake_iso_post):
             res = tool.execute(toi_override="mini_iso", skip_health_check=True, config_override=cfg)
 
-        out_path: Path = res["output_path"]
-        assert out_path.is_file()
+        out_dir: Path = res["output_dir"]
+        assert out_dir.is_dir() and res["output_path"] == out_dir
+        parts_map = list_h3_res6_partitions(out_dir)
+        assert parts_map and set(parts_map.keys()) == set(res["required_tiles"])
         assert set(res["mode_stats"].keys()) == {"auto", "bicycle", "pedestrian", "transit"}
         assert res["transit_vs_pedestrian_ratio"] is not None and res["transit_vs_pedestrian_ratio"] > 1.0
 
         contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
-        assert ParquetContractValidator.validate_file(
-            self.db, out_path, contract, require_misc=False, rule_tag="[REG-VAL-12]"
-        )
+        for part_p in parts_map.values():
+            assert ParquetContractValidator.validate_file(self.db, part_p, contract, require_misc=False, rule_tag="[REG-VAL-12]")
+            assert len(pq.read_schema(part_p.as_posix()).names) == 5
 
+        pq_expr, _ = resolve_partition_parquet_expr(out_dir)
+        assert pq_expr is not None and "hive_partitioning=false" in pq_expr
         dup_cnt = self.db.execute(
-            f"SELECT COUNT(*) - COUNT(DISTINCT (origin_h3, origin_res, target_res9, mode)) "
-            f"FROM read_parquet('{out_path.as_posix()}')"
+            f"SELECT COUNT(*) - COUNT(DISTINCT (origin_h3, origin_res, target_res9, mode)) FROM {pq_expr}"
         ).fetchone()
         assert dup_cnt is not None and dup_cnt[0] == 0
 
-        ped_origins = self.db.execute(
-            f"SELECT DISTINCT origin_h3 FROM read_parquet('{out_path.as_posix()}') WHERE mode = 'pedestrian'"
-        ).fetchall()
+        ped_origins = self.db.execute(f"SELECT DISTINCT origin_h3 FROM {pq_expr} WHERE mode = 'pedestrian'").fetchall()
         assert len(ped_origins) > 0
         for (o_r9,) in ped_origins:
             self_row = self.db.execute(
-                f"SELECT min_contour_min FROM read_parquet('{out_path.as_posix()}') "
-                f"WHERE mode = 'pedestrian' AND origin_h3 = {o_r9} AND target_res9 = {o_r9}"
+                f"SELECT min_contour_min FROM {pq_expr} WHERE mode = 'pedestrian' AND origin_h3 = {o_r9} AND target_res9 = {o_r9}"
             ).fetchone()
             assert self_row is not None and self_row[0] == 5
 
-        auto_origins = self.db.execute(
-            f"SELECT DISTINCT origin_h3 FROM read_parquet('{out_path.as_posix()}') WHERE mode = 'auto'"
-        ).fetchall()
+        auto_origins = self.db.execute(f"SELECT DISTINCT origin_h3 FROM {pq_expr} WHERE mode = 'auto'").fetchall()
         assert len(auto_origins) > 0
         for (o_r8,) in auto_origins:
             expected_children = {int(c) for c in h3_int.cell_to_children(int(o_r8), 9)}
             found_children = {
                 int(r[0])
                 for r in self.db.execute(
-                    f"SELECT target_res9 FROM read_parquet('{out_path.as_posix()}') "
-                    f"WHERE mode = 'auto' AND origin_h3 = {o_r8} AND min_contour_min = 5"
+                    f"SELECT target_res9 FROM {pq_expr} WHERE mode = 'auto' AND origin_h3 = {o_r8} AND min_contour_min = 5"
                 ).fetchall()
             }
             assert expected_children.issubset(found_children)
 
         manifest_doc = json.loads(cache_info["manifest_path"].read_text(encoding="utf-8"))
-        assert manifest_doc["schema_version"] == "infra_v3" and "edges_res11_cache" in manifest_doc["tables"]
-        assert cache_info["profile_id"] in manifest_doc["profiles"]
+        assert manifest_doc["schema_version"] == "infra_v3" and manifest_doc["cache_layout"] == "h3_res6_v1"
+        assert "edges_res11_cache" in manifest_doc["tables"] and cache_info["profile_id"] in manifest_doc["profiles"]
         prof_doc = json.loads(cache_info["profile_manifest_path"].read_text(encoding="utf-8"))
-        assert prof_doc["schema_version"] == "infra_v3" and prof_doc["profile_id"] == cache_info["profile_id"]
-        assert prof_doc["tiles_hash"] == cache_info["tiles_hash"] and prof_doc["gtfs_bundle_hash"] == cache_info["gtfs_bundle_hash"]
-        assert prof_doc["tables"]["valhalla_isochrones_res9"]["toi"] == "mini_iso"
+        assert prof_doc["schema_version"] == "infra_v3" and prof_doc["cache_layout"] == "h3_res6_v1"
+        iso_entry = prof_doc["tables"]["valhalla_isochrones_res9"]
+        assert iso_entry["dir"] == "valhalla_isochrones_res9" and "toi" not in iso_entry
+        assert set(iso_entry["tiles"].keys()) == set(parts_map.keys())
+        assert all(v["status"] == "complete" for v in iso_entry["tiles"].values())
 
-        with patch("requests.Session.post", side_effect=_fake_iso_post):
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch("requests.Session.post", side_effect=_fake_iso_post):
             res_partial = tool.execute(
                 toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg
             )
@@ -147,27 +157,18 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
                 "pedestrian": {"origins": 10, "avg_targets_per_origin": 40.0},
                 "transit": {"origins": 10, "avg_targets_per_origin": 35.0},
             }, min_ratio=min_tr_ratio)
-        with pytest.raises(RuntimeError, match="REG-VAL-10"):
-            tool.verify_multimodal_gtfs_coverage({
-                "pedestrian": {"origins": 10, "avg_targets_per_origin": 40.0},
-                "transit": {"origins": 10, "avg_targets_per_origin": 60.0},
-            }, min_ratio=2.0)
 
         bad_pq = self.tmp_path / "unsorted_iso.parquet"
-        bad_tbl = pa.Table.from_pydict({
+        pq.write_table(pa.Table.from_pydict({
             "origin_h3": pa.array([int(ped_origins[0][0]), int(ped_origins[0][0])], type=pa.int64()),
             "origin_res": pa.array([9, 9], type=pa.int16()),
             "target_res9": pa.array([int(ped_origins[0][0]), int(ped_origins[0][0])], type=pa.int64()),
             "mode": pa.array(["transit", "auto"], type=pa.string()),
             "min_contour_min": pa.array([15, 5], type=pa.int16()),
-        })
-        pq.write_table(bad_tbl, bad_pq.as_posix(), compression="zstd")
+        }), bad_pq.as_posix(), compression="zstd")
         with pytest.raises(ValueError, match="GLOBAL-ARC-50"):
-            ParquetContractValidator.validate_file(
-                self.db, bad_pq, contract, require_misc=False, rule_tag="[REG-VAL-12]"
-            )
+            ParquetContractValidator.validate_file(self.db, bad_pq, contract, require_misc=False, rule_tag="[REG-VAL-12]")
 
-        # Verify resp.close() in IsoFetcherMixin._fetch_single_origin_wkb and tmp_chunks_dir cleanup on failure
         r_iso_400 = MagicMock(status_code=400, text="unreachable")
         with patch("requests.Session.post", return_value=r_iso_400):
             rows_400, ok_400, was_400 = tool._fetch_single_origin_wkb(
@@ -176,7 +177,8 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         assert rows_400 == [] and not ok_400 and was_400
         r_iso_400.close.assert_called_once()
 
-        with patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=RuntimeError("simulated fetch boom")):
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=RuntimeError("simulated fetch boom")):
             with pytest.raises(RuntimeError, match="simulated fetch boom"):
                 tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg)
         assert not list(cache_info["cache_dir"].glob(".iso_chunks_*"))

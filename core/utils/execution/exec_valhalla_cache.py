@@ -133,6 +133,7 @@ def write_valhalla_cache_manifest(
     )
     non_transit_stats = {k: v for k, v in (table_stats or {}).items() if k not in _PROFILE_SCOPED_TABLES}
     profile_stats = {k: v for k, v in (table_stats or {}).items() if k in _PROFILE_SCOPED_TABLES}
+    cache_layout = str(cache_info["cache_layout"]) if "cache_layout" in cache_info else "h3_res6_v1"
     cache_dir.mkdir(parents=True, exist_ok=True)
     now_iso = datetime.now(timezone.utc).isoformat()
     with valhalla_cache_write_lock(cache_dir):
@@ -166,6 +167,7 @@ def write_valhalla_cache_manifest(
             merged_prof_tables.update(profile_stats)
             prof_doc: Dict[str, Any] = {
                 "schema_version": "infra_v3",
+                "cache_layout": cache_layout,
                 "profile_id": profile_id,
                 "tiles_hash": tiles_hash,
                 "graph_hash": tiles_hash,
@@ -189,6 +191,7 @@ def write_valhalla_cache_manifest(
             }
         doc: Dict[str, Any] = {
             "schema_version": "infra_v3",
+            "cache_layout": cache_layout,
             "tiles_hash": tiles_hash,
             "graph_fingerprint": tiles_hash,
             "gtfs_bundle_hash": gtfs_bundle_hash,

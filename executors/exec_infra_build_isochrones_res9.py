@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -38,15 +38,25 @@ class InfraBuildIsochronesRes9Executor(BaseExecutor):
             res = proc.process_build_isochrones_res9(
                 self.run_dir, self.out_dir, skip_health_check=skip_hc
             )
-            out_path: Path = res["output_path"]
-            ParquetContractValidator.validate_file(
-                conn,
-                out_path,
-                ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
-                require_misc=False,
-                rule_tag="[REG-VAL-12]",
-            )
-        self.finalize_audits(files=[out_path])
+            validated_partitions: List[Path] = list(res["validated_partitions"])
+            if not validated_partitions:
+                tagged_msg = (
+                    "[REG-VAL-12] [GLOBAL-ARC-36] InfraBuildIsochronesRes9 produced zero validated H3 Res 6 partitions."
+                )
+                logger.error(tagged_msg)
+                raise RuntimeError(tagged_msg)
+            contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
+            for part_path in validated_partitions:
+                ParquetContractValidator.validate_file(
+                    conn,
+                    part_path,
+                    contract,
+                    require_misc=False,
+                    rule_tag="[REG-VAL-12]",
+                )
+            computed_partitions: List[Path] = list(res["computed_partitions"])
+            audit_files = (computed_partitions or validated_partitions[:1])[:32]
+        self.finalize_audits(files=audit_files)
 
 
 def run(config: Dict[str, Any], run_dir: Path, dag_id: str, inputs_dict: Dict[str, Path]) -> None:

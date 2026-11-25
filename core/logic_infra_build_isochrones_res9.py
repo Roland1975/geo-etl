@@ -3,7 +3,7 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import duckdb
 
 from core.base_processor import BaseProcessor
@@ -13,48 +13,96 @@ from core.utils.execution.exec_valhalla_cache import (
     prune_valhalla_cache,
     resolve_valhalla_cache_paths,
 )
+from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.mixins.build_valhalla_isochrones.mixin_iso_exporter import IsoExporterMixin
+from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 logger = logging.getLogger(__name__)
 
 
 class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcessor):
-    """[REG-VAL-10], [REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] Offline H3 Res 9 isochrones & infra_manifest publisher."""
+    """[REG-VAL-10], [REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] Incremental H3 Res 6 isochrones & infra_manifest publisher."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
 
-    def _try_reuse_existing_isochrones(
+    def _inspect_tile_coverage(
         self,
         cache_info: Dict[str, Any],
         toi_name: str,
+        toi_bbox: Sequence[float],
+        req_tiles: Sequence[str],
         min_tr_ratio: float,
-    ) -> Optional[float]:
-        out_path: Path = cache_info["isochrones_res9_path"]
+    ) -> Tuple[List[str], List[str], Optional[float]]:
+        iso_dir: Path = cache_info["isochrones_res9_dir"]
         profile_manifest_path: Path = cache_info["profile_manifest_path"]
-        if not (out_path.is_file() and profile_manifest_path.is_file()):
-            return None
+        if not (iso_dir.is_dir() and profile_manifest_path.is_file()):
+            return list(req_tiles), [], None
         doc = json.loads(profile_manifest_path.read_text(encoding="utf-8"))
         expected_hash = str(cache_info["tiles_hash"])
         if not isinstance(doc, dict) or doc.get("profile_id") != cache_info["profile_id"]:
-            return None
+            return list(req_tiles), [], None
         if doc.get("tiles_hash") != expected_hash and doc.get("graph_hash") != expected_hash:
-            return None
+            return list(req_tiles), [], None
         iso_meta = doc.get("tables", {}).get("valhalla_isochrones_res9")
-        if not isinstance(iso_meta, dict) or iso_meta.get("toi") != toi_name:
-            return None
+        tiles_meta = iso_meta.get("tiles") if isinstance(iso_meta, dict) else None
+        if not isinstance(tiles_meta, dict):
+            return list(req_tiles), [], None
+
+        satisfied: List[str] = []
+        missing: List[str] = []
+        for t in req_tiles:
+            tile_p = iso_dir / f"h3_res6={t}.parquet"
+            t_meta = tiles_meta.get(t)
+            is_ok = False
+            if tile_p.is_file() and isinstance(t_meta, dict):
+                st = t_meta.get("status")
+                if st == "complete":
+                    is_ok = True
+                elif st == "partial":
+                    cov_tois = t_meta.get("covered_tois")
+                    if isinstance(cov_tois, list):
+                        for c_toi in cov_tois:
+                            c_str = str(c_toi).strip()
+                            if c_str == toi_name:
+                                is_ok = True
+                                break
+                            c_key = f"global.toi_{c_str}"
+                            if c_key in self.config:
+                                cb = self.config[c_key]
+                                if (
+                                    isinstance(cb, (list, tuple))
+                                    and len(cb) == 4
+                                    and float(cb[0]) <= toi_bbox[0]
+                                    and float(cb[1]) <= toi_bbox[1]
+                                    and float(cb[2]) >= toi_bbox[2]
+                                    and float(cb[3]) >= toi_bbox[3]
+                                ):
+                                    is_ok = True
+                                    break
+            if is_ok:
+                satisfied.append(t)
+            else:
+                missing.append(t)
+
+        if missing:
+            return missing, satisfied, None
         raw_ratio = iso_meta.get("transit_vs_pedestrian_ratio")
         if raw_ratio is None or float(raw_ratio) <= min_tr_ratio:
-            return None
+            return list(req_tiles), [], None
         contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
-        ParquetContractValidator.validate_file(
-            self.conn, out_path, contract, require_misc=False, rule_tag="[REG-VAL-12]"
-        )
+        for t in req_tiles:
+            ParquetContractValidator.validate_file(
+                self.conn, iso_dir / f"h3_res6={t}.parquet", contract, require_misc=False, rule_tag="[REG-VAL-12]"
+            )
         modes = iso_meta.get("modes")
-        if isinstance(modes, dict) and modes:
-            return IsoExporterMixin.verify_multimodal_gtfs_coverage(modes, min_ratio=min_tr_ratio)
-        return float(raw_ratio)
+        ratio = (
+            IsoExporterMixin.verify_multimodal_gtfs_coverage(modes, min_ratio=min_tr_ratio)
+            if isinstance(modes, dict) and modes
+            else float(raw_ratio)
+        )
+        return [], satisfied, ratio
 
     def process_build_isochrones_res9(
         self,
@@ -65,32 +113,45 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         cache_info = resolve_valhalla_cache_paths(self.config)
         tiles_hash = str(cache_info["tiles_hash"])
         profile_id = str(cache_info["profile_id"])
-        out_path: Path = cache_info["isochrones_res9_path"]
+        iso_dir: Path = cache_info["isochrones_res9_dir"]
         profile_manifest_path: Path = cache_info["profile_manifest_path"]
-        toi_name = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
+        toi_name, toi_bbox = IsoOriginsMixin.resolve_toi_bbox(self.config)
+        req_tiles = compute_required_h3_res6(toi_bbox)
         min_tr_ratio = float(self.config["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         force_rebuild = bool(self.config["infra_build_isochrones_res9.force_rebuild_isochrones"])
 
-        reused_ratio = (
-            None
-            if force_rebuild
-            else self._try_reuse_existing_isochrones(cache_info, toi_name, min_tr_ratio)
-        )
-        if reused_ratio is not None:
+        missing_tiles: List[str]
+        skipped_tiles: List[str]
+        reused_ratio: Optional[float]
+        if force_rebuild:
+            missing_tiles, skipped_tiles, reused_ratio = list(req_tiles), [], None
+        else:
+            missing_tiles, skipped_tiles, reused_ratio = self._inspect_tile_coverage(
+                cache_info, toi_name, toi_bbox, req_tiles, min_tr_ratio
+            )
+
+        if reused_ratio is not None and not missing_tiles:
             status = "skipped_idempotent"
+            computed_tiles: List[str] = []
             ratio: Optional[float] = reused_ratio
             logger.info(
                 f"[REG-VAL-12] Skipping offline isochrones rebuild (idempotent hit: TOI={toi_name}, "
-                f"profile={profile_id}, ratio={ratio:.2f}x, file={out_path.as_posix()})."
+                f"profile={profile_id}, tiles={len(req_tiles)}, ratio={ratio:.2f}x, dir={iso_dir.as_posix()})."
             )
         else:
+            target_tiles = list(req_tiles) if force_rebuild else missing_tiles
             res_iso = ValhallaIsochronesTool(config=self.config).execute(
                 toi_override=toi_name,
+                h3_res6_override=target_tiles,
+                force_rebuild=force_rebuild,
                 skip_health_check=skip_health_check,
                 config_override=self.config,
             )
             ratio = res_iso["transit_vs_pedestrian_ratio"]
-            status = "rebuilt"
+            computed_tiles = list(res_iso["computed_tiles"])
+            computed_set = set(computed_tiles)
+            skipped_tiles = [t for t in req_tiles if t not in computed_set]
+            status = "rebuilt" if (force_rebuild or len(computed_tiles) == len(req_tiles)) else "rebuilt_incremental"
 
         infra_manifest_path = self.publish_infra_manifest_atomic(
             config=self.config,
@@ -108,7 +169,13 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             "tiles_hash": tiles_hash,
             "graph_hash": tiles_hash,
             "profile_id": profile_id,
-            "output_path": out_path,
+            "output_path": iso_dir,
+            "output_dir": iso_dir,
+            "required_tiles": req_tiles,
+            "computed_tiles": computed_tiles,
+            "skipped_tiles": skipped_tiles,
+            "validated_partitions": [iso_dir / f"h3_res6={t}.parquet" for t in req_tiles],
+            "computed_partitions": [iso_dir / f"h3_res6={t}.parquet" for t in computed_tiles],
             "profile_manifest_path": profile_manifest_path.as_posix(),
             "transit_vs_pedestrian_ratio": ratio,
             "infra_manifest_path": infra_manifest_path.as_posix(),

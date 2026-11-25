@@ -2,12 +2,13 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import h3.api.basic_int as h3_int
 import pyarrow.parquet as pq
 import shapely.geometry
 
 from core.udfs.udfs_polyfill_flat import _h3_int_to_parent, h3_polyfill_udf
+from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins
 from core.utils.execution.exec_valhalla_isochrone_mask import load_valhalla_routing_profiles_csv
 
 logger = logging.getLogger(__name__)
@@ -109,3 +110,38 @@ class IsoOriginsMixin:
             lat, lon = h3_int.cell_to_latlng(int(c))
             out.append((int(c), float(lat), float(lon)))
         return out
+
+    @staticmethod
+    def build_tile_missing_origins(
+        tile_hex: str,
+        profiles: Sequence[Dict[str, Any]],
+        tile_path: Optional[Path] = None,
+        force_rebuild: bool = False,
+        replace_modes: bool = False,
+    ) -> Dict[str, List[Tuple[int, float, float]]]:
+        """[REG-VAL-11] & [REG-VAL-12] Computes canonical H3 Res 8/9 origins missing from an H3 Res 6 tile partition."""
+        canonical = build_h3_res6_tile_origins(tile_hex)
+        existing_pairs: Set[Tuple[str, int]] = set()
+        if not force_rebuild and not replace_modes and tile_path is not None and tile_path.is_file():
+            try:
+                tbl = pq.read_table(tile_path.as_posix(), columns=["mode", "origin_h3"])
+                for m_val, o_val in zip(tbl.column("mode").to_pylist(), tbl.column("origin_h3").to_pylist()):
+                    if m_val is not None and o_val is not None:
+                        existing_pairs.add((str(m_val), int(o_val)))
+            except Exception as exc:
+                tagged_msg = (
+                    f"[REG-VAL-12] [GLOBAL-ARC-27] Failed reading existing tile partition {tile_path}: {exc}"
+                )
+                logger.error(tagged_msg)
+                raise RuntimeError(tagged_msg) from exc
+
+        missing: Dict[str, List[Tuple[int, float, float]]] = {}
+        for prof in profiles:
+            mode, o_res = str(prof["mode"]), int(prof["origin_res"])
+            all_items = canonical[o_res]
+            missing[mode] = (
+                [item for item in all_items if (mode, item[0]) not in existing_pairs]
+                if existing_pairs
+                else list(all_items)
+            )
+        return missing

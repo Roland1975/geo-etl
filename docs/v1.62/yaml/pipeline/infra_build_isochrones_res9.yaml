@@ -1,12 +1,12 @@
 # docs/v1.62/yaml/pipeline/infra_build_isochrones_res9.yaml
 document:
   title: "GEO ETL INFRA Pipeline - Build Isochrones Res 9 & Publish Infra Manifest"
-  description: "Calcul idempotent ou validation des isochrones Valhalla H3 Res 9 hors-ligne sous verrou fcntl.flock, audit SSOT [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00] et publication atomique de data/infra/manifests/infra_manifest.json [GLOBAL-ARC-52]."
+  description: "Calcul incrémental par tuile H3 Res 6 ou validation ensembliste des isochrones Valhalla H3 Res 9 hors-ligne sous verrou fcntl.flock, audit SSOT [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00] et publication atomique de data/infra/manifests/infra_manifest.json [GLOBAL-ARC-52]."
 
 steps:
   - id: "infra_build_isochrones_res9"
     dag: "infra"
-    title: "INFRA 40: Offline Valhalla H3 Res 9 Isochrones & Atomic Infra Manifest Publish"
+    title: "INFRA 40: Incremental H3 Res 6 Offline Valhalla Isochrones & Atomic Infra Manifest Publish"
     qa_role: "infra_build_isochrones_res9"
     ini_keys:
       - key: "infra_build_isochrones_res9.enabled"
@@ -20,7 +20,7 @@ steps:
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
       - key: "infra_build_isochrones_res9.force_rebuild_isochrones"
         tag: "[REG-VAL-12]"
-        description: "Force le recalcul complet des isochrones Res 9 même si le manifeste cache couvre déjà le TOI actif."
+        description: "Force le recalcul complet de toutes les tuiles H3 Res 6 requises même si déjà complètes dans le manifeste."
       - key: "infra_build_isochrones_res9.prune_obsolete_cache"
         tag: "[REG-VAL-11]"
         description: "Purge automatiquement les anciens dossiers fingerprinted dans data/infra/valhalla_cache/ après publication."
@@ -31,17 +31,24 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv et profiles/<profile_id>/profile_cache_manifest.json."
-      write: "data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/{valhalla_isochrones_res9.parquet,profile_cache_manifest.json}, cache_manifest.json (infra_v3) et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
+      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv et profiles/<profile_id>/profile_cache_manifest.json (index tiles)."
+      write: "data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/{valhalla_isochrones_res9/h3_res6=<15-hex>.parquet,profile_cache_manifest.json}, cache_manifest.json (infra_v3, cache_layout='h3_res6_v1') et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
     tasks:
       - id: "1"
-        name: "Idempotent Profile-Isolated Offline Isochrones Build & Contract Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
+        name: "Set-Based Incremental H3 Res 6 Isochrones Build & Multi-Partition Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
         details:
-          - "Reuse existing profiles/<profile_id>/valhalla_isochrones_res9.parquet when profile_cache_manifest.json matches profile_id, tiles_hash, TOI and transit/pedestrian coverage ratio, or delegate to ValhallaIsochronesTool."
-          - "Validate output Parquet against contract_valhalla_isochrones_res9.yaml and emit continuous TXT audits."
+          - "Evaluate set-based coverage over compute_required_h3_res6(toi_bbox) against profile_cache_manifest.json tiles index (status='complete' or status='partial' with covered_tois/BBOX inclusion), removing the monolithic toi lock."
+          - "Skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP), or delegate only missing tiles (or full req_tiles under force_rebuild) to ValhallaIsochronesTool with canonical 49 Res 8 + 343 Res 9 origins and lossless partial->complete UNION ALL + MIN(contour_min) promotion."
+          - "Validate every required h3_res6=<hex>.parquet partition against contract_valhalla_isochrones_res9.yaml (hive_partitioning=false) and emit bounded continuous TXT audits."
       - id: "2"
         name: "Atomic Infra Manifest Publication, Append-Only Revisions & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
           - "Publish append-only revisions/REV_<TS>_<profile_id>_<tiles_hash>[_<n>].json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format (revision_id, previous_revision_id, active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
     business_logic: >
-      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en garantissant la présence d'un fichier `valhalla_isochrones_res9.parquet` isolé sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et scellé dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36], puis en publiant atomiquement l'historique append-only `revisions/REV_*.json`, le snapshot `profiles/<profile_id>.json` et le contrat maître `data/infra/manifests/infra_manifest.json` (`revision_id`, `previous_revision_id`, `active_gtfs_profile`, `gtfs_bundle_hash`, `tiles_hash`/`graph_hash`, `active_artifacts.valhalla_profile_cache`) consommé par le DAG `ISO` et révocable via `make infra-promote` / `make infra-rollback` [GLOBAL-ARC-52].
+      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en maintenant le répertoire partitionné à plat
+      `valhalla_isochrones_res9/h3_res6=<15-hex>.parquet` (`cache_layout='h3_res6_v1'`, `hive_partitioning=false`) isolé
+      sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et indexé par tuile dans
+      `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36]. L'idempotence est évaluée ensemblistement
+      sur `compute_required_h3_res6(toi_bbox)` sans verrou `toi`, permettant l'expansion incrémentale d'un TOI à un autre
+      et la promotion sans perte `partial -> complete`. L'étape valide chaque partition requise puis publie atomiquement
+      `revisions/REV_*.json`, `profiles/<profile_id>.json` et `data/infra/manifests/infra_manifest.json` [GLOBAL-ARC-52].

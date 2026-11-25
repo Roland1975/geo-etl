@@ -12,6 +12,7 @@ from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Proce
 from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags, resolve_stage_dag
 from core.utils.utils_execution import (
     compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint, infra_swap_lock,
@@ -155,11 +156,13 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
             [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_res9": "617700169958293503::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}],
             filename="valhalla_isochrones_res9.parquet",
         )
-        cache_info["isochrones_res9_path"].write_bytes(iso_pq.read_bytes())
-        write_valhalla_cache_manifest(
-            cache_info,
-            {"valhalla_isochrones_res9": {"toi": "brussels", "transit_vs_pedestrian_ratio": 12.5, "modes": {"pedestrian": {"origins": 1, "avg_targets_per_origin": 10.0}, "transit": {"origins": 1, "avg_targets_per_origin": 125.0}}}},
-        )
+        req_tiles = compute_required_h3_res6(cfg["global.toi_brussels"])
+        iso_dir, iso_bytes = cache_info["isochrones_res9_dir"], iso_pq.read_bytes()
+        iso_dir.mkdir(parents=True, exist_ok=True)
+        for t_hex in req_tiles:
+            (iso_dir / f"h3_res6={t_hex}.parquet").write_bytes(iso_bytes)
+        tiles_idx = {t: {"status": "complete", "rows": 1, "size_bytes": len(iso_bytes), "origins_r8": 49, "origins_r9": 343} for t in req_tiles}
+        write_valhalla_cache_manifest(cache_info, {"valhalla_isochrones_res9": {"dir": iso_dir.name, "tiles": tiles_idx, "transit_vs_pedestrian_ratio": 12.5, "modes": {"pedestrian": {"origins": 1, "avg_targets_per_origin": 10.0}, "transit": {"origins": 1, "avg_targets_per_origin": 125.0}}}})
         im_path = Path(cfg["global.infra_manifest_path"])
         im_path.parent.mkdir(parents=True, exist_ok=True)
         im_path.write_text(json.dumps({"graph_hash": "oldhash000000000", "legacy_fingerprint": "oldlegacy", "isochrones_coverage_tois": ["namur"]}), encoding="utf-8")

@@ -5,7 +5,20 @@ specifications:
       - "build_wide_feature_table_res12"
       - "route_valhalla_sparse_res11"
       - "infra_build_isochrones_res9"
-    title: "Offline Valhalla Isochrones H3 Res 9 Generator, Flock Lock, Infra Manifest & Z-Order Contract"
-    description: "Générateur offline d'isochrones Valhalla H3 Res 9 rattaché à l'étape INFRA 40 (exec_infra_build_isochrones_res9, config/contracts/contract_valhalla_isochrones_res9.yaml) et piloté par config/csv/valhalla_routing_profiles_cfg.csv + garde-fous INI. Persisté atomiquement sous verrou fcntl.flock (valhalla_cache_write_lock) dans data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/valhalla_isochrones_res9.parquet, scellé dans profile_cache_manifest.json (schema_version='infra_v3', indexé par cache_manifest.json) et infra_manifest.json (sous infra_swap_lock), puis consommé en Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12] (zéro fallback silencieux en cas d'absence ou sous-couverture ; opt-out INI explicite via use_isochrones_prefilter=False / use_isochrones_res9_mask=False) par Stage 52 et Stage 35 avec polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50] et ZSTD [GLOBAL-ARC-43]."
-    implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
-    test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py"
+    title: "Incremental H3 Res 6 Offline Valhalla Isochrones Res 9, Flock Lock, Infra Manifest & Z-Order Contract"
+    description: >-
+      Générateur offline incrémental d'isochrones Valhalla H3 Res 9 rattaché à l'étape INFRA 40
+      (exec_infra_build_isochrones_res9, config/contracts/contract_valhalla_isochrones_res9.yaml) et piloté par
+      config/csv/valhalla_routing_profiles_cfg.csv + garde-fous INI. Persisté atomiquement par partition plate
+      data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/valhalla_isochrones_res9/h3_res6=<15-hex>.parquet
+      (lecture obligatoire hive_partitioning=false, cache_layout='h3_res6_v1', schema_version='infra_v3') sous verrou
+      unique fcntl.flock (<tiles_hash>/.cache_write.lock via valhalla_cache_write_lock, jamais imbriqué avec
+      write_valhalla_cache_manifest). Chaque tuile canonique H3 Res 6 couvre 49 origines Res 8 (auto) + 343 origines
+      Res 9 (pedestrian/bicycle/transit) et supporte la promotion sans perte partial -> complete par fusion UNION ALL
+      + MIN(contour_min) en excluant les paires (mode, origin_h3) déjà présentes. L'idempotence d'INFRA Stage 40 est
+      ensembliste sur compute_required_h3_res6(toi_bbox) sans verrou monolithique toi, scellée dans
+      profile_cache_manifest.json (index tiles), cache_manifest.json et infra_manifest.json (sous infra_swap_lock),
+      avec polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50], ZSTD
+      [GLOBAL-ARC-43] et consommation Fail-Fast [GLOBAL-ARC-14] par Stage 52 et Stage 35.
+    implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
+    test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py, test_REG_VAL_12_h3_res6_incremental_isochrones.py"
