@@ -7,27 +7,24 @@ specifications:
       - "DEVEX"
       - "overture_fetch_raw"
       - "overture_validate_contracts"
-    title: "Overture Bronze DAG Registry, Atomic Raw Staging Fetch, Strict Contract Dry-Probe & overture_v1 Manifest"
+      - "overture_diff_and_audit"
+    title: "Overture Bronze DAG Registry, Atomic Fetch, Contract Dry-Probe & Diff Severity Matrix"
     description: >
-      Enregistre le 3e DAG Bronze OVERTURE (config/ini/00_global.ini [dags.overture], config/ini/00_overture_dag.ini)
-      et gouverne le cycle de vie des releases Overture Maps sous contrat overture_v1
-      (global.overture_manifest_path = data/in/overture/manifests/overture_manifest.json). Sécurise les promotions
-      et lectures concurrentes par verrou POSIX fcntl.flock (overture_swap_lock sur <overture_base_dir>/.overture_swap.lock
-      dans core/utils/execution/exec_overture_locks.py), résout dynamiquement ingest_overture_transit.overture_release = 'active'
-      en identifiant de release concret lors de la forge du run_id dans main.py, et découple l'activation candidate
-      ([overture_fetch_raw]) dans toggle_aliases sans muter [ingest_overture_transit].
-      L'étape 00 overture_fetch_raw télécharge les 15 schémas Data Lake (ou 8 schémas actifs Stage 00 si lean_mode=True)
-      en zone de staging isolée (.staging/<release>/<dataset>_<pid>/) avec nettoyage garanti en finally, valide chaque
-      artefact en O(1) via pyarrow.parquet (size_bytes > 0, rows >= 0, sha256 streaming, schema_hash canonique) en acceptant
-      explicitement les codecs natifs Overture SNAPPY et NONE (0 row group sur schéma vide tel que base_bathymetry ou
-      UNCOMPRESSED normalisé en NONE, sans jamais exiger ZSTD sur data/in/overture/), garantit l'idempotence (force_refetch=False),
-      déplace atomiquement les Parquets et sidecars .parquet.state sous overture_swap_lock(exclusive=True) et publie
-      dataset_manifest.json (overture_v1) plus le rapport ASCII 01_report_overture_fetch_raw.txt.
-      L'étape 10 overture_validate_contracts audite en O(1) les 8 schémas actifs (ingest_overture_transit_cfg.csv) et les 7
-      schémas passifs (0 ligne ou absence tolérés en INFO), vérifie la couverture BBOX réelle vs attendue (bbox_tolerance_deg),
-      exécute un dry-probe SQL strict (SELECT <expr> LIMIT 0) des expressions semantic_mapping.root/misc sans masquage
-      silencieux BinderException (absence names.common avec repli names.primary valide -> WARN ; toute autre rupture -> BREAKING),
-      fusionne atomiquement dataset_manifest.json sous overture_swap_lock(exclusive=True), exporte le rapport ASCII
-      01_report_overture_validate_contracts.txt et applique fail_on_contract_break (RuntimeError Fail-Fast si True).
-    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, config/ini/overture_validate_contracts.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, core/mixins/overture_validate_contracts/mixin_overture_contract_probe.py, core/logic_overture_validate_contracts.py, executors/exec_overture_validate_contracts.py, main.py, tools/fetch_overture.py & tools/toggle_aliases.py"
-    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py"
+      Enregistre le 3e DAG Bronze OVERTURE (00_global.ini [dags.overture], 00_overture_dag.ini) et gouverne le cycle de
+      vie des releases Overture Maps sous contrat overture_v1 (overture_manifest.json), verrou POSIX fcntl.flock
+      (overture_swap_lock), résolution dynamique de overture_release='active' dans main.py et activation découplée
+      ([overture_fetch_raw]) dans toggle_aliases.
+      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/<release>/<dataset>_<pid>/) des 15 schémas (ou 8 en
+      lean_mode), audit O(1) pyarrow acceptant SNAPPY/NONE (sans exiger ZSTD), idempotence, déplacement atomique sous
+      overture_swap_lock(exclusive=True), dataset_manifest.json et rapport ASCII.
+      Étape 10 overture_validate_contracts : audit physique O(1) des 8 schémas actifs et 7 passifs (0 ligne/absence
+      passifs tolérés INFO), contrôle BBOX (bbox_tolerance_deg), dry-probe SQL strict LIMIT 0 des expressions
+      semantic_mapping.root/misc sans masquage BinderException (names.common absent -> WARN si repli names.primary
+      valide, sinon BREAKING), fusion atomique dataset_manifest.json et fail_on_contract_break.
+      Étape 20 overture_diff_and_audit : résolution baseline active_release (ou baseline_release_override) avec bascule
+      automatique BOOTSTRAP, diff récursif Arrow O(1) (STRUCT/MAP/LIST), deltas volumétrie/taille/BBOX et stats DuckDB
+      (null_rate, Top-10 modalités) sur les 8 actifs, matrice de sévérité INFO/WARN/BREAKING pilotée par INI
+      (promotion_eligible = INFO, force_warn_allowed = WARN), persistance atomique overture_diff_report.json, fusion
+      non-destructive dataset_manifest.json sous overture_swap_lock(exclusive=True) et rapport ASCII.
+    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, config/ini/overture_validate_contracts.ini, config/ini/overture_diff_and_audit.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, core/mixins/overture_validate_contracts/mixin_overture_contract_probe.py, core/logic_overture_validate_contracts.py, executors/exec_overture_validate_contracts.py, core/mixins/overture_diff_and_audit/mixin_overture_schema_diff.py, core/mixins/overture_diff_and_audit/mixin_overture_stats_diff.py, core/logic_overture_diff_and_audit.py, executors/exec_overture_diff_and_audit.py, main.py, tools/fetch_overture.py & tools/toggle_aliases.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py"

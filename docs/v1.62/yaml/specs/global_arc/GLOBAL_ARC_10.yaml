@@ -25,6 +25,7 @@ specifications:
       - "infra_build_transit_baseline"
       - "infra_build_isochrones_res9"
       - "overture_validate_contracts"
+      - "overture_diff_and_audit"
     title: "Geometric Data Contract, always_xy Enforcement, Lambda Syntax & Static EPSG:4326 Ban"
     description: "Impose ST_Multi dès l'ingestion, le système de projection Lambert 2008 (EPSG:3812), ST_SimplifyPreserveTopology dans build_entity_store, geometry_always_xy = true ainsi que le 4e argument always_xy = true sur 100 % des appels ST_Transform, bannit statiquement toute occurrence d'EPSG:4326 et toute syntaxe lambda DuckDB dépréciée à simple flèche (x -> ...) au profit de (lambda x: ...), verrouille les versions exactes (==) dans requirements.txt et force des types géométriques MULTI* stricts."
     implementation: "enforce_strict_multipart_geometry() & get_duckdb_connection()"

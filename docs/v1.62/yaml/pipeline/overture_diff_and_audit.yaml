@@ -1,0 +1,64 @@
+# docs/v1.62/yaml/pipeline/overture_diff_and_audit.yaml
+document:
+  title: "GEO ETL OVERTURE Pipeline - Schema/Volume/Stats Diff & Severity Audit"
+  description: "Diff récursif Arrow O(1), volumétrie, rétrécissement BBOX, dérive sémantique Top-10/null_rate et matrice de sévérité INFO/WARN/BREAKING (mode BOOTSTRAP ou COMPARE), fusion atomique de dataset_manifest.json et rapport ASCII [REG-DL-03] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "overture_diff_and_audit"
+    dag: "overture"
+    title: "OVERTURE 20: Recursive Schema Diff, Volume/BBOX/Stats Drift & Severity Matrix"
+    qa_role: "overture_diff_and_audit"
+    ini_keys:
+      - key: "overture_diff_and_audit.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape de diff et matrice de sévérité Overture Bronze."
+      - key: "overture_diff_and_audit.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG OVERTURE (overture_validate_contracts)."
+      - key: "overture_diff_and_audit.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Interrupteur dynamique de routage courant vs persistant pour overture_validate_contracts."
+      - key: "overture_diff_and_audit.baseline_release_override"
+        tag: "[REG-DL-03]"
+        description: "Release de référence explicite optionnelle (vide = active_release dans overture_manifest.json)."
+      - key: "overture_diff_and_audit.warn_row_drop_pct"
+        tag: "[REG-DL-03]"
+        description: "Seuil de chute volumétrique (%) déclenchant WARN sur les 8 schémas actifs."
+      - key: "overture_diff_and_audit.breaking_row_drop_pct"
+        tag: "[REG-DL-03]"
+        description: "Seuil de chute volumétrique (%) déclenchant BREAKING sur les 8 schémas actifs."
+      - key: "overture_diff_and_audit.min_rows_for_drop_guard"
+        tag: "[REG-DL-03]"
+        description: "Nombre minimal de lignes baseline requis avant d'appliquer les gardes de chute volumétrique."
+      - key: "overture_diff_and_audit.warn_null_rate_delta_pct"
+        tag: "[REG-DL-03]"
+        description: "Hausse de null_rate (points de %) déclenchant WARN sur attributs sémantiques clés."
+      - key: "overture_diff_and_audit.breaking_null_rate_delta_pct"
+        tag: "[REG-DL-03]"
+        description: "Hausse de null_rate (points de %) déclenchant BREAKING sur attributs critiques non-nullables."
+      - key: "overture_diff_and_audit.warn_bbox_shrink_deg"
+        tag: "[REG-DL-03]"
+        description: "Rétrécissement angulaire maximal de BBOX (degrés WGS84) avant alerte WARN."
+      - key: "overture_diff_and_audit.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport ASCII 01_report_overture_diff_and_audit.txt dans la capsule OVERTURE."
+      - key: "overture_diff_and_audit.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire cible persistant pour toggle_aliases."
+    data_flow:
+      read: "Parquets bruts candidats et baseline (active_release ou baseline_release_override), overture_manifest.json, dataset_manifest.json et config/csv/ingest_overture_transit_cfg.csv."
+      write: "overture_diff_report.json, fusion atomique de dataset_manifest.json (diff_severity, promotion_eligible, force_warn_allowed, baseline_release, diff_mode, diff_audited_at_utc) et rapport ASCII 01_report_overture_diff_and_audit.txt."
+    tasks:
+      - id: "1"
+        name: "Recursive Arrow Schema Diff & Baseline/BOOTSTRAP Resolution [REG-DL-03]"
+        details:
+          - "Resolve active_release from overture_manifest.json (or baseline_release_override) with automatic BOOTSTRAP fallback, and diff all 15 Parquet schemas in O(1) across root, STRUCT, MAP and LIST paths."
+      - id: "2"
+        name: "Volume, BBOX, Semantic Stats Drift & Severity Matrix [REG-DL-03] [GLOBAL-ARC-10] [GLOBAL-ARC-52]"
+        details:
+          - "Compute O(1) row/size deltas, BBOX shrinkage, single-pass DuckDB null_rate and Top-10 modality drift on the 8 active schemas, classify INFO/WARN/BREAKING from INI thresholds, and atomically persist overture_diff_report.json and dataset_manifest.json under overture_swap_lock(exclusive=True)."
+    business_logic: >
+      L'étape `overture_diff_and_audit` compare la release candidate à la baseline active (ou bascule en mode
+      `BOOTSTRAP` en l'absence de baseline) sur les 15 schémas Overture (`8` actifs Stage 00 + `7` passifs) en
+      combinant diff Arrow récursif `O(1)`, deltas volumétriques/BBOX et dérives sémantiques `null_rate`/Top-10
+      pour qualifier `diff_severity` (`INFO`/`WARN`/`BREAKING`), `promotion_eligible` et `force_warn_allowed`.
