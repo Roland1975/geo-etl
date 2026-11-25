@@ -60,6 +60,7 @@ if __name__ == "__main__":
     parser.add_argument("--osm-release", type=str, default=None)
     parser.add_argument("--gtfs-release", type=str, default=None)
     parser.add_argument("--gtfs-profile", type=str, default=None)
+    parser.add_argument("--lean", action="store_true")
     args = parser.parse_args()
     base_cfg = load_config(apply_override=False)
     dag_spec = get_dag_spec(base_cfg, args.dag)
@@ -74,6 +75,7 @@ if __name__ == "__main__":
         osm_release_override=args.osm_release,
         gtfs_release_override=args.gtfs_release,
         gtfs_profile_override=args.gtfs_profile,
+        lean_mode=args.lean,
     )
     print(f"✅ Override file generated: {created.as_posix()}")
     print_audit(exec_order, dag_name=str(dag_spec["name"]))

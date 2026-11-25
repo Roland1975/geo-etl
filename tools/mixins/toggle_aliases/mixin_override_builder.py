@@ -21,8 +21,12 @@ class OverrideBuilderMixin:
         chosen_cache: Dict[Tuple[str, ...], Path],
         input_fn: Optional[Callable[[str], str]] = None,
         extra_global_lines: Optional[List[str]] = None,
+        stage_headers: Optional[Dict[str, str]] = None,
     ) -> List[str]:
         valid_ids = [dag_id for _, dag_id in normalized_order]
+        extra_stage_headers: Dict[str, str] = {
+            k: v for k, v in (stage_headers or {}).items() if v.strip()
+        }
         global_lines = ["[global]", f"active_toi = {resolved_toi}"]
         if extra_global_lines:
             global_lines.extend(extra_global_lines)
@@ -31,15 +35,21 @@ class OverrideBuilderMixin:
         if valid_ids and set(valid_ids).issubset(active_aliases):
             if ingest_header.strip():
                 sections_blocks.append(f"[ingest_overture_transit]\n{ingest_header}")
+            for sec_name, body in extra_stage_headers.items():
+                sections_blocks.append(f"[{sec_name}]\n{body}")
             return sections_blocks
 
         has_ingest_section = False
+        emitted_headers: Set[str] = set()
         for _, dag_id in normalized_order:
             is_active = dag_id in active_aliases
             block_lines = [f"[{dag_id}]"]
             if dag_id == "ingest_overture_transit" and ingest_header.strip():
                 has_ingest_section = True
                 block_lines.append(ingest_header)
+            if dag_id in extra_stage_headers:
+                emitted_headers.add(dag_id)
+                block_lines.append(extra_stage_headers[dag_id])
 
             if not is_active:
                 block_lines.append("enabled = false")
@@ -58,6 +68,12 @@ class OverrideBuilderMixin:
 
             sections_blocks.append("\n".join(block_lines))
 
+        insert_pos = 2
         if not has_ingest_section and ingest_header.strip():
-            sections_blocks.insert(2, f"[ingest_overture_transit]\n{ingest_header}")
+            sections_blocks.insert(insert_pos, f"[ingest_overture_transit]\n{ingest_header}")
+            insert_pos += 1
+        for sec_name, body in extra_stage_headers.items():
+            if sec_name not in emitted_headers:
+                sections_blocks.insert(insert_pos, f"[{sec_name}]\n{body}")
+                insert_pos += 1
         return sections_blocks

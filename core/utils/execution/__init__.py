@@ -23,6 +23,12 @@ from core.utils.execution.exec_infra_locks import (
     resolve_infra_swap_lock_path,
     valhalla_cache_write_lock,
 )
+from core.utils.execution.exec_overture_locks import (
+    overture_swap_lock,
+    resolve_active_overture_release,
+    resolve_overture_manifest_path,
+    resolve_overture_swap_lock_path,
+)
 from core.utils.execution.exec_perf_logger import (
     get_max_threads,
     heartbeat_monitor,
@@ -76,6 +82,10 @@ __all__ = [
     "resolve_infra_swap_lock_path",
     "infra_swap_lock",
     "valhalla_cache_write_lock",
+    "resolve_overture_swap_lock_path",
+    "overture_swap_lock",
+    "resolve_overture_manifest_path",
+    "resolve_active_overture_release",
     "compute_valhalla_graph_fingerprint",
     "resolve_valhalla_cache_paths",
     "write_valhalla_cache_manifest",

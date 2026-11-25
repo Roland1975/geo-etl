@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from config.settings import CONFIG, get_latest_override_file, load_config
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.utils_dag_routing import get_dag_spec
+from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_logging_cli import format_dag_routing_lines
 
 
@@ -68,6 +69,7 @@ class ToggleCliActionsMixin:
         osm_release_override: Optional[str] = None,
         gtfs_release_override: Optional[str] = None,
         gtfs_profile_override: Optional[str] = None,
+        lean_mode: bool = False,
     ) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         extra_global_lines: List[str] = []
@@ -114,21 +116,36 @@ class ToggleCliActionsMixin:
         target_runs_dir = (
             runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
         )
+        stage_headers: Dict[str, str] = {}
+        rel_cfg = base_config if "ingest_overture_transit.overture_release" in base_config else CONFIG
         if "ingest_overture_transit.overture_source_dataset" in run_id_fields:
-            resolved_dataset = cls._resolve_and_validate_dataset_bounds(
-                resolved_toi, dataset_override, base_config
-            )
-            resolved_release = cls._resolve_override_param(
-                release_override,
-                "ingest_overture_transit.overture_release",
-                base_config,
-                "2026-10-21.0",
-            )
-            triplet_glob = f"{prefix}_*_{resolved_release}_{resolved_dataset}_{resolved_toi}"
-            ingest_header = (
-                f"overture_release = {resolved_release}\n"
-                f"overture_source_dataset = {resolved_dataset}"
-            )
+            resolved_dataset = cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)
+            rel_k = "ingest_overture_transit.overture_release"
+            resolved_release = cls._resolve_override_param(release_override, rel_k, base_config, "").strip().strip('"').strip("'")
+            if not resolved_release:
+                raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key '{rel_k}'.")
+            glob_rel = resolve_active_overture_release(rel_cfg) if resolved_release.lower() == "active" else resolved_release
+            triplet_glob = f"{prefix}_*_{glob_rel}_{resolved_dataset}_{resolved_toi}"
+            ingest_header = f"overture_release = {resolved_release}\noverture_source_dataset = {resolved_dataset}"
+        elif "overture_fetch_raw.candidate_release" in run_id_fields:
+            ds_k, cr_k = "overture_fetch_raw.candidate_dataset", "overture_fetch_raw.candidate_release"
+            resolved_cand_ds = cls._resolve_override_param(dataset_override, ds_k, base_config, resolved_toi).strip().strip('"').strip("'")
+            cand_toi_k = f"global.toi_{resolved_cand_ds}"
+            if cand_toi_k not in base_config and cand_toi_k not in CONFIG:
+                raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{cand_toi_k}'.")
+            resolved_cand_rel = cls._resolve_override_param(release_override, cr_k, base_config, "").strip().strip('"').strip("'")
+            if not resolved_cand_rel or resolved_cand_rel.lower() == "active":
+                resolved_cand_rel = resolve_active_overture_release(rel_cfg)
+            base_config[cr_k], base_config[ds_k] = resolved_cand_rel, resolved_cand_ds
+            ingest_header = ""
+            stage_headers = {
+                "overture_fetch_raw": (
+                    f"candidate_release = {resolved_cand_rel}\n"
+                    f"candidate_dataset = {resolved_cand_ds}\n"
+                    f"lean_mode = {bool(lean_mode)}"
+                )
+            }
+            triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:
             if toi_override is not None and str(toi_override).strip():
                 toi_k = f"global.toi_{resolved_toi}"
@@ -154,6 +171,7 @@ class ToggleCliActionsMixin:
             chosen_cache=chosen_cache,
             input_fn=input_fn,
             extra_global_lines=extra_global_lines,
+            stage_headers=stage_headers,
         )
         override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
         return override_path

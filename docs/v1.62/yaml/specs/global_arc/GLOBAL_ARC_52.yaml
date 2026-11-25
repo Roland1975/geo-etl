@@ -7,15 +7,15 @@ specifications:
       - "DEVEX"
     title: "Generic N-DAG Registry, INFRA DAG (5 Stages), Flock Locks & Atomic Valhalla Swap"
     description: >
-      Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry=['iso','infra'],
-      default_dag='iso', [dags.<name>] prefix, order_key, run_id_fields, requires_infra_preflight) via
-      core/utils/dag/dag_registry.py (sans branchement binaire dans main.py) et namespacing strict
-      override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA en 5 étapes canoniques (config/ini/00_infra_dag.ini :
-      00 infra_prep_gtfs, 10 infra_build_transit_baseline, 20 infra_build_valhalla_graph, 30 infra_swap_and_healthcheck,
-      40 infra_build_isochrones_res9) exécutées en UID 1000:1000 avec DooD HOST_PWD. Dans toggle_aliases
-      (mixin_stage_resolver.py), résout déclarativement tout repli persistant via <stage_id>.persistent_fallback_dir
-      (sans branchement par DAG) avant tout scan de capsules (en excluant logs/telemetry_*.parquet de compat_runs) et
-      paramètre N-DAG les préfixes de batch_scheduler (mixin_batch_queue.py, mixin_batch_runs.py). Sécurise la
+      Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry=['iso','infra','overture'],
+      default_dag='iso', [dags.<name>] prefix, order_key, run_id_fields, requires_infra_preflight,
+      requires_overture_preflight) via core/utils/dag/dag_registry.py (sans branchement binaire dans main.py) et
+      namespacing strict override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA (5 étapes : config/ini/00_infra_dag.ini)
+      en UID 1000:1000 avec DooD HOST_PWD et enregistre le 3e DAG OVERTURE (config/ini/00_overture_dag.ini, verrous
+      POSIX fcntl.flock exec_overture_locks.py et résolution 'active' -> release concrète [REG-DL-03]). Dans toggle_aliases
+      (mixin_stage_resolver.py, mixin_override_builder.py, mixin_cli_actions.py), résout déclarativement tout repli
+      persistant via <stage_id>.persistent_fallback_dir (excluant logs/telemetry_*.parquet de compat_runs), supporte
+      stage_headers sans duplication de section INI et paramètre N-DAG les préfixes de batch_scheduler. Sécurise la
       concurrence via fcntl.flock (exec_infra_locks.py), le swap atomique active -> <tiles_hash> avec rollback et
       polling silencieux (quiet_errors=True sur retries [REG-VAL-06]), la publication atomique de infra_manifest.json
       en contrat infra_v3 (dags.infra.run_id_fields=['global.osm_release','global.active_gtfs_profile','global.active_toi'],
@@ -29,5 +29,5 @@ specifications:
       infra_swap_lock -> valhalla_cache_write_lock sans ré-acquisition imbriquée sous fcntl.flock ni appel interne à
       write_valhalla_cache_manifest/publish_infra_manifest_atomic, verify_profile_cache_artifacts supportant
       h3_res6_v1 + repli transitoire monolithique pré-OM 83 et inspect_cache_revisions).
-    implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py, tools/mixins/batch_scheduler/mixin_batch_queue.py, tools/mixins/batch_scheduler/mixin_batch_runs.py, makefiles/01_pipeline_devex.mk & makefiles/02_datalake_valhalla.mk"
-    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py, test_REG_VAL_11_infra_promote_and_rollback.py, test_REG_VAL_11_h3_res6_cache_status_and_purge.py"
+    implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, config/ini/00_overture_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/utils/execution/exec_overture_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py, tools/mixins/toggle_aliases/mixin_override_builder.py, tools/mixins/toggle_aliases/mixin_cli_actions.py, tools/mixins/batch_scheduler/mixin_batch_queue.py, tools/mixins/batch_scheduler/mixin_batch_runs.py, makefiles/01_pipeline_devex.mk & makefiles/02_datalake_valhalla.mk"
+    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py, test_REG_VAL_11_infra_promote_and_rollback.py, test_REG_VAL_11_h3_res6_cache_status_and_purge.py"

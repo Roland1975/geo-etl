@@ -18,7 +18,10 @@ from core.utils.utils_dag_routing import (
     infra_read_lock,
     verify_infra_preflight,
 )
-from core.utils.utils_execution import resolve_dependencies
+from core.utils.utils_execution import (
+    resolve_active_overture_release,
+    resolve_dependencies,
+)
 from core.utils.utils_logging_cli import (
     COLOR_GREEN,
     COLOR_RED,
@@ -78,6 +81,8 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
                 if "global.active_toi" in active_cfg
                 else str(active_cfg["global.toi_name"])
             )
+        elif fkey == "ingest_overture_transit.overture_release":
+            val = resolve_active_overture_release(active_cfg)
         else:
             val = str(active_cfg[fkey])
         field_vals.append(val)
