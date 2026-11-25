@@ -4,7 +4,7 @@
 
 Source: [https://data.gtfs.be](https://data.gtfs.be)
 
-Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf`) and Belgian public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`). Since `v1.62` (Étape 2 closure), the full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`5` stages, **`infra_v3`** disk layout, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract). For deep internal invariants (tile levels `0..3`, binary workarounds, HTTP limits and diagnostic commands), see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md).
+Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`, plus cross-border operators such as `Mobiliteit_LU` under profile `be_crossborder_peak_0800` / `BE_CROSSBORDER_HALO`). Since `v1.62`, the full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`5` stages, **`infra_v3`** disk layout, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract). For deep internal invariants, see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`arlon_luxembourg`, `EPSG:3035`, halo `15.0 km`), see [Guide 26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
 
 ---
 
@@ -22,10 +22,10 @@ The routing tier runs two identical Valhalla `3.5.1` HTTP servers in parallel be
 Zero `.log` files are ever written at the `data/` root; all execution logs live inside Time Capsules (`data/runs/INFRA_*/` and `data/runs/ISO_*/`):
 
 ```text
-IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (23 tables)
-  data/in/osm/<osm_release>/belgium.osm.pbf                     ──► /osm:ro
+IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (25 tables)
+  data/in/osm/<osm_release>/*.osm.pbf                           ──► /osm:ro (mono-PBF or osmium merge -> data/infra/osm_merged/<osm_release>/<osm_bundle_id>.osm.pbf)
   data/in/gtfs/<operator_release_tag|fallback_release_tag>/...  ──► /gtfs_feeds:ro
-  config/csv/gtfs_sources_cfg.csv (16 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (12 cols)
+  config/csv/osm_sources_cfg.csv (9 cols) + gtfs_sources_cfg.csv (16 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (12 cols)
         │
         ▼
 DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/INFRA_<TS>_<osm>_<profile>_<toi>/)
@@ -153,4 +153,4 @@ The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-
 | `[REG-GTFS-01]` Operator GTFS feed missing/invalid | Both `operator_release_tag` and `fallback_release_tag` failed quality checks. | Check `data/in/gtfs/<tag>/<folder_name>` and `config/csv/gtfs_sources_cfg.csv` (`valid_from`/`valid_to`). |
 | `SIGSEGV` (`exit 139`) in `TransitBuilder::Build` | Isolated GTFS stop `> 500 m` from a Level `2` pedestrian edge. | Stage `20` (`infra_build_valhalla_graph`) automatically applies the temporary `/tmp/vbt` patch (`offset 2705487`, `-4789`). See Guide `24`. |
 | `istransit: false` or `/route` `multimodal` `HTTP 400` | Level `3` transit tiles disconnected or unhealthy container after swap. | Stage `30` (`infra_swap_and_healthcheck`) and `make infra-promote` automatically roll back `active` on failure; inspect with `make infra-status` and `make capsule-inspect dag=infra`. |
-| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05] TOI '...' BBOX is not contained within dataset '...' BBOX` | Selected Overture `dataset` does not cover 100% of `toi` in `make activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=belgium`) or omit `dataset=` to auto-deduce it. |
+| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |

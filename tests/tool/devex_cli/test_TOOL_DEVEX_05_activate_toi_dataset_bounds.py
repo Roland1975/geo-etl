@@ -22,7 +22,8 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
             "active_toi = uccle_churchill\n"
             "toi_uccle_churchill = [4.3400, 50.8080, 4.3750, 50.8180]\n"
             "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n"
-            "toi_brussels = [4.2200, 50.7000, 4.5200, 50.9300]\n",
+            "toi_brussels = [4.2200, 50.7000, 4.5200, 50.9300]\n"
+            "toi_arlon = [5.6750, 49.6150, 5.9250, 49.7500]\n",
             encoding="utf-8",
         )
         (ini_dir / "ingest_overture_transit.ini").write_text(
@@ -150,28 +151,30 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
                 ini_dir_name=ini_dir.as_posix(),
                 override_dir=self.tmp_path / "ov_err_arlon_halo",
                 toi_override="arlon_luxembourg",
-                dataset_override="arlon_luxembourg",
+                dataset_override="arlon",
                 runs_base_dir=runs_dir,
             )
 
-        ov_cb_dir = self.tmp_path / "ov_cb_ok"
-        generate_override_file(
-            {"ingest_overture_transit", "probe_regional_macro_routes"},
-            cb_order,
-            ini_dir_name=ini_dir.as_posix(),
-            override_dir=ov_cb_dir,
-            toi_override="arlon_luxembourg",
-            dataset_override="benelux_border_corridor",
-            runs_base_dir=runs_dir,
-        )
-        merged_cb = load_config(ini_dir_name=ini_dir.as_posix(), override_dir_name=ov_cb_dir.as_posix(), apply_override=True)
-        assert merged_cb["global.metric_crs"] == "EPSG:3035"
-        assert merged_cb["global.halo_buffer_km"] == 15.0
-        assert merged_cb["global.active_countries"] == ["*", "BE", "LU"]
-        assert merged_cb["global.default_region_scope"] == "BE-WAL"
-        assert merged_cb["global.active_osm_bundle"] == "be_lu_crossborder"
-        assert merged_cb["global.valhalla_health_probe_origin_lat"] == 49.6808
-        assert merged_cb["probe_regional_macro_routes.central_hub_lat"] == 49.6116
+        for ds_ok in ("arlon_luxembourg", "benelux_border_corridor"):
+            ov_cb_dir = self.tmp_path / f"ov_cb_ok_{ds_ok}"
+            generate_override_file(
+                {"ingest_overture_transit", "probe_regional_macro_routes"},
+                cb_order,
+                ini_dir_name=ini_dir.as_posix(),
+                override_dir=ov_cb_dir,
+                toi_override="arlon_luxembourg",
+                dataset_override=ds_ok,
+                runs_base_dir=runs_dir,
+            )
+            merged_cb = load_config(ini_dir_name=ini_dir.as_posix(), override_dir_name=ov_cb_dir.as_posix(), apply_override=True)
+            assert merged_cb["ingest_overture_transit.overture_source_dataset"] == ds_ok
+            assert merged_cb["global.metric_crs"] == "EPSG:3035"
+            assert merged_cb["global.halo_buffer_km"] == 15.0
+            assert merged_cb["global.active_countries"] == ["*", "BE", "LU"]
+            assert merged_cb["global.default_region_scope"] == "BE-WAL"
+            assert merged_cb["global.active_osm_bundle"] == "be_lu_crossborder"
+            assert merged_cb["global.valhalla_health_probe_origin_lat"] == 49.6808
+            assert merged_cb["probe_regional_macro_routes.central_hub_lat"] == 49.6116
 
         # Dynamic cross-border run triplet extraction without hardcoded KNOWN_TOI_SLUGS
         cb_run = Path("ISO_20261125T200000_2026-10-21.0_benelux_border_corridor_arlon_luxembourg")

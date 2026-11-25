@@ -41,11 +41,14 @@ class ToggleCliActionsMixin:
             ds_bbox = CONFIG[ds_k]
         else:
             raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'.")
-        xmin_ds, ymin_ds, xmax_ds, ymax_ds = [float(v) for v in ds_bbox]
+        ds_spec = load_perimeter_spec(base_config, resolved_dataset)
+        ds_halo = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
+        ds_eff_bbox = compute_halo_bbox(ds_bbox, ds_halo)
+        xmin_ds, ymin_ds, xmax_ds, ymax_ds = ds_eff_bbox
         if xmin_ds > req_xmin or ymin_ds > req_ymin or xmax_ds < req_xmax or ymax_ds < req_ymax:
             raise ValueError(
                 f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Spatial truncation guard: dataset '{resolved_dataset}' "
-                f"BBOX {ds_bbox} does not cover toi '{resolved_toi}' + halo {halo_km:.1f} km BBOX {req_bbox}."
+                f"BBOX (+{ds_halo:.1f} km halo) {ds_eff_bbox} does not cover toi '{resolved_toi}' + halo {halo_km:.1f} km BBOX {req_bbox}."
             )
         return resolved_dataset
 

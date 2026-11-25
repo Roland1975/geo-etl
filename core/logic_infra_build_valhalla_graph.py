@@ -109,14 +109,33 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
             )
             return merged_pbf
         osmium_bin = shutil.which("osmium")
-        if osmium_bin is None:
+        docker_bin = None if osmium_bin is not None else shutil.which("docker")
+        if osmium_bin is None and docker_bin is None:
             raise FileNotFoundError(
                 f"[REG-VAL-10] [GLOBAL-ARC-27] Required 'osmium' binary not found in PATH for multi-PBF bundle '{bundle_id}'."
             )
         merged_dir.mkdir(parents=True, exist_ok=True)
-        tmp_pbf = merged_dir / f".{bundle_id}.osm.pbf.tmp.{os.getpid()}"
+        tmp_pbf = merged_dir / f".tmp.{os.getpid()}.{bundle_id}.osm.pbf"
         tmp_sha = merged_dir / f".{bundle_id}.osm.pbf.sha256.tmp.{os.getpid()}"
-        cmd = [osmium_bin, "merge", "--overwrite", "-o", tmp_pbf.as_posix(), *[p.as_posix() for p in pbf_paths]]
+        if osmium_bin is not None:
+            cmd = [osmium_bin, "merge", "--overwrite", "-o", tmp_pbf.as_posix(), *[p.as_posix() for p in pbf_paths]]
+        else:
+            logger.warning(
+                f"[REG-VAL-10] Local 'osmium' binary absent from PATH; falling back to ephemeral DooD debian:bookworm-slim "
+                f"osmium-tool container for multi-PBF bundle '{bundle_id}'."
+            )
+            uid_gid = str(self.config["infra_build_valhalla_graph.valhalla_docker_uid_gid"]).strip().strip('"').strip("'")
+            in_args = " ".join(f"/osm/{p.name}" for p in pbf_paths)
+            dood_bash = (
+                f"apt-get update -qq && apt-get install -y -qq --no-install-recommends osmium-tool && "
+                f"osmium merge --overwrite -o /out/{tmp_pbf.name} {in_args} && chown {uid_gid} /out/{tmp_pbf.name}"
+            )
+            cmd = [
+                str(docker_bin), "run", "--rm",
+                "-v", f"{self.resolve_dood_host_path(pbf_paths[0].parent)}:/osm:ro",
+                "-v", f"{self.resolve_dood_host_path(merged_dir)}:/out:rw",
+                "debian:bookworm-slim", "bash", "-c", dood_bash,
+            ]
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True)
             os.replace(tmp_pbf, merged_pbf)
@@ -125,9 +144,10 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
         except Exception as exc:
             tmp_pbf.unlink(missing_ok=True)
             tmp_sha.unlink(missing_ok=True)
-            logger.error(f"[REG-VAL-10] [GLOBAL-ARC-27] osmium merge failed for bundle '{bundle_id}': {exc}")
+            stderr_msg = (getattr(exc, "stderr", "") or "").strip()
+            logger.error(f"[REG-VAL-10] [GLOBAL-ARC-27] osmium merge failed for bundle '{bundle_id}': {exc} | stderr={stderr_msg}")
             raise RuntimeError(
-                f"[REG-VAL-10] [GLOBAL-ARC-27] osmium merge failed for bundle '{bundle_id}': {exc}"
+                f"[REG-VAL-10] [GLOBAL-ARC-27] osmium merge failed for bundle '{bundle_id}': {exc} | stderr={stderr_msg}"
             ) from exc
         logger.info(
             f"[REG-VAL-10] [REG-VAL-11] Merged {len(pbf_paths)} PBFs into {merged_pbf.as_posix()} (sha256={expected_sha[:16]})."

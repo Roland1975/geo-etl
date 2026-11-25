@@ -115,8 +115,10 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
 
         def _fake_osmium_run(cmd: List[str], **_kwargs: Any) -> None:
             osmium_calls.append(cmd)
-            out_idx = cmd.index("-o") + 1
-            Path(cmd[out_idx]).write_bytes(b"MERGED_PBF_BYTES")
+            if "-o" in cmd:
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"MERGED_PBF_BYTES")
+            else:
+                (tiles_base.parent / "osm_merged" / "20261002" / cmd[-1].split("-o /out/")[1].split()[0]).write_bytes(b"DOOD_PBF")
 
         with patch("core.logic_infra_build_valhalla_graph.shutil.which", return_value="/usr/bin/osmium"), \
              patch("core.logic_infra_build_valhalla_graph.subprocess.run", side_effect=_fake_osmium_run):
@@ -132,6 +134,15 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
             _, mul_man_v3 = compute_valhalla_graph_fingerprint(cfg_multi)
             merged_3 = proc_multi._prepare_input_pbf(b_mul, pbfs_mul, "20261002", tiles_base, mul_man_v3)
             assert merged_3 == merged_1 and len(osmium_calls) == 2
+        merged_1.unlink()
+        with patch("core.logic_infra_build_valhalla_graph.shutil.which", side_effect=lambda b: "/usr/bin/docker" if b == "docker" else None), \
+             patch("core.logic_infra_build_valhalla_graph.subprocess.run", side_effect=_fake_osmium_run):
+            merged_dood = proc_multi._prepare_input_pbf(b_mul, pbfs_mul, "20261002", tiles_base, mul_man_v3)
+            assert merged_dood == merged_1 and len(osmium_calls) == 3 and "debian:bookworm-slim" in osmium_calls[-1]
+        merged_1.unlink()
+        with patch("core.logic_infra_build_valhalla_graph.shutil.which", return_value=None):
+            with pytest.raises(FileNotFoundError, match="REG-VAL-10"):
+                proc_multi._prepare_input_pbf(b_mul, pbfs_mul, "20261002", tiles_base, mul_man_v3)
 
         # 5) verify_infra_preflight with halo_buffer_km=15.0 requires halo H3 Res 6 tiles
         infra_root = self.tmp_path / "infra_halo"

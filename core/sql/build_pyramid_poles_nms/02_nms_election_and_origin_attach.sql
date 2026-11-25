@@ -67,6 +67,17 @@ WITH elected AS (
         ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', '{metric_crs}', true)) AS cy_3812
     FROM tmp_pyramid_nms_evaluated
     WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (is_rural_block AND (r3_score_loco / GREATEST(rel_res8_mean_floor, mean_loco_res8)) >= rel_res8_ratio))
+),
+anchors AS (
+    SELECT origin_res11, h3_res9, h3_res8, n_child_res12, is_true_intersection, x_3812, y_3812, lon, lat, 1 AS is_toi_origin
+    FROM {origins_res11_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0
+    UNION ALL
+    SELECT m.h3_res11 AS origin_res11, FIRST(m.h3_res9) AS h3_res9, FIRST(m.h3_res8) AS h3_res8, COUNT(*)::INTEGER AS n_child_res12, FALSE AS is_true_intersection,
+        ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(m.h3_res11), h3_cell_to_lat_udf(m.h3_res11)), 'OGC:CRS84', '{metric_crs}', true)) AS x_3812,
+        ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(m.h3_res11), h3_cell_to_lat_udf(m.h3_res11)), 'OGC:CRS84', '{metric_crs}', true)) AS y_3812,
+        h3_cell_to_lng_udf(m.h3_res11) AS lon, h3_cell_to_lat_udf(m.h3_res11) AS lat, 0 AS is_toi_origin
+    FROM tmp_pyramid_active_magnets m LEFT JOIN {origins_res11_expr} ex ON m.h3_res11 = ex.origin_res11
+    WHERE m.h3_res11 > 0 AND ex.origin_res11 IS NULL GROUP BY 1
 )
 SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS pole_id,
     e.pole_stratum_slug::VARCHAR AS pole_stratum_slug, e.routing_stratum::VARCHAR AS routing_stratum, e.level_id::VARCHAR AS level_id,
@@ -80,8 +91,8 @@ SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS p
     COALESCE(o.lon, h3_cell_to_lng_udf(e.cell_h3))::DOUBLE AS lon, COALESCE(o.lat, h3_cell_to_lat_udf(e.cell_h3))::DOUBLE AS lat,
     e.walk_s_m::VARCHAR AS walk_s_m, e.bike_s_m::VARCHAR AS bike_s_m, e.tc_s_m::VARCHAR AS tc_s_m, e.auto_s_m::VARCHAR AS auto_s_m,
     e.knn_quota::SMALLINT AS knn_quota, e.knn_safety_margin::SMALLINT AS knn_safety_margin
-FROM elected e LEFT JOIN {origins_res11_expr} o ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)
-QUALIFY row_number() OVER (PARTITION BY e.pole_stratum_slug, e.cell_h3 ORDER BY
+FROM elected e LEFT JOIN anchors o ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)
+QUALIFY row_number() OVER (PARTITION BY e.pole_stratum_slug, e.cell_h3 ORDER BY COALESCE(o.is_toi_origin, 0) DESC,
     (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) DESC,
     CASE WHEN (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) THEN COALESCE(o.n_child_res12, 1) ELSE 0 END DESC,
     CASE WHEN (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) THEN COALESCE(o.is_true_intersection, FALSE) ELSE FALSE END DESC,

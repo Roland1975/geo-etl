@@ -1,0 +1,108 @@
+# docs/guides/26_activation_multi_pays_transfrontaliere.md
+
+# Guide 26 — Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`, `v1.62`)
+
+Ce guide constitue le runbook opérationnel complet de l'**Étape 5 (`v1.62`)** qui étend l'architecture **Multi-DAG (`OVERTURE` / `INFRA` / `ISO`)** de la Belgique nationale (`EPSG:3812`) aux **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
+
+---
+
+## 1. Socle Déclaratif des Périmètres (`config/csv/perimeters_toi_cfg.csv` & `config/ini/02_crossborder_perimeters.ini`)
+
+Les **`15` périmètres** (`9` nationaux `BE` + `6` corridors transfrontaliers) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`21` colonnes, PK `toi_slug`) et complétés par les clés BBOX de `config/ini/02_crossborder_perimeters.ini` (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`).
+
+| `toi_slug` | Pays Actifs (`active_countries_pipe`) | `metric_crs` | `halo_buffer_km` | `osm_bundle_id` | `default_gtfs_profile` | Hub Macro (`lat, lon`) |
+| :--- | :---: | :---: | :---: | :--- | :--- | :---: |
+| `uccle_churchill` .. `belgium` (`9` TOI BE) | `*\|BE` | `EPSG:3812` | `0.0` | `be_national` | `weekday_peak_0800` | `50.8456, 4.3571` (varie par région) |
+| **`arlon_luxembourg`** (pilote) | **`*\|BE\|LU`** | **`EPSG:3035`** | **`15.0`** | **`be_lu_crossborder`** | **`be_crossborder_peak_0800`** | `49.6116, 6.1319` |
+| `lille_mouscron_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_crossborder_peak_0800` | `50.6292, 3.0573` |
+| `maastricht_liege_crossborder` | `*\|BE\|NL` | `EPSG:3035` | `15.0` | `be_nl_limburg` | `be_crossborder_peak_0800` | `50.8514, 5.6910` |
+| `aachen_eupen_crossborder` | `*\|BE\|DE` | `EPSG:3035` | `15.0` | `be_de_aachen` | `be_crossborder_peak_0800` | `50.7753, 6.0839` |
+| `hainaut_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_crossborder_peak_0800` | `50.4542, 3.9567` |
+| `benelux_border_corridor` | `*\|BE\|FR\|NL\|LU\|DE` | `EPSG:3035` | `15.0` | `benelux_border_corridor` | `be_crossborder_peak_0800` | `50.8456, 4.3571` |
+
+Lors de `make activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `valhalla_health_probe_*`, et `probe_regional_macro_routes.central_hub_lat/lon`.
+
+---
+
+## 2. Double Enveloppe Mathématique `TOI + halo_buffer_km` & Garde-Fou `[TOOL-DEVEX-05]`
+
+Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou isochrones situés juste au-delà de la limite du TOI), `core/utils/geometry/halo_envelope.py` calcule l'enveloppe étendue **`compute_halo_bbox(toi_bbox, halo_buffer_km)`** (`[GLOBAL-DEF-TOI]`, `[REG-DL-02]`) :
+
+1. **Acquisition Bronze `OVERTURE`** (`core/logic_overture_fetch_raw.py`) : télécharge automatiquement chaque dataset sur `compute_halo_bbox(dataset_bbox, ds_spec["halo_buffer_km"])` (`+15.0 km` pour `arlon_luxembourg`, `+0.0 km` strict pour les datasets BE).
+2. **Ingestion, Store & Cibles (`ISO 00`–`21` & `31`–`34`)** : les entités, divisions, aimants routiers et cibles `0D/1D/2D` sont traités sur l'enveloppe **`TOI + halo`**, préservant l'intégralité du tissu transfrontalier atteignable.
+3. **Origines Analytiques (`ISO 30` — `prep_origins_res11`)** : `core/logic_prep_origins_res11.py` et `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` filtrent strictement les origines sur le **`TOI` analytique pur** (`toi_bbox`), évitant de calculer des matrices pour la couronne tampon.
+4. **Isochrones `INFRA 40` & Garde Pré-Vol** : `core/logic_infra_build_isochrones_res9.py` et `core/utils/dag/infra_preflight_guard.py` calculent les tuiles `H3 Res 6` requises sur `compute_halo_bbox(toi_bbox, halo_buffer_km)`.
+5. **Garde-Fou Symétrique `[TOOL-DEVEX-05]`** (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) : `make activate` impose `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`. Un dataset transfrontalier auto-porteur (`dataset=arlon_luxembourg` pour `toi=arlon_luxembourg`) ou englobant (`dataset=benelux_border_corridor`) est accepté ; un dataset national sans halo ou trop étroit (`dataset=arlon`) est rejeté en Fail-Fast (`ValueError` `[GLOBAL-CFG-2] [TOOL-DEVEX-05]`).
+
+---
+
+## 3. Arbitrage Paramétrique `metric_crs` (`EPSG:3812` vs `EPSG:3035`) (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-36]`)
+
+- **Liste blanche stricte (`ALLOWED_METRIC_CRS`)** : définie dans `core/audit/utils_parquet_contracts.py` et `core/utils/geometry/halo_envelope.py` (`{"EPSG:3812", "EPSG:3035"}`). Toute autre valeur lève une `ValueError` Fail-Fast `[GLOBAL-ARC-10]`.
+- **Parité nationale BE (`EPSG:3812`)** : les `9` TOI belges conservent Lambert 2008 (`EPSG:3812`, `0` dérive géométrique).
+- **Corridors transfrontaliers (`EPSG:3035`)** : ETRS89-LAEA Europe préserve les surfaces et distances métriques au-delà des frontières belges. Les contrats Parquet (`config/contracts/*.yaml`) déclarent `target_crs: "METRIC_CRS"`, résolu dynamiquement en `GEOMETRY('EPSG:3812')` ou `GEOMETRY('EPSG:3035')` par `ParquetContractValidator` (`core/parquet_contracts.py`).
+- **Règle d'axe immuable** : toutes les projections SQL conservent le 4e argument `always_xy = true` (`ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true)`).
+
+---
+
+## 4. Fusion Multi-PBF OSM (`config/csv/osm_sources_cfg.csv` & `osmium-tool`) (`[REG-VAL-10]`, `[REG-VAL-11]`)
+
+`config/csv/osm_sources_cfg.csv` (`14` lignes, `9` colonnes, PK `osm_source_id`) définit **`6` bundles OSM** (`be_national`, `be_lu_crossborder`, `be_fr_nord`, `be_nl_limburg`, `be_de_aachen`, `benelux_border_corridor`) :
+
+1. **Co-localisation Bronze (`data/in/osm/<osm_release>/`)** : tous les fichiers PBF d'un bundle (ex. `belgium.osm.pbf` et `luxembourg.osm.pbf`) résident côte à côte dans `data/in/osm/<osm_release>/` (monté `:ro`).
+2. **Empreinte déterministe `tiles_hash`** (`core/utils/execution/exec_valhalla_cache.py`) :
+   - En mono-PBF (`be_national`, `1` ligne active) : clé `osm_pbf` identique à l'historique BE (`8f8e102a8e5d2ab3`), **zéro appel `osmium`**.
+   - En multi-PBF (`>= 2` lignes actives) : liste `osm_pbfs` triée par `(merge_order, osm_source_id)` contenant taille + `sample_sha256` (zéro `path`, zéro `mtime`).
+3. **Fusion idempotente (`core/logic_infra_build_valhalla_graph.py`)** :
+   - Exécute `osmium merge --overwrite -o <tmp> <pbf_1> <pbf_2> ...` puis publie atomiquement `data/infra/osm_merged/<osm_release>/<osm_bundle_id>.osm.pbf` et son sidecar `.sha256`.
+   - Si le conteneur vivant `geo-etl` pré-rebuild n'a pas `/usr/bin/osmium` dans `PATH`, `_prepare_input_pbf()` bascule automatiquement en **fallback DooD éphémère** (`debian:bookworm-slim` + `osmium-tool`, montages `/osm:ro` et `/out:rw` via `resolve_dood_host_path`, `chown` UID/GID `valhalla_docker_uid_gid`) avec `WARNING` `[REG-VAL-10]`.
+   - Le cache Bruxelles (`8f8e102a8e5d2ab3`) reste strictement préservé tant que `infra_build_isochrones_res9.prune_obsolete_cache = False`.
+
+---
+
+## 5. Catalogues GTFS Multi-Pays, Divisions `L1..L5` & Enrichissement Multilingue (`FR`/`NL`/`DE`/`LB`)
+
+1. **GTFS Multi-Pays (`config/csv/gtfs_sources_cfg.csv`, `10` opérateurs)** :
+   - Couvre `BE` (`stib`, `tec`, `delijn`, `sncb`), `LU` (`Mobiliteit_LU`), `FR` (`ilevia`, `sncf_ter_hdf`), `NL` (`ovapi_nl`) et `DE` (`aseag_avv`, `db_regio_nrw`).
+   - **Co-localisation sans sous-dossiers pays** : les dossiers opérateurs résident directement sous `data/in/gtfs/<gtfs_release>/<folder_name>/` (ex. `data/in/gtfs/20261002/Mobiliteit_LU/`).
+   - **Profil transfrontalier `be_crossborder_peak_0800`** (`config/csv/gtfs_profiles_cfg.csv`) : date de référence `2026-11-24` à `08:00`, `stop_times_window = ALL_DAY`, polygone d'élagage **`BE_CROSSBORDER_HALO`** (`config/csv/gtfs_prune_polygons_cfg.csv`), et préfixage strict `id_prefix` anti-collision (`[REG-GTFS-01]`).
+2. **Divisions Administratives Multi-Pays `L1..L5` (`config/csv/division_levels_cfg.csv`, `27` règles)** :
+   - Règles hiérarchiques `L1..L5` dédiées pour `BE`, `FR`, `NL`, `LU` et `DE` (`core/logic_build_division_store.py`).
+   - Neutralisation stricte du repli `country = 'BE'` hors Belgique (`core/sql/build_division_store/02_merged_filtered_view.sql`) : chaque commune luxembourgeoise (Luxembourg, Steinfort, Käerjeng, Differdange) porte `country = 'LU'` sans aucune fuite `'BE'`.
+3. **Enrichissement Multilingue (`FR` / `NL` / `DE` / `LB`)** :
+   - `config/csv/street_lexical_rules_cfg.csv` (`105` règles), `config/csv/brands_affluence_cfg.csv` (`194` motifs dont enseignes LU/FR/NL/DE), `config/csv/building_3d_rules_cfg.csv` (`33` règles) et `config/csv/targets_0d_hygiene_cfg.csv` (`22` règles, incluant les gares `CFL` et hôpitaux `CHL`).
+
+---
+
+## 6. Runbook Opérationnel : Activation d'un Corridor Transfrontalier & Retour Bruxelles
+
+```bash
+# 1. Acquisition, validation & promotion globale Bronze Overture (halo +15 km automatique)
+make overture-activate aliases="0,10,20" release=2026-10-21.0 dataset=arlon_luxembourg
+make overture
+make capsule-inspect dag=overture
+# Toujours promouvoir SANS dataset= afin de conserver tous les datasets dans overture_manifest.json :
+make overture-promote release=2026-10-21.0
+make overture-status && make overture-check
+
+# 2. Compilation INFRA multi-PBF (be_lu_crossborder) + GTFS multi-pays (be_crossborder_peak_0800)
+make infra-activate aliases="0-40" toi=arlon_luxembourg profile=be_crossborder_peak_0800
+make infra
+make capsule-inspect dag=infra
+make infra-status && make infra-check
+make infra-cache-status profile=be_crossborder_peak_0800 toi=arlon_luxembourg
+
+# 3. Exécution complète du DAG analytique ISO (20 étapes en EPSG:3035) + documentation HTML
+make activate aliases="0-100" release=2026-10-21.0 dataset=arlon_luxembourg toi=arlon_luxembourg profile=be_crossborder_peak_0800
+make etl
+make capsule-inspect run=<arlon_lu_run_id>
+make doc r=data/runs/<arlon_lu_run_id>
+
+# 4. Bascule retour Bruxelles (ORDRE STRICT : activer l'override BE AVANT infra-promote !)
+make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800
+make infra-promote profile=weekday_peak_0800
+make infra-check
+make etl
+```
+
+> **Ordre critique lors du retour Bruxelles** : exécuter impérativement `make activate ... toi=brussels profile=weekday_peak_0800` **avant** `make infra-promote profile=weekday_peak_0800` afin que la sonde de santé post-swap utilise les coordonnées Bruxelles (`50.8456, 4.3571 -> 50.8126, 4.3547`) et non celles du corridor Arlon–Luxembourg.

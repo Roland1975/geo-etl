@@ -56,7 +56,7 @@ Le DAG `OVERTURE` découple strictement la **`candidate_release`** (`config/ini/
 
 | `idx` | Identifiant (`id`) | Logique & Exécuteur | Responsabilité Souveraine |
 | :---: | :--- | :--- | :--- |
-| `00` | `overture_fetch_raw` | `core/logic_overture_fetch_raw.py` / `executors/exec_overture_fetch_raw.py` | Télécharge dans `.staging/` les `15` schémas Overture (ou `8` actifs si `lean_mode = True`), audite en $O(1)$ chaque Parquet via PyArrow (`SNAPPY`/`NONE`/`ZSTD`), déplace atomiquement vers `data/in/overture/<candidate_release>/<candidate_dataset>/` sous `overture_swap_lock(exclusive=True)`, écrit `dataset_manifest.json` et le rapport ASCII. |
+| `00` | `overture_fetch_raw` | `core/logic_overture_fetch_raw.py` / `executors/exec_overture_fetch_raw.py` | Télécharge dans `.staging/` les `15` schémas Overture (ou `8` actifs si `lean_mode = True`) sur la double enveloppe **`compute_halo_bbox(dataset_bbox, ds_spec["halo_buffer_km"])`** (`+15.0 km` pour un corridor transfrontalier comme `arlon_luxembourg`, `+0.0 km` pour BE), audite en $O(1)$ chaque Parquet via PyArrow (`SNAPPY`/`NONE`/`ZSTD`), déplace atomiquement vers `data/in/overture/<candidate_release>/<candidate_dataset>/` sous `overture_swap_lock(exclusive=True)`, écrit `dataset_manifest.json` et le rapport ASCII. |
 | `10` | `overture_validate_contracts` | `core/logic_overture_validate_contracts.py` / `executors/exec_overture_validate_contracts.py` | Vérifie en $O(1)$ les `8` actifs / `7` passifs, contrôle la BBOX effective vs `global.toi_<dataset>` (`bbox_tolerance_deg = 0.02°`), et exécute un **dry-probe SQL strict `LIMIT 0`** contre les `8` contrats YAML actifs Stage 00 (`config/contracts/ingest_overture_transit/`). Un champ `names.common` absent avec repli `names.primary` valide émet un `WARN` ; toute expression SQL cassée émet un `BREAKING` (`contract_compatible = False`, bloquant si `fail_on_contract_break = True`). |
 | `20` | `overture_diff_and_audit` | `core/logic_overture_diff_and_audit.py` / `executors/exec_overture_diff_and_audit.py` | Compare le candidat à la baseline (`active_release` ou `baseline_release_override`, ou mode `BOOTSTRAP` si aucune baseline) : diff de schéma Arrow $O(1)$, deltas de volume et BBOX, stats sémantiques DuckDB (`null_rate`, Top-10 catégories) sur les `8` actifs, calcul de la sévérité globale et persistance de `overture_diff_report.json` + rapport ASCII. |
 
@@ -113,11 +113,14 @@ make overture-check
 make overture-diff release=2026-10-21.0 dataset=brussels
 
 # 4. Promotion atomique (swap symlink 'active' + overture_manifest.json + snapshot OVERTURE_REV_*)
-make overture-promote release=2026-11-18.0 [dataset=brussels] [force_warn=1] [sync_ini=1]
+# Bonne pratique multi-datasets : omettre dataset= afin de préserver l'ensemble des datasets existants dans overture_manifest.json !
+make overture-promote release=2026-11-18.0 [force_warn=1] [sync_ini=1]
 
 # 5. Rollback O(1) vers la révision précédente ou une révision explicite
 make overture-rollback [rev=OVERTURE_REV_20261125T185722_2026-10-21.0] [sync_ini=1]
 ```
+
+> **Double enveloppe halo & garde-fou symétrique `[TOOL-DEVEX-05]`** : un dataset transfrontalier téléchargé via `overture_fetch_raw` (`core/logic_overture_fetch_raw.py`) inclut nativement son `halo_buffer_km` (`compute_halo_bbox`). En cohérence, `make activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) valide `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`, autorisant directement `dataset=arlon_luxembourg` pour `toi=arlon_luxembourg` tout en rejetant les datasets trop étroits. Voir [Guide 26](docs/guides/26_activation_multi_pays_transfrontaliere.md).
 
 ### Dépréciation de `make fetch-overture` & Rôle de `make audit-overture` (`[TOOL-DEVEX-03]`)
 - **`make fetch-overture`** (`tools/fetch_overture.py`) est conservé comme **wrapper de compatibilité déprécié** qui délègue directement le téléchargement en staging atomique à `OvertureFetchRawLogic` (`core/logic_overture_fetch_raw.py`). Pour tout nouveau téléchargement gouverné, privilégier `make overture-activate aliases="0-20" ... && make overture`.

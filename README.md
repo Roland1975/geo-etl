@@ -14,8 +14,8 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/00_glo
 
 | `idx` | Primary Key (`id`) | `qa_role` | Stage Responsibility |
 | :---: | :--- | :--- | :--- |
-| `00` | `ingest_overture_transit` | `semantic_mapping` | Data-driven WGS84 ingestion (Overture `2026-10-21.0`, FR/NL labels, divisions & GTFS baseline). |
-| `10` | `build_entity_store` | `spatial_indexing` | Master C++ BBOX clip, `EPSG:3812` reprojection, simplification & `spawn` WKB H3 indexing (`[8, 9, 10]`). |
+| `00` | `ingest_overture_transit` | `semantic_mapping` | Data-driven WGS84 ingestion (`overture_release = active` / `overture_v1`, FR/NL/DE/LU labels, divisions & GTFS baseline). |
+| `10` | `build_entity_store` | `spatial_indexing` | Master C++ BBOX clip (`TOI + halo`), `metric_crs` (`EPSG:3812` / `EPSG:3035`) reprojection, simplification & `spawn` WKB H3 indexing (`[8, 9, 10]`). |
 | `11` | `build_entity_clipped_store` | `spatial_clipping` | `spawn` C++ physical H3 cell geometry clipping (`ST_Intersection` + `ST_ExtractMultiParts_UDF`). |
 | `12` | `filter_entity_store` | `semantic_filtering` | Bi-level semantic pruning, brand lexical rescue & H3 Res 15 anti-stacking deduplication. |
 | `15` | `build_division_store` | `division_store` | Regionalized 5-level administrative contours (`L1..L5` via `division_levels_cfg.csv`) & flat H3 Res 9 bridge. |
@@ -39,23 +39,23 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/00_glo
 
 | `idx` | Primary Key (`id`) | Stage Responsibility |
 | :---: | :--- | :--- |
-| `01` | `infra_prep_gtfs` | Universal GTFS calendar patching & multi-operator pruning (`STIB`, `SNCB`, `TEC`, `De Lijn`). |
+| `01` | `infra_prep_gtfs` | Universal GTFS calendar patching & multi-country operator pruning (`BE`/`LU`/`FR`/`NL`/`DE`: `STIB`, `SNCB`, `TEC`, `De Lijn`, `Mobiliteit_LU`, etc.). |
 | `02` | `infra_build_transit_baseline` | Atomic `ZSTD` GeoParquet transit stop/route baselines & SHA-256 manifest. |
-| `03` | `infra_build_valhalla_graph` | Deterministic Valhalla 3.5.1 multimodal tile graph build (`graph_hash`). |
+| `03` | `infra_build_valhalla_graph` | Deterministic Valhalla 3.5.1 multimodal tile graph build (`tiles_hash`), mono-PBF or multi-PBF `osmium merge` (`osm_sources_cfg.csv`). |
 | `04` | `infra_swap_and_healthcheck` | Exclusive POSIX `LOCK_EX` atomic symlink swap, container recreate & multimodal healthcheck. |
-| `05` | `infra_build_isochrones_res9` | Offline Res 9 Valhalla isochrone mask generation (`h3_res6` partitioned) & atomic `infra_v3` manifest publication. |
+| `05` | `infra_build_isochrones_res9` | Offline Res 9 Valhalla isochrone mask generation (`h3_res6` partitioned on `TOI + halo`) & atomic `infra_v3` manifest publication. |
 
 ### 1.3. Bronze Data Lake DAG `overture` (`3` stages)
 
 | `idx` | Primary Key (`id`) | Stage Responsibility |
 | :---: | :--- | :--- |
-| `00` | `overture_fetch_raw` | Isolated `.staging/` download of Overture Maps Bronze Parquets (`15` schemas or `8` lean), $O(1)$ PyArrow audit & atomic move under `overture_swap_lock`. |
+| `00` | `overture_fetch_raw` | Isolated `.staging/` download of Overture Maps Bronze Parquets (`15` schemas or `8` lean, auto `TOI + halo`), $O(1)$ PyArrow audit & atomic move under `overture_swap_lock`. |
 | `10` | `overture_validate_contracts` | $O(1)$ physical audit (`8` active / `7` passive schemas), BBOX tolerance check & strict DuckDB SQL `LIMIT 0` dry-probe against Stage 00 contracts. |
 | `20` | `overture_diff_and_audit` | Arrow schema diff, volume/BBOX deltas, active null-rate/Top-10 stats vs `active_release` baseline, `INFO`/`WARN`/`BREAKING` severity matrix & `overture_diff_report.json`. |
 
-### 1.4. Strict 23-CSV SSOT Governance (`config/csv/*_cfg.csv`)
+### 1.4. Strict 25-CSV SSOT Governance (`config/csv/*_cfg.csv`)
 
-All business rules, routing quotas, tiers, KPIs, road priorities, brand affluence weights, GTFS profiles, and division hierarchies are externalized across **23 SSOT CSV tables** (`config/csv/*_cfg.csv`) verified by `tools/audit_workspace.py` (`[GLOBAL-ARC-30]`).
+All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers, KPIs, road priorities, brand affluence weights, GTFS profiles, and division hierarchies are externalized across **25 SSOT CSV tables** (`config/csv/*_cfg.csv`) verified by `tools/audit_workspace.py` (`[GLOBAL-ARC-30]`).
 
 ---
 
@@ -86,8 +86,8 @@ make batch-plan ids="03" runs="<ref_run_id>"
 
 ---
 
-## 3. Technical Guides (`docs/guides/`)
+## 3. Technical Guides (`26` guides in `docs/guides/`)
 
-* **Infrastructure, Data Lake & Glossary**: [01 — Bare-Metal & DooD](docs/guides/01_bare_metal_and_dood.md), [02 — Concurrency & Scale-Up](docs/guides/02_concurrency_and_scale_up.md), [03 — Valhalla & GTFS Baseline](docs/guides/03_valhalla_and_gtfs_baseline.md), [04 — Glossaire](docs/guides/04_glossaire_acronymes.md), [24 — Référentiel Valhalla 3.5 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md), [25 — DAG OVERTURE & Promotion Atomique](docs/guides/25_dag_overture_et_promotion_atomique.md).
-* **Mathematical Model & 23-CSV SSOT**: [05 — Hypercube 4 Axes × 6 Modalités](docs/guides/05_hypercube_4_axes_6_modalites.md), [06 — Bijections & Parcimonie](docs/guides/06_bijections_partitions_et_parcimonie.md), [07 — Cartographie des 23 CSV](docs/guides/07_cartographie_globale_des_csv.md), [08](docs/guides/08_csv_routing_tuples_cfg.md)–[13](docs/guides/13_csv_brands_affluence_et_referentiels.md).
+* **Infrastructure, Data Lake, Multi-Country & Glossary**: [01 — Bare-Metal & DooD](docs/guides/01_bare_metal_and_dood.md), [02 — Concurrency & Scale-Up](docs/guides/02_concurrency_and_scale_up.md), [03 — Valhalla & GTFS Baseline](docs/guides/03_valhalla_and_gtfs_baseline.md), [04 — Glossaire](docs/guides/04_glossaire_acronymes.md), [24 — Référentiel Valhalla 3.5 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md), [25 — DAG OVERTURE & Promotion Atomique](docs/guides/25_dag_overture_et_promotion_atomique.md), [26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
+* **Mathematical Model & 25-CSV SSOT**: [05 — Hypercube 4 Axes × 6 Modalités](docs/guides/05_hypercube_4_axes_6_modalites.md), [06 — Bijections & Parcimonie](docs/guides/06_bijections_partitions_et_parcimonie.md), [07 — Cartographie des 25 CSV](docs/guides/07_cartographie_globale_des_csv.md), [08](docs/guides/08_csv_routing_tuples_cfg.md)–[13](docs/guides/13_csv_brands_affluence_et_referentiels.md).
 * **Spatial Pipeline, Routing & Governance**: [14 — Grille H3 & 1NF](docs/guides/14_grille_h3_et_parquet_1nf.md), [15 — Scoring Ring-3 & NMS](docs/guides/15_scoring_ring3_et_election_nms.md), [16 — Cibles 0D/1D/2D](docs/guides/16_cibles_0d_1d_2d_et_variante_b.md), [17 — Routage Valhalla](docs/guides/17_mutualisation_et_routage_valhalla.md), [18 — Rétro-Propagation Res 12](docs/guides/18_retropropagation_res12_et_plafonds.md), [19 — Matrice 75 Colonnes](docs/guides/19_matrice_centralite_75_colonnes.md), [20 — Quatre Familles de Ratios](docs/guides/20_quatre_familles_de_ratios.md), [21 — Tables Larges Isochrones](docs/guides/21_tables_larges_isochrones_sql.md), [22 — Garde-Fous QA](docs/guides/22_gardefous_qa_et_audits_ascii.md), [23 — Découplage CQRS](docs/guides/23_decouplage_cqrs_et_scalabilite_be.md).
