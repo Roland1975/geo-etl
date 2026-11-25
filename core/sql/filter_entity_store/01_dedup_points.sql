@@ -6,7 +6,7 @@ WITH pre_filtered AS (
         {entity_id_expr}::VARCHAR AS _resolved_entity_id,
         {h3_cell_expr} AS _resolved_h3_cell,
         {has_name_expr} AS _resolved_has_name,
-        ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true)) AS pt_wgs84
+        ST_Centroid(ST_Transform(geometry, '{metric_crs}', 'OGC:CRS84', true)) AS pt_wgs84
     FROM {source_expression}
     WHERE {full_where}
 ),
@@ -37,7 +37,7 @@ SELECT
     all_entity_ids[1]::VARCHAR AS entity_id,
     h3_cell::BIGINT AS h3_cell,
     COALESCE(all_entity_ids[2:], []::VARCHAR[]) AS siblings_ids,
-    geometry::GEOMETRY('EPSG:3812') AS geometry,
+    geometry::GEOMETRY('{metric_crs}') AS geometry,
     theme,
     type,
     version,

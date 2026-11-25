@@ -11,7 +11,7 @@ contracts:
     file_pattern: "31_prep_targets_0d_point/targets_0d_point_res11.parquet"
     metadata:
       target_crs: "None"
-      geometry: "None (EPSG:3812 & WGS84 Target Coordinates)"
+      geometry: "None ({metric_crs} & WGS84 Target Coordinates)"
       cardinality: "1:1 per active 0D_POINT entity (POI, TRANSIT_STOP)"
     columns:
       - name: "entity_id"

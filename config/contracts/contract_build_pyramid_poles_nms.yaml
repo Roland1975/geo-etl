@@ -60,7 +60,7 @@ contracts:
     file_pattern: "25_build_pyramid_poles_nms/elected_nms_poles_res11.parquet"
     metadata:
       target_crs: "None"
-      geometry: "None (EPSG:3812 & WGS84 Origin Res 11 Attached Anchor Coordinates)"
+      geometry: "None ({metric_crs} & WGS84 Origin Res 11 Attached Anchor Coordinates)"
       cardinality: "1:1 per elected NMS (k=3) pyramid pole across the 6 strata"
     columns:
       - name: "pole_id"

@@ -10,7 +10,7 @@ chunk_unnested AS (
         id,
         ST_Transform(
             ST_GeomFromWKB(unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geometry), {segmentize_step_m}))),
-            'EPSG:3812',
+            '{metric_crs}',
             'OGC:CRS84',
             true
         ) AS pt_wgs84
@@ -26,7 +26,7 @@ chunk_h3 AS (
 SELECT
     s.id,
     s.h3_cell::BIGINT AS h3_cell,
-    s.geometry::GEOMETRY('EPSG:3812') AS geometry,
+    s.geometry::GEOMETRY('{metric_crs}') AS geometry,
     s.theme,
     s.type,
     s.version,

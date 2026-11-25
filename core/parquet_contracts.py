@@ -11,6 +11,7 @@ from core.audit.utils_parquet_contracts import (
     load_ssot_contracts_yaml,
     normalize_executor_id,
     resolve_contract_columns,
+    validate_metric_crs,
 )
 
 __all__ = ["ParquetContractValidator", "_raise_contract_error"]
@@ -19,6 +20,14 @@ __all__ = ["ParquetContractValidator", "_raise_contract_error"]
 class ParquetContractValidator:
     """[REG-H3-SCH-01], [REG-H3-SCH-03] & [GLOBAL-ARC-31] Validates GeoParquet schemas against SSOT contracts."""
     _yaml_cache: Dict[str, Any] = {}
+
+    def __init__(self, metric_crs: str = "EPSG:3812") -> None:
+        self.metric_crs: str = validate_metric_crs(metric_crs)
+
+    def get_contract(
+        self, executor_name: str, theme: Optional[str] = None, feature_type: Optional[str] = None
+    ) -> Dict[str, str]:
+        return self._get_contract(executor_name, theme=theme, feature_type=feature_type, metric_crs=self.metric_crs)
 
     @staticmethod
     def _normalize_executor_id(exec_name: str) -> str:
@@ -32,21 +41,33 @@ class ParquetContractValidator:
 
     @classmethod
     def _get_contract(
-        cls, executor_name: str, theme: Optional[str] = None, feature_type: Optional[str] = None
+        cls,
+        executor_name: str,
+        theme: Optional[str] = None,
+        feature_type: Optional[str] = None,
+        metric_crs: str = "EPSG:3812",
     ) -> Dict[str, str]:
-        return resolve_contract_columns(cls._load_yaml(), executor_name, theme=theme, feature_type=feature_type)
+        return resolve_contract_columns(
+            cls._load_yaml(), executor_name, theme=theme, feature_type=feature_type, metric_crs=metric_crs
+        )
 
     @classmethod
     def _expand_h3_contract(cls, base_contract: Dict[str, str], resolutions: List[int]) -> Dict[str, str]:
         return expand_h3_contract_columns(base_contract, resolutions)
 
     @classmethod
-    def get_clipped_schema_contract(cls, resolutions: List[int]) -> Dict[str, str]:
-        return cls._expand_h3_contract(cls._get_contract("exec_build_entity_clipped_store"), resolutions)
+    def get_clipped_schema_contract(cls, resolutions: List[int], metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+        return cls._expand_h3_contract(
+            cls._get_contract("exec_build_entity_clipped_store", metric_crs=metric_crs), resolutions
+        )
 
     @classmethod
-    def get_master_schema_contract(cls, resolutions: List[int], include_siblings: bool = False) -> Dict[str, str]:
-        base = cls._get_contract("exec_filter_entity_store" if include_siblings else "exec_build_entity_store")
+    def get_master_schema_contract(
+        cls, resolutions: List[int], include_siblings: bool = False, metric_crs: str = "EPSG:3812"
+    ) -> Dict[str, str]:
+        base = cls._get_contract(
+            "exec_filter_entity_store" if include_siblings else "exec_build_entity_store", metric_crs=metric_crs
+        )
         contract = cls._expand_h3_contract(base, resolutions)
         if not include_siblings:
             for k in ("siblings_ids", "entity_id"):
@@ -54,28 +75,28 @@ class ParquetContractValidator:
         return contract
 
     @classmethod
-    def get_division_contour_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("division_level_contour")
+    def get_division_contour_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+        return cls._get_contract("division_level_contour", metric_crs=metric_crs)
 
     @classmethod
     def get_division_bridge_contract(cls) -> Dict[str, str]:
         return cls._get_contract("division_h3_res9_bridge")
 
     @classmethod
-    def get_road_topology_res12_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("road_topology_res12")
+    def get_road_topology_res12_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+        return cls._get_contract("road_topology_res12", metric_crs=metric_crs)
 
     @classmethod
-    def get_road_magnets_res12_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("road_magnets_res12")
+    def get_road_magnets_res12_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+        return cls._get_contract("road_magnets_res12", metric_crs=metric_crs)
 
     @classmethod
     def get_division_lookup_contract(cls) -> Dict[str, str]:
         return cls._get_contract("division_lookup")
 
     @classmethod
-    def get_super_magnet_index_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("super_magnet_index")
+    def get_super_magnet_index_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+        return cls._get_contract("super_magnet_index", metric_crs=metric_crs)
 
     @classmethod
     def get_super_magnet_features_contract(cls) -> Dict[str, str]:
@@ -86,8 +107,8 @@ class ParquetContractValidator:
         return cls._get_contract("magnet_bosa_stats_res12")
 
     @classmethod
-    def get_building_3d_bosa_res12_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("building_3d_bosa_res12")
+    def get_building_3d_bosa_res12_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+        return cls._get_contract("building_3d_bosa_res12", metric_crs=metric_crs)
 
     @classmethod
     def get_magnet_nuisances_res12_contract(cls) -> Dict[str, str]:
@@ -221,7 +242,18 @@ class ParquetContractValidator:
 
     @classmethod
     def validate_file(
-        cls, conn: duckdb.DuckDBPyConnection, file_path: Path, expected_contract: Dict[str, str],
-        require_misc: bool = True, rule_tag: str = "[GLOBAL-ARC-36]"
+        cls,
+        conn: duckdb.DuckDBPyConnection,
+        file_path: Path,
+        expected_contract: Dict[str, str],
+        require_misc: bool = True,
+        rule_tag: str = "[GLOBAL-ARC-36]",
+        metric_crs: Optional[str] = None,
     ) -> bool:
-        return validate_parquet_file_contract(conn, file_path, expected_contract, require_misc=require_misc, rule_tag=rule_tag)
+        resolved_contract = expected_contract
+        if metric_crs is not None:
+            crs = validate_metric_crs(metric_crs)
+            resolved_contract = {k: v.replace("{metric_crs}", crs) for k, v in expected_contract.items()}
+        return validate_parquet_file_contract(
+            conn, file_path, resolved_contract, require_misc=require_misc, rule_tag=rule_tag
+        )

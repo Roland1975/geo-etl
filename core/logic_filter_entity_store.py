@@ -75,7 +75,7 @@ class SemanticFilteringProcessor(
             h3_sql = ", ".join([f"{c}::BIGINT[] AS {c}" for c in h3_cols])
             self.conn.execute(
                 f"CREATE TABLE {output_table_name} AS SELECT id::VARCHAR AS id, {entity_id_expr}::VARCHAR AS entity_id, "
-                f"{h3_cell_expr} AS h3_cell, []::VARCHAR[] AS siblings_ids, NULL::GEOMETRY('EPSG:3812') AS geometry, "
+                f"{h3_cell_expr} AS h3_cell, []::VARCHAR[] AS siblings_ids, NULL::GEOMETRY('{self.metric_crs}') AS geometry, "
                 f"theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, "
                 f"misc{', ' + h3_sql if h3_sql else ''} FROM {source_expression} WHERE 1=0"
             )
@@ -209,7 +209,7 @@ class SemanticFilteringProcessor(
         else:
             sql_query = (
                 f"SELECT id::VARCHAR AS id, {entity_id_expr}::VARCHAR AS entity_id, {h3_cell_expr} AS h3_cell, "
-                f"[]::VARCHAR[] AS siblings_ids, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, "
+                f"[]::VARCHAR[] AS siblings_ids, geometry::GEOMETRY('{self.metric_crs}') AS geometry, theme, type, version, "
                 f"{has_name_expr} AS has_name, misc{h3_cols_str} FROM {source_expression} WHERE {full_where}"
             )
 

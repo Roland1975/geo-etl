@@ -27,13 +27,16 @@ class BuildEntityStoreExecutor(BaseExecutor):
             _ = float(self.config[f"{self.dag_id}.simplify_tolerance_m"])
             _ = str(self.config[f"{self.dag_id}.entity_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
+            metric_crs = str(self.config["global.metric_crs"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
             raise KeyError(
                 f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
             ) from e
 
-        contract = ParquetContractValidator.get_master_schema_contract(h3_resolutions, include_siblings=False)
+        contract = ParquetContractValidator.get_master_schema_contract(
+            h3_resolutions, include_siblings=False, metric_crs=metric_crs
+        )
         total_saved = 0
         exported_files: List[Path] = []
         input_counts: Dict[str, int] = {}

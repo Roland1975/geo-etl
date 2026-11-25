@@ -44,7 +44,10 @@ class ExportAndAuditMixin:
                 f"COPY (SELECT * FROM {table_name}{order_clause}) "
                 f"TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD'{rg_clause})"
             )
-            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag)
+            metric_crs = str(self.config["global.metric_crs"])
+            ParquetContractValidator.validate_file(
+                conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag, metric_crs=metric_crs
+            )
         return count
 
     def finalize_audits(

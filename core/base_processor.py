@@ -10,6 +10,7 @@ import duckdb
 if TYPE_CHECKING:
     from core.base_mapreduce_processor import BaseMapReduceProcessor
 
+from core.audit.utils_parquet_contracts import validate_metric_crs
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import _ensure_telemetry_daemon
@@ -39,16 +40,27 @@ class BaseProcessor(SchemaIntrospectionMixin):
             from config.settings import CONFIG
             self.config = dict(CONFIG)
 
+        self.metric_crs: str = validate_metric_crs(str(self.config["global.metric_crs"]))
         self._temp_dirs: List[Path] = []
         self._csv_cfg_cache: Dict[str, Dict[str, Dict[str, str]]] = {}
         if load_spatial:
             self.conn.execute("LOAD spatial;")
             self._register_udfs(self.conn)
 
-    @staticmethod
-    def render_sql(sql_template: str, **params: Any) -> str:
-        """1. Replaces {key} placeholders without corrupting regex quantifiers like {4} or {15}."""
-        rendered = sql_template
+    def render_sql(self: Any, sql_template: Optional[str] = None, **params: Any) -> str:
+        """[GLOBAL-ARC-10] Replaces {key} placeholders without corrupting regex quantifiers like {4} or {15}."""
+        if isinstance(self, str):
+            rendered = self
+            if "metric_crs" in params:
+                params["metric_crs"] = validate_metric_crs(str(params["metric_crs"]))
+            elif "{metric_crs}" in rendered:
+                raise ValueError(
+                    "[GLOBAL-ARC-10] Static BaseProcessor.render_sql() requires explicit metric_crs when {metric_crs} is present."
+                )
+        else:
+            rendered = str(sql_template or "")
+            raw_crs = params["metric_crs"] if "metric_crs" in params else self.config["global.metric_crs"]
+            params["metric_crs"] = validate_metric_crs(str(raw_crs))
         for key, val in params.items():
             rendered = rendered.replace("{" + str(key) + "}", str(val))
         return rendered

@@ -56,7 +56,7 @@ class ExportAstSummarizerMixin:
             for m in c_node.body:
                 if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     args_l = [a.arg for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ("self", "cls")]
-                    is_getter = (not isinstance(m, ast.AsyncFunctionDef)) and bool(_CONTRACT_GETTER_RE.match(m.name)) and (not args_l)
+                    is_getter = (not isinstance(m, ast.AsyncFunctionDef)) and bool(_CONTRACT_GETTER_RE.match(m.name)) and (not args_l or args_l == ["metric_crs"])
                     m_entries.append((m, args_l, is_getter))
             n_getters = sum(1 for _, _, g in m_entries if g)
             m_sigs: List[str] = []

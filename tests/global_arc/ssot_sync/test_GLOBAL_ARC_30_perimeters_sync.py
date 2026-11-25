@@ -79,7 +79,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_22.add(stage_id)
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
-            if "::GEOMETRY('EPSG:3812')" in lm_sql:
+            if re.search(r"::GEOMETRY\('(?:EPSG:(?:3812|3035)|\{[^}]*metric_crs[^}]*\})'\)", lm_sql):
                 code_37.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c:
                 code_43.add(stage_id)
@@ -105,8 +105,9 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                             supplied_kw.update(kw.arg for kw in node.keywords if kw.arg)
                 for sf in sorted(sql_dir.glob("*.sql")):
                     req_p = set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", read_code_without_comments(sf, strip_sql_comments=True)))
-                    if req_p - supplied_kw:
-                        sql_param_errors.append(f"{stage_id}/{sf.name}: missing render_sql params {sorted(req_p - supplied_kw)}")
+                    missing_p = req_p - supplied_kw - {"metric_crs"}
+                    if missing_p:
+                        sql_param_errors.append(f"{stage_id}/{sf.name}: missing render_sql params {sorted(missing_p)}")
 
         contracts_data = load_ssot_contracts_yaml()
         code_38: Set[str] = set()

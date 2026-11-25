@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
+from core.audit.utils_parquet_contracts import validate_metric_crs
 from core.base_processor import BaseMapReduceProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.mixins.build_entity_store import EntityStoreAuditMixin
@@ -43,7 +44,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
     def _create_empty_output(self, src: str, out_tbl: str, stream_view: bool) -> None:
         h3_s = ", ".join([f"[]::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         kw = "VIEW" if stream_view else "TABLE"
-        self.conn.execute(f"CREATE {kw} {out_tbl} AS SELECT id::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, misc, {h3_s} FROM {src} WHERE 1=0")
+        self.conn.execute(f"CREATE {kw} {out_tbl} AS SELECT id::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('{self.metric_crs}') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, misc, {h3_s} FROM {src} WHERE 1=0")
 
     @staticmethod
     def _process_chunk(
@@ -54,17 +55,18 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         try:
             b_str, c_path = ", ".join(str(b) for b in batch_ids), chunks_dir / f"chunk_{chunk_id}.parquet"
             act_res = int(config["global.active_h3_resolution"])
+            crs = validate_metric_crs(str(config["global.metric_crs"]))
             t_res = act_res if act_res in h3_resolutions else h3_resolutions[0]
             if strategy == "line":
                 tpl = _LINE_H3_SQL.read_text(encoding="utf-8").strip().rstrip(";")
                 h3_a = ", ".join([f"list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {r})) AS h3_res{r}" for r in h3_resolutions])
-                sel = BaseMapReduceProcessor.render_sql(tpl, prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]))
+                sel = BaseMapReduceProcessor.render_sql(tpl, prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]), metric_crs=crs)
             else:
                 h3_c = ", ".join([
                     (f"[h3_cell::BIGINT]::BIGINT[] AS h3_res{r}" if (strategy == "point" and r == t_res) else (f"[h3_latlng_to_cell_udf(pt_lat, pt_lon, {r})] AS h3_res{r}" if strategy == "point" else f"h3_polygon_wkb_to_cells_udf(clipped_wkb, {r}) AS h3_res{r}"))
                     for r in h3_resolutions
                 ])
-                sel = f"SELECT id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme, type, version, has_name::BOOLEAN AS has_name, misc, {h3_c} FROM {prepped_expr} WHERE batch_id IN ({b_str})"
+                sel = f"SELECT id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('{crs}') AS geometry, theme, type, version, has_name::BOOLEAN AS has_name, misc, {h3_c} FROM {prepped_expr} WHERE batch_id IN ({b_str})"
             conn_w.execute(f"COPY ({sel}) TO '{c_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})")
             return chunk_id, 0
         finally:
@@ -88,8 +90,9 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         t_res = act_res if act_res in self.h3_resolutions else self.h3_resolutions[0]
         x0, y0, x1, y1 = self.toi_bbox
         bwkt = f"POLYGON(({x0} {y0}, {x0} {y1}, {x1} {y1}, {x1} {y0}, {x0} {y0}))"
+        crs = self.metric_crs
         g_map = {"MULTIPOLYGON": "AND ST_GeometryType(clipped_wgs84) IN ('POLYGON', 'MULTIPOLYGON')", "MULTILINESTRING": "AND ST_GeometryType(clipped_wgs84) IN ('LINESTRING', 'MULTILINESTRING')", "MULTIPOINT": "AND ST_GeometryType(clipped_wgs84) IN ('POINT', 'MULTIPOINT')"}
-        simp_e = f"CASE WHEN ST_GeometryType(r3812) IN ('POINT', 'MULTIPOINT') THEN ST_Multi(r3812)::GEOMETRY('EPSG:3812') ELSE ST_Multi(ST_SimplifyPreserveTopology(r3812, {eff_tol}))::GEOMETRY('EPSG:3812') END" if (strat != "point" and eff_tol > 0.0) else "ST_Multi(r3812)::GEOMETRY('EPSG:3812')"
+        simp_e = f"CASE WHEN ST_GeometryType(r3812) IN ('POINT', 'MULTIPOINT') THEN ST_Multi(r3812)::GEOMETRY('{crs}') ELSE ST_Multi(ST_SimplifyPreserveTopology(r3812, {eff_tol}))::GEOMETRY('{crs}') END" if (strat != "point" and eff_tol > 0.0) else f"ST_Multi(r3812)::GEOMETRY('{crs}')"
         a_flt = f"AND ST_Area(g3812) >= {eff_area}" if (strat == "polygon" and eff_area > 0.0) else ""
         ext_p = ", ST_Y(c_wgs84) AS pt_lat, ST_X(c_wgs84) AS pt_lon" if strat == "point" else ("" if strat == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
         clip_e = (
@@ -114,7 +117,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
             f"WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, {clip_e} AS clipped_wgs84 FROM {src} "
             f"WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}), "
             f"proj_g AS (SELECT id, theme, type, version, has_name, misc, clipped_wgs84, ST_Centroid(clipped_wgs84) AS c_wgs84, "
-            f"ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', 'EPSG:3812', true) AS r3812 FROM int_g "
+            f"ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', '{crs}', true) AS r3812 FROM int_g "
             f"WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(exp_geom, '')}), "
             f"simp_g AS (SELECT id, theme, type, version, has_name, misc, clipped_wgs84, c_wgs84, {simp_e} AS g3812 FROM proj_g) "
             f"SELECT id, COALESCE(h3_latlng_to_cell_udf(ST_Y(c_wgs84), ST_X(c_wgs84), {t_res}), 0)::BIGINT AS h3_cell, "
@@ -134,7 +137,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
             rel_kw = "VIEW" if stream_view else "TABLE"
             self.conn.execute(
                 f"CREATE OR REPLACE {rel_kw} {out_tbl} AS SELECT id::VARCHAR AS id, "
-                f"COALESCE(h3_cell, 0)::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, "
+                f"COALESCE(h3_cell, 0)::BIGINT AS h3_cell, geometry::GEOMETRY('{crs}') AS geometry, "
                 f"theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, "
                 f"has_name::BOOLEAN AS has_name, misc, {h3_c} FROM tmp_rep_{sk}"
             )
@@ -158,7 +161,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         prep_pq.unlink(missing_ok=True)
         h3_sel = ", ".join([f"h3_res{r}::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         vname = out_tbl if stream_view else f"tmp_view_{out_tbl}"
-        self.create_chunks_view(vname, chunks_dir, select_clause=f"id::VARCHAR AS id, COALESCE(NULLIF(h3_cell, 0), h3_res{t_res}[1], 0)::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc, {h3_sel}")
+        self.create_chunks_view(vname, chunks_dir, select_clause=f"id::VARCHAR AS id, COALESCE(NULLIF(h3_cell, 0), h3_res{t_res}[1], 0)::BIGINT AS h3_cell, geometry::GEOMETRY('{crs}') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc, {h3_sel}")
         if not stream_view:
             self.conn.execute(f"CREATE TABLE {out_tbl} AS SELECT * FROM {vname}")
             self.conn.execute(f"DROP VIEW IF EXISTS {vname}")

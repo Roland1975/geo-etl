@@ -8,7 +8,7 @@ contracts:
     theme: "ALL_ACTIVE_THEMES"
     file_pattern: "11_build_entity_clipped_store/*.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
       note: "Découpage géométrique C++ exact contre la grille H3 active. Conservation de 100 % des fragments."
     columns:
@@ -19,7 +19,7 @@ contracts:
       - name: "h3_cell"
         type: "BIGINT"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"
       - name: "theme"
         type: "VARCHAR"
       - name: "type"

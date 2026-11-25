@@ -37,14 +37,15 @@ class BuildDivisionStoreExecutor(BaseExecutor):
         logger.info(f"Starting Executor: Administrative Division Store under stage '{self.dag_id}'.")
         self.require_config_keys(
             "global.toi", "global.active_h3_resolution", "global.export_parquet",
-            "global.default_country_iso2", "global.default_region_scope", "levels_cfg_csv",
+            "global.default_country_iso2", "global.default_region_scope", "global.metric_crs", "levels_cfg_csv",
         )
         toi_bbox = self.config["global.toi"]
         active_res = int(self.config["global.active_h3_resolution"])
         export_pq = bool(self.config["global.export_parquet"])
+        metric_crs = str(self.config["global.metric_crs"])
 
         div_expr, area_expr = self._discover_inputs()
-        contour_contract = ParquetContractValidator.get_division_contour_contract()
+        contour_contract = ParquetContractValidator.get_division_contour_contract(metric_crs=metric_crs)
         bridge_contract = ParquetContractValidator.get_division_bridge_contract()
 
         level_specs = DivisionStoreProcessor.resolve_division_level_specs(self.config)

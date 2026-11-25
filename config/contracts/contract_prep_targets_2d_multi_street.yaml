@@ -11,7 +11,7 @@ contracts:
     file_pattern: "34_prep_targets_2d_multi_street/targets_2d_multi_street.parquet"
     metadata:
       target_crs: "None"
-      geometry: "None (EPSG:3812 & WGS84 Target Coordinates)"
+      geometry: "None ({metric_crs} & WGS84 Target Coordinates)"
       cardinality: "1:M per multi-street 2D polygon and retained H3 Res 11/10 entry target"
     columns:
       - name: "entity_id"

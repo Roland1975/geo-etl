@@ -10,7 +10,7 @@ contracts:
     type: "index"
     file_pattern: "21_build_daas_index_res12/super_magnet_index.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Road Magnet)"
       cardinality: "1:1 per active H3 Resolution 12 road magnet"
     columns:
@@ -139,4 +139,4 @@ contracts:
       - name: "daas_confidence_score"
         type: "DOUBLE"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"

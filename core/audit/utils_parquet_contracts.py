@@ -5,6 +5,20 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Set
 import yaml
 
+from core.utils.utils_geometry import ALLOWED_METRIC_CRS
+
+__all__ = [
+    "ALLOWED_METRIC_CRS",
+    "DYNAMIC_TUPLE_PLACEHOLDERS",
+    "expand_h3_contract_columns",
+    "load_ssot_contracts_yaml",
+    "normalize_executor_id",
+    "resolve_contract_columns",
+    "resolve_contract_target_crs",
+    "validate_dynamic_wide_res12_columns",
+    "validate_metric_crs",
+]
+
 DYNAMIC_TUPLE_PLACEHOLDERS: Set[str] = {
     "has_tuple_slug",
     "is_tuple_slug_contour_mode",
@@ -41,12 +55,34 @@ def load_ssot_contracts_yaml(contracts_dir: Path = Path("config/contracts")) -> 
     return consolidated
 
 
+def validate_metric_crs(metric_crs: str) -> str:
+    """[GLOBAL-ARC-10] Validates metric_crs against the SSOT whitelist."""
+    crs = str(metric_crs).strip()
+    if crs not in ALLOWED_METRIC_CRS:
+        raise ValueError(
+            f"[GLOBAL-ARC-10] Unsupported metric_crs '{crs}'. Allowed: {sorted(ALLOWED_METRIC_CRS)}."
+        )
+    return crs
+
+
+def resolve_contract_target_crs(contract: Dict[str, Any], metric_crs: str = "EPSG:3812") -> Optional[str]:
+    """[GLOBAL-ARC-10] Resolves {metric_crs} placeholder in contract metadata.target_crs."""
+    crs = validate_metric_crs(metric_crs)
+    meta = contract.get("metadata")
+    if not isinstance(meta, dict) or not meta.get("target_crs"):
+        return None
+    return str(meta["target_crs"]).replace("{metric_crs}", crs)
+
+
 def resolve_contract_columns(
     data: Dict[str, Any],
     executor_name: str,
     theme: Optional[str] = None,
     feature_type: Optional[str] = None,
+    metric_crs: str = "EPSG:3812",
 ) -> Dict[str, str]:
+    crs = validate_metric_crs(metric_crs)
+
     def _find(exec_name: str, t: Optional[str] = None, ft: Optional[str] = None) -> Optional[Dict[str, Any]]:
         target_exec = normalize_executor_id(exec_name)
         for c in data.get("contracts", []):
@@ -62,16 +98,20 @@ def resolve_contract_columns(
         raise ValueError(
             f"[GLOBAL-ARC-30] Missing SSOT contract for executor '{executor_name}' (Theme: {theme}, Type: {feature_type})"
         )
-    columns = {col["name"]: col["type"] for col in contract.get("columns", []) if "name" in col and "type" in col}
+    columns = {
+        col["name"]: str(col["type"]).replace("{metric_crs}", crs)
+        for col in contract.get("columns", [])
+        if "name" in col and "type" in col
+    }
     parent_exec = contract.get("inherits_from")
     if parent_exec:
         parent_contract = _find(str(parent_exec), theme, feature_type)
         for col in (parent_contract.get("columns", []) if parent_contract else []):
             if "name" in col and "type" in col and col["name"] not in columns:
-                columns[col["name"]] = col["type"]
+                columns[col["name"]] = str(col["type"]).replace("{metric_crs}", crs)
         for col in contract.get("added_columns", []):
             if "name" in col and "type" in col:
-                columns[col["name"]] = col["type"]
+                columns[col["name"]] = str(col["type"]).replace("{metric_crs}", crs)
     return columns
 
 

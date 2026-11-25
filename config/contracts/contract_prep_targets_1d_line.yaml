@@ -11,7 +11,7 @@ contracts:
     file_pattern: "32_prep_targets_1d_line/targets_1d_line_res11.parquet"
     metadata:
       target_crs: "None"
-      geometry: "None (EPSG:3812 & WGS84 Target Coordinates)"
+      geometry: "None ({metric_crs} & WGS84 Target Coordinates)"
       cardinality: "1:1 per (tuple_slug, target_res11)"
     columns:
       - name: "entity_id"

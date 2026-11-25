@@ -8,7 +8,7 @@ contracts:
     theme: "ALL_ACTIVE_THEMES"
     file_pattern: "10_build_entity_store/*.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
       note: "Indexation H3 native sous forme vectorielle (BIGINT[]), ancre scalaire primaire h3_cell (BIGINT Res 9 du centroïde clippé au TOI), propagation de has_name, simplification topologique et conversion Lambert 2008."
     columns:
@@ -17,7 +17,7 @@ contracts:
       - name: "h3_cell"
         type: "BIGINT"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"
       - name: "theme"
         type: "VARCHAR"
       - name: "type"
@@ -37,7 +37,7 @@ contracts:
     inherits_from: "exec_build_entity_clipped_store"
     file_pattern: "12_filter_entity_store/*.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
       note: "Filtrage sémantique bi-niveau, qualitatif et déduplication Anti-Stacking sur entités clippées."
     added_columns:

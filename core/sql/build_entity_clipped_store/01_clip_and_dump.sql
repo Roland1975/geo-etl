@@ -7,7 +7,7 @@ WITH raw_multi_cells AS (
 ),
 distinct_cells AS (
     SELECT h3_cell, h3_to_parent_macro(h3_cell, {p7_res}) AS p7_cell,
-        ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', 'EPSG:3812', true) AS cell_geom_3812
+        ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(h3_cell)), 'OGC:CRS84', '{metric_crs}', true) AS cell_geom_3812
     FROM (SELECT DISTINCT h3_cell FROM raw_multi_cells)
 ),
 entity_p7_clusters AS (
@@ -55,13 +55,13 @@ v_clip_intersected AS (
 ),
 dumped AS (
     SELECT entity_id, cell_cnt, h3_cell, generate_subscripts(parts_wkb, 1) AS part_idx,
-        ST_Multi(ST_GeomFromWKB(unnest(parts_wkb)))::GEOMETRY('EPSG:3812') AS geometry,
+        ST_Multi(ST_GeomFromWKB(unnest(parts_wkb)))::GEOMETRY('{metric_crs}') AS geometry,
         theme, type, version, has_name, misc {raw_h3_clause}
     FROM v_clip_intersected
 )
 SELECT
     (entity_id || '_' || printf('%x', h3_cell) || '_' || CAST(part_idx AS VARCHAR))::VARCHAR AS id,
-    entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry,
+    entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('{metric_crs}') AS geometry,
     theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name,
     misc {clip_h3_clause}
 FROM dumped

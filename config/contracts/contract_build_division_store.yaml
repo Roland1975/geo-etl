@@ -1,7 +1,7 @@
 # config/contracts/contract_build_division_store.yaml
 document:
   title: "GeoParquet Data Contracts - Administrative Division Store (5 Hierarchical Levels + Flat H3 Res 9 Bridge)"
-  description: "Contrats stricts de l'étape build_division_store pilotée par config/csv/division_levels_cfg.csv (régionalisation BE-BRU/BE-WAL/BE-VLG et reconstruction des parents via hierarchies[1]) : 5 tables de contours globaux en EPSG:3812 (L1..L5) et 1 table de pont relationnelle plate en H3 Résolution 9 sans UNNEST [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-33] [GLOBAL-ARC-37] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrats stricts de l'étape build_division_store pilotée par config/csv/division_levels_cfg.csv (régionalisation BE-BRU/BE-WAL/BE-VLG et reconstruction des parents via hierarchies[1]) : 5 tables de contours globaux en {metric_crs} (L1..L5) et 1 table de pont relationnelle plate en H3 Résolution 9 sans UNNEST [REG-DL-01] [GLOBAL-ARC-10] [GLOBAL-ARC-33] [GLOBAL-ARC-37] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_build_division_store"
@@ -10,7 +10,7 @@ contracts:
     type: "contour"
     file_pattern: "15_build_division_store/division_L*.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
       note: "Contours géométriques globaux par niveau hiérarchique (L1 Country à L5 Neighborhood) avec clés parentes et noms FR/NL."
     columns:
@@ -35,7 +35,7 @@ contracts:
       - name: "name_nl"
         type: "VARCHAR"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"
     csv_cfg_ref: { file_key: "build_division_store.levels_cfg_csv", lookup_key: "rule_id" }
 
   - executor: "exec_build_division_store"

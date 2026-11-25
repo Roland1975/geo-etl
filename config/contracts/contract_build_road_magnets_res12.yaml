@@ -10,7 +10,7 @@ contracts:
     type: "topology_res12"
     file_pattern: "18_build_road_magnets_res12/road_topology_res12.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Projected Segment Point)"
       cardinality: "1:N per (h3_res12, segment_id)"
     columns:
@@ -49,7 +49,7 @@ contracts:
       - name: "dist_to_cell_center_m"
         type: "DOUBLE"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"
 
   - contract_id: "road_magnets_res12"
     executor: "exec_build_road_magnets_res12"
@@ -57,7 +57,7 @@ contracts:
     type: "magnets_res12"
     file_pattern: "18_build_road_magnets_res12/road_magnets_res12.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Road Magnet)"
       cardinality: "1:1 per active H3 Resolution 12 road magnet"
     columns:
@@ -104,7 +104,7 @@ contracts:
       - name: "street_norm_nl"
         type: "VARCHAR"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"
 
   - contract_id: "division_lookup"
     executor: "exec_build_road_magnets_res12"
@@ -158,7 +158,7 @@ contracts:
     file_pattern: "18_build_road_magnets_res12/highway_access_targets.parquet"
     metadata:
       target_crs: "None"
-      geometry: "None (EPSG:3812 & WGS84 Coordinates)"
+      geometry: "None ({metric_crs} & WGS84 Coordinates)"
       cardinality: "1:1 per (target_slug, target_res12)"
     columns:
       - name: "target_res12"

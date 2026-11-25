@@ -47,7 +47,7 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
         )
 
     def _create_all_empty(self, level_tables: Dict[int, str], bridge_table_name: str) -> None:
-        contour_contract = ParquetContractValidator.get_division_contour_contract()
+        contour_contract = ParquetContractValidator.get_division_contour_contract(metric_crs=self.metric_crs)
         for tbl_name in level_tables.values():
             self.create_empty_contract_relation(tbl_name, contour_contract, is_view=False)
         self.create_empty_contract_relation(
@@ -60,7 +60,7 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
             "''::VARCHAR AS country, ''::VARCHAR AS region, ''::VARCHAR AS name, "
             "''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, FALSE::BOOLEAN AS has_area_poly, "
             "''::VARCHAR AS parent_subtype, ''::VARCHAR AS rule_id, 25.0::DOUBLE AS applied_buffer_m, "
-            "NULL::GEOMETRY('EPSG:3812') AS geometry, NULL::BLOB AS geom_wkb_wgs84 WHERE 1=0"
+            f"NULL::GEOMETRY('{self.metric_crs}') AS geometry, NULL::BLOB AS geom_wkb_wgs84 WHERE 1=0"
         )
 
     def process_divisions(
@@ -151,7 +151,7 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
             self.conn.execute(
                 f"CREATE TABLE {tbl_name} AS "
                 f"SELECT division_id, parent_division_id, hierarchy_level, subtype, admin_level, "
-                f"country, region, name, name_fr, name_nl, geometry::GEOMETRY('EPSG:3812') AS geometry "
+                f"country, region, name, name_fr, name_nl, geometry::GEOMETRY('{self.metric_crs}') AS geometry "
                 f"FROM tmp_reconciled_divisions WHERE hierarchy_level = {lvl} ORDER BY division_id"
             )
             enforce_strict_multipart_geometry(self.conn, tbl_name, "geometry", "MULTIPOLYGON")

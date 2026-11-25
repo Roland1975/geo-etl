@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
+from core.audit.utils_parquet_contracts import validate_metric_crs
 from core.base_processor import BaseMapReduceProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
@@ -35,7 +36,7 @@ class EntityClippedStoreProcessor(
     def _create_empty_output(self, source_expression: str, output_table_name: str, stream_view: bool = False) -> None:
         h3_sql = ", ".join([f"[]::BIGINT[] AS h3_res{res_val}" for res_val in self.h3_resolutions])
         rel_kw = "VIEW" if stream_view else "TABLE"
-        self.conn.execute(f"CREATE {rel_kw} {output_table_name} AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, misc, {h3_sql} FROM {source_expression} WHERE 1=0")
+        self.conn.execute(f"CREATE {rel_kw} {output_table_name} AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('{self.metric_crs}') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, FALSE::BOOLEAN AS has_name, misc, {h3_sql} FROM {source_expression} WHERE 1=0")
 
     @staticmethod
     def _process_chunk(
@@ -48,9 +49,10 @@ class EntityClippedStoreProcessor(
         try:
             chunk_path = chunks_dir / f"chunk_{chunk_id}.parquet"
             p7_min_cells = int(config["build_entity_clipped_store.p7_preclip_min_cells"])
+            crs = validate_metric_crs(str(config["global.metric_crs"]))
             select_sql = ClipWorkerMixin.build_clip_chunk_sql(
                 batch_ids, prepped_expr, strategy, h3_resolutions, active_h3_resolution,
-                target_h3_col, cols, p7_preclip_min_cells=p7_min_cells,
+                target_h3_col, cols, p7_preclip_min_cells=p7_min_cells, metric_crs=crs,
             )
             conn_thread.execute(f"COPY ({select_sql}) TO '{chunk_path.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})")
             return chunk_id, 0
@@ -84,7 +86,7 @@ class EntityClippedStoreProcessor(
         if strategy == "point":
             select_sql = self.build_clip_chunk_sql(
                 [], source_expression, strategy, self.h3_resolutions, self.active_h3_resolution,
-                target_h3_col, cols, p7_preclip_min_cells=0,
+                target_h3_col, cols, p7_preclip_min_cells=0, metric_crs=self.metric_crs,
             )
             rel_kw = "VIEW" if stream_view else "TABLE"
             self.conn.execute(f"CREATE OR REPLACE {rel_kw} {output_table_name} AS {select_sql}")
@@ -112,7 +114,7 @@ class EntityClippedStoreProcessor(
 
         h3_select_str = ", ".join([f"h3_res{res}::BIGINT[] AS h3_res{res}" for res in self.h3_resolutions if f"h3_res{res}" in cols])
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"
-        self.create_chunks_view(view_name, chunks_dir, select_clause=f"id::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('EPSG:3812') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc{', ' + h3_select_str if h3_select_str else ''}")
+        self.create_chunks_view(view_name, chunks_dir, select_clause=f"id::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('{self.metric_crs}') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc{', ' + h3_select_str if h3_select_str else ''}")
         if not stream_view:
             self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
             self.conn.execute(f"DROP VIEW IF EXISTS {view_name}")

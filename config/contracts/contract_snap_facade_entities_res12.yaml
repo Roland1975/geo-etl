@@ -138,7 +138,7 @@ contracts:
     type: "building_3d_bosa"
     file_pattern: "19_snap_facade_entities_res12/building_3d_bosa_res12.parquet"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Building Centroid)"
       cardinality: "1:1 per master building"
     columns:
@@ -205,4 +205,4 @@ contracts:
       - name: "dist_facade_m"
         type: "DOUBLE"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"

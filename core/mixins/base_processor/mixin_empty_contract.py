@@ -23,8 +23,8 @@ class EmptyContractMixin:
     ) -> None:
         active_conn = target_conn if target_conn is not None else self.conn
         empty_cols = [
-            f"NULL::GEOMETRY('EPSG:3812') AS {col}"
-            if dtype == "GEOMETRY('EPSG:3812')"
+            f"NULL::{dtype} AS {col}"
+            if dtype.startswith("GEOMETRY(")
             else (
                 f"NULL::GEOMETRY AS {col}"
                 if "GEOMETRY" in dtype
