@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution de l'étape de routage Valhalla creux en H3 Résolution 11."
       - key: "route_valhalla_sparse_res11.routing_tuples_cfg_csv"
         tag: "[REG-VAL-05]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 795 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 799 tuples de routage (config/csv/routing_tuples_cfg.csv)."
       - key: "route_valhalla_sparse_res11.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Dépendances amont (prep_origins_res11, prep_targets_0d_point, prep_targets_1d_line, prep_targets_2d_single_street, prep_targets_2d_multi_street)."

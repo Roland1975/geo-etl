@@ -120,3 +120,9 @@ SFX_NL_GRACHT,NL,SUFFIX,gracht,10,true,road_topology_res12,core/mixins/base_proc
 SFX_NL_KADE,NL,SUFFIX,kade,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
 SFX_NL_SINGEL,NL,SUFFIX,singel,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
 RE_NL_POSTCODE_CLEAN,NL,POSTCODE_CLEAN_RE,^[A-Za-z\-\s]+,10,true,super_magnet_features,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py
+RE_LU_POSTCODE_CLEAN,LU,POSTCODE_CLEAN_RE,^[A-Za-z\-\s]+,10,true,super_magnet_features,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py
+SFX_LU_GAASS,LU,SUFFIX,gaass,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_PLAZ,LU,SUFFIX,plaz,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_WEE,LU,SUFFIX,wee,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_NL_DIJK,NL,SUFFIX,dijk,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_NL_STEEG,NL,SUFFIX,steeg,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py

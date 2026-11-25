@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution de l'étape de préparation des accès réseau 1D en H3 Res 11."
       - key: "prep_targets_1d_line.routing_tuples_cfg_csv"
         tag: "[REG-VAL-05]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 795 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 799 tuples de routage (config/csv/routing_tuples_cfg.csv)."
       - key: "prep_targets_1d_line.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Dépendances amont (build_road_magnets_res12, prep_origins_res11)."

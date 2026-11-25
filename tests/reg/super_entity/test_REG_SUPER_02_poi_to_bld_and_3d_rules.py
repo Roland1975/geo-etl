@@ -123,3 +123,66 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         p1 = self.db.execute("SELECT residential_purity_3d FROM o_idx_m1").fetchone()
         p2 = self.db.execute("SELECT residential_purity_3d FROM o_idx_m2").fetchone()
         assert p1 is not None and p2 is not None and abs(float(p1[0]) - 0.75) < 1e-4 and abs(float(p2[0]) - 0.50) < 1e-4
+
+        # Multi-country SSOT CSVs (FR/NL/LU/DE): targets_0d_hygiene, brands_affluence, building_3d_rules & street_lexical_rules
+        self.config["snap_facade_entities_res12.poi_to_building_cat_cfg_csv"] = "config/csv/poi_to_building_cat_cfg.csv"
+        self.config["snap_facade_entities_res12.building_3d_rules_cfg_csv"] = "config/csv/building_3d_rules_cfg.csv"
+        be_hyg = proc19.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_hyg_be")
+        be_br = proc19.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_be")
+        assert len(be_hyg) == 6 and len(be_br) == 158
+
+        self.config["global.active_countries"] = ["*", "BE", "NL"]
+        nl_hyg = proc19.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_hyg_nl")
+        assert len(nl_hyg) == 10 and {"HYG_TOWN_HALL_NL", "HYG_GOV_OFFICE_NL", "HYG_HOSPITAL_NL", "HYG_GROCERY_NL"}.issubset(nl_hyg)
+        for rid, sample in (
+            ("HYG_HOSPITAL_NL", "MUMC+"),
+            ("HYG_TOWN_HALL_NL", "Gemeentehuis Maastricht"),
+            ("HYG_GROCERY_NL", "Albert Heijn"),
+            ("HYG_GROCERY_NL", "Jumbo"),
+            ("HYG_GROCERY_NL", "Dirk"),
+        ):
+            m = self.db.execute("SELECT regexp_matches(LOWER(?), ?)", [sample, nl_hyg[rid]["include_name_regex"]]).fetchone()
+            assert m is not None and bool(m[0])
+
+        self.config["global.active_countries"] = ["*", "BE", "FR", "NL", "LU", "DE"]
+        all_br = proc19.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_all")
+        assert len(all_br) == 194
+        for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"):
+            assert b in all_br
+        for guard_b in ("dm", "boulanger", "fischer"):
+            assert all_br[guard_b]["requires_brand_or_exact"] == "true"
+
+        mc_specs = [
+            ("b_fr_etg", 649000, [("ETG 3", 1)], 4.0),
+            ("b_fr_rdc", 649012, [("RDC+2", 2)], 3.0),
+            ("b_fr_app", 649024, [("APP 302", 3), ("APP 304", 3)], 4.0),
+            ("b_nl_hg", 649036, [("2 HOOG", 4)], 3.0),
+            ("b_nl_hs", 649048, [("HS+3", 5)], 4.0),
+            ("b_lu_et", 649060, [("ET 4", 6)], 5.0),
+            ("b_de_og", 649072, [("3. OG", 7)], 4.0),
+            ("b_de_eg", 649084, [("EG+2", 8)], 3.0),
+        ]
+        self.given_master_table("t_bld_mc", rows=[
+            {"id": f"'{bid}'", "entity_id": f"'{bid}'", "has_name": "FALSE", "geometry": poly(x0, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments'}", **h3_b}
+            for bid, x0, _, _ in mc_specs
+        ], resolutions=[8, 9, 10], include_siblings=True)
+        self.given_master_table("t_addr_mc", rows=[
+            {"id": f"'a_{bid}_{i}'", "entity_id": f"'a_{bid}_{i}'", "has_name": "TRUE", "geometry": f"ST_Multi(ST_GeomFromText('POINT({x0 + 5} {665005 + i})'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": f"{{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '{hn}', 'unit': '{u}', 'postcode': '1000'}}", **h3_b}
+            for bid, x0, units, _ in mc_specs for i, (u, hn) in enumerate(units)
+        ], resolutions=[8, 9, 10], include_siblings=True)
+        pq_bld_mc, pq_addr_mc = (s19_dir / "in_bld_mc.parquet").as_posix(), (s19_dir / "in_addr_mc.parquet").as_posix()
+        self.db.execute(f"COPY t_bld_mc TO '{pq_bld_mc}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY t_addr_mc TO '{pq_addr_mc}' (FORMAT PARQUET)")
+        flt_mc = {"buildings_building": f"read_parquet('{pq_bld_mc}')", "addresses_address": f"read_parquet('{pq_addr_mc}')"}
+        self.db.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched")
+        proc19_mc = SnapFacadeEntitiesRes12Processor(self.db, config=self.config)
+        proc19_mc.process_snap_facade_entities_res12(flt_mc, f"read_parquet('{pq_bld_mc}')", f"read_parquet('{pq_mags}')", f"read_parquet('{pq_topo}')", "o_feat_mc", "o_stats_mc", "o_b3d_mc")
+        res_mc = {r[0]: (float(r[1]), float(r[2])) for r in self.db.execute("SELECT entity_id, est_floors, bld_3d_conf FROM o_b3d_mc").fetchall()}
+        for bid, _, _, exp_fl in mc_specs:
+            assert res_mc[bid] == (exp_fl, 0.95)
+
+        lex_meta = proc19_mc.register_street_lexical_macro(self.db, self.config, "snap_facade_entities_res12")
+        pc_re = lex_meta["postcode_clean_re"]
+        for raw_pc, exp_pc in (("NL-6211 AB", "6211 AB"), ("6211 AB", "6211 AB"), ("L-1234", "1234")):
+            got = self.db.execute("SELECT regexp_replace(?, ?, '')", [raw_pc, pc_re]).fetchone()
+            assert got is not None and str(got[0]) == exp_pc

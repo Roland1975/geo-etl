@@ -16,10 +16,10 @@
 #    - Canonical Overture category pair assigned in Stage 12 when a named POI (has_name=true) has misc.basic_category IS NULL
 #      and matches brand_pattern with UTF-8 word boundaries (NONE for <DEFAULT_NEUTRAL> and scoring-only patterns like ladbrokes) [REG-FLT-SEM-01]
 # 4. requires_brand_or_exact (BOOLEAN):
-#    - True for the 10 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto) requiring either
+#    - True for the 16 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto, boulanger, dirk, praxis, fischer, penny, dm) requiring either
 #      an explicit Overture brand tag (has_explicit_brand), an exact label match, or matching primary_cat = fallback_basic_category
 # 5. country_iso2 (VARCHAR):
-#    - Multi-country scope ('*' for universal/pan-European/generic lexical patterns, 'BE' for Belgium-specific chains) filtered by global.active_countries [REG-SUPER-02]
+#    - Multi-country scope ('*' for universal/pan-European/generic lexical patterns, 'BE', 'FR', 'NL', 'LU', 'DE' for country-specific chains) filtered by global.active_countries [REG-SUPER-02]
 # ==============================================================================
 brand_pattern,country_iso2,affluence_tier,affluence_score,gravity_weight,fallback_basic_category,fallback_category,requires_brand_or_exact,enabled,contract_ref,code_entrypoint
 <DEFAULT_NEUTRAL>,*,neutral,50.0,1.00,NONE,NONE,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -180,3 +180,39 @@ docteur,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magne
 médecin,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 medecin,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 huisarts,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+e.leclerc,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+leclerc,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+monoprix,FR,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+auchan,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+super u,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+franprix,FR,neutral,50.0,1.00,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+biocoop,FR,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+boulanger,FR,premium,85.0,1.70,electronics_store,electronics_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+darty,FR,neutral,50.0,1.40,electronics_store,electronics_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+leroy merlin,FR,neutral,50.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+sephora,FR,premium,85.0,1.70,personal_care_and_beauty_store,cosmetics_and_fragrance_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+albert heijn,NL,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+ah to go,NL,premium,85.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+jumbo,NL,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+dirk,NL,discount,20.0,1.40,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+vomar,NL,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+etos,NL,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+gall & gall,NL,premium,85.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+praxis,NL,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+rabobank,NL,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+abn amro,NL,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+cactus,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+pall center,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+fischer,LU,neutral,50.0,1.00,casual_eatery,bakery,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+naturata,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+spuerkeess,LU,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bgl bnp,LU,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+rewe,DE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+edeka,DE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+kaufland,DE,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+penny,DE,discount,20.0,1.40,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+dm,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+dm-drogerie,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+rossmann,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hornbach,DE,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+sparkasse,DE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
