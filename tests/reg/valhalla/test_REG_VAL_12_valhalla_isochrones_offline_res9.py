@@ -57,6 +57,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         cfg["global.valhalla_isochrone_chunk_size"] = 8
 
         cache_info = resolve_valhalla_cache_paths(cfg)
+        assert cache_info["isochrones_res9_path"].parent == cache_info["profile_cache_dir"]
         assert cache_info["isochrones_res9_path"].name == "valhalla_isochrones_res9.parquet"
         write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 12345}})
 
@@ -127,9 +128,12 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
             assert expected_children.issubset(found_children)
 
         manifest_doc = json.loads(cache_info["manifest_path"].read_text(encoding="utf-8"))
-        assert "edges_res11_cache" in manifest_doc["tables"]
-        assert "valhalla_isochrones_res9" in manifest_doc["tables"]
-        assert manifest_doc["tables"]["valhalla_isochrones_res9"]["toi"] == "mini_iso"
+        assert manifest_doc["schema_version"] == "infra_v3" and "edges_res11_cache" in manifest_doc["tables"]
+        assert cache_info["profile_id"] in manifest_doc["profiles"]
+        prof_doc = json.loads(cache_info["profile_manifest_path"].read_text(encoding="utf-8"))
+        assert prof_doc["schema_version"] == "infra_v3" and prof_doc["profile_id"] == cache_info["profile_id"]
+        assert prof_doc["tiles_hash"] == cache_info["tiles_hash"] and prof_doc["gtfs_bundle_hash"] == cache_info["gtfs_bundle_hash"]
+        assert prof_doc["tables"]["valhalla_isochrones_res9"]["toi"] == "mini_iso"
 
         with patch("requests.Session.post", side_effect=_fake_iso_post):
             res_partial = tool.execute(

@@ -44,10 +44,9 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         fp1_repeat, _ = compute_valhalla_graph_fingerprint(cfg)
         assert len(fp1) == 16 and fp1 == fp1_repeat
 
-        cfg_date = dict(cfg)
-        cfg_date["global.transit_reference_date"] = "2026-11-10"
-        fp_date, _ = compute_valhalla_graph_fingerprint(cfg_date)
-        assert fp_date != fp1
+        cfg_date = {k: v for k, v in cfg.items() if k not in ("global.transit_reference_date", "global.transit_reference_time")}
+        cfg_date["global.active_gtfs_profile"] = "weekend_sat_1100"
+        assert compute_valhalla_graph_fingerprint(cfg_date)[0] != fp1
 
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V2_UPDATED" * 120)
         fp2, _ = compute_valhalla_graph_fingerprint(cfg)
@@ -165,8 +164,8 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
             with patch("requests.Session.post", side_effect=macro_side_effect) as mock_m1:
                 proc36.process_regional_macro_routes(orig_tbl, t0d_run1, None, None, None, "out_mc_r1", "out_pr_r1")
                 assert mock_m1.call_count > 0
-            assert cache_info["macro_edges_res9_path"].is_file()
-            assert cache_info["transit_probes_res9_path"].is_file()
+            assert cache_info["macro_edges_res9_path"].is_file() and cache_info["transit_probes_res9_path"].is_file()
+            assert cache_info["transit_probes_res9_path"].parent == cache_info["profile_cache_dir"] and cache_info["profile_manifest_path"].is_file()
             ParquetContractValidator.validate_file(
                 self.db, cache_info["macro_edges_res9_path"],
                 ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), require_misc=False, rule_tag="[REG-VAL-11]",

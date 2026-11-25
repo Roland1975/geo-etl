@@ -135,12 +135,16 @@ class IsoExporterMixin:
             if p_avg > 0.0:
                 ratio = round(float(mode_stats["transit"]["avg_targets_per_origin"]) / p_avg, 2)
 
+        profile_id = str(cache_info["profile_id"]) if "profile_id" in cache_info else "unknown"
+        gtfs_bundle_hash = str(cache_info["gtfs_bundle_hash"]) if "gtfs_bundle_hash" in cache_info else ""
         write_valhalla_cache_manifest(
             cache_info,
             {
                 "valhalla_isochrones_res9": {
                     "file": out_path.name,
                     "toi": toi_name,
+                    "profile_id": profile_id,
+                    "gtfs_bundle_hash": gtfs_bundle_hash,
                     "total_rows": total_rows,
                     "size_mb": size_mb,
                     "elapsed_s": round(elapsed_s, 2),
@@ -164,6 +168,6 @@ class IsoExporterMixin:
         ratio_str = f" | transit/pedestrian={ratio:.2f}x" if ratio is not None else ""
         return (
             f"[REG-VAL-12] Offline Valhalla Isochrones H3 Res 9 Summary "
-            f"(TOI={toi_name} | FP={cache_info['fingerprint']} | {total_rows:,} rows | "
+            f"(TOI={toi_name} | PROFILE={profile_id} | FP={cache_info['fingerprint']} | {total_rows:,} rows | "
             f"{size_mb:.3f} MB ZSTD | {elapsed_s:.2f}s{ratio_str})\n{table_txt}"
         )

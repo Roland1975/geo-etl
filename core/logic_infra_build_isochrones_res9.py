@@ -32,11 +32,16 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         min_tr_ratio: float,
     ) -> Optional[float]:
         out_path: Path = cache_info["isochrones_res9_path"]
-        manifest_path: Path = cache_info["manifest_path"]
-        if not (out_path.is_file() and manifest_path.is_file()):
+        profile_manifest_path: Path = cache_info["profile_manifest_path"]
+        if not (out_path.is_file() and profile_manifest_path.is_file()):
             return None
-        doc = json.loads(manifest_path.read_text(encoding="utf-8"))
-        iso_meta = doc.get("tables", {}).get("valhalla_isochrones_res9") if isinstance(doc, dict) else None
+        doc = json.loads(profile_manifest_path.read_text(encoding="utf-8"))
+        expected_hash = str(cache_info["tiles_hash"])
+        if not isinstance(doc, dict) or doc.get("profile_id") != cache_info["profile_id"]:
+            return None
+        if doc.get("tiles_hash") != expected_hash and doc.get("graph_hash") != expected_hash:
+            return None
+        iso_meta = doc.get("tables", {}).get("valhalla_isochrones_res9")
         if not isinstance(iso_meta, dict) or iso_meta.get("toi") != toi_name:
             return None
         raw_ratio = iso_meta.get("transit_vs_pedestrian_ratio")
@@ -58,8 +63,10 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         skip_health_check: bool = True,
     ) -> Dict[str, Any]:
         cache_info = resolve_valhalla_cache_paths(self.config)
-        graph_hash = str(cache_info["fingerprint"])
+        tiles_hash = str(cache_info["tiles_hash"])
+        profile_id = str(cache_info["profile_id"])
         out_path: Path = cache_info["isochrones_res9_path"]
+        profile_manifest_path: Path = cache_info["profile_manifest_path"]
         toi_name = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
         min_tr_ratio = float(self.config["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         force_rebuild = bool(self.config["infra_build_isochrones_res9.force_rebuild_isochrones"])
@@ -74,7 +81,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             ratio: Optional[float] = reused_ratio
             logger.info(
                 f"[REG-VAL-12] Skipping offline isochrones rebuild (idempotent hit: TOI={toi_name}, "
-                f"ratio={ratio:.2f}x, file={out_path.as_posix()})."
+                f"profile={profile_id}, ratio={ratio:.2f}x, file={out_path.as_posix()})."
             )
         else:
             res_iso = ValhallaIsochronesTool(config=self.config).execute(
@@ -87,7 +94,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
 
         infra_manifest_path = self.publish_infra_manifest_atomic(
             config=self.config,
-            graph_hash=graph_hash,
+            graph_hash=tiles_hash,
             toi_name=toi_name,
             run_id=run_dir.name,
         )
@@ -98,8 +105,11 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         summary: Dict[str, Any] = {
             "status": status,
             "toi": toi_name,
-            "graph_hash": graph_hash,
+            "tiles_hash": tiles_hash,
+            "graph_hash": tiles_hash,
+            "profile_id": profile_id,
             "output_path": out_path,
+            "profile_manifest_path": profile_manifest_path.as_posix(),
             "transit_vs_pedestrian_ratio": ratio,
             "infra_manifest_path": infra_manifest_path.as_posix(),
             "pruned_cache": pruned_res if pruned_res is not None else "skipped",

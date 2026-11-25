@@ -108,7 +108,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
             ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), 32000,
         ) == 1
         cm_written = write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 1}})
-        assert cm_written.is_file() and json.loads(cm_written.read_text(encoding="utf-8"))["schema_version"] == "infra_v2"
+        assert cm_written.is_file() and json.loads(cm_written.read_text(encoding="utf-8"))["schema_version"] == "infra_v3"
 
         # 4) Atomic symlink swap + automatic rollback on health probe failure
         graph_hash = compute_valhalla_graph_fingerprint(cfg)[0]
@@ -166,7 +166,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         im_path.write_text(json.dumps({"graph_hash": "oldhash000000000", "legacy_fingerprint": "oldlegacy", "isochrones_coverage_tois": ["namur"]}), encoding="utf-8")
         iso_proc = InfraBuildIsochronesRes9Processor(self.db, config=cfg)
         iso_res = iso_proc.process_build_isochrones_res9(run_dir, run_dir / "40_infra_build_isochrones_res9")
-        assert iso_res["status"] == "skipped_idempotent"
+        assert iso_res["status"] == "skipped_idempotent" and cache_info["profile_manifest_path"].is_file()
         im_doc = json.loads(im_path.read_text(encoding="utf-8"))
         assert im_doc["graph_hash"] == graph_hash and im_doc["isochrones_coverage_tois"] == ["brussels"] and "legacy_fingerprint" not in im_doc
 
@@ -185,6 +185,8 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         ov_txt = ov_p.read_text(encoding="utf-8")
         assert f"fallback_infra_build_valhalla_graph_dir = {(tiles_base / graph_hash).as_posix()}" in ov_txt
         assert f"fallback_infra_build_transit_baseline_dir = {(Path(cfg['global.transit_baseline_dir']) / gtfs_bundle_hash).as_posix()}" in ov_txt
+        from tools.mixins.toggle_aliases.mixin_stage_resolver import StageFallbackResolverMixin
+        assert StageFallbackResolverMixin._resolve_persistent_fallback("infra_build_isochrones_res9", cfg) == cache_info["profile_cache_dir"]
 
         # 6) run_infra_check() validates cache_manifest.json & ZSTD compression on transit_baseline
         tb_dir = Path(cfg["global.transit_baseline_dir"]) / gtfs_rel

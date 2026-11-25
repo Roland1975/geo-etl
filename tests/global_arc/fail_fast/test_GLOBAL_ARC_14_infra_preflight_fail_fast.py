@@ -66,12 +66,12 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         c9 = int(h3_int.latlng_to_cell(50.812, 4.355, 9))
         c8 = int(h3_int.cell_to_parent(c9, 8))
         iso_dir = infra_root / "valhalla_cache" / live_hash
-        iso_dir.mkdir(parents=True, exist_ok=True)
+        iso_pq = iso_dir / "profiles" / str(cfg["global.active_gtfs_profile"]).strip().strip('"').strip("'") / "valhalla_isochrones_res9.parquet"
+        iso_pq.parent.mkdir(parents=True, exist_ok=True)
         cm_p = iso_dir / "cache_manifest.json"
         cm_ok = json.dumps({"schema_version": "infra_v2", "graph_fingerprint": live_hash, "tables": {}})
         cm_p.write_text(cm_ok, encoding="utf-8")
         iso_src = self.given_parquet("mock_pf_iso", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [{"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}], filename="pf_iso.parquet")
-        iso_pq = iso_dir / "valhalla_isochrones_res9.parquet"
         iso_pq.write_bytes(iso_src.read_bytes())
 
         manifest_doc: Dict[str, Any] = {

@@ -9,6 +9,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_build_valhalla_graph import InfraValhallaDockerMixin
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -48,35 +49,36 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
             doc = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        if isinstance(doc, dict) and doc.get("graph_hash") == graph_hash:
+        if isinstance(doc, dict) and (doc.get("tiles_hash") == graph_hash or doc.get("graph_hash") == graph_hash):
             return doc
         return None
 
     def process_build_valhalla_graph(self, run_dir: Path, out_dir: Path) -> Dict[str, Any]:
-        graph_hash, _ = compute_valhalla_graph_fingerprint(self.config)
+        tiles_hash, fp_manifest = compute_valhalla_graph_fingerprint(self.config)
+        gtfs_bundle_hash = str(fp_manifest["gtfs_bundle_hash"])
+        active_profile = resolve_active_gtfs_profile(self.config)
         tiles_base = Path(str(self.config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
-        tiles_dir = tiles_base / graph_hash
+        tiles_dir = tiles_base / tiles_hash
         manifest_path = tiles_dir / "valhalla_tiles_manifest.json"
         force_rebuild = bool(self.config["infra_build_valhalla_graph.force_rebuild"])
         workarounds = ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"]
 
-        existing_manifest = None if force_rebuild else self._is_graph_idempotent(tiles_dir, graph_hash)
+        existing_manifest = None if force_rebuild else self._is_graph_idempotent(tiles_dir, tiles_hash)
         if existing_manifest is not None:
             logger.info(
-                f"[REG-VAL-10] [REG-VAL-11] Skipping Valhalla Docker build (idempotent hit: graph_hash={graph_hash})."
+                f"[REG-VAL-10] [REG-VAL-11] Skipping Valhalla Docker build (idempotent hit: tiles_hash={tiles_hash})."
             )
             status = "skipped_idempotent"
             tar_size = int((tiles_dir / "valhalla_tiles.tar").stat().st_size)
             vjson_sha = str(existing_manifest.get("valhalla_json_sha256", ""))
         else:
             osm_pbf_path = Path(str(self.config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
-            gtfs_rel = str(self.config["global.gtfs_release"]).strip().strip('"').strip("'")
-            ref_date = str(self.config["global.transit_reference_date"]).strip().strip('"').strip("'")
-            ref_time = str(self.config["global.transit_reference_time"]).strip().strip('"').strip("'")
+            ref_date = str(active_profile["transit_reference_date"])
+            st_win = str(active_profile["stop_times_window"])
             osm_rel = str(self.config["global.osm_release"]).strip().strip('"').strip("'")
             gtfs_patched_dir = (
                 Path(str(self.config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
-                / f"{gtfs_rel}_{ref_date}"
+                / gtfs_bundle_hash
             )
             if not osm_pbf_path.is_file() or not gtfs_patched_dir.is_dir():
                 raise FileNotFoundError(
@@ -138,12 +140,13 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
             self.write_valhalla_tiles_manifest_atomic(
                 tiles_dir,
                 {
-                    "schema_version": "infra_v2",
-                    "graph_hash": graph_hash,
+                    "schema_version": "infra_v3",
+                    "tiles_hash": tiles_hash,
+                    "graph_hash": tiles_hash,
+                    "gtfs_bundle_hash": gtfs_bundle_hash,
                     "osm_release": osm_rel,
-                    "gtfs_release": gtfs_rel,
                     "transit_reference_date": ref_date,
-                    "transit_reference_time": ref_time,
+                    "stop_times_window": st_win,
                     "producer_run_id": run_dir.name,
                     "valhalla_tiles_tar_size_bytes": tar_size,
                     "valhalla_json_sha256": vjson_sha,
@@ -154,7 +157,9 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
 
         summary: Dict[str, Any] = {
             "status": status,
-            "graph_hash": graph_hash,
+            "tiles_hash": tiles_hash,
+            "graph_hash": tiles_hash,
+            "gtfs_bundle_hash": gtfs_bundle_hash,
             "tiles_dir": tiles_dir.as_posix(),
             "valhalla_tiles_tar_size_bytes": tar_size,
             "valhalla_json_sha256": vjson_sha,

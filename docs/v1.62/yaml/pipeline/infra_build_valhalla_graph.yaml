@@ -37,16 +37,16 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_release>_<transit_reference_date>/."
-      write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json dans data/infra/valhalla_tiles/<graph_hash>/."
+      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
+      write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json (infra_v3) dans data/infra/valhalla_tiles/<tiles_hash>/."
     tasks:
       - id: "1"
-        name: "Deterministic Graph Hash & Idempotence Guard [REG-VAL-11]"
+        name: "Deterministic Tiles Hash (infra_v3) & Idempotence Guard [REG-VAL-11]"
         details:
-          - "Compute infra_v2 graph_hash from immutable inputs and skip Docker compilation when valhalla_tiles_manifest.json, valhalla.json and valhalla_tiles.tar match."
+          - "Compute infra_v3 tiles_hash (alias graph_hash, decoupled from transit_reference_time under ALL_DAY) from OSM PBF, gtfs_bundle_hash and Valhalla build contract, skipping Docker compilation when valhalla_tiles_manifest.json, valhalla.json and valhalla_tiles.tar match."
       - id: "2"
         name: "4-Stage Canonical Ephemeral Docker Build (UID 1000:1000) [REG-VAL-10] [GLOBAL-ARC-52]"
         details:
-          - "Run config+admins+timezones -> ingest+convert_transit -> patched /tmp/vbt (-4789) + clear kBicycleAccess (0x4004) -> valhalla_build_extract with DooD HOST_PWD mounts and heartbeat telemetry."
+          - "Run config+admins+timezones -> ingest+convert_transit -> patched /tmp/vbt (-4789) + clear kBicycleAccess (0x4004) -> valhalla_build_extract with DooD HOST_PWD mounts (:ro gtfs_patched/<gtfs_bundle_hash>/) and heartbeat telemetry."
     business_logic: >
-      L'étape `infra_build_valhalla_graph` remplace les cibles Makefile monolithiques et élimine définitivement toute exécution `root` / `chown 59999` [REG-VAL-10]. Elle orchestre en UID `1000:1000` l'ordre canonique Valhalla 3.5.1 et publie atomiquement `valhalla_tiles_manifest.json` dans `data/infra/valhalla_tiles/<graph_hash>/` sans écrire aucun `.log` à la racine `data/` [GLOBAL-ARC-52].
+      L'étape `infra_build_valhalla_graph` remplace les cibles Makefile monolithiques et élimine définitivement toute exécution `root` / `chown 59999` [REG-VAL-10]. Elle monte en lecture seule `data/infra/gtfs_patched/<gtfs_bundle_hash>/`, orchestre en UID `1000:1000` l'ordre canonique Valhalla 3.5.1 et publie atomiquement `valhalla_tiles_manifest.json` (`schema_version="infra_v3"`, `tiles_hash`, `gtfs_bundle_hash`) dans `data/infra/valhalla_tiles/<tiles_hash>/` sans écrire aucun `.log` à la racine `data/` [GLOBAL-ARC-52].

@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any, Dict
 
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import compute_valhalla_graph_fingerprint
+from core.utils.utils_execution import compute_valhalla_graph_fingerprint, resolve_valhalla_cache_paths
 from tests.base_test import BaseValhallaTest
 from tools.migrate_infra_layout import MigrateInfraLayoutTool
 
 
 class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
-    """[REG-VAL-11] Validates infra_v2 deterministic graph_hash (path/mtime-free), lossless migration, rollback & :ro Docker mount."""
+    """[REG-VAL-11] Validates infra_v3 deterministic tiles_hash (decoupled from time, path/mtime-free), profile isolation, migration & :ro mount."""
 
     def test_REG_VAL_11_deterministic_graph_hash_and_migration(self) -> None:
         pbf_a = self.tmp_path / "dir_a" / "belgium.osm.pbf"
@@ -37,11 +37,12 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         base_cfg["global.gtfs_sources_cfg_csv"] = csv_src.as_posix()
         base_cfg["global.gtfs_route_types_cfg_csv"] = csv_rt.as_posix()
         base_cfg["global.valhalla_routing_profiles_cfg_csv"] = csv_prof.as_posix()
+        base_cfg["global.valhalla_cache_dir"] = (self.tmp_path / "vc_iso").as_posix()
 
         fp_a, man_a = compute_valhalla_graph_fingerprint(base_cfg)
-        assert man_a["hash_algorithm_version"] == "infra_v2"
+        assert man_a["hash_algorithm_version"] == "infra_v3"
         man_json = json.dumps(man_a, sort_keys=True)
-        assert '"path"' not in man_json and '"mtime"' not in man_json
+        assert '"path"' not in man_json and '"mtime"' not in man_json and '"transit_reference_time"' not in man_json
 
         cfg_b = dict(base_cfg, **{"global.valhalla_osm_pbf_path": pbf_b.as_posix()})
         fp_b, _ = compute_valhalla_graph_fingerprint(cfg_b)
@@ -51,16 +52,32 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         fp_mtime, _ = compute_valhalla_graph_fingerprint(base_cfg)
         assert fp_mtime == fp_a
 
-        for key, new_val in (
-            ("global.osm_release", "2026-10-01"),
-            ("global.gtfs_release", "20261101"),
-            ("global.transit_reference_date", "2026-11-12"),
-            ("global.transit_reference_time", "09:30"),
-            ("global.gtfs_prune_polygon_wkt", "POLYGON((4.0 50.0, 5.0 50.0, 5.0 51.0, 4.0 51.0, 4.0 50.0))"),
-            ("global.gtfs_min_stops_per_trip", 3),
-            ("global.gtfs_calendar_patch_start_date", "20260101"),
-            ("global.gtfs_calendar_patch_end_date", "20291231"),
-        ):
+        legacy_keys = {
+            "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
+            "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date", "global.gtfs_calendar_patch_end_date",
+        }
+        clean_cfg = {k: v for k, v in base_cfg.items() if k not in legacy_keys}
+        ci_peak = resolve_valhalla_cache_paths(dict(clean_cfg, **{"global.active_gtfs_profile": "weekday_peak_0800"}))
+        ci_off = resolve_valhalla_cache_paths(dict(clean_cfg, **{"global.active_gtfs_profile": "weekday_offpeak_1400"}))
+        assert ci_peak["tiles_hash"] == ci_off["tiles_hash"] == fp_a
+        assert ci_peak["gtfs_bundle_hash"] == ci_off["gtfs_bundle_hash"]
+        assert ci_peak["edges_res11_cache_path"] == ci_off["edges_res11_cache_path"]
+        assert ci_peak["macro_edges_res9_cache_path"] == ci_off["macro_edges_res9_cache_path"]
+        assert ci_peak["profile_id"] == "weekday_peak_0800" and ci_off["profile_id"] == "weekday_offpeak_1400"
+        assert ci_peak["profile_cache_dir"] != ci_off["profile_cache_dir"]
+        assert ci_peak["transit_probes_res9_path"] != ci_off["transit_probes_res9_path"]
+        assert ci_peak["isochrones_res9_path"] != ci_off["isochrones_res9_path"]
+        assert ci_peak["profile_manifest_path"] != ci_off["profile_manifest_path"]
+
+        assert compute_valhalla_graph_fingerprint(dict(clean_cfg, **{"global.active_gtfs_profile": "weekend_sat_1100"}))[0] != fp_a
+        prof_win = csv_dir / "gtfs_profiles_cfg_win.csv"
+        prof_win.write_text(
+            Path(str(base_cfg["global.gtfs_profiles_cfg_csv"]).strip().strip('"')).read_text(encoding="utf-8").replace(",ALL_DAY,", ",07:00-09:00,"),
+            encoding="utf-8",
+        )
+        assert compute_valhalla_graph_fingerprint(dict(clean_cfg, **{"global.gtfs_profiles_cfg_csv": prof_win.as_posix()}))[0] != fp_a
+
+        for key, new_val in (("global.osm_release", "2026-10-01"), ("global.gtfs_release", "20261101")):
             fp_mut, _ = compute_valhalla_graph_fingerprint(dict(base_cfg, **{key: new_val}))
             assert fp_mut != fp_a, f"Hash must invalidate when {key} changes"
 

@@ -170,6 +170,24 @@ def compute_gtfs_bundle_fingerprint(
         "gtfs_sources_cfg_sha256": hashlib.sha256(src_p.read_bytes()).hexdigest() if src_p.is_file() else "missing",
         "gtfs_route_types_cfg_sha256": hashlib.sha256(rt_p.read_bytes()).hexdigest() if rt_p.is_file() else "missing",
     }
+    if operators_resolved is None and "global.gtfs_root_dir" in config:
+        gtfs_root = Path(str(config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
+        if gtfs_root.is_dir():
+            try:
+                from tools.build_transit_baseline import TransitBaselineTool
+                ops = TransitBaselineTool.resolve_all_operator_sources(dict(config), prof, conn=None)
+                operators_resolved = [
+                    {
+                        "operator_name": o["operator_name"],
+                        "resolved_release_tag": o["resolved_release_tag"],
+                        "feed_sha256": o["feed_sha256"],
+                        "prune_polygon_scope": o["prune_polygon_scope"],
+                        "used_fallback": bool(o["used_fallback"]),
+                    }
+                    for o in ops
+                ]
+            except (FileNotFoundError, RuntimeError, ValueError, KeyError):
+                operators_resolved = None
     if operators_resolved is not None:
         manifest["operators_resolved"] = sorted((dict(op) for op in operators_resolved), key=lambda item: str(item["operator_name"]))
     elif "global.gtfs_release" in config:

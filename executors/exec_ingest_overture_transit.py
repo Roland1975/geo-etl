@@ -1,12 +1,13 @@
 # executors/exec_ingest_overture_transit.py
 
+import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, List
 
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import trigger_continuous_audits
+from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,6 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             overture_base = str(self.config["global.overture_base_dir"])
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
-            gtfs_release = str(self.config["global.gtfs_release"]).strip().strip('"').strip("'")
             _ = str(self.config[f"{self.dag_id}.schemas_cfg_csv"])
             _ = str(self.config[f"{self.dag_id}.gtfs_sources_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
@@ -37,7 +37,22 @@ class IngestOvertureTransitExecutor(BaseExecutor):
 
         base_dir = self.run_dir.parents[2]
         overture_in_dir = base_dir / overture_base / release_version / source_dataset
-        transit_baseline_dir = base_dir / transit_baseline_rel / gtfs_release
+        gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(self.config)
+        tb_root = base_dir / transit_baseline_rel
+        transit_baseline_dir = tb_root / gtfs_bundle_hash
+        if not transit_baseline_dir.is_dir() and "global.infra_manifest_path" in self.config:
+            manifest_p = Path(str(self.config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+            if manifest_p.is_file():
+                try:
+                    m_doc = json.loads(manifest_p.read_text(encoding="utf-8"))
+                    tb_raw = m_doc.get("active_artifacts", {}).get("transit_baseline") if isinstance(m_doc, dict) else None
+                    if isinstance(tb_raw, str) and tb_raw.strip():
+                        cand = Path(tb_raw)
+                        tb_root_res = tb_root.resolve()
+                        if cand.is_dir() and tb_root_res in cand.resolve().parents:
+                            transit_baseline_dir = cand
+                except (OSError, ValueError) as exc:
+                    logger.warning(f"[REG-GTFS-01] Ignoring unreadable infra manifest {manifest_p}: {exc}")
 
         schemas_to_run = self.get_active_schemas()
         if not schemas_to_run:

@@ -37,13 +37,13 @@ steps:
         tag: "[REG-DL-01]"
         description: "Bascule granulaire activant ou ignorant la lecture d'une thématique spécifique (ex: divisions_division, divisions_division_area)."
     data_flow:
-      read: "Parquets bruts locaux depuis <overture_base_dir>/<overture_release>/<overture_source_dataset>/ et <transit_baseline_dir>/<gtfs_release>/."
+      read: "Parquets bruts locaux depuis <overture_base_dir>/<overture_release>/<overture_source_dataset>/ et <transit_baseline_dir>/<gtfs_bundle_hash>/ (repli strict contrôlé via active_artifacts.transit_baseline si sous-répertoire strict de <transit_baseline_dir>)."
       write: "Mapped and Semantically Pruned GeoParquets and audit reports in data/runs/ISO_XXXXXX/00_ingest_overture_transit/."
     tasks:
       - id: "1"
         name: "Secure Remote Baseline Resolution [REG-GEN-SRC-01] [REG-GTFS-01]"
         details:
-          - "Resolve immutable reading paths dynamically utilizing global keys, ingest_overture_transit.overture_source_dataset, and strict versioned <transit_baseline_dir>/<gtfs_release>/ (zero unversioned root fallback)."
+          - "Resolve immutable reading paths dynamically utilizing global keys, ingest_overture_transit.overture_source_dataset, and strict versioned <transit_baseline_dir>/<gtfs_bundle_hash>/ (with strict subdirectory fallback via infra_manifest.json; zero unversioned root fallback)."
           - "Fail-Fast with FileNotFoundError [GLOBAL-ARC-14] [REG-GTFS-01] if an active GTFS baseline Parquet is missing; skip raw Overture schemas absent from the local Data Lake sanctuary."
       - id: "2"
         name: "Data-Driven Semantic Mapping, Standard-Gauge Rail Replacement & ST_Intersects Division Hygiene [REG-DL-01]"

@@ -10,25 +10,24 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.utils.execution.exec_gtfs_profiles import (
+    compute_gtfs_bundle_fingerprint,
+    resolve_active_gtfs_profile,
+)
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 
 logger = logging.getLogger(__name__)
+_PROFILE_SCOPED_TABLES = frozenset({"transit_probes_res9_cache", "valhalla_isochrones_res9"})
 
 
 def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
-    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic infra_v2 graph hash from immutable inputs (path/mtime-free)."""
+    """[REG-VAL-11] & [GLOBAL-ARC-25] Computes deterministic infra_v3 tiles_hash (decoupled from transit_reference_time)."""
     schema_version = str(config["global.valhalla_cache_schema_version"]).strip().strip('"').strip("'")
     sample_bytes = int(config["global.valhalla_cache_fingerprint_sample_bytes"])
     hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
     osm_release = str(config["global.osm_release"]).strip().strip('"').strip("'")
     osm_pbf_path = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
-    gtfs_release = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
-    ref_date = str(config["global.transit_reference_date"]).strip().strip('"').strip("'")
-    ref_time = str(config["global.transit_reference_time"]).strip().strip('"').strip("'")
-    prune_wkt = str(config["global.gtfs_prune_polygon_wkt"]).strip().strip('"').strip("'")
-    min_stops = int(config["global.gtfs_min_stops_per_trip"])
-    patch_start = str(config["global.gtfs_calendar_patch_start_date"]).strip().strip('"').strip("'")
-    patch_end = str(config["global.gtfs_calendar_patch_end_date"]).strip().strip('"').strip("'")
+    gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(config)
 
     if osm_pbf_path.is_file():
         st = osm_pbf_path.stat()
@@ -49,72 +48,91 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
     else:
         osm_meta = {"release": osm_release, "status": "missing"}
 
-    csv_keys = (
-        ("gtfs_sources_cfg", "global.gtfs_sources_cfg_csv"),
-        ("gtfs_route_types_cfg", "global.gtfs_route_types_cfg_csv"),
-        ("valhalla_routing_profiles_cfg", "global.valhalla_routing_profiles_cfg_csv"),
-    )
-    csv_sha: Dict[str, str] = {}
-    for label, cfg_key in csv_keys:
-        csv_p = Path(str(config[cfg_key]).strip().strip('"').strip("'"))
-        csv_sha[label] = hashlib.sha256(csv_p.read_bytes()).hexdigest() if csv_p.is_file() else "missing"
-
+    val_prof_p = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]).strip().strip('"').strip("'"))
+    val_prof_sha = hashlib.sha256(val_prof_p.read_bytes()).hexdigest() if val_prof_p.is_file() else "missing"
     mjolnir_cache = (
         int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
         if "infra_build_valhalla_graph.mjolnir_max_cache_size" in config
         else 536870912
     )
     manifest: Dict[str, Any] = {
-        "hash_algorithm_version": "infra_v2",
+        "hash_algorithm_version": "infra_v3",
         "schema_version": schema_version,
         "osm_pbf": osm_meta,
-        "gtfs_release": gtfs_release,
-        "gtfs_params": {
-            "transit_reference_date": ref_date,
-            "transit_reference_time": ref_time,
-            "gtfs_prune_polygon_sha256": hashlib.sha256(prune_wkt.encode("utf-8")).hexdigest(),
-            "gtfs_min_stops_per_trip": min_stops,
-            "calendar_patch_window": [patch_start, patch_end],
-            "gtfs_sources_cfg_sha256": csv_sha["gtfs_sources_cfg"],
-            "gtfs_route_types_cfg_sha256": csv_sha["gtfs_route_types_cfg"],
-        },
+        "gtfs_bundle_hash": gtfs_bundle_hash,
         "valhalla_build_contract": {
-            "valhalla_routing_profiles_cfg_sha256": csv_sha["valhalla_routing_profiles_cfg"],
+            "valhalla_routing_profiles_cfg_sha256": val_prof_sha,
             "valhalla_workarounds": ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"],
             "mjolnir_max_cache_size": mjolnir_cache,
         },
     }
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    fp = hashlib.sha256(payload).hexdigest()[:hex_len]
-    return fp, manifest
+    tiles_hash = hashlib.sha256(payload).hexdigest()[:hex_len]
+    return tiles_hash, manifest
 
 
 def resolve_valhalla_cache_paths(config: Dict[str, Any]) -> Dict[str, Any]:
-    """[REG-VAL-11] Resolves fingerprinted cache directory and Parquet file paths."""
-    fp, manifest = compute_valhalla_graph_fingerprint(config)
+    """[REG-VAL-11] Resolves tiles_hash cache directory and profile_id-isolated temporal paths."""
+    active_profile = resolve_active_gtfs_profile(config)
+    profile_id = str(active_profile["profile_id"])
+    tiles_hash, manifest = compute_valhalla_graph_fingerprint(config)
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
-    cache_dir = root_dir / fp
+    cache_dir = root_dir / tiles_hash
+    profile_cache_dir = cache_dir / "profiles" / profile_id
+    edges_r11 = cache_dir / "edges_res11_cache.parquet"
+    macro_r9 = cache_dir / "macro_edges_res9_cache.parquet"
     return {
-        "fingerprint": fp,
+        "tiles_hash": tiles_hash,
+        "graph_hash": tiles_hash,
+        "fingerprint": tiles_hash,
+        "gtfs_bundle_hash": str(manifest["gtfs_bundle_hash"]),
+        "profile_id": profile_id,
+        "transit_reference_date": str(active_profile["transit_reference_date"]),
+        "transit_reference_time": str(active_profile["transit_reference_time"]),
         "manifest": manifest,
         "cache_dir": cache_dir,
+        "profile_cache_dir": profile_cache_dir,
         "manifest_path": cache_dir / "cache_manifest.json",
-        "edges_res11_path": cache_dir / "edges_res11_cache.parquet",
-        "macro_edges_res9_path": cache_dir / "macro_edges_res9_cache.parquet",
-        "transit_probes_res9_path": cache_dir / "transit_probes_res9_cache.parquet",
-        "isochrones_res9_path": cache_dir / "valhalla_isochrones_res9.parquet",
+        "profile_manifest_path": profile_cache_dir / "profile_cache_manifest.json",
+        "edges_res11_path": edges_r11,
+        "edges_res11_cache_path": edges_r11,
+        "macro_edges_res9_path": macro_r9,
+        "macro_edges_res9_cache_path": macro_r9,
+        "transit_probes_res9_path": profile_cache_dir / "transit_probes_res9_cache.parquet",
+        "isochrones_res9_path": profile_cache_dir / "valhalla_isochrones_res9.parquet",
     }
 
 
 def write_valhalla_cache_manifest(
     cache_info: Dict[str, Any], table_stats: Optional[Dict[str, Any]] = None
 ) -> Path:
-    """[REG-VAL-11] Atomically writes or merges cache_manifest.json via os.replace()."""
+    """[REG-VAL-11] Atomically writes cache_manifest.json and profile_cache_manifest.json via os.replace()."""
     cache_dir: Path = cache_info["cache_dir"]
     manifest_path: Path = cache_info["manifest_path"]
+    tiles_hash = str(cache_info["tiles_hash"] if "tiles_hash" in cache_info else cache_info["fingerprint"])
+    gtfs_bundle_hash = str(
+        cache_info["gtfs_bundle_hash"]
+        if "gtfs_bundle_hash" in cache_info
+        else cache_info["manifest"].get("gtfs_bundle_hash", "")
+    )
+    profile_id = str(cache_info["profile_id"]) if "profile_id" in cache_info else None
+    profile_cache_dir: Optional[Path] = (
+        cache_info["profile_cache_dir"]
+        if "profile_cache_dir" in cache_info
+        else (cache_dir / "profiles" / profile_id if profile_id else None)
+    )
+    profile_manifest_path: Optional[Path] = (
+        cache_info["profile_manifest_path"]
+        if "profile_manifest_path" in cache_info
+        else (profile_cache_dir / "profile_cache_manifest.json" if profile_cache_dir else None)
+    )
+    non_transit_stats = {k: v for k, v in (table_stats or {}).items() if k not in _PROFILE_SCOPED_TABLES}
+    profile_stats = {k: v for k, v in (table_stats or {}).items() if k in _PROFILE_SCOPED_TABLES}
     cache_dir.mkdir(parents=True, exist_ok=True)
+    now_iso = datetime.now(timezone.utc).isoformat()
     with valhalla_cache_write_lock(cache_dir):
         merged_tables: Dict[str, Any] = {}
+        merged_profiles: Dict[str, Any] = {}
         legacy_fp: Optional[str] = None
         if manifest_path.is_file():
             try:
@@ -122,18 +140,57 @@ def write_valhalla_cache_manifest(
                 if isinstance(existing, dict):
                     if isinstance(existing.get("tables"), dict):
                         merged_tables.update(existing["tables"])
+                    if isinstance(existing.get("profiles"), dict):
+                        merged_profiles.update(existing["profiles"])
                     if isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
                         legacy_fp = existing["legacy_fingerprint"]
             except (OSError, ValueError) as err:
                 logger.warning(f"[REG-VAL-11] Ignoring unreadable existing manifest {manifest_path}: {err}")
-        if table_stats:
-            merged_tables.update(table_stats)
+        if non_transit_stats:
+            merged_tables.update(non_transit_stats)
+        if profile_stats and profile_id and profile_cache_dir is not None and profile_manifest_path is not None:
+            profile_cache_dir.mkdir(parents=True, exist_ok=True)
+            merged_prof_tables: Dict[str, Any] = {}
+            if profile_manifest_path.is_file():
+                try:
+                    prev_p = json.loads(profile_manifest_path.read_text(encoding="utf-8"))
+                    if isinstance(prev_p, dict) and isinstance(prev_p.get("tables"), dict):
+                        merged_prof_tables.update(prev_p["tables"])
+                except (OSError, ValueError) as err:
+                    logger.warning(f"[REG-VAL-11] Ignoring unreadable profile manifest {profile_manifest_path}: {err}")
+            merged_prof_tables.update(profile_stats)
+            prof_doc: Dict[str, Any] = {
+                "schema_version": "infra_v3",
+                "profile_id": profile_id,
+                "tiles_hash": tiles_hash,
+                "graph_hash": tiles_hash,
+                "gtfs_bundle_hash": gtfs_bundle_hash,
+                "transit_reference_date": str(cache_info["transit_reference_date"]) if "transit_reference_date" in cache_info else "",
+                "transit_reference_time": str(cache_info["transit_reference_time"]) if "transit_reference_time" in cache_info else "",
+                "updated_at_utc": now_iso,
+                "tables": merged_prof_tables,
+            }
+            tmp_prof = profile_cache_dir / f".profile_cache_manifest.json.tmp.{os.getpid()}"
+            try:
+                tmp_prof.write_text(json.dumps(prof_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                os.replace(tmp_prof, profile_manifest_path)
+            except Exception as exc:
+                tmp_prof.unlink(missing_ok=True)
+                logger.error(f"[REG-VAL-11] Failed to write profile manifest {profile_manifest_path}: {exc}")
+                raise RuntimeError(f"[REG-VAL-11] Failed to write profile manifest {profile_manifest_path}: {exc}") from exc
+            merged_profiles[profile_id] = {
+                "profile_manifest": f"profiles/{profile_id}/profile_cache_manifest.json",
+                "updated_at_utc": now_iso,
+            }
         doc: Dict[str, Any] = {
-            "schema_version": "infra_v2",
-            "graph_fingerprint": cache_info["fingerprint"],
-            "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "schema_version": "infra_v3",
+            "tiles_hash": tiles_hash,
+            "graph_fingerprint": tiles_hash,
+            "gtfs_bundle_hash": gtfs_bundle_hash,
+            "updated_at_utc": now_iso,
             "fingerprint_inputs": cache_info["manifest"],
             "tables": merged_tables,
+            "profiles": merged_profiles,
         }
         if legacy_fp is not None:
             doc["legacy_fingerprint"] = legacy_fp
@@ -151,11 +208,10 @@ def write_valhalla_cache_manifest(
 def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dict[str, Any]:
     """[REG-VAL-11] Removes obsolete or TTL-expired fingerprinted cache dirs and orphan temp files."""
     info = resolve_valhalla_cache_paths(config)
-    active_fp = str(info["fingerprint"])
+    active_fp = str(info["tiles_hash"])
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
     ttl_days = int(config["global.valhalla_cache_ttl_days"])
-    ttl_sec = ttl_days * 86400.0
-    now_ts = time.time()
+    ttl_sec, now_ts = ttl_days * 86400.0, time.time()
     kept: List[str] = []
     removed: List[str] = []
     freed_bytes = 0
@@ -177,11 +233,11 @@ def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dic
                     removed.append(entry.name)
                 else:
                     kept.append(entry.name)
-                    for tf in list(entry.glob("*.tmp.*")):
+                    for tf in list(entry.rglob("*.tmp.*")):
                         if tf.is_file():
                             freed_bytes += tf.stat().st_size
                             tf.unlink(missing_ok=True)
-                            removed.append(f"{entry.name}/{tf.name}")
+                            removed.append(f"{entry.name}/{tf.relative_to(entry).as_posix()}")
             elif entry.is_file() and ".tmp." in entry.name:
                 freed_bytes += entry.stat().st_size
                 entry.unlink(missing_ok=True)

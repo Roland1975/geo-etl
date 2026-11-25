@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
-from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
+from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint, resolve_valhalla_cache_paths
 
 logger = logging.getLogger(__name__)
 _REQUIRED_MANIFEST_KEYS = (
@@ -174,7 +174,7 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
         or ("build_wide_feature_table_res12" in active_set and bool(config["build_wide_feature_table_res12.use_isochrones_res9_mask"]))
     )
     if need_iso:
-        _verify_toi_isochrone_coverage(config, manifest, Path(str(artifacts["valhalla_cache"])) / "valhalla_isochrones_res9.parquet")
+        _verify_toi_isochrone_coverage(config, manifest, resolve_valhalla_cache_paths(config)["isochrones_res9_path"])
     need_valhalla_http = bool(active_set & {"route_valhalla_sparse_res11", "probe_regional_macro_routes"})
     if need_valhalla_http:
         from tools.build_transit_baseline import TransitBaselineTool

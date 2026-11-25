@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 _REQUIRED_GTFS_FILES = ("stops.txt", "trips.txt", "stop_times.txt", "routes.txt")
 _CALENDAR_GTFS_FILES = ("calendar.txt", "calendar_dates.txt")
 _WINDOW_RE = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$")
+_FEED_SHA256_CACHE: Dict[Tuple[Any, ...], str] = {}
 
 
 class GtfsCatalogMixin:
@@ -28,24 +29,30 @@ class GtfsCatalogMixin:
     def compute_feed_sha256(source_path: Path) -> str:
         digest = hashlib.sha256()
         if source_path.is_file():
-            total_bytes = 0
+            st = source_path.stat()
+            if st.st_size == 0:
+                raise FileNotFoundError(f"[REG-GTFS-01] [GLOBAL-ARC-27] Empty GTFS archive: {source_path}")
+            cache_key: Tuple[Any, ...] = (source_path.resolve().as_posix(), st.st_size, st.st_mtime_ns)
+            if cache_key in _FEED_SHA256_CACHE:
+                return _FEED_SHA256_CACHE[cache_key]
             with source_path.open("rb") as fh:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-                    total_bytes += len(chunk)
                     digest.update(chunk)
-            if total_bytes == 0:
-                raise FileNotFoundError(f"[REG-GTFS-01] [GLOBAL-ARC-27] Empty GTFS archive: {source_path}")
-            return digest.hexdigest()
+            return _FEED_SHA256_CACHE.setdefault(cache_key, digest.hexdigest())
         if source_path.is_dir():
             txt_files = sorted((p for p in source_path.rglob("*.txt") if p.is_file()), key=lambda p: p.relative_to(source_path).as_posix())
             if not txt_files:
                 raise FileNotFoundError(f"[REG-GTFS-01] [GLOBAL-ARC-27] Empty GTFS directory (no *.txt): {source_path}")
-            for tf in txt_files:
-                digest.update(f"{tf.relative_to(source_path).as_posix()}\0{tf.stat().st_size}\0".encode("utf-8"))
+            stats_sig = tuple((tf.relative_to(source_path).as_posix(), tf.stat().st_size, tf.stat().st_mtime_ns) for tf in txt_files)
+            cache_key = (source_path.resolve().as_posix(), stats_sig)
+            if cache_key in _FEED_SHA256_CACHE:
+                return _FEED_SHA256_CACHE[cache_key]
+            for tf, (rel, sz, _) in zip(txt_files, stats_sig):
+                digest.update(f"{rel}\0{sz}\0".encode("utf-8"))
                 with tf.open("rb") as fh:
                     for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                         digest.update(chunk)
-            return digest.hexdigest()
+            return _FEED_SHA256_CACHE.setdefault(cache_key, digest.hexdigest())
         raise FileNotFoundError(f"[REG-GTFS-01] [GLOBAL-ARC-27] Missing GTFS feed source: {source_path}")
 
     @staticmethod
