@@ -168,3 +168,41 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         dc_txt = Path("docker-compose.yml").read_text(encoding="utf-8")
         assert "./data/infra/valhalla_tiles/active:/custom_files:ro" in dc_txt
         assert "valhalla_service /custom_files/valhalla.json" in dc_txt
+
+        sb3 = self.tmp_path / "sandbox_v3"
+        v2_h = "f07f6211c6d2702e"
+        (sb3 / "data/in/osm/2026-09-09").mkdir(parents=True, exist_ok=True)
+        (sb3 / "data/in/osm/2026-09-09/belgium.osm.pbf").write_bytes(payload)
+        (sb3 / "data/infra/gtfs_patched/20261002_2026-10-13/stib").mkdir(parents=True, exist_ok=True)
+        (sb3 / "data/infra/gtfs_patched/20261002_2026-10-13/stib/stops.txt").write_text("stop_id\ns1\n", encoding="utf-8")
+        (sb3 / "data/infra/transit_baseline/20261002").mkdir(parents=True, exist_ok=True)
+        (sb3 / "data/infra/transit_baseline/20261002/transit_stop_baseline.parquet").write_bytes(mock_tb.read_bytes())
+        (sb3 / f"data/infra/valhalla_tiles/{v2_h}").mkdir(parents=True, exist_ok=True)
+        (sb3 / f"data/infra/valhalla_tiles/{v2_h}/valhalla_tiles.tar").write_bytes(b"TAR_V2")
+        (sb3 / f"data/infra/valhalla_tiles/{v2_h}/valhalla.json").write_text('{"mjolnir":{}}\n', encoding="utf-8")
+        os.symlink(v2_h, sb3 / "data/infra/valhalla_tiles/active")
+        v2_vc = sb3 / f"data/infra/valhalla_cache/{v2_h}"
+        v2_vc.mkdir(parents=True, exist_ok=True)
+        for pq_n in ("edges_res11_cache.parquet", "macro_edges_res9_cache.parquet", "transit_probes_res9_cache.parquet", "valhalla_isochrones_res9.parquet"):
+            (v2_vc / pq_n).write_bytes(mock_tb.read_bytes())
+        (v2_vc / "cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v2", "graph_fingerprint": v2_h, "tables": {"edges_res11_cache": {"rows": 1}, "valhalla_isochrones_res9": {"rows": 1, "toi": "brussels"}}}), encoding="utf-8")
+        (sb3 / "data/infra/manifests").mkdir(parents=True, exist_ok=True)
+        (sb3 / "data/infra/manifests/infra_manifest.json").write_text(json.dumps({"schema_version": "infra_v2", "graph_hash": v2_h, "isochrones_coverage_tois": ["brussels"]}), encoding="utf-8")
+
+        t3 = MigrateInfraLayoutTool(root_dir=sb3, config=dict(sb_cfg))
+        dry3 = t3.execute(to_v3=True, dry_run=True)
+        assert dry3["mode"] == "dry_run_v3" and dry3["legacy_fingerprint"] == v2_h and os.readlink(sb3 / "data/infra/valhalla_tiles/active") == v2_h
+        assert not (sb3 / "data/infra/manifests/revisions").exists()
+        r3 = t3.execute(to_v3=True, dry_run=False)
+        th3, bh3 = r3["tiles_hash"], r3["gtfs_bundle_hash"]
+        assert r3["mode"] == "migrate_v3" and th3 == fp_a and r3["legacy_fingerprint"] == v2_h and os.readlink(sb3 / "data/infra/valhalla_tiles/active") == th3
+        assert (sb3 / f"data/infra/valhalla_cache/{th3}/edges_res11_cache.parquet").is_file() and (sb3 / f"data/infra/valhalla_cache/{th3}/profiles/weekday_peak_0800/valhalla_isochrones_res9.parquet").is_file()
+        assert all((sb3 / p).is_file() for p in (f"data/infra/gtfs_patched/{bh3}/gtfs_patched_manifest.json", f"data/infra/transit_baseline/{bh3}/transit_baseline_manifest.json", f"data/infra/valhalla_tiles/{th3}/valhalla_tiles_manifest.json", f"data/infra/valhalla_cache/{th3}/cache_manifest.json", f"data/infra/valhalla_cache/{th3}/profiles/weekday_peak_0800/profile_cache_manifest.json", f"data/infra/manifests/revisions/{r3['revision_id']}.json", "data/infra/manifests/profiles/weekday_peak_0800.json", "data/infra/manifests/infra_manifest.json"))
+        im3 = json.loads((sb3 / "data/infra/manifests/infra_manifest.json").read_text(encoding="utf-8"))
+        assert im3["schema_version"] == "infra_v3" and im3["legacy_fingerprint"] == v2_h and im3["isochrones_coverage_tois"] == ["brussels"] and len(im3["active_artifacts"]) == 7
+        assert t3.execute(to_v3=True, dry_run=False)["tiles_hash"] == th3
+        assert MigrateInfraLayoutTool(root_dir=sb3, config=dict(sb_cfg, **{"global.active_gtfs_profile": "weekday_offpeak_1400"})).execute(to_v3=True, dry_run=True)["tiles_hash"] == th3
+        rb3 = t3.execute(to_v3=True, rollback=True)
+        assert rb3["mode"] == "rollback_v3" and os.readlink(sb3 / "data/infra/valhalla_tiles/active") == v2_h and (v2_vc / "valhalla_isochrones_res9.parquet").is_file()
+        assert json.loads((sb3 / "data/infra/manifests/infra_manifest.json").read_text(encoding="utf-8"))["schema_version"] == "infra_v2"
+        assert not (sb3 / "data/infra/manifests/profiles/weekday_peak_0800.json").exists() and not list((sb3 / "data/infra/manifests/revisions").glob("REV_MIGRATION_V3_*.json"))

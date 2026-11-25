@@ -157,7 +157,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
         assert missing_from_help == [], f"Undocumented .PHONY targets in make help: {missing_from_help}"
 
         for make_args, forbidden_flags in (
-            (["infra-migrate", "rollback=0", "dry_run=0"], ("--rollback", "--dry-run")),
+            (["infra-migrate", "to_v3=0", "rollback=0", "dry_run=0"], ("--to-v3", "--rollback", "--dry-run")),
             (["prune-valhalla-cache", "all=0"], ("--prune-all",)),
             (["audit-workspace", "clean=0"], ("--clean",)),
             (["audit-fractal", "all=0"], ("--all",)),
