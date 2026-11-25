@@ -1,0 +1,148 @@
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_status_archive_and_replay.py
+
+import os
+from unittest.mock import MagicMock, patch
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import yaml
+
+from tests.base_test import BaseGeoETLTest
+from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
+
+
+class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates ARCHIVED lifecycle, multi-lot targeting, DURATION_M & batch_plan_command.txt replay."""
+
+    def test_TOOL_DEVEX_07_batch_status_archive_and_replay(self, capsys: pytest.CaptureFixture[str]) -> None:
+        sim_root = self.tmp_path / "ergo_repo"
+        for sub in ("docs/v1.62", "docs/prompts", "docs/missions", "data/batches", "data/runs"):
+            (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/v1.62/prompt_initio.txt").write_text(
+            "# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n",
+            encoding="utf-8",
+        )
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
+        for mid, slug in (("01", "alpha"), ("02", "beta"), ("03", "gamma")):
+            (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(f"# Mission {mid}\n", encoding="utf-8")
+        r1 = sim_root / "data/runs/ISO_20261124T090000_2026-10-21.0_uccle_churchill_uccle_churchill"
+        r2 = sim_root / "data/runs/ISO_20261124T100000_2026-10-21.0_brussels_brussels"
+        r1.mkdir(); r2.mkdir()
+
+        tool = BatchSchedulerTool(root_dir=sim_root)
+        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
+
+        # 1. plan_batch immediately writes batch_plan_command.txt and persists batch_path & launch_command
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            d48 = tool.plan_batch("01", lot_override=48, auto_start=False)
+            d49 = tool.plan_batch("01,02", lot_override=49, inv_model="neon-xhigh", run_model="argon-medium", runs_str=f"{r1.name},{r2.name}", effort="xhigh", auto_start=False)
+            d50 = tool.plan_batch("03", lot_override=50, auto_start=False)
+            d51 = tool.plan_batch("02", lot_override=51, auto_start=False)
+
+        expected_48 = 'make batch-plan ids="01" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
+        expected_49 = f'make batch-plan ids="01,02" inv_model="gemini-4-neon-xhigh" run_model="gemini-4-argon-medium" runs="{r1.name},{r2.name}" effort="xhigh"'
+        assert (d48 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_48 + "\n"
+        assert (d49 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_49 + "\n"
+        assert yaml.safe_load((d48 / "batch_plan.yaml").read_text(encoding="utf-8"))["launch_command"] == expected_48
+
+        q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 16
+        st_tbl = pq.read_table(d48 / "batch_state.parquet")
+        assert st_tbl.schema.equals(BATCH_STATE_SCHEMA) and len(st_tbl.schema) == 13
+        q_map = {r["lot"]: r for r in q_tbl.to_pylist()}
+        assert q_map[48]["batch_path"] == f"data/batches/{d48.name}" and q_map[48]["launch_command"] == expected_48
+        assert q_map[49]["launch_command"] == expected_49
+
+        # Populate durations (2784.0s -> 46.40m) and reports for lots 48, 49, 50
+        for bdir, lot_n, dur_s, rep_txt in ((d48, 48, 2784.0, "# REP 48"), (d49, 49, 1200.0, "# REP 49"), (d50, 50, 600.0, "# REP 50")):
+            s_rows = pq.read_table(bdir / "batch_state.parquet").to_pylist()
+            for sr in s_rows:
+                sr["status"], sr["duration_s"], sr["exit_code"] = "DONE", dur_s, 0
+                (bdir / f"{sr['seq']}__{sr['source_id']}_{sr['slug']}" / "final_report.md").write_text(rep_txt + "\n", encoding="utf-8")
+            tool.write_state_parquet_atomic(bdir, s_rows)
+            tool.mutate_queue_row(bdir.name, updates={"status": "DONE", "duration_s": dur_s, "exit_code": 0})
+
+        # 2. All-or-nothing Fail-Fast rejection when any targeted lot is RUNNING
+        tool.mutate_queue_row(d50.name, updates={"status": "RUNNING", "pid": os.getpid()})
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Cannot update active batch"):
+            tool.update_batch_status("48,50", "ARCHIVED")
+        assert d48.is_dir() and not (sim_root / "data/batches/archived" / d48.name).exists()
+        tool.mutate_queue_row(d50.name, updates={"status": "DONE", "pid": 0})
+
+        # 3. Multi-lot ARCHIVED move to data/batches/archived/ + Parquet sync + monotonic numbering + bootstrap + resume reject
+        upd_arch = tool.update_batch_status("48,49", "ARCHIVED")
+        assert upd_arch["count"] == 2 and upd_arch["status"] == "ARCHIVED"
+        arch_48 = sim_root / "data/batches/archived" / d48.name
+        arch_49 = sim_root / "data/batches/archived" / d49.name
+        assert not d48.exists() and arch_48.is_dir() and (arch_48 / "batch_plan_command.txt").is_file()
+        assert not d49.exists() and arch_49.is_dir() and (arch_49 / "batch_plan_command.txt").is_file()
+        q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
+        assert q_by_lot[48]["status"] == "ARCHIVED" and q_by_lot[48]["batch_path"] == f"data/batches/archived/{d48.name}"
+        assert pq.read_table(arch_48 / "batch_state.parquet").to_pylist()[0]["batch_path"] == f"data/batches/archived/{d48.name}"
+        assert tool.detect_next_lot_number() == 52
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*ARCHIVED"):
+            tool.resume_batch("lot48", bg=False)
+
+        # Verify bootstrap_queue_from_batches detects archived lots under data/batches/archived/
+        boot_by_lot = {r["lot"]: r for r in tool.bootstrap_queue_from_batches()}
+        assert boot_by_lot[48]["status"] == "ARCHIVED" and boot_by_lot[48]["batch_path"] == f"data/batches/archived/{d48.name}"
+        assert boot_by_lot[48]["launch_command"] == expected_48
+
+        # 4. Multi-suffix targeting (l48,ot49,50) in render_batch_status & export_batch_reports with DURATION_M
+        st_multi = tool.render_batch_status(lot_query="l48,ot49,50")
+        assert "DURATION_M" in st_multi and "DURATION_S" not in st_multi and "46.40" in st_multi
+        assert st_multi.count("📋 [BATCH DETAIL] ") == 3
+        assert d48.name in st_multi and d49.name in st_multi and d50.name in st_multi and d51.name not in st_multi
+        assert tool.resolve_batch_log_path("48") == arch_48 / "batch_master.log"
+
+        exp_res = tool.export_batch_reports(lot_query="48,49,50")
+        assert exp_res["lots_count"] == 3 and exp_res["output_path"] == "tmp/batch_reports_lots_48_49_50.txt"
+        exp_txt = (sim_root / exp_res["output_path"]).read_text(encoding="utf-8")
+        assert "DURATION_M" in exp_txt and "DURATION_S" not in exp_txt and "46.40" in exp_txt and "DURATION: 46.40m" in exp_txt
+        assert "# REP 48" in exp_txt and "# REP 49" in exp_txt and "# REP 50" in exp_txt
+
+        # Verify default render_batch_status() displays up to 10 lots
+        st_def = tool.render_batch_status()
+        assert "DURATION_M" in st_def and "lot48" in st_def and "lot51" in st_def
+
+        # 5. Reversible unarchive (ARCHIVED -> DONE)
+        unarch_49 = tool.update_batch_status("lot49", "DONE")
+        assert unarch_49["old_status"] == "ARCHIVED" and unarch_49["status"] == "DONE"
+        assert unarch_49["batch_path"] == f"data/batches/{d49.name}" and d49.is_dir() and not arch_49.exists()
+
+        # 6. Replay command on cancel_batch, delete_batch (archived lot) & legacy lot without batch_plan_command.txt
+        capsys.readouterr()
+        can_51 = tool.cancel_batch("51")
+        out_can = capsys.readouterr().out
+        assert can_51["replay_command"] == 'make batch-plan ids="02" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
+        assert f"🔁 [REPLAY COMMAND] {can_51['replay_command']}" in out_can
+
+        capsys.readouterr()
+        del_48 = tool.delete_batch("48")
+        out_del48 = capsys.readouterr().out
+        assert not arch_48.exists() and del_48["replay_command"] == expected_48
+        assert f"🔁 [REPLAY COMMAND] {expected_48}" in out_del48
+
+        # Legacy lot without batch_plan_command.txt and without launch_command -> deterministic reconstruction
+        (d50 / "batch_plan_command.txt").unlink()
+        tool.mutate_queue_row(d50.name, updates={"launch_command": ""})
+        s50 = pq.read_table(d50 / "batch_state.parquet").to_pylist()
+        for r in s50:
+            r["launch_command"] = ""
+        tool.write_state_parquet_atomic(d50, s50)
+        capsys.readouterr()
+        del_50 = tool.delete_batch("50")
+        out_del50 = capsys.readouterr().out
+        expected_50 = 'make batch-plan ids="03" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
+        assert del_50["replay_command"] == expected_50 and f"🔁 [REPLAY COMMAND] {expected_50}" in out_del50
+
+        # 7. CLI status --lot and legacy 14-column batch_queue.parquet backward compatibility
+        legacy_14_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in ("batch_path", "launch_command")])
+        q_cur = [{k: v for k, v in r.items() if k not in ("batch_path", "launch_command")} for r in tool.read_queue_rows()]
+        pq.write_table(pa.Table.from_pylist(q_cur, schema=legacy_14_schema), sim_root / "data/batches/batch_queue.parquet", compression="ZSTD")
+        compat_rows = tool.read_queue_rows()
+        assert all("batch_path" in r and "launch_command" in r for r in compat_rows)
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
+            assert batch_main(["status", "--lot", "49"]) == 0

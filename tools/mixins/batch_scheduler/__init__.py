@@ -14,6 +14,7 @@ from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_admin import VALID_ADMIN_UPDATE_STATUSES, BatchAdminMixin
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
+from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import (
     DEFAULT_MAX_STARTUP_RETRIES,
     DEFAULT_STARTUP_STALL_TIMEOUT,
@@ -53,6 +54,7 @@ __all__ = [
     "_IMMUTABLE_TEMPLATE_RE",
     "BatchAdminMixin",
     "BatchControlMixin",
+    "BatchErgonomicsMixin",
     "BatchPtyHealingMixin",
     "BatchQueueMixin",
     "BatchReportsMixin",

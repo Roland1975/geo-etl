@@ -1,10 +1,11 @@
 # tools/mixins/batch_scheduler/mixin_batch_control.py
-"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Batch queue cancellation, active worker stop & sliding-window status renderer mixin."""
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Batch queue cancellation, active worker stop, multi-lot status & log resolver mixin."""
 
 from datetime import datetime
 import fcntl
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import time
@@ -13,9 +14,11 @@ import pyarrow.parquet as pq
 
 from core.utils.utils_stats import format_ascii_table
 
+_CTRL_LOT_PREFIX_RE = re.compile(r"^_?(?:lot|[a-z]+)")
+
 
 class BatchControlMixin:
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing cancel_batch, stop_active_batch & render_batch_status."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing cancel_batch, stop_active_batch, render_batch_status & resolve_batch_log_path."""
 
     def cancel_batch(self: Any, batch_ref: str) -> Dict[str, Any]:
         raw = (batch_ref or "").strip()
@@ -29,30 +32,27 @@ class BatchControlMixin:
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
                 ref_name = Path(raw).name
-                lot_ref: Optional[int] = int(raw) if raw.isdigit() else (int(raw[3:]) if raw.lower().startswith("lot") and raw[3:].isdigit() else None)
-                target = next(
-                    (r for r in rows if r["batch_id"] in (raw, ref_name) or (lot_ref is not None and int(r["lot"]) == lot_ref)),
-                    None,
-                )
+                norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())
+                suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
+                target = next((r for r in rows if str(r["batch_id"]) in (raw, ref_name) or str(r["batch_id"]).endswith(suffix)), None)
                 if target is None:
                     raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
                 if target["status"] == "RUNNING":
-                    raise RuntimeError(
-                        f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch '{target['batch_id']}'; use 'make batch-stop' to interrupt the active worker."
-                    )
+                    raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch '{target['batch_id']}'; use 'make batch-stop' to interrupt the active worker.")
                 if target["status"] != "QUEUED":
-                    raise RuntimeError(
-                        f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled)."
-                    )
-                target_dir = batches_dir / str(target["batch_id"])
+                    raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled).")
+                target_dir = self.resolve_batch_dir(target)
+                replay_cmd = self.format_batch_replay_command(target)
+                allowed_parents = {batches_dir.resolve(), (batches_dir / "archived").resolve()}
                 if target_dir.exists():
-                    if target_dir.resolve().parent != batches_dir.resolve():
+                    if target_dir.resolve().parent not in allowed_parents:
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
                     shutil.rmtree(target_dir)
-                target.update({"status": "CANCELLED", "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "error_reason": "cancelled_by_user", "pid": 0, "exit_code": 0})
+                target.update({"status": "CANCELLED", "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "error_reason": "cancelled_by_user", "pid": 0, "exit_code": 0, "launch_command": replay_cmd})
                 rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
-                return dict(target)
+                print(f"🔁 [REPLAY COMMAND] {replay_cmd}")
+                return {**dict(target), "replay_command": replay_cmd}
             finally:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
@@ -60,26 +60,20 @@ class BatchControlMixin:
         batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         pid, stopped_pid = self.get_active_worker_pid(), None
         if pid is not None:
-            for sig in (signal.SIGTERM,):
-                try: os.killpg(pid, sig)
-                except OSError:
-                    try: os.kill(pid, sig)
-                    except OSError: pass
+            try: os.killpg(pid, signal.SIGTERM)
+            except OSError:
+                try: os.kill(pid, signal.SIGTERM)
+                except OSError: pass
             deadline, alive = time.monotonic() + 2.0, True
             while time.monotonic() < deadline:
                 try:
-                    if os.waitpid(pid, os.WNOHANG)[0] == pid:
-                        alive = False
-                        break
-                except ChildProcessError:
-                    pass
+                    if os.waitpid(pid, os.WNOHANG)[0] == pid: alive = False; break
+                except ChildProcessError: pass
                 stat_p = Path(f"/proc/{pid}/stat")
                 if stat_p.is_file():
                     raw_stat = stat_p.read_text(encoding="utf-8", errors="replace")
                     rp = raw_stat.rfind(")")
-                    if rp != -1 and len(raw_stat) > rp + 2 and raw_stat[rp + 2] == "Z":
-                        alive = False
-                        break
+                    if rp != -1 and len(raw_stat) > rp + 2 and raw_stat[rp + 2] == "Z": alive = False; break
                 try: os.kill(pid, 0); time.sleep(0.05)
                 except OSError: alive = False; break
             if alive:
@@ -98,7 +92,7 @@ class BatchControlMixin:
                 reason = "stopped_by_user" if stopped_pid is not None else "stale_pid_reconciled"
                 for r in rows:
                     if r["status"] == "RUNNING":
-                        (batches_dir / str(r["batch_id"]) / "batch.pid").unlink(missing_ok=True)
+                        (self.resolve_batch_dir(r) / "batch.pid").unlink(missing_ok=True)
                         r.update({"status": "ABORTED", "ended_at": now_iso, "pid": 0, "exit_code": 130, "error_reason": reason})
                         if r.get("started_at"):
                             try:
@@ -110,68 +104,79 @@ class BatchControlMixin:
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         return stopped_pid
 
-    def render_batch_status(self: Any, window: int = 4, batch_ref: Optional[str] = None) -> str:
-        if int(window) < 1: raise ValueError(f"[TOOL-DEVEX-07] Status window must be >= 1, got {window}.")
+    def render_batch_status(self: Any, lot_query: Optional[str] = None, default_window: int = 10) -> str:
+        if int(default_window) < 1:
+            raise ValueError(f"[TOOL-DEVEX-07] Default status window must be >= 1, got {default_window}.")
         batches_dir = self.root_dir / "data/batches"
+        archived_dir = batches_dir / "archived"
         rows, active_pid = self.read_queue_rows(ensure_exists=True), self.get_active_worker_pid()
         queued_cnt, out, ext_dir = sum(1 for r in rows if r["status"] == "QUEUED"), [], None
-        if batch_ref and batch_ref.strip():
-            cand = Path(batch_ref.strip())
-            if cand.is_dir() and (not batches_dir.exists() or cand.resolve().parent != batches_dir.resolve()): ext_dir = cand
+        if lot_query and lot_query.strip() and "," not in lot_query:
+            cand = Path(lot_query.strip())
+            allowed_parents = {batches_dir.resolve(), archived_dir.resolve()}
+            if cand.is_dir() and (not batches_dir.exists() or cand.resolve().parent not in allowed_parents):
+                ext_dir = cand
         if ext_dir is not None:
             ext_pid: Optional[int] = None
             if (epf := ext_dir / "batch.pid").is_file() and (txt := epf.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
                 try: os.kill(int(txt), 0); ext_pid = int(txt)
                 except OSError: ext_pid = None
             out.append(f"🟢 [BATCH STATUS] Active batch runner PID={ext_pid} (RUNNING) | Target: {ext_dir.name}" if ext_pid is not None else f"⚪ [BATCH STATUS] Batch {ext_dir.name} (IDLE / FINISHED)")
-        elif active_pid is not None: out.append(f"🟢 [BATCH STATUS] Active batch worker PID={active_pid} (RUNNING) | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)")
-        else: out.append(f"⚪ [BATCH STATUS] Batch worker IDLE | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)")
-        if rows and ext_dir is None:
-            n = min(int(window), len(rows))
-            anchor = next((i for i, r in enumerate(rows) if r["status"] == "RUNNING"), None)
-            if anchor is None: anchor = next((i for i, r in enumerate(rows) if r["status"] in ("FAILED", "ABORTED", "QUEUED")), None)
-            if anchor is None: win_rows = rows[-n:]
+        elif active_pid is not None:
+            out.append(f"🟢 [BATCH STATUS] Active batch worker PID={active_pid} (RUNNING) | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)")
+        else:
+            out.append(f"⚪ [BATCH STATUS] Batch worker IDLE | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)")
+        detail_dirs: List[Path] = [ext_dir] if ext_dir is not None else []
+        if ext_dir is None:
+            win_rows: List[Dict[str, Any]] = []
+            if lot_query and lot_query.strip():
+                win_rows = self.resolve_batch_targets(lot_query, rows=rows)
+                detail_dirs = [self.resolve_batch_dir(r) for r in win_rows]
+            elif rows:
+                n = min(int(default_window), len(rows))
+                anchor = next((i for i, r in enumerate(rows) if r["status"] == "RUNNING"), None)
+                if anchor is None: anchor = next((i for i, r in enumerate(rows) if r["status"] in ("FAILED", "ABORTED", "QUEUED")), None)
+                if anchor is None: win_rows = rows[-n:]
+                else:
+                    start = anchor if n == 1 else max(0, anchor - 1)
+                    end = start + n
+                    if end > len(rows): end, start = len(rows), max(0, len(rows) - n)
+                    win_rows = rows[start:end]
+                run_row = next((r for r in rows if r["status"] == "RUNNING"), None)
+                if run_row is not None and (self.resolve_batch_dir(run_row) / "batch_state.parquet").is_file():
+                    detail_dirs = [self.resolve_batch_dir(run_row)]
+                else:
+                    fb_dir = next((self.resolve_batch_dir(r) for r in reversed(rows) if r["status"] != "CANCELLED" and (self.resolve_batch_dir(r) / "batch_state.parquet").is_file()), None)
+                    if fb_dir is not None: detail_dirs = [fb_dir]
+            if win_rows:
+                q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
+                q_table: List[Tuple[str, ...]] = [(f"lot{r['lot']}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]
+                out.append(format_ascii_table(q_headers, q_table))
             else:
-                start = anchor if n == 1 else max(0, anchor - 1)
-                end = start + n
-                if end > len(rows): end, start = len(rows), max(0, len(rows) - n)
-                win_rows = rows[start:end]
-            q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_S", "EXIT")
-            q_table: List[Tuple[str, ...]] = [(f"lot{r['lot']}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{float(r['duration_s']):.2f}", str(r["exit_code"])) for r in win_rows]
-            out.append(format_ascii_table(q_headers, q_table))
-        elif ext_dir is None: out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
-        detail_dir: Optional[Path] = ext_dir
-        if detail_dir is None and batch_ref and batch_ref.strip():
-            raw, ref_name = batch_ref.strip(), Path(batch_ref.strip()).name
-            lot_ref: Optional[int] = int(raw) if raw.isdigit() else (int(raw[3:]) if raw.lower().startswith("lot") and raw[3:].isdigit() else None)
-            detail_dir = next((c for c in (self.root_dir / raw, batches_dir / raw) if c.is_dir()), None)
-            if detail_dir is None and (m_row := next((r for r in rows if r["batch_id"] in (raw, ref_name) or (lot_ref is not None and int(r["lot"]) == lot_ref)), None)) is not None:
-                detail_dir = batches_dir / str(m_row["batch_id"])
-        if detail_dir is None and rows:
-            run_row = next((r for r in rows if r["status"] == "RUNNING"), None)
-            if run_row is not None and (batches_dir / str(run_row["batch_id"]) / "batch_state.parquet").is_file(): detail_dir = batches_dir / str(run_row["batch_id"])
-            else: detail_dir = next((batches_dir / str(r["batch_id"]) for r in reversed(rows) if r["status"] != "CANCELLED" and (batches_dir / str(r["batch_id"]) / "batch_state.parquet").is_file()), None)
-        if detail_dir is not None and (detail_dir / "batch_state.parquet").is_file():
-            s_rows = pq.read_table(detail_dir / "batch_state.parquet").to_pylist()
-            s_headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_S", "COMMIT", "EXIT")
-            s_table: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{float(r['duration_s']):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in s_rows]
-            out.extend([f"📋 [BATCH DETAIL] {detail_dir.name}", format_ascii_table(s_headers, s_table)])
+                out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
+        s_headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT")
+        for detail_dir in detail_dirs:
+            if (detail_dir / "batch_state.parquet").is_file():
+                s_rows = pq.read_table(detail_dir / "batch_state.parquet").to_pylist()
+                s_table: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in s_rows]
+                out.extend([f"📋 [BATCH DETAIL] {detail_dir.name}", format_ascii_table(s_headers, s_table)])
         return "\n".join(out)
 
     def resolve_batch_log_path(self: Any, batch_ref: Optional[str] = None) -> Path:
         batches_dir = self.root_dir / "data/batches"
         rows, raw = self.read_queue_rows(ensure_exists=False), (batch_ref or "").strip()
         if raw:
-            for cand in (Path(raw), self.root_dir / raw, batches_dir / raw):
+            for cand in (Path(raw), self.root_dir / raw, batches_dir / raw, batches_dir / "archived" / raw):
                 if (log_p := cand / "batch_master.log").is_file(): return log_p
             ref_name = Path(raw).name
-            lot_ref: Optional[int] = int(raw) if raw.isdigit() else (int(raw[3:]) if raw.lower().startswith("lot") and raw[3:].isdigit() else None)
-            m_row = next((r for r in rows if r["batch_id"] in (raw, ref_name) or (lot_ref is not None and int(r["lot"]) == lot_ref)), None)
+            norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())
+            suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
+            m_row = next((r for r in rows if str(r["batch_id"]) in (raw, ref_name) or str(r["batch_id"]).endswith(suffix)), None)
             if m_row is None: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
             if m_row["status"] == "CANCELLED": raise FileNotFoundError(f"[TOOL-DEVEX-07] Cannot tail CANCELLED batch '{m_row['batch_id']}'.")
-            log_p = batches_dir / str(m_row["batch_id"]) / "batch_master.log"
+            log_p = self.resolve_batch_dir(m_row) / "batch_master.log"
             if not log_p.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] batch_master.log not found for batch '{m_row['batch_id']}': {log_p.as_posix()}")
             return log_p
         for cand_row in ([r for r in rows if r["status"] == "RUNNING"] + [r for r in reversed(rows) if r["status"] != "CANCELLED"]):
-            if (log_p := batches_dir / str(cand_row["batch_id"]) / "batch_master.log").is_file(): return log_p
+            if (log_p := self.resolve_batch_dir(cand_row) / "batch_master.log").is_file(): return log_p
         raise FileNotFoundError("[TOOL-DEVEX-07] No non-CANCELLED batch with an existing batch_master.log found in batch_queue.parquet.")

@@ -33,7 +33,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         leg_dir.mkdir(parents=True); mod_dir.mkdir(parents=True)
         legacy_schema = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32())])
         pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "01", "slug": "first_mission", "status": "DONE", "started_at": "2026-11-18 09:00:00", "ended_at": "2026-11-18 09:05:00", "duration_s": 300.0, "commit_sha": "aaa111", "exit_code": 0}], schema=legacy_schema), leg_dir / "batch_state.parquet", compression="ZSTD")
-        pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "02", "slug": "second_mission", "status": "RUNNING_RUN", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-19 10:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0}], schema=BATCH_STATE_SCHEMA), mod_dir / "batch_state.parquet", compression="ZSTD")
+        pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "02", "slug": "second_mission", "status": "RUNNING_RUN", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-19 10:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{mod_dir.name}", "launch_command": ""}], schema=BATCH_STATE_SCHEMA), mod_dir / "batch_state.parquet", compression="ZSTD")
         (mod_dir / "batch.pid").write_text("999999\n", encoding="utf-8")
 
         tool = BatchSchedulerTool(root_dir=sim_root)
@@ -72,9 +72,10 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             tool.cancel_batch("1")
         cancelled = tool.cancel_batch("lot5")
         assert cancelled["status"] == "CANCELLED" and not lot5_dir.exists()
+        assert 'make batch-plan ids="01"' in cancelled["replay_command"]
         assert tool.detect_next_lot_number() == 6
 
-        # 4. Deterministic resolve-log (RUNNING beats newer-mtime QUEUED, explicit lotN/N/batch_id, rejects CANCELLED/unknown) + Sliding window status
+        # 4. Deterministic resolve-log (RUNNING beats newer-mtime QUEUED, explicit lotN/N/batch_id, rejects CANCELLED/unknown) + Multi-lot & default status
         os.utime(lot3_dir / "batch_master.log", (1700000000, 1700000000))
         os.utime(lot4_dir / "batch_master.log", (1900000000, 1900000000))
         assert tool.resolve_batch_log_path() == lot3_dir / "batch_master.log"
@@ -88,14 +89,17 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["resolve-log"]) == 0 and batch_main(["resolve-log", "--id", "lot4"]) == 0
         lot6_dir = tool.plan_batch("02", auto_start=False)
-        st_txt = tool.render_batch_status(window=4)
-        assert "🟢 [BATCH STATUS]" in st_txt and "lot2" in st_txt and "lot3" in st_txt and "lot4" in st_txt and "lot5" in st_txt and "lot1" not in st_txt
+        st_txt = tool.render_batch_status(default_window=4)
+        assert "🟢 [BATCH STATUS]" in st_txt and "DURATION_M" in st_txt and "DURATION_S" not in st_txt
+        assert "lot2" in st_txt and "lot3" in st_txt and "lot4" in st_txt and "lot5" in st_txt and "lot1" not in st_txt
         tool.mutate_queue_row(lot3_dir.name, updates={"status": "DONE", "pid": 0})
         tool.mutate_queue_row(lot6_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
-        st_end = tool.render_batch_status(window=4)
+        st_end = tool.render_batch_status(default_window=4)
         assert "lot3" in st_end and "lot4" in st_end and "lot5" in st_end and "lot6" in st_end and "lot2" not in st_end
+        st_filt = tool.render_batch_status(lot_query="lot3,6")
+        assert "lot3" in st_filt and "lot6" in st_filt and "lot4" not in st_filt and st_filt.count("📋 [BATCH DETAIL] ") == 2
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
-            assert batch_main(["status", "-4"]) == 0
+            assert batch_main(["status", "--lot", "3,6"]) == 0
         (sim_root / "data/batches/batch_active.pid").unlink()
         tool.mutate_queue_row(lot6_dir.name, updates={"status": "QUEUED", "pid": 0})
         assert tool.resolve_batch_log_path() == lot6_dir / "batch_master.log"
@@ -147,17 +151,17 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert stopped_pid == sleeper.pid and not (sim_root / "data/batches/batch_active.pid").exists()
         assert {r["lot"]: r for r in tool.read_queue_rows()}[9]["status"] == "ABORTED"
 
-        # 7. Makefile CLI surface dry-run checks (GNU Make 4.3 -- -4, n=4, resume=1, zero batch-run)
+        # 7. Makefile CLI surface dry-run checks (lot="...", resume=1, zero batch-run, zero --last)
         repo_root = Path(__file__).resolve().parents[3]
         assert "batch-run" not in (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         assert "batch-run" not in (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
-        r_dash = subprocess.run(["make", "-n", "batch-status", "--", "-4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_n4 = subprocess.run(["make", "-n", "batch-status", "n=4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_st_def = subprocess.run(["make", "-n", "batch-status"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_st_lot = subprocess.run(["make", "-n", "batch-status", "lot=3,4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_res = subprocess.run(["make", "-n", "batch-plan", "resume=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_tail = subprocess.run(["make", "-n", "batch-tail"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_tail_id = subprocess.run(["make", "-n", "batch-tail", "id=lot4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        assert "batch_scheduler.py status" in r_dash.stdout and "-4" in r_dash.stdout
-        assert "batch_scheduler.py status" in r_n4.stdout and '--last "4"' in r_n4.stdout
+        assert "batch_scheduler.py status" in r_st_def.stdout and "--last" not in r_st_def.stdout
+        assert 'TARGET="3,4"' in r_st_lot.stdout and 'batch_scheduler.py status --lot "$TARGET"' in r_st_lot.stdout
         assert "batch_scheduler.py resume" in r_res.stdout
         assert "batch_scheduler.py resolve-log" in r_tail.stdout and "ls -1t" not in r_tail.stdout
         assert 'batch_scheduler.py resolve-log --id "lot4"' in r_tail_id.stdout

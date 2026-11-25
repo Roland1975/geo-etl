@@ -1,17 +1,17 @@
 # tools/mixins/batch_scheduler/mixin_batch_admin.py
-"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Atomic Parquet batch administration (update status & delete) mixin."""
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Atomic Parquet batch administration (update status, archive & delete) mixin."""
 
 from datetime import datetime
 import fcntl
 import os
 from pathlib import Path
 import shutil
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
-VALID_ADMIN_UPDATE_STATUSES = ("DONE", "FAILED", "CANCELLED", "QUEUED", "ABORTED", "PENDING")
+VALID_ADMIN_UPDATE_STATUSES = ("DONE", "FAILED", "CANCELLED", "QUEUED", "ABORTED", "PENDING", "ARCHIVED")
 _ACTIVE_BATCH_STATUSES = ("RUNNING", "RUNNING_INV", "RUNNING_RUN")
 
 
@@ -23,139 +23,155 @@ class BatchAdminMixin:
         lot_query: str,
         rows: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        raw = (lot_query or "").strip()
-        if not raw:
-            raise ValueError("[TOOL-DEVEX-07] Batch identifier (lot/id) is required.")
-        q_rows = rows if rows is not None else self.read_queue_rows(ensure_exists=True)
-        ref_name = Path(raw).name
-        exact = [r for r in q_rows if str(r["batch_id"]) in (raw, ref_name)]
-        if len(exact) == 1:
-            return exact[0]
-        if raw.isdigit():
-            suffix = f"_lot{int(raw)}"
-        elif raw.lower().startswith("lot") and raw[3:].isdigit():
-            suffix = f"_lot{int(raw[3:])}"
-        elif raw.lower().startswith("_lot") and raw[4:].isdigit():
-            suffix = f"_lot{int(raw[4:])}"
-        else:
-            suffix = raw
-        matches = [r for r in q_rows if str(r["batch_id"]).endswith(suffix)]
-        if len(matches) == 0:
-            raise ValueError(f"[TOOL-DEVEX-07] Batch target '{lot_query}' matched 0 batches in batch_queue.parquet.")
-        if len(matches) > 1:
-            matched_ids = ", ".join(str(r["batch_id"]) for r in matches)
-            raise ValueError(
-                f"[TOOL-DEVEX-07] Ambiguous batch target '{lot_query}' matched {len(matches)} batches: {matched_ids}. Specify full batch_id."
-            )
-        return matches[0]
+        if "," in (lot_query or ""):
+            raise ValueError(f"[TOOL-DEVEX-07] Single batch target expected, got multi-lot query '{lot_query}'.")
+        return self.resolve_batch_targets(lot_query, rows=rows)[0]
 
     def update_batch_status(self: Any, lot_query: str, new_status: str) -> Dict[str, Any]:
         req_status = (new_status or "").strip().upper()
         if req_status not in VALID_ADMIN_UPDATE_STATUSES:
-            allowed = ", ".join(VALID_ADMIN_UPDATE_STATUSES)
-            raise ValueError(f"[TOOL-DEVEX-07] Invalid target status '{new_status}'. Allowed: {allowed}.")
+            raise ValueError(f"[TOOL-DEVEX-07] Invalid target status '{new_status}'. Allowed: {', '.join(VALID_ADMIN_UPDATE_STATUSES)}.")
         queue_status = "QUEUED" if req_status == "PENDING" else req_status
         batches_dir = self.root_dir / "data/batches"
+        archived_dir = batches_dir / "archived"
         batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
-                target = self.resolve_batch_target(lot_query, rows=rows)
-                batch_id, old_status = str(target["batch_id"]), str(target["status"])
-                if old_status in _ACTIVE_BATCH_STATUSES:
-                    raise ValueError(
-                        f"[TOOL-DEVEX-07] Fail-Fast: Cannot update active batch '{batch_id}' (status='{old_status}'); run 'make batch-stop' first."
-                    )
-                batch_dir = batches_dir / batch_id
-                state_path, pid_path = batch_dir / "batch_state.parquet", batch_dir / "batch.pid"
-                s_rows: List[Dict[str, Any]] = pq.read_table(state_path).to_pylist() if state_path.is_file() else []
-                if any(str(r.get("status", "")) in ("RUNNING_INV", "RUNNING_RUN") for r in s_rows):
-                    batch_pid_alive = False
-                    if pid_path.is_file() and (raw_pid := pid_path.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
-                        try:
-                            os.kill(int(raw_pid), 0)
-                            batch_pid_alive = True
-                        except OSError:
-                            batch_pid_alive = False
-                    if self.get_active_worker_pid() is not None or batch_pid_alive:
-                        raise ValueError(
-                            f"[TOOL-DEVEX-07] Fail-Fast: Cannot update batch '{batch_id}' with active RUNNING_INV/RUNNING_RUN step; run 'make batch-stop' first."
-                        )
+                targets = self.resolve_batch_targets(lot_query, rows=rows)
+                active_pid = self.get_active_worker_pid()
+                allowed_parents = {batches_dir.resolve(), archived_dir.resolve()}
+                prepared: List[Tuple[Dict[str, Any], Path, List[Dict[str, Any]]]] = []
+                for target in targets:
+                    batch_id, old_status = str(target["batch_id"]), str(target["status"])
+                    if old_status in _ACTIVE_BATCH_STATUSES:
+                        raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot update active batch '{batch_id}' (status='{old_status}'); run 'make batch-stop' first.")
+                    src_dir = self.resolve_batch_dir(target)
+                    if src_dir.exists() and src_dir.resolve().parent not in allowed_parents:
+                        raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to update batch directory outside data/batches: {src_dir.as_posix()}")
+                    state_p, pid_p = src_dir / "batch_state.parquet", src_dir / "batch.pid"
+                    s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist() if state_p.is_file() else []
+                    if any(str(r.get("status", "")) in ("RUNNING_INV", "RUNNING_RUN") for r in s_rows):
+                        batch_pid_alive = False
+                        if pid_p.is_file() and (raw_pid := pid_p.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
+                            try:
+                                os.kill(int(raw_pid), 0); batch_pid_alive = True
+                            except OSError:
+                                batch_pid_alive = False
+                        if active_pid is not None or batch_pid_alive:
+                            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot update batch '{batch_id}' with active RUNNING_INV/RUNNING_RUN step; run 'make batch-stop' first.")
+                    if queue_status == "ARCHIVED":
+                        dst_chk = archived_dir / batch_id
+                        if src_dir.exists() and src_dir.resolve() != dst_chk.resolve() and dst_chk.exists():
+                            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Archive destination already exists: {dst_chk.as_posix()}")
+                    elif old_status == "ARCHIVED":
+                        dst_chk = batches_dir / batch_id
+                        if src_dir.exists() and src_dir.resolve() != dst_chk.resolve() and dst_chk.exists():
+                            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Restore destination already exists: {dst_chk.as_posix()}")
+                    prepared.append((target, src_dir, s_rows))
                 now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                if queue_status == "DONE":
-                    target.update({"status": "DONE", "exit_code": 0, "error_reason": "", "pid": 0, "ended_at": target.get("ended_at") or now_iso})
-                elif queue_status == "FAILED":
-                    target.update({"status": "FAILED", "exit_code": 1, "error_reason": target.get("error_reason") or "manual_status_update", "pid": 0, "ended_at": target.get("ended_at") or now_iso})
-                elif queue_status == "CANCELLED":
-                    target.update({"status": "CANCELLED", "exit_code": 0, "error_reason": "manual_status_update", "pid": 0, "ended_at": target.get("ended_at") or now_iso})
-                elif queue_status == "ABORTED":
-                    target.update({"status": "ABORTED", "exit_code": 130, "error_reason": "manual_status_update", "pid": 0, "ended_at": target.get("ended_at") or now_iso})
-                else:
-                    target.update({"status": "QUEUED", "exit_code": 0, "error_reason": "", "pid": 0, "started_at": "", "ended_at": "", "duration_s": 0.0})
+                updated: List[Dict[str, Any]] = []
+                for target, src_dir, s_rows in prepared:
+                    batch_id, old_status = str(target["batch_id"]), str(target["status"])
+                    launch_cmd = self.format_batch_replay_command(target)
+                    if queue_status == "ARCHIVED":
+                        archived_dir.mkdir(parents=True, exist_ok=True)
+                        dst_dir = archived_dir / batch_id
+                        if src_dir.exists() and src_dir.resolve() != dst_dir.resolve():
+                            shutil.move(str(src_dir), str(dst_dir))
+                        new_bp = f"data/batches/archived/{batch_id}"
+                    elif old_status == "ARCHIVED":
+                        dst_dir = batches_dir / batch_id
+                        if src_dir.exists() and src_dir.resolve() != dst_dir.resolve():
+                            shutil.move(str(src_dir), str(dst_dir))
+                        new_bp = f"data/batches/{batch_id}"
+                    else:
+                        dst_dir = src_dir
+                        new_bp = str(target.get("batch_path") or f"data/batches/{batch_id}")
+                    if queue_status == "ARCHIVED":
+                        target.update({"status": "ARCHIVED", "pid": 0, "batch_path": new_bp, "launch_command": launch_cmd})
+                    elif queue_status == "DONE":
+                        target.update({"status": "DONE", "exit_code": 0, "error_reason": "", "pid": 0, "ended_at": target.get("ended_at") or now_iso, "batch_path": new_bp, "launch_command": launch_cmd})
+                    elif queue_status == "FAILED":
+                        target.update({"status": "FAILED", "exit_code": 1, "error_reason": target.get("error_reason") or "manual_status_update", "pid": 0, "ended_at": target.get("ended_at") or now_iso, "batch_path": new_bp, "launch_command": launch_cmd})
+                    elif queue_status == "CANCELLED":
+                        target.update({"status": "CANCELLED", "exit_code": 0, "error_reason": "manual_status_update", "pid": 0, "ended_at": target.get("ended_at") or now_iso, "batch_path": new_bp, "launch_command": launch_cmd})
+                    elif queue_status == "ABORTED":
+                        target.update({"status": "ABORTED", "exit_code": 130, "error_reason": "manual_status_update", "pid": 0, "ended_at": target.get("ended_at") or now_iso, "batch_path": new_bp, "launch_command": launch_cmd})
+                    else:
+                        target.update({"status": "QUEUED", "exit_code": 0, "error_reason": "", "pid": 0, "started_at": "", "ended_at": "", "duration_s": 0.0, "batch_path": new_bp, "launch_command": launch_cmd})
+                    if (dst_dir / "batch_state.parquet").is_file() and (queue_status in ("DONE", "QUEUED", "ARCHIVED") or old_status == "ARCHIVED"):
+                        for r in s_rows:
+                            r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL)
+                            r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
+                            r["batch_path"], r["launch_command"] = new_bp, launch_cmd
+                            if queue_status == "DONE" and r.get("status") != "DONE":
+                                r["status"], r["exit_code"] = "DONE", 0
+                                r["started_at"], r["ended_at"] = r.get("started_at") or now_iso, r.get("ended_at") or now_iso
+                            elif queue_status == "QUEUED" and r.get("status") != "DONE":
+                                r["status"], r["exit_code"], r["ended_at"] = "PENDING", 0, ""
+                        self.write_state_parquet_atomic(dst_dir, s_rows)
+                    print(f"🔄 [BATCH UPDATED] {batch_id}: {old_status} -> {queue_status}")
+                    updated.append({**dict(target), "old_status": old_status})
                 rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
-                if state_path.is_file() and queue_status in ("DONE", "QUEUED"):
-                    for r in s_rows:
-                        r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL)
-                        r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
-                        if queue_status == "DONE" and r.get("status") != "DONE":
-                            r["status"], r["exit_code"] = "DONE", 0
-                            r["started_at"] = r.get("started_at") or now_iso
-                            r["ended_at"] = r.get("ended_at") or now_iso
-                        elif queue_status == "QUEUED" and r.get("status") != "DONE":
-                            r["status"], r["exit_code"], r["ended_at"] = "PENDING", 0, ""
-                    self.write_state_parquet_atomic(batch_dir, s_rows)
-                print(f"🔄 [BATCH UPDATED] {batch_id}: {old_status} -> {queue_status}")
-                return {**dict(target), "old_status": old_status}
+                if len(updated) == 1:
+                    return updated[0]
+                return {"count": len(updated), "status": queue_status, "batch_ids": [u["batch_id"] for u in updated], "updated": updated}
             finally:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
     def delete_batch(self: Any, lot_query: str) -> Dict[str, Any]:
         batches_dir = self.root_dir / "data/batches"
+        archived_dir = batches_dir / "archived"
         batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
-                target = self.resolve_batch_target(lot_query, rows=rows)
-                batch_id, cur_status = str(target["batch_id"]), str(target["status"])
-                if cur_status in _ACTIVE_BATCH_STATUSES:
-                    raise ValueError(
-                        f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete active batch '{batch_id}' (status='{cur_status}'); run 'make batch-stop' first."
-                    )
+                targets = self.resolve_batch_targets(lot_query, rows=rows)
                 active_pid = self.get_active_worker_pid()
-                if cur_status == "QUEUED" and active_pid is not None:
-                    raise ValueError(
-                        f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete QUEUED batch '{batch_id}' while worker PID={active_pid} is active; run 'make batch-cancel' or 'make batch-stop' first."
-                    )
-                target_dir = batches_dir / batch_id
-                state_path, pid_path = target_dir / "batch_state.parquet", target_dir / "batch.pid"
-                s_rows: List[Dict[str, Any]] = pq.read_table(state_path).to_pylist() if state_path.is_file() else []
-                if any(str(r.get("status", "")) in ("RUNNING_INV", "RUNNING_RUN") for r in s_rows):
-                    batch_pid_alive = False
-                    if pid_path.is_file() and (raw_pid := pid_path.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
-                        try:
-                            os.kill(int(raw_pid), 0)
-                            batch_pid_alive = True
-                        except OSError:
-                            batch_pid_alive = False
-                    if active_pid is not None or batch_pid_alive:
-                        raise ValueError(
-                            f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete batch '{batch_id}' with active RUNNING_INV/RUNNING_RUN step; run 'make batch-stop' first."
-                        )
-                if target_dir.exists() and target_dir.resolve().parent != batches_dir.resolve():
-                    raise ValueError(
-                        f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}"
-                    )
-                remaining_rows = [r for r in rows if str(r["batch_id"]) != batch_id]
+                allowed_parents = {batches_dir.resolve(), archived_dir.resolve()}
+                prepared: List[Tuple[Dict[str, Any], Path, str]] = []
+                for target in targets:
+                    batch_id, cur_status = str(target["batch_id"]), str(target["status"])
+                    if cur_status in _ACTIVE_BATCH_STATUSES:
+                        raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete active batch '{batch_id}' (status='{cur_status}'); run 'make batch-stop' first.")
+                    if cur_status == "QUEUED" and active_pid is not None:
+                        raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete QUEUED batch '{batch_id}' while worker PID={active_pid} is active; run 'make batch-cancel' or 'make batch-stop' first.")
+                    target_dir = self.resolve_batch_dir(target)
+                    state_p, pid_p = target_dir / "batch_state.parquet", target_dir / "batch.pid"
+                    s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist() if state_p.is_file() else []
+                    if any(str(r.get("status", "")) in ("RUNNING_INV", "RUNNING_RUN") for r in s_rows):
+                        batch_pid_alive = False
+                        if pid_p.is_file() and (raw_pid := pid_p.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
+                            try:
+                                os.kill(int(raw_pid), 0); batch_pid_alive = True
+                            except OSError:
+                                batch_pid_alive = False
+                        if active_pid is not None or batch_pid_alive:
+                            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete batch '{batch_id}' with active RUNNING_INV/RUNNING_RUN step; run 'make batch-stop' first.")
+                    if target_dir.exists() and target_dir.resolve().parent not in allowed_parents:
+                        raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
+                    replay_cmd = self.format_batch_replay_command(target)
+                    prepared.append((target, target_dir, replay_cmd))
+                del_ids = {str(t["batch_id"]) for t, _, _ in prepared}
+                remaining_rows = [r for r in rows if str(r["batch_id"]) not in del_ids]
                 remaining_rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(remaining_rows)
-                if target_dir.exists():
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                print(f"🗑️ [BATCH DELETED] {batch_id}")
-                return dict(target)
+                deleted: List[Dict[str, Any]] = []
+                for target, target_dir, replay_cmd in prepared:
+                    batch_id = str(target["batch_id"])
+                    if target_dir.exists():
+                        shutil.rmtree(target_dir, ignore_errors=True)
+                    print(f"🗑️ [BATCH DELETED] {batch_id}")
+                    print(f"🔁 [REPLAY COMMAND] {replay_cmd}")
+                    deleted.append({**dict(target), "replay_command": replay_cmd})
+                if len(deleted) == 1:
+                    return deleted[0]
+                return {"count": len(deleted), "batch_ids": [d["batch_id"] for d in deleted], "deleted": deleted, "replay_commands": [d["replay_command"] for d in deleted]}
             finally:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)

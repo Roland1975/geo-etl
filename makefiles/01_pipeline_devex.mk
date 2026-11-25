@@ -80,10 +80,11 @@ batch-plan:
 	fi
 
 batch-cancel:
-	@if [ -z "$(id)" ]; then \
-		echo "❌ Usage: make batch-cancel id=<batch_id|lotN|N>"; exit 1; \
-	fi
-	@python3 tools/batch_scheduler.py cancel --id "$(id)"
+	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ]; then \
+		echo "❌ Usage: make batch-cancel id=<batch_id|lotN|N> (or lot=...)"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py cancel --id "$$TARGET"
 
 batch-stop:
 	@python3 tools/batch_scheduler.py stop
@@ -91,42 +92,29 @@ batch-stop:
 batch-update:
 	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ] || [ -z "$(status)" ]; then \
-		echo "❌ Usage: make batch-update lot=<batch_id|lotN|N> status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING>"; exit 1; \
+		echo "❌ Usage: make batch-update lot=\"<batch_id|lotN|N|48,49,50>\" status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING|ARCHIVED>"; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(status)"
 
 batch-delete:
 	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-delete lot=<batch_id|lotN|N>"; exit 1; \
+		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN|N|48,49>\""; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
 
-ifeq (batch-status,$(firstword $(MAKECMDGOALS)))
-BATCH_STATUS_EXTRA := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
-ifneq ($(strip $(BATCH_STATUS_EXTRA)),)
-$(eval $(BATCH_STATUS_EXTRA):;@:)
-endif
-endif
-
 batch-status:
-	@python3 tools/batch_scheduler.py status \
-		$(if $(n),--last "$(n)",) \
-		$(if $(filter command line,$(origin id)),--id "$(id)",) \
-		$(BATCH_STATUS_EXTRA)
-
-ifeq (batch-export-reports,$(firstword $(MAKECMDGOALS)))
-BATCH_EXPORT_REPORTS_EXTRA := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
-ifneq ($(strip $(BATCH_EXPORT_REPORTS_EXTRA)),)
-$(eval $(BATCH_EXPORT_REPORTS_EXTRA):;@:)
-endif
-endif
+	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -n "$$TARGET" ]; then \
+		python3 tools/batch_scheduler.py status --lot "$$TARGET"; \
+	else \
+		python3 tools/batch_scheduler.py status; \
+	fi
 
 batch-export-reports:
 	@python3 tools/batch_scheduler.py export-reports \
-		$(if $(n),--last "$(n)",) \
-		$(if $(out),--output "$(out)",) \
-		$(BATCH_EXPORT_REPORTS_EXTRA)
+		$(if $(lot),--lot "$(lot)",) \
+		$(if $(out),--output "$(out)",)
 
 batch-tail:
 	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin id)),id="$(id)",)

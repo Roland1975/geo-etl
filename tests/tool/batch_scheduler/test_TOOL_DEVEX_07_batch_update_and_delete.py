@@ -50,15 +50,15 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
         )
         pq.write_table(
             pa.Table.from_pylist([
-                {"seq": "01", "source_id": "66", "slug": "audit_etape2", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:00:00", "ended_at": "2026-11-24 11:04:00", "duration_s": 240.0, "commit_sha": "abc123", "exit_code": 0},
-                {"seq": "02", "source_id": "67", "slug": "cli_admin", "status": "FAILED", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:05:00", "ended_at": "2026-11-24 11:06:00", "duration_s": 60.0, "commit_sha": "", "exit_code": 1},
+                {"seq": "01", "source_id": "66", "slug": "audit_etape2", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:00:00", "ended_at": "2026-11-24 11:04:00", "duration_s": 240.0, "commit_sha": "abc123", "exit_code": 0, "batch_path": f"data/batches/{b42_id}", "launch_command": ""},
+                {"seq": "02", "source_id": "67", "slug": "cli_admin", "status": "FAILED", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:05:00", "ended_at": "2026-11-24 11:06:00", "duration_s": 60.0, "commit_sha": "", "exit_code": 1, "batch_path": f"data/batches/{b42_id}", "launch_command": ""},
             ], schema=BATCH_STATE_SCHEMA),
             batches_dir / b42_id / "batch_state.parquet",
             compression="ZSTD",
         )
         pq.write_table(
             pa.Table.from_pylist([
-                {"seq": "01", "source_id": "68", "slug": "running_step", "status": "RUNNING_RUN", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 12:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0},
+                {"seq": "01", "source_id": "68", "slug": "running_step", "status": "RUNNING_RUN", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 12:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{b43_id}", "launch_command": ""},
             ], schema=BATCH_STATE_SCHEMA),
             batches_dir / b43_id / "batch_state.parquet",
             compression="ZSTD",
@@ -118,11 +118,11 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             tool.resolve_batch_target("41")
         tool.delete_batch("ISO_20261124_140000_lot41")
 
-        # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact schema
+        # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact 16-col schema + replay_command
         deleted_41 = tool.delete_batch("41")
-        assert deleted_41["batch_id"] == b41_id and not (batches_dir / b41_id).exists()
+        assert deleted_41["batch_id"] == b41_id and not (batches_dir / b41_id).exists() and 'make batch-plan ids="65"' in deleted_41["replay_command"]
         deleted_42 = tool.delete_batch("lot42")
-        assert deleted_42["batch_id"] == b42_id and not (batches_dir / b42_id).exists()
+        assert deleted_42["batch_id"] == b42_id and not (batches_dir / b42_id).exists() and 'make batch-plan ids="66,67"' in deleted_42["replay_command"]
         deleted_44 = tool.delete_batch("44")
         assert deleted_44["batch_id"] == b44_id and not (batches_dir / b44_id).exists()
 
@@ -133,16 +133,18 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             assert tool.read_queue_rows()[0]["status"] == "DONE"
             assert batch_main(["delete", "--lot", "43"]) == 0
         empty_tbl = pq.read_table(q_pq)
-        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA)
+        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 16
         assert not (batches_dir / b43_id).exists()
 
-        # 4. Makefile CLI dry-run checks (lot= & id= aliases)
+        # 4. Makefile CLI dry-run checks (lot= & id= aliases + multi-lot ARCHIVED)
         repo_root = Path(__file__).resolve().parents[3]
         r_up_lot = subprocess.run(["make", "-n", "batch-update", "lot=41", "status=DONE"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_up_arch = subprocess.run(["make", "-n", "batch-update", "lot=41,42", "status=ARCHIVED"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_up_id = subprocess.run(["make", "-n", "batch-update", "id=lot41", "status=DONE"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_del_lot = subprocess.run(["make", "-n", "batch-delete", "lot=41"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         r_del_id = subprocess.run(["make", "-n", "batch-delete", "id=41"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert 'batch_scheduler.py update --lot "$TARGET" --status "DONE"' in r_up_lot.stdout and 'TARGET="41"' in r_up_lot.stdout
+        assert 'batch_scheduler.py update --lot "$TARGET" --status "ARCHIVED"' in r_up_arch.stdout and 'TARGET="41,42"' in r_up_arch.stdout
         assert 'batch_scheduler.py update --lot "$TARGET" --status "DONE"' in r_up_id.stdout and 'TARGET="lot41"' in r_up_id.stdout
         assert 'batch_scheduler.py delete --lot "$TARGET"' in r_del_lot.stdout and 'TARGET="41"' in r_del_lot.stdout
         assert 'batch_scheduler.py delete --lot "$TARGET"' in r_del_id.stdout and 'TARGET="41"' in r_del_id.stdout
