@@ -24,6 +24,10 @@ specifications:
       et snapshots profiles/<profile_id>.json, ainsi que InfraLifecycleMixin (make infra-status, make infra-check
       validant JSON + gtfs_bundle_hash sur transit_baseline_manifest.json, make infra-promote avec rollback automatique
       du symlink active et recreate Docker sur échec poll_valhalla_multimodal_health, make infra-rollback avec import
-      paresseux de InfraAtomicSwapMixin pour éviter tout cycle).
-    implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py, tools/mixins/batch_scheduler/mixin_batch_queue.py, tools/mixins/batch_scheduler/mixin_batch_runs.py, makefiles/01_pipeline_devex.mk & makefiles/02_datalake_valhalla.mk"
-    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py, test_REG_VAL_11_infra_promote_and_rollback.py"
+      paresseux de InfraAtomicSwapMixin pour éviter tout cycle), complété par InfraCacheAdminMixin
+      (make infra-cache-status, make infra-cache-purge avec hiérarchie de verrous stricte
+      infra_swap_lock -> valhalla_cache_write_lock sans ré-acquisition imbriquée sous fcntl.flock ni appel interne à
+      write_valhalla_cache_manifest/publish_infra_manifest_atomic, verify_profile_cache_artifacts supportant
+      h3_res6_v1 + repli transitoire monolithique pré-OM 83 et inspect_cache_revisions).
+    implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py, tools/mixins/batch_scheduler/mixin_batch_queue.py, tools/mixins/batch_scheduler/mixin_batch_runs.py, makefiles/01_pipeline_devex.mk & makefiles/02_datalake_valhalla.mk"
+    test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py, test_REG_VAL_11_infra_promote_and_rollback.py, test_REG_VAL_11_h3_res6_cache_status_and_purge.py"

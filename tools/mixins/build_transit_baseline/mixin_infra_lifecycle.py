@@ -38,7 +38,7 @@ class InfraLifecycleMixin:
         except (RuntimeError, OSError, ValueError, KeyError) as exc:
             health_status = f"UNHEALTHY ({exc})"
         summary_rows: List[Tuple[str, ...]] = [
-            ("live_tiles_hash", lh), ("live_gtfs_bundle_hash", bh), ("active_gtfs_profile", pid),
+            ("live_tiles_hash", lh), ("live_gtfs_bundle_hash", bh), ("active_gtfs_profile", pid), ("cache_layout", str(mdoc.get("cache_layout", "monolithic"))),
             ("manifest_path", f"{manifest_p.as_posix()} [{manifest_status}]"), ("manifest_revision_id", rev_id),
             ("previous_revision_id", prev_rev_id), ("manifest_producer_run", str(mdoc.get("producer_run_id", "NONE"))),
             ("isochrones_tois", ", ".join(mdoc.get("isochrones_coverage_tois", [])) or "NONE"),
@@ -65,7 +65,7 @@ class InfraLifecycleMixin:
         lh, bh, pid = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
         manifest_p, tiles_base = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")), Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
         tb_dir, active_link = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / bh, tiles_base / "active"
-        tb_mp, tiles_mp, cm_p, pm_p, iso_p = tb_dir / "transit_baseline_manifest.json", tiles_base / lh / "valhalla_tiles_manifest.json", ci["manifest_path"], ci["profile_manifest_path"], ci["isochrones_res9_path"]
+        tb_mp, tiles_mp, cm_p = tb_dir / "transit_baseline_manifest.json", tiles_base / lh / "valhalla_tiles_manifest.json", ci["manifest_path"]
         errs: List[str] = []
         if not manifest_p.is_file():
             errs.append(f"Missing infra_manifest.json: {manifest_p}")
@@ -99,14 +99,10 @@ class InfraLifecycleMixin:
             errs.append(f"Missing cache_manifest.json: {cm_p}")
         elif json.loads(cm_p.read_text(encoding="utf-8")).get("graph_fingerprint") != lh:
             errs.append(f"cache_manifest graph_fingerprint != live={lh}")
-        if not pm_p.is_file():
-            errs.append(f"Missing profile_cache_manifest.json: {pm_p}")
-        else:
-            pd = json.loads(pm_p.read_text(encoding="utf-8"))
-            if pd.get("profile_id") != pid or pd.get("tiles_hash") != lh or pd.get("gtfs_bundle_hash") != bh:
-                errs.append(f"profile_cache_manifest mismatch for {pid} ({lh}/{bh})")
-        if not iso_p.is_file():
-            errs.append(f"Missing valhalla_isochrones_res9.parquet: {iso_p}")
+        try:
+            cls.verify_profile_cache_artifacts(ci["cache_dir"], pid, expected_tiles_hash=lh, expected_bundle_hash=bh)
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            errs.append(str(exc))
         if errs:
             tagged_msg = "[REG-VAL-06] [GLOBAL-ARC-52] Infra check failed: " + " ; ".join(errs)
             logger.error(tagged_msg)
@@ -145,11 +141,12 @@ class InfraLifecycleMixin:
         w_max, r_int = int(config["infra_swap_and_healthcheck.health_wait_max_sec"]), int(config["infra_swap_and_healthcheck.health_retry_interval_sec"])
         eff_skip, active_link = (bool(config["infra_swap_and_healthcheck.skip_docker_recreate"]) if skip_docker_recreate is None else bool(skip_docker_recreate)), tl_base / "active"
         with infra_swap_lock(resolve_infra_swap_lock_path(config), exclusive=True):
-            req_files = (tl_base / t_th / "valhalla_tiles.tar", tl_base / t_th / "valhalla.json", tl_base / t_th / "valhalla_tiles_manifest.json", tb_base / t_bh / "transit_baseline_manifest.json", tb_base / t_bh / "transit_stop_baseline.parquet", tb_base / t_bh / "transit_route_baseline.parquet", vc_base / t_th / "profiles" / tpid / "valhalla_isochrones_res9.parquet", vc_base / t_th / "profiles" / tpid / "profile_cache_manifest.json")
+            req_files = (tl_base / t_th / "valhalla_tiles.tar", tl_base / t_th / "valhalla.json", tl_base / t_th / "valhalla_tiles_manifest.json", tb_base / t_bh / "transit_baseline_manifest.json", tb_base / t_bh / "transit_stop_baseline.parquet", tb_base / t_bh / "transit_route_baseline.parquet")
             for req_p in req_files:
                 if not req_p.is_file():
                     logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {req_p}")
                     raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {req_p}")
+            cls.verify_profile_cache_artifacts(vc_base / t_th, tpid, expected_tiles_hash=t_th, expected_bundle_hash=t_bh)
             prev_t = os.readlink(active_link) if active_link.is_symlink() else None
             cdoc = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
             prev_rev: Optional[str] = cdoc["revision_id"].strip() if isinstance(cdoc, dict) and isinstance(cdoc.get("revision_id"), str) and cdoc["revision_id"].strip() else None

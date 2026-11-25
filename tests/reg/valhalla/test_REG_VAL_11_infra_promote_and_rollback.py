@@ -6,13 +6,14 @@ from pathlib import Path
 import subprocess
 from typing import Any, Dict
 from unittest.mock import patch
+import pyarrow.parquet as pq
 import pytest
 
 from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec
-from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint
+from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, compute_required_h3_res6, compute_valhalla_graph_fingerprint
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.toggle_aliases import generate_override_file, parse_aliases
@@ -169,6 +170,20 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
         with pytest.raises(ValueError, match=r"no previous_revision_id"):
             TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=True)
+
+        # 5b) H3 Res 6 partitioned profile verification in run_infra_check & promote_infra_profile (+ empty / non-ZSTD Fail-Fast)
+        off_prof_dir = cache_base / hashes_by_prof["weekday_offpeak_1400"]["tiles"] / "profiles" / "weekday_offpeak_1400"
+        (off_prof_dir / "valhalla_isochrones_res9.parquet").unlink()
+        (off_prof_dir / "valhalla_isochrones_res9").mkdir(parents=True, exist_ok=True)
+        part_p = off_prof_dir / "valhalla_isochrones_res9" / f"h3_res6={compute_required_h3_res6(cfg['global.toi_uccle_churchill'])[0]}.parquet"
+        part_p.write_bytes(iso_pq.read_bytes())
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", return_value=hc_ok):
+            assert TransitBaselineTool.promote_infra_profile(cfg, "weekday_offpeak_1400", skip_docker_recreate=True)["profile_id"] == "weekday_offpeak_1400"
+            assert TransitBaselineTool.run_infra_check(dict(cfg, **{"global.active_gtfs_profile": "weekday_offpeak_1400"}))["profile_id"] == "weekday_offpeak_1400"
+        for bad_tbl, comp, err_re in ((pq.read_table(iso_pq.as_posix()), "snappy", r"Non-ZSTD"), (pq.read_table(iso_pq.as_posix()).slice(0, 0), "zstd", r"Empty isochrones")):
+            pq.write_table(bad_tbl, part_p.as_posix(), compression=comp)
+            with pytest.raises(ValueError, match=err_re):
+                TransitBaselineTool.promote_infra_profile(cfg, "weekday_offpeak_1400", skip_docker_recreate=True)
 
         # 6) CLI gtfs_profile_override (ISO + INFRA + Fail-Fast) & Makefile dry-run surface
         iso_spec, infra_spec = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra")

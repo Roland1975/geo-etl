@@ -1,6 +1,6 @@
 # makefiles/02_datalake_valhalla.mk
 
-.PHONY: fetch-overture audit-overture infra-status infra-check infra-promote infra-rollback infra-migrate prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
+.PHONY: fetch-overture audit-overture infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
 
 fetch-overture:
 	@echo "=================================================="
@@ -54,6 +54,18 @@ infra-migrate:
 	@CMD="python tools/migrate_infra_layout.py$(if $(filter 1 true TRUE yes,$(to_v3)), --to-v3,)$(if $(legacy_hash), --legacy-hash \"$(legacy_hash)\",)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)$(if $(filter 1 true TRUE yes,$(rollback)), --rollback,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra disk layout operation completed."
+
+infra-cache-status:
+	@CMD="python tools/build_transit_baseline.py --infra-cache-status$(if $(profile), --profile \"$(profile)\",)$(if $(toi), --toi \"$(toi)\",)"; \
+	$(EXEC_SH) "$$CMD"
+
+infra-cache-purge:
+	@echo "=================================================="
+	@echo "🧹 SELECTIVE H3 RES 6 VALHALLA CACHE PURGE [REG-VAL-11] [GLOBAL-ARC-52]..."
+	@echo "=================================================="
+	@CMD="python tools/build_transit_baseline.py --infra-cache-purge$(if $(h3_res6), --h3-res6 \"$(h3_res6)\",)$(if $(profile), --profile \"$(profile)\",)$(if $(table), --table \"$(table)\",)$(if $(filter 1 true TRUE yes,$(all)), --all,)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)"; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Selective Valhalla cache purge completed."
 
 prune-valhalla-cache:
 	@echo "=================================================="

@@ -15,6 +15,7 @@ from tools.mixins.build_transit_baseline import (
     GtfsExporterMixin,
     GtfsPrunerMixin,
     GtfsQueriesMixin,
+    InfraCacheAdminMixin,
     InfraLifecycleMixin,
 )
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class TransitBaselineTool(
+    InfraCacheAdminMixin,
     InfraLifecycleMixin,
     GtfsCatalogMixin,
     GtfsExporterMixin,
@@ -42,6 +44,14 @@ class TransitBaselineTool(
         infra_check: bool = False,
         infra_promote: Optional[str] = None,
         infra_rollback: Optional[str] = None,
+        infra_cache_status: bool = False,
+        infra_cache_purge: bool = False,
+        profile_id: Optional[str] = None,
+        toi_name: Optional[str] = None,
+        h3_res6: Optional[str] = None,
+        table_name: Optional[str] = None,
+        all_cache: bool = False,
+        dry_run: bool = False,
     ) -> None:
         active_cfg = config_override if config_override is not None else self.config
         if infra_promote is not None:
@@ -55,6 +65,22 @@ class TransitBaselineTool(
             logger.info(
                 f"[REG-VAL-11] [GLOBAL-ARC-52] Infra rolled back to {res['rolled_back_to_revision']} "
                 f"(new_rev={res['revision_id']}, docker_recreated={res['docker_recreated']})"
+            )
+        elif infra_cache_status:
+            self.render_infra_cache_status(active_cfg, profile_id=profile_id, toi_name=toi_name)
+        elif infra_cache_purge:
+            h3_list = [t.strip() for t in h3_res6.split(",") if t.strip()] if h3_res6 else None
+            res = self.purge_infra_cache_selective(
+                active_cfg,
+                h3_res6_list=h3_list,
+                profile_id=profile_id,
+                table_name=table_name,
+                all_cache=all_cache,
+                dry_run=dry_run,
+            )
+            logger.info(
+                f"[REG-VAL-11] [GLOBAL-ARC-52] Selective cache purge (dry_run={res['dry_run']}): "
+                f"removed={res['removed_count']} freed_mb={res['freed_mb']} manifests={len(res['manifests_updated'])}"
             )
         elif infra_status:
             self.render_infra_status(active_cfg)
@@ -104,6 +130,14 @@ if __name__ == "__main__":
     parser.add_argument("--infra-check", action="store_true", help="Fail-Fast verification of infra_v3 manifests, active symlink and live Valhalla probes.")
     parser.add_argument("--infra-promote", type=str, default=None, help="Promote a compiled infra_v3 profile_id or REV_* revision atomically.")
     parser.add_argument("--infra-rollback", nargs="?", const="", default=None, help="Rollback active INFRA pointer to previous_revision_id or explicit REV_*.")
+    parser.add_argument("--infra-cache-status", action="store_true", help="Display H3 Res 6 Valhalla cache partition status and TOI coverage.")
+    parser.add_argument("--infra-cache-purge", action="store_true", help="Selectively purge H3 Res 6 Valhalla cache partitions, tables or profiles.")
+    parser.add_argument("--profile", type=str, default=None, help="Target GTFS profile_id for cache status or selective purge.")
+    parser.add_argument("--toi", type=str, default=None, help="Target TOI name for cache coverage inspection.")
+    parser.add_argument("--h3-res6", type=str, default=None, help="Comma-separated H3 Res 6 cell hex IDs to purge selectively.")
+    parser.add_argument("--table", type=str, default=None, help="Target Valhalla cache table name for selective purge.")
+    parser.add_argument("--all", action="store_true", help="Explicitly allow purging all 4 tables in the active tiles_hash cache.")
+    parser.add_argument("--dry-run", action="store_true", help="Preview selective cache purge without deleting files or mutating manifests.")
     cli_args = parser.parse_args()
     TransitBaselineTool(config=CONFIG).execute(
         check_valhalla=bool(cli_args.check_valhalla),
@@ -114,4 +148,12 @@ if __name__ == "__main__":
         infra_check=bool(cli_args.infra_check),
         infra_promote=cli_args.infra_promote,
         infra_rollback=cli_args.infra_rollback,
+        infra_cache_status=bool(cli_args.infra_cache_status),
+        infra_cache_purge=bool(cli_args.infra_cache_purge),
+        profile_id=cli_args.profile,
+        toi_name=cli_args.toi,
+        h3_res6=cli_args.h3_res6,
+        table_name=cli_args.table,
+        all_cache=bool(cli_args.all),
+        dry_run=bool(cli_args.dry_run),
     )

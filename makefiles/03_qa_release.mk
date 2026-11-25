@@ -17,6 +17,8 @@ help:
 	@echo "  make infra-check              : Fail-Fast check of infra_v3 manifests, profile cache, symlink & live Valhalla probes"
 	@echo "  make infra-promote            : Atomically promote a compiled infra_v3 profile or revision (profile=<id> | rev=<REV_*>)"
 	@echo "  make infra-rollback [rev=...] : O(1) rollback of active INFRA pointer to previous_revision_id or explicit rev=<REV_*>"
+	@echo "  make infra-cache-status       : Display H3 Res 6 Valhalla cache status & TOI coverage ([profile=...] [toi=...])"
+	@echo "  make infra-cache-purge        : Selectively purge H3 Res 6 Valhalla cache ([h3_res6=...] [profile=...] [table=...] [all=1] [dry_run=1])"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
 	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest)"
 	@echo "  make audit-workspace [clean=1]: Audit workspace integrity, headers, AST mixins, CSV sovereignty & repo tree drift"
