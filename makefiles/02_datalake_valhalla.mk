@@ -49,9 +49,9 @@ infra-rollback:
 
 infra-migrate:
 	@echo "=================================================="
-	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2 / infra_v3) [REG-VAL-11]..."
+	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2 / infra_v3 / h3_res6_v1) [REG-VAL-11]..."
 	@echo "=================================================="
-	@CMD="python tools/migrate_infra_layout.py$(if $(filter 1 true TRUE yes,$(to_v3)), --to-v3,)$(if $(legacy_hash), --legacy-hash \"$(legacy_hash)\",)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)$(if $(filter 1 true TRUE yes,$(rollback)), --rollback,)"; \
+	@CMD="python tools/migrate_infra_layout.py$(if $(filter 1 true TRUE yes,$(to_v3)), --to-v3,)$(if $(filter 1 true TRUE yes,$(to_h3_res6)), --to-h3-res6,)$(if $(legacy_hash), --legacy-hash \"$(legacy_hash)\",)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)$(if $(filter 1 true TRUE yes,$(rollback)), --rollback,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra disk layout operation completed."
 

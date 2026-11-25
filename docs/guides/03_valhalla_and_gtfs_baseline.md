@@ -50,19 +50,19 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/I
   ├──► [30] infra_swap_and_healthcheck  (fcntl.flock exclusive lock + atomic swap + rollback)
   │      └─► data/infra/valhalla_tiles/active -> <tiles_hash>   (atomic symlink, Dual-Valhalla 8002/8003 OK)
   │
-  └──► [40] infra_build_isochrones_res9  (fcntl.flock cache write lock + atomic revisioned manifest publish)
-         ├─► data/infra/valhalla_cache/<tiles_hash>/
-         │     ├── edges_res11_cache.parquet                    (shared non-transit Stage 35 cache [REG-VAL-11])
-         │     ├── macro_edges_res9_cache.parquet               (shared non-transit Stage 36 cache [REG-VAL-11])
-         │     ├── cache_manifest.json                          (schema_version="infra_v3", profiles index)
+  └──► [40] infra_build_isochrones_res9  (fcntl.flock cache write lock + incremental H3 Res 6 tiles + atomic manifest publish)
+         ├─► data/infra/valhalla_cache/<tiles_hash>/                    (cache_layout="h3_res6_v1")
+         │     ├── edges_res11_cache/h3_res6=<15-hex>.parquet           (shared non-transit Stage 35 cache [REG-VAL-11])
+         │     ├── macro_edges_res9_cache/h3_res6=<15-hex>.parquet      (shared non-transit Stage 36 cache [REG-VAL-11])
+         │     ├── cache_manifest.json                                  (schema_version="infra_v3", cache_layout="h3_res6_v1")
          │     └── profiles/<profile_id>/
-         │           ├── transit_probes_res9_cache.parquet      (profile-isolated Stage 36 /route probes)
-         │           ├── valhalla_isochrones_res9.parquet       (profile-isolated Res 9 isochrones [REG-VAL-12])
-         │           └── profile_cache_manifest.json            (schema_version="infra_v3", profile_id)
+         │           ├── transit_probes_res9_cache/h3_res6=<15-hex>.parquet (profile-isolated Stage 36 /route probes)
+         │           ├── valhalla_isochrones_res9/h3_res6=<15-hex>.parquet  (profile-isolated Res 9 isochrones [REG-VAL-12])
+         │           └── profile_cache_manifest.json                    (cache_layout="h3_res6_v1", tiles complete/partial)
          └─► data/infra/manifests/
-               ├── revisions/REV_<TS>_<profile_id>_<tiles_hash>.json  (append-only immutable history)
-               ├── profiles/<profile_id>.json                         (latest compiled snapshot per profile)
-               └── infra_manifest.json                                (active pointer consumed by ISO pre_flight)
+               ├── revisions/REV_<TS>_<profile_id>_<tiles_hash>.json    (append-only immutable history)
+               ├── profiles/<profile_id>.json                           (latest compiled snapshot per profile)
+               └── infra_manifest.json                                  (active pointer consumed by ISO pre_flight)
 ```
 
 ---
@@ -96,21 +96,24 @@ Before executing any `ISO` stage (`requires_infra_preflight = true`), `verify_in
 1. Presence, JSON validity, required keys, and `schema_version == "infra_v3"` of `data/infra/manifests/infra_manifest.json`;
 2. Exact equality between `manifest["tiles_hash"]`, `manifest["gtfs_bundle_hash"]`, `manifest["active_gtfs_profile"]`, the non-dangling `active` symlink target (`data/infra/valhalla_tiles/active`), and the live `resolve_valhalla_cache_paths(config)` tri-fingerprint;
 3. Presence of `transit_baseline/<gtfs_bundle_hash>/transit_baseline_manifest.json` and ZSTD `transit_*_baseline.parquet` with $O(1)$ Parquet footer & manifest concordance (when Stage `00` is active with transit enabled);
-4. Presence of `valhalla_cache/<tiles_hash>/profiles/<profile_id>/profile_cache_manifest.json` & `valhalla_isochrones_res9.parquet` ($O(1)$ non-empty footer) and `active_toi` BBOX coverage in `isochrones_coverage_tois` (when Stages `35` or `52` are active with isochrones enabled);
+4. Presence of `valhalla_cache/<tiles_hash>/profiles/<profile_id>/profile_cache_manifest.json` & H3 Res 6 partitioned `valhalla_isochrones_res9/h3_res6=<15-hex>.parquet` (or legacy monolith during transition) and exact set-based `required_h3_res6 = p6(r8) U p6(r9)` coverage for `active_toi` (`status == "complete"` or covering `covered_tois`, when Stages `35` or `52` are active with isochrones enabled);
 5. Live Dual-Valhalla multimodal health (`valhalla:8002` and `valhalla-2:8002`, probed at the active profile's `transit_reference_datetime`) when routing stages `35`/`36` are active.
 
 ### Official `INFRA` & `ISO` Commands (`makefiles/01_pipeline_devex.mk`, `makefiles/02_datalake_valhalla.mk`)
 ```bash
-# 1. Inspect current infra_v3 state (hashes, revision_id, previous_revision_id, Parquets) & blocking health check
+# 1. Inspect current infra_v3 state, H3 Res 6 cache status & blocking health check
 make infra-status
+make infra-cache-status toi=brussels
 make infra-check
 
-# 2. Lossless migration from infra_v2 -> infra_v3 (supports dry_run=1, legacy_hash=..., rollback=1)
-make infra-migrate to_v3=1 dry_run=1
-make infra-migrate to_v3=1
+# 2. Lossless disk migrations (infra_v2 -> infra_v3, monolithic -> h3_res6_v1, with dry_run=1 & rollback=1)
+make infra-migrate to_h3_res6=1 dry_run=1
+make infra-migrate to_h3_res6=1
 
-# 3. Activate and execute the sovereign INFRA DAG for a given temporal profile
-make infra-activate aliases="0-40" toi=brussels profile=weekday_peak_0800 && make infra
+# 3. Incremental multi-TOI workflow (uccle_churchill -> brussels -> belgium: only missing H3 Res 6 tiles are computed!)
+make infra-activate aliases="40" toi=uccle_churchill profile=weekday_peak_0800 && make infra
+make infra-activate aliases="40" toi=brussels profile=weekday_peak_0800 && make infra
+make infra-activate aliases="40" toi=belgium profile=weekday_peak_0800 && make infra
 # Compile a second intra-day profile (0 Valhalla rebuild, 0 Docker restart — Stage 40 only):
 make infra-activate aliases="40" toi=brussels profile=weekday_offpeak_1400 && make infra
 make capsule-inspect dag=infra
@@ -124,7 +127,8 @@ make infra-promote rev=REV_20261125T083000_weekday_peak_0800_8f8e102a8e5d2ab3
 make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800 && make etl
 make capsule-inspect
 
-# 6. Prune obsolete fingerprinted cache directories (or all=1 to wipe active) [REG-VAL-11]
+# 6. Selective H3 Res 6 cache purge (tile, profile, table or all=1) & stale fingerprint pruning [REG-VAL-11]
+make infra-cache-purge h3_res6=861fa46ffffffff dry_run=1
 make prune-valhalla-cache
 ```
 

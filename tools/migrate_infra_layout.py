@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 from tools.base_tool import BaseCLITool
+from tools.mixins.migrate_infra_layout import H3Res6MigrationMixin
 
 logger = logging.getLogger(__name__)
 _PROF_PQ: Tuple[str, ...] = ("transit_probes_res9_cache.parquet", "valhalla_isochrones_res9.parquet")
@@ -16,21 +17,18 @@ _NT_PQ: Tuple[str, ...] = ("edges_res11_cache.parquet", "macro_edges_res9_cache.
 _PROF_TBLS, _WORKAROUNDS = frozenset({"transit_probes_res9_cache", "valhalla_isochrones_res9"}), ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"]
 
 
-class MigrateInfraLayoutTool(BaseCLITool):
-    """[REG-VAL-11] & [GLOBAL-ARC-27] Lossless migration tool (v1 -> infra_v2 and infra_v2 -> infra_v3) with dry-run & rollback."""
+class MigrateInfraLayoutTool(H3Res6MigrationMixin, BaseCLITool):
+    """[REG-VAL-11] & [GLOBAL-ARC-27] Lossless migration tool (v1 -> infra_v2, infra_v2 -> infra_v3, monolithic -> h3_res6_v1)."""
 
     def _p(self, key: str) -> Path:
         p = Path(str(self.config[key]).strip().strip('"').strip("'"))
         return p if p.is_absolute() else (self.root_dir / p)
     @staticmethod
     def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.parent / f".{path.name}.tmp.{os.getpid()}"
-        try:
-            tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"); os.replace(tmp, path)
+        path.parent.mkdir(parents=True, exist_ok=True); tmp = path.parent / f".{path.name}.tmp.{os.getpid()}"
+        try: tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"); os.replace(tmp, path)
         except Exception as exc:
-            tmp.unlink(missing_ok=True)
-            logger.error(f"[REG-VAL-11] [GLOBAL-ARC-27] Failed atomic JSON write {path}: {exc}")
+            tmp.unlink(missing_ok=True); logger.error(f"[REG-VAL-11] [GLOBAL-ARC-27] Failed atomic JSON write {path}: {exc}")
             raise RuntimeError(f"[REG-VAL-11] [GLOBAL-ARC-27] Failed atomic JSON write {path}: {exc}") from exc
     @staticmethod
     def _load_json(path: Path) -> Dict[str, Any]:
@@ -43,12 +41,10 @@ class MigrateInfraLayoutTool(BaseCLITool):
             for chunk in iter(lambda: f.read(1048576), b""): h.update(chunk)
         return h.hexdigest()
     @classmethod
-    def _parquet_files_meta(cls, tb_dir: Path) -> Dict[str, Any]:
-        return {p.name: {"rows": int(pq.read_metadata(p).num_rows), "size_bytes": int(p.stat().st_size), "sha256": cls._sha256_file(p)} for p in sorted(tb_dir.glob("*.parquet"))}
+    def _parquet_files_meta(cls, tb_dir: Path) -> Dict[str, Any]: return {p.name: {"rows": int(pq.read_metadata(p).num_rows), "size_bytes": int(p.stat().st_size), "sha256": cls._sha256_file(p)} for p in sorted(tb_dir.glob("*.parquet"))}
     @staticmethod
     def _swap_active(vt_base: Path, target_hash: str) -> None:
-        vt_base.mkdir(parents=True, exist_ok=True); tmp_link = vt_base / f".active.tmp.{os.getpid()}"
-        tmp_link.unlink(missing_ok=True); os.symlink(target_hash, tmp_link); os.replace(tmp_link, vt_base / "active")
+        vt_base.mkdir(parents=True, exist_ok=True); tmp_link = vt_base / f".active.tmp.{os.getpid()}"; tmp_link.unlink(missing_ok=True); os.symlink(target_hash, tmp_link); os.replace(tmp_link, vt_base / "active")
     @staticmethod
     def _move_dir_contents(src: Path, dst: Path) -> int:
         if not src.is_dir(): return 0
@@ -63,8 +59,7 @@ class MigrateInfraLayoutTool(BaseCLITool):
         for k in ("global.gtfs_profiles_cfg_csv", "global.gtfs_prune_polygons_cfg_csv", "global.gtfs_root_dir"):
             if k in self.config and self._p(k).exists(): eff_cfg[k] = self._p(k).as_posix()
         return eff_cfg
-    def _compute_resolved_fingerprint(self) -> Tuple[str, Dict[str, Any]]:
-        return compute_valhalla_graph_fingerprint(self._resolved_cfg())
+    def _compute_resolved_fingerprint(self) -> Tuple[str, Dict[str, Any]]: return compute_valhalla_graph_fingerprint(self._resolved_cfg())
     def _detect_legacy_fingerprint(self, new_hash: str, vc_base: Path, infra_mp: Path) -> Optional[str]:
         if (self.root_dir / "data/in/valhalla_cache").is_dir():
             for entry in sorted((self.root_dir / "data/in/valhalla_cache").iterdir()):
@@ -158,8 +153,9 @@ class MigrateInfraLayoutTool(BaseCLITool):
         for out_p in (rev_dir / f"{rev_id}.json", prof_dir / f"{pid}.json", infra_mp): self._atomic_write_json(out_p, im_doc)
         return {"mode": "migrate_v3", "tiles_hash": tiles_hash, "graph_hash": tiles_hash, "gtfs_bundle_hash": bh, "profile_id": pid, "revision_id": rev_id, "legacy_fingerprint": v2_h, "operations": ops}
 
-    def execute(self, dry_run: bool = False, rollback: bool = False, to_v3: bool = False, legacy_hash: Optional[str] = None) -> Dict[str, Any]:
+    def execute(self, dry_run: bool = False, rollback: bool = False, to_v3: bool = False, legacy_hash: Optional[str] = None, to_h3_res6: bool = False) -> Dict[str, Any]:
         new_hash, fp_man = self._compute_resolved_fingerprint()
+        if to_h3_res6: return self.rollback_from_h3_res6(new_hash, dry_run=dry_run) if rollback else self.run_to_h3_res6(new_hash, fp_man, dry_run=dry_run)
         if to_v3: return self._run_to_v3(new_hash, fp_man, dry_run=dry_run, rollback=rollback, legacy_hash=legacy_hash)
         osm_rel, gtfs_rel, prof = str(self.config["global.osm_release"]).strip().strip('"').strip("'"), str(self.config["global.gtfs_release"]).strip().strip('"').strip("'"), resolve_active_gtfs_profile(self._resolved_cfg())
         ref_date, ref_time = str(prof["transit_reference_date"]), str(prof["transit_reference_time"])
@@ -170,8 +166,7 @@ class MigrateInfraLayoutTool(BaseCLITool):
         l_tb, l_vt, l_vc, l_tmp = self.root_dir / "data/in/transit_baseline", self.root_dir / "data/valhalla_tiles", self.root_dir / "data/in/valhalla_cache", self.root_dir / "data/tmp"
         root_logs = sorted((self.root_dir / "data").glob("*.log")) if (self.root_dir / "data").is_dir() else []
         ops: List[str] = [f"symlink:{(vt_base / 'active').as_posix()}->{new_hash}", f"manifest:{infra_mp.as_posix()}"]
-        for s, d in ((l_tb, tb_dir), (l_vt, vt_dir), (l_vc / legacy_fp if legacy_fp else None, vc_dir)):
-            if s and s.is_dir(): ops.append(f"move:{s.as_posix()}->{d.as_posix()}")
+        ops.extend(f"move:{s.as_posix()}->{d.as_posix()}" for s, d in ((l_tb, tb_dir), (l_vt, vt_dir), (l_vc / legacy_fp if legacy_fp else None, vc_dir)) if s and s.is_dir())
         if raw_gtfs.is_dir() and not (patched_dir / "gtfs_patched_manifest.json").is_file(): ops.append(f"copy:{raw_gtfs.as_posix()}->{patched_dir.as_posix()}")
         if l_tmp.exists(): ops.append(f"purge:{l_tmp.as_posix()}")
         ops.extend(f"purge:{lf.as_posix()}" for lf in root_logs)
@@ -196,13 +191,14 @@ class MigrateInfraLayoutTool(BaseCLITool):
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    p = argparse.ArgumentParser(description="[REG-VAL-11] Lossless infra_v2 / infra_v3 disk layout migration tool.")
+    p = argparse.ArgumentParser(description="[REG-VAL-11] Lossless infra_v2 / infra_v3 / h3_res6_v1 migration tool.")
     p.add_argument("--to-v3", action="store_true", help="Migrate infra_v2 layout & manifests to infra_v3 governance.")
+    p.add_argument("--to-h3-res6", action="store_true", help="Migrate monolithic Valhalla caches to h3_res6_v1 partitions.")
     p.add_argument("--legacy-hash", default=None, help="Explicit infra_v2 graph_hash to migrate or record as legacy_fingerprint.")
     p.add_argument("--dry-run", action="store_true", help="Print planned migration operations without writing.")
-    p.add_argument("--rollback", action="store_true", help="Rollback migration to previous layout (v1 or infra_v2 with --to-v3).")
+    p.add_argument("--rollback", action="store_true", help="Rollback migration to previous layout.")
     a = p.parse_args(argv)
-    print(json.dumps(MigrateInfraLayoutTool().execute(dry_run=bool(a.dry_run), rollback=bool(a.rollback), to_v3=bool(a.to_v3), legacy_hash=a.legacy_hash), indent=2, sort_keys=True))
+    print(json.dumps(MigrateInfraLayoutTool().execute(dry_run=bool(a.dry_run), rollback=bool(a.rollback), to_v3=bool(a.to_v3), legacy_hash=a.legacy_hash, to_h3_res6=bool(a.to_h3_res6)), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__": main()

@@ -1,14 +1,14 @@
 # config/contracts/contract_valhalla_isochrones_res9.yaml
 document:
   title: "GeoParquet Data Contract - Offline Valhalla Isochrones H3 Res 9 (Parquet ZSTD)"
-  description: "Contrat SSOT de la table Parquet ZSTD plate 1NF des isochrones Valhalla pré-calculés hors-ligne au grain H3 Res 9 (origin_res=9 pour pedestrian/bicycle/transit, origin_res=8 pour auto), persistée sous data/infra/valhalla_cache/<graph_hash>/valhalla_isochrones_res9.parquet [REG-VAL-12] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrat SSOT de la table Parquet ZSTD plate 1NF des isochrones Valhalla pré-calculés hors-ligne au grain H3 Res 9 (origin_res=9 pour pedestrian/bicycle/transit, origin_res=8 pour auto), partitionnée par cellule H3 Res 6 (cache_layout='h3_res6_v1', lecture hive_partitioning=false) sous data/infra/valhalla_cache/{tiles_hash}/profiles/{profile_id}/valhalla_isochrones_res9/h3_res6={hex}.parquet [REG-VAL-12] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "valhalla_isochrones_res9"
     executor: "exec_infra_build_isochrones_res9"
     theme: "valhalla_cache"
     type: "valhalla_isochrones_res9"
-    file_pattern: "valhalla_cache/valhalla_isochrones_res9.parquet"
+    file_pattern: "valhalla_cache/{tiles_hash}/profiles/{profile_id}/valhalla_isochrones_res9/h3_res6={hex}.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular 100% Flat Parquet ZSTD Offline Valhalla H3 Res 9 Isochrones)"

@@ -65,6 +65,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/export_validate",
     "tools/mixins/generate_docs",
     "tools/mixins/impact_graph",
+    "tools/mixins/migrate_infra_layout",
     "tools/mixins/sync_headers",
     "tools/mixins/toggle_aliases",
 )

@@ -20,10 +20,12 @@ Pour l'extrait belge (`data/in/osm/2026-09-09/belgium.osm.pbf` en lecture seule 
 
 - **Pont Niveau `2` $\leftrightarrow$ Niveau `3`** : la liaison entre la voirie piétonne (Niveau `2`) et les quais/arrêts GTFS (Niveau `3`) repose sur **`512 663` arêtes `kTransitConnection`** créées exclusivement lors de la compilation `INFRA 20` par `TransitBuilder::Build`.
 
-### 1.2. Arborescence `data/infra/` (`infra_v3`), Workflow Multi-Versions & Découplage `tiles_hash` vs `profile_id`
+### 1.2. Arborescence `data/infra/` (`infra_v3` + `h3_res6_v1`), Règles `complete`/`partial` & Hiérarchie des Verrous
 - **Workflow multi-versions (`tools/mixins/build_transit_baseline/mixin_gtfs_catalog.py`)** : chaque opérateur de `config/csv/gtfs_sources_cfg.csv` (`16` colonnes) est résolu sous `global.gtfs_root_dir` via `operator_release_tag` (ou bascule explicitement vers `fallback_release_tag` avec `used_fallback=True` si le contrôle qualité échoue). L'empreinte `gtfs_bundle_hash` agrège les SHA-256 réels des feeds résolus (cache mémoire module-level `compute_feed_sha256`), le polygone `prune_polygon_scope` et la fenêtre `stop_times_window` — **sans `transit_reference_time`**.
-- **Découplage `tiles_hash` vs `profile_id` (`core/utils/execution/exec_valhalla_cache.py`)** : les caches routiers non-transit (`edges_res11_cache.parquet`, `macro_edges_res9_cache.parquet`) sont mutualisés sous `data/infra/valhalla_cache/<tiles_hash>/`, tandis que les artefacts horaires (`transit_probes_res9_cache.parquet`, `valhalla_isochrones_res9.parquet`, `profile_cache_manifest.json`) sont isolés sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/`.
-- **Cycle de vie révocable (`tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py`)** : chaque exécution `INFRA 40` ou `make infra-promote` écrit un snapshot immuable dans `data/infra/manifests/revisions/REV_<TS>_<profile_id>_<tiles_hash>.json`, met à jour `data/infra/manifests/profiles/<profile_id>.json` et bascule atomiquement `data/infra/manifests/infra_manifest.json` (`revision_id` / `previous_revision_id`). Pour deux profils intra-journée partageant le même `tiles_hash` (ex. `weekday_peak_0800` $\leftrightarrow$ `weekday_offpeak_1400`), **`make infra-promote` et `make infra-rollback` s'exécutent en $O(1)$ avec `docker_recreated=False` (`0` redémarrage Docker)**.
+- **Partitionnement spatial `cache_layout = "h3_res6_v1"` (`core/utils/execution/exec_valhalla_h3_partitions.py`)** : les caches routiers non-transit (`edges_res11_cache/h3_res6=<15-hex>.parquet`, `macro_edges_res9_cache/h3_res6=<15-hex>.parquet`) sont mutualisés sous `data/infra/valhalla_cache/<tiles_hash>/`, tandis que les artefacts horaires (`transit_probes_res9_cache/h3_res6=<15-hex>.parquet`, `valhalla_isochrones_res9/h3_res6=<15-hex>.parquet`, `profile_cache_manifest.json`) sont isolés sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/`. Toutes les lectures DuckDB imposent **`hive_partitioning=false`** (zéro colonne virtuelle `h3_res6`, préservation des contrats Parquet stricts).
+- **Règles `complete` vs `partial` des tuiles isochrones (`INFRA 40` & `--to-h3-res6`)** : chaque tuile `h3_res6` contient canoniquement **`49` origines `Res 8`** et **`343` origines `Res 9`** (`build_h3_res6_tile_origins()`). Une tuile dont les 49 `Res 8` et 343 `Res 9` sont couverts est marquée **`status = "complete"`** (sans clé `covered_tois`, réutilisable par tout TOI ultérieur) ; une tuile partiellement couverte est marquée **`status = "partial"`** avec **`covered_tois = [...]`** (re-complétée incrémentalement lors de l'élargissement vers un TOI plus large).
+- **Hiérarchie stricte des verrous POSIX (`core/utils/execution/exec_infra_locks.py`, zéro deadlock)** : toute opération administrative mutatrice (`make infra-cache-purge`, `make infra-migrate to_h3_res6=1`, `rollback`) acquiert toujours **`infra_swap_lock(..., exclusive=True)` AVANT `valhalla_cache_write_lock(cache_dir)`**.
+- **Cycle de vie révocable (`tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py`)** : chaque exécution `INFRA 40`, `make infra-promote` ou `make infra-migrate to_h3_res6=1` écrit un snapshot immuable dans `data/infra/manifests/revisions/REV_*.json`, met à jour `data/infra/manifests/profiles/<profile_id>.json` et bascule atomiquement `data/infra/manifests/infra_manifest.json` (`revision_id` / `previous_revision_id`). Pour deux profils intra-journée partageant le même `tiles_hash`, **`make infra-promote` et `make infra-rollback` s'exécutent en $O(1)$ avec `docker_recreated=False` (`0` redémarrage Docker)**.
 
 ```text
 make infra-activate aliases="0-40" toi=brussels profile=weekday_peak_0800 && make infra
@@ -138,13 +140,16 @@ make capsule-inspect dag=infra
 make infra-promote profile=weekday_offpeak_1400
 make infra-rollback
 
-# 7. Migration sans perte infra_v2 -> infra_v3 & purge des caches obsolètes [REG-VAL-11]
-make infra-migrate to_v3=1 dry_run=1
-make infra-migrate to_v3=1
+# 7. Administration CLI H3 Res 6, migration sans perte & purge sélective [REG-VAL-11]
+make infra-cache-status toi=brussels
+make infra-cache-status profile=weekday_offpeak_1400 toi=brussels
+make infra-migrate to_h3_res6=1 dry_run=1
+make infra-migrate to_h3_res6=1
+make infra-cache-purge h3_res6=861fa46ffffffff dry_run=1
 make prune-valhalla-cache
 ```
 
-### 4.2. Table de Correspondance SSOT (`REG_GEN_DAT_01`, `REG_GTFS_01`, `REG_VAL_05..12`, `GLOBAL_ARC_14`, `GLOBAL_ARC_52`)
+### 4.2. Table de Correspondance SSOT (`REG_GEN_DAT_01`, `REG_GTFS_01`, `REG_VAL_05` à `REG_VAL_12`, `GLOBAL_ARC_14`, `GLOBAL_ARC_52`)
 
 | Règle SSOT | Fichier Spec (`docs/v1.62/yaml/specs/`) | Périmètre Principal | Test(s) Unitaire(s) Lié(s) (`tests/`) |
 | :--- | :--- | :--- | :--- |
@@ -156,7 +161,7 @@ make prune-valhalla-cache
 | **`[REG-VAL-08]`** | `reg/REG_VAL_08.yaml` | Partitionnement `routing_stratum` (`STRATUM_0..3`) et calibration belge des quotas | `test_REG_VAL_08_routing_stratum_and_be_calibration.py` |
 | **`[REG-VAL-09]`** | `reg/REG_VAL_09.yaml` | Élagage euclidien modal (`max_*_euclid_m`), mutualisation `(h3_res7, mode)`, `eff_src_step`, `allowed_tgts` | `test_REG_VAL_09_modal_bounds_and_coalescing.py` |
 | **`[REG-VAL-10]`** | `reg/REG_VAL_10.yaml` | DAG `INFRA` (`5` étapes), ordre canonique `INFRA 20`, patch `/tmp/vbt` (`-4789`), nettoyage `0x4004`, swap atomique + rollback | `test_REG_VAL_10_valhalla_gtfs_invariants.py`, `test_REG_VAL_10_infra_dag_and_atomic_swap.py` |
-| **`[REG-VAL-11]`** | `reg/REG_VAL_11.yaml` | Tri-empreinte `infra_v3`, cache incrémental mutualisé/profilé + `fcntl.flock`, migration `--to-v3`, `infra-promote` / `infra-rollback` | `test_REG_VAL_11_valhalla_incremental_cache.py`, `test_REG_VAL_11_deterministic_graph_hash_and_migration.py`, `test_REG_VAL_11_infra_promote_and_rollback.py` |
-| **`[REG-VAL-12]`** | `reg/REG_VAL_12.yaml` | Isochrones offline `H3 Res 9` profilées (`INFRA 40`), polyfill `spawn`, Z-Order & garde GTFS | `test_REG_VAL_12_valhalla_isochrones_offline_res9.py` |
-| **`[GLOBAL-ARC-14]`** | `global_arc/GLOBAL_ARC_14.yaml` | Résilience aux états vides & frontière Fail-Fast `INFRA -> ISO` `infra_v3` (`verify_infra_preflight`) | `test_GLOBAL_ARC_14_empty_states.py`, `test_GLOBAL_ARC_14_infra_preflight_fail_fast.py`, `test_GLOBAL_ARC_14_infra_profiles_preflight.py` |
-| **`[GLOBAL-ARC-52]`** | `global_arc/GLOBAL_ARC_52.yaml` | Registre *N*-DAG (`[dags].registry`), cloisonnement capsules/overrides, révisions `REV_*.json` & gouvernance SSOT | `test_GLOBAL_ARC_52_multi_dag_registry.py`, `test_REG_VAL_10_infra_dag_and_atomic_swap.py`, `test_REG_VAL_11_infra_promote_and_rollback.py` |
+| **`[REG-VAL-11]`** | `reg/REG_VAL_11.yaml` | Tri-empreinte `infra_v3`, partitionnement `h3_res6_v1` (primitives, upsert sélectif, CLI `infra-cache-status`/`purge`), migration réversible `--to-h3-res6`, `infra-promote` / `infra-rollback` | `test_REG_VAL_11_valhalla_incremental_cache.py`, `test_REG_VAL_11_deterministic_graph_hash_and_migration.py`, `test_REG_VAL_11_infra_promote_and_rollback.py`, `test_REG_VAL_11_h3_res6_partition_primitives.py`, `test_REG_VAL_11_h3_res6_sparse_and_probe_cache.py`, `test_REG_VAL_11_h3_res6_cache_status_and_purge.py`, `test_REG_VAL_11_h3_res6_migration_and_rollback.py` |
+| **`[REG-VAL-12]`** | `reg/REG_VAL_12.yaml` | Isochrones offline incrémentaux `H3 Res 9` partitionnés `H3 Res 6` (`INFRA 40`), `complete`/`partial`, polyfill `spawn`, Z-Order & garde GTFS | `test_REG_VAL_12_valhalla_isochrones_offline_res9.py`, `test_REG_VAL_12_h3_res6_incremental_isochrones.py` |
+| **`[GLOBAL-ARC-14]`** | `global_arc/GLOBAL_ARC_14.yaml` | Résilience aux états vides & frontière Fail-Fast `INFRA -> ISO` ensembliste `required_h3_res6` (`verify_infra_preflight`) | `test_GLOBAL_ARC_14_empty_states.py`, `test_GLOBAL_ARC_14_infra_preflight_fail_fast.py`, `test_GLOBAL_ARC_14_infra_profiles_preflight.py`, `test_GLOBAL_ARC_14_h3_res6_preflight_coverage.py` |
+| **`[GLOBAL-ARC-52]`** | `global_arc/GLOBAL_ARC_52.yaml` | Registre *N*-DAG (`[dags].registry`), cloisonnement capsules/overrides, révisions `REV_*.json` & gouvernance SSOT | `test_GLOBAL_ARC_52_multi_dag_registry.py`, `test_REG_VAL_10_infra_dag_and_atomic_swap.py`, `test_REG_VAL_11_infra_promote_and_rollback.py`, `test_REG_VAL_11_h3_res6_cache_status_and_purge.py` |
