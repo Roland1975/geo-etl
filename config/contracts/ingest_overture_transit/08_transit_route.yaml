@@ -6,7 +6,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native GTFS"
-      note: "Ingestion de la baseline GTFS et du réseau ferré SNCB avec h3_cell (Res 9), has_name et nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
+      note: "Ingestion de la baseline GTFS et du réseau ferré standard_gauge multi-opérateurs avec h3_cell (Res 9), has_name et nomenclature explicite (route_tram, route_metro, route_rail, route_bus)."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -37,5 +37,5 @@ contracts:
         operator: { path: "misc.operator", source_type: "VARCHAR" }
         route_short_name: { path: "misc.route_short_name", source_type: "VARCHAR" }
         route_long_name: { path: "misc.route_long_name", source_type: "VARCHAR" }
-        route_type: { path: "CASE WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('0', 'tram', 'route_tram') THEN 'route_tram' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('1', 'metro', 'route_metro') THEN 'route_metro' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('2', 'rail', 'route_rail', '100', '101', '102', '103', '105', '106', '107', '109') OR UPPER(COALESCE(misc.operator, '')) = 'SNCB' THEN 'route_rail' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('3', 'bus', 'route_bus') THEN 'route_bus' ELSE COALESCE(NULLIF(TRIM(CAST(misc.route_type AS VARCHAR)), ''), 'route_bus') END", source_type: "VARCHAR" }
+        route_type: { path: "CASE WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('0', 'tram', 'route_tram') THEN 'route_tram' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('1', 'metro', 'route_metro') THEN 'route_metro' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('2', 'rail', 'route_rail', '100', '101', '102', '103', '104', '105', '106', '107', '108', '109') THEN 'route_rail' WHEN LOWER(TRIM(COALESCE(CAST(misc.route_type AS VARCHAR), ''))) IN ('3', 'bus', 'route_bus') THEN 'route_bus' ELSE COALESCE(NULLIF(TRIM(CAST(misc.route_type AS VARCHAR)), ''), 'route_bus') END", source_type: "VARCHAR" }
     csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

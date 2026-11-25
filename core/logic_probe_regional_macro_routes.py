@@ -18,6 +18,7 @@ from core.utils.utils_execution import (
     resolve_active_gtfs_profile, resolve_valhalla_cache_paths, split_edge_cache_delta, split_probe_cache_delta,
     upsert_probe_cache_atomic, write_valhalla_cache_manifest, write_valhalla_chunk_parquet,
 )
+from core.utils.utils_geometry import load_perimeter_spec
 
 logger = logging.getLogger(__name__)
 _MACRO_SQL_DIR = Path("core/sql/probe_regional_macro_routes")
@@ -156,7 +157,10 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
 
         api_urls = [str(u) for u in c["probe_regional_macro_routes.valhalla_api_urls"]]
         timeout_s, src_step, tgt_step = int(c["probe_regional_macro_routes.valhalla_timeout_sec"]), int(c["probe_regional_macro_routes.valhalla_matrix_src_chunk"]), int(c["probe_regional_macro_routes.valhalla_matrix_tgt_chunk"])
-        hub_lat, hub_lon, auto_speed_mps = float(c["probe_regional_macro_routes.central_hub_lat"]), float(c["probe_regional_macro_routes.central_hub_lon"]), float(c["probe_regional_macro_routes.offset_auto_speed_mps"])
+        perim_spec = load_perimeter_spec(c, str(c["global.active_toi"])) if "global.active_toi" in c else None
+        hub_lat = float(perim_spec["central_hub_lat"]) if (perim_spec is not None and "central_hub_lat" in perim_spec) else float(c["probe_regional_macro_routes.central_hub_lat"])
+        hub_lon = float(perim_spec["central_hub_lon"]) if (perim_spec is not None and "central_hub_lon" in perim_spec) else float(c["probe_regional_macro_routes.central_hub_lon"])
+        auto_speed_mps = float(c["probe_regional_macro_routes.offset_auto_speed_mps"])
         transit_dt = str(resolve_active_gtfs_profile(c)["transit_reference_datetime"])
         io_workers = max(1, min(int(c["probe_regional_macro_routes.valhalla_io_workers"]), int(c["global.io_max_workers"])))
         rg_size, flush_min_rows = int(c["global.parquet_row_group_size"]), int(c["probe_regional_macro_routes.chunk_flush_min_rows"])

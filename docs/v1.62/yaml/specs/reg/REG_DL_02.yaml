@@ -2,11 +2,13 @@
 specifications:
   - id: "REG-DL-02"
     perimeters:
+      - "overture_fetch_raw"
       - "ingest_overture_transit"
       - "build_entity_store"
       - "build_division_store"
       - "build_road_magnets_res12"
-    title: "BBOX Halo Standard-Gauge Rail Preservation, Ancestor Probe & L5 Buffer Clipping"
-    description: "Préserve les segments ferroviaires Overture standard_gauge dont l'enveloppe BBOX chevauche le TOI (étapes 00 et 10), comptabilise les ancêtres hiérarchiques dans PROBE_DIV_PARENTS_OUTSIDE_TOI, et intersecte les buffers ponctuels L5 de 120 m avec bbox_wkt dans geom_wkb_wgs84 (étape 15) afin d'éliminer toute cellule H3 Res 9 orpheline de L1..L4 dans division_h3_res9_bridge."
-    implementation: "core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py, core/logic_build_entity_store.py & core/sql/build_division_store/03_reconcile_contours.sql"
-    test_binding: "test_REG_DL_02_rail_halo_and_l5_clip.py"
+      - "prep_origins_res11"
+    title: "Double Enveloppe TOI + Halo (overture_fetch_raw & Stages 00-30), Rail Halo, L5 Clip & Neutralisation BE"
+    description: "Applique la double enveloppe spatiale compute_halo_bbox(toi_bbox, halo_buffer_km) dès overture_fetch_raw et les Stages 00 (y compris fallback rail standard_gauge), 10 et 15 (identité flottante quand halo_buffer_km == 0.0), tout en restreignant les origines routées (origins_res11 et origin_res12_to_res11_map) au TOI analytique strict en Stage 30 lorsque halo_buffer_km > 0.0 afin de préserver les cibles situées dans le halo (Stages 31-34). Préserve les segments ferroviaires Overture standard_gauge chevauchant le TOI, comptabilise PROBE_DIV_PARENTS_OUTSIDE_TOI, clippe les buffers L5 de 120 m dans geom_wkb_wgs84 (Stage 15), résout dynamiquement central_hub_lat/lon depuis perimeters_toi_cfg.csv en Stage 36 avec repli INI, et neutralise les couplages SNCB (08_transit_route.yaml -> codes GTFS rail étendus 2, 100..109) et STIB (facade_snapping_cfg.csv -> UNKNOWN)."
+    implementation: "core/logic_overture_fetch_raw.py, core/logic_ingest_overture_transit.py, core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py, core/logic_build_entity_store.py, core/logic_build_division_store.py, core/sql/build_division_store/03_reconcile_contours.sql, core/logic_prep_origins_res11.py, core/sql/prep_origins_res11/01_origins_and_res12_map.sql, core/logic_probe_regional_macro_routes.py, config/contracts/ingest_overture_transit/08_transit_route.yaml & config/csv/facade_snapping_cfg.csv"
+    test_binding: "test_REG_DL_02_rail_halo_and_l5_clip.py, test_REG_DL_02_crossborder_halo_envelope.py"

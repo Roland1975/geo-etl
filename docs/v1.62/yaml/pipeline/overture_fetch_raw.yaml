@@ -43,16 +43,16 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire cible persistant pour toggle_aliases."
     data_flow:
-      read: "Catalogue distant Overture Maps via CLI overturemaps download (BBOX résolue depuis global.toi_<candidate_dataset>)."
+      read: "Catalogue distant Overture Maps via CLI overturemaps download (BBOX résolue depuis global.toi_<candidate_dataset> et étendue via compute_halo_bbox selon global.halo_buffer_km / perimeters_toi_cfg.csv [REG-DL-02])."
       write: "GeoParquet bruts raw_<schema>_<dataset>.parquet, sidecars .parquet.state et dataset_manifest.json (overture_v1) dans <overture_base_dir>/<release>/<dataset>/."
     tasks:
       - id: "1"
-        name: "Schema Selection & Idempotent Metadata Inspection [REG-DL-03]"
+        name: "Halo-Aware BBOX Resolution, Schema Selection & Idempotent Metadata Inspection [REG-DL-02] [REG-DL-03]"
         details:
-          - "Select 15 non-transit Overture schemas (or 8 active Stage 00 schemas when lean_mode=True) and inspect existing artifacts via pyarrow metadata/schema O(1) accepting SNAPPY, NONE (0-row) and ZSTD."
+          - "Resolve fetch BBOX via compute_halo_bbox(dataset_bbox, halo_buffer_km) taking into account perimeters_toi_cfg.csv and active_toi coverage (exact identity when halo_buffer_km == 0.0), select 15 non-transit Overture schemas (or 8 active Stage 00 schemas when lean_mode=True) and inspect existing artifacts via pyarrow metadata/schema O(1) accepting SNAPPY, NONE (0-row) and ZSTD."
       - id: "2"
         name: "Isolated Staging Download, Atomic Lock Swap & Manifest Publish [REG-DL-03] [GLOBAL-ARC-52]"
         details:
           - "Download missing or forced schemas into <overture_base_dir>/.staging/<release>/<dataset>_<pid>/, validate metadata/sha256/schema_hash, move atomically under overture_swap_lock(exclusive=True) with guaranteed finally cleanup, and write dataset_manifest.json plus optional ASCII report."
     business_logic: >
-      L'étape `overture_fetch_raw` sécurise l'ingestion Bronze Overture Maps [REG-DL-03] par staging atomique sous `.staging/`, validation O(1) `pyarrow.parquet` acceptant les codecs natifs `SNAPPY` et `NONE` (schémas vides `0` row groups comme `base_bathymetry` sans jamais exiger `ZSTD`), bascule protégée sous `overture_swap_lock(exclusive=True)` et publication de `dataset_manifest.json` (`overture_v1`).
+      L'étape `overture_fetch_raw` sécurise l'ingestion Bronze Overture Maps [REG-DL-03] en résolvant la BBOX étendue `TOI + halo_buffer_km` via `compute_halo_bbox(...)` (`[REG-DL-02]`, identité exacte quand `halo_buffer_km == 0.0` et préservation des datasets plus larges), par staging atomique sous `.staging/`, validation O(1) `pyarrow.parquet` acceptant les codecs natifs `SNAPPY` et `NONE` (schémas vides `0` row groups comme `base_bathymetry` sans jamais exiger `ZSTD`), bascule protégée sous `overture_swap_lock(exclusive=True)` et publication de `dataset_manifest.json` (`overture_v1`).

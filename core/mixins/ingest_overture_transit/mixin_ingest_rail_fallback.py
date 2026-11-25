@@ -6,6 +6,7 @@ from typing import Any, Dict, List
 import duckdb
 
 from core.utils.utils_execution import resolve_active_overture_release
+from core.utils.utils_geometry import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
 _RAIL_FALLBACK_SQL = Path("core/sql/ingest_overture_transit/01_standard_gauge_rail_fallback.sql")
@@ -54,7 +55,9 @@ class IngestRailFallbackMixin:
             base_clauses: List[str] = []
             centroid_geom = "geometry"
             if "global.toi" in self.config:
-                min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
+                min_lon, min_lat, max_lon, max_lat = compute_halo_bbox(
+                    self.config["global.toi"], float(self.config["global.halo_buffer_km"])
+                )
                 toi_env = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
                 base_clauses.append(
                     f"AND ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} "

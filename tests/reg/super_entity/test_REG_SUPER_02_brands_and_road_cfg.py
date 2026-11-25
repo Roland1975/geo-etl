@@ -182,10 +182,10 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
         lu_excl = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{feat_pq}') WHERE entity_id = 'lu_res_big'").fetchone()
         assert lu_excl == (0,)
         stop_def = self.db.execute(f"SELECT primary_cat, secondary_cat FROM read_parquet('{feat_pq}') WHERE entity_id = 'stop_no_op'").fetchone()
-        assert stop_def == ("STIB", "stop_bus")
+        assert stop_def == ("UNKNOWN", "stop_bus")
         snap_csv_ovr = self.tmp_path / "facade_snapping_ovr.csv"
         snap_csv_ovr.write_text(
-            open("config/csv/facade_snapping_cfg.csv", encoding="utf-8").read().replace(",STIB,NONE,", ",SNCF,NONE,").replace(",NONE,addr_bosa,", ",NONE,addr_ban,"),
+            open("config/csv/facade_snapping_cfg.csv", encoding="utf-8").read().replace(",UNKNOWN,NONE,", ",SNCF,NONE,").replace(",NONE,addr_bosa,", ",NONE,addr_ban,"),
             encoding="utf-8",
         )
         nuis_csv_ovr = self.tmp_path / "local_nuisances_ovr.csv"

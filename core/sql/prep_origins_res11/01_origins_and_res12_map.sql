@@ -1,5 +1,5 @@
 -- core/sql/prep_origins_res11/01_origins_and_res12_map.sql
--- [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 -> Origin Res 11 anchor election & pure Euclidean offset map.
+-- [REG-VAL-05], [REG-DL-02], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF H3 Res 12 -> Origin Res 11 anchor election & pure Euclidean offset map.
 
 CREATE OR REPLACE TEMP TABLE tmp_prep_r12_cells AS
 WITH topo_win AS (
@@ -32,17 +32,20 @@ base_cells AS (
     FULL OUTER JOIN topo_win t ON m.h3_res12 = t.h3_res12
     LEFT JOIN tmp_cfg_road_magnets_30 rm ON LOWER(COALESCE(m.road_class, t.road_class, '')) = LOWER(TRIM(rm.road_class))
     WHERE COALESCE(m.h3_res12, t.h3_res12, 0) > 0 AND COALESCE(ST_Centroid(m.geometry), t.topo_pt_3812) IS NOT NULL
+),
+with_wgs84 AS (
+    SELECT bc.*,
+        ST_X(bc.pt_3812)::DOUBLE AS x_3812,
+        ST_Y(bc.pt_3812)::DOUBLE AS y_3812,
+        ST_X(ST_Transform(bc.pt_3812, '{metric_crs}', 'OGC:CRS84', true))::DOUBLE AS lon,
+        ST_Y(ST_Transform(bc.pt_3812, '{metric_crs}', 'OGC:CRS84', true))::DOUBLE AS lat,
+        ST_Distance(
+            bc.pt_3812,
+            ST_Transform(ST_Point(h3_cell_to_lng_udf(bc.origin_res11), h3_cell_to_lat_udf(bc.origin_res11)), 'OGC:CRS84', '{metric_crs}', true)
+        )::DOUBLE AS dist_to_res11_center_m
+    FROM base_cells bc
 )
-SELECT bc.*,
-    ST_X(bc.pt_3812)::DOUBLE AS x_3812,
-    ST_Y(bc.pt_3812)::DOUBLE AS y_3812,
-    ST_X(ST_Transform(bc.pt_3812, '{metric_crs}', 'OGC:CRS84', true))::DOUBLE AS lon,
-    ST_Y(ST_Transform(bc.pt_3812, '{metric_crs}', 'OGC:CRS84', true))::DOUBLE AS lat,
-    ST_Distance(
-        bc.pt_3812,
-        ST_Transform(ST_Point(h3_cell_to_lng_udf(bc.origin_res11), h3_cell_to_lat_udf(bc.origin_res11)), 'OGC:CRS84', '{metric_crs}', true)
-    )::DOUBLE AS dist_to_res11_center_m
-FROM base_cells bc;
+SELECT * FROM with_wgs84 WHERE {toi_filter_sql};
 
 CREATE OR REPLACE TABLE {out_origins_table} AS
 WITH ranked AS (

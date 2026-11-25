@@ -19,7 +19,7 @@ __all__ = ["PrepOriginsRes11Processor"]
 
 class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
+    [REG-VAL-05], [REG-DL-02], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     1NF H3 Res 12 -> Origin Res 11 Reduction & Pure Euclidean Offset Mapping Engine.
     """
@@ -78,6 +78,13 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
             mag_flow = "m.flow_direction"
             mag_int = "m.is_true_intersection"
 
+        halo_km = float(self.config["global.halo_buffer_km"])
+        if halo_km > 0.0 and "global.toi" in self.config:
+            x0, y0, x1, y1 = [float(v) for v in self.config["global.toi"]]
+            toi_filter_sql = f"lon >= {x0} AND lon <= {x1} AND lat >= {y0} AND lat <= {y1}"
+        else:
+            toi_filter_sql = "TRUE"
+
         s1 = (_ORIGINS_SQL_DIR / "01_origins_and_res12_map.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -86,6 +93,7 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
                 magnets_src_expr=mag_src,
                 mag_flow_expr=mag_flow,
                 mag_int_expr=mag_int,
+                toi_filter_sql=toi_filter_sql,
                 out_origins_table=out_origins_table,
                 out_map_table=out_map_table,
             )

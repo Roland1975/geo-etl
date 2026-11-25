@@ -12,6 +12,7 @@ from core.mixins.build_division_store import DivisionAuditReportMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_polyfill_flat import polyfill_divisions_to_flat_arrow_table
 from core.utils.utils_execution import log_perf
+from core.utils.utils_geometry import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
 _DIV_SQL_DIR = Path("core/sql/build_division_store")
@@ -19,7 +20,7 @@ _DIV_SQL_DIR = Path("core/sql/build_division_store")
 
 class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
     """
-    [REG-DL-01], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33], [GLOBAL-ARC-37],
+    [REG-DL-01], [REG-DL-02], [GLOBAL-ARC-10], [GLOBAL-ARC-31], [GLOBAL-ARC-33], [GLOBAL-ARC-37],
     [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Regionalized Data-Driven Division Store Processor.
     """
 
@@ -32,9 +33,8 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
         config: Optional[Dict[str, Any]] = None,
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        self.toi_bbox: List[float] = (
-            list(toi_bbox) if toi_bbox is not None else [float(x) for x in self.config["global.toi"]]
-        )
+        base_toi = list(toi_bbox) if toi_bbox is not None else [float(x) for x in self.config["global.toi"]]
+        self.toi_bbox: List[float] = compute_halo_bbox(base_toi, float(self.config["global.halo_buffer_km"]))
         self.active_h3_resolution: int = (
             int(active_h3_resolution)
             if active_h3_resolution is not None

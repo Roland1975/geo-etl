@@ -10,12 +10,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.base_processor import BaseProcessor
 from core.mixins.overture_fetch_raw import OvertureDownloaderMixin
 from core.utils.utils_execution import overture_swap_lock
+from core.utils.utils_geometry import compute_halo_bbox, load_perimeter_spec
 
 logger = logging.getLogger(__name__)
 
 
 class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
-    """[REG-DL-03], [GLOBAL-ARC-11] & [GLOBAL-ARC-52] Atomic staging download & idempotent Overture Bronze fetcher."""
+    """[REG-DL-02], [REG-DL-03], [GLOBAL-ARC-11] & [GLOBAL-ARC-52] Atomic staging download & idempotent Overture Bronze fetcher."""
 
     def __init__(self, conn: Any = None, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
@@ -32,12 +33,32 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
             raise KeyError(
                 f"[GLOBAL-CFG-2] [REG-DL-03] Unknown dataset '{candidate_dataset}': missing INI key '{toi_key}'."
             )
-        min_lon, min_lat, max_lon, max_lat = self.config[toi_key]
+        dataset_bbox = [float(v) for v in self.config[toi_key]]
+        cfg_halo_km = float(self.config["global.halo_buffer_km"]) if "global.halo_buffer_km" in self.config else 0.0
+        ds_spec = load_perimeter_spec(self.config, candidate_dataset)
+        ds_halo_km = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
+        active_toi = str(self.config["global.active_toi"]).strip() if "global.active_toi" in self.config else ""
+        if active_toi == candidate_dataset or ds_spec is None:
+            fetch_bbox = compute_halo_bbox(dataset_bbox, max(cfg_halo_km, ds_halo_km))
+        else:
+            ds_bbox_exp = compute_halo_bbox(dataset_bbox, ds_halo_km)
+            active_toi_key = f"global.toi_{active_toi}"
+            if active_toi and active_toi_key in self.config:
+                toi_halo = compute_halo_bbox(self.config[active_toi_key], cfg_halo_km)
+                fetch_bbox = [
+                    min(ds_bbox_exp[0], toi_halo[0]),
+                    min(ds_bbox_exp[1], toi_halo[1]),
+                    max(ds_bbox_exp[2], toi_halo[2]),
+                    max(ds_bbox_exp[3], toi_halo[3]),
+                ]
+            else:
+                fetch_bbox = ds_bbox_exp
+        min_lon, min_lat, max_lon, max_lat = fetch_bbox
         return {
             "candidate_release": candidate_release,
             "candidate_dataset": candidate_dataset,
             "overture_base_dir": overture_base_dir,
-            "bbox": [min_lon, min_lat, max_lon, max_lat],
+            "bbox": fetch_bbox,
             "bbox_str": f"{min_lon},{min_lat},{max_lon},{max_lat}",
             "lean_mode": bool(self.config["overture_fetch_raw.lean_mode"]),
             "force_refetch": bool(self.config["overture_fetch_raw.force_refetch"]),

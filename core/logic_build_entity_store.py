@@ -12,6 +12,7 @@ from core.base_processor import BaseMapReduceProcessor
 from core.mixins.base_mapreduce import BatchSpillMapReduceMixin
 from core.mixins.build_entity_store import EntityStoreAuditMixin
 from core.utils.utils_execution import log_perf
+from core.utils.utils_geometry import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
 _LINE_H3_SQL = Path("core/sql/build_entity_store/01_line_h3.sql")
@@ -35,7 +36,8 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         self._explicit_step = segmentize_step_m is not None
         self._explicit_area = building_min_area_m2 is not None
         self._explicit_tol = simplify_tolerance_m is not None
-        self.toi_bbox = list(toi_bbox) if toi_bbox else [float(x) for x in c["global.toi"]]
+        base_toi = list(toi_bbox) if toi_bbox is not None else [float(x) for x in c["global.toi"]]
+        self.toi_bbox = compute_halo_bbox(base_toi, float(c["global.halo_buffer_km"]))
         self.h3_resolutions = list(h3_resolutions or [int(r) for r in c["global.h3_resolutions"]])
         self.segmentize_step_m = float(segmentize_step_m if segmentize_step_m is not None else c["global.segmentize_step_m"])
         self.building_min_area_m2 = float(building_min_area_m2 if building_min_area_m2 is not None else c["build_entity_store.building_min_area_m2"])

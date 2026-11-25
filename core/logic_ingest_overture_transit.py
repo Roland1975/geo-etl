@@ -7,13 +7,14 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.ingest_overture_transit import IngestOvertureTransitMixin
+from core.utils.utils_geometry import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
 
 
 class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
     """
-    [REG-DL-01], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Data-Driven Overture & GTFS Semantic Mapping Engine
+    [REG-DL-01], [REG-DL-02], [GLOBAL-DEF-TOI] & [GLOBAL-ARC-31] Data-Driven Overture & GTFS Semantic Mapping Engine
     driven by ingest_overture_transit_cfg.csv enums (geom_norm_rule, bbox_clip_rule, hygiene_rule_enum).
     """
     def __init__(
@@ -95,7 +96,9 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
         toi_env = ""
         inner_where = " WHERE geometry IS NOT NULL"
         if "global.toi" in self.config and bbox_rule == "CLIP_AND_INTERSECTS_TOI":
-            min_lon, min_lat, max_lon, max_lat = [float(x) for x in self.config["global.toi"]]
+            min_lon, min_lat, max_lon, max_lat = compute_halo_bbox(
+                self.config["global.toi"], float(self.config["global.halo_buffer_km"])
+            )
             toi_env = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
             inner_where += (
                 f" AND ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon}"
