@@ -6,11 +6,14 @@ specifications:
       - "CONFIG"
     title: "Overture Maps Data Lake Fetch OOP CLI (FetchOvertureTool) & Raw Schema Audit CLI"
     description: >
-      Outil CLI OOP FetchOvertureTool(BaseCLITool) (tools/fetch_overture.py, zéro sys.exit(1), exceptions Fail-Fast typées)
-      déléguant directement le téléchargement atomique en staging à OvertureFetchRawLogic (15 schémas Overture par défaut
-      hors transit_*, ou 8 schémas actifs via --lean / lean=1, avec options --dataset, --release et --force-refetch)
-      et auditeur autonome de schémas/samples en streaming sur le Data Lake brut (audit_overture.py via make audit-overture)
-      propageant les seuils global.audit_fast_summarize_max_rows et global.audit_struct_array_max_items. Découple formellement
-      le Data Lake (source définie via --dataset et --release) du Data Mart (zone de traitement active_toi).
-    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py & makefiles/02_datalake_valhalla.mk"
+      Outil CLI OOP FetchOvertureTool(BaseCLITool) (tools/fetch_overture.py, wrapper déprécié zéro sys.exit(1),
+      exceptions Fail-Fast typées) déléguant directement le téléchargement atomique en staging au DAG OVERTURE
+      (OvertureFetchRawLogic : 15 schémas Overture par défaut hors transit_*, ou 8 schémas actifs via --lean / lean=1,
+      avec options --dataset, --release et --force-refetch) et auditeur autonome de schémas/samples en streaming sur
+      le Data Lake brut (tools/audit_overture.py via make audit-overture) résolvant dynamiquement overture_release =
+      active via resolve_active_overture_release(config) et propageant global.audit_fast_summarize_max_rows et
+      global.audit_struct_array_max_items. Complémentaire de tools/overture_admin.py (overture-status, overture-check,
+      overture-diff, overture-promote, overture-rollback, overture-bootstrap), il découple formellement le Data Lake
+      (source définie via --dataset et --release) du Data Mart (zone de traitement active_toi).
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, tools/overture_admin.py & makefiles/02_datalake_valhalla.mk"
     test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py"

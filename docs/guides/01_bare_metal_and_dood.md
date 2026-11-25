@@ -1,6 +1,6 @@
 # docs/guides/01_bare_metal_and_dood.md
 
-# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.61`)
+# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.62`)
 
 ## 1. Distributed Hardware Architecture
 - **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB).
@@ -73,21 +73,30 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 ---
 
-## 2. Storage Architecture & `/datadisk` Layout (`v1.61` — 25-Stage Multi-DAG: `20 ISO + 5 INFRA`)
+## 2. Storage Architecture & `/datadisk` Layout (`v1.62` — 28-Stage Multi-DAG: `20 ISO + 5 INFRA + 3 OVERTURE`)
 - **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
 - **Directory Layout in `/datadisk/geo-etl-data/`**:
-  - `in/` (strict `:ro` immutable raw inputs): `osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/2026-10-21.0/<dataset>/` (zero compiled artifacts; `transit_baseline/`, `gtfs_patched/`, `valhalla_tiles/`, and `valhalla_cache/` live under `data/infra/`).
-  - `runs/`: Timestamped Time Capsule execution directories `ISO_<datetime>_<release>_<dataset>_<toi>/` and `INFRA_<datetime>_<osm>_<gtfs>_<toi>/` across the **25-stage Multi-DAG (`20 ISO + 5 INFRA`)** (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-52]`, `[REG-GEN-SRC-01]`):
-    - `<idx:02d>_<id>/`: Stage output directory (e.g., `00_ingest_overture_transit/`, `18_build_road_magnets_res12/`, `19_snap_facade_entities_res12/`, `21_build_daas_index_res12/`, `25_build_pyramid_poles_nms/`, `35_route_valhalla_sparse_res11/`, `38_compute_tt_matrix_res12/`, `52_build_wide_feature_table_res12/`) containing:
+  - `in/` (strict `:ro` immutable raw inputs + `overture_v1` Bronze Data Lake):
+    - `osm/2026-09-09/belgium.osm.pbf` and `gtfs/<operator>/<release>/` (zero compiled artifacts; `transit_baseline/`, `gtfs_patched/`, `valhalla_tiles/`, and `valhalla_cache/` live under `data/infra/`).
+    - `overture/` (`overture_v1` Bronze Data Lake `[REG-DL-03]`):
+      - `active -> 2026-10-21.0` (atomic relative symlink swapped under POSIX `LOCK_EX`),
+      - `.overture_swap.lock` (POSIX `fcntl.flock` lock chained after `infra_swap_lock` to prevent deadlocks),
+      - `.staging/` (ephemeral atomic download staging area cleaned after commit),
+      - `manifests/overture_manifest.json` (active pointer `schema_version = "overture_v1"`, `active_release`, `revision_id`, `previous_revision_id`),
+      - `manifests/releases/<release>.json` (release-wide inventory across all indexed datasets),
+      - `manifests/revisions/OVERTURE_REV_<TS>_<release>.json` (immutable promotion/bootstrap snapshots for $O(1)$ rollback),
+      - `<release>/<dataset>/{dataset_manifest.json, overture_diff_report.json, raw_*.parquet}` (`8` datasets / `120` Parquets for `2026-10-21.0`).
+  - `runs/`: Timestamped Time Capsule execution directories `ISO_<datetime>_<release>_<dataset>_<toi>/`, `INFRA_<datetime>_<osm>_<gtfs>_<toi>/`, and `OVERTURE_<datetime>_<release>_<dataset>/` across the **28-stage Multi-DAG (`20 ISO + 5 INFRA + 3 OVERTURE`)** (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-52]`, `[REG-GEN-SRC-01]`):
+    - `<idx:02d>_<id>/`: Stage output directory (e.g., `00_ingest_overture_transit/`, `18_build_road_magnets_res12/`, `19_snap_facade_entities_res12/`, `21_build_daas_index_res12/`, `25_build_pyramid_poles_nms/`, `35_route_valhalla_sparse_res11/`, `38_compute_tt_matrix_res12/`, `52_build_wide_feature_table_res12/`, or `00_overture_fetch_raw/`, `10_overture_validate_contracts/`, `20_overture_diff_and_audit/`) containing:
       - Stage output GeoParquet / Parquet files sorted in Z-Order (`[GLOBAL-ARC-50]`),
       - `reports/01_report_*.txt` and `reports/audit_*.parquet` (Parquet-First analytical stage reports),
       - `audit/audit_schema_<id>.txt` and `audit/audit_samples_<id>.txt` (continuous streamed pure-ASCII vertical schema and hydrated samples audit `[TOOL-AUDIT-00]`).
     - `yaml/`: Consolidated `pipeline.yaml`, `specs.yaml`, and `parquet_contracts.yaml` frozen at run startup (`[GLOBAL-ARC-4]`).
-    - `csv/`: Consolidated `*_cfg.csv` (`16` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
-    - `html/` & `md/`: Standalone Jinja2 HTML documentation (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html`, and all `01_*.html` .. `24_*.html` guides) plus frozen Markdown sources.
+    - `csv/`: Consolidated `*_cfg.csv` (`23` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
+    - `html/` & `md/`: Standalone Jinja2 HTML documentation (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html`, and all `01_*.html` .. `25_*.html` guides) plus frozen Markdown sources.
     - `settings.ini`, `dag_routing_audit.txt`, `execution_<run_id>.log`, and `logs/telemetry_{heartbeats,events}.parquet`: Exact effective INI snapshot, upstream fallback routing table, compact executive transcript, and ZSTD Parquet telemetry tables (`[GLOBAL-ARC-46]`).
   - `batches/`: Unified headless batch execution queues (`batch_queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
-  - `infra/` (`infra_v2`): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/`, `valhalla_tiles/<graph_hash>/`, `valhalla_cache/<graph_hash>/`, `manifests/infra_manifest.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
+  - `infra/` (`infra_v3` + `h3_res6_v1` partitioned cache): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/<gtfs_bundle_hash>/`, `valhalla_tiles/<tiles_hash>/`, `valhalla_cache/<tiles_hash>/<profile_id>/h3_res6/`, `manifests/infra_manifest.json`, `manifests/revisions/INFRA_REV_*.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
 - **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
   - `tmp/repo_tree.txt`: Sole active producer under `./tmp/` during autonomous execution — AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
   - Mission closure reports reside exclusively inside each batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`). On-demand manual exports (`make export_validate` -> `tmp/validation_<run_id>.txt`, `make batch-export-reports` -> `tmp/batch_reports_last_<N>.txt`, `make export`) and QA failure diagnostics (`tools/check_qa.py` -> `tmp/last_error_report.txt`) remain unchanged.

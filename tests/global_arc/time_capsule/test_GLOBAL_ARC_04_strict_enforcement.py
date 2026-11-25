@@ -57,14 +57,14 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "ingest_overture_transit.override.transit_route" in audit_txt
 
         guide_files = sorted(Path("docs/guides").glob("*.md"))
-        assert 7 <= len(guide_files) <= 24, f"Expected between 7 and 24 guides, found {len(guide_files)}"
+        assert 7 <= len(guide_files) <= 25, f"Expected between 7 and 25 guides, found {len(guide_files)}"
         assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))
 
         html_dir = run_dir / "html"
         for expected_html in self.EXPECTED_HTML_FILES:
             assert (html_dir / expected_html).exists(), f"Missing {expected_html} in Time Capsule html/"
         for g in guide_files:
-            assert re.match(r"^(0[1-9]|1[0-9]|2[0-4])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
+            assert re.match(r"^(0[1-9]|1[0-9]|2[0-5])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
             assert (html_dir / f"{g.stem}.html").exists(), f"Missing HTML for {g.name}"
             assert (run_dir / "md" / g.name).exists(), f"Missing frozen Markdown for {g.name}"
 
@@ -147,11 +147,13 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert steps[0]["id"] == "pre_flight" and steps[0]["dag"] == "global"
         iso_steps = [s for s in steps if s.get("dag") == "iso"]
         infra_steps = [s for s in steps if s.get("dag") == "infra"]
-        assert len(iso_steps) == 20 and len(infra_steps) == 5
-        for st in iso_steps + infra_steps:
+        overture_steps = [s for s in steps if s.get("dag") == "overture"]
+        assert len(iso_steps) == 20 and len(infra_steps) == 5 and len(overture_steps) == 3
+        for st in iso_steps + infra_steps + overture_steps:
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         for html_name in ("pipeline.html", "configuration.html"):
             st_html = (standalone_infra_dir / "html" / html_name).read_text(encoding="utf-8")
             assert 'id="dag-global"' in st_html
             assert 'id="dag-iso"' in st_html
             assert 'id="dag-infra" class="dag-section active-dag"' in st_html
+            assert 'id="dag-overture"' in st_html

@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/ingest_overture_transit.yaml
 document:
   title: "GEO ETL Pipeline - Ingest Overture Transit"
-  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG supportant la release Overture 2026-10-21.0, le bilinguisme FR/NL, le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE), le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
+  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG consommant la release Overture résolue dynamiquement via overture_release='active' (contrat overture_v1 / garde pré-vol OVERTURE -> ISO [REG-DL-03]), supportant le bilinguisme FR/NL, le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE), le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
 
 steps:
   - id: "ingest_overture_transit"
@@ -26,7 +26,7 @@ steps:
         description: "Dossier racine pour les téléchargements bruts d'Overture Maps."
       - key: "ingest_overture_transit.overture_release"
         tag: "[GLOBAL-CFG-1]"
-        description: "Version exacte du schéma Overture Maps (ex: 2026-10-21.0) ou mot-clé 'active' résolu dynamiquement via overture_manifest.json / symlink active [REG-DL-03]."
+        description: "Valeur par défaut 'active' résolue dynamiquement via overture_manifest.json / symlink active (contrat overture_v1 [REG-DL-03]), ou release épinglée explicite (ex: 2026-10-21.0)."
       - key: "global.active_toi"
         tag: "[GLOBAL-DEF-TOI]"
         description: "Clé pivot définissant le Territoire d'Intérêt (Data Mart) actif pour le découpage spatial."
@@ -59,6 +59,7 @@ steps:
           - "Emit audit_ingest_summary.parquet and 01_report_ingest_health_and_blindspots.txt."
     business_logic: >
       L'étape `ingest_overture_transit` consacre l'architecture strictement "Data-Driven" [REG-DL-01] pilotée par `config/csv/ingest_overture_transit_cfg.csv` et consolidée en Pre-Flight dans la Time Capsule (`run_dir/csv/ingest_overture_transit_cfg.csv`).
+      Avant toute lecture Bronze, le garde pré-vol `OVERTURE -> ISO` (`verify_overture_preflight()` sous `overture_read_lock` `LOCK_SH` chaîné après `infra_read_lock`) résout dynamiquement `overture_release = active` vers la release promue dans `overture_manifest.json` (`overture_v1` [REG-DL-03]) et vérifie en $O(1)$ la présence des 8 Parquets actifs Stage 00 (rejet Fail-Fast `FileNotFoundError` si manquant).
       L'orchestrateur lit le référentiel CSV et le contrat SSOT, génère la requête SQL de projection à la volée,
       remplace sur `transit_route` les cordes droites GTFS rail via `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`01_standard_gauge_rail_fallback.sql`, piloté par `gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE`) par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`),
       filtre géométriquement par `ST_Intersects` et exclusion `maritime` les polygones `divisions_division_area` tout en conservant les nœuds `divisions_division` des entités englobantes, et encapsule les métadonnées dans un STRUCT `misc` fortement typé.

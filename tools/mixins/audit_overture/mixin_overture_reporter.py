@@ -12,6 +12,7 @@ from core.audit.utils_audit_txt import (
     format_ascii_table,
 )
 from core.engine import get_duckdb_connection
+from core.utils.utils_execution import resolve_active_overture_release
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +92,10 @@ class OvertureReporterMixin:
             overture_base_dir = Path(str(config["global.overture_base_dir"]))
             release_version = (
                 release_override.strip() if release_override and release_override.strip()
-                else str(config["ingest_overture_transit.overture_release"])
+                else str(config["ingest_overture_transit.overture_release"]).strip()
             )
+            if release_version.lower() == "active":
+                release_version = resolve_active_overture_release(config)
             samples_limit = max(1, int(samples_override)) if samples_override is not None else max(1, int(config["global.audit_samples_limit"]))
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}")
