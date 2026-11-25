@@ -1,0 +1,143 @@
+# tests/reg/valhalla/test_REG_VAL_11_h3_res6_partition_primitives.py
+
+import re
+import h3.api.basic_int as h3_int
+import pytest
+
+from config.settings import load_config
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution import (
+    build_h3_res6_tile_origins,
+    compute_required_h3_res6,
+    list_h3_res6_partitions,
+    resolve_partition_parquet_expr,
+    resolve_valhalla_cache_paths,
+)
+from core.utils.utils_execution import (
+    build_h3_res6_tile_origins as facade_build_origins,
+    compute_required_h3_res6 as facade_compute_h3_res6,
+    list_h3_res6_partitions as facade_list_partitions,
+    resolve_partition_parquet_expr as facade_resolve_expr,
+)
+from tests.base_test import BaseGeoETLTest
+
+
+class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
+    """[REG-VAL-11] Verifies H3 Res 6 cache partitioning primitives, DuckDB flat read_parquet and cache path layout."""
+
+    def test_REG_VAL_11_h3_res6_partition_primitives(self) -> None:
+        assert facade_compute_h3_res6 is compute_required_h3_res6
+        assert facade_list_partitions is list_h3_res6_partitions
+        assert facade_resolve_expr is resolve_partition_parquet_expr
+        assert facade_build_origins is build_h3_res6_tile_origins
+
+        # 1. Exact H3 Res 6 tile counts on all 9 production TOIs (p6(r8) U p6(r9))
+        prod_cfg = load_config(apply_override=False)
+        expected_toi_counts = {
+            "uccle_churchill": 3,
+            "uccle_commune": 6,
+            "colfontaine_commune": 4,
+            "brussels": 28,
+            "leuven": 12,
+            "arlon": 17,
+            "namur": 21,
+            "hainaut": 448,
+            "belgium": 2347,
+        }
+        hex_re = re.compile(r"^[0-9a-f]{15}$")
+        uccle_tiles: list[str] = []
+        for toi_name, expected_cnt in expected_toi_counts.items():
+            bbox = prod_cfg[f"global.toi_{toi_name}"]
+            tiles = compute_required_h3_res6(bbox)
+            assert len(tiles) == expected_cnt, f"TOI {toi_name}: expected {expected_cnt}, got {len(tiles)}"
+            assert tiles == sorted(set(tiles))
+            if toi_name in ("uccle_churchill", "brussels"):
+                for t in tiles:
+                    assert hex_re.match(t), f"Invalid hex format: {t}"
+                    c_int = h3_int.str_to_int(t)
+                    assert h3_int.is_valid_cell(c_int) and h3_int.get_resolution(c_int) == 6
+            if toi_name == "uccle_churchill":
+                uccle_tiles = tiles
+
+        # 2. WKT polygon input and Fail-Fast [REG-VAL-11] rejections
+        wkt_poly = "POLYGON ((4.34 50.808, 4.375 50.808, 4.375 50.818, 4.34 50.818, 4.34 50.808))"
+        assert compute_required_h3_res6(wkt_poly) == uccle_tiles
+        for bad_input in ("", "   ", "NOT_A_WKT", "POLYGON EMPTY", [4.37, 50.80, 4.34, 50.82], [4.34, 50.81], 12345):
+            with pytest.raises(ValueError, match=r"\[REG-VAL-11\]"):
+                compute_required_h3_res6(bad_input)  # type: ignore[arg-type]
+
+        # 3. list_h3_res6_partitions: flat layout strict, ignores .tmp.*, Hive subdirs, uppercase, Res 9, invalid hex
+        assert list_h3_res6_partitions(self.tmp_path / "does_not_exist") == {}
+        iso_contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
+        tile_a, tile_b = uccle_tiles[0], uccle_tiles[1]
+        r9_a = int(sorted(h3_int.cell_to_children(h3_int.str_to_int(tile_a), 9))[0])
+        r9_b = int(sorted(h3_int.cell_to_children(h3_int.str_to_int(tile_b), 9))[0])
+        pq_a = self.given_parquet(
+            "iso_part_a",
+            iso_contract,
+            rows=[{"origin_h3": r9_a, "origin_res": 9, "target_res9": r9_a, "mode": "'pedestrian'", "min_contour_min": 5}],
+            filename=f"iso_parts/h3_res6={tile_a}.parquet",
+        )
+        pq_b = self.given_parquet(
+            "iso_part_b",
+            iso_contract,
+            rows=[{"origin_h3": r9_b, "origin_res": 9, "target_res9": r9_b, "mode": "'bicycle'", "min_contour_min": 10}],
+            filename=f"iso_parts/h3_res6={tile_b}.parquet",
+        )
+        parts_dir = self.tmp_path / "iso_parts"
+        (parts_dir / f"h3_res6={tile_a}.parquet.tmp.12345").write_bytes(b"tmp")
+        (parts_dir / f"h3_res6={tile_a.upper()}.parquet").write_bytes(b"upper")
+        (parts_dir / f"h3_res6={r9_a:x}.parquet").write_bytes(b"res9")
+        (parts_dir / "h3_res6=000000000000000.parquet").write_bytes(b"invalid")
+        hive_subdir = parts_dir / f"h3_res6={uccle_tiles[2]}"
+        hive_subdir.mkdir(parents=True, exist_ok=True)
+        (hive_subdir / "part-0.parquet").write_bytes(b"hive")
+
+        found = list_h3_res6_partitions(parts_dir)
+        assert found == {tile_a: pq_a, tile_b: pq_b}
+
+        # 4. resolve_partition_parquet_expr: empty/unmatched, hive_partitioning=false, strict 5-col DuckDB scan
+        assert resolve_partition_parquet_expr(self.tmp_path / "missing_dir") == (None, [])
+        empty_dir = self.tmp_path / "empty_parts"
+        empty_dir.mkdir(parents=True, exist_ok=True)
+        assert resolve_partition_parquet_expr(empty_dir) == (None, [])
+        assert resolve_partition_parquet_expr(parts_dir, required_tiles=[uccle_tiles[2]]) == (None, [])
+
+        sql_all, paths_all = resolve_partition_parquet_expr(parts_dir)
+        assert sql_all is not None and "hive_partitioning=false" in sql_all
+        assert paths_all == [pq_a, pq_b]
+        cur = self.db.execute(f"SELECT * FROM {sql_all}")
+        cols = [d[0] for d in (cur.description or [])]
+        assert cols == ["origin_h3", "origin_res", "target_res9", "mode", "min_contour_min"]
+        assert "h3_res6" not in cols
+        assert len(cur.fetchall()) == 2
+
+        sql_sub, paths_sub = resolve_partition_parquet_expr(parts_dir, required_tiles=[f" {tile_b.upper()} ", tile_b])
+        assert sql_sub is not None and "hive_partitioning=false" in sql_sub
+        assert paths_sub == [pq_b]
+        rows_sub = self.db.execute(f"SELECT origin_h3, mode FROM {sql_sub}").fetchall()
+        assert rows_sub == [(r9_b, "bicycle")]
+
+        # 5. build_h3_res6_tile_origins: 49 Res 8 + 343 Res 9 canonical centroids and Fail-Fast validation
+        tile_origins = build_h3_res6_tile_origins(tile_a)
+        assert set(tile_origins.keys()) == {8, 9}
+        assert len(tile_origins[8]) == 49
+        assert len(tile_origins[9]) == 343
+        for res, items in tile_origins.items():
+            for cell_int, lat, lon in items:
+                assert h3_int.get_resolution(cell_int) == res
+                assert f"{h3_int.cell_to_parent(cell_int, 6):x}" == tile_a
+                assert 49.0 <= lat <= 52.0 and 2.0 <= lon <= 7.0
+        for bad_tile in (f"{r9_a:x}", "000000000000000", "short", 123):
+            with pytest.raises(ValueError, match=r"\[REG-VAL-11\]"):
+                build_h3_res6_tile_origins(bad_tile)  # type: ignore[arg-type]
+
+        # 6. resolve_valhalla_cache_paths: exposes cache_layout='h3_res6_v1' + 4 *_dir + 4 historical *_path
+        cache_paths = resolve_valhalla_cache_paths(prod_cfg)
+        assert cache_paths["cache_layout"] == "h3_res6_v1"
+        assert cache_paths["edges_res11_dir"] == cache_paths["cache_dir"] / "edges_res11_cache"
+        assert cache_paths["macro_edges_res9_dir"] == cache_paths["cache_dir"] / "macro_edges_res9_cache"
+        assert cache_paths["transit_probes_res9_dir"] == cache_paths["profile_cache_dir"] / "transit_probes_res9_cache"
+        assert cache_paths["isochrones_res9_dir"] == cache_paths["profile_cache_dir"] / "valhalla_isochrones_res9"
+        for legacy_key in ("edges_res11_path", "macro_edges_res9_path", "transit_probes_res9_path", "isochrones_res9_path"):
+            assert legacy_key in cache_paths

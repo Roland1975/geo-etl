@@ -41,6 +41,12 @@ from core.utils.execution.exec_valhalla_cache_sql import (
     split_edge_cache_delta,
     upsert_edge_cache_atomic,
 )
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    build_h3_res6_tile_origins,
+    compute_required_h3_res6,
+    list_h3_res6_partitions,
+    resolve_partition_parquet_expr,
+)
 from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
@@ -78,6 +84,10 @@ __all__ = [
     "coalesce_valhalla_r7_tasks",
     "upsert_edge_cache_atomic",
     "bind_cached_edges_view",
+    "build_h3_res6_tile_origins",
+    "compute_required_h3_res6",
+    "list_h3_res6_partitions",
+    "resolve_partition_parquet_expr",
     "load_valhalla_routing_profiles_csv",
     "resolve_isochrones_res9_mask_info",
     "apply_sparse_isochrone_prefilter",
