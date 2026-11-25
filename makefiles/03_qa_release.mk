@@ -49,7 +49,7 @@ help:
 	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
 	@echo "  make batch-update lot=.. status=..: Update one or more non-active lots (incl. ARCHIVED -> data/batches/_archive/) in batch_queue.parquet"
 	@echo "  make batch-delete lot=\"...\"   : Atomically delete one or more non-active lots (active or archived) and print [REPLAY COMMAND]"
-	@echo "  make batch-archive lot=\"X-Y\"  : Archive non-RUNNING lots (all statuses) to data/batches/_archive/ & exclusive missions to docs/missions/_archive/ ([dry_run=1])"
+	@echo "  make batch-archive lot=\"X-Y\"  : Archive non-RUNNING lots (all statuses) to data/batches/_archive/ without touching docs/missions/ ([dry_run=1])"
 	@echo "  make batch-status / batch-tail: Display 10 recent lots or filtered multi-lot status/details ([lot=\"48,49,50\"], DURATION_M) or follow logs"
 	@echo "  make batch-export-reports     : Export status, details & final reports ([lot=\"48,49,50\"] [out=...], default: last finished lot, DURATION_M)"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"

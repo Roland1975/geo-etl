@@ -20,7 +20,7 @@ from tools.batch_scheduler import (
 
 
 class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates make batch-archive (multi-status, dry-run, missions _archive) & 3-digit OM migration."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates make batch-archive (multi-status, dry-run, strict docs/missions/ immutability) & 3-digit OM migration."""
 
     def test_TOOL_DEVEX_07_batch_archive_and_3digit_om(self, capsys: pytest.CaptureFixture[str]) -> None:
         sim_root = self.tmp_path / "archive_3d_repo"
@@ -45,8 +45,9 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
                 tool.parse_lot_selection(bad_q)
 
         # 2. 3-digit resolve_mission_queue accepting 1..999 CLI tokens ("1,94,100" -> 001, 094, 100)
-        for fn in ("001_alpha_one.md", "094_beta_ninetyfour.md", "100_gamma_hundred.md"):
-            (sim_root / "docs/missions" / fn).write_text(f"# docs/missions/{fn}\n# Mission\n", encoding="utf-8")
+        expected_missions = {fn: f"# docs/missions/{fn}\n# Mission\n" for fn in ("001_alpha_one.md", "094_beta_ninetyfour.md", "100_gamma_hundred.md")}
+        for fn, content in expected_missions.items():
+            (sim_root / "docs/missions" / fn).write_text(content, encoding="utf-8")
         q3 = tool.resolve_mission_queue("1,94,100")
         assert [(s, sid, slg) for s, sid, slg, _ in q3] == [
             ("01", "001", "alpha_one"),
@@ -77,29 +78,32 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
             tool.archive_batches("1-6", dry_run=False)
         assert lot1_dir.is_dir() and not (sim_root / "data/batches/_archive").exists()
 
-        # 4. dry_run=True produces table + MiB summary with ZERO disk mutations
+        # 4. dry_run=True produces table + MiB summary with ZERO disk mutations and strict docs/missions/ immutability
         capsys.readouterr()
         dry_res = tool.archive_batches("1-5", dry_run=True)
         dry_out = capsys.readouterr().out
         assert dry_res["dry_run"] is True and dry_res["lots_archived"] == [1, 2, 3, 4, 5]
+        assert "missions_archived" not in dry_res and "docs/missions/_archive" not in dry_out
         assert "[DRY-RUN]" in dry_out and "SIZE_MIB" in dry_out
         assert not (sim_root / "data/batches/_archive").exists() and not (sim_root / "docs/missions/_archive").exists()
-        assert set(dry_res["missions_archived"]) == {"001_alpha_one.md", "094_beta_ninetyfour.md"}
-        assert "100_gamma_hundred.md" not in dry_res["missions_archived"]
+        assert sorted(p.name for p in (sim_root / "docs/missions").iterdir()) == sorted(expected_missions)
+        assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
 
-        # 5. Real multi-status archive (lots 1-5): exclusive missions (001, 094) moved, shared mission (100 kept by lot6) preserved
+        # 5. Real multi-status archive (lots 1-5): archives data/batches/ only, 100% of docs/missions/*.md untouched
         res_arc = tool.archive_batches("1-5", dry_run=False)
+        arc_out = capsys.readouterr().out
         assert res_arc["dry_run"] is False and res_arc["lots_archived"] == [1, 2, 3, 4, 5]
+        assert "missions_archived" not in res_arc and "docs/missions/_archive" not in arc_out
         for ld in (lot1_dir, lot2_dir, lot3_dir, lot4_dir, lot5_dir):
             assert not ld.exists() and (sim_root / "data/batches/_archive" / ld.name).is_dir()
-        assert (sim_root / "docs/missions/_archive/001_alpha_one.md").is_file()
-        assert (sim_root / "docs/missions/_archive/094_beta_ninetyfour.md").is_file()
-        assert (sim_root / "docs/missions/100_gamma_hundred.md").is_file()
+        assert not (sim_root / "docs/missions/_archive").exists()
+        assert sorted(p.name for p in (sim_root / "docs/missions").iterdir()) == sorted(expected_missions)
+        assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
         assert all(q_by_lot[i]["status"] == "ARCHIVED" and q_by_lot[i]["batch_path"].startswith("data/batches/_archive/") for i in range(1, 6))
         assert pq.read_table(sim_root / "data/batches/_archive" / lot1_dir.name / "batch_state.parquet").to_pylist()[0]["batch_path"] == f"data/batches/_archive/{lot1_dir.name}"
 
-        # 6. Archive remaining lot6 after completion -> monotone lot counter stays 7 even with 0 active dirs
+        # 6. Archive remaining lot6 (100% lots archived) -> docs/missions/ stays 100% intact, monotone lot counter stays 7
         (lot6_dir / "batch.pid").unlink()
         tool.mutate_queue_row(lot6_dir.name, updates={"status": "DONE", "pid": 0})
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
@@ -107,7 +111,9 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
             assert lot6_dir.is_dir()
             assert batch_main(["archive", "--lot", "6"]) == 0
         assert not lot6_dir.exists() and (sim_root / "data/batches/_archive" / lot6_dir.name).is_dir()
-        assert (sim_root / "docs/missions/_archive/100_gamma_hundred.md").is_file()
+        assert not (sim_root / "docs/missions/_archive").exists()
+        assert sorted(p.name for p in (sim_root / "docs/missions").iterdir()) == sorted(expected_missions)
+        assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
         assert tool.detect_next_lot_number() == 7
 
         # 7. Idempotent 2->3 digit migration + skip_active_lot=True protection
