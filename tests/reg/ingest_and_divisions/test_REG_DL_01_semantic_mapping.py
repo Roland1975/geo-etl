@@ -49,11 +49,33 @@ class TestRegDl01SemanticMapping(BaseGeoETLTest):
         proc.process_raw_download(raw_file, out_file, places_contract, schema_cfg=cfg_rows["places_place"])
 
         res = self.db.execute(
-            f"SELECT theme, type, misc.name_fr, misc.name_nl, misc.category, misc.basic_category, "
-            f"misc.operating_status, misc.locality, misc.postcode, misc.region "
+            f"SELECT theme, type, misc.name_fr, misc.name_nl, misc.name_de, misc.name_lb, misc.name_local, "
+            f"misc.category, misc.basic_category, misc.operating_status, misc.locality, misc.postcode, misc.region "
             f"FROM read_parquet('{out_file.as_posix()}')"
         ).fetchone()
-        assert res == ("places", "place", "Test Cafe", "Proefcafe", "cafe", "cafe", "open", "Uccle", "1180", "BRU")
+        assert res == (
+            "places", "place", "Test Cafe", "Proefcafe", None, None, "Test Cafe - Proefcafe",
+            "cafe", "cafe", "open", "Uccle", "1180", "BRU",
+        )
+
+        # Multilingual names.common MAP (fr, nl, de, lb) -> name_de, name_lb, name_local + FR/NL parity
+        ml_raw = self.given_parquet(
+            "mock_raw_ml",
+            {**contract_raw, "names": "STRUCT(primary VARCHAR, common MAP(VARCHAR, VARCHAR))"},
+            [{
+                **rows[0],
+                "id": "'uuid-ml'",
+                "names": "{'primary': 'Gare de Luxembourg', 'common': MAP(['fr', 'nl', 'de', 'lb'], ['Gare de Luxembourg', 'Station Luxemburg', 'Bahnhof Luxemburg', 'Gare Lëtzebuerg'])}",
+            }],
+            filename="raw_test_ml.parquet",
+        )
+        out_ml_file = self.tmp_path / "places_place_ml.parquet"
+        proc.process_raw_download(ml_raw, out_ml_file, places_contract, schema_cfg=cfg_rows["places_place"])
+        res_ml = self.db.execute(
+            f"SELECT misc.name_fr, misc.name_nl, misc.name_de, misc.name_lb, misc.name_local "
+            f"FROM read_parquet('{out_ml_file.as_posix()}')"
+        ).fetchone()
+        assert res_ml == ("Gare de Luxembourg", "Station Luxemburg", "Bahnhof Luxemburg", "Gare Lëtzebuerg", "Gare de Luxembourg")
 
         ov_dir = self.tmp_path / "data/in/overture/2026-10-21.0/test_toi"
         ov_dir.mkdir(parents=True, exist_ok=True)

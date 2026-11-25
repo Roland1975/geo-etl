@@ -58,14 +58,24 @@ WITH direct_nodes AS (
     FROM {div_expr}
     WHERE id IN (SELECT division_id FROM tmp_toi_raw_divs) OR id IN (SELECT division_id FROM tmp_div_areas) OR id IN (SELECT child_id FROM tmp_hierarchy_links)
 ),
+country_nodes AS (
+    SELECT division_id, ANY_VALUE(country) AS country FROM (
+        SELECT division_id, country FROM direct_nodes WHERE subtype IN ('country', 'dependency') AND country IS NOT NULL
+        UNION ALL
+        SELECT division_id, NULLIF(TRIM(CAST(country AS VARCHAR)), '') AS country FROM tmp_div_areas WHERE LOWER(TRIM(COALESCE(subtype, ''))) IN ('country', 'dependency') AND NULLIF(TRIM(CAST(country AS VARCHAR)), '') IS NOT NULL
+    ) GROUP BY 1
+),
 synth_nodes AS (
     SELECT hl.child_id AS division_id, hl.parent_id AS parent_division_id, hl.step_subtype AS subtype, NULL::INTEGER AS admin_level,
-        COALESCE(hl.inferred_country, '{default_country_iso2}') AS country,
+        COALESCE(anc_c.country, hl.inferred_country) AS country,
         CASE WHEN hl.step_subtype IN ('country', 'dependency') THEN NULL ELSE hl.inferred_region END AS region,
         hl.step_name AS name,
         CASE WHEN strpos(COALESCE(hl.step_name, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(hl.step_name, ' - ', 1)), '') ELSE hl.step_name END AS name_fr,
         CASE WHEN strpos(COALESCE(hl.step_name, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(hl.step_name, ' - ', 2)), '') ELSE hl.step_name END AS name_nl,
         hl.synth_geom_wgs84 AS node_geom_wgs84
-    FROM tmp_hierarchy_links hl LEFT JOIN direct_nodes dn ON hl.child_id = dn.division_id WHERE dn.division_id IS NULL
+    FROM tmp_hierarchy_links hl
+    LEFT JOIN direct_nodes dn ON hl.child_id = dn.division_id
+    LEFT JOIN country_nodes anc_c ON anc_c.division_id = COALESCE(hl.ancestor_country_id, CASE WHEN hl.step_subtype IN ('country', 'dependency') THEN hl.child_id ELSE hl.parent_id END)
+    WHERE dn.division_id IS NULL
 )
 SELECT * FROM direct_nodes UNION ALL SELECT * FROM synth_nodes;

@@ -157,3 +157,52 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         fr_rules = dict(self.db.execute("SELECT division_id, rule_id FROM tmp_reconciled_divisions").fetchall())
         assert fr_rules["div_lille_metro"] == "L3_FR_METRO" and fr_rules["div_lille"] == "L4_FR"
         assert all(not rid.endswith("_BRU") for rid in fr_rules.values())
+
+        # Mixed cross-border BE + LU + FR + NL + DE using real config/csv/division_levels_cfg.csv (zero 'BE'/'BE-*' leak)
+        cb_cfg = dict(self.config)
+        cb_cfg["global.active_countries"] = ["*", "BE", "LU", "FR", "NL", "DE"]
+        cb_cfg["global.default_country_iso2"] = "BE"
+        cb_cfg["global.default_region_scope"] = "BE-WAL"
+        cb_run_dir = self.tmp_path / "data" / "runs" / "ISO_DIV_CB_TEST"
+        cb_in = get_stage_run_dir(cb_cfg, cb_run_dir, "ingest_overture_transit")
+        cb_in.mkdir(parents=True, exist_ok=True)
+        pt = "ST_Multi(ST_GeomFromText('POINT(4.352 50.812)'))::GEOMETRY('OGC:CRS84')"
+        pg = f"ST_Multi(ST_GeomFromText('{poly_box}'))::GEOMETRY('OGC:CRS84')"
+        h_lu = "[{'division_id': 'div_lu', 'subtype': 'country', 'name': 'Luxembourg'}, {'division_id': 'div_capellen', 'subtype': 'county', 'name': 'Capellen'}, {'division_id': 'div_steinfort', 'subtype': 'locality', 'name': 'Steinfort'}, {'division_id': 'div_kleinbettingen', 'subtype': 'locality', 'name': 'Kleinbettingen'}]"
+        h_fr = "[{'division_id': 'div_fr', 'subtype': 'country', 'name': 'France'}, {'division_id': 'div_nord', 'subtype': 'county', 'name': 'Nord'}, {'division_id': 'div_lille_cb', 'subtype': 'locality', 'name': 'Lille'}]"
+        h_nl = "[{'division_id': 'div_nl', 'subtype': 'country', 'name': 'Nederland'}, {'division_id': 'div_limburg', 'subtype': 'region', 'name': 'Limburg'}, {'division_id': 'div_maastricht_la', 'subtype': 'localadmin', 'name': 'Maastricht'}, {'division_id': 'div_maastricht', 'subtype': 'locality', 'name': 'Maastricht'}]"
+        h_de = "[{'division_id': 'div_de', 'subtype': 'country', 'name': 'Deutschland'}, {'division_id': 'div_nrw', 'subtype': 'region', 'name': 'NRW'}, {'division_id': 'div_aachen_k', 'subtype': 'county', 'name': 'Städteregion Aachen'}, {'division_id': 'div_aachen', 'subtype': 'locality', 'name': 'Aachen'}]"
+        h_be = "[{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}, {'division_id': 'div_wal', 'subtype': 'region', 'name': 'Wallonie'}, {'division_id': 'div_arlon', 'subtype': 'locality', 'name': 'Arlon'}]"
+        self.given_table("mock_cb_divs", div_contract, [
+            {"id": "'div_kleinbettingen'", "geometry": pt, "theme": "'divisions'", "type": "'division'", "version": "1", "misc": f"{{'name': 'Kleinbettingen', 'name_fr': 'Kleinbettingen', 'name_nl': 'Kleinbettingen', 'subtype': 'locality', 'admin_level': NULL, 'class': NULL, 'country': NULL, 'region': NULL, 'parent_division_id': 'div_steinfort', 'hierarchy': {h_lu}}}"},
+            {"id": "'div_lille_cb'", "geometry": pt, "theme": "'divisions'", "type": "'division'", "version": "1", "misc": f"{{'name': 'Lille', 'name_fr': 'Lille', 'name_nl': 'Rijsel', 'subtype': 'locality', 'admin_level': NULL, 'class': NULL, 'country': NULL, 'region': NULL, 'parent_division_id': 'div_nord', 'hierarchy': {h_fr}}}"},
+            {"id": "'div_maastricht'", "geometry": pt, "theme": "'divisions'", "type": "'division'", "version": "1", "misc": f"{{'name': 'Maastricht', 'name_fr': 'Maastricht', 'name_nl': 'Maastricht', 'subtype': 'locality', 'admin_level': NULL, 'class': NULL, 'country': NULL, 'region': NULL, 'parent_division_id': 'div_maastricht_la', 'hierarchy': {h_nl}}}"},
+            {"id": "'div_aachen'", "geometry": pt, "theme": "'divisions'", "type": "'division'", "version": "1", "misc": f"{{'name': 'Aachen', 'name_fr': 'Aix-la-Chapelle', 'name_nl': 'Aken', 'subtype': 'locality', 'admin_level': NULL, 'class': NULL, 'country': NULL, 'region': NULL, 'parent_division_id': 'div_aachen_k', 'hierarchy': {h_de}}}"},
+            {"id": "'div_arlon'", "geometry": pt, "theme": "'divisions'", "type": "'division'", "version": "1", "misc": f"{{'name': 'Arlon', 'name_fr': 'Arlon', 'name_nl': 'Aarlen', 'subtype': 'locality', 'admin_level': NULL, 'class': NULL, 'country': 'BE', 'region': NULL, 'parent_division_id': 'div_wal', 'hierarchy': {h_be}}}"},
+        ])
+        self.given_table("mock_cb_areas", area_contract, [
+            {"id": f"'a_{did}'", "geometry": pg, "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": f"{{'division_id': '{did}', 'name': '{did}', 'name_fr': '{did}', 'name_nl': '{did}', 'subtype': '{sub}', 'admin_level': NULL, 'class': 'land', 'country': {ctry}, 'region': {reg}, 'is_land': TRUE, 'is_territorial': TRUE}}"}
+            for did, sub, ctry, reg in [
+                ("div_be", "country", "'BE'", "NULL"), ("div_wal", "region", "'BE'", "'BE-WAL'"), ("div_arlon", "locality", "'BE'", "NULL"),
+                ("div_lu", "country", "'LU'", "NULL"), ("div_capellen", "county", "NULL", "NULL"), ("div_steinfort", "locality", "NULL", "NULL"),
+                ("div_fr", "country", "'FR'", "NULL"), ("div_nord", "county", "NULL", "NULL"), ("div_lille_cb", "locality", "NULL", "NULL"),
+                ("div_nl", "country", "'NL'", "NULL"), ("div_limburg", "region", "NULL", "NULL"), ("div_maastricht_la", "localadmin", "NULL", "NULL"), ("div_maastricht", "locality", "NULL", "NULL"),
+                ("div_de", "country", "'DE'", "NULL"), ("div_nrw", "region", "NULL", "NULL"), ("div_aachen_k", "county", "NULL", "NULL"), ("div_aachen", "locality", "NULL", "NULL"),
+            ]
+        ])
+        self.db.execute(f"COPY mock_cb_divs TO '{(cb_in / 'divisions_division.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_cb_areas TO '{(cb_in / 'divisions_division_area.parquet').as_posix()}' (FORMAT PARQUET)")
+        DivisionStoreProcessor(self.db, config=cb_cfg).process_divisions(
+            div_expr=f"read_parquet('{(cb_in / 'divisions_division.parquet').as_posix()}')",
+            area_expr=f"read_parquet('{(cb_in / 'divisions_division_area.parquet').as_posix()}')",
+            level_tables={lvl: f"out_cb_div_L{lvl}" for lvl in range(1, 6)}, bridge_table_name="out_cb_div_bridge",
+        )
+        cb_map = {r[0]: r[1:] for r in self.db.execute("SELECT division_id, country, region, hierarchy_level, rule_id FROM tmp_reconciled_divisions").fetchall()}
+        assert cb_map["div_capellen"] == ("LU", None, 3, "L3_LU") and cb_map["div_steinfort"] == ("LU", None, 4, "L4_LU") and cb_map["div_kleinbettingen"] == ("LU", None, 5, "L5_LU")
+        assert cb_map["div_nord"] == ("FR", None, 3, "L3_FR") and cb_map["div_lille_cb"] == ("FR", None, 4, "L4_FR")
+        assert cb_map["div_limburg"] == ("NL", None, 2, "L2_NL") and cb_map["div_maastricht_la"] == ("NL", None, 3, "L3_NL") and cb_map["div_maastricht"] == ("NL", None, 4, "L4_NL")
+        assert cb_map["div_nrw"] == ("DE", None, 2, "L2_DE") and cb_map["div_aachen_k"] == ("DE", None, 3, "L3_DE") and cb_map["div_aachen"] == ("DE", None, 4, "L4_DE")
+        assert cb_map["div_arlon"] == ("BE", "BE-WAL", 4, "L4_WAL")
+        for did, (ctry, reg, _, _) in cb_map.items():
+            if did not in ("div_be", "div_wal", "div_arlon"):
+                assert ctry != "BE" and (reg is None or not reg.startswith("BE-"))

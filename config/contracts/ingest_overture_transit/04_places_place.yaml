@@ -23,7 +23,7 @@ contracts:
       - name: "has_name"
         type: "BOOLEAN"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, brand VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, street_fr VARCHAR, street_nl VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, name_de VARCHAR, name_lb VARCHAR, name_local VARCHAR, brand VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, street_fr VARCHAR, street_nl VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -37,6 +37,9 @@ contracts:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
         name_fr: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
         name_nl: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_de: { path: "NULLIF(TRIM(element_at(names.common, 'de')[1]), '')", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_lb: { path: "NULLIF(TRIM(element_at(names.common, 'lb')[1]), '')", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_local: { path: "COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), NULLIF(TRIM(element_at(names.common, 'de')[1]), ''), NULLIF(TRIM(element_at(names.common, 'lb')[1]), ''))", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
         brand: { path: "NULLIF(TRIM(brand.names.primary), '')", source_type: "STRUCT(\"names\" STRUCT(\"primary\" VARCHAR))" }
         category: { path: "taxonomy.primary", source_type: "STRUCT(\"primary\" VARCHAR, hierarchy VARCHAR[], alternates VARCHAR[])" }
         basic_category: { path: "basic_category", source_type: "VARCHAR" }

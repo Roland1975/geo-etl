@@ -5,6 +5,22 @@ specifications:
       - "ingest_overture_transit"
       - "build_division_store"
     title: "Data-Driven Semantic Mapping, Standard-Gauge Rail Hygiene & Administrative Divisions"
-    description: "Le mapping des schémas bruts Overture (release configurée via overture_release='active' résolue dynamiquement par overture_manifest.json / symlink active [REG-DL-03] ou release épinglée telle que 2026-10-21.0 : taxonomy.primary, operating_status, BOSA address_levels, bilinguisme FR/NL et thèmes divisions_division / divisions_division_area) est dicté par semantic_mapping du YAML SSOT avec rejet Fail-Fast en Stage 00 si un Parquet actif manque ([GLOBAL-ARC-14] [REG-DL-03]), remplacement des cordes GTFS rail via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) par les voies ferrées physiques Overture (subtype='rail', class='standard_gauge'), filtrage ST_Intersects sur le TOI et exclusion maritime dès ingest_overture_transit. L'étape build_division_store consolide les 5 niveaux hiérarchiques multi-pays (L1..L5) et la table de pont H3 Res 9 depuis config/csv/division_levels_cfg.csv (colonnes country_iso2 et is_extra_provincial_fallback, zéro littéral belge en SQL) avec replis externalisés global.default_country_iso2 et global.default_region_scope via DivisionStoreProcessor.resolve_division_level_specs()."
+    description: >
+      Le mapping des schémas bruts Overture (release configurée via overture_release='active' résolue dynamiquement
+      par overture_manifest.json / symlink active [REG-DL-03] ou release épinglée telle que 2026-10-21.0 :
+      taxonomy.primary, operating_status, BOSA address_levels, bilinguisme FR/NL, multilinguisme additif name_de /
+      name_lb / name_local sur les 7 contrats porteurs de names {02,03,04,05,06,09,10}_*.yaml avec 01_addresses_address.yaml
+      strictement exempté car dépourvu de colonne names, et thèmes divisions_division / divisions_division_area) est dicté
+      par semantic_mapping du YAML SSOT avec rejet Fail-Fast en Stage 00 si un Parquet actif manque ([GLOBAL-ARC-14]
+      [REG-DL-03]), remplacement des cordes GTFS rail via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql,
+      piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) par les voies ferrées physiques Overture
+      (subtype='rail', class='standard_gauge'), filtrage ST_Intersects sur le TOI et exclusion maritime dès
+      ingest_overture_transit. L'étape build_division_store consolide les 5 niveaux hiérarchiques multi-pays (L1..L5) et
+      la table de pont H3 Res 9 depuis les 27 règles multi-pays (BE + FR/NL/LU/DE) de config/csv/division_levels_cfg.csv
+      (colonnes country_iso2 et is_extra_provincial_fallback, zéro littéral belge en SQL) avec résolution pays prioritaire
+      via ancestor_country_id (01_nodes_and_links.sql & 02_merged_filtered_view.sql), priorité scope_prio des règles pays
+      sur '*', repli régional strictement borné à country = '{default_country_iso2}' (zéro fuite 'BE'/'BE-*' sur
+      LU/FR/NL/DE) et tie-breaker intra-pays (p.country != f.country) ASC dans 03_reconcile_contours.sql, via
+      DivisionStoreProcessor.resolve_division_level_specs().
     implementation: "core/logic_ingest_overture_transit.py & executors/exec_build_division_store.py"
     test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py"

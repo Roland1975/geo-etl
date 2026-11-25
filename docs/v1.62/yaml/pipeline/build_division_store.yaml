@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution de l'étape des divisions administratives."
       - key: "build_division_store.levels_cfg_csv"
         tag: "[REG-DL-01]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 11 règles régionales L1..L5 (config/csv/division_levels_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 27 règles multi-pays L1..L5 (BE + FR/NL/LU/DE, config/csv/division_levels_cfg.csv)."
       - key: "build_division_store.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Déclaration de la dépendance amont (['ingest_overture_transit'])."
@@ -53,7 +53,7 @@ steps:
           - "Polyfill H3 cells at global.active_h3_resolution (9) and parent_res (8) directly into a 1D scalar PyArrow table (polyfill_divisions_to_flat_arrow_table) without any SQL UNNEST or BIGINT[] column."
           - "Export sorted by (h3_cell, hierarchy_level, division_id) with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate against contract_build_division_store.yaml [GLOBAL-ARC-36]."
     business_logic: >
-      L'étape `build_division_store` isole la hiérarchie administrative Overture Maps en 5 tables de contours géométriques globaux (`L1_country` à `L5_neighborhood` en `{metric_crs}`: `EPSG:3812`/`EPSG:3035`) [GLOBAL-ARC-10] [GLOBAL-ARC-37] et 1 table de pont spatiale plate (`division_h3_res9_bridge.parquet`) [GLOBAL-ARC-45] sans jamais alourdir les autres tables du pipeline.
+      L'étape `build_division_store` isole la hiérarchie administrative Overture Maps en 5 tables de contours géométriques globaux (`L1_country` à `L5_neighborhood` en `{metric_crs}`: `EPSG:3812`/`EPSG:3035`) [GLOBAL-ARC-10] [GLOBAL-ARC-37] et 1 table de pont spatiale plate (`division_h3_res9_bridge.parquet`) [GLOBAL-ARC-45] sans jamais alourdir les autres tables du pipeline, pilotée par les 27 règles multi-pays (`BE` + `FR`/`NL`/`LU`/`DE`) avec résolution pays via `ancestor_country_id` et zéro fuite `'BE'`/`'BE-*'` sur les divisions étrangères.
       Lorsqu'une division enfant $L_k$ ne possède pas de `parent_division_id` explicite dans `misc.hierarchy`, le moteur résout son parent par intersection géométrique `ST_Intersects` avec les contours de niveau supérieur avant tout repli déterministe, et applique le rayon paramétrique `build_division_store.point_fallback_buffer_m` [GLOBAL-ARC-25] aux nœuds ponctuels sans polygone.
       Le polyfill H3 Résolution 9 est exécuté en mémoire PyArrow (`polyfill_divisions_to_flat_arrow_table`) sans aucun `UNNEST` SQL [GLOBAL-ARC-33] [GLOBAL-ARC-49], puis trié physiquement par `(h3_cell, hierarchy_level, division_id)` [GLOBAL-ARC-50].
       La sonde d'audit `PROBE_ORPHAN_PARENTS` vérifie simultanément l'absence de parent nul (`missing_parent_in_L2_L5`), l'intégrité référentielle des parents (`dangling_parent_ref_in_L2_L5`) et le rattachement effectif des communes L4 à un parent `L2..L3` (`orphan_l4_communes`).

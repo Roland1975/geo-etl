@@ -9,13 +9,13 @@ SELECT
         ELSE COALESCE(
             (SELECT p.division_id FROM v_div_filtered p WHERE p.division_id = f.parent_division_id AND p.division_id != f.division_id AND (p.hierarchy_level < f.hierarchy_level OR (f.hierarchy_level = 5 AND p.hierarchy_level = 5)) LIMIT 1),
             (SELECT p.division_id FROM v_div_filtered p WHERE f.hierarchy_level = 5 AND p.division_id = f.ancestor_locality_id AND p.hierarchy_level = 4 LIMIT 1),
-            (SELECT p.division_id FROM v_div_filtered p WHERE f.hierarchy_level = 5 AND p.hierarchy_level = 4 AND ST_Intersects(p.eff_geom_wgs84, f.eff_geom_wgs84) ORDER BY ST_Area(p.eff_geom_wgs84) ASC, p.division_id ASC LIMIT 1),
+            (SELECT p.division_id FROM v_div_filtered p WHERE f.hierarchy_level = 5 AND p.hierarchy_level = 4 AND ST_Intersects(p.eff_geom_wgs84, f.eff_geom_wgs84) ORDER BY (p.country != f.country) ASC, ST_Area(p.eff_geom_wgs84) ASC, p.division_id ASC LIMIT 1),
             (SELECT p.division_id FROM v_div_filtered p WHERE p.division_id = f.ancestor_county_id AND p.hierarchy_level < f.hierarchy_level LIMIT 1),
             (SELECT p.division_id FROM v_div_filtered p WHERE p.division_id = f.ancestor_localadmin_id AND p.hierarchy_level < f.hierarchy_level LIMIT 1),
             (SELECT p.division_id FROM v_div_filtered p WHERE p.division_id = f.ancestor_region_id AND p.hierarchy_level < f.hierarchy_level LIMIT 1),
             (SELECT p.division_id FROM v_div_filtered p WHERE p.division_id = f.ancestor_country_id AND p.hierarchy_level < f.hierarchy_level LIMIT 1),
-            (SELECT p.division_id FROM v_div_filtered p WHERE p.hierarchy_level < f.hierarchy_level AND ST_Intersects(p.eff_geom_wgs84, f.eff_geom_wgs84) ORDER BY p.hierarchy_level DESC, ST_Area(p.eff_geom_wgs84) ASC, p.division_id ASC LIMIT 1),
-            (SELECT FIRST(p.division_id ORDER BY p.hierarchy_level DESC, p.division_id ASC) FROM v_div_filtered p WHERE p.hierarchy_level < f.hierarchy_level)
+            (SELECT p.division_id FROM v_div_filtered p WHERE p.hierarchy_level < f.hierarchy_level AND ST_Intersects(p.eff_geom_wgs84, f.eff_geom_wgs84) ORDER BY (p.country != f.country) ASC, p.hierarchy_level DESC, ST_Area(p.eff_geom_wgs84) ASC, p.division_id ASC LIMIT 1),
+            (SELECT FIRST(p.division_id ORDER BY (p.country != f.country) ASC, p.hierarchy_level DESC, p.division_id ASC) FROM v_div_filtered p WHERE p.hierarchy_level < f.hierarchy_level)
         )
     END::VARCHAR AS parent_division_id,
     f.hierarchy_level::INTEGER AS hierarchy_level, f.subtype::VARCHAR AS subtype, f.admin_level::INTEGER AS admin_level,

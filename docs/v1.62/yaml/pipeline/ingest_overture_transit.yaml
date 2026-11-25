@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/ingest_overture_transit.yaml
 document:
   title: "GEO ETL Pipeline - Ingest Overture Transit"
-  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG consommant la release Overture résolue dynamiquement via overture_release='active' (contrat overture_v1 / garde pré-vol OVERTURE -> ISO [REG-DL-03]), supportant le bilinguisme FR/NL, le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE), le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
+  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG consommant la release Overture résolue dynamiquement via overture_release='active' (contrat overture_v1 / garde pré-vol OVERTURE -> ISO [REG-DL-03]), supportant le bilinguisme FR/NL et le multilinguisme additif (name_de, name_lb, name_local sur les 7 schémas porteurs de names), le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE), le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
 
 steps:
   - id: "ingest_overture_transit"
@@ -49,7 +49,7 @@ steps:
         name: "Data-Driven Semantic Mapping, Standard-Gauge Rail Replacement & ST_Intersects Division Hygiene [REG-DL-01]"
         details:
           - "Parse config/csv/ingest_overture_transit_cfg.csv and SSOT Contracts for each enabled theme."
-          - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc."
+          - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc (preserving FR/NL parity and adding additive name_de, name_lb, name_local on the 7 names-bearing Overture contracts)."
           - "Replace coarse GTFS rail chords in transit_route via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, driven by gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) with physical Overture standard_gauge rail segments (excluding configured subclasses)."
           - "Enforce ST_Intersects(geometry, ST_MakeEnvelope(...)) on divisions_division_area polygons while preserving all land divisions_division nodes so that build_division_store retains 100% of parent hierarchy metadata."
       - id: "3"
@@ -62,5 +62,5 @@ steps:
       Avant toute lecture Bronze, le garde pré-vol `OVERTURE -> ISO` (`verify_overture_preflight()` sous `overture_read_lock` `LOCK_SH` chaîné après `infra_read_lock`) résout dynamiquement `overture_release = active` vers la release promue dans `overture_manifest.json` (`overture_v1` [REG-DL-03]) et vérifie en $O(1)$ la présence des 8 Parquets actifs Stage 00 (rejet Fail-Fast `FileNotFoundError` si manquant).
       L'orchestrateur lit le référentiel CSV et le contrat SSOT, génère la requête SQL de projection à la volée,
       remplace sur `transit_route` les cordes droites GTFS rail via `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`01_standard_gauge_rail_fallback.sql`, piloté par `gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE`) par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`),
-      filtre géométriquement par `ST_Intersects` et exclusion `maritime` les polygones `divisions_division_area` tout en conservant les nœuds `divisions_division` des entités englobantes, et encapsule les métadonnées dans un STRUCT `misc` fortement typé.
+      filtre géométriquement par `ST_Intersects` et exclusion `maritime` les polygones `divisions_division_area` tout en conservant les nœuds `divisions_division` des entités englobantes, et encapsule les métadonnées (dont `name_de`, `name_lb`, `name_local` additifs sur les 7 schémas porteurs de `names`) dans un STRUCT `misc` fortement typé.
       Le livrable est validé via le ParquetContractValidator [GLOBAL-ARC-36], audité continuellement [TOOL-AUDIT-00] et résumé dans le rapport ASCII `01_report_ingest_health_and_blindspots.txt`.
