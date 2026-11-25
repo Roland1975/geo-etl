@@ -77,10 +77,19 @@ class InfraLifecycleMixin:
             errs.append(f"active symlink mismatch: {os.readlink(active_link) if active_link.is_symlink() else 'MISSING'} != {lh}")
         if not tiles_mp.is_file():
             errs.append(f"Missing valhalla_tiles_manifest.json: {tiles_mp}")
-        elif (json.loads(tiles_mp.read_text(encoding="utf-8")).get("tiles_hash") or json.loads(tiles_mp.read_text(encoding="utf-8")).get("graph_hash")) != lh:
-            errs.append(f"valhalla_tiles_manifest tiles_hash/graph_hash != live={lh}")
+        else:
+            td = json.loads(tiles_mp.read_text(encoding="utf-8"))
+            if not isinstance(td, dict) or (td.get("tiles_hash") or td.get("graph_hash")) != lh:
+                errs.append(f"valhalla_tiles_manifest tiles_hash/graph_hash != live={lh}")
         if not tb_mp.is_file():
             errs.append(f"Missing transit_baseline_manifest.json: {tb_mp}")
+        else:
+            try:
+                tbd = json.loads(tb_mp.read_text(encoding="utf-8"))
+                if not isinstance(tbd, dict) or tbd.get("gtfs_bundle_hash") != bh:
+                    errs.append(f"transit_baseline_manifest gtfs_bundle_hash != live={bh}")
+            except (OSError, ValueError) as exc:
+                errs.append(f"Invalid transit_baseline_manifest.json: {exc}")
         for pf in (sorted(tb_dir.glob("*.parquet")) if tb_dir.is_dir() else []):
             meta = pq.read_metadata(pf.as_posix())
             codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"

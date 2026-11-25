@@ -13,6 +13,7 @@ from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher impo
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 from tests.base_test import BaseValhallaTest
 
 
@@ -125,3 +126,17 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             assert im_off["isochrones_coverage_tois"] == ["uccle_churchill"]
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg_off, **{"global.active_toi": "uccle_churchill"}), active_stages)
+
+        # 7) Stage 00 standalone fallback via infra_manifest.json rejects gtfs_bundle_hash drift Fail-Fast
+        st_base = self.tmp_path / "stage00_drift_sb"
+        st_tb_root = st_base / "data" / "infra" / "transit_baseline"
+        drift_dir = st_tb_root / "0000000000000000"
+        drift_dir.mkdir(parents=True, exist_ok=True)
+        drift_im = st_base / "data" / "infra" / "manifests" / "infra_manifest.json"
+        drift_im.parent.mkdir(parents=True, exist_ok=True)
+        drift_im.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": "0000000000000000", "active_artifacts": {"transit_baseline": drift_dir.as_posix()}}), encoding="utf-8")
+        st_run = st_base / "data" / "runs" / "ISO_DRIFT_TEST"
+        st_run.mkdir(parents=True, exist_ok=True)
+        cfg_st = dict(cfg, **{"global.transit_baseline_dir": "data/infra/transit_baseline", "global.infra_manifest_path": drift_im.as_posix()})
+        with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
+            IngestOvertureTransitExecutor(cfg_st, st_run, "ingest_overture_transit", {}).execute()

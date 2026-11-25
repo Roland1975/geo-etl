@@ -21,7 +21,9 @@ specifications:
       en contrat infra_v3 (dags.infra.run_id_fields=['global.osm_release','global.active_gtfs_profile','global.active_toi'],
       active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, revision_id/previous_revision_id,
       active_artifacts.valhalla_profile_cache) avec historique append-only data/infra/manifests/revisions/REV_*.json
-      et snapshots profiles/<profile_id>.json, ainsi que InfraLifecycleMixin (make infra-status, make infra-check,
-      make infra-promote, make infra-rollback avec import paresseux de InfraAtomicSwapMixin pour éviter tout cycle).
+      et snapshots profiles/<profile_id>.json, ainsi que InfraLifecycleMixin (make infra-status, make infra-check
+      validant JSON + gtfs_bundle_hash sur transit_baseline_manifest.json, make infra-promote avec rollback automatique
+      du symlink active et recreate Docker sur échec poll_valhalla_multimodal_health, make infra-rollback avec import
+      paresseux de InfraAtomicSwapMixin pour éviter tout cycle).
     implementation: "config/ini/00_global.ini, config/ini/00_infra_dag.ini, core/utils/dag/dag_registry.py, core/utils/execution/exec_infra_locks.py, core/logic_infra_*.py, executors/exec_infra_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py, tools/mixins/toggle_aliases/mixin_stage_resolver.py, tools/mixins/batch_scheduler/mixin_batch_queue.py, tools/mixins/batch_scheduler/mixin_batch_runs.py, makefiles/01_pipeline_devex.mk & makefiles/02_datalake_valhalla.mk"
     test_binding: "test_GLOBAL_ARC_52_multi_dag_registry.py, test_REG_VAL_10_infra_dag_and_atomic_swap.py, test_REG_VAL_11_infra_promote_and_rollback.py"

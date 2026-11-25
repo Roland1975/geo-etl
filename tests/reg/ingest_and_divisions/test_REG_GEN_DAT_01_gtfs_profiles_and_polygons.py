@@ -1,5 +1,6 @@
 # tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_gtfs_profiles_and_polygons.py
 
+from unittest.mock import patch
 import pytest
 
 from core.utils.utils_execution import (
@@ -42,6 +43,15 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         assert h_peak == h_offpeak and m_peak == m_offpeak
         assert "transit_reference_time" not in m_peak
         assert h_weekend != h_peak and m_weekend["transit_reference_date"] == "2026-10-17"
+
+        # 3b) Traced WARNING [REG-GTFS-01] on operator resolution fallback to gtfs_release
+        empty_gtfs = self.tmp_path / "empty_gtfs_root"
+        empty_gtfs.mkdir(parents=True, exist_ok=True)
+        cfg_fb = dict(self.config, **{"global.gtfs_root_dir": empty_gtfs.as_posix()})
+        with patch("core.utils.execution.exec_gtfs_profiles.logger.warning") as m_warn:
+            _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="weekday_peak_0800")
+            assert m_warn.called and "[REG-GTFS-01]" in str(m_warn.call_args.args[0])
+            assert "gtfs_release" in m_fb and "operators_resolved" not in m_fb
 
         # 4) Fail-Fast rejections on unknown/disabled/out-of-country profiles & transitional INI divergence
         with pytest.raises(KeyError, match="REG-GEN-DAT-01"):

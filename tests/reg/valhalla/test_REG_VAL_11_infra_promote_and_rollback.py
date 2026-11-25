@@ -80,6 +80,9 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             (tb_base / bh / "transit_baseline_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bh}), encoding="utf-8")
             (tb_base / bh / "transit_stop_baseline.parquet").write_bytes(stop_pq.read_bytes())
             (tb_base / bh / "transit_route_baseline.parquet").write_bytes(route_pq.read_bytes())
+            (cache_base / th / "cache_manifest.json").write_text(
+                json.dumps({"schema_version": "infra_v3", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh}), encoding="utf-8"
+            )
             (cache_base / th / "profiles" / prof_id / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
             (cache_base / th / "profiles" / prof_id / "profile_cache_manifest.json").write_text(
                 json.dumps({"schema_version": "infra_v3", "profile_id": prof_id, "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8"
@@ -129,6 +132,29 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             rb_exp = TransitBaselineTool.rollback_infra_revision(cfg, revision_id=rev_peak, skip_docker_recreate=False)
             assert rb_exp["action"] == "rollback" and rb_exp["rolled_back_to_revision"] == rev_peak
             assert rb_exp["profile_id"] == "weekday_peak_0800" and rb_exp["docker_recreated"] is False and m_recreate.call_count == 2
+
+        # 4b) Auto-rollback on healthcheck failure (docker_recreated=True) & run_infra_check transit_baseline_manifest guards
+        before_rb_manifest = im_path.read_text(encoding="utf-8")
+        before_rb_link = os.readlink(active_link)
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.run_docker_compose_recreate") as m_rb_recreate, \
+             patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] unhealthy")):
+            with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*Promote failed"):
+                TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=False)
+            assert m_rb_recreate.call_count == 2
+            assert os.readlink(active_link) == before_rb_link
+            assert im_path.read_text(encoding="utf-8") == before_rb_manifest
+
+        peak_bh = hashes_by_prof["weekday_peak_0800"]["bundle"]
+        pcfg_peak = dict(cfg, **{"global.active_gtfs_profile": "weekday_peak_0800"})
+        tb_man_peak = tb_base / peak_bh / "transit_baseline_manifest.json"
+        tb_man_valid = tb_man_peak.read_text(encoding="utf-8")
+        tb_man_peak.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": "deadbeef00000000"}), encoding="utf-8")
+        with pytest.raises(RuntimeError, match=r"transit_baseline_manifest gtfs_bundle_hash"):
+            TransitBaselineTool.run_infra_check(pcfg_peak)
+        tb_man_peak.write_text("{bad json", encoding="utf-8")
+        with pytest.raises(RuntimeError, match=r"Invalid transit_baseline_manifest\.json"):
+            TransitBaselineTool.run_infra_check(pcfg_peak)
+        tb_man_peak.write_text(tb_man_valid, encoding="utf-8")
 
         # 5) Fail-Fast guards: missing physical artifact, disabled profile, rollback without previous_revision_id
         wknd_iso = cache_base / hashes_by_prof["weekend_sat_1100"]["tiles"] / "profiles" / "weekend_sat_1100" / "valhalla_isochrones_res9.parquet"

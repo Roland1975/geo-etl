@@ -4,11 +4,14 @@ import csv
 from datetime import datetime
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from shapely import wkt as shapely_wkt
+
+logger = logging.getLogger(__name__)
 
 _PRUNE_POLYGON_COLS = ("prune_polygon_scope", "country_iso2", "polygon_wkt", "description", "enabled", "contract_ref", "code_entrypoint")
 _GTFS_PROFILE_COLS = ("profile_id", "country_iso2", "transit_reference_date", "transit_reference_time", "prune_polygon_scope", "gtfs_min_stops_per_trip", "calendar_patch_start_date", "calendar_patch_end_date", "stop_times_window", "enabled", "contract_ref", "code_entrypoint")
@@ -165,7 +168,11 @@ def compute_gtfs_bundle_fingerprint(
                     {"operator_name": o["operator_name"], "resolved_release_tag": o["resolved_release_tag"], "feed_sha256": o["feed_sha256"], "prune_polygon_scope": o["prune_polygon_scope"], "used_fallback": bool(o["used_fallback"])}
                     for o in ops
                 ]
-            except (FileNotFoundError, RuntimeError, ValueError, KeyError):
+            except (FileNotFoundError, RuntimeError, ValueError, KeyError) as exc:
+                logger.warning(
+                    "[REG-GTFS-01] Operator resolution fallback to gtfs_release in bundle fingerprint: %s",
+                    exc,
+                )
                 operators_resolved = None
     if operators_resolved is not None:
         manifest["operators_resolved"] = sorted((dict(op) for op in operators_resolved), key=lambda item: str(item["operator_name"]))

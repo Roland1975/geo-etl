@@ -43,16 +43,22 @@ class IngestOvertureTransitExecutor(BaseExecutor):
         if not transit_baseline_dir.is_dir() and "global.infra_manifest_path" in self.config:
             manifest_p = Path(str(self.config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
             if manifest_p.is_file():
+                m_doc: Any = None
                 try:
                     m_doc = json.loads(manifest_p.read_text(encoding="utf-8"))
-                    tb_raw = m_doc.get("active_artifacts", {}).get("transit_baseline") if isinstance(m_doc, dict) else None
+                except (OSError, ValueError) as exc:
+                    logger.warning(f"[REG-GTFS-01] Ignoring unreadable infra manifest {manifest_p}: {exc}")
+                if isinstance(m_doc, dict) and isinstance(m_doc.get("active_artifacts"), dict):
+                    tb_raw = m_doc["active_artifacts"].get("transit_baseline")
                     if isinstance(tb_raw, str) and tb_raw.strip():
                         cand = Path(tb_raw)
                         tb_root_res = tb_root.resolve()
                         if cand.is_dir() and tb_root_res in cand.resolve().parents:
+                            if m_doc.get("gtfs_bundle_hash") != gtfs_bundle_hash:
+                                tagged_msg = f"[GLOBAL-ARC-14] [REG-GTFS-01] Infra manifest gtfs_bundle_hash drift in {manifest_p.as_posix()}: manifest={m_doc.get('gtfs_bundle_hash')!r} != live={gtfs_bundle_hash!r}."
+                                logger.error(tagged_msg)
+                                raise RuntimeError(tagged_msg)
                             transit_baseline_dir = cand
-                except (OSError, ValueError) as exc:
-                    logger.warning(f"[REG-GTFS-01] Ignoring unreadable infra manifest {manifest_p}: {exc}")
 
         schemas_to_run = self.get_active_schemas()
         if not schemas_to_run:
