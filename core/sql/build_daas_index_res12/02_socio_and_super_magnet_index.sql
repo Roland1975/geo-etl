@@ -66,7 +66,7 @@ SELECT m.magnet_id::VARCHAR AS magnet_id, m.h3_res12::BIGINT AS h3_res12, m.h3_r
     COALESCE(so.poi_shannon_entropy, 0.0)::DOUBLE AS poi_shannon_entropy, COALESCE(so.independent_poi_ratio, 0.0)::DOUBLE AS independent_poi_ratio, COALESCE(so.affluence_brand_score, {score_neutral})::DOUBLE AS affluence_brand_score, COALESCE(so.day_vs_night_ratio, {fb_day_night})::DOUBLE AS day_vs_night_ratio, COALESCE(so.med_specialist_ratio, 0.0)::DOUBLE AS med_specialist_ratio, COALESCE(so.local_gradient_k3, 0.0)::DOUBLE AS local_gradient_k3,
     COALESCE(mo.conf_3d_morpho, {fb_conf_morpho})::DOUBLE AS conf_3d_morpho, COALESCE(rc.conf_road_attrs, {fb_conf_road})::DOUBLE AS conf_road_attrs, COALESCE(so.conf_socio_poi, 0.0)::DOUBLE AS conf_socio_poi,
     ROUND((COALESCE(mo.conf_3d_morpho, {fb_conf_morpho}) * {w_conf_morpho} + COALESCE(rc.conf_road_attrs, {fb_conf_road}) * {w_conf_road} + COALESCE(so.conf_socio_poi, 0.0) * {w_conf_socio}) / {w_conf_sum}, 4)::DOUBLE AS daas_confidence_score,
-    ST_Multi(m.pt_0d_3812)::GEOMETRY('EPSG:3812') AS geometry
+    ST_Multi(m.pt_0d_3812)::GEOMETRY('{metric_crs}') AS geometry
 FROM tmp_road_magnets m LEFT JOIN tmp_magnet_bosa_stats st ON m.h3_res12 = st.h3_res12 LEFT JOIN tmp_daas_morpho_res9 mo ON m.h3_res9 = mo.h3_res9
 LEFT JOIN tmp_daas_road_canopy_res9 rc ON m.h3_res9 = rc.h3_res9 LEFT JOIN tmp_magnet_nuisances nu ON m.h3_res12 = nu.h3_res12 LEFT JOIN tmp_daas_socio_res9 so ON m.h3_res10 = so.h3_res10
 ORDER BY m.h3_res12 ASC;

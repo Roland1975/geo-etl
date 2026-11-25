@@ -67,8 +67,8 @@ WITH joined AS (
     SELECT c.entity_id, c.entity_role, c.tuple_slug, c.label, c.target_res11, c.target_res9, c.target_res8,
         (o.origin_res11 IS NOT NULL)::BOOLEAN AS is_colocated_origin_res11,
         ROUND(c.dist_facade_m + COALESCE(m12.d_orig_offset_m, 0.0), 2)::DOUBLE AS d_tgt_offset_m,
-        COALESCE(o.x_3812, ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(c.target_res11), h3_cell_to_lat_udf(c.target_res11)), 'OGC:CRS84', 'EPSG:3812', true)))::DOUBLE AS x_3812,
-        COALESCE(o.y_3812, ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(c.target_res11), h3_cell_to_lat_udf(c.target_res11)), 'OGC:CRS84', 'EPSG:3812', true)))::DOUBLE AS y_3812,
+        COALESCE(o.x_3812, ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(c.target_res11), h3_cell_to_lat_udf(c.target_res11)), 'OGC:CRS84', '{metric_crs}', true)))::DOUBLE AS x_3812,
+        COALESCE(o.y_3812, ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(c.target_res11), h3_cell_to_lat_udf(c.target_res11)), 'OGC:CRS84', '{metric_crs}', true)))::DOUBLE AS y_3812,
         COALESCE(o.lon, h3_cell_to_lng_udf(c.target_res11))::DOUBLE AS lon, COALESCE(o.lat, h3_cell_to_lat_udf(c.target_res11))::DOUBLE AS lat,
         c.walk_s_m, c.bike_s_m, c.tc_s_m, c.auto_s_m
     FROM tmp_0d_candidates c LEFT JOIN {origins_res11_expr} o ON c.target_res11 = o.origin_res11 LEFT JOIN {origin_map_expr} m12 ON c.h3_res12 = m12.h3_res12

@@ -128,7 +128,7 @@ class EmptyContractMixin:
         cfg_table_name: str,
         include_terminals: bool = False,
     ) -> int:
-        """[REG-VAL-05] & [GLOBAL-ARC-31] Prepares tmp_2d_master_polys, tmp_2d_addresses, and tmp_2d_segments in EPSG:3812."""
+        """[REG-VAL-05] & [GLOBAL-ARC-31] Prepares tmp_2d_master_polys, tmp_2d_addresses, and tmp_2d_segments in {metric_crs}."""
         bld_src = (
             ent_bld_expr
             if (ent_bld_expr and self.get_relation_columns(ent_bld_expr))
@@ -153,7 +153,7 @@ class EmptyContractMixin:
                 f"SELECT {id_e}::VARCHAR AS entity_id, '{role_lbl}'::VARCHAR AS entity_role, "
                 f"FIRST({sub_e}) AS raw_pcat, FIRST({cls_e}) AS raw_scat, "
                 f"LOWER(REGEXP_REPLACE('{pfx}' || FIRST({sub_e}) || '__' || FIRST({cls_e}), '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS raw_slug, "
-                f"FIRST({nm_e}) AS raw_label, ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('EPSG:3812') AS poly_geom "
+                f"FIRST({nm_e}) AS raw_label, ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('{self.metric_crs}') AS poly_geom "
                 f"FROM {src_expr} WHERE geometry IS NOT NULL GROUP BY 1"
             )
         if not geom_unions:
@@ -254,7 +254,7 @@ class EmptyContractMixin:
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_2d_addresses AS "
-                "SELECT ''::VARCHAR AS addr_id, NULL::GEOMETRY('EPSG:3812') AS pt_3812, 0.0::DOUBLE AS ax, 0.0::DOUBLE AS ay, 0::BIGINT AS gx, 0::BIGINT AS gy WHERE 1=0"
+                f"SELECT ''::VARCHAR AS addr_id, NULL::GEOMETRY('{self.metric_crs}') AS pt_3812, 0.0::DOUBLE AS ax, 0.0::DOUBLE AS ay, 0::BIGINT AS gx, 0::BIGINT AS gy WHERE 1=0"
             )
 
         s_cols = self.get_relation_columns(seg_src) if seg_src else []
@@ -269,7 +269,7 @@ class EmptyContractMixin:
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_2d_segments AS "
-                "SELECT ''::VARCHAR AS seg_id, NULL::GEOMETRY('EPSG:3812') AS geometry, 0.0::DOUBLE AS xmin, 0.0::DOUBLE AS xmax, 0.0::DOUBLE AS ymin, 0.0::DOUBLE AS ymax WHERE 1=0"
+                f"SELECT ''::VARCHAR AS seg_id, NULL::GEOMETRY('{self.metric_crs}') AS geometry, 0.0::DOUBLE AS xmin, 0.0::DOUBLE AS xmax, 0.0::DOUBLE AS ymin, 0.0::DOUBLE AS ymax WHERE 1=0"
             )
         res_p = self.conn.execute("SELECT COUNT(*) FROM tmp_2d_master_polys").fetchone()
         return int(res_p[0]) if res_p else 0

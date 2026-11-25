@@ -63,8 +63,8 @@ JOIN tmp_cfg_pyramid_strata_25 cfg ON s.pole_stratum_slug = TRIM(cfg.pole_stratu
 CREATE OR REPLACE TABLE {out_elected_poles_table} AS
 WITH elected AS (
     SELECT *, CASE WHEN r3_score_loco >= tau_med_urban THEN 'URBAN_ABS' ELSE 'RURAL_REL_RES8' END::VARCHAR AS selection_regime,
-        ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', 'EPSG:3812', true)) AS cx_3812,
-        ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', 'EPSG:3812', true)) AS cy_3812
+        ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', '{metric_crs}', true)) AS cx_3812,
+        ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', '{metric_crs}', true)) AS cy_3812
     FROM tmp_pyramid_nms_evaluated
     WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (is_rural_block AND (r3_score_loco / GREATEST(rel_res8_mean_floor, mean_loco_res8)) >= rel_res8_ratio))
 )

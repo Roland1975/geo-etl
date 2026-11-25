@@ -93,7 +93,7 @@ class BuildDaasIndexRes12Executor(BaseExecutor):
                 conn,
                 t_idx,
                 pq_idx,
-                ParquetContractValidator.get_super_magnet_index_contract(),
+                ParquetContractValidator.get_super_magnet_index_contract(metric_crs=proc.metric_crs),
                 rule_tag="[REG-SUPER-01]",
                 require_misc=False,
                 order_by="h3_res12",

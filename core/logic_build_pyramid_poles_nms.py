@@ -77,7 +77,7 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         idx_src = self.ensure_relation_or_empty(
             magnet_index_expr if "h3_res12" in i_cols else None,
             "tmp_empty_25_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs=self.metric_crs),
         )
         orig_src = self.ensure_relation_or_empty(
             origins_res11_expr,

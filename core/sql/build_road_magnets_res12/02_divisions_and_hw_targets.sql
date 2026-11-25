@@ -4,7 +4,7 @@
 CREATE OR REPLACE TEMP TABLE tmp_point_divisions AS
 WITH all_pts_raw AS (
     SELECT h3_res12 AS pt_key, h3_res9, pt_0d_3812 FROM tmp_road_magnets
-    UNION ALL SELECT -h3_res9::BIGINT AS pt_key, h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', 'EPSG:3812', true)
+    UNION ALL SELECT -h3_res9::BIGINT AS pt_key, h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', '{metric_crs}', true)
     FROM (SELECT DISTINCT h3_res9 FROM tmp_road_magnets WHERE h3_res9 > 0)
 ), all_pts AS MATERIALIZED (
     SELECT pt_key, h3_res9, pt_0d_3812, ST_X(pt_0d_3812) AS px, ST_Y(pt_0d_3812) AS py, CAST(FLOOR(ST_X(pt_0d_3812) / 500.0) AS BIGINT) AS gx, CAST(FLOOR(ST_Y(pt_0d_3812) / 500.0) AS BIGINT) AS gy FROM all_pts_raw
@@ -64,7 +64,7 @@ SELECT m.magnet_id::VARCHAR AS magnet_id, m.h3_res12::BIGINT AS h3_res12, m.h3_r
     m.segment_id::VARCHAR AS segment_id, m.crossroad_segments_cnt::SMALLINT AS crossroad_segments_cnt, m.is_true_intersection::BOOLEAN AS is_true_intersection, m.road_class::VARCHAR AS road_class,
     m.road_subclass::VARCHAR AS road_subclass, m.flow_direction::VARCHAR AS flow_direction, m.max_speed_kmh::SMALLINT AS max_speed_kmh, m.is_cobblestone_seg::BOOLEAN AS is_cobblestone_seg,
     m.street_fr::VARCHAR AS street_fr, m.street_nl::VARCHAR AS street_nl, m.street_norm_fr::VARCHAR AS street_norm_fr, m.street_norm_nl::VARCHAR AS street_norm_nl,
-    ST_Multi(m.pt_0d_3812)::GEOMETRY('EPSG:3812') AS geometry
+    ST_Multi(m.pt_0d_3812)::GEOMETRY('{metric_crs}') AS geometry
 FROM tmp_road_magnets m LEFT JOIN tmp_point_divisions pd ON m.h3_res12 = pd.pt_key LEFT JOIN tmp_point_divisions pd9 ON -m.h3_res9 = pd9.pt_key ORDER BY m.h3_res12 ASC;
 
 CREATE OR REPLACE TABLE {out_highway_targets_table} AS
@@ -73,7 +73,7 @@ raw_hw_seg AS (
     SELECT {hw_id_expr}::VARCHAR AS entity_id,
         CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ('motorway', 'trunk') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
              THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END AS eff_road_class,
-        ST_Centroid(geometry) AS pt_3812, ST_Transform(ST_Centroid(geometry), 'EPSG:3812', 'OGC:CRS84', true) AS pt_wgs84
+        ST_Centroid(geometry) AS pt_3812, ST_Transform(ST_Centroid(geometry), '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
     FROM {hw_road_expr} WHERE geometry IS NOT NULL AND (COALESCE(h3_cell, 0) = 0 OR h3_to_parent_macro(h3_cell, 8) IN (SELECT r8 FROM active_r8))
 ),
 cand_hw AS (
@@ -83,7 +83,7 @@ cand_hw AS (
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) IN ('ONRAMP_LINK_CENTROID', 'AXIS_SAMPLE_RES11')
     UNION ALL
     SELECT t.h3_res12 AS target_res12, TRIM(cfg.highway_target_slug)::VARCHAR AS target_slug, t.segment_id AS entity_id, t.is_true_intersection, COALESCE(m.crossroad_segments_cnt, 1)::SMALLINT AS crossroad_segments_cnt,
-        t.closest_pt_3812 AS pt_3812, ST_Transform(t.closest_pt_3812, 'EPSG:3812', 'OGC:CRS84', true) AS pt_wgs84
+        t.closest_pt_3812 AS pt_3812, ST_Transform(t.closest_pt_3812, '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
     FROM tmp_road_topo t JOIN tmp_cfg_road_magnets cfg ON t.road_class = LOWER(TRIM(cfg.road_class)) LEFT JOIN tmp_road_magnets m ON t.h3_res12 = m.h3_res12
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) = 'INTERSECTION_NODE_RES11'
 )

@@ -123,7 +123,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         eff_road = (
             road_src_expr
             if r_cols
-            else "(SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'class': NULL::VARCHAR, 'subclass': NULL::VARCHAR} AS misc WHERE 1=0)"
+            else self.render_sql("(SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('{metric_crs}') AS geometry, {'class': NULL::VARCHAR, 'subclass': NULL::VARCHAR} AS misc WHERE 1=0)")
         )
         s1 = (_DAAS_SQL_DIR / "01_morpho_and_road_canopy.sql").read_text(encoding="utf-8")
         self.conn.execute(

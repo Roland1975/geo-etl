@@ -5,7 +5,7 @@ CREATE OR REPLACE TEMP TABLE tmp_master_buildings AS
 WITH active_ids AS (SELECT DISTINCT {flt_bld_id_expr}::VARCHAR AS active_entity_id FROM {flt_bld_expr} WHERE {bld_enabled_sql} AND {halo_r8_filter}),
 raw_b AS (
     SELECT {ent_bld_id_expr}::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOOLEAN AS has_name, COALESCE(NULLIF(TRIM(CAST(b.misc.subtype AS VARCHAR)), ''), 'unclassified') AS raw_subtype, COALESCE(NULLIF(TRIM(CAST(b.misc.class AS VARCHAR)), ''), 'unclassified') AS raw_class,
-        {bld_name_fr_expr} AS name_fr, {bld_name_nl_expr} AS name_nl, {bld_height_expr} AS raw_height_m, {bld_floors_expr} AS raw_floors, b.h3_cell::BIGINT AS h3_r9, ({bld_owner_r8_filter})::BOOLEAN AS is_owner_r8, b.geometry::GEOMETRY('EPSG:3812') AS geometry,
+        {bld_name_fr_expr} AS name_fr, {bld_name_nl_expr} AS name_nl, {bld_height_expr} AS raw_height_m, {bld_floors_expr} AS raw_floors, b.h3_cell::BIGINT AS h3_r9, ({bld_owner_r8_filter})::BOOLEAN AS is_owner_r8, b.geometry::GEOMETRY('{metric_crs}') AS geometry,
         ST_Boundary(ST_SimplifyPreserveTopology(b.geometry, {bld_boundary_simplify_tol_m})) AS boundary_geom, ST_Centroid(b.geometry) AS centroid_3812, ST_Area(b.geometry)::DOUBLE AS area_2d_m2,
         ST_XMin(b.geometry) AS xmin, ST_XMax(b.geometry) AS xmax, ST_YMin(b.geometry) AS ymin, ST_YMax(b.geometry) AS ymax
     FROM {ent_bld_expr} b JOIN active_ids a ON {ent_bld_id_expr}::VARCHAR = a.active_entity_id WHERE b.geometry IS NOT NULL AND ST_IsEmpty(b.geometry) = FALSE AND {bld_halo_r8_filter}

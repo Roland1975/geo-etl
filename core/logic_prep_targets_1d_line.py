@@ -57,7 +57,7 @@ class PrepTargets1dLineProcessor(PrepTargets1dAuditMixin, BaseProcessor):
             has_topo = bool(res_t and int(res_t[0]) > 0)
         else:
             self.create_empty_contract_relation(
-                "tmp_empty_1d_topo", ParquetContractValidator.get_road_topology_res12_contract(), is_view=True
+                "tmp_empty_1d_topo", ParquetContractValidator.get_road_topology_res12_contract(metric_crs=self.metric_crs), is_view=True
             )
             topo_src = "tmp_empty_1d_topo"
 

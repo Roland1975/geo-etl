@@ -116,7 +116,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
             return 0
         topo_src = self.ensure_relation_or_empty(
             road_topo_expr if "geometry" in t_cols else None, f"{empty_prefix}_topo",
-            ParquetContractValidator.get_road_topology_res12_contract(),
+            ParquetContractValidator.get_road_topology_res12_contract(metric_crs=self.metric_crs),
         )
         orig_src = self.ensure_relation_or_empty(
             origins_res11_expr if "origin_res11" in o_cols else None, f"{empty_prefix}_orig",

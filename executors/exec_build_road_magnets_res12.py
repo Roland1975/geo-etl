@@ -68,11 +68,11 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
                 t_topo, t_mag, t_div, t_hw, reports_out_dir=self.out_dir,
             )
             c_topo = self.export_and_validate(
-                conn, t_topo, pq_topo, ParquetContractValidator.get_road_topology_res12_contract(),
+                conn, t_topo, pq_topo, ParquetContractValidator.get_road_topology_res12_contract(metric_crs=proc.metric_crs),
                 rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_res12, class_prio, segment_id", strict_row_group=True,
             )
             c_mag = self.export_and_validate(
-                conn, t_mag, pq_mag, ParquetContractValidator.get_road_magnets_res12_contract(),
+                conn, t_mag, pq_mag, ParquetContractValidator.get_road_magnets_res12_contract(metric_crs=proc.metric_crs),
                 rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_res12", strict_row_group=True,
             )
             c_div = self.export_and_validate(

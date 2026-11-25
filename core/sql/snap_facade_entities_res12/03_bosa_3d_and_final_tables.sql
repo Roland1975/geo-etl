@@ -46,7 +46,7 @@ SELECT b.entity_id::VARCHAR AS entity_id, COALESCE(b.has_name, FALSE)::BOOLEAN A
     b.area_2d_m2::DOUBLE AS area_2d_m2, b.raw_height_m::DOUBLE AS raw_height_m, b.raw_floors::INTEGER AS raw_floors, b.est_floors::DOUBLE AS est_floors, b.bld_3d_conf::DOUBLE AS bld_3d_conf,
     bl.segment_id::VARCHAR AS segment_id, bl.magnet_id::VARCHAR AS magnet_id, COALESCE(bl.magnet_ids, []::VARCHAR[])::VARCHAR[] AS magnet_ids,
     COALESCE(bl.h3_res12, 0)::BIGINT AS h3_res12, COALESCE(bl.h3_res11, 0)::BIGINT AS h3_res11, COALESCE(bl.h3_res9, b.h3_r9)::BIGINT AS h3_res9,
-    bl.dist_centroid_m::DOUBLE AS dist_centroid_m, bl.dist_facade_m::DOUBLE AS dist_facade_m, ST_Multi(ST_Centroid(b.geometry))::GEOMETRY('EPSG:3812') AS geometry
+    bl.dist_centroid_m::DOUBLE AS dist_centroid_m, bl.dist_facade_m::DOUBLE AS dist_facade_m, ST_Multi(ST_Centroid(b.geometry))::GEOMETRY('{metric_crs}') AS geometry
 FROM tmp_bld_3d_enriched b LEFT JOIN tmp_bld_links_agg bl ON b.entity_id = bl.entity_id ORDER BY COALESCE(bl.h3_res12, 0) ASC, COALESCE(bl.h3_res9, b.h3_r9) ASC, b.entity_id ASC;
 
 CREATE OR REPLACE TABLE {out_magnet_bosa_stats_table} AS

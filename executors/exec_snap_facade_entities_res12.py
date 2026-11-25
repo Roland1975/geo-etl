@@ -97,7 +97,7 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
                 conn,
                 t_bld3d,
                 pq_bld3d,
-                ParquetContractValidator.get_building_3d_bosa_res12_contract(),
+                ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs=proc.metric_crs),
                 rule_tag="[REG-SUPER-01]",
                 require_misc=False,
                 order_by="h3_res12, h3_res9, entity_id",

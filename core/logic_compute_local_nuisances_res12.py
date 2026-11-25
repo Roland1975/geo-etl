@@ -57,7 +57,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
             f"CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
             f"SELECT magnet_id::VARCHAR AS magnet_id, h3_res12::BIGINT AS h3_res12, "
             f"h3_res9::BIGINT AS h3_res9, h3_res8::BIGINT AS h3_res8, "
-            f"ST_Centroid(geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812, "
+            f"ST_Centroid(geometry)::GEOMETRY('{self.metric_crs}') AS pt_0d_3812, "
             f"ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, "
             f"ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 "
             f"FROM {road_magnets_expr}"
@@ -106,7 +106,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_nuis_roads AS "
-                "SELECT 0::BIGINT AS r8, ''::VARCHAR AS road_class, NULL::GEOMETRY('EPSG:3812') AS geometry WHERE 1=0"
+                f"SELECT 0::BIGINT AS r8, ''::VARCHAR AS road_class, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
             )
 
         rt_src = flt_tables["transit_route"] if "transit_route" in flt_tables else ""
@@ -120,7 +120,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         else:
             self.conn.execute(
                 "CREATE OR REPLACE TEMP VIEW tmp_nuis_routes AS "
-                "SELECT 0::BIGINT AS r8, ''::VARCHAR AS route_type, NULL::GEOMETRY('EPSG:3812') AS geometry WHERE 1=0"
+                f"SELECT 0::BIGINT AS r8, ''::VARCHAR AS route_type, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
             )
 
         poly_unions: List[str] = []
@@ -151,7 +151,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         poly_sql = (
             " UNION ALL ".join(poly_unions)
             if poly_unions
-            else "SELECT 0::BIGINT AS r8, ''::VARCHAR AS src_kind, ''::VARCHAR AS sub_cls, ''::VARCHAR AS cls_val, NULL::GEOMETRY('EPSG:3812') AS geometry WHERE 1=0"
+            else f"SELECT 0::BIGINT AS r8, ''::VARCHAR AS src_kind, ''::VARCHAR AS sub_cls, ''::VARCHAR AS cls_val, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
         )
         self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_nuis_polys AS {poly_sql}")
 
@@ -176,7 +176,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
         poi_sql = (
             " UNION ALL ".join(poi_unions)
             if poi_unions
-            else "SELECT 0::BIGINT AS r8, ''::VARCHAR AS cat_1, ''::VARCHAR AS cat_2, NULL::GEOMETRY('EPSG:3812') AS pt_3812 WHERE 1=0"
+            else f"SELECT 0::BIGINT AS r8, ''::VARCHAR AS cat_1, ''::VARCHAR AS cat_2, NULL::GEOMETRY('{self.metric_crs}') AS pt_3812 WHERE 1=0"
         )
         self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_nuis_pois AS {poi_sql}")
         return n_mags

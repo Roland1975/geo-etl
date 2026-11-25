@@ -36,11 +36,11 @@ base_cells AS (
 SELECT bc.*,
     ST_X(bc.pt_3812)::DOUBLE AS x_3812,
     ST_Y(bc.pt_3812)::DOUBLE AS y_3812,
-    ST_X(ST_Transform(bc.pt_3812, 'EPSG:3812', 'OGC:CRS84', true))::DOUBLE AS lon,
-    ST_Y(ST_Transform(bc.pt_3812, 'EPSG:3812', 'OGC:CRS84', true))::DOUBLE AS lat,
+    ST_X(ST_Transform(bc.pt_3812, '{metric_crs}', 'OGC:CRS84', true))::DOUBLE AS lon,
+    ST_Y(ST_Transform(bc.pt_3812, '{metric_crs}', 'OGC:CRS84', true))::DOUBLE AS lat,
     ST_Distance(
         bc.pt_3812,
-        ST_Transform(ST_Point(h3_cell_to_lng_udf(bc.origin_res11), h3_cell_to_lat_udf(bc.origin_res11)), 'OGC:CRS84', 'EPSG:3812', true)
+        ST_Transform(ST_Point(h3_cell_to_lng_udf(bc.origin_res11), h3_cell_to_lat_udf(bc.origin_res11)), 'OGC:CRS84', '{metric_crs}', true)
     )::DOUBLE AS dist_to_res11_center_m
 FROM base_cells bc;
 

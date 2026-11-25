@@ -87,7 +87,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         lu_exclude_in = ", ".join(f"'{v}'" for v in lu_exc_vals) if lu_exc_vals else "'__NONE__'"
         lu_green_in = ", ".join(f"'{v}'" for v in lu_grn_vals) if lu_grn_vals else "'__NONE__'"
         lex_meta = self.register_street_lexical_macro(self.conn, self.config, "snap_facade_entities_res12")
-        empty_flt = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'operator': NULL, 'route_type': NULL, 'subtype': NULL, 'class': NULL} AS misc, []::BIGINT[] AS h3_res9 WHERE 1=0)"
+        empty_flt = self.render_sql("(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('{metric_crs}') AS geometry, {'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'operator': NULL, 'route_type': NULL, 'subtype': NULL, 'class': NULL} AS misc, []::BIGINT[] AS h3_res9 WHERE 1=0)")
         rt_expr = flt_tables["transit_route"] if "transit_route" in flt_tables else empty_flt
         st_expr = flt_tables["transit_stop"] if "transit_stop" in flt_tables else empty_flt
         lu_expr = flt_tables["base_land_use"] if "base_land_use" in flt_tables else empty_flt
@@ -97,7 +97,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         lu_fr = "COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_fr" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
         lu_nl = "COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))" if "name_nl" in lm_keys else ("CAST(misc.name AS VARCHAR)" if "name" in lm_keys else "NULL::VARCHAR")
 
-        empty_bld = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'subtype': NULL, 'class': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'height': NULL, 'num_floors': NULL} AS misc WHERE 1=0)"
+        empty_bld = self.render_sql("(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, FALSE AS has_name, NULL::GEOMETRY('{metric_crs}') AS geometry, {'subtype': NULL, 'class': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'height': NULL, 'num_floors': NULL} AS misc WHERE 1=0)")
         flt_bld = flt_tables["buildings_building"] if "buildings_building" in flt_tables else empty_bld
         master_bld = ent_bld_expr if (ent_bld_expr and self.get_relation_columns(ent_bld_expr)) else flt_bld
         b_cols = self.get_relation_columns(master_bld)
@@ -106,7 +106,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         b_fr = "COALESCE(CAST(b.misc.name_fr AS VARCHAR), CAST(b.misc.name AS VARCHAR))" if "name_fr" in bm_keys else ("CAST(b.misc.name AS VARCHAR)" if "name" in bm_keys else "NULL::VARCHAR")
         b_nl = "COALESCE(CAST(b.misc.name_nl AS VARCHAR), CAST(b.misc.name AS VARCHAR))" if "name_nl" in bm_keys else ("CAST(b.misc.name AS VARCHAR)" if "name" in bm_keys else "NULL::VARCHAR")
 
-        empty_addr = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('EPSG:3812') AS geometry, {'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'number': NULL, 'unit': NULL, 'postcode': NULL} AS misc WHERE 1=0)"
+        empty_addr = self.render_sql("(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, NULL::GEOMETRY('{metric_crs}') AS geometry, {'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'number': NULL, 'unit': NULL, 'postcode': NULL} AS misc WHERE 1=0)")
         flt_addr = flt_tables["addresses_address"] if "addresses_address" in flt_tables else empty_addr
         a_cols = self.get_relation_columns(flt_addr)
         res_am = self.conn.execute(f"DESCRIBE SELECT misc FROM {flt_addr}").fetchone() if "misc" in a_cols else None
@@ -114,7 +114,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         a_fr = "COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_fr" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
         a_nl = "COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_nl" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
 
-        empty_poi = "(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, TRUE AS has_name, NULL::GEOMETRY('EPSG:3812') AS geometry, {'basic_category': NULL, 'category': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'brand': NULL, 'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'postcode': NULL} AS misc WHERE 1=0)"
+        empty_poi = self.render_sql("(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, TRUE AS has_name, NULL::GEOMETRY('{metric_crs}') AS geometry, {'basic_category': NULL, 'category': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'brand': NULL, 'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'postcode': NULL} AS misc WHERE 1=0)")
         flt_poi = flt_tables["places_place"] if "places_place" in flt_tables else empty_poi
         p_cols = self.get_relation_columns(flt_poi)
         res_pm = self.conn.execute(f"DESCRIBE SELECT misc FROM {flt_poi}").fetchone() if "misc" in p_cols else None

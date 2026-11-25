@@ -23,7 +23,7 @@ grouped AS (
         FIRST(flow_dir ORDER BY CASE flow_dir WHEN 'PEDESTRIAN_ONLY' THEN 1 WHEN 'ONEWAY_REV' THEN 2 WHEN 'ONEWAY_FWD' THEN 3 ELSE 4 END) AS flow_direction,
         list_distinct(list_filter(flatten(list(conn_ids)), lambda x: x IS NOT NULL AND x != '')) AS conn_ids,
         FIRST(street_fr ORDER BY class_prio ASC, street_fr ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, FIRST(street_nl ORDER BY class_prio ASC, street_nl ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl,
-        MAX(seg_speed_kmh)::SMALLINT AS raw_speed_kmh, BOOL_OR(COALESCE(is_cobble, FALSE)) AS is_cobblestone_seg, ST_Multi(ST_LineMerge(ST_Union_Agg(geometry)))::GEOMETRY('EPSG:3812') AS geometry
+        MAX(seg_speed_kmh)::SMALLINT AS raw_speed_kmh, BOOL_OR(COALESCE(is_cobble, FALSE)) AS is_cobblestone_seg, ST_Multi(ST_LineMerge(ST_Union_Agg(geometry)))::GEOMETRY('{metric_crs}') AS geometry
     FROM raw_hab GROUP BY segment_id
 )
 SELECT segment_id, road_class, road_subclass, class_prio, densify_step_m,
@@ -33,10 +33,10 @@ SELECT segment_id, road_class, road_subclass, class_prio, densify_step_m,
 FROM grouped WHERE geometry IS NOT NULL AND ST_IsEmpty(geometry) = FALSE;
 
 CREATE OR REPLACE TEMP TABLE tmp_road_topo AS
-WITH dumped AS (SELECT segment_id, ST_Transform(ST_GeomFromWKB(unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geometry), densify_step_m))), 'EPSG:3812', 'OGC:CRS84', true) AS pt_wgs84 FROM tmp_merged_roads),
+WITH dumped AS (SELECT segment_id, ST_Transform(ST_GeomFromWKB(unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geometry), densify_step_m))), '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84 FROM tmp_merged_roads),
 distinct_pairs AS (SELECT DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), 12)::BIGINT AS h3_res12, segment_id FROM dumped WHERE pt_wgs84 IS NOT NULL),
 r12_centers AS (
-    SELECT h3_res12, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res12), h3_cell_to_lat_udf(h3_res12)), 'OGC:CRS84', 'EPSG:3812', true) AS c12_pt
+    SELECT h3_res12, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res12), h3_cell_to_lat_udf(h3_res12)), 'OGC:CRS84', '{metric_crs}', true) AS c12_pt
     FROM (SELECT DISTINCT h3_res12 FROM distinct_pairs WHERE h3_res12 > 0)
 ),
 cand_pts AS (
@@ -62,24 +62,24 @@ SELECT h3_res12::BIGINT AS h3_res12, h3_res11::BIGINT AS h3_res11, h3_res9::BIGI
     is_cobblestone_seg::BOOLEAN AS is_cobblestone_seg, is_true_intersection::BOOLEAN AS is_true_intersection,
     street_fr::VARCHAR AS street_fr, street_nl::VARCHAR AS street_nl, street_norm_fr::VARCHAR AS street_norm_fr,
     street_norm_nl::VARCHAR AS street_norm_nl, dist_to_cell_center_m::DOUBLE AS dist_to_cell_center_m,
-    ST_Multi(closest_pt_3812)::GEOMETRY('EPSG:3812') AS geometry
+    ST_Multi(closest_pt_3812)::GEOMETRY('{metric_crs}') AS geometry
 FROM tmp_road_topo ORDER BY h3_res12 ASC, class_prio ASC, segment_id ASC;
 
 CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS
 WITH crossroad_meta AS (SELECT h3_res12, COUNT(DISTINCT segment_id)::SMALLINT AS crossroad_segments_cnt, BOOL_OR(is_true_intersection)::BOOLEAN AS cell_true_intersection FROM tmp_road_topo GROUP BY 1),
 winners AS (SELECT * FROM tmp_road_topo QUALIFY row_number() OVER (PARTITION BY h3_res12 ORDER BY dist_to_cell_center_m ASC, class_prio ASC, segment_id ASC) = 1),
 r11_centers AS (
-    SELECT h3_res11, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res11), h3_cell_to_lat_udf(h3_res11)), 'OGC:CRS84', 'EPSG:3812', true) AS c11_pt
+    SELECT h3_res11, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res11), h3_cell_to_lat_udf(h3_res11)), 'OGC:CRS84', '{metric_crs}', true) AS c11_pt
     FROM (SELECT DISTINCT h3_res11 FROM winners WHERE h3_res11 > 0)
 ),
 r9_centers AS (
-    SELECT h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', 'EPSG:3812', true) AS c9_pt
+    SELECT h3_res9, ST_Transform(ST_Point(h3_cell_to_lng_udf(h3_res9), h3_cell_to_lat_udf(h3_res9)), 'OGC:CRS84', '{metric_crs}', true) AS c9_pt
     FROM (SELECT DISTINCT h3_res9 FROM winners WHERE h3_res9 > 0)
 ),
 base_mag AS (
     SELECT printf('%x', w.h3_res12)::VARCHAR AS magnet_id, w.h3_res12, w.h3_res11, h3_to_parent_macro(w.h3_res12, 10)::BIGINT AS h3_res10, w.h3_res9, w.h3_res8,
         w.segment_id, cm.crossroad_segments_cnt, cm.cell_true_intersection AS is_true_intersection, w.road_class, w.road_subclass, w.class_prio, w.flow_direction, w.max_speed_kmh, w.is_cobblestone_seg,
-        w.street_fr, w.street_nl, w.street_norm_fr, w.street_norm_nl, w.closest_pt_3812::GEOMETRY('EPSG:3812') AS pt_0d_3812,
+        w.street_fr, w.street_nl, w.street_norm_fr, w.street_norm_nl, w.closest_pt_3812::GEOMETRY('{metric_crs}') AS pt_0d_3812,
         ST_Distance(w.closest_pt_3812, c11.c11_pt) AS d_c11, ST_Distance(w.closest_pt_3812, c9.c9_pt) AS d_c9
     FROM winners w JOIN crossroad_meta cm ON w.h3_res12 = cm.h3_res12 LEFT JOIN r11_centers c11 ON w.h3_res11 = c11.h3_res11 LEFT JOIN r9_centers c9 ON w.h3_res9 = c9.h3_res9
 )

@@ -62,7 +62,7 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
             topo_src = str(road_topo_expr)
         else:
             self.create_empty_contract_relation(
-                "tmp_empty_road_topo", ParquetContractValidator.get_road_topology_res12_contract(), is_view=True
+                "tmp_empty_road_topo", ParquetContractValidator.get_road_topology_res12_contract(metric_crs=self.metric_crs), is_view=True
             )
             topo_src = "tmp_empty_road_topo"
 
@@ -72,7 +72,7 @@ class PrepOriginsRes11Processor(PrepOriginsAuditMixin, BaseProcessor):
             mag_int = "m.is_true_intersection" if "is_true_intersection" in m_cols else "NULL::BOOLEAN"
         else:
             self.create_empty_contract_relation(
-                "tmp_empty_road_mags", ParquetContractValidator.get_road_magnets_res12_contract(), is_view=True
+                "tmp_empty_road_mags", ParquetContractValidator.get_road_magnets_res12_contract(metric_crs=self.metric_crs), is_view=True
             )
             mag_src = "tmp_empty_road_mags"
             mag_flow = "m.flow_direction"

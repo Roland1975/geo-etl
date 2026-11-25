@@ -88,7 +88,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "cols(24)=[" in rt_line and "code_entrypoint]" in rt_line
         assert "cols(24)=[" in pyr_line and "code_entrypoint]" in pyr_line
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
-        assert "bld_active_facade_max_dist_m" in s19_line and ",+23]" in s19_line
+        assert "bld_active_facade_max_dist_m" in s19_line and ",+24]" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         assert len(t_lines) <= 1200
         for st in range(0, len(t_lines), 200):

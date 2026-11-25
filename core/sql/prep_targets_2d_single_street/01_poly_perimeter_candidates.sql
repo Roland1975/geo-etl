@@ -6,17 +6,17 @@ WITH topo_r11 AS (
     SELECT t.h3_res11::BIGINT AS h3_res11,
         FIRST(COALESCE(NULLIF(t.street_norm_fr, ''), NULLIF(t.street_norm_nl, ''), NULLIF(LOWER(TRIM(t.street_fr)), ''), t.segment_id) ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::VARCHAR AS street_key,
         FIRST(t.h3_res9 ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::BIGINT AS topo_res9,
-        FIRST(t.h3_res8 ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::BIGINT AS topo_res8, ST_Union_Agg(t.geometry)::GEOMETRY('EPSG:3812') AS road_geom_r11
+        FIRST(t.h3_res8 ORDER BY t.class_prio ASC, t.dist_to_cell_center_m ASC, t.segment_id ASC)::BIGINT AS topo_res8, ST_Union_Agg(t.geometry)::GEOMETRY('{metric_crs}') AS road_geom_r11
     FROM {road_topo_expr} t WHERE t.h3_res11 > 0 AND t.geometry IS NOT NULL GROUP BY 1
 ),
 merged_r11 AS (
     SELECT COALESCE(tr.h3_res11, o.origin_res11)::BIGINT AS h3_res11, COALESCE(tr.street_key, o.segment_id, 'street_0')::VARCHAR AS street_key,
         COALESCE(o.h3_res9, tr.topo_res9, h3_to_parent_macro(COALESCE(tr.h3_res11, o.origin_res11), 9))::BIGINT AS h3_res9,
         COALESCE(o.h3_res8, tr.topo_res8, h3_to_parent_macro(COALESCE(tr.h3_res11, o.origin_res11), 8))::BIGINT AS h3_res8,
-        COALESCE(tr.road_geom_r11, ST_Point(o.x_3812, o.y_3812)::GEOMETRY('EPSG:3812')) AS road_geom_r11,
+        COALESCE(tr.road_geom_r11, ST_Point(o.x_3812, o.y_3812)::GEOMETRY('{metric_crs}')) AS road_geom_r11,
         COALESCE(o.x_3812, ST_X(ST_Centroid(tr.road_geom_r11)))::DOUBLE AS x_3812, COALESCE(o.y_3812, ST_Y(ST_Centroid(tr.road_geom_r11)))::DOUBLE AS y_3812,
-        COALESCE(o.lon, ST_X(ST_Transform(ST_Centroid(tr.road_geom_r11), 'EPSG:3812', 'OGC:CRS84', true)))::DOUBLE AS lon,
-        COALESCE(o.lat, ST_Y(ST_Transform(ST_Centroid(tr.road_geom_r11), 'EPSG:3812', 'OGC:CRS84', true)))::DOUBLE AS lat
+        COALESCE(o.lon, ST_X(ST_Transform(ST_Centroid(tr.road_geom_r11), '{metric_crs}', 'OGC:CRS84', true)))::DOUBLE AS lon,
+        COALESCE(o.lat, ST_Y(ST_Transform(ST_Centroid(tr.road_geom_r11), '{metric_crs}', 'OGC:CRS84', true)))::DOUBLE AS lat
     FROM topo_r11 tr FULL OUTER JOIN {origins_res11_expr} o ON tr.h3_res11 = o.origin_res11 WHERE COALESCE(tr.h3_res11, o.origin_res11, 0) > 0
 )
 SELECT *, CAST(FLOOR(x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(y_3812 / 250.0) AS BIGINT) AS gy FROM merged_r11;

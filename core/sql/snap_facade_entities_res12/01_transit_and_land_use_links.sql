@@ -53,7 +53,7 @@ WITH grouped AS (
         COALESCE(NULLIF(TRIM(FIRST(CAST(misc.class AS VARCHAR) ORDER BY h3_cell ASC)), ''), 'unclassified') AS raw_cls,
         FIRST({lu_name_fr_expr} ORDER BY h3_cell ASC) AS name_fr, FIRST({lu_name_nl_expr} ORDER BY h3_cell ASC) AS name_nl,
         MIN(h3_cell) AS h3_r9, list_distinct(flatten(list(COALESCE(h3_res9, [h3_cell])))) AS cells_r9,
-        ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('EPSG:3812') AS geometry
+        ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('{metric_crs}') AS geometry
     FROM {flt_lu_expr} WHERE {lu_enabled_sql} AND geometry IS NOT NULL AND {halo_r8_filter}
       AND COALESCE(CAST(misc.subtype AS VARCHAR), '') NOT IN ({lu_exclude_in}) GROUP BY 1
 )

@@ -45,7 +45,7 @@ SELECT t.segment_id::VARCHAR AS entity_id, TRIM(cfg.tuple_slug)::VARCHAR AS tupl
     COALESCE(NULLIF(t.h3_res8, 0), h3_to_parent_macro(t.h3_res12, 8))::BIGINT AS target_res8, COALESCE(t.is_true_intersection, FALSE)::BOOLEAN AS is_true_intersection, (o.origin_res11 IS NOT NULL)::BOOLEAN AS is_colocated_origin_res11,
     ROUND(COALESCE(SQRT((ST_X(ST_Centroid(t.geometry)) - o.x_3812)*(ST_X(ST_Centroid(t.geometry)) - o.x_3812) + (ST_Y(ST_Centroid(t.geometry)) - o.y_3812)*(ST_Y(ST_Centroid(t.geometry)) - o.y_3812)), 0.0), 2)::DOUBLE AS d_tgt_offset_m,
     COALESCE(o.x_3812, ST_X(ST_Centroid(t.geometry)))::DOUBLE AS x_3812, COALESCE(o.y_3812, ST_Y(ST_Centroid(t.geometry)))::DOUBLE AS y_3812,
-    COALESCE(o.lon, ST_X(ST_Transform(ST_Centroid(t.geometry), 'EPSG:3812', 'OGC:CRS84', true)))::DOUBLE AS lon, COALESCE(o.lat, ST_Y(ST_Transform(ST_Centroid(t.geometry), 'EPSG:3812', 'OGC:CRS84', true)))::DOUBLE AS lat
+    COALESCE(o.lon, ST_X(ST_Transform(ST_Centroid(t.geometry), '{metric_crs}', 'OGC:CRS84', true)))::DOUBLE AS lon, COALESCE(o.lat, ST_Y(ST_Transform(ST_Centroid(t.geometry), '{metric_crs}', 'OGC:CRS84', true)))::DOUBLE AS lat
 FROM {road_topo_expr} t JOIN tmp_cfg_routing_tuples_1d cfg ON LOWER(t.road_class) = LOWER(TRIM(cfg.primary_cat)) LEFT JOIN tmp_1d_orig_grid o ON COALESCE(NULLIF(t.h3_res11, 0), h3_to_parent_macro(t.h3_res12, 11)) = o.origin_res11
 WHERE {has_topo_sql} AND UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'TRUE_INTERSECTION_RES11' AND LOWER(TRIM(cfg.enabled)) = 'true' AND t.h3_res12 > 0
 UNION ALL

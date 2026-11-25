@@ -75,7 +75,7 @@ class SnapFacadeEntitiesRes12Processor(
             out_magnet_bosa_stats_table, ParquetContractValidator.get_magnet_bosa_stats_res12_contract(), is_view=False
         )
         self.create_empty_contract_relation(
-            out_building_3d_table, ParquetContractValidator.get_building_3d_bosa_res12_contract(), is_view=False
+            out_building_3d_table, ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs=self.metric_crs), is_view=False
         )
 
     def _prepare_road_magnets_input(
@@ -107,7 +107,7 @@ class SnapFacadeEntitiesRes12Processor(
             f"     WHEN COALESCE(m.street_norm_fr, '') != '' THEN [m.street_norm_fr] ELSE []::VARCHAR[] END AS all_norms_fr, "
             f"CASE WHEN len(COALESCE(tn.t_norms_nl, [])) > 0 THEN tn.t_norms_nl "
             f"     WHEN COALESCE(m.street_norm_nl, '') != '' THEN [m.street_norm_nl] ELSE []::VARCHAR[] END AS all_norms_nl, "
-            f"ST_Centroid(m.geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812, "
+            f"ST_Centroid(m.geometry)::GEOMETRY('{self.metric_crs}') AS pt_0d_3812, "
             f"ST_X(ST_Centroid(m.geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(m.geometry))::DOUBLE AS y_3812 "
             f"FROM {road_magnets_expr} m LEFT JOIN topo_norms tn ON m.h3_res12 = tn.h3_res12"
         )

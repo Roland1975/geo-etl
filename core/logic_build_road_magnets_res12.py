@@ -41,10 +41,10 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
     ) -> None:
         """1. Generates 0-row SSOT-typed tables when upstream inputs are empty [GLOBAL-ARC-14]."""
         self.create_empty_contract_relation(
-            out_road_topo_table, ParquetContractValidator.get_road_topology_res12_contract(), is_view=False
+            out_road_topo_table, ParquetContractValidator.get_road_topology_res12_contract(metric_crs=self.metric_crs), is_view=False
         )
         self.create_empty_contract_relation(
-            out_road_magnets_table, ParquetContractValidator.get_road_magnets_res12_contract(), is_view=False
+            out_road_magnets_table, ParquetContractValidator.get_road_magnets_res12_contract(metric_crs=self.metric_crs), is_view=False
         )
         self.create_empty_contract_relation(
             out_div_lookup_table, ParquetContractValidator.get_division_lookup_contract(), is_view=False
@@ -131,7 +131,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         c_sql = (
             " UNION ALL ".join(c_unions)
             if c_unions
-            else "SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::GEOMETRY('EPSG:3812') AS geometry WHERE 1=0"
+            else f"SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
         )
         self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_div_contours_all AS {c_sql}")
         br_expr = (

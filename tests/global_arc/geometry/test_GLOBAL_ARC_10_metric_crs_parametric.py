@@ -15,13 +15,15 @@ from core.base_processor import BaseProcessor
 from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
+from tools.sql_probe import SqlProbeTool
 
 
 class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
-    """[GLOBAL-ARC-10], [GLOBAL-ARC-36] & [GLOBAL-ARC-37] Parametric {metric_crs} contracts, render_sql & Stages 10-15."""
+    """[GLOBAL-ARC-10], [GLOBAL-ARC-36] & [GLOBAL-ARC-37] Parametric {metric_crs} contracts, SQL, core & sql_probe."""
 
     def test_GLOBAL_ARC_10_metric_crs_parametric(self) -> None:
         assert ALLOWED_METRIC_CRS == frozenset({"EPSG:3812", "EPSG:3035"})
@@ -43,17 +45,20 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
             ParquetContractValidator(metric_crs="EPSG:32631")
 
-        migrated_contracts = (
-            "contract_build_entity_store.yaml", "contract_build_entity_clipped_store.yaml",
-            "contract_build_division_store.yaml", "contract_build_road_magnets_res12.yaml",
-            "contract_snap_facade_entities_res12.yaml", "contract_build_daas_index_res12.yaml",
-            "contract_build_pyramid_poles_nms.yaml", "contract_prep_origins_res11.yaml",
-            "contract_prep_targets_0d_point.yaml", "contract_prep_targets_1d_line.yaml",
-            "contract_prep_targets_2d_single_street.yaml", "contract_prep_targets_2d_multi_street.yaml",
-        )
-        for fname in migrated_contracts:
-            raw_txt = (Path("config/contracts") / fname).read_text(encoding="utf-8")
-            assert not re.search(r"EPSG:3812", raw_txt), f"Hardcoded EPSG:3812 remaining in {fname}"
+        static_scan_files = [
+            *sorted(Path("config/contracts").rglob("contract_*.yaml")),
+            *sorted(Path("core/sql").rglob("*.sql")),
+            Path("tools/sql_probe.py"),
+            Path("core/logic_build_road_magnets_res12.py"),
+            Path("core/logic_snap_facade_entities_res12.py"),
+            Path("core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py"),
+            Path("core/logic_compute_local_nuisances_res12.py"),
+            Path("core/logic_build_daas_index_res12.py"),
+            Path("core/mixins/build_daas_index_res12/mixin_daas_index_variables.py"),
+            Path("core/mixins/base_processor/mixin_empty_contract.py"),
+        ]
+        for fpath in static_scan_files:
+            assert not re.search(r"EPSG:3812", fpath.read_text(encoding="utf-8")), f"Hardcoded EPSG:3812 remaining in {fpath}"
 
         cfg = dict(self.config)
         cfg["global.metric_crs"] = "EPSG:3035"
@@ -130,3 +135,15 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
         assert ParquetContractValidator.validate_file(self.db, div_pq, div_c3035, require_misc=False, metric_crs="EPSG:3035")
         with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-36\]"):
             ParquetContractValidator.validate_file(self.db, div_pq, div_c3812, require_misc=False, metric_crs="EPSG:3812")
+
+        empty_run_dir = self.tmp_path / "empty_run_3035"
+        empty_run_dir.mkdir(parents=True, exist_ok=True)
+        probe = SqlProbeTool(root_dir=Path("."), config=cfg)
+        for stg in ("snap_facade_entities_res12", "build_road_magnets_res12"):
+            summaries, violations = probe.probe_sql_explain(stage_id=stg, run_override=str(empty_run_dir))
+            assert summaries and not violations, f"EPSG:3035 sql-probe failed on {stg}: {violations}"
+        rm_proc = RoadMagnetsRes12Processor(self.db, config=cfg)
+        rm_proc._create_all_empty_outputs("empty_rtopo_3035", "empty_rmag_3035", "empty_divl_3035", "empty_hw_3035")
+        for tbl in ("empty_rtopo_3035", "empty_rmag_3035"):
+            g_types = {r[0]: r[1] for r in self.db.execute(f"DESCRIBE {tbl}").fetchall()}
+            assert g_types["geometry"] == "GEOMETRY('EPSG:3035')"

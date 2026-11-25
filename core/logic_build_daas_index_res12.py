@@ -40,7 +40,7 @@ class BuildDaasIndexRes12Processor(
     def _create_all_empty_outputs(self, out_magnet_index_table: str) -> None:
         """1. Generates a 0-row SSOT-typed super_magnet_index table when upstream inputs are empty [GLOBAL-ARC-14]."""
         self.create_empty_contract_relation(
-            out_magnet_index_table, ParquetContractValidator.get_super_magnet_index_contract(), is_view=False
+            out_magnet_index_table, ParquetContractValidator.get_super_magnet_index_contract(metric_crs=self.metric_crs), is_view=False
         )
 
     def _prepare_daas_inputs(
@@ -58,7 +58,7 @@ class BuildDaasIndexRes12Processor(
             return 0
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
-            f"SELECT *, ST_Centroid(geometry)::GEOMETRY('EPSG:3812') AS pt_0d_3812 FROM {road_magnets_expr}"
+            f"SELECT *, ST_Centroid(geometry)::GEOMETRY('{self.metric_crs}') AS pt_0d_3812 FROM {road_magnets_expr}"
         )
         res_mags = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()
         n_mags = int(res_mags[0]) if res_mags else 0
@@ -110,7 +110,7 @@ class BuildDaasIndexRes12Processor(
                 )
             else:
                 self.create_empty_contract_relation(
-                    "tmp_bld_3d_enriched", ParquetContractValidator.get_building_3d_bosa_res12_contract(), is_view=True
+                    "tmp_bld_3d_enriched", ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs=self.metric_crs), is_view=True
                 )
 
         poi_src = flt_tables["places_place"] if "places_place" in flt_tables else ""
@@ -124,8 +124,8 @@ class BuildDaasIndexRes12Processor(
             r10_e = (
                 "COALESCE(h3_res10[1], 0)::BIGINT" if "h3_res10" in p_cols
                 else (
-                    "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true))), "
-                    "ST_X(ST_Centroid(ST_Transform(geometry, 'EPSG:3812', 'OGC:CRS84', true))), 10), 0)::BIGINT"
+                    f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, '{self.metric_crs}', 'OGC:CRS84', true))), "
+                    f"ST_X(ST_Centroid(ST_Transform(geometry, '{self.metric_crs}', 'OGC:CRS84', true))), 10), 0)::BIGINT"
                     if "geometry" in p_cols else "0::BIGINT"
                 )
             )
