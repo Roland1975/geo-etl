@@ -22,6 +22,7 @@ from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcess
 from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
+from core.logic_overture_fetch_raw import OvertureFetchRawLogic
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
@@ -43,6 +44,7 @@ from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.check_qa import CheckQaTool
 from tools.export_codebase import ExportCodebaseTool
 from tools.export_validate import ExportValidateTool
+from tools.fetch_overture import FetchOvertureTool
 from tools.generate_docs import GenerateDocsTool
 from tools.impact_graph import ImpactGraphTool
 from tools.inspect_capsule import InspectCapsuleTool
@@ -118,7 +120,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
             InfraPrepGtfsProcessor, InfraBuildTransitBaselineProcessor,
             InfraBuildValhallaGraphProcessor, InfraSwapAndHealthcheckProcessor,
-            InfraBuildIsochronesRes9Processor,
+            InfraBuildIsochronesRes9Processor, OvertureFetchRawLogic,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr
@@ -127,7 +129,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         for tool_cls in (
             AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool,
             TransitBaselineTool, ValhallaIsochronesTool, CheckQaTool, ExportCodebaseTool, ExportValidateTool,
-            GenerateDocsTool, ImpactGraphTool, InspectCapsuleTool, MigrateInfraLayoutTool,
+            FetchOvertureTool, GenerateDocsTool, ImpactGraphTool, InspectCapsuleTool, MigrateInfraLayoutTool,
             SchemaProbeTool, SqlProbeTool, SyncHeadersTool, ToggleAliasesTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3

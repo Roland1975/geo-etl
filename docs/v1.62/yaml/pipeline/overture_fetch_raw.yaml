@@ -1,0 +1,58 @@
+# docs/v1.62/yaml/pipeline/overture_fetch_raw.yaml
+document:
+  title: "GEO ETL OVERTURE Pipeline - Fetch Raw Bronze"
+  description: "Téléchargement atomique en zone de staging isolée (.staging/) des GeoParquet bruts Overture Maps (15 schémas Data Lake ou 8 schémas actifs en lean_mode), validation O(1) métadonnées/codecs natifs SNAPPY et NONE (0-row), idempotence force_refetch, publication sous overture_swap_lock et génération de dataset_manifest.json [REG-DL-03] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "overture_fetch_raw"
+    dag: "overture"
+    title: "OVERTURE 00: Atomic Staging Fetch, Parquet Metadata Verification & Dataset Manifest"
+    qa_role: "overture_fetch_raw"
+    ini_keys:
+      - key: "overture_fetch_raw.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape de téléchargement atomique Overture Bronze."
+      - key: "overture_fetch_raw.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG OVERTURE (liste vide)."
+      - key: "overture_fetch_raw.candidate_release"
+        tag: "[REG-DL-03]"
+        description: "Identifiant de release Overture Maps candidate à télécharger."
+      - key: "overture_fetch_raw.candidate_dataset"
+        tag: "[REG-DL-03]"
+        description: "Nom du dataset cible correspondant à une clé global.toi_<dataset>."
+      - key: "overture_fetch_raw.lean_mode"
+        tag: "[REG-DL-03]"
+        description: "Restreint le téléchargement aux 8 schémas actifs Stage 00 si True (sinon 15 schémas)."
+      - key: "overture_fetch_raw.force_refetch"
+        tag: "[REG-DL-03]"
+        description: "Force le re-téléchargement complet même si des Parquets valides existent déjà."
+      - key: "overture_fetch_raw.connect_timeout_sec"
+        tag: "[REG-DL-03]"
+        description: "Timeout de connexion HTTP (secondes) transmis à overturemaps download."
+      - key: "overture_fetch_raw.request_timeout_sec"
+        tag: "[REG-DL-03]"
+        description: "Timeout de requête HTTP (secondes) transmis à overturemaps download."
+      - key: "overture_fetch_raw.use_stac"
+        tag: "[REG-DL-03]"
+        description: "Active la résolution STAC (--stac vs --no-stac) sur la CLI overturemaps."
+      - key: "overture_fetch_raw.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport ASCII 01_report_overture_fetch_raw.txt dans la capsule OVERTURE."
+      - key: "overture_fetch_raw.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire cible persistant pour toggle_aliases."
+    data_flow:
+      read: "Catalogue distant Overture Maps via CLI overturemaps download (BBOX résolue depuis global.toi_<candidate_dataset>)."
+      write: "GeoParquet bruts raw_<schema>_<dataset>.parquet, sidecars .parquet.state et dataset_manifest.json (overture_v1) dans <overture_base_dir>/<release>/<dataset>/."
+    tasks:
+      - id: "1"
+        name: "Schema Selection & Idempotent Metadata Inspection [REG-DL-03]"
+        details:
+          - "Select 15 non-transit Overture schemas (or 8 active Stage 00 schemas when lean_mode=True) and inspect existing artifacts via pyarrow metadata/schema O(1) accepting SNAPPY, NONE (0-row) and ZSTD."
+      - id: "2"
+        name: "Isolated Staging Download, Atomic Lock Swap & Manifest Publish [REG-DL-03] [GLOBAL-ARC-52]"
+        details:
+          - "Download missing or forced schemas into <overture_base_dir>/.staging/<release>/<dataset>_<pid>/, validate metadata/sha256/schema_hash, move atomically under overture_swap_lock(exclusive=True) with guaranteed finally cleanup, and write dataset_manifest.json plus optional ASCII report."
+    business_logic: >
+      L'étape `overture_fetch_raw` sécurise l'ingestion Bronze Overture Maps [REG-DL-03] par staging atomique sous `.staging/`, validation O(1) `pyarrow.parquet` acceptant les codecs natifs `SNAPPY` et `NONE` (schémas vides `0` row groups comme `base_bathymetry` sans jamais exiger `ZSTD`), bascule protégée sous `overture_swap_lock(exclusive=True)` et publication de `dataset_manifest.json` (`overture_v1`).

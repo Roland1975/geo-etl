@@ -1,54 +1,91 @@
 # tests/tool/overture_fetch/test_TOOL_DEVEX_03_fetch_override.py
 
+from pathlib import Path
 import subprocess
+from typing import Any
 from unittest.mock import MagicMock, patch
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from config.settings import OVERTURE_SCHEMAS, StrictConfig
 from tests.base_test import BaseGeoETLTest
-from tools.fetch_overture import fetch_overture
+from tools.base_tool import BaseCLITool
+from tools.fetch_overture import FetchOvertureTool, fetch_overture
 
 
 class TestToolDevex03FetchOverride(BaseGeoETLTest):
-    """[TOOL-DEVEX-03] Validates Data Lake mode (fetch_all=True), Lean mode, and dataset overrides in fetch_overture."""
+    """[TOOL-DEVEX-03] Validates OOP FetchOvertureTool, Data Lake/Lean modes, overrides, and typed Fail-Fast."""
 
     @patch("subprocess.run")
     @patch("tools.fetch_overture.load_config")
     def test_TOOL_DEVEX_03_fetch_overture_override(
         self, mock_load_config: MagicMock, mock_subprocess: MagicMock
     ) -> None:
+        assert issubclass(FetchOvertureTool, BaseCLITool)
+        tool_src = Path("tools/fetch_overture.py").read_text(encoding="utf-8")
+        assert "sys.exit" not in tool_src
+
+        ov_base = self.tmp_path / "overture"
         config = StrictConfig()
-        config["global.overture_base_dir"] = "data/in/overture"
+        config["global.overture_base_dir"] = ov_base.as_posix()
         config["global.active_toi"] = "uccle_churchill"
         config["global.toi_uccle_churchill"] = [4.34, 50.80, 4.37, 50.81]
         config["global.toi_colfontaine_commune"] = [3.81, 50.38, 3.88, 50.42]
         config["ingest_overture_transit.overture_release"] = "2026-10-21.0"
         config["ingest_overture_transit.places_place"] = True
         config["ingest_overture_transit.overture_source_dataset"] = "uccle_churchill"
-
+        config["overture_fetch_raw.candidate_release"] = "2026-10-21.0"
+        config["overture_fetch_raw.candidate_dataset"] = "uccle_churchill"
+        config["overture_fetch_raw.lean_mode"] = False
+        config["overture_fetch_raw.force_refetch"] = False
+        config["overture_fetch_raw.connect_timeout_sec"] = 30
+        config["overture_fetch_raw.request_timeout_sec"] = 300
+        config["overture_fetch_raw.use_stac"] = True
+        config["overture_fetch_raw.export_ascii_reports"] = False
         mock_load_config.return_value = config
 
+        def _fake_download(cmd: list[str], **_kwargs: Any) -> MagicMock:
+            out_file = Path(cmd[9])
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(pa.table({"id": ["e1"]}), out_file, compression="SNAPPY")
+            return MagicMock(returncode=0)
+
+        mock_subprocess.side_effect = _fake_download
+
         expected_all_count = len([s for s in OVERTURE_SCHEMAS if not s.startswith("transit_")])
-        fetch_overture(dataset_override=None)
+        res_all = fetch_overture(dataset_override=None)
         assert mock_subprocess.call_count == expected_all_count
+        assert res_all["status"] == "downloaded" and res_all["schemas_downloaded"] == expected_all_count
         mock_subprocess.reset_mock()
 
-        fetch_overture(dataset_override=None, fetch_all=False)
+        # Idempotent skip when already fetched, then force_refetch=True re-runs lean schema
+        res_skip = fetch_overture(dataset_override=None, fetch_all=False)
+        assert mock_subprocess.call_count == 0 and res_skip["status"] == "skipped_idempotent"
+
+        fetch_overture(dataset_override=None, fetch_all=False, force_refetch=True)
         assert mock_subprocess.call_count == 1
         args1 = mock_subprocess.call_args[0][0]
         assert "4.34,50.8,4.37,50.81" in args1
-        assert "uccle_churchill" in args1[9] and "data/in/overture" in args1[9]
+        assert "uccle_churchill" in args1[9] and ".staging" in args1[9]
         mock_subprocess.reset_mock()
 
-        fetch_overture(dataset_override="colfontaine_commune", fetch_all=False)
-        assert mock_subprocess.call_count == 1
+        # Dataset & release overrides
+        res_ov = fetch_overture(
+            dataset_override="colfontaine_commune",
+            fetch_all=False,
+            release_override="2026-11-18.0",
+        )
+        assert mock_subprocess.call_count == 1 and res_ov["candidate_release"] == "2026-11-18.0"
         args2 = mock_subprocess.call_args[0][0]
         assert "3.81,50.38,3.88,50.42" in args2 and "colfontaine_commune" in args2[9]
+        assert "--release" in args2 and "2026-11-18.0" in args2
         mock_subprocess.reset_mock()
 
-        with pytest.raises(SystemExit):
+        # Typed Fail-Fast exceptions (no SystemExit)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-CFG-2\]"):
             fetch_overture(dataset_override="unknown_toi", fetch_all=False)
 
         mock_subprocess.side_effect = subprocess.CalledProcessError(1, ["overturemaps"])
-        with pytest.raises(SystemExit):
-            fetch_overture(dataset_override="uccle_churchill", fetch_all=False)
+        with pytest.raises(RuntimeError, match=r"\[REG-DL-03\]"):
+            fetch_overture(dataset_override="uccle_churchill", fetch_all=False, force_refetch=True)

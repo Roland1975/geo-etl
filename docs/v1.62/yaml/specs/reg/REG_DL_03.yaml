@@ -5,15 +5,22 @@ specifications:
       - "GLOBAL"
       - "CONFIG"
       - "DEVEX"
-    title: "Overture Bronze DAG Registry, overture_v1 Manifest, Swap Lock & Candidate Activation"
+      - "overture_fetch_raw"
+    title: "Overture Bronze DAG Registry, Atomic Raw Staging Fetch, SNAPPY/NONE Codecs & overture_v1 Manifest"
     description: >
       Enregistre le 3e DAG Bronze OVERTURE (config/ini/00_global.ini [dags.overture], config/ini/00_overture_dag.ini)
       et gouverne le cycle de vie des releases Overture Maps sous contrat overture_v1
       (global.overture_manifest_path = data/in/overture/manifests/overture_manifest.json). Sécurise les promotions
       et lectures concurrentes par verrou POSIX fcntl.flock (overture_swap_lock sur <overture_base_dir>/.overture_swap.lock
       dans core/utils/execution/exec_overture_locks.py), résout dynamiquement ingest_overture_transit.overture_release = 'active'
-      en identifiant de release concret (manifeste JSON puis repli symlink non-dangling, Fail-Fast sinon) lors de la forge
-      du run_id dans main.py, et découple l'activation candidate ([overture_fetch_raw] candidate_release, candidate_dataset,
-      lean_mode) dans toggle_aliases sans jamais muter [ingest_overture_transit] ni coder en dur de release Overture.
-    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, main.py, tools/toggle_aliases.py, tools/mixins/toggle_aliases/mixin_override_builder.py & tools/mixins/toggle_aliases/mixin_cli_actions.py"
-    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py"
+      en identifiant de release concret lors de la forge du run_id dans main.py, et découple l'activation candidate
+      ([overture_fetch_raw]) dans toggle_aliases sans muter [ingest_overture_transit].
+      L'étape 00 overture_fetch_raw télécharge les 15 schémas Data Lake (ou 8 schémas actifs Stage 00 si lean_mode=True)
+      en zone de staging isolée (.staging/<release>/<dataset>_<pid>/) avec nettoyage garanti en finally, valide chaque
+      artefact en O(1) via pyarrow.parquet (size_bytes > 0, rows >= 0, sha256 streaming, schema_hash canonique) en acceptant
+      explicitement les codecs natifs Overture SNAPPY et NONE (0 row group sur schéma vide tel que base_bathymetry ou
+      UNCOMPRESSED normalisé en NONE, sans jamais exiger ZSTD sur data/in/overture/), garantit l'idempotence (force_refetch=False),
+      déplace atomiquement les Parquets et sidecars .parquet.state sous overture_swap_lock(exclusive=True) et publie
+      dataset_manifest.json (overture_v1) plus le rapport ASCII 01_report_overture_fetch_raw.txt.
+    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, main.py, tools/fetch_overture.py & tools/toggle_aliases.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py"

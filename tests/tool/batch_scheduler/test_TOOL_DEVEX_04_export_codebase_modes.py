@@ -3,6 +3,8 @@
 from pathlib import Path
 import pytest
 
+from config.settings import load_config
+from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tools.export_codebase import (
@@ -77,7 +79,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "tests/" in tree_txt and "def test_" in tree_txt and "targets=[" in tree_txt
         assert "config/ini/compute_tt_matrix_res12.ini [" in tree_txt
         ini_dep_lines = [ln for ln in tree_txt.splitlines() if ln.startswith("config/ini/") and "depends_on=[" in ln]
-        assert len(ini_dep_lines) == 25, f"Expected 25 stage INIs (20 ISO + 5 INFRA) with depends_on=, got {len(ini_dep_lines)}"
+        expected_stage_inis = len(get_all_dag_stage_ids(load_config(apply_override=False)))
+        assert len(ini_dep_lines) == expected_stage_inis, (
+            f"Expected {expected_stage_inis} stage INIs across registered DAGs with depends_on=, got {len(ini_dep_lines)}"
+        )
         rt_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/routing_tuples_cfg.csv "))
         pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
         assert "cols(24)=[" in rt_line and "code_entrypoint]" in rt_line

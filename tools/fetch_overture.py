@@ -1,102 +1,89 @@
 # tools/fetch_overture.py
 
 import argparse
-import sys
-import subprocess
 import logging
 from pathlib import Path
-from typing import Optional
+import sys
+from typing import Any, Dict, Optional
 
-# Enforce local package resolution to utilize the existing configuration engine
 sys.path.append(str(Path(__file__).parent.parent))
-from config.settings import load_config, OVERTURE_SCHEMAS
+from config.settings import StrictConfig, load_config
+from core.logic_overture_fetch_raw import OvertureFetchRawLogic
+from core.utils.utils_execution import resolve_active_overture_release
+from tools.base_tool import BaseCLITool
 
 logger = logging.getLogger(__name__)
 
 
-def fetch_overture(dataset_override: Optional[str] = None, fetch_all: bool = True) -> None:
-    """
-    [GLOBAL-ARC-12] & [TOOL-DEVEX-03] Autonomously orchestrates the remote ingestion of Overture Maps Data.
-    Defaults to Data Lake mode (fetch_all=True, downloading all 17 Overture schemas).
-    """
-    config = load_config()
-    stage_prefix = "ingest_overture_transit"
+class FetchOvertureTool(BaseCLITool):
+    """[TOOL-DEVEX-03] & [REG-DL-03] OOP CLI delegating Overture Maps atomic fetch to OvertureFetchRawLogic."""
 
-    try:
-        dataset_name = (
-            dataset_override
-            if dataset_override
-            else str(config[f"{stage_prefix}.overture_source_dataset"])
+    def execute(
+        self,
+        dataset_override: Optional[str] = None,
+        fetch_all: bool = True,
+        release_override: Optional[str] = None,
+        force_refetch: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        eff_cfg = StrictConfig(self.config)
+        if dataset_override is not None:
+            candidate_dataset = str(dataset_override).strip()
+        elif "ingest_overture_transit.overture_source_dataset" in eff_cfg:
+            candidate_dataset = str(eff_cfg["ingest_overture_transit.overture_source_dataset"]).strip()
+        else:
+            candidate_dataset = str(eff_cfg["overture_fetch_raw.candidate_dataset"]).strip()
+
+        if release_override is not None:
+            candidate_release = str(release_override).strip()
+        elif "ingest_overture_transit.overture_release" in eff_cfg:
+            candidate_release = resolve_active_overture_release(eff_cfg)
+        else:
+            candidate_release = str(eff_cfg["overture_fetch_raw.candidate_release"]).strip()
+
+        eff_cfg["overture_fetch_raw.candidate_dataset"] = candidate_dataset
+        eff_cfg["overture_fetch_raw.candidate_release"] = candidate_release
+        eff_cfg["overture_fetch_raw.lean_mode"] = not bool(fetch_all)
+        if force_refetch is not None:
+            eff_cfg["overture_fetch_raw.force_refetch"] = bool(force_refetch)
+        eff_cfg["overture_fetch_raw.export_ascii_reports"] = False
+
+        return OvertureFetchRawLogic(conn=None, config=eff_cfg).process_fetch_raw(
+            run_dir=None,
+            out_dir=None,
         )
-        toi_key = f"global.toi_{dataset_name}"
-        toi_bbox = config[toi_key]
 
-        min_lon, min_lat, max_lon, max_lat = toi_bbox
-        bbox_str = f"{min_lon},{min_lat},{max_lon},{max_lat}"
 
-        release_version = str(config[f"{stage_prefix}.overture_release"])
-        overture_base_dir = str(config["global.overture_base_dir"])
-    except KeyError as e:
-        logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Fetch: {e}")
-        sys.exit(1)
-
-    schemas_to_run = []
-    if fetch_all:
-        logger.info("📦 [DATA LAKE MODE] Downloading ALL Overture schemas regardless of INI...")
-        schemas_to_run = list(OVERTURE_SCHEMAS)
-    else:
-        for s in OVERTURE_SCHEMAS:
-            stage_key = f"{stage_prefix}.{s}"
-            global_key = f"global.{s}"
-            if stage_key in config:
-                if bool(config[stage_key]):
-                    schemas_to_run.append(s)
-            elif global_key in config and bool(config[global_key]):
-                schemas_to_run.append(s)
-
-    if not schemas_to_run:
-        logger.warning(f"No Overture schemas activated in {stage_prefix} or global configuration.")
-        return
-
-    out_dir = Path(overture_base_dir) / release_version / dataset_name
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    logger.info(
-        f"🌍 Downloading Overture Maps data (Release: {release_version}) for Dataset: {dataset_name} ({bbox_str})"
+def fetch_overture(
+    dataset_override: Optional[str] = None,
+    fetch_all: bool = True,
+    release_override: Optional[str] = None,
+    force_refetch: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """[TOOL-DEVEX-03] & [REG-DL-03] Compatibility facade delegating to FetchOvertureTool."""
+    return FetchOvertureTool(config=load_config()).execute(
+        dataset_override=dataset_override,
+        fetch_all=fetch_all,
+        release_override=release_override,
+        force_refetch=force_refetch,
     )
 
-    for schema in schemas_to_run:
-        if schema.startswith("transit_"):
-            continue
 
-        theme, feature_type = schema.split("_", 1)
-        raw_file = out_dir / f"raw_{schema}_{dataset_name}.parquet"
-
-        logger.info(f"   -> Fetching '{schema}' into {raw_file}...")
-        cmd = [
-            "overturemaps", "download",
-            "--bbox", bbox_str,
-            "--type", feature_type,
-            "-f", "geoparquet",
-            "-o", str(raw_file),
-            "--release", release_version
-        ]
-
-        try:
-            subprocess.run(cmd, check=True)
-        except subprocess.CalledProcessError as e:
-            logger.error(f"[GLOBAL-ARC-27] Failed to download {schema} via Overture Maps CLI: {e}")
-            sys.exit(1)
-
-    logger.info("✅ Overture fetch complete.")
+__all__ = ["FetchOvertureTool", "fetch_overture"]
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
-    parser = argparse.ArgumentParser(description="Fetch Overture Maps Data (Defaults to all 17 schemas).")
-    parser.add_argument("--dataset", type=str, help="Override dataset name (must be defined in INI as global.toi_X).")
-    parser.add_argument("--all", action="store_true", default=True, help="Download ALL Overture schemas (default).")
+    parser = argparse.ArgumentParser(description="Fetch Overture Maps Data (Defaults to all 15 Overture schemas).")
+    parser.add_argument("--dataset", type=str, default=None, help="Override dataset name (global.toi_<dataset>).")
+    parser.add_argument("--release", type=str, default=None, help="Override Overture Maps release tag.")
+    parser.add_argument("--all", action="store_true", default=True, help="Download all 15 Overture schemas (default).")
     parser.add_argument("--lean", action="store_true", help="Restrict download to active schemas in INI.")
+    parser.add_argument("--force-refetch", action="store_true", help="Force re-download even if valid Parquets exist.")
     args = parser.parse_args()
 
-    fetch_overture(args.dataset, fetch_all=(not bool(args.lean)))
+    fetch_overture(
+        dataset_override=args.dataset,
+        fetch_all=(not bool(args.lean)),
+        release_override=args.release,
+        force_refetch=True if args.force_refetch else None,
+    )
