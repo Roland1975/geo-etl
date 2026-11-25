@@ -7,13 +7,19 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_h3_indexing import _LATLNG_TO_CELL
+from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 from core.utils.execution.exec_valhalla_cache_sql import (
     bind_cached_edges_view,
     upsert_edge_cache_atomic,
+)
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    list_h3_res6_partitions,
+    resolve_partition_parquet_expr,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,7 +41,21 @@ def split_probe_cache_delta(
         h_r11, h_lat, h_lon = hub_by_r9.get(r9, (def_hub_r11, default_hub_lat, default_hub_lon))
         req_specs.append((int(r9), float(lon), float(lat), int(h_r11), float(h_lat), float(h_lon)))
 
-    if not req_specs or not cache_path.is_file():
+    if not req_specs:
+        return [], []
+
+    src_expr: Optional[str] = None
+    if cache_path.suffix == ".parquet":
+        src_expr = f"read_parquet('{cache_path.as_posix()}')" if cache_path.is_file() else None
+    elif list_h3_res6_partitions(cache_path):
+        touched_tiles = sorted({f"{_h3_int_to_parent(s[0], 6):x}" for s in req_specs if s[0] > 0})
+        src_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)
+    else:
+        legacy_p = cache_path.with_suffix(".parquet")
+        if legacy_p.is_file():
+            src_expr = f"read_parquet('{legacy_p.as_posix()}')"
+
+    if src_expr is None:
         return [], req_specs
 
     conn.register(
@@ -48,7 +68,7 @@ def split_probe_cache_delta(
     try:
         q_hits = (
             f"SELECT k.parent_res9, k.hub_res11, k.tt_transit_hub_s, k.tt_auto_hub_s, k.tc_vs_car_ratio, k.d_auto_m "
-            f"FROM read_parquet('{cache_path.as_posix()}') k "
+            f"FROM {src_expr} k "
             f"SEMI JOIN v_probe_cache_req r ON k.parent_res9 = r.parent_res9 AND k.hub_res11 = r.hub_res11"
         )
         hit_map: Dict[Tuple[int, int], Tuple[int, int, int, float, int]] = {
@@ -78,67 +98,88 @@ def upsert_probe_cache_atomic(
     expected_contract: Dict[str, str],
     max_stored_tt_sec: int,
 ) -> int:
-    """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD probe cache."""
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    with valhalla_cache_write_lock(cache_path.parent):
-        tmp_path = cache_path.parent / f".{cache_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-        conn.register(
-            "v_probe_cache_delta",
-            pa.Table.from_pydict({
-                "parent_res9": pa.array([r[0] for r in new_rows], type=pa.int64()),
-                "hub_res11": pa.array([r[1] for r in new_rows], type=pa.int64()),
-                "tt_transit_hub_s": pa.array([r[2] for r in new_rows], type=pa.int16()),
-                "tt_auto_hub_s": pa.array([r[3] for r in new_rows], type=pa.int16()),
-                "tc_vs_car_ratio": pa.array([r[4] for r in new_rows], type=pa.float64()),
-                "d_auto_m": pa.array([r[5] for r in new_rows], type=pa.int32()),
-            }),
-        )
-        max_tt = int(max_stored_tt_sec)
-        delta_sql = (
-            f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
-            f"LEAST({max_tt}, GREATEST(-1, tt_transit_hub_s))::SMALLINT AS tt_transit_hub_s, "
-            f"LEAST({max_tt}, GREATEST(-1, tt_auto_hub_s))::SMALLINT AS tt_auto_hub_s, "
-            f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, GREATEST(-1, d_auto_m)::INTEGER AS d_auto_m "
-            f"FROM v_probe_cache_delta"
-        )
-        if cache_path.is_file():
-            merged_sql = (
+    """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD probe cache (partitioned or legacy)."""
+    legacy_p = cache_path if cache_path.suffix == ".parquet" else cache_path.with_suffix(".parquet")
+    is_partitioned = cache_path.suffix != ".parquet" and (bool(list_h3_res6_partitions(cache_path)) or not legacy_p.is_file())
+    lock_dir = cache_path.parent.parent.parent if cache_path.parent.parent.name == "profiles" else cache_path.parent
+    if not new_rows:
+        if is_partitioned:
+            return sum(int(pq.read_metadata(p).num_rows) for p in list_h3_res6_partitions(cache_path).values())
+        return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
+
+    batches_to_write: List[Tuple[Path, List[Tuple[int, int, int, int, float, int]]]] = []
+    if is_partitioned:
+        cache_path.mkdir(parents=True, exist_ok=True)
+        grouped: Dict[str, List[Tuple[int, int, int, int, float, int]]] = {}
+        for r in new_rows:
+            tile_hex = f"{_h3_int_to_parent(int(r[0]), 6):x}"
+            grouped.setdefault(tile_hex, []).append(r)
+        batches_to_write = [(cache_path / f"h3_res6={t_hex}.parquet", t_rows) for t_hex, t_rows in sorted(grouped.items())]
+    else:
+        legacy_p.parent.mkdir(parents=True, exist_ok=True)
+        batches_to_write = [(legacy_p, list(new_rows))]
+
+    max_tt = int(max_stored_tt_sec)
+    with valhalla_cache_write_lock(lock_dir):
+        for target_p, target_rows in batches_to_write:
+            tmp_path = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
+            conn.register(
+                "v_probe_cache_delta",
+                pa.Table.from_pydict({
+                    "parent_res9": pa.array([r[0] for r in target_rows], type=pa.int64()),
+                    "hub_res11": pa.array([r[1] for r in target_rows], type=pa.int64()),
+                    "tt_transit_hub_s": pa.array([r[2] for r in target_rows], type=pa.int16()),
+                    "tt_auto_hub_s": pa.array([r[3] for r in target_rows], type=pa.int16()),
+                    "tc_vs_car_ratio": pa.array([r[4] for r in target_rows], type=pa.float64()),
+                    "d_auto_m": pa.array([r[5] for r in target_rows], type=pa.int32()),
+                }),
+            )
+            delta_sql = (
+                f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
+                f"LEAST({max_tt}, GREATEST(-1, tt_transit_hub_s))::SMALLINT AS tt_transit_hub_s, "
+                f"LEAST({max_tt}, GREATEST(-1, tt_auto_hub_s))::SMALLINT AS tt_auto_hub_s, "
+                f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, GREATEST(-1, d_auto_m)::INTEGER AS d_auto_m "
+                f"FROM v_probe_cache_delta"
+            )
+            if target_p.is_file():
+                merged_sql = (
+                    f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
+                    f"tt_transit_hub_s::SMALLINT AS tt_transit_hub_s, tt_auto_hub_s::SMALLINT AS tt_auto_hub_s, "
+                    f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, d_auto_m::INTEGER AS d_auto_m "
+                    f"FROM read_parquet('{target_p.as_posix()}', hive_partitioning=false) UNION ALL {delta_sql}"
+                )
+            else:
+                merged_sql = delta_sql
+
+            dedup_sql = (
+                f"WITH merged AS ({merged_sql}), "
+                f"ranked AS (SELECT parent_res9, hub_res11, tt_transit_hub_s, tt_auto_hub_s, tc_vs_car_ratio, d_auto_m, "
+                f"row_number() OVER (PARTITION BY parent_res9, hub_res11 "
+                f"ORDER BY CASE WHEN tt_auto_hub_s > 0 THEN 0 ELSE 1 END ASC, "
+                f"CASE WHEN tt_transit_hub_s > 0 THEN 0 ELSE 1 END ASC, tt_auto_hub_s ASC) AS rk FROM merged) "
                 f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
                 f"tt_transit_hub_s::SMALLINT AS tt_transit_hub_s, tt_auto_hub_s::SMALLINT AS tt_auto_hub_s, "
                 f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, d_auto_m::INTEGER AS d_auto_m "
-                f"FROM read_parquet('{cache_path.as_posix()}') UNION ALL {delta_sql}"
+                f"FROM ranked WHERE rk = 1 ORDER BY parent_res9 ASC, hub_res11 ASC"
             )
-        else:
-            merged_sql = delta_sql
-
-        dedup_sql = (
-            f"WITH merged AS ({merged_sql}), "
-            f"ranked AS (SELECT parent_res9, hub_res11, tt_transit_hub_s, tt_auto_hub_s, tc_vs_car_ratio, d_auto_m, "
-            f"row_number() OVER (PARTITION BY parent_res9, hub_res11 "
-            f"ORDER BY CASE WHEN tt_auto_hub_s > 0 THEN 0 ELSE 1 END ASC, "
-            f"CASE WHEN tt_transit_hub_s > 0 THEN 0 ELSE 1 END ASC, tt_auto_hub_s ASC) AS rk FROM merged) "
-            f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
-            f"tt_transit_hub_s::SMALLINT AS tt_transit_hub_s, tt_auto_hub_s::SMALLINT AS tt_auto_hub_s, "
-            f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, d_auto_m::INTEGER AS d_auto_m "
-            f"FROM ranked WHERE rk = 1 ORDER BY parent_res9 ASC, hub_res11 ASC"
-        )
-        try:
-            conn.execute(
-                f"COPY ({dedup_sql}) TO '{tmp_path.as_posix()}' "
-                f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-            )
-            ParquetContractValidator.validate_file(
-                conn, tmp_path, expected_contract, require_misc=False, rule_tag="[REG-VAL-11]"
-            )
-            row_cnt = int((conn.execute(f"SELECT COUNT(*) FROM read_parquet('{tmp_path.as_posix()}')").fetchone() or (0,))[0])
-            os.replace(tmp_path, cache_path)
-            return row_cnt
-        except Exception as e:
-            tmp_path.unlink(missing_ok=True)
-            logger.error(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}")
-            raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}") from e
-        finally:
-            conn.unregister("v_probe_cache_delta")
+            try:
+                conn.execute(
+                    f"COPY ({dedup_sql}) TO '{tmp_path.as_posix()}' "
+                    f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+                )
+                ParquetContractValidator.validate_file(
+                    conn, tmp_path, expected_contract, require_misc=False, rule_tag="[REG-VAL-11]"
+                )
+                os.replace(tmp_path, target_p)
+            except Exception as e:
+                tmp_path.unlink(missing_ok=True)
+                logger.error(f"[REG-VAL-11] Atomic upsert failed for {target_p}: {e}")
+                raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {target_p}: {e}") from e
+            finally:
+                conn.unregister("v_probe_cache_delta")
+        if is_partitioned:
+            return sum(int(pq.read_metadata(p).num_rows) for p in list_h3_res6_partitions(cache_path).values())
+        return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
 
 
 def fetch_valhalla_block_batches(
@@ -194,18 +235,29 @@ def finalize_valhalla_edge_cache_view(
     """[REG-VAL-11] Atomically upserts Valhalla edge cache chunks and binds the raw view for SQL finalization."""
     stats: Dict[str, Any] = {}
     if use_cache and cache_path is not None and cache_info is not None:
+        has_cache = (
+            cache_path.is_file()
+            if cache_path.suffix == ".parquet"
+            else (bool(list_h3_res6_partitions(cache_path)) or cache_path.with_suffix(".parquet").is_file())
+        )
         if chunks_dir is not None:
-            had_prev = cache_path.is_file()
+            had_prev = has_cache
             proc.create_chunks_view(delta_view, chunks_dir)
             c_rows = upsert_edge_cache_atomic(
                 proc.conn, cache_path, delta_view, origin_col, rg_size, contract, max_stored_tt_sec
             )
-            stats[manifest_key] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
+            entry: Dict[str, Any] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
+            if cache_path.suffix != ".parquet":
+                parts = list_h3_res6_partitions(cache_path)
+                if parts:
+                    entry["dir"] = cache_path.name
+                    entry["partitions_count"] = len(parts)
+            stats[manifest_key] = entry
             if had_prev:
                 bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)
             else:
                 proc.create_chunks_view(raw_view, chunks_dir)
-        elif cache_path.is_file() and n_hits > 0:
+        elif has_cache and n_hits > 0:
             bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)
         else:
             proc.create_empty_contract_relation(raw_view, contract, is_view=True)

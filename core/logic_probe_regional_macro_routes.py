@@ -170,7 +170,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         tc_routes: List[Tuple[int, int, int, float, int]] = []
         if use_cache:
             cache_info = resolve_valhalla_cache_paths(c)
-            macro_cp, probe_cp = cache_info["macro_edges_res9_path"], cache_info["transit_probes_res9_path"]
+            macro_cp, probe_cp = cache_info["macro_edges_res9_dir"], cache_info["transit_probes_res9_dir"]
             m_hits, m_delta, m_items = split_edge_cache_delta(self.conn, macro_cp, "parent_res9", "tmp_macro_srcs_flat", "tmp_macro_tgts_flat", False)
             tasks_spec = coalesce_valhalla_r7_tasks(m_items, src_step, tgt_step, coalesce_res) if m_delta > 0 else []
             del m_items

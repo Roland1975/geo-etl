@@ -6,10 +6,16 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
+import pyarrow.parquet as pq
 
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
+from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    list_h3_res6_partitions,
+    resolve_partition_parquet_expr,
+)
 from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
@@ -55,12 +61,32 @@ def split_edge_cache_delta(
     if n_total == 0:
         return 0, 0, []
 
-    if cache_path is not None and cache_path.is_file():
+    cache_expr: Optional[str] = None
+    if cache_path is not None:
+        if cache_path.suffix == ".parquet":
+            cache_expr = f"read_parquet('{cache_path.as_posix()}')" if cache_path.is_file() else None
+        else:
+            conn.execute(_H3_PARENT_MACRO_SQL)
+            touched_tiles = sorted({
+                f"{int(r[0]):x}"
+                for r in conn.execute(
+                    f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) FROM {v_cand} WHERE {origin_col} > 0"
+                ).fetchall()
+                if r and r[0]
+            })
+            if list_h3_res6_partitions(cache_path):
+                cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)
+            else:
+                legacy_p = cache_path.with_suffix(".parquet")
+                if legacy_p.is_file():
+                    cache_expr = f"read_parquet('{legacy_p.as_posix()}')"
+
+    if cache_expr is not None:
         delta_tbl = f"tmp_delta_pairs_{origin_col}"
         conn.execute(
             f"CREATE OR REPLACE TEMP TABLE {delta_tbl} AS "
             f"SELECT c.block_res8, c.{origin_col}, c.s_lon, c.s_lat, c.target_res11, c.t_lon, c.t_lat, c.mode "
-            f"FROM {v_cand} c ANTI JOIN read_parquet('{cache_path.as_posix()}') k "
+            f"FROM {v_cand} c ANTI JOIN {cache_expr} k "
             f"ON c.{origin_col} = k.{origin_col} AND c.target_res11 = k.target_res11 AND c.mode = k.mode"
         )
         n_delta = int((conn.execute(f"SELECT COUNT(*) FROM {delta_tbl}").fetchone() or (0,))[0])
@@ -122,50 +148,74 @@ def upsert_edge_cache_atomic(
     expected_contract: Dict[str, str],
     max_stored_tt_sec: int,
 ) -> int:
-    """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD edge cache."""
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    with valhalla_cache_write_lock(cache_path.parent):
-        tmp_path = cache_path.parent / f".{cache_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-        max_tt = int(max_stored_tt_sec)
-        delta_sql = (
-            f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
-            f"LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
-            f"GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}"
-        )
-        if cache_path.is_file():
-            merged_sql = (
+    """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD edge cache (partitioned or legacy)."""
+    legacy_p = cache_path if cache_path.suffix == ".parquet" else cache_path.with_suffix(".parquet")
+    is_partitioned = cache_path.suffix != ".parquet" and (bool(list_h3_res6_partitions(cache_path)) or not legacy_p.is_file())
+    lock_dir = cache_path.parent.parent.parent if cache_path.parent.parent.name == "profiles" else cache_path.parent
+    targets: List[Tuple[Path, str]] = []
+    if is_partitioned:
+        cache_path.mkdir(parents=True, exist_ok=True)
+        conn.execute(_H3_PARENT_MACRO_SQL)
+        touched_r6 = [
+            int(r[0])
+            for r in conn.execute(
+                f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) AS r6 "
+                f"FROM {delta_view} WHERE {origin_col} > 0 ORDER BY r6 ASC"
+            ).fetchall()
+            if r and r[0]
+        ]
+        targets = [
+            (cache_path / f"h3_res6={r6:x}.parquet", f" WHERE h3_to_parent_macro({origin_col}, 6) = {r6}")
+            for r6 in touched_r6
+        ]
+    else:
+        legacy_p.parent.mkdir(parents=True, exist_ok=True)
+        targets = [(legacy_p, "")]
+
+    max_tt = int(max_stored_tt_sec)
+    with valhalla_cache_write_lock(lock_dir):
+        for target_p, where_sql in targets:
+            tmp_path = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
+            delta_sql = (
+                f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
+                f"LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
+                f"GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}{where_sql}"
+            )
+            if target_p.is_file():
+                merged_sql = (
+                    f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
+                    f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
+                    f"FROM read_parquet('{target_p.as_posix()}', hive_partitioning=false) UNION ALL {delta_sql}"
+                )
+            else:
+                merged_sql = delta_sql
+
+            dedup_sql = (
+                f"WITH merged AS ({merged_sql}), "
+                f"ranked AS (SELECT {origin_col}, target_res11, mode, travel_time_sec, network_dist_m, "
+                f"row_number() OVER (PARTITION BY {origin_col}, target_res11, mode "
+                f"ORDER BY CASE WHEN travel_time_sec >= 0 THEN 0 ELSE 1 END ASC, travel_time_sec ASC, network_dist_m ASC) AS rk "
+                f"FROM merged) "
                 f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
                 f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
-                f"FROM read_parquet('{cache_path.as_posix()}') UNION ALL {delta_sql}"
+                f"FROM ranked WHERE rk = 1 ORDER BY {origin_col} ASC, target_res11 ASC, mode ASC"
             )
-        else:
-            merged_sql = delta_sql
-
-        dedup_sql = (
-            f"WITH merged AS ({merged_sql}), "
-            f"ranked AS (SELECT {origin_col}, target_res11, mode, travel_time_sec, network_dist_m, "
-            f"row_number() OVER (PARTITION BY {origin_col}, target_res11, mode "
-            f"ORDER BY CASE WHEN travel_time_sec >= 0 THEN 0 ELSE 1 END ASC, travel_time_sec ASC, network_dist_m ASC) AS rk "
-            f"FROM merged) "
-            f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
-            f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
-            f"FROM ranked WHERE rk = 1 ORDER BY {origin_col} ASC, target_res11 ASC, mode ASC"
-        )
-        try:
-            conn.execute(
-                f"COPY ({dedup_sql}) TO '{tmp_path.as_posix()}' "
-                f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-            )
-            ParquetContractValidator.validate_file(
-                conn, tmp_path, expected_contract, require_misc=False, rule_tag="[REG-VAL-11]"
-            )
-            row_cnt = int((conn.execute(f"SELECT COUNT(*) FROM read_parquet('{tmp_path.as_posix()}')").fetchone() or (0,))[0])
-            os.replace(tmp_path, cache_path)
-            return row_cnt
-        except Exception as e:
-            tmp_path.unlink(missing_ok=True)
-            logger.error(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}")
-            raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {cache_path}: {e}") from e
+            try:
+                conn.execute(
+                    f"COPY ({dedup_sql}) TO '{tmp_path.as_posix()}' "
+                    f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+                )
+                ParquetContractValidator.validate_file(
+                    conn, tmp_path, expected_contract, require_misc=False, rule_tag="[REG-VAL-11]"
+                )
+                os.replace(tmp_path, target_p)
+            except Exception as e:
+                tmp_path.unlink(missing_ok=True)
+                logger.error(f"[REG-VAL-11] Atomic upsert failed for {target_p}: {e}")
+                raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {target_p}: {e}") from e
+        if is_partitioned:
+            return sum(int(pq.read_metadata(p).num_rows) for p in list_h3_res6_partitions(cache_path).values())
+        return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
 
 
 def bind_cached_edges_view(
@@ -176,12 +226,37 @@ def bind_cached_edges_view(
 ) -> None:
     """[REG-VAL-11] & [GLOBAL-ARC-44] Binds Zero-RAM virtual view of cached edges scoped to current run candidates."""
     v_cand = f"v_cand_pairs_{origin_col}"
+    cache_expr: Optional[str] = None
+    if cache_path.suffix == ".parquet":
+        cache_expr = f"read_parquet('{cache_path.as_posix()}')" if cache_path.is_file() else None
+    else:
+        conn.execute(_H3_PARENT_MACRO_SQL)
+        touched_tiles = sorted({
+            f"{int(r[0]):x}"
+            for r in conn.execute(
+                f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) FROM {v_cand} WHERE {origin_col} > 0"
+            ).fetchall()
+            if r and r[0]
+        })
+        if list_h3_res6_partitions(cache_path):
+            cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)
+        else:
+            legacy_p = cache_path.with_suffix(".parquet")
+            if legacy_p.is_file():
+                cache_expr = f"read_parquet('{legacy_p.as_posix()}')"
+    if cache_expr is None:
+        conn.execute(
+            f"CREATE OR REPLACE TEMP VIEW {view_name} AS "
+            f"SELECT NULL::BIGINT AS {origin_col}, NULL::BIGINT AS target_res11, NULL::VARCHAR AS mode, "
+            f"NULL::SMALLINT AS travel_time_sec, NULL::INTEGER AS network_dist_m WHERE FALSE"
+        )
+        return
     conn.execute(
         f"CREATE OR REPLACE TEMP VIEW {view_name} AS "
         f"SELECT k.{origin_col}::BIGINT AS {origin_col}, k.target_res11::BIGINT AS target_res11, "
         f"k.mode::VARCHAR AS mode, k.travel_time_sec::SMALLINT AS travel_time_sec, "
         f"k.network_dist_m::INTEGER AS network_dist_m "
-        f"FROM read_parquet('{cache_path.as_posix()}') k "
+        f"FROM {cache_expr} k "
         f"SEMI JOIN {v_cand} c "
         f"ON k.{origin_col} = c.{origin_col} AND k.target_res11 = c.target_res11 AND k.mode = c.mode "
         f"WHERE k.travel_time_sec >= 0"

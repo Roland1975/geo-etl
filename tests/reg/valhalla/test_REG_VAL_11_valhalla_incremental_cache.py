@@ -107,14 +107,15 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
                 assert mock_post_1.call_count > 0
 
             cache_info = resolve_valhalla_cache_paths(cfg)
-            assert cache_info["edges_res11_path"].is_file()
-            assert cache_info["manifest_path"].is_file()
+            c6_hex = f"{_h3_int_to_parent(c_orig, 6):x}"
+            edge_part = cache_info["edges_res11_dir"] / f"h3_res6={c6_hex}.parquet"
+            assert edge_part.is_file() and cache_info["manifest_path"].is_file()
             ParquetContractValidator.validate_file(
-                self.db, cache_info["edges_res11_path"],
+                self.db, edge_part,
                 ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), require_misc=False, rule_tag="[REG-VAL-11]",
             )
             neg_cnt = self.db.execute(
-                f"SELECT COUNT(*) FROM read_parquet('{cache_info['edges_res11_path'].as_posix()}') "
+                f"SELECT COUNT(*) FROM read_parquet('{edge_part.as_posix()}', hive_partitioning=false) "
                 f"WHERE target_res11 = {c_unreach} AND travel_time_sec = -1"
             ).fetchone()
             assert neg_cnt is not None and int(neg_cnt[0]) >= 1
@@ -164,14 +165,14 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
             with patch("requests.Session.post", side_effect=macro_side_effect) as mock_m1:
                 proc36.process_regional_macro_routes(orig_tbl, t0d_run1, None, None, None, "out_mc_r1", "out_pr_r1")
                 assert mock_m1.call_count > 0
-            assert cache_info["macro_edges_res9_path"].is_file() and cache_info["transit_probes_res9_path"].is_file()
-            assert cache_info["transit_probes_res9_path"].parent == cache_info["profile_cache_dir"] and cache_info["profile_manifest_path"].is_file()
+            macro_part, probe_part = cache_info["macro_edges_res9_dir"] / f"h3_res6={c6_hex}.parquet", cache_info["transit_probes_res9_dir"] / f"h3_res6={c6_hex}.parquet"
+            assert macro_part.is_file() and probe_part.is_file() and cache_info["transit_probes_res9_dir"].parent == cache_info["profile_cache_dir"] and cache_info["profile_manifest_path"].is_file()
             ParquetContractValidator.validate_file(
-                self.db, cache_info["macro_edges_res9_path"],
+                self.db, macro_part,
                 ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), require_misc=False, rule_tag="[REG-VAL-11]",
             )
             ParquetContractValidator.validate_file(
-                self.db, cache_info["transit_probes_res9_path"],
+                self.db, probe_part,
                 ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), require_misc=False, rule_tag="[REG-VAL-11]",
             )
             mc_r1 = self.db.execute("SELECT * FROM out_mc_r1 ORDER BY parent_res9, target_res11, mode, entity_id").fetchall()

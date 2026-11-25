@@ -142,7 +142,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         n_hits, n_delta = 0, 0
         if use_cache:
             cache_info = resolve_valhalla_cache_paths(self.config)
-            cache_path = cache_info["edges_res11_path"]
+            cache_path = cache_info["edges_res11_dir"]
             n_hits, n_delta, delta_items = split_edge_cache_delta(
                 self.conn, cache_path, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat",
                 True, iso_prefilter_cfg=self.config,
