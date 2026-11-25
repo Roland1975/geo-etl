@@ -1,0 +1,171 @@
+# tools/mixins/batch_scheduler/mixin_batch_pty_healing.py
+
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import time
+from typing import Any, Callable, IO, Optional, Set, Tuple
+
+from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
+
+DEFAULT_UNSTALL_SCHEDULE: Tuple[float, ...] = (15.0, 45.0)
+DEFAULT_STARTUP_STALL_TIMEOUT: float = 75.0
+DEFAULT_MAX_STARTUP_RETRIES: int = 3
+PTY_STARTUP_STALL_MARKER: str = "[PTY_STARTUP_STALL]"
+
+_SLASH_MENU_CHROME_RE = re.compile(
+    r"(?:(?<!\S)/(?:add-dir|agents|artifact|btw|changelog)\b|"
+    r"↑/↓\s*Navigate\s*·\s*enter\s*Select|tab\s+Complete|"
+    r"Add a directory to the workspace|List available custom agents|View and review artifacts|"
+    r"↓\s*\d+\s+more|^\s*/\s*$|Models\s*&\s*Quota|esc\s+Close)",
+    re.MULTILINE,
+)
+_STARTUP_CHROME_RE = re.compile(
+    r"(?:\? for shortcuts|Antigravity CLI|Google AI Ultra|Gemini 4\b|Claude\b|GPT-OSS|"
+    r"Models\s*&\s*Quota|Weekly Limit Remaining|Five Hour Limit Remaining|Refreshes in|"
+    r"Quota available|Quota:|Loading quota summary|esc\s+Close|Account:|↑/↓\s*Scroll|"
+    r"^>\s*$|^❯\s*$|^/app$|^\[Pasted text|^\[[█░]+\]|^\d{1,3}[hms]$|"
+    r"^\S+@\S+\.\S+$|└ Tip:|Press ctrl\+|Use /|^─+$|▄▀▀|▀▀▀|^/[a-z][a-z0-9_-]*\s{2,})",
+    re.MULTILINE,
+)
+_USEFUL_ACTIVITY_RE = re.compile(
+    r"(?:\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|"
+    r"esc to cancel|\[TÉLÉMÉTRIE|===\s*RAPPORT DE CLÔTURE\s*===|\b[1-9]\d*\s+task\(s\)\s*·\s*/tasks\b)"
+)
+_ECHOCTL_BP_RE = re.compile(r"\^\[\[(?:200|201)~|\^\[")
+
+
+class BatchPtyHealingMixin:
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal PTY startup self-healing and slash-menu anti-stall mixin."""
+
+    @staticmethod
+    def sanitize_pty_prompt_payload(payload: str) -> str:
+        """Prefix leading '/' payloads with a space to prevent TUI slash-menu autocomplete activation."""
+        if not payload:
+            return payload
+        if payload.startswith("/"):
+            return " " + payload
+        stripped = payload.lstrip("\r\n")
+        if stripped.startswith("/"):
+            return " " + stripped
+        return payload
+
+    @staticmethod
+    def has_useful_pty_activity(raw_text: str, prompt_norm: str = "") -> bool:
+        """Return True once real model/tool activity or substantive response text appears outside TUI chrome."""
+        cleaned = AgyPtyFilterMixin.clean_ansi(raw_text)
+        if not cleaned:
+            return False
+        for raw_ln in cleaned.splitlines():
+            s = _ECHOCTL_BP_RE.sub("", raw_ln).strip()
+            if not s or not s.strip("│|─ \t"):
+                continue
+            if _SLASH_MENU_CHROME_RE.search(s) or _STARTUP_CHROME_RE.search(s):
+                continue
+            if prompt_norm:
+                norm_s = " ".join(s.lstrip(">•-* ").split())
+                if len(norm_s) >= 12 and norm_s in prompt_norm:
+                    continue
+            if _USEFUL_ACTIVITY_RE.search(s):
+                return True
+            if len(s) >= 3 and any(ch.isalnum() for ch in s):
+                return True
+        return False
+
+    @staticmethod
+    def attempt_pty_tui_unstall(
+        master_fd: int,
+        buffer_text: str,
+        elapsed_s: float,
+        fired_steps: Set[int],
+        schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE,
+        prompt_norm: str = "",
+        log_handle: Optional[IO[str]] = None,
+    ) -> bool:
+        """Send ESC+Enter in-place to dismiss a stalled slash menu or residual modal when schedule thresholds fire."""
+        if BatchPtyHealingMixin.has_useful_pty_activity(buffer_text, prompt_norm=prompt_norm):
+            return False
+        cleaned = AgyPtyFilterMixin.clean_ansi(buffer_text)
+        if not _SLASH_MENU_CHROME_RE.search(cleaned):
+            return False
+        for idx, threshold in enumerate(schedule):
+            if idx not in fired_steps and elapsed_s >= threshold:
+                fired_steps.add(idx)
+                try:
+                    w1 = os.write(master_fd, b"\x1b")
+                    if w1 <= 0:
+                        raise RuntimeError("[TOOL-DEVEX-07] Zero bytes written to PTY master descriptor during ESC unstall.")
+                    time.sleep(min(0.15, max(0.01, threshold * 0.25)))
+                    w2 = os.write(master_fd, b"\r")
+                    if w2 <= 0:
+                        raise RuntimeError("[TOOL-DEVEX-07] Zero bytes written to PTY master descriptor during Enter unstall.")
+                except OSError as exc:
+                    raise RuntimeError(f"[TOOL-DEVEX-07] PTY master write failed during TUI unstall: {exc}") from exc
+                if log_handle is not None:
+                    log_handle.write(
+                        f"[BATCH SELF-HEALING] TUI slash-menu stall detected at t={elapsed_s:.1f}s "
+                        f"(unstall {idx + 1}/{len(schedule)}); sending ESC+Enter\n"
+                    )
+                    log_handle.flush()
+                return True
+        return False
+
+    @staticmethod
+    def run_phase_with_self_healing(
+        attempt_fn: Callable[[int, int, float], Any],
+        max_timeout: float = 14400.0,
+        max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES,
+        log_path: Optional[Path] = None,
+        raw_log_path: Optional[Path] = None,
+        start_wall: Optional[float] = None,
+    ) -> Any:
+        """Retry silent PTY startup stalls transparently without resetting the global phase timeout budget."""
+        if max_timeout <= 0.0:
+            raise ValueError(f"[TOOL-DEVEX-07] max_timeout must be strictly positive, got {max_timeout}.")
+        if max_startup_retries < 1:
+            raise ValueError(f"[TOOL-DEVEX-07] max_startup_retries must be >= 1, got {max_startup_retries}.")
+        wall_start = start_wall if start_wall is not None else time.monotonic()
+        for attempt in range(1, max_startup_retries + 1):
+            remaining_max = max_timeout - (time.monotonic() - wall_start)
+            if remaining_max <= 0.0:
+                raise TimeoutError(
+                    f"[TOOL-DEVEX-07] Global phase timeout ({max_timeout}s) exhausted before attempt {attempt}/{max_startup_retries}."
+                )
+            try:
+                return attempt_fn(attempt, max_startup_retries, remaining_max)
+            except TimeoutError as exc:
+                if PTY_STARTUP_STALL_MARKER not in str(exc):
+                    raise TimeoutError(
+                        f"[TOOL-DEVEX-07] Non-startup phase timeout on attempt {attempt}/{max_startup_retries}: {exc}"
+                    ) from exc
+                if attempt >= max_startup_retries:
+                    raise TimeoutError(
+                        f"[TOOL-DEVEX-07] TUI startup stall persisted after {attempt}/{max_startup_retries} self-healing attempts: {exc}"
+                    ) from exc
+                rem_after = max_timeout - (time.monotonic() - wall_start)
+                if rem_after <= 0.0:
+                    raise TimeoutError(
+                        f"[TOOL-DEVEX-07] Global phase timeout ({max_timeout}s) exhausted after attempt {attempt}/{max_startup_retries}."
+                    ) from exc
+                if raw_log_path is not None and raw_log_path.is_file() and raw_log_path.stat().st_size > 0:
+                    shutil.copy2(raw_log_path, raw_log_path.with_name(f"{raw_log_path.stem}.aborted_attempt{attempt}.log"))
+                if raw_log_path is not None:
+                    raw_log_path.write_text("", encoding="utf-8")
+                if log_path is not None:
+                    log_path.write_text("", encoding="utf-8")
+                notice = (
+                    f"[BATCH SELF-HEALING] TUI slash-menu stall detected at startup "
+                    f"(attempt {attempt}/{max_startup_retries}); resuming phase seamlessly\n"
+                )
+                try:
+                    sys.stdout.write(notice)
+                    sys.stdout.flush()
+                except OSError:
+                    pass
+                if log_path is not None:
+                    with open(log_path, "a", encoding="utf-8") as log_f:
+                        log_f.write(notice)
+                        log_f.flush()
+        raise TimeoutError(f"[TOOL-DEVEX-07] Self-healing loop exhausted {max_startup_retries} startup attempts.")
