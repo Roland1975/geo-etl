@@ -1,13 +1,19 @@
 # core/utils/execution/exec_valhalla_isochrone_mask.py
 
 import csv
+import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import duckdb
 
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
+from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    list_h3_res6_partitions,
+    resolve_partition_parquet_expr,
+)
 
 logger = logging.getLogger(__name__)
 _PROFILE_COLS = (
@@ -68,95 +74,101 @@ def load_valhalla_routing_profiles_csv(config: Dict[str, Any]) -> List[Dict[str,
 
 
 def resolve_isochrones_res9_mask_info(
-    conn: duckdb.DuckDBPyConnection,
-    config: Dict[str, Any],
-    active_modes: Sequence[str],
-    origins_tbl: str,
-    r9_col: str,
-    r8_col: str,
-) -> Tuple[Optional[Path], Dict[str, int]]:
-    """[GLOBAL-ARC-14], [REG-VAL-10] & [REG-VAL-12] Resolves offline valhalla_isochrones_res9.parquet and verifies origin coverage per mode (Fail-Fast)."""
-    iso_path = Path(resolve_valhalla_cache_paths(config)["isochrones_res9_path"])
-    if not iso_path.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
+    conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], active_modes: Sequence[str],
+    origins_tbl: str, r9_col: str, r8_col: str,
+) -> Tuple[Optional[str], Dict[str, int]]:
+    """[GLOBAL-ARC-14], [REG-VAL-10] & [REG-VAL-12] Resolves H3 Res 6 partitioned (or legacy pre-OM 83) Res 9 isochrones expr and verifies origin coverage per mode."""
+    cache_info = resolve_valhalla_cache_paths(config)
+    iso_dir, iso_path, prof_mp = Path(cache_info["isochrones_res9_dir"]), Path(cache_info["isochrones_res9_path"]), Path(cache_info["profile_manifest_path"])
+    pm_layout = ""
+    if prof_mp.is_file():
+        try:
+            pm_doc = json.loads(prof_mp.read_text(encoding="utf-8"))
+            if isinstance(pm_doc, dict):
+                pm_layout = str(pm_doc.get("cache_layout", "")).strip()
+        except (OSError, ValueError) as exc:
+            logger.warning("[REG-VAL-12] Ignoring unreadable profile manifest %s: %s", prof_mp.as_posix(), exc)
+    avail_parts = list_h3_res6_partitions(iso_dir)
+    if not avail_parts:
+        if pm_layout != "h3_res6_v1" and iso_path.is_file():
+            iso_expr: Optional[str] = f"read_parquet('{iso_path.as_posix()}')"
+            src_label = iso_path.as_posix()
+        else:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet/partitions at {iso_dir.as_posix()} (legacy={iso_path.as_posix()}); run 'make infra' or disable isochrones in INI."
+            logger.error(tagged_msg)
+            raise FileNotFoundError(tagged_msg)
     modes_in = ", ".join(f"'{m}'" for m in active_modes)
     if not modes_in:
         return None, {}
+    if avail_parts:
+        conn.execute(_H3_PARENT_MACRO_SQL)
+        t_rows = conn.execute(
+            f"SELECT DISTINCT h3_to_parent_macro({r9_col}, 6) FROM {origins_tbl} WHERE {r9_col} > 0 "
+            f"UNION SELECT DISTINCT h3_to_parent_macro({r8_col}, 6) FROM {origins_tbl} WHERE {r8_col} > 0"
+        ).fetchall()
+        touched_tiles = sorted({f"{int(r[0]):x}" for r in t_rows if r[0] and int(r[0]) > 0})
+        iso_expr, matched = resolve_partition_parquet_expr(iso_dir, required_tiles=touched_tiles if touched_tiles else None)
+        if iso_expr is None:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrone partitions for touched tiles {touched_tiles[:5]} in {iso_dir.as_posix()}; run 'make infra'."
+            logger.error(tagged_msg)
+            raise RuntimeError(tagged_msg)
+        src_label = f"{iso_dir.as_posix()} ({len(matched)} partitions)"
     min_cov_ratio = float(config["global.valhalla_isochrone_min_coverage_ratio"])
-    iso_res_rows = conn.execute(
-        f"SELECT mode::VARCHAR, MIN(origin_res)::INTEGER FROM read_parquet('{iso_path.as_posix()}') "
-        f"WHERE mode IN ({modes_in}) GROUP BY 1"
-    ).fetchall()
+    iso_res_rows = conn.execute(f"SELECT mode::VARCHAR, MIN(origin_res)::INTEGER FROM {iso_expr} WHERE mode IN ({modes_in}) GROUP BY 1").fetchall()
     iso_modes = {str(r[0]): int(r[1]) for r in iso_res_rows if r[0] is not None and r[1] is not None}
     missing_modes = [m for m in active_modes if m not in iso_modes]
     if missing_modes:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
-        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {iso_path.as_posix()}; run 'make infra' or disable isochrones in INI.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {src_label}; run 'make infra' or disable isochrones in INI."
+        logger.error(tagged_msg)
+        raise RuntimeError(tagged_msg)
     mode_res_map: Dict[str, int] = {}
     for m_name in active_modes:
         o_res = iso_modes[m_name]
         o_col = r8_col if o_res == 8 else r9_col
         cov_row = conn.execute(
-            f"SELECT COUNT(DISTINCT o.{o_col}), COUNT(DISTINCT i.origin_h3) "
-            f"FROM {origins_tbl} o "
-            f"LEFT JOIN (SELECT DISTINCT origin_h3 FROM read_parquet('{iso_path.as_posix()}') "
-            f"WHERE mode = '{m_name}' AND origin_res = {o_res}) i ON o.{o_col} = i.origin_h3 "
-            f"WHERE o.{o_col} > 0"
+            f"SELECT COUNT(DISTINCT o.{o_col}), COUNT(DISTINCT i.origin_h3) FROM {origins_tbl} o "
+            f"LEFT JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = {o_res}) i "
+            f"ON o.{o_col} = i.origin_h3 WHERE o.{o_col} > 0"
         ).fetchone()
-        tot_o = int(cov_row[0]) if (cov_row and cov_row[0]) else 0
-        cov_o = int(cov_row[1]) if (cov_row and cov_row[1]) else 0
+        tot_o, cov_o = (int(cov_row[0]) if (cov_row and cov_row[0]) else 0), (int(cov_row[1]) if (cov_row and cov_row[1]) else 0)
         if tot_o == 0:
             continue
         if (cov_o / tot_o) >= min_cov_ratio:
             mode_res_map[m_name] = o_res
         else:
-            logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI.")
-            raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI."
+            logger.error(tagged_msg)
+            raise RuntimeError(tagged_msg)
     if not mode_res_map:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {iso_path.as_posix()}.")
-        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {iso_path.as_posix()}.")
-    return iso_path, mode_res_map
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {src_label}."
+        logger.error(tagged_msg)
+        raise RuntimeError(tagged_msg)
+    return iso_expr, mode_res_map
 
 
 def apply_sparse_isochrone_prefilter(
-    conn: duckdb.DuckDBPyConnection,
-    config: Dict[str, Any],
-    cand_view_name: str,
-    origin_col: str,
-    ring_k: int,
+    conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], cand_view_name: str, origin_col: str, ring_k: int,
 ) -> Tuple[int, int, float]:
     """[REG-VAL-05], [REG-VAL-07], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse margin candidates via Res 9 isochrone SEMI JOIN."""
-    cnt_row = conn.execute(
-        f"SELECT COUNT(*), COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE)) FROM {cand_view_name}"
-    ).fetchone()
-    n_before = int(cnt_row[0]) if (cnt_row and cnt_row[0]) else 0
-    n_core = int(cnt_row[1]) if (cnt_row and cnt_row[1]) else 0
+    cnt_row = conn.execute(f"SELECT COUNT(*), COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE)) FROM {cand_view_name}").fetchone()
+    n_before, n_core = (int(cnt_row[0]) if (cnt_row and cnt_row[0]) else 0), (int(cnt_row[1]) if (cnt_row and cnt_row[1]) else 0)
     if n_before == 0:
         return 0, 0, 0.0
     if n_before - n_core == 0:
-        logger.info(
-            f"[REG-VAL-07] [REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): "
-            f"kept={n_before:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned=0 (0.0%)."
-        )
+        logger.info(f"[REG-VAL-07] [REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): kept={n_before:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned=0 (0.0%).")
         return n_before, 0, 0.0
     tc_trigger_s = int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_trigger_sec"])
     tc_max_c = int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_max_contour_min"])
     profiles = load_valhalla_routing_profiles_csv(config)
     active_modes = tuple(p["mode"] for p in profiles if p["is_isochrone_enabled"])
-    iso_path, mode_res_map = resolve_isochrones_res9_mask_info(
-        conn, config, active_modes, "tmp_sparse_origins", "h3_res9", "block_res8"
-    )
+    iso_expr, mode_res_map = resolve_isochrones_res9_mask_info(conn, config, active_modes, "tmp_sparse_origins", "h3_res9", "block_res8")
     routed_modes = [p["mode"] for p in profiles if p["is_matrix_routable"] and p["mode"] in mode_res_map]
-    if iso_path is None or not routed_modes:
+    if iso_expr is None or not routed_modes:
         return n_before, 0, 0.0
     unique_t9 = [
-        int(r[0])
-        for r in conn.execute(
-            "SELECT DISTINCT h3_to_parent_macro(target_res11, 9)::BIGINT "
-            "FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0"
-        ).fetchall()
-        if r[0]
+        int(r[0]) for r in conn.execute(
+            "SELECT DISTINCT h3_to_parent_macro(target_res11, 9)::BIGINT FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0"
+        ).fetchall() if r[0]
     ]
     if not unique_t9:
         return n_before, 0, 0.0
@@ -164,10 +176,7 @@ def apply_sparse_isochrone_prefilter(
     rings_tbl = expand_h3_grid_rings_to_flat_arrow_table(unique_t9, k=max(0, int(ring_k)), include_center=True)
     conn.register("v_sparse_iso_t9_rings_arr", rings_tbl)
     try:
-        conn.execute(
-            "CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t9_rings AS "
-            "SELECT center_cell::BIGINT AS target_res9, neighbor_cell::BIGINT AS ring_res9 FROM v_sparse_iso_t9_rings_arr"
-        )
+        conn.execute("CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t9_rings AS SELECT center_cell::BIGINT AS target_res9, neighbor_cell::BIGINT AS ring_res9 FROM v_sparse_iso_t9_rings_arr")
     finally:
         conn.unregister("v_sparse_iso_t9_rings_arr")
     conn.execute(
@@ -175,53 +184,39 @@ def apply_sparse_isochrone_prefilter(
         "SELECT target_res11::BIGINT AS target_res11, h3_to_parent_macro(target_res11, 9)::BIGINT AS target_res9, "
         "tc_max_s::INTEGER AS tc_max_s FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0"
     )
-    o_h3_expr = (
-        "CASE "
-        + " ".join(
-            f"WHEN c.mode = '{m}' THEN {'c.block_res8' if mode_res_map[m] == 8 else 'o.h3_res9'}"
-            for m in routed_modes
-        )
-        + " ELSE o.h3_res9 END"
-    )
+    o_h3_expr = "CASE " + " ".join(
+        f"WHEN c.mode = '{m}' THEN {'c.block_res8' if mode_res_map[m] == 8 else 'o.h3_res9'}" for m in routed_modes
+    ) + " ELSE o.h3_res9 END"
     routed_in = ", ".join(f"'{m}'" for m in routed_modes)
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cand_r9 AS "
         f"SELECT c.mode::VARCHAR AS mode, ({o_h3_expr})::BIGINT AS origin_h3, o.h3_res9::BIGINT AS origin_res9, "
         f"tm.target_res9::BIGINT AS target_res9, BOOL_OR(tm.tc_max_s > {tc_trigger_s}) AS need_tc "
-        f"FROM {cand_view_name} c "
-        f"JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
+        f"FROM {cand_view_name} c JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
         f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 "
         f"WHERE NOT COALESCE(c.is_knn_core, FALSE) GROUP BY 1, 2, 3, 4"
     )
-    iso_pq = iso_path.as_posix()
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cov_o AS "
-        f"SELECT DISTINCT i.mode::VARCHAR AS mode, i.origin_h3::BIGINT AS origin_h3 "
-        f"FROM read_parquet('{iso_pq}') i "
-        f"SEMI JOIN tmp_sparse_iso_cand_r9 c ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 "
-        f"WHERE i.mode IN ({routed_in})"
+        f"SELECT DISTINCT i.mode::VARCHAR AS mode, i.origin_h3::BIGINT AS origin_h3 FROM {iso_expr} i "
+        f"SEMI JOIN tmp_sparse_iso_cand_r9 c ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 WHERE i.mode IN ({routed_in})"
     )
     tc_union = ""
     if "transit" in mode_res_map:
         tc_res = mode_res_map["transit"]
         tc_union = (
-            f" UNION "
-            f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
+            f" UNION SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
             f"JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
-            f"SEMI JOIN read_parquet('{iso_pq}') i "
-            f"ON i.mode = 'transit' AND i.origin_res = {tc_res} AND i.min_contour_min <= {tc_max_c} "
-            f"AND i.origin_h3 = c.origin_res9 AND i.target_res9 = r.ring_res9 "
-            f"WHERE c.mode = 'pedestrian' AND c.need_tc"
+            f"SEMI JOIN {iso_expr} i ON i.mode = 'transit' AND i.origin_res = {tc_res} AND i.min_contour_min <= {tc_max_c} "
+            f"AND i.origin_h3 = c.origin_res9 AND i.target_res9 = r.ring_res9 WHERE c.mode = 'pedestrian' AND c.need_tc"
         )
     conn.execute(
         f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_keep_r9 AS "
         f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
-        f"ANTI JOIN tmp_sparse_iso_cov_o cov ON c.mode = cov.mode AND c.origin_h3 = cov.origin_h3 "
-        f"UNION "
+        f"ANTI JOIN tmp_sparse_iso_cov_o cov ON c.mode = cov.mode AND c.origin_h3 = cov.origin_h3 UNION "
         f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
         f"JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
-        f"SEMI JOIN read_parquet('{iso_pq}') i "
-        f"ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 AND i.target_res9 = r.ring_res9 "
+        f"SEMI JOIN {iso_expr} i ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 AND i.target_res9 = r.ring_res9 "
         f"WHERE c.mode IN ({routed_in}){tc_union}"
     )
     kept_tbl = f"tmp_sparse_iso_kept_{origin_col}"

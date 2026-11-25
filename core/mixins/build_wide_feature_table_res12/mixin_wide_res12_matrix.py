@@ -102,7 +102,7 @@ class WideRes12MatrixMixin:
 
     def _compute_res9_isochrone_matrices(
         self: Any,
-        iso_path: Path,
+        iso_expr: str,
         mode_res_map: Dict[str, int],
         spine_arrow: pa.Table,
         num_slugs: int,
@@ -110,7 +110,6 @@ class WideRes12MatrixMixin:
     ) -> Dict[Tuple[str, int], Tuple[np.ndarray, np.ndarray]]:
         """1. Aggregates K=inf Res 9 isochrone reachability at origin_h3 grain with self-reflexive border fallback [REG-VAL-12]."""
         iso_tpl = _WIDE12_ISO_SQL.read_text(encoding="utf-8")
-        iso_expr = f"read_parquet('{iso_path.as_posix()}')"
         spine_r9 = spine_arrow.column("h3_res9").to_numpy(zero_copy_only=False)
         spine_r8 = spine_arrow.column("h3_res8").to_numpy(zero_copy_only=False)
         u_r9, inv_r9 = np.unique(spine_r9, return_inverse=True)
@@ -199,14 +198,14 @@ class WideRes12MatrixMixin:
         use_iso_mask = bool(self.config["build_wide_feature_table_res12.use_isochrones_res9_mask"])
         profiles = load_valhalla_routing_profiles_csv(self.config)
         ordered_modes = tuple(str(p["mode"]) for p in profiles)
-        iso_path: Optional[Path] = None
+        iso_expr: Optional[str] = None
         mode_res_map: Dict[str, int] = {}
         if num_slugs > 0 and use_iso_mask:
             iso_modes = tuple(str(p["mode"]) for p in profiles if p["is_isochrone_enabled"])
-            iso_path, mode_res_map = resolve_isochrones_res9_mask_info(
+            iso_expr, mode_res_map = resolve_isochrones_res9_mask_info(
                 self.conn, self.config, iso_modes, "tmp_wide12_spine", "h3_res9", "h3_res8"
             )
-            if iso_path is not None and mode_res_map:
+            if iso_expr is not None and mode_res_map:
                 logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 Res 9 isochrones mask active for modes={mode_res_map}.")
 
         if num_slugs > 0 and (bool(mode_res_map) or (has_edges and tt_edges_expr is not None)):
@@ -219,9 +218,9 @@ class WideRes12MatrixMixin:
             active_modes = [m for m in ordered_modes if m in present_modes]
 
             iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, np.ndarray]] = {}
-            if iso_path is not None and mode_res_map:
+            if iso_expr is not None and mode_res_map:
                 iso_mats = self._compute_res9_isochrone_matrices(
-                    iso_path, {m: mode_res_map[m] for m in active_modes if m in mode_res_map},
+                    iso_expr, {m: mode_res_map[m] for m in active_modes if m in mode_res_map},
                     spine_arrow, num_slugs, slug_meta_list,
                 )
             fb_modes = [m for m in active_modes if m not in mode_res_map]

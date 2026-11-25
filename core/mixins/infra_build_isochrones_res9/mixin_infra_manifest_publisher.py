@@ -9,6 +9,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    compute_required_h3_res6,
+    list_h3_res6_partitions,
+)
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
@@ -72,7 +76,79 @@ class InfraManifestPublisherMixin:
                 revision_id = f"{base_rev}_{rev_seq}"
                 rev_seq += 1
 
-            coverage_tois: List[str] = sorted(tois_set)
+            prof_cache_dir = cache_base / tiles_hash / "profiles" / profile_id
+            prof_manifest_p = prof_cache_dir / "profile_cache_manifest.json"
+            iso_dir = prof_cache_dir / "valhalla_isochrones_res9"
+            iso_monolith = prof_cache_dir / "valhalla_isochrones_res9.parquet"
+            pm_doc: Dict[str, Any] = {}
+            if prof_manifest_p.is_file():
+                try:
+                    loaded_pm = json.loads(prof_manifest_p.read_text(encoding="utf-8"))
+                    if isinstance(loaded_pm, dict):
+                        pm_doc = loaded_pm
+                except (OSError, ValueError) as exc:
+                    logger.warning("[REG-VAL-12] Ignoring unreadable profile manifest %s: %s", prof_manifest_p.as_posix(), exc)
+            pm_tables = pm_doc.get("tables") if isinstance(pm_doc.get("tables"), dict) else {}
+            iso_entry = pm_tables.get("valhalla_isochrones_res9") if isinstance(pm_tables, dict) else None
+            tiles_meta = iso_entry.get("tiles") if isinstance(iso_entry, dict) else None
+            disk_parts = list_h3_res6_partitions(iso_dir)
+            valid_tiles: Dict[str, Dict[str, Any]] = (
+                {
+                    t: m for t, m in tiles_meta.items()
+                    if isinstance(m, dict) and t in disk_parts and m.get("status") in ("complete", "partial")
+                }
+                if isinstance(tiles_meta, dict) else {}
+            )
+            covered_cnt = len(valid_tiles)
+            complete_cnt = sum(1 for m in valid_tiles.values() if m.get("status") == "complete")
+            cache_layout = (
+                "h3_res6_v1"
+                if (pm_doc.get("cache_layout") == "h3_res6_v1" or bool(valid_tiles) or bool(disk_parts) or not iso_monolith.is_file())
+                else "monolithic"
+            )
+            cand_tois = set(tois_set)
+            for m_meta in valid_tiles.values():
+                raw_ct = m_meta.get("covered_tois")
+                if isinstance(raw_ct, list):
+                    for ct in raw_ct:
+                        if isinstance(ct, str) and ct.strip():
+                            cand_tois.add(ct.strip())
+            if valid_tiles:
+                coverage_tois: List[str] = []
+                for c_toi in sorted(cand_tois):
+                    c_key = f"global.toi_{c_toi}"
+                    if c_key in config:
+                        ab = [float(x) for x in config[c_key]]
+                        req_t = compute_required_h3_res6(ab)
+                        all_ok = bool(req_t)
+                        for t_hex in req_t:
+                            t_m = valid_tiles.get(t_hex)
+                            if t_m is None:
+                                all_ok = False
+                                break
+                            if t_m.get("status") == "complete":
+                                continue
+                            raw_t_cov = t_m.get("covered_tois")
+                            t_cov_list = [str(x).strip() for x in (raw_t_cov if isinstance(raw_t_cov, list) else []) if isinstance(x, str) and x.strip()]
+                            t_ok = c_toi in t_cov_list
+                            if not t_ok:
+                                for cov_t in t_cov_list:
+                                    cov_k = f"global.toi_{cov_t}"
+                                    if cov_k in config:
+                                        cb = [float(x) for x in config[cov_k]]
+                                        if len(ab) == 4 and len(cb) == 4 and cb[0] <= ab[0] and cb[1] <= ab[1] and cb[2] >= ab[2] and cb[3] >= ab[3]:
+                                            t_ok = True
+                                            break
+                            if not t_ok:
+                                all_ok = False
+                                break
+                        if all_ok:
+                            coverage_tois.append(c_toi)
+                    elif any(c_toi in (m_meta.get("covered_tois") or []) for m_meta in valid_tiles.values()):
+                        coverage_tois.append(c_toi)
+            else:
+                coverage_tois = sorted(tois_set)
+
             doc: Dict[str, Any] = {
                 "schema_version": "infra_v3",
                 "revision_id": revision_id,
@@ -87,6 +163,9 @@ class InfraManifestPublisherMixin:
                 "transit_reference_time": ref_time,
                 "producer_run_id": run_id,
                 "updated_at_utc": now_utc.isoformat(),
+                "cache_layout": cache_layout,
+                "isochrones_covered_h3_res6_count": covered_cnt,
+                "isochrones_complete_h3_res6_count": complete_cnt,
                 "isochrones_coverage_tois": coverage_tois,
                 "active_artifacts": {
                     "gtfs_patched": (gtfs_patched_base / gtfs_bundle_hash).as_posix(),

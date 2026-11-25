@@ -11,6 +11,10 @@ import pyarrow.parquet as pq
 
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    compute_required_h3_res6,
+    list_h3_res6_partitions,
+)
 
 logger = logging.getLogger(__name__)
 _REQUIRED_MANIFEST_KEYS = (
@@ -123,36 +127,101 @@ def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, A
     return manifest, cache_info
 
 
-def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, Any], iso_path: Path) -> None:
-    """[GLOBAL-ARC-14] [REG-VAL-12] Verifies O(1) Parquet footer & active TOI BBOX coverage of offline isochrones."""
+def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, Any], cache_info: Dict[str, Any]) -> None:
+    """[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-12] Verifies exact H3 Res 6 set coverage & O(1) ZSTD footers (or legacy pre-OM 83 monolith)."""
+    active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
+    iso_dir, iso_path = Path(cache_info["isochrones_res9_dir"]), Path(cache_info["isochrones_res9_path"])
+    pm_doc = json.loads(Path(cache_info["profile_manifest_path"]).read_text(encoding="utf-8"))
+    pm_layout = str(pm_doc.get("cache_layout", "")).strip() if isinstance(pm_doc, dict) else ""
+    man_layout = str(manifest.get("cache_layout", "")).strip()
+    is_h3_layout = pm_layout == "h3_res6_v1" or man_layout == "h3_res6_v1" or bool(list_h3_res6_partitions(iso_dir))
+    if is_h3_layout:
+        active_key = f"global.toi_{active_toi}"
+        if active_key not in config:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Unknown active_toi BBOX key '{active_key}' for H3 Res 6 preflight."
+            logger.error(tagged_msg)
+            raise RuntimeError(tagged_msg)
+        ab = [float(x) for x in config[active_key]]
+        req_tiles = compute_required_h3_res6(ab)
+        pm_tables = pm_doc.get("tables") if isinstance(pm_doc, dict) else None
+        iso_entry = pm_tables.get("valhalla_isochrones_res9") if isinstance(pm_tables, dict) else None
+        tiles_meta = iso_entry.get("tiles") if isinstance(iso_entry, dict) else None
+        remedy = f'make infra-activate aliases="40" toi={active_toi} && make infra'
+        if not iso_dir.is_dir():
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrones directory {iso_dir.as_posix()} for TOI '{active_toi}'; run '{remedy}'."
+            logger.error(tagged_msg)
+            raise FileNotFoundError(tagged_msg)
+        missing_files: List[str] = []
+        uncovered_tiles: List[str] = []
+        for tile_hex in req_tiles:
+            tile_p = iso_dir / f"h3_res6={tile_hex}.parquet"
+            if not tile_p.is_file():
+                missing_files.append(tile_hex)
+                continue
+            t_meta = tiles_meta.get(tile_hex) if isinstance(tiles_meta, dict) else None
+            t_status = str(t_meta.get("status", "")).strip() if isinstance(t_meta, dict) else ""
+            raw_ct = t_meta.get("covered_tois") if isinstance(t_meta, dict) else None
+            t_cov = [str(t).strip() for t in (raw_ct if isinstance(raw_ct, list) else []) if isinstance(t, str) and t.strip()]
+            t_covered = t_status == "complete" or (
+                t_status == "partial" and (
+                    active_toi in t_cov or any(
+                        f"global.toi_{ct}" in config and len(ab) == 4 and len(config[f"global.toi_{ct}"]) == 4
+                        and float(config[f"global.toi_{ct}"][0]) <= ab[0] and float(config[f"global.toi_{ct}"][1]) <= ab[1]
+                        and float(config[f"global.toi_{ct}"][2]) >= ab[2] and float(config[f"global.toi_{ct}"][3]) >= ab[3]
+                        for ct in t_cov
+                    )
+                )
+            )
+            if not t_covered:
+                uncovered_tiles.append(tile_hex)
+        if missing_files:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing {len(missing_files)}/{len(req_tiles)} H3 Res 6 isochrone partition(s) for TOI '{active_toi}' (sample={missing_files[:5]}); run '{remedy}'."
+            logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+        if uncovered_tiles:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Uncovered H3 Res 6 isochrone tile(s) for TOI '{active_toi}': {len(uncovered_tiles)}/{len(req_tiles)} (sample={uncovered_tiles[:5]}); run '{remedy}'."
+            logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+        for tile_hex in req_tiles:
+            tile_p = iso_dir / f"h3_res6={tile_hex}.parquet"
+            try:
+                meta = pq.read_metadata(tile_p.as_posix())
+            except (OSError, pa.ArrowInvalid) as exc:
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Corrupted H3 Res 6 isochrone partition {tile_p.as_posix()}: {exc}"
+                logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
+            if int(meta.num_rows) <= 0:
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty H3 Res 6 isochrone partition {tile_p.as_posix()} (0 rows)."
+                logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+            codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"
+            if codec != "ZSTD":
+                tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-12] Non-ZSTD H3 Res 6 isochrone partition {tile_p.as_posix()} (compression={codec})."
+                logger.error(tagged_msg); raise ValueError(tagged_msg)
+        return
+
     if not iso_path.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra'.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra'.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing offline isochrones Parquet at {iso_path.as_posix()}; run 'make infra'."
+        logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
     try:
         meta = pq.read_metadata(iso_path.as_posix())
     except (OSError, pa.ArrowInvalid) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Corrupted offline isochrones Parquet {iso_path.as_posix()}: {exc}")
-        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Corrupted offline isochrones Parquet {iso_path.as_posix()}: {exc}") from exc
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Corrupted offline isochrones Parquet {iso_path.as_posix()}: {exc}"
+        logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
     if int(meta.num_rows) <= 0:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones Parquet {iso_path.as_posix()} (0 rows).")
-        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones Parquet {iso_path.as_posix()} (0 rows).")
-    active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones Parquet {iso_path.as_posix()} (0 rows)."
+        logger.error(tagged_msg); raise RuntimeError(tagged_msg)
     raw_cov = manifest["isochrones_coverage_tois"] if "isochrones_coverage_tois" in manifest else []
     covered_tois = [str(t).strip() for t in raw_cov if isinstance(t, str) and t.strip()] if isinstance(raw_cov, list) else []
-    is_covered = active_toi in covered_tois
     active_key = f"global.toi_{active_toi}"
-    if not is_covered and active_key in config:
-        ab = [float(x) for x in config[active_key]]
-        for cov_toi in covered_tois:
-            cov_key = f"global.toi_{cov_toi}"
-            if cov_key in config:
-                cb = [float(x) for x in config[cov_key]]
-                if len(ab) == 4 and len(cb) == 4 and cb[0] <= ab[0] and cb[1] <= ab[1] and cb[2] >= ab[2] and cb[3] >= ab[3]:
-                    is_covered = True
-                    break
+    ab = [float(x) for x in config[active_key]] if active_key in config else []
+    is_covered = active_toi in covered_tois or (
+        len(ab) == 4 and any(
+            f"global.toi_{ct}" in config and len(config[f"global.toi_{ct}"]) == 4
+            and float(config[f"global.toi_{ct}"][0]) <= ab[0] and float(config[f"global.toi_{ct}"][1]) <= ab[1]
+            and float(config[f"global.toi_{ct}"][2]) >= ab[2] and float(config[f"global.toi_{ct}"][3]) >= ab[3]
+            for ct in covered_tois
+        )
+    )
     if not is_covered:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-12] Active TOI '{active_toi}' not covered by isochrones_coverage_tois={covered_tois}.")
-        raise RuntimeError(f"[GLOBAL-ARC-14] [REG-VAL-12] Active TOI '{active_toi}' not covered by isochrones_coverage_tois={covered_tois}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Active TOI '{active_toi}' not covered by isochrones_coverage_tois={covered_tois}."
+        logger.error(tagged_msg); raise RuntimeError(tagged_msg)
 
 
 def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str]) -> Dict[str, Any]:
@@ -207,7 +276,7 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
         or ("build_wide_feature_table_res12" in active_set and bool(config["build_wide_feature_table_res12.use_isochrones_res9_mask"]))
     )
     if need_iso:
-        _verify_toi_isochrone_coverage(config, manifest, cache_info["isochrones_res9_path"])
+        _verify_toi_isochrone_coverage(config, manifest, cache_info)
     need_valhalla_http = bool(active_set & {"route_valhalla_sparse_res11", "probe_regional_macro_routes"})
     if need_valhalla_http:
         from tools.build_transit_baseline import TransitBaselineTool

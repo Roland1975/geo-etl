@@ -140,9 +140,10 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         cfg_iso = dict(self.config)
         cfg_iso["global.valhalla_cache_dir"] = (self.tmp_path / "w12_iso_cache").as_posix()
         cfg_iso["build_wide_feature_table_res12.use_isochrones_res9_mask"] = True
-        iso_pq = resolve_valhalla_cache_paths(cfg_iso)["isochrones_res9_path"]
-        iso_pq.parent.mkdir(parents=True, exist_ok=True)
-        self.given_table(
+        c6_hex = f"{h3_int.cell_to_parent(c9, 6):x}"
+        iso_part = resolve_valhalla_cache_paths(cfg_iso)["isochrones_res9_dir"] / f"h3_res6={c6_hex}.parquet"
+        iso_part.parent.mkdir(parents=True, exist_ok=True)
+        self.write_contract_parquet(
             "mock_w12_iso",
             ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
             [
@@ -152,8 +153,8 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_nbr}::BIGINT", "mode": "'transit'", "min_contour_min": "15::SMALLINT"},
                 {"origin_h3": f"{c8}::BIGINT", "origin_res": "8::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'auto'", "min_contour_min": "5::SMALLINT"},
             ],
+            iso_part,
         )
-        self.db.execute(f"COPY mock_w12_iso TO '{iso_pq.as_posix()}' (FORMAT PARQUET)")
         run_dir_iso = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_MASK"
         run_build_wide_feature_table_res12(
             cfg_iso, run_dir_iso, "build_wide_feature_table_res12",
@@ -167,7 +168,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         ).fetchone()
         assert iso_row == (1, 1, 1, 1)
 
-        iso_pq.unlink()
+        iso_part.unlink()
         run_dir_fb = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_FB"
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
             run_build_wide_feature_table_res12(

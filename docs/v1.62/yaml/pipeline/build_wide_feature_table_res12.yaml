@@ -35,12 +35,12 @@ steps:
         description: "Taille de fenêtre Z-Order (25000 aimants Res 12) évaluée par lot en repli dans 03_window_reachability.sql."
       - key: "build_wide_feature_table_res12.use_isochrones_res9_mask"
         tag: "[REG-VAL-12]"
-        description: "Active le comptage K=inf et vrai transit GTFS via le masque offline valhalla_isochrones_res9.parquet (04_prepare_res9_targets.sql + 05_res9_isochrone_reachability.sql) en mode Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12] (opt-out explicite False vers res12_tt_edges.parquet)."
+        description: "Active le comptage K=inf et vrai transit GTFS via le masque offline partitionné H3 Res 6 valhalla_isochrones_res9/h3_res6=<hex>.parquet (pushdown touched_h3_res6 avec hive_partitioning=false, repli monolithe transitoire pré-OM 83, 04_prepare_res9_targets.sql + 05_res9_isochrone_reachability.sql) en mode Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12] (opt-out explicite False vers res12_tt_edges.parquet)."
       - key: "build_wide_feature_table_res12.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Active la génération de audit_wide_features_coverage.parquet et 01_report_wide_res12_monotonicity_and_coverage.txt."
     data_flow:
-      read: "super_magnet_index.parquet (21), super_magnet_features.parquet (19), origins_res11.parquet (30), elected_nms_poles_res11.parquet (25), targets (31..34), masque offline valhalla_isochrones_res9.parquet et res12_tt_edges.parquet (37, repli)."
+      read: "super_magnet_index.parquet (21), super_magnet_features.parquet (19), origins_res11.parquet (30), elected_nms_poles_res11.parquet (25), targets (31..34), masque offline partitionné H3 Res 6 valhalla_isochrones_res9/h3_res6=<hex>.parquet (repli monolithe pré-OM 83) et res12_tt_edges.parquet (37, repli)."
       write: "wide_feature_bool_res12.parquet, wide_feature_count_res12.parquet et reports/01_report_wide_res12_monotonicity_and_coverage.txt dans data/runs/ISO_XXXXXX/52_build_wide_feature_table_res12/."
     tasks:
       - id: "1"
@@ -50,7 +50,7 @@ steps:
       - id: "2"
         name: "K=inf Offline Res 9 Isochrone Reachability (Primary) & Windowed Opt-Out Matrix Assembly [REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-14] [GLOBAL-ARC-45] [GLOBAL-ARC-49]"
         details:
-          - "Join valhalla_isochrones_res9.parquet (use_isochrones_res9_mask=True) via 04_prepare_res9_targets.sql and 05_res9_isochrone_reachability.sql with single/multi target_res9 pre-aggregation at origin_h3 grain and DISTINCT_ENTITY_ID deduplication across pedestrian, bicycle, native GTFS transit, and auto contours (Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12] if missing or coverage < min_coverage_ratio; explicit opt-out use_isochrones_res9_mask=False to use 03_window_reachability.sql on res12_tt_edges.parquet, and self-reflexive fallback only for individual uncovered origin_h3 cells within a covered TOI)."
+          - "Join valhalla_isochrones_res9/h3_res6=<hex>.parquet via touched_h3_res6 pushdown (hive_partitioning=false, transitional legacy monolith fallback pre-OM 83, use_isochrones_res9_mask=True) through 04_prepare_res9_targets.sql and 05_res9_isochrone_reachability.sql with single/multi target_res9 pre-aggregation at origin_h3 grain and DISTINCT_ENTITY_ID deduplication across pedestrian, bicycle, native GTFS transit, and auto contours (Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12] if missing or coverage < min_coverage_ratio; explicit opt-out use_isochrones_res9_mask=False to use 03_window_reachability.sql on res12_tt_edges.parquet, and self-reflexive fallback only for individual uncovered origin_h3 cells within a covered TOI)."
       - id: "3"
         name: "Parquet-First Multi-Stratum Coverage Audit & Monotonicity Probe [GLOBAL-ARC-36] [GLOBAL-ARC-43] [TOOL-AUDIT-00]"
         details:
