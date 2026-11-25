@@ -3,7 +3,7 @@
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
 
-.PHONY: etl activate infra infra-activate overture overture-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-status batch-export-reports batch-tail
+.PHONY: etl activate infra infra-activate overture overture-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 etl:
 	@echo "=================================================="
@@ -113,6 +113,13 @@ batch-delete:
 		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN|N|48,49>\""; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
+
+batch-archive:
+	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ]; then \
+		echo "❌ Usage: make batch-archive lot=\"<X-Y|10,12,15-20>\" [dry_run=1] (or id=...)"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(dry_run)),--dry-run,)
 
 batch-status:
 	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \

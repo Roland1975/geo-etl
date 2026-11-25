@@ -60,9 +60,7 @@ docs/*/*
 # 9. Autoriser les demandes génériques de batch
 !docs/missions/*.md
 
-# 10. test d'execution unique
-docs/missions/5[0-9]_*
-docs/missions/6[0-9]_*
-docs/missions/7[0-9]_*
-docs/missions/8[0-9]_*
-docs/missions/9[0-9]_*
+# 10. test d'execution unique & archive locale
+docs/missions/_archive/
+docs/missions/0[5-9][0-9]_*
+docs/missions/[1-9][0-9][0-9]_*

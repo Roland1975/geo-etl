@@ -7,7 +7,7 @@ from typing import List
 EXCLUDED_DIRS = {
     ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea", ".gemini", ".devcontainer",
     "env", "venv", ".venv", "ENV", "venv-geo-etl", "data", "tmp", "fake_run", "qgis_profile",
-    "override", "logs", "previous",
+    "override", "logs", "previous", "_archive",
 }
 EXCLUDED_EXTS = {".pyc", ".pyo", ".parquet", ".log"}
 EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt", ".env", ".gitignore", ".gitkeep"}

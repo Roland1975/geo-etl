@@ -13,6 +13,7 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_admin import VALID_ADMIN_UPDATE_STATUSES, BatchAdminMixin
+from tools.mixins.batch_scheduler.mixin_batch_archive import BatchArchiveMixin
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import (
@@ -53,6 +54,7 @@ __all__ = [
     "_CUSTOM_BRIEF_RE",
     "_IMMUTABLE_TEMPLATE_RE",
     "BatchAdminMixin",
+    "BatchArchiveMixin",
     "BatchControlMixin",
     "BatchErgonomicsMixin",
     "BatchPtyHealingMixin",

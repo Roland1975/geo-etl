@@ -32,8 +32,8 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
             "RUN V={VERSION}|OM={OM_SLUG}|PF={PROMPT_FILE}|RF={REPORT_FILE}|LOG={LOG_FILE}", encoding="utf-8"
         )
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
-        draft_p = sim_root / "docs/missions/95_isolate_prompt.md"
-        draft_p.write_text("# Mission 95 draft\n", encoding="utf-8")
+        draft_p = sim_root / "docs/missions/095_isolate_prompt.md"
+        draft_p.write_text("# Mission 095 draft\n", encoding="utf-8")
         tpl_p = sim_root / "docs/v1.60/prompt_initio.txt"
         tpl_p.write_text(
             "# docs/v1.60/prompt_initio.txt\nSTATIC_HEADER\n"
@@ -43,7 +43,7 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         orig_sha = hashlib.sha256(tpl_p.read_bytes()).hexdigest()
 
         # 1. prepare_isolated_prompt_initio purges the capsule copy while leaving template byte-for-byte untouched
-        capsule_prompt = sim_root / "data/batches/ISO_20261123_000001_lot1/01__95_isolate_prompt/prompt_initio.txt"
+        capsule_prompt = sim_root / "data/batches/ISO_20261123_000001_lot1/01__095_isolate_prompt/prompt_initio.txt"
         out_p = prepare_isolated_prompt_initio(tpl_p, capsule_prompt)
         assert out_p == capsule_prompt and capsule_prompt.is_file()
         assert "STATIC_HEADER" in capsule_prompt.read_text(encoding="utf-8") and "STATIC_FOOTER" in capsule_prompt.read_text(encoding="utf-8")
@@ -55,13 +55,13 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         tool = BatchSchedulerTool(root_dir=sim_root)
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            batch_dir = tool.plan_batch("95", auto_start=False)
-        step_prompt = batch_dir / "01__95_isolate_prompt/prompt_initio.txt"
+            batch_dir = tool.plan_batch("095", auto_start=False)
+        step_prompt = batch_dir / "01__095_isolate_prompt/prompt_initio.txt"
         assert step_prompt.is_file() and has_custom_mission_brief(step_prompt) is False
         assert hashlib.sha256(tpl_p.read_bytes()).hexdigest() == orig_sha
 
         # 3. Fail-Fast guardrails against writing/binding docs/v*/prompt_initio.txt, tmp/ paths, or missing mandatory args
-        step_dir = batch_dir / "01__95_isolate_prompt"
+        step_dir = batch_dir / "01__095_isolate_prompt"
         c_inv_log, c_inv_raw = step_dir / "inv_thinking.log", step_dir / "inv_raw.log"
         c_run_log, c_run_raw, c_report = step_dir / "run_thinking.log", step_dir / "run_raw.log", step_dir / "final_report.md"
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):

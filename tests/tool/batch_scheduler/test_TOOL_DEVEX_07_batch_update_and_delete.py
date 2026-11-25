@@ -43,32 +43,32 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
         ])
         pq.write_table(
             pa.Table.from_pylist([
-                {"seq": "01", "source_id": "65", "slug": "audit_etape1", "status": "FAILED", "started_at": "2026-11-24 10:00:00", "ended_at": "2026-11-24 10:05:00", "duration_s": 300.0, "commit_sha": "", "exit_code": 1},
+                {"seq": "01", "source_id": "065", "slug": "audit_etape1", "status": "FAILED", "started_at": "2026-11-24 10:00:00", "ended_at": "2026-11-24 10:05:00", "duration_s": 300.0, "commit_sha": "", "exit_code": 1},
             ], schema=legacy_schema),
             batches_dir / b41_id / "batch_state.parquet",
             compression="ZSTD",
         )
         pq.write_table(
             pa.Table.from_pylist([
-                {"seq": "01", "source_id": "66", "slug": "audit_etape2", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:00:00", "ended_at": "2026-11-24 11:04:00", "duration_s": 240.0, "commit_sha": "abc123", "exit_code": 0, "batch_path": f"data/batches/{b42_id}", "launch_command": ""},
-                {"seq": "02", "source_id": "67", "slug": "cli_admin", "status": "FAILED", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:05:00", "ended_at": "2026-11-24 11:06:00", "duration_s": 60.0, "commit_sha": "", "exit_code": 1, "batch_path": f"data/batches/{b42_id}", "launch_command": ""},
+                {"seq": "01", "source_id": "066", "slug": "audit_etape2", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:00:00", "ended_at": "2026-11-24 11:04:00", "duration_s": 240.0, "commit_sha": "abc123", "exit_code": 0, "batch_path": f"data/batches/{b42_id}", "launch_command": ""},
+                {"seq": "02", "source_id": "067", "slug": "cli_admin", "status": "FAILED", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 11:05:00", "ended_at": "2026-11-24 11:06:00", "duration_s": 60.0, "commit_sha": "", "exit_code": 1, "batch_path": f"data/batches/{b42_id}", "launch_command": ""},
             ], schema=BATCH_STATE_SCHEMA),
             batches_dir / b42_id / "batch_state.parquet",
             compression="ZSTD",
         )
         pq.write_table(
             pa.Table.from_pylist([
-                {"seq": "01", "source_id": "68", "slug": "running_step", "status": "RUNNING_RUN", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 12:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{b43_id}", "launch_command": ""},
+                {"seq": "01", "source_id": "068", "slug": "running_step", "status": "RUNNING_RUN", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "2026-11-24 12:00:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{b43_id}", "launch_command": ""},
             ], schema=BATCH_STATE_SCHEMA),
             batches_dir / b43_id / "batch_state.parquet",
             compression="ZSTD",
         )
 
         init_rows = [
-            {"batch_id": b41_id, "lot": 41, "status": "FAILED", "missions_count": 1, "mission_ids": "65", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 10:00:00", "started_at": "2026-11-24 10:00:00", "ended_at": "2026-11-24 10:05:00", "duration_s": 300.0, "pid": 0, "exit_code": 1, "error_reason": "batch_script_failed"},
-            {"batch_id": b42_id, "lot": 42, "status": "FAILED", "missions_count": 2, "mission_ids": "66,67", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 11:00:00", "started_at": "2026-11-24 11:00:00", "ended_at": "2026-11-24 11:06:00", "duration_s": 360.0, "pid": 0, "exit_code": 1, "error_reason": "batch_script_failed"},
-            {"batch_id": b43_id, "lot": 43, "status": "RUNNING", "missions_count": 1, "mission_ids": "68", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 12:00:00", "started_at": "2026-11-24 12:00:00", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": ""},
-            {"batch_id": b44_id, "lot": 44, "status": "QUEUED", "missions_count": 1, "mission_ids": "69", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 13:00:00", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": ""},
+            {"batch_id": b41_id, "lot": 41, "status": "FAILED", "missions_count": 1, "mission_ids": "065", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 10:00:00", "started_at": "2026-11-24 10:00:00", "ended_at": "2026-11-24 10:05:00", "duration_s": 300.0, "pid": 0, "exit_code": 1, "error_reason": "batch_script_failed"},
+            {"batch_id": b42_id, "lot": 42, "status": "FAILED", "missions_count": 2, "mission_ids": "066,067", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 11:00:00", "started_at": "2026-11-24 11:00:00", "ended_at": "2026-11-24 11:06:00", "duration_s": 360.0, "pid": 0, "exit_code": 1, "error_reason": "batch_script_failed"},
+            {"batch_id": b43_id, "lot": 43, "status": "RUNNING", "missions_count": 1, "mission_ids": "068", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 12:00:00", "started_at": "2026-11-24 12:00:00", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": ""},
+            {"batch_id": b44_id, "lot": 44, "status": "QUEUED", "missions_count": 1, "mission_ids": "069", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "2026-11-24 13:00:00", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": ""},
         ]
         q_pq = tool.write_queue_parquet_atomic(init_rows)
 
@@ -120,9 +120,9 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
 
         # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact 16-col schema + replay_command
         deleted_41 = tool.delete_batch("41")
-        assert deleted_41["batch_id"] == b41_id and not (batches_dir / b41_id).exists() and 'make batch-plan ids="65"' in deleted_41["replay_command"]
+        assert deleted_41["batch_id"] == b41_id and not (batches_dir / b41_id).exists() and 'make batch-plan ids="065"' in deleted_41["replay_command"]
         deleted_42 = tool.delete_batch("lot42")
-        assert deleted_42["batch_id"] == b42_id and not (batches_dir / b42_id).exists() and 'make batch-plan ids="66,67"' in deleted_42["replay_command"]
+        assert deleted_42["batch_id"] == b42_id and not (batches_dir / b42_id).exists() and 'make batch-plan ids="066,067"' in deleted_42["replay_command"]
         deleted_44 = tool.delete_batch("44")
         assert deleted_44["batch_id"] == b44_id and not (batches_dir / b44_id).exists()
 

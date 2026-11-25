@@ -30,9 +30,12 @@ class BatchErgonomicsMixin:
         active_p = self.root_dir / "data/batches" / batch_id
         if batch_id and active_p.is_dir():
             return active_p
-        arch_p = self.root_dir / "data/batches/archived" / batch_id
+        arch_p = self.root_dir / "data/batches/_archive" / batch_id
         if batch_id and arch_p.is_dir():
             return arch_p
+        legacy_p = self.root_dir / "data/batches/archived" / batch_id
+        if batch_id and legacy_p.is_dir():
+            return legacy_p
         return arch_p if status == "ARCHIVED" else active_p
 
     def resolve_batch_targets(

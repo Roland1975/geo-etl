@@ -1,4 +1,4 @@
-# docs/missions/03_fix_alignement_ssot_ast_et_cfg.md
+# docs/missions/003_fix_alignement_ssot_ast_et_cfg.md
 # Mission 03 [WRITE_COMMIT] — Alignement Bidirectionnel des 7 Couches SSOT, Contrats CSV Stricts & Fidélité de la Carte AST
 <!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 

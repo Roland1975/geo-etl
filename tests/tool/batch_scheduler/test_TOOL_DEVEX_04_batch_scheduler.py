@@ -23,10 +23,10 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}", encoding="utf-8")
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndocument:\n  title: test\n", encoding="utf-8")
-        m02 = sim_root / "docs/missions/02_audit_performance_run_et_telemetrie.md"
-        m11 = sim_root / "docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md"
-        m02.write_text("# docs/missions/02_audit_performance_run_et_telemetrie.md\n# Mission 02\n", encoding="utf-8")
-        m11.write_text("# docs/missions/11_audit_resilience_memoire_duckdb_et_concurrence.md\n# Mission 11\n", encoding="utf-8")
+        m02 = sim_root / "docs/missions/002_audit_performance_run_et_telemetrie.md"
+        m11 = sim_root / "docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md"
+        m02.write_text("# docs/missions/002_audit_performance_run_et_telemetrie.md\n# Mission 002\n", encoding="utf-8")
+        m11.write_text("# docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md\n# Mission 011\n", encoding="utf-8")
 
         tool = BatchSchedulerTool(root_dir=sim_root)
         assert tool.detect_next_lot_number() == 8 and tool.detect_next_lot_number(lot_override=18) == 18
@@ -35,15 +35,15 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
 
         q = tool.resolve_mission_queue("11,2")
         assert [(s, sid, slg) for s, sid, slg, _ in q] == [
-            ("01", "11", "audit_resilience_memoire_duckdb_et_concurrence"),
-            ("02", "02", "audit_performance_run_et_telemetrie"),
+            ("01", "011", "audit_resilience_memoire_duckdb_et_concurrence"),
+            ("02", "002", "audit_performance_run_et_telemetrie"),
         ]
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
             tool.resolve_mission_queue("99")
-        dup_m02 = sim_root / "docs/missions/02_duplicate_mission.md"
+        dup_m02 = sim_root / "docs/missions/002_duplicate_mission.md"
         dup_m02.write_text("# dup\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\].*Expected exactly 1"):
-            tool.resolve_mission_queue("02")
+            tool.resolve_mission_queue("002")
         dup_m02.unlink()
 
         dirty_proc = MagicMock(returncode=0, stdout=" M tools/agy_run.py\n", stderr="")
@@ -62,12 +62,12 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert plan_doc["inv_effort"] == "high" and plan_doc["run_effort"] == "medium"
         assert plan_doc["target_runs"] == [] and len(plan_doc["missions"]) == 2
         assert len(plan_doc["missions"][0]["draft_sha256"]) == 64
-        assert plan_doc["missions"][0]["step_dir"] == "01__11_audit_resilience_memoire_duckdb_et_concurrence"
-        assert plan_doc["missions"][0]["prompt_file"] == f"data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/prompt_initio.txt"
-        assert plan_doc["missions"][0]["report_file"] == f"data/batches/{batch_dir.name}/01__11_audit_resilience_memoire_duckdb_et_concurrence/final_report.md"
-        assert plan_doc["missions"][1]["step_dir"] == "02__02_audit_performance_run_et_telemetrie"
+        assert plan_doc["missions"][0]["step_dir"] == "01__011_audit_resilience_memoire_duckdb_et_concurrence"
+        assert plan_doc["missions"][0]["prompt_file"] == f"data/batches/{batch_dir.name}/01__011_audit_resilience_memoire_duckdb_et_concurrence/prompt_initio.txt"
+        assert plan_doc["missions"][0]["report_file"] == f"data/batches/{batch_dir.name}/01__011_audit_resilience_memoire_duckdb_et_concurrence/final_report.md"
+        assert plan_doc["missions"][1]["step_dir"] == "02__002_audit_performance_run_et_telemetrie"
 
-        for step_sub in ("01__11_audit_resilience_memoire_duckdb_et_concurrence", "02__02_audit_performance_run_et_telemetrie"):
+        for step_sub in ("01__011_audit_resilience_memoire_duckdb_et_concurrence", "02__002_audit_performance_run_et_telemetrie"):
             sd = batch_dir / step_sub
             assert all((sd / fn).is_file() and (sd / fn).stat().st_size > 0 for fn in ("draft.md", "inv.txt", "run.txt", "meta_prompt.yaml", "prompt_initio.txt"))
             assert not has_custom_mission_brief(sd / "prompt_initio.txt")
@@ -140,7 +140,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         lot9_plan = yaml.safe_load((lot9_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert lot9_plan["model"] == "claude-sonnet-5-5" and lot9_plan["inv_model"] == "claude-sonnet-5-5" and lot9_plan["run_model"] == "claude-sonnet-5-5" and lot9_plan["effort"] == "xhigh"
         assert [r["toi"] for r in lot9_plan["target_runs"]] == ["uccle_churchill", "brussels"]
-        lot9_draft = (lot9_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence/draft.md").read_text(encoding="utf-8")
+        lot9_draft = (lot9_dir / "01__011_audit_resilience_memoire_duckdb_et_concurrence/draft.md").read_text(encoding="utf-8")
         assert 'make activate aliases="0-100" release=2026-10-21.0 dataset=uccle_churchill toi=uccle_churchill && make etl' in lot9_draft
         assert f"compare={r_uccle.name}" in lot9_draft and f"compare={r_bru.name}" in lot9_draft and m11.read_text(encoding="utf-8") == m11_orig
         lot9_sh = (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
@@ -154,7 +154,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt and all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
         assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt and '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout and "| SEQ | ID | SLUG" in st_res.stdout
+        assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout and "| SEQ | ID  | SLUG" in st_res.stdout
         cln_res = subprocess.run(["make", "-n", "clean"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert all(tok in cln_res.stdout for tok in ("tmp/sessions", "tmp/draft_*", "tmp/run_lot*.sh", "tmp/*.md")) and "repo_tree.txt" not in cln_res.stdout and "last_error_report.txt" not in cln_res.stdout
 
@@ -189,7 +189,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
 
         p_init = sim_root / "docs/v1.58/prompt_initio.txt"
         p_init.write_text("# docs/v1.58/prompt_initio.txt\nHEADER_BLOCK\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSECOND_STALE_BRIEF_CONTENT\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nFOOTER_MATRICE_INTACT\n", encoding="utf-8")
-        c_step = batch_dir / "01__11_audit_resilience_memoire_duckdb_et_concurrence"
+        c_step = batch_dir / "01__011_audit_resilience_memoire_duckdb_et_concurrence"
         c_prompt, c_log, c_raw = c_step / "prompt_initio.txt", c_step / "inv_thinking.log", c_step / "inv_raw.log"
         c_log.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\n[TÉLÉMÉTRIE FIN]\n", encoding="utf-8")
         prepare_isolated_prompt_initio(p_init, c_prompt)

@@ -1,4 +1,4 @@
-# docs/missions/07_audit_agy_forensics_et_guardrails.md
+# docs/missions/007_audit_agy_forensics_et_guardrails.md
 # Mission 07 [READ_ONLY] — Forensique AGY, Économie de Tokens & Durcissement des Guardrails DevEx
 <!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 

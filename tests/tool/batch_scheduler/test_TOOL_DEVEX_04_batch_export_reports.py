@@ -42,36 +42,36 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
                 "batch_id": "ISO_20261120_080000_lot1", "lot": 1, "status": "DONE", "queued_at": "2026-11-20 08:00:00",
                 "started_at": "2026-11-20 08:00:05", "ended_at": "2026-11-20 08:10:05", "duration_s": 600.0, "exit_code": 0,
                 "steps": [
-                    {"seq": "01", "source_id": "01", "slug": "old_lot_mission", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-20 08:00:05", "ended_at": "2026-11-20 08:10:05", "duration_s": 600.0, "commit_sha": "111aaaa", "exit_code": 0},
+                    {"seq": "01", "source_id": "001", "slug": "old_lot_mission", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-20 08:00:05", "ended_at": "2026-11-20 08:10:05", "duration_s": 600.0, "commit_sha": "111aaaa", "exit_code": 0},
                 ],
-                "reports": {"01__01_old_lot_mission": ("final_report.md", "# LOT1 OLD REPORT")},
+                "reports": {"01__001_old_lot_mission": ("final_report.md", "# LOT1 OLD REPORT")},
             },
             {
                 "batch_id": "ISO_20261121_090000_lot2", "lot": 2, "status": "DONE", "queued_at": "2026-11-21 09:00:00",
                 "started_at": "2026-11-21 09:00:10", "ended_at": "2026-11-21 09:20:10", "duration_s": 1200.0, "exit_code": 0,
                 "steps": [
-                    {"seq": "01", "source_id": "10", "slug": "alpha_task", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-21 09:00:10", "ended_at": "2026-11-21 09:10:10", "duration_s": 600.0, "commit_sha": "222aaaa", "exit_code": 0},
-                    {"seq": "02", "source_id": "11", "slug": "beta_fallback", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-21 09:10:10", "ended_at": "2026-11-21 09:20:10", "duration_s": 600.0, "commit_sha": "222bbbb", "exit_code": 0},
+                    {"seq": "01", "source_id": "010", "slug": "alpha_task", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-21 09:00:10", "ended_at": "2026-11-21 09:10:10", "duration_s": 600.0, "commit_sha": "222aaaa", "exit_code": 0},
+                    {"seq": "02", "source_id": "011", "slug": "beta_fallback", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-21 09:10:10", "ended_at": "2026-11-21 09:20:10", "duration_s": 600.0, "commit_sha": "222bbbb", "exit_code": 0},
                 ],
                 "reports": {
-                    "01__10_alpha_task": ("final_report.md", "# LOT2 SEQ01 FINAL REPORT"),
-                    "02__11_beta_fallback": ("audit_report.md", "# LOT2 SEQ02 FALLBACK AUDIT REPORT"),
+                    "01__010_alpha_task": ("final_report.md", "# LOT2 SEQ01 FINAL REPORT"),
+                    "02__011_beta_fallback": ("audit_report.md", "# LOT2 SEQ02 FALLBACK AUDIT REPORT"),
                 },
             },
             {
                 "batch_id": "ISO_20261122_100000_lot3", "lot": 3, "status": "FAILED", "queued_at": "2026-11-22 10:00:00",
                 "started_at": "2026-11-22 10:00:10", "ended_at": "2026-11-22 10:15:10", "duration_s": 900.0, "exit_code": 2,
                 "steps": [
-                    {"seq": "01", "source_id": "12", "slug": "gamma_ok", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-22 10:00:10", "ended_at": "2026-11-22 10:10:10", "duration_s": 600.0, "commit_sha": "333aaaa", "exit_code": 0},
-                    {"seq": "02", "source_id": "13", "slug": "delta_fail", "status": "FAILED", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-22 10:10:10", "ended_at": "2026-11-22 10:15:10", "duration_s": 300.0, "commit_sha": "", "exit_code": 2},
+                    {"seq": "01", "source_id": "012", "slug": "gamma_ok", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-22 10:00:10", "ended_at": "2026-11-22 10:10:10", "duration_s": 600.0, "commit_sha": "333aaaa", "exit_code": 0},
+                    {"seq": "02", "source_id": "013", "slug": "delta_fail", "status": "FAILED", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-22 10:10:10", "ended_at": "2026-11-22 10:15:10", "duration_s": 300.0, "commit_sha": "", "exit_code": 2},
                 ],
-                "reports": {"01__12_gamma_ok": ("final_report.md", "# LOT3 SEQ01 FINAL REPORT")},
+                "reports": {"01__012_gamma_ok": ("final_report.md", "# LOT3 SEQ01 FINAL REPORT")},
             },
             {
                 "batch_id": "ISO_20261123_110000_lot4", "lot": 4, "status": "RUNNING", "queued_at": "2026-11-23 11:00:00",
                 "started_at": "2026-11-23 11:00:05", "ended_at": "", "duration_s": 0.0, "exit_code": 0,
                 "steps": [
-                    {"seq": "01", "source_id": "98", "slug": "epsilon_running", "status": "RUNNING_INV", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-23 11:00:05", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0},
+                    {"seq": "01", "source_id": "098", "slug": "epsilon_running", "status": "RUNNING_INV", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "2026-11-23 11:00:05", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0},
                 ],
                 "reports": {},
             },
@@ -119,17 +119,17 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         assert "LOT" in txt3 and "BATCH_ID" in txt3 and "DURATION_M" in txt3 and "DURATION_S" not in txt3
         assert txt3.count("📋 [BATCH DETAIL] ") == 3 and ("=" * 80) in txt3
         ordered_markers = [
-            "[LOT: lot2 | ISO_20261121_090000_lot2] | [SEQ 01 | OM 10 | alpha_task]",
+            "[LOT: lot2 | ISO_20261121_090000_lot2] | [SEQ 01 | OM 010 | alpha_task]",
             "STATUS: DONE | DURATION: 10.00m | COMMIT: 222aaaa | EXIT: 0",
             "# LOT2 SEQ01 FINAL REPORT",
-            "[LOT: lot2 | ISO_20261121_090000_lot2] | [SEQ 02 | OM 11 | beta_fallback]",
+            "[LOT: lot2 | ISO_20261121_090000_lot2] | [SEQ 02 | OM 011 | beta_fallback]",
             "# LOT2 SEQ02 FALLBACK AUDIT REPORT",
-            "[LOT: lot3 | ISO_20261122_100000_lot3] | [SEQ 01 | OM 12 | gamma_ok]",
+            "[LOT: lot3 | ISO_20261122_100000_lot3] | [SEQ 01 | OM 012 | gamma_ok]",
             "# LOT3 SEQ01 FINAL REPORT",
-            "[LOT: lot3 | ISO_20261122_100000_lot3] | [SEQ 02 | OM 13 | delta_fail]",
+            "[LOT: lot3 | ISO_20261122_100000_lot3] | [SEQ 02 | OM 013 | delta_fail]",
             "STATUS: FAILED | DURATION: 5.00m | COMMIT: N/A | EXIT: 2",
             "[RAPPORT INDISPONIBLE — STATUS: FAILED]",
-            "[LOT: lot4 | ISO_20261123_110000_lot4] | [SEQ 01 | OM 98 | epsilon_running]",
+            "[LOT: lot4 | ISO_20261123_110000_lot4] | [SEQ 01 | OM 098 | epsilon_running]",
             "[RAPPORT INDISPONIBLE — STATUS: RUNNING_INV]",
         ]
         positions = [txt3.index(m) for m in ordered_markers]

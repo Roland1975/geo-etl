@@ -1,0 +1,152 @@
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_archive_and_3digit_om.py
+
+import json, os, subprocess
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import yaml
+
+from tests.base_test import BaseGeoETLTest
+from tools.batch_scheduler import (
+    BATCH_QUEUE_SCHEMA,
+    BATCH_STATE_SCHEMA,
+    DEFAULT_AGY_INV_MODEL,
+    DEFAULT_AGY_RUN_MODEL,
+    BatchSchedulerTool,
+    main as batch_main,
+)
+
+
+class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates make batch-archive (multi-status, dry-run, missions _archive) & 3-digit OM migration."""
+
+    def test_TOOL_DEVEX_07_batch_archive_and_3digit_om(self, capsys: pytest.CaptureFixture[str]) -> None:
+        sim_root = self.tmp_path / "archive_3d_repo"
+        for sub in ("docs/v1.62", "docs/prompts", "docs/missions", "data/batches"):
+            (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/v1.62/prompt_initio.txt").write_text(
+            "# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n",
+            encoding="utf-8",
+        )
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
+        tool = BatchSchedulerTool(root_dir=sim_root)
+
+        # 1. parse_lot_selection valid syntaxes & Fail-Fast rejections
+        assert tool.parse_lot_selection("1-5") == [1, 2, 3, 4, 5]
+        assert tool.parse_lot_selection("10,12,15-17") == [10, 12, 15, 16, 17]
+        assert tool.parse_lot_selection("lot01-lot03") == [1, 2, 3]
+        assert tool.parse_lot_selection("_lot1-_lot2, lot4, 2") == [1, 2, 4]
+        for bad_q in ("", "  ", "0", "-1", "5-2", "1-2-3", "lot0", "abc", "1,,2"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                tool.parse_lot_selection(bad_q)
+
+        # 2. 3-digit resolve_mission_queue accepting 1..999 CLI tokens ("1,94,100" -> 001, 094, 100)
+        for fn in ("001_alpha_one.md", "094_beta_ninetyfour.md", "100_gamma_hundred.md"):
+            (sim_root / "docs/missions" / fn).write_text(f"# docs/missions/{fn}\n# Mission\n", encoding="utf-8")
+        q3 = tool.resolve_mission_queue("1,94,100")
+        assert [(s, sid, slg) for s, sid, slg, _ in q3] == [
+            ("01", "001", "alpha_one"),
+            ("02", "094", "beta_ninetyfour"),
+            ("03", "100", "gamma_hundred"),
+        ]
+        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            lot1_dir = tool.plan_batch("1,94,100", lot_override=1, auto_start=False)
+            lot2_dir = tool.plan_batch("94", lot_override=2, auto_start=False)
+            lot3_dir = tool.plan_batch("100", lot_override=3, auto_start=False)
+            lot4_dir = tool.plan_batch("1", lot_override=4, auto_start=False)
+            lot5_dir = tool.plan_batch("94", lot_override=5, auto_start=False)
+            lot6_dir = tool.plan_batch("100", lot_override=6, auto_start=False)
+        assert (lot1_dir / "01__001_alpha_one").is_dir() and (lot1_dir / "02__094_beta_ninetyfour").is_dir() and (lot1_dir / "03__100_gamma_hundred").is_dir()
+
+        # Assign diverse non-active statuses to lots 1..5, and RUNNING + live PID to lot 6
+        tool.mutate_queue_row(lot1_dir.name, updates={"status": "DONE"})
+        tool.mutate_queue_row(lot2_dir.name, updates={"status": "FAILED", "exit_code": 1})
+        tool.mutate_queue_row(lot3_dir.name, updates={"status": "ABORTED", "exit_code": 130})
+        tool.mutate_queue_row(lot4_dir.name, updates={"status": "QUEUED"})
+        tool.mutate_queue_row(lot5_dir.name, updates={"status": "CANCELLED"})
+        tool.mutate_queue_row(lot6_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
+        (lot6_dir / "batch.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+
+        # 3. All-or-nothing Fail-Fast when selection includes RUNNING / live PID lot (zero partial moves)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Cannot archive"):
+            tool.archive_batches("1-6", dry_run=False)
+        assert lot1_dir.is_dir() and not (sim_root / "data/batches/_archive").exists()
+
+        # 4. dry_run=True produces table + MiB summary with ZERO disk mutations
+        capsys.readouterr()
+        dry_res = tool.archive_batches("1-5", dry_run=True)
+        dry_out = capsys.readouterr().out
+        assert dry_res["dry_run"] is True and dry_res["lots_archived"] == [1, 2, 3, 4, 5]
+        assert "[DRY-RUN]" in dry_out and "SIZE_MIB" in dry_out
+        assert not (sim_root / "data/batches/_archive").exists() and not (sim_root / "docs/missions/_archive").exists()
+        assert set(dry_res["missions_archived"]) == {"001_alpha_one.md", "094_beta_ninetyfour.md"}
+        assert "100_gamma_hundred.md" not in dry_res["missions_archived"]
+
+        # 5. Real multi-status archive (lots 1-5): exclusive missions (001, 094) moved, shared mission (100 kept by lot6) preserved
+        res_arc = tool.archive_batches("1-5", dry_run=False)
+        assert res_arc["dry_run"] is False and res_arc["lots_archived"] == [1, 2, 3, 4, 5]
+        for ld in (lot1_dir, lot2_dir, lot3_dir, lot4_dir, lot5_dir):
+            assert not ld.exists() and (sim_root / "data/batches/_archive" / ld.name).is_dir()
+        assert (sim_root / "docs/missions/_archive/001_alpha_one.md").is_file()
+        assert (sim_root / "docs/missions/_archive/094_beta_ninetyfour.md").is_file()
+        assert (sim_root / "docs/missions/100_gamma_hundred.md").is_file()
+        q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
+        assert all(q_by_lot[i]["status"] == "ARCHIVED" and q_by_lot[i]["batch_path"].startswith("data/batches/_archive/") for i in range(1, 6))
+        assert pq.read_table(sim_root / "data/batches/_archive" / lot1_dir.name / "batch_state.parquet").to_pylist()[0]["batch_path"] == f"data/batches/_archive/{lot1_dir.name}"
+
+        # 6. Archive remaining lot6 after completion -> monotone lot counter stays 7 even with 0 active dirs
+        (lot6_dir / "batch.pid").unlink()
+        tool.mutate_queue_row(lot6_dir.name, updates={"status": "DONE", "pid": 0})
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
+            assert batch_main(["--archive-lots", "6", "--dry-run"]) == 0
+            assert lot6_dir.is_dir()
+            assert batch_main(["archive", "--lot", "6"]) == 0
+        assert not lot6_dir.exists() and (sim_root / "data/batches/_archive" / lot6_dir.name).is_dir()
+        assert (sim_root / "docs/missions/_archive/100_gamma_hundred.md").is_file()
+        assert tool.detect_next_lot_number() == 7
+
+        # 7. Idempotent 2->3 digit migration + skip_active_lot=True protection
+        mig_root = self.tmp_path / "mig_repo"
+        (mig_root / "docs/missions").mkdir(parents=True)
+        (mig_root / "data/batches").mkdir(parents=True)
+        (mig_root / "docs/missions/07_old_audit.md").write_text("# docs/missions/07_old_audit.md\n# M07\n", encoding="utf-8")
+        (mig_root / "docs/missions/95_local_om.md").write_text("# docs/missions/95_local_om.md\n# M95\n", encoding="utf-8")
+        b_hist = mig_root / "data/batches/ISO_20261124_100000_lot11"
+        b_live = mig_root / "data/batches/ISO_20261125_194616_lot61"
+        (b_hist / "01__07_old_audit").mkdir(parents=True)
+        (b_live / "01__95_local_om").mkdir(parents=True)
+        (b_live / "batch.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        (b_hist / "batch_plan.yaml").write_text(yaml.safe_dump({"batch_id": b_hist.name, "lot": 11, "launch_command": 'make batch-plan ids="07"', "missions": [{"seq": "01", "source_id": "07", "slug": "old_audit", "step_dir": "01__07_old_audit", "source_file": "docs/missions/07_old_audit.md", "prompt_file": f"data/batches/{b_hist.name}/01__07_old_audit/prompt_initio.txt", "report_file": f"data/batches/{b_hist.name}/01__07_old_audit/final_report.md"}]}, sort_keys=False), encoding="utf-8")
+        (b_hist / "batch_plan_command.txt").write_text('make batch-plan ids="07"\n', encoding="utf-8")
+        (b_hist / "run_batch.sh").write_text('#!/usr/bin/env bash\nSTEP_DIR="01__07_old_audit"\n', encoding="utf-8")
+        os.chmod(b_hist / "run_batch.sh", 0o755)
+        (b_hist / "meta.json").write_text(json.dumps({"source_id": "07", "step": "01__07_old_audit"}), encoding="utf-8")
+        pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "07", "slug": "old_audit", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "", "ended_at": "", "duration_s": 1.0, "commit_sha": "abc", "exit_code": 0, "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"'}], schema=BATCH_STATE_SCHEMA), b_hist / "batch_state.parquet", compression="ZSTD")
+        pq.write_table(pa.Table.from_pylist([
+            {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"'},
+            {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"'},
+        ], schema=BATCH_QUEUE_SCHEMA), mig_root / "data/batches/batch_queue.parquet", compression="ZSTD")
+
+        mig_tool = BatchSchedulerTool(root_dir=mig_root)
+        m1 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
+        assert m1 == {"missions_renamed": 2, "step_dirs_renamed": 1, "plans_updated": 1, "state_parquets_updated": 1, "queue_rows_updated": 2, "skipped_active_lots": [b_live.name]}
+        assert (mig_root / "docs/missions/007_old_audit.md").read_text(encoding="utf-8").startswith("# docs/missions/007_old_audit.md\n")
+        assert (b_hist / "01__007_old_audit").is_dir() and (b_live / "01__95_local_om").is_dir()
+        assert os.access(b_hist / "run_batch.sh", os.X_OK) and "01__007_old_audit" in (b_hist / "run_batch.sh").read_text(encoding="utf-8")
+        assert json.loads((b_hist / "meta.json").read_text(encoding="utf-8")) == {"source_id": "007", "step": "01__007_old_audit"}
+        assert pq.read_table(b_hist / "batch_state.parquet").to_pylist()[0]["source_id"] == "007"
+        assert {r["lot"]: r["mission_ids"] for r in pq.read_table(mig_root / "data/batches/batch_queue.parquet").to_pylist()} == {11: "007", 61: "095"}
+
+        # Second pass is strictly idempotent (0 changes)
+        m2 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
+        assert m2 == {"missions_renamed": 0, "step_dirs_renamed": 0, "plans_updated": 0, "state_parquets_updated": 0, "queue_rows_updated": 0, "skipped_active_lots": [b_live.name]}
+
+        # 8. Makefile dry-run CLI surface
+        repo_root = Path(__file__).resolve().parents[3]
+        r_mk = subprocess.run(["make", "-n", "batch-archive", "lot=1-55", "dry_run=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk.stdout and 'TARGET="1-55"' in r_mk.stdout

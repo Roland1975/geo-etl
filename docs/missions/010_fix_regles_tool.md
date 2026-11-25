@@ -1,4 +1,4 @@
-# docs/missions/10_fix_regles_tool.md
+# docs/missions/010_fix_regles_tool.md
 # Mission 10 [WRITE_COMMIT] — Audit & Remédiation des Règles d'Outillage (`TOOL-*`)
 <!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 

@@ -22,10 +22,10 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
-        m01 = sim_root / "docs/missions/01_first_mission.md"
-        m02 = sim_root / "docs/missions/02_second_mission.md"
-        m01.write_text("# Mission 01 ORIGINAL\n", encoding="utf-8")
-        m02.write_text("# Mission 02 ORIGINAL\n", encoding="utf-8")
+        m01 = sim_root / "docs/missions/001_first_mission.md"
+        m02 = sim_root / "docs/missions/002_second_mission.md"
+        m01.write_text("# Mission 001 ORIGINAL\n", encoding="utf-8")
+        m02.write_text("# Mission 002 ORIGINAL\n", encoding="utf-8")
 
         # 1. Bootstrap legacy (9-col) & modern (11-col) lots, dead PID -> ABORTED
         leg_dir = sim_root / "data/batches/ISO_20261118_090000_lot1"
@@ -53,8 +53,8 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             lot3_dir = tool.plan_batch("01", auto_start=True, bg=True)
             assert mock_spawn.call_count == 1
         orig_sha = yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"]
-        m01.write_text("# Mission 01 MUTATED AFTER PLAN\n", encoding="utf-8")
-        assert "ORIGINAL" in (lot3_dir / "01__01_first_mission/draft.md").read_text(encoding="utf-8")
+        m01.write_text("# Mission 001 MUTATED AFTER PLAN\n", encoding="utf-8")
+        assert "ORIGINAL" in (lot3_dir / "01__001_first_mission/draft.md").read_text(encoding="utf-8")
         assert yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"] == orig_sha
 
         (sim_root / "data/batches/batch_active.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
@@ -72,7 +72,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             tool.cancel_batch("1")
         cancelled = tool.cancel_batch("lot5")
         assert cancelled["status"] == "CANCELLED" and not lot5_dir.exists()
-        assert 'make batch-plan ids="01"' in cancelled["replay_command"]
+        assert 'make batch-plan ids="001"' in cancelled["replay_command"]
         assert tool.detect_next_lot_number() == 6
 
         # 4. Deterministic resolve-log (RUNNING beats newer-mtime QUEUED, explicit lotN/N/batch_id, rejects CANCELLED/unknown) + Multi-lot & default status

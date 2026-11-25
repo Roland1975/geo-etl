@@ -13,7 +13,7 @@ from tools.mixins.audit_workspace.mixin_stray_scanner import (
 )
 
 _TAG_7L_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
-_FUTURE_MISSION_RE = re.compile(r"^[5-9][0-9]_.*\.md$")
+_FUTURE_MISSION_RE = re.compile(r"^(?:0[5-9][0-9]|[1-9][0-9]{2})_.*\.md$")
 
 
 class StemAstAuditorMixin:
@@ -191,7 +191,7 @@ class StemAstAuditorMixin:
             bp = root_dir / base
             if bp.exists():
                 for f in sorted(bp.rglob("*")):
-                    if base == "docs/missions" and _FUTURE_MISSION_RE.match(f.name):
+                    if base == "docs/missions" and ("_archive" in f.parts or _FUTURE_MISSION_RE.match(f.name)):
                         continue
                     if f.is_file() and f.suffix in (".py", ".sql", ".ini", ".yaml", ".md"):
                         for t in _TAG_7L_RE.findall(f.read_text(encoding="utf-8")):

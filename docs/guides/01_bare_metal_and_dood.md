@@ -117,7 +117,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-neon-high` for `inv`, `gemini-4-neon-medium` for `run`) are persisted on `tuxedo2` in `~/.gemini/`.
 
 2. **Mission Drafts & Unified Batch Queue (`docs/missions/` & `tools/batch_scheduler.py`)**:
-   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` and orchestrated in FIFO order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="95"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`):
+   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` and orchestrated in FIFO order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="095"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`):
    - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`), leaving the Git-tracked static template `docs/v${VERSION}/prompt_initio.txt` strictly immutable.
    - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy, `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and capsule closure report `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`.
 
@@ -135,16 +135,17 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    python tools/sync_headers.py && make tree && make budget && make check-q
 
    # 4. Plan & auto-start/queue single or multi-mission headless batches (sole canonical entrypoint, FIFO auto-queue)
-   make batch-plan ids="95"
-   make batch-plan ids="01,04" runs="ISO_..."
+   make batch-plan ids="095"
+   make batch-plan ids="001,004" runs="ISO_..."
    make batch-status
-   make batch-export-reports [N] # Default N=1 -> tmp/batch_reports_last_<N>.txt
+   make batch-archive lot="1-55" [dry_run=1]
+   make batch-export-reports [lot="..."] # Default: last finished lot -> tmp/batch_reports_last_1.txt
    make batch-cancel id=<batch_id>
    make batch-stop
    ```
 
 4. **Headless Detached Worker Execution (`[TOOL-DEVEX-07]`)**:
-   `make batch-plan` spawns a detached background worker inside `geo-etl` (via `nohup` / PTY runner without requiring an attached interactive terminal) that drains queued batches sequentially and persists state atomically to `data/batches/batch_queue.parquet`. Use `make batch-export-reports [N]` (default `N=1`, or `n=N` / `out=<path>`) to aggregate the `batch-status` header, per-lot `BATCH DETAIL` tables, and chronological `final_report.md` (with `audit_report.md` fallback) into `tmp/batch_reports_last_<N>.txt`.
+   `make batch-plan` spawns a detached background worker inside `geo-etl` (via `nohup` / PTY runner without requiring an attached interactive terminal) that drains queued batches sequentially and persists state atomically to `data/batches/batch_queue.parquet`. Use `make batch-export-reports [lot="..."]` (default: last finished lot, or `lot="48,49,50"` / `out=<path>`) to aggregate the `batch-status` header, per-lot `BATCH DETAIL` tables, and chronological `final_report.md` (with `audit_report.md` fallback) into `tmp/batch_reports_last_1.txt` (or `tmp/batch_reports_lots_*.txt`).
 
 ---
 

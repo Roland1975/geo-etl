@@ -37,7 +37,7 @@ class BatchReportsMixin:
             synth_rows: List[Dict[str, Any]] = [
                 {
                     "seq": str(m["seq"]) if "seq" in m else f"{idx:02d}",
-                    "source_id": str(m["source_id"]) if "source_id" in m else "00",
+                    "source_id": str(m["source_id"]) if "source_id" in m else "000",
                     "slug": str(m["slug"]) if "slug" in m else "unknown",
                     "status": str(q_row["status"]), "started_at": "", "ended_at": "",
                     "duration_s": 0.0, "commit_sha": "", "exit_code": int(q_row["exit_code"]),

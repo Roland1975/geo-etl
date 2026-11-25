@@ -104,9 +104,9 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/compute_tt_matrix_res12.ini "))
         assert ",+7]" in tt_ini_line and "sections=[" not in tt_ini_line
-        m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/07_audit_agy_forensics_et_guardrails.md "))
-        m54_line = next(ln for ln in t_plain if ln.startswith("docs/missions/54_compact_repo_tree_ast_and_budget_markers.md "))
-        assert "[READ_ONLY]" in m07_line and "[WRITE_COMMIT]" in m54_line
+        m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_audit_agy_forensics_et_guardrails.md "))
+        m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_fix_hygiene_dette_technique_et_fractales.md "))
+        assert "[READ_ONLY]" in m07_line and "[WRITE_COMMIT]" in m01_line
         assert not any("— docs/missions/" in ln for ln in t_plain if ln.startswith("docs/missions/"))
         mk_line = next(ln for ln in t_plain if ln.startswith("Makefile "))
         sh_line = next(ln for ln in t_plain if ln.startswith("tools/release.sh "))

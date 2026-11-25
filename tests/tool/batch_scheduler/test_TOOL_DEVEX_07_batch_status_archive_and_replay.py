@@ -25,7 +25,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
             encoding="utf-8",
         )
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
-        for mid, slug in (("01", "alpha"), ("02", "beta"), ("03", "gamma")):
+        for mid, slug in (("001", "alpha"), ("002", "beta"), ("003", "gamma")):
             (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(f"# Mission {mid}\n", encoding="utf-8")
         r1 = sim_root / "data/runs/ISO_20261124T090000_2026-10-21.0_uccle_churchill_uccle_churchill"
         r2 = sim_root / "data/runs/ISO_20261124T100000_2026-10-21.0_brussels_brussels"
@@ -36,13 +36,13 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
 
         # 1. plan_batch immediately writes batch_plan_command.txt and persists batch_path & launch_command
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d48 = tool.plan_batch("01", lot_override=48, auto_start=False)
-            d49 = tool.plan_batch("01,02", lot_override=49, inv_model="neon-xhigh", run_model="argon-medium", runs_str=f"{r1.name},{r2.name}", effort="xhigh", auto_start=False)
-            d50 = tool.plan_batch("03", lot_override=50, auto_start=False)
-            d51 = tool.plan_batch("02", lot_override=51, auto_start=False)
+            d48 = tool.plan_batch("001", lot_override=48, auto_start=False)
+            d49 = tool.plan_batch("001,002", lot_override=49, inv_model="neon-xhigh", run_model="argon-medium", runs_str=f"{r1.name},{r2.name}", effort="xhigh", auto_start=False)
+            d50 = tool.plan_batch("003", lot_override=50, auto_start=False)
+            d51 = tool.plan_batch("002", lot_override=51, auto_start=False)
 
-        expected_48 = 'make batch-plan ids="01" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
-        expected_49 = f'make batch-plan ids="01,02" inv_model="gemini-4-neon-xhigh" run_model="gemini-4-argon-medium" runs="{r1.name},{r2.name}" effort="xhigh"'
+        expected_48 = 'make batch-plan ids="001" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
+        expected_49 = f'make batch-plan ids="001,002" inv_model="gemini-4-neon-xhigh" run_model="gemini-4-argon-medium" runs="{r1.name},{r2.name}" effort="xhigh"'
         assert (d48 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_48 + "\n"
         assert (d49 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_49 + "\n"
         assert yaml.safe_load((d48 / "batch_plan.yaml").read_text(encoding="utf-8"))["launch_command"] == expected_48
@@ -68,26 +68,26 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         tool.mutate_queue_row(d50.name, updates={"status": "RUNNING", "pid": os.getpid()})
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Cannot update active batch"):
             tool.update_batch_status("48,50", "ARCHIVED")
-        assert d48.is_dir() and not (sim_root / "data/batches/archived" / d48.name).exists()
+        assert d48.is_dir() and not (sim_root / "data/batches/_archive" / d48.name).exists()
         tool.mutate_queue_row(d50.name, updates={"status": "DONE", "pid": 0})
 
-        # 3. Multi-lot ARCHIVED move to data/batches/archived/ + Parquet sync + monotonic numbering + bootstrap + resume reject
+        # 3. Multi-lot ARCHIVED move to data/batches/_archive/ + Parquet sync + monotonic numbering + bootstrap + resume reject
         upd_arch = tool.update_batch_status("48,49", "ARCHIVED")
         assert upd_arch["count"] == 2 and upd_arch["status"] == "ARCHIVED"
-        arch_48 = sim_root / "data/batches/archived" / d48.name
-        arch_49 = sim_root / "data/batches/archived" / d49.name
+        arch_48 = sim_root / "data/batches/_archive" / d48.name
+        arch_49 = sim_root / "data/batches/_archive" / d49.name
         assert not d48.exists() and arch_48.is_dir() and (arch_48 / "batch_plan_command.txt").is_file()
         assert not d49.exists() and arch_49.is_dir() and (arch_49 / "batch_plan_command.txt").is_file()
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
-        assert q_by_lot[48]["status"] == "ARCHIVED" and q_by_lot[48]["batch_path"] == f"data/batches/archived/{d48.name}"
-        assert pq.read_table(arch_48 / "batch_state.parquet").to_pylist()[0]["batch_path"] == f"data/batches/archived/{d48.name}"
+        assert q_by_lot[48]["status"] == "ARCHIVED" and q_by_lot[48]["batch_path"] == f"data/batches/_archive/{d48.name}"
+        assert pq.read_table(arch_48 / "batch_state.parquet").to_pylist()[0]["batch_path"] == f"data/batches/_archive/{d48.name}"
         assert tool.detect_next_lot_number() == 52
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*ARCHIVED"):
             tool.resume_batch("lot48", bg=False)
 
-        # Verify bootstrap_queue_from_batches detects archived lots under data/batches/archived/
+        # Verify bootstrap_queue_from_batches detects archived lots under data/batches/_archive/
         boot_by_lot = {r["lot"]: r for r in tool.bootstrap_queue_from_batches()}
-        assert boot_by_lot[48]["status"] == "ARCHIVED" and boot_by_lot[48]["batch_path"] == f"data/batches/archived/{d48.name}"
+        assert boot_by_lot[48]["status"] == "ARCHIVED" and boot_by_lot[48]["batch_path"] == f"data/batches/_archive/{d48.name}"
         assert boot_by_lot[48]["launch_command"] == expected_48
 
         # 4. Multi-suffix targeting (l48,ot49,50) in render_batch_status & export_batch_reports with DURATION_M
@@ -116,7 +116,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         capsys.readouterr()
         can_51 = tool.cancel_batch("51")
         out_can = capsys.readouterr().out
-        assert can_51["replay_command"] == 'make batch-plan ids="02" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
+        assert can_51["replay_command"] == 'make batch-plan ids="002" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         assert f"🔁 [REPLAY COMMAND] {can_51['replay_command']}" in out_can
 
         capsys.readouterr()
@@ -135,7 +135,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         capsys.readouterr()
         del_50 = tool.delete_batch("50")
         out_del50 = capsys.readouterr().out
-        expected_50 = 'make batch-plan ids="03" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
+        expected_50 = 'make batch-plan ids="003" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         assert del_50["replay_command"] == expected_50 and f"🔁 [REPLAY COMMAND] {expected_50}" in out_del50
 
         # 7. CLI status --lot and legacy 14-column batch_queue.parquet backward compatibility

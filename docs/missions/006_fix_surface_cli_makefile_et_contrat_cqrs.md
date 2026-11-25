@@ -1,4 +1,4 @@
-# docs/missions/06_fix_surface_cli_makefile_et_contrat_cqrs.md
+# docs/missions/006_fix_surface_cli_makefile_et_contrat_cqrs.md
 # Mission 06 [WRITE_COMMIT] — Audit de la Surface CLI (`Makefile`, `tools/`), Time Capsules HTML/YAML & Contrat CQRS
 <!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
 

@@ -102,9 +102,9 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         bad_hdr_py.write_text("# wrong/header.py\nx = 1\n", encoding="utf-8")
         assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/bad_hdr.py"]) == 1
 
-        # SSOT 7-layer exemption for future punctual missions (docs/missions/[5-9][0-9]_*.md)
+        # SSOT 7-layer exemption for future punctual missions (050-999) and docs/missions/_archive/
         sim_root = self.tmp_path / "ssot_sim"
-        for rel_d in ("config/ini", "docs/v1.61/yaml/specs/tool", "docs/v1.61/yaml/pipeline", "docs/missions", "docs/guides", "core"):
+        for rel_d in ("config/ini", "docs/v1.61/yaml/specs/tool", "docs/v1.61/yaml/pipeline", "docs/missions/_archive", "docs/guides", "core"):
             (sim_root / rel_d).mkdir(parents=True, exist_ok=True)
         (sim_root / "Makefile").write_text("# Makefile\n", encoding="utf-8")
         (sim_root / "config/ini/00_global.ini").write_text(
@@ -119,13 +119,15 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
             encoding="utf-8",
         )
         fake_tag = "[" + "TOOL-DEVEX-" + "99]"
-        (sim_root / "docs/missions/55_future_mission.md").write_text(f"<!-- docs/missions/55_future_mission.md -->\nFuture {fake_tag}\n", encoding="utf-8")
-        (sim_root / "docs/missions/07_generic_mission.md").write_text(f"<!-- docs/missions/07_generic_mission.md -->\nBad {fake_tag}\n", encoding="utf-8")
+        (sim_root / "docs/missions/055_future_mission.md").write_text(f"<!-- docs/missions/055_future_mission.md -->\nFuture {fake_tag}\n", encoding="utf-8")
+        (sim_root / "docs/missions/007_generic_mission.md").write_text(f"<!-- docs/missions/007_generic_mission.md -->\nBad {fake_tag}\n", encoding="utf-8")
+        (sim_root / "docs/missions/_archive/007_archived.md").write_text(f"<!-- docs/missions/_archive/007_archived.md -->\nArchived {fake_tag}\n", encoding="utf-8")
         (sim_root / "docs/guides/01_guide.md").write_text(f"<!-- docs/guides/01_guide.md -->\nBad {fake_tag}\n", encoding="utf-8")
         (sim_root / "core/sample.py").write_text(f"# core/sample.py\n# {fake_tag}\n", encoding="utf-8")
 
         ssot_errs = AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(sim_root)
-        assert not any("55_future_mission.md" in e for e in ssot_errs)
-        assert any("07_generic_mission.md" in e and fake_tag in e for e in ssot_errs)
+        assert not any("055_future_mission.md" in e for e in ssot_errs)
+        assert not any("007_archived.md" in e for e in ssot_errs)
+        assert any("007_generic_mission.md" in e and fake_tag in e for e in ssot_errs)
         assert any("01_guide.md" in e and fake_tag in e for e in ssot_errs)
         assert any("core/sample.py" in e and fake_tag in e for e in ssot_errs)

@@ -33,7 +33,7 @@ class BatchAdminMixin:
             raise ValueError(f"[TOOL-DEVEX-07] Invalid target status '{new_status}'. Allowed: {', '.join(VALID_ADMIN_UPDATE_STATUSES)}.")
         queue_status = "QUEUED" if req_status == "PENDING" else req_status
         batches_dir = self.root_dir / "data/batches"
-        archived_dir = batches_dir / "archived"
+        archived_dir = batches_dir / "_archive"
         batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
@@ -42,7 +42,7 @@ class BatchAdminMixin:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
                 targets = self.resolve_batch_targets(lot_query, rows=rows)
                 active_pid = self.get_active_worker_pid()
-                allowed_parents = {batches_dir.resolve(), archived_dir.resolve()}
+                allowed_parents = {batches_dir.resolve(), archived_dir.resolve(), (batches_dir / "archived").resolve()}
                 prepared: List[Tuple[Dict[str, Any], Path, List[Dict[str, Any]]]] = []
                 for target in targets:
                     batch_id, old_status = str(target["batch_id"]), str(target["status"])
@@ -81,7 +81,7 @@ class BatchAdminMixin:
                         dst_dir = archived_dir / batch_id
                         if src_dir.exists() and src_dir.resolve() != dst_dir.resolve():
                             shutil.move(str(src_dir), str(dst_dir))
-                        new_bp = f"data/batches/archived/{batch_id}"
+                        new_bp = f"data/batches/_archive/{batch_id}"
                     elif old_status == "ARCHIVED":
                         dst_dir = batches_dir / batch_id
                         if src_dir.exists() and src_dir.resolve() != dst_dir.resolve():
@@ -125,7 +125,7 @@ class BatchAdminMixin:
 
     def delete_batch(self: Any, lot_query: str) -> Dict[str, Any]:
         batches_dir = self.root_dir / "data/batches"
-        archived_dir = batches_dir / "archived"
+        archived_dir = batches_dir / "_archive"
         batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
@@ -134,7 +134,7 @@ class BatchAdminMixin:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
                 targets = self.resolve_batch_targets(lot_query, rows=rows)
                 active_pid = self.get_active_worker_pid()
-                allowed_parents = {batches_dir.resolve(), archived_dir.resolve()}
+                allowed_parents = {batches_dir.resolve(), archived_dir.resolve(), (batches_dir / "archived").resolve()}
                 prepared: List[Tuple[Dict[str, Any], Path, str]] = []
                 for target in targets:
                     batch_id, cur_status = str(target["batch_id"]), str(target["status"])

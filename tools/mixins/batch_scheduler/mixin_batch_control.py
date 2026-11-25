@@ -43,7 +43,7 @@ class BatchControlMixin:
                     raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled).")
                 target_dir = self.resolve_batch_dir(target)
                 replay_cmd = self.format_batch_replay_command(target)
-                allowed_parents = {batches_dir.resolve(), (batches_dir / "archived").resolve()}
+                allowed_parents = {batches_dir.resolve(), (batches_dir / "_archive").resolve(), (batches_dir / "archived").resolve()}
                 if target_dir.exists():
                     if target_dir.resolve().parent not in allowed_parents:
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
@@ -108,12 +108,12 @@ class BatchControlMixin:
         if int(default_window) < 1:
             raise ValueError(f"[TOOL-DEVEX-07] Default status window must be >= 1, got {default_window}.")
         batches_dir = self.root_dir / "data/batches"
-        archived_dir = batches_dir / "archived"
+        archived_dir = batches_dir / "_archive"
         rows, active_pid = self.read_queue_rows(ensure_exists=True), self.get_active_worker_pid()
         queued_cnt, out, ext_dir = sum(1 for r in rows if r["status"] == "QUEUED"), [], None
         if lot_query and lot_query.strip() and "," not in lot_query:
             cand = Path(lot_query.strip())
-            allowed_parents = {batches_dir.resolve(), archived_dir.resolve()}
+            allowed_parents = {batches_dir.resolve(), archived_dir.resolve(), (batches_dir / "archived").resolve()}
             if cand.is_dir() and (not batches_dir.exists() or cand.resolve().parent not in allowed_parents):
                 ext_dir = cand
         if ext_dir is not None:
@@ -166,7 +166,7 @@ class BatchControlMixin:
         batches_dir = self.root_dir / "data/batches"
         rows, raw = self.read_queue_rows(ensure_exists=False), (batch_ref or "").strip()
         if raw:
-            for cand in (Path(raw), self.root_dir / raw, batches_dir / raw, batches_dir / "archived" / raw):
+            for cand in (Path(raw), self.root_dir / raw, batches_dir / raw, batches_dir / "_archive" / raw, batches_dir / "archived" / raw):
                 if (log_p := cand / "batch_master.log").is_file(): return log_p
             ref_name = Path(raw).name
             norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())

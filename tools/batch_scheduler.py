@@ -13,15 +13,15 @@ from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.batch_scheduler import (
     BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES,
-    AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin,
+    AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin,
     BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
 )
 
-STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
+STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
 
 
-class BatchSchedulerTool(BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
 
     def detect_next_lot_number(self, lot_override: Optional[int] = None, q_rows: Optional[List[Dict[str, Any]]] = None) -> int:
@@ -30,7 +30,7 @@ class BatchSchedulerTool(BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminM
             return int(lot_override)
         batches_dir = self.root_dir / "data/batches"; found: List[int] = []
         if batches_dir.is_dir():
-            scan_roots = [batches_dir] + ([batches_dir / "archived"] if (batches_dir / "archived").is_dir() else [])
+            scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
             found.extend(int(m.group(1)) for root in scan_roots for d in root.glob("*_lot*") if d.is_dir() and (m := _LOT_DIR_RE.search(d.name)) is not None)
             rows_src = q_rows if q_rows is not None else (pq.read_table(batches_dir / "batch_queue.parquet").to_pylist() if (batches_dir / "batch_queue.parquet").is_file() else [])
             found.extend(int(r["lot"]) for r in rows_src if r.get("lot") is not None)
@@ -38,17 +38,17 @@ class BatchSchedulerTool(BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminM
 
     def resolve_mission_queue(self, ids_str: str) -> List[Tuple[str, str, str, Path]]:
         tokens = [t.strip() for t in (ids_str or "").split(",") if t.strip()]
-        if not tokens: raise ValueError("[TOOL-DEVEX-04] --ids must contain at least one mission ID (e.g. '01,02').")
+        if not tokens: raise ValueError("[TOOL-DEVEX-04] --ids must contain at least one mission ID (e.g. '001,002').")
         missions_dir = self.root_dir / "docs/missions"
         if not missions_dir.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Missions directory not found: {missions_dir.as_posix()}")
         queue: List[Tuple[str, str, str, Path]] = []
         for idx, raw_tok in enumerate(tokens, start=1):
-            if not raw_tok.isdigit() or not (1 <= int(raw_tok) <= 99): raise ValueError(f"[TOOL-DEVEX-04] Invalid mission ID token '{raw_tok}'. Expected 2-digit number.")
-            src_id = f"{int(raw_tok):02d}"
+            if not raw_tok.isdigit() or not (1 <= int(raw_tok) <= 999): raise ValueError(f"[TOOL-DEVEX-04] Invalid mission ID token '{raw_tok}'. Expected 1..999 number.")
+            src_id = f"{int(raw_tok):03d}"
             matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file() and _MISSION_FILE_RE.match(p.name)]
             if len(matches) != 1: raise ValueError(f"[TOOL-DEVEX-04] Expected exactly 1 mission file for ID '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
             m = _MISSION_FILE_RE.match(matches[0].name)
-            if m is None: raise ValueError(f"[TOOL-DEVEX-04] Mission filename '{matches[0].name}' violates '<XX>_<slug>.md' pattern.")
+            if m is None: raise ValueError(f"[TOOL-DEVEX-04] Mission filename '{matches[0].name}' violates '<XXX>_<slug>.md' pattern.")
             queue.append((f"{idx:02d}", src_id, m.group(2), matches[0]))
         return queue
 
@@ -63,7 +63,7 @@ class BatchSchedulerTool(BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminM
 
     def write_state_parquet_atomic(self, batch_dir: Path, rows: List[Dict[str, Any]]) -> Path:
         state_path, tmp_path = batch_dir / "batch_state.parquet", batch_dir / "batch_state.parquet.tmp"
-        default_bp = f"data/batches/archived/{batch_dir.name}" if batch_dir.parent.name == "archived" else f"data/batches/{batch_dir.name}"
+        default_bp = f"data/batches/{batch_dir.parent.name}/{batch_dir.name}" if batch_dir.parent.name in ("_archive", "archived") else f"data/batches/{batch_dir.name}"
         default_cmd = (cmd_p.read_text(encoding="utf-8", errors="replace").strip() if (cmd_p := batch_dir / "batch_plan_command.txt").is_file() else "")
         norm_rows = [{**r, "inv_model": str(r.get("inv_model") or DEFAULT_AGY_INV_MODEL), "run_model": str(r.get("run_model") or DEFAULT_AGY_RUN_MODEL), "batch_path": str(r.get("batch_path") or default_bp), "launch_command": str(r.get("launch_command") or default_cmd)} for r in rows]
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_STATE_SCHEMA), tmp_path, compression="ZSTD")
@@ -177,18 +177,20 @@ class BatchSchedulerTool(BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminM
 def main(argv: Optional[List[str]] = None) -> int:
     raw_argv = list(sys.argv[1:]) if argv is None else list(argv)
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-04] [TOOL-DEVEX-07] Unified AGY Batch Auto-Queue Scheduler & Controller.")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser.add_argument("--archive-lots", default=None, type=str); parser.add_argument("--dry-run", action="store_true")
+    sub = parser.add_subparsers(dest="cmd", required=False)
     p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str); p_plan.add_argument("--bg", dest="bg", action="store_true", default=True); p_plan.add_argument("--fg", dest="bg", action="store_false"); p_plan.add_argument("--no-start", action="store_true")
     p_res = sub.add_parser("resume"); p_res.add_argument("--id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_res.add_argument("--bg", dest="bg", action="store_true", default=True); p_res.add_argument("--fg", dest="bg", action="store_false"); p_res.add_argument("--model", default=None, type=str); p_res.add_argument("--inv-model", default=None, type=str); p_res.add_argument("--run-model", default=None, type=str); p_res.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
-    p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); sub.add_parser("stop")
-    p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
-    p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str)
+    p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); sub.add_parser("stop"); p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
+    p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc = sub.add_parser("archive"); p_arc.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc.add_argument("--dry-run", action="store_true")
     p_st = sub.add_parser("status"); p_st.add_argument("--lot", "--id", dest="lot", default=None, type=str)
     p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", default=None, type=str)
     p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_exp.add_argument("--output", default=None, type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
+    if args.archive_lots or args.cmd == "archive": tool.archive_batches(args.archive_lots or args.lot, dry_run=args.dry_run); return 0
+    if not args.cmd: parser.error("the following arguments are required: cmd or --archive-lots")
     if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, bg=args.bg, auto_start=not args.no_start); return 0
     if args.cmd == "resume": return tool.resume_batch(batch_id=args.id, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
     if args.cmd == "worker": return tool.run_worker_loop(start_batch_id=args.start_id, resume=args.resume, reinv=args.reinv, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)

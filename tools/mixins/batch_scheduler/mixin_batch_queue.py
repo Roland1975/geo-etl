@@ -37,14 +37,13 @@ class BatchQueueMixin:
         prefix_pat = "|".join(re.escape(p) for p in prefixes)
         ts_re = re.compile(rf"^(?:{prefix_pat})_(\d{{4}})(\d{{2}})(\d{{2}})_(\d{{2}})(\d{{2}})(\d{{2}})_")
         rows: List[Dict[str, Any]] = []
-        archived_dir = batches_dir / "archived"
-        scan_roots = [batches_dir] + ([archived_dir] if archived_dir.is_dir() else [])
+        scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
         batch_dirs = sorted({d for root in scan_roots for p in prefixes for d in root.glob(f"{p}_*_lot*") if d.is_dir()})
         for bdir in batch_dirs:
             m_lot = _QUEUE_LOT_RE.search(bdir.name)
             if m_lot is None:
                 continue
-            lot_num, is_archived = int(m_lot.group(1)), bdir.parent.name == "archived"
+            lot_num, is_archived = int(m_lot.group(1)), bdir.parent.name in ("_archive", "archived")
             plan_p, state_p, pid_p = bdir / "batch_plan.yaml", bdir / "batch_state.parquet", bdir / "batch.pid"
             plan: Dict[str, Any] = {}
             if plan_p.is_file():
@@ -106,7 +105,7 @@ class BatchQueueMixin:
                 raw_tr = plan.get("target_runs")
                 t_runs = [r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else None
                 launch_cmd = self.build_batch_plan_command(",".join(m_ids), inv_m, run_m, target_runs=t_runs)
-            batch_path = f"data/batches/archived/{bdir.name}" if is_archived else f"data/batches/{bdir.name}"
+            batch_path = f"data/batches/{bdir.parent.name}/{bdir.name}" if is_archived else f"data/batches/{bdir.name}"
             rows.append({
                 "batch_id": bdir.name, "lot": lot_num, "status": status, "missions_count": missions_count,
                 "mission_ids": ",".join(m_ids), "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at,
@@ -124,7 +123,7 @@ class BatchQueueMixin:
             st, bid = str(r["status"]), str(r["batch_id"])
             if st not in VALID_QUEUE_STATUSES:
                 raise ValueError(f"[TOOL-DEVEX-07] Invalid batch queue status '{st}' for batch '{bid}'.")
-            default_bp = f"data/batches/archived/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"
+            default_bp = f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"
             norm_rows.append({
                 "batch_id": bid, "lot": int(r["lot"]), "status": st,
                 "missions_count": int(r["missions_count"]), "mission_ids": str(r["mission_ids"]),
@@ -152,7 +151,7 @@ class BatchQueueMixin:
                     rows: List[Dict[str, Any]] = pq.read_table(q_path).to_pylist()
                     for r in rows:
                         bid, st = str(r["batch_id"]), str(r.get("status") or "")
-                        r["batch_path"] = str(r.get("batch_path") or (f"data/batches/archived/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"))
+                        r["batch_path"] = str(r.get("batch_path") or (f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"))
                         r["launch_command"] = str(r.get("launch_command") or "")
                     return rows
                 rows = self.bootstrap_queue_from_batches()

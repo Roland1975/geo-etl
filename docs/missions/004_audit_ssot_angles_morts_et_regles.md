@@ -1,4 +1,4 @@
-# docs/missions/04_audit_ssot_angles_morts_et_regles.md
+# docs/missions/004_audit_ssot_angles_morts_et_regles.md
 # Mission 04 [READ_ONLY] — Audit Critique du Corpus Normatif SSOT, Angles Morts Scale-Up & Gouvernance
 <!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 

@@ -32,7 +32,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls"))
         assert len(meta_doc["known_pitfalls"]) >= 10
         batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
-        assert len(batch_mixins) == 11
+        assert len(batch_mixins) == 12
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
         assert Path("docs/prompts/inv.txt").is_file() and Path("docs/prompts/run.txt").is_file()
