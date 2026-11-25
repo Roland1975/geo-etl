@@ -32,7 +32,7 @@ steps:
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
       read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv et profiles/<profile_id>/profile_cache_manifest.json."
-      write: "data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/{valhalla_isochrones_res9.parquet,profile_cache_manifest.json}, cache_manifest.json (infra_v3) et data/infra/manifests/infra_manifest.json."
+      write: "data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/{valhalla_isochrones_res9.parquet,profile_cache_manifest.json}, cache_manifest.json (infra_v3) et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
     tasks:
       - id: "1"
         name: "Idempotent Profile-Isolated Offline Isochrones Build & Contract Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
@@ -40,8 +40,8 @@ steps:
           - "Reuse existing profiles/<profile_id>/valhalla_isochrones_res9.parquet when profile_cache_manifest.json matches profile_id, tiles_hash, TOI and transit/pedestrian coverage ratio, or delegate to ValhallaIsochronesTool."
           - "Validate output Parquet against contract_valhalla_isochrones_res9.yaml and emit continuous TXT audits."
       - id: "2"
-        name: "Atomic Infra Manifest Publication & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
+        name: "Atomic Infra Manifest Publication, Append-Only Revisions & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
-          - "Publish data/infra/manifests/infra_manifest.json atomically in infra_v3 format (active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
+          - "Publish append-only revisions/REV_<TS>_<profile_id>_<tiles_hash>[_<n>].json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format (revision_id, previous_revision_id, active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
     business_logic: >
-      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en garantissant la présence d'un fichier `valhalla_isochrones_res9.parquet` isolé sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et scellé dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36], puis en publiant atomiquement le contrat maître `data/infra/manifests/infra_manifest.json` en `infra_v3` (`active_gtfs_profile`, `gtfs_bundle_hash`, `tiles_hash`/`graph_hash`, `active_artifacts.valhalla_profile_cache`) consommé par le DAG `ISO` [GLOBAL-ARC-52].
+      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en garantissant la présence d'un fichier `valhalla_isochrones_res9.parquet` isolé sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et scellé dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36], puis en publiant atomiquement l'historique append-only `revisions/REV_*.json`, le snapshot `profiles/<profile_id>.json` et le contrat maître `data/infra/manifests/infra_manifest.json` (`revision_id`, `previous_revision_id`, `active_gtfs_profile`, `gtfs_bundle_hash`, `tiles_hash`/`graph_hash`, `active_artifacts.valhalla_profile_cache`) consommé par le DAG `ISO` et révocable via `make infra-promote` / `make infra-rollback` [GLOBAL-ARC-52].

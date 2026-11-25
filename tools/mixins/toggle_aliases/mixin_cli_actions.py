@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, get_latest_override_file, load_config
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_logging_cli import format_dag_routing_lines
 
@@ -66,9 +67,15 @@ class ToggleCliActionsMixin:
         dag_name: Optional[str] = None,
         osm_release_override: Optional[str] = None,
         gtfs_release_override: Optional[str] = None,
+        gtfs_profile_override: Optional[str] = None,
     ) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         extra_global_lines: List[str] = []
+        if gtfs_profile_override is not None and str(gtfs_profile_override).strip():
+            clean_prof = str(gtfs_profile_override).strip().strip('"').strip("'")
+            resolve_active_gtfs_profile(base_config, profile_id_override=clean_prof)
+            base_config["global.active_gtfs_profile"] = clean_prof
+            extra_global_lines.append(f'active_gtfs_profile = "{clean_prof}"')
         if osm_release_override is not None and str(osm_release_override).strip():
             clean_osm = str(osm_release_override).strip().strip('"').strip("'")
             base_config["global.osm_release"] = clean_osm

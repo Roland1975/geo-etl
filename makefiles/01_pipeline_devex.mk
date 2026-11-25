@@ -12,12 +12,13 @@ etl:
 	@$(EXEC_PY) main.py $(if $(dag),--dag "$(dag)",)
 
 activate:
-	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-52\" [dag=iso] [release=...] [dataset=...] [toi=...]"; exit 1; fi
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make activate aliases=\"0-52\" [dag=iso] [release=...] [dataset=...] [toi=...] [profile=...]"; exit 1; fi
 	@CMD="python tools/toggle_aliases.py --aliases \"$(aliases)\""; \
 	if [ -n "$(dag)" ]; then CMD="$$CMD --dag \"$(dag)\""; fi; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	if [ -n "$(profile)" ]; then CMD="$$CMD --gtfs-profile \"$(profile)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
 infra:
@@ -27,9 +28,10 @@ infra:
 	@$(EXEC_PY) main.py --dag infra
 
 infra-activate:
-	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make infra-activate aliases=\"0-40\" [toi=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi
+	@if [ -z "$(aliases)" ]; then echo "❌ Usage : make infra-activate aliases=\"0-40\" [toi=...] [profile=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi
 	@CMD="python tools/toggle_aliases.py --dag infra --aliases \"$(aliases)\""; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
+	if [ -n "$(profile)" ]; then CMD="$$CMD --gtfs-profile \"$(profile)\""; fi; \
 	if [ -n "$(osm_release)" ]; then CMD="$$CMD --osm-release \"$(osm_release)\""; fi; \
 	if [ -n "$(gtfs_release)" ]; then CMD="$$CMD --gtfs-release \"$(gtfs_release)\""; fi; \
 	$(EXEC_SH) "$$CMD"

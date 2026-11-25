@@ -1,6 +1,6 @@
 # makefiles/02_datalake_valhalla.mk
 
-.PHONY: fetch-overture audit-overture infra-status infra-check infra-migrate prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
+.PHONY: fetch-overture audit-overture infra-status infra-check infra-promote infra-rollback infra-migrate prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
 
 fetch-overture:
 	@echo "=================================================="
@@ -30,6 +30,22 @@ infra-check:
 	@echo "=================================================="
 	@$(EXEC_PY) tools/build_transit_baseline.py --infra-check
 	@echo "✅ Infra manifests, active symlink & Valhalla multimodal probes OK."
+
+infra-promote:
+	@TARGET="$(if $(profile),$(profile),$(rev))"; \
+	if [ -z "$$TARGET" ]; then echo "❌ Usage : make infra-promote profile=<profile_id> | rev=<REV_*>"; exit 1; fi; \
+	echo "=================================================="; \
+	echo "🚀 PROMOTING INFRA PROFILE/REVISION: $$TARGET [REG-VAL-11] [GLOBAL-ARC-52]..."; \
+	echo "=================================================="; \
+	$(EXEC_PY) tools/build_transit_baseline.py --infra-promote "$$TARGET"
+	@echo "✅ Infra promotion completed."
+
+infra-rollback:
+	@echo "=================================================="
+	@echo "⏪ ROLLING BACK INFRA REVISION$(if $(rev), TO $(rev), (previous_revision_id)) [REG-VAL-11] [GLOBAL-ARC-52]..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/build_transit_baseline.py --infra-rollback$(if $(rev), "$(rev)",)
+	@echo "✅ Infra rollback completed."
 
 infra-migrate:
 	@echo "=================================================="

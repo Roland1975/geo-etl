@@ -1,0 +1,169 @@
+# tests/reg/valhalla/test_REG_VAL_11_infra_promote_and_rollback.py
+
+import json
+import os
+from pathlib import Path
+import subprocess
+from typing import Any, Dict
+from unittest.mock import patch
+import pytest
+
+from config.settings import load_config
+from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import get_dag_spec
+from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint
+from tests.base_test import BaseValhallaTest
+from tools.build_transit_baseline import TransitBaselineTool
+from tools.toggle_aliases import generate_override_file, parse_aliases
+
+
+class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
+    """[REG-VAL-11] & [GLOBAL-ARC-52] Validates append-only revisions, zero-downtime promote, O(1) rollback & CLI profile override."""
+
+    def test_REG_VAL_11_infra_promote_rollback_revisions_and_cli_profile(self) -> None:
+        prod_cfg = load_config(apply_override=False)
+        sb = self.tmp_path / "infra_rev_sb"
+        pbf_p = sb / "in/osm/belgium.osm.pbf"
+        pbf_p.parent.mkdir(parents=True, exist_ok=True)
+        pbf_p.write_bytes(b"MOCK_OSM_PBF_PROMOTE_TEST_" * 64)
+        (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
+        cfg: Dict[str, Any] = dict(prod_cfg)
+        cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
+        cfg["global.gtfs_root_dir"] = (sb / "in/gtfs").as_posix()
+        cfg["global.gtfs_patched_base_dir"] = (sb / "infra/gtfs_patched").as_posix()
+        cfg["global.transit_baseline_dir"] = (sb / "infra/transit_baseline").as_posix()
+        cfg["global.valhalla_tiles_base_dir"] = (sb / "infra/valhalla_tiles").as_posix()
+        cfg["global.valhalla_cache_dir"] = (sb / "infra/valhalla_cache").as_posix()
+        cfg["global.infra_manifest_path"] = (sb / "infra/manifests/infra_manifest.json").as_posix()
+        cfg["global.active_toi"] = "brussels"
+        cfg["infra_swap_and_healthcheck.skip_docker_recreate"] = False
+        cfg["infra_swap_and_healthcheck.health_wait_max_sec"] = 0
+        cfg["infra_swap_and_healthcheck.health_retry_interval_sec"] = 1
+
+        stop_pq = self.given_parquet(
+            "t_stop_p", ParquetContractValidator.get_transit_stop_baseline_contract(),
+            [{"id": "'stib_1'", "geometry": "ST_Multi(ST_GeomFromText('POINT(4.35 50.84)'))", "theme": "'transit'", "type": "'stop'", "version": "1::INTEGER",
+              "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.35, 'ymax': 50.84}", "update_time": "'2026-10-13T08:00:00'",
+              "misc": "{'operator': 'STIB', 'name': 'Gare', 'stop_code': '101', 'route_type': 'stop_metro', 'route_types': ['stop_metro']::VARCHAR[]}"}],
+            filename="stop_base.parquet",
+        )
+        route_pq = self.given_parquet(
+            "t_route_p", ParquetContractValidator.get_transit_route_baseline_contract(),
+            [{"id": "'stib_r1'", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(4.35 50.84, 4.36 50.85)'))", "theme": "'transit'", "type": "'route'", "version": "1::INTEGER",
+              "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.36, 'ymax': 50.85}", "update_time": "'2026-10-13T08:00:00'",
+              "misc": "{'operator': 'STIB', 'route_short_name': '1', 'route_long_name': 'L1', 'route_type': 'route_metro'}"}],
+            filename="route_base.parquet",
+        )
+        iso_pq = self.given_parquet(
+            "t_iso_p", ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
+            [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_res9": "617700169958293503::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}],
+            filename="iso_base.parquet",
+        )
+
+        # 1) Append-only revisions & profile snapshots for peak, offpeak (same tiles_hash) and weekend (distinct tiles_hash)
+        tiles_base = Path(cfg["global.valhalla_tiles_base_dir"])
+        tb_base = Path(cfg["global.transit_baseline_dir"])
+        cache_base = Path(cfg["global.valhalla_cache_dir"])
+        im_path = Path(cfg["global.infra_manifest_path"])
+        hashes_by_prof: Dict[str, Dict[str, str]] = {}
+        revs_by_prof: Dict[str, str] = {}
+        for prof_id in ("weekday_peak_0800", "weekday_offpeak_1400", "weekend_sat_1100"):
+            pcfg = dict(cfg, **{"global.active_gtfs_profile": prof_id})
+            th, bh = compute_valhalla_graph_fingerprint(pcfg)[0], compute_gtfs_bundle_fingerprint(pcfg)[0]
+            hashes_by_prof[prof_id] = {"tiles": th, "bundle": bh}
+            for d in (tiles_base / th, tb_base / bh, cache_base / th / "profiles" / prof_id):
+                d.mkdir(parents=True, exist_ok=True)
+            (tiles_base / th / "valhalla_tiles.tar").write_bytes(b"TAR_" + th.encode("ascii"))
+            (tiles_base / th / "valhalla.json").write_text('{"mjolnir":{}}\n', encoding="utf-8")
+            (tiles_base / th / "valhalla_tiles_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": th, "graph_hash": th}), encoding="utf-8")
+            (tb_base / bh / "transit_baseline_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bh}), encoding="utf-8")
+            (tb_base / bh / "transit_stop_baseline.parquet").write_bytes(stop_pq.read_bytes())
+            (tb_base / bh / "transit_route_baseline.parquet").write_bytes(route_pq.read_bytes())
+            (cache_base / th / "profiles" / prof_id / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
+            (cache_base / th / "profiles" / prof_id / "profile_cache_manifest.json").write_text(
+                json.dumps({"schema_version": "infra_v3", "profile_id": prof_id, "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8"
+            )
+            InfraManifestPublisherMixin.publish_infra_manifest_atomic(pcfg, th, "brussels", f"INFRA_TEST_{prof_id}")
+            cur_doc = json.loads(im_path.read_text(encoding="utf-8"))
+            revs_by_prof[prof_id] = cur_doc["revision_id"]
+
+        assert hashes_by_prof["weekday_peak_0800"]["tiles"] == hashes_by_prof["weekday_offpeak_1400"]["tiles"]
+        assert hashes_by_prof["weekday_peak_0800"]["tiles"] != hashes_by_prof["weekend_sat_1100"]["tiles"]
+        rev_peak, rev_off, rev_wknd = revs_by_prof["weekday_peak_0800"], revs_by_prof["weekday_offpeak_1400"], revs_by_prof["weekend_sat_1100"]
+        assert len({rev_peak, rev_off, rev_wknd}) == 3
+        revs_dir, profs_dir = im_path.parent / "revisions", im_path.parent / "profiles"
+        assert json.loads((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"))["previous_revision_id"] is None
+        assert json.loads((revs_dir / f"{rev_off}.json").read_text(encoding="utf-8"))["previous_revision_id"] == rev_peak
+        assert json.loads((revs_dir / f"{rev_wknd}.json").read_text(encoding="utf-8"))["previous_revision_id"] == rev_off
+        for pid in ("weekday_peak_0800", "weekday_offpeak_1400", "weekend_sat_1100"):
+            assert (profs_dir / f"{pid}.json").is_file()
+
+        # Re-anchor active pointer & symlink to weekday_peak_0800 before promote/rollback scenarios
+        active_link = tiles_base / "active"
+        os.symlink(hashes_by_prof["weekday_peak_0800"]["tiles"], active_link)
+        im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
+
+        # 2) Intra-day promote (same tiles_hash): 0 Docker recreate, healthcheck polled with target profile
+        hc_ok = {"prereqs_ok": True, "endpoints": {"http://valhalla:8002": {"istransit": True, "multimodal_time_s": 310.0}}}
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.run_docker_compose_recreate") as m_recreate, \
+             patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok) as m_hc:
+            res_intra = TransitBaselineTool.promote_infra_profile(cfg, "weekday_offpeak_1400", skip_docker_recreate=False)
+            assert m_recreate.call_count == 0 and res_intra["docker_recreated"] is False
+            assert m_hc.call_args.args[0]["global.active_gtfs_profile"] == "weekday_offpeak_1400"
+            assert res_intra["previous_revision_id"] == rev_peak and (revs_dir / f"{res_intra['revision_id']}.json").is_file()
+            assert json.loads(im_path.read_text(encoding="utf-8"))["active_gtfs_profile"] == "weekday_offpeak_1400"
+
+            # 3) Inter-day promote (different tiles_hash): atomic swap + 1 Docker recreate
+            res_inter = TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=False)
+            assert m_recreate.call_count == 1 and res_inter["docker_recreated"] is True
+            assert os.readlink(active_link) == hashes_by_prof["weekend_sat_1100"]["tiles"]
+            assert res_inter["previous_revision_id"] == res_intra["revision_id"]
+
+            # 4) O(1) rollback without arg (back to offpeak -> different tiles_hash -> recreate), then explicit rollback to rev_peak (same tiles_hash -> 0 recreate)
+            rb_auto = TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=False)
+            assert rb_auto["action"] == "rollback" and rb_auto["rolled_back_to_revision"] == res_intra["revision_id"]
+            assert rb_auto["profile_id"] == "weekday_offpeak_1400" and m_recreate.call_count == 2
+            assert os.readlink(active_link) == hashes_by_prof["weekday_offpeak_1400"]["tiles"]
+
+            rb_exp = TransitBaselineTool.rollback_infra_revision(cfg, revision_id=rev_peak, skip_docker_recreate=False)
+            assert rb_exp["action"] == "rollback" and rb_exp["rolled_back_to_revision"] == rev_peak
+            assert rb_exp["profile_id"] == "weekday_peak_0800" and rb_exp["docker_recreated"] is False and m_recreate.call_count == 2
+
+        # 5) Fail-Fast guards: missing physical artifact, disabled profile, rollback without previous_revision_id
+        wknd_iso = cache_base / hashes_by_prof["weekend_sat_1100"]["tiles"] / "profiles" / "weekend_sat_1100" / "valhalla_isochrones_res9.parquet"
+        wknd_iso.unlink()
+        before_manifest = im_path.read_text(encoding="utf-8")
+        before_link = os.readlink(active_link)
+        with pytest.raises(FileNotFoundError, match=r"Missing target artifact"):
+            TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=True)
+        assert im_path.read_text(encoding="utf-8") == before_manifest and os.readlink(active_link) == before_link
+        with pytest.raises(ValueError, match=r"REG-GEN-DAT-01"):
+            TransitBaselineTool.promote_infra_profile(cfg, "be_crossborder_peak_0800", skip_docker_recreate=True)
+        im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"no previous_revision_id"):
+            TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=True)
+
+        # 6) CLI gtfs_profile_override (ISO + INFRA + Fail-Fast) & Makefile dry-run surface
+        iso_spec, infra_spec = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra")
+        ov_dir = sb / "override"
+        with patch("tools.mixins.toggle_aliases.mixin_cli_actions.load_config", return_value=dict(cfg)):
+            ov_iso = generate_override_file(parse_aliases("0", iso_spec["execution_order"]), iso_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", dataset_override="brussels", gtfs_profile_override="weekday_offpeak_1400", dag_name="iso")
+            assert 'active_gtfs_profile = "weekday_offpeak_1400"' in ov_iso.read_text(encoding="utf-8")
+            ov_inf = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="weekend_sat_1100", dag_name="infra")
+            assert 'active_gtfs_profile = "weekend_sat_1100"' in ov_inf.read_text(encoding="utf-8")
+            with pytest.raises(ValueError, match=r"REG-GEN-DAT-01"):
+                generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="be_crossborder_peak_0800", dag_name="infra")
+            with pytest.raises(KeyError, match=r"REG-GEN-DAT-01"):
+                generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="nonexistent_prof", dag_name="infra")
+
+        repo_root = Path(__file__).resolve().parents[3]
+        for mk_cmd, needle in (
+            (["make", "-n", "activate", "aliases=0", "toi=brussels", "profile=weekday_offpeak_1400"], '--gtfs-profile \\"weekday_offpeak_1400\\"'),
+            (["make", "-n", "infra-activate", "aliases=0", "toi=brussels", "profile=weekend_sat_1100"], '--gtfs-profile \\"weekend_sat_1100\\"'),
+            (["make", "-n", "infra-promote", "profile=weekday_offpeak_1400"], "--infra-promote"),
+            (["make", "-n", "infra-rollback"], "--infra-rollback"),
+            (["make", "-n", "infra-rollback", f"rev={rev_peak}"], f'--infra-rollback "{rev_peak}"'),
+        ):
+            out = subprocess.run(mk_cmd, cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+            assert needle in out, f"Expected '{needle}' in {mk_cmd} output: {out}"

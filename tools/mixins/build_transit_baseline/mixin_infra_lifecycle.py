@@ -1,0 +1,202 @@
+# tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py
+
+from datetime import datetime, timezone
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+import pyarrow.parquet as pq
+
+from core.engine import get_duckdb_connection
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
+from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
+from core.utils.stats.stats_ascii_formatter import format_ascii_table
+from core.utils.utils_execution import resolve_valhalla_cache_paths
+
+logger = logging.getLogger(__name__)
+
+
+class InfraLifecycleMixin:
+    """[REG-VAL-11] & [GLOBAL-ARC-52] infra_v3 status, health check, zero-downtime promote & O(1) revision rollback."""
+
+    @classmethod
+    def render_infra_status(cls: Any, config: Dict[str, Any]) -> Dict[str, Any]:
+        ci = resolve_valhalla_cache_paths(config)
+        lh, bh, pid = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
+        manifest_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+        tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
+        tb_dir, active_link = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / bh, tiles_base / "active"
+        active_target = os.readlink(active_link) if active_link.is_symlink() else "MISSING"
+        mdoc: Dict[str, Any] = json.loads(manifest_p.read_text(encoding="utf-8")) if manifest_p.is_file() else {}
+        ok_v3 = mdoc.get("schema_version") == "infra_v3" and mdoc.get("tiles_hash") == lh and mdoc.get("gtfs_bundle_hash") == bh and mdoc.get("active_gtfs_profile") == pid
+        manifest_status = "MISSING" if not manifest_p.is_file() else ("OK" if ok_v3 else "HASH_MISMATCH")
+        rev_id, prev_rev_id = str(mdoc.get("revision_id") or "NONE"), str(mdoc.get("previous_revision_id") or "NONE")
+        try:
+            hc = cls.check_valhalla_multimodal_health(config, check_http=True)
+            health_status = "OK (" + ", ".join(f"{u}: {v['multimodal_time_s']:.0f}s" for u, v in sorted(hc["endpoints"].items())) + ")"
+        except (RuntimeError, OSError, ValueError, KeyError) as exc:
+            health_status = f"UNHEALTHY ({exc})"
+        summary_rows: List[Tuple[str, ...]] = [
+            ("live_tiles_hash", lh), ("live_gtfs_bundle_hash", bh), ("active_gtfs_profile", pid),
+            ("manifest_path", f"{manifest_p.as_posix()} [{manifest_status}]"), ("manifest_revision_id", rev_id),
+            ("previous_revision_id", prev_rev_id), ("manifest_producer_run", str(mdoc.get("producer_run_id", "NONE"))),
+            ("isochrones_tois", ", ".join(mdoc.get("isochrones_coverage_tois", [])) or "NONE"),
+            ("active_symlink", f"{active_link.as_posix()} -> {active_target}"), ("valhalla_http_health", health_status),
+        ]
+        pq_rows: List[Tuple[str, ...]] = []
+        pq_files = [pf for d in (tb_dir, ci["cache_dir"], ci["profile_cache_dir"]) if isinstance(d, Path) and d.is_dir() for pf in sorted(d.glob("*.parquet"))]
+        if pq_files:
+            conn = get_duckdb_connection(config, context_id="infra_status_meta")
+            try:
+                for pf in pq_files:
+                    row = conn.execute(f"SELECT num_rows FROM parquet_file_metadata('{pf.as_posix().replace(chr(39), chr(39) * 2)}')").fetchone()
+                    pq_rows.append((pf.as_posix(), f"{int(row[0]) if row and row[0] is not None else 0:,}", f"{pf.stat().st_size / (1024.0 * 1024.0):.3f}"))
+            finally:
+                conn.close()
+        print("=== 🏗️ GEO-ETL INFRA STATUS (infra_v3) ===\n" + format_ascii_table(("Component", "State"), summary_rows))
+        if pq_rows:
+            print("\n--- Compiled Infra Parquets (parquet_file_metadata) ---\n" + format_ascii_table(("Parquet Path", "Rows", "Size_MB"), pq_rows))
+        return {"live_tiles_hash": lh, "live_graph_hash": lh, "live_gtfs_bundle_hash": bh, "active_gtfs_profile": pid, "manifest_status": manifest_status, "revision_id": rev_id, "previous_revision_id": prev_rev_id, "active_target": active_target, "health_status": health_status, "parquets": len(pq_rows)}
+
+    @classmethod
+    def run_infra_check(cls: Any, config: Dict[str, Any]) -> Dict[str, Any]:
+        ci = resolve_valhalla_cache_paths(config)
+        lh, bh, pid = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
+        manifest_p, tiles_base = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")), Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
+        tb_dir, active_link = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / bh, tiles_base / "active"
+        tb_mp, tiles_mp, cm_p, pm_p, iso_p = tb_dir / "transit_baseline_manifest.json", tiles_base / lh / "valhalla_tiles_manifest.json", ci["manifest_path"], ci["profile_manifest_path"], ci["isochrones_res9_path"]
+        errs: List[str] = []
+        if not manifest_p.is_file():
+            errs.append(f"Missing infra_manifest.json: {manifest_p}")
+        else:
+            md = json.loads(manifest_p.read_text(encoding="utf-8"))
+            if md.get("schema_version") != "infra_v3" or md.get("tiles_hash") != lh or md.get("graph_hash") != lh or md.get("gtfs_bundle_hash") != bh or md.get("active_gtfs_profile") != pid:
+                errs.append(f"infra_manifest infra_v3 mismatch (expected {pid}/{lh}/{bh})")
+        if not active_link.is_symlink() or os.readlink(active_link) != lh:
+            errs.append(f"active symlink mismatch: {os.readlink(active_link) if active_link.is_symlink() else 'MISSING'} != {lh}")
+        if not tiles_mp.is_file():
+            errs.append(f"Missing valhalla_tiles_manifest.json: {tiles_mp}")
+        elif (json.loads(tiles_mp.read_text(encoding="utf-8")).get("tiles_hash") or json.loads(tiles_mp.read_text(encoding="utf-8")).get("graph_hash")) != lh:
+            errs.append(f"valhalla_tiles_manifest tiles_hash/graph_hash != live={lh}")
+        if not tb_mp.is_file():
+            errs.append(f"Missing transit_baseline_manifest.json: {tb_mp}")
+        for pf in (sorted(tb_dir.glob("*.parquet")) if tb_dir.is_dir() else []):
+            meta = pq.read_metadata(pf.as_posix())
+            codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"
+            if codec != "ZSTD":
+                errs.append(f"Non-ZSTD compression on {pf.name}: {codec}")
+        if not cm_p.is_file():
+            errs.append(f"Missing cache_manifest.json: {cm_p}")
+        elif json.loads(cm_p.read_text(encoding="utf-8")).get("graph_fingerprint") != lh:
+            errs.append(f"cache_manifest graph_fingerprint != live={lh}")
+        if not pm_p.is_file():
+            errs.append(f"Missing profile_cache_manifest.json: {pm_p}")
+        else:
+            pd = json.loads(pm_p.read_text(encoding="utf-8"))
+            if pd.get("profile_id") != pid or pd.get("tiles_hash") != lh or pd.get("gtfs_bundle_hash") != bh:
+                errs.append(f"profile_cache_manifest mismatch for {pid} ({lh}/{bh})")
+        if not iso_p.is_file():
+            errs.append(f"Missing valhalla_isochrones_res9.parquet: {iso_p}")
+        if errs:
+            tagged_msg = "[REG-VAL-06] [GLOBAL-ARC-52] Infra check failed: " + " ; ".join(errs)
+            logger.error(tagged_msg)
+            raise RuntimeError(tagged_msg)
+        hc = cls.check_valhalla_multimodal_health(config, check_http=True)
+        logger.info(f"[REG-VAL-06] [GLOBAL-ARC-52] Infra check OK (profile={pid}, tiles={lh}, bundle={bh}).")
+        return {"tiles_hash": lh, "graph_hash": lh, "gtfs_bundle_hash": bh, "profile_id": pid, "health": hc}
+
+    @classmethod
+    def promote_infra_profile(cls: Any, config: Dict[str, Any], target_profile_or_rev: str, skip_docker_recreate: Optional[bool] = None) -> Dict[str, Any]:
+        from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
+
+        target = str(target_profile_or_rev).strip().strip('"').strip("'")
+        if not target:
+            raise ValueError("[REG-VAL-11] [GLOBAL-ARC-52] Target profile_id or revision_id must not be empty.")
+        manifest_path = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+        manifests_dir = manifest_path.parent
+        if target.startswith("REV_"):
+            src_p = manifests_dir / "revisions" / f"{target[:-5] if target.endswith('.json') else target}.json"
+            if not src_p.is_file():
+                raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing revision manifest: {src_p}")
+            tdoc = json.loads(src_p.read_text(encoding="utf-8"))
+            prof = resolve_active_gtfs_profile(config, profile_id_override=str(tdoc.get("active_gtfs_profile", "")).strip())
+        else:
+            prof = resolve_active_gtfs_profile(config, profile_id_override=target)
+            src_p = manifests_dir / "profiles" / f"{prof['profile_id']}.json"
+            if not src_p.is_file():
+                raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing profile manifest: {src_p}")
+            tdoc = json.loads(src_p.read_text(encoding="utf-8"))
+        tpid, t_th, t_bh = str(prof["profile_id"]), str(tdoc.get("tiles_hash") or tdoc.get("graph_hash") or "").strip(), str(tdoc.get("gtfs_bundle_hash") or "").strip()
+        if not isinstance(tdoc, dict) or tdoc.get("schema_version") != "infra_v3" or not t_th or not t_bh:
+            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid or incomplete infra_v3 manifest: {src_p}")
+        gp_base, tb_base = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'")), Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
+        tl_base, vc_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")), Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+        compose_f, services = str(config["infra_swap_and_healthcheck.compose_file"]).strip().strip('"').strip("'"), [str(s).strip() for s in config["infra_swap_and_healthcheck.valhalla_services"]]
+        w_max, r_int = int(config["infra_swap_and_healthcheck.health_wait_max_sec"]), int(config["infra_swap_and_healthcheck.health_retry_interval_sec"])
+        eff_skip, active_link = (bool(config["infra_swap_and_healthcheck.skip_docker_recreate"]) if skip_docker_recreate is None else bool(skip_docker_recreate)), tl_base / "active"
+        with infra_swap_lock(resolve_infra_swap_lock_path(config), exclusive=True):
+            req_files = (tl_base / t_th / "valhalla_tiles.tar", tl_base / t_th / "valhalla.json", tl_base / t_th / "valhalla_tiles_manifest.json", tb_base / t_bh / "transit_baseline_manifest.json", tb_base / t_bh / "transit_stop_baseline.parquet", tb_base / t_bh / "transit_route_baseline.parquet", vc_base / t_th / "profiles" / tpid / "valhalla_isochrones_res9.parquet", vc_base / t_th / "profiles" / tpid / "profile_cache_manifest.json")
+            for req_p in req_files:
+                if not req_p.is_file():
+                    logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {req_p}")
+                    raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {req_p}")
+            prev_t = os.readlink(active_link) if active_link.is_symlink() else None
+            cdoc = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+            prev_rev: Optional[str] = cdoc["revision_id"].strip() if isinstance(cdoc, dict) and isinstance(cdoc.get("revision_id"), str) and cdoc["revision_id"].strip() else None
+            tiles_changed, docker_recreated = (prev_t != t_th), False
+            InfraAtomicSwapMixin.atomic_swap_symlink(active_link, t_th)
+            try:
+                if tiles_changed and not eff_skip:
+                    InfraAtomicSwapMixin.run_docker_compose_recreate(compose_f, services)
+                    docker_recreated = True
+                hc_res = InfraAtomicSwapMixin.poll_valhalla_multimodal_health(dict(config, **{"global.active_gtfs_profile": tpid}), w_max, r_int)
+            except Exception as exc:
+                if tiles_changed and prev_t is not None:
+                    InfraAtomicSwapMixin.atomic_swap_symlink(active_link, prev_t)
+                    if not eff_skip:
+                        try:
+                            InfraAtomicSwapMixin.run_docker_compose_recreate(compose_f, services)
+                        except (RuntimeError, OSError) as rb_exc:
+                            logger.warning(f"[REG-VAL-06] [GLOBAL-ARC-52] Rollback docker recreate warning: {rb_exc}")
+                logger.error(f"[REG-VAL-06] [GLOBAL-ARC-52] Promote failed for {target} (rolled_back_to={prev_t}): {exc}")
+                raise RuntimeError(f"[REG-VAL-06] [GLOBAL-ARC-52] Promote failed for {target} (rolled_back_to={prev_t}): {exc}") from exc
+            now_utc, rev_dir, prof_dir = datetime.now(timezone.utc), manifests_dir / "revisions", manifests_dir / "profiles"
+            rev_dir.mkdir(parents=True, exist_ok=True)
+            prof_dir.mkdir(parents=True, exist_ok=True)
+            base_rev, new_rev, seq = f"REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{tpid}_{t_th}", f"REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{tpid}_{t_th}", 1
+            while (rev_dir / f"{new_rev}.json").exists():
+                new_rev, seq = f"{base_rev}_{seq}", seq + 1
+            ndoc = dict(tdoc, **{"schema_version": "infra_v3", "revision_id": new_rev, "previous_revision_id": prev_rev, "active_gtfs_profile": tpid, "gtfs_bundle_hash": t_bh, "tiles_hash": t_th, "graph_hash": t_th, "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]), "updated_at_utc": now_utc.isoformat(), "promoted_from": target, "active_artifacts": {"gtfs_patched": (gp_base / t_bh).as_posix(), "transit_baseline": (tb_base / t_bh).as_posix(), "valhalla_tiles": (tl_base / t_th).as_posix(), "valhalla_tiles_active": active_link.as_posix(), "valhalla_tiles_tar": (active_link / "valhalla_tiles.tar").as_posix(), "valhalla_cache": (vc_base / t_th).as_posix(), "valhalla_profile_cache": (vc_base / t_th / "profiles" / tpid).as_posix()}})
+            payload = json.dumps(ndoc, indent=2, sort_keys=True) + "\n"
+            for out_p in (rev_dir / f"{new_rev}.json", prof_dir / f"{tpid}.json", manifest_path):
+                tmp_p = out_p.parent / f".{out_p.name}.tmp.{os.getpid()}"
+                try:
+                    tmp_p.write_text(payload, encoding="utf-8")
+                    os.replace(tmp_p, out_p)
+                except Exception as exc:
+                    tmp_p.unlink(missing_ok=True)
+                    logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed writing {out_p}: {exc}")
+                    raise RuntimeError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed writing {out_p}: {exc}") from exc
+        logger.info(f"[REG-VAL-11] [GLOBAL-ARC-52] Promoted profile={tpid} rev={new_rev} (docker_recreated={docker_recreated}).")
+        return {"action": "promote", "profile_id": tpid, "tiles_hash": t_th, "gtfs_bundle_hash": t_bh, "revision_id": new_rev, "previous_revision_id": prev_rev, "previous_tiles_hash": prev_t, "docker_recreated": docker_recreated, "health_endpoints": hc_res["endpoints"]}
+
+    @classmethod
+    def rollback_infra_revision(cls: Any, config: Dict[str, Any], revision_id: Optional[str] = None, skip_docker_recreate: Optional[bool] = None) -> Dict[str, Any]:
+        raw_rev = str(revision_id).strip().strip('"').strip("'") if revision_id is not None else ""
+        if not raw_rev:
+            mp = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+            if not mp.is_file():
+                raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing active infra_manifest.json: {mp}")
+            cdoc = json.loads(mp.read_text(encoding="utf-8"))
+            prev_rev = cdoc.get("previous_revision_id") if isinstance(cdoc, dict) else None
+            if not isinstance(prev_rev, str) or not prev_rev.strip():
+                raise ValueError("[REG-VAL-11] [GLOBAL-ARC-52] Cannot rollback: no previous_revision_id recorded in infra_manifest.json.")
+            target_rev = prev_rev.strip()
+        else:
+            target_rev = raw_rev[:-5] if raw_rev.endswith(".json") else raw_rev
+            if not target_rev.startswith("REV_"):
+                raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid revision_id '{target_rev}': must start with 'REV_'.")
+        res = cls.promote_infra_profile(config, target_rev, skip_docker_recreate=skip_docker_recreate)
+        res["action"], res["rolled_back_to_revision"] = "rollback", target_rev
+        return res

@@ -42,10 +42,14 @@ class InfraManifestPublisherMixin:
         lock_path = resolve_infra_swap_lock_path(config)
         with infra_swap_lock(lock_path, exclusive=True):
             legacy_fp: Optional[str] = None
+            previous_revision_id: Optional[str] = None
             tois_set = {toi_name}
             if manifest_path.is_file():
                 existing = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if isinstance(existing, dict):
+                    prev_rev = existing.get("revision_id")
+                    if isinstance(prev_rev, str) and prev_rev.strip():
+                        previous_revision_id = prev_rev.strip()
                     same_tiles = existing.get("tiles_hash") == tiles_hash or existing.get("graph_hash") == tiles_hash
                     if same_tiles and isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
                         legacy_fp = existing["legacy_fingerprint"]
@@ -56,9 +60,23 @@ class InfraManifestPublisherMixin:
                                 if isinstance(t, str) and t.strip():
                                     tois_set.add(t.strip())
 
+            now_utc = datetime.now(timezone.utc)
+            revisions_dir = manifest_path.parent / "revisions"
+            profiles_dir = manifest_path.parent / "profiles"
+            revisions_dir.mkdir(parents=True, exist_ok=True)
+            profiles_dir.mkdir(parents=True, exist_ok=True)
+            base_rev = f"REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{profile_id}_{tiles_hash}"
+            revision_id = base_rev
+            rev_seq = 1
+            while (revisions_dir / f"{revision_id}.json").exists():
+                revision_id = f"{base_rev}_{rev_seq}"
+                rev_seq += 1
+
             coverage_tois: List[str] = sorted(tois_set)
             doc: Dict[str, Any] = {
                 "schema_version": "infra_v3",
+                "revision_id": revision_id,
+                "previous_revision_id": previous_revision_id,
                 "active_gtfs_profile": profile_id,
                 "gtfs_bundle_hash": gtfs_bundle_hash,
                 "tiles_hash": tiles_hash,
@@ -68,7 +86,7 @@ class InfraManifestPublisherMixin:
                 "transit_reference_date": ref_date,
                 "transit_reference_time": ref_time,
                 "producer_run_id": run_id,
-                "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                "updated_at_utc": now_utc.isoformat(),
                 "isochrones_coverage_tois": coverage_tois,
                 "active_artifacts": {
                     "gtfs_patched": (gtfs_patched_base / gtfs_bundle_hash).as_posix(),
@@ -83,16 +101,23 @@ class InfraManifestPublisherMixin:
             if legacy_fp is not None:
                 doc["legacy_fingerprint"] = legacy_fp
 
-            tmp_path = manifest_path.parent / f".{manifest_path.name}.tmp.{os.getpid()}"
-            try:
-                tmp_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-                os.replace(tmp_path, manifest_path)
-            except Exception as exc:
-                tmp_path.unlink(missing_ok=True)
-                logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed publishing {manifest_path}: {exc}")
-                raise RuntimeError(
-                    f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed publishing {manifest_path}: {exc}"
-                ) from exc
+            payload = json.dumps(doc, indent=2, sort_keys=True) + "\n"
+            targets = (
+                revisions_dir / f"{revision_id}.json",
+                profiles_dir / f"{profile_id}.json",
+                manifest_path,
+            )
+            for target_p in targets:
+                tmp_path = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}"
+                try:
+                    tmp_path.write_text(payload, encoding="utf-8")
+                    os.replace(tmp_path, target_p)
+                except Exception as exc:
+                    tmp_path.unlink(missing_ok=True)
+                    logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed publishing {target_p}: {exc}")
+                    raise RuntimeError(
+                        f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Failed publishing {target_p}: {exc}"
+                    ) from exc
         return manifest_path
 
     @staticmethod
