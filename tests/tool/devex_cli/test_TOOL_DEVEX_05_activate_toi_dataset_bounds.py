@@ -1,10 +1,14 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py
 
+import math
+from pathlib import Path
 import pytest
 
 from config.settings import load_config
+from core.utils.utils_geometry import compute_halo_bbox
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.mixins.batch_scheduler.mixin_batch_runs import BatchRunsMixin
 from tools.toggle_aliases import generate_override_file
 
 
@@ -111,3 +115,64 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
                 dataset_override="unknown_dataset_xyz",
                 runs_base_dir=runs_dir,
             )
+
+        # Halo envelope mathematics: 0.0 km exact parity, 15.0 km analytical expansion, negative rejected
+        bru_bbox = [4.2200, 50.7000, 4.5200, 50.9300]
+        assert compute_halo_bbox(bru_bbox, 0.0) == bru_bbox
+        arlon_lu = [5.7500, 49.5500, 6.2200, 49.7500]
+        halo_15 = compute_halo_bbox(arlon_lu, 15.0)
+        d_lat_exp = 15.0 / 111.132
+        d_lon_exp = 15.0 / (111.320 * math.cos(math.radians(0.5 * (49.5500 + 49.7500))))
+        assert halo_15 == pytest.approx([5.7500 - d_lon_exp, 49.5500 - d_lat_exp, 6.2200 + d_lon_exp, 49.7500 + d_lat_exp])
+        with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
+            compute_halo_bbox(arlon_lu, -1.0)
+
+        # Cross-border halo guard (toi + 15.0 km <= dataset) & perimeter propagation
+        (ini_dir / "02_crossborder_perimeters.ini").write_text(
+            "[global]\n"
+            'perimeters_toi_cfg_csv = "config/csv/perimeters_toi_cfg.csv"\n'
+            'metric_crs = "EPSG:3812"\n'
+            "halo_buffer_km = 0.0\n"
+            'active_osm_bundle = "be_national"\n'
+            "toi_arlon_luxembourg = [5.7500, 49.5500, 6.2200, 49.7500]\n"
+            "toi_benelux_border_corridor = [1.8000, 49.3000, 6.9500, 51.8000]\n",
+            encoding="utf-8",
+        )
+        (ini_dir / "probe_regional_macro_routes.ini").write_text(
+            "[probe_regional_macro_routes]\nenabled = True\ndepends_on = []\ncentral_hub_lat = 50.8456\ncentral_hub_lon = 4.3571\n",
+            encoding="utf-8",
+        )
+        cb_order = [{"idx": 0, "id": "ingest_overture_transit"}, {"idx": 36, "id": "probe_regional_macro_routes"}]
+        with pytest.raises(ValueError, match=r"\[GLOBAL-CFG-2\].*\[TOOL-DEVEX-05\]"):
+            generate_override_file(
+                {"ingest_overture_transit"},
+                cb_order,
+                ini_dir_name=ini_dir.as_posix(),
+                override_dir=self.tmp_path / "ov_err_arlon_halo",
+                toi_override="arlon_luxembourg",
+                dataset_override="arlon_luxembourg",
+                runs_base_dir=runs_dir,
+            )
+
+        ov_cb_dir = self.tmp_path / "ov_cb_ok"
+        generate_override_file(
+            {"ingest_overture_transit", "probe_regional_macro_routes"},
+            cb_order,
+            ini_dir_name=ini_dir.as_posix(),
+            override_dir=ov_cb_dir,
+            toi_override="arlon_luxembourg",
+            dataset_override="benelux_border_corridor",
+            runs_base_dir=runs_dir,
+        )
+        merged_cb = load_config(ini_dir_name=ini_dir.as_posix(), override_dir_name=ov_cb_dir.as_posix(), apply_override=True)
+        assert merged_cb["global.metric_crs"] == "EPSG:3035"
+        assert merged_cb["global.halo_buffer_km"] == 15.0
+        assert merged_cb["global.active_countries"] == ["*", "BE", "LU"]
+        assert merged_cb["global.default_region_scope"] == "BE-WAL"
+        assert merged_cb["global.active_osm_bundle"] == "be_lu_crossborder"
+        assert merged_cb["global.valhalla_health_probe_origin_lat"] == 49.6808
+        assert merged_cb["probe_regional_macro_routes.central_hub_lat"] == 49.6116
+
+        # Dynamic cross-border run triplet extraction without hardcoded KNOWN_TOI_SLUGS
+        cb_run = Path("ISO_20261125T200000_2026-10-21.0_benelux_border_corridor_arlon_luxembourg")
+        assert BatchRunsMixin.extract_run_triplet(cb_run) == ("2026-10-21.0", "benelux_border_corridor", "arlon_luxembourg")

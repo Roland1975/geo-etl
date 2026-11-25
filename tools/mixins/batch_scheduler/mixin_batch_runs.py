@@ -10,12 +10,12 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from config.settings import CONFIG
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
 from core.utils.utils_execution import resolve_active_overture_release
+from core.utils.utils_geometry import list_perimeter_slugs
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"
 TARGET_RUNS_END_MARKER = "<!-- <<< [TARGET_RUNS_END] -->"
-KNOWN_TOI_SLUGS = ("uccle_churchill", "uccle_commune", "colfontaine_commune", "brussels", "belgium", "hainaut", "namur", "arlon", "leuven")
 _DAG_TRIPLET_RE = re.compile(r"^[A-Z][A-Z0-9]*_[0-9]{8}T?[0-9]{6}_([^_]+)_(.+)$")
 
 
@@ -27,8 +27,8 @@ class BatchRunsMixin:
         release, dataset, toi = "", "uccle_churchill", "uccle_churchill"
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
             release, rem = m.group(1).strip(), m.group(2).strip()
-            known_tois: Set[str] = set(KNOWN_TOI_SLUGS)
-            for cand_ini in (root_dir / "config/ini/01_global_routing_cube.ini", run_dir / "settings.ini"):
+            known_tois: Set[str] = list_perimeter_slugs(root_dir)
+            for cand_ini in (root_dir / "config/ini/01_global_routing_cube.ini", root_dir / "config/ini/02_crossborder_perimeters.ini", run_dir / "settings.ini"):
                 if cand_ini.is_file():
                     known_tois.update(
                         re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)

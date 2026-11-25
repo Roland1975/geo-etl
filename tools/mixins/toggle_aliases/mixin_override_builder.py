@@ -1,11 +1,37 @@
 # tools/mixins/toggle_aliases/mixin_override_builder.py
 
+import json
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 
 class OverrideBuilderMixin:
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-35] Orthogonal non-destructive INI override section builder mixin."""
+    """[TOOL-DEVEX-01], [TOOL-DEVEX-05] & [GLOBAL-ARC-35] Orthogonal non-destructive INI override section builder mixin."""
+
+    @staticmethod
+    def _build_perimeter_override_lines(
+        spec: Dict[str, Any],
+        include_macro_hub: bool,
+    ) -> Tuple[List[str], Dict[str, str]]:
+        global_lines = [
+            f"active_countries = {json.dumps(spec['active_countries'])}",
+            f'default_country_iso2 = "{spec["default_country_iso2"]}"',
+            f'default_region_scope = "{spec["default_region_scope"]}"',
+            f'metric_crs = "{spec["metric_crs"]}"',
+            f"halo_buffer_km = {spec['halo_buffer_km']}",
+            f'active_osm_bundle = "{spec["osm_bundle_id"]}"',
+            f"valhalla_health_probe_origin_lat = {spec['valhalla_probe_origin_lat']}",
+            f"valhalla_health_probe_origin_lon = {spec['valhalla_probe_origin_lon']}",
+            f"valhalla_health_probe_target_lat = {spec['valhalla_probe_target_lat']}",
+            f"valhalla_health_probe_target_lon = {spec['valhalla_probe_target_lon']}",
+        ]
+        stage_headers: Dict[str, str] = {}
+        if include_macro_hub:
+            stage_headers["probe_regional_macro_routes"] = (
+                f"central_hub_lat = {spec['central_hub_lat']}\n"
+                f"central_hub_lon = {spec['central_hub_lon']}"
+            )
+        return global_lines, stage_headers
 
     @classmethod
     def build_override_sections(

@@ -8,6 +8,7 @@ from config.settings import CONFIG, get_latest_override_file, load_config
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_execution import resolve_active_overture_release
+from core.utils.utils_geometry import compute_halo_bbox, load_perimeter_spec
 from core.utils.utils_logging_cli import format_dag_routing_lines
 
 
@@ -28,28 +29,23 @@ class ToggleCliActionsMixin:
             toi_bbox = CONFIG[toi_k]
         else:
             raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
-        xmin_toi, ymin_toi, xmax_toi, ymax_toi = [float(v) for v in toi_bbox]
-
-        resolved_dataset = (
-            str(dataset_override).strip()
-            if (dataset_override is not None and str(dataset_override).strip())
-            else resolved_toi
-        )
-
+        spec = load_perimeter_spec(base_config, resolved_toi)
+        halo_km = float(spec["halo_buffer_km"]) if spec is not None else (float(base_config["global.halo_buffer_km"]) if "global.halo_buffer_km" in base_config else 0.0)
+        req_bbox = compute_halo_bbox(toi_bbox, halo_km)
+        req_xmin, req_ymin, req_xmax, req_ymax = req_bbox
+        resolved_dataset = str(dataset_override).strip() if (dataset_override is not None and str(dataset_override).strip()) else resolved_toi
         ds_k = f"global.toi_{resolved_dataset}"
         if ds_k in base_config:
             ds_bbox = base_config[ds_k]
         elif ds_k in CONFIG:
             ds_bbox = CONFIG[ds_k]
         else:
-            raise KeyError(
-                f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'."
-            )
+            raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'.")
         xmin_ds, ymin_ds, xmax_ds, ymax_ds = [float(v) for v in ds_bbox]
-        if xmin_ds > xmin_toi or ymin_ds > ymin_toi or xmax_ds < xmax_toi or ymax_ds < ymax_toi:
+        if xmin_ds > req_xmin or ymin_ds > req_ymin or xmax_ds < req_xmax or ymax_ds < req_ymax:
             raise ValueError(
                 f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Spatial truncation guard: dataset '{resolved_dataset}' "
-                f"BBOX {ds_bbox} does not fully cover toi '{resolved_toi}' BBOX {toi_bbox}."
+                f"BBOX {ds_bbox} does not cover toi '{resolved_toi}' + halo {halo_km:.1f} km BBOX {req_bbox}."
             )
         return resolved_dataset
 
@@ -158,9 +154,16 @@ class ToggleCliActionsMixin:
             ]
             triplet_glob = f"{prefix}_*_{'_'.join(field_vals)}" if field_vals else f"{prefix}_*"
 
+        normalized_order = cls._normalize_execution_order(execution_order)
+        if (perim_spec := load_perimeter_spec(base_config, resolved_toi)) is not None:
+            p_glob, p_stg = cls._build_perimeter_override_lines(perim_spec, include_macro_hub=("probe_regional_macro_routes" in {d for _, d in normalized_order}))
+            cli_keys = {ln.split("=", 1)[0].strip() for ln in extra_global_lines}
+            extra_global_lines = [ln for ln in p_glob if ln.split("=", 1)[0].strip() not in cli_keys] + extra_global_lines
+            for sk, sv in p_stg.items():
+                stage_headers[sk] = f"{stage_headers[sk]}\n{sv}" if sk in stage_headers else sv
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
         sections_blocks = cls.build_override_sections(
-            normalized_order=cls._normalize_execution_order(execution_order),
+            normalized_order=normalized_order,
             active_aliases=active_aliases,
             base_config=base_config,
             header_block=header_block,

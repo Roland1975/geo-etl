@@ -3,7 +3,7 @@ specifications:
   - id: "GLOBAL-DEF-TOI"
     perimeters:
       - "GLOBAL"
-    title: "Dynamic Bounding Box"
-    description: "Définit l'empreinte géographique globale (en WGS84 EPSG:4326) agissant comme contrainte absolue pour le téléchargement brut et le découpage spatial initial."
-    implementation: "global.toi"
-    test_binding: "test_GLOBAL_CFG_01_dynamic_loading.py"
+    title: "Declarative TOI Perimeters, Metric CRS & Spatial Halo Envelope"
+    description: "Définit le socle déclaratif des territoires d'intérêt (OGC:CRS84) dans config/csv/perimeters_toi_cfg.csv et config/ini/02_crossborder_perimeters.ini : emprise BBOX, CRS métrique planaire (metric_crs dans {'EPSG:3812', 'EPSG:3035'}), rayon de halo spatial (halo_buffer_km >= 0.0) calculé sans dérive flottante via compute_halo_bbox(), chargement strict sans repli via load_perimeter_spec() et inventaire dynamique via list_perimeter_slugs()."
+    implementation: "config/csv/perimeters_toi_cfg.csv, config/ini/02_crossborder_perimeters.ini, core/utils/geometry/halo_envelope.py & core/utils/utils_geometry.py"
+    test_binding: "test_GLOBAL_CFG_01_dynamic_loading.py, test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py"
