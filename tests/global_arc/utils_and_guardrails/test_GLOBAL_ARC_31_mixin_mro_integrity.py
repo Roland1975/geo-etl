@@ -23,6 +23,7 @@ from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
+from core.logic_overture_validate_contracts import OvertureValidateContractsLogic
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
@@ -120,7 +121,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
             InfraPrepGtfsProcessor, InfraBuildTransitBaselineProcessor,
             InfraBuildValhallaGraphProcessor, InfraSwapAndHealthcheckProcessor,
-            InfraBuildIsochronesRes9Processor, OvertureFetchRawLogic,
+            InfraBuildIsochronesRes9Processor, OvertureFetchRawLogic, OvertureValidateContractsLogic,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr

@@ -28,6 +28,7 @@ specifications:
       - "infra_swap_and_healthcheck"
       - "infra_build_isochrones_res9"
       - "overture_fetch_raw"
+      - "overture_validate_contracts"
     title: "Multithread Isolation"
     description: "Les threads et processus concurrents doivent instancier des connexions DuckDB strictement isolées via la Factory pour prévenir toute collision de catalogue ou d'entrées/sorties."
     implementation: "get_duckdb_connection(context_id)"

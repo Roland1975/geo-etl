@@ -6,7 +6,8 @@ specifications:
       - "CONFIG"
       - "DEVEX"
       - "overture_fetch_raw"
-    title: "Overture Bronze DAG Registry, Atomic Raw Staging Fetch, SNAPPY/NONE Codecs & overture_v1 Manifest"
+      - "overture_validate_contracts"
+    title: "Overture Bronze DAG Registry, Atomic Raw Staging Fetch, Strict Contract Dry-Probe & overture_v1 Manifest"
     description: >
       Enregistre le 3e DAG Bronze OVERTURE (config/ini/00_global.ini [dags.overture], config/ini/00_overture_dag.ini)
       et gouverne le cycle de vie des releases Overture Maps sous contrat overture_v1
@@ -22,5 +23,11 @@ specifications:
       UNCOMPRESSED normalisé en NONE, sans jamais exiger ZSTD sur data/in/overture/), garantit l'idempotence (force_refetch=False),
       déplace atomiquement les Parquets et sidecars .parquet.state sous overture_swap_lock(exclusive=True) et publie
       dataset_manifest.json (overture_v1) plus le rapport ASCII 01_report_overture_fetch_raw.txt.
-    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, main.py, tools/fetch_overture.py & tools/toggle_aliases.py"
-    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py"
+      L'étape 10 overture_validate_contracts audite en O(1) les 8 schémas actifs (ingest_overture_transit_cfg.csv) et les 7
+      schémas passifs (0 ligne ou absence tolérés en INFO), vérifie la couverture BBOX réelle vs attendue (bbox_tolerance_deg),
+      exécute un dry-probe SQL strict (SELECT <expr> LIMIT 0) des expressions semantic_mapping.root/misc sans masquage
+      silencieux BinderException (absence names.common avec repli names.primary valide -> WARN ; toute autre rupture -> BREAKING),
+      fusionne atomiquement dataset_manifest.json sous overture_swap_lock(exclusive=True), exporte le rapport ASCII
+      01_report_overture_validate_contracts.txt et applique fail_on_contract_break (RuntimeError Fail-Fast si True).
+    implementation: "config/ini/00_global.ini, config/ini/00_overture_dag.ini, config/ini/01_global_routing_cube.ini, config/ini/overture_fetch_raw.ini, config/ini/overture_validate_contracts.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, core/mixins/overture_validate_contracts/mixin_overture_contract_probe.py, core/logic_overture_validate_contracts.py, executors/exec_overture_validate_contracts.py, main.py, tools/fetch_overture.py & tools/toggle_aliases.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py"
