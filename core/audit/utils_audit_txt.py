@@ -39,7 +39,11 @@ def _format_routing_block(
     lines = ["--- UPSTREAM DAG ROUTING ---"]
     for dep in active_cfg[dep_key]:
         load_k = f"{dag_id}.load_{dep}_current_run"
-        if bool(active_cfg[load_k]):
+        try:
+            is_current = bool(active_cfg[load_k])
+        except KeyError as e:
+            raise KeyError(f"[GLOBAL-ARC-25] Missing routing strategy key: {load_k}") from e
+        if is_current:
             s_dir = get_stage_dir_name(active_cfg, dep)
             lines.append(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{s_dir})")
         else:
@@ -80,6 +84,10 @@ def generate_txt_audit_step(
     samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))
     max_sum_rows = int(active_cfg["global.audit_fast_summarize_max_rows"])
     max_struct_items = int(active_cfg["global.audit_struct_array_max_items"])
+    if max_sum_rows < 0:
+        raise ValueError(f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_fast_summarize_max_rows must be >= 0, got {max_sum_rows}.")
+    if max_struct_items < 1:
+        raise ValueError(f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_struct_array_max_items must be >= 1, got {max_struct_items}.")
     stage_dir = get_stage_run_dir(active_cfg, base_dir / "data" / "runs" / run_name, dag_id)
     stage_dir.mkdir(parents=True, exist_ok=True)
     schema_file = stage_dir / f"audit_schema_{dag_id}.txt"

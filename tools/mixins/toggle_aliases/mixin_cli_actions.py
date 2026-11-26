@@ -35,14 +35,15 @@ class ToggleCliActionsMixin:
         req_bbox = compute_halo_bbox(toi_bbox, halo_km)
         req_xmin, req_ymin, req_xmax, req_ymax = req_bbox
         resolved_dataset = str(dataset_override).strip() if (dataset_override is not None and str(dataset_override).strip()) else resolved_toi
-        ds_k = f"global.toi_{resolved_dataset}"
+        is_dl = resolved_dataset in ("datalake", "regional_datalake")
+        ds_k = "global.overture_datalake_bbox" if (is_dl and ("global.overture_datalake_bbox" in base_config or "global.overture_datalake_bbox" in CONFIG)) else f"global.toi_{resolved_dataset}"
         if ds_k in base_config:
             ds_bbox = base_config[ds_k]
         elif ds_k in CONFIG:
             ds_bbox = CONFIG[ds_k]
         else:
             raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'.")
-        ds_spec = load_perimeter_spec(base_config, resolved_dataset, require_enabled=False)
+        ds_spec = None if is_dl else load_perimeter_spec(base_config, resolved_dataset, require_enabled=False)
         ds_halo = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
         ds_eff_bbox = compute_halo_bbox(ds_bbox, ds_halo)
         xmin_ds, ymin_ds, xmax_ds, ymax_ds = ds_eff_bbox
@@ -146,7 +147,8 @@ class ToggleCliActionsMixin:
         elif "overture_fetch_raw.candidate_release" in run_id_fields:
             ds_k, cr_k = "overture_fetch_raw.candidate_dataset", "overture_fetch_raw.candidate_release"
             resolved_cand_ds = cls._resolve_override_param(dataset_override, ds_k, base_config, resolved_toi).strip().strip('"').strip("'")
-            cand_toi_k = f"global.toi_{resolved_cand_ds}"
+            is_cand_dl = resolved_cand_ds in ("datalake", "regional_datalake")
+            cand_toi_k = "global.overture_datalake_bbox" if (is_cand_dl and ("global.overture_datalake_bbox" in base_config or "global.overture_datalake_bbox" in CONFIG)) else f"global.toi_{resolved_cand_ds}"
             if cand_toi_k not in base_config and cand_toi_k not in CONFIG:
                 raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{cand_toi_k}'.")
             resolved_cand_rel = cls._resolve_override_param(release_override, cr_k, base_config, "").strip().strip('"').strip("'")
@@ -157,10 +159,6 @@ class ToggleCliActionsMixin:
             stage_headers = {"overture_fetch_raw": f"candidate_release = {resolved_cand_rel}\ncandidate_dataset = {resolved_cand_ds}\nlean_mode = {bool(lean_mode)}"}
             triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:
-            if toi_override is not None and str(toi_override).strip():
-                toi_k = f"global.toi_{resolved_toi}"
-                if toi_k not in base_config and toi_k not in CONFIG:
-                    raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
             ingest_header = ""
             field_vals = [resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*") for fk in run_id_fields]
             triplet_glob = f"{prefix}_*_{'_'.join(field_vals)}" if field_vals else f"{prefix}_*"

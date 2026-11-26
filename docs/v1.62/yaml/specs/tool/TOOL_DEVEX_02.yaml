@@ -4,6 +4,6 @@ specifications:
     perimeters:
       - "DEVEX"
     title: "QA Visual Debugger CLI (GeoJSON Viewer)"
-    description: "Outil CLI de débogage visuel permettant de convertir à la volée des index spatiaux H3 ou des chaînes GeoJSON brutes en URL encodée pointant directement vers geojson.io."
+    description: "Outil CLI OOP QaViewerTool(BaseCLITool) (tools/qa_viewer.py, bootstrap sys.path autonome sans PYTHONPATH) de débogage visuel permettant de convertir à la volée des index spatiaux H3 ou des chaînes GeoJSON brutes en URL encodée pointant directement vers geojson.io, avec garde-fou CLI Fail-Fast (ValueError [TOOL-DEVEX-02] [GLOBAL-ARC-27] si aucun argument n'est fourni ou sur --h3 \"\" via test 'is not None')."
     implementation: "tools/qa_viewer.py & makefiles/01_pipeline_devex.mk"
     test_binding: "test_DEVEX_02_qa_viewer_geojson.py"

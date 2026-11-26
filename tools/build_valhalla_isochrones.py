@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import CONFIG
 from core.udfs.udfs_polyfill_flat import polyfill_wkb_to_flat_arrow_table
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6

@@ -87,3 +87,6 @@ class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
 
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
             audit_overture(config_override=StrictConfig({"engine.mode": "memory"}))
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\]"):
+            audit_overture(samples_override=0, config_override=config)

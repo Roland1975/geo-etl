@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, Optional
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import StrictConfig, get_latest_override_file, load_config
 from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool

@@ -1,12 +1,18 @@
 # tests/tool/devex_cli/test_DEVEX_02_qa_viewer_geojson.py
 
+from contextlib import redirect_stdout
+import io
 import json
+import os
+import subprocess
+import sys
 from unittest.mock import patch
 import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
-from tools.qa_viewer import h3_to_geojson, open_geojson_io, parse_geojson_payload
+from tools.base_tool import BaseCLITool
+from tools.qa_viewer import QaViewerTool, h3_to_geojson, main, open_geojson_io, parse_geojson_payload
 
 
 class TestDevex02QaViewerGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
@@ -45,3 +51,20 @@ class TestDevex02QaViewerGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
 
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-02\]"):
             parse_geojson_payload('{"no_type_key": 1}')
+
+        assert issubclass(QaViewerTool, BaseCLITool)
+        tool = QaViewerTool(config=self.config)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-02\].*\[GLOBAL-ARC-27\]"):
+            tool.execute(open_browser=False)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["--h3", ""])
+        assert rc == 1 and "Empty H3 index" in buf.getvalue()
+
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        proc = subprocess.run(
+            [sys.executable, "tools/qa_viewer.py", "--help"],
+            capture_output=True, text=True, check=False, env=env,
+        )
+        assert proc.returncode == 0 and "--h3" in proc.stdout

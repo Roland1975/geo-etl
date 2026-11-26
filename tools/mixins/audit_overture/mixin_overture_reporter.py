@@ -96,7 +96,14 @@ class OvertureReporterMixin:
             )
             if release_version.lower() == "active":
                 release_version = resolve_active_overture_release(config)
-            samples_limit = max(1, int(samples_override)) if samples_override is not None else max(1, int(config["global.audit_samples_limit"]))
+            if samples_override is not None:
+                if int(samples_override) <= 0:
+                    raise ValueError(
+                        f"[TOOL-DEVEX-03] [GLOBAL-ARC-27] --samples must be >= 1, got {samples_override}."
+                    )
+                samples_limit = int(samples_override)
+            else:
+                samples_limit = max(1, int(config["global.audit_samples_limit"]))
             max_sum_rows = int(config["global.audit_fast_summarize_max_rows"])
             max_struct_items = int(config["global.audit_struct_array_max_items"])
         except KeyError as e:

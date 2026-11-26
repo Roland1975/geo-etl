@@ -73,3 +73,8 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
 
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
             export_validate("ISO_NONEXISTENT", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config)
+
+        bad_cfg = dict(self.config)
+        bad_cfg["global.export_validation_max_lines_subreports"] = -1
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-01\]"):
+            export_validate(latest_run.name, "", runs_base_dir=runs_dir, out_dir=out_dir, config=bad_cfg)

@@ -46,28 +46,29 @@ def _build_fast_schema_rows(
         if max_summarize_rows is not None
         else int(CONFIG["global.audit_fast_summarize_max_rows"])
     )
-    res_cnt = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{str_path}')").fetchone()
+    esc_path = str_path.replace("'", "''")
+    res_cnt = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{esc_path}')").fetchone()
     total_rows = int(res_cnt[0]) if res_cnt and res_cnt[0] is not None else 0
-    desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
+    desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{esc_path}')").fetchall()
     if total_rows == 0:
         return 0, [(str(r[0]), str(r[1]), "0.00%") for r in desc_rows]
     if total_rows <= resolved_max_rows:
         sum_rows = conn.execute(
-            f"SELECT column_name, column_type, null_percentage FROM (SUMMARIZE SELECT * FROM read_parquet('{str_path}'))"
+            f"SELECT column_name, column_type, null_percentage FROM (SUMMARIZE SELECT * FROM read_parquet('{esc_path}'))"
         ).fetchall()
         return total_rows, [(str(r[0]), str(r[1]), f"{float(r[2] or 0.0):.2f}%") for r in sum_rows]
 
     meta_rows = conn.execute(f"""
         SELECT split_part(path_in_schema, '.', 1) AS root_col,
                SUM(COALESCE(stats_null_count, 0)) AS null_cnt, SUM(COALESCE(num_values, 0)) AS val_cnt
-        FROM parquet_metadata('{str_path}') GROUP BY root_col
+        FROM parquet_metadata('{esc_path}') GROUP BY root_col
     """).fetchall()
     null_map = {str(r[0]): (round((float(r[1]) * 100.0) / float(r[2]), 2) if r[2] and float(r[2]) > 0 else 0.0) for r in meta_rows}
     return total_rows, [(str(r[0]), str(r[1]), f"{null_map.get(str(r[0]), 0.0):.2f}%") for r in desc_rows]
 
 
 def _flatten_value(prefix: str, val: Any, col_type: str = "", max_items: Optional[int] = None) -> Dict[str, str]:
-    limit_items = int(max_items) if max_items is not None else int(CONFIG["global.audit_struct_array_max_items"])
+    limit_items = max(1, int(max_items) if max_items is not None else int(CONFIG["global.audit_struct_array_max_items"]))
     c_type, u_type = col_type.strip(), col_type.strip().upper()
     if u_type.startswith("STRUCT(") and c_type.endswith("[]"):
         el_t = c_type[:-2].strip()
@@ -108,6 +109,7 @@ def _hydrate_sparse_struct_arrays(
     records_matrix: List[List[Any]],
     samples_limit: int,
 ) -> None:
+    esc_path = str_path.replace("'", "''")
     proj = ", ".join(f"'<geom>' AS \"{r[0]}\"" if ("GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()) else f'"{r[0]}"' for r in desc_rows)
     for col_idx, (col_name, col_type, *_) in enumerate(desc_rows):
         c_name, c_type = str(col_name), str(col_type).strip()
@@ -128,7 +130,7 @@ def _hydrate_sparse_struct_arrays(
             max_cur = max((len(v) for v in cur if v), default=0)
             if any(not v for v in cur) or max_cur <= 1:
                 rich = conn.execute(
-                    f"SELECT {proj} FROM read_parquet('{str_path}') "
+                    f"SELECT {proj} FROM read_parquet('{esc_path}') "
                     f"WHERE {sql_expr} IS NOT NULL AND len({sql_expr}) > 0 "
                     f"ORDER BY len({sql_expr}) DESC LIMIT {int(samples_limit)}"
                 ).fetchall()
@@ -153,12 +155,13 @@ def _build_vertical_samples_table(
     resolved_limit = (
         int(samples_limit) if samples_limit is not None else int(CONFIG["global.audit_samples_limit"])
     )
-    desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
+    esc_path = str_path.replace("'", "''")
+    desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{esc_path}')").fetchall()
     if not desc_rows:
         return format_ascii_table(("Field Path", "Record #1"), [])
     proj = [f"'<geom>' AS \"{r[0]}\"" if ("GEOMETRY" in str(r[1]).upper() or "BLOB" in str(r[1]).upper()) else f'"{r[0]}"' for r in desc_rows]
     sample_records = conn.execute(
-        f"SELECT {', '.join(proj)} FROM read_parquet('{str_path}') USING SAMPLE reservoir({resolved_limit} ROWS) REPEATABLE (42)"
+        f"SELECT {', '.join(proj)} FROM read_parquet('{esc_path}') USING SAMPLE reservoir({resolved_limit} ROWS) REPEATABLE (42)"
     ).fetchall()
     if not sample_records:
         return format_ascii_table(("Field Path", "Record #1"), [("<EMPTY_TABLE>", "-")])

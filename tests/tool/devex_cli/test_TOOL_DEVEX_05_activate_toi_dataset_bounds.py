@@ -181,3 +181,23 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
         # Dynamic cross-border run triplet extraction without hardcoded KNOWN_TOI_SLUGS
         cb_run = Path("ISO_20261125T200000_2026-10-21.0_benelux_border_corridor_arlon_luxembourg")
         assert BatchRunsMixin.extract_run_triplet(cb_run) == ("2026-10-21.0", "benelux_border_corridor", "arlon_luxembourg")
+
+        # Macro-regional datalake dataset via global.overture_datalake_bbox (parity with logic_overture_fetch_raw)
+        cb_ini_base = (ini_dir / "02_crossborder_perimeters.ini").read_text(encoding="utf-8")
+        (ini_dir / "02_crossborder_perimeters.ini").write_text(
+            cb_ini_base + "overture_datalake_bbox = [1.8000, 49.3000, 6.9500, 51.8000]\n", encoding="utf-8"
+        )
+        for toi_dl in ("brussels", "arlon_luxembourg"):
+            ov_dl = generate_override_file(
+                {"ingest_overture_transit"}, cb_order, ini_dir_name=ini_dir.as_posix(),
+                override_dir=self.tmp_path / f"ov_dl_{toi_dl}", toi_override=toi_dl, dataset_override="datalake", runs_base_dir=runs_dir,
+            )
+            assert "overture_source_dataset = datalake" in ov_dl.read_text(encoding="utf-8")
+        (ini_dir / "02_crossborder_perimeters.ini").write_text(
+            cb_ini_base + "overture_datalake_bbox = [4.2000, 50.7000, 4.5500, 50.9500]\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match=r"\[GLOBAL-CFG-2\].*\[TOOL-DEVEX-05\]"):
+            generate_override_file(
+                {"ingest_overture_transit"}, cb_order, ini_dir_name=ini_dir.as_posix(),
+                override_dir=self.tmp_path / "ov_dl_err", toi_override="arlon_luxembourg", dataset_override="datalake", runs_base_dir=runs_dir,
+            )

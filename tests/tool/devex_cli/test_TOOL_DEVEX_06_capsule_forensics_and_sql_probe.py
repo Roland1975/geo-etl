@@ -195,3 +195,6 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             sql_path=(repo_root / "core/sql/prep_origins_res11/01_origins_and_res12_map.sql").resolve(),
         )
         assert len(p_sum) >= 1 and p_viol == []
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_ws = tool.execute(run_override=run_new.name, stage_filter="  prep_origins_res11  ", runs_base_dir=runs_root)
+        assert len(res_ws["r1_stages"]) == 1

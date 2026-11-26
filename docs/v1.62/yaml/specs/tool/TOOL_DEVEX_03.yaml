@@ -9,9 +9,11 @@ specifications:
       Outil CLI OOP FetchOvertureTool(BaseCLITool) (tools/fetch_overture.py, wrapper déprécié zéro sys.exit(1),
       exceptions Fail-Fast typées) déléguant directement le téléchargement atomique en staging au DAG OVERTURE
       (OvertureFetchRawLogic : 15 schémas Overture par défaut hors transit_*, ou 8 schémas actifs via --lean / lean=1,
-      avec options --dataset, --release et --force-refetch) et auditeur autonome de schémas/samples en streaming sur
-      le Data Lake brut (tools/audit_overture.py via make audit-overture) résolvant dynamiquement overture_release =
-      active via resolve_active_overture_release(config) et propageant global.audit_fast_summarize_max_rows et
+      avec options --dataset, --release et --force-refetch ; repli sur la config si surcharge blanche et résolution
+      explicite de release_override="active" via resolve_active_overture_release) et auditeur autonome de schémas/samples
+      en streaming sur le Data Lake brut (tools/audit_overture.py via make audit-overture) résolvant dynamiquement
+      overture_release = active via resolve_active_overture_release(config), rejetant en Fail-Fast --samples <= 0
+      (ValueError [TOOL-DEVEX-03] [GLOBAL-ARC-27]) et propageant global.audit_fast_summarize_max_rows et
       global.audit_struct_array_max_items. Complémentaire de tools/overture_admin.py (overture-status, overture-check,
       overture-diff, overture-promote, overture-rollback, overture-bootstrap) et du compilateur mensuel Silver
       BuildDatalakeTool (tools/build_datalake.py via make datalake-build / make datalake-status [GLOBAL-ARC-32]),

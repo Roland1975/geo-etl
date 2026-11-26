@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from typing import List, Optional
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 from tools.mixins.generate_docs import (
     DocRendererMixin,

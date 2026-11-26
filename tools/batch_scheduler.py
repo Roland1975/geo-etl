@@ -135,9 +135,13 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
         self._check_no_active_pid(); rows = self.read_queue_rows(ensure_exists=True); target: Optional[Dict[str, Any]] = None
         if batch_id and batch_id.strip():
             raw, ref_name = batch_id.strip(), Path(batch_id.strip()).name
-            lot_ref: Optional[int] = int(raw) if raw.isdigit() else (int(raw[3:]) if raw.lower().startswith("lot") and raw[3:].isdigit() else None)
-            target = next((r for r in rows if r["batch_id"] in (raw, ref_name) or (lot_ref is not None and int(r["lot"]) == lot_ref)), None)
-            if target is None: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_id}' not found in batch_queue.parquet.")
+            exact = [r for r in rows if str(r["batch_id"]) in (raw, ref_name)]
+            norm = re.sub(r"^_?(?:lot|[a-z]+)", "", raw.lower())
+            suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
+            matches = exact or [r for r in rows if str(r["batch_id"]).endswith(suffix) or (norm.isdigit() and int(r["lot"]) == int(norm))]
+            if not matches: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_id}' not found in batch_queue.parquet.")
+            if len(matches) > 1: raise ValueError(f"[TOOL-DEVEX-07] Ambiguous batch target '{batch_id}': matches {[r['batch_id'] for r in matches]}.")
+            target = matches[0]
         else:
             resumable = [r for r in rows if r["status"] in ("FAILED", "ABORTED")]
             target = resumable[-1] if resumable else next((r for r in rows if r["status"] == "QUEUED"), None)

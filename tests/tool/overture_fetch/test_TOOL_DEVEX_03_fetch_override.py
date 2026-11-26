@@ -84,6 +84,14 @@ class TestToolDevex03FetchOverride(BaseGeoETLTest):
         assert "--release" in args2 and "2026-11-18.0" in args2
         mock_subprocess.reset_mock()
 
+        # Blank dataset override falls back to config, and release_override="active" resolves via active manifest
+        with patch("tools.fetch_overture.resolve_active_overture_release", return_value="2026-12-01.0") as mock_res:
+            res_act = fetch_overture(dataset_override="   ", fetch_all=False, release_override="active")
+            assert mock_res.call_count == 1
+            assert res_act["candidate_release"] == "2026-12-01.0"
+            assert res_act["candidate_dataset"] == "uccle_churchill"
+        mock_subprocess.reset_mock()
+
         # Typed Fail-Fast exceptions (no SystemExit)
         with pytest.raises(KeyError, match=r"\[GLOBAL-CFG-2\]"):
             fetch_overture(dataset_override="unknown_toi", fetch_all=False)

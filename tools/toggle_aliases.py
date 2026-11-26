@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import load_config
 from core.utils.utils_dag_routing import get_dag_spec
 from tools.base_tool import BaseCLITool

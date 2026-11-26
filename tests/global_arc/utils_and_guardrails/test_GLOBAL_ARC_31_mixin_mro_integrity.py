@@ -41,6 +41,7 @@ from tools.audit_overture import AuditOvertureTool
 from tools.audit_workspace import AuditWorkspaceTool
 from tools.base_tool import BaseCLITool
 from tools.batch_scheduler import BatchSchedulerTool
+from tools.build_datalake import BuildDatalakeTool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.check_qa import CheckQaTool
@@ -51,10 +52,13 @@ from tools.generate_docs import GenerateDocsTool
 from tools.impact_graph import ImpactGraphTool
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.migrate_infra_layout import MigrateInfraLayoutTool
+from tools.overture_admin import OvertureAdminTool
+from tools.qa_viewer import QaViewerTool
 from tools.schema_probe import SchemaProbeTool
 from tools.sql_probe import SqlProbeTool
 from tools.sync_headers import SyncHeadersTool
 from tools.toggle_aliases import ToggleAliasesTool
+from tools.toi_country_selector import ToiCountrySelectorTool
 
 
 class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
@@ -130,10 +134,11 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             assert proc_cls.create_empty_contract_relation is SchemaIntrospectionMixin.create_empty_contract_relation
 
         for tool_cls in (
-            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool,
+            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool, BuildDatalakeTool,
             TransitBaselineTool, ValhallaIsochronesTool, CheckQaTool, ExportCodebaseTool, ExportValidateTool,
             FetchOvertureTool, GenerateDocsTool, ImpactGraphTool, InspectCapsuleTool, MigrateInfraLayoutTool,
-            SchemaProbeTool, SqlProbeTool, SyncHeadersTool, ToggleAliasesTool,
+            OvertureAdminTool, QaViewerTool, SchemaProbeTool, SqlProbeTool, SyncHeadersTool, ToggleAliasesTool,
+            ToiCountrySelectorTool,
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 

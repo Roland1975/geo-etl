@@ -32,11 +32,15 @@ class BatchControlMixin:
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
                 ref_name = Path(raw).name
+                exact = [r for r in rows if str(r["batch_id"]) in (raw, ref_name)]
                 norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())
                 suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
-                target = next((r for r in rows if str(r["batch_id"]) in (raw, ref_name) or str(r["batch_id"]).endswith(suffix)), None)
-                if target is None:
+                matches = exact or [r for r in rows if str(r["batch_id"]).endswith(suffix)]
+                if not matches:
                     raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
+                if len(matches) > 1:
+                    raise ValueError(f"[TOOL-DEVEX-07] Ambiguous batch target '{batch_ref}': matches {[r['batch_id'] for r in matches]}.")
+                target = matches[0]
                 if target["status"] == "RUNNING":
                     raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch '{target['batch_id']}'; use 'make batch-stop' to interrupt the active worker.")
                 if target["status"] != "QUEUED":
@@ -169,10 +173,13 @@ class BatchControlMixin:
             for cand in (Path(raw), self.root_dir / raw, batches_dir / raw, batches_dir / "_archive" / raw, batches_dir / "archived" / raw):
                 if (log_p := cand / "batch_master.log").is_file(): return log_p
             ref_name = Path(raw).name
+            exact = [r for r in rows if str(r["batch_id"]) in (raw, ref_name)]
             norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())
             suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
-            m_row = next((r for r in rows if str(r["batch_id"]) in (raw, ref_name) or str(r["batch_id"]).endswith(suffix)), None)
-            if m_row is None: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
+            matches = exact or [r for r in rows if str(r["batch_id"]).endswith(suffix)]
+            if not matches: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
+            if len(matches) > 1: raise ValueError(f"[TOOL-DEVEX-07] Ambiguous batch target '{batch_ref}': matches {[r['batch_id'] for r in matches]}.")
+            m_row = matches[0]
             if m_row["status"] == "CANCELLED": raise FileNotFoundError(f"[TOOL-DEVEX-07] Cannot tail CANCELLED batch '{m_row['batch_id']}'.")
             log_p = self.resolve_batch_dir(m_row) / "batch_master.log"
             if not log_p.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] batch_master.log not found for batch '{m_row['batch_id']}': {log_p.as_posix()}")

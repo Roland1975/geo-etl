@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, Optional
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import StrictConfig, load_config
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
 from core.utils.utils_execution import resolve_active_overture_release
@@ -26,19 +26,23 @@ class FetchOvertureTool(BaseCLITool):
         force_refetch: Optional[bool] = None,
     ) -> Dict[str, Any]:
         eff_cfg = StrictConfig(self.config)
-        if dataset_override is not None:
+        if dataset_override is not None and str(dataset_override).strip():
             candidate_dataset = str(dataset_override).strip()
         elif "ingest_overture_transit.overture_source_dataset" in eff_cfg:
             candidate_dataset = str(eff_cfg["ingest_overture_transit.overture_source_dataset"]).strip()
         else:
             candidate_dataset = str(eff_cfg["overture_fetch_raw.candidate_dataset"]).strip()
 
-        if release_override is not None:
+        if release_override is not None and str(release_override).strip():
             candidate_release = str(release_override).strip()
+            if candidate_release.lower() == "active":
+                candidate_release = resolve_active_overture_release(eff_cfg)
         elif "ingest_overture_transit.overture_release" in eff_cfg:
             candidate_release = resolve_active_overture_release(eff_cfg)
         else:
             candidate_release = str(eff_cfg["overture_fetch_raw.candidate_release"]).strip()
+            if candidate_release.lower() == "active":
+                candidate_release = resolve_active_overture_release(eff_cfg)
 
         eff_cfg["overture_fetch_raw.candidate_dataset"] = candidate_dataset
         eff_cfg["overture_fetch_raw.candidate_release"] = candidate_release

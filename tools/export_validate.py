@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, Optional
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import load_config
 from tools.base_tool import BaseCLITool
 from tools.mixins.export_validate import (
@@ -32,6 +32,10 @@ class ExportValidateTool(
         dag_name: Optional[str] = None,
     ) -> Path:
         max_sub_lines = int(self.config["global.export_validation_max_lines_subreports"])
+        if max_sub_lines < 0:
+            raise ValueError(
+                f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] global.export_validation_max_lines_subreports must be >= 0, got {max_sub_lines}."
+            )
         run_dir = self.resolve_validation_run_dir(
             run_override, runs_base_dir=runs_base_dir, dag_name=dag_name, config=self.config
         )

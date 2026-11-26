@@ -157,19 +157,19 @@ class InspectCapsuleTool(BaseCLITool):
         if dag_name and dag_name.strip():
             get_dag_spec(self.config, dag_name)
         run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)
-        if stage_filter and stage_filter.strip():
-            clean_stg = stage_filter.strip()
+        eff_stg = stage_filter.strip() if (stage_filter and stage_filter.strip()) else None
+        if eff_stg:
             known_ids = {s if isinstance(s, str) else str(s["id"]) for s in get_dag_spec(self.config, dag_name)["execution_order"]} if (dag_name and dag_name.strip()) else get_all_dag_stage_ids(self.config)
-            if clean_stg not in known_ids and not any(clean_stg in d.name for d in run_dir.iterdir() if d.is_dir()):
+            if eff_stg not in known_ids and not any(eff_stg in d.name for d in run_dir.iterdir() if d.is_dir()):
                 raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown DAG stage filter: '{stage_filter}'.")
-        r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(run_dir, stage_filter=stage_filter, include_logs=include_logs)
-        r4_rows, ascii_alerts = self.inspect_parquets_and_reports(run_dir, stage_filter=stage_filter)
-        comp_rows = self.compare_capsules(run_dir, self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir), stage_filter=stage_filter) if (compare_override and compare_override.strip()) else []
+        r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(run_dir, stage_filter=eff_stg, include_logs=include_logs)
+        r4_rows, ascii_alerts = self.inspect_parquets_and_reports(run_dir, stage_filter=eff_stg)
+        comp_rows = self.compare_capsules(run_dir, self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir), stage_filter=eff_stg) if (compare_override and compare_override.strip()) else []
         print(f"=== 🔎 TIME CAPSULE FORENSICS: {run_dir.name} ===")
         if r1_rows:
             print(format_ascii_table(("ID", "Stage_ID", "Ticks", "Dur_s", "CPU_Min", "CPU_Max", "CPU_Avg", "RAM_Min", "RAM_Max", "V1_CPU", "V1_RAM", "V2_CPU", "V2_RAM", "Spill_F", "Spill_MB", "Out_F"), [tuple(str(x) for x in r) for r in r1_rows]))
         if r2_rows:
-            if full or (stage_filter and stage_filter.strip()):
+            if full or eff_stg:
                 print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]))
             else:
                 print(f"R2_SubSteps: {len(r2_rows)} rows omitted (use stage=<id> or full=1)")

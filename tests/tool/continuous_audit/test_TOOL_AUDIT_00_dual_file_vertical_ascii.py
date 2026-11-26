@@ -92,3 +92,25 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
             generate_txt_audit_step(
                 run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_fb
             )
+
+        raw_dict_cfg = dict(self.config)
+        raw_dict_cfg["build_entity_store.depends_on"] = ["ingest_overture_transit"]
+        raw_dict_cfg.pop("build_entity_store.load_ingest_overture_transit_current_run", None)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=raw_dict_cfg
+            )
+
+        cfg_bad_items = StrictConfig(dict(self.config))
+        cfg_bad_items["global.audit_struct_array_max_items"] = 0
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_bad_items
+            )
+
+        cfg_bad_rows = StrictConfig(dict(self.config))
+        cfg_bad_rows["global.audit_fast_summarize_max_rows"] = -1
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_bad_rows
+            )

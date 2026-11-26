@@ -167,3 +167,19 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert "batch_scheduler.py resume" in r_res.stdout
         assert "batch_scheduler.py resolve-log" in r_tail.stdout and "ls -1t" not in r_tail.stdout
         assert 'batch_scheduler.py resolve-log --id "lot4"' in r_tail_id.stdout
+
+        # 8. Suffix _lotN resolution in resume_batch + Fail-Fast ambiguity guard in cancel_batch, resolve_batch_log_path & resume_batch
+        (lot9_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho LOT9_OK\n", encoding="utf-8")
+        os.chmod(lot9_dir / "run_batch.sh", 0o755)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.resume_batch(batch_id="_lot9", bg=False) == 0
+        q_rows_dup = tool.read_queue_rows()
+        dup_a = {**q_rows_dup[0], "lot": 99, "batch_id": "ISO_20261120_010000_lot99", "status": "QUEUED"}
+        dup_b = {**q_rows_dup[0], "lot": 99, "batch_id": "ISO_20261121_010000_lot99", "status": "QUEUED"}
+        tool.write_queue_parquet_atomic(q_rows_dup + [dup_a, dup_b])
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
+            tool.cancel_batch("_lot99")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
+            tool.resolve_batch_log_path("lot99")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
+            tool.resume_batch(batch_id="_lot99", bg=False)
