@@ -2,10 +2,9 @@
 -- [REG-SUPER-01] Worker-scoped transit routes/stops & simplified BBOX-pruned land_use ST_Boundary links per h3_res8 block.
 
 CREATE OR REPLACE TEMP TABLE tmp_mag_ring9 AS
-SELECT magnet_id, h3_res12, h3_res11, h3_res9, h3_res8, div_hash_id, segment_id, road_class, street_fr, street_nl,
-    street_norm_fr, street_norm_nl, all_norms_fr, all_norms_nl, pt_0d_3812, x_3812, y_3812,
-    unnest(h3_grid_disk_udf(h3_res9, 1))::BIGINT AS ring_r9
-FROM {magnets_src_expr} WHERE {mag_halo_r8_filter};
+WITH mag_base AS MATERIALIZED (SELECT magnet_id, h3_res12, h3_res11, h3_res9, h3_res8, div_hash_id, segment_id, road_class, street_fr, street_nl, street_norm_fr, street_norm_nl, all_norms_fr, all_norms_nl, pt_0d_3812, x_3812, y_3812 FROM {magnets_src_expr} WHERE {mag_halo_r8_filter}),
+r9_rings AS (SELECT h3_res9, unnest(h3_grid_disk_udf(h3_res9, 1))::BIGINT AS ring_r9 FROM (SELECT DISTINCT h3_res9 FROM mag_base WHERE h3_res9 > 0))
+SELECT m.*, r.ring_r9 FROM mag_base m JOIN r9_rings r ON m.h3_res9 = r.h3_res9;
 
 CREATE OR REPLACE TEMP TABLE tmp_magnet_routes AS
 WITH route_segs AS (

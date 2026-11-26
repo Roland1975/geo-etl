@@ -93,6 +93,8 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         assert topo_chk is not None and int(topo_chk[0]) >= 2 and all(topo_chk[1:])
         assert (rm_dir / "reports" / "audit_road_magnets_topo.parquet").exists()
         assert (rm_dir / "reports" / "01_report_road_topology_and_divisions.txt").exists()
+        sql_18 = open("core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql", encoding="utf-8").read()
+        assert "clipped_tiles AS MATERIALIZED" in sql_18 and "touched_tiles" in sql_18
 
         run_snap_facade_entities_res12(self.config, run_dir, "snap_facade_entities_res12", stage_dirs)
         snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")

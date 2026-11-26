@@ -118,7 +118,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
                     else (
                         f"CASE WHEN ST_XMin(geometry)>={x0} AND ST_XMax(geometry)<={x1} AND ST_YMin(geometry)>={y0} AND ST_YMax(geometry)<={y1} "
                         f"THEN ST_Multi(geometry) ELSE ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) END"
-                        if strat == "line"
+                        if strat in ("line", "polygon")
                         else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
                     )
                 )

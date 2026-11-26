@@ -33,7 +33,7 @@ class BackpropRes12AuditMixin:
         report_txt = reports_dir / "01_report_backprop_res12_and_modes.txt"
 
         q_audit = (
-            f"WITH r11_counts AS (SELECT mode, COUNT(*)::BIGINT AS edges_res11 FROM tmp_bp_res11_edges GROUP BY 1), "
+            f"WITH r11_counts AS (SELECT mode, edges_res11 FROM tmp_bp_r11_mode_counts), "
             f"r12_stats AS (SELECT mode, COUNT(*)::BIGINT AS edges_res12, "
             f"COUNT(DISTINCT origin_res12)::BIGINT AS uniq_origins_res12, COUNT(DISTINCT target_res12)::BIGINT AS uniq_targets_res12, "
             f"COALESCE(MIN(travel_time_sec), 0)::INTEGER AS min_tt_s, "

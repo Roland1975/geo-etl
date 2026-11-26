@@ -182,57 +182,48 @@ class ComputeTtMatrixRes12Processor(
         hansen_beta = float(cfg_rows["gravity_food_walk"]["param_1"])
 
         s2 = (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s2,
-                tt_edges_expr=edges_s,
-                macro_edges_expr=mac_s,
-                origin_map_expr=omap_s,
-                max_edge_tt_sec=max_edge_sec,
-                max_stored_tt_sec=max_stored_tt,
-                offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),
-                offset_bike_mps=float(self.config["compute_tt_matrix_res12.offset_bike_speed_mps"]),
-                offset_auto_mps=float(self.config["compute_tt_matrix_res12.offset_auto_speed_mps"]),
-                transit_wait_penalty_sec=int(self.config["compute_tt_matrix_res12.transit_wait_penalty_sec"]),
-                transit_tram_rail_speed_mps=float(self.config["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]),
-                transit_bus_speed_mps=float(self.config["compute_tt_matrix_res12.transit_bus_speed_mps"]),
-                circ_min_net_m=int(self.config["compute_tt_matrix_res12.circuity_min_net_dist_m"]),
-                circ_min_euclid_m=circ_min_euclid_m,
-                circ_max_euclid_m=circ_max_euclid_m,
-                circ_max_cap=circ_max_cap,
-                default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
-                hansen_beta=hansen_beta,
-                max_food_tt_s=max_food_tt_s,
-            )
+        s2_base = self.render_sql(
+            s2,
+            tt_edges_expr=edges_s,
+            macro_edges_expr=mac_s,
+            origin_map_expr=omap_s,
+            max_edge_tt_sec=max_edge_sec,
+            max_stored_tt_sec=max_stored_tt,
+            offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),
+            offset_bike_mps=float(self.config["compute_tt_matrix_res12.offset_bike_speed_mps"]),
+            offset_auto_mps=float(self.config["compute_tt_matrix_res12.offset_auto_speed_mps"]),
+            transit_wait_penalty_sec=int(self.config["compute_tt_matrix_res12.transit_wait_penalty_sec"]),
+            transit_tram_rail_speed_mps=float(self.config["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]),
+            transit_bus_speed_mps=float(self.config["compute_tt_matrix_res12.transit_bus_speed_mps"]),
+            circ_min_net_m=int(self.config["compute_tt_matrix_res12.circuity_min_net_dist_m"]),
+            circ_min_euclid_m=circ_min_euclid_m,
+            circ_max_euclid_m=circ_max_euclid_m,
+            circ_max_cap=circ_max_cap,
+            default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
+            hansen_beta=hansen_beta,
+            max_food_tt_s=max_food_tt_s,
         )
-        n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gravity_circuity").fetchone()
-        if not n_edges or int(n_edges[0]) == 0:
-            return 0
-
         s3 = (_TT_SQL_DIR / "03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s3,
-                output_table_name=output_table_name,
-                probes_expr=prb_s,
-                barrier_floor_m=barrier_floor_m,
-                default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
-                fl_quiet_mw=float(cfg_rows["quiet_motorway_access_ratio"]["floor_or_cap_val"]),
-                fl_quiet_pr=float(cfg_rows["quiet_primary_access_ratio"]["floor_or_cap_val"]),
-                fl_quiet_tr=float(cfg_rows["quiet_tram_access_ratio"]["floor_or_cap_val"]),
-                fl_disp=float(cfg_rows["disp_ratio_hospital_auto"]["floor_or_cap_val"]),
-                fl_modal=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["floor_or_cap_val"]),
-                fl_tc_car=float(cfg_rows["tc_vs_car_ratio"]["floor_or_cap_val"]),
-                fb_mw_au1=float(cfg_rows["quiet_motorway_access_ratio"]["fallback_den_s"]),
-                fb_pr_au1=float(cfg_rows["quiet_primary_access_ratio"]["fallback_den_s"]),
-                fb_tr_tt1=float(cfg_rows["quiet_tram_access_ratio"]["fallback_den_s"]),
-                fb_disp_num=float(cfg_rows["disp_ratio_hospital_auto"]["fallback_num_s"]),
-                fb_modal_num=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_num_s"]),
-                fb_modal_den=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_den_s"]),
-            )
+        s3_rendered = self.render_sql(
+            s3,
+            output_table_name=output_table_name,
+            probes_expr=prb_s,
+            barrier_floor_m=barrier_floor_m,
+            default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
+            fl_quiet_mw=float(cfg_rows["quiet_motorway_access_ratio"]["floor_or_cap_val"]),
+            fl_quiet_pr=float(cfg_rows["quiet_primary_access_ratio"]["floor_or_cap_val"]),
+            fl_quiet_tr=float(cfg_rows["quiet_tram_access_ratio"]["floor_or_cap_val"]),
+            fl_disp=float(cfg_rows["disp_ratio_hospital_auto"]["floor_or_cap_val"]),
+            fl_modal=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["floor_or_cap_val"]),
+            fl_tc_car=float(cfg_rows["tc_vs_car_ratio"]["floor_or_cap_val"]),
+            fb_mw_au1=float(cfg_rows["quiet_motorway_access_ratio"]["fallback_den_s"]),
+            fb_pr_au1=float(cfg_rows["quiet_primary_access_ratio"]["fallback_den_s"]),
+            fb_tr_tt1=float(cfg_rows["quiet_tram_access_ratio"]["fallback_den_s"]),
+            fb_disp_num=float(cfg_rows["disp_ratio_hospital_auto"]["fallback_num_s"]),
+            fb_modal_num=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_num_s"]),
+            fb_modal_den=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_den_s"]),
         )
-        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
-        return int(res_cnt[0]) if res_cnt else 0
+        return self._run_windowed_tt_matrix_pivot(s2_base, s3_rendered, output_table_name)
 
     def process_tt_matrix(
         self,

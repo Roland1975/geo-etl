@@ -105,6 +105,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             return resp
 
         mock_post.side_effect = _side_effect
+        self.config["backprop_tt_edges_res12.z_order_window_size"] = 1
+        self.config["compute_tt_matrix_res12.z_order_window_size"] = 1
         self.verify_routing_stages_35_to_37(run_dir)
         deps_38 = {
             "build_road_magnets_res12": rm_dir,

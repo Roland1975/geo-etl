@@ -229,8 +229,15 @@ class SnapFacadeEntitiesRes12Processor(
         sql_meta = self._resolve_snapping_sql_meta(flt_tables, ent_bld_expr)
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
-        r8_batch_sz = int(self.config["snap_facade_entities_res12.r8_micro_batch_size"])
-        batches, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=r8_batch_sz)
+        r8_batch_sz = max(1, int(self.config["snap_facade_entities_res12.r8_micro_batch_size"]))
+        _, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=r8_batch_sz)
+        lpt_rank = {c: i for i, c in enumerate(r8_cells)}
+        r8_sorted = sorted(r8_cells)
+        step = max(r8_batch_sz, math.ceil(len(r8_sorted) / max(1, max_w * 2)))
+        batches = sorted(
+            [r8_sorted[i : i + step] for i in range(0, len(r8_sorted), step)],
+            key=lambda b: min(lpt_rank[c] for c in b),
+        )
         pool_workers = min(len(batches), max_w)
         tracker = ProgressTracker(total=max(1, len(r8_cells)), in_flight=pool_workers, unit="blk")
         with heartbeat_monitor("19.1 Spawn h3_res8 1-M Facade Snapping & BOSA Reconciliation", "snap_facade_entities_res12", tracker=tracker):

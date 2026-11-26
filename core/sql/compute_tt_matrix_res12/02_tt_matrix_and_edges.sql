@@ -1,22 +1,18 @@
 -- core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql
--- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Zero-HTTP SQL entity deduplication, ranking, Hansen gravity & walk circuity.
+-- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Windowed Zero-HTTP SQL entity ranking, Hansen gravity & walk circuity.
 
-CREATE OR REPLACE TEMP TABLE tmp_tt_active_origins AS
-SELECT DISTINCT origin_res12::BIGINT AS origin_res12 FROM {tt_edges_expr} WHERE travel_time_sec <= {max_edge_tt_sec}
-UNION
-SELECT DISTINCT m.h3_res12::BIGINT AS origin_res12 FROM {macro_edges_expr} me JOIN tmp_tt_road_magnets m ON me.parent_res9 = m.h3_res9 JOIN {origin_map_expr} om ON m.h3_res12 = om.h3_res12 JOIN tmp_tt_origins_r11 o ON me.target_res11 = o.origin_res11 WHERE o.anchor_res12 IS NOT NULL AND o.anchor_res12 > 0;
 CREATE OR REPLACE TEMP TABLE tmp_tt_all_edges AS
 WITH kpi_mode_tgts AS (SELECT DISTINCT TRIM(k.routing_mode)::VARCHAR AS mode, f.target_res12 FROM tmp_cfg_wide_daas_kpis_38 k JOIN tmp_tt_entity_targets f ON TRIM(k.target_group_or_slug) = f.cat_key WHERE LOWER(TRIM(k.enabled)) = 'true' AND TRIM(k.routing_mode) IN ('bicycle', 'transit', 'auto')),
 combined_edges AS (
     SELECT e.origin_res12::BIGINT AS origin_res12, e.target_res12::BIGINT AS target_res12, e.mode::VARCHAR AS mode, e.travel_time_sec::SMALLINT AS travel_time_sec, e.network_dist_m::INTEGER AS network_dist_m
     FROM {tt_edges_expr} e LEFT JOIN kpi_mode_tgts kt ON e.mode = kt.mode AND e.target_res12 = kt.target_res12
-    WHERE e.travel_time_sec <= {max_edge_tt_sec} AND (e.mode = 'pedestrian' OR kt.target_res12 IS NOT NULL)
+    WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi} AND e.travel_time_sec <= {max_edge_tt_sec} AND (e.mode = 'pedestrian' OR kt.target_res12 IS NOT NULL)
     UNION ALL
     SELECT m.h3_res12::BIGINT AS origin_res12, o.anchor_res12::BIGINT AS target_res12, me.mode::VARCHAR AS mode,
         LEAST({max_stored_tt_sec}, GREATEST(0, me.travel_time_sec + CAST(ROUND(m.dist_to_parent_anchor_m / CASE me.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END) AS INTEGER)))::SMALLINT AS travel_time_sec,
         GREATEST(0, me.network_dist_m + CAST(ROUND(m.dist_to_parent_anchor_m) AS INTEGER))::INTEGER AS network_dist_m
     FROM {macro_edges_expr} me JOIN tmp_tt_road_magnets m ON me.parent_res9 = m.h3_res9 JOIN {origin_map_expr} om ON m.h3_res12 = om.h3_res12 JOIN tmp_tt_origins_r11 o ON me.target_res11 = o.origin_res11 LEFT JOIN kpi_mode_tgts kt ON me.mode = kt.mode AND o.anchor_res12 = kt.target_res12
-    WHERE o.anchor_res12 IS NOT NULL AND o.anchor_res12 > 0 AND (me.mode = 'pedestrian' OR kt.target_res12 IS NOT NULL)
+    WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND o.anchor_res12 IS NOT NULL AND o.anchor_res12 > 0 AND (me.mode = 'pedestrian' OR kt.target_res12 IS NOT NULL)
 )
 SELECT origin_res12, target_res12, mode, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m FROM combined_edges GROUP BY 1, 2, 3;
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_ranked AS
@@ -94,5 +90,5 @@ SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(c.circuity_walk, {default_circ_walk}), 3)::DOUBLE AS circuity_walk,
     ROUND(COALESCE(g.gravity_food_walk, 0.0), 3)::DOUBLE AS gravity_food_walk
 FROM tmp_tt_road_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12
-WHERE m.h3_res12 IN (SELECT origin_res12 FROM tmp_tt_active_origins);
-DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_all_edges; DROP TABLE IF EXISTS tmp_tt_tgt_coords; DROP TABLE IF EXISTS tmp_tt_active_origins;
+WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND m.h3_res12 IN (SELECT DISTINCT origin_res12 FROM tmp_tt_all_edges);
+DROP TABLE IF EXISTS tmp_tt_all_edges;

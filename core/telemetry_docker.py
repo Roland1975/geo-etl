@@ -207,11 +207,19 @@ def record_heartbeat_sqlite(
         spill_root = Path(str(CONFIG["engine.temp_dir"]).strip())
         sp_cnt, sp_bytes = 0, 0
         if spill_root.is_dir():
-            for f in spill_root.rglob("*"):
+            stack = [spill_root.as_posix()]
+            while stack:
                 try:
-                    if f.is_file():
-                        sp_bytes += f.stat().st_size
-                        sp_cnt += 1
+                    with os.scandir(stack.pop()) as it:
+                        for entry in it:
+                            try:
+                                if entry.is_dir(follow_symlinks=False):
+                                    stack.append(entry.path)
+                                elif entry.is_file(follow_symlinks=False):
+                                    sp_bytes += entry.stat(follow_symlinks=False).st_size
+                                    sp_cnt += 1
+                            except OSError:
+                                continue
                 except OSError:
                     continue
         sp_mb = round(sp_bytes / (1024.0 * 1024.0), 2)

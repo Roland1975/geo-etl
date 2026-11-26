@@ -20,7 +20,7 @@ __all__ = ["BackpropTtEdgesRes12Processor"]
 class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
     """
     [REG-VAL-05], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
-    [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     100% SQL Vectorized Backpropagation Engine (res11/res9 -> res12) with ONEWAY Detour & Transit Synthesis.
     """
 
@@ -31,7 +31,7 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
 
     def _create_all_empty_outputs(self, out_edges_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
-        self.conn.execute(f"DROP TABLE IF EXISTS {out_edges_table}")
+        self.conn.execute(f"DROP VIEW IF EXISTS {out_edges_table}; DROP TABLE IF EXISTS {out_edges_table}")
         self.create_empty_contract_relation(
             out_edges_table, ParquetContractValidator.get_tt_edges_res12_contract(), is_view=False
         )
@@ -108,25 +108,63 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
             return 0
 
         s2 = (_BACKPROP_SQL_DIR / "02_backprop_res12_edges.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s2,
-                origin_map_expr=origin_map_expr,
-                sparse_edges_expr=sp_s,
-                macro_edges_expr=mac_s,
-                oneway_detour_factor=detour_f,
-                offset_walk_mps=walk_mps,
-                offset_bike_mps=bike_mps,
-                offset_auto_mps=auto_mps,
-                transit_wait_penalty_sec=wait_pen_s,
-                transit_tram_rail_speed_mps=tram_mps,
-                transit_bus_speed_mps=bus_mps,
-                max_edge_tt_sec=max_edge_sec,
-                max_stored_tt_sec=max_stored_tt,
-                enable_transit_synthesis_sql=enable_tc_sql,
-                out_edges_table=out_edges_table,
-            )
+        s2_base = self.render_sql(
+            s2,
+            origin_map_expr=origin_map_expr,
+            sparse_edges_expr=sp_s,
+            macro_edges_expr=mac_s,
+            oneway_detour_factor=detour_f,
+            offset_walk_mps=walk_mps,
+            offset_bike_mps=bike_mps,
+            offset_auto_mps=auto_mps,
+            transit_wait_penalty_sec=wait_pen_s,
+            transit_tram_rail_speed_mps=tram_mps,
+            transit_bus_speed_mps=bus_mps,
+            max_edge_tt_sec=max_edge_sec,
+            max_stored_tt_sec=max_stored_tt,
+            enable_transit_synthesis_sql=enable_tc_sql,
+            out_edges_table=out_edges_table,
         )
+        s2_stmts = [st.strip() for st in s2_base.split(";") if st.strip()]
+        stmt_r11, stmt_edges, stmt_drops = s2_stmts[0], s2_stmts[1], s2_stmts[2:]
+        self.conn.execute(stmt_r11)
+        self.conn.execute(
+            "CREATE OR REPLACE TEMP TABLE tmp_bp_r11_mode_counts AS "
+            "SELECT mode, COUNT(*)::BIGINT AS edges_res11 FROM tmp_bp_res11_edges GROUP BY 1"
+        )
+        cells = [
+            int(r[0])
+            for r in self.conn.execute(
+                f"SELECT DISTINCT h3_res12::BIGINT FROM {origin_map_expr} "
+                "WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 ORDER BY 1 ASC"
+            ).fetchall()
+        ]
+        if not cells:
+            for d_stmt in stmt_drops:
+                self.conn.execute(d_stmt)
+            self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
+            return 0
+
+        select_tmpl = stmt_edges.split(" AS\n", 1)[1]
+        win_size = max(1, int(self.config["backprop_tt_edges_res12.z_order_window_size"]))
+        rg_size = int(self.config["global.parquet_row_group_size"])
+        _, chunks_dir = self.create_temp_workspace("bp_r12_chunks")
+        try:
+            for w_idx, start in enumerate(range(0, len(cells), win_size)):
+                r12_lo = cells[start]
+                r12_hi = cells[min(start + win_size - 1, len(cells) - 1)]
+                win_sql = self.render_sql(select_tmpl, r12_lo=r12_lo, r12_hi=r12_hi)
+                chunk_pq = (chunks_dir / f"chunk_{w_idx:04d}.parquet").as_posix()
+                self.conn.execute(
+                    f"COPY ({win_sql}) TO '{chunk_pq}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+                )
+        finally:
+            for d_stmt in stmt_drops:
+                self.conn.execute(d_stmt)
+            self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
+
+        self.conn.execute(f"DROP VIEW IF EXISTS {out_edges_table}; DROP TABLE IF EXISTS {out_edges_table}")
+        self.create_chunks_view(out_edges_table, chunks_dir)
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {out_edges_table}").fetchone()
         return int(res_cnt[0]) if res_cnt else 0
 
@@ -173,5 +211,5 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
                 _, rep_txt = self.generate_backprop_res12_audit_report(reports_out_dir, out_edges_table)
                 reports.append(rep_txt)
         finally:
-            self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
+            self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges; DROP TABLE IF EXISTS tmp_bp_r11_mode_counts")
         return reports

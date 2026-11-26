@@ -47,7 +47,7 @@ steps:
       - id: "3"
         name: "Data Contract (Filtered Schema) [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
         details:
-          - "Export with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] and validate at runtime against SSOT before export [GLOBAL-ARC-36]."
+          - "Export sorted by h3_cell ASC with ROW_GROUP_SIZE throttling [GLOBAL-ARC-43] [GLOBAL-ARC-50] and validate at runtime against SSOT before export [GLOBAL-ARC-36]."
     business_logic: >
       L'étape `filter_entity_store` agit comme un pur filtre sémantique et qualitatif en aval de `build_entity_clipped_store` [REG-GEN-SRC-01].
       Elle évalue `config/csv/filter_entity_store_cfg.csv:allowed_dim1_pipe` sur la macro-catégorie déclarée dans `filter_in`, exécute le sauvetage lexical amont multilingue (`brand`, `name_fr`, `name_nl`, `name_de`, `name_lb`, `name_local`, `name` [REG-DL-01]) des POIs nommés sans catégorie piloté par `config/csv/brands_affluence_cfg.csv` (`rescue_null_dim1_via_brands = true`, exclusion `fallback_basic_category NOT IN ('', 'NONE')`, verrou `requires_brand_or_exact = true` et sonde `PROBE_LEXICAL_RESCUE_BALANCE`), exclut les sous-classes parasites de trottoirs et passages piétons (`misc.subclass IN ('sidewalk', 'crosswalk')`) sur `transportation_segment` [REG-FLT-SEM-01], et applique le seuil de confiance `confidence` [REG-PLC-QUAL-01] tout en propageant intactes les colonnes `id` (fragment), `entity_id` (entité parente) et `h3_cell` (cellule propriétaire).

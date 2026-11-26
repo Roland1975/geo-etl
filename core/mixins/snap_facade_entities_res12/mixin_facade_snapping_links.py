@@ -6,7 +6,7 @@ import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.mixins.base_processor import SchemaIntrospectionMixin
-from core.udfs.udfs_h3_indexing import _h3_grid_disk_udf
+from core.udfs.udfs_h3_indexing import _h3_grid_disk_udf, _h3_to_children_udf
 
 _SNAP_SQL_DIR = Path("core/sql/snap_facade_entities_res12")
 
@@ -166,11 +166,16 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         rt_cfg, st_cfg, lu_cfg = cfg["TRANSIT_ROUTE"], cfg["TRANSIT_STOP"], cfg["LAND_USE"]
         if batch_r8:
             r8_in = ", ".join(str(x) for x in batch_r8)
-            halo_set = sorted({c for r8 in batch_r8 for c in _h3_grid_disk_udf(r8, 1)})
-            halo_in = ", ".join(str(x) for x in (halo_set or batch_r8))
-            mag_owner_flt, mag_halo_flt = f"m.h3_res8 IN ({r8_in})", f"h3_res8 IN ({halo_in})"
-            owner_flt = f"h3_to_parent_macro(h3_cell, 8) IN ({r8_in})"
-            halo_flt = f"h3_to_parent_macro(h3_cell, 8) IN ({halo_in})"
+            halo_set = sorted({c for r8 in batch_r8 for c in _h3_grid_disk_udf(r8, 1)}) or sorted(batch_r8)
+            halo_in = ", ".join(str(x) for x in halo_set)
+            o_r9 = [c for r8 in batch_r8 for c in _h3_to_children_udf(r8, 9)]
+            h_r9 = [c for r8 in halo_set for c in _h3_to_children_udf(r8, 9)]
+            o_rng = f"h3_cell BETWEEN {min(o_r9)} AND {max(o_r9)} AND " if o_r9 else ""
+            h_rng = f"h3_cell BETWEEN {min(h_r9)} AND {max(h_r9)} AND " if h_r9 else ""
+            mag_owner_flt = f"m.h3_res8 IN ({r8_in})"
+            mag_halo_flt = f"h3_res8 BETWEEN {halo_set[0]} AND {halo_set[-1]} AND h3_res8 IN ({halo_in})"
+            owner_flt = f"{o_rng}h3_to_parent_macro(h3_cell, 8) IN ({r8_in})"
+            halo_flt = f"{h_rng}h3_to_parent_macro(h3_cell, 8) IN ({halo_in})"
             owner_lu_flt = f"h3_to_parent_macro(h3_r9, 8) IN ({r8_in})"
         else:
             mag_owner_flt = mag_halo_flt = owner_flt = halo_flt = owner_lu_flt = "1=1"
@@ -223,12 +228,18 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         bld_cfg, addr_cfg, poi_cfg = cfg["BUILDING"], cfg["ADDRESS"], cfg["POI"]
         if batch_r8:
             r8_in = ", ".join(str(x) for x in batch_r8)
-            halo_set = sorted({c for r8 in batch_r8 for c in _h3_grid_disk_udf(r8, 1)})
-            halo_in = ", ".join(str(x) for x in (halo_set or batch_r8))
-            owner_flt = f"h3_to_parent_macro(h3_cell, 8) IN ({r8_in})"
-            halo_flt = f"h3_to_parent_macro(h3_cell, 8) IN ({halo_in})"
-            bld_owner_flt = f"h3_to_parent_macro(b.h3_cell, 8) IN ({r8_in})"
-            bld_halo_flt = f"h3_to_parent_macro(b.h3_cell, 8) IN ({halo_in})"
+            halo_set = sorted({c for r8 in batch_r8 for c in _h3_grid_disk_udf(r8, 1)}) or sorted(batch_r8)
+            halo_in = ", ".join(str(x) for x in halo_set)
+            o_r9 = [c for r8 in batch_r8 for c in _h3_to_children_udf(r8, 9)]
+            h_r9 = [c for r8 in halo_set for c in _h3_to_children_udf(r8, 9)]
+            o_rng = f"h3_cell BETWEEN {min(o_r9)} AND {max(o_r9)} AND " if o_r9 else ""
+            h_rng = f"h3_cell BETWEEN {min(h_r9)} AND {max(h_r9)} AND " if h_r9 else ""
+            bo_rng = f"b.h3_cell BETWEEN {min(o_r9)} AND {max(o_r9)} AND " if o_r9 else ""
+            bh_rng = f"b.h3_cell BETWEEN {min(h_r9)} AND {max(h_r9)} AND " if h_r9 else ""
+            owner_flt = f"{o_rng}h3_to_parent_macro(h3_cell, 8) IN ({r8_in})"
+            halo_flt = f"{h_rng}h3_to_parent_macro(h3_cell, 8) IN ({halo_in})"
+            bld_owner_flt = f"{bo_rng}h3_to_parent_macro(b.h3_cell, 8) IN ({r8_in})"
+            bld_halo_flt = f"{bh_rng}h3_to_parent_macro(b.h3_cell, 8) IN ({halo_in})"
         else:
             owner_flt = halo_flt = bld_owner_flt = bld_halo_flt = "TRUE"
         self.conn.execute(

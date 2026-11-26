@@ -37,7 +37,7 @@ WITH base_res12 AS (
     FROM {origin_map_expr} om
     JOIN tmp_bp_res11_edges e ON om.origin_res11 = e.origin_res11
     JOIN tmp_bp_target_nodes t ON e.target_res11 = t.target_res11
-    WHERE om.h3_res12 IS NOT NULL AND om.h3_res12 > 0
+    WHERE om.h3_res12 IS NOT NULL AND om.h3_res12 > 0 AND om.h3_res12 BETWEEN {r12_lo} AND {r12_hi}
       AND (CASE e.mode WHEN 'pedestrian' THEN t.walk_max_s WHEN 'bicycle' THEN t.bike_max_s ELSE t.auto_max_s END) > 0
 ),
 transit_synth AS (
@@ -57,7 +57,7 @@ transit_synth AS (
     JOIN tmp_bp_res11_edges e ON om.origin_res11 = e.origin_res11
     JOIN tmp_bp_target_nodes t ON e.target_res11 = t.target_res11
     LEFT JOIN tmp_bp_origin_stop_access sa ON om.origin_res11 = sa.origin_res11
-    WHERE {enable_transit_synthesis_sql} AND e.mode = 'pedestrian' AND t.tc_max_s > 0 AND om.h3_res12 IS NOT NULL AND om.h3_res12 > 0
+    WHERE {enable_transit_synthesis_sql} AND e.mode = 'pedestrian' AND t.tc_max_s > 0 AND om.h3_res12 IS NOT NULL AND om.h3_res12 > 0 AND om.h3_res12 BETWEEN {r12_lo} AND {r12_hi}
 ),
 raw_res12 AS (
     SELECT origin_res12, target_res12, mode, travel_time_sec, network_dist_m FROM base_res12
@@ -86,6 +86,5 @@ SELECT
     a.origin_res12::BIGINT AS origin_res12, a.target_res12::BIGINT AS target_res12, a.mode::VARCHAR AS mode,
     a.travel_time_sec::SMALLINT AS travel_time_sec, a.network_dist_m::INTEGER AS network_dist_m
 FROM all_res12 a
-SEMI JOIN accepted_keys k ON a.origin_res12 = k.origin_res12 AND a.target_res12 = k.target_res12 AND a.mode = k.mode
-ORDER BY a.origin_res12 ASC, a.target_res12 ASC, a.mode ASC;
+SEMI JOIN accepted_keys k ON a.origin_res12 = k.origin_res12 AND a.target_res12 = k.target_res12 AND a.mode = k.mode;
 DROP TABLE IF EXISTS tmp_bp_enriched_targets; DROP TABLE IF EXISTS tmp_bp_target_nodes; DROP TABLE IF EXISTS tmp_bp_tuple_quotas; DROP TABLE IF EXISTS tmp_bp_origin_stop_access; DROP TABLE IF EXISTS tmp_bp_origins_r11;

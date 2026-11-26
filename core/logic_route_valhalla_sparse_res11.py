@@ -244,7 +244,16 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         if not res_cnt or int(res_cnt[0]) == 0:
             self._create_all_empty_outputs(out_sparse_table)
             return []
-        if reports_out_dir is not None and bool(self.config["route_valhalla_sparse_res11.export_ascii_reports"]):
-            _, rep_txt = self.generate_valhalla_sparse_audit_report(reports_out_dir, out_sparse_table)
-            return [rep_txt]
-        return []
+        reports: List[Path] = []
+        try:
+            if reports_out_dir is not None and bool(self.config["route_valhalla_sparse_res11.export_ascii_reports"]):
+                _, rep_txt = self.generate_valhalla_sparse_audit_report(reports_out_dir, out_sparse_table)
+                reports.append(rep_txt)
+        finally:
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_all_candidate_edges_res11; "
+                "DROP TABLE IF EXISTS tmp_sparse_blk_knn_cands; "
+                "DROP TABLE IF EXISTS tmp_35_blk_seg_knn; "
+                "DROP TABLE IF EXISTS tmp_delta_pairs_origin_res11"
+            )
+        return reports

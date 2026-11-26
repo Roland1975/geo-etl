@@ -52,7 +52,7 @@ def heartbeat_monitor(
     tracker: Optional[ProgressTracker] = None,
     run_dir: Optional[Path] = None,
 ) -> Iterator[None]:
-    """[GLOBAL-ARC-46] Periodic 5s heartbeat writer into telemetry.sqlite with nested sub-step support."""
+    """[GLOBAL-ARC-46] Periodic 5s heartbeat writer into telemetry_heartbeats.parquet with nested sub-step support."""
     reset_docker_peaks()
     stop_evt = threading.Event()
     t0 = time.time()

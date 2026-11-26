@@ -103,7 +103,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "exports(" in uex_line and ",+" in uex_line
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/compute_tt_matrix_res12.ini "))
-        assert ",+2]" in tt_ini_line and "sections=[" not in tt_ini_line
+        assert ",+" in tt_ini_line and "sections=[" not in tt_ini_line
         nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
         macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))

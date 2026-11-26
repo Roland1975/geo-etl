@@ -31,6 +31,54 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
             "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv", "tmp_cfg_wide_daas_kpis_38"
         )
 
+    def _run_windowed_tt_matrix_pivot(
+        self: Any,
+        s2_base: str,
+        s3_rendered: str,
+        output_table_name: str,
+    ) -> int:
+        """1. Executes 02_tt_matrix_and_edges.sql + pivot over disjoint Z-Order H3 Res 12 windows [GLOBAL-ARC-50]."""
+        s3_stmts = [st.strip() for st in s3_rendered.split(";") if st.strip()]
+        pivot_stmt, drop_ranked_stmt, final_stmts = s3_stmts[0], s3_stmts[1], s3_stmts[2:]
+        win_size = max(1, int(self.config["compute_tt_matrix_res12.z_order_window_size"]))
+        cells = [
+            int(r[0])
+            for r in self.conn.execute(
+                "SELECT DISTINCT h3_res12::BIGINT FROM tmp_tt_road_magnets ORDER BY 1 ASC"
+            ).fetchall()
+        ]
+        if not cells:
+            return 0
+        try:
+            for w_idx, start in enumerate(range(0, len(cells), win_size)):
+                r12_lo = cells[start]
+                r12_hi = cells[min(start + win_size - 1, len(cells) - 1)]
+                self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
+                self.conn.execute(pivot_stmt)
+                self.conn.execute(drop_ranked_stmt)
+                if w_idx == 0:
+                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_acc AS SELECT * FROM tmp_tt_pivot_aux")
+                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_gc_acc AS SELECT * FROM tmp_tt_gravity_circuity")
+                else:
+                    self.conn.execute("INSERT INTO tmp_tt_pivot_acc SELECT * FROM tmp_tt_pivot_aux")
+                    self.conn.execute("INSERT INTO tmp_tt_gc_acc SELECT * FROM tmp_tt_gravity_circuity")
+                self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity")
+        finally:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords")
+
+        n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gc_acc").fetchone()
+        if not n_edges or int(n_edges[0]) == 0:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_acc; DROP TABLE IF EXISTS tmp_tt_gc_acc")
+            return 0
+        self.conn.execute(
+            "ALTER TABLE tmp_tt_pivot_acc RENAME TO tmp_tt_pivot_aux; "
+            "ALTER TABLE tmp_tt_gc_acc RENAME TO tmp_tt_gravity_circuity"
+        )
+        for stmt in final_stmts:
+            self.conn.execute(stmt)
+        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
+        return int(res_cnt[0]) if res_cnt else 0
+
     def generate_tt_matrix_kpis_audit_report(
         self: Any,
         out_dir: Path,

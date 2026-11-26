@@ -14,11 +14,19 @@ WITH all_pts_raw AS (
 ), contours_env AS MATERIALIZED (
     SELECT hierarchy_level, division_id, name, name_fr, name_nl, geometry, ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
     FROM tmp_div_contours_all WHERE geometry IS NOT NULL
-), border_cands AS (
-    SELECT p.pt_key, b.hierarchy_level, c.division_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl
+), b_pairs AS MATERIALIZED (
+    SELECT p.pt_key, p.pt_0d_3812, p.gx, p.gy, b.hierarchy_level, c.division_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl
     FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt > 1
     JOIN {div_bridge_expr} b ON b.h3_cell = p.h3_res9 AND b.hierarchy_level = bc.hierarchy_level
-    JOIN contours_env c ON c.hierarchy_level = b.hierarchy_level AND c.division_id = b.division_id AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)
+    JOIN contours_env c ON c.hierarchy_level = b.hierarchy_level AND c.division_id = b.division_id AND p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax
+), touched_tiles AS (SELECT DISTINCT hierarchy_level, division_id, gx, gy FROM b_pairs),
+clipped_tiles AS MATERIALIZED (
+    SELECT t.hierarchy_level, t.division_id, t.gx, t.gy, ST_Intersection(c.geometry, ST_MakeEnvelope(t.gx * 500.0 - 1.0, t.gy * 500.0 - 1.0, (t.gx + 1) * 500.0 + 1.0, (t.gy + 1) * 500.0 + 1.0)) AS tile_geom
+    FROM touched_tiles t JOIN contours_env c ON c.hierarchy_level = t.hierarchy_level AND c.division_id = t.division_id
+    WHERE ST_Intersects(c.geometry, ST_MakeEnvelope(t.gx * 500.0 - 1.0, t.gy * 500.0 - 1.0, (t.gx + 1) * 500.0 + 1.0, (t.gy + 1) * 500.0 + 1.0))
+), border_cands AS (
+    SELECT bp.pt_key, bp.hierarchy_level, bp.division_id, bp.name_fr, bp.name_nl FROM b_pairs bp
+    JOIN clipped_tiles ct ON bp.hierarchy_level = ct.hierarchy_level AND bp.division_id = ct.division_id AND bp.gx = ct.gx AND bp.gy = ct.gy WHERE ST_Contains(ct.tile_geom, bp.pt_0d_3812)
 ), l5_x AS (SELECT division_id, ymin, ymax, unnest(range(CAST(FLOOR(xmin / 500.0) AS BIGINT), CAST(FLOOR(xmax / 500.0) AS BIGINT) + 1)) AS gx FROM contours_env WHERE hierarchy_level = 5),
 l5_raw AS (SELECT division_id, gx, unnest(range(CAST(FLOOR(ymin / 500.0) AS BIGINT), CAST(FLOOR(ymax / 500.0) AS BIGINT) + 1)) AS gy FROM l5_x),
 l5_grid AS MATERIALIZED (
@@ -26,15 +34,11 @@ l5_grid AS MATERIALIZED (
     FROM l5_raw g JOIN contours_env c ON c.hierarchy_level = 5 AND c.division_id = g.division_id
     WHERE ST_Intersects(c.geometry, ST_MakeEnvelope(g.gx * 500.0, g.gy * 500.0, (g.gx + 1) * 500.0, (g.gy + 1) * 500.0))
 ), pip_resolved AS (
-    SELECT p.pt_key, bc.hierarchy_level, bc.single_id AS div_id, bc.single_fr AS name_fr, bc.single_nl AS name_nl
-    FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt = 1
+    SELECT p.pt_key, bc.hierarchy_level, bc.single_id AS div_id, bc.single_fr AS name_fr, bc.single_nl AS name_nl FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt = 1
     UNION ALL
-    SELECT p.pt_key, bc.hierarchy_level, COALESCE(m.division_id, bc.single_id) AS div_id, COALESCE(m.name_fr, bc.single_fr) AS name_fr, COALESCE(m.name_nl, bc.single_nl) AS name_nl
-    FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt > 1
-    LEFT JOIN border_cands m ON m.pt_key = p.pt_key AND m.hierarchy_level = bc.hierarchy_level
+    SELECT p.pt_key, bc.hierarchy_level, COALESCE(m.division_id, bc.single_id) AS div_id, COALESCE(m.name_fr, bc.single_fr) AS name_fr, COALESCE(m.name_nl, bc.single_nl) AS name_nl FROM all_pts p JOIN bridge_counts bc ON p.h3_res9 = bc.h3_cell AND bc.hierarchy_level IN (1, 2, 3, 4) AND bc.cnt > 1 LEFT JOIN border_cands m ON m.pt_key = p.pt_key AND m.hierarchy_level = bc.hierarchy_level
     UNION ALL
-    SELECT p.pt_key, 5 AS hierarchy_level, c.division_id AS div_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl
-    FROM all_pts p JOIN l5_grid g ON p.gx = g.gx AND p.gy = g.gy JOIN contours_env c ON c.hierarchy_level = 5 AND c.division_id = g.division_id AND (g.is_full OR (p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)))
+    SELECT p.pt_key, 5 AS hierarchy_level, c.division_id AS div_id, COALESCE(c.name_fr, c.name) AS name_fr, COALESCE(c.name_nl, c.name) AS name_nl FROM all_pts p JOIN l5_grid g ON p.gx = g.gx AND p.gy = g.gy JOIN contours_env c ON c.hierarchy_level = 5 AND c.division_id = g.division_id AND (g.is_full OR (p.px BETWEEN c.xmin AND c.xmax AND p.py BETWEEN c.ymin AND c.ymax AND ST_Contains(c.geometry, p.pt_0d_3812)))
     UNION ALL
     SELECT pt_key, 0 AS hierarchy_level, NULL::VARCHAR AS div_id, NULL::VARCHAR AS name_fr, NULL::VARCHAR AS name_nl FROM all_pts
 ), pivoted AS (
@@ -51,10 +55,8 @@ l5_grid AS MATERIALIZED (
 SELECT *, xxh64_int64_udf(COALESCE(l1_id, '') || '|' || COALESCE(l2_id, '') || '|' || COALESCE(l3_id, '') || '|' || COALESCE(l4_id, '') || '|' || COALESCE(l5_id, ''))::BIGINT AS div_hash_id FROM pivoted;
 
 CREATE OR REPLACE TABLE {out_div_lookup_table} AS
-SELECT div_hash_id::BIGINT AS div_hash_id, FIRST(l1_id)::VARCHAR AS l1_id, FIRST(country_fr)::VARCHAR AS country_fr, FIRST(country_nl)::VARCHAR AS country_nl,
-    FIRST(l2_id)::VARCHAR AS l2_id, FIRST(region_fr)::VARCHAR AS region_fr, FIRST(region_nl)::VARCHAR AS region_nl,
-    FIRST(l3_id)::VARCHAR AS l3_id, FIRST(admin_fr)::VARCHAR AS admin_fr, FIRST(admin_nl)::VARCHAR AS admin_nl,
-    FIRST(l4_id)::VARCHAR AS l4_id, FIRST(locality_fr)::VARCHAR AS locality_fr, FIRST(locality_nl)::VARCHAR AS locality_nl,
+SELECT div_hash_id::BIGINT AS div_hash_id, FIRST(l1_id)::VARCHAR AS l1_id, FIRST(country_fr)::VARCHAR AS country_fr, FIRST(country_nl)::VARCHAR AS country_nl, FIRST(l2_id)::VARCHAR AS l2_id, FIRST(region_fr)::VARCHAR AS region_fr, FIRST(region_nl)::VARCHAR AS region_nl,
+    FIRST(l3_id)::VARCHAR AS l3_id, FIRST(admin_fr)::VARCHAR AS admin_fr, FIRST(admin_nl)::VARCHAR AS admin_nl, FIRST(l4_id)::VARCHAR AS l4_id, FIRST(locality_fr)::VARCHAR AS locality_fr, FIRST(locality_nl)::VARCHAR AS locality_nl,
     FIRST(l5_id)::VARCHAR AS l5_id, FIRST(neighborhood_fr)::VARCHAR AS neighborhood_fr, FIRST(neighborhood_nl)::VARCHAR AS neighborhood_nl, COUNT(*)::INTEGER AS magnets_and_cells_cnt
 FROM tmp_point_divisions WHERE div_hash_id IS NOT NULL GROUP BY div_hash_id ORDER BY div_hash_id;
 
@@ -87,13 +89,10 @@ cand_hw AS (
     FROM tmp_road_topo t JOIN tmp_cfg_road_magnets cfg ON t.road_class = LOWER(TRIM(cfg.road_class)) LEFT JOIN tmp_road_magnets m ON t.h3_res12 = m.h3_res12
     WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) = 'INTERSECTION_NODE_RES11'
 )
-SELECT
-    FIRST(target_res12 ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res12,
+SELECT FIRST(target_res12 ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res12,
     FIRST(h3_to_parent_macro(target_res12, 9) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res9,
     FIRST(h3_to_parent_macro(target_res12, 8) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res8,
     target_slug::VARCHAR AS target_slug, FIRST(entity_id ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::VARCHAR AS entity_id,
-    FIRST(ST_X(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS x_3812,
-    FIRST(ST_Y(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS y_3812,
-    FIRST(ST_X(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lon,
-    FIRST(ST_Y(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lat
+    FIRST(ST_X(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS x_3812, FIRST(ST_Y(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS y_3812,
+    FIRST(ST_X(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lon, FIRST(ST_Y(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lat
 FROM cand_hw WHERE target_res12 > 0 GROUP BY h3_to_parent_macro(target_res12, 11), target_slug ORDER BY target_slug, target_res12;

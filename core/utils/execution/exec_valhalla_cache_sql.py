@@ -67,11 +67,14 @@ def split_edge_cache_delta(
             cache_expr = f"read_parquet('{cache_path.as_posix()}')" if cache_path.is_file() else None
         else:
             conn.execute(_H3_PARENT_MACRO_SQL)
+            r6_tbl = f"tmp_touched_r6_{origin_col}"
+            conn.execute(
+                f"CREATE OR REPLACE TEMP TABLE {r6_tbl} AS "
+                f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) AS r6 FROM {srcs_tbl} WHERE {origin_col} > 0"
+            )
             touched_tiles = sorted({
                 f"{int(r[0]):x}"
-                for r in conn.execute(
-                    f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) FROM {v_cand} WHERE {origin_col} > 0"
-                ).fetchall()
+                for r in conn.execute(f"SELECT r6 FROM {r6_tbl}").fetchall()
                 if r and r[0]
             })
             if list_h3_res6_partitions(cache_path):
@@ -231,12 +234,17 @@ def bind_cached_edges_view(
         cache_expr = f"read_parquet('{cache_path.as_posix()}')" if cache_path.is_file() else None
     else:
         conn.execute(_H3_PARENT_MACRO_SQL)
+        r6_tbl = f"tmp_touched_r6_{origin_col}"
+        has_r6 = bool(
+            conn.execute(f"SELECT 1 FROM duckdb_tables() WHERE table_name = '{r6_tbl}' AND temporary").fetchone()
+        )
+        r6_q = (
+            f"SELECT r6 FROM {r6_tbl}"
+            if has_r6
+            else f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) FROM {v_cand} WHERE {origin_col} > 0"
+        )
         touched_tiles = sorted({
-            f"{int(r[0]):x}"
-            for r in conn.execute(
-                f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) FROM {v_cand} WHERE {origin_col} > 0"
-            ).fetchall()
-            if r and r[0]
+            f"{int(r[0]):x}" for r in conn.execute(r6_q).fetchall() if r and r[0]
         })
         if list_h3_res6_partitions(cache_path):
             cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)

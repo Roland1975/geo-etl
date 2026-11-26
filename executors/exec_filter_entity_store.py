@@ -54,7 +54,8 @@ class FilterEntityStoreExecutor(BaseExecutor):
                     building_min_area_m2=0.0, dedup_h3_resolution=dedup_res,
                 )
                 count = self.export_and_validate(
-                    conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]", require_misc=True, strict_row_group=True
+                    conn, table_name, out_parquet, contract, "[REG-H3-SCH-01]",
+                    require_misc=True, order_by="h3_cell ASC", strict_row_group=True,
                 )
                 logger.info(f"Successfully filtered {schema} -> \033[1;92m{count}\033[0m valid entries kept.")
                 total_saved += count
