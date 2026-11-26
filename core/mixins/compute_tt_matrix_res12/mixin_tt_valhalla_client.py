@@ -30,6 +30,7 @@ class TtMatrixValhallaClientMixin:
         grouped: Dict[Tuple[str, str, str], List[Tuple[float, float, float, float, float]]] = {}
         t2_rows: List[Tuple[str, ...]] = []
         q_viol_cnt = 0
+        neg_min_kpis: List[str] = []
         real_dead_kpis: List[str] = []
         absent_geo_kpis: List[str] = []
         for r in stats_rows:
@@ -46,6 +47,8 @@ class TtMatrixValhallaClientMixin:
                 u_pct, v_p25, v_p75, v_mean = 100.0 - n_pct, v_p50, v_p50, v_p50
             if not (v_min <= v_p10 <= v_p25 <= v_p50 <= v_p75 <= v_p90 <= v_max):
                 q_viol_cnt += 1
+            if v_min < 0.0:
+                neg_min_kpis.append(col_n)
             if n_pct >= 100.0:
                 if (
                     present_cat_keys is not None
@@ -76,7 +79,7 @@ class TtMatrixValhallaClientMixin:
                 f"{sum(v[4] for v in vals) / cnt:.2f}",
             ))
 
-        if order_viol_cnt > 0 or q_viol_cnt > 0 or (len(real_dead_kpis) > 0 and total_magnets >= 100):
+        if order_viol_cnt > 0 or q_viol_cnt > 0 or len(neg_min_kpis) > 0 or (len(real_dead_kpis) > 0 and total_magnets >= 100):
             probe_status = "FAIL"
         elif len(absent_geo_kpis) > 0 and total_magnets >= 100:
             probe_status = "WARN"
@@ -86,7 +89,7 @@ class TtMatrixValhallaClientMixin:
             "PROBE_TT_ORDER_VIOLATION",
             (
                 f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} | "
-                f"quantile_order_violations={q_viol_cnt} | dead_null_kpis={len(real_dead_kpis)} | "
+                f"quantile_order_violations={q_viol_cnt} | neg_min_kpis={len(neg_min_kpis)} | dead_null_kpis={len(real_dead_kpis)} | "
                 f"absent_geo_kpis={len(absent_geo_kpis)} ({', '.join(absent_geo_kpis) or 'none'}) "
                 f"(checks tt1 <= tt2, tt1_park_transit <= tt1_park_walk, tt >= 0, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0, min <= p10 <= p25 <= p50 <= p75 <= p90 <= max)"
             ),

@@ -34,8 +34,8 @@ base_3d AS (
     FROM tmp_master_buildings b LEFT JOIN bosa_agg ba ON b.entity_id = ba.building_id LEFT JOIN poi_imp pi ON b.entity_id = pi.building_id
 )
 SELECT *, LOWER(REGEXP_REPLACE('bld_' || primary_cat || '__' || secondary_cat, '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS tuple_slug,
-    COALESCE(CAST(raw_floors AS DOUBLE), ROUND(CAST(raw_height_m AS DOUBLE) / {default_floor_height_m}), unit_decoded_floors, CASE WHEN n_units >= {density_min_units} THEN density_est_floors WHEN n_addrs >= {density_min_addrs} THEN LEAST({density_addrs_max_fl}, GREATEST({density_addrs_min_fl}, CEIL(n_addrs / GREATEST({min_units_per_floor}, area_2d_m2 / {gross_area_per_unit_m2})))) WHEN primary_cat IN ({nonres_default_cats_in}) THEN {nonres_default_floors} ELSE {default_floors_residential} END)::DOUBLE AS est_floors,
-    CASE WHEN raw_height_m IS NOT NULL OR raw_floors IS NOT NULL THEN {conf_raw_measured} WHEN unit_decoded_floors IS NOT NULL THEN {conf_unit_decoded} WHEN n_units >= {density_min_units} OR n_addrs >= {density_min_addrs} THEN {conf_density_est} ELSE {conf_fallback} END::DOUBLE AS bld_3d_conf
+    COALESCE(CASE WHEN raw_floors > 0 THEN CAST(raw_floors AS DOUBLE) END, CASE WHEN raw_height_m > 0 THEN GREATEST(1.0, ROUND(CAST(raw_height_m AS DOUBLE) / {default_floor_height_m})) END, unit_decoded_floors, CASE WHEN n_units >= {density_min_units} THEN density_est_floors WHEN n_addrs >= {density_min_addrs} THEN LEAST({density_addrs_max_fl}, GREATEST({density_addrs_min_fl}, CEIL(n_addrs / GREATEST({min_units_per_floor}, area_2d_m2 / {gross_area_per_unit_m2})))) WHEN primary_cat IN ({nonres_default_cats_in}) THEN {nonres_default_floors} ELSE {default_floors_residential} END)::DOUBLE AS est_floors,
+    CASE WHEN (raw_height_m IS NOT NULL AND raw_height_m > 0) OR (raw_floors IS NOT NULL AND raw_floors > 0) THEN {conf_raw_measured} WHEN unit_decoded_floors IS NOT NULL THEN {conf_unit_decoded} WHEN n_units >= {density_min_units} OR n_addrs >= {density_min_addrs} THEN {conf_density_est} ELSE {conf_fallback} END::DOUBLE AS bld_3d_conf
 FROM base_3d;
 
 CREATE OR REPLACE TABLE {out_building_3d_table} AS

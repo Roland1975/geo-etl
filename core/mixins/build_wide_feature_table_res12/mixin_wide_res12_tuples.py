@@ -190,22 +190,36 @@ class WideRes12TuplesMixin:
         )
         self.export_audit_parquet(q_cov, audit_pq, fetch_rows=False)
 
-        by_slug_mode: Dict[Tuple[str, str], List[int]] = {}
-        for s_name, _, c_min, m_name in iso_col_specs:
-            by_slug_mode.setdefault((s_name, m_name), []).append(c_min)
+        grp_by_slug: Dict[str, Tuple[str, str]] = {
+            str(r[0]): (str(r[1]), str(r[2]))
+            for r in self.conn.execute(
+                "SELECT TRIM(tuple_slug), TRIM(routing_stratum), TRIM(macro_feature_group) FROM tmp_cfg_wide_isochrone_tuples_52"
+            ).fetchall()
+        }
+        by_slug_mode: Dict[Tuple[str, str, str], List[int]] = {}
+        for s_name, f_kind, c_min, m_name in iso_col_specs:
+            by_slug_mode.setdefault((s_name, f_kind, m_name), []).append(c_min)
         mono_checks: List[str] = []
+        mono_by_grp: Dict[Tuple[str, str], List[str]] = {}
         sat_checks: List[Tuple[str, str]] = []
-        for (s_name, m_name), c_list in by_slug_mode.items():
+        for (s_name, f_kind, m_name), c_list in by_slug_mode.items():
+            g_key = ("MACRO_GROUP_CONSOLIDATED", s_name) if f_kind == "MACRO_GROUP" else (grp_by_slug[s_name] if s_name in grp_by_slug else ("STRATUM_0_NON_ROUTED", "NONE"))
             sc = sorted(set(c_list))
             for i in range(len(sc) - 1):
                 c_lo, c_hi = f"{s_name}_{sc[i]}m_{m_name}_count", f"{s_name}_{sc[i + 1]}m_{m_name}_count"
-                mono_checks.append(f"({c_lo} > {c_hi})")
-                if sc[i] == 10 and sc[i + 1] == 15:
-                    sat_checks.append((c_hi, f"COUNT(*) FILTER (WHERE {c_hi} > 0 AND {c_lo} = {c_hi}) * 100.0 / NULLIF(COUNT(*), 0)"))
+                cond = f"({c_lo} > {c_hi})"
+                mono_checks.append(cond)
+                mono_by_grp.setdefault(g_key, []).append(cond)
+                sat_checks.append((c_hi, f"COUNT(*) FILTER (WHERE {c_hi} > 0 AND {c_lo} = {c_hi}) * 100.0 / NULLIF(COUNT(*), 0)"))
         mono_viol = 0
+        grp_mono_cnts: Dict[Tuple[str, str], int] = {}
         if mono_checks and tot_rows > 0:
-            r_m = self.conn.execute(f"SELECT COUNT(*) FILTER (WHERE {' OR '.join(mono_checks)}) FROM {out_count_table}").fetchone()
-            mono_viol = int(r_m[0]) if r_m else 0
+            g_keys = list(mono_by_grp.keys())
+            m_exprs = [f"COUNT(*) FILTER (WHERE {' OR '.join(mono_checks)})"] + [f"COUNT(*) FILTER (WHERE {' OR '.join(mono_by_grp[k])})" for k in g_keys]
+            r_m = self.conn.execute(f"SELECT {', '.join(m_exprs)} FROM {out_count_table}").fetchone()
+            if r_m:
+                mono_viol = int(r_m[0])
+                grp_mono_cnts = {k: int(r_m[idx + 1]) for idx, k in enumerate(g_keys)}
 
         q_cross = (
             f"SELECT CASE WHEN a.feature_kind = 'MACRO_GROUP' THEN 'MACRO_GROUP_CONSOLIDATED' "
@@ -224,7 +238,8 @@ class WideRes12TuplesMixin:
         t_cross_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{int(r[3]):,}", f"{int(r[4]):,}",
-                f"{float(r[5]):.2f}%", f"{float(r[6]):.2f}%", f"{float(r[7]):.2f}%", f"{mono_viol}", f"{int(r[8]):,}",
+                f"{float(r[5]):.2f}%", f"{float(r[6]):.2f}%", f"{float(r[7]):.2f}%",
+                f"{grp_mono_cnts[(str(r[0]), str(r[1]))] if (str(r[0]), str(r[1])) in grp_mono_cnts else 0}", f"{int(r[8]):,}",
             )
             for r in self.conn.execute(q_cross).fetchall()
         ]
@@ -250,10 +265,10 @@ class WideRes12TuplesMixin:
         if sat_checks and tot_rows > 1:
             r_sat = self.conn.execute(f"SELECT {', '.join(expr_sql for _, expr_sql in sat_checks)} FROM {out_count_table}").fetchone()
             if r_sat:
-                sat_cols = [f"{c_hi_name}({float(val):.1f}%)" for (c_hi_name, _), val in zip(sat_checks, r_sat) if val is not None and float(val) >= 99.95]
+                sat_cols = [f"{c_hi_name}({float(val):.1f}%)" for (c_hi_name, _), val in zip(sat_checks, r_sat) if val is not None and float(val) >= 99.0]
         t3_rows: List[Tuple[str, ...]] = [(
             "PROBE_DEAD_OR_SATURATED_COLUMNS",
-            f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | BOOL_SAT_100PCT={bool_sat_cnt} ({', '.join(bool_sat_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
+            f"DEAD_ZERO_COL={dead_cnt} ({', '.join(dead_cols[:3]) or 'none'}) | BOOL_SAT_100PCT={bool_sat_cnt} ({', '.join(bool_sat_cols[:3]) or 'none'}) | SATURATED_RADIUS_COL(>=99%)={len(sat_cols)} ({', '.join(sat_cols[:3]) or 'none'})",
             "FAIL" if dead_cnt > 0 else ("WARN" if (len(sat_cols) > 0 or bool_sat_cnt > 0) else "OK"),
         )]
         t_cross_str = format_ascii_table(

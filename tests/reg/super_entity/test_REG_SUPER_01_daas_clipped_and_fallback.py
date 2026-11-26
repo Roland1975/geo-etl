@@ -189,18 +189,21 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
         by_mag = {
             str(r[0]): r[1:]
             for r in self.db.execute(
-                "SELECT magnet_id, dead_end_node_ratio, true_canopy_ratio, poi_shannon_entropy, day_vs_night_ratio, affluence_brand_score "
+                "SELECT magnet_id, dead_end_node_ratio, true_canopy_ratio, poi_shannon_entropy, day_vs_night_ratio, affluence_brand_score, independent_poi_ratio "
                 "FROM out_daas_fix"
             ).fetchall()
         }
         assert abs(float(by_mag["mag_lo"][0]) - 0.6667) < 1e-4
-        assert abs(float(by_mag["mag_lo"][1]) - 0.0057) < 1e-4
-        assert abs(float(by_mag["mag_hi"][1]) - 0.0057) < 1e-4
+        assert abs(float(by_mag["mag_lo"][1]) - 0.0057) < 1e-4 and abs(float(by_mag["mag_hi"][1]) - 0.0057) < 1e-4
         poi_cats = {
             str(r[0]): (str(r[1]), str(r[2]))
             for r in self.db.execute("SELECT entity_id, primary_cat, secondary_cat FROM tmp_daas_pois").fetchall()
         }
         assert poi_cats["poi_di"] == ("personal_care_and_beauty_store", "custom_venue")
-        assert float(by_mag["mag_lo"][2]) > 0.5
-        assert abs(float(by_mag["mag_lo"][3]) - 1.0) < 1e-4
-        assert float(by_mag["mag_lo"][4]) > 50.0
+        assert float(by_mag["mag_lo"][2]) > 0.5 and abs(float(by_mag["mag_lo"][3]) - 1.0) < 1e-4 and float(by_mag["mag_lo"][4]) > 50.0
+        assert abs(float(by_mag["mag_lo"][5]) - 0.6667) < 1e-4
+        null_chain = self.db.execute("SELECT COUNT(*) FILTER (WHERE is_chain IS NULL) FROM tmp_poi_brands_classified").fetchone()
+        assert null_chain is not None and int(null_chain[0]) == 0
+        rep_paths = proc.generate_daas_index_audit_reports(self.tmp_path / "daas_rep", "out_daas_fix")
+        rep3_txt = rep_paths[-1].read_text(encoding="utf-8")
+        assert "PROBE_DAAS_SOCIO_AND_3D_SANITY" in rep3_txt and "null_is_chain_cnt=0 | zero_or_neg_floors_cnt=0" in rep3_txt and "| OK" in rep3_txt

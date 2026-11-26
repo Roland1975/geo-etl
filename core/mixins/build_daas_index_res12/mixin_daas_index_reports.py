@@ -135,12 +135,28 @@ class DaasIndexReportsMixin:
         )
         p_rows = self.conn.execute(q_probe).fetchall()
         p_det = ", ".join(f"{r[0]}({r[2]}:{r[3]}u)" for r in p_rows) if p_rows else "NONE"
+        null_chain_row = self.conn.execute(
+            "SELECT COUNT(*) FILTER (WHERE is_chain IS NULL) FROM tmp_poi_brands_classified"
+        ).fetchone() or (0,)
+        fl_row = self.conn.execute(
+            "SELECT COUNT(*) FILTER (WHERE est_floors <= 0.0), ROUND(COALESCE(MAX(est_floors), 0.0), 1) FROM tmp_bld_3d_enriched"
+        ).fetchone() or (0, 0.0)
+        qv_row = self.conn.execute(
+            f"SELECT COUNT(*) FROM read_parquet('{pq_daas.as_posix()}') "
+            f"WHERE null_cnt > 0 OR NOT (min_val <= p10_val AND p10_val <= median_val AND median_val <= p90_val AND p90_val <= max_val)"
+        ).fetchone() or (0,)
+        null_chain_cnt, zero_fl_cnt, max_fl, q_viol_cnt = int(null_chain_row[0]), int(fl_row[0]), float(fl_row[1]), int(qv_row[0])
         t3_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_BOSA_ZERO_RESIDENTIAL_PURITY",
                 f"magnets_with_bosa_units_and_0_res_purity={len(p_rows)} ({p_det})",
                 "OK" if not p_rows else "WARN",
-            )
+            ),
+            (
+                "PROBE_DAAS_SOCIO_AND_3D_SANITY",
+                f"null_is_chain_cnt={null_chain_cnt:,} | zero_or_neg_floors_cnt={zero_fl_cnt:,} | max_est_floors={max_fl:.1f} | quantile_order_violations={q_viol_cnt:,}",
+                "FAIL" if (null_chain_cnt > 0 or zero_fl_cnt > 0 or q_viol_cnt > 0) else "OK",
+            ),
         ]
 
         t1_s = format_ascii_table(("Variable_Name", "Family", "Min", "P10", "Median", "Mean", "P90", "Max", "Null_Cnt"), t1_rows)

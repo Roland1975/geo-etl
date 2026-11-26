@@ -33,12 +33,15 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
             return f"ST_Multi(ST_GeomFromText('POLYGON(({x0} {y0}, {x0} {y0+10}, {x0+10} {y0+10}, {x0+10} {y0}, {x0} {y0}))'))::GEOMETRY('EPSG:3812')"
 
         self.given_master_table("t_bld", rows=[
-            {"id": "'b_med'", "entity_id": "'b_med'", "has_name": "FALSE", "geometry": poly(649000, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': ''}", **h3_b},
-            {"id": "'b_rel'", "entity_id": "'b_rel'", "has_name": "FALSE", "geometry": poly(649015, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': ''}", **h3_b},
-            {"id": "'b_def'", "entity_id": "'b_def'", "has_name": "FALSE", "geometry": poly(649030, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': ''}", **h3_b},
-            {"id": "'b_box'", "entity_id": "'b_box'", "has_name": "FALSE", "geometry": poly(649045, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house'}", **h3_b},
-            {"id": "'b_hun'", "entity_id": "'b_hun'", "has_name": "FALSE", "geometry": poly(649060, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments'}", **h3_b},
-            {"id": "'b_pfx'", "entity_id": "'b_pfx'", "has_name": "FALSE", "geometry": poly(649075, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments'}", **h3_b},
+            {"id": "'b_med'", "entity_id": "'b_med'", "has_name": "FALSE", "geometry": poly(649000, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_rel'", "entity_id": "'b_rel'", "has_name": "FALSE", "geometry": poly(649015, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_def'", "entity_id": "'b_def'", "has_name": "FALSE", "geometry": poly(649030, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_box'", "entity_id": "'b_box'", "has_name": "FALSE", "geometry": poly(649045, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_hun'", "entity_id": "'b_hun'", "has_name": "FALSE", "geometry": poly(649060, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_pfx'", "entity_id": "'b_pfx'", "has_name": "FALSE", "geometry": poly(649075, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_zfl'", "entity_id": "'b_zfl'", "has_name": "FALSE", "geometry": poly(649000, 665025), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': '0'}", **h3_b},
+            {"id": "'b_lowh'", "entity_id": "'b_lowh'", "has_name": "FALSE", "geometry": poly(649015, 665025), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '0.4', 'num_floors': ''}", **h3_b},
+            {"id": "'b_unsnap'", "entity_id": "'b_unsnap'", "has_name": "FALSE", "geometry": poly(649500, 665500), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': ''}", **h3_b},
         ], resolutions=[8, 9, 10], include_siblings=True)
         self.given_master_table("t_poi", rows=[
             {"id": "'p_med'", "entity_id": "'p_med'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649005 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'H', 'basic_category': 'hospital', 'category': 'hospital', 'street': 'Rue A 1', 'postcode': '1000'}", **h3_b},
@@ -79,6 +82,14 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         assert res19["b_box"] == ("residential", 2.0, 0.35)
         assert res19["b_hun"] == ("residential", 4.0, 0.95)
         assert res19["b_pfx"] == ("residential", 5.0, 0.95)
+        assert res19["b_zfl"] == ("residential", 2.0, 0.35)
+        assert res19["b_lowh"] == ("residential", 1.0, 1.0)
+        _, rep19_txt = proc19.generate_facade_snapping_audit_report(s19_dir, "o_feat", "o_stats", "o_b3d")
+        rep19_str = rep19_txt.read_text(encoding="utf-8")
+        assert "PROBE_UNSNAPPED_ENTITIES_BY_ROLE" in rep19_str and "h3_hierarchy_violations=0" in rep19_str
+        inv_pq = (s19_dir / "reports" / "audit_tuples_inventory_stage19.parquet").as_posix()
+        h3_v = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{inv_pq}') WHERE distinct_res9 > distinct_res10 OR distinct_res10 > distinct_res11").fetchone()
+        assert h3_v is not None and int(h3_v[0]) == 0
 
         # CSV override sensitivity in Stage 19
         ov_poi = self.tmp_path / "ov_poi_to_bld.csv"

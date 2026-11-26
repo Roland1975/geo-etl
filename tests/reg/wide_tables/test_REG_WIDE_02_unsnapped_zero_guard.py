@@ -1,5 +1,6 @@
 # tests/reg/wide_tables/test_REG_WIDE_02_unsnapped_zero_guard.py
 
+from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_wide_feature_table_res12 import (
@@ -144,3 +145,39 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
             f"FROM read_parquet('{pq_cnt.as_posix()}') WHERE h3_res12 = {c12}"
         ).fetchone()
         assert row_c12 == (1, 1, 1, 7, 1, 1, 0)
+        assert "SATURATED_RADIUS_COL(>=99%)" in rep_txt
+
+        # Verify per-group monotonicity counts in Table 1 and adjacent contour pair (5m -> 10m) saturation detection
+        proc_w = WideFeatureTableRes12Processor(self.db, config=self.config)
+        proc_w.get_wide_isochrone_tuples_cfg()
+        self.given_table(
+            "mock_w02_mono",
+            {
+                "h3_res12": "BIGINT",
+                "poi_hospital__hospital_5m_pedestrian_count": "INTEGER",
+                "poi_hospital__hospital_10m_pedestrian_count": "INTEGER",
+                "lu_park__park_5m_pedestrian_count": "INTEGER",
+                "lu_park__park_10m_pedestrian_count": "INTEGER",
+            },
+            [
+                {"h3_res12": f"{c12}::BIGINT", "poi_hospital__hospital_5m_pedestrian_count": "2", "poi_hospital__hospital_10m_pedestrian_count": "1", "lu_park__park_5m_pedestrian_count": "3", "lu_park__park_10m_pedestrian_count": "3"},
+                {"h3_res12": f"{c12_b}::BIGINT", "poi_hospital__hospital_5m_pedestrian_count": "1", "poi_hospital__hospital_10m_pedestrian_count": "2", "lu_park__park_5m_pedestrian_count": "2", "lu_park__park_10m_pedestrian_count": "2"},
+            ],
+        )
+        _, rep_m = proc_w.generate_wide_res12_audit_report(
+            self.tmp_path / "w02_mono_rep",
+            "mock_w02_mono",
+            [],
+            [
+                ("poi_hospital__hospital", "INDIVIDUAL", 5, "pedestrian"),
+                ("poi_hospital__hospital", "INDIVIDUAL", 10, "pedestrian"),
+                ("lu_park__park", "INDIVIDUAL", 5, "pedestrian"),
+                ("lu_park__park", "INDIVIDUAL", 10, "pedestrian"),
+            ],
+        )
+        rep_m_txt = rep_m.read_text(encoding="utf-8")
+        assert "monotonicity_violations=1" in rep_m_txt
+        assert "SATURATED_RADIUS_COL(>=99%)=1 (lu_park__park_10m_pedestrian_count(100.0%))" in rep_m_txt
+        t1_lines = [ln for ln in rep_m_txt.splitlines() if "macro_cat_healthcare" in ln or "macro_cat_park" in ln]
+        assert any("macro_cat_healthcare" in ln and "| 1" in ln for ln in t1_lines)
+        assert any("macro_cat_park" in ln and "| 0" in ln for ln in t1_lines)

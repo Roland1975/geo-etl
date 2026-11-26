@@ -120,7 +120,7 @@ class FacadeSnappingAuditMixin:
             f"WITH f_agg AS (SELECT tuple_slug, COUNT(DISTINCT entity_id)::BIGINT AS entity_count, "
             f"COUNT(DISTINCT h3_res11) FILTER (WHERE h3_res11 > 0)::BIGINT AS distinct_res11, "
             f"COUNT(DISTINCT CASE WHEN h3_res11 > 0 THEN h3_to_parent_macro(h3_res11, 10) WHEN h3_res12 > 0 THEN h3_to_parent_macro(h3_res12, 10) ELSE NULL END)::BIGINT AS distinct_res10, "
-            f"COUNT(DISTINCT h3_res9) FILTER (WHERE h3_res9 > 0)::BIGINT AS distinct_res9 "
+            f"COUNT(DISTINCT h3_res9) FILTER (WHERE h3_res12 > 0 AND h3_res9 > 0)::BIGINT AS distinct_res9 "
             f"FROM {out_magnet_features_table} GROUP BY 1), "
             f"r11_d AS (SELECT tuple_slug, h3_res11, COUNT(DISTINCT entity_id)::DOUBLE AS c11 "
             f"FROM {out_magnet_features_table} WHERE h3_res11 > 0 GROUP BY 1, 2), "
@@ -147,13 +147,25 @@ class FacadeSnappingAuditMixin:
             f"AND secondary_cat IN ('house', 'apartments')"
         ).fetchone() or (0,)
         dup_lu, chim_cnt = int(dup_row[0]), int(chim_row[0])
+        unsnap_rows = self.conn.execute(
+            f"SELECT entity_role, COUNT(*) FILTER (WHERE h3_res12 = 0), COUNT(*) "
+            f"FROM {out_magnet_features_table} GROUP BY 1 ORDER BY 1 ASC"
+        ).fetchall()
+        unsnap_str = ", ".join(
+            f"{r[0]}={int(r[1]):,}/{int(r[2]):,}({(int(r[1]) * 100.0 / int(r[2])) if int(r[2]) else 0.0:.2f}%)"
+            for r in unsnap_rows
+        ) or "NONE"
+        h3_viol_row = self.conn.execute(
+            f"SELECT COUNT(*) FROM read_parquet('{inv_pq.as_posix()}') "
+            f"WHERE distinct_res9 > distinct_res10 OR distinct_res10 > distinct_res11"
+        ).fetchone() or (0,)
+        h3_viol = int(h3_viol_row[0])
         t_purity = format_ascii_table(
             ("Diagnostic Probe", "Metric / Breakdown", "Status"),
-            [(
-                "PROBE_ENTITY_ID_UNIQUENESS_AND_BOSA_PURITY",
-                f"dup_land_use_cnt={dup_lu}, chimeric_non_res_house_apt_cnt={chim_cnt}",
-                "OK" if (dup_lu == 0 and chim_cnt == 0) else "FAIL",
-            )],
+            [
+                ("PROBE_ENTITY_ID_UNIQUENESS_AND_BOSA_PURITY", f"dup_land_use_cnt={dup_lu}, chimeric_non_res_house_apt_cnt={chim_cnt}", "OK" if (dup_lu == 0 and chim_cnt == 0) else "FAIL"),
+                ("PROBE_UNSNAPPED_ENTITIES_BY_ROLE", f"h3_hierarchy_violations={h3_viol} | unsnapped(h3_res12=0): {unsnap_str}", "OK" if h3_viol == 0 else "FAIL"),
+            ],
         )
 
         macro_rows: List[Tuple[str, ...]] = [

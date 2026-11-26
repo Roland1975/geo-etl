@@ -176,10 +176,14 @@ class ValhallaSparseAuditMixin:
             "slots AS (SELECT c.block_res8, c.quota_group_slug, COUNT(DISTINCT c.target_res11) AS avail_a, "
             "MAX(c.knn_quota) AS knn_q, COUNT(DISTINCT a.target_res11) AS acc_a FROM tmp_sparse_blk_knn_cands c "
             "JOIN tmp_sparse_block_tgts_flat f ON c.block_res8 = f.block_res8 AND c.target_res11 = f.target_res11 "
-            "LEFT JOIN acc a ON c.block_res8 = a.block_res8 AND c.target_res11 = a.target_res11 GROUP BY 1, 2) "
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE acc_a < LEAST(avail_a, knn_q)) FROM slots"
-        ).fetchone() or (0, 0)
-        tot_slots, under_slots = int(knn_row[0]), int(knn_row[1])
+            "AND ((c.elig_walk AND f.elig_walk) OR (c.elig_bike AND f.elig_bike) OR (c.elig_auto AND f.elig_auto)) "
+            "LEFT JOIN acc a ON c.block_res8 = a.block_res8 AND c.target_res11 = a.target_res11 GROUP BY 1, 2), "
+            "under_g AS (SELECT quota_group_slug || ':' || COUNT(*)::VARCHAR AS lbl, COUNT(*) AS cnt "
+            "FROM slots WHERE acc_a < LEAST(avail_a, knn_q) GROUP BY quota_group_slug ORDER BY cnt DESC, quota_group_slug ASC LIMIT 5) "
+            "SELECT (SELECT COUNT(*) FROM slots), (SELECT COUNT(*) FROM slots WHERE acc_a < LEAST(avail_a, knn_q)), "
+            "COALESCE((SELECT string_agg(lbl, ', ') FROM under_g), 'none')"
+        ).fetchone() or (0, 0, "none")
+        tot_slots, under_slots, top5_under = int(knn_row[0]), int(knn_row[1]), str(knn_row[2])
         t3_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_EXTREME_CIRCUITY_AND_ISLANDS",
@@ -188,7 +192,7 @@ class ValhallaSparseAuditMixin:
             ),
             (
                 "PROBE_KNN_QUOTA_FULFILLMENT",
-                f"evaluated_slots={tot_slots:,} | under_quota_slots={under_slots:,} ([REG-VAL-07] accepted < LEAST(available_anchors, knn_quota))",
+                f"evaluated_slots={tot_slots:,} | under_quota_slots={under_slots:,} | top5_under=({top5_under}) ([REG-VAL-07] accepted < LEAST(available_anchors, knn_quota))",
                 "OK" if under_slots == 0 else "WARN",
             ),
         ]

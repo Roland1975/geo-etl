@@ -27,6 +27,7 @@ specifications:
       hors-halo), doublée de la sonde Fail-Fast PROBE_HALO_BBOX_TIGHTNESS dans mixin_division_audit_report.py
       (out_of_halo_bridge_divs == 0 et out_of_halo_leaf_contours == 0) et du filtrage strict pays actif
       (misc.country IN C_toi) + polygone TOI_effectif (build_effective_toi_polygon_wkt) bloquant les pays
-      frontaliers non retenus partageant une frontière commune en Stage 15.
+      frontaliers non retenus partageant une frontière commune en Stage 15, ainsi que la reconstruction de lignée
+      à 7 nœuds (p1..p6 : L5:microhood -> ... -> L1:country) dans 04_division_audit.sql.
     implementation: "core/logic_ingest_overture_transit.py & executors/exec_build_division_store.py"
     test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py"

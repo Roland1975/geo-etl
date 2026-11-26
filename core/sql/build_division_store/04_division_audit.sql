@@ -54,7 +54,8 @@ SELECT
         CASE WHEN p2.division_id IS NOT NULL THEN COALESCE(p2.name_fr, p2.name, p2.division_id) || ' (L' || p2.hierarchy_level || ':' || p2.subtype || ')' END,
         CASE WHEN p3.division_id IS NOT NULL THEN COALESCE(p3.name_fr, p3.name, p3.division_id) || ' (L' || p3.hierarchy_level || ':' || p3.subtype || ')' END,
         CASE WHEN p4.division_id IS NOT NULL THEN COALESCE(p4.name_fr, p4.name, p4.division_id) || ' (L' || p4.hierarchy_level || ':' || p4.subtype || ')' END,
-        CASE WHEN p5.division_id IS NOT NULL THEN COALESCE(p5.name_fr, p5.name, p5.division_id) || ' (L' || p5.hierarchy_level || ':' || p5.subtype || ')' END
+        CASE WHEN p5.division_id IS NOT NULL THEN COALESCE(p5.name_fr, p5.name, p5.division_id) || ' (L' || p5.hierarchy_level || ':' || p5.subtype || ')' END,
+        CASE WHEN p6.division_id IS NOT NULL THEN COALESCE(p6.name_fr, p6.name, p6.division_id) || ' (L' || p6.hierarchy_level || ':' || p6.subtype || ')' END
     )::VARCHAR AS lineage_chain
 FROM tmp_reconciled_divisions d0
 LEFT JOIN tmp_reconciled_divisions p1 ON d0.parent_division_id = p1.division_id
@@ -62,5 +63,6 @@ LEFT JOIN tmp_reconciled_divisions p2 ON p1.parent_division_id = p2.division_id
 LEFT JOIN tmp_reconciled_divisions p3 ON p2.parent_division_id = p3.division_id
 LEFT JOIN tmp_reconciled_divisions p4 ON p3.parent_division_id = p4.division_id
 LEFT JOIN tmp_reconciled_divisions p5 ON p4.parent_division_id = p5.division_id
+LEFT JOIN tmp_reconciled_divisions p6 ON p5.parent_division_id = p6.division_id
 ORDER BY d0.hierarchy_level DESC, d0.has_area_poly DESC, d0.division_id ASC
 LIMIT 15;

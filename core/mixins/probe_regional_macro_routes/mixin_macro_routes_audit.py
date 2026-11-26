@@ -127,10 +127,12 @@ class MacroRoutesAuditMixin:
             f"ROUND(COALESCE(MEDIAN(tt_auto_hub_s), 0.0), 1), "
             f"ROUND(COALESCE(MEDIAN(tc_vs_car_ratio), 1.0), 2), "
             f"ROUND(COALESCE(MIN(tc_vs_car_ratio), 1.0), 2), "
-            f"ROUND(COALESCE(MAX(tc_vs_car_ratio), 1.0), 2) "
+            f"ROUND(COALESCE(MAX(tc_vs_car_ratio), 1.0), 2), "
+            f"ROUND(COALESCE(MAX(tt_transit_hub_s), 0.0), 1), "
+            f"COUNT(*) FILTER (WHERE tc_vs_car_ratio > 50.0) "
             f"FROM {out_probes_table}"
-        ).fetchone() or (0, 0.0, 0.0, 1.0, 1.0, 1.0)
-        p_cnt = int(probe_row[0])
+        ).fetchone() or (0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0)
+        p_cnt, max_tr_s, ext_rat = int(probe_row[0]), float(probe_row[6]), int(probe_row[7])
         tot_r9_row = self.conn.execute(
             "SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT is_auto_routable) FROM tmp_macro_sampled_parents"
         ).fetchone() or (0, 0)
@@ -146,10 +148,11 @@ class MacroRoutesAuditMixin:
                 "PROBE_TRANSIT_VS_AUTO_HUB_RATIO",
                 (
                     f"probed_res9_parents={p_cnt} | med_transit={float(probe_row[1]):.1f}s | "
-                    f"med_auto={float(probe_row[2]):.1f}s | ratio(med/min/max)="
-                    f"{float(probe_row[3]):.2f}/{float(probe_row[4]):.2f}/{float(probe_row[5]):.2f}"
+                    f"max_tt_transit_s={max_tr_s:.1f}s | med_auto={float(probe_row[2]):.1f}s | ratio(med/min/max)="
+                    f"{float(probe_row[3]):.2f}/{float(probe_row[4]):.2f}/{float(probe_row[5]):.2f} | "
+                    f"extreme_ratio_cnt(>50x)={ext_rat}"
                 ),
-                "OK" if p_cnt > 0 else "WARN",
+                "WARN" if (p_cnt == 0 or (p_cnt > 100 and (max_tr_s > 7200.0 or ext_rat > 0))) else "OK",
             ),
             (
                 "PROBE_MACRO_RES9_COVERAGE",

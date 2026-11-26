@@ -108,3 +108,7 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
 
         rep_fail = proc.format_tt_kpis_ascii_report([row_ok, row_tram_null], 0, 200, [], present_cat_keys=present, kpi_target_map=kpi_map)
         assert "| FAIL" in rep_fail and "dead_null_kpis=1 | absent_geo_kpis=0 (none)" in rep_fail
+
+        row_neg: Tuple[Any, ...] = ("tt1_bus_stop_walk_s", "LEVEL_0_DISCRETE", "STRATUM_0_DISCRETE_POLE", "KTH_NEAREST_TT_S", "pedestrian", 0.0, 100.0, -1.0, 90.0, 120.0, 180.0, 240.0, 300.0, 420.0, 190.0)
+        rep_neg = proc.format_tt_kpis_ascii_report([row_neg], 0, 200, [], present_cat_keys=present, kpi_target_map=kpi_map)
+        assert "| FAIL" in rep_neg and "neg_min_kpis=1" in rep_neg

@@ -18,7 +18,7 @@ matched AS (
 )
 SELECT p.entity_id, p.h3_res9, CASE WHEN p.h3_res10 > 0 THEN p.h3_res10 WHEN p.h3_res9 > 0 THEN h3_to_children_udf(p.h3_res9, 10)[1]::BIGINT ELSE 0::BIGINT END AS h3_res10,
     p.primary_cat, p.secondary_cat, p.brand_label, p.clean_label,
-    (p.has_explicit_brand OR m.matched_tier IN ('premium', 'discount') OR COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences})::BOOLEAN AS is_chain,
+    (COALESCE(p.has_explicit_brand, FALSE) OR COALESCE(m.matched_tier, 'neutral') IN ('premium', 'discount') OR COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences})::BOOLEAN AS is_chain,
     COALESCE(m.matched_tier, 'neutral')::VARCHAR AS affluence_tier, COALESCE(m.matched_score, {score_neutral})::DOUBLE AS brand_score, COALESCE(m.matched_gw, 1.0)::DOUBLE AS gravity_weight
 FROM tmp_daas_pois p LEFT JOIN poi_chains c ON p.clean_label = c.clean_label LEFT JOIN matched m ON p.entity_id = m.entity_id WHERE p.h3_res9 > 0;
 
