@@ -48,30 +48,36 @@ def execute_concurrent_batch(
     tasks: List[Tuple[Callable, Tuple, str]], max_workers: int
 ) -> int:
     total_saved = 0
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    aborted = False
     try:
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures_map = {
-                executor.submit(func, *args): task_name for func, args, task_name in tasks
-            }
-            for future in as_completed(futures_map):
-                task_name = futures_map[future]
-                try:
-                    total_saved += future.result()
-                except Exception as e:
-                    logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
-                    logger.warning(
-                        "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
-                    )
-                    for f in futures_map.keys():
-                        f.cancel()
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    if isinstance(e, ValueError):
-                        raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
-                    raise RuntimeError(
-                        f"[GLOBAL-ARC-27] Critical failure while processing task '{task_name}': {e}"
-                    ) from e
+        futures_map = {
+            executor.submit(func, *args): task_name for func, args, task_name in tasks
+        }
+        for future in as_completed(futures_map):
+            task_name = futures_map[future]
+            try:
+                total_saved += future.result()
+            except Exception as e:
+                aborted = True
+                logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
+                logger.warning(
+                    "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
+                )
+                for f in futures_map.keys():
+                    f.cancel()
+                executor.shutdown(wait=False, cancel_futures=True)
+                if isinstance(e, ValueError):
+                    raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
+                raise RuntimeError(
+                    f"[GLOBAL-ARC-27] Critical failure while processing task '{task_name}': {e}"
+                ) from e
     finally:
-        get_thread_valhalla_session(close_all=True)
+        try:
+            if not aborted:
+                executor.shutdown(wait=True)
+        finally:
+            get_thread_valhalla_session(close_all=True)
     return total_saved
 
 
@@ -112,9 +118,11 @@ def call_valhalla_matrix_batch(
             "[REG-VAL-11] [GLOBAL-ARC-25] negative_cache_error_codes is required when include_unreachable=True."
         )
     neg_codes = {int(c) for c in negative_cache_error_codes} if negative_cache_error_codes else set()
-    urls = [api_urls] if isinstance(api_urls, str) else [str(u) for u in api_urls if str(u).strip()]
+    raw_urls = [api_urls] if isinstance(api_urls, str) else list(api_urls)
+    urls = [str(u).strip().rstrip("/") for u in raw_urls if str(u).strip()]
     if not urls:
         raise ValueError("[REG-VAL-05] [GLOBAL-ARC-25] Empty valhalla_api_urls list.")
+    req_timeout = (min(5, timeout_sec), timeout_sec)
     session = get_thread_valhalla_session(max(4, len(urls) * 2))
     rows: List[Tuple[int, int, str, int, int]] = []
     sub_idx = batch_idx
@@ -138,15 +146,19 @@ def call_valhalla_matrix_batch(
             for attempt in range(len(urls)):
                 target_url = urls[(sub_idx + attempt) % len(urls)]
                 try:
-                    resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=timeout_sec)
+                    resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=req_timeout)
                     try:
                         if resp.status_code == 200:
-                            matrix = resp.json().get("sources_to_targets", [])
+                            body = resp.json()
+                            if not isinstance(body, dict):
+                                raise ValueError(f"[REG-VAL-05] Non-dict Valhalla JSON payload: {type(body).__name__}")
+                            matrix = body.get("sources_to_targets", [])
                             got_terminal_http = True
                             break
                         if resp.status_code == 400:
                             try:
-                                unreach_400 = resp.json().get("error_code") in neg_codes
+                                body_400 = resp.json()
+                                unreach_400 = isinstance(body_400, dict) and body_400.get("error_code") in neg_codes
                             except ValueError:
                                 unreach_400 = False
                             got_terminal_http = True
@@ -157,7 +169,7 @@ def call_valhalla_matrix_batch(
                         )
                     finally:
                         resp.close()
-                except requests.RequestException as req_err:
+                except (requests.RequestException, ValueError) as req_err:
                     logger.warning(
                         f"[REG-VAL-05] Valhalla endpoint {target_url} failed ({mode}, attempt {attempt + 1}/{len(urls)}): {req_err}"
                     )

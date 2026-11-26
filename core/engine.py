@@ -1,12 +1,14 @@
 # core/engine.py
 
 import logging
+import os
 from pathlib import Path
 import re
 import shutil
 import threading
 import time
 from typing import Any, Dict, Optional
+import uuid
 import duckdb
 
 logger = logging.getLogger(__name__)
@@ -19,14 +21,15 @@ def _parse_memory_gb(val_str: str) -> float:
     if not m or float(m.group(1)) <= 0:
         raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid memory limit specification: '{val_str}'")
     amt, unit = float(m.group(1)), m.group(2).upper()
-    return max(0.5, amt / 1024.0) if unit in ("MB", "M") else max(0.5, amt)
+    return max(0.25, amt / 1024.0) if unit in ("MB", "M") else max(0.25, amt)
 
 
 class ConnectionTracker:
-    """[GLOBAL-ARC-23] Singleton tracking active DuckDB connections to detect memory leaks."""
+    """[GLOBAL-ARC-23] Singleton tracking active DuckDB connections with refcounting to detect memory leaks."""
     _instance: Optional["ConnectionTracker"] = None
     _creation_lock = threading.Lock()
     active_connections: Dict[str, float]
+    _ref_counts: Dict[str, int]
     _conn_lock: threading.Lock
 
     def __new__(cls) -> "ConnectionTracker":
@@ -34,16 +37,29 @@ class ConnectionTracker:
             if cls._instance is None:
                 cls._instance = super().__new__(cls)
                 cls._instance.active_connections = {}
+                cls._instance._ref_counts = {}
                 cls._instance._conn_lock = threading.Lock()
         return cls._instance
 
     def register(self, context_id: str) -> None:
         with self._conn_lock:
-            self.active_connections[context_id] = time.time()
+            if context_id not in self.active_connections:
+                self.active_connections[context_id] = time.time()
+                self._ref_counts[context_id] = 1
+            else:
+                self._ref_counts[context_id] = self._ref_counts.get(context_id, 0) + 1
 
     def unregister(self, context_id: str) -> None:
         with self._conn_lock:
-            self.active_connections.pop(context_id, None)
+            if context_id not in self.active_connections:
+                self._ref_counts.pop(context_id, None)
+                return
+            rem = self._ref_counts.get(context_id, 1) - 1
+            if rem <= 0:
+                self._ref_counts.pop(context_id, None)
+                self.active_connections.pop(context_id, None)
+            else:
+                self._ref_counts[context_id] = rem
 
     def audit_connections(self) -> None:
         with self._conn_lock:
@@ -109,12 +125,20 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
                 g_gb = _parse_memory_gb(str(config["engine.max_memory_global"]))
                 pt_gb = _parse_memory_gb(raw_pt)
                 w_cnt = max(1, int(config["global.cpu_max_workers"]))
-                mem_limit = f"{max(1, int(min(pt_gb, max(1.0, g_gb // w_cnt))))}GB"
+                eff_gb = min(pt_gb, g_gb / w_cnt)
+                mem_limit = f"{int(eff_gb)}GB" if eff_gb >= 1.0 else f"{max(256, int(eff_gb * 1024))}MB"
                 threads_limit = 1
             else:
                 mem_limit = str(config["engine.max_memory_global"])
                 threads_limit = max(1, int(config["global.cpu_max_workers"]))
-            thread_temp_dir = base_temp_dir / context_id
+            tracker = ConnectionTracker()
+            with tracker._conn_lock:
+                is_active = context_id in tracker.active_connections
+            candidate_dir = base_temp_dir / context_id
+            if is_active or candidate_dir.exists():
+                thread_temp_dir = base_temp_dir / f"{context_id}_{os.getpid()}_{uuid.uuid4().hex[:6]}"
+            else:
+                thread_temp_dir = candidate_dir
             thread_temp_dir.mkdir(parents=True, exist_ok=True)
             conn.execute(f"PRAGMA temp_directory='{thread_temp_dir.as_posix()}'")
             conn.execute(f"PRAGMA memory_limit='{mem_limit}'")

@@ -33,7 +33,7 @@ entity_best_base AS MATERIALIZED (
              THEN FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC) ELSE NULL::VARCHAR END AS entity_label
     FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
     JOIN active_mode_cats amc ON e.mode = amc.mode AND f.cat_key = amc.cat_key
-    JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12
+    JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 AND m.h3_res12 BETWEEN {r12_lo} AND {r12_hi}
     GROUP BY 1, 2, 3, 4
 ),
 stop_walk AS (
@@ -73,7 +73,7 @@ QUALIFY rk <= COALESCE(mr.max_rk, 1);
 CREATE OR REPLACE TEMP TABLE tmp_tt_gravity_circuity AS
 WITH walk_pairs AS (
     SELECT e.origin_res12, e.network_dist_m, SQRT((m.x_3812 - t.x_3812)*(m.x_3812 - t.x_3812) + (m.y_3812 - t.y_3812)*(m.y_3812 - t.y_3812)) AS euclid_m
-    FROM tmp_tt_all_edges e JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 JOIN tmp_tt_tgt_coords t ON e.target_res12 = t.target_res12
+    FROM tmp_tt_all_edges e JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 AND m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} JOIN tmp_tt_tgt_coords t ON e.target_res12 = t.target_res12
     WHERE e.mode = 'pedestrian' AND e.network_dist_m > {circ_min_net_m}
 ),
 circ AS (

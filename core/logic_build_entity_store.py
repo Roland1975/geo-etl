@@ -164,19 +164,23 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
             order_by_expr="ST_NPoints(geometry) DESC, id ASC",
         )
         self.conn.execute(f"DROP TABLE IF EXISTS tmp_rep_{sk}")
-        if nb == 1:
-            self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk)
-        else:
-            pool_workers = min(nb, max(1, int(self.config["global.cpu_max_workers"])))
-            logger.info(f"       -> Partitioning [{sk}]: {tot} rows ({nb} batches, {pool_workers} workers)")
-            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk, max_workers=pool_workers)
-        prep_pq.unlink(missing_ok=True)
+        try:
+            if nb == 1:
+                self._process_chunk(batches[0], 0, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk)
+            else:
+                pool_workers = min(nb, max(1, int(self.config["global.cpu_max_workers"])))
+                logger.info(f"       -> Partitioning [{sk}]: {tot} rows ({nb} batches, {pool_workers} workers)")
+                self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prep_expr, chunks_dir, strat, self.h3_resolutions, eff_step, sk, max_workers=pool_workers)
+        finally:
+            prep_pq.unlink(missing_ok=True)
         h3_sel = ", ".join([f"h3_res{r}::BIGINT[] AS h3_res{r}" for r in self.h3_resolutions])
         vname = out_tbl if stream_view else f"tmp_view_{out_tbl}"
         self.create_chunks_view(vname, chunks_dir, select_clause=f"id::VARCHAR AS id, COALESCE(NULLIF(h3_cell, 0), h3_res{t_res}[1], 0)::BIGINT AS h3_cell, geometry::GEOMETRY('{crs}') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc, {h3_sel}")
         if not stream_view:
-            self.conn.execute(f"CREATE TABLE {out_tbl} AS SELECT * FROM {vname}")
-            self.conn.execute(f"DROP VIEW IF EXISTS {vname}")
-            self.cleanup()
+            try:
+                self.conn.execute(f"CREATE TABLE {out_tbl} AS SELECT * FROM {vname}")
+                self.conn.execute(f"DROP VIEW IF EXISTS {vname}")
+            finally:
+                self.cleanup()
         log_perf("Vectorized H3 Indexing", t0, sk, conn=self.conn)
         enforce_strict_multipart_geometry(self.conn, out_tbl, "geometry", exp_geom)

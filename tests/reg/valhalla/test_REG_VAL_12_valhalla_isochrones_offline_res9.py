@@ -13,6 +13,7 @@ import yaml
 
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution import exec_batch_runner
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
 from core.utils.execution.exec_valhalla_h3_partitions import (
     build_h3_res6_tile_origins,
@@ -150,6 +151,23 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
                 toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg
             )
         assert set(res_partial["mode_stats"].keys()) == {"auto", "bicycle", "pedestrian", "transit"}
+        assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0
+
+        seen_pools: List[Any] = []
+        orig_fetch = tool.fetch_isochrone_wkb_chunk
+
+        def _spy_fetch(*args: Any, **kwargs: Any) -> Any:
+            seen_pools.append(kwargs.get("http_pool"))
+            return orig_fetch(*args, **kwargs)
+
+        cfg_mc = dict(cfg)
+        cfg_mc["global.valhalla_isochrone_chunk_size"] = 1
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch("requests.Session.post", side_effect=_fake_iso_post), \
+                patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=_spy_fetch):
+            tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg_mc)
+        assert len(seen_pools) >= 2 and all(p is not None and p is seen_pools[0] for p in seen_pools)
+        assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0
 
         min_tr_ratio = float(prod_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         with pytest.raises(RuntimeError, match="REG-VAL-10"):

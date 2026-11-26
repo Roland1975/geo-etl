@@ -41,18 +41,21 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         s3_stmts = [st.strip() for st in s3_rendered.split(";") if st.strip()]
         pivot_stmt, drop_ranked_stmt, final_stmts = s3_stmts[0], s3_stmts[1], s3_stmts[2:]
         win_size = max(1, int(self.config["compute_tt_matrix_res12.z_order_window_size"]))
-        cells = [
-            int(r[0])
+        win_bounds = [
+            (int(r[0]), int(r[1]))
             for r in self.conn.execute(
-                "SELECT DISTINCT h3_res12::BIGINT FROM tmp_tt_road_magnets ORDER BY 1 ASC"
+                "WITH ordered AS ("
+                "SELECT h3_res12::BIGINT AS h3_res12, "
+                f"((row_number() OVER (ORDER BY h3_res12 ASC) - 1) // {win_size})::BIGINT AS win_id "
+                "FROM (SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM tmp_tt_road_magnets "
+                "WHERE h3_res12 IS NOT NULL AND h3_res12 > 0)"
+                ") SELECT MIN(h3_res12), MAX(h3_res12) FROM ordered GROUP BY win_id ORDER BY win_id ASC"
             ).fetchall()
         ]
-        if not cells:
+        if not win_bounds:
             return 0
         try:
-            for w_idx, start in enumerate(range(0, len(cells), win_size)):
-                r12_lo = cells[start]
-                r12_hi = cells[min(start + win_size - 1, len(cells) - 1)]
+            for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
                 self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
                 self.conn.execute(pivot_stmt)
                 self.conn.execute(drop_ranked_stmt)
@@ -137,17 +140,25 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         stats_rows = self.export_audit_parquet(q_stats, audit_pq)
 
         s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
-        self.conn.execute(
-            self.render_sql(
-                s4,
-                output_table_name=output_table_name,
-                enclave_perim_max_m=float(self.config["compute_tt_matrix_res12.barrier_enclave_perim_max_m"]),
-                enclave_tt_min_s=int(self.config["compute_tt_matrix_res12.barrier_enclave_tt_min_s"]),
+        try:
+            self.conn.execute(
+                self.render_sql(
+                    s4,
+                    output_table_name=output_table_name,
+                    enclave_perim_max_m=float(self.config["compute_tt_matrix_res12.barrier_enclave_perim_max_m"]),
+                    enclave_tt_min_s=int(self.config["compute_tt_matrix_res12.barrier_enclave_tt_min_s"]),
+                )
             )
-        )
-        viol_row = self.conn.execute("SELECT total_magnets, order_violation_cnt FROM tmp_tt_order_violations").fetchone() or (0, 0)
-        tot_mag, viol_cnt = int(viol_row[0]), int(viol_row[1])
-        top5_rows = self.conn.execute("SELECT * FROM tmp_tt_barrier_enclave_top5").fetchall()
+            viol_row = self.conn.execute("SELECT total_magnets, order_violation_cnt FROM tmp_tt_order_violations").fetchone() or (0, 0)
+            tot_mag, viol_cnt = int(viol_row[0]), int(viol_row[1])
+            top5_rows = self.conn.execute("SELECT * FROM tmp_tt_barrier_enclave_top5").fetchall()
+        finally:
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_tt_pivot_aux; "
+                "DROP TABLE IF EXISTS tmp_tt_road_magnets; "
+                "DROP TABLE IF EXISTS tmp_tt_order_violations; "
+                "DROP TABLE IF EXISTS tmp_tt_barrier_enclave_top5"
+            )
 
         kpi_target_map: Dict[str, str] = {
             col_name: str(row_cfg["target_group_or_slug"]).strip()

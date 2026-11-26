@@ -1,7 +1,7 @@
 # tools/build_valhalla_isochrones.py
 
 import argparse, json, logging, multiprocessing, os, shutil, sys, time
-from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -121,55 +121,63 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
             pending: Set[Future[int]] = set()
             max_inflight, chunk_idx = max(2, polyfill_workers * 2), 0
             if tiles_to_build:
+                http_pool = ThreadPoolExecutor(max_workers=max(1, http_workers))
+                pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"))
+                aborted = False
                 try:
-                    with ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn")) as pool:
-                        for tile_hex in tiles_to_build:
-                            tile_path, tile_chunks_dir = out_dir / f"h3_res6={tile_hex}.parquet", tmp_chunks_dir / tile_hex
-                            tile_chunks_dir.mkdir(parents=True, exist_ok=True)
-                            orig_by_mode = (
-                                {str(p["mode"]): pq_origins_by_tile.get(tile_hex, {}).get(int(p["origin_res"]), []) for p in profiles}
-                                if origins_parquet is not None
-                                else self.build_tile_missing_origins(tile_hex, profiles, tile_path=tile_path, force_rebuild=force_rebuild, replace_modes=bool(modes_override))
-                            )
-                            for prof in profiles:
-                                mode, o_res, t_res = str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"])
-                                min_c, orig_items = min(int(c) for c in prof["contours"]), orig_by_mode.get(mode, [])
-                                for start in range(0, len(orig_items), chunk_size):
-                                    wkb_rows, ok_origs, sk_400 = self.fetch_isochrone_wkb_chunk(
-                                        api_urls, orig_items[start : start + chunk_size], prof, transit_dt, timeout_sec, http_workers, start
-                                    )
-                                    skipped_by_mode[mode] += sk_400
-                                    if wkb_rows or ok_origs:
-                                        c_path = tile_chunks_dir / f"chunk_{mode}_{chunk_idx:05d}.parquet"
-                                        chunk_idx += 1
-                                        pending.add(pool.submit(_polyfill_isochrone_chunk_worker, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size))
-                                        while len(pending) >= max_inflight:
-                                            done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                                            for fut in done:
-                                                fut.result()
-                            while pending:
-                                done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                                for fut in done:
-                                    fut.result()
-                            merge_ex = (not force_rebuild) and tile_path.is_file()
-                            part_res = self.reduce_and_export_isochrones_atomic(
-                                active_cfg, tile_chunks_dir, tile_path, selected_modes, merge_existing=merge_ex,
-                                merge_same_modes=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"],
-                            )
-                            shutil.rmtree(tile_chunks_dir, ignore_errors=True)
-                            prev_st = tiles_meta.get(tile_hex, {}).get("status") if isinstance(tiles_meta.get(tile_hex), dict) else None
-                            updated_tiles[tile_hex] = {
-                                "status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial",
-                                "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"],
-                                "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat(),
-                            }
+                    for tile_hex in tiles_to_build:
+                        tile_path, tile_chunks_dir = out_dir / f"h3_res6={tile_hex}.parquet", tmp_chunks_dir / tile_hex
+                        tile_chunks_dir.mkdir(parents=True, exist_ok=True)
+                        orig_by_mode = (
+                            {str(p["mode"]): pq_origins_by_tile.get(tile_hex, {}).get(int(p["origin_res"]), []) for p in profiles}
+                            if origins_parquet is not None
+                            else self.build_tile_missing_origins(tile_hex, profiles, tile_path=tile_path, force_rebuild=force_rebuild, replace_modes=bool(modes_override))
+                        )
+                        for prof in profiles:
+                            mode, o_res, t_res = str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"])
+                            min_c, orig_items = min(int(c) for c in prof["contours"]), orig_by_mode.get(mode, [])
+                            for start in range(0, len(orig_items), chunk_size):
+                                wkb_rows, ok_origs, sk_400 = self.fetch_isochrone_wkb_chunk(
+                                    api_urls, orig_items[start : start + chunk_size], prof, transit_dt, timeout_sec, http_workers, start, http_pool=http_pool
+                                )
+                                skipped_by_mode[mode] += sk_400
+                                if wkb_rows or ok_origs:
+                                    c_path = tile_chunks_dir / f"chunk_{mode}_{chunk_idx:05d}.parquet"
+                                    chunk_idx += 1
+                                    pending.add(pool.submit(_polyfill_isochrone_chunk_worker, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size))
+                                    while len(pending) >= max_inflight:
+                                        done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                                        for fut in done:
+                                            fut.result()
+                        while pending:
+                            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                            for fut in done:
+                                fut.result()
+                        merge_ex = (not force_rebuild) and tile_path.is_file()
+                        part_res = self.reduce_and_export_isochrones_atomic(
+                            active_cfg, tile_chunks_dir, tile_path, selected_modes, merge_existing=merge_ex,
+                            merge_same_modes=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"],
+                        )
+                        shutil.rmtree(tile_chunks_dir, ignore_errors=True)
+                        prev_st = tiles_meta.get(tile_hex, {}).get("status") if isinstance(tiles_meta.get(tile_hex), dict) else None
+                        updated_tiles[tile_hex] = {
+                            "status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial",
+                            "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"],
+                            "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                        }
                 except Exception as exc:
+                    aborted = True
                     for pf in pending:
                         pf.cancel()
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    http_pool.shutdown(wait=False, cancel_futures=True)
                     tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
                     logger.error(tagged_msg)
                     raise RuntimeError(tagged_msg) from exc
                 finally:
+                    if not aborted:
+                        pool.shutdown(wait=True)
+                        http_pool.shutdown(wait=True)
                     get_thread_valhalla_session(close_all=True)
             mode_stats = self.compute_partitioned_mode_stats(active_cfg, out_dir)
             ratio = self.verify_multimodal_gtfs_coverage(mode_stats, min_ratio=float(active_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"]))

@@ -94,7 +94,7 @@ class WideFeatureTableRes12Processor(
         bool_tbl, cnt_tbl, iso_col_specs = self._assemble_wide_res12_arrow_tables(
             spine_arrow, slug_meta_list, local_mat, tt_edges_expr
         )
-        del local_mat
+        del local_mat, spine_arrow
         self.conn.execute(
             "DROP TABLE IF EXISTS tmp_wide12_local_entities; "
             "DROP TABLE IF EXISTS tmp_wide12_entity_res12_targets; "

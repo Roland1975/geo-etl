@@ -104,20 +104,24 @@ class EntityClippedStoreProcessor(
             source_expression, f"clip_chunks_{schema_key}", f"prepped_clip_{schema_key}.parquet",
             total_rows, lpt_waves, where_clause=where_valid, order_by_expr=lpt_order,
         )
-        if num_batches == 1:
-            self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key)
-        else:
-            pool_workers = min(num_batches, int(self.config["global.cpu_max_workers"]))
-            logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} LPT micro-batches ({pool_workers} workers)...")
-            self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key, max_workers=pool_workers)
-        prepped_pq.unlink(missing_ok=True)
+        try:
+            if num_batches == 1:
+                self._process_chunk(batches[0], 0, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key)
+            else:
+                pool_workers = min(num_batches, int(self.config["global.cpu_max_workers"]))
+                logger.info(f"       -> Spatial Partitioning [{schema_key}]: {total_rows} features across {num_batches} LPT micro-batches ({pool_workers} workers)...")
+                self.run_spawn_process_pool(self._process_chunk, batches, dict(self.config), prepped_expr, chunks_dir, strategy, self.h3_resolutions, self.active_h3_resolution, target_h3_col, cols, schema_key, max_workers=pool_workers)
+        finally:
+            prepped_pq.unlink(missing_ok=True)
 
         h3_select_str = ", ".join([f"h3_res{res}::BIGINT[] AS h3_res{res}" for res in self.h3_resolutions if f"h3_res{res}" in cols])
         view_name = output_table_name if stream_view else f"tmp_view_{output_table_name}"
         self.create_chunks_view(view_name, chunks_dir, select_clause=f"id::VARCHAR AS id, entity_id::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_cell, geometry::GEOMETRY('{self.metric_crs}') AS geometry, theme::VARCHAR AS theme, type::VARCHAR AS type, version::INTEGER AS version, has_name::BOOLEAN AS has_name, misc{', ' + h3_select_str if h3_select_str else ''}")
         if not stream_view:
-            self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
-            self.conn.execute(f"DROP VIEW IF EXISTS {view_name}")
-            self.cleanup()
+            try:
+                self.conn.execute(f"CREATE TABLE {output_table_name} AS SELECT * FROM {view_name}")
+                self.conn.execute(f"DROP VIEW IF EXISTS {view_name}")
+            finally:
+                self.cleanup()
         log_perf("Physical H3 Cell Clipping & Multipart Dump", t0, schema_key, conn=self.conn)
         enforce_strict_multipart_geometry(self.conn, output_table_name, "geometry", exp_geom)

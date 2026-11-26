@@ -47,6 +47,18 @@ class TestGlobalArc23ConnectionTracker(BaseGeoETLTest):
         assert "fail_ctx" not in tracker.active_connections
         assert not (spill_root / "fail_ctx").exists()
 
+        c1: Any = get_duckdb_connection(disk_cfg, "dup_disk_ctx")
+        c2: Any = get_duckdb_connection(disk_cfg, "dup_disk_ctx")
+        assert c1._temp_dir is not None and c2._temp_dir is not None
+        assert c1._temp_dir != c2._temp_dir and c1._temp_dir.exists() and c2._temp_dir.exists()
+        assert "dup_disk_ctx" in tracker.active_connections
+        c1.close()
+        assert "dup_disk_ctx" in tracker.active_connections
+        assert not c1._temp_dir.exists() and c2._temp_dir.exists()
+        c2.close()
+        assert "dup_disk_ctx" not in tracker.active_connections
+        assert not c2._temp_dir.exists()
+
         nested_violations = []
         for exec_file in sorted(Path("executors").glob("exec_*.py")):
             tree = ast.parse(exec_file.read_text(encoding="utf-8"), filename=exec_file.as_posix())

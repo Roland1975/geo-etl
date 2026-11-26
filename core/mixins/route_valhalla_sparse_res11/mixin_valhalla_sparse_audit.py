@@ -157,19 +157,19 @@ class ValhallaSparseAuditMixin:
             f"WHERE target_res11 IN (SELECT target_res11 FROM tmp_all_candidate_edges_res11 WHERE slug_rk <= max_knn_quota) "
             f"UNION SELECT DISTINCT target_res11 FROM tmp_shortcircuit_d0_edges_res11"
             f"), accepted_tgts AS (SELECT DISTINCT target_res11 FROM {out_sparse_table}) "
-            f"SELECT t.target_res11, t.primary_slug FROM tmp_unique_target_anchors_res11 t "
+            f"SELECT t.target_res11, t.primary_slug, COUNT(*) OVER ()::BIGINT FROM tmp_unique_target_anchors_res11 t "
             f"JOIN queried_tgts q ON t.target_res11 = q.target_res11 "
             f"LEFT JOIN accepted_tgts e ON t.target_res11 = e.target_res11 "
-            f"WHERE e.target_res11 IS NULL ORDER BY t.target_res11 ASC"
+            f"WHERE e.target_res11 IS NULL ORDER BY t.target_res11 ASC LIMIT 5"
         ).fetchall()
         pruned_row = self.conn.execute(
             f"SELECT COUNT(*) FROM tmp_unique_target_anchors_res11 t "
             f"LEFT JOIN (SELECT DISTINCT target_res11 FROM {out_sparse_table}) e ON t.target_res11 = e.target_res11 "
             f"WHERE e.target_res11 IS NULL"
         ).fetchone() or (0,)
-        unreachable_queried_cnt = len(island_rows)
+        unreachable_queried_cnt = int(island_rows[0][2]) if island_rows else 0
         knn_cluster_pruned_cnt = max(0, int(pruned_row[0]) - unreachable_queried_cnt)
-        island_str = "; ".join(f"{r[0]}[{r[1]}]" for r in island_rows[:5]) if island_rows else "NONE"
+        island_str = "; ".join(f"{r[0]}[{r[1]}]" for r in island_rows) if island_rows else "NONE"
         knn_row = self.conn.execute(
             "WITH acc AS (SELECT DISTINCT o.block_res8, e.target_res11 FROM tmp_all_candidate_edges_res11 e "
             "JOIN tmp_sparse_origins o ON e.origin_res11 = o.origin_res11 WHERE e.is_accepted), "

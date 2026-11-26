@@ -258,6 +258,8 @@ class WideRes12MatrixMixin:
                                 cnt_names.append(f"{slug}_{c_min}m_{m_name}_count")
                                 iso_col_specs.append((slug, f_kind, c_min, m_name))
                                 break
+            iso_mats.clear()
+            prof_mats.clear()
 
         return (
             pa.Table.from_arrays(bool_arrays, names=bool_names),

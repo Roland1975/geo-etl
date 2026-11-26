@@ -63,44 +63,48 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         batch_idx: int = 0,
     ) -> Optional[Tuple[int, int, int, float, int]]:
         """1. Probes /route in auto and multimodal with Dual-Valhalla failover and deterministic resp.close()."""
-        urls = [api_url] if isinstance(api_url, str) else [str(u) for u in api_url]
+        raw_urls = [api_url] if isinstance(api_url, str) else list(api_url)
+        urls = [str(u).strip().rstrip("/") for u in raw_urls if str(u).strip()]
         if not urls:
             raise ValueError("[REG-VAL-05] [GLOBAL-ARC-25] Empty valhalla_api_urls list.")
         p_res9, lon, lat = origin
+        req_timeout = (min(5, timeout_sec), timeout_sec)
         session = get_thread_valhalla_session(4)
         locs = [{"lat": lat, "lon": lon}, {"lat": hub_lat, "lon": hub_lon}]
         for attempt in range(len(urls)):
             url = urls[(batch_idx + attempt) % len(urls)]
-            r_auto: Any = None
-            r_tc: Any = None
+            r_auto: Any = None; r_tc: Any = None
             try:
-                r_auto = session.post(f"{url}/route", json={"locations": locs, "costing": "auto"}, timeout=timeout_sec)
+                r_auto = session.post(f"{url}/route", json={"locations": locs, "costing": "auto"}, timeout=req_timeout)
                 if r_auto.status_code >= 500:
                     logger.warning(f"[REG-VAL-05] Valhalla /route auto HTTP {r_auto.status_code} on {url} (attempt {attempt + 1}/{len(urls)})")
                     continue
-                r_tc = session.post(
-                    f"{url}/route",
-                    json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}},
-                    timeout=timeout_sec,
-                )
+                r_tc = session.post(f"{url}/route", json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}}, timeout=req_timeout)
                 if r_tc.status_code >= 500:
                     logger.warning(f"[REG-VAL-05] Valhalla /route multimodal HTTP {r_tc.status_code} on {url} (attempt {attempt + 1}/{len(urls)})")
                     continue
                 if r_auto.status_code == 200:
-                    s_auto = r_auto.json().get("trip", {}).get("summary", {})
+                    j_auto = r_auto.json()
+                    if not isinstance(j_auto, dict): raise ValueError(f"[REG-VAL-05] Non-dict auto /route JSON payload: {type(j_auto).__name__}")
+                    s_auto = j_auto.get("trip", {}).get("summary", {})
                     t_auto = int(round(float(s_auto.get("time", 0) or 0)))
                     d_auto_m = int(round(float(s_auto.get("length", 0.0) or 0.0) * 1000.0)) or max(int(fallback_min_auto_dist_m), int(round(t_auto * offset_auto_speed_mps)))
-                    t_tc = int(round(float(r_tc.json().get("trip", {}).get("summary", {}).get("time", 0) or 0))) if r_tc.status_code == 200 else 0
+                    t_tc = 0
+                    if r_tc.status_code == 200:
+                        j_tc = r_tc.json()
+                        if not isinstance(j_tc, dict): raise ValueError(f"[REG-VAL-05] Non-dict multimodal /route JSON payload: {type(j_tc).__name__}")
+                        t_tc = int(round(float(j_tc.get("trip", {}).get("summary", {}).get("time", 0) or 0)))
                     return (p_res9, t_tc, t_auto, round(t_tc / float(t_auto), 2) if t_tc > 0 else 0.0, d_auto_m) if t_auto > 0 else None
                 if include_unreachable and r_auto.status_code == 400:
                     return (p_res9, -1, -1, 0.0, -1)
                 return None
-            except requests.RequestException as exc:
-                logger.warning(f"[REG-VAL-05] Valhalla /route request error on {url} (attempt {attempt + 1}/{len(urls)}): {exc}")
+            except (requests.RequestException, ValueError) as exc:
+                logger.warning(f"[REG-VAL-05] Valhalla /route error on {url} (attempt {attempt + 1}/{len(urls)}): {exc}")
                 continue
             finally:
                 if r_auto is not None: r_auto.close()
                 if r_tc is not None: r_tc.close()
+        logger.warning(f"[REG-VAL-05] Valhalla /route exhausted all {len(urls)} instance(s) for parent_res9={p_res9}.")
         return None
 
     def _prepare_macro_blocks(
@@ -194,50 +198,54 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             with heartbeat_monitor("36.2 Parallel Macro Matrix & Multimodal /route Probes", "probe_regional_macro_routes", tracker=tracker):
                 max_inflight, mat_iter, prb_iter = io_workers * inflight_mult, iter(enumerate(tasks_spec)), iter(enumerate(missing_probes))
                 all_futs: Dict[Any, Tuple[str, int]] = {}
+                pool, aborted = ThreadPoolExecutor(max_workers=io_workers), False
                 try:
-                    with ThreadPoolExecutor(max_workers=io_workers) as pool:
-                        try:
-                            while True:
-                                while len(all_futs) < max_inflight:
-                                    nxt_m = next(mat_iter, None)
-                                    if nxt_m is not None:
-                                        idx, (m, s_list, t_list) = nxt_m
-                                        all_futs[pool.submit(self._call_valhalla_macro_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache, neg_codes)] = ("mat", 0)
-                                        continue
-                                    nxt_p = next(prb_iter, None)
-                                    if nxt_p is not None:
-                                        idx, (r9, lon, lat, h_r11, h_lat, h_lon) = nxt_p
-                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls, transit_dt, (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, fallback_min_auto_m, use_cache, idx)] = ("probe", h_r11)
-                                        continue
-                                    break
-                                if not all_futs:
-                                    break
-                                done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
-                                for f in done:
-                                    (kind, h_r11), res = all_futs.pop(f), f.result()
-                                    tracker.step(1)
-                                    if kind == "mat" and res and chunks_dir is not None:
-                                        row_buf.extend(res)
-                                        if len(row_buf) >= flush_min_rows:
-                                            write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="parent_res9")
-                                            chunk_idx += 1
-                                            row_buf.clear()
-                                    elif kind == "probe" and res is not None:
-                                        if use_cache:
-                                            new_probe_rows.append((res[0], h_r11, res[1], res[2], res[3], res[4]))
-                                        if res[2] > 0:
-                                            for child_r9 in fanout_by_rep.get(res[0], [res[0]]):
-                                                tc_routes.append((child_r9, res[1], res[2], res[3], res[4]))
-                            if row_buf and chunks_dir is not None:
-                                write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="parent_res9")
-                                row_buf.clear()
-                        except Exception as e:
-                            for pf in all_futs:
-                                pf.cancel()
-                            pool.shutdown(wait=False, cancel_futures=True)
-                            raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Macro Valhalla Worker: {e}") from e
+                    while True:
+                        while len(all_futs) < max_inflight:
+                            nxt_m = next(mat_iter, None)
+                            if nxt_m is not None:
+                                idx, (m, s_list, t_list) = nxt_m
+                                all_futs[pool.submit(self._call_valhalla_macro_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache, neg_codes)] = ("mat", 0)
+                                continue
+                            nxt_p = next(prb_iter, None)
+                            if nxt_p is not None:
+                                idx, (r9, lon, lat, h_r11, h_lat, h_lon) = nxt_p
+                                all_futs[pool.submit(self._probe_single_parent_route, api_urls, transit_dt, (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, fallback_min_auto_m, use_cache, idx)] = ("probe", h_r11)
+                                continue
+                            break
+                        if not all_futs:
+                            break
+                        done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
+                        for f in done:
+                            (kind, h_r11), res = all_futs.pop(f), f.result()
+                            tracker.step(1)
+                            if kind == "mat" and res and chunks_dir is not None:
+                                row_buf.extend(res)
+                                if len(row_buf) >= flush_min_rows:
+                                    write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="parent_res9")
+                                    chunk_idx += 1
+                                    row_buf.clear()
+                            elif kind == "probe" and res is not None:
+                                if use_cache:
+                                    new_probe_rows.append((res[0], h_r11, res[1], res[2], res[3], res[4]))
+                                if res[2] > 0:
+                                    for child_r9 in fanout_by_rep.get(res[0], [res[0]]):
+                                        tc_routes.append((child_r9, res[1], res[2], res[3], res[4]))
+                    if row_buf and chunks_dir is not None:
+                        write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="parent_res9")
+                        row_buf.clear()
+                except Exception as e:
+                    aborted = True
+                    for pf in all_futs:
+                        pf.cancel()
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Macro Valhalla Worker: {e}") from e
                 finally:
-                    get_thread_valhalla_session(close_all=True)
+                    try:
+                        if not aborted: pool.shutdown(wait=True)
+                    finally:
+                        get_thread_valhalla_session(close_all=True)
+        tasks_spec.clear(); missing_probes.clear()
         t0 = log_perf("36.2 Parallel Macro Matrix & Multimodal /route Probes", t0, "probe_regional_macro_routes", conn=self.conn)
 
         with heartbeat_monitor("36.3 Finalize Macro Edges & Transit Hub Probes", "probe_regional_macro_routes"):

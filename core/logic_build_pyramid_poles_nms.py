@@ -116,6 +116,7 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         cand_cells = sorted(set(seed_arrow.column("neighbor_cell").to_pylist()))
         del seed_arrow
         r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, max(ring_k, nms_k), include_center=True)
+        del mass_cells, cand_cells
         self.conn.register("tmp_ring3_expansion_arrow", r3_arrow)
         try:
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM tmp_ring3_expansion_arrow")

@@ -68,9 +68,11 @@ class BatchConcurrencyMixin:
             else int(self.config["global.cpu_max_workers"])
         )
         mp_ctx = multiprocessing.get_context("spawn")
-        with concurrent.futures.ProcessPoolExecutor(
+        executor = concurrent.futures.ProcessPoolExecutor(
             max_workers=workers, mp_context=mp_ctx
-        ) as executor:
+        )
+        aborted = False
+        try:
             futures_map = {
                 executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
                 for chunk_id, batch in enumerate(batches)
@@ -81,6 +83,7 @@ class BatchConcurrencyMixin:
                     if on_chunk_done is not None:
                         on_chunk_done(res)
                 except Exception as e:
+                    aborted = True
                     logger.error(
                         f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
                     )
@@ -93,3 +96,6 @@ class BatchConcurrencyMixin:
                     raise RuntimeError(
                         f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
                     ) from e
+        finally:
+            if not aborted:
+                executor.shutdown(wait=True)

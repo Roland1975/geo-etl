@@ -50,5 +50,7 @@ steps:
       sous `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` et indexé par tuile dans
       `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36]. L'idempotence est évaluée ensemblistement
       sur `compute_required_h3_res6(toi_bbox)` sans verrou `toi`, permettant l'expansion incrémentale d'un TOI à un autre
-      et la promotion sans perte `partial -> complete`. L'étape valide chaque partition requise puis publie atomiquement
+      et la promotion sans perte `partial -> complete`. `ValhallaIsochronesTool` réutilise un pool HTTP unique sur tous
+      les tiles/modes/chunks (zéro fuite de sockets `_ACTIVE_SESSIONS`) avec arrêt Fail-Fast non-bloquant des pools
+      HTTP/spawn [GLOBAL-ARC-23] [GLOBAL-ARC-48]. L'étape valide chaque partition requise puis publie atomiquement
       `revisions/REV_*.json`, `profiles/<profile_id>.json` et `data/infra/manifests/infra_manifest.json` [GLOBAL-ARC-52].

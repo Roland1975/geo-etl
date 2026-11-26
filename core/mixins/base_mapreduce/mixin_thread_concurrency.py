@@ -26,7 +26,9 @@ class ThreadPoolConcurrencyMixin:
             if max_workers is not None
             else int(self.config["global.io_max_workers"])
         )
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+        aborted = False
+        try:
             futures_map = {
                 executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
                 for chunk_id, batch in enumerate(batches)
@@ -35,6 +37,7 @@ class ThreadPoolConcurrencyMixin:
                 try:
                     future.result()
                 except Exception as e:
+                    aborted = True
                     logger.warning(
                         "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
                     )
@@ -44,3 +47,6 @@ class ThreadPoolConcurrencyMixin:
                     raise RuntimeError(
                         f"[GLOBAL-ARC-27] Critical Error in Thread Worker: {e}"
                     ) from e
+        finally:
+            if not aborted:
+                executor.shutdown(wait=True)

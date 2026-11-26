@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import requests
 import shapely.geometry
 
@@ -102,15 +102,21 @@ class IsoFetcherMixin:
         timeout_sec: int,
         http_workers: int,
         base_idx: int,
+        http_pool: Optional[ThreadPoolExecutor] = None,
     ) -> Tuple[List[Tuple[int, str, int, bytes]], List[int], int]:
         if not origin_chunk:
             return [], [], 0
         wkb_rows: List[Tuple[int, str, int, bytes]] = []
         succeeded_origins: List[int] = []
         skipped_400 = 0
-        workers = max(1, min(int(http_workers), len(origin_chunk)))
-
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        own_pool = http_pool is None
+        pool: ThreadPoolExecutor = (
+            http_pool
+            if http_pool is not None
+            else ThreadPoolExecutor(max_workers=max(1, min(int(http_workers), len(origin_chunk))))
+        )
+        aborted = False
+        try:
             futs = {
                 pool.submit(
                     cls._fetch_single_origin_wkb,
@@ -128,9 +134,11 @@ class IsoFetcherMixin:
                 try:
                     rows, ok, was_400 = fut.result()
                 except Exception as exc:
+                    aborted = True
                     for pending in futs:
                         pending.cancel()
-                    pool.shutdown(wait=False, cancel_futures=True)
+                    if own_pool:
+                        pool.shutdown(wait=False, cancel_futures=True)
                     tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] /isochrone chunk failed at origin={orig_id}: {exc}"
                     logger.error(tagged_msg)
                     raise RuntimeError(tagged_msg) from exc
@@ -139,5 +147,11 @@ class IsoFetcherMixin:
                 elif ok:
                     succeeded_origins.append(orig_id)
                     wkb_rows.extend(rows)
-
+        finally:
+            if own_pool:
+                try:
+                    if not aborted:
+                        pool.shutdown(wait=True)
+                finally:
+                    get_thread_valhalla_session(close_all=True)
         return wkb_rows, succeeded_origins, skipped_400

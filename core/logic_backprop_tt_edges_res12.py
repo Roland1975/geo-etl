@@ -132,27 +132,29 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
             "CREATE OR REPLACE TEMP TABLE tmp_bp_r11_mode_counts AS "
             "SELECT mode, COUNT(*)::BIGINT AS edges_res11 FROM tmp_bp_res11_edges GROUP BY 1"
         )
-        cells = [
-            int(r[0])
+        win_size = max(1, int(self.config["backprop_tt_edges_res12.z_order_window_size"]))
+        win_bounds = [
+            (int(r[0]), int(r[1]))
             for r in self.conn.execute(
-                f"SELECT DISTINCT h3_res12::BIGINT FROM {origin_map_expr} "
-                "WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 ORDER BY 1 ASC"
+                "WITH ordered AS ("
+                "SELECT h3_res12::BIGINT AS h3_res12, "
+                f"((row_number() OVER (ORDER BY h3_res12 ASC) - 1) // {win_size})::BIGINT AS win_id "
+                f"FROM (SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM {origin_map_expr} "
+                "WHERE h3_res12 IS NOT NULL AND h3_res12 > 0)"
+                ") SELECT MIN(h3_res12), MAX(h3_res12) FROM ordered GROUP BY win_id ORDER BY win_id ASC"
             ).fetchall()
         ]
-        if not cells:
+        if not win_bounds:
             for d_stmt in stmt_drops:
                 self.conn.execute(d_stmt)
             self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
             return 0
 
         select_tmpl = stmt_edges.split(" AS\n", 1)[1]
-        win_size = max(1, int(self.config["backprop_tt_edges_res12.z_order_window_size"]))
         rg_size = int(self.config["global.parquet_row_group_size"])
         _, chunks_dir = self.create_temp_workspace("bp_r12_chunks")
         try:
-            for w_idx, start in enumerate(range(0, len(cells), win_size)):
-                r12_lo = cells[start]
-                r12_hi = cells[min(start + win_size - 1, len(cells) - 1)]
+            for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
                 win_sql = self.render_sql(select_tmpl, r12_lo=r12_lo, r12_hi=r12_hi)
                 chunk_pq = (chunks_dir / f"chunk_{w_idx:04d}.parquet").as_posix()
                 self.conn.execute(

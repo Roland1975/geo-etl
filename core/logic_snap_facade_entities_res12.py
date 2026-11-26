@@ -230,16 +230,14 @@ class SnapFacadeEntitiesRes12Processor(
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
         r8_batch_sz = max(1, int(self.config["snap_facade_entities_res12.r8_micro_batch_size"]))
-        _, max_w = self.compute_batches(r8_cells, is_io_bound=False, use_batch_limit=False, micro_batch_size=r8_batch_sz)
+        max_w = max(1, int(self.config["global.cpu_max_workers"]))
         lpt_rank = {c: i for i, c in enumerate(r8_cells)}
         r8_sorted = sorted(r8_cells)
-        step = max(r8_batch_sz, math.ceil(len(r8_sorted) / max(1, max_w * 2)))
-        batches = sorted(
-            [r8_sorted[i : i + step] for i in range(0, len(r8_sorted), step)],
-            key=lambda b: min(lpt_rank[c] for c in b),
-        )
+        step = min(max(r8_batch_sz * 4, 16), max(r8_batch_sz, math.ceil(len(r8_sorted) / max(1, max_w * 4))))
+        batches = sorted([r8_sorted[i : i + step] for i in range(0, len(r8_sorted), step)], key=lambda b: min(lpt_rank[c] for c in b))
         pool_workers = min(len(batches), max_w)
         tracker = ProgressTracker(total=max(1, len(r8_cells)), in_flight=pool_workers, unit="blk")
+        used_spawn_views = False
         with heartbeat_monitor("19.1 Spawn h3_res8 1-M Facade Snapping & BOSA Reconciliation", "snap_facade_entities_res12", tracker=tracker):
             if is_main and all_pq and len(r8_cells) >= 4 and max_w > 1:
                 root_tmp, chunks_dir = self.create_temp_workspace("snap_r8_chunks")
@@ -253,20 +251,16 @@ class SnapFacadeEntitiesRes12Processor(
                 logger.info(
                     f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers"
                 )
-                self.run_spawn_process_pool(
-                    self._process_chunk,
-                    batches,
-                    dict(self.config),
-                    flt_tables,
-                    ent_bld_expr,
-                    f"read_parquet('{mag_pq.as_posix()}')",
-                    chunks_dir,
-                    sql_meta,
-                    max_workers=pool_workers,
-                    on_chunk_done=lambda n_done: tracker.step(int(n_done)),
-                )
-                mag_pq.unlink(missing_ok=True)
+                try:
+                    self.run_spawn_process_pool(
+                        self._process_chunk, batches, dict(self.config), flt_tables, ent_bld_expr,
+                        f"read_parquet('{mag_pq.as_posix()}')", chunks_dir, sql_meta,
+                        max_workers=pool_workers, on_chunk_done=lambda n_done: tracker.step(int(n_done)),
+                    )
+                finally:
+                    mag_pq.unlink(missing_ok=True)
                 self._assemble_spawn_chunks_views(chunks_dir)
+                used_spawn_views = True
             else:
                 self._build_transit_and_land_use_links(flt_tables, sql_meta=sql_meta)
                 self._build_buildings_addresses_and_pois_links(flt_tables, ent_bld_expr, sql_meta=sql_meta)
@@ -274,9 +268,13 @@ class SnapFacadeEntitiesRes12Processor(
         t0 = log_perf("19.1 1-M Facade Snapping & BOSA Door Reconciliation", t0, "snap_facade_entities_res12", conn=self.conn)
 
         with heartbeat_monitor("19.2 BOSA Anti-Clone Lock, 3D Cascade & 3-Table Materialization", "snap_facade_entities_res12"):
-            self._build_bosa_3d_and_final_tables(
-                out_building_3d_table, out_magnet_bosa_stats_table, out_magnet_features_table
-            )
+            try:
+                self._build_bosa_3d_and_final_tables(out_building_3d_table, out_magnet_bosa_stats_table, out_magnet_features_table)
+            finally:
+                if used_spawn_views:
+                    for _, tbl_name, _ in _CHUNK_TABLES:
+                        self.conn.execute(f"DROP VIEW IF EXISTS {tbl_name}")
+                    self.cleanup()
         log_perf("19.2 BOSA 3D Cascade & 3-Table Materialization", t0, "snap_facade_entities_res12", conn=self.conn)
 
         if reports_out_dir is not None and bool(self.config["snap_facade_entities_res12.export_ascii_reports"]):
