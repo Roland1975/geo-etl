@@ -28,7 +28,7 @@ class BuildDaasIndexRes12Processor(
     """
     [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-37], [GLOBAL-ARC-43], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
-    Data-Driven 3D BOSA Urban Morphology, Road Stress/Canopy, 158 Commercial Brands,
+    Data-Driven 3D BOSA Urban Morphology, Road Stress/Canopy, 194 Multi-Country Commercial Brands,
     Ring-1/Ring-3 Socio-POI & 63-Column Super Magnet Index Engine.
     """
 
@@ -157,8 +157,8 @@ class BuildDaasIndexRes12Processor(
             )
         elif p_cols:
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
-            c1_e = "COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified')" if "category" in p_keys else "'unclassified'::VARCHAR"
-            c2_e = "COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_keys else "'unclassified'::VARCHAR"
+            c1_e = "COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_keys else "'unclassified'::VARCHAR"
+            c2_e = "COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified')" if "category" in p_keys else "'unclassified'::VARCHAR"
             br_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in p_keys else "NULL::VARCHAR"
             nm_e = "NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in p_keys else "NULL::VARCHAR"
             self.conn.execute(

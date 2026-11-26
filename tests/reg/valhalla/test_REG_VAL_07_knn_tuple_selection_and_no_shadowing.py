@@ -15,7 +15,7 @@ from tests.base_test import BaseValhallaTest
 
 
 class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
-    """[REG-VAL-07] Validates CSV/INI 802-tuple contract, Variant B 2D polygon quotas, and intra-cell/co-located deduplication."""
+    """[REG-VAL-07] Validates CSV/INI 813-tuple contract, Variant B 2D polygon quotas, and intra-cell/co-located deduplication."""
 
     @patch("requests.Session.post")
     def test_REG_VAL_07_knn_tuple_selection_and_no_shadowing(self, mock_post: MagicMock) -> None:

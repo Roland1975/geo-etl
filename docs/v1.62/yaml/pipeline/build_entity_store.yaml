@@ -23,7 +23,7 @@ steps:
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
       - key: "build_entity_store.building_min_area_m2"
         tag: "[REG-FLT-GEO-01]"
-        description: "Surface géométrique minimale (20.0 m²) appliquée dès la reprojection {metric_crs} (EPSG:3812/EPSG:3035) pour éliminer les micro-bâtiments."
+        description: "Surface géométrique minimale par défaut INI (20.0 m²) appliquée en surcharge explicite constructeur ; en production, la préséance SSOT par schéma revient à config/csv/build_entity_store_cfg.csv:min_polygon_area_m2 (et forcée à 0.0 en Stage 12)."
       - key: "build_entity_store.simplify_tolerance_m"
         tag: "[GLOBAL-ARC-10]"
         description: "Tolérance métrique (0.25 m) pour ST_SimplifyPreserveTopology en {metric_crs} (EPSG:3812/EPSG:3035)."

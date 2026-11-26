@@ -33,7 +33,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649060 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'Domino''s Pizza', 'brand': '', 'basic_category': 'restaurant', 'category': 'pizza_restaurant', 'confidence': 0.91}",
+                "misc": "{'name': 'Domino''s Pizza', 'name_de': '', 'brand': '', 'basic_category': 'restaurant', 'category': 'pizza_restaurant', 'confidence': 0.91}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -41,7 +41,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649070 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'GAMMA Anderlecht', 'brand': '', 'basic_category': 'hardware_home_and_garden_store', 'category': 'hardware_store', 'confidence': 0.91}",
+                "misc": "{'name': 'GAMMA Anderlecht', 'name_de': NULL, 'brand': '', 'basic_category': 'hardware_home_and_garden_store', 'category': 'hardware_store', 'confidence': 0.91}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -49,7 +49,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'Domino Dagcentrum', 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.90}",
+                "misc": "{'name': 'Domino Dagcentrum', 'name_de': NULL, 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.90}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -57,7 +57,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649010 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'Gamma GT', 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.92}",
+                "misc": "{'name': 'Gamma GT', 'name_de': NULL, 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.92}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -65,7 +65,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649020 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'Ladbrokes.be', 'brand': 'Ladbrokes.be', 'basic_category': NULL, 'category': NULL, 'confidence': 0.95}",
+                "misc": "{'name': 'Ladbrokes.be', 'name_de': NULL, 'brand': 'Ladbrokes.be', 'basic_category': NULL, 'category': NULL, 'confidence': 0.95}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -73,7 +73,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649030 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'Domino''s Pizza', 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
+                "misc": "{'name': 'Domino''s Pizza', 'name_de': NULL, 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -81,7 +81,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649040 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'GAMMA', 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
+                "misc": "{'name': 'GAMMA', 'name_de': NULL, 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
                 "h3_res8": "[123]::BIGINT[]",
             },
             {
@@ -89,7 +89,15 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
                 "has_name": "TRUE",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649050 665000)'))",
                 "theme": "'places'", "type": "'place'", "version": "1",
-                "misc": "{'name': 'GAMMA Be', 'brand': 'GAMMA', 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
+                "misc": "{'name': 'GAMMA Be', 'name_de': NULL, 'brand': 'GAMMA', 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
+                "h3_res8": "[123]::BIGINT[]",
+            },
+            {
+                "id": "'tp_name_de_lidl_null'",
+                "has_name": "TRUE",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(649080 665000)'))",
+                "theme": "'places'", "type": "'place'", "version": "1",
+                "misc": "{'name': NULL, 'name_de': 'Lidl Aachen', 'brand': NULL, 'basic_category': NULL, 'category': NULL, 'confidence': 0.91}",
                 "h3_res8": "[123]::BIGINT[]",
             },
         ]
@@ -100,7 +108,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
 
         for fp_id in ("fp_domino_dagcentrum", "fp_gamma_gt", "fp_ladbrokes_null"):
             self.assert_eliminated("out_brands_fp", fp_id)
-        for tp_id in ("tp_dominos_null", "tp_gamma_exact_null", "tp_gamma_brand_null", "cat_dominos_rest", "cat_gamma_hw"):
+        for tp_id in ("tp_dominos_null", "tp_gamma_exact_null", "tp_gamma_brand_null", "tp_name_de_lidl_null", "cat_dominos_rest", "cat_gamma_hw"):
             self.assert_survives("out_brands_fp", tp_id)
 
         cats_by_id = {
@@ -110,6 +118,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
         assert cats_by_id["tp_dominos_null"] == ("fast_food_restaurant", "fast_food_restaurant")
         assert cats_by_id["tp_gamma_exact_null"] == ("hardware_home_and_garden_store", "hardware_store")
         assert cats_by_id["tp_gamma_brand_null"] == ("hardware_home_and_garden_store", "hardware_store")
+        assert cats_by_id["tp_name_de_lidl_null"] == ("food_and_beverage_store", "grocery_store")
         assert cats_by_id["cat_dominos_rest"] == ("restaurant", "pizza_restaurant")
         assert cats_by_id["cat_gamma_hw"] == ("hardware_home_and_garden_store", "hardware_store")
 

@@ -14,26 +14,28 @@ class TestRegFltDedup02SemanticKeys(BaseGeoETLTest):
     def test_REG_FLT_DEDUP_02_poi_semantic_merge_and_bosa_unit_preservation(self) -> None:
         poi_rows = [
             {
-                "id": "'poi_van_buuren_a'",
-                "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))",
-                "theme": "'places'", "type": "'place'",
-                "has_name": "TRUE",
-                "misc": "{'basic_category': 'museum', 'category': 'museum', 'confidence': 0.993, 'name': 'Musée et Jardins van Buuren', 'street': 'Avenue Léo Errera'}",
-            },
-            {
                 "id": "'poi_van_buuren_b'",
                 "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))",
                 "theme": "'places'", "type": "'place'",
                 "has_name": "TRUE",
                 "misc": "{'basic_category': 'museum', 'category': 'museum', 'confidence': 0.998, 'name': 'Van Buuren Museum', 'street': 'Léo Erreralaan 41'}",
+                "h3_res9": "[222]::BIGINT[]",
+            },
+            {
+                "id": "'poi_van_buuren_a'",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))",
+                "theme": "'places'", "type": "'place'",
+                "has_name": "TRUE",
+                "misc": "{'basic_category': 'museum', 'category': 'museum', 'confidence': 0.993, 'name': 'Musée et Jardins van Buuren', 'street': 'Avenue Léo Errera'}",
+                "h3_res9": "[111]::BIGINT[]",
             },
         ]
         self.given_master_table("mock_dedup02_pois", rows=poi_rows, resolutions=[9], include_siblings=False)
         proc = SemanticFilteringProcessor(self.db, config=self.config)
         proc.process_feature("mock_dedup02_pois", "out_dedup02_pois", "places", "place", ["*"], 0.0)
         self.assert_count("out_dedup02_pois", 1)
-        poi_res = self.db.execute("SELECT id, siblings_ids FROM out_dedup02_pois").fetchone()
-        assert poi_res == ("poi_van_buuren_a", ["poi_van_buuren_b"])
+        poi_res = self.db.execute("SELECT id, siblings_ids, h3_res9 FROM out_dedup02_pois").fetchone()
+        assert poi_res == ("poi_van_buuren_a", ["poi_van_buuren_b"], [111])
 
         addr_rows = [
             {

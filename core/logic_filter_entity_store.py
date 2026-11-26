@@ -89,7 +89,11 @@ class SemanticFilteringProcessor(
                 self.load_cfg_csv_to_temp_table(
                     "build_daas_index_res12.brands_affluence_cfg_csv", "tmp_cfg_brands_rescue"
                 )
-                lbl_parts = [f'NULLIF(TRIM(CAST(s.misc."{k}" AS VARCHAR)), \'\')' for k in ("brand", "name_fr", "name_nl", "name") if k in m_keys]
+                lbl_parts = [
+                    f'NULLIF(TRIM(CAST(s.misc."{k}" AS VARCHAR)), \'\')'
+                    for k in ("brand", "name_fr", "name_nl", "name_de", "name_lb", "name_local", "name")
+                    if k in m_keys
+                ]
                 clean_lbl_sql = f"LOWER(COALESCE({', '.join(lbl_parts)}, ''))" if lbl_parts else "''::VARCHAR"
                 has_br_sql = '(NULLIF(TRIM(CAST(s.misc."brand" AS VARCHAR)), \'\') IS NOT NULL)' if "brand" in m_keys else "FALSE"
                 has_nm_cond = "COALESCE(s.has_name, FALSE)" if "has_name" in cols else "FALSE"
@@ -177,7 +181,7 @@ class SemanticFilteringProcessor(
             where_clauses.append(f"ST_Area(geometry) >= {resolved_min_area}")
 
         full_where = " AND ".join(where_clauses)
-        h3_aggs_str = (", " + ", ".join([f"FIRST({c}) AS {c}" for c in h3_cols])) if h3_cols else ""
+        h3_aggs_str = (", " + ", ".join([f"FIRST({c} ORDER BY id ASC) AS {c}" for c in h3_cols])) if h3_cols else ""
         h3_cols_str = (", " + ", ".join(h3_cols)) if h3_cols else ""
 
         if csv_dedup > 0:

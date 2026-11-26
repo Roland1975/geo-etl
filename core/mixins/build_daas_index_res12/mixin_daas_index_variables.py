@@ -88,10 +88,11 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         has_spd_e = "(misc.speed_limits IS NOT NULL AND len(misc.speed_limits) > 0)" if "speed_limits" in m_keys else "FALSE"
 
         if "connectors" in m_keys:
+            road_id_expr = self.resolve_entity_id_expr(road_src_expr, cols=r_cols)
             dead_cte = (
                 f"SELECT h3_cell AS h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS dead_end_node_ratio "
-                f"FROM (SELECT MIN(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT id) AS deg "
-                f"FROM (SELECT id, h3_cell, unnest(misc.connectors) AS c FROM {road_src_expr} WHERE misc.connectors IS NOT NULL) "
+                f"FROM (SELECT MIN(h3_cell) AS h3_cell, c.connector_id, COUNT(DISTINCT seg_id) AS deg "
+                f"FROM (SELECT {road_id_expr}::VARCHAR AS seg_id, h3_cell, unnest(misc.connectors) AS c FROM {road_src_expr} WHERE misc.connectors IS NOT NULL) "
                 f'WHERE c."at" <= {dead_lo} OR c."at" >= {dead_hi} GROUP BY c.connector_id) GROUP BY h3_cell'
             )
         else:
@@ -105,12 +106,15 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
             sub_e = "LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), ''))" if "subtype" in lu_keys else "''::VARCHAR"
             cls_e = "LOWER(COALESCE(CAST(misc.class AS VARCHAR), ''))" if "class" in lu_keys else "''::VARCHAR"
             has_nm_e = "COALESCE(has_name, FALSE)" if "has_name" in lu_cols else "FALSE"
+            lu_id_expr = self.resolve_entity_id_expr(lu_src, cols=lu_cols)
             min_gr = float(self.config["build_daas_index_res12.min_unnamed_green_area_m2"])
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS "
-                f"SELECT h3_cell::BIGINT AS h3_res9, ST_Area(geometry)::DOUBLE AS area_m2 FROM {lu_src} "
-                f"WHERE h3_cell > 0 AND geometry IS NOT NULL AND ({sub_e} IN ({canopy_in}) OR {cls_e} IN ({canopy_in})) "
-                f"AND ({has_nm_e} OR ST_Area(geometry) >= {min_gr})"
+                f"SELECT h3_res9, area_m2 FROM ("
+                f"SELECT h3_cell::BIGINT AS h3_res9, ST_Area(geometry)::DOUBLE AS area_m2, {has_nm_e} AS _has_nm, "
+                f"SUM(ST_Area(geometry)::DOUBLE) OVER (PARTITION BY {lu_id_expr}::VARCHAR) AS total_ent_area_m2 "
+                f"FROM {lu_src} WHERE h3_cell > 0 AND geometry IS NOT NULL AND ({sub_e} IN ({canopy_in}) OR {cls_e} IN ({canopy_in}))"
+                f") WHERE _has_nm OR total_ent_area_m2 >= {min_gr}"
             )
         else:
             self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_canopy_lu AS SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS area_m2 WHERE 1=0")
