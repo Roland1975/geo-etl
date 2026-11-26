@@ -182,7 +182,7 @@ steps:
         description: "Chemin vers l'extrait OSM PBF requis comme prérequis de compilation des tuiles Valhalla."
       - key: "global.valhalla_health_api_urls"
         tag: "[REG-VAL-06]"
-        description: "Endpoints Valhalla sondés par le garde-fou multimodal make check-valhalla."
+        description: "Endpoints Valhalla sondés par le garde-fou multimodal make infra-check."
       - key: "global.valhalla_health_timeout_sec"
         tag: "[REG-VAL-06]"
         description: "Timeout HTTP en secondes pour la sonde de santé multimodale Valhalla."

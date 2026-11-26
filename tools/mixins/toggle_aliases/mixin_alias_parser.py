@@ -14,13 +14,13 @@ class AliasParserMixin:
         ]
 
     @classmethod
-    def parse_aliases(cls, aliases_str: str, execution_order: List[Any]) -> Set[str]:
+    def parse_aliases(cls, stages_str: str, execution_order: List[Any]) -> Set[str]:
         normalized = cls._normalize_execution_order(execution_order)
         idx_to_id = {idx: dag_id for idx, dag_id in normalized}
         valid_ids = {dag_id for _, dag_id in normalized}
         active: Set[str] = set()
 
-        for raw_part in aliases_str.split(","):
+        for raw_part in stages_str.split(","):
             part = raw_part.strip()
             if not part:
                 continue

@@ -144,22 +144,24 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
         pf_keys = yaml_keys_by_stage.get("pre_flight", set())
-        if "infra_dag.execution_order" not in pf_keys:
-            missing_ini_keys.append("00_infra_dag.ini -> 'infra_dag.execution_order' missing from pre_flight.yaml")
-        cube_ini_lines = Path("config/ini/01_global_routing_cube.ini").read_text(encoding="utf-8").splitlines()
-        cube_keys = [
-            f"global.{ln.split('=', 1)[0].strip()}"
-            for ln in cube_ini_lines
-            if "=" in ln and not ln.lstrip().startswith((";", "#", "["))
-        ]
-        for gk in cube_keys:
-            short_g = gk.split(".", 1)[1]
-            if short_g.startswith("toi_") or isinstance(cfg[gk], bool):
-                continue
-            if gk not in pf_keys:
-                missing_ini_keys.append(f"01_global_routing_cube.ini -> '{gk}' missing from pre_flight.yaml")
-            if short_g not in code_blob:
-                topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
+        for dag_ini, order_key in (("00_infra_dag.ini", "infra_dag.execution_order"), ("00_overture_dag.ini", "overture_dag.execution_order")):
+            if order_key not in pf_keys:
+                missing_ini_keys.append(f"{dag_ini} -> '{order_key}' missing from pre_flight.yaml")
+        for global_ini_name in ("01_global_routing_cube.ini", "02_crossborder_perimeters.ini"):
+            cube_ini_lines = Path(f"config/ini/{global_ini_name}").read_text(encoding="utf-8").splitlines()
+            cube_keys = [
+                f"global.{ln.split('=', 1)[0].strip()}"
+                for ln in cube_ini_lines
+                if "=" in ln and not ln.lstrip().startswith((";", "#", "["))
+            ]
+            for gk in cube_keys:
+                short_g = gk.split(".", 1)[1]
+                if short_g.startswith("toi_") or isinstance(cfg[gk], bool):
+                    continue
+                if gk not in pf_keys:
+                    missing_ini_keys.append(f"{global_ini_name} -> '{gk}' missing from pre_flight.yaml")
+                if short_g not in code_blob:
+                    topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
 
         sql_kw = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION"}
         for p in sorted(Path("core/sql").rglob("*.sql")):

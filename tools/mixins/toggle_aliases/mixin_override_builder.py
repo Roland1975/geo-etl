@@ -38,7 +38,7 @@ class OverrideBuilderMixin:
     def build_override_sections(
         cls: Any,
         normalized_order: List[Tuple[int, str]],
-        active_aliases: Set[str],
+        active_stages: Set[str],
         base_config: Dict[str, Any],
         header_block: str,
         resolved_toi: str,
@@ -59,7 +59,7 @@ class OverrideBuilderMixin:
             global_lines.extend(extra_global_lines)
         sections_blocks: List[str] = [header_block, "\n".join(global_lines)]
 
-        if valid_ids and set(valid_ids).issubset(active_aliases):
+        if valid_ids and set(valid_ids).issubset(active_stages):
             if ingest_header.strip():
                 sections_blocks.append(f"[ingest_overture_transit]\n{ingest_header}")
             for sec_name, body in extra_stage_headers.items():
@@ -69,7 +69,7 @@ class OverrideBuilderMixin:
         has_ingest_section = False
         emitted_headers: Set[str] = set()
         for _, dag_id in normalized_order:
-            is_active = dag_id in active_aliases
+            is_active = dag_id in active_stages
             block_lines = [f"[{dag_id}]"]
             if dag_id == "ingest_overture_transit" and ingest_header.strip():
                 has_ingest_section = True
@@ -83,7 +83,7 @@ class OverrideBuilderMixin:
             else:
                 block_lines.append("enabled = true")
                 for dep_id in [str(d) for d in base_config[f"{dag_id}.depends_on"]]:
-                    dep_active = dep_id in active_aliases
+                    dep_active = dep_id in active_stages
                     block_lines.append(
                         f"load_{dep_id}_current_run = {'true' if dep_active else 'false'}"
                     )

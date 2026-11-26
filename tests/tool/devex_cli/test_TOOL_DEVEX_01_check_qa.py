@@ -7,6 +7,7 @@ import subprocess
 from unittest.mock import MagicMock, patch
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.check_qa import CheckQaTool, main as check_qa_main
 
 
@@ -133,7 +134,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
         mk_qa = (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
         for obsolete in ("session:", "patch:", "rollback:", "export-delta", "export_delta", "run_patches.py"):
             assert obsolete not in mk_qa
-        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "prune-valhalla-cache"):
+        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "etl-activate", "export-validate", "update-paths", "infra-cache-purge"):
             assert doc_target in mk_qa
         dry = subprocess.run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/check_qa.py" in dry.stdout
@@ -146,7 +147,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
         )
         assert "--fast" in dry_fast.stdout and "--files" in dry_fast.stdout and "--k" in dry_fast.stdout
 
-        # 5. 100% .PHONY <-> make help parity and safe boolean flag evaluation (0/false/no)
+        # 5. 100% .PHONY <-> make help parity, deprecated/underscore exclusion & canonical dry-runs
         help_txt = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         phony_targets = set()
         for mk_file in sorted((repo_root / "makefiles").glob("*.mk")):
@@ -155,6 +156,27 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
                     phony_targets.update(line.split(":", 1)[1].split())
         missing_from_help = sorted(t for t in phony_targets if t not in help_txt)
         assert missing_from_help == [], f"Undocumented .PHONY targets in make help: {missing_from_help}"
+        deprecated_7 = ("fetch-overture", "prep-transit", "check-valhalla", "build-valhalla", "start-valhalla", "build-valhalla-isochrones", "prune-valhalla-cache")
+        underscore_4 = ("audit_fractal", "export_validate", "export_validation", "update_paths")
+        for t_excl in (*deprecated_7, *underscore_4, "activate"):
+            assert t_excl not in phony_targets, f"Excluded alias/deprecated target found in .PHONY: {t_excl}"
+        for t_help_excl in (*deprecated_7, *underscore_4):
+            assert t_help_excl not in help_txt, f"Excluded alias/deprecated target found in make help: {t_help_excl}"
+
+        iso_env = _isolated_batch_env(self.tmp_path / "batch_iso")
+        for make_args, expected_tokens in (
+            (["etl-activate", "stages=0-52"], ("tools/toggle_aliases.py", "--stages", 'STAGES="0-52"')),
+            (["activate", "aliases=0-52"], ("tools/toggle_aliases.py", "--stages", 'STAGES="0-52"')),
+            (["doc", "run=data/runs/ISO_DEMO"], ("tools/generate_docs.py", 'RUN_DIR="data/runs/ISO_DEMO"')),
+            (["doc", "r=data/runs/ISO_DEMO"], ("tools/generate_docs.py", 'RUN_DIR="data/runs/ISO_DEMO"')),
+            (["export-validate"], ("tools/export_validate.py",)),
+            (["update-paths", "v=v1.62"], ("docs/v1.62",)),
+            (["batch-tail", "lot=76"], ('batch_scheduler.py resolve-log --id "76"',)),
+            (["batch-plan", "resume=1", "lot=76"], ("batch_scheduler.py resume", '--id "76"')),
+        ):
+            dry_cmd = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+            for tok in expected_tokens:
+                assert tok in dry_cmd, f"Missing '{tok}' in make -n {make_args}: {dry_cmd}"
 
         for make_args, forbidden_flags in (
             (["infra-migrate", "to_v3=0", "rollback=0", "dry_run=0"], ("--to-v3", "--rollback", "--dry-run")),

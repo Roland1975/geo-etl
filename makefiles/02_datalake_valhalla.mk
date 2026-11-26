@@ -1,6 +1,6 @@
 # makefiles/02_datalake_valhalla.mk
 
-.PHONY: datalake-build datalake-status fetch-overture audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
+.PHONY: datalake-build datalake-status audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
 
 datalake-build:
 	@echo "=================================================="
@@ -15,8 +15,8 @@ datalake-status:
 	$(EXEC_SH) "$$CMD"
 
 fetch-overture:
-	@echo "⚠️ DEPRECATED: Use 'make overture-activate aliases=\"0\" [release=...] [dataset=...] [lean=1] && make overture' instead."
-	@$(MAKE) --no-print-directory overture-activate aliases="0" $(if $(release),release="$(release)",) $(if $(dataset),dataset="$(dataset)",) $(if $(filter 1 true TRUE yes,$(lean)),lean=1,) && $(MAKE) --no-print-directory overture
+	@echo "⚠️ DEPRECATED: Use 'make overture-activate stages=\"0\" [release=...] [dataset=...] [lean=1] && make overture' instead."
+	@$(MAKE) --no-print-directory overture-activate stages="0" $(if $(release),release="$(release)",) $(if $(dataset),dataset="$(dataset)",) $(if $(filter 1 true TRUE yes,$(lean)),lean=1,) && $(MAKE) --no-print-directory overture
 
 overture-status:
 	@$(EXEC_PY) tools/overture_admin.py --overture-status
@@ -127,23 +127,23 @@ prune-valhalla-cache:
 # DEPRECATED LEGACY WRAPPERS (delegating to the INFRA DAG [GLOBAL-ARC-52])
 # ==============================================================================
 prep-transit:
-	@echo "⚠️ DEPRECATED: Use 'make infra-activate aliases=\"0,10\" && make infra' instead."
-	@$(MAKE) --no-print-directory infra-activate aliases="0,10" && $(MAKE) --no-print-directory infra
+	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"0,10\" && make infra' instead."
+	@$(MAKE) --no-print-directory infra-activate stages="0,10" && $(MAKE) --no-print-directory infra
 
 check-valhalla:
 	@echo "⚠️ DEPRECATED: Use 'make infra-check' instead."
 	@$(MAKE) --no-print-directory infra-check
 
 build-valhalla:
-	@echo "⚠️ DEPRECATED: Use 'make infra-activate aliases=\"0,10,20,30\" && make infra' instead."
-	@$(MAKE) --no-print-directory infra-activate aliases="0,10,20,30" && $(MAKE) --no-print-directory infra
+	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"0,10,20,30\" && make infra' instead."
+	@$(MAKE) --no-print-directory infra-activate stages="0,10,20,30" && $(MAKE) --no-print-directory infra
 
 start-valhalla:
-	@echo "⚠️ DEPRECATED: Use 'make infra-activate aliases=\"30\" && make infra' instead."
-	@$(MAKE) --no-print-directory infra-activate aliases="30" && $(MAKE) --no-print-directory infra
+	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"30\" && make infra' instead."
+	@$(MAKE) --no-print-directory infra-activate stages="30" && $(MAKE) --no-print-directory infra
 
 build-valhalla-isochrones:
-	@echo "⚠️ DEPRECATED: Use 'make infra-activate aliases=\"40\" [toi=...] && make infra' instead."
+	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"40\" [toi=...] && make infra' instead."
 	@if [ -n "$(modes)" ] || [ -n "$(origins)" ]; then \
 		CMD="python tools/build_valhalla_isochrones.py"; \
 		if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
@@ -151,5 +151,5 @@ build-valhalla-isochrones:
 		if [ -n "$(origins)" ]; then CMD="$$CMD --origins-parquet \"$(origins)\""; fi; \
 		$(EXEC_SH) "$$CMD"; \
 	else \
-		$(MAKE) --no-print-directory infra-activate aliases="40" $(if $(toi),toi="$(toi)",) && $(MAKE) --no-print-directory infra; \
+		$(MAKE) --no-print-directory infra-activate stages="40" $(if $(toi),toi="$(toi)",) && $(MAKE) --no-print-directory infra; \
 	fi

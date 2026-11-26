@@ -56,7 +56,7 @@ class ToggleCliActionsMixin:
     @classmethod
     def generate_override_file(
         cls: Any,
-        active_aliases: Set[str],
+        active_stages: Set[str],
         execution_order: List[Any],
         ini_dir_name: str = "ini",
         override_dir: Optional[Path] = None,
@@ -174,7 +174,7 @@ class ToggleCliActionsMixin:
                 stage_headers[sk] = f"{stage_headers[sk]}\n{sv}" if sk in stage_headers else sv
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
         sections_blocks = cls.build_override_sections(
-            normalized_order=normalized_order, active_aliases=active_aliases, base_config=base_config,
+            normalized_order=normalized_order, active_stages=active_stages, base_config=base_config,
             header_block=header_block, resolved_toi=resolved_toi, ingest_header=ingest_header,
             target_runs_dir=target_runs_dir, triplet_glob=triplet_glob, chosen_cache=chosen_cache,
             input_fn=input_fn, extra_global_lines=extra_global_lines, stage_headers=stage_headers,

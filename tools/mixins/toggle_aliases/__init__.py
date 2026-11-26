@@ -9,6 +9,7 @@ from tools.mixins.toggle_aliases.mixin_stage_resolver import (
 
 _normalize_execution_order = AliasParserMixin._normalize_execution_order
 parse_aliases = AliasParserMixin.parse_aliases
+parse_stages = AliasParserMixin.parse_aliases
 _resolve_override_param = StageFallbackResolverMixin._resolve_override_param
 _resolve_stage_fallback = StageFallbackResolverMixin._resolve_stage_fallback
 build_override_sections = OverrideBuilderMixin.build_override_sections
@@ -20,6 +21,7 @@ __all__ = [
     "ToggleCliActionsMixin",
     "_normalize_execution_order",
     "parse_aliases",
+    "parse_stages",
     "_resolve_override_param",
     "_resolve_stage_fallback",
     "build_override_sections",

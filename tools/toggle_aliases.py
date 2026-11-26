@@ -32,6 +32,7 @@ class ToggleAliasesTool(
 
 _normalize_execution_order = ToggleAliasesTool._normalize_execution_order
 parse_aliases = ToggleAliasesTool.parse_aliases
+parse_stages = ToggleAliasesTool.parse_aliases
 _resolve_override_param = ToggleAliasesTool._resolve_override_param
 _resolve_stage_fallback = ToggleAliasesTool._resolve_stage_fallback
 generate_override_file = ToggleAliasesTool.generate_override_file
@@ -42,6 +43,7 @@ __all__ = [
     "ToggleAliasesTool",
     "_normalize_execution_order",
     "parse_aliases",
+    "parse_stages",
     "_resolve_override_param",
     "_resolve_stage_fallback",
     "generate_override_file",
@@ -52,7 +54,7 @@ __all__ = [
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="DevEx CLI: Toggle ETL DAG Stages")
-    parser.add_argument("--aliases", type=str, required=True)
+    parser.add_argument("--stages", "--aliases", dest="stages", type=str, required=True)
     parser.add_argument("--dag", type=str, default=None)
     parser.add_argument("--release", type=str, default=None)
     parser.add_argument("--toi", type=str, default=None)
@@ -66,7 +68,7 @@ if __name__ == "__main__":
     dag_spec = get_dag_spec(base_cfg, args.dag)
     exec_order = dag_spec["execution_order"]
     created = generate_override_file(
-        parse_aliases(args.aliases, exec_order),
+        parse_stages(args.stages, exec_order),
         exec_order,
         toi_override=args.toi,
         dataset_override=args.dataset,
