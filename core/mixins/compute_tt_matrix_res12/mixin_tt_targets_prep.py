@@ -105,8 +105,19 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         tot_mag, viol_cnt = int(viol_row[0]), int(viol_row[1])
         top5_rows = self.conn.execute("SELECT * FROM tmp_tt_barrier_enclave_top5").fetchall()
 
+        kpi_target_map: Dict[str, str] = {
+            col_name: str(row_cfg["target_group_or_slug"]).strip()
+            for col_name, row_cfg in cfg_rows.items()
+        }
         report_txt.write_text(
-            self.format_tt_kpis_ascii_report(stats_rows, viol_cnt, tot_mag, top5_rows),
+            self.format_tt_kpis_ascii_report(
+                stats_rows,
+                viol_cnt,
+                tot_mag,
+                top5_rows,
+                present_cat_keys=getattr(self, "_present_target_cat_keys", None),
+                kpi_target_map=kpi_target_map,
+            ),
             encoding="utf-8",
         )
         return audit_pq, report_txt

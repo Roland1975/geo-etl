@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution de l'étape de préparation des cibles ponctuelles 0D en H3 Res 11."
       - key: "prep_targets_0d_point.routing_tuples_cfg_csv"
         tag: "[REG-VAL-05]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 799 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 802 tuples de routage (config/csv/routing_tuples_cfg.csv)."
       - key: "prep_targets_0d_point.targets_0d_hygiene_cfg_csv"
         tag: "[REG-VAL-05]"
         description: "Chemin vers le référentiel CSV multi-pays d'hygiène régalienne 0D (config/csv/targets_0d_hygiene_cfg.csv) filtré par global.active_countries."

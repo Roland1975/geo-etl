@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import duckdb
 
 from core.base_processor import BaseProcessor
@@ -35,6 +35,7 @@ class ComputeTtMatrixRes12Processor(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self._present_target_cat_keys: Optional[Set[str]] = None
 
     def _create_empty_outputs(self, output_table_name: str) -> None:
         """1. Creates a 0-row SSOT-typed res12_tt_matrix table [GLOBAL-ARC-14]."""
@@ -154,6 +155,9 @@ class ComputeTtMatrixRes12Processor(
                 fb_cp=float(nuis_cfg["dist_campus_perim_m"]["fallback_max_dist_m"]),
             )
         )
+        self._present_target_cat_keys = {
+            str(r[0]) for r in self.conn.execute("SELECT DISTINCT cat_key FROM tmp_tt_entity_targets WHERE cat_key IS NOT NULL").fetchall()
+        }
         n_mag = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_road_magnets").fetchone()
         if not n_mag or int(n_mag[0]) == 0:
             return 0
@@ -174,6 +178,7 @@ class ComputeTtMatrixRes12Processor(
                 s2,
                 tt_edges_expr=edges_s,
                 macro_edges_expr=mac_s,
+                origin_map_expr=omap_s,
                 max_edge_tt_sec=max_edge_sec,
                 max_stored_tt_sec=max_stored_tt,
                 offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),

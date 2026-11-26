@@ -1,8 +1,10 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core.utils.utils_stats import format_ascii_table
+
+_STRUCTURAL_KPI_TARGETS = {"NONE", "central_hub", "ALL_LOCAL", "food_walk", "campus"}
 
 
 class TtMatrixValhallaClientMixin:
@@ -18,6 +20,8 @@ class TtMatrixValhallaClientMixin:
         order_viol_cnt: int,
         total_magnets: int,
         top5_barrier_rows: List[Tuple[Any, ...]],
+        present_cat_keys: Optional[Set[str]] = None,
+        kpi_target_map: Optional[Dict[str, str]] = None,
     ) -> str:
         """
         1. Formats Table 1 (SUMMARY_BY_LEVEL_STRATUM_AND_RATIO_FAMILY), Table 2 (FULL_DAAS_KPIS_DISTRIBUTION_TABLE),
@@ -26,7 +30,8 @@ class TtMatrixValhallaClientMixin:
         grouped: Dict[Tuple[str, str, str], List[Tuple[float, float, float, float, float]]] = {}
         t2_rows: List[Tuple[str, ...]] = []
         q_viol_cnt = 0
-        dead_kpi_cnt = 0
+        real_dead_kpis: List[str] = []
+        absent_geo_kpis: List[str] = []
         for r in stats_rows:
             if len(r) >= 15:
                 col_n, lvl, strat, rule_e, r_mode = str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4])
@@ -42,7 +47,16 @@ class TtMatrixValhallaClientMixin:
             if not (v_min <= v_p10 <= v_p25 <= v_p50 <= v_p75 <= v_p90 <= v_max):
                 q_viol_cnt += 1
             if n_pct >= 100.0:
-                dead_kpi_cnt += 1
+                if (
+                    present_cat_keys is not None
+                    and kpi_target_map is not None
+                    and col_n in kpi_target_map
+                    and kpi_target_map[col_n] not in _STRUCTURAL_KPI_TARGETS
+                    and kpi_target_map[col_n] not in present_cat_keys
+                ):
+                    absent_geo_kpis.append(col_n)
+                else:
+                    real_dead_kpis.append(col_n)
             grouped.setdefault((lvl, strat, rule_e), []).append((u_pct, v_p10, v_p50, v_p90, v_mean))
             t2_rows.append((
                 col_n, lvl, strat, rule_e, r_mode,
@@ -62,14 +76,21 @@ class TtMatrixValhallaClientMixin:
                 f"{sum(v[4] for v in vals) / cnt:.2f}",
             ))
 
+        if order_viol_cnt > 0 or q_viol_cnt > 0 or (len(real_dead_kpis) > 0 and total_magnets >= 100):
+            probe_status = "FAIL"
+        elif len(absent_geo_kpis) > 0 and total_magnets >= 100:
+            probe_status = "WARN"
+        else:
+            probe_status = "OK"
         t3_viol_rows: List[Tuple[str, ...]] = [(
             "PROBE_TT_ORDER_VIOLATION",
             (
                 f"violating_magnets={order_viol_cnt} / total_magnets={total_magnets:,} | "
-                f"quantile_order_violations={q_viol_cnt} | dead_null_kpis={dead_kpi_cnt} "
+                f"quantile_order_violations={q_viol_cnt} | dead_null_kpis={len(real_dead_kpis)} | "
+                f"absent_geo_kpis={len(absent_geo_kpis)} ({', '.join(absent_geo_kpis) or 'none'}) "
                 f"(checks tt1 <= tt2, tt1_park_transit <= tt1_park_walk, tt >= 0, delta_tt3_tt1 >= 0, disp_ratio >= 1.0, barrier_ratio >= 1.0, min <= p10 <= p25 <= p50 <= p75 <= p90 <= max)"
             ),
-            "OK" if (order_viol_cnt == 0 and q_viol_cnt == 0 and (dead_kpi_cnt == 0 or total_magnets < 100)) else "FAIL",
+            probe_status,
         )]
         t3_bar_rows: List[Tuple[str, ...]] = [
             (

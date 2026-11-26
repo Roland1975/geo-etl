@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution de l'étape de rétro-propagation analytique vers H3 Résolution 12."
       - key: "backprop_tt_edges_res12.routing_tuples_cfg_csv"
         tag: "[REG-VAL-05]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 799 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 802 tuples de routage (config/csv/routing_tuples_cfg.csv)."
       - key: "backprop_tt_edges_res12.gtfs_route_types_cfg_csv"
         tag: "[REG-VAL-05]"
         description: "Chemin vers config/csv/gtfs_route_types_cfg.csv pilotant la classification des arrêts heavy_* vs surface_bus dans 01_prepare_backprop_targets.sql."

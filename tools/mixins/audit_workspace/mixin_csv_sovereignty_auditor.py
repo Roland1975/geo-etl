@@ -89,6 +89,10 @@ class CsvSovereigntyAuditorMixin:
             bad_m = [r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"] if (r["is_matrix_routable"].strip() == "true") != (r["valhalla_costing"].strip() != "multimodal")]
             if bad_m: issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
         if "gtfs_prune_polygons_cfg.csv" in csv_rows and any(not r["polygon_wkt"].strip().upper().startswith("POLYGON((") for r in csv_rows["gtfs_prune_polygons_cfg.csv"]): issues.append("gtfs_prune_polygons_cfg.csv: invalid polygon_wkt prefix (expected POLYGON(()")
+        if "gtfs_sources_cfg.csv" in csv_rows and "routing_tuples_cfg.csv" in csv_rows:
+            rt_ops = {r["primary_cat"].strip() for r in csv_rows["routing_tuples_cfg.csv"] if "entity_role" in r and r["entity_role"].strip() == "TRANSIT_STOP" and "primary_cat" in r}
+            bad_ops = sorted({r["operator_name"].strip() for r in csv_rows["gtfs_sources_cfg.csv"] if "enabled" in r and r["enabled"].strip().lower() == "true" and "operator_name" in r} - rt_ops)
+            if bad_ops: issues.append(f"FK violation gtfs_sources_cfg.operator_name (enabled=true) -> routing_tuples_cfg TRANSIT_STOP.primary_cat: {bad_ops}")
         for cname, rows in csv_rows.items():
             if not rows: continue
             pk_col = next(iter(rows[0].keys()))

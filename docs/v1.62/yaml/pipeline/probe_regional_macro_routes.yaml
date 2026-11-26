@@ -14,7 +14,7 @@ steps:
         description: "Bascule globale d'exécution de l'étape de routage macro régional et sonde multimodale H3 Res 9."
       - key: "probe_regional_macro_routes.routing_tuples_cfg_csv"
         tag: "[REG-VAL-05]"
-        description: "Chemin vers le référentiel CSV auto-documenté des 799 tuples de routage (config/csv/routing_tuples_cfg.csv)."
+        description: "Chemin vers le référentiel CSV auto-documenté des 802 tuples de routage (config/csv/routing_tuples_cfg.csv)."
       - key: "probe_regional_macro_routes.gtfs_route_types_cfg_csv"
         tag: "[REG-VAL-05]"
         description: "Chemin vers config/csv/gtfs_route_types_cfg.csv pilotant la classification des arrêts heavy_* vs surface_bus pour la synthèse de repli TC."

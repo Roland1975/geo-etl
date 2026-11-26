@@ -175,10 +175,11 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             encoding="utf-8",
         )
         (sim7 / "config/csv/routing_tuples_cfg.csv").write_text(
-            "tuple_slug,routing_stratum,quota_group_slug,canonical_cat_key,is_2d_terminal_node,contract_ref,code_entrypoint\n"
-            "poi_hospital__hospital,STRATUM_0_DISCRETE_POLE,hospital,hospital,false,NONE,NONE\n",
+            "tuple_slug,entity_role,primary_cat,routing_stratum,quota_group_slug,canonical_cat_key,is_2d_terminal_node,contract_ref,code_entrypoint\n"
+            "poi_hospital__hospital,POI,hospital,STRATUM_0_DISCRETE_POLE,hospital,hospital,false,NONE,NONE\n",
             encoding="utf-8",
         )
+        (sim7 / "config/csv/gtfs_sources_cfg.csv").write_text("operator_name,enabled,contract_ref,code_entrypoint\nGHOST_OP,true,NONE,NONE\nOFF_OP,false,NONE,NONE\n", encoding="utf-8")
         (sim7 / "config/csv/targets_0d_hygiene_cfg.csv").write_text(
             "rule_id,country_iso2,tuple_slug,corrob_roles_pipe,corrob_sec_cats_pipe,exclude_name_regex,include_name_regex,allow_explicit_brand,guard_in_tt_matrix,guard_in_wide_res12,enabled,contract_ref,code_entrypoint\n"
             "H1,*,ghost_slug,NONE,NONE,NONE,foo,maybe,true,true,true,targets_0d_point_res11,NONE\n",
@@ -196,6 +197,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert any("FK violation wide_isochrone_tuples_cfg.macro_feature_group" in e for e in lex_errs)
         assert any("macro_feature_groups_cfg.csv: invalid enabled boolean" in e for e in lex_errs)
         assert any("division_levels_cfg.csv: missing country_iso2 or invalid is_extra_provincial_fallback" in e for e in lex_errs)
+        assert any("FK violation gtfs_sources_cfg.operator_name" in e and "GHOST_OP" in e and "OFF_OP" not in e for e in lex_errs)
 
         poi_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.poi_to_building_cat_cfg_csv", "tmp_test_poi_bld")
         b3d_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.building_3d_rules_cfg_csv", "tmp_test_b3d_rules")
