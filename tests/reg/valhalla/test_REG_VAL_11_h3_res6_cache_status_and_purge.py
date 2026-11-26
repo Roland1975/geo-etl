@@ -12,7 +12,7 @@ import pytest
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_infra_locks import infra_swap_lock, valhalla_cache_write_lock
-from core.utils.utils_execution import compute_required_h3_res6, resolve_valhalla_cache_paths
+from core.utils.utils_execution import compute_required_h3_res6, prune_valhalla_cache, resolve_valhalla_cache_paths
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
 
@@ -198,3 +198,14 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         assert "--infra-cache-purge" in out_pg and f"--h3-res6 \\\"{t0}\\\"" in out_pg and "--dry-run" in out_pg
         out_guard = subprocess.run(["make", "-n", "infra-cache-purge", "dry_run=0", "all=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "--dry-run" not in out_guard and "--all" not in out_guard
+
+        # 6) Multi-bundle coexistence in prune_valhalla_cache (be_national + be_lu_crossborder protected, orphan purged)
+        (sb / "in/osm/luxembourg.osm.pbf").write_bytes(b"MOCK_LUX_PBF_COEXIST_" * 64)
+        th_cb = str(resolve_valhalla_cache_paths(dict(cfg, **{"global.active_osm_bundle": "be_lu_crossborder", "global.active_gtfs_profile": "be_crossborder_peak_0800", "global.active_countries": ["*", "BE", "LU"]}))["tiles_hash"])
+        assert th_cb != th
+        (Path(cfg["global.valhalla_cache_dir"]) / th_cb).mkdir(parents=True, exist_ok=True)
+        (im_p.parent / "profiles" / "be_crossborder_peak_0800.json").write_text(json.dumps({"tiles_hash": th_cb, "active_artifacts": {"valhalla_cache": f"data/infra/valhalla_cache/{th_cb}"}}), encoding="utf-8")
+        orphan_dir = Path(cfg["global.valhalla_cache_dir"]) / "deadbeefdeadbeef"
+        orphan_dir.mkdir(parents=True, exist_ok=True)
+        prune_res = prune_valhalla_cache(cfg, prune_all=False)
+        assert {th, th_cb}.issubset(set(prune_res["kept"])) and {th, th_cb}.issubset(set(prune_res["protected_fingerprints"])) and "deadbeefdeadbeef" in prune_res["removed"] and not orphan_dir.exists()

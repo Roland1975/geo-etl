@@ -1,5 +1,8 @@
 # tools/mixins/audit_workspace/__init__.py
 
+from tools.mixins.audit_workspace.mixin_csv_footprint_auditor import (
+    CsvFootprintAuditorMixin,
+)
 from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import (
     CsvSovereigntyAuditorMixin,
 )
@@ -25,5 +28,6 @@ __all__ = [
     "StemAstAuditorMixin",
     "LineHeaderAuditorMixin",
     "ExceptionAndSignatureAuditorMixin",
+    "CsvFootprintAuditorMixin",
     "CsvSovereigntyAuditorMixin",
 ]

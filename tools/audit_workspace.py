@@ -15,6 +15,7 @@ from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.mixins.audit_workspace import (
     EXPECTED_MIXIN_SUBDIRS,
     LEGACY_FILES_TO_ELIMINATE,
+    CsvFootprintAuditorMixin,
     CsvSovereigntyAuditorMixin,
     ExceptionAndSignatureAuditorMixin,
     LineHeaderAuditorMixin,
@@ -24,6 +25,7 @@ from tools.mixins.audit_workspace import (
 
 
 class AuditWorkspaceTool(
+    CsvFootprintAuditorMixin,
     CsvSovereigntyAuditorMixin,
     ExceptionAndSignatureAuditorMixin,
     LineHeaderAuditorMixin,

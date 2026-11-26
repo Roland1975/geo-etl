@@ -98,6 +98,23 @@ class DivisionAuditReportMixin:
         )
         p_row = self.conn.execute(probe_q).fetchone() or (0, 0, 0, 0, 0)
         l3_coll, l4_leak, orphans, dangling_refs, orphan_l4 = (int(p_row[i]) for i in range(5))
+        bridge_pq = out_dir / "division_h3_res9_bridge.parquet"
+        bridge_leak = 0
+        if bridge_pq.is_file():
+            b_row = self.conn.execute(
+                f"SELECT COUNT(DISTINCT b.division_id) FROM read_parquet('{bridge_pq.as_posix()}') AS b "
+                "LEFT JOIN tmp_reconciled_divisions AS r ON b.division_id = r.division_id "
+                "WHERE r.division_id IS NULL OR r.geom_wkb_wgs84 IS NULL OR ST_IsEmpty(ST_GeomFromWKB(r.geom_wkb_wgs84))"
+            ).fetchone()
+            bridge_leak = int(b_row[0]) if b_row else 0
+        leaf_row = self.conn.execute(
+            "SELECT COUNT(*) FROM tmp_reconciled_divisions AS r "
+            "WHERE (r.geom_wkb_wgs84 IS NULL OR ST_IsEmpty(ST_GeomFromWKB(r.geom_wkb_wgs84))) "
+            "AND NOT EXISTS (SELECT 1 FROM tmp_reconciled_divisions AS c "
+            "WHERE c.parent_division_id = r.division_id AND c.geom_wkb_wgs84 IS NOT NULL "
+            "AND NOT ST_IsEmpty(ST_GeomFromWKB(c.geom_wkb_wgs84)))"
+        ).fetchone()
+        leaf_leak = int(leaf_row[0]) if leaf_row else 0
         t3_rows: List[Tuple[str, ...]] = [
             ("PROBE_WAL_VLG_L3_COLLISION", f"polluting_localadmin_in_L3={l3_coll}", "OK" if l3_coll == 0 else "WARN"),
             ("PROBE_L4_SECTIONS_LEAK", f"invalid_sections_or_pt_in_L4={l4_leak}", "OK" if l4_leak == 0 else "WARN"),
@@ -105,6 +122,11 @@ class DivisionAuditReportMixin:
                 "PROBE_ORPHAN_PARENTS",
                 f"missing_parent_in_L2_L5={orphans} | dangling_parent_ref_in_L2_L5={dangling_refs} | orphan_l4_communes={orphan_l4}",
                 "OK" if (orphans == 0 and dangling_refs == 0 and orphan_l4 == 0) else "WARN",
+            ),
+            (
+                "PROBE_HALO_BBOX_TIGHTNESS",
+                f"out_of_halo_bridge_divs={bridge_leak} | out_of_halo_leaf_contours={leaf_leak}",
+                "OK" if (bridge_leak == 0 and leaf_leak == 0) else "FAIL",
             ),
         ]
 
@@ -128,4 +150,9 @@ class DivisionAuditReportMixin:
             ]),
             encoding="utf-8",
         )
+        if bridge_leak > 0 or leaf_leak > 0:
+            raise ValueError(
+                f"[REG-DL-01] [REG-DL-02] Halo BBOX leak detected in build_division_store: "
+                f"out_of_halo_bridge_divs={bridge_leak}, out_of_halo_leaf_contours={leaf_leak}."
+            )
         return audit_pq, report_txt

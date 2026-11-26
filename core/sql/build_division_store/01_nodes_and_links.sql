@@ -2,7 +2,7 @@
 -- [REG-DL-01] Unpacks hierarchies[1] to synthesize missing parent nodes and resolve regional lineage links.
 
 CREATE OR REPLACE TEMP TABLE tmp_toi_raw_divs AS
-SELECT * FROM {div_expr} WHERE id IN (SELECT division_id FROM tmp_div_areas) OR (geometry IS NOT NULL AND {bbox_cond});
+SELECT d.* FROM {div_expr} AS d WHERE d.id IN (SELECT a.division_id FROM tmp_div_areas AS a) OR (d.geometry IS NOT NULL AND {bbox_cond});
 
 CREATE OR REPLACE TEMP TABLE tmp_hierarchy_chains AS
 WITH raw_h AS (
@@ -47,16 +47,16 @@ FROM tmp_hierarchy_chains GROUP BY 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_div_nodes AS
 WITH direct_nodes AS (
-    SELECT id AS division_id,
-        COALESCE(NULLIF(TRIM(CAST(misc.parent_division_id AS VARCHAR)), ''),
-            CASE WHEN misc.hierarchy IS NOT NULL AND len(misc.hierarchy) >= 2 THEN misc.hierarchy[len(misc.hierarchy) - 1].division_id ELSE NULL END
+    SELECT d.id AS division_id,
+        COALESCE(NULLIF(TRIM(CAST(d.misc.parent_division_id AS VARCHAR)), ''),
+            CASE WHEN d.misc.hierarchy IS NOT NULL AND len(d.misc.hierarchy) >= 2 THEN d.misc.hierarchy[len(d.misc.hierarchy) - 1].division_id ELSE NULL END
         ) AS parent_division_id,
-        LOWER(TRIM(CAST(misc.subtype AS VARCHAR))) AS subtype, CAST(misc.admin_level AS INTEGER) AS admin_level,
-        NULLIF(TRIM(CAST(misc.country AS VARCHAR)), '') AS country, NULLIF(TRIM(CAST(misc.region AS VARCHAR)), '') AS region,
-        NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '') AS name, NULLIF(TRIM(CAST(misc.name_fr AS VARCHAR)), '') AS name_fr,
-        NULLIF(TRIM(CAST(misc.name_nl AS VARCHAR)), '') AS name_nl, geometry AS node_geom_wgs84
-    FROM {div_expr}
-    WHERE id IN (SELECT division_id FROM tmp_toi_raw_divs) OR id IN (SELECT division_id FROM tmp_div_areas) OR id IN (SELECT child_id FROM tmp_hierarchy_links)
+        LOWER(TRIM(CAST(d.misc.subtype AS VARCHAR))) AS subtype, CAST(d.misc.admin_level AS INTEGER) AS admin_level,
+        NULLIF(TRIM(CAST(d.misc.country AS VARCHAR)), '') AS country, NULLIF(TRIM(CAST(d.misc.region AS VARCHAR)), '') AS region,
+        NULLIF(TRIM(CAST(d.misc.name AS VARCHAR)), '') AS name, NULLIF(TRIM(CAST(d.misc.name_fr AS VARCHAR)), '') AS name_fr,
+        NULLIF(TRIM(CAST(d.misc.name_nl AS VARCHAR)), '') AS name_nl, d.geometry AS node_geom_wgs84
+    FROM {div_expr} AS d
+    WHERE d.id IN (SELECT r.id FROM tmp_toi_raw_divs AS r) OR d.id IN (SELECT a.division_id FROM tmp_div_areas AS a) OR d.id IN (SELECT hl.child_id FROM tmp_hierarchy_links AS hl)
 ),
 country_nodes AS (
     SELECT division_id, ANY_VALUE(country) AS country FROM (

@@ -207,3 +207,4 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert len(b3d_rows) == 20 and "B3D_BE_UNIT_EXCLUDE_BOX" in b3d_rows and "B3D_STAR_MORPHO_MIXED_OFFSET" in b3d_rows
         assert len(hyg_rows) == 6 and "HYG_HOSPITAL_BE" in hyg_rows and "HYG_HOSPITAL_FR" not in hyg_rows and "HYG_TOWN_HALL_DE" not in hyg_rows and "HYG_GROCERY_LU" not in hyg_rows
         assert len(mg_rows) == 9 and "macro_cat_highway_access" in mg_rows and "macro_cat_urban_core" in mg_rows
+        self.verify_dynamic_csv_footprint_scenarios()

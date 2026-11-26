@@ -11,11 +11,9 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.utils.execution.exec_gtfs_profiles import (
-    compute_gtfs_bundle_fingerprint,
-    resolve_active_gtfs_profile,
-)
+from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
+from core.utils.execution.exec_valhalla_manifest_refs import resolve_protected_valhalla_tiles_hashes
 
 logger = logging.getLogger(__name__)
 _PROFILE_SCOPED_TABLES = frozenset({"transit_probes_res9_cache", "valhalla_isochrones_res9"})
@@ -89,11 +87,7 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
 
     val_prof_p = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]).strip().strip('"').strip("'"))
     val_prof_sha = hashlib.sha256(val_prof_p.read_bytes()).hexdigest() if val_prof_p.is_file() else "missing"
-    mjolnir_cache = (
-        int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
-        if "infra_build_valhalla_graph.mjolnir_max_cache_size" in config
-        else 536870912
-    )
+    mjolnir_cache = int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"]) if "infra_build_valhalla_graph.mjolnir_max_cache_size" in config else 536870912
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3",
         "schema_version": schema_version,
@@ -256,6 +250,7 @@ def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dic
     """[REG-VAL-11] Removes obsolete or TTL-expired fingerprinted cache dirs and orphan temp files."""
     info = resolve_valhalla_cache_paths(config)
     active_fp = str(info["tiles_hash"])
+    protected_fps = resolve_protected_valhalla_tiles_hashes(config, active_fp, compute_valhalla_graph_fingerprint)
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
     ttl_days = int(config["global.valhalla_cache_ttl_days"])
     ttl_sec, now_ts = ttl_days * 86400.0, time.time()
@@ -269,12 +264,11 @@ def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dic
                 if ttl_days > 0:
                     manifest_p = entry / "cache_manifest.json"
                     ref_mtime = (
-                        manifest_p.stat().st_mtime
-                        if manifest_p.is_file()
+                        manifest_p.stat().st_mtime if manifest_p.is_file()
                         else max((p.stat().st_mtime for p in entry.rglob("*") if p.is_file()), default=entry.stat().st_mtime)
                     )
                     is_expired = (now_ts - ref_mtime) > ttl_sec
-                if prune_all or is_expired or entry.name != active_fp:
+                if prune_all or is_expired or entry.name not in protected_fps:
                     freed_bytes += sum(p.stat().st_size for p in entry.rglob("*") if p.is_file())
                     shutil.rmtree(entry)
                     removed.append(entry.name)
@@ -291,6 +285,7 @@ def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dic
                 removed.append(entry.name)
     return {
         "active_fingerprint": active_fp,
+        "protected_fingerprints": sorted(protected_fps),
         "kept": sorted(kept),
         "removed": sorted(removed),
         "freed_mb": round(freed_bytes / (1024.0 * 1024.0), 3),

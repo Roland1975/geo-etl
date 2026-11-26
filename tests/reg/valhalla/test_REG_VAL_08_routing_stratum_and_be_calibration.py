@@ -40,7 +40,13 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         s0_p, s1_r11, s2_r10, s3_r9, s0_nr = ([r for r in rt_rows if r["routing_stratum"] == sk] for sk in strata_keys)
         assert (len(s0_p), len(s1_r11), len(s2_r10), len(s3_r9), len(s0_nr)) == (58, 35, 267, 22, 420)
         assert len({r["quota_group_slug"] for r in s0_p}) == 21
-        assert all(r["enabled"] == "true" and int(r["knn_quota"]) >= 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true" for r in s0_p)
+        deferred_rail = {"stop_sncf__stop_rail", "stop_ns__stop_rail", "stop_cfl__stop_rail", "stop_db__stop_rail"}
+        assert all(
+            (r["enabled"] == "false" if r["tuple_slug"] in deferred_rail else r["enabled"] == "true")
+            and int(r["knn_quota"]) >= 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true"
+            for r in s0_p
+        )
+        assert sum(1 for r in s0_p if r["enabled"] == "true") == 54 and sum(1 for r in s0_p if r["enabled"] == "false") == 4
         assert all(
             (int(r["knn_quota"]) == 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true") if r["entity_role"] == "NMS_POLE"
             else (int(r["knn_quota"]) == 0 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "false")
@@ -137,7 +143,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
 
         feat_rows: List[Dict[str, Any]] = [
             {"entity_id": "'poi_s0_pharm'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "name_fr": "'Pharmacie'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
-            {"entity_id": "'stop_cfl_lux'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'CFL'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_cfl__stop_rail'", "name_fr": "'Gare de Luxembourg'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
+            {"entity_id": "'stop_mob_lux'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'Mobiliteit_LU'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "name_fr": "'Gare de Luxembourg'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
+            {"entity_id": "'stop_cfl_off'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'CFL'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_cfl__stop_rail'", "name_fr": "'Gare CFL Differee'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'poi_s1_cafe'", "entity_role": "'POI'", "primary_cat": "'cafe'", "secondary_cat": "'cafe'", "tuple_slug": "'poi_cafe__cafe'", "name_fr": "'Delhaize Cafe'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'poi_s2_bank'", "entity_role": "'POI'", "primary_cat": "'bank_or_credit_union'", "secondary_cat": "'bank'", "tuple_slug": "'poi_bank_or_credit_union__bank'", "name_fr": "'BNP'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             *(
@@ -167,7 +174,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir})
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
         t0d_slugs = {str(r[0]) for r in self.db.execute(f"SELECT DISTINCT tuple_slug FROM read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')").fetchall()}
-        assert {"poi_pharmacy_and_drug_store__pharmacy", "nms_n1_retail_daily", "stop_cfl__stop_rail"}.issubset(t0d_slugs) and "poi_cafe__cafe" not in t0d_slugs and "poi_bank_or_credit_union__bank" not in t0d_slugs
+        assert {"poi_pharmacy_and_drug_store__pharmacy", "nms_n1_retail_daily", "stop_mobiliteit_lu__stop_rail"}.issubset(t0d_slugs)
+        assert "stop_cfl__stop_rail" not in t0d_slugs and "poi_cafe__cafe" not in t0d_slugs and "poi_bank_or_credit_union__bank" not in t0d_slugs
         assert "CROSS_MATRIX_LEVEL_STRATUM_FUNCTIONAL_GROUPS" in (t0d_dir / "reports" / "01_report_targets_0d_colocation_and_hygiene.txt").read_text(encoding="utf-8")
 
         self.given_table(

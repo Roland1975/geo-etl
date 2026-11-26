@@ -183,3 +183,27 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         )
         pq_cnt_fb = get_stage_run_dir(cfg_fb, run_dir_fb, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
         assert int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{pq_cnt_fb.as_posix()}')").fetchone() or (0,))[0]) == 1
+
+        # Analytical TOI spine tightness: halo magnet present in index/features but absent from origin_res12_to_res11_map
+        c12_h, c11_h, c9_h, c8_h, mag_h_hex = self.resolve_h3_hierarchy(50.850, 4.420)
+        run_dir_ht, ht_dirs = self.create_wide_stage_dirs("ISO_WIDE_HALO_TIGHT", ("snap_facade_entities_res12", "build_daas_index_res12", "prep_origins_res11", "backprop_tt_edges_res12"))
+        self.write_contract_parquet("mock_ht_idx", ParquetContractValidator.get_super_magnet_index_contract(), [
+            {"magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'", "road_class": "'secondary'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "2::SMALLINT", "n_addresses": "2::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"},
+            {"magnet_id": f"'{mag_h_hex}'", "h3_res12": f"{c12_h}::BIGINT", "h3_res11": f"{c11_h}::BIGINT", "h3_res9": f"{c9_h}::BIGINT", "h3_res8": f"{c8_h}::BIGINT", "anchor_res11_h3_res12": f"{c12_h}::BIGINT", "anchor_res9_h3_res12": f"{c12_h}::BIGINT", "div_hash_id": "43::BIGINT", "segment_id": "'seg_h'", "road_class": "'tertiary'", "road_subclass": "'street'", "has_tram": "FALSE", "has_bus": "FALSE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "1::SMALLINT", "n_addresses": "1::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(653000 669000)'))::GEOMETRY('EPSG:3812')"},
+        ], ht_dirs["build_daas_index_res12"] / "super_magnet_index.parquet")
+        self.write_contract_parquet("mock_ht_feat", ParquetContractValidator.get_super_magnet_features_contract(), [
+            {"entity_id": "'poi_toi'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
+            {"entity_id": "'poi_halo_only'", "entity_role": "'POI'", "primary_cat": "'cinema'", "secondary_cat": "'cinema'", "tuple_slug": "'poi_cinema__cinema'", "magnet_id": f"'{mag_h_hex}'", "magnet_ids": f"['{mag_h_hex}']::VARCHAR[]", "h3_res12": f"{c12_h}::BIGINT", "h3_res11": f"{c11_h}::BIGINT", "h3_res9": f"{c9_h}::BIGINT"},
+        ], ht_dirs["snap_facade_entities_res12"] / "super_magnet_features.parquet")
+        self.write_contract_parquet("mock_ht_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), [
+            {"h3_res12": f"{c12}::BIGINT", "origin_res11": f"{c11}::BIGINT", "anchor_res12": f"{c12}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
+        ], ht_dirs["prep_origins_res11"] / "origin_res12_to_res11_map.parquet")
+        self.write_contract_parquet("mock_ht_edges", ParquetContractValidator.get_tt_edges_res12_contract(), [
+            {"origin_res12": f"{c12}::BIGINT", "target_res12": f"{tgt}::BIGINT", "mode": f"'{m}'", "travel_time_sec": "120::SMALLINT", "network_dist_m": "150"}
+            for tgt in (c12, c12_h) for m in ("pedestrian", "bicycle", "transit", "auto")
+        ], ht_dirs["backprop_tt_edges_res12"] / "res12_tt_edges.parquet")
+        run_build_wide_feature_table_res12(self.config, run_dir_ht, "build_wide_feature_table_res12", ht_dirs)
+        ht_out = get_stage_run_dir(self.config, run_dir_ht, "build_wide_feature_table_res12")
+        assert self.db.execute(f"SELECT h3_res12 FROM read_parquet('{(ht_out / 'wide_feature_bool_res12.parquet').as_posix()}')").fetchall() == [(c12,)]
+        assert self.db.execute(f"SELECT h3_res12 FROM read_parquet('{(ht_out / 'wide_feature_count_res12.parquet').as_posix()}')").fetchall() == [(c12,)]
+        assert "DEAD_ZERO_COL=0 (none)" in (ht_out / "reports/01_report_wide_res12_monotonicity_and_coverage.txt").read_text(encoding="utf-8")

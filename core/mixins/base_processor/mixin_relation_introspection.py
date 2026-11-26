@@ -89,17 +89,18 @@ class RelationIntrospectionMixin:
                     raise ValueError(
                         f"[REG-VAL-08] [GLOBAL-ARC-25] Missing quota_group_slug in routing_tuples_cfg.csv for '{pk}'."
                     )
-                if stratum == "STRATUM_0_DISCRETE_POLE" and (not is_enabled or quota < 1 or q_grp == "NONE"):
+                is_deferred_transit = (not is_enabled) and (e_role == "TRANSIT_STOP")
+                if stratum == "STRATUM_0_DISCRETE_POLE" and ((not is_enabled and not is_deferred_transit) or quota < 1 or q_grp == "NONE"):
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_DISCRETE_POLE tuple '{pk}' in routing_tuples_cfg.csv must have enabled=true, knn_quota >= 1, and quota_group_slug != 'NONE'."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_DISCRETE_POLE tuple '{pk}' in routing_tuples_cfg.csv must have enabled=true (or deferred TRANSIT_STOP), knn_quota >= 1, and quota_group_slug != 'NONE'."
                     )
                 if stratum == "STRATUM_0_NON_ROUTED" and (is_enabled or quota != 0 or q_grp != "NONE"):
                     raise ValueError(
                         f"[REG-VAL-08] [GLOBAL-ARC-25] STRATUM_0_NON_ROUTED tuple '{pk}' in routing_tuples_cfg.csv must have enabled=false, knn_quota == 0, and quota_group_slug == 'NONE'."
                     )
-                if quota > 0 and e_role != "NMS_POLE" and (not is_enabled or stratum != "STRATUM_0_DISCRETE_POLE"):
+                if quota > 0 and e_role != "NMS_POLE" and ((not is_enabled and not is_deferred_transit) or stratum != "STRATUM_0_DISCRETE_POLE"):
                     raise ValueError(
-                        f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{pk}' with knn_quota > 0 in routing_tuples_cfg.csv must have enabled=true and STRATUM_0_DISCRETE_POLE."
+                        f"[REG-VAL-08] [GLOBAL-ARC-25] Tuple '{pk}' with knn_quota > 0 in routing_tuples_cfg.csv must have enabled=true (or deferred TRANSIT_STOP) and STRATUM_0_DISCRETE_POLE."
                     )
                 if not row["canonical_cat_key"].strip() or row["is_2d_terminal_node"].strip().lower() not in ("true", "false"):
                     raise ValueError(

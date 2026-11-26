@@ -75,16 +75,18 @@ class WideRes12TuplesMixin:
         targets_2d_s1_expr: Optional[str] = None,
         targets_2d_sn_expr: Optional[str] = None,
         elected_poles_expr: Optional[str] = None,
+        origin_map_expr: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], pa.Table]:
         """
         1. Evaluates Res 9 footprint % across tuples and selects qualifying individual tuples + macro_feature_group rows.
-        2. Builds the Z-Ordered H3 Res 12 spine Arrow table and 1NF DISTINCT_ENTITY_ID targets.
+        2. Builds the Z-Ordered H3 Res 12 spine Arrow table (strictly scoped to TOI origin_map_expr) and 1NF targets.
         """
         self.get_wide_isochrone_tuples_cfg()
-        orig_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = [
+        orig_s, omap_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = [
             self.ensure_relation_or_empty(expr, empty_name, contract)
             for expr, empty_name, contract in (
                 (origins_res11_expr, "tmp_empty_52_orig", ParquetContractValidator.get_origins_res11_contract()),
+                (origin_map_expr, "tmp_empty_52_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract()),
                 (targets_0d_expr, "tmp_empty_52_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()),
                 (targets_1d_expr, "tmp_empty_52_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
                 (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
@@ -94,7 +96,8 @@ class WideRes12TuplesMixin:
         ]
 
         tot_r9_row = self.conn.execute(
-            f"SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0"
+            f"SELECT CASE WHEN EXISTS (SELECT 1 FROM {omap_s}) THEN (SELECT COUNT(DISTINCT h3_res9) FROM {omap_s} WHERE h3_res9 > 0) "
+            f"ELSE (SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0) END"
         ).fetchone()
         tot_res9 = int(tot_r9_row[0]) if (tot_r9_row and tot_r9_row[0]) else 0
         min_pct = float(self.config["build_wide_feature_table_res12.min_footprint_pct"])
@@ -102,7 +105,7 @@ class WideRes12TuplesMixin:
         s1 = (_WIDE12_SQL_DIR / "01_selected_tuples_and_spine.sql").read_text(encoding="utf-8")
         self.conn.execute(self.render_sql(
             s1, tot_res9=max(1, tot_res9), magnet_features_expr=magnet_features_expr, magnet_index_expr=magnet_index_expr,
-            targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, min_footprint_pct=min_pct,
+            origin_map_expr=omap_s, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, min_footprint_pct=min_pct,
         ))
         s2 = (_WIDE12_SQL_DIR / "02_reachable_counts.sql").read_text(encoding="utf-8")
         self.conn.execute(self.render_sql(

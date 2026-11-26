@@ -22,14 +22,15 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         self,
     ) -> Tuple[
         Optional[str], Optional[str], Optional[str], Optional[str], Optional[str],
-        Optional[str], Optional[str], Optional[str], Optional[str]
+        Optional[str], Optional[str], Optional[str], Optional[str], Optional[str],
     ]:
-        """1. Discovers super_magnet_index, super_magnet_features, origins/poles/targets (25, 30..34), and res12_tt_edges."""
+        """1. Discovers super_magnet_index, super_magnet_features, origins/map/poles/targets (25, 30..34), and res12_tt_edges."""
         return (
             self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
             self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
             self._resolve_pq("backprop_tt_edges_res12", "res12_tt_edges.parquet"),
             self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
+            self._resolve_pq("prep_origins_res11", "origin_res12_to_res11_map.parquet"),
             self._resolve_pq("prep_targets_0d_point", "targets_0d_point_res11.parquet"),
             self._resolve_pq("prep_targets_1d_line", "targets_1d_line_res11.parquet"),
             self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet"),
@@ -43,7 +44,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         self.require_config_keys("min_footprint_pct", "wide_isochrone_tuples_cfg_csv", "macro_feature_groups_cfg_csv", "targets_0d_hygiene_cfg_csv", "use_isochrones_res9_mask")
 
         (
-            idx_expr, feat_expr, edges_expr, orig_expr,
+            idx_expr, feat_expr, edges_expr, orig_expr, origin_map_expr,
             t0d_expr, t1d_expr, t2d_s1_expr, t2d_sn_expr, epoles_expr,
         ) = self._discover_wide12_inputs()
         c_bool = ParquetContractValidator.get_wide_feature_bool_res12_contract()
@@ -60,6 +61,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 out_bool_table=t_bool,
                 out_count_table=t_cnt,
                 origins_res11_expr=orig_expr,
+                origin_map_expr=origin_map_expr,
                 targets_0d_expr=t0d_expr,
                 targets_1d_expr=t1d_expr,
                 targets_2d_s1_expr=t2d_s1_expr,

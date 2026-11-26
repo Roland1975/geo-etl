@@ -21,6 +21,10 @@ specifications:
       via ancestor_country_id (01_nodes_and_links.sql & 02_merged_filtered_view.sql), priorité scope_prio des règles pays
       sur '*', repli régional strictement borné à country = '{default_country_iso2}' (zéro fuite 'BE'/'BE-*' sur
       LU/FR/NL/DE) et tie-breaker intra-pays (p.country != f.country) ASC dans 03_reconcile_contours.sql, via
-      DivisionStoreProcessor.resolve_division_level_specs().
+      DivisionStoreProcessor.resolve_division_level_specs(). Contrainte moteur DuckDB critique dans
+      01_nodes_and_links.sql : qualification explicite de tous les alias (d.id, r.id, a.division_id, hl.child_id)
+      interdisant toute résolution corrélée implicite vers un alias SELECT externe (prévention de fuite BBOX
+      hors-halo), doublée de la sonde Fail-Fast PROBE_HALO_BBOX_TIGHTNESS dans mixin_division_audit_report.py
+      (out_of_halo_bridge_divs == 0 et out_of_halo_leaf_contours == 0).
     implementation: "core/logic_ingest_overture_transit.py & executors/exec_build_division_store.py"
     test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py"

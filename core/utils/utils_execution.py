@@ -67,6 +67,9 @@ from core.utils.execution.exec_valhalla_isochrone_mask import (
     load_valhalla_routing_profiles_csv,
     resolve_isochrones_res9_mask_info,
 )
+from core.utils.execution.exec_valhalla_manifest_refs import (
+    resolve_protected_valhalla_tiles_hashes,
+)
 from core.utils.execution.exec_valhalla_probe_cache import (
     fetch_valhalla_block_batches,
     finalize_valhalla_edge_cache_view,
@@ -104,6 +107,7 @@ __all__ = [
     "resolve_valhalla_cache_paths",
     "write_valhalla_cache_manifest",
     "prune_valhalla_cache",
+    "resolve_protected_valhalla_tiles_hashes",
     "split_edge_cache_delta",
     "coalesce_valhalla_r7_tasks",
     "upsert_edge_cache_atomic",

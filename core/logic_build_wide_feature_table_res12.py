@@ -59,6 +59,7 @@ class WideFeatureTableRes12Processor(
         targets_2d_sn_expr: Optional[str] = None,
         reports_out_dir: Optional[Path] = None,
         elected_poles_expr: Optional[str] = None,
+        origin_map_expr: Optional[str] = None,
     ) -> int:
         """
         1. Selects qualifying individual tuples + macro_feature_group rows and builds the H3 Res 12 spine.
@@ -81,6 +82,7 @@ class WideFeatureTableRes12Processor(
             targets_2d_s1_expr=targets_2d_s1_expr,
             targets_2d_sn_expr=targets_2d_sn_expr,
             elected_poles_expr=elected_poles_expr,
+            origin_map_expr=origin_map_expr,
         )
         if spine_arrow.num_rows == 0:
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)

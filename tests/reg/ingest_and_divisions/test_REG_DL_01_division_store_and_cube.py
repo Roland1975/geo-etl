@@ -206,3 +206,4 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         for did, (ctry, reg, _, _) in cb_map.items():
             if did not in ("div_be", "div_wal", "div_arlon"):
                 assert ctry != "BE" and (reg is None or not reg.startswith("BE-"))
+        self.verify_halo_bbox_tightness_and_fail_fast()
