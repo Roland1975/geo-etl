@@ -10,7 +10,7 @@ from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovere
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 25-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
+    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 26-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
@@ -41,21 +41,17 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         orphan_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim1)
         assert any("orphan_col" in e for e in orphan_errs), f"Expected orphan_col violation, got {orphan_errs}"
 
-        # 2) Python AST silent fallbacks (.get(), row_cfg[...] or any_expr, row_cfg[...].strip() or any_expr)
+        # 2) Python AST silent fallbacks & throwaway '_ = (row_cfg[...])' guard
         sim2 = self.tmp_path / "sim_py_fb"
         (sim2 / "core").mkdir(parents=True)
         (sim2 / "core/bad_csv.py").write_text(
-            "def f(self, other_var):\n"
-            "    cfg = self.load_cfg_csv_to_temp_table('k', 't')\n"
-            "    for k, row_cfg in cfg.items():\n"
-            "        a = row_cfg.get('x', 'def')\n"
-            "        b = float(row_cfg['y'] or other_var)\n"
-            "        c = _STRATUM_TO_LEVEL_ID.get('s', 'L0')\n"
-            "        d = int(row_cfg['z'].strip() or '0')\n",
+            "def f(self, other_var):\n    cfg = self.load_cfg_csv_to_temp_table('k', 't')\n    for k, row_cfg in cfg.items():\n"
+            "        a, b = row_cfg.get('x', 'def'), float(row_cfg['y'] or other_var)\n"
+            "        c, d = _STRATUM_TO_LEVEL_ID.get('s', 'L0'), int(row_cfg['z'].strip() or '0')\n        _ = (row_cfg['z'],)\n",
             encoding="utf-8",
         )
         py_fb_errs = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim2)
-        assert len(py_fb_errs) == 4, f"Expected 4 AST fallback violations, got {py_fb_errs}"
+        assert len(py_fb_errs) == 5 and any("throwaway" in e for e in py_fb_errs), f"Expected 5 AST fallback violations, got {py_fb_errs}"
 
         # 3) SQL TRY_CAST / COALESCE(NULLIF(TRIM(...))) on non-'cfg' tmp_cfg_* alias
         sim3 = self.tmp_path / "sim_sql_fb"
@@ -77,7 +73,10 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             "schema_key,contract_ref,code_entrypoint\nghost_schema,NONE,NONE\n", encoding="utf-8"
         )
         (sim4 / "config/csv/filter_entity_store_cfg.csv").write_text(
-            "schema_key,allowed_dim1_pipe,contract_ref,code_entrypoint\nplaces_place,grocery_store|cafe,NONE,NONE\n", encoding="utf-8"
+            "schema_key,allowed_dim1_pipe,contract_ref,code_entrypoint\nplaces_place,grocery_store|cafe,NONE,NONE\nbuildings_building,residential|commercial,NONE,NONE\n", encoding="utf-8"
+        )
+        (sim4 / "config/csv/poi_to_building_cat_cfg.csv").write_text(
+            "rule_id,poi_primary_cat_pattern,match_mode,building_primary_cat,enabled,contract_ref,code_entrypoint\nR1,*,DEFAULT,ghost_bld_cat,true,NONE,NONE\n", encoding="utf-8"
         )
         (sim4 / "config/csv/brands_affluence_cfg.csv").write_text(
             "brand_pattern,fallback_basic_category,contract_ref,code_entrypoint\nfoo,ghost_cat,NONE,NONE\n", encoding="utf-8"
@@ -91,9 +90,8 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             "nms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,9,1,true,NONE,NONE\n", encoding="utf-8"
         )
         fk_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim4)
-        assert any("FK violation build_entity_store_cfg.schema_key" in e for e in fk_errs), f"Got {fk_errs}"
-        assert any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs), f"Got {fk_errs}"
-        assert any("FK violation pyramid_strata_nms_cfg 'nms_x'" in e for e in fk_errs), f"Got {fk_errs}"
+        assert any("FK violation build_entity_store_cfg.schema_key" in e for e in fk_errs) and any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs)
+        assert any("FK violation pyramid_strata_nms_cfg 'nms_x'" in e for e in fk_errs) and any("FK violation poi_to_building_cat_cfg.building_primary_cat" in e for e in fk_errs)
 
         # 5) Obsolete version path, removed tools, and stale README.md ([cite: 1], 17-Stage)
         sim5 = self.tmp_path / "sim_doc"

@@ -137,8 +137,8 @@ ast_symbol_tree_guide:
     - "Borne 4 (Fin phase run via make batch-plan) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
   usage_protocol: >
     Consulte systématiquement tmp/repo_tree.txt en début de session (en un seul tour d'outil
-    via 5 appels read_file parallèles par tranches de 200 lignes : StartLine=1..200, 201..400,
-    401..600, 601..800, 801..1000 sous le plafond de 46 080 octets, préfixe de numéro de ligne inclus) pour identifier directement :
+    via 6 appels read_file parallèles par tranches de 200 lignes : StartLine=1..200, 201..400,
+    401..600, 601..800, 801..1000, 1001..1200 sous le plafond de 46 080 octets, préfixe de numéro de ligne inclus) pour identifier directement :
     1) la marge de lignes disponible avant plafond fractal (MAXL - NL) et le budget AST def (def=N/MAX),
     2) la hiérarchie des classes/mixins et les signatures compactes des méthodes (def/async def) sans grep exploratoire,
     3) les tables/vues/macros créées (creates=[...]) et paramètres ({param}) des fichiers core/sql/**/*.sql,

@@ -36,21 +36,9 @@ steps:
       - key: "compute_tt_matrix_res12.circuity_min_net_dist_m"
         tag: "[REG-VAL-05]"
         description: "Distance réseau minimale (15 m) pour qualifier une paire dans walk_circuity_res9."
-      - key: "compute_tt_matrix_res12.circuity_min_euclid_m"
-        tag: "[REG-VAL-05]"
-        description: "Distance euclidienne minimale (25.0 m) pour le calcul de walk_circuity_res9."
-      - key: "compute_tt_matrix_res12.circuity_max_euclid_m"
-        tag: "[REG-VAL-05]"
-        description: "Distance euclidienne maximale (600.0 m) pour le calcul de walk_circuity_res9."
-      - key: "compute_tt_matrix_res12.circuity_max_cap"
-        tag: "[REG-VAL-05]"
-        description: "Plafond de saturation (4.0) du ratio de circuité piétonne walk_circuity_res9."
       - key: "compute_tt_matrix_res12.default_circuity_walk"
         tag: "[REG-VAL-05]"
         description: "Valeur de repli par défaut (1.25) de walk_circuity_res9 et des ratios barrières."
-      - key: "compute_tt_matrix_res12.hansen_gravity_beta"
-        tag: "[GLOBAL-ARC-25]"
-        description: "Coefficient de décroissance exponentielle beta (0.0025) de la gravité alimentaire piétonne de Hansen."
       - key: "compute_tt_matrix_res12.max_edge_tt_sec"
         tag: "[REG-VAL-05]"
         description: "Plafond temporel (1800 s) appliqué aux temps de parcours et de repli."
@@ -63,9 +51,6 @@ steps:
       - key: "compute_tt_matrix_res12.transit_bus_speed_mps"
         tag: "[REG-VAL-05]"
         description: "Vitesse commerciale moyenne (4.8 m/s) pour le segment TC inter-arrêts en Bus."
-      - key: "compute_tt_matrix_res12.barrier_floor_m"
-        tag: "[REG-VAL-05]"
-        description: "Plancher euclidien en mètres (15.0 m) utilisé au dénominateur de BARRIER_ENCLAVE_RATIO et POLE_BARRIER_RATIO."
       - key: "compute_tt_matrix_res12.barrier_enclave_perim_max_m"
         tag: "[REG-VAL-05]"
         description: "Seuil maximal de distance au pourtour (30.0 m) pour la sonde PROBE_BARRIER_ENCLAVE_TOP5."
@@ -92,4 +77,4 @@ steps:
         details:
           - "Materialize audit_tt_matrix_kpis.parquet and emit 01_report_centrality_kpis_and_barrier_anomalies.txt (SUMMARY_BY_LEVEL_STRATUM_AND_RATIO_FAMILY, FULL_DAAS_KPIS_DISTRIBUTION_TABLE, PROBE_TT_MONOTONICITY_AND_BARRIER_TOP5)."
     business_logic: >
-      L'étape `compute_tt_matrix_res12` opère en 100 % SQL vectorisé (0 appel HTTP) sur le graphe rétro-propagé `res12_tt_edges.parquet` (`37`), les sondes régionales (`36`) et les scores pyramidaux Ring-3 (`25`), pilotée par `wide_daas_kpis_cfg.csv` et `routing_tuples_cfg.csv` (`802` tuples) pour produire les 75 colonnes de `res12_tt_matrix.parquet` couvrant les 5 cycles éducatifs, les 6 strates NMS (`N1..N3`) et les 4 familles de ratios. Dans `02_tt_matrix_and_edges.sql`, les branches `macro_edges_res9` (`tmp_tt_active_origins` et `combined_edges`) sont jointes strictement à `{origin_map_expr}` afin d'exclure les aimants de la couronne halo hors TOI analytique (`COUNT(res12_tt_matrix) == COUNT(origin_res12_to_res11_map)`). Pour contenir le pic RAM, `tmp_tt_entity_targets` est filtrée précocement (`cat_key IS NOT NULL OR is_food_slug`), `tmp_tt_active_origins` capture les origines actives avant le pré-filtrage de `combined_edges` (`mode = 'pedestrian' OR target_res12 IN kpi_tgts`), `entity_best_base` est marquée `AS MATERIALIZED` (évite la triple évaluation parallèle), `tmp_tt_entity_ranked` applique le plafond exact `max_rk` par `(mode, cat_key)`, et `tmp_tt_all_edges` est libérée avant le pivot `03_tt_matrix_pivot.sql` [GLOBAL-ARC-51]. L'audit `audit_tt_matrix_kpis.parquet` (`15` colonnes incluant `p25_val` et `p75_val`) et `PROBE_TT_ORDER_VIOLATION` vérifient la monotonie stricte des quantiles (`min <= p10 <= p25 <= median <= p75 <= p90 <= max`), l'absence de temps négatifs (`< 0`), l'invariant physique `tt1_park_transit_s <= tt1_park_walk_s` et la qualification géographique des colonnes 100 % NULL (`WARN` pour `absent_geo_kpis` sans cible amont dans `tmp_tt_entity_targets` vs `FAIL` pour `dead_null_kpis` en cas de perte réelle) [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50].
+      L'étape `compute_tt_matrix_res12` opère en 100 % SQL vectorisé (0 appel HTTP) sur le graphe rétro-propagé `res12_tt_edges.parquet` (`37`), les sondes régionales (`36`) et les scores pyramidaux Ring-3 (`25`), pilotée par `wide_daas_kpis_cfg.csv` et `routing_tuples_cfg.csv` (`813` tuples) pour produire les 75 colonnes de `res12_tt_matrix.parquet` couvrant les 5 cycles éducatifs, les 6 strates NMS (`N1..N3`) et les 4 familles de ratios. Dans `02_tt_matrix_and_edges.sql`, les branches `macro_edges_res9` (`tmp_tt_active_origins` et `combined_edges`) sont jointes strictement à `{origin_map_expr}` afin d'exclure les aimants de la couronne halo hors TOI analytique (`COUNT(res12_tt_matrix) == COUNT(origin_res12_to_res11_map)`). Pour contenir le pic RAM, `tmp_tt_entity_targets` est filtrée précocement (`cat_key IS NOT NULL OR is_food_slug`), `tmp_tt_active_origins` capture les origines actives avant le pré-filtrage de `combined_edges` (`mode = 'pedestrian' OR target_res12 IN kpi_tgts`), `entity_best_base` est marquée `AS MATERIALIZED` (évite la triple évaluation parallèle), `tmp_tt_entity_ranked` applique le plafond exact `max_rk` par `(mode, cat_key)`, et `tmp_tt_all_edges` est libérée avant le pivot `03_tt_matrix_pivot.sql` [GLOBAL-ARC-51]. L'audit `audit_tt_matrix_kpis.parquet` (`15` colonnes incluant `p25_val` et `p75_val`) et `PROBE_TT_ORDER_VIOLATION` vérifient la monotonie stricte des quantiles (`min <= p10 <= p25 <= median <= p75 <= p90 <= max`), l'absence de temps négatifs (`< 0`), l'invariant physique `tt1_park_transit_s <= tt1_park_walk_s` et la qualification géographique des colonnes 100 % NULL (`WARN` pour `absent_geo_kpis` sans cible amont dans `tmp_tt_entity_targets` vs `FAIL` pour `dead_null_kpis` en cas de perte réelle) [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50].

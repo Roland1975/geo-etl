@@ -8,7 +8,7 @@ from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Ovl01PolyfillFlattened(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-OVL-01] & [GLOBAL-ARC-49] Zero-UNNEST Flat PyArrow Polyfill Strategy on thin boundary polygons."""
+    """[REG-H3-OVL-01], [GLOBAL-ARC-33] & [GLOBAL-ARC-49] Zero-UNNEST Flat PyArrow Polyfill Strategy on thin boundary polygons."""
 
     def test_REG_H3_OVL_01_polyfill_flattened(self) -> None:
         cell_int, thin_wkb = self.make_thin_border_polygon_wkb()

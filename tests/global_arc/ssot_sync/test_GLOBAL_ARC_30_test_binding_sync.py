@@ -51,18 +51,24 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     missing_targets.append(f"{spec_file.name} [{spec_id}] -> forbidden test_binding='N/A'")
                     continue
                 for token in [t.strip() for t in raw_binding.split(",") if t.strip()]:
+                    resolved_test: Path | None = None
                     if "/" in token:
                         target_path = Path(token)
                         if not target_path.exists():
                             missing_targets.append(f"{spec_file.name} [{spec_id}] -> '{token}' (path not found)")
                         elif target_path.name.startswith("test_"):
                             bound_test_names.add(target_path.name)
+                            resolved_test = target_path
                     else:
                         matches = list(tests_dir.rglob(token))
                         if not matches:
                             missing_targets.append(f"{spec_file.name} [{spec_id}] -> '{token}' (not found in tests/)")
                         else:
                             bound_test_names.add(token)
+                            if token.startswith("test_"):
+                                resolved_test = matches[0]
+                    if resolved_test is not None and f"[{spec_id}]" not in resolved_test.read_text(encoding="utf-8"):
+                        missing_targets.append(f"{spec_file.name} [{spec_id}] -> '{resolved_test.name}' missing '[{spec_id}]' tag")
 
         referenced_tags: Set[str] = set()
         unknown_tags: List[str] = []

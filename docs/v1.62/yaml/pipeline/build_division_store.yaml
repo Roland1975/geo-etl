@@ -26,7 +26,7 @@ steps:
         description: "Rayon métrique (25.0 m) appliqué aux nœuds division ponctuels dépourvus de polygone division_area."
       - key: "global.toi"
         tag: "[GLOBAL-DEF-TOI]"
-        description: "Emprise BBOX WGS84 du territoire d'intérêt filtrant les divisions actives."
+        description: "Emprise BBOX WGS84 du territoire d'intérêt filtrant les divisions actives (hydratée dynamiquement depuis global.active_toi et config/csv/perimeters_toi_cfg.csv par config/settings.py)."
       - key: "global.active_h3_resolution"
         tag: "[REG-H3-RES-01]"
         description: "Résolution H3 active (9) utilisée pour construire la table de pont relationnelle plate."

@@ -71,7 +71,7 @@ CREATE OR REPLACE TABLE {out_highway_targets_table} AS
 WITH active_r8 AS (SELECT DISTINCT unnest(h3_grid_disk_udf(h3_res8, 1))::BIGINT AS r8 FROM tmp_road_magnets WHERE h3_res8 > 0),
 raw_hw_seg AS (
     SELECT {hw_id_expr}::VARCHAR AS entity_id,
-        CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ('motorway', 'trunk') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
+        CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN (SELECT LOWER(TRIM(road_class)) FROM tmp_cfg_road_magnets WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(highway_entry_rule_enum) = 'AXIS_SAMPLE_RES11') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
              THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END AS eff_road_class,
         ST_Centroid(geometry) AS pt_3812, ST_Transform(ST_Centroid(geometry), '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
     FROM {hw_road_expr} WHERE geometry IS NOT NULL AND (COALESCE(h3_cell, 0) = 0 OR h3_to_parent_macro(h3_cell, 8) IN (SELECT r8 FROM active_r8))

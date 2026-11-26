@@ -5,7 +5,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegFltSem01PlacesBilevel(BaseGeoETLTest):
-    """[REG-FLT-SEM-01] & [REG-PLC-QUAL-01] Bi-level Semantic Filter, Null-Category Brand Rescue & 0.50 Low-Confidence Rescue."""
+    """[REG-FLT-SEM-01], [REG-PLC-QUAL-01], [GLOBAL-ARC-15] & [GLOBAL-ARC-20] Bi-level Semantic Filter, Null-Category Brand Rescue & 0.50 Low-Confidence Rescue."""
 
     def test_REG_FLT_SEM_01_semantic(self) -> None:
         rows = [

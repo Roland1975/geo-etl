@@ -103,7 +103,13 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "exports(" in uex_line and ",+" in uex_line
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/compute_tt_matrix_res12.ini "))
-        assert ",+7]" in tt_ini_line and "sections=[" not in tt_ini_line
+        assert ",+2]" in tt_ini_line and "sections=[" not in tt_ini_line
+        nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
+        macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))
+        eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
+        assert "creates=[{out_nuisances_table}]" in nuis_sql_line and "creates=[]" not in nuis_sql_line
+        assert "creates=[{out_macro_edges_table},{out_probes_table}]" in macro_sql_line and "creates=[]" not in macro_sql_line
+        assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line
         m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_audit_agy_forensics_et_guardrails.md "))
         m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_fix_hygiene_dette_technique_et_fractales.md "))
         assert "[READ_ONLY]" in m07_line and "[WRITE_COMMIT]" in m01_line

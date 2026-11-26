@@ -45,7 +45,7 @@ WITH segs AS (
         ({conf_road_w_surf} * CAST({has_surf_expr} AS INT) + {conf_road_w_spd} * CAST({has_spd_expr} AS INT)) AS tag_conf
     FROM {road_src_expr} r
     JOIN tmp_cfg_road_magnets cfg
-      ON (CASE WHEN LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), '')) IN ('motorway', 'trunk')
+      ON (CASE WHEN LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), '')) IN (SELECT LOWER(TRIM(road_class)) FROM tmp_cfg_road_magnets WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(highway_entry_rule_enum) = 'AXIS_SAMPLE_RES11')
                     AND {road_subclass_expr} = 'link'
                THEN LOWER(CAST(r.misc.class AS VARCHAR)) || '_link'
                ELSE LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), 'unclassified')) END) = LOWER(TRIM(cfg.road_class))

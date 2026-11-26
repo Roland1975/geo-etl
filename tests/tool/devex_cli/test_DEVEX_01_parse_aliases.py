@@ -8,7 +8,7 @@ from tools.toggle_aliases import parse_aliases
 
 
 class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-01] Validates combinatory string parsing for DAG stage activation."""
+    """[TOOL-DEVEX-01], [GLOBAL-ARC-35] & [GLOBAL-CFG-2] Validates combinatory string parsing for DAG stage activation."""
 
     def test_DEVEX_01_parse_aliases_dag(self) -> None:
         execution_order = [

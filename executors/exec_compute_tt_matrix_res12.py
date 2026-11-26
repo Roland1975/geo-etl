@@ -55,11 +55,9 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
             "offset_bike_speed_mps",
             "offset_auto_speed_mps",
             "max_edge_tt_sec",
-            "hansen_gravity_beta",
             "transit_wait_penalty_sec",
             "transit_tram_rail_speed_mps",
             "transit_bus_speed_mps",
-            "barrier_floor_m",
         )
 
         (

@@ -24,7 +24,7 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         }
     },
     "fractal_limits": {
-        "max_lines_python": 260,
+        "max_lines_python": 400,
         "max_lines_yaml_spec": 45,
         "max_lines_conftest": 60,
     },

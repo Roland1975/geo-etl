@@ -8,6 +8,7 @@ specifications:
       - "overture_fetch_raw"
       - "overture_validate_contracts"
       - "overture_diff_and_audit"
+      - "ingest_overture_transit"
     title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Pre-Flight & Lifecycle CLI"
     description: >
       Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], 00_overture_dag.ini) sous contrat overture_v1

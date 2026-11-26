@@ -9,7 +9,7 @@ import yaml
 from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerMixin
 
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
-_SQL_CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW|MACRO)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_.]+)", re.IGNORECASE)
+_SQL_CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW|MACRO)\s+(?:IF\s+NOT\s+EXISTS\s+)?(\{[a-zA-Z0-9_]+\}|[a-zA-Z0-9_.]+)", re.IGNORECASE)
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
 _MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY|WRITE_COMMIT)\b", re.MULTILINE)
 _J2_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)")
@@ -84,8 +84,9 @@ class ExportAstSummarizerMixin:
     @staticmethod
     def _format_structured_file(rel_path: str, fpath: Path, raw_txt: str, lines: List[str], head_prefix: str, tags_s: str) -> List[str]:
         if rel_path.startswith("core/sql/") and rel_path.endswith(".sql"):
-            creates = list(dict.fromkeys(_SQL_CREATE_RE.findall(raw_txt)))
-            params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", raw_txt)))
+            clean_sql = re.sub(r"--[^\n]*", "", raw_txt)
+            creates = list(dict.fromkeys(_SQL_CREATE_RE.findall(clean_sql)))
+            params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", clean_sql)))
             params_s = ",".join(params[:_MAX_SQL_PARAMS]) + (f",+{len(params) - _MAX_SQL_PARAMS}" if len(params) > _MAX_SQL_PARAMS else "")
             return [f"{head_prefix}{tags_s} creates=[{','.join(creates)}] params=[{params_s}]"]
 
@@ -202,7 +203,7 @@ class ExportAstSummarizerMixin:
             for t in (x.strip("[]") for x in raw_tags):
                 p, _, sfx = t.rpartition("-")
                 tg_grp.setdefault(p, []).append(sfx)
-            tags_s = " tags=[" + ";".join(f"{p}-{','.join(v)}" if p else ",".join(v) for p, v in tg_grp.items()) + "]"
+            tags_s = " tags=[" + ";".join(f"{p}-{','.join(sorted(v, key=lambda s: (0, int(s)) if s.isdigit() else (1, s)))}" if p else ",".join(v) for p, v in tg_grp.items()) + "]"
         else:
             tags_s = ""
 

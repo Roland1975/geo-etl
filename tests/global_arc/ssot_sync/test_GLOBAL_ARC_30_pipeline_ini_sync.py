@@ -129,24 +129,29 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     missing_ini_keys.append(f"{dag_id}.ini -> '{k}' missing from {dag_id}.yaml ini_keys")
 
         code_blob = "\n".join(
-            p.read_text(encoding="utf-8", errors="replace")
-            for b in ("core", "executors", "tools")
-            for p in Path(b).rglob("*") if p.is_file() and p.suffix in (".py", ".sql")
+            re.sub(r"require_config_keys\s*\([^)]*\)", "", p.read_text(encoding="utf-8", errors="replace"), flags=re.DOTALL)
+            for p in ([Path("main.py")] + [f for b in ("config", "core", "executors", "tools") for f in Path(b).rglob("*") if f.is_file() and f.suffix in (".py", ".sql")])
         )
         for dag_id in all_dag_ids:
             for k in cfg.keys():
-                if not k.startswith(f"{dag_id}."):
-                    continue
+                if not k.startswith(f"{dag_id}."): continue
                 short_k = k.split(".", 1)[1]
-                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")) or dag_id == "ingest_overture_transit":
-                    continue
-                if short_k not in code_blob:
-                    topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
+                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")) or dag_id == "ingest_overture_transit": continue
+                if short_k not in code_blob: topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
         pf_keys = yaml_keys_by_stage.get("pre_flight", set())
         for dag_ini, order_key in (("00_infra_dag.ini", "infra_dag.execution_order"), ("00_overture_dag.ini", "overture_dag.execution_order")):
-            if order_key not in pf_keys:
-                missing_ini_keys.append(f"{dag_ini} -> '{order_key}' missing from pre_flight.yaml")
+            if order_key not in pf_keys: missing_ini_keys.append(f"{dag_ini} -> '{order_key}' missing from pre_flight.yaml")
+        cur_sec = ""
+        for ln in Path("config/ini/00_global.ini").read_text(encoding="utf-8").splitlines():
+            s = ln.strip()
+            if s.startswith("[") and s.endswith("]"): cur_sec = s[1:-1].strip()
+            elif "=" in s and not s.startswith((";", "#")):
+                k0 = s.split("=", 1)[0].strip()
+                fk = f"{cur_sec}.{k0}"
+                pf_cand = f"dags.[name].{k0}" if cur_sec.startswith("dags.") else ("engine.profiles.[name]" if cur_sec == "engine.profiles" else fk)
+                if pf_cand not in pf_keys: missing_ini_keys.append(f"00_global.ini -> '{fk}' missing from pre_flight.yaml")
+                if not cur_sec.startswith(("dags.", "engine.profiles")) and k0 not in code_blob: topo_and_routing_errors.append(f"Orphan 00_global.ini key never read in code: '{fk}'")
         for global_ini_name in ("01_global_routing_cube.ini", "02_crossborder_perimeters.ini"):
             cube_ini_lines = Path(f"config/ini/{global_ini_name}").read_text(encoding="utf-8").splitlines()
             cube_keys = [

@@ -66,7 +66,7 @@ $$\text{tc\_vs\_car\_ratio}(o_{12}) = \text{ROUND}\!\left(\text{COALESCE}\!\left
 ## 3. Famille 3 — Effet Barrière, Enclavement Topologique & Sinuosité (`BARRIER_ENCLAVE_RATIO`, `POLE_BARRIER_RATIO`, `MEDIAN_CIRCUITY_RATIO` & `QUIET_ACCESS_RATIO`)
 
 ### 3.1. Formules Exactes d'Enclavement de Polygone et de Coupure de Pôle (`03_tt_matrix_pivot.sql:108-111`)
-La Famille 3 quantifie l'**effet « mur de clôture »** (*Fence Effect*) et les **coupures urbaines** (canaux, faisceaux ferroviaires, autoroutes urbaines) en divisant la **distance réelle de marche sur le réseau routier $d_{1,\text{net\_walk\_m}}$ jusqu'à la porte d'entrée** par la **distance euclidienne à vol d'oiseau $d_{\text{perim\_m}}$ (ou $d_{\text{euclid\_m}}$)** régularisée par le plancher `barrier_floor_m = 15.0 m` :
+La Famille 3 quantifie l'**effet « mur de clôture »** (*Fence Effect*) et les **coupures urbaines** (canaux, faisceaux ferroviaires, autoroutes urbaines) en divisant la **distance réelle de marche sur le réseau routier $d_{1,\text{net\_walk\_m}}$ jusqu'à la porte d'entrée** par la **distance euclidienne à vol d'oiseau $d_{\text{perim\_m}}$ (ou $d_{\text{euclid\_m}}$)** régularisée par le plancher `floor_or_cap_val = 15.0 m` (`wide_daas_kpis_cfg.csv`) :
 
 $$\text{barrier\_ratio\_park\_walk}(o_{12}) = \text{ROUND}\!\left(\max\!\left(1.0,\; \frac{\text{COALESCE}\big(d_{1,\text{park\_walk\_m}}(o_{12}),\; d_{\text{park\_perim\_m}}(o_{12})\big)}{\max\!\big(15.0,\; d_{\text{park\_perim\_m}}(o_{12}),\; d_{\text{euclid\_park\_m}}(o_{12})\big)}\right),\; 2\right) \ge 1.00$$
 

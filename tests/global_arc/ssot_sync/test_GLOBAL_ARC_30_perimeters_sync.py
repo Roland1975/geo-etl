@@ -18,7 +18,7 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
+    """[GLOBAL-ARC-30], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-48] & [GLOBAL-ARC-49] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)

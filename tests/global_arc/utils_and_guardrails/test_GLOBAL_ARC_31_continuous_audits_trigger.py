@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestGlobalArc31ContinuousAuditsTrigger(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] & [TOOL-AUDIT-00] Validates continuous TXT audit connection lifecycle and invocation."""
+    """[GLOBAL-ARC-31], [GLOBAL-ARC-34] & [TOOL-AUDIT-00] Validates continuous TXT audit connection lifecycle and invocation."""
 
     @patch("core.audit.utils_audit_txt.generate_txt_audit_step")
     @patch("core.engine.get_duckdb_connection")

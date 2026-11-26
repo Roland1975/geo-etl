@@ -169,8 +169,17 @@ class ComputeTtMatrixRes12Processor(
         routable_profs = [p for p in load_valhalla_routing_profiles_csv(self.config) if p["is_matrix_routable"]]
         max_edge_sec = max([cfg_max_edge] + [int(c) * 60 for p in routable_profs for c in p["contours"]])
         max_stored_tt = int(self.config["global.valhalla_max_stored_tt_sec"])
-        barrier_floor_m = float(cfg_rows["barrier_ratio_park_walk"]["floor_or_cap_val"])
-        _ = (float(cfg_rows["circuity_walk"]["param_1"]), float(cfg_rows["circuity_walk"]["param_2"]), float(cfg_rows["gravity_food_walk"]["param_1"]))
+        barrier_floors = {
+            float(cfg_rows[k]["floor_or_cap_val"])
+            for k in ("barrier_ratio_park_walk", "barrier_ratio_campus_walk", "barrier_ratio_n1_retail_walk", "barrier_ratio_n2_quarter_walk")
+        }
+        if len(barrier_floors) != 1 or next(iter(barrier_floors)) <= 0.0:
+            raise ValueError(f"[REG-VAL-05] [GLOBAL-ARC-25] Inconsistent or non-positive barrier floor_or_cap_val in wide_daas_kpis_cfg.csv: {sorted(barrier_floors)}")
+        barrier_floor_m = next(iter(barrier_floors))
+        circ_min_euclid_m = float(cfg_rows["circuity_walk"]["param_1"])
+        circ_max_euclid_m = float(cfg_rows["circuity_walk"]["param_2"])
+        circ_max_cap = float(cfg_rows["circuity_walk"]["floor_or_cap_val"])
+        hansen_beta = float(cfg_rows["gravity_food_walk"]["param_1"])
 
         s2 = (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
         self.conn.execute(
@@ -188,11 +197,11 @@ class ComputeTtMatrixRes12Processor(
                 transit_tram_rail_speed_mps=float(self.config["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]),
                 transit_bus_speed_mps=float(self.config["compute_tt_matrix_res12.transit_bus_speed_mps"]),
                 circ_min_net_m=int(self.config["compute_tt_matrix_res12.circuity_min_net_dist_m"]),
-                circ_min_euclid_m=float(self.config["compute_tt_matrix_res12.circuity_min_euclid_m"]),
-                circ_max_euclid_m=float(self.config["compute_tt_matrix_res12.circuity_max_euclid_m"]),
-                circ_max_cap=float(self.config["compute_tt_matrix_res12.circuity_max_cap"]),
+                circ_min_euclid_m=circ_min_euclid_m,
+                circ_max_euclid_m=circ_max_euclid_m,
+                circ_max_cap=circ_max_cap,
                 default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
-                hansen_beta=float(self.config["compute_tt_matrix_res12.hansen_gravity_beta"]),
+                hansen_beta=hansen_beta,
                 max_food_tt_s=max_food_tt_s,
             )
         )

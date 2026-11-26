@@ -8,7 +8,7 @@ from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Sch02And03ContractsCompliance(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-SCH-03], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Division Bridge & TT Edges Res 12 contract tests."""
+    """[REG-H3-SCH-03], [REG-H3-RES-01], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Division Bridge & TT Edges Res 12 contract tests."""
 
     def test_REG_H3_SCH_02_03_contracts_compliance(self) -> None:
         contract_contour = ParquetContractValidator.get_division_contour_contract()

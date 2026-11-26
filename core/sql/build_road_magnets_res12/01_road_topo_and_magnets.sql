@@ -4,7 +4,7 @@
 CREATE OR REPLACE TEMP TABLE tmp_merged_roads AS
 WITH raw_seg AS (
     SELECT {road_id_expr}::VARCHAR AS segment_id,
-        CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ('motorway', 'trunk') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
+        CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN (SELECT LOWER(TRIM(road_class)) FROM tmp_cfg_road_magnets WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(highway_entry_rule_enum) = 'AXIS_SAMPLE_RES11') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
              THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END AS eff_road_class,
         COALESCE(NULLIF(TRIM(CAST(misc.subclass AS VARCHAR)), ''), LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified'))) AS road_subclass,
         {flow_dir_expr} AS flow_dir, {conn_ids_expr} AS conn_ids, {st_fr_expr} AS street_fr, {st_nl_expr} AS street_nl, {speed_expr} AS seg_speed_kmh, {cobble_expr} AS is_cobble, geometry

@@ -40,7 +40,7 @@ _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 25-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 26-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
 
     @staticmethod
     def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:
@@ -65,6 +65,9 @@ class CsvSovereigntyAuditorMixin:
             if "road_magnets_cfg.csv" in csv_rows and "transportation_segment" in flt_sk:
                 bad_r = {r["road_class"].strip() for r in csv_rows["road_magnets_cfg.csv"]} - ({c.strip() for c in flt_sk["transportation_segment"]["allowed_dim1_pipe"].split("|") if c.strip()} | {"motorway_link", "trunk_link"})
                 if bad_r: issues.append(f"FK violation road_magnets_cfg.road_class -> filter_entity_store_cfg: {sorted(bad_r)}")
+            if "poi_to_building_cat_cfg.csv" in csv_rows and "buildings_building" in flt_sk:
+                bad_p = {r["building_primary_cat"].strip() for r in csv_rows["poi_to_building_cat_cfg.csv"]} - {c.strip() for c in flt_sk["buildings_building"]["allowed_dim1_pipe"].split("|") if c.strip()}
+                if bad_p: issues.append(f"FK violation poi_to_building_cat_cfg.building_primary_cat -> filter_entity_store_cfg: {sorted(bad_p)}")
         if "routing_tuples_cfg.csv" in csv_rows:
             rt_by = {r["tuple_slug"].strip(): r for r in csv_rows["routing_tuples_cfg.csv"]}
             rt_slugs, rt_strata, rt_qg = set(rt_by), {r["routing_stratum"].strip() for r in rt_by.values()}, {r["quota_group_slug"].strip() for r in rt_by.values()}
@@ -168,14 +171,17 @@ class CsvSovereigntyAuditorMixin:
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                         fn = node.value.func.attr if isinstance(node.value.func, ast.Attribute) else (node.value.func.id if isinstance(node.value.func, ast.Name) else "")
-                        if fn in ("load_cfg_csv_to_temp_table", "DictReader") or (fn.startswith("get_") and fn.endswith("_cfg")):
+                        if fn in ("load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context") or (fn.startswith("get_") and fn.endswith("_cfg")):
                             csv_vars.update(t.id for t in node.targets if isinstance(t, ast.Name))
-                    elif isinstance(node, ast.For) and isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Attribute) and node.iter.func.attr in ("items", "values") and isinstance(node.iter.func.value, ast.Name) and node.iter.func.value.id in csv_vars:
+                    elif isinstance(node, ast.For) and ((isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Attribute) and node.iter.func.attr in ("items", "values") and isinstance(node.iter.func.value, ast.Name) and node.iter.func.value.id in csv_vars) or (isinstance(node.iter, ast.Name) and node.iter.id in csv_vars)):
                         elts = node.target.elts if isinstance(node.target, ast.Tuple) else [node.target]
                         csv_vars.update(e.id for e in elts if isinstance(e, ast.Name) and e.id not in ("_", "idx", "k", "key", "pk", "col_name"))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and isinstance(node.func.value, ast.Name) and (node.func.value.id in csv_vars or node.func.value.id == "_STRATUM_TO_LEVEL_ID"):
                         issues.append(f"{rel}:{node.lineno}: forbidden .get() on CSV dict '{node.func.value.id}'")
+                    elif isinstance(node, ast.Assign) and node.targets and all(isinstance(t, ast.Name) and t.id == "_" for t in node.targets):
+                        if any(isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in csv_vars for sub in ast.walk(node.value)):
+                            issues.append(f"{rel}:{node.lineno}: forbidden throwaway '_ = ...' read on CSV dict")
                     elif isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) >= 2:
                         lhs = node.values[0]
                         sub = lhs.func.value if (isinstance(lhs, ast.Call) and isinstance(lhs.func, ast.Attribute) and lhs.func.attr == "strip" and isinstance(lhs.func.value, ast.Subscript)) else (lhs if isinstance(lhs, ast.Subscript) else None)

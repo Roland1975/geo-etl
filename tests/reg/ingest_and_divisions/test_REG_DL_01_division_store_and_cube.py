@@ -10,7 +10,7 @@ from tests.reg.ingest_and_divisions.mixin_divisions import DivisionStoreSuiteMix
 
 class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
     """
-    [REG-DL-01] & [GLOBAL-ARC-45] End-to-end validation of regionalized build_division_store
+    [REG-DL-01], [GLOBAL-ARC-33] & [GLOBAL-ARC-45] End-to-end validation of regionalized build_division_store
     (BE-BRU & BE-WAL: 5 contours, hierarchy parent synthesis, L3 county vs localadmin, L4 vs L5 locality, and audit report).
     """
 

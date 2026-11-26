@@ -243,7 +243,8 @@ def resolve_osm_bundle_pbfs(
             if r_osm[col] is None or not r_osm[col].strip():
                 raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Empty value in column '{col}' of {cfg_p}")
         if r_osm["osm_bundle_id"].strip() == target_bundle and r_osm["enabled"].strip().lower() == "true":
-            _ = (r_osm["geofabrik_region"].strip(), int(r_osm["merge_order"].strip()))
+            if "/" not in r_osm["geofabrik_region"].strip():
+                raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Invalid geofabrik_region '{r_osm['geofabrik_region']}' in {cfg_p}")
             rows.append(dict(r_osm))
     if not rows:
         raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or disabled active_osm_bundle '{target_bundle}' in {cfg_p}")

@@ -12,12 +12,12 @@ Ce guide documente l'intégralité du référentiel paramétrique **`config/csv/
 - **Chemin SSOT** : `config/csv/wide_daas_kpis_cfg.csv`.
 - **Dimensions physiques** : `119` lignes physiques = `1` ligne d'en-tête (`# config/csv/wide_daas_kpis_cfg.csv`) + `42` lignes de dictionnaire documentaire `# [BUSINESS RULES & CALCULATION FORMULAS (calc_rule_enum)]` + `1` ligne d'en-tête CSV + **`75` lignes de données** $\times$ **`15` colonnes** (`col[0]` à `col[14]`).
 - **Clé primaire (`col[0]`)** : `kpi_col_name` (`75` identifiants uniques en bijection stricte `1:1` et dans le même ordre physique que les `75` colonnes du contrat `config/contracts/contract_compute_tt_matrix_res12.yaml` pour `res12_tt_matrix.parquet`).
-- **Clé `.ini` associée** : `compute_tt_matrix_res12.wide_daas_kpis_cfg_csv` dans `config/ini/compute_tt_matrix_res12.ini`, accompagnée des `17` paramètres physiques et cinématiques de l'étape `38` :
-  - Pénalité directionnelle et vitesses d'offset local : `oneway_detour_factor = 1.35`, `offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70` ;
-  - Bornes de sinuosité piétonne : `circuity_min_net_dist_m = 15`, `circuity_min_euclid_m = 25.0`, `circuity_max_euclid_m = 600.0`, `circuity_max_cap = 4.0`, `default_circuity_walk = 1.25` ;
-  - Gravité exponentielle et horizon d'arêtes : `hansen_gravity_beta = 0.0025`, `max_edge_tt_sec = 1800` ;
+- **Clé `.ini` associée** : `compute_tt_matrix_res12.wide_daas_kpis_cfg_csv` dans `config/ini/compute_tt_matrix_res12.ini`, accompagnée des `11` paramètres cinématiques et de sondes de l'étape `38` (tandis que `circuity_walk.{param_1=25.0, param_2=600.0, floor_or_cap_val=4.0}`, `gravity_food_walk.param_1=0.0025` et `barrier_ratio_*.floor_or_cap_val=15.0` sont souverains dans `wide_daas_kpis_cfg.csv`) :
+  - Vitesses d'offset local : `offset_walk_speed_mps = 1.33`, `offset_bike_speed_mps = 4.50`, `offset_auto_speed_mps = 9.70` ;
+  - Seuil réseau et repli de sinuosité piétonne : `circuity_min_net_dist_m = 15`, `default_circuity_walk = 1.25` ;
+  - Horizon d'arêtes : `max_edge_tt_sec = 1800` ;
   - Synthèse de repli TC : `transit_wait_penalty_sec = 180`, `transit_tram_rail_speed_mps = 6.5`, `transit_bus_speed_mps = 4.8` ;
-  - Plancher et sondes d'enclavement topologique : `barrier_floor_m = 15.0`, `barrier_enclave_perim_max_m = 30.0`, `barrier_enclave_tt_min_s = 300`.
+  - Sondes d'enclavement topologique : `barrier_enclave_perim_max_m = 30.0`, `barrier_enclave_tt_min_s = 300`.
 - **Étape DAG consommatrice** : étape `38` (`compute_tt_matrix_res12`), orchestrée par `ComputeTtMatrixRes12Executor` (`executors/exec_compute_tt_matrix_res12.py`), `ComputeTtMatrixRes12Processor` (`core/logic_compute_tt_matrix_res12.py`), les mixins `TtMatrixTargetsPrepMixin` (`core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py`) et `TtMatrixValhallaClientMixin` (`core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py`), et les 4 micro-SQL :
   1. `core/sql/compute_tt_matrix_res12/01_targets_and_parents.sql` (`101` lignes) : préparation des ancres `tmp_tt_origins_r11`, de l'épine dorsale `tmp_tt_road_magnets` et de la table unifiée `tmp_tt_entity_targets` ;
   2. `core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` (`102` lignes) : fusion locale/macro `tmp_tt_all_edges`, déduplication par entité physique et synthèse TC `tmp_tt_entity_ranked`, sinuosité et gravité de Hansen `tmp_tt_gravity_circuity` ;

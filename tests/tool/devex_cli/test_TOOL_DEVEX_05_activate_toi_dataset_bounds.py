@@ -13,7 +13,7 @@ from tools.toggle_aliases import generate_override_file
 
 
 class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-05] & [GLOBAL-CFG-2] Validates spatial BBOX inclusion guardrail (toi <= dataset) and automatic dataset deduction in make activate."""
+    """[TOOL-DEVEX-05], [GLOBAL-CFG-2] & [GLOBAL-DEF-TOI] Validates spatial BBOX inclusion guardrail (toi <= dataset) and automatic dataset deduction in make activate."""
 
     def test_TOOL_DEVEX_05_activate_toi_dataset_bbox_inclusion_guard(self) -> None:
         ini_dir, runs_dir, _, _ = self.setup_mock_ini_environment()

@@ -32,8 +32,7 @@ WITH active_mode_cats AS (
 entity_best_base AS MATERIALIZED (
     SELECT e.origin_res12, e.mode, f.cat_key, f.entity_idx,
         MIN(e.travel_time_sec)::SMALLINT AS travel_time_sec, MIN(e.network_dist_m)::INTEGER AS network_dist_m,
-        CASE WHEN e.mode = 'pedestrian' AND f.cat_key IN ('major_park', 'nms_n2_leisure_green_culture', 'edu_higher_university', 'hospital', 'nms_n1_retail_daily', 'nms_n2_quarter_commercial')
-             THEN MIN(SQRT((m.x_3812 - f.x_3812)*(m.x_3812 - f.x_3812) + (m.y_3812 - f.y_3812)*(m.y_3812 - f.y_3812)))::DOUBLE ELSE NULL::DOUBLE END AS euclid_dist_m,
+        CASE WHEN e.mode = 'pedestrian' THEN MIN(SQRT((m.x_3812 - f.x_3812)*(m.x_3812 - f.x_3812) + (m.y_3812 - f.y_3812)*(m.y_3812 - f.y_3812)))::DOUBLE ELSE NULL::DOUBLE END AS euclid_dist_m,
         CASE WHEN e.mode = 'pedestrian' AND f.cat_key = 'major_park'
              THEN FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC) ELSE NULL::VARCHAR END AS entity_label
     FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12

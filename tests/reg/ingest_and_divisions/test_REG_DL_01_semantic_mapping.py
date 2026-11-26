@@ -9,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 class TestRegDl01SemanticMapping(BaseGeoETLTest):
     """
-    [REG-DL-01] & [GLOBAL-DEF-TOI] Validates Overture 2026-10-21.0 taxonomy.primary,
+    [REG-DL-01], [GLOBAL-ARC-12] & [GLOBAL-DEF-TOI] Validates Overture 2026-10-21.0 taxonomy.primary,
     TOI spatial filtering, CSV config rules, SNCB rail replacement, and Parquet->ASCII audit report.
     """
 

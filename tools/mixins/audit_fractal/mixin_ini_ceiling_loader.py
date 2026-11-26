@@ -30,10 +30,15 @@ class IniCeilingLoaderMixin:
                 "CONFTEST": int(self.config["fractal_limits.max_lines_conftest"]),
                 "YAML_SPEC": int(self.config["fractal_limits.max_lines_yaml_spec"]),
             }
+            max_py = int(self.config["fractal_limits.max_lines_python"])
         except KeyError as e:
             raise KeyError(
                 f"[GLOBAL-ARC-25] Missing fractal ceiling key in INI configuration: {e}"
             ) from e
+        if max(ini_ceilings["PROD"], ini_ceilings["TOOL"], ini_ceilings["TEST"]) > max_py:
+            raise ValueError(
+                f"[GLOBAL-ARC-31] Fractal Python ceilings exceed fractal_limits.max_lines_python={max_py}: {ini_ceilings}"
+            )
 
         for flag_name, raw_val in (("--prod", prod_sim), ("--sql", sql_sim), ("--tool", tool_sim), ("--test", test_sim), ("--ini", ini_sim)):
             if raw_val is not None and int(raw_val) <= 0:
