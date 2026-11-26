@@ -7,7 +7,7 @@ import sys
 from typing import Any, Dict, Optional
 
 sys.path.append(str(Path(__file__).parent.parent))
-from config.settings import CONFIG
+from config.settings import StrictConfig, get_latest_override_file, load_config
 from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_transit_baseline import (
@@ -32,6 +32,42 @@ class TransitBaselineTool(
     BaseCLITool,
 ):
     """[REG-GEN-DAT-01], [REG-GTFS-01], [REG-VAL-06], [REG-VAL-11], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] GTFS Baseline Builder & Infra Lifecycle CLI."""
+
+    @classmethod
+    def load_infra_config(
+        cls,
+        ini_dir_name: str = "ini",
+        override_dir_name: Optional[str] = None,
+    ) -> StrictConfig:
+        """[GLOBAL-ARC-52] [REG-VAL-06] Resolve INFRA DAG config identically to main.py --dag infra."""
+        if override_dir_name is not None:
+            ov_dir = Path(override_dir_name)
+        elif ini_dir_name == "ini":
+            ov_dir = Path(__file__).resolve().parent.parent / "override"
+        else:
+            ov_dir = Path(ini_dir_name) / "override"
+        latest_ov = get_latest_override_file(ov_dir, dag_prefix="INFRA")
+        cfg = load_config(
+            ini_dir_name=ini_dir_name,
+            override_dir_name=override_dir_name,
+            apply_override=True,
+            dag_name="infra",
+        )
+        ov_label = latest_ov.as_posix() if latest_ov is not None else "BASE_INI_ONLY"
+        logger.info(f"[GLOBAL-ARC-52] [REG-VAL-06] TransitBaselineTool config loaded (dag=infra, override={ov_label}).")
+        return cfg
+
+    def __init__(self, root_dir: Path = Path("."), config: Optional[Dict[str, Any]] = None) -> None:
+        if config is None:
+            if root_dir != Path("."):
+                resolved_root = root_dir.resolve()
+                ini_dir = (resolved_root / "config/ini").as_posix() if (resolved_root / "config/ini").is_dir() else "ini"
+                ov_dir: Optional[str] = (resolved_root / "override").as_posix()
+            else:
+                ini_dir = "ini"
+                ov_dir = None
+            config = self.load_infra_config(ini_dir_name=ini_dir, override_dir_name=ov_dir)
+        super().__init__(root_dir=root_dir, config=config)
 
     def execute(
         self,
@@ -139,7 +175,7 @@ if __name__ == "__main__":
     parser.add_argument("--all", action="store_true", help="Explicitly allow purging all 4 tables in the active tiles_hash cache.")
     parser.add_argument("--dry-run", action="store_true", help="Preview selective cache purge without deleting files or mutating manifests.")
     cli_args = parser.parse_args()
-    TransitBaselineTool(config=CONFIG).execute(
+    TransitBaselineTool().execute(
         check_valhalla=bool(cli_args.check_valhalla),
         check_prereqs_only=bool(cli_args.check_prereqs),
         prune_cache=bool(cli_args.prune_valhalla_cache),

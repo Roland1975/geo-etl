@@ -2,7 +2,7 @@
 
 tree ?= 0
 
-.PHONY: help check-q check-fast check-footprint audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe impact schema-probe test doc export tree export_validate export_validation release clean update_paths
+.PHONY: help check-q check-fast check-footprint audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe impact schema-probe test doc export tree export_validate export_validation release clean clean-overrides update_paths
 
 help:
 	@echo "================================================================================"
@@ -67,6 +67,7 @@ help:
 	@echo "  make export_validate (export_validation): Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [dag=...] [incl=...])"
 	@echo "  make release m=\"...\" [v=vX.XX]: Create a versioned release commit & tag via tools/release.sh"
 	@echo "  make clean                    : Clean caches (__pycache__, mypy, pytest) and non-canonical tmp/ residues (preserves repo_tree & reports)"
+	@echo "  make clean-overrides          : Remove dynamic override/*_override.ini files (preserves override/.gitkeep)"
 	@echo "  make update_paths v=vX.XX     : Rewrite internal docs/vX.XX/ version paths inside docs/\$$(v)/"
 	@echo "================================================================================"
 
@@ -183,6 +184,11 @@ clean:
 	rm -rf .mypy_cache .pytest_cache tmp/sessions tmp/agy_logs tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
+
+clean-overrides:
+	@echo "🧹 [GLOBAL-ARC-52] Removing dynamic override/*_override.ini files (preserving override/.gitkeep)..."
+	rm -f override/*_override.ini
+	@echo "✅ Dynamic overrides purged."
 
 update_paths:
 	@if [ -z "$(v)" ]; then echo "❌ Error: Variable 'v' (version) is required."; exit 1; fi

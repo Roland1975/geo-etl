@@ -29,12 +29,13 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         assert prod_cfg["probe_regional_macro_routes.use_valhalla_cache"] is True
         assert "prune-valhalla-cache:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
 
-        pbf_dir = self.tmp_path / "osm_in"
+        pbf_dir = self.tmp_path / "datalake" / "2026-11-26"
         pbf_dir.mkdir(parents=True, exist_ok=True)
-        osm_pbf = pbf_dir / "belgium.osm.pbf"
+        osm_pbf = pbf_dir / "datalake_benelux_fr_de.osm.pbf"
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V1" * 100)
 
         cfg: Dict[str, Any] = dict(self.config)
+        cfg["global.datalake_base_dir"] = (self.tmp_path / "datalake").as_posix()
         cfg["global.valhalla_osm_pbf_path"] = osm_pbf.as_posix()
         cfg["global.valhalla_cache_dir"] = (self.tmp_path / "valhalla_cache").as_posix()
         cfg["route_valhalla_sparse_res11.use_valhalla_cache"] = True
@@ -45,7 +46,7 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         assert len(fp1) == 16 and fp1 == fp1_repeat
 
         p_alt = self.tmp_path / "gtfs_profiles_alt.csv"
-        p_alt.write_text(Path(str(cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace(",2026-10-13,", ",2026-10-17,"), encoding="utf-8")
+        p_alt.write_text(Path(str(cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace(",2026-12-03,", ",2026-12-10,"), encoding="utf-8")
         assert compute_valhalla_graph_fingerprint({**cfg, "global.gtfs_profiles_cfg_csv": p_alt.as_posix()})[0] != fp1
 
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V2_UPDATED" * 120)

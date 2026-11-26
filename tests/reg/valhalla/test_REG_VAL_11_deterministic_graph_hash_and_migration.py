@@ -15,8 +15,7 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
     """[REG-VAL-11] Validates infra_v3 deterministic tiles_hash (decoupled from time, path/mtime-free), profile isolation, migration & :ro mount."""
 
     def test_REG_VAL_11_deterministic_graph_hash_and_migration(self) -> None:
-        pbf_a = self.tmp_path / "dir_a" / "belgium.osm.pbf"
-        pbf_b = self.tmp_path / "dir_b" / "belgium.osm.pbf"
+        pbf_a, pbf_b = self.tmp_path / "dir_a" / "belgium.osm.pbf", self.tmp_path / "dir_b" / "belgium.osm.pbf"
         pbf_a.parent.mkdir(parents=True, exist_ok=True)
         pbf_b.parent.mkdir(parents=True, exist_ok=True)
         payload = b"OSM_PBF_PAYLOAD_V1_" * 4000
@@ -25,19 +24,23 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
 
         csv_dir = self.tmp_path / "cfg_csv"
         csv_dir.mkdir(parents=True, exist_ok=True)
-        csv_src = csv_dir / "gtfs_sources_cfg.csv"
-        csv_rt = csv_dir / "gtfs_route_types_cfg.csv"
-        csv_prof = csv_dir / "valhalla_routing_profiles_cfg.csv"
+        csv_src, csv_rt, csv_prof = csv_dir / "gtfs_sources_cfg.csv", csv_dir / "gtfs_route_types_cfg.csv", csv_dir / "valhalla_routing_profiles_cfg.csv"
+        csv_osm, csv_gprof = csv_dir / "osm_sources_cfg.csv", csv_dir / "gtfs_profiles_cfg.csv"
         csv_src.write_text("operator_name,folder_name\nSTIB,stib\n", encoding="utf-8")
         csv_rt.write_text("gtfs_route_type_code,mode\n3,bus\n", encoding="utf-8")
         csv_prof.write_text("mode,valhalla_costing\npedestrian,pedestrian\n", encoding="utf-8")
+        csv_osm.write_text("osm_source_id,osm_bundle_id,country_iso2,pbf_filename,geofabrik_region,merge_order,enabled,contract_ref,code_entrypoint\nOSM_BE_NATIONAL_BE,be_national,BE,belgium.osm.pbf,europe/belgium,1,true,NONE,NONE\n", encoding="utf-8")
+        csv_gprof.write_text("profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,osm_bundle_id,enabled,contract_ref,code_entrypoint\nweekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\nweekday_offpeak_1400,BE,2026-10-13,14:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n", encoding="utf-8")
 
         base_cfg: Dict[str, Any] = dict(self.config)
-        base_cfg["global.valhalla_osm_pbf_path"] = pbf_a.as_posix()
-        base_cfg["global.gtfs_sources_cfg_csv"] = csv_src.as_posix()
-        base_cfg["global.gtfs_route_types_cfg_csv"] = csv_rt.as_posix()
-        base_cfg["global.valhalla_routing_profiles_cfg_csv"] = csv_prof.as_posix()
-        base_cfg["global.valhalla_cache_dir"] = (self.tmp_path / "vc_iso").as_posix()
+        base_cfg.update({
+            "global.valhalla_osm_pbf_path": pbf_a.as_posix(), "global.gtfs_sources_cfg_csv": csv_src.as_posix(),
+            "global.gtfs_route_types_cfg_csv": csv_rt.as_posix(), "global.valhalla_routing_profiles_cfg_csv": csv_prof.as_posix(),
+            "global.osm_sources_cfg_csv": csv_osm.as_posix(), "global.gtfs_profiles_cfg_csv": csv_gprof.as_posix(),
+            "global.active_osm_bundle": "be_national", "global.active_gtfs_profile": "weekday_peak_0800",
+            "global.osm_release": "2026-09-09", "global.gtfs_release": "20261002",
+            "global.valhalla_cache_dir": (self.tmp_path / "vc_iso").as_posix(),
+        })
 
         fp_a, man_a = compute_valhalla_graph_fingerprint(base_cfg)
         assert man_a["hash_algorithm_version"] == "infra_v3"
@@ -122,16 +125,12 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         (sb / "data/tmp/old.txt").write_text("stale", encoding="utf-8")
         (sb / "data/prep_transit.log").write_text("log", encoding="utf-8")
 
-        sb_cfg: Dict[str, Any] = dict(base_cfg)
-        sb_cfg["global.valhalla_osm_pbf_path"] = "data/in/osm/2026-09-09/belgium.osm.pbf"
-        sb_cfg["global.gtfs_root_dir"] = "data/in/gtfs"
-        sb_cfg["global.gtfs_patched_base_dir"] = "data/infra/gtfs_patched"
-        sb_cfg["global.transit_baseline_dir"] = "data/infra/transit_baseline"
-        sb_cfg["global.valhalla_tiles_base_dir"] = "data/infra/valhalla_tiles"
-        sb_cfg["global.valhalla_cache_dir"] = "data/infra/valhalla_cache"
-        sb_cfg["global.infra_manifest_path"] = "data/infra/manifests/infra_manifest.json"
-        sb_cfg["global.osm_release"] = "2026-09-09"
-        sb_cfg["global.gtfs_release"] = "20261002"
+        sb_cfg: Dict[str, Any] = dict(base_cfg, **{
+            "global.valhalla_osm_pbf_path": "data/in/osm/2026-09-09/belgium.osm.pbf", "global.gtfs_root_dir": "data/in/gtfs",
+            "global.gtfs_patched_base_dir": "data/infra/gtfs_patched", "global.transit_baseline_dir": "data/infra/transit_baseline",
+            "global.valhalla_tiles_base_dir": "data/infra/valhalla_tiles", "global.valhalla_cache_dir": "data/infra/valhalla_cache",
+            "global.infra_manifest_path": "data/infra/manifests/infra_manifest.json", "global.osm_release": "2026-09-09", "global.gtfs_release": "20261002",
+        })
 
         tool = MigrateInfraLayoutTool(root_dir=sb, config=sb_cfg)
         dry = tool.execute(dry_run=True)

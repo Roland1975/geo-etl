@@ -35,6 +35,8 @@ class GtfsPrunerMixin:
         for operator_name, folder_name in folders.items():
             zip_path = base_dir / f"{folder_name}.zip"
             src_dir = base_dir / folder_name
+            if not src_dir.is_dir() and (base_dir / folder_name.lower()).is_dir():
+                src_dir = base_dir / folder_name.lower()
             extract_dir = target_dir / folder_name
             if zip_path.is_file():
                 extract_dir.mkdir(parents=True, exist_ok=True)
@@ -97,22 +99,22 @@ class GtfsPrunerMixin:
         if not cal_exists and not dates_exists:
             return 0
 
-        q_parts = []
+        q_parts, csv_opts = [], "ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"'"
         if cal_exists:
             q_parts.append(
-                f"SELECT service_id FROM read_csv_auto('{op_dir}/calendar.txt', ALL_VARCHAR=TRUE) "
+                f"SELECT service_id FROM read_csv_auto('{op_dir}/calendar.txt', {csv_opts}) "
                 f"WHERE start_date <= '{gtfs_date}' AND end_date >= '{gtfs_date}' AND {weekday} = '1'"
             )
         if dates_exists:
             q_parts.append(
-                f"SELECT service_id FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) "
+                f"SELECT service_id FROM read_csv_auto('{op_dir}/calendar_dates.txt', {csv_opts}) "
                 f"WHERE date = '{gtfs_date}' AND exception_type = '1'"
             )
         u_sql = " UNION ".join(q_parts)
         if dates_exists:
             u_sql = (
                 f"({u_sql}) EXCEPT SELECT service_id "
-                f"FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) "
+                f"FROM read_csv_auto('{op_dir}/calendar_dates.txt', {csv_opts}) "
                 f"WHERE date = '{gtfs_date}' AND exception_type = '2'"
             )
         conn.execute(f"CREATE OR REPLACE TEMP TABLE active_services AS {u_sql}")
@@ -120,7 +122,7 @@ class GtfsPrunerMixin:
         if (op_dir / "stops.txt").exists():
             conn.execute(
                 f"CREATE OR REPLACE TEMP TABLE valid_stops AS "
-                f"SELECT * FROM read_csv_auto('{op_dir}/stops.txt', ALL_VARCHAR=TRUE) "
+                f"SELECT * FROM read_csv_auto('{op_dir}/stops.txt', {csv_opts}) "
                 f"WHERE ST_Within(ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)), "
                 f"ST_GeomFromText('{eff_wkt}'))"
             )
@@ -130,8 +132,8 @@ class GtfsPrunerMixin:
         if (op_dir / "stop_times.txt").exists() and (op_dir / "trips.txt").exists():
             conn.execute(
                 f"CREATE OR REPLACE TEMP TABLE valid_trips AS "
-                f"SELECT st.trip_id FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) st "
-                f"JOIN read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id "
+                f"SELECT st.trip_id FROM read_csv_auto('{op_dir}/stop_times.txt', {csv_opts}) st "
+                f"JOIN read_csv_auto('{op_dir}/trips.txt', {csv_opts}) t ON st.trip_id = t.trip_id "
                 f"JOIN active_services a ON t.service_id = a.service_id "
                 f"JOIN valid_stops s ON st.stop_id = s.stop_id{win_filter_st} GROUP BY st.trip_id HAVING COUNT(*) >= {min_stops}"
             )
@@ -139,13 +141,13 @@ class GtfsPrunerMixin:
             valid_trips_cnt = int(res_v[0]) if res_v else 0
             if valid_trips_cnt > 0:
                 conn.execute(
-                    f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/stop_times.txt', ALL_VARCHAR=TRUE) src "
+                    f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/stop_times.txt', {csv_opts}) src "
                     f"JOIN valid_trips vt ON src.trip_id = vt.trip_id "
                     f"JOIN valid_stops vs ON src.stop_id = vs.stop_id{win_filter_src}) "
                     f"TO '{dest_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
                 )
                 conn.execute(
-                    f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/trips.txt', ALL_VARCHAR=TRUE) src "
+                    f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/trips.txt', {csv_opts}) src "
                     f"JOIN valid_trips vt ON src.trip_id = vt.trip_id) "
                     f"TO '{dest_dir}/trips.txt' (FORMAT CSV, HEADER TRUE)"
                 )
@@ -154,12 +156,12 @@ class GtfsPrunerMixin:
                 f"COPY (SELECT DISTINCT t.service_id, '1' AS monday, '1' AS tuesday, '1' AS wednesday, "
                 f"'1' AS thursday, '1' AS friday, '1' AS saturday, '1' AS sunday, "
                 f"'{patch_start}' AS start_date, '{patch_end}' AS end_date "
-                f"FROM read_csv_auto('{dest_dir}/trips.txt', ALL_VARCHAR=TRUE) t) "
+                f"FROM read_csv_auto('{dest_dir}/trips.txt', {csv_opts}) t) "
                 f"TO '{dest_dir}/calendar.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )
         if dates_exists:
             conn.execute(
-                f"COPY (SELECT * FROM read_csv_auto('{op_dir}/calendar_dates.txt', ALL_VARCHAR=TRUE) LIMIT 0) "
+                f"COPY (SELECT * FROM read_csv_auto('{op_dir}/calendar_dates.txt', {csv_opts}) LIMIT 0) "
                 f"TO '{dest_dir}/calendar_dates.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
             )
         return valid_trips_cnt

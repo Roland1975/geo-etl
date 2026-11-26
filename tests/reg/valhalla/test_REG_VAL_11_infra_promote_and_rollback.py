@@ -31,7 +31,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
         cfg: Dict[str, Any] = dict(prod_cfg)
         sb_prof = sb / "gtfs_profiles_cfg.csv"
-        sb_prof.write_text(Path(str(prod_cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace("weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false", "weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true"), encoding="utf-8")
+        sb_prof.write_text(Path(str(prod_cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace("weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false", "weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,datalake_benelux_fr_de,true"), encoding="utf-8")
         cfg.update({
             "global.gtfs_profiles_cfg_csv": sb_prof.as_posix(), "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
             "global.gtfs_root_dir": (sb / "in/gtfs").as_posix(), "global.gtfs_patched_base_dir": (sb / "infra/gtfs_patched").as_posix(),
@@ -68,7 +68,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         im_path = Path(cfg["global.infra_manifest_path"])
         hashes_by_prof: Dict[str, Dict[str, str]] = {}
         revs_by_prof: Dict[str, str] = {}
-        for prof_id in ("weekday_peak_0800", "weekday_offpeak_1400", "weekend_sat_1100"):
+        for prof_id in ("datalake_peak_0800", "datalake_offpeak_1400", "weekend_sat_1100"):
             pcfg = dict(cfg, **{"global.active_gtfs_profile": prof_id})
             th, bh = compute_valhalla_graph_fingerprint(pcfg)[0], compute_gtfs_bundle_fingerprint(pcfg)[0]
             hashes_by_prof[prof_id] = {"tiles": th, "bundle": bh}
@@ -91,31 +91,31 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             cur_doc = json.loads(im_path.read_text(encoding="utf-8"))
             revs_by_prof[prof_id] = cur_doc["revision_id"]
 
-        assert hashes_by_prof["weekday_peak_0800"]["tiles"] == hashes_by_prof["weekday_offpeak_1400"]["tiles"]
-        assert hashes_by_prof["weekday_peak_0800"]["tiles"] != hashes_by_prof["weekend_sat_1100"]["tiles"]
-        rev_peak, rev_off, rev_wknd = revs_by_prof["weekday_peak_0800"], revs_by_prof["weekday_offpeak_1400"], revs_by_prof["weekend_sat_1100"]
+        assert hashes_by_prof["datalake_peak_0800"]["tiles"] == hashes_by_prof["datalake_offpeak_1400"]["tiles"]
+        assert hashes_by_prof["datalake_peak_0800"]["tiles"] != hashes_by_prof["weekend_sat_1100"]["tiles"]
+        rev_peak, rev_off, rev_wknd = revs_by_prof["datalake_peak_0800"], revs_by_prof["datalake_offpeak_1400"], revs_by_prof["weekend_sat_1100"]
         assert len({rev_peak, rev_off, rev_wknd}) == 3
         revs_dir, profs_dir = im_path.parent / "revisions", im_path.parent / "profiles"
         assert json.loads((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"))["previous_revision_id"] is None
         assert json.loads((revs_dir / f"{rev_off}.json").read_text(encoding="utf-8"))["previous_revision_id"] == rev_peak
         assert json.loads((revs_dir / f"{rev_wknd}.json").read_text(encoding="utf-8"))["previous_revision_id"] == rev_off
-        for pid in ("weekday_peak_0800", "weekday_offpeak_1400", "weekend_sat_1100"):
+        for pid in ("datalake_peak_0800", "datalake_offpeak_1400", "weekend_sat_1100"):
             assert (profs_dir / f"{pid}.json").is_file()
 
-        # Re-anchor active pointer & symlink to weekday_peak_0800 before promote/rollback scenarios
+        # Re-anchor active pointer & symlink to datalake_peak_0800 before promote/rollback scenarios
         active_link = tiles_base / "active"
-        os.symlink(hashes_by_prof["weekday_peak_0800"]["tiles"], active_link)
+        os.symlink(hashes_by_prof["datalake_peak_0800"]["tiles"], active_link)
         im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
 
         # 2) Intra-day promote (same tiles_hash): 0 Docker recreate, healthcheck polled with target profile
         hc_ok = {"prereqs_ok": True, "endpoints": {"http://valhalla:8002": {"istransit": True, "multimodal_time_s": 310.0}}}
         with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.run_docker_compose_recreate") as m_recreate, \
              patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok) as m_hc:
-            res_intra = TransitBaselineTool.promote_infra_profile(cfg, "weekday_offpeak_1400", skip_docker_recreate=False)
+            res_intra = TransitBaselineTool.promote_infra_profile(cfg, "datalake_offpeak_1400", skip_docker_recreate=False)
             assert m_recreate.call_count == 0 and res_intra["docker_recreated"] is False
-            assert m_hc.call_args.args[0]["global.active_gtfs_profile"] == "weekday_offpeak_1400"
+            assert m_hc.call_args.args[0]["global.active_gtfs_profile"] == "datalake_offpeak_1400"
             assert res_intra["previous_revision_id"] == rev_peak and (revs_dir / f"{res_intra['revision_id']}.json").is_file()
-            assert json.loads(im_path.read_text(encoding="utf-8"))["active_gtfs_profile"] == "weekday_offpeak_1400"
+            assert json.loads(im_path.read_text(encoding="utf-8"))["active_gtfs_profile"] == "datalake_offpeak_1400"
 
             # 3) Inter-day promote (different tiles_hash): atomic swap + 1 Docker recreate
             res_inter = TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=False)
@@ -126,12 +126,12 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             # 4) O(1) rollback without arg (back to offpeak -> different tiles_hash -> recreate), then explicit rollback to rev_peak (same tiles_hash -> 0 recreate)
             rb_auto = TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=False)
             assert rb_auto["action"] == "rollback" and rb_auto["rolled_back_to_revision"] == res_intra["revision_id"]
-            assert rb_auto["profile_id"] == "weekday_offpeak_1400" and m_recreate.call_count == 2
-            assert os.readlink(active_link) == hashes_by_prof["weekday_offpeak_1400"]["tiles"]
+            assert rb_auto["profile_id"] == "datalake_offpeak_1400" and m_recreate.call_count == 2
+            assert os.readlink(active_link) == hashes_by_prof["datalake_offpeak_1400"]["tiles"]
 
             rb_exp = TransitBaselineTool.rollback_infra_revision(cfg, revision_id=rev_peak, skip_docker_recreate=False)
             assert rb_exp["action"] == "rollback" and rb_exp["rolled_back_to_revision"] == rev_peak
-            assert rb_exp["profile_id"] == "weekday_peak_0800" and rb_exp["docker_recreated"] is False and m_recreate.call_count == 2
+            assert rb_exp["profile_id"] == "datalake_peak_0800" and rb_exp["docker_recreated"] is False and m_recreate.call_count == 2
 
         # 4b) Auto-rollback on healthcheck failure (docker_recreated=True) & run_infra_check transit_baseline_manifest guards
         before_rb_manifest = im_path.read_text(encoding="utf-8")
@@ -144,8 +144,8 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             assert os.readlink(active_link) == before_rb_link
             assert im_path.read_text(encoding="utf-8") == before_rb_manifest
 
-        peak_bh = hashes_by_prof["weekday_peak_0800"]["bundle"]
-        pcfg_peak = dict(cfg, **{"global.active_gtfs_profile": "weekday_peak_0800"})
+        peak_bh = hashes_by_prof["datalake_peak_0800"]["bundle"]
+        pcfg_peak = dict(cfg, **{"global.active_gtfs_profile": "datalake_peak_0800"})
         tb_man_peak = tb_base / peak_bh / "transit_baseline_manifest.json"
         tb_man_valid = tb_man_peak.read_text(encoding="utf-8")
         tb_man_peak.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": "deadbeef00000000"}), encoding="utf-8")
@@ -165,43 +165,43 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=True)
         assert im_path.read_text(encoding="utf-8") == before_manifest and os.readlink(active_link) == before_link
         with pytest.raises(ValueError, match=r"REG-GEN-DAT-01"):
-            TransitBaselineTool.promote_infra_profile(dict(cfg, **{"global.active_countries": ["*"]}), "weekday_peak_0800", skip_docker_recreate=True)
+            TransitBaselineTool.promote_infra_profile(dict(cfg, **{"global.active_countries": ["*"]}), "weekend_sat_1100", skip_docker_recreate=True)
         im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
         with pytest.raises(ValueError, match=r"no previous_revision_id"):
             TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=True)
 
         # 5b) H3 Res 6 partitioned profile verification in run_infra_check & promote_infra_profile (+ empty / non-ZSTD Fail-Fast)
-        off_prof_dir = cache_base / hashes_by_prof["weekday_offpeak_1400"]["tiles"] / "profiles" / "weekday_offpeak_1400"
+        off_prof_dir = cache_base / hashes_by_prof["datalake_offpeak_1400"]["tiles"] / "profiles" / "datalake_offpeak_1400"
         (off_prof_dir / "valhalla_isochrones_res9.parquet").unlink()
         (off_prof_dir / "valhalla_isochrones_res9").mkdir(parents=True, exist_ok=True)
         part_p = off_prof_dir / "valhalla_isochrones_res9" / f"h3_res6={compute_required_h3_res6(cfg['global.toi_uccle_churchill'])[0]}.parquet"
         part_p.write_bytes(iso_pq.read_bytes())
         with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", return_value=hc_ok):
-            assert TransitBaselineTool.promote_infra_profile(cfg, "weekday_offpeak_1400", skip_docker_recreate=True)["profile_id"] == "weekday_offpeak_1400"
-            assert TransitBaselineTool.run_infra_check(dict(cfg, **{"global.active_gtfs_profile": "weekday_offpeak_1400"}))["profile_id"] == "weekday_offpeak_1400"
+            assert TransitBaselineTool.promote_infra_profile(cfg, "datalake_offpeak_1400", skip_docker_recreate=True)["profile_id"] == "datalake_offpeak_1400"
+            assert TransitBaselineTool.run_infra_check(dict(cfg, **{"global.active_gtfs_profile": "datalake_offpeak_1400"}))["profile_id"] == "datalake_offpeak_1400"
         for bad_tbl, comp, err_re in ((pq.read_table(iso_pq.as_posix()), "snappy", r"Non-ZSTD"), (pq.read_table(iso_pq.as_posix()).slice(0, 0), "zstd", r"Empty isochrones")):
             pq.write_table(bad_tbl, part_p.as_posix(), compression=comp)
             with pytest.raises(ValueError, match=err_re):
-                TransitBaselineTool.promote_infra_profile(cfg, "weekday_offpeak_1400", skip_docker_recreate=True)
+                TransitBaselineTool.promote_infra_profile(cfg, "datalake_offpeak_1400", skip_docker_recreate=True)
 
         # 6) CLI gtfs_profile_override (ISO + INFRA + Fail-Fast) & Makefile dry-run surface
         iso_spec, infra_spec = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra")
         ov_dir = sb / "override"
         with patch("tools.mixins.toggle_aliases.mixin_cli_actions.load_config", return_value=dict(cfg)):
-            ov_iso = generate_override_file(parse_aliases("0", iso_spec["execution_order"]), iso_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", dataset_override="brussels", gtfs_profile_override="weekday_offpeak_1400", dag_name="iso")
-            assert 'active_gtfs_profile = "weekday_offpeak_1400"' in ov_iso.read_text(encoding="utf-8")
+            ov_iso = generate_override_file(parse_aliases("0", iso_spec["execution_order"]), iso_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", dataset_override="brussels", gtfs_profile_override="datalake_offpeak_1400", dag_name="iso")
+            assert 'active_gtfs_profile = "datalake_offpeak_1400"' in ov_iso.read_text(encoding="utf-8")
             ov_inf = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="weekend_sat_1100", dag_name="infra")
             assert 'active_gtfs_profile = "weekend_sat_1100"' in ov_inf.read_text(encoding="utf-8")
-            ov_cb = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="arlon_luxembourg", gtfs_profile_override="be_crossborder_peak_0800", dag_name="infra")
-            assert 'active_gtfs_profile = "be_crossborder_peak_0800"' in ov_cb.read_text(encoding="utf-8")
+            ov_cb = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="arlon_luxembourg", gtfs_profile_override="datalake_offpeak_1400", dag_name="infra")
+            assert 'active_gtfs_profile = "datalake_offpeak_1400"' in ov_cb.read_text(encoding="utf-8")
             with pytest.raises(KeyError, match=r"REG-GEN-DAT-01"):
                 generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="nonexistent_prof", dag_name="infra")
 
         repo_root = Path(__file__).resolve().parents[3]
         for mk_cmd, needle in (
-            (["make", "-n", "activate", "aliases=0", "toi=brussels", "profile=weekday_offpeak_1400"], '--gtfs-profile \\"weekday_offpeak_1400\\"'),
-            (["make", "-n", "infra-activate", "aliases=0", "toi=brussels", "profile=weekday_offpeak_1400"], '--gtfs-profile \\"weekday_offpeak_1400\\"'),
-            (["make", "-n", "infra-promote", "profile=weekday_offpeak_1400"], "--infra-promote"),
+            (["make", "-n", "activate", "aliases=0", "toi=brussels", "profile=datalake_offpeak_1400"], '--gtfs-profile \\"datalake_offpeak_1400\\"'),
+            (["make", "-n", "infra-activate", "aliases=0", "toi=brussels", "profile=datalake_offpeak_1400"], '--gtfs-profile \\"datalake_offpeak_1400\\"'),
+            (["make", "-n", "infra-promote", "profile=datalake_offpeak_1400"], "--infra-promote"),
             (["make", "-n", "infra-rollback"], "--infra-rollback"),
             (["make", "-n", "infra-rollback", f"rev={rev_peak}"], f'--infra-rollback "{rev_peak}"'),
         ):

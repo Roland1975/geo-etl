@@ -19,8 +19,8 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         assert all(r["country_iso2"] == "BE" for r in sources)
         assert {r["operator_name"]: r["folder_name"] for r in sources}["STIB"] == "stib"
         assert all(
-            r["operator_release_tag"] == "20261002" and r["fallback_release_tag"] == "NONE"
-            and r["valid_from"] == "2026-09-01" and r["valid_to"] == "2026-12-31" and r["prune_polygon_scope"] == "INHERIT"
+            r["operator_release_tag"] == "2026-11-26" and r["fallback_release_tag"] == "NONE"
+            and r["valid_from"] == "2026-11-22" and r["valid_to"] == "2027-12-11" and r["prune_polygon_scope"] == "INHERIT"
             for r in sources
         )
 

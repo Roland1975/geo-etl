@@ -80,7 +80,7 @@ class TestRegGtfs01MultiOperatorAndFallback(BaseGeoETLTest):
         base_m = json.loads(Path(base_res["manifest_path"]).read_text(encoding="utf-8"))
         assert prep_m["schema_version"] == "infra_v3" and base_m["schema_version"] == "infra_v3"
         assert prep_m["gtfs_bundle_hash"] == h_val and base_m["gtfs_bundle_hash"] == h_val
-        assert prep_m["profile_id"] == "weekday_peak_0800" and base_m["profile_id"] == "weekday_peak_0800"
+        assert prep_m["profile_id"] == "datalake_peak_0800" and base_m["profile_id"] == "datalake_peak_0800"
         assert len(prep_m["operators_resolved"]) == 2 and base_m["operators_resolved"] == prep_m["operators_resolved"]
 
         # Verify cross-border referential integrity stop_times.stop_id subset of stops.txt (B3 Paris pruned, B2 Lille kept)

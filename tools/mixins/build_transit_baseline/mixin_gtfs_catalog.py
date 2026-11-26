@@ -133,22 +133,23 @@ class GtfsCatalogMixin:
                 return (False, "missing_required_files:stops.txt", 0)
             op_root = stops_f.parent
             q_parts: List[str] = []
+            csv_opts = "ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"'"
             if (op_root / "calendar.txt").is_file():
-                q_parts.append(f"SELECT service_id FROM read_csv_auto('{(op_root / 'calendar.txt').as_posix()}', ALL_VARCHAR=TRUE) WHERE start_date <= '{gtfs_date}' AND end_date >= '{gtfs_date}' AND {weekday} = '1'")
+                q_parts.append(f"SELECT service_id FROM read_csv_auto('{(op_root / 'calendar.txt').as_posix()}', {csv_opts}) WHERE start_date <= '{gtfs_date}' AND end_date >= '{gtfs_date}' AND {weekday} = '1'")
             if (op_root / "calendar_dates.txt").is_file():
-                q_parts.append(f"SELECT service_id FROM read_csv_auto('{(op_root / 'calendar_dates.txt').as_posix()}', ALL_VARCHAR=TRUE) WHERE date = '{gtfs_date}' AND exception_type = '1'")
+                q_parts.append(f"SELECT service_id FROM read_csv_auto('{(op_root / 'calendar_dates.txt').as_posix()}', {csv_opts}) WHERE date = '{gtfs_date}' AND exception_type = '1'")
             u_sql = " UNION ".join(q_parts)
             if (op_root / "calendar_dates.txt").is_file():
-                u_sql = f"({u_sql}) EXCEPT SELECT service_id FROM read_csv_auto('{(op_root / 'calendar_dates.txt').as_posix()}', ALL_VARCHAR=TRUE) WHERE date = '{gtfs_date}' AND exception_type = '2'"
+                u_sql = f"({u_sql}) EXCEPT SELECT service_id FROM read_csv_auto('{(op_root / 'calendar_dates.txt').as_posix()}', {csv_opts}) WHERE date = '{gtfs_date}' AND exception_type = '2'"
             conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_qcheck_active_svcs AS {u_sql}")
             svc_row = conn.execute("SELECT COUNT(*) FROM tmp_qcheck_active_svcs").fetchone()
             if not svc_row or int(svc_row[0]) == 0:
                 return (False, f"no_active_service_on_{ref_date}", 0)
             trips_row = conn.execute(
-                f"SELECT COUNT(*) FROM (SELECT st.trip_id FROM read_csv_auto('{(op_root / 'stop_times.txt').as_posix()}', ALL_VARCHAR=TRUE) st "
-                f"JOIN read_csv_auto('{(op_root / 'trips.txt').as_posix()}', ALL_VARCHAR=TRUE) t ON st.trip_id = t.trip_id "
+                f"SELECT COUNT(*) FROM (SELECT st.trip_id FROM read_csv_auto('{(op_root / 'stop_times.txt').as_posix()}', {csv_opts}) st "
+                f"JOIN read_csv_auto('{(op_root / 'trips.txt').as_posix()}', {csv_opts}) t ON st.trip_id = t.trip_id "
                 f"JOIN tmp_qcheck_active_svcs a ON t.service_id = a.service_id "
-                f"JOIN (SELECT stop_id FROM read_csv_auto('{stops_f.as_posix()}', ALL_VARCHAR=TRUE) "
+                f"JOIN (SELECT stop_id FROM read_csv_auto('{stops_f.as_posix()}', {csv_opts}) "
                 f"WHERE ST_Within(ST_Point(TRY_CAST(stop_lon AS DOUBLE), TRY_CAST(stop_lat AS DOUBLE)), ST_GeomFromText('{prune_wkt}'))) s ON st.stop_id = s.stop_id"
                 f"{win_sql} GROUP BY st.trip_id HAVING COUNT(*) >= {int(min_stops)})"
             ).fetchone()

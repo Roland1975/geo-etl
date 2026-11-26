@@ -106,7 +106,7 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
             "osm_bundle_id,enabled,contract_ref,code_entrypoint\n"
         )
         prof_csv.write_text(
-            prof_hdr + "weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20260101,20281231,ALL_DAY,be_national,true,NONE,NONE\n",
+            prof_hdr + "datalake_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20260101,20281231,ALL_DAY,datalake_benelux_fr_de,true,NONE,NONE\n",
             encoding="utf-8",
         )
         self.config["global.gtfs_profiles_cfg_csv"] = prof_csv.as_posix()
@@ -115,7 +115,7 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
         assert res_cal2 == [("20260101", "20281231")]
 
         prof_csv.write_text(
-            prof_hdr + "weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,3,20260101,20281231,ALL_DAY,be_national,true,NONE,NONE\n",
+            prof_hdr + "datalake_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,3,20260101,20281231,ALL_DAY,datalake_benelux_fr_de,true,NONE,NONE\n",
             encoding="utf-8",
         )
         _prune_and_patch_gtfs(op_dir, self.db, "2026-10-14", self.config)
@@ -137,7 +137,7 @@ class TestRegGenDat01ValhallaPatch(BaseGeoETLTest):
             out_stage = _unzip_and_set_permissions(raw_root, {"STIB": "stib"}, target_dir=patched_root)
             assert (out_stage / "stib" / "stops.txt").is_file()
             prof_csv.write_text(
-                prof_hdr + "weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20260101,20281231,ALL_DAY,be_national,true,NONE,NONE\n",
+                prof_hdr + "datalake_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20260101,20281231,ALL_DAY,datalake_benelux_fr_de,true,NONE,NONE\n",
                 encoding="utf-8",
             )
             _prune_and_patch_gtfs(raw_op, self.db, "2026-10-14", self.config, out_dir=patched_op)

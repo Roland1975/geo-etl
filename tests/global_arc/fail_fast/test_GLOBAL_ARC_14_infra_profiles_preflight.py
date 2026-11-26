@@ -32,7 +32,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             assert k not in prod_cfg, f"Purged legacy INI key still present: {k}"
         assert prod_cfg["dags.infra.run_id_fields"] == ["global.osm_release", "global.active_gtfs_profile", "global.active_toi"]
 
-        # 2) Build a complete infra_v3 sandbox for weekday_peak_0800
+        # 2) Build a complete infra_v3 sandbox for datalake_peak_0800
         infra_root = self.tmp_path / "data" / "infra"
         cfg: Dict[str, Any] = dict(self.config)
         cfg.update({
@@ -42,7 +42,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(),
             "global.gtfs_patched_base_dir": (infra_root / "gtfs_patched").as_posix(),
             "global.active_toi": "brussels",
-            "global.active_gtfs_profile": "weekday_peak_0800",
+            "global.active_gtfs_profile": "datalake_peak_0800",
             "ingest_overture_transit.enabled": True,
             "route_valhalla_sparse_res11.use_isochrones_prefilter": True,
             "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
@@ -72,23 +72,23 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
         iso_src = self.given_parquet("mock_p3_iso", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [{"origin_h3": f"{c9}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}], filename="p3_iso.parquet")
         ci_peak["profile_cache_dir"].mkdir(parents=True, exist_ok=True)
         ci_peak["manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": tiles_hash, "graph_fingerprint": tiles_hash, "gtfs_bundle_hash": bundle_hash, "tables": {}}), encoding="utf-8")
-        pm_peak_ok = json.dumps({"schema_version": "infra_v3", "profile_id": "weekday_peak_0800", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_peak["transit_reference_date"], "transit_reference_time": ci_peak["transit_reference_time"], "tables": {}})
+        pm_peak_ok = json.dumps({"schema_version": "infra_v3", "profile_id": "datalake_peak_0800", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_peak["transit_reference_date"], "transit_reference_time": ci_peak["transit_reference_time"], "tables": {}})
         ci_peak["profile_manifest_path"].write_text(pm_peak_ok, encoding="utf-8")
         ci_peak["isochrones_res9_path"].write_bytes(iso_src.read_bytes())
 
         im_p = InfraManifestPublisherMixin.publish_infra_manifest_atomic(cfg, tiles_hash, "brussels", "INFRA_TEST_PEAK")
         im_doc = json.loads(im_p.read_text(encoding="utf-8"))
-        assert im_doc["schema_version"] == "infra_v3" and im_doc["active_gtfs_profile"] == "weekday_peak_0800"
+        assert im_doc["schema_version"] == "infra_v3" and im_doc["active_gtfs_profile"] == "datalake_peak_0800"
         assert im_doc["tiles_hash"] == tiles_hash and im_doc["gtfs_bundle_hash"] == bundle_hash
         assert Path(im_doc["active_artifacts"]["valhalla_profile_cache"]).resolve() == ci_peak["profile_cache_dir"].resolve()
 
         active_stages = ["ingest_overture_transit", "build_wide_feature_table_res12"]
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", return_value={"ok": True}):
             res_ok = verify_infra_preflight(cfg, active_stages)
-            assert res_ok["active_gtfs_profile"] == "weekday_peak_0800" and res_ok["gtfs_bundle_hash"] == bundle_hash
+            assert res_ok["active_gtfs_profile"] == "datalake_peak_0800" and res_ok["gtfs_bundle_hash"] == bundle_hash
 
-            # 3) Active GTFS profile drift (manifest=weekday_peak_0800 vs config=weekday_offpeak_1400)
-            cfg_off = dict(cfg, **{"global.active_gtfs_profile": "weekday_offpeak_1400"})
+            # 3) Active GTFS profile drift (manifest=datalake_peak_0800 vs config=datalake_offpeak_1400)
+            cfg_off = dict(cfg, **{"global.active_gtfs_profile": "datalake_offpeak_1400"})
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GEN-DAT-01\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg_off, active_stages)
 
@@ -106,23 +106,23 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             ci_peak["profile_manifest_path"].unlink()
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, active_stages)
-            ci_peak["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "weekday_offpeak_1400", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_peak["transit_reference_date"], "transit_reference_time": ci_peak["transit_reference_time"]}), encoding="utf-8")
+            ci_peak["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "datalake_offpeak_1400", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_peak["transit_reference_date"], "transit_reference_time": ci_peak["transit_reference_time"]}), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, active_stages)
             ci_peak["profile_manifest_path"].write_text(pm_peak_ok, encoding="utf-8")
-            bad_arts = dict(im_doc["active_artifacts"], valhalla_profile_cache=(infra_root / "valhalla_cache" / tiles_hash / "profiles" / "weekday_offpeak_1400").as_posix())
+            bad_arts = dict(im_doc["active_artifacts"], valhalla_profile_cache=(infra_root / "valhalla_cache" / tiles_hash / "profiles" / "datalake_offpeak_1400").as_posix())
             im_p.write_text(json.dumps(dict(im_doc, active_artifacts=bad_arts)), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, active_stages)
 
-            # 6) Hermetic isolation between weekday_peak_0800 & weekday_offpeak_1400 sharing the same tiles_hash
+            # 6) Hermetic isolation between datalake_peak_0800 & datalake_offpeak_1400 sharing the same tiles_hash
             ci_off = resolve_valhalla_cache_paths(cfg_off)
             assert ci_off["tiles_hash"] == tiles_hash and ci_off["profile_cache_dir"] != ci_peak["profile_cache_dir"]
             ci_off["profile_cache_dir"].mkdir(parents=True, exist_ok=True)
-            ci_off["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "weekday_offpeak_1400", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_off["transit_reference_date"], "transit_reference_time": ci_off["transit_reference_time"], "tables": {}}), encoding="utf-8")
+            ci_off["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "datalake_offpeak_1400", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_off["transit_reference_date"], "transit_reference_time": ci_off["transit_reference_time"], "tables": {}}), encoding="utf-8")
             InfraManifestPublisherMixin.publish_infra_manifest_atomic(cfg_off, tiles_hash, "uccle_churchill", "INFRA_TEST_OFFPEAK")
             im_off = json.loads(im_p.read_text(encoding="utf-8"))
-            assert im_off["active_gtfs_profile"] == "weekday_offpeak_1400"
+            assert im_off["active_gtfs_profile"] == "datalake_offpeak_1400"
             assert im_off["isochrones_coverage_tois"] == ["uccle_churchill"]
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg_off, **{"global.active_toi": "uccle_churchill"}), active_stages)

@@ -28,24 +28,15 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         pbf_p.write_bytes(b"MOCK_OSM_PBF_CACHE_ADMIN_" * 64)
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
         cfg: Dict[str, Any] = dict(prod_cfg)
-        cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
-        cfg["global.gtfs_root_dir"] = (sb / "in/gtfs").as_posix()
-        cfg["global.valhalla_tiles_base_dir"] = (sb / "infra/valhalla_tiles").as_posix()
-        cfg["global.valhalla_cache_dir"] = (sb / "infra/valhalla_cache").as_posix()
-        cfg["global.infra_manifest_path"] = (sb / "infra/manifests/infra_manifest.json").as_posix()
-        cfg["global.active_gtfs_profile"] = "weekday_peak_0800"
-        cfg["global.active_toi"] = "uccle_churchill"
+        cfg.update({
+            "global.valhalla_osm_pbf_path": pbf_p.as_posix(), "global.gtfs_root_dir": (sb / "in/gtfs").as_posix(),
+            "global.valhalla_tiles_base_dir": (sb / "infra/valhalla_tiles").as_posix(), "global.valhalla_cache_dir": (sb / "infra/valhalla_cache").as_posix(),
+            "global.infra_manifest_path": (sb / "infra/manifests/infra_manifest.json").as_posix(),
+            "global.active_gtfs_profile": "datalake_peak_0800", "global.active_toi": "uccle_churchill",
+        })
 
-        e11_pq = self.given_parquet(
-            "t_e11", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(),
-            [{"origin_res11": "626707369213034495::BIGINT", "target_res11": "626707369213034496::BIGINT", "mode": "'pedestrian'", "tt_sec": "120.0::DOUBLE", "dist_m": "150.0::DOUBLE"}],
-            filename="e11.parquet",
-        )
-        m9_pq = self.given_parquet(
-            "t_m9", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(),
-            [{"origin_res9": "617700169958293503::BIGINT", "target_res9": "617700169958293504::BIGINT", "mode": "'auto'", "tt_sec": "300.0::DOUBLE", "dist_m": "2500.0::DOUBLE"}],
-            filename="m9.parquet",
-        )
+        e11_pq = self.given_parquet("t_e11", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), [{"origin_res11": "626707369213034495::BIGINT", "target_res11": "626707369213034496::BIGINT", "mode": "'pedestrian'", "tt_sec": "120.0::DOUBLE", "dist_m": "150.0::DOUBLE"}], filename="e11.parquet")
+        m9_pq = self.given_parquet("t_m9", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), [{"origin_res9": "617700169958293503::BIGINT", "target_res9": "617700169958293504::BIGINT", "mode": "'auto'", "tt_sec": "300.0::DOUBLE", "dist_m": "2500.0::DOUBLE"}], filename="m9.parquet")
         pr9_pq = self.given_parquet(
             "t_pr9", ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(),
             [{"parent_res9": "617700169958293503::BIGINT", "transit_tt_sec": "420.0::DOUBLE", "auto_tt_sec": "310.0::DOUBLE", "is_reachable": "true::BOOLEAN", "probe_status": "'OK'", "transit_date": "'2026-10-13'"}],
@@ -58,7 +49,7 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         )
 
         ci_peak = resolve_valhalla_cache_paths(cfg)
-        ci_off = resolve_valhalla_cache_paths(dict(cfg, **{"global.active_gtfs_profile": "weekday_offpeak_1400"}))
+        ci_off = resolve_valhalla_cache_paths(dict(cfg, **{"global.active_gtfs_profile": "datalake_offpeak_1400"}))
         th, bh, cache_dir = str(ci_peak["tiles_hash"]), str(ci_peak["gtfs_bundle_hash"]), Path(ci_peak["cache_dir"])
         req_uccle = compute_required_h3_res6(cfg["global.toi_uccle_churchill"])
         req_bxl = compute_required_h3_res6(cfg["global.toi_brussels"])
@@ -79,40 +70,40 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         (cache_dir / "cache_manifest.json").write_text(json.dumps({
             "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh,
             "tables": {"edges_res11_cache": {"partitions_count": len(req_uccle), "rows": len(req_uccle)}, "macro_edges_res9_cache": {"partitions_count": len(req_uccle), "rows": len(req_uccle)}},
-            "profiles": {"weekday_peak_0800": {}, "weekday_offpeak_1400": {}},
+            "profiles": {"datalake_peak_0800": {}, "datalake_offpeak_1400": {}},
         }), encoding="utf-8")
         (Path(ci_peak["profile_manifest_path"])).write_text(json.dumps({
-            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "weekday_peak_0800", "tiles_hash": th, "gtfs_bundle_hash": bh,
+            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "datalake_peak_0800", "tiles_hash": th, "gtfs_bundle_hash": bh,
             "tables": {
                 "transit_probes_res9_cache": {"partitions_count": len(req_uccle), "rows": len(req_uccle)},
                 "valhalla_isochrones_res9": {"partitions_count": len(req_uccle), "rows": len(req_uccle), "tiles": peak_tiles_meta},
             },
         }), encoding="utf-8")
         (Path(ci_off["profile_manifest_path"])).write_text(json.dumps({
-            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "weekday_offpeak_1400", "tiles_hash": th, "gtfs_bundle_hash": bh,
+            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "datalake_offpeak_1400", "tiles_hash": th, "gtfs_bundle_hash": bh,
             "tables": {"valhalla_isochrones_res9": {"partitions_count": 1, "rows": 1, "tiles": {t0: {"status": "partial", "covered_tois": ["uccle_churchill"]}}}},
         }), encoding="utf-8")
         im_p = Path(cfg["global.infra_manifest_path"])
         im_p.parent.mkdir(parents=True, exist_ok=True)
         (im_p.parent / "profiles").mkdir(parents=True, exist_ok=True)
-        im_doc = {"schema_version": "infra_v3", "active_gtfs_profile": "weekday_peak_0800", "tiles_hash": th, "gtfs_bundle_hash": bh, "cache_layout": "h3_res6_v1", "isochrones_covered_h3_res6_count": len(req_uccle), "isochrones_complete_h3_res6_count": 1, "isochrones_coverage_tois": ["uccle_churchill"]}
+        im_doc = {"schema_version": "infra_v3", "active_gtfs_profile": "datalake_peak_0800", "tiles_hash": th, "gtfs_bundle_hash": bh, "cache_layout": "h3_res6_v1", "isochrones_covered_h3_res6_count": len(req_uccle), "isochrones_complete_h3_res6_count": 1, "isochrones_coverage_tois": ["uccle_churchill"]}
         im_p.write_text(json.dumps(im_doc), encoding="utf-8")
-        (im_p.parent / "profiles" / "weekday_peak_0800.json").write_text(json.dumps(im_doc), encoding="utf-8")
+        (im_p.parent / "profiles" / "datalake_peak_0800.json").write_text(json.dumps(im_doc), encoding="utf-8")
 
         # 1) render_infra_cache_status multi-profiles & TOIs
-        st_peak_u = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="weekday_peak_0800", toi_name="uccle_churchill")
-        assert st_peak_u["cache_layout"] == "h3_res6_v1" and st_peak_u["profile_id"] == "weekday_peak_0800"
+        st_peak_u = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="datalake_peak_0800", toi_name="uccle_churchill")
+        assert st_peak_u["cache_layout"] == "h3_res6_v1" and st_peak_u["profile_id"] == "datalake_peak_0800"
         assert st_peak_u["tables"]["edges_res11_cache"]["partitions"] == len(req_uccle) and st_peak_u["tables"]["edges_res11_cache"]["rows"] == len(req_uccle)
         assert st_peak_u["tables"]["valhalla_isochrones_res9"]["complete"] == 1 and st_peak_u["tables"]["valhalla_isochrones_res9"]["partial"] == len(t_rest)
         assert st_peak_u["covered_tiles_count"] == len(req_uccle) and st_peak_u["missing_tiles"] == []
-        assert set(st_peak_u["profiles"]) == {"weekday_offpeak_1400", "weekday_peak_0800"}
-        st_off_bxl = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="weekday_offpeak_1400", toi_name="brussels")
+        assert set(st_peak_u["profiles"]) == {"datalake_offpeak_1400", "datalake_peak_0800"}
+        st_off_bxl = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="datalake_offpeak_1400", toi_name="brussels")
         assert st_off_bxl["covered_tiles_count"] == 0 and len(st_off_bxl["missing_tiles"]) == len(req_bxl)
         with pytest.raises(KeyError, match=r"REG-VAL-11.*Unknown TOI"):
             TransitBaselineTool.render_infra_cache_status(cfg, toi_name="unknown_toi_xyz")
 
         # 2) verify_profile_cache_artifacts: partitioned ZSTD, monolithic fallback & Fail-Fast guards
-        v_part = TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "weekday_peak_0800", expected_tiles_hash=th, expected_bundle_hash=bh)
+        v_part = TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "datalake_peak_0800", expected_tiles_hash=th, expected_bundle_hash=bh)
         assert v_part["layout"] == "h3_res6_v1" and v_part["partitions_count"] == len(req_uccle) and v_part["total_rows"] == len(req_uccle)
         mono_prof = cache_dir / "profiles" / "mono_tmp"
         mono_prof.mkdir(parents=True, exist_ok=True)
@@ -172,7 +163,7 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
 
         with patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.infra_swap_lock", side_effect=_trace_swap), \
              patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.valhalla_cache_write_lock", side_effect=_trace_cache):
-            p_tile = TransitBaselineTool.purge_infra_cache_selective(cfg, h3_res6_list=[t0], profile_id="weekday_peak_0800")
+            p_tile = TransitBaselineTool.purge_infra_cache_selective(cfg, h3_res6_list=[t0], profile_id="datalake_peak_0800")
         assert lock_order == ["swap", "cache"] and p_tile["removed_count"] == 2
         assert not (Path(ci_peak["isochrones_res9_dir"]) / f"h3_res6={t0}.parquet").is_file()
         assert (Path(ci_peak["isochrones_res9_dir"]) / f"h3_res6={t_rest[0]}.parquet").is_file()
@@ -185,23 +176,26 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         p_tbl = TransitBaselineTool.purge_infra_cache_selective(cfg, table_name="edges_res11_cache")
         assert p_tbl["removed_count"] == len(req_uccle) and list(Path(ci_peak["edges_res11_dir"]).glob("*.parquet")) == []
         assert len(list(Path(ci_peak["macro_edges_res9_dir"]).glob("*.parquet"))) == len(req_uccle)
-        p_prof = TransitBaselineTool.purge_infra_cache_selective(cfg, profile_id="weekday_offpeak_1400")
+        p_prof = TransitBaselineTool.purge_infra_cache_selective(cfg, profile_id="datalake_offpeak_1400")
         assert p_prof["removed_count"] >= 2 and not Path(ci_off["profile_cache_dir"]).exists()
         assert Path(ci_peak["profile_cache_dir"]).is_dir()
-        assert "weekday_offpeak_1400" not in json.loads((cache_dir / "cache_manifest.json").read_text(encoding="utf-8"))["profiles"]
+        assert "datalake_offpeak_1400" not in json.loads((cache_dir / "cache_manifest.json").read_text(encoding="utf-8"))["profiles"]
 
         # 5) Makefile CLI surface & safe boolean guards (make -n)
         repo_root = Path(__file__).resolve().parents[3]
-        out_st = subprocess.run(["make", "-n", "infra-cache-status", "profile=weekday_peak_0800", "toi=brussels"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "--infra-cache-status" in out_st and "weekday_peak_0800" in out_st and "brussels" in out_st
+        out_st = subprocess.run(["make", "-n", "infra-cache-status", "profile=datalake_peak_0800", "toi=brussels"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "--infra-cache-status" in out_st and "datalake_peak_0800" in out_st and "brussels" in out_st
         out_pg = subprocess.run(["make", "-n", "infra-cache-purge", f"h3_res6={t0}", "table=edges_res11_cache", "dry_run=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "--infra-cache-purge" in out_pg and f"--h3-res6 \\\"{t0}\\\"" in out_pg and "--dry-run" in out_pg
         out_guard = subprocess.run(["make", "-n", "infra-cache-purge", "dry_run=0", "all=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "--dry-run" not in out_guard and "--all" not in out_guard
 
-        # 6) Multi-bundle coexistence in prune_valhalla_cache (be_national + be_lu_crossborder protected, orphan purged)
+        # 6) Multi-bundle coexistence in prune_valhalla_cache (datalake + be_lu_crossborder protected, orphan purged)
         (sb / "in/osm/luxembourg.osm.pbf").write_bytes(b"MOCK_LUX_PBF_COEXIST_" * 64)
-        th_cb = str(resolve_valhalla_cache_paths(dict(cfg, **{"global.active_osm_bundle": "be_lu_crossborder", "global.active_gtfs_profile": "be_crossborder_peak_0800", "global.active_countries": ["*", "BE", "LU"]}))["tiles_hash"])
+        cb_osm, cb_prof = sb / "cb_osm.csv", sb / "cb_prof.csv"
+        cb_osm.write_text(Path("config/csv/osm_sources_cfg.csv").read_text(encoding="utf-8").replace(",be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,1,false,", ",be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,1,true,").replace(",be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,2,false,", ",be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,2,true,"), encoding="utf-8")
+        cb_prof.write_text(Path("config/csv/gtfs_profiles_cfg.csv").read_text(encoding="utf-8").replace("be_crossborder_peak_0800,*,2026-11-24,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_lu_crossborder,false,", "be_crossborder_peak_0800,*,2026-11-24,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_lu_crossborder,true,"), encoding="utf-8")
+        th_cb = str(resolve_valhalla_cache_paths(dict(cfg, **{"global.osm_sources_cfg_csv": cb_osm.as_posix(), "global.gtfs_profiles_cfg_csv": cb_prof.as_posix(), "global.active_osm_bundle": "be_lu_crossborder", "global.active_gtfs_profile": "be_crossborder_peak_0800", "global.active_countries": ["*", "BE", "LU"]}))["tiles_hash"])
         assert th_cb != th
         (Path(cfg["global.valhalla_cache_dir"]) / th_cb).mkdir(parents=True, exist_ok=True)
         (im_p.parent / "profiles" / "be_crossborder_peak_0800.json").write_text(json.dumps({"tiles_hash": th_cb, "active_artifacts": {"valhalla_cache": f"data/infra/valhalla_cache/{th_cb}"}}), encoding="utf-8")

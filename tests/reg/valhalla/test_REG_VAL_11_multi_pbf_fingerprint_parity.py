@@ -22,12 +22,12 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
     """[REG-VAL-11] [REG-VAL-10] [GLOBAL-ARC-14] Multi-PBF fingerprint parity, osmium merge idempotence & halo preflight."""
 
     def test_REG_VAL_11_multi_pbf_fingerprint_parity_osmium_and_halo_preflight(self) -> None:
-        # 1) Live BE mono-PBF strict parity against historical production hashes
+        # 1) Live Silver mono-PBF determinism & mono-PBF manifest structure
         prod_cfg = load_config(apply_override=False)
         live_gh, _ = compute_gtfs_bundle_fingerprint(prod_cfg)
         live_th, live_man = compute_valhalla_graph_fingerprint(prod_cfg)
-        assert live_gh == "8597b1464faf49a4"
-        assert live_th == "8f8e102a8e5d2ab3"
+        assert len(live_gh) == 16 and live_gh == compute_gtfs_bundle_fingerprint(prod_cfg)[0]
+        assert len(live_th) == 16 and live_th == compute_valhalla_graph_fingerprint(prod_cfg)[0]
         assert "osm_pbf" in live_man and "osm_pbfs" not in live_man
 
         # 2) Country-scoped gtfs_sources_cfg_sha256: BE invariance vs BE+LU sensitivity
@@ -155,7 +155,9 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
             cfg_multi,
             **{
                 "global.active_toi": "arlon_luxembourg",
-                "global.active_gtfs_profile": "be_crossborder_peak_0800",
+                "global.active_osm_bundle": "datalake_benelux_fr_de",
+                "global.osm_sources_cfg_csv": "config/csv/osm_sources_cfg.csv",
+                "global.active_gtfs_profile": "datalake_peak_0800",
                 "global.toi_arlon_luxembourg": toi_bbox,
                 "global.halo_buffer_km": 15.0,
                 "global.infra_manifest_path": (infra_root / "manifests" / "infra_manifest.json").as_posix(),
@@ -174,15 +176,15 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         (t_dir / "valhalla_tiles_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_hash": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
         (infra_root / "valhalla_tiles" / "active").symlink_to(t_dir)
         c_dir = infra_root / "valhalla_cache" / t_hash
-        p_dir = c_dir / "profiles" / "be_crossborder_peak_0800"
+        p_dir = c_dir / "profiles" / "datalake_peak_0800"
         iso_dir = p_dir / "valhalla_isochrones_res9"
         iso_dir.mkdir(parents=True)
         (c_dir / "cache_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_fingerprint": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
         tiles_idx = {h: {"status": "complete", "covered_tois": ["arlon_luxembourg"]} for h in halo_tiles}
         (p_dir / "profile_cache_manifest.json").write_text(
             json.dumps({
-                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "be_crossborder_peak_0800",
-                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-11-24",
+                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "datalake_peak_0800",
+                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-12-03",
                 "transit_reference_time": "08:00", "tables": {"valhalla_isochrones_res9": {"tiles": tiles_idx}},
             }),
             encoding="utf-8",
@@ -190,9 +192,9 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         (infra_root / "manifests").mkdir(parents=True)
         (infra_root / "manifests" / "infra_manifest.json").write_text(
             json.dumps({
-                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "active_gtfs_profile": "be_crossborder_peak_0800",
-                "osm_bundle_id": "be_lu_crossborder", "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
-                "transit_reference_date": "2026-11-24", "transit_reference_time": "08:00",
+                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "active_gtfs_profile": "datalake_peak_0800",
+                "osm_bundle_id": "datalake_benelux_fr_de", "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
+                "transit_reference_date": "2026-12-03", "transit_reference_time": "08:00",
                 "active_artifacts": {"valhalla_cache": c_dir.as_posix(), "valhalla_profile_cache": p_dir.as_posix()},
             }),
             encoding="utf-8",

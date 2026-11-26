@@ -21,6 +21,11 @@ specifications:
       NOT IN ('DELIJN','IFF:NMBS')) ; (4) élection déterministe P90 mar-jeu (alpha=0.70) hors congés/jours fériés
       config/csv/school_holidays_cfg.csv (2 créneaux 08:00 / 14:00) ; (5) résolveur dual
       core/utils/config/datalake_manifest_resolver.py découplant le PBF Silver unique (country_iso2='*') des k
-      pays GTFS tout en préservant à l'octet près la parité legacy BE (8597b1464faf49a4 / 8f8e102a8e5d2ab3).
-    implementation: "config/csv/school_holidays_cfg.csv, config/ini/02_crossborder_perimeters.ini, core/utils/config/datalake_manifest_resolver.py, core/utils/config/ssot_footprint_resolver.py, core/logic_infra_prep_gtfs.py, tools/build_datalake.py, tools/mixins/build_datalake/mixin_datalake_osm.py, tools/mixins/build_datalake/mixin_datalake_gtfs.py, tools/mixins/build_datalake/mixin_datalake_calendar.py, tools/mixins/build_datalake/mixin_datalake_status.py, tools/mixins/build_transit_baseline/mixin_gtfs_catalog.py & tools/toi_country_selector.py"
+      pays GTFS tout en préservant à l'octet près la parité legacy BE (8597b1464faf49a4 / 8f8e102a8e5d2ab3) ;
+      (6) bascule de la configuration de base sur le Data Lake Silver 2026-11-26 (graphe Valhalla unique
+      datalake_benelux_fr_de, profils datalake_peak_0800 / datalake_offpeak_1400 sur 2026-12-03, repli casse
+      gtfs_normalized/<folder.lower()> dans mixin_gtfs_pruner.py pour Mobiliteit_LU, et options explicites
+      read_csv_auto delim=',', quote='"', escape='"' dans mixin_gtfs_catalog/pruner/queries pour éviter
+      l'auto-détection quote='' sur les gros fichiers GTFS tels que tec/trips.txt).
+    implementation: "config/csv/school_holidays_cfg.csv, config/ini/02_crossborder_perimeters.ini, core/utils/config/datalake_manifest_resolver.py, core/utils/config/ssot_footprint_resolver.py, core/logic_infra_prep_gtfs.py, tools/build_datalake.py, tools/mixins/build_datalake/mixin_datalake_osm.py, tools/mixins/build_datalake/mixin_datalake_gtfs.py, tools/mixins/build_datalake/mixin_datalake_calendar.py, tools/mixins/build_datalake/mixin_datalake_status.py, tools/mixins/build_transit_baseline/mixin_gtfs_catalog.py, tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py & tools/toi_country_selector.py"
     test_binding: "test_REG_GEN_DAT_01_datalake_date_election.py, test_TOOL_DEVEX_03_datalake_build_and_status.py"

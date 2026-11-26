@@ -44,41 +44,42 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
 
         # 2) Active profile resolution & transit_reference_datetime enrichment
         active = resolve_active_gtfs_profile(self.config)
-        assert active["profile_id"] == "weekday_peak_0800"
-        assert active["transit_reference_datetime"] == "2026-10-13T08:00"
-        assert active["polygon_wkt_sha256"] == expected_sha
+        assert active["profile_id"] == "datalake_peak_0800"
+        assert active["transit_reference_datetime"] == "2026-12-03T08:00"
+        assert active["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
+        assert active["polygon_wkt_sha256"] == polygons["BE_CROSSBORDER_HALO"]["polygon_wkt_sha256"]
         with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
             resolve_active_gtfs_profile(self.config, profile_id_override="weekend_sat_1100")
 
         # 3) Temporal invariance of compute_gtfs_bundle_fingerprint (time excluded, date/window included)
-        h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekday_peak_0800")
-        h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekday_offpeak_1400")
-        h_cb, m_cb = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="be_crossborder_peak_0800")
+        h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="datalake_peak_0800")
+        h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="datalake_offpeak_1400")
         assert h_peak == h_offpeak and m_peak == m_offpeak
-        assert "transit_reference_time" not in m_peak
-        assert h_cb != h_peak and m_cb["transit_reference_date"] == "2026-11-24"
+        assert "transit_reference_time" not in m_peak and m_peak["transit_reference_date"] == "2026-12-03"
 
         # 3b) Traced WARNING [REG-GTFS-01] on operator resolution fallback to gtfs_release
         empty_gtfs = self.tmp_path / "empty_gtfs_root"
         empty_gtfs.mkdir(parents=True, exist_ok=True)
         cfg_fb = dict(self.config, **{"global.gtfs_root_dir": empty_gtfs.as_posix(), "global.datalake_base_dir": empty_gtfs.as_posix()})
         with patch("core.utils.execution.exec_gtfs_profiles.logger.warning") as m_warn:
-            _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="weekday_peak_0800")
+            _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="datalake_peak_0800")
             assert m_warn.called and "[REG-GTFS-01]" in str(m_warn.call_args.args[0])
             assert "gtfs_release" in m_fb and "operators_resolved" not in m_fb
 
-        # 4) Active cross-border profile & Fail-Fast rejections on unknown/disabled/out-of-country profiles
-        cb_prof = resolve_active_gtfs_profile(self.config, profile_id_override="be_crossborder_peak_0800")
-        assert cb_prof["profile_id"] == "be_crossborder_peak_0800"
-        assert cb_prof["transit_reference_date"] == "2026-11-24"
-        assert cb_prof["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
-        assert cb_prof["enabled"] is True
+        # 4) Active Silver offpeak profile & Fail-Fast rejections on unknown/disabled/out-of-country profiles
+        off_prof = resolve_active_gtfs_profile(self.config, profile_id_override="datalake_offpeak_1400")
+        assert off_prof["profile_id"] == "datalake_offpeak_1400"
+        assert off_prof["transit_reference_date"] == "2026-12-03"
+        assert off_prof["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
+        assert off_prof["enabled"] is True
+        assert profiles["weekday_peak_0800"]["enabled"] is False
+        assert profiles["be_crossborder_peak_0800"]["enabled"] is False
 
         with pytest.raises(KeyError, match="REG-GEN-DAT-01"):
             resolve_active_gtfs_profile(self.config, profile_id_override="ghost_profile")
 
         cfg_country = dict(self.config)
-        cfg_country["global.active_countries"] = ["*"]
+        cfg_country["global.active_countries"] = ["FR"]
         with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
             resolve_active_gtfs_profile(cfg_country)
 
