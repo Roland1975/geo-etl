@@ -30,9 +30,13 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             "be_nl_limburg_peak_0800",
             "be_de_aachen_peak_0800",
             "benelux_corridor_peak_0800",
+            "datalake_peak_0800",
+            "datalake_offpeak_1400",
         }
         assert profiles["weekday_peak_0800"]["osm_bundle_id"] == "be_national"
         assert profiles["be_crossborder_peak_0800"]["osm_bundle_id"] == "be_lu_crossborder"
+        assert profiles["weekend_sat_1100"]["enabled"] is False
+        assert profiles["datalake_peak_0800"]["osm_bundle_id"] == "datalake_benelux_fr_de"
         assert profiles["be_fr_nord_peak_0800"]["enabled"] is False
         assert profiles["be_fr_nord_peak_0800"]["osm_bundle_id"] == "be_fr_nord"
         expected_sha = "5f8be33aff03c6dbb6bef280e145c5de9d5d017ecea8d25b0bd5f05503910197"
@@ -43,19 +47,21 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         assert active["profile_id"] == "weekday_peak_0800"
         assert active["transit_reference_datetime"] == "2026-10-13T08:00"
         assert active["polygon_wkt_sha256"] == expected_sha
+        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
+            resolve_active_gtfs_profile(self.config, profile_id_override="weekend_sat_1100")
 
         # 3) Temporal invariance of compute_gtfs_bundle_fingerprint (time excluded, date/window included)
         h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekday_peak_0800")
         h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekday_offpeak_1400")
-        h_weekend, m_weekend = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="weekend_sat_1100")
+        h_cb, m_cb = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="be_crossborder_peak_0800")
         assert h_peak == h_offpeak and m_peak == m_offpeak
         assert "transit_reference_time" not in m_peak
-        assert h_weekend != h_peak and m_weekend["transit_reference_date"] == "2026-10-17"
+        assert h_cb != h_peak and m_cb["transit_reference_date"] == "2026-11-24"
 
         # 3b) Traced WARNING [REG-GTFS-01] on operator resolution fallback to gtfs_release
         empty_gtfs = self.tmp_path / "empty_gtfs_root"
         empty_gtfs.mkdir(parents=True, exist_ok=True)
-        cfg_fb = dict(self.config, **{"global.gtfs_root_dir": empty_gtfs.as_posix()})
+        cfg_fb = dict(self.config, **{"global.gtfs_root_dir": empty_gtfs.as_posix(), "global.datalake_base_dir": empty_gtfs.as_posix()})
         with patch("core.utils.execution.exec_gtfs_profiles.logger.warning") as m_warn:
             _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="weekday_peak_0800")
             assert m_warn.called and "[REG-GTFS-01]" in str(m_warn.call_args.args[0])

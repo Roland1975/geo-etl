@@ -14,7 +14,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 25
+        assert len(list((root / "config/csv").glob("*.csv"))) == 26
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(root) == []

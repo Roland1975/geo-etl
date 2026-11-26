@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import zipfile
 import duckdb
 
+from core.utils.config.datalake_manifest_resolver import resolve_datalake_gtfs_source_path
 from core.utils.execution.exec_gtfs_profiles import load_gtfs_prune_polygons_cfg
 
 logger = logging.getLogger(__name__)
@@ -172,8 +173,7 @@ class GtfsCatalogMixin:
             eff_scope, eff_wkt = raw_scope, str(poly["polygon_wkt"])
 
         ref_date, min_stops, st_win = str(active_profile["transit_reference_date"]), int(active_profile["gtfs_min_stops_per_trip"]), str(active_profile["stop_times_window"])
-        prim_dir, prim_zip = gtfs_root / prim_tag / folder, gtfs_root / prim_tag / f"{folder}.zip"
-        prim_path = prim_dir if prim_dir.is_dir() else (prim_zip if prim_zip.is_file() else prim_dir)
+        prim_path = resolve_datalake_gtfs_source_path(config, gtfs_root, prim_tag, folder)
         ok, reason, trips_cnt = cls.validate_gtfs_feed_quality(
             prim_path, op_row["valid_from"], op_row["valid_to"], ref_date,
             conn=conn, prune_wkt=eff_wkt, min_stops=min_stops, stop_times_window=st_win, enforce_csv_window=True,
@@ -192,8 +192,7 @@ class GtfsCatalogMixin:
             logger.error(f"[REG-GTFS-01] [GLOBAL-ARC-27] Operator '{op_name}' primary release '{prim_tag}' failed ({reason}) and fallback_release_tag is NONE.")
             raise RuntimeError(f"[REG-GTFS-01] [GLOBAL-ARC-27] Operator '{op_name}' primary release '{prim_tag}' failed ({reason}) and fallback_release_tag is NONE.")
         logger.warning(f"[REG-GTFS-01] Operator '{op_name}' primary release '{prim_tag}' failed ({reason}); attempting explicit fallback '{fb_tag}'")
-        fb_dir, fb_zip = gtfs_root / fb_tag / folder, gtfs_root / fb_tag / f"{folder}.zip"
-        fb_path = fb_dir if fb_dir.is_dir() else (fb_zip if fb_zip.is_file() else fb_dir)
+        fb_path = resolve_datalake_gtfs_source_path(config, gtfs_root, fb_tag, folder)
         fb_ok, fb_reason, fb_trips = cls.validate_gtfs_feed_quality(
             fb_path, op_row["valid_from"], op_row["valid_to"], ref_date,
             conn=conn, prune_wkt=eff_wkt, min_stops=min_stops, stop_times_window=st_win, enforce_csv_window=False,

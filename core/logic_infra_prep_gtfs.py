@@ -9,6 +9,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_prep_gtfs import InfraPrepGtfsAuditMixin
+from core.utils.config.datalake_manifest_resolver import load_datalake_manifest, resolve_active_datalake_dir
 from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
 from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from tools.build_transit_baseline import TransitBaselineTool
@@ -26,7 +27,13 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
         _, _, pbf_paths = resolve_osm_bundle_pbfs(self.config)
         missing_pbfs = [p.as_posix() for p in pbf_paths if not p.is_file()]
         gtfs_root_dir = Path(str(self.config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
-        if missing_pbfs or not gtfs_root_dir.is_dir():
+        dl_dir = resolve_active_datalake_dir(self.config)
+        has_silver_gtfs = (
+            load_datalake_manifest(self.config) is not None
+            and dl_dir is not None
+            and (dl_dir / "gtfs_normalized").is_dir()
+        )
+        if missing_pbfs or (not gtfs_root_dir.is_dir() and not has_silver_gtfs):
             logger.error(
                 f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
                 f"missing_pbfs={missing_pbfs}, gtfs_root={gtfs_root_dir} (exists={gtfs_root_dir.is_dir()})"

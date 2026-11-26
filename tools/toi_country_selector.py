@@ -9,7 +9,13 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from core.engine import get_duckdb_connection
-from core.utils.utils_config import load_ssot_csv_rows, resolve_active_csv_footprint, resolve_toi_context
+from core.utils.utils_config import (
+    load_datalake_manifest,
+    load_ssot_csv_rows,
+    resolve_active_csv_footprint,
+    resolve_active_datalake_dir,
+    resolve_toi_context,
+)
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import detect_bbox_intersecting_countries
 from core.utils.utils_stats import format_ascii_table
@@ -127,6 +133,15 @@ class ToiCountrySelectorTool(BaseCLITool):
         )
 
         if apply_changes:
+            dl_dir = resolve_active_datalake_dir(self.config)
+            has_dl = load_datalake_manifest(self.config) is not None and dl_dir is not None
+            if bundle_id == "datalake_benelux_fr_de" or (has_dl and bool(sel_set & {"FR", "NL", "DE"})):
+                if dl_dir is None or not (dl_dir / "gtfs_normalized").is_dir():
+                    raise FileNotFoundError(f"[GLOBAL-ARC-32] Missing compiled Silver Data Lake gtfs_normalized/ for bundle '{bundle_id}'.")
+                op_folders = {r["operator_name"].strip(): r["folder_name"].strip().lower() for r in csv_rows["gtfs_sources_cfg.csv"] if r["operator_name"].strip() in ops and (bundle_id == "datalake_benelux_fr_de" or r["country_iso2"].strip() in {"FR", "NL", "DE"})}
+                missing_norm = sorted(fn for fn in op_folders.values() if not (dl_dir / "gtfs_normalized" / fn).is_dir())
+                if missing_norm:
+                    raise FileNotFoundError(f"[GLOBAL-ARC-32] Missing Silver normalized GTFS folders in '{(dl_dir / 'gtfs_normalized').as_posix()}': {missing_norm}")
             csv_dir = self.root_dir / "config/csv"
             pipe_val = "*|" + "|".join(sel)
             self._rewrite_csv_atomic(csv_dir / "perimeters_toi_cfg.csv", lambda rs: [r.update({"active_countries_pipe": pipe_val, "osm_bundle_id": bundle_id, "default_gtfs_profile": profile_id, "enabled": "true"}) for r in rs if r["toi_slug"].strip() == toi_slug])

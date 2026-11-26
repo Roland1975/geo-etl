@@ -58,22 +58,32 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
             if r["country_iso2"] == "FR": r["enabled"] = "true"
         for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
             for r in s3[fn]:
-                if r["primary_cat"] in ("SNCF_TER_HDF", "Ilevia_Lille"): r["enabled"] = "true"
+                if r["primary_cat"] in ("SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles"): r["enabled"] = "true"
         assert resolve_active_csv_footprint(s3)["issues"] == []
         assert resolve_active_csv_footprint(s3)["active_countries"] == {"BE", "LU", "FR"}
 
         s4: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in s4["perimeters_toi_cfg.csv"]: r["enabled"] = "true"
-        for r in s4["osm_sources_cfg.csv"]: r["enabled"] = "true"
+        for r in s4["osm_sources_cfg.csv"]:
+            if r["osm_bundle_id"] != "datalake_benelux_fr_de": r["enabled"] = "true"
         for r in s4["gtfs_profiles_cfg.csv"]:
-            r["enabled"] = "true"
-            if r["profile_id"] == "benelux_corridor_peak_0800": r["transit_reference_date"] = "2026-11-24"
+            if r["osm_bundle_id"] != "datalake_benelux_fr_de": r["enabled"] = "true"
         for r in s4["gtfs_sources_cfg.csv"]: r["enabled"] = "true"
         for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
             for r in s4[fn]:
                 if r["entity_role"] == "TRANSIT_STOP": r["enabled"] = "true"
         assert resolve_active_csv_footprint(s4)["issues"] == []
         assert resolve_active_csv_footprint(s4)["active_countries"] == {"BE", "LU", "FR", "NL", "DE"}
+
+        s5: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in s4.items()}
+        for r in s5["perimeters_toi_cfg.csv"]:
+            if r["toi_slug"] == "benelux_border_corridor":
+                r["osm_bundle_id"], r["default_gtfs_profile"] = "datalake_benelux_fr_de", "datalake_peak_0800"
+        for r in s5["osm_sources_cfg.csv"]:
+            r["enabled"] = "true" if r["osm_bundle_id"] in ("be_national", "be_lu_crossborder", "be_fr_nord", "be_nl_limburg", "be_de_aachen", "datalake_benelux_fr_de") else "false"
+        for r in s5["gtfs_profiles_cfg.csv"]:
+            r["enabled"] = "true" if r["osm_bundle_id"] != "benelux_border_corridor" else "false"
+        assert resolve_active_csv_footprint(s5)["issues"] == []
 
         # Fail-Fast I1..I9 rejections
         bad_i1 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
@@ -107,7 +117,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
 
         bad_i7 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in bad_i7["routing_tuples_cfg.csv"]:
-            if r["tuple_slug"] == "stop_sncf_ter_hdf__stop_rail": r["enabled"] = "true"
+            if r["tuple_slug"] == "stop_sncf_opendata__stop_rail": r["enabled"] = "true"
         assert any("I7:" in e for e in resolve_active_csv_footprint(bad_i7)["issues"])
 
         bad_i8 = {k: [dict(r) for r in v] for k, v in base_rows.items()}

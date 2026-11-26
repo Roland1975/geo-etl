@@ -44,9 +44,9 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         fp1_repeat, _ = compute_valhalla_graph_fingerprint(cfg)
         assert len(fp1) == 16 and fp1 == fp1_repeat
 
-        cfg_date = {k: v for k, v in cfg.items() if k not in ("global.transit_reference_date", "global.transit_reference_time")}
-        cfg_date["global.active_gtfs_profile"] = "weekend_sat_1100"
-        assert compute_valhalla_graph_fingerprint(cfg_date)[0] != fp1
+        p_alt = self.tmp_path / "gtfs_profiles_alt.csv"
+        p_alt.write_text(Path(str(cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace(",2026-10-13,", ",2026-10-17,"), encoding="utf-8")
+        assert compute_valhalla_graph_fingerprint({**cfg, "global.gtfs_profiles_cfg_csv": p_alt.as_posix()})[0] != fp1
 
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V2_UPDATED" * 120)
         fp2, _ = compute_valhalla_graph_fingerprint(cfg)

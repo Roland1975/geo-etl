@@ -1,12 +1,12 @@
 # docs/guides/07_cartographie_globale_des_csv.md
 
-# Cartographie Globale des 25 CSV SSOT : Schémas, Portée Multi-Pays `country_iso2`, Périmètres Transfrontaliers & Garde-Fous Multi-DAG (`v1.62`)
+# Cartographie Globale des 26 CSV SSOT : Schémas, Portée Multi-Pays `country_iso2`, Périmètres Transfrontaliers & Garde-Fous Multi-DAG (`v1.62`)
 
-Ce guide dresse l'inventaire exhaustif des **25 tables de configuration paramétrique `config/csv/*_cfg.csv`** qui pilotent le pipeline Multi-DAG `GEO-ETL v1.62` (`28` étapes au total : `20` étapes `ISO` + `5` étapes `INFRA` + `3` étapes `OVERTURE`, réparties en `18` tables métier `ISO` + `7` référentiels transverses périmètres/OSM/GTFS/Valhalla, dont **`12` tables à colonne `country_iso2`** + `perimeters_toi_cfg.csv` filtrées dynamiquement par `global.active_countries`). Il documente leurs schémas exacts, leurs clés `.ini`, le graphe de leurs jointures SQL/FK, leur projection dans l'Hypercube `4 Axes × 6 Modalités` et les mécanismes de surcharge non-destructive Time Capsule.
+Ce guide dresse l'inventaire exhaustif des **26 tables de configuration paramétrique `config/csv/*_cfg.csv`** qui pilotent le pipeline Multi-DAG `GEO-ETL v1.62` (`28` étapes au total : `20` étapes `ISO` + `5` étapes `INFRA` + `3` étapes `OVERTURE`, réparties en `18` tables métier `ISO` + `8` référentiels transverses périmètres/OSM/GTFS/Valhalla/Data Lake, dont **`13` tables à colonne `country_iso2`** + `perimeters_toi_cfg.csv` filtrées dynamiquement par `global.active_countries`). Il documente leurs schémas exacts, leurs clés `.ini`, le graphe de leurs jointures SQL/FK, leur projection dans l'Hypercube `4 Axes × 6 Modalités` et les mécanismes de surcharge non-destructive Time Capsule.
 
 ---
 
-## 1. Tableau Maître des 25 Fichiers `config/csv/*_cfg.csv`
+## 1. Tableau Maître des 26 Fichiers `config/csv/*_cfg.csv`
 
 Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un dictionnaire documentaire en anglais (`# [BUSINESS RULES & ENUMS DICTIONARY]`), une ligne d'en-tête CSV dont la première colonne (`col[0]`) constitue la clé primaire immuable (unicité vérifiée en Fail-Fast), et des colonnes de traçabilité (`contract_ref`, `code_entrypoint`) auditées statiquement par `tools/audit_workspace.py`.
 
@@ -36,7 +36,8 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 | **`22`** | `gtfs_prune_polygons_cfg.csv` | **`2`** | **`7`** | `prune_polygon_scope` | `prune_polygon_scope, country_iso2, polygon_wkt, description, enabled, contract_ref, code_entrypoint` | `global.gtfs_prune_polygons_cfg_csv` | `INFRA 00` (`infra_prep_gtfs`), `INFRA 20`, `INFRA 40` | `NONE` (emprunté dans `gtfs_bundle_hash`) | `core/utils/execution/exec_gtfs_profiles.py` |
 | **`23`** | `gtfs_profiles_cfg.csv` | **`4`** | **`12`** | `profile_id` | `profile_id, country_iso2, transit_reference_date, transit_reference_time, prune_polygon_scope, gtfs_min_stops_per_trip, calendar_patch_start_date, calendar_patch_end_date, stop_times_window, enabled, contract_ref, code_entrypoint` | `global.gtfs_profiles_cfg_csv` | `INFRA 00..40`, `ISO 35`, `36`, `52`, `infra_preflight_guard` | `config/contracts/contract_valhalla_isochrones_res9.yaml` | `core/utils/execution/exec_gtfs_profiles.py` |
 | **`24`** | `perimeters_toi_cfg.csv` | **`15`** | **`21`** | `toi_slug` | `toi_slug, min_lon, min_lat, max_lon, max_lat, active_countries_pipe, default_country_iso2, default_region_scope, metric_crs, halo_buffer_km, central_hub_lat, central_hub_lon, valhalla_probe_origin_lat, valhalla_probe_origin_lon, valhalla_probe_target_lat, valhalla_probe_target_lon, osm_bundle_id, default_gtfs_profile, enabled, contract_ref, code_entrypoint` | `global.perimeters_toi_cfg_csv` | `OVERTURE 00`, `INFRA 20..40`, `ISO 00..52`, `tools/toggle_aliases.py` | `NONE` (socle déclaratif TOI/halo/CRS) | `core/utils/geometry/halo_envelope.py` |
-| **`25`** | `osm_sources_cfg.csv` | **`14`** | **`9`** | `osm_source_id` | `osm_source_id, osm_bundle_id, country_iso2, pbf_filename, geofabrik_region, merge_order, enabled, contract_ref, code_entrypoint` | `global.osm_sources_cfg_csv` | `INFRA 20` (`infra_build_valhalla_graph`), `exec_valhalla_cache` | `config/contracts/contract_valhalla_cache.yaml` | `core/logic_infra_build_valhalla_graph.py` |
+| **`25`** | `osm_sources_cfg.csv` | **`15`** | **`9`** | `osm_source_id` | `osm_source_id, osm_bundle_id, country_iso2, pbf_filename, geofabrik_region, merge_order, enabled, contract_ref, code_entrypoint` | `global.osm_sources_cfg_csv` | `INFRA 20` (`infra_build_valhalla_graph`), `exec_valhalla_cache` | `config/contracts/contract_valhalla_cache.yaml` | `core/logic_infra_build_valhalla_graph.py` |
+| **`26`** | `school_holidays_cfg.csv` | **`63`** | **`10`** | `holiday_id` | `holiday_id, country_iso2, region_scope, start_date, end_date, holiday_kind, label, enabled, contract_ref, code_entrypoint` | `global.school_holidays_cfg_csv` | `make datalake-build` (`tools/build_datalake.py`) | `NONE` (calendrier jours fériés & congés scolaires `[GLOBAL-ARC-32]`) | `tools/build_datalake.py` |
 
 ---
 

@@ -59,6 +59,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/audit_overture",
     "tools/mixins/audit_workspace",
     "tools/mixins/batch_scheduler",
+    "tools/mixins/build_datalake",
     "tools/mixins/build_transit_baseline",
     "tools/mixins/build_valhalla_isochrones",
     "tools/mixins/export_codebase",

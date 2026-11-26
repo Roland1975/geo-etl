@@ -22,6 +22,8 @@ help:
 	@echo "  make overture-promote         : Atomically promote a validated Overture release (release=<rel> [dataset=...] [force_warn=1] [sync_ini=1])"
 	@echo "  make overture-rollback [rev=..]: O(1) rollback of active Overture pointer to previous_revision_id or explicit rev=<OVERTURE_REV_*> ([sync_ini=1])"
 	@echo "  make overture-bootstrap       : Bootstrap overture_v1 manifests from existing disk ([release=...] [dry_run=1])"
+	@echo "  make datalake-build           : Compile monthly Bronze->Silver Data Lake (OSM BBOX clip/merge, GTFS dedup, P90 date election) ([drop=YYYY-MM-DD] [force=1])"
+	@echo "  make datalake-status          : Display compiled Silver Data Lake manifest, elected reference date, symlink & sources ([drop=YYYY-MM-DD])"
 	@echo "  make infra-status             : Display infra_v3 manifests, revisions, active symlink, Parquet volumes & Valhalla health"
 	@echo "  make infra-check              : Fail-Fast check of infra_v3 manifests, profile cache, symlink & live Valhalla probes"
 	@echo "  make infra-promote            : Atomically promote a compiled infra_v3 profile or revision (profile=<id> | rev=<REV_*>)"

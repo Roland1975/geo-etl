@@ -1,0 +1,142 @@
+# tests/tool/devex_cli/test_TOOL_DEVEX_03_datalake_build_and_status.py
+
+import os
+from pathlib import Path
+import struct
+import subprocess
+from typing import Any, Dict
+from unittest.mock import patch
+import zipfile
+import zlib
+import pytest
+
+from core.utils.config.datalake_manifest_resolver import (
+    load_datalake_manifest,
+    resolve_active_datalake_dir,
+    resolve_datalake_gtfs_source_path,
+    resolve_datalake_osm_pbf,
+)
+from tests.base_test import BaseGeoETLTest
+from tools.build_datalake import BuildDatalakeTool
+from tools.mixins.build_datalake.mixin_datalake_osm import DatalakeOsmMixin
+
+
+class TestToolDevex03DatalakeBuildAndStatus(BaseGeoETLTest):
+    """[TOOL-DEVEX-03] [GLOBAL-ARC-32] Validates Bronze->Silver Data Lake compiler, OSMHeader BBOX, GTFS dedup, resolver & status CLI."""
+
+    def test_TOOL_DEVEX_03_datalake_build_and_status(self) -> None:
+        sb = self.tmp_path / "dl_sb"
+        drop_id = "2026-11-26"
+        drop_dir = sb / "in/drops" / drop_id
+        (drop_dir / "osm").mkdir(parents=True, exist_ok=True)
+        (drop_dir / "gtfs/be").mkdir(parents=True, exist_ok=True)
+        (drop_dir / "gtfs/fr").mkdir(parents=True, exist_ok=True)
+        (drop_dir / "gtfs/nl").mkdir(parents=True, exist_ok=True)
+
+        # Build minimal valid OSMHeader PBFs (1 inside DL_BBOX, 1 outside DL_BBOX like Alsace)
+        for fname, (left, right, top, bottom) in (
+            ("be_national__belgium.osm.pbf", (2.5, 6.4, 51.5, 49.5)),
+            ("fr_alsace__alsace.osm.pbf", (7.1, 8.2, 49.0, 47.4)),
+        ):
+            bbox_pb = bytearray()
+            for fn, deg in ((1, left), (2, right), (3, top), (4, bottom)):
+                n = int(round(deg * 1e9))
+                zz = (n << 1) ^ (n >> 63)
+                bbox_pb.append((fn << 3) | 0)
+                while zz > 0x7F:
+                    bbox_pb.append((zz & 0x7F) | 0x80)
+                    zz >>= 7
+                bbox_pb.append(zz)
+            hdr_blk = bytes([0x0A, len(bbox_pb)]) + bytes(bbox_pb)
+            z_blk = zlib.compress(hdr_blk)
+            blob = bytes([0x1A, len(z_blk)]) + z_blk
+            b_hdr = b"\x0a\x09OSMHeader\x18" + bytes([len(blob)])
+            (drop_dir / "osm" / fname).write_bytes(struct.pack(">I", len(b_hdr)) + b_hdr + blob)
+
+        assert DatalakeOsmMixin.compute_bbox_overlap_ratio(DatalakeOsmMixin.read_osm_pbf_bbox(drop_dir / "osm/be_national__belgium.osm.pbf"), [1.8, 49.3, 6.95, 51.8]) == 1.0
+        assert DatalakeOsmMixin.compute_bbox_overlap_ratio(DatalakeOsmMixin.read_osm_pbf_bbox(drop_dir / "osm/fr_alsace__alsace.osm.pbf"), [1.8, 49.3, 6.95, 51.8]) == 0.0
+
+        # Create synthetic GTFS zips: be_gtfs (6,451,12,5 + shapes), grand_est (SNCF + STAN), ovapi_nl (DELIJN + IFF:NMBS + GVB), sncf_ter_legacy (expired 2024)
+        with zipfile.ZipFile(drop_dir / "gtfs/be/be_gtfs__be.zip", "w") as zf:
+            zf.writestr("agency.txt", "agency_id,agency_name\n6,STIB\n451,TEC\n12,DeLijn\n5,SNCB\n3,Eurostar\n")
+            zf.writestr("routes.txt", "route_id,agency_id,route_type\nR6,6,3\nR451,451,3\nR12,12,3\nR5,5,2\nR3,3,2\n")
+            zf.writestr("trips.txt", "route_id,service_id,trip_id,shape_id\nR6,S1,T6,SH6\nR451,S1,T451,SH451\nR12,S1,T12,SH12\nR5,S1,T5,SH5\nR3,S1,T3,SH3\n")
+            zf.writestr("stop_times.txt", "trip_id,stop_id,stop_sequence\nT6,P6,1\nT451,P451,1\nT12,P12,1\nT5,P5,1\nT3,P3,1\n")
+            zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon,parent_station\nP6,S6,50.8,4.3,PAR6\nPAR6,Parent6,50.8,4.3,\nP451,S451,50.5,4.4,\nP12,S12,51.0,4.4,\nP5,S5,50.8,4.35,\nP3,S3,50.8,4.35,\n")
+            zf.writestr("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nS1,1,1,1,1,1,0,0,20261126,20261215\n")
+            zf.writestr("shapes.txt", "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nSH6,50.8,4.3,1\nSH5,50.8,4.35,1\nSH3,50.8,4.35,1\n")
+        with zipfile.ZipFile(drop_dir / "gtfs/fr/grand_est__ge.zip", "w") as zf:
+            zf.writestr("agency.txt", "\ufeffagency_id,agency_name\nSNCF,SNCF\nSTAN,STAN\n")
+            zf.writestr("routes.txt", "route_id,agency_id,route_type\nRS,SNCF,2\nRT,STAN,3\n")
+            zf.writestr("trips.txt", "route_id,service_id,trip_id\nRS,S1,TS\nRT,S1,TT\n")
+            zf.writestr("stop_times.txt", "trip_id,stop_id,stop_sequence\nTS,PS,1\nTT,PT,1\n")
+            zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\nPS,SncfStop,49.5,6.0\nPT,StanStop,49.5,6.1\n")
+            zf.writestr("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nS1,1,1,1,1,1,0,0,20261126,20261215\n")
+        with zipfile.ZipFile(drop_dir / "gtfs/nl/ovapi_nl__nl.zip", "w") as zf:
+            zf.writestr("agency.txt", "agency_id,agency_name\nDELIJN,DeLijn\nIFF:NMBS,NMBS\nGVB,GVB\n")
+            zf.writestr("routes.txt", "route_id,agency_id,route_type\nRD,DELIJN,3\nRN,IFF:NMBS,2\nRG,GVB,3\n")
+            zf.writestr("trips.txt", "route_id,service_id,trip_id\nRD,S1,TD\nRN,S1,TN\nRG,S1,TG\n")
+            zf.writestr("stop_times.txt", "trip_id,stop_id,stop_sequence\nTD,PD,1\nTN,PN,1\nTG,PG,1\n")
+            zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\nPD,D,51.0,4.5\nPN,N,51.0,4.5\nPG,G,51.2,5.6\n")
+            zf.writestr("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nS1,1,1,1,1,1,0,0,20261126,20261215\n")
+        with zipfile.ZipFile(drop_dir / "gtfs/fr/sncf_ter_legacy__old.zip", "w") as zf:
+            zf.writestr("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nS1,1,1,1,1,1,0,0,20240115,20240414\n")
+
+        # 1) Reject non-ASCII / missing-prefix filenames
+        bad_drop = sb / "in/drops/bad"
+        (bad_drop / "osm").mkdir(parents=True)
+        (bad_drop / "gtfs").mkdir(parents=True)
+        (bad_drop / "osm/noprefix.osm.pbf").write_bytes(b"x")
+        with pytest.raises(ValueError, match="GLOBAL-ARC-32"):
+            DatalakeOsmMixin.validate_drop_naming(bad_drop)
+
+        # 2) Build Silver Data Lake (mocking osmium binary via shutil.which + subprocess.run)
+        cfg: Dict[str, Any] = dict(self.config)
+        cfg["global.datalake_drops_dir"] = (sb / "in/drops").as_posix()
+        cfg["global.datalake_base_dir"] = (sb / "datalake").as_posix()
+        cfg["global.active_datalake_drop"] = drop_id
+        cfg["engine.temp_dir"] = (sb / "tmp").as_posix()
+
+        fake_osmium = lambda cmd, **kw: (  # noqa: E731
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(b"MERGED_SILVER_PBF_PAYLOAD"),
+            subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+        )[1]
+
+        tool = BuildDatalakeTool(root_dir=sb, config=cfg)
+        with patch("tools.mixins.build_datalake.mixin_datalake_osm.shutil.which", return_value="/usr/bin/osmium"), \
+             patch("tools.mixins.build_datalake.mixin_datalake_osm.subprocess.run", side_effect=fake_osmium):
+            m1 = tool.build_datalake(drop_id=drop_id, force=False)
+            m2 = tool.build_datalake(drop_id=drop_id, force=False)
+
+        assert m1["schema_version"] == "datalake_v1" and m1["stats"]["osm_status"] == "rebuilt" and m1["stats"]["gtfs_status"] == "rebuilt"
+        assert m2["stats"]["osm_status"] == "skipped_idempotent" and m2["stats"]["gtfs_status"] == "skipped_idempotent"
+        assert os.readlink(sb / "datalake/active") == drop_id
+        assert (sb / "datalake" / drop_id / "datalake_benelux_fr_de.osm.pbf.sha256").is_file()
+        excl_map = {e["source_key"]: e["reason"] for e in m1["excluded_sources"]}
+        assert excl_map == {"fr_alsace": "EXCLUDED_OUT_OF_BBOX", "sncf_ter_legacy": "EXCLUDED_EXPIRED"}
+
+        # Verify be_gtfs split (including parent_station & SNCB shapes.txt) and grand_est/ovapi_nl deduplication
+        norm_root = sb / "datalake" / drop_id / "gtfs_normalized"
+        assert {"stib", "tec", "delijn", "sncb", "grand_est", "ovapi_nl"} == {p.name for p in norm_root.iterdir() if p.is_dir()}
+        assert "PAR6" in (norm_root / "stib/stops.txt").read_text(encoding="utf-8")
+        assert "SH5" in (norm_root / "sncb/shapes.txt").read_text(encoding="utf-8")
+        assert "SNCF" not in (norm_root / "grand_est/agency.txt").read_text(encoding="utf-8")
+        assert "DELIJN" not in (norm_root / "ovapi_nl/agency.txt").read_text(encoding="utf-8")
+        assert "IFF:NMBS" not in (norm_root / "ovapi_nl/agency.txt").read_text(encoding="utf-8")
+
+        # 3) Dual resolver (legacy vs Silver) & status ASCII output + Makefile dry-run
+        assert resolve_active_datalake_dir(cfg) == (sb / "datalake" / drop_id)
+        assert load_datalake_manifest(cfg) is not None
+        legacy_pbf = sb / "in/osm/belgium.osm.pbf"
+        assert resolve_datalake_osm_pbf(cfg, "be_national", [{"pbf_filename": "belgium.osm.pbf"}], legacy_pbf) == [legacy_pbf]
+        assert resolve_datalake_osm_pbf(cfg, "datalake_benelux_fr_de", [{"pbf_filename": "datalake_benelux_fr_de.osm.pbf"}], legacy_pbf) == [sb / "datalake" / drop_id / "datalake_benelux_fr_de.osm.pbf"]
+        leg_gtfs = sb / "in/gtfs_legacy"
+        (leg_gtfs / "20261002/stib").mkdir(parents=True)
+        assert resolve_datalake_gtfs_source_path(cfg, leg_gtfs, "20261002", "stib") == (leg_gtfs / "20261002/stib")
+        assert resolve_datalake_gtfs_source_path(cfg, leg_gtfs, drop_id, "grand_est") == (norm_root / "grand_est")
+        status_txt = tool.status_datalake(drop_id=drop_id)
+        assert "SILVER DATA LAKE STATUS" in status_txt and drop_id in status_txt and "datalake_v1" in status_txt
+
+        repo_root = Path(__file__).resolve().parents[3]
+        mk_out = subprocess.run(["make", "-n", "datalake-build", "force=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "tools/build_datalake.py --build" in mk_out and "--force" not in mk_out

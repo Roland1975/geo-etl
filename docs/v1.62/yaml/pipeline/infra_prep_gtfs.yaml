@@ -25,7 +25,7 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Archives GTFS brutes multi-releases en lecture seule (:ro) sous global.gtfs_root_dir, profil actif gtfs_profiles_cfg.csv / gtfs_prune_polygons_cfg.csv et catalogue config/csv/gtfs_sources_cfg.csv."
+      read: "Archives GTFS brutes multi-releases en lecture seule (:ro) sous global.gtfs_root_dir ou sources Silver normalisées data/datalake/<drop>/gtfs_normalized/ (résolution duale datalake_manifest_resolver.py [GLOBAL-ARC-32]), profil actif gtfs_profiles_cfg.csv / gtfs_prune_polygons_cfg.csv et catalogue config/csv/gtfs_sources_cfg.csv."
       write: "Flux GTFS élagués/patchés et gtfs_patched_manifest.json (infra_v3) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
     tasks:
       - id: "1"

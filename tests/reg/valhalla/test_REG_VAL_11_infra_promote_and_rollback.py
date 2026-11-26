@@ -30,17 +30,16 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         pbf_p.write_bytes(b"MOCK_OSM_PBF_PROMOTE_TEST_" * 64)
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
         cfg: Dict[str, Any] = dict(prod_cfg)
-        cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
-        cfg["global.gtfs_root_dir"] = (sb / "in/gtfs").as_posix()
-        cfg["global.gtfs_patched_base_dir"] = (sb / "infra/gtfs_patched").as_posix()
-        cfg["global.transit_baseline_dir"] = (sb / "infra/transit_baseline").as_posix()
-        cfg["global.valhalla_tiles_base_dir"] = (sb / "infra/valhalla_tiles").as_posix()
-        cfg["global.valhalla_cache_dir"] = (sb / "infra/valhalla_cache").as_posix()
-        cfg["global.infra_manifest_path"] = (sb / "infra/manifests/infra_manifest.json").as_posix()
-        cfg["global.active_toi"] = "brussels"
-        cfg["infra_swap_and_healthcheck.skip_docker_recreate"] = False
-        cfg["infra_swap_and_healthcheck.health_wait_max_sec"] = 0
-        cfg["infra_swap_and_healthcheck.health_retry_interval_sec"] = 1
+        sb_prof = sb / "gtfs_profiles_cfg.csv"
+        sb_prof.write_text(Path(str(prod_cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace("weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false", "weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true"), encoding="utf-8")
+        cfg.update({
+            "global.gtfs_profiles_cfg_csv": sb_prof.as_posix(), "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
+            "global.gtfs_root_dir": (sb / "in/gtfs").as_posix(), "global.gtfs_patched_base_dir": (sb / "infra/gtfs_patched").as_posix(),
+            "global.transit_baseline_dir": (sb / "infra/transit_baseline").as_posix(), "global.valhalla_tiles_base_dir": (sb / "infra/valhalla_tiles").as_posix(),
+            "global.valhalla_cache_dir": (sb / "infra/valhalla_cache").as_posix(), "global.infra_manifest_path": (sb / "infra/manifests/infra_manifest.json").as_posix(),
+            "global.active_toi": "brussels", "infra_swap_and_healthcheck.skip_docker_recreate": False,
+            "infra_swap_and_healthcheck.health_wait_max_sec": 0, "infra_swap_and_healthcheck.health_retry_interval_sec": 1,
+        })
 
         stop_pq = self.given_parquet(
             "t_stop_p", ParquetContractValidator.get_transit_stop_baseline_contract(),
@@ -201,7 +200,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         repo_root = Path(__file__).resolve().parents[3]
         for mk_cmd, needle in (
             (["make", "-n", "activate", "aliases=0", "toi=brussels", "profile=weekday_offpeak_1400"], '--gtfs-profile \\"weekday_offpeak_1400\\"'),
-            (["make", "-n", "infra-activate", "aliases=0", "toi=brussels", "profile=weekend_sat_1100"], '--gtfs-profile \\"weekend_sat_1100\\"'),
+            (["make", "-n", "infra-activate", "aliases=0", "toi=brussels", "profile=weekday_offpeak_1400"], '--gtfs-profile \\"weekday_offpeak_1400\\"'),
             (["make", "-n", "infra-promote", "profile=weekday_offpeak_1400"], "--infra-promote"),
             (["make", "-n", "infra-rollback"], "--infra-rollback"),
             (["make", "-n", "infra-rollback", f"rev={rev_peak}"], f'--infra-rollback "{rev_peak}"'),

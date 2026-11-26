@@ -1,6 +1,18 @@
 # makefiles/02_datalake_valhalla.mk
 
-.PHONY: fetch-overture audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
+.PHONY: datalake-build datalake-status fetch-overture audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge prune-valhalla-cache prep-transit check-valhalla build-valhalla-isochrones build-valhalla start-valhalla
+
+datalake-build:
+	@echo "=================================================="
+	@echo "🏗️ COMPILING MONTHLY SILVER DATA LAKE (OSM + GTFS + P90 DATE ELECTION) [GLOBAL-ARC-32]..."
+	@echo "=================================================="
+	@CMD="python tools/build_datalake.py --build$(if $(drop), --drop \"$(drop)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)"; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Silver Data Lake build completed."
+
+datalake-status:
+	@CMD="python tools/build_datalake.py --status$(if $(drop), --drop \"$(drop)\",)"; \
+	$(EXEC_SH) "$$CMD"
 
 fetch-overture:
 	@echo "⚠️ DEPRECATED: Use 'make overture-activate aliases=\"0\" [release=...] [dataset=...] [lean=1] && make overture' instead."

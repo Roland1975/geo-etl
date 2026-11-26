@@ -69,7 +69,9 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         assert ci_peak["isochrones_res9_path"] != ci_off["isochrones_res9_path"]
         assert ci_peak["profile_manifest_path"] != ci_off["profile_manifest_path"]
 
-        assert compute_valhalla_graph_fingerprint(dict(clean_cfg, **{"global.active_gtfs_profile": "weekend_sat_1100"}))[0] != fp_a
+        prof_dt = csv_dir / "gtfs_profiles_cfg_dt.csv"
+        prof_dt.write_text(Path(str(base_cfg["global.gtfs_profiles_cfg_csv"]).strip().strip('"')).read_text(encoding="utf-8").replace(",2026-10-13,", ",2026-10-17,"), encoding="utf-8")
+        assert compute_valhalla_graph_fingerprint(dict(clean_cfg, **{"global.gtfs_profiles_cfg_csv": prof_dt.as_posix()}))[0] != fp_a
         prof_win = csv_dir / "gtfs_profiles_cfg_win.csv"
         prof_win.write_text(
             Path(str(base_cfg["global.gtfs_profiles_cfg_csv"]).strip().strip('"')).read_text(encoding="utf-8").replace(",ALL_DAY,", ",07:00-09:00,"),

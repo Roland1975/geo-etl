@@ -4,6 +4,8 @@ import csv
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from core.utils.config.datalake_manifest_resolver import resolve_datalake_osm_pbf
+
 _ALLOWED_METRIC_CRS = frozenset({"EPSG:3812", "EPSG:3035"})
 _OSM_SOURCES_COLS = ("osm_source_id", "osm_bundle_id", "country_iso2", "pbf_filename", "geofabrik_region", "merge_order", "enabled")
 
@@ -53,14 +55,15 @@ def resolve_active_csv_footprint(
             b_id, c_iso = r["osm_bundle_id"].strip(), r["country_iso2"].strip()
             osm_by_bundle.setdefault(b_id, set()).add(c_iso)
             src_id = r["osm_source_id"].strip() if "osm_source_id" in r else f"{b_id}:{c_iso}"
-            if scoped_toi is None and (b_id not in active_bundles or c_iso not in active_countries):
+            if scoped_toi is None and (b_id not in active_bundles or (c_iso != "*" and c_iso not in active_countries)):
                 issues.append(f"[GLOBAL-ARC-30] I3: Orphan enabled OSM source '{src_id}' (bundle='{b_id}', country='{c_iso}').")
-            elif scoped_toi is not None and b_id in active_bundles and c_iso not in active_countries:
+            elif scoped_toi is not None and b_id in active_bundles and c_iso != "*" and c_iso not in active_countries:
                 issues.append(f"[GLOBAL-ARC-30] I3: OSM source '{src_id}' country '{c_iso}' outside TOI '{scoped_toi}' countries.")
         for p in selected_perims:
             b_id = p["osm_bundle_id"].strip()
             req_c = {c.strip() for c in p["active_countries_pipe"].split("|") if c.strip() and c.strip() != "*"}
-            miss_c = sorted(req_c - (osm_by_bundle[b_id] if b_id in osm_by_bundle else set()))
+            b_countries = osm_by_bundle[b_id] if b_id in osm_by_bundle else set()
+            miss_c = [] if "*" in b_countries else sorted(req_c - b_countries)
             if miss_c:
                 issues.append(f"[GLOBAL-ARC-30] I2: Active perimeter '{p['toi_slug'].strip()}' (osm_bundle_id='{b_id}') missing enabled PBF countries in osm_sources_cfg.csv: {miss_c}")
 
@@ -245,7 +248,7 @@ def resolve_osm_bundle_pbfs(
     if not rows:
         raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or disabled active_osm_bundle '{target_bundle}' in {cfg_p}")
     rows.sort(key=lambda r: (int(r["merge_order"].strip()), r["osm_source_id"].strip()))
-    pbf_paths = [osm_pbf_path] if len(rows) == 1 else [osm_pbf_path.parent / r["pbf_filename"].strip() for r in rows]
+    pbf_paths = resolve_datalake_osm_pbf(config, target_bundle, rows, osm_pbf_path)
     return target_bundle, rows, pbf_paths
 
 
