@@ -26,7 +26,15 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             "weekday_offpeak_1400",
             "weekend_sat_1100",
             "be_crossborder_peak_0800",
+            "be_fr_nord_peak_0800",
+            "be_nl_limburg_peak_0800",
+            "be_de_aachen_peak_0800",
+            "benelux_corridor_peak_0800",
         }
+        assert profiles["weekday_peak_0800"]["osm_bundle_id"] == "be_national"
+        assert profiles["be_crossborder_peak_0800"]["osm_bundle_id"] == "be_lu_crossborder"
+        assert profiles["be_fr_nord_peak_0800"]["enabled"] is False
+        assert profiles["be_fr_nord_peak_0800"]["osm_bundle_id"] == "be_fr_nord"
         expected_sha = "5f8be33aff03c6dbb6bef280e145c5de9d5d017ecea8d25b0bd5f05503910197"
         assert polygons["BE_NATIONAL"]["polygon_wkt_sha256"] == expected_sha
 
@@ -78,7 +86,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         # 5) Corrupted temporary CSVs validation (polygons & profiles)
         valid_poly_hdr = "prune_polygon_scope,country_iso2,polygon_wkt,description,enabled,contract_ref,code_entrypoint\n"
         valid_poly_row = 'BE_NATIONAL,BE,"POLYGON((2.4 51.1, 6.5 51.1, 6.5 49.4, 2.4 49.4, 2.4 51.1))",BE box,true,NONE,NONE\n'
-        valid_prof_hdr = "profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,enabled,contract_ref,code_entrypoint\n"
+        valid_prof_hdr = "profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,osm_bundle_id,enabled,contract_ref,code_entrypoint\n"
 
         poly_csv = self.tmp_path / "poly.csv"
         prof_csv = self.tmp_path / "prof.csv"
@@ -98,15 +106,16 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
 
         poly_csv.write_text(valid_poly_hdr + valid_poly_row, encoding="utf-8")
         bad_prof_rows = [
-            "p1,BE,2026-99-99,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
-            "p1,BE,2026-10-13,25:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
-            "p1,BE,2026-10-13,08:00,BE_NATIONAL,1,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
-            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20301231,20250101,ALL_DAY,true,NONE,NONE\n",
-            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,14:00-08:00,true,NONE,NONE\n",
-            "p1,BE,2026-10-13,08:00,GHOST_SCOPE,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
-            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n"
-            "p1,BE,2026-10-14,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
-            "p1,bel,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            "p1,BE,2026-99-99,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,25:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,1,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20301231,20250101,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,14:00-08:00,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,GHOST_SCOPE,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n"
+            "p1,BE,2026-10-14,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,bel,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
+            "p1,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,BAD-BUNDLE,true,NONE,NONE\n",
         ]
         for bad_body in bad_prof_rows:
             prof_csv.write_text(valid_prof_hdr + bad_body, encoding="utf-8")
@@ -114,7 +123,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
                 load_gtfs_profiles_cfg(cfg_tmp)
 
         prof_csv.write_text(
-            valid_prof_hdr + "disabled_prof,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,false,NONE,NONE\n",
+            valid_prof_hdr + "disabled_prof,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false,NONE,NONE\n",
             encoding="utf-8",
         )
         with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
@@ -125,7 +134,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         (sim / "config/csv").mkdir(parents=True)
         (sim / "config/csv/gtfs_prune_polygons_cfg.csv").write_text(valid_poly_hdr + valid_poly_row, encoding="utf-8")
         (sim / "config/csv/gtfs_profiles_cfg.csv").write_text(
-            valid_prof_hdr + "p1,BE,2026-10-13,08:00,GHOST_SCOPE,2,20250101,20301231,ALL_DAY,true,NONE,NONE\n",
+            valid_prof_hdr + "p1,BE,2026-10-13,08:00,GHOST_SCOPE,2,20250101,20301231,ALL_DAY,be_national,true,NONE,NONE\n",
             encoding="utf-8",
         )
         fk_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim)

@@ -12,7 +12,11 @@ from core.mixins.build_division_store import DivisionAuditReportMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_polyfill_flat import polyfill_divisions_to_flat_arrow_table
 from core.utils.utils_execution import log_perf
-from core.utils.utils_geometry import compute_halo_bbox
+from core.utils.utils_geometry import (
+    build_active_countries_sql_in,
+    build_effective_toi_polygon_wkt,
+    compute_halo_bbox,
+)
 
 logger = logging.getLogger(__name__)
 _DIV_SQL_DIR = Path("core/sql/build_division_store")
@@ -34,6 +38,7 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         base_toi = list(toi_bbox) if toi_bbox is not None else [float(x) for x in self.config["global.toi"]]
+        self._base_toi_bbox: List[float] = list(base_toi)
         self.toi_bbox: List[float] = compute_halo_bbox(base_toi, float(self.config["global.halo_buffer_km"]))
         self.active_h3_resolution: int = (
             int(active_h3_resolution)
@@ -80,14 +85,22 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
             self._create_all_empty(level_tables, bridge_table_name)
             return
 
-        min_lon, min_lat, max_lon, max_lat = self.toi_bbox
-        bbox_wkt = (
-            f"POLYGON(({min_lon} {min_lat}, {min_lon} {max_lat}, "
-            f"{max_lon} {max_lat}, {max_lon} {min_lat}, {min_lon} {min_lat}))"
+        active_countries = self.config["global.active_countries"] if "global.active_countries" in self.config else [default_country]
+        _, bbox_wkt, eff_bbox, is_rect = build_effective_toi_polygon_wkt(
+            self.conn,
+            area_expr if (area_expr and self.get_relation_columns(area_expr)) else None,
+            self._base_toi_bbox,
+            active_countries,
+            halo_buffer_km=float(self.config["global.halo_buffer_km"]),
+            metric_crs=self.metric_crs,
         )
+        min_lon, min_lat, max_lon, max_lat = eff_bbox
+        c_in = build_active_countries_sql_in(active_countries)
+        c_flt = f" AND (NULLIF(TRIM(CAST(misc.country AS VARCHAR)), '') IS NULL OR UPPER(TRIM(CAST(misc.country AS VARCHAR))) IN ({c_in}))" if c_in else ""
+        poly_flt = "" if is_rect else f" AND ST_Intersects(geometry, ST_GeomFromText('{bbox_wkt}'))"
         bbox_cond = (
             f"ST_XMax(geometry) >= {min_lon} AND ST_XMin(geometry) <= {max_lon} "
-            f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}"
+            f"AND ST_YMax(geometry) >= {min_lat} AND ST_YMin(geometry) <= {max_lat}{poly_flt}{c_flt}"
         )
 
         if area_expr and self.get_relation_columns(area_expr):

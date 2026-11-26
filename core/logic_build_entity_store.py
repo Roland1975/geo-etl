@@ -30,6 +30,9 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         config: Optional[Dict[str, Any]] = None,
         building_min_area_m2: Optional[float] = None,
         simplify_tolerance_m: Optional[float] = None,
+        clip_poly_wkt: Optional[str] = None,
+        clip_poly_bbox: Optional[List[float]] = None,
+        clip_poly_is_rect: bool = True,
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         c = self.config
@@ -37,7 +40,9 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         self._explicit_area = building_min_area_m2 is not None
         self._explicit_tol = simplify_tolerance_m is not None
         base_toi = list(toi_bbox) if toi_bbox is not None else [float(x) for x in c["global.toi"]]
-        self.toi_bbox = compute_halo_bbox(base_toi, float(c["global.halo_buffer_km"]))
+        self.toi_bbox = list(clip_poly_bbox) if clip_poly_bbox is not None else compute_halo_bbox(base_toi, float(c["global.halo_buffer_km"]))
+        self.clip_poly_wkt = clip_poly_wkt
+        self.clip_poly_is_rect = bool(clip_poly_is_rect) or (clip_poly_wkt is None)
         self.h3_resolutions = list(h3_resolutions or [int(r) for r in c["global.h3_resolutions"]])
         self.segmentize_step_m = float(segmentize_step_m if segmentize_step_m is not None else c["global.segmentize_step_m"])
         self.building_min_area_m2 = float(building_min_area_m2 if building_min_area_m2 is not None else c["build_entity_store.building_min_area_m2"])
@@ -91,33 +96,38 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
         act_res = int(self.config["global.active_h3_resolution"])
         t_res = act_res if act_res in self.h3_resolutions else self.h3_resolutions[0]
         x0, y0, x1, y1 = self.toi_bbox
-        bwkt = f"POLYGON(({x0} {y0}, {x0} {y1}, {x1} {y1}, {x1} {y0}, {x0} {y0}))"
+        bwkt = self.clip_poly_wkt if (self.clip_poly_wkt and not self.clip_poly_is_rect) else f"POLYGON(({x0} {y0}, {x0} {y1}, {x1} {y1}, {x1} {y0}, {x0} {y0}))"
         crs = self.metric_crs
         g_map = {"MULTIPOLYGON": "AND ST_GeometryType(clipped_wgs84) IN ('POLYGON', 'MULTIPOLYGON')", "MULTILINESTRING": "AND ST_GeometryType(clipped_wgs84) IN ('LINESTRING', 'MULTILINESTRING')", "MULTIPOINT": "AND ST_GeometryType(clipped_wgs84) IN ('POINT', 'MULTIPOINT')"}
         simp_e = f"CASE WHEN ST_GeometryType(r3812) IN ('POINT', 'MULTIPOINT') THEN ST_Multi(r3812)::GEOMETRY('{crs}') ELSE ST_Multi(ST_SimplifyPreserveTopology(r3812, {eff_tol}))::GEOMETRY('{crs}') END" if (strat != "point" and eff_tol > 0.0) else f"ST_Multi(r3812)::GEOMETRY('{crs}')"
         a_flt = f"AND ST_Area(g3812) >= {eff_area}" if (strat == "polygon" and eff_area > 0.0) else ""
         ext_p = ", ST_Y(c_wgs84) AS pt_lat, ST_X(c_wgs84) AS pt_lon" if strat == "point" else ("" if strat == "line" else ", ST_AsWKB(clipped_wgs84) AS clipped_wkb")
+        poly_where = "" if self.clip_poly_is_rect else f" AND ST_Intersects(geometry, ST_GeomFromText('{bwkt}'))"
         clip_e = (
             f"CASE WHEN ST_Intersects(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) "
             f"THEN ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) ELSE ST_Multi(geometry) END"
             if sk == "transit_route"
             else (
-                f"CASE WHEN ST_NGeometries(ST_Multi(geometry)) <= 1 "
-                f"AND ST_XMin(geometry)>={x0} AND ST_XMax(geometry)<={x1} AND ST_YMin(geometry)>={y0} AND ST_YMax(geometry)<={y1} "
-                f"THEN ST_Multi(geometry) ELSE ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) END"
-                if strat == "point"
+                f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
+                if not self.clip_poly_is_rect
                 else (
-                    f"CASE WHEN ST_XMin(geometry)>={x0} AND ST_XMax(geometry)<={x1} AND ST_YMin(geometry)>={y0} AND ST_YMax(geometry)<={y1} "
+                    f"CASE WHEN ST_NGeometries(ST_Multi(geometry)) <= 1 "
+                    f"AND ST_XMin(geometry)>={x0} AND ST_XMax(geometry)<={x1} AND ST_YMin(geometry)>={y0} AND ST_YMax(geometry)<={y1} "
                     f"THEN ST_Multi(geometry) ELSE ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) END"
-                    if strat == "line"
-                    else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
+                    if strat == "point"
+                    else (
+                        f"CASE WHEN ST_XMin(geometry)>={x0} AND ST_XMax(geometry)<={x1} AND ST_YMin(geometry)>={y0} AND ST_YMax(geometry)<={y1} "
+                        f"THEN ST_Multi(geometry) ELSE ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}')) END"
+                        if strat == "line"
+                        else f"ST_Intersection(ST_Multi(geometry), ST_GeomFromText('{bwkt}'))"
+                    )
                 )
             )
         )
         self.conn.execute(
             f"CREATE TEMP TABLE tmp_rep_{sk} AS "
             f"WITH int_g AS (SELECT id, theme, type, version, {hn_e} AS has_name, misc, {clip_e} AS clipped_wgs84 FROM {src} "
-            f"WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}), "
+            f"WHERE ST_XMax(geometry)>={x0} AND ST_XMin(geometry)<={x1} AND ST_YMax(geometry)>={y0} AND ST_YMin(geometry)<={y1}{poly_where}), "
             f"proj_g AS (SELECT id, theme, type, version, has_name, misc, clipped_wgs84, ST_Centroid(clipped_wgs84) AS c_wgs84, "
             f"ST_Transform(ST_Multi(clipped_wgs84), 'OGC:CRS84', '{crs}', true) AS r3812 FROM int_g "
             f"WHERE ST_IsEmpty(clipped_wgs84)=FALSE {g_map.get(exp_geom, '')}), "

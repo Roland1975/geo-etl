@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import trigger_continuous_audits
+from core.utils.utils_geometry import build_effective_toi_polygon_wkt
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,20 @@ class BuildEntityStoreExecutor(BaseExecutor):
         contract = ParquetContractValidator.get_master_schema_contract(
             h3_resolutions, include_siblings=False, metric_crs=metric_crs
         )
+        area_file = self.find_upstream_file("divisions_division_area.parquet")
+        clip_poly_wkt: Any = None
+        clip_poly_bbox: Any = None
+        clip_poly_is_rect = True
+        if area_file is not None:
+            with self.managed_processor(SpatialIndexingProcessor, context_id=f"exec_clip_{self.dag_id}") as (c_clip, _):
+                _, clip_poly_wkt, clip_poly_bbox, clip_poly_is_rect = build_effective_toi_polygon_wkt(
+                    c_clip,
+                    f"read_parquet('{area_file.as_posix()}')",
+                    toi_bbox,
+                    self.config["global.active_countries"],
+                    halo_buffer_km=float(self.config["global.halo_buffer_km"]),
+                    metric_crs=metric_crs,
+                )
         total_saved = 0
         exported_files: List[Path] = []
         input_counts: Dict[str, int] = {}
@@ -61,6 +76,9 @@ class BuildEntityStoreExecutor(BaseExecutor):
                 context_id=f"exec_idx_{schema}",
                 toi_bbox=toi_bbox,
                 h3_resolutions=h3_resolutions,
+                clip_poly_wkt=clip_poly_wkt,
+                clip_poly_bbox=clip_poly_bbox,
+                clip_poly_is_rect=clip_poly_is_rect,
             ) as (conn, processor):
                 if self.resolve_enabled_schema_row(processor.get_entity_cfg(), schema) is None:
                     continue

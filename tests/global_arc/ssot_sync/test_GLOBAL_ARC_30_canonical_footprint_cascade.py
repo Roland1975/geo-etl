@@ -1,0 +1,157 @@
+# tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_canonical_footprint_cascade.py
+
+from pathlib import Path
+from typing import Dict, List
+import pytest
+
+from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
+from core.utils.utils_config import (
+    load_ssot_csv_rows,
+    resolve_active_csv_footprint,
+    resolve_toi_context,
+    verify_active_footprint_preflight,
+)
+from core.utils.utils_execution import compute_gtfs_bundle_fingerprint
+from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.toggle_aliases import generate_override_file
+
+
+class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTest):
+    """[GLOBAL-ARC-30] Validates S1..S4 footprint cascade, I1..I9 Fail-Fast rejections, CLI guards & O_toi runtime isolation."""
+
+    def test_GLOBAL_ARC_30_canonical_footprint_cascade_and_invariants(self) -> None:
+        base_rows = load_ssot_csv_rows(Path("."))
+
+        # S2: Real disk baseline (BE + LU) passes I1..I9 globally and per-TOI
+        fp_s2 = resolve_active_csv_footprint(base_rows)
+        assert fp_s2["issues"] == [] and fp_s2["active_countries"] == {"BE", "LU"}
+        assert fp_s2["active_bundles"] == {"be_national", "be_lu_crossborder"}
+        assert fp_s2["active_operators"] == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="brussels")["active_countries"] == {"BE"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="arlon_luxembourg")["active_countries"] == {"BE", "LU"}
+
+        # S1 (BE only), S3 (BE+LU+FR), S4 (Benelux+DE) synthetic clean cascades
+        s1: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in s1["perimeters_toi_cfg.csv"]:
+            if r["toi_slug"] == "arlon_luxembourg": r["enabled"] = "false"
+        for r in s1["osm_sources_cfg.csv"]:
+            if r["osm_bundle_id"] == "be_lu_crossborder": r["enabled"] = "false"
+        for r in s1["gtfs_profiles_cfg.csv"]:
+            if r["profile_id"] == "be_crossborder_peak_0800": r["enabled"] = "false"
+        for r in s1["gtfs_sources_cfg.csv"]:
+            if r["operator_name"] == "Mobiliteit_LU": r["enabled"] = "false"
+        for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
+            for r in s1[fn]:
+                if r["primary_cat"] == "Mobiliteit_LU": r["enabled"] = "false"
+        assert resolve_active_csv_footprint(s1)["issues"] == []
+        assert resolve_active_csv_footprint(s1)["active_countries"] == {"BE"}
+
+        s3: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in s3["perimeters_toi_cfg.csv"]:
+            if r["toi_slug"] == "lille_mouscron_crossborder": r["enabled"] = "true"
+        for r in s3["osm_sources_cfg.csv"]:
+            if r["osm_bundle_id"] == "be_fr_nord": r["enabled"] = "true"
+        for r in s3["gtfs_profiles_cfg.csv"]:
+            if r["profile_id"] == "be_fr_nord_peak_0800": r["enabled"] = "true"
+        for r in s3["gtfs_sources_cfg.csv"]:
+            if r["country_iso2"] == "FR": r["enabled"] = "true"
+        for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
+            for r in s3[fn]:
+                if r["primary_cat"] in ("SNCF_TER_HDF", "Ilevia_Lille"): r["enabled"] = "true"
+        assert resolve_active_csv_footprint(s3)["issues"] == []
+        assert resolve_active_csv_footprint(s3)["active_countries"] == {"BE", "LU", "FR"}
+
+        s4: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in s4["perimeters_toi_cfg.csv"]: r["enabled"] = "true"
+        for r in s4["osm_sources_cfg.csv"]: r["enabled"] = "true"
+        for r in s4["gtfs_profiles_cfg.csv"]:
+            r["enabled"] = "true"
+            if r["profile_id"] == "benelux_corridor_peak_0800": r["transit_reference_date"] = "2026-11-24"
+        for r in s4["gtfs_sources_cfg.csv"]: r["enabled"] = "true"
+        for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
+            for r in s4[fn]:
+                if r["entity_role"] == "TRANSIT_STOP": r["enabled"] = "true"
+        assert resolve_active_csv_footprint(s4)["issues"] == []
+        assert resolve_active_csv_footprint(s4)["active_countries"] == {"BE", "LU", "FR", "NL", "DE"}
+
+        # Fail-Fast I1..I9 rejections
+        bad_i1 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i1["perimeters_toi_cfg.csv"]: r["enabled"] = "false"
+        assert any("I1:" in e for e in resolve_active_csv_footprint(bad_i1)["issues"])
+
+        bad_i2 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i2["osm_sources_cfg.csv"]:
+            if r["osm_source_id"] == "OSM_BE_LU_LU": r["enabled"] = "false"
+        assert any("I2:" in e for e in resolve_active_csv_footprint(bad_i2)["issues"])
+
+        bad_i3 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i3["osm_sources_cfg.csv"]:
+            if r["osm_source_id"] == "OSM_BE_FR_NORD": r["enabled"] = "true"
+        assert any("I3:" in e for e in resolve_active_csv_footprint(bad_i3)["issues"])
+
+        bad_i4 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i4["gtfs_profiles_cfg.csv"]:
+            if r["profile_id"] == "be_crossborder_peak_0800": r["osm_bundle_id"] = "be_national"
+        assert any("I4:" in e for e in resolve_active_csv_footprint(bad_i4)["issues"])
+
+        bad_i5 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i5["gtfs_sources_cfg.csv"]:
+            if r["operator_name"] == "Mobiliteit_LU": r["enabled"] = "false"
+        assert any("I5:" in e for e in resolve_active_csv_footprint(bad_i5)["issues"])
+
+        bad_i6 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i6["gtfs_sources_cfg.csv"]:
+            if r["operator_name"] == "Mobiliteit_LU": r["valid_to"] = "2026-10-01"
+        assert any("I6:" in e for e in resolve_active_csv_footprint(bad_i6)["issues"])
+
+        bad_i7 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i7["routing_tuples_cfg.csv"]:
+            if r["tuple_slug"] == "stop_sncf_ter_hdf__stop_rail": r["enabled"] = "true"
+        assert any("I7:" in e for e in resolve_active_csv_footprint(bad_i7)["issues"])
+
+        bad_i8 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        bad_i8["division_levels_cfg.csv"] = [r for r in bad_i8["division_levels_cfg.csv"] if not (r["country_iso2"] == "LU" and r["hierarchy_level"] == "5")]
+        assert any("I8:" in e for e in resolve_active_csv_footprint(bad_i8)["issues"])
+
+        bad_i9 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
+        for r in bad_i9["gtfs_profiles_cfg.csv"]:
+            if r["profile_id"] == "be_fr_nord_peak_0800": r["enabled"] = "true"
+        assert any("I9:" in e for e in resolve_active_csv_footprint(bad_i9)["issues"])
+
+        # resolve_toi_context Fail-Fast on disabled perimeter (zero silent INI fallback)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
+            resolve_toi_context(self.config, toi_slug="lille_mouscron_crossborder", require_enabled=True)
+        assert resolve_toi_context(self.config, toi_slug="lille_mouscron_crossborder", require_enabled=False) is not None
+
+        # CLI make activate: emits active_gtfs_profile, rejects disabled TOI and incompatible profile
+        ini_dir, runs_dir, _, _ = self.setup_mock_ini_environment()
+        (ini_dir / "00_global.ini").write_text(
+            "[global]\nactive_toi = brussels\nactive_countries = [\"*\", \"BE\"]\n"
+            "perimeters_toi_cfg_csv = \"config/csv/perimeters_toi_cfg.csv\"\n"
+            "gtfs_profiles_cfg_csv = \"config/csv/gtfs_profiles_cfg.csv\"\n"
+            "gtfs_prune_polygons_cfg_csv = \"config/csv/gtfs_prune_polygons_cfg.csv\"\n"
+            "toi_brussels = [4.22, 50.70, 4.52, 50.93]\ntoi_arlon_luxembourg = [5.75, 49.55, 6.22, 49.75]\n"
+            "toi_lille_mouscron_crossborder = [2.95, 50.58, 3.30, 50.79]\n",
+            encoding="utf-8",
+        )
+        (ini_dir / "ingest_overture_transit.ini").write_text(
+            "[ingest_overture_transit]\nenabled = True\ndepends_on = []\noverture_release = 2026-10-21.0\noverture_source_dataset = brussels\n",
+            encoding="utf-8",
+        )
+        ov_ok = generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_ok", toi_override="arlon_luxembourg", dataset_override="arlon_luxembourg", runs_base_dir=runs_dir)
+        assert 'active_gtfs_profile = "be_crossborder_peak_0800"' in ov_ok.read_text(encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
+            generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_dis", toi_override="lille_mouscron_crossborder", dataset_override="lille_mouscron_crossborder", runs_base_dir=runs_dir)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
+            generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_badp", toi_override="brussels", dataset_override="brussels", gtfs_profile_override="be_crossborder_peak_0800", runs_base_dir=runs_dir)
+
+        # Runtime O_toi isolation on toi=brussels (excludes Mobiliteit_LU) & GTFS bundle fingerprint preservation
+        cfg_be = dict(self.config, **{"global.active_countries": ["*", "BE"], "global.active_gtfs_profile": "weekday_peak_0800"})
+        proc = PrepTargets0dPointProcessor(self.db, config=cfg_be)
+        rt_be = proc.load_cfg_csv_to_temp_table("prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_rt_be_iso")
+        assert "stop_sncb__stop_rail" in rt_be and "stop_mobiliteit_lu__stop_rail" not in rt_be
+        cnt_lu = self.db.execute("SELECT COUNT(*) FROM tmp_cfg_rt_be_iso WHERE primary_cat = 'Mobiliteit_LU' AND LOWER(TRIM(enabled)) = 'true'").fetchone()
+        assert cnt_lu is not None and int(cnt_lu[0]) == 0
+        h_be, _ = compute_gtfs_bundle_fingerprint(cfg_be, operators_resolved=[])
+        assert len(h_be) == int(cfg_be["global.valhalla_cache_fingerprint_hex_len"])

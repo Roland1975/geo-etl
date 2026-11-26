@@ -173,6 +173,7 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
             assert merged_cb["global.active_countries"] == ["*", "BE", "LU"]
             assert merged_cb["global.default_region_scope"] == "BE-WAL"
             assert merged_cb["global.active_osm_bundle"] == "be_lu_crossborder"
+            assert merged_cb["global.active_gtfs_profile"] == "be_crossborder_peak_0800"
             assert merged_cb["global.valhalla_health_probe_origin_lat"] == 49.6808
             assert merged_cb["probe_regional_macro_routes.central_hub_lat"] == 49.6116
 

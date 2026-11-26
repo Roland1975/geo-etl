@@ -1,6 +1,5 @@
 # core/logic_infra_build_valhalla_graph.py
 
-import csv
 import hashlib
 import json
 import logging
@@ -13,6 +12,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_build_valhalla_graph import InfraValhallaDockerMixin
+from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 
@@ -58,29 +58,10 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
         return None
 
     def _resolve_osm_bundle_pbfs(self, osm_pbf_path: Path) -> Tuple[str, List[Path]]:
-        bundle_id = (
-            str(self.config["global.active_osm_bundle"]).strip().strip('"').strip("'")
-            if "global.active_osm_bundle" in self.config
-            else "be_national"
-        )
-        if "global.osm_sources_cfg_csv" not in self.config:
-            return bundle_id, [osm_pbf_path]
-        cfg_p = Path(str(self.config["global.osm_sources_cfg_csv"]).strip().strip('"').strip("'"))
-        if not cfg_p.is_file():
-            raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-25] Missing osm_sources_cfg CSV: {cfg_p}")
-        reader = csv.DictReader(
-            [ln for ln in cfg_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-        )
-        rows = [
-            r for r in reader
-            if r["osm_bundle_id"].strip() == bundle_id and r["enabled"].strip().lower() == "true"
-        ]
-        if not rows:
-            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or empty active_osm_bundle '{bundle_id}' in {cfg_p}")
-        rows.sort(key=lambda r: (int(r["merge_order"].strip()), r["osm_source_id"].strip()))
-        if len(rows) == 1:
-            return bundle_id, [osm_pbf_path]
-        return bundle_id, [osm_pbf_path.parent / r["pbf_filename"].strip() for r in rows]
+        cfg = dict(self.config)
+        cfg["global.valhalla_osm_pbf_path"] = osm_pbf_path.as_posix()
+        bundle_id, _, pbf_paths = resolve_osm_bundle_pbfs(cfg)
+        return bundle_id, pbf_paths
 
     def _prepare_input_pbf(
         self,

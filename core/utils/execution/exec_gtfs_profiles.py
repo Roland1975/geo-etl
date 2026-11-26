@@ -14,7 +14,7 @@ from shapely import wkt as shapely_wkt
 logger = logging.getLogger(__name__)
 
 _PRUNE_POLYGON_COLS = ("prune_polygon_scope", "country_iso2", "polygon_wkt", "description", "enabled", "contract_ref", "code_entrypoint")
-_GTFS_PROFILE_COLS = ("profile_id", "country_iso2", "transit_reference_date", "transit_reference_time", "prune_polygon_scope", "gtfs_min_stops_per_trip", "calendar_patch_start_date", "calendar_patch_end_date", "stop_times_window", "enabled", "contract_ref", "code_entrypoint")
+_GTFS_PROFILE_COLS = ("profile_id", "country_iso2", "transit_reference_date", "transit_reference_time", "prune_polygon_scope", "gtfs_min_stops_per_trip", "calendar_patch_start_date", "calendar_patch_end_date", "stop_times_window", "osm_bundle_id", "enabled", "contract_ref", "code_entrypoint")
 _SCOPE_RE = re.compile(r"^[A-Z0-9_]+$")
 _PROFILE_ID_RE = re.compile(r"^[a-z0-9_]+$")
 _COUNTRY_RE = re.compile(r"^(?:\*|[A-Z]{2})$")
@@ -109,11 +109,14 @@ def load_gtfs_profiles_cfg(config: Mapping[str, Any]) -> Dict[str, Dict[str, Any
             m_win = _WINDOW_RE.fullmatch(win)
             if not m_win or (int(m_win.group(1)) * 60 + int(m_win.group(2))) >= (int(m_win.group(3)) * 60 + int(m_win.group(4))):
                 raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] Invalid stop_times_window '{win}' for profile '{pid}'")
+        bundle_id = row["osm_bundle_id"].strip()
+        if not _PROFILE_ID_RE.fullmatch(bundle_id):
+            raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] Invalid osm_bundle_id '{bundle_id}' for profile '{pid}'")
         profiles[pid] = {
             "profile_id": pid, "country_iso2": country, "transit_reference_date": ref_date,
             "transit_reference_time": ref_time, "prune_polygon_scope": scope, "gtfs_min_stops_per_trip": min_stops,
             "calendar_patch_start_date": cal_start, "calendar_patch_end_date": cal_end, "stop_times_window": win,
-            "enabled": en_raw == "true", "polygon_wkt": polygons[scope]["polygon_wkt"],
+            "osm_bundle_id": bundle_id, "enabled": en_raw == "true", "polygon_wkt": polygons[scope]["polygon_wkt"],
             "polygon_wkt_sha256": polygons[scope]["polygon_wkt_sha256"],
             "contract_ref": row["contract_ref"].strip(), "code_entrypoint": row["code_entrypoint"].strip(),
         }
@@ -159,10 +162,15 @@ def compute_gtfs_bundle_fingerprint(
             hdr_cols = next(csv.reader([lines[hdr_i]])) if hdr_i is not None else []
             if hdr_i is not None and "country_iso2" in hdr_cols:
                 c_idx = hdr_cols.index("country_iso2")
+                en_idx = hdr_cols.index("enabled") if "enabled" in hdr_cols else -1
                 kept = [
                     ln for i, ln in enumerate(lines)
                     if i <= hdr_i or not ln.strip() or ln.lstrip().startswith("#")
-                    or (len(row_c := next(csv.reader([ln]))) > c_idx and row_c[c_idx].strip() in act_c)
+                    or (
+                        len(row_c := next(csv.reader([ln]))) > c_idx
+                        and row_c[c_idx].strip() in act_c
+                        and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))
+                    )
                 ]
                 raw_src = "".join(kept).encode("utf-8")
         src_sha = hashlib.sha256(raw_src).hexdigest()

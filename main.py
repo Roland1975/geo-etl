@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from config.settings import CONFIG, load_config
 from core.engine import ConnectionTracker, clean_temp_spill
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_config import verify_active_footprint_preflight
 from core.utils.utils_dag_dispatcher import execute_dag_stages
 from core.utils.utils_dag_routing import (
     get_dag_spec,
@@ -113,6 +114,8 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
         overture_lock_ctx: Any = overture_read_lock(active_cfg) if requires_overture else nullcontext()
         with infra_lock_ctx:
             with overture_lock_ctx:
+                if active_dag in ("iso", "infra") and "global.perimeters_toi_cfg_csv" in active_cfg and "global.active_toi" in active_cfg and str(active_cfg["global.active_toi"]).strip() != "test_toi":
+                    verify_active_footprint_preflight(active_cfg, toi_slug=str(active_cfg["global.active_toi"]))
                 if requires_infra:
                     verify_infra_preflight(active_cfg, active_stages)
                 if requires_overture:

@@ -9,6 +9,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_prep_gtfs import InfraPrepGtfsAuditMixin
+from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
 from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from tools.build_transit_baseline import TransitBaselineTool
 
@@ -22,16 +23,17 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
         super().__init__(conn, config=config, load_spatial=True)
 
     def process_prep_gtfs(self, run_dir: Path, out_dir: Path) -> Dict[str, Any]:
-        osm_pbf_path = Path(str(self.config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
+        _, _, pbf_paths = resolve_osm_bundle_pbfs(self.config)
+        missing_pbfs = [p.as_posix() for p in pbf_paths if not p.is_file()]
         gtfs_root_dir = Path(str(self.config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
-        if not osm_pbf_path.is_file() or not gtfs_root_dir.is_dir():
+        if missing_pbfs or not gtfs_root_dir.is_dir():
             logger.error(
                 f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
-                f"pbf={osm_pbf_path} (exists={osm_pbf_path.is_file()}), gtfs_root={gtfs_root_dir} (exists={gtfs_root_dir.is_dir()})"
+                f"missing_pbfs={missing_pbfs}, gtfs_root={gtfs_root_dir} (exists={gtfs_root_dir.is_dir()})"
             )
             raise FileNotFoundError(
                 f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
-                f"pbf={osm_pbf_path}, gtfs_root={gtfs_root_dir}"
+                f"missing_pbfs={missing_pbfs}, gtfs_root={gtfs_root_dir}"
             )
 
         active_profile = resolve_active_gtfs_profile(self.config)

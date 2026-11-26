@@ -11,10 +11,7 @@ import pyarrow.parquet as pq
 
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    compute_required_h3_res6,
-    list_h3_res6_partitions,
-)
+from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
 from core.utils.geometry.halo_envelope import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
@@ -50,10 +47,13 @@ def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, A
         raise ValueError(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Unsupported INFRA manifest schema_version={manifest['schema_version']!r}.")
 
     cache_info = resolve_valhalla_cache_paths(config)
-    live_tiles_hash, live_bundle_hash = str(cache_info["tiles_hash"]), str(cache_info["gtfs_bundle_hash"])
-    live_profile = str(cache_info["profile_id"])
-    live_ref_date, live_ref_time = str(cache_info["transit_reference_date"]), str(cache_info["transit_reference_time"])
-    live_osm_rel = str(config["global.osm_release"]).strip().strip('"').strip("'")
+    live_tiles_hash, live_bundle_hash, live_profile = str(cache_info["tiles_hash"]), str(cache_info["gtfs_bundle_hash"]), str(cache_info["profile_id"])
+    live_osm_bundle = str(cache_info["osm_bundle_id"])
+    live_ref_date, live_ref_time, live_osm_rel = str(cache_info["transit_reference_date"]), str(cache_info["transit_reference_time"]), str(config["global.osm_release"]).strip().strip('"').strip("'")
+    cfg_osm_bundle = str(config["global.active_osm_bundle"]).strip().strip('"').strip("'") if "global.active_osm_bundle" in config else live_osm_bundle
+    if cfg_osm_bundle != live_osm_bundle or ("osm_bundle_id" in manifest and str(manifest["osm_bundle_id"]) != live_osm_bundle):
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}.")
+        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}.")
     if str(manifest["tiles_hash"]) != live_tiles_hash or str(manifest["graph_hash"]) != live_tiles_hash:
         logger.error(f"[REG-VAL-10] [REG-VAL-11] Graph hash drift: manifest=({manifest['tiles_hash']}/{manifest['graph_hash']}) != live={live_tiles_hash}.")
         raise ValueError(f"[REG-VAL-10] [REG-VAL-11] Graph hash drift: manifest=({manifest['tiles_hash']}/{manifest['graph_hash']}) != live={live_tiles_hash}.")

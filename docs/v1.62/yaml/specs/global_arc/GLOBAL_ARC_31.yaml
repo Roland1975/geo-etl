@@ -27,6 +27,8 @@ specifications:
       sur les seuls fichiers ciblés, et exempte les ordres de mission ponctuels futurs
       docs/missions/[5-9][0-9]_*.md de la vérification immédiate des tags prospectifs dans
       [SSOT 7-LAYER] (StemAstAuditorMixin.collect_ssot_7layers_alignment_issues()) tout en
-      maintenant leur contrôle d'en-tête 1 ligne.
-    implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
-    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py"
+      maintenant leur contrôle d'en-tête 1 ligne. Intègre le micro-package SSOT core/utils/config/
+      (façade core/utils/utils_config.py à 0 def), le découpage topologique core/utils/geometry/toi_country_clip.py
+      et l'outil CLI tools/toi_country_selector.py (make check-footprint & make toi-select).
+    implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
+    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py, test_GLOBAL_ARC_31_country_bijection_and_toi_clip.py"

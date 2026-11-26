@@ -20,6 +20,7 @@ class OverrideBuilderMixin:
             f'metric_crs = "{spec["metric_crs"]}"',
             f"halo_buffer_km = {spec['halo_buffer_km']}",
             f'active_osm_bundle = "{spec["osm_bundle_id"]}"',
+            f'active_gtfs_profile = "{spec["default_gtfs_profile"]}"',
             f"valhalla_health_probe_origin_lat = {spec['valhalla_probe_origin_lat']}",
             f"valhalla_health_probe_origin_lon = {spec['valhalla_probe_origin_lon']}",
             f"valhalla_health_probe_target_lat = {spec['valhalla_probe_target_lat']}",

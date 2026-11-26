@@ -119,7 +119,7 @@ class InfraManifestPublisherMixin:
                 for c_toi in sorted(cand_tois):
                     c_key = f"global.toi_{c_toi}"
                     if c_key in config:
-                        spec_c = load_perimeter_spec(config, c_toi)
+                        spec_c = load_perimeter_spec(config, c_toi, require_enabled=False)
                         c_halo = float(spec_c["halo_buffer_km"]) if spec_c is not None else (float(config["global.halo_buffer_km"]) if "global.halo_buffer_km" in config else 0.0)
                         ab = compute_halo_bbox([float(x) for x in config[c_key]], c_halo)
                         req_t = compute_required_h3_res6(ab)
@@ -157,6 +157,7 @@ class InfraManifestPublisherMixin:
                 "revision_id": revision_id,
                 "previous_revision_id": previous_revision_id,
                 "active_gtfs_profile": profile_id,
+                "osm_bundle_id": str(active_profile["osm_bundle_id"]),
                 "gtfs_bundle_hash": gtfs_bundle_hash,
                 "tiles_hash": tiles_hash,
                 "graph_hash": tiles_hash,

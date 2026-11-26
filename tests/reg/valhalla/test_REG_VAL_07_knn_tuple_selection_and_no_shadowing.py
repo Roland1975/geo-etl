@@ -21,13 +21,17 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
     def test_REG_VAL_07_knn_tuple_selection_and_no_shadowing(self, mock_post: MagicMock) -> None:
         csv_lines = [ln for ln in Path("config/csv/routing_tuples_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         rows = list(csv.DictReader(csv_lines))
-        assert len(rows) == 802 and "knn_safety_margin" in rows[0] and "quota_group_slug" in rows[0]
+        assert len(rows) == 807 and "knn_safety_margin" in rows[0] and "quota_group_slug" in rows[0]
         s0_active = [r for r in rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE"]
         nms_active = [r for r in rows if r["entity_role"] == "NMS_POLE"]
-        assert len(s0_active) == 58 and len(nms_active) == 6
-        deferred_rail = {"stop_sncf__stop_rail", "stop_ns__stop_rail", "stop_cfl__stop_rail", "stop_db__stop_rail"}
-        assert all((r["enabled"].lower() == ("false" if r["tuple_slug"] in deferred_rail else "true")) and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1) for r in (*s0_active, *nms_active))
-        assert sum(int(r["knn_quota"]) for r in s0_active) == 100 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 126
+        assert len(s0_active) == 63 and len(nms_active) == 6
+        deferred_transit = {
+            "stop_sncf_ter_hdf__stop_rail", "stop_ilevia_lille__stop_bus", "stop_ilevia_lille__stop_tram",
+            "stop_ilevia_lille__stop_metro", "stop_ovapi_nl__stop_bus", "stop_ovapi_nl__stop_tram",
+            "stop_ovapi_nl__stop_rail", "stop_avv_aachen__stop_bus", "stop_delfi_de_rail__stop_rail",
+        }
+        assert all((r["enabled"].lower() == ("false" if r["tuple_slug"] in deferred_transit else "true")) and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1) for r in (*s0_active, *nms_active))
+        assert sum(int(r["knn_quota"]) for r in s0_active) == 110 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 135
         grp_quotas = {r["quota_group_slug"]: (int(r["knn_quota"]), int(r["knn_safety_margin"])) for r in s0_active}
         assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 43
         assert grp_quotas["supermarket_anchor"] == (2, 1) and grp_quotas["edu_kindergarten_primary"] == (2, 1)

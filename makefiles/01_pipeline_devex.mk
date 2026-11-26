@@ -9,7 +9,7 @@ ifdef GEO_ETL_IGNORE_LIVE_WORKER
 export GEO_ETL_IGNORE_LIVE_WORKER
 endif
 
-.PHONY: etl activate infra infra-activate overture overture-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: etl activate toi-select infra infra-activate overture overture-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 etl:
 	@echo "=================================================="
@@ -26,6 +26,13 @@ activate:
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
 	if [ -n "$(profile)" ]; then CMD="$$CMD --gtfs-profile \"$(profile)\""; fi; \
 	$(EXEC_SH) "$$CMD"
+
+toi-select:
+	@if [ -z "$(toi)" ]; then echo "❌ Usage : make toi-select toi=<slug> [countries=BE,LU] [dataset=...] [apply=1]"; exit 1; fi
+	@$(EXEC_PY) tools/toi_country_selector.py --toi "$(toi)" \
+		$(if $(countries),--countries "$(countries)",) \
+		$(if $(dataset),--dataset "$(dataset)",) \
+		$(if $(filter 1 true TRUE yes,$(apply)),--apply,)
 
 infra:
 	@echo "=================================================="

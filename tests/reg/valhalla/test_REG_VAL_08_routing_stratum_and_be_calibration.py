@@ -32,21 +32,25 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             list(csv.DictReader([ln for ln in t.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
             for t in (rt_text, wi_text, kpi_text, rm_text, ps_text)
         )
-        assert len(rt_rows) == 802 and len(wi_rows) == 802 and len(ps_rows) == 6
+        assert len(rt_rows) == 807 and len(wi_rows) == 807 and len(ps_rows) == 6
         rt_map, wi_map = {r["tuple_slug"]: r for r in rt_rows}, {r["tuple_slug"]: r for r in wi_rows}
         assert {k: (v["routing_stratum"], v["quota_group_slug"]) for k, v in rt_map.items()} == {k: (v["routing_stratum"], v["quota_group_slug"]) for k, v in wi_map.items()}
 
         strata_keys = ("STRATUM_0_DISCRETE_POLE", "STRATUM_1_PROXIMITY_R11", "STRATUM_2_QUARTER_R10", "STRATUM_3_CATCHMENT_R9", "STRATUM_0_NON_ROUTED")
         s0_p, s1_r11, s2_r10, s3_r9, s0_nr = ([r for r in rt_rows if r["routing_stratum"] == sk] for sk in strata_keys)
-        assert (len(s0_p), len(s1_r11), len(s2_r10), len(s3_r9), len(s0_nr)) == (58, 35, 267, 22, 420)
+        assert (len(s0_p), len(s1_r11), len(s2_r10), len(s3_r9), len(s0_nr)) == (63, 35, 267, 22, 420)
         assert len({r["quota_group_slug"] for r in s0_p}) == 21
-        deferred_rail = {"stop_sncf__stop_rail", "stop_ns__stop_rail", "stop_cfl__stop_rail", "stop_db__stop_rail"}
+        deferred_transit = {
+            "stop_sncf_ter_hdf__stop_rail", "stop_ilevia_lille__stop_bus", "stop_ilevia_lille__stop_tram",
+            "stop_ilevia_lille__stop_metro", "stop_ovapi_nl__stop_bus", "stop_ovapi_nl__stop_tram",
+            "stop_ovapi_nl__stop_rail", "stop_avv_aachen__stop_bus", "stop_delfi_de_rail__stop_rail",
+        }
         assert all(
-            (r["enabled"] == "false" if r["tuple_slug"] in deferred_rail else r["enabled"] == "true")
+            (r["enabled"] == "false" if r["tuple_slug"] in deferred_transit else r["enabled"] == "true")
             and int(r["knn_quota"]) >= 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true"
             for r in s0_p
         )
-        assert sum(1 for r in s0_p if r["enabled"] == "true") == 54 and sum(1 for r in s0_p if r["enabled"] == "false") == 4
+        assert sum(1 for r in s0_p if r["enabled"] == "true") == 54 and sum(1 for r in s0_p if r["enabled"] == "false") == 9
         assert all(
             (int(r["knn_quota"]) == 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true") if r["entity_role"] == "NMS_POLE"
             else (int(r["knn_quota"]) == 0 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "false")
@@ -54,13 +58,13 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         )
         assert len(kpi_rows) == 75 and tuple(sum(1 for r in kpi_rows if r["routing_stratum"] == sk) for sk in strata_keys) == (50, 4, 7, 5, 9)
         active_wi_0_3 = [r for r in wi_rows if r["routing_stratum"] != "STRATUM_0_NON_ROUTED"]
-        assert len(active_wi_0_3) == 382 and all(r["macro_feature_group"] != "NONE" for r in active_wi_0_3)
+        assert len(active_wi_0_3) == 387 and all(r["macro_feature_group"] != "NONE" for r in active_wi_0_3)
         assert sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE") == 6 and sum(1 for r in rm_rows if r["routing_stratum"] == "STRATUM_0_NON_ROUTED") == 6
         assert all("rural_max_origins_res8" in r and "input_quota_groups_pipe" in r and "rel_res8_mean_floor" in r for r in ps_rows)
         assert all("is_macro_regional_target" in r and "canonical_cat_key" in r and "is_2d_terminal_node" in r for r in rt_rows)
         assert rt_map["highway_motorway_axis"]["canonical_cat_key"] == "highway_motorway_onramp"
-        assert sum(1 for r in rt_rows if r["is_2d_terminal_node"] == "true") == 8
-        for rail_slug in ("stop_sncf__stop_rail", "stop_ns__stop_rail", "stop_cfl__stop_rail", "stop_db__stop_rail", "stop_mobiliteit_lu__stop_rail"):
+        assert sum(1 for r in rt_rows if r["is_2d_terminal_node"] == "true") == 7
+        for rail_slug in ("stop_sncf_ter_hdf__stop_rail", "stop_ovapi_nl__stop_rail", "stop_delfi_de_rail__stop_rail", "stop_mobiliteit_lu__stop_rail"):
             assert rt_map[rail_slug]["quota_group_slug"] == "sncb_rail" and rt_map[rail_slug]["canonical_cat_key"] == "sncb_rail" and rt_map[rail_slug]["is_2d_terminal_node"] == "true"
             assert wi_map[rail_slug]["quota_group_slug"] == "sncb_rail" and wi_map[rail_slug]["macro_feature_group"] == "macro_cat_public_transit"
         for lu_slug, exp_qg in (("stop_mobiliteit_lu__stop_bus", "stop_bus_any"), ("stop_mobiliteit_lu__stop_tram", "stop_tram_any")):
@@ -144,7 +148,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         feat_rows: List[Dict[str, Any]] = [
             {"entity_id": "'poi_s0_pharm'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "name_fr": "'Pharmacie'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'stop_mob_lux'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'Mobiliteit_LU'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "name_fr": "'Gare de Luxembourg'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
-            {"entity_id": "'stop_cfl_off'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'CFL'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_cfl__stop_rail'", "name_fr": "'Gare CFL Differee'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
+            {"entity_id": "'stop_sncf_off'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'SNCF_TER_HDF'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_sncf_ter_hdf__stop_rail'", "name_fr": "'Gare SNCF Differee'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'poi_s1_cafe'", "entity_role": "'POI'", "primary_cat": "'cafe'", "secondary_cat": "'cafe'", "tuple_slug": "'poi_cafe__cafe'", "name_fr": "'Delhaize Cafe'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'poi_s2_bank'", "entity_role": "'POI'", "primary_cat": "'bank_or_credit_union'", "secondary_cat": "'bank'", "tuple_slug": "'poi_bank_or_credit_union__bank'", "name_fr": "'BNP'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             *(
@@ -171,11 +175,12 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         rep_pyr_txt = rep_pyr.read_text(encoding="utf-8")
         assert all(tag in rep_pyr_txt for tag in ("DISTRIBUTION_PYRAMID_RING3_SCORES", "BENCHMARK_NMS_K3_THRESHOLD_REGIMES", "AUDIT_ORIGIN_RES11_ANCHOR_ATTACHMENT"))
 
+        self.config["global.active_countries"] = ["*", "BE", "LU"]
         run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir})
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
         t0d_slugs = {str(r[0]) for r in self.db.execute(f"SELECT DISTINCT tuple_slug FROM read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')").fetchall()}
         assert {"poi_pharmacy_and_drug_store__pharmacy", "nms_n1_retail_daily", "stop_mobiliteit_lu__stop_rail"}.issubset(t0d_slugs)
-        assert "stop_cfl__stop_rail" not in t0d_slugs and "poi_cafe__cafe" not in t0d_slugs and "poi_bank_or_credit_union__bank" not in t0d_slugs
+        assert "stop_sncf_ter_hdf__stop_rail" not in t0d_slugs and "poi_cafe__cafe" not in t0d_slugs and "poi_bank_or_credit_union__bank" not in t0d_slugs
         assert "CROSS_MATRIX_LEVEL_STRATUM_FUNCTIONAL_GROUPS" in (t0d_dir / "reports" / "01_report_targets_0d_colocation_and_hygiene.txt").read_text(encoding="utf-8")
 
         self.given_table(

@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, get_latest_override_file, load_config
-from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
+from core.utils.config.ssot_footprint_resolver import resolve_toi_context
+from core.utils.execution.exec_gtfs_profiles import load_gtfs_profiles_cfg, resolve_active_gtfs_profile
 from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import compute_halo_bbox, load_perimeter_spec
@@ -29,7 +30,7 @@ class ToggleCliActionsMixin:
             toi_bbox = CONFIG[toi_k]
         else:
             raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
-        spec = load_perimeter_spec(base_config, resolved_toi)
+        spec = load_perimeter_spec(base_config, resolved_toi, require_enabled=True)
         halo_km = float(spec["halo_buffer_km"]) if spec is not None else (float(base_config["global.halo_buffer_km"]) if "global.halo_buffer_km" in base_config else 0.0)
         req_bbox = compute_halo_bbox(toi_bbox, halo_km)
         req_xmin, req_ymin, req_xmax, req_ymax = req_bbox
@@ -41,7 +42,7 @@ class ToggleCliActionsMixin:
             ds_bbox = CONFIG[ds_k]
         else:
             raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{ds_k}'.")
-        ds_spec = load_perimeter_spec(base_config, resolved_dataset)
+        ds_spec = load_perimeter_spec(base_config, resolved_dataset, require_enabled=False)
         ds_halo = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
         ds_eff_bbox = compute_halo_bbox(ds_bbox, ds_halo)
         xmin_ds, ymin_ds, xmax_ds, ymax_ds = ds_eff_bbox
@@ -72,11 +73,6 @@ class ToggleCliActionsMixin:
     ) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         extra_global_lines: List[str] = []
-        if gtfs_profile_override is not None and str(gtfs_profile_override).strip():
-            clean_prof = str(gtfs_profile_override).strip().strip('"').strip("'")
-            resolve_active_gtfs_profile(base_config, profile_id_override=clean_prof)
-            base_config["global.active_gtfs_profile"] = clean_prof
-            extra_global_lines.append(f'active_gtfs_profile = "{clean_prof}"')
         if osm_release_override is not None and str(osm_release_override).strip():
             clean_osm = str(osm_release_override).strip().strip('"').strip("'")
             base_config["global.osm_release"] = clean_osm
@@ -100,21 +96,42 @@ class ToggleCliActionsMixin:
         dag_spec = get_dag_spec(base_config, dag_name)
         if dag_spec["order_key"] not in base_config:
             base_config[dag_spec["order_key"]] = execution_order
-        prefix = str(dag_spec["prefix"])
-        run_id_fields = list(dag_spec["run_id_fields"])
+        prefix, run_id_fields = str(dag_spec["prefix"]), list(dag_spec["run_id_fields"])
 
         target_override_dir = override_dir if override_dir is not None else Path("override")
         target_override_dir.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now().strftime("%Y%m%d%H%M%S")
-        override_path = target_override_dir / f"{prefix}_{ts}_override.ini"
+        override_path = target_override_dir / f"{prefix}_{datetime.now().strftime('%Y%m%d%H%M%S')}_override.ini"
         header_block = f"; {override_path.as_posix()}"
 
-        resolved_toi = cls._resolve_override_param(
-            toi_override, "global.active_toi", base_config, "uccle_churchill"
-        )
-        target_runs_dir = (
-            runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
-        )
+        resolved_toi = cls._resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")
+        if toi_override is not None and str(toi_override).strip():
+            toi_k_chk = f"global.toi_{resolved_toi}"
+            if toi_k_chk not in base_config and toi_k_chk not in CONFIG:
+                raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k_chk}'.")
+        perim_spec = resolve_toi_context(base_config, resolved_toi, require_enabled=True)
+        if gtfs_profile_override is not None and str(gtfs_profile_override).strip():
+            clean_prof = str(gtfs_profile_override).strip().strip('"').strip("'")
+            is_infra_no_toi = (str(dag_spec["name"]) == "infra") and not (toi_override is not None and str(toi_override).strip())
+            if perim_spec is not None and not is_infra_no_toi:
+                base_config["global.active_countries"] = list(perim_spec["active_countries"])
+                prof = resolve_active_gtfs_profile(base_config, profile_id_override=clean_prof)
+                if str(prof["osm_bundle_id"]) != str(perim_spec["osm_bundle_id"]):
+                    raise ValueError(
+                        f"[GLOBAL-DEF-TOI] [REG-GEN-DAT-01] GTFS profile '{clean_prof}' osm_bundle_id='{prof['osm_bundle_id']}' "
+                        f"!= perimeter '{resolved_toi}' osm_bundle_id='{perim_spec['osm_bundle_id']}'."
+                    )
+            else:
+                prof_map = load_gtfs_profiles_cfg(base_config)
+                if clean_prof not in prof_map:
+                    raise KeyError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] Unknown GTFS profile_id '{clean_prof}'")
+                prof = resolve_active_gtfs_profile(base_config, profile_id_override=clean_prof)
+                if is_infra_no_toi and perim_spec is not None and str(prof["osm_bundle_id"]) != str(perim_spec["osm_bundle_id"]):
+                    base_config["global.active_osm_bundle"] = str(prof["osm_bundle_id"])
+                    extra_global_lines.append(f'active_osm_bundle = "{prof["osm_bundle_id"]}"')
+            base_config["global.active_gtfs_profile"] = clean_prof
+            extra_global_lines.append(f'active_gtfs_profile = "{clean_prof}"')
+
+        target_runs_dir = runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
         stage_headers: Dict[str, str] = {}
         rel_cfg = base_config if "ingest_overture_transit.overture_release" in base_config else CONFIG
         if "ingest_overture_transit.overture_source_dataset" in run_id_fields:
@@ -137,13 +154,7 @@ class ToggleCliActionsMixin:
                 resolved_cand_rel = resolve_active_overture_release(rel_cfg)
             base_config[cr_k], base_config[ds_k] = resolved_cand_rel, resolved_cand_ds
             ingest_header = ""
-            stage_headers = {
-                "overture_fetch_raw": (
-                    f"candidate_release = {resolved_cand_rel}\n"
-                    f"candidate_dataset = {resolved_cand_ds}\n"
-                    f"lean_mode = {bool(lean_mode)}"
-                )
-            }
+            stage_headers = {"overture_fetch_raw": f"candidate_release = {resolved_cand_rel}\ncandidate_dataset = {resolved_cand_ds}\nlean_mode = {bool(lean_mode)}"}
             triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:
             if toi_override is not None and str(toi_override).strip():
@@ -151,14 +162,11 @@ class ToggleCliActionsMixin:
                 if toi_k not in base_config and toi_k not in CONFIG:
                     raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
             ingest_header = ""
-            field_vals = [
-                resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*")
-                for fk in run_id_fields
-            ]
+            field_vals = [resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*") for fk in run_id_fields]
             triplet_glob = f"{prefix}_*_{'_'.join(field_vals)}" if field_vals else f"{prefix}_*"
 
         normalized_order = cls._normalize_execution_order(execution_order)
-        if (perim_spec := load_perimeter_spec(base_config, resolved_toi)) is not None:
+        if perim_spec is not None:
             p_glob, p_stg = cls._build_perimeter_override_lines(perim_spec, include_macro_hub=("probe_regional_macro_routes" in {d for _, d in normalized_order}))
             cli_keys = {ln.split("=", 1)[0].strip() for ln in extra_global_lines}
             extra_global_lines = [ln for ln in p_glob if ln.split("=", 1)[0].strip() not in cli_keys] + extra_global_lines
@@ -166,18 +174,10 @@ class ToggleCliActionsMixin:
                 stage_headers[sk] = f"{stage_headers[sk]}\n{sv}" if sk in stage_headers else sv
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
         sections_blocks = cls.build_override_sections(
-            normalized_order=normalized_order,
-            active_aliases=active_aliases,
-            base_config=base_config,
-            header_block=header_block,
-            resolved_toi=resolved_toi,
-            ingest_header=ingest_header,
-            target_runs_dir=target_runs_dir,
-            triplet_glob=triplet_glob,
-            chosen_cache=chosen_cache,
-            input_fn=input_fn,
-            extra_global_lines=extra_global_lines,
-            stage_headers=stage_headers,
+            normalized_order=normalized_order, active_aliases=active_aliases, base_config=base_config,
+            header_block=header_block, resolved_toi=resolved_toi, ingest_header=ingest_header,
+            target_runs_dir=target_runs_dir, triplet_glob=triplet_glob, chosen_cache=chosen_cache,
+            input_fn=input_fn, extra_global_lines=extra_global_lines, stage_headers=stage_headers,
         )
         override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
         return override_path
@@ -195,12 +195,9 @@ class ToggleCliActionsMixin:
         dag_spec = get_dag_spec(base_cfg, dag_name)
         active_dag, prefix = str(dag_spec["name"]), str(dag_spec["prefix"])
         latest_override = get_latest_override_file(override_dir, dag_prefix=prefix)
-        ov_str = latest_override.as_posix() if latest_override else "NONE"
-        print(f"\n🔍 Active Override: {ov_str}")
+        print(f"\n🔍 Active Override: {latest_override.as_posix() if latest_override else 'NONE'}")
         ov_dir_str = override_dir.as_posix() if override_dir else None
-        config = load_config(
-            ini_dir_name=ini_dir_name, override_dir_name=ov_dir_str, apply_override=True, dag_name=dag_name
-        )
+        config = load_config(ini_dir_name=ini_dir_name, override_dir_name=ov_dir_str, apply_override=True, dag_name=dag_name)
         if dag_spec["order_key"] not in config:
             config[dag_spec["order_key"]] = execution_order
         for line in format_dag_routing_lines(config, colorize=True, dag_name=active_dag):

@@ -193,7 +193,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             assert 'active_gtfs_profile = "weekday_offpeak_1400"' in ov_iso.read_text(encoding="utf-8")
             ov_inf = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="weekend_sat_1100", dag_name="infra")
             assert 'active_gtfs_profile = "weekend_sat_1100"' in ov_inf.read_text(encoding="utf-8")
-            ov_cb = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="be_crossborder_peak_0800", dag_name="infra")
+            ov_cb = generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="arlon_luxembourg", gtfs_profile_override="be_crossborder_peak_0800", dag_name="infra")
             assert 'active_gtfs_profile = "be_crossborder_peak_0800"' in ov_cb.read_text(encoding="utf-8")
             with pytest.raises(KeyError, match=r"REG-GEN-DAT-01"):
                 generate_override_file(parse_aliases("0", infra_spec["execution_order"]), infra_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", gtfs_profile_override="nonexistent_prof", dag_name="infra")

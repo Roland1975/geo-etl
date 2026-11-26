@@ -157,7 +157,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
 
         api_urls = [str(u) for u in c["probe_regional_macro_routes.valhalla_api_urls"]]
         timeout_s, src_step, tgt_step = int(c["probe_regional_macro_routes.valhalla_timeout_sec"]), int(c["probe_regional_macro_routes.valhalla_matrix_src_chunk"]), int(c["probe_regional_macro_routes.valhalla_matrix_tgt_chunk"])
-        perim_spec = load_perimeter_spec(c, str(c["global.active_toi"])) if "global.active_toi" in c else None
+        perim_spec = load_perimeter_spec(c, str(c["global.active_toi"]), require_enabled=False) if "global.active_toi" in c else None
         hub_lat = float(perim_spec["central_hub_lat"]) if (perim_spec is not None and "central_hub_lat" in perim_spec) else float(c["probe_regional_macro_routes.central_hub_lat"])
         hub_lon = float(perim_spec["central_hub_lon"]) if (perim_spec is not None and "central_hub_lon" in perim_spec) else float(c["probe_regional_macro_routes.central_hub_lon"])
         auto_speed_mps = float(c["probe_regional_macro_routes.offset_auto_speed_mps"])

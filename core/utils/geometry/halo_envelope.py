@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set
 
+from core.utils.config.ssot_footprint_resolver import resolve_toi_context
+
 ALLOWED_METRIC_CRS: FrozenSet[str] = frozenset({"EPSG:3812", "EPSG:3035"})
 
 
@@ -24,68 +26,13 @@ def compute_halo_bbox(toi_bbox: Sequence[float], halo_buffer_km: float) -> List[
     return [min_lon - d_lon, min_lat - d_lat, max_lon + d_lon, max_lat + d_lat]
 
 
-def load_perimeter_spec(config: Mapping[str, Any], toi_slug: str) -> Optional[Dict[str, Any]]:
-    """[GLOBAL-DEF-TOI] & [GLOBAL-ARC-25] Loads and validates a declarative perimeter row from perimeters_toi_cfg.csv."""
-    if "global.perimeters_toi_cfg_csv" not in config:
-        return None
-    csv_path = Path(str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'"))
-    if not csv_path.is_file():
-        raise FileNotFoundError(
-            f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Configured perimeters_toi_cfg_csv not found: '{csv_path.as_posix()}'."
-        )
-    target_slug = toi_slug.strip()
-    lines = [
-        ln for ln in csv_path.read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.lstrip().startswith("#")
-    ]
-    for raw in csv.DictReader(lines):
-        slug = raw["toi_slug"].strip()
-        if slug != target_slug:
-            continue
-        enabled = raw["enabled"].strip().lower() == "true"
-        if not enabled:
-            return None
-        min_lon = float(raw["min_lon"].strip())
-        min_lat = float(raw["min_lat"].strip())
-        max_lon = float(raw["max_lon"].strip())
-        max_lat = float(raw["max_lat"].strip())
-        active_countries_pipe = raw["active_countries_pipe"].strip()
-        default_country_iso2 = raw["default_country_iso2"].strip()
-        default_region_scope = raw["default_region_scope"].strip()
-        metric_crs = raw["metric_crs"].strip()
-        if metric_crs not in ALLOWED_METRIC_CRS:
-            raise ValueError(
-                f"[GLOBAL-ARC-10] [GLOBAL-DEF-TOI] Unsupported metric_crs '{metric_crs}' for perimeter '{slug}'."
-            )
-        halo_buffer_km = float(raw["halo_buffer_km"].strip())
-        if halo_buffer_km < 0.0:
-            raise ValueError(
-                f"[GLOBAL-DEF-TOI] Negative halo_buffer_km={halo_buffer_km} for perimeter '{slug}'."
-            )
-        return {
-            "toi_slug": slug,
-            "min_lon": min_lon,
-            "min_lat": min_lat,
-            "max_lon": max_lon,
-            "max_lat": max_lat,
-            "bbox": [min_lon, min_lat, max_lon, max_lat],
-            "active_countries_pipe": active_countries_pipe,
-            "active_countries": [c.strip() for c in active_countries_pipe.split("|") if c.strip()],
-            "default_country_iso2": default_country_iso2,
-            "default_region_scope": default_region_scope,
-            "metric_crs": metric_crs,
-            "halo_buffer_km": halo_buffer_km,
-            "central_hub_lat": float(raw["central_hub_lat"].strip()),
-            "central_hub_lon": float(raw["central_hub_lon"].strip()),
-            "valhalla_probe_origin_lat": float(raw["valhalla_probe_origin_lat"].strip()),
-            "valhalla_probe_origin_lon": float(raw["valhalla_probe_origin_lon"].strip()),
-            "valhalla_probe_target_lat": float(raw["valhalla_probe_target_lat"].strip()),
-            "valhalla_probe_target_lon": float(raw["valhalla_probe_target_lon"].strip()),
-            "osm_bundle_id": raw["osm_bundle_id"].strip(),
-            "default_gtfs_profile": raw["default_gtfs_profile"].strip(),
-            "enabled": enabled,
-        }
-    return None
+def load_perimeter_spec(
+    config: Mapping[str, Any],
+    toi_slug: str,
+    require_enabled: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """[GLOBAL-DEF-TOI] & [GLOBAL-ARC-25] Delegates perimeter resolution to canonical resolve_toi_context()."""
+    return resolve_toi_context(config, toi_slug=toi_slug, require_enabled=require_enabled)
 
 
 def list_perimeter_slugs(root_dir: Path = Path(".")) -> Set[str]:

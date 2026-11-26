@@ -25,6 +25,8 @@ specifications:
       01_nodes_and_links.sql : qualification explicite de tous les alias (d.id, r.id, a.division_id, hl.child_id)
       interdisant toute résolution corrélée implicite vers un alias SELECT externe (prévention de fuite BBOX
       hors-halo), doublée de la sonde Fail-Fast PROBE_HALO_BBOX_TIGHTNESS dans mixin_division_audit_report.py
-      (out_of_halo_bridge_divs == 0 et out_of_halo_leaf_contours == 0).
+      (out_of_halo_bridge_divs == 0 et out_of_halo_leaf_contours == 0) et du filtrage strict pays actif
+      (misc.country IN C_toi) + polygone TOI_effectif (build_effective_toi_polygon_wkt) bloquant les pays
+      frontaliers non retenus partageant une frontière commune en Stage 15.
     implementation: "core/logic_ingest_overture_transit.py & executors/exec_build_division_store.py"
     test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py"

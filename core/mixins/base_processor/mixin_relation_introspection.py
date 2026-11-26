@@ -212,6 +212,29 @@ class RelationIntrospectionMixin:
             self.conn.execute(
                 f"DELETE FROM {table_name} WHERE TRIM(country_iso2) NOT IN ({in_sql})"
             )
+        if (
+            csv_path.name in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv")
+            and "global.gtfs_sources_cfg_csv" in self.config
+            and "global.active_countries" in self.config
+        ):
+            from core.utils.config.ssot_footprint_resolver import resolve_toi_active_operators
+            active_ops = resolve_toi_active_operators(self.config)
+            drop_pks = [
+                pk for pk, r in out.items()
+                if r["entity_role"] == "TRANSIT_STOP" and r["enabled"].lower() == "true" and r["primary_cat"] not in active_ops
+            ]
+            for pk in drop_pks:
+                out.pop(pk, None)
+            if active_ops:
+                ops_sql = ", ".join(f"'{o.replace(chr(39), chr(39) * 2)}'" for o in sorted(active_ops))
+                self.conn.execute(
+                    f"DELETE FROM {table_name} WHERE TRIM(entity_role) = 'TRANSIT_STOP' "
+                    f"AND LOWER(TRIM(enabled)) = 'true' AND TRIM(primary_cat) NOT IN ({ops_sql})"
+                )
+            else:
+                self.conn.execute(
+                    f"DELETE FROM {table_name} WHERE TRIM(entity_role) = 'TRANSIT_STOP' AND LOWER(TRIM(enabled)) = 'true'"
+                )
         self._validate_routing_stratum_csv(csv_path.name, out)
         if hasattr(self, "_csv_cfg_cache"):
             self._csv_cfg_cache[table_name] = out

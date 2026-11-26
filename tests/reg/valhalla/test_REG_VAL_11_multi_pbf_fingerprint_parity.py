@@ -155,6 +155,7 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
             cfg_multi,
             **{
                 "global.active_toi": "arlon_luxembourg",
+                "global.active_gtfs_profile": "be_crossborder_peak_0800",
                 "global.toi_arlon_luxembourg": toi_bbox,
                 "global.halo_buffer_km": 15.0,
                 "global.infra_manifest_path": (infra_root / "manifests" / "infra_manifest.json").as_posix(),
@@ -173,15 +174,15 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         (t_dir / "valhalla_tiles_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_hash": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
         (infra_root / "valhalla_tiles" / "active").symlink_to(t_dir)
         c_dir = infra_root / "valhalla_cache" / t_hash
-        p_dir = c_dir / "profiles" / "weekday_peak_0800"
+        p_dir = c_dir / "profiles" / "be_crossborder_peak_0800"
         iso_dir = p_dir / "valhalla_isochrones_res9"
         iso_dir.mkdir(parents=True)
         (c_dir / "cache_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_fingerprint": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
         tiles_idx = {h: {"status": "complete", "covered_tois": ["arlon_luxembourg"]} for h in halo_tiles}
         (p_dir / "profile_cache_manifest.json").write_text(
             json.dumps({
-                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "weekday_peak_0800",
-                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-10-13",
+                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "be_crossborder_peak_0800",
+                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-11-24",
                 "transit_reference_time": "08:00", "tables": {"valhalla_isochrones_res9": {"tiles": tiles_idx}},
             }),
             encoding="utf-8",
@@ -189,9 +190,9 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         (infra_root / "manifests").mkdir(parents=True)
         (infra_root / "manifests" / "infra_manifest.json").write_text(
             json.dumps({
-                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "active_gtfs_profile": "weekday_peak_0800",
-                "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
-                "transit_reference_date": "2026-10-13", "transit_reference_time": "08:00",
+                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "active_gtfs_profile": "be_crossborder_peak_0800",
+                "osm_bundle_id": "be_lu_crossborder", "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
+                "transit_reference_date": "2026-11-24", "transit_reference_time": "08:00",
                 "active_artifacts": {"valhalla_cache": c_dir.as_posix(), "valhalla_profile_cache": p_dir.as_posix()},
             }),
             encoding="utf-8",

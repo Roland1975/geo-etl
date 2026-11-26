@@ -1,6 +1,5 @@
 # core/utils/execution/exec_valhalla_cache.py
 
-import csv
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -11,13 +10,13 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 from core.utils.execution.exec_valhalla_manifest_refs import resolve_protected_valhalla_tiles_hashes
 
 logger = logging.getLogger(__name__)
 _PROFILE_SCOPED_TABLES = frozenset({"transit_probes_res9_cache", "valhalla_isochrones_res9"})
-_OSM_SOURCES_COLS = ("osm_source_id", "osm_bundle_id", "country_iso2", "pbf_filename", "geofabrik_region", "merge_order", "enabled")
 
 
 def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
@@ -26,32 +25,13 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
     sample_bytes = int(config["global.valhalla_cache_fingerprint_sample_bytes"])
     hex_len = int(config["global.valhalla_cache_fingerprint_hex_len"])
     osm_release = str(config["global.osm_release"]).strip().strip('"').strip("'")
-    osm_pbf_path = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
     gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(config)
-    active_bundle = str(config["global.active_osm_bundle"]).strip().strip('"').strip("'") if "global.active_osm_bundle" in config else "be_national"
-    osm_cfg_raw = str(config["global.osm_sources_cfg_csv"]).strip().strip('"').strip("'") if "global.osm_sources_cfg_csv" in config else ""
-    bundle_rows: List[Dict[str, str]] = []
-    if osm_cfg_raw:
-        osm_cfg_p = Path(osm_cfg_raw)
-        if not osm_cfg_p.is_file():
-            raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-25] Missing osm_sources_cfg CSV: {osm_cfg_p}")
-        osm_reader = csv.DictReader([ln for ln in osm_cfg_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])
-        if osm_reader.fieldnames is None or not set(_OSM_SOURCES_COLS).issubset(set(osm_reader.fieldnames)):
-            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Invalid columns in {osm_cfg_p}: expected {_OSM_SOURCES_COLS}")
-        for r_osm in osm_reader:
-            for col in _OSM_SOURCES_COLS:
-                if r_osm[col] is None or not r_osm[col].strip():
-                    raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Empty value in column '{col}' of {osm_cfg_p}")
-            if r_osm["osm_bundle_id"].strip() == active_bundle and r_osm["enabled"].strip().lower() == "true":
-                _ = (r_osm["geofabrik_region"].strip(), int(r_osm["merge_order"].strip()))
-                bundle_rows.append(r_osm)
-        if not bundle_rows:
-            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or empty active_osm_bundle '{active_bundle}' in {osm_cfg_p}")
-        bundle_rows.sort(key=lambda r: (int(r["merge_order"].strip()), r["osm_source_id"].strip()))
+    _, bundle_rows, pbf_paths = resolve_osm_bundle_pbfs(config)
 
     osm_field_key = "osm_pbf"
     osm_field_val: Any = None
     if len(bundle_rows) <= 1:
+        osm_pbf_path = pbf_paths[0]
         if osm_pbf_path.is_file():
             st, h_pbf = osm_pbf_path.stat(), hashlib.sha256()
             with osm_pbf_path.open("rb") as f:
@@ -65,9 +45,8 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
     else:
         osm_field_key = "osm_pbfs"
         pbfs_meta: List[Dict[str, Any]] = []
-        for br in bundle_rows:
+        for br, src_pbf in zip(bundle_rows, pbf_paths):
             pbf_fn = br["pbf_filename"].strip()
-            src_pbf = osm_pbf_path.parent / pbf_fn
             entry: Dict[str, Any] = {
                 "osm_source_id": br["osm_source_id"].strip(), "country_iso2": br["country_iso2"].strip(),
                 "pbf_filename": pbf_fn, "merge_order": int(br["merge_order"].strip()), "release": osm_release,
@@ -120,6 +99,7 @@ def resolve_valhalla_cache_paths(config: Dict[str, Any]) -> Dict[str, Any]:
         "fingerprint": tiles_hash,
         "gtfs_bundle_hash": str(manifest["gtfs_bundle_hash"]),
         "profile_id": profile_id,
+        "osm_bundle_id": str(active_profile["osm_bundle_id"]),
         "transit_reference_date": str(active_profile["transit_reference_date"]),
         "transit_reference_time": str(active_profile["transit_reference_time"]),
         "manifest": manifest,

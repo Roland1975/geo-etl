@@ -69,6 +69,7 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
             [{"parent_res9": f"{c9_shared}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "tt_transit_hub_s": "900::SMALLINT", "tt_auto_hub_s": "600::SMALLINT", "dist_hub_m": "5000"}],
         )
 
+        self.config["global.active_countries"] = ["*", "BE", "LU"]
         proc = ComputeTtMatrixRes12Processor(self.db, config=self.config)
         n_rows = proc._build_tt_matrix_res12(
             magnet_index_expr="mock_38t_idx",

@@ -25,34 +25,37 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
         candidate_release = str(self.config["overture_fetch_raw.candidate_release"]).strip().strip('"').strip("'")
         candidate_dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip().strip('"').strip("'")
         overture_base_dir = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-        toi_key = f"global.toi_{candidate_dataset}"
-        if toi_key not in self.config:
-            logger.error(
-                f"[GLOBAL-CFG-2] [REG-DL-03] Unknown dataset '{candidate_dataset}': missing INI key '{toi_key}'."
-            )
-            raise KeyError(
-                f"[GLOBAL-CFG-2] [REG-DL-03] Unknown dataset '{candidate_dataset}': missing INI key '{toi_key}'."
-            )
-        dataset_bbox = [float(v) for v in self.config[toi_key]]
-        cfg_halo_km = float(self.config["global.halo_buffer_km"]) if "global.halo_buffer_km" in self.config else 0.0
-        ds_spec = load_perimeter_spec(self.config, candidate_dataset)
-        ds_halo_km = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
-        active_toi = str(self.config["global.active_toi"]).strip() if "global.active_toi" in self.config else ""
-        if active_toi == candidate_dataset or ds_spec is None:
-            fetch_bbox = compute_halo_bbox(dataset_bbox, max(cfg_halo_km, ds_halo_km))
+        if candidate_dataset in ("datalake", "regional_datalake") and "global.overture_datalake_bbox" in self.config:
+            fetch_bbox = [float(v) for v in self.config["global.overture_datalake_bbox"]]
         else:
-            ds_bbox_exp = compute_halo_bbox(dataset_bbox, ds_halo_km)
-            active_toi_key = f"global.toi_{active_toi}"
-            if active_toi and active_toi_key in self.config:
-                toi_halo = compute_halo_bbox(self.config[active_toi_key], cfg_halo_km)
-                fetch_bbox = [
-                    min(ds_bbox_exp[0], toi_halo[0]),
-                    min(ds_bbox_exp[1], toi_halo[1]),
-                    max(ds_bbox_exp[2], toi_halo[2]),
-                    max(ds_bbox_exp[3], toi_halo[3]),
-                ]
+            toi_key = f"global.toi_{candidate_dataset}"
+            if toi_key not in self.config:
+                logger.error(
+                    f"[GLOBAL-CFG-2] [REG-DL-03] Unknown dataset '{candidate_dataset}': missing INI key '{toi_key}'."
+                )
+                raise KeyError(
+                    f"[GLOBAL-CFG-2] [REG-DL-03] Unknown dataset '{candidate_dataset}': missing INI key '{toi_key}'."
+                )
+            dataset_bbox = [float(v) for v in self.config[toi_key]]
+            cfg_halo_km = float(self.config["global.halo_buffer_km"]) if "global.halo_buffer_km" in self.config else 0.0
+            ds_spec = load_perimeter_spec(self.config, candidate_dataset, require_enabled=False)
+            ds_halo_km = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
+            active_toi = str(self.config["global.active_toi"]).strip() if "global.active_toi" in self.config else ""
+            if active_toi == candidate_dataset or ds_spec is None:
+                fetch_bbox = compute_halo_bbox(dataset_bbox, max(cfg_halo_km, ds_halo_km))
             else:
-                fetch_bbox = ds_bbox_exp
+                ds_bbox_exp = compute_halo_bbox(dataset_bbox, ds_halo_km)
+                active_toi_key = f"global.toi_{active_toi}"
+                if active_toi and active_toi_key in self.config:
+                    toi_halo = compute_halo_bbox(self.config[active_toi_key], cfg_halo_km)
+                    fetch_bbox = [
+                        min(ds_bbox_exp[0], toi_halo[0]),
+                        min(ds_bbox_exp[1], toi_halo[1]),
+                        max(ds_bbox_exp[2], toi_halo[2]),
+                        max(ds_bbox_exp[3], toi_halo[3]),
+                    ]
+                else:
+                    fetch_bbox = ds_bbox_exp
         min_lon, min_lat, max_lon, max_lat = fetch_bbox
         return {
             "candidate_release": candidate_release,

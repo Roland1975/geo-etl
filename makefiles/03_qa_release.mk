@@ -2,7 +2,7 @@
 
 tree ?= 0
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe impact schema-probe test doc export tree export_validate export_validation release clean update_paths
+.PHONY: help check-q check-fast check-footprint audit-workspace audit-fractal audit_fractal budget capsule-inspect sql-probe impact schema-probe test doc export tree export_validate export_validation release clean update_paths
 
 help:
 	@echo "================================================================================"
@@ -11,6 +11,7 @@ help:
 	@echo "  make help                     : Display this Makefile command reference"
 	@echo "  make etl [dag=...]            : Run the active GEO-ETL pipeline ([dag=iso|infra|overture])"
 	@echo "  make activate aliases=\"...\"   : Generate dynamic override.ini (aliases, dag, toi, release, dataset, profile)"
+	@echo "  make toi-select toi=<slug>    : Detect n intersecting countries & arbitrate k->k CSV cascade ([countries=BE,LU] [dataset=...] [apply=1])"
 	@echo "  make infra                    : Run the INFRA compilation DAG (GTFS, Baseline, Valhalla, Swap, Isochrones)"
 	@echo "  make infra-activate aliases=..: Generate INFRA override.ini (aliases, toi, profile, osm_release, gtfs_release)"
 	@echo "  make overture                 : Run the OVERTURE Bronze DAG (Fetch, Validate Contracts, Diff & Audit)"
@@ -29,6 +30,7 @@ help:
 	@echo "  make infra-cache-purge        : Selectively purge H3 Res 6 Valhalla cache ([h3_res6=...] [profile=...] [table=...] [all=1] [dry_run=1])"
 	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
 	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest)"
+	@echo "  make check-footprint [toi=..] : Verify I1..I9 SSOT CSV footprint & k<->k country/PBF/GTFS bijection ([toi=<slug>])"
 	@echo "  make audit-workspace [clean=1]: Audit workspace integrity, headers, AST mixins, CSV sovereignty & repo tree drift"
 	@echo "  make audit-fractal (audit_fractal): Audit fractal ceilings ([prod=.. sql=.. tool=.. test=.. ini=.. files=.. all=1])"
 	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
@@ -73,6 +75,9 @@ check-fast:
 	@$(EXEC_PY) tools/check_qa.py --fast \
 		$(if $(files),--files "$(files)",) \
 		$(if $(k),--k "$(k)",)
+
+check-footprint:
+	@$(EXEC_PY) tools/toi_country_selector.py --check-footprint $(if $(toi),--toi "$(toi)",)
 
 audit-workspace:
 	@echo "=================================================="

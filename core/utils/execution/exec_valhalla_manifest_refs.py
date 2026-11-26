@@ -1,10 +1,12 @@
 # core/utils/execution/exec_valhalla_manifest_refs.py
 
-import csv
 import json
 import logging
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Set, Tuple
+from typing import Any, Callable, Dict, Mapping, Set, Tuple
+
+from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
+from core.utils.config.ssot_footprint_resolver import resolve_toi_context
 
 logger = logging.getLogger(__name__)
 
@@ -55,26 +57,22 @@ def resolve_protected_valhalla_tiles_hashes(
         perim_raw = str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")
         perim_path = Path(perim_raw) if perim_raw else None
         if perim_path is not None and perim_path.is_file():
-            raw_lines = [
-                ln for ln in perim_path.read_text(encoding="utf-8").splitlines()
-                if ln.strip() and not ln.lstrip().startswith("#")
-            ]
+            rows = load_ssot_csv_rows(perim_path.parent).get(perim_path.name, [])
             seen_tuples: Set[Tuple[str, str, str]] = set()
-            for row in csv.DictReader(raw_lines):
+            for row in rows:
                 if row["enabled"].strip().lower() != "true":
                     continue
-                bundle_id = row["osm_bundle_id"].strip()
-                gtfs_prof = row["default_gtfs_profile"].strip()
-                countries_pipe = row["active_countries_pipe"].strip()
-                key_t = (bundle_id, gtfs_prof, countries_pipe)
+                spec = resolve_toi_context(config, toi_slug=row["toi_slug"].strip(), require_enabled=True)
+                if spec is None:
+                    continue
+                key_t = (str(spec["osm_bundle_id"]), str(spec["default_gtfs_profile"]), str(spec["active_countries_pipe"]))
                 if key_t in seen_tuples:
                     continue
                 seen_tuples.add(key_t)
                 alt_cfg: Dict[str, Any] = dict(config)
-                alt_cfg["global.active_osm_bundle"] = bundle_id
-                alt_cfg["global.active_gtfs_profile"] = gtfs_prof
-                countries_list: List[str] = [c.strip() for c in countries_pipe.split("|") if c.strip()]
-                alt_cfg["global.active_countries"] = countries_list
+                alt_cfg["global.active_osm_bundle"] = spec["osm_bundle_id"]
+                alt_cfg["global.active_gtfs_profile"] = spec["default_gtfs_profile"]
+                alt_cfg["global.active_countries"] = list(spec["active_countries"])
                 alt_cfg.pop("global.transit_reference_date", None)
                 alt_cfg.pop("global.transit_reference_time", None)
                 try:
@@ -84,6 +82,6 @@ def resolve_protected_valhalla_tiles_hashes(
                 except (FileNotFoundError, KeyError, ValueError, OSError) as err:
                     logger.warning(
                         f"[REG-VAL-11] Skipping unmaterialized perimeter bundle/profile "
-                        f"({bundle_id}, {gtfs_prof}): {err}"
+                        f"({spec['osm_bundle_id']}, {spec['default_gtfs_profile']}): {err}"
                     )
     return protected
