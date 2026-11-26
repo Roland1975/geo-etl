@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
 from core.utils.utils_config import (
     load_datalake_manifest,

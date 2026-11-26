@@ -32,10 +32,12 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
         self.config["ingest_overture_transit.override.transit_route"] = {"hygiene_rule_enum": "NONE"}
         self.config["ingest_overture_transit.override.divisions_division"] = {"enabled": False}
+        self.config["global.pct_format_sample"] = "%Y-%m-%d %H:%M"
 
         with patch("main.build_consolidated_yaml", side_effect=[mock_pipeline, mock_specs]):
             with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
                 freeze_run_artifacts(run_dir, self.config, latest_ver)
+        assert "%Y-%m-%d %H:%M" in (run_dir / "settings.ini").read_text(encoding="utf-8")
 
         yaml_dir = run_dir / "yaml"
         assert (yaml_dir / "pipeline.yaml").exists()
@@ -157,3 +159,11 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
             assert 'id="dag-iso"' in st_html
             assert 'id="dag-infra" class="dag-section active-dag"' in st_html
             assert 'id="dag-overture"' in st_html
+        contracts_html = (standalone_infra_dir / "html" / "parquet_contracts.html").read_text(encoding="utf-8")
+        assert "Inherits all columns from executor" in contracts_html
+        assert "Hérite de toutes les colonnes" not in contracts_html
+        specs_html = (standalone_infra_dir / "html" / "specs.html").read_text(encoding="utf-8")
+        for active_tax in ("REG-GTFS", "REG-SUPER", "REG-WIDE", "TOOL-DEVEX"):
+            assert f"applyCustomFilter('id', '{active_tax}')" in specs_html, f"Missing active taxonomy button '{active_tax}' in specs.html"
+        for obsolete_tax in ("UI-PORTAL", "REG-QA"):
+            assert f"applyCustomFilter('id', '{obsolete_tax}')" not in specs_html, f"Obsolete taxonomy button '{obsolete_tax}' still in specs.html"

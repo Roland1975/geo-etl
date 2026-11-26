@@ -97,34 +97,38 @@
                     <span class="tax-desc">Places Quality thresholds (Confidence scoring).</span>
                 </div>
                 <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-GTFS')">REG-GTFS</button>
+                    <span class="tax-desc">Multi-operator GTFS transit feeds &amp; baseline rules.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-SUPER')">REG-SUPER</button>
+                    <span class="tax-desc">Super-Magnet H3 Res 12 facade snapping &amp; DaaS index.</span>
+                </div>
+                <div class="tax-group tax-indent-1">
                     <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-VAL')">REG-VAL</button>
                     <span class="tax-desc">Valhalla routing and smoothing execution.</span>
                 </div>
                 <div class="tax-group tax-indent-1">
-                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-QA')">REG-QA</button>
-                    <span class="tax-desc">Automated Quality Assurance execution logic.</span>
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'REG-WIDE')">REG-WIDE</button>
+                    <span class="tax-desc">Wide Res 12 analytical feature tables &amp; coverage guards.</span>
                 </div>
             </article>
 
             <article class="taxonomy-card">
                 <h3>
-                    <span>🧩 Tooling & UI</span>
+                    <span>🧩 Tooling &amp; DevEx</span>
                 </h3>
                 <div class="tax-group" style="margin-top: 1rem;">
-                    <button class="tax-btn" onclick="applyCustomFilter('id', 'UI-')">UI</button>
-                    <span class="tax-desc">User Interface & Final Deliverables.</span>
-                </div>
-                <div class="tax-group tax-indent-1">
-                    <button class="tax-btn" onclick="applyCustomFilter('id', 'UI-PORTAL')">UI-PORTAL</button>
-                    <span class="tax-desc">Jinja2 Dashboard UI generation and file indexing.</span>
-                </div>
-                <div class="tax-group" style="margin-top: 1rem;">
                     <button class="tax-btn" onclick="applyCustomFilter('id', 'TOOL-')">TOOL</button>
-                    <span class="tax-desc">Quality Assurance (QA) Execution Modules.</span>
+                    <span class="tax-desc">Quality Assurance (QA) &amp; DevEx Execution Modules.</span>
                 </div>
                 <div class="tax-group tax-indent-1">
                     <button class="tax-btn" onclick="applyCustomFilter('id', 'TOOL-AUDIT')">TOOL-AUDIT</button>
                     <span class="tax-desc">DuckDB pure-SQL audits (Nulls, H3 Hotspots, Fragmentation).</span>
+                </div>
+                <div class="tax-group tax-indent-1">
+                    <button class="tax-btn" onclick="applyCustomFilter('id', 'TOOL-DEVEX')">TOOL-DEVEX</button>
+                    <span class="tax-desc">Developer Experience CLIs, QA Tollgates, Batch &amp; Forensics.</span>
                 </div>
             </article>
         </section>

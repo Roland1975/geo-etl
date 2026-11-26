@@ -183,9 +183,9 @@ class SchemaProbeTool(BaseCLITool):
 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Read-only Parquet metadata/schema & stage audit probe (<= 4096 B).")
-    parser.add_argument("--stage", type=str, required=True, help="Target DAG stage_id (ISO or INFRA).")
+    parser.add_argument("--stage", type=str, required=True, help="Target DAG stage_id (ISO, INFRA, or OVERTURE).")
     parser.add_argument("--run", type=str, default=None, help="Optional Time Capsule run directory or name.")
-    parser.add_argument("--dag", type=str, default=None, help="Optional DAG name override (iso|infra).")
+    parser.add_argument("--dag", type=str, default=None, help="Optional DAG name override (iso|infra|overture).")
     parser.add_argument("--max-bytes", type=int, default=4096, help="Maximum UTF-8 output bytes (default: 4096).")
     args = parser.parse_args(argv)
     SchemaProbeTool().execute(stage_id=args.stage, run_override=args.run, dag_name=args.dag, max_bytes=args.max_bytes)

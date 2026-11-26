@@ -2,8 +2,10 @@
 
 import contextlib
 import io
+import os
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import MagicMock, patch
 
 from tests.base_test import BaseGeoETLTest
@@ -188,3 +190,17 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
             dry_out = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
             for flag in forbidden_flags:
                 assert flag not in dry_out, f"Flag {flag} unexpectedly enabled for {make_args}: {dry_out}"
+
+        # 6. Host/container portability without PYTHONPATH, export boolean eval & audit_fractal space-split --files
+        no_pypath_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        for cli_rel in ("tools/build_datalake.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py"):
+            res_help = subprocess.run([sys.executable, cli_rel, "--help"], cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True)
+            assert res_help.returncode == 0, f"{cli_rel} --help failed without PYTHONPATH: {res_help.stderr}"
+        exp_dry = subprocess.run(["make", "-n", "export", "tree=true", "yaml=NO", "all=NO"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "--tree-only" in exp_dry and "--out \"tmp/repo_tree.txt\"" in exp_dry
+        assert "--include-yaml" not in exp_dry and "--all" not in exp_dry
+        frac_res = subprocess.run(
+            [sys.executable, "tools/audit_fractal.py", "--files", "tools/check_qa.py tools/sql_probe.py", "--tool", "10"],
+            cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True,
+        )
+        assert frac_res.returncode == 1 and "tools/check_qa.py" in frac_res.stdout and "tools/sql_probe.py" in frac_res.stdout

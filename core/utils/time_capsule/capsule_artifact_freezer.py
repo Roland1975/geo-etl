@@ -31,7 +31,7 @@ def _write_capsule_ini_and_audit(
     csv_audit_lines: Optional[List[str]] = None,
     dag_name: Optional[str] = None,
 ) -> None:
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(interpolation=None)
     for flat_key, val in config.items():
         if "." in flat_key:
             section, key = flat_key.split(".", 1)

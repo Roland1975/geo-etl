@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -89,7 +90,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dirty", action="store_true")
     parser.add_argument("--files", type=str, default=None)
     args = parser.parse_args(argv)
-    files_list = [f.strip() for f in str(args.files).split(",") if f.strip()] if args.files else None
+    files_list = [f.strip() for f in re.split(r"[\s,]+", str(args.files).strip()) if f.strip()] if args.files else None
     rows = run_fractal_audit(
         prod_sim=args.prod,
         sql_sim=args.sql,

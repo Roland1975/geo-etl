@@ -1,6 +1,7 @@
 # core/logic_wide_query.py
 
 import logging
+import math
 import re
 from typing import Any, Dict, List, Optional, Sequence, Union
 import duckdb
@@ -100,7 +101,11 @@ class WideTableQueryEngine(BaseProcessor):
             f"SELECT w.* FROM {wide_table_expr} w JOIN reachable r ON w.h3_res12 = r.target_res12 "
             f"WHERE {where_bool} ORDER BY w.h3_res12 ASC"
         )
-        return self.conn.execute(sql).to_arrow_table()
+        try:
+            return self.conn.execute(sql).to_arrow_table()
+        except duckdb.Error as err:
+            logger.error(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] WideTableQueryEngine query failed: {err}")
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] WideTableQueryEngine query failed: {err}") from err
 
     def query_by_polygon(
         self,
@@ -147,8 +152,13 @@ class WideTableQueryEngine(BaseProcessor):
                 coords = [float(x) for x in polygon_wkt_or_bbox]
             except (TypeError, ValueError) as err:
                 raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid BBOX coordinates: {polygon_wkt_or_bbox}") from err
-            if len(coords) != 4 or coords[0] >= coords[2] or coords[1] >= coords[3]:
-                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid BBOX coordinates: {polygon_wkt_or_bbox}")
+            if (
+                len(coords) != 4
+                or not all(math.isfinite(c) for c in coords)
+                or not (-180.0 <= coords[0] < coords[2] <= 180.0)
+                or not (-90.0 <= coords[1] < coords[3] <= 90.0)
+            ):
+                raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] Invalid WGS84 BBOX coordinates: {polygon_wkt_or_bbox}")
             min_lon, min_lat, max_lon, max_lat = coords
             wkb_bytes = shapely.wkb.dumps(shapely.geometry.box(min_lon, min_lat, max_lon, max_lat))
         target_cells = _h3_polygon_wkb_to_cells_udf(wkb_bytes, res)
@@ -157,7 +167,11 @@ class WideTableQueryEngine(BaseProcessor):
         where_bool = self._compile_boolean_where(boolean_filters, table_alias="w")
         cells_sql = ", ".join(str(c) for c in target_cells)
         order_col = "h3_res12" if "h3_res12" in cols else ("h3_res9" if "h3_res9" in cols else res_col)
-        return self.conn.execute(
-            f"SELECT w.* FROM {wide_table_expr} w "
-            f"WHERE {filter_expr} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.{order_col} ASC"
-        ).to_arrow_table()
+        try:
+            return self.conn.execute(
+                f"SELECT w.* FROM {wide_table_expr} w "
+                f"WHERE {filter_expr} IN ({cells_sql}) AND ({where_bool}) ORDER BY w.{order_col} ASC"
+            ).to_arrow_table()
+        except duckdb.Error as err:
+            logger.error(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] WideTableQueryEngine query failed: {err}")
+            raise ValueError(f"[GLOBAL-ARC-27] [GLOBAL-ARC-34] WideTableQueryEngine query failed: {err}") from err

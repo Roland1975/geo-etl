@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.config.datalake_manifest_resolver import load_datalake_manifest
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_datalake import (

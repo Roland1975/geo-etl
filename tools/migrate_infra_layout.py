@@ -1,11 +1,12 @@
 # tools/migrate_infra_layout.py
 
-import argparse, hashlib, json, logging, os, shutil
+import argparse, hashlib, json, logging, os, shutil, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 from tools.base_tool import BaseCLITool

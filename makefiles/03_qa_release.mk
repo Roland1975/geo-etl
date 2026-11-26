@@ -45,7 +45,7 @@ help:
 	@echo "  make doc run=data/runs/<ISO|INFRA|OVERTURE>_... : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX] [preserve_yaml=1])"
 	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
 	@echo "  make infra-migrate            : Lossless migration to data/infra/ layout ([to_v3=1] [to_h3_res6=1] [legacy_hash=...] [dry_run=1] [rollback=1])"
-	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [lot=...] [reinv=1] [inv_model=...] [run_model=...] [model=...] [effort=...])"
+	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [reinv=1] [inv_model=...] [run_model=...] [model=...] [effort=...])"
 	@echo "  make batch-cancel lot=...     : Cancel a QUEUED batch (<batch_id|lotN|N>), remove its directory and print [REPLAY COMMAND] (rejects RUNNING)"
 	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
 	@echo "  make batch-update lot=.. status=..: Update one or more non-active lots (incl. ARCHIVED -> data/batches/_archive/) in batch_queue.parquet"
@@ -153,12 +153,12 @@ doc:
 export:
 	@$(EXEC_PY) tools/export_codebase.py \
 		$(if $(v),"$(v)",) \
-		$(if $(filter-out 0 false FALSE no,$(yaml)),--include-yaml,) \
-		$(if $(filter-out 0 false FALSE no,$(all)),--all,) \
+		$(if $(filter 1 true TRUE yes,$(yaml)),--include-yaml,) \
+		$(if $(filter 1 true TRUE yes,$(all)),--all,) \
 		$(if $(incl),--incl "$(incl)",$(if $(inc),--incl "$(inc)",)) \
 		$(if $(excl),--excl "$(excl)",) \
-		$(if $(filter 1,$(tree)),--tree-only,) \
-		$(if $(out),--out "$(out)",$(if $(filter 1,$(tree)),--out "tmp/repo_tree.txt",))
+		$(if $(filter 1 true TRUE yes,$(tree)),--tree-only,) \
+		$(if $(out),--out "$(out)",$(if $(filter 1 true TRUE yes,$(tree)),--out "tmp/repo_tree.txt",))
 
 tree:
 	@$(MAKE) --no-print-directory export tree=1 all=$(if $(all),$(all),1)

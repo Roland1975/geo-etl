@@ -12,8 +12,10 @@
 #   ./tools/release.sh "Mon message de commit" vX.XX
 # ==============================================================================
 
-commitMsg=$1
-tagName=$2
+set -euo pipefail
+
+commitMsg=${1:-}
+tagName=${2:-}
 
 if [ -z "$commitMsg" ]; then
     read -p "Entrez le message de commit : " commitMsg
