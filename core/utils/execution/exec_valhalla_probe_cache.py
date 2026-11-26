@@ -123,17 +123,6 @@ def upsert_probe_cache_atomic(
     with valhalla_cache_write_lock(lock_dir):
         for target_p, target_rows in batches_to_write:
             tmp_path = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-            conn.register(
-                "v_probe_cache_delta",
-                pa.Table.from_pydict({
-                    "parent_res9": pa.array([r[0] for r in target_rows], type=pa.int64()),
-                    "hub_res11": pa.array([r[1] for r in target_rows], type=pa.int64()),
-                    "tt_transit_hub_s": pa.array([r[2] for r in target_rows], type=pa.int16()),
-                    "tt_auto_hub_s": pa.array([r[3] for r in target_rows], type=pa.int16()),
-                    "tc_vs_car_ratio": pa.array([r[4] for r in target_rows], type=pa.float64()),
-                    "d_auto_m": pa.array([r[5] for r in target_rows], type=pa.int32()),
-                }),
-            )
             delta_sql = (
                 f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
                 f"LEAST({max_tt}, GREATEST(-1, tt_transit_hub_s))::SMALLINT AS tt_transit_hub_s, "
@@ -161,6 +150,17 @@ def upsert_probe_cache_atomic(
                 f"tt_transit_hub_s::SMALLINT AS tt_transit_hub_s, tt_auto_hub_s::SMALLINT AS tt_auto_hub_s, "
                 f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, d_auto_m::INTEGER AS d_auto_m "
                 f"FROM ranked WHERE rk = 1 ORDER BY parent_res9 ASC, hub_res11 ASC"
+            )
+            conn.register(
+                "v_probe_cache_delta",
+                pa.Table.from_pydict({
+                    "parent_res9": pa.array([r[0] for r in target_rows], type=pa.int64()),
+                    "hub_res11": pa.array([r[1] for r in target_rows], type=pa.int64()),
+                    "tt_transit_hub_s": pa.array([r[2] for r in target_rows], type=pa.int16()),
+                    "tt_auto_hub_s": pa.array([r[3] for r in target_rows], type=pa.int16()),
+                    "tc_vs_car_ratio": pa.array([r[4] for r in target_rows], type=pa.float64()),
+                    "d_auto_m": pa.array([r[5] for r in target_rows], type=pa.int32()),
+                }),
             )
             try:
                 conn.execute(

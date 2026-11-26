@@ -43,6 +43,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             ("01_unify_targets_and_blocks.sql", "SELECT a.id, b.id FROM tbl_origins a JOIN tbl_targets b ON a.id = b.id;\n"),
             ("99_custom_spatial.sql", "SELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
             ("98_gy_substring_bypass.sql", "SELECT a.entry_strategy, b.road_topology FROM tbl_a a JOIN tbl_b b ON ST_Intersects(a.geometry, b.geometry);\n"),
+            ("97_multi_stmt_masking.sql", "SELECT h3_res8 FROM src;\nSELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
         ):
             ug_f = self.tmp_path / fname
             ug_f.write_text(sql_txt, encoding="utf-8")
@@ -50,6 +51,26 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert len(guard_errs) == 1 and "missing spatial partitioning guard" in guard_errs[0], (
                 f"Expected spatial guard violation for {fname}, got {guard_errs}"
             )
+
+        ops_cp: list[str] = []
+        viol_cp: list[str] = []
+        SqlProbeTool._inspect_plan_nodes(
+            [{"name": "CROSS_PRODUCT", "children": [{"operator_cardinality": 200}, {"operator_cardinality": 300}]}],
+            "test_cp#1", ops_cp, viol_cp, is_spatial=False,
+        )
+        assert len(viol_cp) == 1 and "unbounded CROSS_PRODUCT" in viol_cp[0]
+        viol_nl: list[str] = []
+        SqlProbeTool._inspect_plan_nodes(
+            [{"name": "NESTED_LOOP_JOIN", "children": [{"operator_cardinality": 100}, {"operator_cardinality": 150}]}],
+            "test_nl#1", [], viol_nl, is_spatial=True,
+        )
+        assert len(viol_nl) == 1 and "unbounded NESTED_LOOP_JOIN" in viol_nl[0]
+        viol_ok: list[str] = []
+        SqlProbeTool._inspect_plan_nodes(
+            [{"name": "CROSS_PRODUCT", "children": [{"operator_cardinality": 3}, {"operator_cardinality": 500}]}],
+            "test_ok#1", [], viol_ok, is_spatial=False,
+        )
+        assert viol_ok == []
 
         synth_run = self.tmp_path / "ISO_SYNTH_PROBE"
         orig_dir = synth_run / "30_prep_origins_res11"
@@ -73,6 +94,13 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert len(sum_36) >= 5 and viol_36 == []
 
         for stg in (
+            "build_division_store",
+            "build_road_magnets_res12",
+            "snap_facade_entities_res12",
+            "compute_local_nuisances_res12",
+            "build_daas_index_res12",
+            "build_pyramid_poles_nms",
+            "prep_targets_0d_point",
             "prep_targets_1d_line",
             "prep_targets_2d_single_street",
             "prep_targets_2d_multi_street",

@@ -212,11 +212,7 @@ class RelationIntrospectionMixin:
             self.conn.execute(
                 f"DELETE FROM {table_name} WHERE TRIM(country_iso2) NOT IN ({in_sql})"
             )
-        if (
-            csv_path.name in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv")
-            and "global.gtfs_sources_cfg_csv" in self.config
-            and "global.active_countries" in self.config
-        ):
+        if csv_path.name in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
             from core.utils.config.ssot_footprint_resolver import resolve_toi_active_operators
             active_ops = resolve_toi_active_operators(self.config)
             drop_pks = [

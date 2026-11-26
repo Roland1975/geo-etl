@@ -24,7 +24,9 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"|\bDEFAULT_THEME_DIMS\b"
             r"|\bDEFAULT_ACCESSIBILITY_TARGETS\b"
             r"|\bglobal\.filter_script_path\b"
-            r"|if\s+f?['\"](?:engine\.temp_dir|global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
+        )
+        mandatory_key_re = re.compile(
+            r"^(?:engine\.temp_dir|global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
             r"build_isochrones\.habitable_roads_classes|compute_metrics\.included_schemas|"
             r"global\.cube_theme_dimensions|global\.transit_route_types|"
             r"global\.gtfs_sources_cfg_csv|global\.gtfs_route_types_cfg_csv|global\.valhalla_routing_profiles_cfg_csv|"
@@ -35,23 +37,33 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"true_intersection_max_dist_m|h3_res8_halo_ring_k|"
             r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
-            r"street_lexical_rules_cfg_csv))['\"]\s+in\s+(?:(?:self\.)?config|CONFIG)"
+            r"street_lexical_rules_cfg_csv))$"
         )
         cfg_aliases = {"config", "CONFIG", "cfg", "active_cfg", "base_config", "inputs_dict"}
-        cfg_prefixes = ("global.", "engine.", "dag.", "dags.", "infra_dag.")
+        cfg_prefixes = ("global.", "engine.", "dag.", "dags.", "infra_dag.", "overture_dag.", "fractal_limits.")
         violations: List[str] = []
         scan_files = [Path("main.py")]
         for d in (Path("config"), Path("core"), Path("executors"), Path("tools")):
             if d.exists():
                 scan_files.extend(sorted(d.rglob("*.py")))
-        for py_file in scan_files:
+        bad_cfg = self.tmp_path / "bad_cfg_guard.py"
+        bad_cfg.write_text(
+            "def f(self, ok):\n"
+            "    if ok and 'global.active_countries' in self.config:\n"
+            "        return True\n"
+            "    return False\n",
+            encoding="utf-8",
+        )
+        neg_cfg_violations: List[str] = []
+        for py_file in [*scan_files, bad_cfg]:
             if not py_file.exists():
                 continue
             rel = py_file.as_posix()
+            bucket = neg_cfg_violations if py_file == bad_cfg else violations
             clean_code = read_code_without_comments(py_file)
             for idx, line in enumerate(clean_code.splitlines(), start=1):
                 if forbidden_re.search(line):
-                    violations.append(f"{rel}:{idx}: {line.strip()}")
+                    bucket.append(f"{rel}:{idx}: {line.strip()}")
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
@@ -64,7 +76,25 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                     )
                     first_key = node.args[0].value if (node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)) else ""
                     if is_cfg_recv or first_key.startswith(cfg_prefixes):
-                        violations.append(f"{rel}:{node.lineno}: AST forbidden .get() -> {ast.unparse(node)}")
+                        bucket.append(f"{rel}:{node.lineno}: AST forbidden .get() -> {ast.unparse(node)}")
+                elif isinstance(node, ast.Compare) and any(isinstance(op, ast.In) for op in node.ops):
+                    comp_is_cfg = any(
+                        (isinstance(c, ast.Name) and c.id in cfg_aliases)
+                        or (isinstance(c, ast.Attribute) and isinstance(c.value, ast.Name) and c.value.id == "self" and c.attr in cfg_aliases)
+                        for c in node.comparators
+                    )
+                    if comp_is_cfg:
+                        key_str = ""
+                        if isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
+                            key_str = node.left.value
+                        elif isinstance(node.left, ast.JoinedStr):
+                            key_str = "".join(
+                                p.value if isinstance(p, ast.Constant) and isinstance(p.value, str) else "{self.dag_id}"
+                                for p in node.left.values
+                            )
+                        if key_str and mandatory_key_re.match(key_str):
+                            bucket.append(f"{rel}:{node.lineno}: AST forbidden silent membership guard -> {ast.unparse(node)}")
+        assert len(neg_cfg_violations) == 1, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
 
         op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn)['\"]")
         for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("core/mixins/ingest_overture_transit")):

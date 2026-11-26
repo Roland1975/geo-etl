@@ -132,8 +132,11 @@ class WideRes12MatrixMixin:
                 "origin_h3": pa.array(u_orig, type=pa.int64()),
             })
             self.conn.register("v_wide12_iso_orig_arr", orig_tbl)
-            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_origins AS SELECT * FROM v_wide12_iso_orig_arr")
-            self.conn.unregister("v_wide12_iso_orig_arr")
+            try:
+                self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_origins AS SELECT * FROM v_wide12_iso_orig_arr")
+            finally:
+                self.conn.unregister("v_wide12_iso_orig_arr")
+            del orig_tbl
             uncov_sql = (
                 f"SELECT DISTINCT o.o_idx::INTEGER AS o_idx, s.h3_res9::BIGINT AS target_res9 "
                 f"FROM tmp_wide12_iso_origins o JOIN tmp_wide12_spine s ON o.origin_h3 = s.h3_res8 "

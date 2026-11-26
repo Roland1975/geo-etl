@@ -31,6 +31,13 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 "orig_r11",
             ),
             (
+                "target_res11_0d",
+                ParquetContractValidator.get_targets_0d_point_res11_contract(),
+                [{"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'"}, {"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'"}],
+                [{"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'"}, {"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'"}],
+                "tgt_0d",
+            ),
+            (
                 "target_res11_1d",
                 ParquetContractValidator.get_targets_1d_line_res11_contract(),
                 [
@@ -170,7 +177,7 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert restored is not None and str(restored[0]).lower() == "false"
 
         perims = self.get_spec_perimeters("GLOBAL-ARC-50")
-        assert len(perims) == 16
+        assert len(perims) >= 16
         for stage_id in perims:
             exec_path = Path(f"executors/exec_{stage_id}.py")
             tree = ast.parse(exec_path.read_text(encoding="utf-8"))

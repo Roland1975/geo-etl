@@ -68,3 +68,61 @@ class TestGlobalArc23ConnectionTracker(BaseGeoETLTest):
                         ):
                             nested_violations.append(f"{exec_file.as_posix()}:{sub.lineno}")
         assert not nested_violations, f"[GLOBAL-ARC-23] finalize_audits nested inside managed_processor: {nested_violations}"
+
+        reg_targets = [Path("main.py")]
+        for folder in (Path("core"), Path("executors"), Path("tools")):
+            if folder.exists():
+                reg_targets.extend(sorted(folder.rglob("*.py")))
+        bad_reg = self.tmp_path / "bad_register.py"
+        bad_reg.write_text(
+            "def f(conn, tbl):\n"
+            "    conn.register('v_leak', tbl)\n"
+            "    conn.execute('SELECT 1')\n"
+            "    conn.unregister('v_leak')\n",
+            encoding="utf-8",
+        )
+        reg_violations: list[str] = []
+        neg_violations: list[str] = []
+        for py_file in [*reg_targets, bad_reg]:
+            rel = py_file.as_posix()
+            if rel == "core/engine.py" or not py_file.exists():
+                continue
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+            blocks = []
+            for node in ast.walk(tree):
+                for attr in ("body", "orelse", "finalbody"):
+                    seq = getattr(node, attr, None)
+                    if isinstance(seq, list):
+                        blocks.append(seq)
+            for stmts in blocks:
+                for idx, stmt in enumerate(stmts):
+                    if not (
+                        isinstance(stmt, ast.Expr)
+                        and isinstance(stmt.value, ast.Call)
+                        and isinstance(stmt.value.func, ast.Attribute)
+                        and stmt.value.func.attr == "register"
+                        and len(stmt.value.args) >= 2
+                    ):
+                        continue
+                    reg_arg = stmt.value.args[0]
+                    reg_name = reg_arg.value if isinstance(reg_arg, ast.Constant) and isinstance(reg_arg.value, str) else None
+                    nxt = stmts[idx + 1] if idx + 1 < len(stmts) else None
+                    has_finally_unreg = False
+                    if isinstance(nxt, ast.Try) and nxt.finalbody:
+                        for sub in ast.walk(ast.Module(body=nxt.finalbody, type_ignores=[])):
+                            if (
+                                isinstance(sub, ast.Call)
+                                and isinstance(sub.func, ast.Attribute)
+                                and sub.func.attr == "unregister"
+                                and sub.args
+                            ):
+                                u_arg = sub.args[0]
+                                u_name = u_arg.value if isinstance(u_arg, ast.Constant) and isinstance(u_arg.value, str) else None
+                                if reg_name is None or u_name == reg_name:
+                                    has_finally_unreg = True
+                                    break
+                    if not has_finally_unreg:
+                        bucket = neg_violations if py_file == bad_reg else reg_violations
+                        bucket.append(f"{rel}:{stmt.lineno}: .register({reg_name!r}) not immediately guarded by try/finally .unregister()")
+        assert len(neg_violations) == 1, f"[GLOBAL-ARC-23] Negative AST register guard failed: {neg_violations}"
+        assert not reg_violations, "[GLOBAL-ARC-23] Unconfined DuckDB .register() without try/finally .unregister():\n" + "\n".join(reg_violations)

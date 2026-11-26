@@ -1,5 +1,6 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
 
+import ast
 import logging
 from pathlib import Path
 import time
@@ -26,35 +27,24 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-46] Real-Time 3-Container Docker Socket Telemetry, ZSTD Parquet Heartbeats/Events & Compact Logs."""
 
     def test_GLOBAL_ARC_46_no_psutil_in_telemetry(self) -> None:
-        checked_files = [
-            Path("core/utils/utils_execution.py"),
-            Path("core/utils/utils_dag_routing.py"),
-            Path("main.py"),
-            Path("core/base_processor.py"),
-            Path("core/logic_build_entity_store.py"),
-            Path("core/logic_build_entity_clipped_store.py"),
-            Path("core/logic_snap_facade_entities_res12.py"),
-            Path("core/logic_compute_local_nuisances_res12.py"),
-            Path("core/logic_build_daas_index_res12.py"),
-            Path("core/logic_compute_tt_matrix_res12.py"),
-            Path("core/logic_build_wide_feature_table_res12.py"),
-        ]
-        for fpath in checked_files:
-            clean_content = read_code_without_comments(fpath)
-            assert "import psutil" not in clean_content, (
-                f"[GLOBAL-ARC-46] Architectural Violation: 'psutil' import found in {fpath.name}."
-            )
-
-        no_sqlite_files = (
-            [Path("core/telemetry_docker.py"), Path("tools/inspect_capsule.py")]
-            + sorted(Path("core/utils/execution").glob("*.py"))
-            + sorted(Path("core/utils/logging").glob("*.py"))
-        )
-        for fpath in no_sqlite_files:
-            clean_src = read_code_without_comments(fpath)
-            assert "import sqlite3" not in clean_src, (
-                f"[GLOBAL-ARC-46] SQLite import forbidden in {fpath.as_posix()}."
-            )
+        all_prod_files = [Path("main.py")]
+        for folder in (Path("config"), Path("core"), Path("executors"), Path("tools")):
+            if folder.exists():
+                all_prod_files.extend(sorted(folder.rglob("*.py")))
+        assert len(all_prod_files) >= 100
+        for fpath in all_prod_files:
+            rel = fpath.as_posix()
+            tree = ast.parse(fpath.read_text(encoding="utf-8"), filename=rel)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        assert alias.name.split(".")[0] not in ("psutil", "sqlite3"), (
+                            f"[GLOBAL-ARC-46] Forbidden '{alias.name}' import in {rel}:{node.lineno}."
+                        )
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    assert node.module.split(".")[0] not in ("psutil", "sqlite3"), (
+                        f"[GLOBAL-ARC-46] Forbidden 'from {node.module}' import in {rel}:{node.lineno}."
+                    )
 
         no_inline_telemetry_files = (
             sorted(Path("executors").glob("exec_*.py"))

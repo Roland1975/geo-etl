@@ -5,7 +5,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegFltSem01PlacesBilevel(BaseGeoETLTest):
-    """[REG-FLT-SEM-01], [REG-PLC-QUAL-01], [GLOBAL-ARC-15] & [GLOBAL-ARC-20] Bi-level Semantic Filter, Null-Category Brand Rescue & 0.50 Low-Confidence Rescue."""
+    """[REG-FLT-SEM-01], [REG-PLC-QUAL-01], [GLOBAL-ARC-12], [GLOBAL-ARC-15] & [GLOBAL-ARC-20] Bi-level Semantic Filter, BinderException WHERE 1=0 & Brand Rescue."""
 
     def test_REG_FLT_SEM_01_semantic(self) -> None:
         rows = [
@@ -86,3 +86,20 @@ class TestRegFltSem01PlacesBilevel(BaseGeoETLTest):
         assert "AUDIT_LOW_CONFIDENCE_RESCUE_050_070" in rep_content
         assert "AUDIT_NULL_CATEGORY_NAMED_RESCUE" in rep_content
         assert "PROBE_BRANDS_SURVIVAL_STAGE12" in rep_content
+
+        # [GLOBAL-ARC-15] Altered misc struct lacking basic_category/category must trigger BinderException -> WHERE 1=0 (0 crash, 0 rows, valid schema)
+        altered_rows = [
+            {
+                "id": "'corrupted_misc_1'",
+                "has_name": "TRUE",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(649060 665000)'))",
+                "theme": "'places'", "type": "'place'", "version": "1",
+                "misc": "{'name': 'Corrupted POI', 'confidence': 0.95}",
+                "h3_res8": "[123]::BIGINT[]",
+            }
+        ]
+        self.given_master_table("mock_sem_altered", rows=altered_rows, resolutions=[8], include_siblings=False)
+        proc.process_feature("mock_sem_altered", "out_sem_altered", "places", "place")
+        self.assert_count("out_sem_altered", 0)
+        alt_cols = {r[0] for r in self.db.execute("DESCRIBE out_sem_altered").fetchall()}
+        assert {"id", "geometry", "theme", "type", "misc", "siblings_ids"}.issubset(alt_cols)

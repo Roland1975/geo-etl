@@ -137,5 +137,16 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         ):
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 
+        mypy_ini = Path("mypy.ini")
+        assert mypy_ini.is_file(), "[GLOBAL-ARC-24] Missing mypy.ini at repository root."
+        mypy_txt = mypy_ini.read_text(encoding="utf-8")
+        assert "check_untyped_defs = True" in mypy_txt and "strict_optional = True" in mypy_txt
+        for internal_pkg in ("config", "core", "executors", "tests", "tools"):
+            assert f"[mypy-{internal_pkg}" not in mypy_txt, f"[GLOBAL-ARC-24] Internal package '{internal_pkg}' must not be ignored in mypy.ini."
+        qa_txt = Path("tools/check_qa.py").read_text(encoding="utf-8")
+        assert '"-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"' in qa_txt, (
+            "[GLOBAL-ARC-24] tools/check_qa.py must invoke mypy on all 6 targets (config, core, executors, tests, tools, main.py)."
+        )
+
         if violations:
             pytest.fail("[GLOBAL-ARC-31] Mixin MRO or orthogonality violation:\n" + "\n".join(violations))

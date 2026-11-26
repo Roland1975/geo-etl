@@ -31,7 +31,7 @@ def _verify_z_order_sorting(
     is_iso_res9: bool = False,
     is_tt_edges: bool = False,
     is_magnet_features: bool = False,
-    is_targets_1d: bool = False,
+    is_targets_r11_composite: bool = False,
 ) -> None:
     prev_row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
     prev_preserve = str(prev_row[0]).lower() == "true" if prev_row else False
@@ -55,7 +55,7 @@ def _verify_z_order_sorting(
             (is_tt_edges, "origin_res12", "target_res12", "mode"),
             (is_div_bridge, "h3_cell", "hierarchy_level", "division_id"),
             (is_iso_res9, "mode", "origin_h3", "target_res9"),
-            (is_targets_1d, "target_res11", "tuple_slug", "entity_id"),
+            (is_targets_r11_composite, "target_res11", "tuple_slug", "entity_id"),
         ):
             if active:
                 u3 = conn.execute(
@@ -124,7 +124,7 @@ def validate_parquet_file_contract(
         is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
         is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
         is_magnet_features = "h3_res12" in expected_contract and "entity_role" in expected_contract and "entity_id" in expected_contract
-        is_targets_1d = "target_res11" in expected_contract and "tuple_slug" in expected_contract and "entity_id" in expected_contract and "target_node_id" not in expected_contract and "parent_res9" not in expected_contract
+        is_targets_r11_composite = "target_res11" in expected_contract and "tuple_slug" in expected_contract and "entity_id" in expected_contract and "target_node_id" not in expected_contract and "parent_res9" not in expected_contract
         is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
         is_iso_res9 = "origin_h3" in expected_contract and "target_res9" in expected_contract
         is_prep_flat = any(
@@ -150,7 +150,7 @@ def validate_parquet_file_contract(
                     if "target_node_id" in expected_contract
                     else (
                         "target_res11"
-                        if ("target_res11" in expected_contract and "target_node_id" not in expected_contract)
+                        if ("target_res11" in expected_contract and "target_node_id" not in expected_contract and not is_targets_r11_composite)
                         else ""
                     )
                 )
@@ -207,7 +207,7 @@ def validate_parquet_file_contract(
                 is_iso_res9,
                 "origin_res12" in expected_contract,
                 is_magnet_features,
-                is_targets_1d,
+                is_targets_r11_composite,
             )
         return True
     except duckdb.Error as e:

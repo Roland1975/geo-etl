@@ -18,7 +18,7 @@ from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
-from tests.base_test import BaseGeoETLTest
+from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tools.sql_probe import SqlProbeTool
 
 
@@ -49,16 +49,18 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
             *sorted(Path("config/contracts").rglob("contract_*.yaml")),
             *sorted(Path("core/sql").rglob("*.sql")),
             Path("tools/sql_probe.py"),
-            Path("core/logic_build_road_magnets_res12.py"),
-            Path("core/logic_snap_facade_entities_res12.py"),
-            Path("core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py"),
-            Path("core/logic_compute_local_nuisances_res12.py"),
-            Path("core/logic_build_daas_index_res12.py"),
-            Path("core/mixins/build_daas_index_res12/mixin_daas_index_variables.py"),
-            Path("core/mixins/base_processor/mixin_empty_contract.py"),
+            *sorted(Path("core").glob("logic_*.py")),
+            *sorted(Path("core/mixins").rglob("*.py")),
+            *sorted(Path("executors").glob("exec_*.py")),
         ]
+        assert len(static_scan_files) >= 120, f"[GLOBAL-ARC-10] Dynamic scan too narrow: {len(static_scan_files)}"
         for fpath in static_scan_files:
-            assert not re.search(r"EPSG:3812", fpath.read_text(encoding="utf-8")), f"Hardcoded EPSG:3812 remaining in {fpath}"
+            txt = (
+                read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
+                if fpath.suffix in (".py", ".sql")
+                else fpath.read_text(encoding="utf-8")
+            )
+            assert not re.search(r"EPSG:3812", txt), f"Hardcoded EPSG:3812 remaining in {fpath}"
 
         cfg = dict(self.config)
         cfg["global.metric_crs"] = "EPSG:3035"

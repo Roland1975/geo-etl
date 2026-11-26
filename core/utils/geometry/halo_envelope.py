@@ -3,11 +3,11 @@
 import csv
 import math
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
-from core.utils.config.ssot_footprint_resolver import resolve_toi_context
+from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS, resolve_toi_context
 
-ALLOWED_METRIC_CRS: FrozenSet[str] = frozenset({"EPSG:3812", "EPSG:3035"})
+__all__ = ["ALLOWED_METRIC_CRS", "compute_halo_bbox", "load_perimeter_spec", "list_perimeter_slugs"]
 
 
 def compute_halo_bbox(toi_bbox: Sequence[float], halo_buffer_km: float) -> List[float]:

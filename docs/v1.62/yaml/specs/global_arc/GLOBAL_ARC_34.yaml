@@ -5,5 +5,5 @@ specifications:
       - "GLOBAL"
     title: "CQRS Decoupling (ETL Compute vs Standalone QA Repository)"
     description: "Séparation stricte des responsabilités : geo-etl agit exclusivement comme moteur de calcul géospatial et de pré-agrégation OLAP (Parquet + TXT audit), tandis que la visualisation web-mapping et les portails HTML sont déportés dans geo-etl-qa. Contrat CQRS stable de WideTableQueryEngine (core/logic_wide_query.py) : parsing H3 sans ambiguïté décimale pour les chaînes hexadécimales 15 caractères (ex. '891942653477000') et préfixées '0x', projection multi-résolution via h3_to_parent_macro() dans query_by_polygon() lorsqu'une colonne dédiée h3_res<R> est absente, validation stricte Fail-Fast (target_res dans 0..15 hors bool, contour entier > 0 hors bool, BBOX finie WGS84 -180..180 / -90..90 rejetant NaN, Inf et coordonnées projetées métriques) et encapsulation taguée [GLOBAL-ARC-27] [GLOBAL-ARC-34] de toute erreur DuckDB (ex. BinderException sur boolean_filters)."
-    implementation: "core.utils.utils_execution.trigger_continuous_audits() & core/logic_wide_query.py"
+    implementation: "core/utils/dag/dag_dep_resolver.py::trigger_continuous_audits() & core/logic_wide_query.py"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_REG_WIDE_01_wide_res12_and_query.py"

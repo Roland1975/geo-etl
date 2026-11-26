@@ -5,5 +5,5 @@ specifications:
       - "GLOBAL"
     title: "Dynamic Feature Processing"
     description: "Moteur Python piloté par la donnée (Data-Driven). Supprime les méthodes codées en dur par thématique, supportant dynamiquement tous les schémas géospatiaux déclarés."
-    implementation: "process_feature()"
-    test_binding: "test_REG_DL_01_semantic_mapping.py"
+    implementation: "process_raw_download() & process_feature()"
+    test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_H3_SCH_01_master_and_clipped_conformity.py, test_REG_FLT_SEM_01_places_bilevel.py"

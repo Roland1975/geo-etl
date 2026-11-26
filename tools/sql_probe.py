@@ -31,9 +31,11 @@ class SqlProbeTool(BaseCLITool):
             clean_sql = "\n".join(re.sub(r"--.*$", "", ln) for ln in sf.read_text(encoding="utf-8", errors="replace").splitlines())
             if _UNBOUNDED_CROSS_JOIN_RE.search(clean_sql) or _JOIN_ALWAYS_TRUE_RE.search(clean_sql) or _COMMA_JOIN_RE.search(clean_sql):
                 violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: forbidden unbounded CROSS/TRUE/comma JOIN detected.")
-            is_spatial_join = bool(re.search(r"\bJOIN\b", clean_sql, re.IGNORECASE) and _SPATIAL_PRED_RE.search(clean_sql))
-            if (sf.name in _SPATIAL_PAIRING_SCRIPTS or is_spatial_join) and not _SPATIAL_GUARD_RE.search(clean_sql):
+            if sf.name in _SPATIAL_PAIRING_SCRIPTS and not _SPATIAL_GUARD_RE.search(clean_sql):
                 violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
+            for idx, stmt in enumerate([s.strip() for s in clean_sql.split(";") if s.strip()], start=1):
+                if re.search(r"\bJOIN\b", stmt, re.IGNORECASE) and _SPATIAL_PRED_RE.search(stmt) and not _SPATIAL_GUARD_RE.search(stmt):
+                    violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}#{idx}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
         return violations
 
     def _hydrate_stage_context(self, conn: duckdb.DuckDBPyConnection, proc: BaseProcessor, stage_id: str, run_dir: Optional[Path], sample_blocks: int = 0) -> Dict[str, Any]:

@@ -18,7 +18,7 @@ from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-48] & [GLOBAL-ARC-49] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
+    """[GLOBAL-ARC-20], [GLOBAL-ARC-30], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-48] & [GLOBAL-ARC-49] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)
@@ -33,6 +33,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         code_37: Set[str] = set()
         code_43: Set[str] = set()
         code_44: Set[str] = set()
+        code_45: Set[str] = set()
         code_48: Set[str] = set()
         code_49: Set[str] = set()
         code_50: Set[str] = set()
@@ -81,10 +82,15 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_36.add(stage_id)
             if re.search(r"::GEOMETRY\('(?:EPSG:(?:3812|3035)|\{[^}]*metric_crs[^}]*\})'\)", lm_sql):
                 code_37.add(stage_id)
-            if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c:
+            if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c or "ValhallaIsochronesTool" in logic_c:
                 code_43.add(stage_id)
             if view_re.search(logic_c):
                 code_44.add(stage_id)
+            if "GLOBAL-ARC-45" in (
+                (exec_p.read_text(encoding="utf-8") if exec_p.exists() else "")
+                + (logic_p.read_text(encoding="utf-8") if logic_p.exists() else "")
+            ) or "ValhallaIsochronesTool" in logic_c:
+                code_45.add(stage_id)
             if "run_spawn_process_pool(" in logic_c:
                 code_48.add(stage_id)
             if udf_re.search(all_c):
@@ -130,12 +136,14 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             ("GLOBAL-ARC-10", code_10),
             ("GLOBAL-ARC-11", code_11),
             ("GLOBAL-ARC-14", code_14),
+            ("GLOBAL-ARC-20", code_49),
             ("GLOBAL-ARC-22", code_22),
             ("GLOBAL-ARC-36", code_36),
             ("GLOBAL-ARC-37", code_37),
             ("GLOBAL-ARC-38", code_38),
             ("GLOBAL-ARC-43", code_43),
             ("GLOBAL-ARC-44", code_44),
+            ("GLOBAL-ARC-45", code_45),
             ("GLOBAL-ARC-48", code_48),
             ("GLOBAL-ARC-49", code_49),
             ("GLOBAL-ARC-50", code_50),

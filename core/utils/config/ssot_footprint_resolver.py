@@ -2,11 +2,11 @@
 
 import csv
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core.utils.config.datalake_manifest_resolver import resolve_datalake_osm_pbf
 
-_ALLOWED_METRIC_CRS = frozenset({"EPSG:3812", "EPSG:3035"})
+ALLOWED_METRIC_CRS: FrozenSet[str] = frozenset({"EPSG:3812", "EPSG:3035"})
 _OSM_SOURCES_COLS = ("osm_source_id", "osm_bundle_id", "country_iso2", "pbf_filename", "geofabrik_region", "merge_order", "enabled")
 
 
@@ -196,7 +196,7 @@ def resolve_toi_context(
         if require_enabled and not enabled:
             raise ValueError(f"[GLOBAL-DEF-TOI] [GLOBAL-ARC-25] Perimeter '{target_slug}' is disabled (enabled=false) in '{csv_path.as_posix()}'.")
         metric_crs = raw["metric_crs"].strip()
-        if metric_crs not in _ALLOWED_METRIC_CRS:
+        if metric_crs not in ALLOWED_METRIC_CRS:
             raise ValueError(f"[GLOBAL-ARC-10] [GLOBAL-DEF-TOI] Unsupported metric_crs '{metric_crs}' for perimeter '{target_slug}'.")
         halo_buffer_km = float(raw["halo_buffer_km"].strip())
         if halo_buffer_km < 0.0:

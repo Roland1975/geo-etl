@@ -24,11 +24,11 @@ class StrictConfig(dict):
     def __getitem__(self, key: str) -> Any:
         try:
             return super().__getitem__(key)
-        except KeyError:
+        except KeyError as e:
             raise KeyError(
                 f"[GLOBAL-ARC-25] Strict Configuration Enforcement: "
                 f"Missing required configuration key '{key}' in INI fragments."
-            )
+            ) from e
 
     def get(self, key: str, default: Any = None) -> Any:
         raise AttributeError(

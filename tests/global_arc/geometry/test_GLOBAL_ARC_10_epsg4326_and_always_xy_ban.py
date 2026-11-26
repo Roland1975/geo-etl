@@ -17,6 +17,7 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
         target_files = (
             [Path("main.py")]
             + sorted(Path("config").rglob("*.py"))
+            + sorted(Path("config/contracts").rglob("*.yaml"))
             + sorted(Path("core").rglob("*.py"))
             + sorted(Path("executors").rglob("*.py"))
             + sorted(Path("tools").rglob("*.py"))
@@ -31,7 +32,11 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
         for fpath in target_files:
             if not fpath.exists():
                 continue
-            clean_code = read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
+            clean_code = (
+                fpath.read_text(encoding="utf-8")
+                if fpath.suffix == ".yaml"
+                else read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
+            )
             for line_no, line in enumerate(clean_code.splitlines(), start=1):
                 if forbidden_re.search(line):
                     violations.append(f"{fpath.as_posix()}:{line_no}: {line.strip()}")

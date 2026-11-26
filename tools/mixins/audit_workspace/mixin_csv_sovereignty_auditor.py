@@ -5,6 +5,7 @@ import csv
 from pathlib import Path
 import re
 from typing import Dict, List, Set, Tuple
+from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
 
 _CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {"brands_affluence_cfg.csv": ["filter_entity_store"], "road_magnets_cfg.csv": ["build_daas_index_res12", "probe_regional_macro_routes"], "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"], "gtfs_sources_cfg.csv": ["ingest_overture_transit", "infra_prep_gtfs", "infra_build_transit_baseline"], "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"], "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"]}
 _CSV_EXTRA_FILES: Dict[str, List[str]] = {"valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"], "gtfs_profiles_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py", "core/utils/config/ssot_footprint_resolver.py"], "gtfs_prune_polygons_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "gtfs_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py"], "perimeters_toi_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/geometry/halo_envelope.py", "tools/mixins/toggle_aliases/mixin_cli_actions.py", "tools/mixins/toggle_aliases/mixin_override_builder.py"], "osm_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/execution/exec_valhalla_cache.py", "core/logic_infra_build_valhalla_graph.py"], "school_holidays_cfg.csv": ["tools/build_datalake.py", "tools/mixins/build_datalake/mixin_datalake_calendar.py"]}
@@ -28,7 +29,7 @@ _ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
     ("street_lexical_rules_cfg.csv", "rule_kind", {"PREFIX", "SUFFIX", "STOPWORD", "POSTCODE_CLEAN_RE", "HOUSE_NUM_STRIP_RE", "HOUSE_NUM_EXTRACT_RE", "BILINGUAL_SPLIT_SEP"}, False, "invalid rule_kind values"),
     ("poi_to_building_cat_cfg.csv", "match_mode", {"EXACT", "SUFFIX", "DEFAULT"}, True, "invalid match_mode values"),
     ("building_3d_rules_cfg.csv", "rule_family", {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"}, False, "invalid rule_family values"),
-    ("perimeters_toi_cfg.csv", "metric_crs", {"EPSG:3812", "EPSG:3035"}, False, "invalid metric_crs values"),
+    ("perimeters_toi_cfg.csv", "metric_crs", set(ALLOWED_METRIC_CRS), False, "invalid metric_crs values"),
     ("school_holidays_cfg.csv", "holiday_kind", {"PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"}, False, "invalid holiday_kind values"),
 )
 _BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"), "invalid boolean value"),)
@@ -119,8 +120,7 @@ class CsvSovereigntyAuditorMixin:
 
     @classmethod
     def collect_csv_column_coverage_and_fk_issues(cls, root_dir: Path) -> List[str]:
-        csv_dir = root_dir / "config/csv"
-        if not csv_dir.is_dir(): return []
+        if not (csv_dir := root_dir / "config/csv").is_dir(): return []
         issues: List[str] = []
         csv_rows: Dict[str, List[Dict[str, str]]] = {cf.name: list(csv.DictReader([ln for ln in cf.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])) for cf in sorted(csv_dir.glob("*.csv"))}
         ini_consumers: Dict[str, Set[str]] = {}

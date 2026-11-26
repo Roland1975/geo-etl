@@ -2,6 +2,7 @@
 specifications:
   - id: "GLOBAL-ARC-20"
     perimeters:
+      - "ingest_overture_transit"
       - "build_entity_store"
       - "build_entity_clipped_store"
       - "filter_entity_store"
@@ -24,4 +25,4 @@ specifications:
     title: "Vectorized Data Integration & Scalar UDF Purge"
     description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector."
     implementation: "type=\"arrow\""
-    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py, test_GLOBAL_ARC_31_code_deduplication.py"
+    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_30_perimeters_sync.py"

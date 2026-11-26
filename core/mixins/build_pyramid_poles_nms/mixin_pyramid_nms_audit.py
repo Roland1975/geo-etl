@@ -126,8 +126,11 @@ class PyramidNmsAuditMixin:
         ]
         dist_arrow = compute_h3_center_child_grid_dist_arrow_table(raw_pairs)
         self.conn.register("tmp_pole_center_dists_arrow", dist_arrow)
-        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_pole_center_dists AS SELECT * FROM tmp_pole_center_dists_arrow")
-        self.conn.unregister("tmp_pole_center_dists_arrow")
+        try:
+            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_pole_center_dists AS SELECT * FROM tmp_pole_center_dists_arrow")
+        finally:
+            self.conn.unregister("tmp_pole_center_dists_arrow")
+        del dist_arrow
 
         t3_rows: List[Tuple[str, ...]] = []
         for slug in (*_STRATA_ORDER, "TOTAL"):

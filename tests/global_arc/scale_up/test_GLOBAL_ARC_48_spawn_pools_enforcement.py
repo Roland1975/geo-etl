@@ -95,3 +95,64 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
         ):
             idx_proc.process_feature("mock_arc48_places", "out_arc48_places", "places", "place", stream_view=False)
         self.assert_count("out_arc48_places", 1)
+
+        pool_targets = [Path("main.py")]
+        for folder in (Path("config"), Path("core"), Path("executors"), Path("tools")):
+            if folder.exists():
+                pool_targets.extend(sorted(folder.rglob("*.py")))
+        bad_pool = self.tmp_path / "bad_pool.py"
+        bad_pool.write_text(
+            "from concurrent.futures import ProcessPoolExecutor\n"
+            "import multiprocessing\n"
+            "def f():\n"
+            "    ProcessPoolExecutor(max_workers=2)\n"
+            "    ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context('fork'))\n",
+            encoding="utf-8",
+        )
+        pool_violations: list[str] = []
+        neg_pool_violations: list[str] = []
+        total_pools = 0
+        for py_file in [*pool_targets, bad_pool]:
+            if not py_file.exists():
+                continue
+            rel = py_file.as_posix()
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+            spawn_vars = {
+                t.id
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Assign)
+                and isinstance(n.value, ast.Call)
+                and isinstance(n.value.func, ast.Attribute)
+                and n.value.func.attr == "get_context"
+                and n.value.args
+                and isinstance(n.value.args[0], ast.Constant)
+                and n.value.args[0].value == "spawn"
+                for t in n.targets
+                if isinstance(t, ast.Name)
+            }
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                fn = node.func.attr if isinstance(node.func, ast.Attribute) else (node.func.id if isinstance(node.func, ast.Name) else "")
+                if fn != "ProcessPoolExecutor":
+                    continue
+                if py_file != bad_pool:
+                    total_pools += 1
+                mp_kw = next((kw.value for kw in node.keywords if kw.arg == "mp_context"), None)
+                is_spawn = (
+                    (isinstance(mp_kw, ast.Name) and mp_kw.id in spawn_vars)
+                    or (
+                        isinstance(mp_kw, ast.Call)
+                        and isinstance(mp_kw.func, ast.Attribute)
+                        and mp_kw.func.attr == "get_context"
+                        and bool(mp_kw.args)
+                        and isinstance(mp_kw.args[0], ast.Constant)
+                        and mp_kw.args[0].value == "spawn"
+                    )
+                )
+                if not is_spawn:
+                    bucket = neg_pool_violations if py_file == bad_pool else pool_violations
+                    bucket.append(f"{rel}:{node.lineno}: ProcessPoolExecutor without mp_context='spawn'")
+        assert total_pools >= 2, f"[GLOBAL-ARC-48] Expected >= 2 ProcessPoolExecutor calls, got {total_pools}"
+        assert len(neg_pool_violations) == 2, f"[GLOBAL-ARC-48] Negative ProcessPoolExecutor guard failed: {neg_pool_violations}"
+        assert not pool_violations, "[GLOBAL-ARC-48] Unsafe ProcessPoolExecutor without spawn:\n" + "\n".join(pool_violations)

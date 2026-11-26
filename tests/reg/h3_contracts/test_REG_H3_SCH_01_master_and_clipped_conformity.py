@@ -8,7 +8,7 @@ from tests.reg.h3_contracts.mixin_h3_contracts import H3ContractsSuiteMixin
 
 
 class TestRegH3Sch01MasterAndClippedConformity(H3ContractsSuiteMixin, BaseGeoETLTest):
-    """[REG-H3-SCH-01], [REG-H3-POLY-02], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] End-to-end Master & Clipped Schema Enforcement."""
+    """[REG-H3-SCH-01], [REG-H3-POLY-02], [GLOBAL-ARC-12], [GLOBAL-ARC-44] & [GLOBAL-ARC-48] End-to-end Master & Clipped Schema Enforcement."""
 
     def test_REG_H3_SCH_01_master_and_clipped_schema_conformity(self) -> None:
         contract_ingest = ParquetContractValidator._get_contract("exec_ingest_overture_transit")
