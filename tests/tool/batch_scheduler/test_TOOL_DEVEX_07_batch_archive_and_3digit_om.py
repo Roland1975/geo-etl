@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.batch_scheduler import (
     BATCH_QUEUE_SCHEMA,
     BATCH_STATE_SCHEMA,
@@ -154,5 +155,5 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
 
         # 8. Makefile dry-run CLI surface
         repo_root = Path(__file__).resolve().parents[3]
-        r_mk = subprocess.run(["make", "-n", "batch-archive", "lot=1-55", "dry_run=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        r_mk = subprocess.run(["make", "-n", "batch-archive", "lot=1-55", "dry_run=1"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         assert 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk.stdout and 'TARGET="1-55"' in r_mk.stdout

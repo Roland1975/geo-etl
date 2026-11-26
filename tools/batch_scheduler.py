@@ -12,9 +12,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.batch_scheduler import (
-    BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES,
-    AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin,
-    BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
+    BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin,
+    AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
 )
 
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
@@ -23,6 +22,11 @@ BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string())
 
 class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
+
+    def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
+        if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):
+            env_p = Path(env_root); root_dir = env_p.parent.parent if env_p.name == "batches" and env_p.parent.name == "data" else env_p
+        super().__init__(root_dir=root_dir or Path("."), config=config)
 
     def detect_next_lot_number(self, lot_override: Optional[int] = None, q_rows: Optional[List[Dict[str, Any]]] = None) -> int:
         if lot_override is not None:
@@ -58,8 +62,7 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
         if res.stdout.strip(): raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Git working tree is not clean:\n{res.stdout.strip()}")
 
     def _check_no_active_pid(self) -> None:
-        if (pid := self.get_active_worker_pid()) is not None:
-            raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Active runner process already running (PID={pid} in data/batches/batch_active.pid).")
+        if (pid := self.get_active_worker_pid()) is not None: raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Active runner process already running (PID={pid} in data/batches/batch_active.pid).")
 
     def write_state_parquet_atomic(self, batch_dir: Path, rows: List[Dict[str, Any]]) -> Path:
         state_path, tmp_path = batch_dir / "batch_state.parquet", batch_dir / "batch_state.parquet.tmp"
@@ -170,8 +173,7 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
             print(f"🚀 [BATCH RESUMED BG] Target={target_id} | Worker PID={pid} | Follow: make batch-tail"); return 0
         return self.run_worker_loop(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model)
 
-    def execute(self, *args: Any, **kwargs: Any) -> Any:
-        return self.plan_batch(*args, **kwargs)
+    def execute(self, *args: Any, **kwargs: Any) -> Any: return self.plan_batch(*args, **kwargs)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -201,11 +203,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "status": print(tool.render_batch_status(lot_query=args.lot)); return 0
     if args.cmd == "resolve-log":
         log_p, root_r = tool.resolve_batch_log_path(args.id).resolve(), tool.root_dir.resolve()
-        print(log_p.relative_to(root_r).as_posix() if log_p.is_relative_to(root_r) else log_p.as_posix()); return 0
+        print(log_p.as_posix() if os.environ.get("GEO_ETL_BATCH_ROOT", "").strip() else (log_p.relative_to(root_r).as_posix() if log_p.is_relative_to(root_r) else log_p.as_posix())); return 0
     if args.cmd == "export-reports": res = tool.export_batch_reports(lot_query=args.lot, output_path=args.output); print(f"📦 [BATCH REPORTS EXPORTED] lots={res['lots_count']} | reports={res['reports_found']}/{res['missions_total']} (missing={res['reports_missing']}) -> {res['output_path']}"); return 0
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha); return 0
 
 __all__ = ["BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "VALID_QUEUE_STATUSES", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]
 
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == "__main__": sys.exit(main())

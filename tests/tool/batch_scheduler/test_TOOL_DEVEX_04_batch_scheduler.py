@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, has_custom_mission_brief, prepare_isolated_prompt_initio, resolve_model_and_effort, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
@@ -153,9 +154,11 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt and all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
         assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt and '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
-        st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        pid_f.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
+        pid_f.unlink()
         assert "⚪ [BATCH STATUS]" in st_res.stdout and "abc1234" in st_res.stdout and "| SEQ | ID  | SLUG" in st_res.stdout
-        cln_res = subprocess.run(["make", "-n", "clean"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        cln_res = subprocess.run(["make", "-n", "clean"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         assert all(tok in cln_res.stdout for tok in ("tmp/sessions", "tmp/draft_*", "tmp/run_lot*.sh", "tmp/*.md")) and "repo_tree.txt" not in cln_res.stdout and "last_error_report.txt" not in cln_res.stdout
 
         script_p.write_text("#!/usr/bin/env bash\necho \"RESUMED=$BATCH_RESUME REINV=$BATCH_REINV SUP=$BATCH_SUPERVISED INV=$BATCH_INV_MODEL RUN=$BATCH_RUN_MODEL MODEL=$BATCH_MODEL EFFORT=$BATCH_EFFORT INV_EFF=$BATCH_INV_EFFORT RUN_EFF=$BATCH_RUN_EFFORT\"\n", encoding="utf-8")

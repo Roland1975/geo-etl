@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
 
 
@@ -145,11 +146,12 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
 
         # 6. Makefile dry-run CLI surface & make help verification
         repo_root = Path(__file__).resolve().parents[3]
-        r_def = subprocess.run(["make", "-n", "batch-export-reports"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_lot = subprocess.run(["make", "-n", "batch-export-reports", "lot=2,3"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_out = subprocess.run(["make", "-n", "batch-export-reports", "lot=2,3", "out=tmp/custom.txt"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        iso_env = _isolated_batch_env(sim_root)
+        r_def = subprocess.run(["make", "-n", "batch-export-reports"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_lot = subprocess.run(["make", "-n", "batch-export-reports", "lot=2,3"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_out = subprocess.run(["make", "-n", "batch-export-reports", "lot=2,3", "out=tmp/custom.txt"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         r_help = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        assert "batch_scheduler.py export-reports" in r_def.stdout and "--last" not in r_def.stdout
+        assert "batch_scheduler.py export-reports" in r_def.stdout and "--last" not in r_def.stdout and "--lot" not in r_def.stdout
         assert '--lot "2,3"' in r_lot.stdout
         assert '--lot "2,3"' in r_out.stdout and '--output "tmp/custom.txt"' in r_out.stdout
         assert "make batch-export-reports" in r_help.stdout and "DURATION_M" in r_help.stdout

@@ -3,12 +3,13 @@
 import os
 from pathlib import Path
 import subprocess
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env, collect_unisolated_batch_make_calls
 from tools.batch_scheduler import (
     BATCH_QUEUE_SCHEMA,
     BATCH_STATE_SCHEMA,
@@ -136,15 +137,59 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
         assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 16
         assert not (batches_dir / b43_id).exists()
 
-        # 4. Makefile CLI dry-run checks (lot= & id= aliases + multi-lot ARCHIVED)
+        # 4. Makefile CLI dry-run checks (lot= & id= aliases + multi-lot ARCHIVED) under isolated env
         repo_root = Path(__file__).resolve().parents[3]
-        r_up_lot = subprocess.run(["make", "-n", "batch-update", "lot=41", "status=DONE"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_up_arch = subprocess.run(["make", "-n", "batch-update", "lot=41,42", "status=ARCHIVED"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_up_id = subprocess.run(["make", "-n", "batch-update", "id=lot41", "status=DONE"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_del_lot = subprocess.run(["make", "-n", "batch-delete", "lot=41"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_del_id = subprocess.run(["make", "-n", "batch-delete", "id=41"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        iso_env = _isolated_batch_env(sim_root)
+        r_up_lot = subprocess.run(["make", "-n", "batch-update", "lot=41", "status=DONE"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_up_arch = subprocess.run(["make", "-n", "batch-update", "lot=41,42", "status=ARCHIVED"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_up_id = subprocess.run(["make", "-n", "batch-update", "id=lot41", "status=DONE"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_del_lot = subprocess.run(["make", "-n", "batch-delete", "lot=41"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_del_id = subprocess.run(["make", "-n", "batch-delete", "id=41"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         assert 'batch_scheduler.py update --lot "$TARGET" --status "DONE"' in r_up_lot.stdout and 'TARGET="41"' in r_up_lot.stdout
         assert 'batch_scheduler.py update --lot "$TARGET" --status "ARCHIVED"' in r_up_arch.stdout and 'TARGET="41,42"' in r_up_arch.stdout
         assert 'batch_scheduler.py update --lot "$TARGET" --status "DONE"' in r_up_id.stdout and 'TARGET="lot41"' in r_up_id.stdout
         assert 'batch_scheduler.py delete --lot "$TARGET"' in r_del_lot.stdout and 'TARGET="41"' in r_del_lot.stdout
         assert 'batch_scheduler.py delete --lot "$TARGET"' in r_del_id.stdout and 'TARGET="41"' in r_del_id.stdout
+
+        # 5. Real make batch-status / batch-update / batch-archive / batch-delete pinned to sim_root + live worker masking
+        b45_id = "ISO_20261124_150000_lot45"
+        (batches_dir / b45_id).mkdir(parents=True, exist_ok=True)
+        (batches_dir / b45_id / "run_batch.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        tool.write_queue_parquet_atomic([{**init_rows[0], "batch_id": b45_id, "lot": 45, "status": "FAILED"}])
+        (batches_dir / "batch_active.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        st_masked = subprocess.run(["make", "--no-print-directory", "batch-status"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        st_live = subprocess.run(["make", "--no-print-directory", "batch-status"], cwd=str(repo_root), env=_isolated_batch_env(sim_root, ignore_live_worker=False), capture_output=True, text=True, check=True)
+        assert "⚪ [BATCH STATUS]" in st_masked.stdout and b45_id in st_masked.stdout and "🟢 [BATCH STATUS]" in st_live.stdout
+        (batches_dir / "batch_active.pid").unlink()
+        subprocess.run(["make", "--no-print-directory", "batch-update", "id=lot45", "status=DONE"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert tool.read_queue_rows()[0]["status"] == "DONE"
+        arc_real = subprocess.run(["make", "--no-print-directory", "batch-archive", "lot=45", "dry_run=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert "[DRY-RUN]" in arc_real.stdout and b45_id in arc_real.stdout
+        subprocess.run(["make", "--no-print-directory", "batch-delete", "lot=45"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert tool.read_queue_rows() == [] and not (batches_dir / b45_id).exists()
+
+        # 6. Polluted worker environment isolation + BatchWorkerMixin env purge
+        polluted = {"lot": "99", "ids": "111", "MAKEOVERRIDES": "lot=99", "MAKELEVEL": "2", "MAKEFLAGS": "w"}
+        with patch.dict(os.environ, polluted, clear=False):
+            clean_env = _isolated_batch_env(sim_root)
+            assert all(k not in clean_env for k in LEAKED_MAKE_ENV_KEYS)
+            assert clean_env["GEO_ETL_BATCH_ROOT"] == str(sim_root.resolve()) and clean_env["GEO_ETL_IGNORE_LIVE_WORKER"] == "1"
+            r_poll = subprocess.run(["make", "-n", "batch-update", "id=lot41", "status=DONE"], cwd=str(repo_root), env=clean_env, capture_output=True, text=True, check=True)
+            assert 'TARGET="lot41"' in r_poll.stdout
+            (batches_dir / b45_id).mkdir(parents=True, exist_ok=True)
+            (batches_dir / b45_id / "run_batch.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            tool.write_queue_parquet_atomic([{**init_rows[0], "batch_id": b45_id, "lot": 45, "status": "QUEUED"}])
+            fake_p = MagicMock(pid=54321); fake_p.wait.return_value = 0
+            clean_git = MagicMock(returncode=0, stdout="", stderr="")
+            with patch("tools.mixins.batch_scheduler.mixin_batch_worker.subprocess.Popen", return_value=fake_p) as m_pop, patch("tools.batch_scheduler.subprocess.run", return_value=clean_git):
+                tool.spawn_detached_worker()
+                assert all(k not in m_pop.call_args.kwargs["env"] for k in ("lot", "ids", "MAKEOVERRIDES", "MAKELEVEL"))
+                assert tool.run_worker_loop() == 0
+                assert all(k not in m_pop.call_args.kwargs["env"] for k in ("lot", "ids", "MAKEOVERRIDES", "MAKELEVEL"))
+
+        # 7. AST guardrail across tests/tool/batch_scheduler/ + negative unit test
+        assert collect_unisolated_batch_make_calls(sorted((repo_root / "tests/tool/batch_scheduler").glob("test_*.py"))) == []
+        bad_f, ok_f = self.tmp_path / "bad_make.py", self.tmp_path / "ok_make.py"
+        bad_f.write_text('import os, subprocess\nsubprocess.run(["make", "-n", "batch-status"], check=True)\nsubprocess.run(["make", "-n", "batch-update", "id=lot41"], env=os.environ.copy())\n', encoding="utf-8")
+        ok_f.write_text('import subprocess\nfrom pathlib import Path\nfrom tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env\nsubprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(Path(".")), check=True)\n', encoding="utf-8")
+        assert len(collect_unisolated_batch_make_calls([bad_f])) == 2 and collect_unisolated_batch_make_calls([ok_f]) == []

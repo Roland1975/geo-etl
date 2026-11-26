@@ -8,6 +8,7 @@ import pytest
 import yaml
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import (
     DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL as AGY_RUN_DEFAULT_MODEL, DEFAULT_AGY_RUN_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT,
     _emit_dual, _is_mission_deliverable_ready, _read_until_prompt_ready, build_arg_parser, build_consolidated_prompt,
@@ -183,7 +184,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert buf_log.getvalue() == "resilient line\n" and buf_raw.getvalue() == "resilient line\n"
         for dead_t in ("agy-inv", "agy-run", "agy-tail", "agy-stop"):
             assert subprocess.run(["make", "-n", dead_t], capture_output=True, text=True).returncode != 0
-        assert subprocess.run(["make", "-n", "batch-status"], capture_output=True, text=True, check=True).returncode == 0
+        assert subprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True).returncode == 0
         run_prompt_txt = Path("docs/prompts/run.txt").read_text(encoding="utf-8")
         assert all(bad not in run_prompt_txt for bad in ("Consigne toutes les sorties", "annexe `tmp/last_error_report.txt` dans `{LOG_FILE}`", "Écris obligatoirement dans `{LOG_FILE}`"))
         assert "Single-Writer" in run_prompt_txt and "formellement interdit" in run_prompt_txt and "écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}" not in agy_run_src

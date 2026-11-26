@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
 
 
@@ -155,12 +156,13 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         assert "batch-run" not in (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
         assert "batch-run" not in (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
-        r_st_def = subprocess.run(["make", "-n", "batch-status"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_st_lot = subprocess.run(["make", "-n", "batch-status", "lot=3,4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_res = subprocess.run(["make", "-n", "batch-plan", "resume=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_tail = subprocess.run(["make", "-n", "batch-tail"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        r_tail_id = subprocess.run(["make", "-n", "batch-tail", "id=lot4"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        assert "batch_scheduler.py status" in r_st_def.stdout and "--last" not in r_st_def.stdout
+        iso_env = _isolated_batch_env(sim_root)
+        r_st_def = subprocess.run(["make", "-n", "batch-status"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_st_lot = subprocess.run(["make", "-n", "batch-status", "lot=3,4"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_res = subprocess.run(["make", "-n", "batch-plan", "resume=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_tail = subprocess.run(["make", "-n", "batch-tail"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_tail_id = subprocess.run(["make", "-n", "batch-tail", "id=lot4"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert 'TARGET=""' in r_st_def.stdout and "batch_scheduler.py status" in r_st_def.stdout and "--last" not in r_st_def.stdout
         assert 'TARGET="3,4"' in r_st_lot.stdout and 'batch_scheduler.py status --lot "$TARGET"' in r_st_lot.stdout
         assert "batch_scheduler.py resume" in r_res.stdout
         assert "batch_scheduler.py resolve-log" in r_tail.stdout and "ls -1t" not in r_tail.stdout

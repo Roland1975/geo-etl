@@ -12,11 +12,15 @@ from typing import Any, Dict, List, Optional
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
+_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run"})
+
 
 class BatchWorkerMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin supervising sequential FIFO drainage of batch_queue.parquet."""
 
     def get_active_worker_pid(self: Any) -> Optional[int]:
+        if os.environ.get("GEO_ETL_IGNORE_LIVE_WORKER", "").strip().lower() in ("1", "true", "yes"):
+            return None
         pid_file = self.root_dir / "data/batches/batch_active.pid"
         if not pid_file.is_file():
             return None
@@ -69,7 +73,7 @@ class BatchWorkerMixin:
             cmd.extend(["--inv-model", inv_model])
         if run_model:
             cmd.extend(["--run-model", run_model])
-        env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "id")}
+        env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
         worker_log = batches_dir / "batch_worker.log"
         with open(worker_log, "a", encoding="utf-8") as log_f:
             proc = subprocess.Popen(
@@ -149,7 +153,7 @@ class BatchWorkerMixin:
                     batch_id,
                     updates={"status": "RUNNING", "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""},
                 )
-                env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "id")}
+                env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
                 env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0"})
                 if use_ov:
                     has_m, has_im = bool(model and model.strip()), bool(inv_model and inv_model.strip())

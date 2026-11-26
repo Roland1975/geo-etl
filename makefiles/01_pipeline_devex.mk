@@ -2,6 +2,12 @@
 
 DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
 DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
+ifdef GEO_ETL_BATCH_ROOT
+export GEO_ETL_BATCH_ROOT
+endif
+ifdef GEO_ETL_IGNORE_LIVE_WORKER
+export GEO_ETL_IGNORE_LIVE_WORKER
+endif
 
 .PHONY: etl activate infra infra-activate overture overture-activate view batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
@@ -67,23 +73,23 @@ view:
 # via `make tree` is produced under `tmp/` during autonomous execution).
 # ==============================================================================
 batch-plan:
-	@if [ -n "$(filter 1 true TRUE yes,$(resume))" ]; then \
+	@if [ -n "$(filter 1 true TRUE yes,$(if $(filter command line,$(origin resume)),$(resume),))" ]; then \
 		python3 tools/batch_scheduler.py resume \
 			$(if $(filter command line,$(origin id)),--id "$(id)",) \
-			$(if $(filter 1 true TRUE yes,$(reinv)),--reinv,) \
-			$(if $(filter 0,$(bg)),--fg,--bg) \
+			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin reinv)),$(reinv),)),--reinv,) \
+			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
 			$(if $(inv_model),--inv-model "$(inv_model)",) \
 			$(if $(run_model),--run-model "$(run_model)",) \
 			$(if $(model),--model "$(model)",) \
 			$(if $(effort),--effort "$(effort)",); \
 	else \
-		if [ -z "$(ids)" ]; then \
+		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
 			echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [id=...] [reinv=1] [bg=0|1]"; exit 1; \
 		fi; \
-		python3 tools/batch_scheduler.py plan --ids "$(ids)" \
-			$(if $(runs),--runs "$(runs)",) \
-			$(if $(lot),--lot "$(lot)",) \
-			$(if $(filter 0,$(bg)),--fg,--bg) \
+		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
+			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
+			$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
+			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
 			$(if $(inv_model),--inv-model "$(inv_model)",) \
 			$(if $(run_model),--run-model "$(run_model)",) \
 			$(if $(model),--model "$(model)",) \
@@ -91,7 +97,7 @@ batch-plan:
 	fi
 
 batch-cancel:
-	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
 		echo "❌ Usage: make batch-cancel id=<batch_id|lotN|N> (or lot=...)"; exit 1; \
 	fi; \
@@ -101,28 +107,28 @@ batch-stop:
 	@python3 tools/batch_scheduler.py stop
 
 batch-update:
-	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -z "$$TARGET" ] || [ -z "$(status)" ]; then \
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ] || [ -z "$(if $(filter command line,$(origin status)),$(status),)" ]; then \
 		echo "❌ Usage: make batch-update lot=\"<batch_id|lotN|N|48,49,50>\" status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING|ARCHIVED>"; exit 1; \
 	fi; \
-	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(status)"
+	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(if $(filter command line,$(origin status)),$(status),)"
 
 batch-delete:
-	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
 		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN|N|48,49>\""; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
 
 batch-archive:
-	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
 		echo "❌ Usage: make batch-archive lot=\"<X-Y|10,12,15-20>\" [dry_run=1] (or id=...)"; exit 1; \
 	fi; \
-	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(dry_run)),--dry-run,)
+	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
 batch-status:
-	@TARGET="$(if $(lot),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -n "$$TARGET" ]; then \
 		python3 tools/batch_scheduler.py status --lot "$$TARGET"; \
 	else \
@@ -131,8 +137,8 @@ batch-status:
 
 batch-export-reports:
 	@python3 tools/batch_scheduler.py export-reports \
-		$(if $(lot),--lot "$(lot)",) \
-		$(if $(out),--output "$(out)",)
+		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
+		$(if $(filter command line,$(origin out)),--output "$(out)",)
 
 batch-tail:
 	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin id)),id="$(id)",)
