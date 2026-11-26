@@ -55,4 +55,4 @@ contracts:
         socials: { path: "socials", source_type: "VARCHAR[]" }
         phones: { path: "phones", source_type: "VARCHAR[]" }
         confidence: { path: "confidence", source_type: "DOUBLE" }
-    csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }
+    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

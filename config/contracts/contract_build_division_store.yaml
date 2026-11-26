@@ -36,7 +36,7 @@ contracts:
         type: "VARCHAR"
       - name: "geometry"
         type: "GEOMETRY('{metric_crs}')"
-    csv_cfg_ref: { file_key: "build_division_store.levels_cfg_csv", lookup_key: "rule_id" }
+    csv_cfg_ref: { file_key: "build_division_store.division_levels_cfg_csv", lookup_key: "rule_id" }
 
   - executor: "exec_build_division_store"
     contract_id: "division_h3_res9_bridge"

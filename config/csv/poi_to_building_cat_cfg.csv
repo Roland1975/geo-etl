@@ -8,7 +8,7 @@
 #    - '*' (universal baseline) or ISO 3166-1 alpha-2 country code (e.g. BE, FR, DE, LU, NL).
 #      Filtered at runtime against global.active_countries [GLOBAL-ARC-25].
 # 3. poi_primary_cat_pattern:
-#    - Exact POI primary_cat value (EXACT), suffix string (SUFFIX), or '<DEFAULT>' (DEFAULT).
+#    - Exact POI primary_cat value (EXACT), suffix string (SUFFIX), or '*' (DEFAULT).
 # 4. match_mode:
 #    - EXACT   : Equality match against POI primary_cat (Stage 19 poi_ex HASH_JOIN).
 #    - SUFFIX  : Trailing suffix match via ends_with(poi_cls, pattern) (Stage 19 poi_sfx).
@@ -76,4 +76,4 @@ P2B_STAR_TRN_PARKING_GARAGE,*,parking_garage,EXACT,transportation,10,true,buildi
 P2B_STAR_TRN_PARK_AND_RIDE,*,park_and_ride,EXACT,transportation,10,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
 P2B_STAR_TRN_EV_CHARGING_STATION,*,ev_charging_station,EXACT,transportation,10,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
 P2B_STAR_SFX_PLACE_OF_WORSHIP,*,_place_of_worship,SUFFIX,religious,50,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-P2B_STAR_DEFAULT,*,<DEFAULT>,DEFAULT,commercial,999,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+P2B_STAR_DEFAULT,*,*,DEFAULT,commercial,999,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py

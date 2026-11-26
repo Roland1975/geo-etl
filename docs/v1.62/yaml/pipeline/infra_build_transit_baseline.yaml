@@ -28,7 +28,7 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Flux GTFS patchés dans data/infra/gtfs_patched/<gtfs_bundle_hash>/ (issus de global.gtfs_root_dir ou data/datalake/<drop>/gtfs_normalized/ via résolution duale [GLOBAL-ARC-32]), profil actif gtfs_profiles_cfg.csv et CSV gtfs_sources_cfg.csv / gtfs_route_types_cfg.csv."
+      read: "Flux GTFS patchés dans data/infra/gtfs_patched/<gtfs_bundle_hash>/ (issus de global.datalake_base_dir / data/datalake/<drop>/gtfs_normalized/ [GLOBAL-ARC-32]), profil actif gtfs_profiles_cfg.csv et CSV gtfs_sources_cfg.csv / gtfs_route_types_cfg.csv."
       write: "transit_stop_baseline.parquet, transit_route_baseline.parquet et transit_baseline_manifest.json (infra_v3) dans data/infra/transit_baseline/<gtfs_bundle_hash>/."
     tasks:
       - id: "1"

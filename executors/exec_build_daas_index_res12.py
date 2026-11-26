@@ -58,7 +58,7 @@ class BuildDaasIndexRes12Executor(BaseExecutor):
         self.require_config_keys(
             "daas_variables_cfg_csv",
             "brands_affluence_cfg_csv",
-            "filter_cfg_csv",
+            "filter_entity_store_cfg_csv",
             "building_3d_rules_cfg_csv",
         )
 

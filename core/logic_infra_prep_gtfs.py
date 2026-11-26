@@ -26,21 +26,31 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
     def process_prep_gtfs(self, run_dir: Path, out_dir: Path) -> Dict[str, Any]:
         _, _, pbf_paths = resolve_osm_bundle_pbfs(self.config)
         missing_pbfs = [p.as_posix() for p in pbf_paths if not p.is_file()]
-        gtfs_root_dir = Path(str(self.config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
+        gtfs_root_dir: Optional[Path] = (
+            Path(str(self.config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
+            if "global.gtfs_root_dir" in self.config
+            else None
+        )
         dl_dir = resolve_active_datalake_dir(self.config)
         has_silver_gtfs = (
             load_datalake_manifest(self.config) is not None
             and dl_dir is not None
             and (dl_dir / "gtfs_normalized").is_dir()
         )
-        if missing_pbfs or (not gtfs_root_dir.is_dir() and not has_silver_gtfs):
+        has_legacy_gtfs = gtfs_root_dir is not None and gtfs_root_dir.is_dir()
+        gtfs_source_str = (
+            (dl_dir / "gtfs_normalized").as_posix()
+            if has_silver_gtfs and dl_dir is not None
+            else (gtfs_root_dir.as_posix() if gtfs_root_dir is not None else str(self.config["global.datalake_base_dir"]))
+        )
+        if missing_pbfs or (not has_legacy_gtfs and not has_silver_gtfs):
             logger.error(
-                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
-                f"missing_pbfs={missing_pbfs}, gtfs_root={gtfs_root_dir} (exists={gtfs_root_dir.is_dir()})"
+                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze/Silver prerequisite: "
+                f"missing_pbfs={missing_pbfs}, gtfs_source={gtfs_source_str} (silver={has_silver_gtfs}, legacy={has_legacy_gtfs})"
             )
             raise FileNotFoundError(
-                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze prerequisite: "
-                f"missing_pbfs={missing_pbfs}, gtfs_root={gtfs_root_dir}"
+                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze/Silver prerequisite: "
+                f"missing_pbfs={missing_pbfs}, gtfs_source={gtfs_source_str}"
             )
 
         active_profile = resolve_active_gtfs_profile(self.config)
@@ -101,7 +111,7 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
                     profile_id=profile_id,
                     ref_date=ref_date,
                     stop_times_window=st_win,
-                    source_dir=gtfs_root_dir.as_posix(),
+                    source_dir=gtfs_source_str,
                     operators=operators,
                     operators_resolved=fp_ops,
                     producer_run_id=run_dir.name,
@@ -120,7 +130,7 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
             "profile_id": profile_id,
             "transit_reference_date": ref_date,
             "stop_times_window": st_win,
-            "source_dir": gtfs_root_dir.as_posix(),
+            "source_dir": gtfs_source_str,
             "patched_dir": patched_dir.as_posix(),
             "operators": operators,
             "operators_resolved": fp_ops,

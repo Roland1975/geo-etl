@@ -150,7 +150,7 @@ def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence
     raw_rel = str(config["ingest_overture_transit.overture_release"]).strip().strip('"').strip("'")
     resolved_release = resolve_active_overture_release(config)
     dataset = str(config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-    cfg_csv_path = Path(str(config["ingest_overture_transit.schemas_cfg_csv"]).strip().strip('"').strip("'"))
+    cfg_csv_path = Path(str(config["ingest_overture_transit.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'"))
     if not cfg_csv_path.is_file():
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Stage 00 schemas CSV at {cfg_csv_path.as_posix()}.")
         raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Stage 00 schemas CSV at {cfg_csv_path.as_posix()}.")

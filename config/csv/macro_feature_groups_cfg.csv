@@ -7,7 +7,7 @@
 # 2. country_iso2:
 #    - Multi-country scope ('*' for universal or uppercase ISO-3166-1 alpha-2) filtered by global.active_countries [GLOBAL-ARC-30]
 # 3. walk_contours_min_m / bike_contours_min_m / tc_contours_min_m / auto_contours_min_m:
-#    - Pipe-separated 'min:max_dist_m' contour pairs per routing mode, or 'OFF' when the mode is disabled for the group
+#    - Pipe-separated 'min:max_dist_m' contour pairs per routing mode, or 'NONE' when the mode is disabled for the group
 # 4. enabled:
 #    - Strict lowercase boolean ('true' | 'false') activating the macro group projection in Stage 52
 # ==============================================================================
@@ -15,9 +15,9 @@ macro_feature_group,country_iso2,walk_contours_min_m,bike_contours_min_m,tc_cont
 macro_cat_education,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
 macro_cat_grocery,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
 macro_cat_healthcare,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
-macro_cat_highway_access,*,OFF,OFF,OFF,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+macro_cat_highway_access,*,NONE,NONE,NONE,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
 macro_cat_park,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
 macro_cat_public_transit,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
-macro_cat_quarter_commercial,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,OFF,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
-macro_cat_restaurant_all,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,OFF,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
-macro_cat_urban_core,*,OFF,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+macro_cat_quarter_commercial,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,NONE,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+macro_cat_restaurant_all,*,5:400|10:800|15:1200,5:1500|10:3000|15:4500,NONE,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py
+macro_cat_urban_core,*,NONE,5:1500|10:3000|15:4500,15:5000|30:12000,5:3000|10:6000|15:10000,true,wide_feature_bool_res12,core/logic_build_wide_feature_table_res12.py

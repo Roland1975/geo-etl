@@ -43,8 +43,8 @@ class FacadeSnappingAuditMixin:
         def_poi_rows: List[Tuple[int, str, str]] = []
         for _, r in poi_cfg.items():
             mm, en, prio = r["match_mode"].strip().upper(), r["enabled"].strip().lower(), int(r["priority"].strip())
-            if mm not in {"EXACT", "SUFFIX", "DEFAULT"} or en not in {"true", "false"}:
-                raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Invalid poi_to_building_cat_cfg row '{r['rule_id']}': mode={mm}, enabled={en}.")
+            if mm not in {"EXACT", "SUFFIX", "DEFAULT"} or en not in {"true", "false"} or (mm == "DEFAULT" and r["poi_primary_cat_pattern"].strip() != "*"):
+                raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Invalid poi_to_building_cat_cfg row '{r['rule_id']}': mode={mm}, pat={r['poi_primary_cat_pattern']}, enabled={en}.")
             if en == "true" and mm == "DEFAULT":
                 def_poi_rows.append((prio, r["rule_id"].strip(), r["building_primary_cat"].strip()))
         if not def_poi_rows:

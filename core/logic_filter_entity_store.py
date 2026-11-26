@@ -106,7 +106,7 @@ class SemanticFilteringProcessor(
                     f"WITH active_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, CAST(TRIM(affluence_score) AS DOUBLE) AS score, "
                     f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat, "
                     f"(LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
-                    f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
+                    f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
                     f"null_pois AS (SELECT s.id, {clean_lbl_sql} AS clean_label, {has_br_sql} AS has_explicit_brand FROM {source_expression} s "
                     f"WHERE (s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND {has_nm_cond}), "
                     f"matched_b AS (SELECT p.id, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.score DESC) AS fb_bc, "

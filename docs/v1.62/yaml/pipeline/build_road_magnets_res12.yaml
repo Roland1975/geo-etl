@@ -21,7 +21,7 @@ steps:
       - key: "build_road_magnets_res12.daas_variables_cfg_csv"
         tag: "[REG-SUPER-01]"
         description: "Chemin vers le référentiel CSV des variables DaaS (source SSOT des revêtements pavés cobblestone_ratio.param_1, config/csv/daas_variables_cfg.csv)."
-      - key: "build_road_magnets_res12.filter_cfg_csv"
+      - key: "build_road_magnets_res12.filter_entity_store_cfg_csv"
         tag: "[REG-SUPER-01]"
         description: "Chemin vers le référentiel CSV de filtrage sémantique (source SSOT des sous-classes routières exclues exclude_dim2_pipe, config/csv/filter_entity_store_cfg.csv)."
       - key: "build_road_magnets_res12.depends_on"

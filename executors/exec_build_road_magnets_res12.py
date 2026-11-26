@@ -46,7 +46,7 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
             "road_magnets_cfg_csv",
             "street_lexical_rules_cfg_csv",
             "daas_variables_cfg_csv",
-            "filter_cfg_csv",
+            "filter_entity_store_cfg_csv",
             "road_densify_step_m",
             "true_intersection_max_dist_m",
         )

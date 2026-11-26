@@ -22,7 +22,7 @@ class OvertureValidateContractsLogic(OvertureContractProbeMixin, BaseProcessor):
 
     def _load_active_overture_contracts(self) -> Tuple[List[str], List[str], Dict[str, Dict[str, Any]]]:
         cfg_rows = self.load_cfg_csv_to_temp_table(
-            "ingest_overture_transit.schemas_cfg_csv",
+            "ingest_overture_transit.ingest_overture_transit_cfg_csv",
             "tmp_cfg_ov_val_schemas",
         )
         active_schemas = [

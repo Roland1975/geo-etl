@@ -12,7 +12,7 @@ steps:
       - key: "build_entity_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape d'indexation."
-      - key: "build_entity_store.entity_cfg_csv"
+      - key: "build_entity_store.build_entity_store_cfg_csv"
         tag: "[REG-GEO-04]"
         description: "Chemin vers le référentiel CSV partagé des stratégies d'indexation H3 et d'élagage surfacique (config/csv/build_entity_store_cfg.csv)."
       - key: "build_entity_store.depends_on"

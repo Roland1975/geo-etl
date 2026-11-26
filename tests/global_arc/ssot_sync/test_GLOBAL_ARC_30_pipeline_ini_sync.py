@@ -156,12 +156,30 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             ]
             for gk in cube_keys:
                 short_g = gk.split(".", 1)[1]
-                if short_g.startswith("toi_") or isinstance(cfg[gk], bool):
+                if short_g.startswith("toi_"):
+                    topo_and_routing_errors.append(f"Static TOI BBOX key forbidden in {global_ini_name}: '{gk}' (SSOT is perimeters_toi_cfg.csv)")
+                    continue
+                if isinstance(cfg[gk], bool):
                     continue
                 if gk not in pf_keys:
                     missing_ini_keys.append(f"{global_ini_name} -> '{gk}' missing from pre_flight.yaml")
                 if short_g not in code_blob:
                     topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
+
+        perim_lines = [ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        perim_rows = list(csv.DictReader(perim_lines))
+        assert len(perim_rows) == 15
+        for pr in perim_rows:
+            t_key = f"global.toi_{pr['toi_slug'].strip()}"
+            exp_box = [float(pr["min_lon"]), float(pr["min_lat"]), float(pr["max_lon"]), float(pr["max_lat"])]
+            if t_key not in cfg or cfg[t_key] != exp_box:
+                topo_and_routing_errors.append(f"Hydrated TOI BBOX mismatch for '{t_key}': got={cfg[t_key] if t_key in cfg else None}, expected={exp_box}")
+        for k, v in cfg.items():
+            if k.endswith("_cfg_csv") and isinstance(v, str):
+                clean_v = v.strip().strip('"').strip("'")
+                short_k, exp_k = k.split(".", 1)[1], f"{Path(clean_v).stem}_csv"
+                if short_k != exp_k:
+                    topo_and_routing_errors.append(f"INI CSV key naming drift: '{k}' points to '{v}' (expected short key '{exp_k}')")
 
         sql_kw = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION"}
         for p in sorted(Path("core/sql").rglob("*.sql")):

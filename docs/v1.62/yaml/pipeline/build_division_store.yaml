@@ -12,7 +12,7 @@ steps:
       - key: "build_division_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape des divisions administratives."
-      - key: "build_division_store.levels_cfg_csv"
+      - key: "build_division_store.division_levels_cfg_csv"
         tag: "[REG-DL-01]"
         description: "Chemin vers le référentiel CSV auto-documenté des 27 règles multi-pays L1..L5 (BE + FR/NL/LU/DE, config/csv/division_levels_cfg.csv)."
       - key: "build_division_store.depends_on"

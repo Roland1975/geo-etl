@@ -50,7 +50,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
             "build_road_magnets_res12.road_magnets_cfg_csv", "tmp_cfg_road_magnets"
         )
         flt_cfg = self.load_cfg_csv_to_temp_table(
-            "build_daas_index_res12.filter_cfg_csv", "tmp_cfg_filter_entity_store_21"
+            "build_daas_index_res12.filter_entity_store_cfg_csv", "tmp_cfg_filter_entity_store_21"
         )
         b3d_cfg = self.load_cfg_csv_to_temp_table(
             "build_daas_index_res12.building_3d_rules_cfg_csv", "tmp_cfg_bld_3d_rules_21"
@@ -156,7 +156,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         """1. Executes 02_socio_and_super_magnet_index.sql and enforces strict MULTIPOINT on super_magnet_index."""
         var_cfg = self.get_daas_variables_cfg()
         brands_cfg = self.get_brands_affluence_cfg()
-        neutral_score = float(brands_cfg["<DEFAULT_NEUTRAL>"]["affluence_score"])
+        neutral_score = float(brands_cfg["*"]["affluence_score"])
         min_occ = int(self.config["build_daas_index_res12.min_chain_occurrences"])
         day_list = [v.strip() for v in var_cfg["day_vs_night_ratio"]["param_1"].split("|") if v.strip()]
         night_list = [v.strip() for v in var_cfg["day_vs_night_ratio"]["param_2"].split("|") if v.strip()]

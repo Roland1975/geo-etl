@@ -51,10 +51,10 @@ enriched_indiv AS (
         CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN {min_footprint_pct}
              WHEN CAST(TRIM(cfg.min_footprint_pct_override) AS DOUBLE) < 0.0 THEN {min_footprint_pct}
              ELSE CAST(TRIM(cfg.min_footprint_pct_override) AS DOUBLE) END AS eff_min_pct,
-        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.walk_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.walk_contours_min_m) END::VARCHAR AS walk_contours_min_m,
-        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.bike_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.bike_contours_min_m) END::VARCHAR AS bike_contours_min_m,
-        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.tc_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.tc_contours_min_m) END::VARCHAR AS tc_contours_min_m,
-        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'OFF' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.auto_s_m) = '0:0' THEN 'OFF' ELSE TRIM(cfg.auto_contours_min_m) END::VARCHAR AS auto_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'NONE' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.walk_s_m) = '0:0' THEN 'NONE' ELSE TRIM(cfg.walk_contours_min_m) END::VARCHAR AS walk_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'NONE' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.bike_s_m) = '0:0' THEN 'NONE' ELSE TRIM(cfg.bike_contours_min_m) END::VARCHAR AS bike_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'NONE' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.tc_s_m) = '0:0' THEN 'NONE' ELSE TRIM(cfg.tc_contours_min_m) END::VARCHAR AS tc_contours_min_m,
+        CASE WHEN s.entity_role = 'ROAD_SEGMENT' THEN 'NONE' WHEN LOWER(TRIM(cfg.emit_individual_iso_cols)) = 'true' AND TRIM(rt.auto_s_m) = '0:0' THEN 'NONE' ELSE TRIM(cfg.auto_contours_min_m) END::VARCHAR AS auto_contours_min_m,
         s.entity_cnt, s.footprint_pct
     FROM tuple_stats s LEFT JOIN tmp_cfg_wide_isochrone_tuples_52 cfg ON s.tuple_slug = TRIM(cfg.tuple_slug)
     LEFT JOIN tmp_cfg_routing_tuples_52 rt ON s.tuple_slug = TRIM(rt.tuple_slug) AND TRIM(cfg.routing_stratum) = TRIM(rt.routing_stratum)

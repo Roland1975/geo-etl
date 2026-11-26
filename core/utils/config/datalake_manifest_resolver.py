@@ -75,23 +75,26 @@ def resolve_datalake_osm_pbf(
 
 def resolve_datalake_gtfs_source_path(
     config: Mapping[str, Any],
-    gtfs_root: Path,
+    gtfs_root: Optional[Path],
     release_tag: str,
     folder_name: str,
 ) -> Path:
-    """[GLOBAL-ARC-32] [REG-GTFS-01] Resolves legacy Bronze GTFS path first, falling back to Silver gtfs_normalized/."""
-    leg_dir = gtfs_root / release_tag / folder_name
-    if leg_dir.is_dir():
-        return leg_dir
-    leg_zip = gtfs_root / release_tag / f"{folder_name}.zip"
-    if leg_zip.is_file():
-        return leg_zip
+    """[GLOBAL-ARC-32] [REG-GTFS-01] Resolves legacy Bronze GTFS path when provided, otherwise Silver gtfs_normalized/."""
+    leg_dir: Optional[Path] = None
+    if gtfs_root is not None:
+        leg_dir = gtfs_root / release_tag / folder_name
+        if leg_dir.is_dir():
+            return leg_dir
+        leg_zip = gtfs_root / release_tag / f"{folder_name}.zip"
+        if leg_zip.is_file():
+            return leg_zip
+    candidates: List[Path] = []
     if "global.datalake_base_dir" in config:
         raw_base = str(config["global.datalake_base_dir"]).strip().strip('"').strip("'")
         if raw_base:
             base_dir = Path(raw_base)
             fn_low = folder_name.strip().lower()
-            candidates: List[Path] = [base_dir / release_tag / "gtfs_normalized" / fn_low]
+            candidates = [base_dir / release_tag / "gtfs_normalized" / fn_low]
             if "global.active_datalake_drop" in config:
                 drop_id = str(config["global.active_datalake_drop"]).strip().strip('"').strip("'")
                 if drop_id:
@@ -100,4 +103,6 @@ def resolve_datalake_gtfs_source_path(
             for cand in candidates:
                 if cand.is_dir():
                     return cand
-    return leg_dir
+    if leg_dir is not None:
+        return leg_dir
+    return candidates[0] if candidates else Path(release_tag) / "gtfs_normalized" / folder_name.strip().lower()

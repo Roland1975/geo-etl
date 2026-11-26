@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 class IngestOvertureTransitExecutor(BaseExecutor):
     """
     [GLOBAL-ARC-12], [GLOBAL-ARC-14], [GLOBAL-ARC-31], [REG-DL-01] & [REG-GTFS-01] Pure Semantic Mapping Engine
-    driven by BaseExecutor and run-consolidated schemas_cfg_csv with Fail-Fast GTFS baseline enforcement.
+    driven by BaseExecutor and run-consolidated ingest_overture_transit_cfg_csv with Fail-Fast GTFS baseline enforcement.
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic Mapping (Data-Driven) under stage '{self.dag_id}'.")
@@ -29,7 +29,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
             overture_base = str(self.config["global.overture_base_dir"])
             source_dataset = str(self.config[f"{self.dag_id}.overture_source_dataset"])
             transit_baseline_rel = str(self.config["global.transit_baseline_dir"])
-            _ = str(self.config[f"{self.dag_id}.schemas_cfg_csv"])
+            _ = str(self.config[f"{self.dag_id}.ingest_overture_transit_cfg_csv"])
             _ = str(self.config[f"{self.dag_id}.gtfs_sources_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
             _ = int(self.config["global.parquet_row_group_size"])

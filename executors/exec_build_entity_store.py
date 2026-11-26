@@ -26,7 +26,7 @@ class BuildEntityStoreExecutor(BaseExecutor):
             _ = float(self.config["global.segmentize_step_m"])
             _ = float(self.config[f"{self.dag_id}.building_min_area_m2"])
             _ = float(self.config[f"{self.dag_id}.simplify_tolerance_m"])
-            _ = str(self.config[f"{self.dag_id}.entity_cfg_csv"])
+            _ = str(self.config[f"{self.dag_id}.build_entity_store_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
             metric_crs = str(self.config["global.metric_crs"])
         except KeyError as e:

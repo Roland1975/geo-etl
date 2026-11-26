@@ -18,7 +18,7 @@ class InfraBuildTransitBaselineExecutor(BaseExecutor):
         self.require_config_keys(
             "force_rebuild_baseline",
             "export_ascii_reports",
-            "global.gtfs_root_dir",
+            "global.datalake_base_dir",
             "global.active_gtfs_profile",
             "global.gtfs_patched_base_dir",
             "global.transit_baseline_dir",

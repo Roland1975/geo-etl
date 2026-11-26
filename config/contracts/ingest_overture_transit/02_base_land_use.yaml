@@ -42,4 +42,4 @@ contracts:
         subtype: { path: "subtype", source_type: "VARCHAR" }
         class: { path: "class", source_type: "VARCHAR" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }
+    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

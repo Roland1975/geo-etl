@@ -104,20 +104,20 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         # Multi-country non-BE scenario (FR / FR-HDF): default_country_iso2, default_region_scope & is_extra_provincial_fallback
         fr_csv = self.tmp_path / "fr_division_levels_cfg.csv"
         fr_csv.write_text(
-            "rule_id,country_iso2,region_scope,hierarchy_level,level_slug,output_filename,overture_subtypes_pipe,parent_subtypes_pipe,require_area_polygon,point_fallback_buffer_m,fallback_to_level,is_extra_provincial_fallback,contract_ref,code_entrypoint\n"
-            "L1_ALL,*,ALL,1,L1_country,division_L1_country.parquet,country|dependency,ANY,false,25.0,0,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
-            "L2_ALL,*,ALL,2,L2_region,division_L2_region.parquet,region|macroregion,country|dependency|ANY,false,25.0,1,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
-            "L3_BRU,BE,BE-BRU,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|ANY,false,25.0,2,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
-            "L3_FR_METRO,FR,FR-IDF,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|ANY,false,25.0,2,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
-            "L4_FR,FR,FR-HDF,4,L4_locality,division_L4_locality.parquet,locality,localadmin|region|country|ANY,true,25.0,3,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
-            "L5_FR,FR,FR-HDF,5,L5_neighborhood,division_L5_neighborhood.parquet,neighborhood|locality,locality|localadmin|ANY,false,120.0,4,false,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n",
+            "rule_id,country_iso2,region_scope,hierarchy_level,level_slug,output_filename,overture_subtypes_pipe,parent_subtypes_pipe,require_area_polygon,point_fallback_buffer_m,fallback_to_level,is_extra_provincial_fallback,enabled,contract_ref,code_entrypoint\n"
+            "L1_ALL,*,*,1,L1_country,division_L1_country.parquet,country|dependency,*,false,25.0,0,false,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L2_ALL,*,*,2,L2_region,division_L2_region.parquet,region|macroregion,country|dependency|*,false,25.0,1,false,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L3_BRU,BE,BE-BRU,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|*,false,25.0,2,true,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L3_FR_METRO,FR,FR-IDF,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|*,false,25.0,2,true,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L4_FR,FR,FR-HDF,4,L4_locality,division_L4_locality.parquet,locality,localadmin|region|country|*,true,25.0,3,false,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n"
+            "L5_FR,FR,FR-HDF,5,L5_neighborhood,division_L5_neighborhood.parquet,neighborhood|locality,locality|localadmin|*,false,120.0,4,false,true,config/contracts/contract_build_division_store.yaml,core/logic_build_division_store.py\n",
             encoding="utf-8",
         )
         fr_cfg = dict(self.config)
         fr_cfg["global.active_countries"] = ["*", "BE", "FR"]
         fr_cfg["global.default_country_iso2"] = "FR"
         fr_cfg["global.default_region_scope"] = "FR-HDF"
-        fr_cfg["build_division_store.levels_cfg_csv"] = fr_csv.as_posix()
+        fr_cfg["build_division_store.division_levels_cfg_csv"] = fr_csv.as_posix()
 
         fr_run_dir = self.tmp_path / "data" / "runs" / "ISO_DIV_FR_TEST"
         fr_in = get_stage_run_dir(fr_cfg, fr_run_dir, "ingest_overture_transit")

@@ -22,7 +22,7 @@ WITH active_brands AS (
         '(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])' AS rx,
         CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
         TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact
-    FROM tmp_cfg_brands_affluence_25 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'
+    FROM tmp_cfg_brands_affluence_25 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'
 ),
 distinct_labels AS (
     SELECT LOWER(TRIM(COALESCE(NULLIF(TRIM(name_fr), ''), NULLIF(TRIM(name_nl), ''), ''))) AS clean_label,

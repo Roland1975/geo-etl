@@ -18,7 +18,7 @@ steps:
       - key: "build_daas_index_res12.brands_affluence_cfg_csv"
         tag: "[REG-SUPER-01]"
         description: "Chemin vers le référentiel CSV auto-documenté des 194 enseignes commerciales multi-pays et paliers d'affluence (config/csv/brands_affluence_cfg.csv)."
-      - key: "build_daas_index_res12.filter_cfg_csv"
+      - key: "build_daas_index_res12.filter_entity_store_cfg_csv"
         tag: "[REG-SUPER-01]"
         description: "Chemin vers le référentiel CSV de filtrage sémantique (source SSOT des sous-classes routières exclues exclude_dim2_pipe, config/csv/filter_entity_store_cfg.csv)."
       - key: "build_daas_index_res12.building_3d_rules_cfg_csv"

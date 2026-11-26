@@ -87,10 +87,10 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
 
         n_row = self.conn.execute(
             "SELECT CAST(TRIM(affluence_score) AS DOUBLE) "
-            "FROM tmp_cfg_brands_affluence_25 WHERE TRIM(brand_pattern) = '<DEFAULT_NEUTRAL>' LIMIT 1"
+            "FROM tmp_cfg_brands_affluence_25 WHERE TRIM(brand_pattern) = '*' LIMIT 1"
         ).fetchone()
         if not n_row or n_row[0] is None:
-            raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing <DEFAULT_NEUTRAL> row in brands_affluence_cfg.csv.")
+            raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing '*' row in brands_affluence_cfg.csv.")
         score_neutral = float(n_row[0])
 
         s1 = (_PYRAMID_NMS_SQL_DIR / "01_local_masses_and_ring3_scores.sql").read_text(encoding="utf-8")

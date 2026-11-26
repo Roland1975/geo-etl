@@ -161,7 +161,7 @@ def resolve_active_csv_footprint(
     if has_perims and active_countries:
         if "division_levels_cfg.csv" in csv_rows:
             for c in sorted(active_countries):
-                lvls = {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"] if "country_iso2" in r and r["country_iso2"].strip() in (c, "*")}
+                lvls = {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"] if "country_iso2" in r and r["country_iso2"].strip() in (c, "*") and ("enabled" not in r or r["enabled"].strip().lower() == "true")}
                 if (miss_l := sorted({2, 3, 4, 5} - lvls)):
                     issues.append(f"[GLOBAL-ARC-30] I8: Country '{c}' missing division_levels_cfg.csv hierarchy levels {miss_l}.")
         if "targets_0d_hygiene_cfg.csv" in csv_rows:

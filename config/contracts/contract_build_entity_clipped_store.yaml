@@ -32,4 +32,4 @@ contracts:
         type: "STRUCT"
       - name: "h3_resX"
         type: "BIGINT[]"
-    csv_cfg_ref: { file_key: "build_entity_clipped_store.entity_cfg_csv", lookup_key: "schema_key" }
+    csv_cfg_ref: { file_key: "build_entity_clipped_store.build_entity_store_cfg_csv", lookup_key: "schema_key" }

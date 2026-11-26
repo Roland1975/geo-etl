@@ -15,7 +15,7 @@ steps:
       - key: "ingest_overture_transit.depends_on"
         tag: "[REG-GEN-SRC-01]"
         description: "Racine du DAG (aucune dépendance amont : [])."
-      - key: "ingest_overture_transit.schemas_cfg_csv"
+      - key: "ingest_overture_transit.ingest_overture_transit_cfg_csv"
         tag: "[REG-DL-01]"
         description: "Chemin vers le fichier CSV de paramétrage auto-documenté des schémas d'ingestion (config/csv/ingest_overture_transit_cfg.csv)."
       - key: "ingest_overture_transit.gtfs_sources_cfg_csv"

@@ -24,7 +24,7 @@ class EntityStoreAuditMixin:
     config: Dict[str, Any]
 
     def get_entity_cfg(
-        self: Any, cfg_key: str = "build_entity_store.entity_cfg_csv"
+        self: Any, cfg_key: str = "build_entity_store.build_entity_store_cfg_csv"
     ) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(cfg_key, "tmp_cfg_entity_store")
 

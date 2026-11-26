@@ -69,7 +69,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             "build_road_magnets_res12.daas_variables_cfg_csv", "tmp_cfg_daas_variables_18"
         )
         flt_cfg = self.load_cfg_csv_to_temp_table(
-            "build_road_magnets_res12.filter_cfg_csv", "tmp_cfg_filter_entity_store_18"
+            "build_road_magnets_res12.filter_entity_store_cfg_csv", "tmp_cfg_filter_entity_store_18"
         )
         cobble_vals = [v.strip() for v in daas_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip()]
         if not cobble_vals:

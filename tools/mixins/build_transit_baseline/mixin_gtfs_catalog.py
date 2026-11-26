@@ -158,7 +158,7 @@ class GtfsCatalogMixin:
 
     @classmethod
     def resolve_operator_gtfs_source(cls: Any, op_row: Dict[str, str], active_profile: Dict[str, Any], config: Dict[str, Any], conn: Optional[duckdb.DuckDBPyConnection] = None) -> Dict[str, Any]:
-        gtfs_root = Path(str(config["global.gtfs_root_dir"]).strip().strip('"').strip("'"))
+        gtfs_root: Optional[Path] = Path(str(config["global.gtfs_root_dir"]).strip().strip('"').strip("'")) if "global.gtfs_root_dir" in config else None
         op_name, folder = op_row["operator_name"], op_row["folder_name"]
         prim_tag, fb_tag, raw_scope = op_row["operator_release_tag"], op_row["fallback_release_tag"], op_row["prune_polygon_scope"]
         if raw_scope == "INHERIT":

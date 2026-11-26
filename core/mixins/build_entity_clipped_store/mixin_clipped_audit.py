@@ -20,7 +20,7 @@ class ClippedStoreAuditMixin:
 
     def get_clipped_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(
-            "build_entity_clipped_store.entity_cfg_csv", "tmp_cfg_clipped_store"
+            "build_entity_clipped_store.build_entity_store_cfg_csv", "tmp_cfg_clipped_store"
         )
 
     def generate_clipped_audit_report(

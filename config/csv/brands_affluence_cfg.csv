@@ -4,17 +4,17 @@
 # ==============================================================================
 # 1. affluence_tier & affluence_score:
 #    - premium  (85.0) : High-affluence retail, gourmet food, specialty organic, fashion & private banking chains [REG-SUPER-01]
-#    - neutral  (50.0) : Default baseline score (<DEFAULT_NEUTRAL>) for independent POIs, utility brands & generic lexical patterns
+#    - neutral  (50.0) : Default baseline score ('*') for independent POIs, utility brands & generic lexical patterns
 #    - discount (20.0) : Hard-discount supermarkets, fast-food chains, betting shops & mass-market discount retail
 # 2. gravity_weight (DOUBLE):
 #    - Commercial anchor locomotive weight decoupled from socio-economic affluence_score [REG-SUPER-02]:
 #      * 1.70 : Premium retail, organic & specialty anchor chains
 #      * 1.40 : High-traffic discount retail locomotives (supermarkets, drugstores, apparel, DIY & home stores)
-#      * 1.00 : <DEFAULT_NEUTRAL>, fast-food, chain bakeries, postal service (bpost) & generic FR/NL lexical patterns
+#      * 1.00 : '*' (neutral default), fast-food, chain bakeries, postal service (bpost) & generic FR/NL lexical patterns
 #      * 0.20 : Betting shops & money transfer agencies (western union, ria money, moneygram, ladbrokes, circus, etc.)
 # 3. fallback_basic_category & fallback_category (VARCHAR):
 #    - Canonical Overture category pair assigned in Stage 12 when a named POI (has_name=true) has misc.basic_category IS NULL
-#      and matches brand_pattern with UTF-8 word boundaries (NONE for <DEFAULT_NEUTRAL> and scoring-only patterns like ladbrokes) [REG-FLT-SEM-01]
+#      and matches brand_pattern with UTF-8 word boundaries (NONE for '*' neutral default and scoring-only patterns like ladbrokes) [REG-FLT-SEM-01]
 # 4. requires_brand_or_exact (BOOLEAN):
 #    - True for the 16 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto, boulanger, dirk, praxis, fischer, penny, dm) requiring either
 #      an explicit Overture brand tag (has_explicit_brand), an exact label match, or matching primary_cat = fallback_basic_category
@@ -22,7 +22,7 @@
 #    - Multi-country scope ('*' for universal/pan-European/generic lexical patterns, 'BE', 'FR', 'NL', 'LU', 'DE' for country-specific chains) filtered by global.active_countries [REG-SUPER-02]
 # ==============================================================================
 brand_pattern,country_iso2,affluence_tier,affluence_score,gravity_weight,fallback_basic_category,fallback_category,requires_brand_or_exact,enabled,contract_ref,code_entrypoint
-<DEFAULT_NEUTRAL>,*,neutral,50.0,1.00,NONE,NONE,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+*,*,neutral,50.0,1.00,NONE,NONE,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 delitraiteur,BE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 rob,BE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 fauchon,*,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py

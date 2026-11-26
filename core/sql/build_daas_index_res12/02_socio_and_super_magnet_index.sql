@@ -7,7 +7,7 @@ active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier, CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
         TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
         '(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])' AS rx
-    FROM tmp_cfg_brands_affluence WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'
+    FROM tmp_cfg_brands_affluence WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'
 ),
 matched AS (
     SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC) AS matched_score, FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC) AS matched_gw

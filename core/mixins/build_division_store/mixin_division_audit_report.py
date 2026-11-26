@@ -21,7 +21,7 @@ class DivisionAuditReportMixin:
     @staticmethod
     def resolve_division_level_specs(config: Dict[str, Any]) -> List[Tuple[int, str, str]]:
         """[REG-DL-01] & [GLOBAL-ARC-25] Resolves deterministic sorted (hierarchy_level, level_slug, output_filename) specs from division_levels_cfg.csv."""
-        raw_path = str(config["build_division_store.levels_cfg_csv"]).strip()
+        raw_path = str(config["build_division_store.division_levels_cfg_csv"]).strip()
         csv_path = Path(raw_path)
         if not csv_path.exists():
             fallback_path = Path("config/csv") / csv_path.name
@@ -35,6 +35,8 @@ class DivisionAuditReportMixin:
         with csv_path.open("r", encoding="utf-8", newline="") as fh:
             lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
         for row in csv.DictReader(lines):
+            if row["enabled"].strip().lower() != "true":
+                continue
             lvl = int(row["hierarchy_level"].strip())
             slug = row["level_slug"].strip()
             out_fname = row["output_filename"].strip()
@@ -43,7 +45,7 @@ class DivisionAuditReportMixin:
 
     def get_division_levels_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(
-            "build_division_store.levels_cfg_csv", "tmp_cfg_division_levels"
+            "build_division_store.division_levels_cfg_csv", "tmp_cfg_division_levels"
         )
 
     def generate_division_audit_report(self: Any, out_dir: Path) -> Tuple[Path, Path]:

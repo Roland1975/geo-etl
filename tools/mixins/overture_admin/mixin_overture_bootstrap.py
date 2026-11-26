@@ -99,7 +99,7 @@ class OvertureBootstrapMixin:
             logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
             raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
 
-        csv_lines = [ln for ln in Path(str(config["ingest_overture_transit.schemas_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        csv_lines = [ln for ln in Path(str(config["ingest_overture_transit.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
         ds_dirs = sorted(p for p in release_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
         if not ds_dirs:

@@ -31,7 +31,7 @@ _ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
     ("perimeters_toi_cfg.csv", "metric_crs", {"EPSG:3812", "EPSG:3035"}, False, "invalid metric_crs values"),
     ("school_holidays_cfg.csv", "holiday_kind", {"PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"}, False, "invalid holiday_kind values"),
 )
-_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12", "enabled"), "invalid boolean value"), ("macro_feature_groups_cfg.csv", ("enabled",), "invalid enabled boolean"), ("gtfs_prune_polygons_cfg.csv", ("enabled",), "invalid enabled boolean"), ("gtfs_profiles_cfg.csv", ("enabled",), "invalid enabled boolean"), ("perimeters_toi_cfg.csv", ("enabled",), "invalid enabled boolean"), ("osm_sources_cfg.csv", ("enabled",), "invalid enabled boolean"), ("school_holidays_cfg.csv", ("enabled",), "invalid enabled boolean"))
+_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"), "invalid boolean value"),)
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row"}
 _FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage")
@@ -87,6 +87,7 @@ class CsvSovereigntyAuditorMixin:
             d_rows, lvls = csv_rows["division_levels_cfg.csv"], {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"]}
             if [r["rule_id"].strip() for r in d_rows if not (0 <= int(r["fallback_to_level"].strip()) < int(r["hierarchy_level"].strip()) and int(r["fallback_to_level"].strip()) in (lvls | {0}))]: issues.append("FK violation division_levels_cfg.fallback_to_level")
             if d_rows and ("country_iso2" not in d_rows[0] or "is_extra_provincial_fallback" not in d_rows[0] or any(r["is_extra_provincial_fallback"].strip().lower() not in ("true", "false") for r in d_rows)): issues.append("division_levels_cfg.csv: missing country_iso2 or invalid is_extra_provincial_fallback boolean")
+            if any(r["region_scope"].strip().upper() == "ALL" or "ANY" in [t.strip().upper() for t in r["parent_subtypes_pipe"].split("|")] for r in d_rows): issues.append("division_levels_cfg.csv: forbidden ALL/ANY sentinel (use '*')")
         if "valhalla_routing_profiles_cfg.csv" in csv_rows:
             bad_m = [r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"] if (r["is_matrix_routable"].strip() == "true") != (r["valhalla_costing"].strip() != "multimodal")]
             if bad_m: issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
@@ -100,11 +101,15 @@ class CsvSovereigntyAuditorMixin:
             if "country_iso2" in rows[0]:
                 bad_c = sorted({r["country_iso2"].strip() for r in rows if not re.fullmatch(r"\*|[A-Z]{2}", r["country_iso2"].strip())})
                 if bad_c: issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
+            if "enabled" not in rows[0] or any(r["enabled"].strip().lower() not in ("true", "false") for r in rows): issues.append(f"{cname}: invalid enabled boolean")
         for cname, col, allowed, to_upper, msg in _ENUM_RULES:
             if cname in csv_rows:
                 bad_e = sorted({(r[col].strip().upper() if to_upper else r[col].strip()) for r in csv_rows[cname]} - allowed)
                 if bad_e: issues.append(f"{cname}: {msg} {bad_e}")
-        if "poi_to_building_cat_cfg.csv" in csv_rows and not any(r["match_mode"].strip().upper() == "DEFAULT" and r["enabled"].strip().lower() == "true" for r in csv_rows["poi_to_building_cat_cfg.csv"]): issues.append("poi_to_building_cat_cfg.csv: missing enabled DEFAULT rule")
+        if "poi_to_building_cat_cfg.csv" in csv_rows and (any(r["poi_primary_cat_pattern"].strip() == "<DEFAULT>" for r in csv_rows["poi_to_building_cat_cfg.csv"]) or not any(r["match_mode"].strip().upper() == "DEFAULT" and r["poi_primary_cat_pattern"].strip() == "*" and r["enabled"].strip().lower() == "true" for r in csv_rows["poi_to_building_cat_cfg.csv"])): issues.append("poi_to_building_cat_cfg.csv: missing enabled DEFAULT '*' rule or forbidden <DEFAULT>")
+        if "brands_affluence_cfg.csv" in csv_rows and (any(r["brand_pattern"].strip() == "<DEFAULT_NEUTRAL>" for r in csv_rows["brands_affluence_cfg.csv"]) or not any(r["brand_pattern"].strip() == "*" and r["enabled"].strip().lower() == "true" for r in csv_rows["brands_affluence_cfg.csv"])): issues.append("brands_affluence_cfg.csv: forbidden <DEFAULT_NEUTRAL> or missing enabled '*' neutral row")
+        for cname in ("wide_isochrone_tuples_cfg.csv", "macro_feature_groups_cfg.csv"):
+            if cname in csv_rows and any(r[k].strip().upper() == "OFF" for r in csv_rows[cname] for k in ("walk_contours_min_m", "bike_contours_min_m", "tc_contours_min_m", "auto_contours_min_m") if k in r): issues.append(f"{cname}: forbidden OFF contour sentinel (use NONE)")
         for cname, cols_b, msg in _BOOL_RULES:
             if cname in csv_rows and any(r[k].strip().lower() not in ("true", "false") for r in csv_rows[cname] for k in cols_b): issues.append(f"{cname}: {msg}")
         return issues

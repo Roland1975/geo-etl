@@ -38,16 +38,15 @@ class WideRes12TuplesMixin:
             "build_wide_feature_table_res12.macro_feature_groups_cfg_csv",
             "tmp_cfg_macro_feature_groups_52",
         )
+        c_cols = ("walk_contours_min_m", "bike_contours_min_m", "tc_contours_min_m", "auto_contours_min_m")
         for mg_name, mg_row in macro_cfg.items():
-            if mg_row["enabled"].strip().lower() not in ("true", "false") or any(
-                not mg_row[k].strip() for k in ("walk_contours_min_m", "bike_contours_min_m", "tc_contours_min_m", "auto_contours_min_m")
-            ):
-                raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid macro_feature_groups_cfg.csv row '{mg_name}'.")
+            if mg_row["enabled"].strip().lower() not in ("true", "false") or any(not mg_row[k].strip() or mg_row[k].strip().upper() == "OFF" for k in c_cols):
+                raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid macro_feature_groups_cfg.csv row '{mg_name}' (empty or forbidden 'OFF', use 'NONE').")
         for slug, w_row in wide_cfg.items():
             if slug not in rt_cfg or w_row["routing_stratum"] != rt_cfg[slug]["routing_stratum"]:
-                raise ValueError(
-                    f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'."
-                )
+                raise ValueError(f"[REG-VAL-08] [GLOBAL-ARC-30] Cross-CSV routing_stratum mismatch for '{slug}'.")
+            if any(w_row[k].strip().upper() == "OFF" for k in c_cols):
+                raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Forbidden 'OFF' contour sentinel for '{slug}' (use 'NONE').")
             mg_ref = w_row["macro_feature_group"].strip()
             if mg_ref != "NONE" and mg_ref not in macro_cfg:
                 raise ValueError(

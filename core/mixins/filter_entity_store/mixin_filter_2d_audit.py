@@ -23,7 +23,7 @@ class FilterEntityStoreAuditMixin:
 
     def get_filter_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(
-            "filter_entity_store.filter_cfg_csv", "tmp_cfg_filter_store"
+            "filter_entity_store.filter_entity_store_cfg_csv", "tmp_cfg_filter_store"
         )
 
     def _compute_filter_probes(self: Any, exported_map: Dict[str, Path]) -> List[Tuple[str, ...]]:
@@ -127,7 +127,7 @@ class FilterEntityStoreAuditMixin:
             f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, CAST(TRIM(affluence_score) AS DOUBLE) AS sc, "
             f"TRIM(fallback_basic_category) AS fb_bc, TRIM(fallback_category) AS fb_cat, "
             f"(LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
-            f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
+            f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
             f"n_ent AS (SELECT eid, h_nm, nm, cl, h_br, cf FROM tmp_up_places_audit WHERE bc IS NULL), "
             f"m_ent AS (SELECT e.*, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_bc, "
             f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.sc DESC) AS fb_cat FROM n_ent e LEFT JOIN act_b b "
@@ -149,7 +149,7 @@ class FilterEntityStoreAuditMixin:
         q_br = (
             f"WITH act_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, TRIM(affluence_tier) AS tier, "
             f"TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact FROM tmp_cfg_brands_rescue "
-            f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '<DEFAULT_NEUTRAL>'), "
+            f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'), "
             f"p12 AS (SELECT entity_id, FIRST({p12_cl}) AS cl, BOOL_OR({p12_br}) AS h_br FROM {pq12_s} p GROUP BY 1) "
             f"INSERT INTO tmp_audit_filter_rescue SELECT 'PROBE_BRANDS_SURVIVAL_STAGE12', b.pat, b.tier, "
             f"COUNT(DISTINCT p.entity_id), 0, 0, b.fb_bc FROM act_b b JOIN p12 p ON p.cl != '' "

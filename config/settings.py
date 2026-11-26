@@ -2,6 +2,7 @@
 
 import ast
 import configparser
+import csv
 from pathlib import Path
 from typing import Any, Optional
 
@@ -115,6 +116,16 @@ def load_config(
                 except (ValueError, SyntaxError):
                     parsed = v_str
             cfg[f"{section}.{key}"] = parsed
+
+    if "global.perimeters_toi_cfg_csv" in cfg:
+        raw_p = str(cfg["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")
+        p_csv = Path(raw_p) if Path(raw_p).is_absolute() else (Path(__file__).parent.parent / raw_p)
+        if p_csv.is_file():
+            p_lines = [ln for ln in p_csv.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+            for r in csv.DictReader(p_lines):
+                slug = str(r["toi_slug"]).strip()
+                if slug and f"global.toi_{slug}" not in cfg:
+                    cfg[f"global.toi_{slug}"] = [float(r["min_lon"]), float(r["min_lat"]), float(r["max_lon"]), float(r["max_lat"])]
 
     if "global.active_toi" in cfg:
         active_toi = str(cfg["global.active_toi"])

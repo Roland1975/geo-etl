@@ -70,15 +70,16 @@ matched_rules AS (
         CASE WHEN cfg.region_scope = m.region THEN 0 WHEN TRIM(cfg.country_iso2) = m.country THEN 1 ELSE 2 END AS scope_prio
     FROM merged m
     JOIN tmp_cfg_division_levels cfg
-      ON (TRIM(cfg.country_iso2) = '*' OR TRIM(cfg.country_iso2) = m.country) AND (
-          cfg.region_scope = 'ALL'
+      ON LOWER(TRIM(cfg.enabled)) = 'true'
+     AND (TRIM(cfg.country_iso2) = '*' OR TRIM(cfg.country_iso2) = m.country) AND (
+          cfg.region_scope = '*'
           OR cfg.region_scope = CASE WHEN m.country = '{default_country_iso2}' THEN COALESCE(m.region, '{default_region_scope}') ELSE m.region END
           OR (m.subtype = 'localadmin' AND NOT m.region_has_county AND LOWER(TRIM(cfg.is_extra_provincial_fallback)) = 'true')
       )
      AND list_contains(string_split(cfg.overture_subtypes_pipe, '|'), m.subtype)
      AND (
-          list_contains(string_split(cfg.parent_subtypes_pipe, '|'), 'ANY')
-          OR list_contains(string_split(cfg.parent_subtypes_pipe, '|'), COALESCE(m.parent_subtype, 'ANY'))
+          list_contains(string_split(cfg.parent_subtypes_pipe, '|'), '*')
+          OR list_contains(string_split(cfg.parent_subtypes_pipe, '|'), COALESCE(m.parent_subtype, '*'))
      )
      AND (
           m.subtype != 'locality'

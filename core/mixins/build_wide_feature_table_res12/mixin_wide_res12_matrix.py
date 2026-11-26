@@ -27,7 +27,7 @@ class WideRes12MatrixMixin:
     def _parse_contour_pairs(raw_spec: str) -> List[Tuple[int, int]]:
         """1. Parses pipe-separated '<duration_min>:<max_dist_m>' tokens into sorted (c_min, c_dist_m) tuples."""
         clean = (raw_spec or "").strip()
-        if not clean or clean.upper() == "OFF":
+        if not clean or clean.upper() == "NONE":
             return []
         pairs: List[Tuple[int, int]] = []
         for token in clean.split("|"):

@@ -29,7 +29,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert ssot_csv.exists(), "SSOT config/csv/ingest_overture_transit_cfg.csv must exist."
         original_ssot_text = ssot_csv.read_text(encoding="utf-8")
 
-        self.config["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
+        self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
         self.config["ingest_overture_transit.override.transit_route"] = {"hygiene_rule_enum": "NONE"}
         self.config["ingest_overture_transit.override.divisions_division"] = {"enabled": False}
 
@@ -44,7 +44,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
 
         frozen_csv = run_dir / "csv" / "ingest_overture_transit_cfg.csv"
         assert frozen_csv.exists()
-        assert self.config["ingest_overture_transit.schemas_cfg_csv"] == frozen_csv.as_posix()
+        assert self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] == frozen_csv.as_posix()
 
         frozen_text = frozen_csv.read_text(encoding="utf-8")
         assert "# [BUSINESS RULES & ENUMS DICTIONARY]" in frozen_text
@@ -73,13 +73,13 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "<table" in readme_html
 
         bad_cfg = dict(self.config)
-        bad_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
+        bad_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
         bad_cfg["ingest_overture_transit.override.unknown_schema"] = {"enabled": False}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*unknown_schema"):
             freeze_run_artifacts(self.make_run_dir("ISO_BAD_ROW"), bad_cfg, latest_ver)
 
         bad_col_cfg = dict(self.config)
-        bad_col_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
+        bad_col_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
         bad_col_cfg["ingest_overture_transit.override.transit_route"] = {"non_existent_col": "NONE"}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*non_existent_col"):
             freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, latest_ver)
@@ -87,7 +87,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         # Multi-DAG INFRA_* Time Capsule freeze verification
         infra_run_dir = self.make_run_dir("INFRA_TEST")
         infra_cfg = dict(self.config)
-        infra_cfg["ingest_overture_transit.schemas_cfg_csv"] = ssot_csv.as_posix()
+        infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
         infra_cfg.pop("ingest_overture_transit.override.transit_route", None)
         infra_cfg.pop("ingest_overture_transit.override.divisions_division", None)
         multi_dag_pipeline = {

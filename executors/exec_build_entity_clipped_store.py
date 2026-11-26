@@ -24,7 +24,7 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
         try:
             h3_resolutions = self.config["global.h3_resolutions"]
             active_res = int(self.config["global.active_h3_resolution"])
-            _ = str(self.config[f"{self.dag_id}.entity_cfg_csv"])
+            _ = str(self.config[f"{self.dag_id}.build_entity_store_cfg_csv"])
             export_pq = bool(self.config["global.export_parquet"])
             metric_crs = str(self.config["global.metric_crs"])
         except KeyError as e:

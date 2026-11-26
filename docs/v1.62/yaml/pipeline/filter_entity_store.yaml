@@ -12,7 +12,7 @@ steps:
       - key: "filter_entity_store.enabled"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule globale d'exécution de l'étape de filtrage."
-      - key: "filter_entity_store.filter_cfg_csv"
+      - key: "filter_entity_store.filter_entity_store_cfg_csv"
         tag: "[REG-FLT-SEM-01]"
         description: "Chemin vers le référentiel CSV du filtrage sémantique bi-niveau et de l'audit 2D (config/csv/filter_entity_store_cfg.csv)."
       - key: "filter_entity_store.depends_on"

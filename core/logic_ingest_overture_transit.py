@@ -24,7 +24,7 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
 
     def get_schemas_cfg(self) -> Dict[str, Dict[str, str]]:
         return self.load_cfg_csv_to_temp_table(
-            "ingest_overture_transit.schemas_cfg_csv", "tmp_cfg_ingest_schemas"
+            "ingest_overture_transit.ingest_overture_transit_cfg_csv", "tmp_cfg_ingest_schemas"
         )
 
     @staticmethod

@@ -47,4 +47,4 @@ contracts:
         region: { path: "region", source_type: "VARCHAR" }
         parent_division_id: { path: "parent_division_id", source_type: "VARCHAR" }
         hierarchy: { path: "hierarchies[1]", source_type: "STRUCT(division_id VARCHAR, subtype VARCHAR, \"name\" VARCHAR)[][]" }
-    csv_cfg_ref: { file_key: "ingest_overture_transit.schemas_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }
+    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

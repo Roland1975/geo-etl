@@ -26,7 +26,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
         purged_keys = (
             "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
             "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date",
-            "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir",
+            "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir", "global.gtfs_root_dir",
         )
         for k in purged_keys:
             assert k not in prod_cfg, f"Purged legacy INI key still present: {k}"

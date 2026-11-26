@@ -22,7 +22,7 @@ class OvertureValidateContractsExecutor(BaseExecutor):
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
-            "ingest_overture_transit.schemas_cfg_csv",
+            "ingest_overture_transit.ingest_overture_transit_cfg_csv",
         )
         upstream_dir = (
             self.inputs_dict["overture_fetch_raw"]

@@ -59,8 +59,8 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
 
         # 3b) Traced WARNING [REG-GTFS-01] on operator resolution fallback to gtfs_release
         empty_gtfs = self.tmp_path / "empty_gtfs_root"
-        empty_gtfs.mkdir(parents=True, exist_ok=True)
-        cfg_fb = dict(self.config, **{"global.gtfs_root_dir": empty_gtfs.as_posix(), "global.datalake_base_dir": empty_gtfs.as_posix()})
+        (empty_gtfs / "active" / "gtfs_normalized").mkdir(parents=True, exist_ok=True)
+        cfg_fb = dict(self.config, **{"global.datalake_base_dir": empty_gtfs.as_posix()})
         with patch("core.utils.execution.exec_gtfs_profiles.logger.warning") as m_warn:
             _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="datalake_peak_0800")
             assert m_warn.called and "[REG-GTFS-01]" in str(m_warn.call_args.args[0])
@@ -86,7 +86,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         for purged_k in (
             "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
             "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date",
-            "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir",
+            "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir", "global.gtfs_root_dir",
         ):
             assert purged_k not in self.config
 

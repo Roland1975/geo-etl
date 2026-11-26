@@ -37,7 +37,7 @@ class BuildDivisionStoreExecutor(BaseExecutor):
         logger.info(f"Starting Executor: Administrative Division Store under stage '{self.dag_id}'.")
         self.require_config_keys(
             "global.toi", "global.active_h3_resolution", "global.export_parquet",
-            "global.default_country_iso2", "global.default_region_scope", "global.metric_crs", "levels_cfg_csv",
+            "global.default_country_iso2", "global.default_region_scope", "global.metric_crs", "division_levels_cfg_csv",
         )
         toi_bbox = self.config["global.toi"]
         active_res = int(self.config["global.active_h3_resolution"])

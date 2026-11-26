@@ -22,7 +22,7 @@ class FilterEntityStoreExecutor(BaseExecutor):
         try:
             dedup_res = int(self.config[f"{self.dag_id}.dedup_h3_resolution"])
             h3_resolutions = self.config["global.h3_resolutions"]
-            _ = str(self.config[f"{self.dag_id}.filter_cfg_csv"])
+            _ = str(self.config[f"{self.dag_id}.filter_entity_store_cfg_csv"])
             _ = float(self.config[f"{self.dag_id}.confidence"])
             export_pq = bool(self.config["global.export_parquet"])
             metric_crs = str(self.config["global.metric_crs"])
