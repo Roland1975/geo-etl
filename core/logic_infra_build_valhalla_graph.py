@@ -144,11 +144,7 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
         manifest_path = tiles_dir / "valhalla_tiles_manifest.json"
         force_rebuild = bool(self.config["infra_build_valhalla_graph.force_rebuild"])
         workarounds = ["vbt_sigsegv_-4789", "clear_kBicycleAccess_0x4004"]
-        osm_bundle_id = (
-            str(self.config["global.active_osm_bundle"]).strip().strip('"').strip("'")
-            if "global.active_osm_bundle" in self.config
-            else "be_national"
-        )
+        osm_bundle_id = str(self.config["global.active_osm_bundle"]).strip().strip('"').strip("'")
 
         existing_manifest = None if force_rebuild else self._is_graph_idempotent(tiles_dir, tiles_hash)
         if existing_manifest is not None:

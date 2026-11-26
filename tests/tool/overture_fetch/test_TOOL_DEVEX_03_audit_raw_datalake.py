@@ -58,6 +58,8 @@ class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
             "global.overture_base_dir": overture_base.as_posix(),
             "ingest_overture_transit.overture_release": release_ver,
             "global.audit_samples_limit": 2,
+            "global.audit_fast_summarize_max_rows": 50000,
+            "global.audit_struct_array_max_items": 5,
         })
 
         results = audit_overture(config_override=config)

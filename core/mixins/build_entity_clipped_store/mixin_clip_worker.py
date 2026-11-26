@@ -22,7 +22,7 @@ class ClipWorkerMixin:
         target_h3_col: str,
         cols: List[str],
         p7_preclip_min_cells: int,
-        metric_crs: str = "EPSG:3812",
+        metric_crs: str,
     ) -> str:
         crs = validate_metric_crs(metric_crs)
         batch_ids_str = ", ".join(str(b) for b in batch_ids)

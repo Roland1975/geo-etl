@@ -20,20 +20,15 @@ class BuildEntityStoreExecutor(BaseExecutor):
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Spatial Indexing & H3 Polyfill under stage '{self.dag_id}'.")
-        try:
-            toi_bbox = self.config["global.toi"]
-            h3_resolutions = self.config["global.h3_resolutions"]
-            _ = float(self.config["global.segmentize_step_m"])
-            _ = float(self.config[f"{self.dag_id}.building_min_area_m2"])
-            _ = float(self.config[f"{self.dag_id}.simplify_tolerance_m"])
-            _ = str(self.config[f"{self.dag_id}.build_entity_store_cfg_csv"])
-            export_pq = bool(self.config["global.export_parquet"])
-            metric_crs = str(self.config["global.metric_crs"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
-            ) from e
+        self.require_config_keys(
+            "global.toi", "global.h3_resolutions", "global.segmentize_step_m",
+            "building_min_area_m2", "simplify_tolerance_m", "build_entity_store_cfg_csv",
+            "global.export_parquet", "global.metric_crs",
+        )
+        toi_bbox = self.config["global.toi"]
+        h3_resolutions = self.config["global.h3_resolutions"]
+        export_pq = bool(self.config["global.export_parquet"])
+        metric_crs = str(self.config["global.metric_crs"])
 
         contract = ParquetContractValidator.get_master_schema_contract(
             h3_resolutions, include_siblings=False, metric_crs=metric_crs

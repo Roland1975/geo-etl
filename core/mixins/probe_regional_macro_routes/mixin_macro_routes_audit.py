@@ -94,7 +94,6 @@ class MacroRoutesAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_macro_routes_res9.parquet"
         report_txt = reports_dir / "01_report_macro_routes_and_transit_probes.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_audit = (
             f"SELECT macro_cat, mode, "
@@ -107,10 +106,7 @@ class MacroRoutesAuditMixin:
             f"FROM {out_macro_edges_table} "
             f"GROUP BY 1, 2 ORDER BY macro_cat ASC, mode ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]),

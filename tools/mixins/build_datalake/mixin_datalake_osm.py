@@ -176,7 +176,7 @@ class DatalakeOsmMixin:
             else:
                 if not shutil.which("docker"):
                     raise RuntimeError("[GLOBAL-ARC-32] Neither 'osmium' nor 'docker' is available to compile Silver OSM PBF.")
-                uid_gid = str(config["infra_build_valhalla_graph.valhalla_docker_uid_gid"]).strip().strip('"').strip("'") if "infra_build_valhalla_graph.valhalla_docker_uid_gid" in config else f"{os.getuid()}:{os.getgid()}"
+                uid_gid = str(config["infra_build_valhalla_graph.valhalla_docker_uid_gid"]).strip().strip('"').strip("'")
                 osm_host, work_host = InfraValhallaDockerMixin.resolve_dood_host_path(included[0][1].parent), InfraValhallaDockerMixin.resolve_dood_host_path(work_dir)
                 extract_cmds = [f"osmium extract --bbox {bbox_str} --strategy=complete_ways -O -o /work/clip_{k}.osm.pbf /in_osm/{fp.name}" for k, fp, _ in included]
                 clip_args = " ".join(f"/work/clip_{k}.osm.pbf" for k, _, _ in included)

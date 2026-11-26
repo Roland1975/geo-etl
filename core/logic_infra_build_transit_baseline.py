@@ -58,17 +58,8 @@ class InfraBuildTransitBaselineProcessor(InfraTransitManifestMixin, BaseProcesso
         ref_date = str(active_profile["transit_reference_date"])
         ref_time = str(active_profile["transit_reference_time"])
         resolved_ops = TransitBaselineTool.resolve_all_operator_sources(self.config, active_profile, conn=self.conn)
-        fp_ops = [
-            {
-                "operator_name": o["operator_name"],
-                "resolved_release_tag": o["resolved_release_tag"],
-                "feed_sha256": o["feed_sha256"],
-                "prune_polygon_scope": o["prune_polygon_scope"],
-                "used_fallback": bool(o["used_fallback"]),
-            }
-            for o in resolved_ops
-        ]
-        gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(self.config, operators_resolved=fp_ops)
+        gtfs_bundle_hash, fp_manifest = compute_gtfs_bundle_fingerprint(self.config, operators_resolved=resolved_ops)
+        fp_ops = fp_manifest["operators_resolved"]
         patched_dir = (
             Path(str(self.config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
             / gtfs_bundle_hash

@@ -159,14 +159,10 @@ class PyramidNmsAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_pyramid_ring3_and_nms_poles.parquet"
         report_txt = reports_dir / "01_report_pyramid_ring3_and_nms_poles.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         t1_rows = self._compute_table1_distribution_rows()
         t2_rows, t3_rows = self._compute_table2_and_table3_rows(out_elected_poles_table)
-        self.conn.execute(
-            f"COPY (SELECT * FROM {out_elected_poles_table}) TO '{audit_pq.as_posix()}' "
-            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
+        self.export_audit_parquet(f"SELECT * FROM {out_elected_poles_table}", audit_pq, fetch_rows=False)
         t1_str = format_ascii_table(
             ("Stratum_Group", "Scheme", "pct_zeros", "p10", "p25", "p50", "p75", "p90", "max", "mean"),
             t1_rows,

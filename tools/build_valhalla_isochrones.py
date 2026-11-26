@@ -1,20 +1,11 @@
 # tools/build_valhalla_isochrones.py
 
-import argparse
+import argparse, json, logging, multiprocessing, os, shutil, sys, time
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from datetime import datetime, timezone
-import json
-import logging
-import multiprocessing
-import os
 from pathlib import Path
-import shutil
-import sys
-import time
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
-import h3.api.basic_int as h3_int
-import pyarrow as pa
-import pyarrow.parquet as pq
+import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import CONFIG
@@ -198,10 +189,9 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
     parser = argparse.ArgumentParser(description="Build offline Valhalla H3 Res 9 isochrones partitioned by H3 Res 6.")
-    parser.add_argument("--toi", type=str, default=None, help="TOI key (e.g. brussels, uccle_churchill).")
-    parser.add_argument("--modes", type=str, default=None, help="Comma-separated modes subset (e.g. pedestrian,transit).")
+    for flag, hlp in (("--toi", "TOI key."), ("--modes", "Comma-separated modes subset."), ("--h3-res6", "Comma-separated H3 Res 6 hex tile IDs.")):
+        parser.add_argument(flag, type=str, default=None, help=hlp)
     parser.add_argument("--origins-parquet", type=Path, default=None, help="Optional Parquet file supplying H3 origins.")
-    parser.add_argument("--h3-res6", type=str, default=None, help="Comma-separated H3 Res 6 hex tile IDs.")
     parser.add_argument("--force-rebuild", action="store_true", help="Force full rebuild of target H3 Res 6 tiles.")
     parser.add_argument("--skip-health-check", action="store_true", help="Skip live Valhalla multimodal health guard.")
     cli_args = parser.parse_args()

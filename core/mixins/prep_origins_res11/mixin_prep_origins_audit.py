@@ -26,7 +26,6 @@ class PrepOriginsAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_origins_res11.parquet"
         report_txt = reports_dir / "01_report_origins_res11_compression_and_offsets.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
         max_alert_m = float(self.config["prep_origins_res11.max_offset_alert_m"])
 
         q_audit = (
@@ -42,10 +41,8 @@ class PrepOriginsAuditMixin:
             f"ROUND(COALESCE((SELECT QUANTILE_CONT(d_orig_offset_m, 0.90) FROM {out_map_table}), 0.0), 2)::DOUBLE AS p90_offset_m, "
             f"ROUND(COALESCE((SELECT MAX(d_orig_offset_m) FROM {out_map_table}), 0.0), 2)::DOUBLE AS max_offset_m"
         )
-        self.conn.execute(
-            f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        r = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchone()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
+        r = pq_rows[0] if pq_rows else None
         t1_rows: List[Tuple[str, ...]] = [
             (
                 f"{int(r[0]):,}", f"{int(r[1]):,}", f"{float(r[2]):.2f}x",

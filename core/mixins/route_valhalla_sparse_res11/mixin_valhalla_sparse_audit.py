@@ -105,7 +105,6 @@ class ValhallaSparseAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_valhalla_sparse_efficiency.parquet"
         report_txt = reports_dir / "01_report_valhalla_sparse_and_shortcircuits.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
         warn_pct = float(self.config["route_valhalla_sparse_res11.post_valhalla_reject_warn_pct"])
         ext_circ = float(self.config["route_valhalla_sparse_res11.extreme_circuity_threshold"])
         circ_min_soft = float(self.config["route_valhalla_sparse_res11.circuity_min_euclid_soft_m"])
@@ -121,10 +120,7 @@ class ValhallaSparseAuditMixin:
             "ROUND(COALESCE(COUNT(*) FILTER (WHERE NOT is_accepted) * 100.0 / NULLIF(COUNT(*) FILTER (WHERE NOT is_short_circuit_d0), 0), 0.0), 2)::DOUBLE AS post_valhalla_rejected_pct "
             "FROM tmp_all_candidate_edges_res11 GROUP BY 1 ORDER BY mode ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), f"{int(r[1]):,}", f"{int(r[2]):,}", f"{float(r[3]):.2f}%",

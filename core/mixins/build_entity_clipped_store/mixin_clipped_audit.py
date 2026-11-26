@@ -30,7 +30,6 @@ class ClippedStoreAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         frag_pq = reports_dir / "audit_clipped_fragmentation.parquet"
         report_txt = reports_dir / "01_report_clipped_h3_fragmentation.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         self.conn.execute(
             "CREATE OR REPLACE TEMP TABLE tmp_clipped_fragmentation_audit ("
@@ -55,11 +54,7 @@ class ClippedStoreAuditMixin:
                 ).fetchone()
                 empty_geoms += int(emp_row[0]) if (emp_row and emp_row[0] is not None) else 0
 
-        self.conn.execute(
-            f"COPY (SELECT * FROM tmp_clipped_fragmentation_audit ORDER BY schema_key) "
-            f"TO '{frag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        rows = self.conn.execute(f"SELECT * FROM read_parquet('{frag_pq.as_posix()}') ORDER BY schema_key").fetchall()
+        rows = self.export_audit_parquet("SELECT * FROM tmp_clipped_fragmentation_audit ORDER BY schema_key", frag_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (str(r[0]), f"{int(r[1]):,}", f"{int(r[2]):,}", f"{float(r[3]):.2f}x", f"{float(r[4]):.2f}%", f"{float(r[5]):.2f}%", f"{int(r[6]):,}")
             for r in rows

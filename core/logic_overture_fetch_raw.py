@@ -37,7 +37,7 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
                     f"[GLOBAL-CFG-2] [REG-DL-03] Unknown dataset '{candidate_dataset}': missing INI key '{toi_key}'."
                 )
             dataset_bbox = [float(v) for v in self.config[toi_key]]
-            cfg_halo_km = float(self.config["global.halo_buffer_km"]) if "global.halo_buffer_km" in self.config else 0.0
+            cfg_halo_km = float(self.config["global.halo_buffer_km"])
             ds_spec = load_perimeter_spec(self.config, candidate_dataset, require_enabled=False)
             ds_halo_km = float(ds_spec["halo_buffer_km"]) if ds_spec is not None else 0.0
             active_toi = str(self.config["global.active_toi"]).strip() if "global.active_toi" in self.config else ""

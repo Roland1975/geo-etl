@@ -34,7 +34,6 @@ class RoadMagnetsAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_road_magnets_topo.parquet"
         report_txt = reports_dir / "01_report_road_topology_and_divisions.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_t = (
             f"WITH t_agg AS (SELECT road_class, flow_direction, COUNT(*)::BIGINT AS topo_rows_1n, ROUND(COALESCE(AVG(max_speed_kmh),0.0),1)::DOUBLE AS avg_speed_kmh, "
@@ -45,11 +44,7 @@ class RoadMagnetsAuditMixin:
             f"(SELECT ROUND(COALESCE(AVG(max_speed_kmh),0.0),1)::DOUBLE FROM {out_road_topo_table}), (SELECT ROUND(COALESCE(COUNT(*) FILTER (WHERE is_cobblestone_seg)*100.0/NULLIF(COUNT(*),0),0.0),2)::DOUBLE FROM {out_road_topo_table}), (SELECT ROUND(COALESCE(COUNT(*) FILTER (WHERE is_true_intersection)*100.0/NULLIF(COUNT(*),0),0.0),2)::DOUBLE FROM {out_road_topo_table}), 1 AS is_tot) "
             f"SELECT road_class, flow_direction, topo_rows_1n, magnets_1_1, res11_anchors, res9_anchors, avg_speed_kmh, cobble_pct, true_intersect_pct FROM comb ORDER BY is_tot ASC, topo_rows_1n DESC, road_class ASC, flow_direction ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_t}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-
-        topo_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        topo_rows = self.export_audit_parquet(q_t, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{int(r[3]):,}",

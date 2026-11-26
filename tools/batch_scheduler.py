@@ -11,23 +11,16 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.batch_scheduler import (
-    BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin,
-    AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin,
-)
-
+from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
 
-
 class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
-
     def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
         if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):
             env_p = Path(env_root); root_dir = env_p.parent.parent if env_p.name == "batches" and env_p.parent.name == "data" else env_p
         super().__init__(root_dir=root_dir or Path("."), config=config)
-
     def detect_next_lot_number(self, lot_override: Optional[int] = None, q_rows: Optional[List[Dict[str, Any]]] = None) -> int:
         if lot_override is not None:
             if int(lot_override) <= 0: raise ValueError(f"[TOOL-DEVEX-04] lot_override must be strictly positive, got {lot_override}.")
@@ -39,7 +32,6 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
             rows_src = q_rows if q_rows is not None else (pq.read_table(batches_dir / "batch_queue.parquet").to_pylist() if (batches_dir / "batch_queue.parquet").is_file() else [])
             found.extend(int(r["lot"]) for r in rows_src if r.get("lot") is not None)
         return max(found, default=0) + 1
-
     def resolve_mission_queue(self, ids_str: str) -> List[Tuple[str, str, str, Path]]:
         tokens = [t.strip() for t in (ids_str or "").split(",") if t.strip()]
         if not tokens: raise ValueError("[TOOL-DEVEX-04] --ids must contain at least one mission ID (e.g. '001,002').")
@@ -55,15 +47,12 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
             if m is None: raise ValueError(f"[TOOL-DEVEX-04] Mission filename '{matches[0].name}' violates '<XXX>_<slug>.md' pattern.")
             queue.append((f"{idx:02d}", src_id, m.group(2), matches[0]))
         return queue
-
     def _check_git_clean(self) -> None:
         res = subprocess.run(["git", "status", "--porcelain"], cwd=str(self.root_dir), capture_output=True, text=True, check=False)
         if res.returncode != 0: raise RuntimeError(f"[TOOL-DEVEX-04] Failed to inspect Git status: {res.stderr.strip()}")
         if res.stdout.strip(): raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Git working tree is not clean:\n{res.stdout.strip()}")
-
     def _check_no_active_pid(self) -> None:
         if (pid := self.get_active_worker_pid()) is not None: raise RuntimeError(f"[TOOL-DEVEX-04] Fail-Fast: Active runner process already running (PID={pid} in data/batches/batch_active.pid).")
-
     def write_state_parquet_atomic(self, batch_dir: Path, rows: List[Dict[str, Any]]) -> Path:
         state_path, tmp_path = batch_dir / "batch_state.parquet", batch_dir / "batch_state.parquet.tmp"
         default_bp = f"data/batches/{batch_dir.parent.name}/{batch_dir.name}" if batch_dir.parent.name in ("_archive", "archived") else f"data/batches/{batch_dir.name}"

@@ -49,7 +49,6 @@ class EntityStoreAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         stats_pq = reports_dir / "audit_entity_store_stats.parquet"
         report_txt = reports_dir / "01_report_entity_store_indexing_and_pruning.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
         cfg_rows = self.get_entity_cfg()
         in_map = input_counts or {}
 
@@ -77,11 +76,7 @@ class EntityStoreAuditMixin:
                 )
             )
 
-        self.conn.execute(
-            f"COPY (SELECT * FROM tmp_entity_store_audit ORDER BY schema_key) "
-            f"TO '{stats_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        rows = self.conn.execute(f"SELECT * FROM read_parquet('{stats_pq.as_posix()}') ORDER BY schema_key").fetchall()
+        rows = self.export_audit_parquet("SELECT * FROM tmp_entity_store_audit ORDER BY schema_key", stats_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{int(r[3]):,}", f"{int(r[4]):,}", f"{float(r[5]):.2f}", f"{float(r[6]):.2f}", str(int(r[7])))
             for r in rows

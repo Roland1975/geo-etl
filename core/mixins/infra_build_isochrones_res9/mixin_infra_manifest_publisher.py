@@ -120,7 +120,7 @@ class InfraManifestPublisherMixin:
                     c_key = f"global.toi_{c_toi}"
                     if c_key in config:
                         spec_c = load_perimeter_spec(config, c_toi, require_enabled=False)
-                        c_halo = float(spec_c["halo_buffer_km"]) if spec_c is not None else (float(config["global.halo_buffer_km"]) if "global.halo_buffer_km" in config else 0.0)
+                        c_halo = float(spec_c["halo_buffer_km"]) if spec_c is not None else float(config["global.halo_buffer_km"])
                         ab = compute_halo_bbox([float(x) for x in config[c_key]], c_halo)
                         req_t = compute_required_h3_res6(ab)
                         all_ok = bool(req_t)

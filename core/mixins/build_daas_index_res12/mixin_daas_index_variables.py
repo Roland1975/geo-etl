@@ -61,12 +61,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
                 morpho_p[r["rule_key"].strip()] = (float(r["num_val_1"].strip()), float(r["num_val_2"].strip()))
         if "default_floor_height_m" not in morpho_p or "mixed_ground_floor_offset" not in morpho_p:
             raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing default_floor_height_m or mixed_ground_floor_offset in building_3d_rules_cfg.csv.")
-        excl_vals = [
-            v.strip()
-            for v in flt_cfg["transportation_segment"]["exclude_dim2_pipe"].split("|")
-            if v.strip() and v.strip().upper() != "NONE"
-        ]
-        excl_sub_in = ", ".join(f"'{v}'" for v in excl_vals) if excl_vals else "''"
+        excl_sub_in = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"])
         r9_area = float(self.config["build_daas_index_res12.h3_res9_avg_area_m2"])
         fl_h = morpho_p["default_floor_height_m"][0]
         mixed_gf_off, mixed_min_res_fl = morpho_p["mixed_ground_floor_offset"]

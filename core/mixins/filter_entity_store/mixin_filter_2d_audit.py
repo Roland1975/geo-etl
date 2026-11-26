@@ -63,7 +63,7 @@ class FilterEntityStoreAuditMixin:
         return probes
 
     def _build_rescue_and_brands_sections(
-        self: Any, out_dir: Path, exported_map: Dict[str, Path], rg_size: int
+        self: Any, out_dir: Path, exported_map: Dict[str, Path]
     ) -> List[str]:
         rescue_pq = out_dir / "reports" / "audit_filter_low_conf_and_brands_rescue.parquet"
         self.conn.execute(
@@ -72,9 +72,7 @@ class FilterEntityStoreAuditMixin:
             "cnt_secondary BIGINT, cnt_rejected BIGINT, details VARCHAR)"
         )
         if "places_place" not in exported_map:
-            self.conn.execute(
-                f"COPY tmp_audit_filter_rescue TO '{rescue_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-            )
+            self.export_audit_parquet("SELECT * FROM tmp_audit_filter_rescue", rescue_pq, fetch_rows=False)
             return []
 
         self.load_cfg_csv_to_temp_table(
@@ -158,9 +156,10 @@ class FilterEntityStoreAuditMixin:
         )
         self.conn.execute(q_br)
 
-        self.conn.execute(
-            f"COPY (SELECT * FROM tmp_audit_filter_rescue ORDER BY section, cnt_primary DESC, cnt_secondary DESC, item_key) "
-            f"TO '{rescue_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        self.export_audit_parquet(
+            "SELECT * FROM tmp_audit_filter_rescue ORDER BY section, cnt_primary DESC, cnt_secondary DESC, item_key",
+            rescue_pq,
+            fetch_rows=False,
         )
         r_low: List[Tuple[str, ...]] = [
             (str(r[1]), f"{int(r[3]):,}", f"{int(r[4]):,}", f"{int(r[5]):,}", str(r[6]))
@@ -193,7 +192,6 @@ class FilterEntityStoreAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         mat_pq = reports_dir / "audit_filter_2d_cross_matrix.parquet"
         report_txt = reports_dir / "01_report_2d_dim1_dim2_cross_matrix.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
         cfg_rows = self.get_filter_cfg()
 
         self.conn.execute(
@@ -216,11 +214,10 @@ class FilterEntityStoreAuditMixin:
                 self.render_sql(sql_tpl, pq_str=pq_s, schema_key=sk, dim1_expr=d1_e, dim2_expr=d2_e)
             )
 
-        self.conn.execute(
-            f"COPY (SELECT * FROM tmp_filter_2d_cross_matrix ORDER BY schema_key, distinct_entities DESC, dim1_val, dim2_val) "
-            f"TO '{mat_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        rows = self.export_audit_parquet(
+            "SELECT * FROM tmp_filter_2d_cross_matrix ORDER BY schema_key, distinct_entities DESC, dim1_val, dim2_val",
+            mat_pq,
         )
-        rows = self.conn.execute(f"SELECT * FROM read_parquet('{mat_pq.as_posix()}')").fetchall()
         t1_rows: List[Tuple[str, ...]] = [
             (str(r[0]), str(r[1]), str(r[2]), f"{int(r[3]):,}", f"{int(r[4]):,}", f"{int(r[5]):,}", f"{float(r[6]):.2f}%", f"{float(r[7]):.2f}%")
             for r in rows
@@ -230,7 +227,7 @@ class FilterEntityStoreAuditMixin:
             t1_rows or [("-", "<NULL>", "<NULL>", "0", "0", "0", "0.00%", "0.00%")],
         )
         probes = self._compute_filter_probes(exported_map)
-        extra_lines = self._build_rescue_and_brands_sections(out_dir, exported_map, rg_size)
+        extra_lines = self._build_rescue_and_brands_sections(out_dir, exported_map)
         r_bal = self.conn.execute(
             "SELECT COALESCE(SUM(cnt_secondary) FILTER (WHERE section = 'AUDIT_LOW_CONFIDENCE_RESCUE_050_070'), 0), "
             "COALESCE(SUM(cnt_primary) FILTER (WHERE section = 'AUDIT_NULL_CATEGORY_NAMED_RESCUE'), 0), "

@@ -100,6 +100,28 @@ class BaseProcessor(SchemaIntrospectionMixin):
             f"FROM read_parquet('{chunks_dir.as_posix()}/chunk_*.parquet'){group_sql}{order_sql}"
         )
 
+    def export_audit_parquet(
+        self, query_sql: str, audit_pq: Path, fetch_rows: bool = True
+    ) -> List[Tuple[Any, ...]]:
+        """[GLOBAL-ARC-43] Exports a pre-aggregated audit query to ZSTD Parquet with ROW_GROUP_SIZE and optional read-back."""
+        rg_size = int(self.config["global.parquet_row_group_size"])
+        self.conn.execute(
+            f"COPY ({query_sql}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        )
+        if not fetch_rows:
+            return []
+        return list(self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall())
+
+    @staticmethod
+    def parse_pipe_to_sql_in_list(pipe_str: str, lowercase: bool = False, skip_none: bool = True) -> str:
+        """[GLOBAL-ARC-31] Parses a pipe-delimited SSOT CSV column into a safe SQL IN literal list."""
+        vals = [
+            (v.strip().lower() if lowercase else v.strip()).replace("'", "''")
+            for v in pipe_str.split("|")
+            if v.strip() and (not skip_none or v.strip().upper() != "NONE")
+        ]
+        return ", ".join(f"'{v}'" for v in vals) if vals else "''"
+
     def _execute_2d_polygon_target_sql(
         self, ent_bld_expr: Optional[str], flt_tables: Dict[str, str], road_topo_expr: Optional[str],
         magnet_features_expr: Optional[str], origins_res11_expr: Optional[str], cfg_table_name: str,
@@ -135,7 +157,6 @@ class BaseProcessor(SchemaIntrospectionMixin):
         reports_dir = out_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq, report_txt = reports_dir / audit_pq_name, reports_dir / report_txt_name
-        rg_size = int(self.config["global.parquet_row_group_size"])
         q_audit = (
             f"WITH ent_agg AS (SELECT entity_id, FIRST(entity_role) AS entity_role, FIRST(primary_cat) AS dim_1, "
             f"FIRST(secondary_cat) AS dim_2, FIRST(tuple_slug) AS tuple_slug, FIRST(tier_rule) AS tier_rule, "
@@ -151,8 +172,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
             f"ROUND(COALESCE(SUM(raw_r11) * 1.0 / NULLIF(SUM(retained_cnt), 0), 1.0), 2)::DOUBLE AS compression_gain_x "
             f"FROM ent_agg GROUP BY 1, 2, 3, 4 ORDER BY entity_role ASC, ent_cnt DESC, tuple_slug ASC"
         )
-        self.conn.execute(f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})")
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (str(r[0]), str(r[1]), str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", f"{int(r[6]):,}", f"{int(r[7]):,}",
              f"{float(r[8]):.1f}%", f"{float(r[9]):.1f}%", f"{float(r[10]):.1f}", f"{int(r[11]):,} -> {int(r[12]):,}", f"{float(r[13]):.2f}x")

@@ -29,7 +29,6 @@ class LocalNuisancesAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_nuisances_perim.parquet"
         report_txt = reports_dir / "01_report_nuisance_and_perimeter_distances.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
         cfg = self.get_local_nuisances_cfg()
 
         sub_queries: List[str] = []
@@ -58,10 +57,7 @@ class LocalNuisancesAuditMixin:
             "min_m, p10_m, median_m, p90_m, pct_at_fallback_cap, count_inside_0m, status "
             "FROM (" + " UNION ALL ".join(sub_queries) + ") ORDER BY ord_idx ASC"
         )
-        self.conn.execute(
-            f"COPY ({union_sql}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(union_sql, audit_pq)
 
         t1_rows: List[Tuple[str, ...]] = [
             (

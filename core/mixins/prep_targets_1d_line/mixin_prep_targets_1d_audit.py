@@ -31,7 +31,6 @@ class PrepTargets1dAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_targets_1d_line.parquet"
         report_txt = reports_dir / "01_report_targets_1d_onramps_and_intersections.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_raw = (
             "CREATE OR REPLACE TEMP VIEW tmp_1d_raw_summary AS "
@@ -58,10 +57,7 @@ class PrepTargets1dAuditMixin:
             f"WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND LOWER(TRIM(cfg.enabled)) = 'true' "
             f"ORDER BY TRIM(cfg.tuple_slug) ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), str(r[1]), f"{int(r[2]):,}", f"{int(r[3]):,}",

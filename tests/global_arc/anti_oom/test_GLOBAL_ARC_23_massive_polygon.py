@@ -64,6 +64,7 @@ class TestGlobalArc23MassivePolygon(BaseGeoETLTest):
             target_h3_col="h3_res9",
             cols=cols,
             p7_preclip_min_cells=4,
+            metric_crs=str(self.config["global.metric_crs"]),
         )
         assert "entity_p7_clusters" in sql
         assert "p7_tiles AS MATERIALIZED" in sql

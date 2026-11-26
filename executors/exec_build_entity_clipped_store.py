@@ -21,17 +21,14 @@ class BuildEntityClippedStoreExecutor(BaseExecutor):
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Physical H3 Clipped Entity Store under stage '{self.dag_id}'.")
-        try:
-            h3_resolutions = self.config["global.h3_resolutions"]
-            active_res = int(self.config["global.active_h3_resolution"])
-            _ = str(self.config[f"{self.dag_id}.build_entity_store_cfg_csv"])
-            export_pq = bool(self.config["global.export_parquet"])
-            metric_crs = str(self.config["global.metric_crs"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
-            ) from e
+        self.require_config_keys(
+            "global.h3_resolutions", "global.active_h3_resolution",
+            "build_entity_store_cfg_csv", "global.export_parquet", "global.metric_crs",
+        )
+        h3_resolutions = self.config["global.h3_resolutions"]
+        active_res = int(self.config["global.active_h3_resolution"])
+        export_pq = bool(self.config["global.export_parquet"])
+        metric_crs = str(self.config["global.metric_crs"])
 
         contract = ParquetContractValidator.get_clipped_schema_contract(h3_resolutions, metric_crs=metric_crs)
         total_saved = 0

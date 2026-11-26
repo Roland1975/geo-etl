@@ -16,7 +16,7 @@ class DaasIndexReportsMixin:
     config: Dict[str, Any]
 
     def _write_bosa_3d_and_brands_reports(
-        self: Any, reports_dir: Path, rg_size: int
+        self: Any, reports_dir: Path
     ) -> List[Path]:
         """1. Writes Report 01 (BOSA 3D Floor Cascade) and Report 02 (POI Brands & Commercial Chains Inventory)."""
         pq_bosa = reports_dir / "audit_bosa_3d_cascade.parquet"
@@ -30,12 +30,9 @@ class DaasIndexReportsMixin:
             "ROUND(COALESCE(AVG(bld_3d_conf), 0.0), 3)::DOUBLE AS avg_3d_conf "
             "FROM tmp_bld_3d_enriched GROUP BY 1 ORDER BY 1 ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_bosa}) TO '{pq_bosa.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
         r1: List[Tuple[str, ...]] = [
             (str(r[0]), f"{int(r[1]):,}", f"{int(r[2]):,}", f"{float(r[3]):.1f} m2", f"{float(r[4]):.1f}", f"{float(r[5]):.3f}")
-            for r in self.conn.execute(f"SELECT * FROM read_parquet('{pq_bosa.as_posix()}')").fetchall()
+            for r in self.export_audit_parquet(q_bosa, pq_bosa)
         ]
         t1_str = format_ascii_table(
             ("Building_BOSA_Unit_Tier", "Buildings", "Locked_Res_Cnt", "Avg_2D_Area", "Med_Est_Floors", "Avg_3D_Conf"),
@@ -60,12 +57,9 @@ class DaasIndexReportsMixin:
             "FROM tmp_poi_brands_classified GROUP BY 1, 2, 3, 4, 5 "
             "ORDER BY (CASE WHEN tier != 'neutral' THEN 0 ELSE 1 END) ASC, poi_count DESC, brand_label ASC LIMIT 120"
         )
-        self.conn.execute(
-            f"COPY ({q_brands}) TO '{pq_brands.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
         r2: List[Tuple[str, ...]] = [
             (str(r[0]), str(r[1]), str(r[2]), f"{float(r[3]):.1f}", f"{float(r[4]):.2f}", f"{int(r[5]):,}", f"{int(r[6]):,}")
-            for r in self.conn.execute(f"SELECT * FROM read_parquet('{pq_brands.as_posix()}')").fetchall()
+            for r in self.export_audit_parquet(q_brands, pq_brands)
         ]
         t2_str = format_ascii_table(
             ("Brand / Chain Label", "Primary Category", "Tier", "Score", "Gravity Weight", "POI Count", "Res 9 Cells"),
@@ -87,8 +81,7 @@ class DaasIndexReportsMixin:
         """1. Materializes all 3 Parquet audit tables and writes Reports 01, 02, and 03."""
         reports_dir = out_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
-        rg_size = int(self.config["global.parquet_row_group_size"])
-        written = self._write_bosa_3d_and_brands_reports(reports_dir, rg_size)
+        written = self._write_bosa_3d_and_brands_reports(reports_dir)
 
         pq_daas = reports_dir / "audit_daas_variables_health.parquet"
         txt_daas = reports_dir / "03_report_daas_24_variables_and_blindspots.txt"
@@ -112,15 +105,12 @@ class DaasIndexReportsMixin:
             "SELECT var_name, var_family, min_val, p10_val, median_val, mean_val, p90_val, max_val, null_cnt "
             "FROM (" + " UNION ALL ".join(var_queries) + ") ORDER BY ord_idx ASC"
         )
-        self.conn.execute(
-            f"COPY ({u_sql}) TO '{pq_daas.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), str(r[1]), f"{float(r[2]):.3f}", f"{float(r[3]):.3f}", f"{float(r[4]):.3f}",
                 f"{float(r[5]):.3f}", f"{float(r[6]):.3f}", f"{float(r[7]):.3f}", f"{int(r[8]):,}",
             )
-            for r in self.conn.execute(f"SELECT * FROM read_parquet('{pq_daas.as_posix()}')").fetchall()
+            for r in self.export_audit_parquet(u_sql, pq_daas)
         ]
 
         q_h = (

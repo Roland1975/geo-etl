@@ -181,7 +181,7 @@ class TestRegVal05MacroRes9AutoAnchor(BaseValhallaTest):
         mock_post.reset_mock()
         mock_post.side_effect = [requests.ConnectionError("v1 down"), r_ok, r_tc_ok]
         res_fo = ProbeRegionalMacroRoutesProcessor._probe_single_parent_route(
-            ["http://v1:8002", "http://v2:8002"], "2026-05-12T08:00", (p_a, 4.35, 50.81), 50.84, 4.36, 10, 10.0, batch_idx=0
+            ["http://v1:8002", "http://v2:8002"], "2026-05-12T08:00", (p_a, 4.35, 50.81), 50.84, 4.36, 10, 10.0, 1000, batch_idx=0
         )
         assert res_fo == (p_a, 600, 300, 2.0, 3000)
         assert r_ok.close.called and r_tc_ok.close.called
@@ -190,7 +190,7 @@ class TestRegVal05MacroRes9AutoAnchor(BaseValhallaTest):
         mock_post.reset_mock()
         mock_post.side_effect = [r_auto_leak, requests.Timeout("tc timeout")]
         res_to = ProbeRegionalMacroRoutesProcessor._probe_single_parent_route(
-            ["http://v1:8002"], "2026-05-12T08:00", (p_a, 4.35, 50.81), 50.84, 4.36, 10, 10.0
+            ["http://v1:8002"], "2026-05-12T08:00", (p_a, 4.35, 50.81), 50.84, 4.36, 10, 10.0, 1000
         )
         assert res_to is None
         r_auto_leak.close.assert_called_once()

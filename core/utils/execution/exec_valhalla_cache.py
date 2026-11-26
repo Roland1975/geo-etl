@@ -66,7 +66,7 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
 
     val_prof_p = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]).strip().strip('"').strip("'"))
     val_prof_sha = hashlib.sha256(val_prof_p.read_bytes()).hexdigest() if val_prof_p.is_file() else "missing"
-    mjolnir_cache = int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"]) if "infra_build_valhalla_graph.mjolnir_max_cache_size" in config else 536870912
+    mjolnir_cache = int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3",
         "schema_version": schema_version,

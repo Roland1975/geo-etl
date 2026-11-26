@@ -52,8 +52,8 @@ def build_effective_toi_polygon_wkt(
     area_expr: Optional[str],
     toi_bbox: Sequence[float],
     active_countries: Sequence[str],
-    halo_buffer_km: float = 0.0,
-    metric_crs: str = "EPSG:3035",
+    halo_buffer_km: float,
+    metric_crs: str,
 ) -> Tuple[str, str, List[float], bool]:
     """[GLOBAL-DEF-TOI] [REG-DL-02] Computes (toi_eff_wkt, halo_eff_wkt, halo_eff_bbox, is_exact_rect) clipped to active countries."""
     if len(toi_bbox) != 4:

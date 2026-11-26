@@ -24,6 +24,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             "[global]\n"
             "active_toi = uccle_commune\n"
             "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n"
+            "halo_buffer_km = 0.0\n"
             "output_base_dir = data/runs\n",
             encoding="utf-8",
         )

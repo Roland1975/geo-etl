@@ -44,7 +44,6 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_tt_matrix_kpis.parquet"
         report_txt = reports_dir / "01_report_centrality_kpis_and_barrier_anomalies.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         cfg_rows = self.get_wide_daas_kpis_cfg()
         union_selects: List[str] = []
@@ -87,10 +86,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
             f"null_pct, uncapped_pct, min_val, p10_val, p25_val, median_val, p75_val, p90_val, max_val, mean_val "
             f"FROM ({' UNION ALL '.join(union_selects)}) ORDER BY ord_idx ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_stats}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        stats_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        stats_rows = self.export_audit_parquet(q_stats, audit_pq)
 
         s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
         self.conn.execute(

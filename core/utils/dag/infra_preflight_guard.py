@@ -50,7 +50,7 @@ def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, A
     live_tiles_hash, live_bundle_hash, live_profile = str(cache_info["tiles_hash"]), str(cache_info["gtfs_bundle_hash"]), str(cache_info["profile_id"])
     live_osm_bundle = str(cache_info["osm_bundle_id"])
     live_ref_date, live_ref_time, live_osm_rel = str(cache_info["transit_reference_date"]), str(cache_info["transit_reference_time"]), str(config["global.osm_release"]).strip().strip('"').strip("'")
-    cfg_osm_bundle = str(config["global.active_osm_bundle"]).strip().strip('"').strip("'") if "global.active_osm_bundle" in config else live_osm_bundle
+    cfg_osm_bundle = str(config["global.active_osm_bundle"]).strip().strip('"').strip("'")
     if cfg_osm_bundle != live_osm_bundle or ("osm_bundle_id" in manifest and str(manifest["osm_bundle_id"]) != live_osm_bundle):
         logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}.")
         raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}.")
@@ -142,7 +142,7 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Unknown active_toi BBOX key '{active_key}' for H3 Res 6 preflight."
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)
-        halo_km = float(config["global.halo_buffer_km"]) if "global.halo_buffer_km" in config else 0.0
+        halo_km = float(config["global.halo_buffer_km"])
         ab = compute_halo_bbox([float(x) for x in config[active_key]], halo_km)
         req_tiles = compute_required_h3_res6(ab)
         pm_tables = pm_doc.get("tables") if isinstance(pm_doc, dict) else None

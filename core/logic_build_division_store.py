@@ -85,7 +85,7 @@ class DivisionStoreProcessor(DivisionAuditReportMixin, BaseProcessor):
             self._create_all_empty(level_tables, bridge_table_name)
             return
 
-        active_countries = self.config["global.active_countries"] if "global.active_countries" in self.config else [default_country]
+        active_countries = self.config["global.active_countries"]
         _, bbox_wkt, eff_bbox, is_rect = build_effective_toi_polygon_wkt(
             self.conn,
             area_expr if (area_expr and self.get_relation_columns(area_expr)) else None,

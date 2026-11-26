@@ -165,7 +165,6 @@ class WideRes12TuplesMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_wide_features_coverage.parquet"
         report_txt = reports_dir / "01_report_wide_res12_monotonicity_and_coverage.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         tot_r_row = self.conn.execute(f"SELECT COUNT(*) FROM {out_count_table}").fetchone()
         tot_rows = int(tot_r_row[0]) if tot_r_row else 0
@@ -189,9 +188,7 @@ class WideRes12TuplesMixin:
             "SELECT ''::VARCHAR AS col_name, ''::VARCHAR AS tuple_slug, ''::VARCHAR AS feature_kind, "
             "''::VARCHAR AS mode, 0::INTEGER AS contour_min, 0::BIGINT AS nonzero_rows, 0.0::DOUBLE AS nonzero_pct, 0::INTEGER AS max_count WHERE 1=0"
         )
-        self.conn.execute(
-            f"COPY ({q_cov}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
+        self.export_audit_parquet(q_cov, audit_pq, fetch_rows=False)
 
         by_slug_mode: Dict[Tuple[str, str], List[int]] = {}
         for s_name, _, c_min, m_name in iso_col_specs:

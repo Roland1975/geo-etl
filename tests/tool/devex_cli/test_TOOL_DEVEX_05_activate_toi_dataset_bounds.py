@@ -20,6 +20,7 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
         (ini_dir / "00_global.ini").write_text(
             "[global]\n"
             "active_toi = uccle_churchill\n"
+            "halo_buffer_km = 0.0\n"
             "toi_uccle_churchill = [4.3400, 50.8080, 4.3750, 50.8180]\n"
             "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n"
             "toi_brussels = [4.2200, 50.7000, 4.5200, 50.9300]\n"

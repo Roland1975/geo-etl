@@ -109,7 +109,6 @@ class FacadeSnappingAuditMixin:
         reports_dir: Path,
         out_magnet_features_table: str,
         out_building_3d_table: str,
-        rg_size: int,
     ) -> List[str]:
         """1. Materializes audit_tuples_inventory_stage19.parquet and formats uniqueness probes + exhaustive tuple tables."""
         self.load_cfg_csv_to_temp_table(
@@ -137,9 +136,7 @@ class FacadeSnappingAuditMixin:
             f"LEFT JOIN r11_s s ON TRIM(c.tuple_slug) = s.tuple_slug "
             f"ORDER BY COALESCE(f.entity_count, 0) DESC, TRIM(c.tuple_slug) ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_inv}) TO '{inv_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
+        self.export_audit_parquet(q_inv, inv_pq, fetch_rows=False)
 
         dup_row = self.conn.execute(
             f"SELECT COUNT(*) - COUNT(DISTINCT entity_id) FROM {out_magnet_features_table} WHERE entity_role = 'LAND_USE'"
@@ -203,7 +200,6 @@ class FacadeSnappingAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_facade_top_magnets.parquet"
         report_txt = reports_dir / "01_report_top5_magnets_and_bosa_blindspots.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_top = (
             f"WITH top5 AS (SELECT row_number() OVER (ORDER BY (n_bosa_units + n_buildings * 5 + n_pois * 3 + n_land_uses * 2 + n_stops * 2 + n_routes * 2) DESC, n_bosa_units DESC, n_buildings DESC, h3_res12 ASC)::INTEGER AS rank_idx, "
@@ -217,10 +213,7 @@ class FacadeSnappingAuditMixin:
             f"COALESCE(s.attached_tuples, '<NONE>')::VARCHAR AS attached_tuples "
             f"FROM top5 t LEFT JOIN slug_agg s ON t.rank_idx = s.rank_idx ORDER BY t.rank_idx ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_top}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        top_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        top_rows = self.export_audit_parquet(q_top, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), f"{int(r[5]):,}", str(r[6]), str(r[7])[:90])
             for r in top_rows
@@ -267,7 +260,7 @@ class FacadeSnappingAuditMixin:
         t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
         t3_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t3_rows)
         inv_lines = self._build_stage19_tuples_inventory(
-            reports_dir, out_magnet_features_table, out_building_3d_table, rg_size
+            reports_dir, out_magnet_features_table, out_building_3d_table
         )
         report_txt.write_text(
             "\n".join([

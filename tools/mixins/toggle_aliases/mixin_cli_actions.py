@@ -31,7 +31,7 @@ class ToggleCliActionsMixin:
         else:
             raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
         spec = load_perimeter_spec(base_config, resolved_toi, require_enabled=True)
-        halo_km = float(spec["halo_buffer_km"]) if spec is not None else (float(base_config["global.halo_buffer_km"]) if "global.halo_buffer_km" in base_config else 0.0)
+        halo_km = float(spec["halo_buffer_km"]) if spec is not None else float(base_config["global.halo_buffer_km"])
         req_bbox = compute_halo_bbox(toi_bbox, halo_km)
         req_xmin, req_ymin, req_xmax, req_ymax = req_bbox
         resolved_dataset = str(dataset_override).strip() if (dataset_override is not None and str(dataset_override).strip()) else resolved_toi

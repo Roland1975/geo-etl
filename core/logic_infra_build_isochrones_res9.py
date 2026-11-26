@@ -117,7 +117,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         iso_dir: Path = cache_info["isochrones_res9_dir"]
         profile_manifest_path: Path = cache_info["profile_manifest_path"]
         toi_name, toi_bbox = IsoOriginsMixin.resolve_toi_bbox(self.config)
-        halo_km = float(self.config["global.halo_buffer_km"]) if "global.halo_buffer_km" in self.config else 0.0
+        halo_km = float(self.config["global.halo_buffer_km"])
         eff_bbox = compute_halo_bbox(toi_bbox, halo_km)
         req_tiles = compute_required_h3_res6(eff_bbox)
         min_tr_ratio = float(self.config["global.valhalla_isochrone_min_transit_vs_ped_ratio"])

@@ -54,7 +54,6 @@ def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> No
     for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(text); h.flush()
     try: sys.stdout.write(text); sys.stdout.flush()
     except OSError: return
-
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5, startup_watchdog: bool = False, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> str:
     chunks: List[str] = []; seen_lines: Set[str] = set(); fired_unstalls: Set[int] = set()
     utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
@@ -116,7 +115,6 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
     if proc.poll() is None:
         _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
-
 def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, prompt_file: Optional[Path] = None, report_file: Optional[Path] = None, max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> Path:
     install_sighup_shield(); clean_slug = om_slug.strip()
     if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
@@ -132,11 +130,9 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     root_abs, log_abs, raw_abs, prompt_abs, report_abs = Path(os.path.abspath(root_dir)), Path(os.path.abspath(log_path)), Path(os.path.abspath(raw_log_path)), Path(os.path.abspath(prompt_path)), Path(os.path.abspath(report_path))
     tmp_abs = (root_abs / "tmp").resolve()
     for art_p in (prompt_abs, log_abs, raw_abs, report_abs):
-        if art_p.resolve().is_relative_to(tmp_abs):
-            raise ValueError(f"[TOOL-DEVEX-04] Refusing to write AGY session artifact under tmp/: '{art_p.as_posix()}'; use a batch capsule directory.")
+        if art_p.resolve().is_relative_to(tmp_abs): raise ValueError(f"[TOOL-DEVEX-04] Refusing to write AGY session artifact under tmp/: '{art_p.as_posix()}'; use a batch capsule directory.")
     if mode == "inv": prepare_isolated_prompt_initio(tpl_prompt, prompt_path)
-    elif prompt_path.resolve() == tpl_prompt.resolve() or _IMMUTABLE_TEMPLATE_RE.search(prompt_path.resolve().as_posix()):
-        raise ValueError(f"[TOOL-DEVEX-04] Refusing to bind immutable template '{prompt_path.as_posix()}' in 'run' mode; use an isolated batch capsule path.")
+    elif prompt_path.resolve() == tpl_prompt.resolve() or _IMMUTABLE_TEMPLATE_RE.search(prompt_path.resolve().as_posix()): raise ValueError(f"[TOOL-DEVEX-04] Refusing to bind immutable template '{prompt_path.as_posix()}' in 'run' mode; use an isolated batch capsule path.")
     session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version)
     log_path.parent.mkdir(parents=True, exist_ok=True); raw_log_path.parent.mkdir(parents=True, exist_ok=True)
     log_path.write_text("", encoding="utf-8"); raw_log_path.write_text("", encoding="utf-8")
@@ -187,18 +183,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     epilog = "Internal PTY runner invoked exclusively by run_batch.sh (user entrypoint: make batch-plan ids=\"...\").\nExamples:\n  python3 tools/agy_run.py inv --om <slug> --draft-file <step>/draft.md --prompt-file <step>/prompt_initio.txt --log-file <step>/inv_thinking.log --raw-log-file <step>/inv_raw.log\n  python3 tools/agy_run.py run --om <slug> --prompt-file <step>/prompt_initio.txt --report-file <step>/final_report.md --log-file <step>/run_thinking.log --raw-log-file <step>/run_raw.log\n"
     parser = argparse.ArgumentParser(description="Internal non-interactive PTY runner for Antigravity CLI (inv / run phases via batch_scheduler).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
-    parser.add_argument("--om", required=True, type=str, help="Short mission identifier (e.g. om6, om_tool_agy).")
-    parser.add_argument("--draft-file", default=None, type=str, help="Path to draft file (required when mode='inv').")
-    parser.add_argument("--prompt-file", required=True, type=str, help="Isolated batch capsule prompt_initio.txt path (never docs/v*/prompt_initio.txt or tmp/).")
-    parser.add_argument("--report-file", default=None, type=str, help="Final Markdown report path inside batch capsule (default: <prompt_file.parent>/final_report.md).")
-    parser.add_argument("--model", default=None, type=str, help="AGY model shortcut override (inv default: gemini-4-neon-high, run default: gemini-4-neon-medium).")
-    parser.add_argument("--inv-model", default=None, type=str, help="AGY model override for 'inv' phase (default: gemini-4-neon-high).")
-    parser.add_argument("--run-model", default=None, type=str, help="AGY model override for 'run' phase (default: gemini-4-neon-medium).")
-    parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override (optional, auto-deduced from model suffix).")
-    parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (overrides AGY_TIMEOUT, default: 14400.0).")
-    parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (overrides AGY_IDLE_TIMEOUT, default: 1800.0).")
-    parser.add_argument("--log-file", required=True, type=str, help="Batch capsule thinking log file path (never under tmp/).")
-    parser.add_argument("--raw-log-file", required=True, type=str, help="Batch capsule raw PTY log file path (never under tmp/).")
+    for flag, hlp in (("--om", "Short mission identifier."), ("--prompt-file", "Isolated batch capsule prompt_initio.txt path."), ("--log-file", "Batch capsule thinking log file path."), ("--raw-log-file", "Batch capsule raw PTY log file path.")):
+        parser.add_argument(flag, required=True, type=str, help=hlp)
+    for flag, hlp in (("--draft-file", "Draft file path (required for inv)."), ("--report-file", "Final Markdown report path inside batch capsule."), ("--model", "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", "AGY model override for 'run' (default: gemini-4-neon-medium).")):
+        parser.add_argument(flag, default=None, type=str, help=hlp)
+    parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
+    parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (default: 14400.0).")
+    parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (default: 1800.0).")
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -207,6 +198,4 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 __all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
-
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == "__main__": sys.exit(main())

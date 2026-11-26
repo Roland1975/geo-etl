@@ -91,7 +91,6 @@ class IngestAuditReportMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         summary_pq = reports_dir / "audit_ingest_summary.parquet"
         report_txt = reports_dir / "01_report_ingest_health_and_blindspots.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         self.conn.execute(
             "CREATE OR REPLACE TEMP TABLE tmp_ingest_audit_summary ("
@@ -125,10 +124,7 @@ class IngestAuditReportMixin:
                 )
             )
 
-        self.conn.execute(
-            f"COPY (SELECT * FROM tmp_ingest_audit_summary ORDER BY schema_key) "
-            f"TO '{summary_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
+        self.export_audit_parquet("SELECT * FROM tmp_ingest_audit_summary ORDER BY schema_key", summary_pq, fetch_rows=False)
         s_rows = self.conn.execute(
             f"SELECT schema_key, source_kind, cardinality, total_rows, distinct_h3_res9, "
             f"geom_types_found, null_name_pct, anomaly_status FROM read_parquet('{summary_pq.as_posix()}') ORDER BY schema_key"

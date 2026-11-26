@@ -75,12 +75,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         if not cobble_vals:
             raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty cobblestone_ratio param_1 in daas_variables_cfg.csv.")
         cobble_in = ", ".join(f"'{v}'" for v in cobble_vals)
-        excl_vals = [
-            v.strip()
-            for v in flt_cfg["transportation_segment"]["exclude_dim2_pipe"].split("|")
-            if v.strip() and v.strip().upper() != "NONE"
-        ]
-        excl_sub_in = ", ".join(f"'{v}'" for v in excl_vals) if excl_vals else "''"
+        excl_sub_in = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"])
         self.register_street_lexical_macro(self.conn, self.config, "build_road_magnets_res12")
         r_cols = self.get_relation_columns(road_src_expr)
         if not r_cols or "geometry" not in r_cols:

@@ -226,7 +226,7 @@ def resolve_osm_bundle_pbfs(
     """[REG-VAL-11] [GLOBAL-ARC-25] Single SSOT resolver for osm_sources_cfg.csv returning (bundle_id, rows, pbf_paths)."""
     target_bundle = (
         bundle_id.strip() if (bundle_id is not None and bundle_id.strip())
-        else (str(config["global.active_osm_bundle"]).strip().strip('"').strip("'") if "global.active_osm_bundle" in config else "be_national")
+        else str(config["global.active_osm_bundle"]).strip().strip('"').strip("'")
     )
     osm_pbf_path = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
     if "global.osm_sources_cfg_csv" not in config or not str(config["global.osm_sources_cfg_csv"]).strip():
@@ -261,7 +261,7 @@ def resolve_toi_active_operators(
         spec = resolve_toi_context(config, toi_slug=toi_slug, require_enabled=False)
         countries = {str(c).strip() for c in spec["active_countries"]} if spec is not None else set()
     else:
-        countries = {str(c).strip() for c in config["global.active_countries"]} if "global.active_countries" in config else set()
+        countries = {str(c).strip() for c in config["global.active_countries"]}
     if "global.gtfs_sources_cfg_csv" not in config:
         return set()
     csv_path = Path(str(config["global.gtfs_sources_cfg_csv"]).strip().strip('"').strip("'"))

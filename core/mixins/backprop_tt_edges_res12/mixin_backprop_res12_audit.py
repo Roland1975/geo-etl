@@ -31,7 +31,6 @@ class BackpropRes12AuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_backprop_res12.parquet"
         report_txt = reports_dir / "01_report_backprop_res12_and_modes.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_audit = (
             f"WITH r11_counts AS (SELECT mode, COUNT(*)::BIGINT AS edges_res11 FROM tmp_bp_res11_edges GROUP BY 1), "
@@ -49,10 +48,7 @@ class BackpropRes12AuditMixin:
             f"s.uniq_origins_res12, s.uniq_targets_res12, s.min_tt_s, s.p10_tt_s, s.p25_tt_s, s.p50_tt_s, s.p75_tt_s, s.p90_tt_s, s.max_tt_s "
             f"FROM r12_stats s LEFT JOIN r11_counts r11 ON s.mode = r11.mode ORDER BY s.mode ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), f"{int(r[1]):,}", f"{int(r[2]):,}", f"{float(r[3]):.2f}x",

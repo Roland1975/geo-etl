@@ -19,18 +19,14 @@ class FilterEntityStoreExecutor(BaseExecutor):
     """
     def execute(self) -> None:
         logger.info(f"Starting Executor: Semantic & Spatial Processing under stage '{self.dag_id}'.")
-        try:
-            dedup_res = int(self.config[f"{self.dag_id}.dedup_h3_resolution"])
-            h3_resolutions = self.config["global.h3_resolutions"]
-            _ = str(self.config[f"{self.dag_id}.filter_entity_store_cfg_csv"])
-            _ = float(self.config[f"{self.dag_id}.confidence"])
-            export_pq = bool(self.config["global.export_parquet"])
-            metric_crs = str(self.config["global.metric_crs"])
-        except KeyError as e:
-            logger.error(f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}")
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Strict lookup failed in executor initialization: {e}"
-            ) from e
+        self.require_config_keys(
+            "dedup_h3_resolution", "global.h3_resolutions",
+            "filter_entity_store_cfg_csv", "confidence", "global.export_parquet", "global.metric_crs",
+        )
+        dedup_res = int(self.config[f"{self.dag_id}.dedup_h3_resolution"])
+        h3_resolutions = self.config["global.h3_resolutions"]
+        export_pq = bool(self.config["global.export_parquet"])
+        metric_crs = str(self.config["global.metric_crs"])
 
         contract = ParquetContractValidator.get_master_schema_contract(
             h3_resolutions, include_siblings=True, metric_crs=metric_crs

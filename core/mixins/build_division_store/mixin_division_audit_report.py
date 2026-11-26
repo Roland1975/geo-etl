@@ -53,17 +53,11 @@ class DivisionAuditReportMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_division_hierarchy.parquet"
         report_txt = reports_dir / "01_report_division_hierarchy_and_blindspots.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         self.conn.execute(_DIV_AUDIT_SQL.read_text(encoding="utf-8"))
-        self.conn.execute(
-            f"COPY (SELECT * FROM tmp_division_audit_regional ORDER BY region, hierarchy_level, subtype) "
-            f"TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+        reg_rows = self.export_audit_parquet(
+            "SELECT * FROM tmp_division_audit_regional ORDER BY region, hierarchy_level, subtype", audit_pq
         )
-
-        reg_rows = self.conn.execute(
-            f"SELECT * FROM read_parquet('{audit_pq.as_posix()}') ORDER BY region, hierarchy_level, subtype"
-        ).fetchall()
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]),

@@ -18,7 +18,8 @@ specifications:
       read_csv_auto delim=',', quote='"', escape='"' obligatoires pour éviter l'auto-détection quote='' sur les
       fichiers GTFS volumineux dont les 20480 premières lignes ne contiennent pas de guillemets ; éclatement
       be_gtfs par agency_id 6/451/12/5 préservant shapes.txt SNCB, dédoublonnage grand_est != 'SNCF' et ovapi_nl
-      NOT IN ('DELIJN','IFF:NMBS')) ; (4) élection déterministe P90 mar-jeu (alpha=0.70) hors congés/jours fériés
+      NOT IN ('DELIJN','IFF:NMBS')) ; (4) élection déterministe P90 mar-jeu paramétrée en INI (global.datalake_date_election_alpha=0.70,
+      global.datalake_date_election_horizon_days=35 dans 02_crossborder_perimeters.ini) hors congés/jours fériés
       config/csv/school_holidays_cfg.csv (2 créneaux 08:00 / 14:00) ; (5) résolveur dual
       core/utils/config/datalake_manifest_resolver.py découplant le PBF Silver unique (country_iso2='*') des k
       pays GTFS tout en préservant à l'octet près la parité legacy BE (8597b1464faf49a4 / 8f8e102a8e5d2ab3) ;

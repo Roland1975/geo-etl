@@ -3,15 +3,11 @@
 import copy, os, tempfile
 from pathlib import Path
 from typing import Any, Dict, Generator, Optional
-import duckdb
-import pytest
-
+import duckdb, pytest
 from config.settings import load_config
 from tests.mock_config import build_test_override_ini, format_test_override_delta
-
 _CACHED_TEST_CONFIG: Optional[Dict[str, Any]] = None
 _DELTA_PRINTED: bool = False
-
 
 def open_memory_db() -> duckdb.DuckDBPyConnection:
     """[GLOBAL-ARC-28] Opens an isolated in-memory DuckDB catalog with spatial extension."""
@@ -26,13 +22,11 @@ def open_memory_db() -> duckdb.DuckDBPyConnection:
         pass
     return conn
 
-
 @pytest.fixture
 def memory_db() -> Generator[duckdb.DuckDBPyConnection, None, None]:
     conn = open_memory_db()
     yield conn
     conn.close()
-
 
 def get_mock_config(override_dir: Optional[Path] = None) -> Dict[str, Any]:
     """[GLOBAL-ARC-25] & [GLOBAL-ARC-28] Loads INI SSOT + test_override.ini and prints delta once."""

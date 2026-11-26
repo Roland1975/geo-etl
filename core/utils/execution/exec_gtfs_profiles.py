@@ -157,24 +157,23 @@ def compute_gtfs_bundle_fingerprint(
     src_sha = "missing"
     if src_p.is_file():
         raw_src = src_p.read_bytes()
-        if "global.active_countries" in config:
-            act_c = {str(c).strip() for c in config["global.active_countries"]}
-            lines = raw_src.decode("utf-8").splitlines(keepends=True)
-            hdr_i = next((i for i, ln in enumerate(lines) if ln.strip() and not ln.lstrip().startswith("#")), None)
-            hdr_cols = next(csv.reader([lines[hdr_i]])) if hdr_i is not None else []
-            if hdr_i is not None and "country_iso2" in hdr_cols:
-                c_idx = hdr_cols.index("country_iso2")
-                en_idx = hdr_cols.index("enabled") if "enabled" in hdr_cols else -1
-                kept = [
-                    ln for i, ln in enumerate(lines)
-                    if i <= hdr_i or not ln.strip() or ln.lstrip().startswith("#")
-                    or (
-                        len(row_c := next(csv.reader([ln]))) > c_idx
-                        and row_c[c_idx].strip() in act_c
-                        and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))
-                    )
-                ]
-                raw_src = "".join(kept).encode("utf-8")
+        act_c = {str(c).strip() for c in config["global.active_countries"]}
+        lines = raw_src.decode("utf-8").splitlines(keepends=True)
+        hdr_i = next((i for i, ln in enumerate(lines) if ln.strip() and not ln.lstrip().startswith("#")), None)
+        hdr_cols = next(csv.reader([lines[hdr_i]])) if hdr_i is not None else []
+        if hdr_i is not None and "country_iso2" in hdr_cols:
+            c_idx = hdr_cols.index("country_iso2")
+            en_idx = hdr_cols.index("enabled") if "enabled" in hdr_cols else -1
+            kept = [
+                ln for i, ln in enumerate(lines)
+                if i <= hdr_i or not ln.strip() or ln.lstrip().startswith("#")
+                or (
+                    len(row_c := next(csv.reader([ln]))) > c_idx
+                    and row_c[c_idx].strip() in act_c
+                    and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))
+                )
+            ]
+            raw_src = "".join(kept).encode("utf-8")
         src_sha = hashlib.sha256(raw_src).hexdigest()
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3_gtfs_bundle", "transit_reference_date": prof["transit_reference_date"],
@@ -191,11 +190,7 @@ def compute_gtfs_bundle_fingerprint(
     if operators_resolved is None and (has_silver or has_legacy):
         try:
             from tools.build_transit_baseline import TransitBaselineTool
-            ops = TransitBaselineTool.resolve_all_operator_sources(dict(config), prof, conn=None)
-            operators_resolved = [
-                {"operator_name": o["operator_name"], "resolved_release_tag": o["resolved_release_tag"], "feed_sha256": o["feed_sha256"], "prune_polygon_scope": o["prune_polygon_scope"], "used_fallback": bool(o["used_fallback"])}
-                for o in ops
-            ]
+            operators_resolved = TransitBaselineTool.resolve_all_operator_sources(dict(config), prof, conn=None)
         except (FileNotFoundError, RuntimeError, ValueError, KeyError) as exc:
             logger.warning(
                 "[REG-GTFS-01] Operator resolution fallback to gtfs_release in bundle fingerprint: %s",
@@ -203,7 +198,16 @@ def compute_gtfs_bundle_fingerprint(
             )
             operators_resolved = None
     if operators_resolved is not None:
-        manifest["operators_resolved"] = sorted((dict(op) for op in operators_resolved), key=lambda item: str(item["operator_name"]))
+        fp_keys = ("operator_name", "resolved_release_tag", "feed_sha256", "prune_polygon_scope", "used_fallback")
+        manifest["operators_resolved"] = sorted(
+            (
+                {k: (bool(op[k]) if k == "used_fallback" else op[k]) for k in fp_keys}
+                if all(k in op for k in fp_keys)
+                else dict(op)
+                for op in operators_resolved
+            ),
+            key=lambda item: str(item["operator_name"]),
+        )
     elif "global.gtfs_release" in config:
         manifest["gtfs_release"] = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")

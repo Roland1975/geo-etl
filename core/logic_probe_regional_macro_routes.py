@@ -1,13 +1,10 @@
 # core/logic_probe_regional_macro_routes.py
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-import logging
+import logging, time
 from pathlib import Path
-import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
-import duckdb
-import pyarrow as pa
-import requests
+import duckdb, pyarrow as pa, requests
 
 from core.base_processor import BaseProcessor
 from core.mixins.probe_regional_macro_routes import MacroRoutesAuditMixin
@@ -62,7 +59,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
     def _probe_single_parent_route(
         api_url: Union[str, Sequence[str]], transit_dt: str, origin: Tuple[int, float, float],
         hub_lat: float, hub_lon: float, timeout_sec: int, offset_auto_speed_mps: float,
-        include_unreachable: bool = False, fallback_min_auto_dist_m: int = 1000,
+        fallback_min_auto_dist_m: int, include_unreachable: bool = False,
         batch_idx: int = 0,
     ) -> Optional[Tuple[int, int, int, float, int]]:
         """1. Probes /route in auto and multimodal with Dual-Valhalla failover and deterministic resp.close()."""
@@ -102,10 +99,8 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                 logger.warning(f"[REG-VAL-05] Valhalla /route request error on {url} (attempt {attempt + 1}/{len(urls)}): {exc}")
                 continue
             finally:
-                if r_auto is not None:
-                    r_auto.close()
-                if r_tc is not None:
-                    r_tc.close()
+                if r_auto is not None: r_auto.close()
+                if r_tc is not None: r_tc.close()
         return None
 
     def _prepare_macro_blocks(
@@ -129,13 +124,9 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         max_walk_m = float(self.config["probe_regional_macro_routes.max_walk_euclid_m"])
         max_bike_m = float(self.config["probe_regional_macro_routes.max_bike_euclid_m"])
         s1 = (_MACRO_SQL_DIR / "01_macro_parents_and_targets.sql").read_text(encoding="utf-8")
-        self.conn.execute(self.render_sql(
-            s1, origins_res11_expr=origins_res11_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s,
-            targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, max_walk_d2=max_walk_m * max_walk_m, max_bike_d2=max_bike_m * max_bike_m,
-        ))
+        self.conn.execute(self.render_sql(s1, origins_res11_expr=origins_res11_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, max_walk_d2=max_walk_m * max_walk_m, max_bike_d2=max_bike_m * max_bike_m))
         parent_origins = [(int(r[0]), float(r[1]), float(r[2])) for r in self.conn.execute("SELECT parent_res9, lon, lat FROM tmp_macro_sampled_parents ORDER BY parent_res9").fetchall()]
-        if not parent_origins or skip_py_fetch:
-            return [], parent_origins
+        if not parent_origins or skip_py_fetch: return [], parent_origins
         return fetch_valhalla_block_batches(self.conn, "tmp_macro_srcs_flat", "parent_res9", "tmp_macro_tgts_flat"), parent_origins
 
     def process_regional_macro_routes(
@@ -164,13 +155,12 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         transit_dt = str(resolve_active_gtfs_profile(c)["transit_reference_datetime"])
         io_workers = max(1, min(int(c["probe_regional_macro_routes.valhalla_io_workers"]), int(c["global.io_max_workers"])))
         rg_size, flush_min_rows = int(c["global.parquet_row_group_size"]), int(c["probe_regional_macro_routes.chunk_flush_min_rows"])
-        neg_codes = [int(x) for x in c["global.valhalla_negative_cache_error_codes"]]
-        coalesce_res = int(c["global.valhalla_coalesce_parent_h3_res"])
-        max_stored_tt = int(c["global.valhalla_max_stored_tt_sec"])
-        inflight_mult = int(c["global.valhalla_max_inflight_multiplier"])
-        fallback_min_auto_m = int(c["probe_regional_macro_routes.probe_fallback_min_auto_dist_m"])
-        cache_info, macro_cp, probe_cp = None, None, None
-        m_hits, m_delta = 0, 0
+        neg_codes, coalesce_res, max_stored_tt, inflight_mult, fallback_min_auto_m = (
+            [int(x) for x in c["global.valhalla_negative_cache_error_codes"]],
+            int(c["global.valhalla_coalesce_parent_h3_res"]), int(c["global.valhalla_max_stored_tt_sec"]),
+            int(c["global.valhalla_max_inflight_multiplier"]), int(c["probe_regional_macro_routes.probe_fallback_min_auto_dist_m"]),
+        )
+        cache_info, macro_cp, probe_cp, m_hits, m_delta = None, None, None, 0, 0
         tc_routes: List[Tuple[int, int, int, float, int]] = []
         if use_cache:
             cache_info = resolve_valhalla_cache_paths(c)
@@ -217,7 +207,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                                     nxt_p = next(prb_iter, None)
                                     if nxt_p is not None:
                                         idx, (r9, lon, lat, h_r11, h_lat, h_lon) = nxt_p
-                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls, transit_dt, (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, use_cache, fallback_min_auto_m, idx)] = ("probe", h_r11)
+                                        all_futs[pool.submit(self._probe_single_parent_route, api_urls, transit_dt, (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, fallback_min_auto_m, use_cache, idx)] = ("probe", h_r11)
                                         continue
                                     break
                                 if not all_futs:
@@ -290,6 +280,5 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         log_perf("36.3 Finalize Macro Edges & Transit Hub Probes", t0, "probe_regional_macro_routes", conn=self.conn)
 
         if reports_out_dir is not None and bool(self.config["probe_regional_macro_routes.export_ascii_reports"]):
-            _, rep_txt = self.generate_macro_routes_audit_report(reports_out_dir, out_macro_edges_table, out_probes_table)
-            return [rep_txt]
+            return [self.generate_macro_routes_audit_report(reports_out_dir, out_macro_edges_table, out_probes_table)[1]]
         return []

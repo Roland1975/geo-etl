@@ -37,11 +37,6 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
             out_nuisances_table, ParquetContractValidator.get_magnet_nuisances_res12_contract(), is_view=False
         )
 
-    @staticmethod
-    def _pipe_to_sql_in_list(pipe_str: str) -> str:
-        vals = [v.strip().lower().replace("'", "''") for v in pipe_str.split("|") if v.strip()]
-        return ", ".join(f"'{v}'" for v in vals) if vals else "''"
-
     def _prepare_nuisance_source_tables(
         self,
         road_magnets_expr: str,
@@ -85,10 +80,10 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
                 raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Empty extra_poly_classes_pipe for '{col_name}'.")
             if en_v == "true":
                 active_cfg[col_name] = r
-        road_in_sql = self._pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "ROAD_CLASS_IN"))
+        road_in_sql = self.parse_pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "ROAD_CLASS_IN"), lowercase=True)
         poly_parts = [r["filter_values_pipe"] for r in active_cfg.values() if r["filter_sql_rule_enum"] == "SUBTYPE_OR_CLASS_IN"]
         poly_parts.extend(r["extra_poly_classes_pipe"] for r in active_cfg.values() if r["extra_poly_classes_pipe"].strip().upper() != "NONE")
-        poly_in_sql = self._pipe_to_sql_in_list("|".join(poly_parts))
+        poly_in_sql = self.parse_pipe_to_sql_in_list("|".join(poly_parts), lowercase=True)
 
         road_src = (
             clip_road_expr
@@ -203,8 +198,7 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
 
             cfg = self.get_local_nuisances_cfg()
             halo_k = int(self.config["compute_local_nuisances_res12.h3_res8_halo_ring_k"])
-            rl_extra_raw = cfg["dist_rail_track_m"]["extra_poly_classes_pipe"].strip()
-            rl_poly_cls_in = "''" if rl_extra_raw.upper() == "NONE" else self._pipe_to_sql_in_list(rl_extra_raw)
+            rl_poly_cls_in = self.parse_pipe_to_sql_in_list(cfg["dist_rail_track_m"]["extra_poly_classes_pipe"], lowercase=True)
             s1 = (_NUIS_SQL_DIR / "01_local_nuisances_and_perimeters.sql").read_text(encoding="utf-8")
             self.conn.execute(
                 self.render_sql(
@@ -212,16 +206,16 @@ class ComputeLocalNuisancesRes12Processor(LocalNuisancesAuditMixin, BaseProcesso
                     out_nuisances_table=out_nuisances_table,
                     halo_ring_k=halo_k,
                     rl_poly_cls_in=rl_poly_cls_in,
-                    mw_vals=self._pipe_to_sql_in_list(cfg["dist_motorway_track_m"]["filter_values_pipe"]),
-                    pr_vals=self._pipe_to_sql_in_list(cfg["dist_primary_track_m"]["filter_values_pipe"]),
-                    rl_vals=self._pipe_to_sql_in_list(cfg["dist_rail_track_m"]["filter_values_pipe"]),
-                    tr_vals=self._pipe_to_sql_in_list(cfg["dist_tram_track_m"]["filter_values_pipe"]),
-                    bu_vals=self._pipe_to_sql_in_list(cfg["dist_bus_route_m"]["filter_values_pipe"]),
-                    in_vals=self._pipe_to_sql_in_list(cfg["dist_industrial_m"]["filter_values_pipe"]),
-                    nl_vals=self._pipe_to_sql_in_list(cfg["dist_nightlife_m"]["filter_values_pipe"]),
-                    pk_vals=self._pipe_to_sql_in_list(cfg["dist_park_perim_m"]["filter_values_pipe"]),
-                    cp_vals=self._pipe_to_sql_in_list(cfg["dist_campus_perim_m"]["filter_values_pipe"]),
-                    ae_vals=self._pipe_to_sql_in_list(cfg["dist_aerodrome_perim_m"]["filter_values_pipe"]),
+                    mw_vals=self.parse_pipe_to_sql_in_list(cfg["dist_motorway_track_m"]["filter_values_pipe"], lowercase=True),
+                    pr_vals=self.parse_pipe_to_sql_in_list(cfg["dist_primary_track_m"]["filter_values_pipe"], lowercase=True),
+                    rl_vals=self.parse_pipe_to_sql_in_list(cfg["dist_rail_track_m"]["filter_values_pipe"], lowercase=True),
+                    tr_vals=self.parse_pipe_to_sql_in_list(cfg["dist_tram_track_m"]["filter_values_pipe"], lowercase=True),
+                    bu_vals=self.parse_pipe_to_sql_in_list(cfg["dist_bus_route_m"]["filter_values_pipe"], lowercase=True),
+                    in_vals=self.parse_pipe_to_sql_in_list(cfg["dist_industrial_m"]["filter_values_pipe"], lowercase=True),
+                    nl_vals=self.parse_pipe_to_sql_in_list(cfg["dist_nightlife_m"]["filter_values_pipe"], lowercase=True),
+                    pk_vals=self.parse_pipe_to_sql_in_list(cfg["dist_park_perim_m"]["filter_values_pipe"], lowercase=True),
+                    cp_vals=self.parse_pipe_to_sql_in_list(cfg["dist_campus_perim_m"]["filter_values_pipe"], lowercase=True),
+                    ae_vals=self.parse_pipe_to_sql_in_list(cfg["dist_aerodrome_perim_m"]["filter_values_pipe"], lowercase=True),
                     fb_mw=float(cfg["dist_motorway_track_m"]["fallback_max_dist_m"]),
                     fb_pr=float(cfg["dist_primary_track_m"]["fallback_max_dist_m"]),
                     fb_rl=float(cfg["dist_rail_track_m"]["fallback_max_dist_m"]),

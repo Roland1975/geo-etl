@@ -97,22 +97,13 @@ class OvertureReporterMixin:
             if release_version.lower() == "active":
                 release_version = resolve_active_overture_release(config)
             samples_limit = max(1, int(samples_override)) if samples_override is not None else max(1, int(config["global.audit_samples_limit"]))
+            max_sum_rows = int(config["global.audit_fast_summarize_max_rows"])
+            max_struct_items = int(config["global.audit_struct_array_max_items"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}")
             raise KeyError(
                 f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}"
             ) from e
-
-        max_sum_rows = (
-            int(config["global.audit_fast_summarize_max_rows"])
-            if "global.audit_fast_summarize_max_rows" in config
-            else None
-        )
-        max_struct_items = (
-            int(config["global.audit_struct_array_max_items"])
-            if "global.audit_struct_array_max_items" in config
-            else None
-        )
         target_datasets = cls._resolve_target_datasets(overture_base_dir / release_version, dataset_override)
         conn = get_duckdb_connection(config, context_id="audit_overture")
         try:

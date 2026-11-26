@@ -1,10 +1,7 @@
 # tools/sql_probe.py
 
-import argparse
-import json
+import argparse, json, re, sys
 from pathlib import Path
-import re
-import sys
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
@@ -140,28 +137,21 @@ class SqlProbeTool(BaseCLITool):
                 SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations, is_spatial)
 
     def probe_sql_explain(self, stage_id: str = "route_valhalla_sparse_res11", sql_path: Optional[Path] = None, run_override: Optional[str] = None, sample_blocks: int = 0, analyze: bool = False) -> Tuple[List[str], List[str]]:
-        if sample_blocks < 0:
-            raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] sample_blocks must be >= 0, got {sample_blocks}.")
-        if sql_path is not None and not sql_path.is_file():
-            raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] SQL file not found: '{sql_path.as_posix()}'.")
-        try:
-            run_dir: Optional[Path] = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override, dag_name=(None if (run_override and run_override.strip()) else "iso"))
+        if sample_blocks < 0: raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] sample_blocks must be >= 0, got {sample_blocks}.")
+        if sql_path is not None and not sql_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] SQL file not found: '{sql_path.as_posix()}'.")
+        try: run_dir: Optional[Path] = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override, dag_name=(None if (run_override and run_override.strip()) else "iso"))
         except FileNotFoundError as exc:
-            if run_override and run_override.strip():
-                raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}'.") from exc
+            if run_override and run_override.strip(): raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}'.") from exc
             run_dir = None
         stage_sql_dir = sql_path.parent if sql_path is not None else (self.root_dir / "core/sql" / stage_id)
         all_scripts = sorted(stage_sql_dir.glob("*.sql")) if stage_sql_dir.is_dir() else ([sql_path] if sql_path else [])
-        if not all_scripts:
-            raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown or SQL-less stage: '{stage_id}'.")
+        if not all_scripts: raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown or SQL-less stage: '{stage_id}'.")
         target_set = {sql_path.resolve()} if sql_path is not None else {p.resolve() for p in all_scripts}
-        conn = get_duckdb_connection(self.config, context_id=f"sql_probe_{stage_id}")
-        proc: Optional[BaseProcessor] = None
+        conn, proc = get_duckdb_connection(self.config, context_id=f"sql_probe_{stage_id}"), None
         try:
             proc = BaseProcessor(conn, config=self.config, load_spatial=True)
             params = self._hydrate_stage_context(conn, proc, stage_id, run_dir, sample_blocks=sample_blocks)
-            summaries: List[str] = []
-            violations: List[str] = []
+            summaries: List[str] = []; violations: List[str] = []
             exp_kw = "EXPLAIN (ANALYZE, FORMAT JSON)" if analyze else "EXPLAIN (FORMAT JSON)"
             for sf in all_scripts:
                 raw_sql = sf.read_text(encoding="utf-8")
@@ -173,18 +163,14 @@ class SqlProbeTool(BaseCLITool):
                         for _, plan_json_str in conn.execute(f"{exp_kw} {stmt}").fetchall():
                             parsed = json.loads(plan_json_str)
                             nodes = [parsed] if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
-                            if nodes:
-                                self._inspect_plan_nodes(nodes, f"{sf.name}#{idx}", ops, violations, is_sp)
+                            if nodes: self._inspect_plan_nodes(nodes, f"{sf.name}#{idx}", ops, violations, is_sp)
                         summaries.append(f"{sf.name}#{idx}: ops={ops[:8]}")
-                    if not (is_target and analyze):
-                        conn.execute(stmt)
+                    if not (is_target and analyze): conn.execute(stmt)
             return summaries, violations
         finally:
             try:
-                if proc is not None:
-                    proc.cleanup()
-            finally:
-                conn.close()
+                if proc is not None: proc.cleanup()
+            finally: conn.close()
 
     def execute(self, sql_override: Optional[str] = None, stage_override: Optional[str] = None, run_override: Optional[str] = None, sample_blocks: int = 0, analyze: bool = False) -> int:
         sql_p = Path(sql_override.strip()) if (sql_override and sql_override.strip()) else None

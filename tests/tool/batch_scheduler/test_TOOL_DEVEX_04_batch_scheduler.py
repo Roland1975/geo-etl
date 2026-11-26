@@ -3,20 +3,15 @@
 import os, subprocess, sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-import pyarrow.parquet as pq
-import pytest
-import yaml
-
+import pyarrow.parquet as pq, pytest, yaml
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, has_custom_mission_brief, prepare_isolated_prompt_initio, resolve_model_and_effort, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
 
-
 class TestToolDevex04BatchScheduler(BaseGeoETLTest):
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates BatchSchedulerTool (plan, update-state, resume=1, effort, Makefile targets) and agy_run log overrides."""
-
     def test_TOOL_DEVEX_04_batch_scheduler_and_log_overrides(self) -> None:
         sim_root = self.tmp_path / "batch_repo"
         for sub in ("docs/v1.58", "docs/prompts", "docs/missions", "data/batches/ISO_20261119_100000_lot3", "data/batches/ISO_20261119_120000_lot7"):
@@ -24,37 +19,22 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}", encoding="utf-8")
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndocument:\n  title: test\n", encoding="utf-8")
-        m02 = sim_root / "docs/missions/002_audit_performance_run_et_telemetrie.md"
-        m11 = sim_root / "docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md"
+        m02, m11 = sim_root / "docs/missions/002_audit_performance_run_et_telemetrie.md", sim_root / "docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md"
         m02.write_text("# docs/missions/002_audit_performance_run_et_telemetrie.md\n# Mission 002\n", encoding="utf-8")
         m11.write_text("# docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md\n# Mission 011\n", encoding="utf-8")
-
         tool = BatchSchedulerTool(root_dir=sim_root)
         assert tool.detect_next_lot_number() == 8 and tool.detect_next_lot_number(lot_override=18) == 18
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
-            tool.detect_next_lot_number(lot_override=0)
-
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"): tool.detect_next_lot_number(lot_override=0)
         q = tool.resolve_mission_queue("11,2")
-        assert [(s, sid, slg) for s, sid, slg, _ in q] == [
-            ("01", "011", "audit_resilience_memoire_duckdb_et_concurrence"),
-            ("02", "002", "audit_performance_run_et_telemetrie"),
-        ]
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
-            tool.resolve_mission_queue("99")
-        dup_m02 = sim_root / "docs/missions/002_duplicate_mission.md"
-        dup_m02.write_text("# dup\n", encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\].*Expected exactly 1"):
-            tool.resolve_mission_queue("002")
+        assert [(s, sid, slg) for s, sid, slg, _ in q] == [("01", "011", "audit_resilience_memoire_duckdb_et_concurrence"), ("02", "002", "audit_performance_run_et_telemetrie")]
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"): tool.resolve_mission_queue("99")
+        dup_m02 = sim_root / "docs/missions/002_duplicate_mission.md"; dup_m02.write_text("# dup\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\].*Expected exactly 1"): tool.resolve_mission_queue("002")
         dup_m02.unlink()
-
-        dirty_proc = MagicMock(returncode=0, stdout=" M tools/agy_run.py\n", stderr="")
-        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
-        with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc):
-            with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-04\].*not clean"):
-                tool.plan_batch("11,02", auto_start=False)
-
-        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            batch_dir = tool.plan_batch("11,02", auto_start=False)
+        dirty_proc, clean_proc = MagicMock(returncode=0, stdout=" M tools/agy_run.py\n", stderr=""), MagicMock(returncode=0, stdout="", stderr="")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc), pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-04\].*not clean"):
+            tool.plan_batch("11,02", auto_start=False)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc): batch_dir = tool.plan_batch("11,02", auto_start=False)
         assert batch_dir.name.endswith("_lot8") and batch_dir.is_dir()
         assert (batch_dir / "batch_master.log").is_file() and (batch_dir / "batch_master.log").stat().st_size == 0
         plan_doc = yaml.safe_load((batch_dir / "batch_plan.yaml").read_text(encoding="utf-8"))

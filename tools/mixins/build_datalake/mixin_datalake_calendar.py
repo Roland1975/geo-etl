@@ -3,7 +3,7 @@
 import csv
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 _ALLOWED_HOLIDAY_COUNTRIES = frozenset({"BE", "LU", "FR", "NL", "DE"})
 _ALLOWED_HOLIDAY_KINDS = frozenset({"PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"})
@@ -109,15 +109,17 @@ class DatalakeCalendarMixin:
         norm_dir: Path,
         config: Mapping[str, Any],
         drop_date: str,
-        alpha: float = 0.70,
-        horizon_days: int = 35,
+        alpha: Optional[float] = None,
+        horizon_days: Optional[int] = None,
     ) -> Dict[str, Any]:
+        eff_alpha = float(alpha) if alpha is not None else float(config["global.datalake_date_election_alpha"])
+        eff_horizon = int(horizon_days) if horizon_days is not None else int(config["global.datalake_date_election_horizon_days"])
         _, blocked_dates = cls.load_school_holidays_cfg(config)
         sources = sorted(p for p in norm_dir.iterdir() if p.is_dir()) if norm_dir.is_dir() else []
         if not sources:
             raise ValueError(f"[GLOBAL-ARC-32] [REG-GEN-DAT-01] No normalized GTFS source directories in '{norm_dir.as_posix()}'.")
         drop_dt = date.fromisoformat(drop_date)
-        end_dt = drop_dt + timedelta(days=int(horizon_days))
+        end_dt = drop_dt + timedelta(days=eff_horizon)
         start_iso, end_iso = drop_dt.isoformat(), end_dt.isoformat()
 
         daily_by_src: Dict[str, Dict[str, int]] = {}
@@ -141,7 +143,7 @@ class DatalakeCalendarMixin:
                 all_ok = True
                 for s_name, daily in daily_by_src.items():
                     p90 = p90_by_src[s_name]
-                    if p90 <= 0.0 or daily[ds] < alpha * p90:
+                    if p90 <= 0.0 or daily[ds] < eff_alpha * p90:
                         all_ok = False
                         break
                     ratios.append(min(1.0, daily[ds] / p90))
@@ -159,7 +161,7 @@ class DatalakeCalendarMixin:
 
         if not candidates:
             raise RuntimeError(
-                f"[GLOBAL-ARC-32] [REG-GEN-DAT-01] No holiday-free Tue-Thu date meets alpha={alpha} across all {len(sources)} sources in {start_iso}..{end_iso}."
+                f"[GLOBAL-ARC-32] [REG-GEN-DAT-01] No holiday-free Tue-Thu date meets alpha={eff_alpha} across all {len(sources)} sources in {start_iso}..{end_iso}."
             )
         candidates.sort(key=lambda c: (-int(c["day_priority"]), -float(c["mean_norm_activity"]), int(c["days_from_drop"]), str(c["date"])))
         elected = str(candidates[0]["date"])
@@ -168,6 +170,6 @@ class DatalakeCalendarMixin:
             "elected_slots": ["08:00", "14:00"],
             "candidate_dates": candidates[:10],
             "source_p90": p90_by_src,
-            "alpha": alpha,
+            "alpha": eff_alpha,
             "blocked_holiday_days": len(blocked_dates),
         }

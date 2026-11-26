@@ -30,6 +30,7 @@ class TestToolDevex03FetchOverride(BaseGeoETLTest):
         config = StrictConfig()
         config["global.overture_base_dir"] = ov_base.as_posix()
         config["global.metric_crs"] = "EPSG:3812"
+        config["global.halo_buffer_km"] = 0.0
         config["global.active_toi"] = "uccle_churchill"
         config["global.toi_uccle_churchill"] = [4.34, 50.80, 4.37, 50.81]
         config["global.toi_colfontaine_commune"] = [3.81, 50.38, 3.88, 50.42]

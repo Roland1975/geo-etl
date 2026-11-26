@@ -49,7 +49,6 @@ class PrepTargets0dAuditMixin:
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_targets_0d_point.parquet"
         report_txt = reports_dir / "01_report_targets_0d_colocation_and_hygiene.txt"
-        rg_size = int(self.config["global.parquet_row_group_size"])
 
         q_audit = (
             f"SELECT t.entity_role, CASE WHEN cfg.tuple_slug IS NULL THEN 'unclassified' ELSE TRIM(cfg.primary_cat) END::VARCHAR AS primary_cat, "
@@ -61,10 +60,7 @@ class PrepTargets0dAuditMixin:
             f"LEFT JOIN tmp_cfg_routing_tuples cfg ON t.tuple_slug = TRIM(cfg.tuple_slug) "
             f"GROUP BY 1, 2, 3, 4 ORDER BY t.entity_role ASC, ent_cnt DESC, t.tuple_slug ASC"
         )
-        self.conn.execute(
-            f"COPY ({q_audit}) TO '{audit_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-        )
-        pq_rows = self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
                 str(r[0]), str(r[1]), str(r[2]), str(r[3]),
