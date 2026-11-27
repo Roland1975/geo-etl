@@ -49,7 +49,7 @@ class StageFallbackResolverMixin:
         resolved = template
         tiles_hash_cache: Optional[str] = None
         gtfs_hash_cache: Optional[str] = None
-        profile_id_cache: Optional[str] = None
+        active_profile_cache: Optional[Dict[str, Any]] = None
         for token in re.findall(r"\{([^{}]+)\}", template):
             if token in ("tiles_hash", "graph_hash"):
                 if tiles_hash_cache is None:
@@ -59,10 +59,10 @@ class StageFallbackResolverMixin:
                 if gtfs_hash_cache is None:
                     gtfs_hash_cache = compute_gtfs_bundle_fingerprint(base_config)[0]
                 val = gtfs_hash_cache
-            elif token == "profile_id":
-                if profile_id_cache is None:
-                    profile_id_cache = str(resolve_active_gtfs_profile(base_config)["profile_id"])
-                val = profile_id_cache
+            elif token in ("profile_id", "osm_bundle_id"):
+                if active_profile_cache is None:
+                    active_profile_cache = resolve_active_gtfs_profile(base_config)
+                val = str(active_profile_cache[token])
             elif token in base_config:
                 val = str(base_config[token]).strip().strip('"').strip("'")
             else:

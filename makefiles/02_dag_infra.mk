@@ -97,15 +97,16 @@ infra-rollback:
 	@$(EXEC_PY) tools/build_transit_baseline.py --infra-rollback$(if $(rev), "$(rev)",)
 	@echo "✅ Infra rollback completed."
 
-# Purpose: Perform lossless migration of data/infra/ disk layout (infra_v3 and H3 Res 6 partitions)
+# Purpose: Perform lossless migration of data/infra/ disk layout (infra_v3, h3_res6_v1, and O(1) h3_res6_v2)
 # Examples:
 #   make infra-migrate to_v3=1 dry_run=1
 #   make infra-migrate to_h3_res6=1 dry_run=1
+#   make infra-migrate to_h3_res6_v2=1 dry_run=1
 infra-migrate:
 	@echo "=================================================="
-	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2 / infra_v3 / h3_res6_v1) [REG-VAL-11]..."
+	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2 / infra_v3 / h3_res6_v1 / h3_res6_v2) [REG-VAL-11]..."
 	@echo "=================================================="
-	@CMD="python tools/migrate_infra_layout.py$(if $(filter 1 true TRUE yes,$(to_v3)), --to-v3,)$(if $(filter 1 true TRUE yes,$(to_h3_res6)), --to-h3-res6,)$(if $(legacy_hash), --legacy-hash \"$(legacy_hash)\",)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)$(if $(filter 1 true TRUE yes,$(rollback)), --rollback,)"; \
+	@CMD="python tools/migrate_infra_layout.py$(if $(filter 1 true TRUE yes,$(to_v3)), --to-v3,)$(if $(filter 1 true TRUE yes,$(to_h3_res6)), --to-h3-res6,)$(if $(filter 1 true TRUE yes,$(to_h3_res6_v2)), --to-h3-res6-v2,)$(if $(legacy_hash), --legacy-hash \"$(legacy_hash)\",)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)$(if $(filter 1 true TRUE yes,$(rollback)), --rollback,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra disk layout operation completed."
 

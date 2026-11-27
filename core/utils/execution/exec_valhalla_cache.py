@@ -13,7 +13,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
-from core.utils.execution.exec_valhalla_manifest_refs import resolve_protected_valhalla_tiles_hashes
+from core.utils.execution.exec_valhalla_manifest_refs import (
+    resolve_protected_valhalla_tiles_hashes,
+    resolve_valhalla_cache_dir_names,
+)
 
 logger = logging.getLogger(__name__)
 _PROFILE_SCOPED_TABLES = frozenset({"transit_probes_res9_cache", "valhalla_isochrones_res9"})
@@ -87,22 +90,25 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
 
 
 def resolve_valhalla_cache_paths(config: Dict[str, Any]) -> Dict[str, Any]:
-    """[REG-VAL-11] Resolves tiles_hash cache directory and profile_id-isolated temporal paths."""
+    """[REG-VAL-11] Resolves self-describing h3_res6_v2 cache directory and profile_id-isolated temporal paths."""
     active_profile = resolve_active_gtfs_profile(config)
     profile_id = str(active_profile["profile_id"])
+    osm_bundle_id = str(active_profile["osm_bundle_id"])
     tiles_hash, manifest = compute_valhalla_graph_fingerprint(config)
+    gtfs_bundle_hash = str(manifest["gtfs_bundle_hash"])
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
-    cache_dir = root_dir / tiles_hash
-    profile_cache_dir = cache_dir / "profiles" / profile_id
+    cache_dir_name, profile_dir_name = resolve_valhalla_cache_dir_names(osm_bundle_id, tiles_hash, profile_id, gtfs_bundle_hash)
+    cache_dir = root_dir / cache_dir_name
+    profile_cache_dir = cache_dir / "profiles" / profile_dir_name
     edges_r11 = cache_dir / "edges_res11_cache.parquet"
     macro_r9 = cache_dir / "macro_edges_res9_cache.parquet"
     return {
         "tiles_hash": tiles_hash,
         "graph_hash": tiles_hash,
         "fingerprint": tiles_hash,
-        "gtfs_bundle_hash": str(manifest["gtfs_bundle_hash"]),
+        "gtfs_bundle_hash": gtfs_bundle_hash,
         "profile_id": profile_id,
-        "osm_bundle_id": str(active_profile["osm_bundle_id"]),
+        "osm_bundle_id": osm_bundle_id,
         "transit_reference_date": str(active_profile["transit_reference_date"]),
         "transit_reference_time": str(active_profile["transit_reference_time"]),
         "manifest": manifest,
@@ -116,7 +122,7 @@ def resolve_valhalla_cache_paths(config: Dict[str, Any]) -> Dict[str, Any]:
         "macro_edges_res9_cache_path": macro_r9,
         "transit_probes_res9_path": profile_cache_dir / "transit_probes_res9_cache.parquet",
         "isochrones_res9_path": profile_cache_dir / "valhalla_isochrones_res9.parquet",
-        "cache_layout": "h3_res6_v1",
+        "cache_layout": "h3_res6_v2",
         "edges_res11_dir": cache_dir / "edges_res11_cache",
         "macro_edges_res9_dir": cache_dir / "macro_edges_res9_cache",
         "transit_probes_res9_dir": profile_cache_dir / "transit_probes_res9_cache",
@@ -140,7 +146,7 @@ def write_valhalla_cache_manifest(
     profile_cache_dir: Optional[Path] = (
         cache_info["profile_cache_dir"]
         if "profile_cache_dir" in cache_info
-        else (cache_dir / "profiles" / profile_id if profile_id else None)
+        else (cache_dir / "profiles" / (f"{profile_id}__{gtfs_bundle_hash}" if gtfs_bundle_hash else profile_id) if profile_id else None)
     )
     profile_manifest_path: Optional[Path] = (
         cache_info["profile_manifest_path"]
@@ -149,7 +155,7 @@ def write_valhalla_cache_manifest(
     )
     non_transit_stats = {k: v for k, v in (table_stats or {}).items() if k not in _PROFILE_SCOPED_TABLES}
     profile_stats = {k: v for k, v in (table_stats or {}).items() if k in _PROFILE_SCOPED_TABLES}
-    cache_layout = str(cache_info["cache_layout"]) if "cache_layout" in cache_info else "h3_res6_v1"
+    cache_layout = str(cache_info["cache_layout"]) if "cache_layout" in cache_info else "h3_res6_v2"
     cache_dir.mkdir(parents=True, exist_ok=True)
     now_iso = datetime.now(timezone.utc).isoformat()
     with valhalla_cache_write_lock(cache_dir):
@@ -193,6 +199,8 @@ def write_valhalla_cache_manifest(
                 "updated_at_utc": now_iso,
                 "tables": merged_prof_tables,
             }
+            if "osm_bundle_id" in cache_info:
+                prof_doc["osm_bundle_id"] = str(cache_info["osm_bundle_id"])
             tmp_prof = profile_cache_dir / f".profile_cache_manifest.json.tmp.{os.getpid()}"
             try:
                 tmp_prof.write_text(json.dumps(prof_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -202,7 +210,7 @@ def write_valhalla_cache_manifest(
                 logger.error(f"[REG-VAL-11] Failed to write profile manifest {profile_manifest_path}: {exc}")
                 raise RuntimeError(f"[REG-VAL-11] Failed to write profile manifest {profile_manifest_path}: {exc}") from exc
             merged_profiles[profile_id] = {
-                "profile_manifest": f"profiles/{profile_id}/profile_cache_manifest.json",
+                "profile_manifest": f"profiles/{profile_cache_dir.name}/profile_cache_manifest.json",
                 "updated_at_utc": now_iso,
             }
         doc: Dict[str, Any] = {
@@ -216,6 +224,8 @@ def write_valhalla_cache_manifest(
             "tables": merged_tables,
             "profiles": merged_profiles,
         }
+        if "osm_bundle_id" in cache_info:
+            doc["osm_bundle_id"] = str(cache_info["osm_bundle_id"])
         if legacy_fp is not None:
             doc["legacy_fingerprint"] = legacy_fp
         tmp_path = cache_dir / f".cache_manifest.json.tmp.{os.getpid()}"
@@ -234,6 +244,7 @@ def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dic
     info = resolve_valhalla_cache_paths(config)
     active_fp = str(info["tiles_hash"])
     protected_fps = resolve_protected_valhalla_tiles_hashes(config, active_fp, compute_valhalla_graph_fingerprint)
+    protected_fps.add(Path(info["cache_dir"]).name)
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
     ttl_days = int(config["global.valhalla_cache_ttl_days"])
     ttl_sec, now_ts = ttl_days * 86400.0, time.time()

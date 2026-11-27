@@ -9,15 +9,19 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution import (
     build_h3_res6_tile_origins,
     compute_required_h3_res6,
+    format_h3_res6_partition_filename,
     list_h3_res6_partitions,
     resolve_partition_parquet_expr,
+    resolve_valhalla_cache_dir_names,
     resolve_valhalla_cache_paths,
 )
 from core.utils.utils_execution import (
     build_h3_res6_tile_origins as facade_build_origins,
     compute_required_h3_res6 as facade_compute_h3_res6,
+    format_h3_res6_partition_filename as facade_format_v2_fn,
     list_h3_res6_partitions as facade_list_partitions,
     resolve_partition_parquet_expr as facade_resolve_expr,
+    resolve_valhalla_cache_dir_names as facade_resolve_v2_dirs,
 )
 from tests.base_test import BaseGeoETLTest
 
@@ -30,6 +34,8 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
         assert facade_list_partitions is list_h3_res6_partitions
         assert facade_resolve_expr is resolve_partition_parquet_expr
         assert facade_build_origins is build_h3_res6_tile_origins
+        assert facade_format_v2_fn is format_h3_res6_partition_filename
+        assert facade_resolve_v2_dirs is resolve_valhalla_cache_dir_names
 
         # 1. Exact H3 Res 6 tile counts on all 9 production TOIs (p6(r8) U p6(r9))
         prod_cfg = load_config(apply_override=False)
@@ -132,9 +138,32 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[REG-VAL-11\]"):
                 build_h3_res6_tile_origins(bad_tile)  # type: ignore[arg-type]
 
-        # 6. resolve_valhalla_cache_paths: exposes cache_layout='h3_res6_v1' + 4 *_dir + 4 historical *_path
+        # 6. h3_res6_v2 naming primitives, Fail-Fast rejections & deterministic v2 > v1 priority
+        for kind in ("edges_res11", "macro_edges_res9", "transit_probes_res9", "isochrones_res9"):
+            assert format_h3_res6_partition_filename(tile_a, kind, "deadbeef12345678") == f"{tile_a}__{kind}__deadbeef.parquet"
+        for bad_args in (("short", "isochrones_res9", "deadbeef"), (tile_a, "bad_kind", "deadbeef"), (tile_a, "isochrones_res9", "zzzz")):
+            with pytest.raises(ValueError, match=r"\[REG-VAL-11\]"):
+                format_h3_res6_partition_filename(*bad_args)
+        assert resolve_valhalla_cache_dir_names("benelux_fr_de__osm", "78e8b83ffab509a7", "benelux_fr_de__gtfs_peak", "db4aa24783d2b0e5") == (
+            "benelux_fr_de__osm__78e8b83ffab509a7",
+            "benelux_fr_de__gtfs_peak__db4aa24783d2b0e5",
+        )
+        for bad_dirs in (("../evil", "78e8b83ffab509a7", "prof", "db4aa24783d2b0e5"), ("bnd", "badhash", "prof", "db4aa24783d2b0e5")):
+            with pytest.raises(ValueError, match=r"\[REG-VAL-11\]"):
+                resolve_valhalla_cache_dir_names(*bad_dirs)
+        pq_a_v2 = self.given_parquet(
+            "iso_part_a_v2",
+            iso_contract,
+            rows=[{"origin_h3": r9_a, "origin_res": 9, "target_res9": r9_a, "mode": "'pedestrian'", "min_contour_min": 5}],
+            filename=f"iso_parts/{tile_a}__isochrones_res9__deadbeef.parquet",
+        )
+        assert list_h3_res6_partitions(parts_dir) == {tile_a: pq_a_v2, tile_b: pq_b}
+
+        # 7. resolve_valhalla_cache_paths: exposes cache_layout='h3_res6_v2', self-describing dirs & historical *_path
         cache_paths = resolve_valhalla_cache_paths(prod_cfg)
-        assert cache_paths["cache_layout"] == "h3_res6_v1"
+        assert cache_paths["cache_layout"] == "h3_res6_v2"
+        assert cache_paths["cache_dir"].name == f"{cache_paths['osm_bundle_id']}__{cache_paths['tiles_hash']}"
+        assert cache_paths["profile_cache_dir"].name == f"{cache_paths['profile_id']}__{cache_paths['gtfs_bundle_hash']}"
         assert cache_paths["edges_res11_dir"] == cache_paths["cache_dir"] / "edges_res11_cache"
         assert cache_paths["macro_edges_res9_dir"] == cache_paths["cache_dir"] / "macro_edges_res9_cache"
         assert cache_paths["transit_probes_res9_dir"] == cache_paths["profile_cache_dir"] / "transit_probes_res9_cache"

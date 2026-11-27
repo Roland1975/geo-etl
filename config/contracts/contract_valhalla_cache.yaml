@@ -1,14 +1,14 @@
 # config/contracts/contract_valhalla_cache.yaml
 document:
   title: "GeoParquet Data Contracts - Persistent Incremental Valhalla Edge & Multimodal Probe Cache (Parquet ZSTD)"
-  description: "Contrat SSOT des trois tables de cache incrémental Parquet ZSTD partitionnées par cellule H3 Res 6 (cache_layout='h3_res6_v1', lecture hive_partitioning=false) persistées sous data/infra/valhalla_cache/{tiles_hash}/ : edges_res11_cache/h3_res6={hex}.parquet (arêtes creuses Res 11 mutualisées), macro_edges_res9_cache/h3_res6={hex}.parquet (arêtes macro Res 9 mutualisées) et profiles/{profile_id}/transit_probes_res9_cache/h3_res6={hex}.parquet (sondes multimodales vs auto Res 9 isolées par profil GTFS) [REG-VAL-11] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrat SSOT des trois tables de cache incrémental Parquet ZSTD partitionnées par cellule H3 Res 6 en layout auto-descriptif h3_res6_v2 (cache_layout='h3_res6_v2', lecture duale rétro-compatible h3_res6_v1, hive_partitioning=false) persistées sous data/infra/valhalla_cache/{osm_bundle_id}__{tiles_hash}/ : edges_res11_cache/{h3_res6}__edges_res11__{tiles_hash8}.parquet (arêtes creuses Res 11 mutualisées), macro_edges_res9_cache/{h3_res6}__macro_edges_res9__{tiles_hash8}.parquet (arêtes macro Res 9 mutualisées) et profiles/{profile_id}__{gtfs_bundle_hash}/transit_probes_res9_cache/{h3_res6}__transit_probes_res9__{gtfs_hash8}.parquet (sondes multimodales vs auto Res 9 isolées par profil GTFS) [REG-VAL-11] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "valhalla_edges_res11_cache"
     executor: "core.utils.execution.exec_valhalla_cache"
     theme: "valhalla_cache"
     type: "valhalla_edges_res11_cache"
-    file_pattern: "valhalla_cache/{tiles_hash}/edges_res11_cache/h3_res6={hex}.parquet"
+    file_pattern: "valhalla_cache/{osm_bundle_id}__{tiles_hash}/edges_res11_cache/{h3_res6}__edges_res11__{tiles_hash8}.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular 100% Flat Parquet ZSTD Incremental Valhalla Res 11 Edge Cache)"
@@ -30,7 +30,7 @@ contracts:
     executor: "core.utils.execution.exec_valhalla_cache"
     theme: "valhalla_cache"
     type: "valhalla_macro_edges_res9_cache"
-    file_pattern: "valhalla_cache/{tiles_hash}/macro_edges_res9_cache/h3_res6={hex}.parquet"
+    file_pattern: "valhalla_cache/{osm_bundle_id}__{tiles_hash}/macro_edges_res9_cache/{h3_res6}__macro_edges_res9__{tiles_hash8}.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular 100% Flat Parquet ZSTD Incremental Valhalla Macro Res 9 Edge Cache)"
@@ -52,7 +52,7 @@ contracts:
     executor: "core.utils.execution.exec_valhalla_cache"
     theme: "valhalla_cache"
     type: "valhalla_transit_probes_res9_cache"
-    file_pattern: "valhalla_cache/{tiles_hash}/profiles/{profile_id}/transit_probes_res9_cache/h3_res6={hex}.parquet"
+    file_pattern: "valhalla_cache/{osm_bundle_id}__{tiles_hash}/profiles/{profile_id}__{gtfs_bundle_hash}/transit_probes_res9_cache/{h3_res6}__transit_probes_res9__{gtfs_hash8}.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular 100% Flat Parquet ZSTD Incremental Valhalla Multimodal Hub Probe Cache)"

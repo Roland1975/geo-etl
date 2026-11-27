@@ -132,3 +132,55 @@ class TestRegVal11H3Res6MigrationAndRollback(BaseValhallaTest):
         mk_on = subprocess.run(["make", "-n", "infra-migrate", "to_h3_res6=1", "dry_run=1"], cwd=Path("/app"), capture_output=True, text=True, check=True)
         mk_off = subprocess.run(["make", "-n", "infra-migrate", "to_h3_res6=0"], cwd=Path("/app"), capture_output=True, text=True, check=True)
         assert "--to-h3-res6" in mk_on.stdout and "--dry-run" in mk_on.stdout and "--to-h3-res6" not in mk_off.stdout
+
+        # 2. O(1) os.replace() h3_res6_v1 -> h3_res6_v2 migration, inode parity, idempotence & rollback
+        tool.execute(to_h3_res6=True)
+        dry_v2 = tool.execute(to_h3_res6_v2=True, dry_run=True)
+        assert dry_v2["mode"] == "dry_run_h3_res6_v2" and dry_v2["file_renames_count"] > 0 and dry_v2["profile_renames_count"] == 2
+        assert vc_dir.is_dir() and not Path(dry_v2["v2_dir"]).exists()
+        pre_inodes: Dict[str, int] = {}
+        for rel_d, kind, h8 in (
+            ("edges_res11_cache", "edges_res11", tiles_hash[:8]),
+            ("macro_edges_res9_cache", "macro_edges_res9", tiles_hash[:8]),
+            ("profiles/benelux_fr_de__gtfs_peak/transit_probes_res9_cache", "transit_probes_res9", bh[:8]),
+            ("profiles/benelux_fr_de__gtfs_peak/valhalla_isochrones_res9", "isochrones_res9", bh[:8]),
+            ("profiles/benelux_fr_de__gtfs_offpeak/valhalla_isochrones_res9", "isochrones_res9", bh[:8]),
+        ):
+            for t_hex, p_v1 in list_h3_res6_partitions(vc_dir / rel_d).items():
+                v2_rel = rel_d.replace("benelux_fr_de__gtfs_peak", f"benelux_fr_de__gtfs_peak__{bh}").replace("benelux_fr_de__gtfs_offpeak", f"benelux_fr_de__gtfs_offpeak__{bh}")
+                pre_inodes[f"{v2_rel}/{t_hex}__{kind}__{h8}.parquet"] = p_v1.stat().st_ino
+        res_v2 = tool.execute(to_h3_res6_v2=True)
+        v2_dir = Path(res_v2["v2_dir"])
+        assert res_v2["mode"] == "migrate_h3_res6_v2" and res_v2["already_migrated"] is False
+        assert not vc_dir.exists() and v2_dir.is_dir() and v2_dir.name == f"{res_v2['osm_bundle_id']}__{tiles_hash}"
+        assert (v2_dir / "migration_h3_res6_v2_rollback.json").is_file()
+        for rel_v2, expected_ino in pre_inodes.items():
+            p_v2 = v2_dir / rel_v2
+            assert p_v2.is_file() and p_v2.stat().st_ino == expected_ino
+        cm_v2 = json.loads((v2_dir / "cache_manifest.json").read_text(encoding="utf-8"))
+        pm_pk_v2 = json.loads((v2_dir / f"profiles/benelux_fr_de__gtfs_peak__{bh}/profile_cache_manifest.json").read_text(encoding="utf-8"))
+        pm_of_v2 = json.loads((v2_dir / f"profiles/benelux_fr_de__gtfs_offpeak__{bh}/profile_cache_manifest.json").read_text(encoding="utf-8"))
+        im_v2 = json.loads((sb / "data/infra/manifests/infra_manifest.json").read_text(encoding="utf-8"))
+        assert cm_v2["cache_layout"] == pm_pk_v2["cache_layout"] == pm_of_v2["cache_layout"] == im_v2["cache_layout"] == "h3_res6_v2"
+        assert im_v2["active_artifacts"]["valhalla_cache"].endswith(v2_dir.name)
+        assert im_v2["active_artifacts"]["valhalla_profile_cache"].endswith(f"profiles/benelux_fr_de__gtfs_peak__{bh}")
+        assert list((sb / "data/infra/manifests/revisions").glob("REV_MIGRATION_H3_RES6_V2_*.json"))
+        for pid in ("benelux_fr_de__gtfs_peak", "benelux_fr_de__gtfs_offpeak"):
+            sdoc_v2 = json.loads((sb / f"data/infra/manifests/profiles/{pid}.json").read_text(encoding="utf-8"))
+            assert sdoc_v2["cache_layout"] == "h3_res6_v2" and sdoc_v2["active_artifacts"]["valhalla_profile_cache"].endswith(f"profiles/{pid}__{bh}")
+        idem_v2 = tool.execute(to_h3_res6_v2=True)
+        assert idem_v2["already_migrated"] is True and (v2_dir / "migration_h3_res6_v2_rollback.json").is_file()
+        rb_v2 = tool.execute(to_h3_res6_v2=True, rollback=True)
+        assert rb_v2["mode"] == "rollback_h3_res6_v2" and vc_dir.is_dir() and not v2_dir.exists()
+        assert not (vc_dir / "migration_h3_res6_v2_rollback.json").exists()
+        assert not list((sb / "data/infra/manifests/revisions").glob("REV_MIGRATION_H3_RES6_V2_*.json"))
+        assert json.loads((vc_dir / "cache_manifest.json").read_text(encoding="utf-8"))["cache_layout"] == "h3_res6_v1"
+        assert json.loads((sb / "data/infra/manifests/infra_manifest.json").read_text(encoding="utf-8"))["cache_layout"] == "h3_res6_v1"
+        for rel_d in ("edges_res11_cache", "macro_edges_res9_cache", "profiles/benelux_fr_de__gtfs_peak/transit_probes_res9_cache", "profiles/benelux_fr_de__gtfs_peak/valhalla_isochrones_res9", "profiles/benelux_fr_de__gtfs_offpeak/valhalla_isochrones_res9"):
+            for p_restored in list_h3_res6_partitions(vc_dir / rel_d).values():
+                assert p_restored.name.startswith("h3_res6=") and p_restored.stat().st_ino in set(pre_inodes.values())
+        with pytest.raises(FileNotFoundError, match=r"\[REG-VAL-11\]"):
+            tool.execute(to_h3_res6_v2=True, rollback=True)
+        mk_v2_on = subprocess.run(["make", "-n", "infra-migrate", "to_h3_res6_v2=1", "dry_run=1"], cwd=Path("/app"), capture_output=True, text=True, check=True)
+        mk_v2_off = subprocess.run(["make", "-n", "infra-migrate", "to_h3_res6_v2=0"], cwd=Path("/app"), capture_output=True, text=True, check=True)
+        assert "--to-h3-res6-v2" in mk_v2_on.stdout and "--dry-run" in mk_v2_on.stdout and "--to-h3-res6-v2" not in mk_v2_off.stdout

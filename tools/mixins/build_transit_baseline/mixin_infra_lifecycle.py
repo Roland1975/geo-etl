@@ -12,7 +12,7 @@ from core.engine import get_duckdb_connection
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
-from core.utils.utils_execution import resolve_valhalla_cache_paths
+from core.utils.utils_execution import resolve_valhalla_cache_dir_names, resolve_valhalla_cache_paths
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ class InfraLifecycleMixin:
             if not src_p.is_file():
                 raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing profile manifest: {src_p}")
             tdoc = json.loads(src_p.read_text(encoding="utf-8"))
-        tpid, t_th, t_bh = str(prof["profile_id"]), str(tdoc.get("tiles_hash") or tdoc.get("graph_hash") or "").strip(), str(tdoc.get("gtfs_bundle_hash") or "").strip()
+        tpid, t_th, t_bh, t_bnd = str(prof["profile_id"]), str(tdoc.get("tiles_hash") or tdoc.get("graph_hash") or "").strip(), str(tdoc.get("gtfs_bundle_hash") or "").strip(), str(tdoc.get("osm_bundle_id") or prof["osm_bundle_id"]).strip()
         if not isinstance(tdoc, dict) or tdoc.get("schema_version") != "infra_v3" or not t_th or not t_bh:
             raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid or incomplete infra_v3 manifest: {src_p}")
         gp_base, tb_base = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'")), Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
@@ -146,7 +146,10 @@ class InfraLifecycleMixin:
                 if not req_p.is_file():
                     logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {req_p}")
                     raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {req_p}")
-            cls.verify_profile_cache_artifacts(vc_base / t_th, tpid, expected_tiles_hash=t_th, expected_bundle_hash=t_bh)
+            c_name, p_name = resolve_valhalla_cache_dir_names(t_bnd, t_th, tpid, t_bh)
+            t_cdir = (vc_base / c_name) if ((vc_base / c_name).is_dir() or not (vc_base / t_th).is_dir()) else (vc_base / t_th)
+            t_pdir = (t_cdir / "profiles" / p_name) if ((t_cdir / "profiles" / p_name).is_dir() or not (t_cdir / "profiles" / tpid).is_dir()) else (t_cdir / "profiles" / tpid)
+            cls.verify_profile_cache_artifacts(t_cdir, tpid, expected_tiles_hash=t_th, expected_bundle_hash=t_bh)
             prev_t = os.readlink(active_link) if active_link.is_symlink() else None
             cdoc = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
             prev_rev: Optional[str] = cdoc["revision_id"].strip() if isinstance(cdoc, dict) and isinstance(cdoc.get("revision_id"), str) and cdoc["revision_id"].strip() else None
@@ -173,7 +176,7 @@ class InfraLifecycleMixin:
             base_rev, new_rev, seq = f"REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{tpid}_{t_th}", f"REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{tpid}_{t_th}", 1
             while (rev_dir / f"{new_rev}.json").exists():
                 new_rev, seq = f"{base_rev}_{seq}", seq + 1
-            ndoc = dict(tdoc, **{"schema_version": "infra_v3", "revision_id": new_rev, "previous_revision_id": prev_rev, "active_gtfs_profile": tpid, "gtfs_bundle_hash": t_bh, "tiles_hash": t_th, "graph_hash": t_th, "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]), "updated_at_utc": now_utc.isoformat(), "promoted_from": target, "active_artifacts": {"gtfs_patched": (gp_base / t_bh).as_posix(), "transit_baseline": (tb_base / t_bh).as_posix(), "valhalla_tiles": (tl_base / t_th).as_posix(), "valhalla_tiles_active": active_link.as_posix(), "valhalla_tiles_tar": (active_link / "valhalla_tiles.tar").as_posix(), "valhalla_cache": (vc_base / t_th).as_posix(), "valhalla_profile_cache": (vc_base / t_th / "profiles" / tpid).as_posix()}})
+            ndoc = dict(tdoc, **{"schema_version": "infra_v3", "revision_id": new_rev, "previous_revision_id": prev_rev, "active_gtfs_profile": tpid, "gtfs_bundle_hash": t_bh, "tiles_hash": t_th, "graph_hash": t_th, "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]), "updated_at_utc": now_utc.isoformat(), "promoted_from": target, "active_artifacts": {"gtfs_patched": (gp_base / t_bh).as_posix(), "transit_baseline": (tb_base / t_bh).as_posix(), "valhalla_tiles": (tl_base / t_th).as_posix(), "valhalla_tiles_active": active_link.as_posix(), "valhalla_tiles_tar": (active_link / "valhalla_tiles.tar").as_posix(), "valhalla_cache": t_cdir.as_posix(), "valhalla_profile_cache": t_pdir.as_posix()}})
             payload = json.dumps(ndoc, indent=2, sort_keys=True) + "\n"
             for out_p in (rev_dir / f"{new_rev}.json", prof_dir / f"{tpid}.json", manifest_path):
                 tmp_p = out_p.parent / f".{out_p.name}.tmp.{os.getpid()}"

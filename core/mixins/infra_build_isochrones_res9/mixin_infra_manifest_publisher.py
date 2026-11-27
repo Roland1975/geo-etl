@@ -13,6 +13,7 @@ from core.utils.execution.exec_valhalla_h3_partitions import (
     compute_required_h3_res6,
     list_h3_res6_partitions,
 )
+from core.utils.execution.exec_valhalla_manifest_refs import resolve_valhalla_cache_dir_names
 from core.utils.geometry.halo_envelope import compute_halo_bbox, load_perimeter_spec
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -34,6 +35,7 @@ class InfraManifestPublisherMixin:
         tiles_hash = str(graph_hash).strip()
         active_profile = resolve_active_gtfs_profile(config)
         profile_id = str(active_profile["profile_id"])
+        osm_bundle_id = str(active_profile["osm_bundle_id"])
         ref_date = str(active_profile["transit_reference_date"])
         ref_time = str(active_profile["transit_reference_time"])
         gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(config)
@@ -43,6 +45,8 @@ class InfraManifestPublisherMixin:
         transit_base = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
         tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
         cache_base = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+        cache_dir_name, profile_dir_name = resolve_valhalla_cache_dir_names(osm_bundle_id, tiles_hash, profile_id, gtfs_bundle_hash)
+        cache_dir = cache_base / cache_dir_name
 
         lock_path = resolve_infra_swap_lock_path(config)
         with infra_swap_lock(lock_path, exclusive=True):
@@ -77,7 +81,7 @@ class InfraManifestPublisherMixin:
                 revision_id = f"{base_rev}_{rev_seq}"
                 rev_seq += 1
 
-            prof_cache_dir = cache_base / tiles_hash / "profiles" / profile_id
+            prof_cache_dir = cache_dir / "profiles" / profile_dir_name
             prof_manifest_p = prof_cache_dir / "profile_cache_manifest.json"
             iso_dir = prof_cache_dir / "valhalla_isochrones_res9"
             iso_monolith = prof_cache_dir / "valhalla_isochrones_res9.parquet"
@@ -102,10 +106,11 @@ class InfraManifestPublisherMixin:
             )
             covered_cnt = len(valid_tiles)
             complete_cnt = sum(1 for m in valid_tiles.values() if m.get("status") == "complete")
+            pm_layout = str(pm_doc.get("cache_layout", "")).strip()
             cache_layout = (
-                "h3_res6_v1"
-                if (pm_doc.get("cache_layout") == "h3_res6_v1" or bool(valid_tiles) or bool(disk_parts) or not iso_monolith.is_file())
-                else "monolithic"
+                pm_layout
+                if pm_layout in ("h3_res6_v1", "h3_res6_v2")
+                else ("h3_res6_v2" if (bool(valid_tiles) or bool(disk_parts) or not iso_monolith.is_file()) else "monolithic")
             )
             cand_tois = set(tois_set)
             for m_meta in valid_tiles.values():
@@ -177,8 +182,8 @@ class InfraManifestPublisherMixin:
                     "valhalla_tiles": (tiles_base / tiles_hash).as_posix(),
                     "valhalla_tiles_active": (tiles_base / "active").as_posix(),
                     "valhalla_tiles_tar": (tiles_base / "active" / "valhalla_tiles.tar").as_posix(),
-                    "valhalla_cache": (cache_base / tiles_hash).as_posix(),
-                    "valhalla_profile_cache": (cache_base / tiles_hash / "profiles" / profile_id).as_posix(),
+                    "valhalla_cache": cache_dir.as_posix(),
+                    "valhalla_profile_cache": prof_cache_dir.as_posix(),
                 },
             }
             if legacy_fp is not None:
