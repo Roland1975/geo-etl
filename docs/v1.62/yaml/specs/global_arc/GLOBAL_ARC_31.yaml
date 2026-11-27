@@ -23,7 +23,8 @@ specifications:
       et pilote les plafonds fractals (incluant CONFTEST <= 60L, YAML_SPEC <= 45L et vigie marge NEAR sur tools/sql_probe.py <= 212/250L)
       via make budget / make audit-fractal. Supporte un mode ciblé rapide (< 0,5 s) via
       tools/audit_workspace.py --dirty [--files ...] contrôlant plafonds, en-têtes 1 ligne,
-      AST mixins/core/utils/SQL, raises tagués, signatures/SQL inline et imports inutilisés
+      AST mixins/core/utils/SQL, hygiène INI ([INI HYGIENE]), syntaxe YAML ([YAML SYNTAX]),
+      raises tagués, signatures/SQL inline et imports inutilisés
       sur les seuls fichiers ciblés, et exempte les ordres de mission ponctuels futurs
       docs/missions/(?:0[5-9][0-9]|[1-9][0-9]{2})_*.md de la vérification immédiate des tags prospectifs dans
       [SSOT 7-LAYER] (StemAstAuditorMixin.collect_ssot_7layers_alignment_issues()) tout en

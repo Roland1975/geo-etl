@@ -14,7 +14,7 @@ from tools.export_codebase import (
     is_dynamically_excluded,
     is_dynamically_included,
 )
-from tools.mixins.export_codebase import ExportAstSummarizerMixin
+from tools.mixins.export_codebase import ExportAstSummarizerMixin, ExportStructuredSummarizerMixin
 from tools.sync_headers import VERSION_LINE_RE, validate_file_header
 
 
@@ -85,25 +85,28 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         )
         rt_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/routing_tuples_cfg.csv "))
         pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
-        assert "cols(24)=[" in rt_line and "code_entrypoint]" in rt_line
-        assert "cols(24)=[" in pyr_line and "code_entrypoint]" in pyr_line
+        assert "cols(24)=[" in rt_line and ",+16]" in rt_line
+        assert "cols(24)=[" in pyr_line and ",+16]" in pyr_line
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
-        assert "bld_active_facade_max_dist_m" in s19_line and ",+24]" in s19_line
+        assert "bld_active_facade_max_dist_m" in s19_line and ",+31]" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         assert len(t_lines) <= 1200
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 40000
+            assert slice_bytes < 38000, f"Slice L{st + 1}..{st + 200} exceeded 38000 B: {slice_bytes} B"
         assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__
+        assert ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
         t_plain = tree_txt.splitlines()
         pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
         assert "× get_*_contract()" in pcv_line and len(pcv_line) < 500
+        tel_idx = next(i for i, ln in enumerate(t_plain) if ln.startswith("core/telemetry_docker.py "))
+        assert ";+7 defs" in t_plain[tel_idx + 1]
         uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))
         usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))
         assert "exports(" in uex_line and ",+" in uex_line
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/compute_tt_matrix_res12.ini "))
-        assert ",+" in tt_ini_line and "sections=[" not in tt_ini_line
+        assert ",+10]" in tt_ini_line and "sections=[" not in tt_ini_line
         nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
         macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))

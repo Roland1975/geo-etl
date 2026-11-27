@@ -119,13 +119,13 @@ class BatchRunsMixin:
                 tr = (r["release"], r["dataset"], r["toi"])
                 if tr not in triplets:
                     triplets.append(tr)
-            replay_cmds = " ; ".join(f'`make activate aliases="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
+            replay_cmds = " ; ".join(f'`make etl-activate stages="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
             cmp_cmds = " ; ".join(f"`make capsule-inspect run=<new_run_id> compare={r['run_id']}` (`Delta_Rows = +0`)" for r in target_runs)
             lines.append(f"- Rejeu iso-périmètre obligatoire (phase `run`, si code pipeline modifié) : {replay_cmds}")
             lines.append(f"- Comparaison anti-régression obligatoire (phase `run`) : {cmp_cmds}")
         else:
             lines.append(
-                '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make activate aliases="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'
+                '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make etl-activate stages="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'
             )
         lines.append(TARGET_RUNS_END_MARKER)
         block = "\n".join(lines)

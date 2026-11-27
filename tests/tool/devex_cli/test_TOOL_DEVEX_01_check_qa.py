@@ -136,7 +136,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
         mk_qa = (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
         for obsolete in ("session:", "patch:", "rollback:", "export-delta", "export_delta", "run_patches.py"):
             assert obsolete not in mk_qa
-        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "etl-activate", "export-validate", "update-paths", "infra-cache-purge"):
+        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "etl-activate", "export-validate", "update-paths", "infra-cache-purge", "make batch-tail"):
             assert doc_target in mk_qa
         dry = subprocess.run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/check_qa.py" in dry.stdout

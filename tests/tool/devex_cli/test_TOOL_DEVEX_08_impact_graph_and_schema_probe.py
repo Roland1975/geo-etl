@@ -71,6 +71,13 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert any("TOOL_DEVEX_08.yaml" in s for s in res_tag8["ssot"]["specs"])
         assert any("test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py" in t for t in res_tag8["tests"])
         assert res_tag8["bytes"] <= 4096
+        assert res_tag8["truncated"] is False
+        assert all("AuditFractalTool" not in h and "BatchSchedulerTool" not in h for h in res_tag8["python"]["hierarchy"])
+        assert "tools/audit_fractal.py" not in res_tag8["python"]["importers"]
+        assert any("ImpactGraphTool(" in h for h in res_tag8["python"]["hierarchy"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_base = impact.execute(target="BaseCLITool")
+        assert any("AuditFractalTool(" in h for h in res_base["python"]["hierarchy"])
 
         with contextlib.redirect_stdout(io.StringIO()):
             res_ta = impact.execute(target="TOOL-AUDIT-00")

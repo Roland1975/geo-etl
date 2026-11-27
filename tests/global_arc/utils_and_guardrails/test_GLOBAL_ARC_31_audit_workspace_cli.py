@@ -1,5 +1,7 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
 
+import contextlib
+import io
 from pathlib import Path
 
 from tests.base_test import BaseGeoETLTest
@@ -101,6 +103,24 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         bad_hdr_py = self.tmp_path / "core/bad_hdr.py"
         bad_hdr_py.write_text("# wrong/header.py\nx = 1\n", encoding="utf-8")
         assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["core/bad_hdr.py"]) == 1
+
+        (self.tmp_path / "config/ini").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "config/ini/bad_ini.ini").write_text("; config/ini/bad_ini.ini\n[sec]\nkey = 1\n", encoding="utf-8")
+        (self.tmp_path / "config/ini/good_ini.ini").write_text("; config/ini/good_ini.ini\n; [GLOBAL-ARC-25]\n[sec]\nkey = 1\n", encoding="utf-8")
+        buf_ini = io.StringIO()
+        with contextlib.redirect_stdout(buf_ini):
+            assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/bad_ini.ini"]) == 1
+        assert "[INI HYGIENE]" in buf_ini.getvalue()
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/good_ini.ini"]) == 0
+
+        (self.tmp_path / "config/contracts").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "config/contracts/bad_syntax.yaml").write_text("# config/contracts/bad_syntax.yaml\na: [1, 2\n", encoding="utf-8")
+        (self.tmp_path / "config/contracts/good_syntax.yaml").write_text("# config/contracts/good_syntax.yaml\na:\n  - 1\n", encoding="utf-8")
+        buf_yaml = io.StringIO()
+        with contextlib.redirect_stdout(buf_yaml):
+            assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/contracts/bad_syntax.yaml"]) == 1
+        assert "[YAML SYNTAX]" in buf_yaml.getvalue()
+        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/contracts/good_syntax.yaml"]) == 0
 
         # SSOT 7-layer exemption for future punctual missions (050-999) and docs/missions/_archive/
         sim_root = self.tmp_path / "ssot_sim"

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Dict, List, Optional, Set, Tuple
+import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
@@ -45,12 +46,12 @@ class AuditWorkspaceTool(
         else:
             rel_targets = []
         target_paths = [self.root_dir / r for r in rel_targets if (self.root_dir / r).is_file()]
+        target_rels = [(p, p.relative_to(self.root_dir).as_posix()) for p in target_paths]
         line_err, hdr_err = self.collect_targeted_line_and_header_issues(self.root_dir, target_paths, ceilings)
         ast_err: List[str] = []
-        utils_root = self.root_dir / "core/utils"
-        sql_root = self.root_dir / "core/sql"
-        for p in target_paths:
-            rel = p.relative_to(self.root_dir).as_posix()
+        yaml_err: List[str] = []
+        utils_root, sql_root = self.root_dir / "core/utils", self.root_dir / "core/sql"
+        for p, rel in target_rels:
             if p.suffix == ".py" and p.name != "__init__.py" and rel.startswith(("core/mixins/", "executors/mixins/", "tools/mixins/")):
                 sibling_classes: Set[str] = set()
                 for sib in sorted(p.parent.glob("*.py")):
@@ -68,25 +69,22 @@ class AuditWorkspaceTool(
                     ast_err.append(f"{rel}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
             elif p.suffix == ".sql" and p.parent == sql_root:
                 ast_err.append(f"{rel}: flat SQL in core/sql/ forbidden")
-        target_prod_py = [
-            p for p in target_paths
-            if p.suffix == ".py" and (
-                p.relative_to(self.root_dir).as_posix() == "main.py"
-                or p.relative_to(self.root_dir).as_posix().startswith(("config/", "core/", "executors/", "tools/"))
-            )
-        ]
-        target_all_py = target_prod_py + [
-            p for p in target_paths if p.suffix == ".py" and p.relative_to(self.root_dir).as_posix().startswith("tests/")
-        ]
+            elif p.suffix in (".yaml", ".yml"):
+                try:
+                    yaml.safe_load(p.read_text(encoding="utf-8"))
+                except yaml.YAMLError as exc:
+                    yaml_err.append(f"{rel}: invalid YAML syntax ({exc})")
+        target_prod_py = [p for p, rel in target_rels if p.suffix == ".py" and (rel == "main.py" or rel.startswith(("config/", "core/", "executors/", "tools/")))]
+        target_all_py = target_prod_py + [p for p, rel in target_rels if p.suffix == ".py" and rel.startswith("tests/")]
+        target_inis = {rel for p, rel in target_rels if p.suffix == ".ini" and rel.startswith("config/ini/")}
+        ini_err = [e for e in self.collect_ini_hygiene_issues(self.root_dir, ceilings["INI"]) if e.split(":", 1)[0] in target_inis] if target_inis else []
         raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, target_prod_py)
         imp_err = self.collect_ast_unused_imports_issues(self.root_dir, target_all_py)
         issues = (
-            [f"[MIXIN AST] {e}" for e in ast_err]
-            + [f"[LINE CEILING] {e}" for e in line_err]
-            + [f"[HEADER] {e}" for e in hdr_err]
-            + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
-            + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
-            + [f"[UNUSED IMPORT] {e}" for e in imp_err]
+            [f"[MIXIN AST] {e}" for e in ast_err] + [f"[LINE CEILING] {e}" for e in line_err]
+            + [f"[HEADER] {e}" for e in hdr_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
+            + [f"[YAML SYNTAX] {e}" for e in yaml_err] + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
+            + [f"[SIGNATURE / SQL] {e}" for e in sig_err] + [f"[UNUSED IMPORT] {e}" for e in imp_err]
         )
         if issues:
             print("❌ DETAILED TARGETED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))
@@ -160,14 +158,10 @@ class AuditWorkspaceTool(
             + [f"[MISSING SUBDIR] {d}" for d in miss_sub] + [f"[MIXIN AST] {e}" for e in ast_err]
             + [f"[LINE CEILING] {e}" for e in line_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
             + [f"[HEADER] {e}" for e in hdr_err] + [f"[REPO TREE DRIFT] {e}" for e in tree_err]
-            + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
-            + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
-            + [f"[UNUSED IMPORT] {e}" for e in imp_err]
-            + [f"[GRAPH DRIFT] {e}" for e in graph_err]
-            + [f"[SSOT 7-LAYER] {e}" for e in ssot7_err]
-            + [f"[CSV SOVEREIGNTY] {e}" for e in csv_sov_err]
-            + [f"[CSV SILENT FALLBACK] {e}" for e in csv_fb_err]
-            + [f"[DOC COHERENCE] {e}" for e in doc_coh_err]
+            + [f"[UNTAGGED RAISE] {e}" for e in raise_err] + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
+            + [f"[UNUSED IMPORT] {e}" for e in imp_err] + [f"[GRAPH DRIFT] {e}" for e in graph_err]
+            + [f"[SSOT 7-LAYER] {e}" for e in ssot7_err] + [f"[CSV SOVEREIGNTY] {e}" for e in csv_sov_err]
+            + [f"[CSV SILENT FALLBACK] {e}" for e in csv_fb_err] + [f"[DOC COHERENCE] {e}" for e in doc_coh_err]
         )
         if issues:
             print("\n❌ DETAILED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))

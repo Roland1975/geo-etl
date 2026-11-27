@@ -10,6 +10,8 @@ _BARE_TAG_RE = re.compile(r"^\[?((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[
 _PY_SCAN_ROOTS = ("main.py", "config", "core", "executors", "tools", "tests")
 _KNOWN_EXTS = (".py", ".sql", ".yaml", ".ini", ".csv", ".mk")
 _GENERIC_CALLS = {"__init__", "execute", "main", "run", "get", "items", "keys", "values"}
+_GENERIC_BASE_CLASSES = {"BaseCLITool", "BaseProcessor", "BaseExecutor"}
+_GENERIC_BASE_MODULES = {"tools.base_tool", "core.base_processor", "executors.base_executor"}
 
 
 class PythonAstImpactMixin:
@@ -125,6 +127,9 @@ class PythonAstImpactMixin:
         t_mods = {ast_index[f]["module"] for f in t_files if f in ast_index}
         t_syms = set(target_info["symbols"])
         t_classes = {c for f in t_files if f in ast_index for c in ast_index[f]["classes"]}
+        if target_info["kind"] == "tag":
+            t_classes -= _GENERIC_BASE_CLASSES
+            t_mods -= _GENERIC_BASE_MODULES
         if target_info["kind"] == "symbol":
             t_classes |= t_syms
             call_syms = t_syms

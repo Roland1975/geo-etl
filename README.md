@@ -66,7 +66,7 @@ All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers,
 docker compose up -d geo-etl valhalla valhalla-2
 
 # 2. Activate stages & execute the analytical ISO DAG or INFRA DAG
-make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
+make etl-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
 make etl
 make infra
 

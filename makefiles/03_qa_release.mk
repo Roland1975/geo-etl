@@ -51,7 +51,8 @@ help:
 	@echo "  make batch-update lot=.. status=..: Update one or more non-active lots (incl. ARCHIVED -> data/batches/_archive/) in batch_queue.parquet"
 	@echo "  make batch-delete lot=\"...\"   : Atomically delete one or more non-active lots (active or archived) and print [REPLAY COMMAND]"
 	@echo "  make batch-archive lot=\"X-Y\"  : Archive non-RUNNING lots (all statuses) to data/batches/_archive/ without touching docs/missions/ ([dry_run=1])"
-	@echo "  make batch-status / batch-tail: Display 10 recent lots or filtered multi-lot status/details ([lot=\"48,49,50\"], DURATION_M) or follow logs"
+	@echo "  make batch-status [lot=\"...\"] : Display 10 recent lots or filtered multi-lot status/details ([lot=\"48,49,50\"], DURATION_M)"
+	@echo "  make batch-tail [lot=...]     : Follow live logs of the active or targeted batch lot ([lot=<batch_id|lotN|N>])"
 	@echo "  make batch-export-reports     : Export status, details & final reports ([lot=\"48,49,50\"] [out=...], default: last finished lot, DURATION_M)"
 	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
 	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
@@ -183,7 +184,7 @@ clean:
 	@echo "=================================================="
 	@echo "🧹 CLEANING CACHES AND ARTIFACTS..."
 	@echo "=================================================="
-	rm -rf .mypy_cache .pytest_cache tmp/sessions tmp/agy_logs tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
+	rm -rf .mypy_cache .pytest_cache tmp/sessions tmp/agy_logs tmp/.active_session tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 

@@ -16,6 +16,7 @@ from tools.mixins.export_codebase import (
     ExportAstSummarizerMixin,
     ExportPatternMatcherMixin,
     ExportSectionWriterMixin,
+    ExportStructuredSummarizerMixin,
     ExportTreeWalkerMixin,
 )
 
@@ -23,6 +24,7 @@ from tools.mixins.export_codebase import (
 class ExportCodebaseTool(
     ExportSectionWriterMixin,
     ExportAstSummarizerMixin,
+    ExportStructuredSummarizerMixin,
     ExportTreeWalkerMixin,
     ExportPatternMatcherMixin,
     BaseCLITool,

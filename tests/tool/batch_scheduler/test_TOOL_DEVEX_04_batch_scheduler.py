@@ -122,7 +122,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert lot9_plan["model"] == "claude-sonnet-5-5" and lot9_plan["inv_model"] == "claude-sonnet-5-5" and lot9_plan["run_model"] == "claude-sonnet-5-5" and lot9_plan["effort"] == "xhigh"
         assert [r["toi"] for r in lot9_plan["target_runs"]] == ["uccle_churchill", "brussels"]
         lot9_draft = (lot9_dir / "01__011_audit_resilience_memoire_duckdb_et_concurrence/draft.md").read_text(encoding="utf-8")
-        assert 'make activate aliases="0-100" release=2026-10-21.0 dataset=uccle_churchill toi=uccle_churchill && make etl' in lot9_draft
+        assert 'make etl-activate stages="0-100" release=2026-10-21.0 dataset=uccle_churchill toi=uccle_churchill && make etl' in lot9_draft
         assert f"compare={r_uccle.name}" in lot9_draft and f"compare={r_bru.name}" in lot9_draft and m11.read_text(encoding="utf-8") == m11_orig
         lot9_sh = (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
         assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-claude-sonnet-5-5}}"' in lot9_sh and 'BATCH_INV_EFFORT="${BATCH_INV_EFFORT-${BATCH_EFFORT:-xhigh}}"' in lot9_sh and 'BATCH_RUN_EFFORT="${BATCH_RUN_EFFORT-${BATCH_EFFORT:-xhigh}}"' in lot9_sh
