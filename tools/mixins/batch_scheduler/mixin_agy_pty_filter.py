@@ -36,10 +36,12 @@ _TRANSIENT_RE = re.compile(
 _ACTIVE_BG_TASK_RE = re.compile(r"(?:[●○]\s*\[\d{2}:\d{2}:\d{2}\][^\n]*\brunning\b|\b[1-9]\d*\s+task\(s\)\s*·\s*/tasks\b)", re.IGNORECASE)
 _ZERO_BG_TASK_STATUS_RE = re.compile(r"(?:Gemini|Claude|GPT)[^\n·]*·\s*(?:low|medium|high|xhigh|max)\s*(?=\n|$)", re.IGNORECASE)
 _BUSY_SPINNER_RE = re.compile(r"(?:esc to cancel|(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*)?\b(?:Working|Loading|Generating|Running command|Reading file)\.{3})")
-_CHILD_WORKLOAD_RE = re.compile(r"(?:\b(?:make|pytest|mypy|duckdb|tee|git|rm|cp|find|sleep)\b|main\.py|tools/)")
+_CHILD_WORKLOAD_RE = re.compile(r"(?:\b(?:make|pytest|mypy|duckdb|tee|git|rm|cp|find|sleep|python3?|docker|osmium|valhalla\w*|curl|bash)\b|main\.py|tools/)")
 _PARTIAL_THOUGHT_RE = re.compile(r"^(?:(?:○\s*)?(?:Th)?ought for\s+)?(\d+(?:\.\d+)?[ms](?:\s+\d+s)?\s*\(.+)$")
 _MILESTONE_RE = re.compile(r"^(?:[○▸]\s*Thought\b|[●✦]\s*(?:Ran|Explored|Edited|Created|Wrote|Checked)\b)")
 _STRUCT_MD_RE = re.compile(r"^(?:###?\s+|──────|===|\[TÉLÉMÉTRIE|[•*-]\s+\S|\d+\.\s+\S|[┌├└│|]|make\s+|git\s+|Executed\b)")
+_UNBULLETED_MILESTONE_RE = re.compile(r"^(?:Ran\s+(?:\d+\s+|\()|(?:Explored|Edited|Created|Wrote|Checked)\s+)")
+_BROKEN_SEP_RE, _NORM_PREFIX_RE, _NORM_CHARS_RE = re.compile(r"^[\s─┼┬┴│|-]+$"), re.compile(r"^[\s│─┼┬┴•●○✦▸*#-]+"), re.compile(r"[\s│─┼┬┴]+")
 
 
 class AgyPtyFilterMixin:
@@ -130,17 +132,19 @@ class AgyPtyFilterMixin:
         complete_lines = [ln for ln in acc_text.splitlines(keepends=True) if is_final or ln.endswith("\n")]
         segments: List[Tuple[List[str], bool]] = []
         cur: List[str] = []
+        has_tui_spinners = False
         for raw_ln in complete_lines:
             ln = _CTRL_O_RE.sub("", _ORPHAN_CSI_RE.sub("", raw_ln)).rstrip()
             s = ln.strip()
             if _BRAILLE_RE.search(s) or "esc to cancel" in s or "? for shortcuts" in s:
+                has_tui_spinners = True
                 if cur:
                     segments.append((cur, True))
                     cur = []
             elif s:
                 if m_th := _PARTIAL_THOUGHT_RE.match(s):
                     ln = f"○ Thought for {m_th.group(1)}"
-                elif s.startswith(("Ran (", "Ran 2 ", "Ran 3 ", "Ran 4 ", "Ran 5 ", "Explored ", "Edited ", "Checked ")):
+                elif _UNBULLETED_MILESTONE_RE.match(s):
                     ln = f"● {s}"
                 cur.append(ln)
         if cur:
@@ -161,12 +165,13 @@ class AgyPtyFilterMixin:
                         out.append(ln)
         if not is_final:
             return out
-        has_tui_spinners = any(hit for _, hit in segments)
         cands: List[str] = []
         for seg, _ in segments:
             for ln in seg:
                 s = ln.strip()
                 if not s or not s.strip("│| \t") or _CHROME_RE.search(s) or _TRANSIENT_RE.match(s) or _MILESTONE_RE.match(s):
+                    continue
+                if _BROKEN_SEP_RE.match(s) and not ((s.startswith(("┌", "├", "└")) and s.endswith(("┐", "┤", "┘"))) or (s.startswith("|") and s.endswith("|"))):
                     continue
                 if (s.endswith("...") and not _STRUCT_MD_RE.match(s)) or ("(file:" in s and ")" not in s.split("(file:", 1)[1]):
                     continue
@@ -174,11 +179,12 @@ class AgyPtyFilterMixin:
                     continue
                 is_closure = bool(_CLOSURE_MARKER_RE.search(s))
                 norm_p = " ".join(s.lstrip(">•-* ").split())
-                if not is_closure and ((prompt_norm and len(norm_p) >= 18 and norm_p in prompt_norm) or (has_tui_spinners and len(s) < 25 and not _STRUCT_MD_RE.match(s))):
+                if not is_closure and ((prompt_norm and len(norm_p) >= 18 and norm_p in prompt_norm) or (has_tui_spinners and ((len(s) < 25 and not _STRUCT_MD_RE.match(s)) or (_STRUCT_MD_RE.match(s) and sum(ch.isalnum() for ch in s) < 4)))):
                     continue
                 cands.append(ln)
-        norm_keys = [re.sub(r"^[\s│•*-]+", "", re.sub(r"[\s│]+", " ", c)).strip() for c in cands]
-        unique_nk = {k for k in norm_keys if len(k) >= 4 and any(ch.isalnum() for ch in k)}
+        norm_keys = [_NORM_PREFIX_RE.sub("", _NORM_CHARS_RE.sub(" ", c)).strip() for c in cands]
+        ms_nk = {_NORM_PREFIX_RE.sub("", _NORM_CHARS_RE.sub(" ", m)).strip() for m in sorted_ms}
+        unique_nk = {k for k in (*norm_keys, *ms_nk) if len(k) >= 4 and any(ch.isalnum() for ch in k)}
         sorted_nk, sorted_rev = sorted(unique_nk), sorted(k[::-1] for k in unique_nk)
         sub_nk = (
             {sorted_nk[i] for i in range(len(sorted_nk) - 1) if sorted_nk[i + 1].startswith(sorted_nk[i])}

@@ -41,6 +41,7 @@ from tools.audit_overture import AuditOvertureTool
 from tools.audit_workspace import AuditWorkspaceTool
 from tools.base_tool import BaseCLITool
 from tools.batch_scheduler import BatchSchedulerTool
+from tools.batch_spawn_plan import BatchSpawnPlanTool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.check_qa import CheckQaTool
@@ -134,7 +135,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             assert proc_cls.create_empty_contract_relation is SchemaIntrospectionMixin.create_empty_contract_relation
 
         for tool_cls in (
-            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool, PrepareInfraSourcesTool,
+            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool, BatchSpawnPlanTool, PrepareInfraSourcesTool,
             TransitBaselineTool, ValhallaIsochronesTool, CheckQaTool, ExportCodebaseTool, ExportValidateTool,
             FetchOvertureTool, GenerateDocsTool, ImpactGraphTool, InspectCapsuleTool, MigrateInfraLayoutTool,
             OvertureAdminTool, QaViewerTool, SchemaProbeTool, SqlProbeTool, SyncHeadersTool, ToggleAliasesTool,

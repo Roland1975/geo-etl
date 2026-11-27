@@ -1,0 +1,155 @@
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_auto_spawn_read_only.py
+
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import MagicMock, patch
+import pyarrow.parquet as pq
+import pytest
+import yaml
+
+from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchSchedulerTool
+from tools.batch_spawn_plan import BatchSpawnPlanTool
+from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, MAX_SPAWN_DEPTH
+
+
+class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates READ_ONLY -> WRITE_COMMIT auto-spawn (max_spawn_depth=1) & CLI entrypoint."""
+
+    def test_TOOL_DEVEX_07_auto_spawn_read_only_chaining_and_guards(self) -> None:
+        sim_root = self.tmp_path / "auto_spawn_repo"
+        for sub in ("docs/v1.62", "docs/prompts", "docs/missions", "data/batches", "data/runs"):
+            (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
+        (sim_root / "docs/v1.62/prompt_initio.txt").write_text(
+            "# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n",
+            encoding="utf-8",
+        )
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
+        (sim_root / "docs/missions/007_audit_ro.md").write_text(
+            "# docs/missions/007_audit_ro.md\n# Mission 007 [READ_ONLY]\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n",
+            encoding="utf-8",
+        )
+        (sim_root / "docs/missions/008_write_parent.md").write_text(
+            "# docs/missions/008_write_parent.md\n# Mission 008 [WRITE_COMMIT]\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n",
+            encoding="utf-8",
+        )
+        run_ref = sim_root / "data/runs/ISO_20261126T235320_2026-10-21.0_brussels_brussels"
+        run_ref.mkdir(parents=True, exist_ok=True)
+
+        tool = BatchSchedulerTool(root_dir=sim_root)
+        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            parent_dir = tool.plan_batch("007", lot_override=10, runs_str=run_ref.name, auto_start=False)
+            wc_dir = tool.plan_batch("008", lot_override=11, auto_start=False)
+        tool.update_step_state(parent_dir, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
+        tool.update_step_state(wc_dir, "01", "DONE", exit_code=0, commit_sha="abc1234")
+
+        parent_step = parent_dir / "01__007_audit_ro"
+        parent_rep = parent_step / "final_report.md"
+
+        # 1. No-op when report is missing or lacks AUTO_PLAN_MANIFEST_START
+        assert tool.spawn_plan_from_report(parent_dir, "01", auto_start=False) is None
+        parent_rep.write_text("<!-- final_report.md -->\n# Audit without manifest\n", encoding="utf-8")
+        assert tool.spawn_plan_from_report(parent_dir, "01", report_path=parent_rep, auto_start=False) is None
+
+        # 2. Fail-Fast rejections on malformed manifests (unclosed, invalid YAML, READ_ONLY mode, missing keys, bad slug)
+        bad_payloads = [
+            f"{AUTO_PLAN_START_MARKER}\nmissions: []\n",
+            f"{AUTO_PLAN_START_MARKER}\n: invalid: [yaml\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: READ_ONLY\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\n<!-- MODE: READ_ONLY -->\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmissions:\n  - slug: BAD-SLUG\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmissions:\n  - slug: ok_slug\n    title: t\n{AUTO_PLAN_END_MARKER}\n",
+        ]
+        for bad in bad_payloads:
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                tool.extract_auto_plan_manifest(bad)
+
+        # 3. Valid fenced YAML manifest + dry_run=True (zero mutations, allocates >= 050)
+        valid_manifest = (
+            f"<!-- final_report.md -->\n# Audit Findings\n\n{AUTO_PLAN_START_MARKER}\n```yaml\n"
+            "mode: WRITE_COMMIT\n"
+            "missions:\n"
+            "  - slug: fix_alpha_gap\n"
+            "    title: Fix Alpha Gap\n"
+            "    context_source: Audit 007 Section 1\n"
+            "    objectives:\n"
+            "      - Patch alpha handler\n"
+            "    target_files:\n"
+            "      - tools/batch_scheduler.py\n"
+            "    ssot_specs:\n"
+            "      - TOOL-DEVEX-07\n"
+            "    requires_etl_replay: false\n"
+            "    validation_cmd: make check-fast\n"
+            "  - slug: fix_beta_gap\n"
+            "    title: Fix Beta Gap\n"
+            "    context_source: Audit 007 Section 2\n"
+            "    objectives:\n"
+            "      - Patch beta handler\n"
+            "    target_files:\n"
+            "      - tools/agy_run.py\n"
+            "    ssot_specs:\n"
+            "      - TOOL-DEVEX-04\n"
+            "    requires_etl_replay: true\n"
+            "    validation_cmd: make check-q\n"
+            f"```\n{AUTO_PLAN_END_MARKER}\n"
+        )
+        parent_rep.write_text(valid_manifest, encoding="utf-8")
+        dry_res = tool.spawn_plan_from_report(parent_dir, "01", report_path=parent_rep, dry_run=True)
+        assert dry_res is not None and dry_res["dry_run"] is True and dry_res["spawn_depth"] == 1 == MAX_SPAWN_DEPTH
+        assert dry_res["mission_ids"] == ["050", "051"] and not (sim_root / "docs/missions/050_fix_alpha_gap.md").exists()
+
+        # 4. Fail-Fast rejection when parent step is WRITE_COMMIT (not READ_ONLY)
+        wc_rep = wc_dir / "01__008_write_parent/final_report.md"
+        wc_rep.write_text(valid_manifest, encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*not READ_ONLY"):
+            tool.spawn_plan_from_report(wc_dir, "01", report_path=wc_rep, auto_start=False)
+
+        # 5. Nominal auto-spawn: creates docs/missions/050..051, sync_headers + sync_repo_tree, plans child batch (spawn_depth=1)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            res = tool.spawn_plan_from_report(parent_dir, "01", report_path=parent_rep, auto_start=False)
+        assert res is not None and res["dry_run"] is False and res["spawn_depth"] == 1 and res["fail_fast_lot"] is True
+        assert res["parent_batch_id"] == parent_dir.name and res["mission_ids"] == ["050", "051"]
+        m50 = sim_root / "docs/missions/050_fix_alpha_gap.md"
+        m51 = sim_root / "docs/missions/051_fix_beta_gap.md"
+        assert m50.is_file() and m51.is_file()
+        m50_txt = m50.read_text(encoding="utf-8")
+        assert m50_txt.startswith("# docs/missions/050_fix_alpha_gap.md\n")
+        assert f"MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md | PARENT_BATCH: {parent_dir.name} | SPAWN_DEPTH: 1" in m50_txt
+        assert (sim_root / "tmp/repo_tree.txt").is_file()
+
+        child_dir = Path(res["child_batch_dir"])
+        child_plan = yaml.safe_load((child_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
+        assert child_plan["spawn_depth"] == 1 and child_plan["fail_fast_lot"] is True and child_plan["parent_batch_id"] == parent_dir.name
+        assert [r["run_id"] for r in child_plan["target_runs"]] == [run_ref.name]
+        q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 19
+        q_by_id = {r["batch_id"]: r for r in q_tbl.to_pylist()}
+        assert q_by_id[parent_dir.name]["spawn_depth"] == 0 and q_by_id[parent_dir.name]["parent_batch_id"] == ""
+        assert q_by_id[child_dir.name]["spawn_depth"] == 1 and q_by_id[child_dir.name]["fail_fast_lot"] is True and q_by_id[child_dir.name]["parent_batch_id"] == parent_dir.name
+
+        # 6. Anti-loop Fail-Fast guard: spawn_depth >= 1 is strictly refused even if child step claims READ_ONLY
+        child_rep = child_dir / "01__050_fix_alpha_gap/final_report.md"
+        child_rep.write_text(valid_manifest, encoding="utf-8")
+        tool.update_step_state(child_dir, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*max_spawn_depth=1 exceeded"):
+            tool.spawn_plan_from_report(child_dir, "01", report_path=child_rep, auto_start=False)
+
+        # 7. CLI invocation tools/batch_spawn_plan.py without PYTHONPATH under isolated GEO_ETL_BATCH_ROOT
+        repo_root = Path(__file__).resolve().parents[3]
+        cli_env = _isolated_batch_env(sim_root)
+        cli_env.pop("PYTHONPATH", None)
+        proc = subprocess.run(
+            [sys.executable, (repo_root / "tools/batch_spawn_plan.py").as_posix(), "--batch-dir", parent_dir.as_posix(), "--seq", "01", "--report-file", parent_rep.as_posix(), "--dry-run"],
+            cwd=str(self.tmp_path),
+            env=cli_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "[DRY-RUN AUTO-SPAWN]" in proc.stdout and "ids=052,053" in proc.stdout and "depth=1" in proc.stdout
+        assert isinstance(BatchSpawnPlanTool(root_dir=sim_root), BatchSpawnPlanTool)

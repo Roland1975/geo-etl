@@ -101,6 +101,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"}' in script_txt
         assert '[ ! -s "${STEP_DIR}/final_report.md" ]' in script_txt and "--allow-empty" not in script_txt
         assert 'COMMIT_SHA="READ_ONLY"' in script_txt and 'COMMIT_SHA="NO_CHANGES"' in script_txt and "MODE:[[:space:]]*READ_ONLY" in script_txt and "MODE:[[:space:]]*WRITE_COMMIT" in script_txt
+        assert "[SKIP QA] Clean Git tree (NO_CHANGES)" in script_txt and 'python3 tools/batch_spawn_plan.py --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --report-file "${STEP_DIR}/final_report.md"' in script_txt
         assert all(bad not in script_txt for bad in ("make agy-inv", "make agy-run", "tmp/agy_logs", "tmp/audit_report_"))
         assert "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt
@@ -146,11 +147,15 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         for q_dir in (lot9_dir, lot10_dir): tool.mutate_queue_row(q_dir.name, updates={"status": "DONE"})
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, model="claude-opus-5-5-medium") == 0
-        assert "RESUMED=1 REINV=0 SUP=1 INV=claude-opus-5-5-medium RUN=claude-opus-5-5-medium MODEL=claude-opus-5-5-medium EFFORT=medium INV_EFF=medium RUN_EFF=medium" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+        assert "RESUMED=1 REINV=0 SUP=1 INV=claude-opus-5-5-medium RUN=claude-opus-5-5-medium MODEL=claude-opus-5-5-medium EFFORT= INV_EFF= RUN_EFF=\n" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
         tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, inv_model="argon-high", run_model="neon-low") == 0
-        assert "INV_EFF=high RUN_EFF=low" in (batch_dir / "batch_master.log").read_text(encoding="utf-8") and pq.read_table(state_p).to_pylist()[1]["inv_model"] == "gemini-4-argon-high" and pq.read_table(state_p).to_pylist()[1]["run_model"] == "gemini-4-neon-low"
+        assert "INV_EFF= RUN_EFF=\n" in (batch_dir / "batch_master.log").read_text(encoding="utf-8") and pq.read_table(state_p).to_pylist()[1]["inv_model"] == "gemini-4-argon-high" and pq.read_table(state_p).to_pylist()[1]["run_model"] == "gemini-4-neon-low"
+        tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, inv_model="gemini-4-neon", run_model="claude-sonnet-5-5", effort="xhigh") == 0
+        assert "INV=gemini-4-neon RUN=claude-sonnet-5-5" in (batch_dir / "batch_master.log").read_text(encoding="utf-8") and "EFFORT=xhigh INV_EFF=xhigh RUN_EFF=xhigh\n" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
         tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, run_model="claude-sonnet-5-5") == 0

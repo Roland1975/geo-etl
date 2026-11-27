@@ -1,6 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_archive_and_3digit_om.py
 
-import json, os, subprocess
+import gzip, json, os, subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pyarrow as pa
@@ -79,24 +79,41 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
             tool.archive_batches("1-6", dry_run=False)
         assert lot1_dir.is_dir() and not (sim_root / "data/batches/_archive").exists()
 
-        # 4. dry_run=True produces table + MiB summary with ZERO disk mutations and strict docs/missions/ immutability
+        # Populate realistic raw/thinking/report files on lot1 to verify atomic *_raw.log.gz compression
+        l1_step = lot1_dir / "01__001_alpha_one"
+        raw_payload = ("ANSI_TUI_REDRAW_LINE " * 200 + "\n") * 80
+        (l1_step / "inv_raw.log").write_text(raw_payload, encoding="utf-8")
+        (l1_step / "run_raw.log").write_text(raw_payload, encoding="utf-8")
+        (l1_step / "run_thinking.log").write_text("KEEP_PLAINTEXT_THINKING\n", encoding="utf-8")
+        (l1_step / "final_report.md").write_text("<!-- final_report.md -->\n# KEEP_REPORT\n", encoding="utf-8")
+
+        # 4. dry_run=True produces table + MiB summary with ZERO disk mutations, ZERO compression, and strict docs/missions/ immutability
         capsys.readouterr()
         dry_res = tool.archive_batches("1-5", dry_run=True)
         dry_out = capsys.readouterr().out
-        assert dry_res["dry_run"] is True and dry_res["lots_archived"] == [1, 2, 3, 4, 5]
+        assert dry_res["dry_run"] is True and dry_res["lots_archived"] == [1, 2, 3, 4, 5] and dry_res["compressed_raw_logs"] == 0 and dry_res["saved_mib"] == 0.0
         assert "missions_archived" not in dry_res and "docs/missions/_archive" not in dry_out
-        assert "[DRY-RUN]" in dry_out and "SIZE_MIB" in dry_out
+        assert "[DRY-RUN]" in dry_out and "SIZE_MIB" in dry_out and "SAVED_MIB" in dry_out
+        assert (l1_step / "inv_raw.log").is_file() and not (l1_step / "inv_raw.log.gz").exists()
         assert not (sim_root / "data/batches/_archive").exists() and not (sim_root / "docs/missions/_archive").exists()
         assert sorted(p.name for p in (sim_root / "docs/missions").iterdir()) == sorted(expected_missions)
         assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
 
-        # 5. Real multi-status archive (lots 1-5): archives data/batches/ only, 100% of docs/missions/*.md untouched
+        # 5. Real multi-status archive (lots 1-5): archives data/batches/ only, atomically compresses *_raw.log -> *_raw.log.gz, plaintext artifacts intact
         res_arc = tool.archive_batches("1-5", dry_run=False)
         arc_out = capsys.readouterr().out
-        assert res_arc["dry_run"] is False and res_arc["lots_archived"] == [1, 2, 3, 4, 5]
-        assert "missions_archived" not in res_arc and "docs/missions/_archive" not in arc_out
+        assert res_arc["dry_run"] is False and res_arc["lots_archived"] == [1, 2, 3, 4, 5] and res_arc["compressed_raw_logs"] >= 2 and res_arc["saved_mib"] > 0.0
+        assert "missions_archived" not in res_arc and "docs/missions/_archive" not in arc_out and "SAVED_MIB" in arc_out and "gzipped" in arc_out
         for ld in (lot1_dir, lot2_dir, lot3_dir, lot4_dir, lot5_dir):
             assert not ld.exists() and (sim_root / "data/batches/_archive" / ld.name).is_dir()
+            assert list((sim_root / "data/batches/_archive" / ld.name).rglob("*_raw.log")) == []
+        arch_l1_step = sim_root / "data/batches/_archive" / lot1_dir.name / "01__001_alpha_one"
+        for rn in ("inv_raw.log", "run_raw.log"):
+            assert not (arch_l1_step / rn).exists() and (arch_l1_step / f"{rn}.gz").is_file()
+            with gzip.open(arch_l1_step / f"{rn}.gz", "rt", encoding="utf-8") as gzf:
+                assert gzf.read() == raw_payload
+        assert (arch_l1_step / "run_thinking.log").read_text(encoding="utf-8") == "KEEP_PLAINTEXT_THINKING\n"
+        assert (arch_l1_step / "final_report.md").read_text(encoding="utf-8") == "<!-- final_report.md -->\n# KEEP_REPORT\n"
         assert not (sim_root / "docs/missions/_archive").exists()
         assert sorted(p.name for p in (sim_root / "docs/missions").iterdir()) == sorted(expected_missions)
         assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
@@ -135,8 +152,8 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         (b_hist / "meta.json").write_text(json.dumps({"source_id": "07", "step": "01__07_old_audit"}), encoding="utf-8")
         pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "07", "slug": "old_audit", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "", "ended_at": "", "duration_s": 1.0, "commit_sha": "abc", "exit_code": 0, "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"'}], schema=BATCH_STATE_SCHEMA), b_hist / "batch_state.parquet", compression="ZSTD")
         pq.write_table(pa.Table.from_pylist([
-            {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"'},
-            {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"'},
+            {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": ""},
+            {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": ""},
         ], schema=BATCH_QUEUE_SCHEMA), mig_root / "data/batches/batch_queue.parquet", compression="ZSTD")
 
         mig_tool = BatchSchedulerTool(root_dir=mig_root)

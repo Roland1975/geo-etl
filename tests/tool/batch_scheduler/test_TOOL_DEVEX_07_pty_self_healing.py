@@ -1,16 +1,15 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_pty_self_healing.py
 
-import sys
-import time
+import io, os, pty, sys, time
 from pathlib import Path
-from typing import List
-import pyarrow.parquet as pq
-import pytest
+from typing import List, Set
+import pyarrow.parquet as pq, pytest
 
 from tests.base_test import BaseGeoETLTest
-from tools.agy_run import detect_latest_version, run_pty_session
+from tools.agy_run import _is_mission_deliverable_ready, detect_latest_version, extract_clean_turn_lines, run_pty_session
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.batch_scheduler import BatchPtyHealingMixin, PTY_STARTUP_STALL_MARKER
+from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CHILD_WORKLOAD_RE
 
 
 class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
@@ -178,3 +177,30 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         log3_txt = log3.read_text(encoding="utf-8")
         assert "Final answer emitted cleanly after prolonged silence." in log3_txt and "[BATCH SELF-HEALING]" not in log3_txt
         assert not (cap3 / "inv_raw.aborted_attempt1.log").exists()
+
+        # 6) Silent TUI startup stall: tier-1 (t=15s) does NOT fire without slash-menu, tier-2 (t=45s) fires ESC+Enter
+        m_fd, s_fd = pty.openpty()
+        try:
+            fired: Set[int] = set()
+            buf_log = io.StringIO()
+            assert not BatchPtyHealingMixin.attempt_pty_tui_unstall(m_fd, ">\n? for shortcuts\n", 16.0, fired, schedule=(15.0, 45.0), log_handle=buf_log) and fired == set() and buf_log.getvalue() == ""
+            assert BatchPtyHealingMixin.attempt_pty_tui_unstall(m_fd, ">\n? for shortcuts\n", 46.0, fired, schedule=(15.0, 45.0), log_handle=buf_log) and fired == {1} and "silent TUI startup stall" in buf_log.getvalue() and os.read(s_fd, 64) in (b"\x1b\r", b"\x1b\n")
+        finally: os.close(m_fd); os.close(s_fd)
+
+        # 7) lot74/lot82 PTY fragment rejection, _UNBULLETED_MILESTONE_RE & widened _CHILD_WORKLOAD_RE
+        frag_tui = "⣷ Generating...\n### Sta\n### Tab\n• Ge\n• dat\n────────┼────\n• Horo\n• Horodatage début / fin et durée totale\nRan 6 commands\nCreated 1 file\nWrote 1 file\nEdited 1 file (final_report.md)\ned 1 file (final_report.md)\n"
+        cleaned_lns = extract_clean_turn_lines(frag_tui, True, set())
+        assert all(ok in cleaned_lns for ok in ("● Ran 6 commands", "● Created 1 file", "● Wrote 1 file", "● Edited 1 file (final_report.md)", "• Horodatage début / fin et durée totale"))
+        assert all(bad not in cleaned_lns for bad in ("### Sta", "### Tab", "• Ge", "• dat", "────────┼────", "• Horo", "ed 1 file (final_report.md)"))
+        assert all(_CHILD_WORKLOAD_RE.search(c) for c in ("python3 foo.py", "docker ps", "osmium merge", "valhalla_service", "curl http://x", "bash -c ok"))
+
+        # 8) Anti-self-satisfaction of cont_msg in _is_mission_deliverable_ready & READ_ONLY vs WRITE_COMMIT cont_msg
+        cap4 = sim_root / "data/batches/ISO_20261125_000004_lot4/01__76_cont"; cap4.mkdir(parents=True, exist_ok=True)
+        rep4, log4 = cap4 / "final_report.md", cap4 / "run_thinking.log"
+        rep4.write_text("<!-- final_report.md -->\n# Report\n", encoding="utf-8")
+        log4.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\n\n--- [AUTO-CONTINUATION #1/3] ---\n[AUTO-CONTINUATION #1/3] ... === RAPPORT DE CLÔTURE === ...\n● Ran make tree\n", encoding="utf-8")
+        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=cap4 / "prompt_initio.txt", report_path=rep4) is False
+        log4.write_text(log4.read_text(encoding="utf-8") + "=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
+        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=cap4 / "prompt_initio.txt", report_path=rep4) is True
+        agy_src = Path("tools/agy_run.py").read_text(encoding="utf-8")
+        assert "MODE: READ_ONLY | MUTATIONS: FORBIDDEN" in agy_src and "_MODE_WRITE_RE" in agy_src and "_MODE_RO_RE" in agy_src

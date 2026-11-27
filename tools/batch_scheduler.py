@@ -11,11 +11,11 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin
+from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchWorkerMixin
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
 
-class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchAutoSpawnMixin, BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
     def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
         if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):
@@ -61,7 +61,7 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_STATE_SCHEMA), tmp_path, compression="ZSTD")
         os.replace(tmp_path, state_path); return state_path
 
-    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True) -> Path:
+    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True, spawn_depth: int = 0, fail_fast_lot: bool = True, parent_batch_id: str = "") -> Path:
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs, version = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.get_latest_version().lstrip("v")
         mission_ids = ",".join(s for _, s, _, _ in queue)
@@ -92,10 +92,10 @@ class BatchSchedulerTool(BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealin
                     for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
                     plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"{batch_path}/{step_name}/prompt_initio.txt", "report_file": f"{batch_path}/{step_name}/final_report.md", "draft_sha256": draft_sha})
                     state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": batch_path, "launch_command": launch_cmd})
-                plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_iso, "target_runs": target_runs, "missions": plan_missions}
+                plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_iso, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "target_runs": target_runs, "missions": plan_missions}
                 (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
                 self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)
-                q_rows.append({"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd})
+                q_rows.append({"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or "")})
                 q_rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]))); self.write_queue_parquet_atomic(q_rows)
                 if auto_start and worker_pid is None and bg: spawned_pid = self.spawn_detached_worker()
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)

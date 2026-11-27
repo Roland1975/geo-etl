@@ -134,7 +134,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             assert tool.read_queue_rows()[0]["status"] == "DONE"
             assert batch_main(["delete", "--lot", "43"]) == 0
         empty_tbl = pq.read_table(q_pq)
-        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 16
+        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 19
         assert not (batches_dir / b43_id).exists()
 
         # 4. Makefile CLI dry-run checks (lot= & id= aliases + multi-lot ARCHIVED) under isolated env

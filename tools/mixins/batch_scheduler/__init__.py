@@ -14,6 +14,12 @@ from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_admin import VALID_ADMIN_UPDATE_STATUSES, BatchAdminMixin
 from tools.mixins.batch_scheduler.mixin_batch_archive import BatchArchiveMixin
+from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
+    AUTO_PLAN_END_MARKER,
+    AUTO_PLAN_START_MARKER,
+    MAX_SPAWN_DEPTH,
+    BatchAutoSpawnMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import (
@@ -51,10 +57,14 @@ __all__ = [
     "VALID_EFFORT_LEVELS",
     "TARGET_RUNS_START_MARKER",
     "TARGET_RUNS_END_MARKER",
+    "AUTO_PLAN_START_MARKER",
+    "AUTO_PLAN_END_MARKER",
+    "MAX_SPAWN_DEPTH",
     "_CUSTOM_BRIEF_RE",
     "_IMMUTABLE_TEMPLATE_RE",
     "BatchAdminMixin",
     "BatchArchiveMixin",
+    "BatchAutoSpawnMixin",
     "BatchControlMixin",
     "BatchErgonomicsMixin",
     "BatchPtyHealingMixin",

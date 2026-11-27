@@ -21,6 +21,7 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("queued_at", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()),
     ("duration_s", pa.float64()), ("pid", pa.int32()), ("exit_code", pa.int32()), ("error_reason", pa.string()),
     ("batch_path", pa.string()), ("launch_command", pa.string()),
+    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()),
 ])
 _QUEUE_LOT_RE = re.compile(r"_lot(\d+)$")
 
@@ -111,6 +112,9 @@ class BatchQueueMixin:
                 "mission_ids": ",".join(m_ids), "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at,
                 "started_at": started_at, "ended_at": ended_at, "duration_s": duration_s, "pid": pid_val,
                 "exit_code": exit_code, "error_reason": err_reason, "batch_path": batch_path, "launch_command": launch_cmd,
+                "spawn_depth": int(plan.get("spawn_depth") or 0),
+                "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
+                "parent_batch_id": str(plan.get("parent_batch_id") or ""),
             })
         rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
         return rows
@@ -133,6 +137,9 @@ class BatchQueueMixin:
                 "pid": int(r["pid"]), "exit_code": int(r["exit_code"]), "error_reason": str(r["error_reason"]),
                 "batch_path": str(r.get("batch_path") or default_bp),
                 "launch_command": str(r.get("launch_command") or ""),
+                "spawn_depth": int(r.get("spawn_depth") or 0),
+                "fail_fast_lot": bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")),
+                "parent_batch_id": str(r.get("parent_batch_id") or ""),
             })
         q_path = batches_dir / "batch_queue.parquet"
         tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
@@ -153,6 +160,7 @@ class BatchQueueMixin:
                         bid, st = str(r["batch_id"]), str(r.get("status") or "")
                         r["batch_path"] = str(r.get("batch_path") or (f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"))
                         r["launch_command"] = str(r.get("launch_command") or "")
+                        r["spawn_depth"], r["fail_fast_lot"], r["parent_batch_id"] = int(r.get("spawn_depth") or 0), bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")), str(r.get("parent_batch_id") or "")
                     return rows
                 rows = self.bootstrap_queue_from_batches()
                 if ensure_exists:

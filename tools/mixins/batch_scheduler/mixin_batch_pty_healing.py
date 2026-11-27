@@ -88,10 +88,9 @@ class BatchPtyHealingMixin:
         if BatchPtyHealingMixin.has_useful_pty_activity(buffer_text, prompt_norm=prompt_norm):
             return False
         cleaned = AgyPtyFilterMixin.clean_ansi(buffer_text)
-        if not _SLASH_MENU_CHROME_RE.search(cleaned):
-            return False
+        has_slash = bool(_SLASH_MENU_CHROME_RE.search(cleaned))
         for idx, threshold in enumerate(schedule):
-            if idx not in fired_steps and elapsed_s >= threshold:
+            if idx not in fired_steps and elapsed_s >= threshold and (has_slash or idx >= 1):
                 fired_steps.add(idx)
                 try:
                     w1 = os.write(master_fd, b"\x1b")
@@ -104,8 +103,9 @@ class BatchPtyHealingMixin:
                 except OSError as exc:
                     raise RuntimeError(f"[TOOL-DEVEX-07] PTY master write failed during TUI unstall: {exc}") from exc
                 if log_handle is not None:
+                    kind = "TUI slash-menu stall" if has_slash else "silent TUI startup stall"
                     log_handle.write(
-                        f"[BATCH SELF-HEALING] TUI slash-menu stall detected at t={elapsed_s:.1f}s "
+                        f"[BATCH SELF-HEALING] {kind} detected at t={elapsed_s:.1f}s "
                         f"(unstall {idx + 1}/{len(schedule)}); sending ESC+Enter\n"
                     )
                     log_handle.flush()

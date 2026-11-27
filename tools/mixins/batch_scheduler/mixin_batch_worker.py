@@ -161,20 +161,22 @@ class BatchWorkerMixin:
                     if has_m or has_im or has_rm or has_ef:
                         c_im, c_ie, c_rm, c_re = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
                         exp_eff = (effort or "").strip().lower()
+                        eff_inv = exp_eff or (c_ie if c_im.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
+                        eff_run = exp_eff or (c_re if c_rm.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
                         if has_m:
                             env["BATCH_MODEL"] = c_im if not has_im else AgySettingsMixin.resolve_model_and_effort(model, effort)[0]
                         if has_im or has_m:
-                            env["BATCH_INV_MODEL"], env["BATCH_INV_EFFORT"] = c_im, c_ie
+                            env["BATCH_INV_MODEL"], env["BATCH_INV_EFFORT"] = c_im, eff_inv
                         elif has_ef:
                             env["BATCH_INV_EFFORT"] = exp_eff
                         if has_rm or has_m:
-                            env["BATCH_RUN_MODEL"], env["BATCH_RUN_EFFORT"] = c_rm, c_re
+                            env["BATCH_RUN_MODEL"], env["BATCH_RUN_EFFORT"] = c_rm, eff_run
                         elif has_ef:
                             env["BATCH_RUN_EFFORT"] = exp_eff
                         if has_ef:
                             env["BATCH_EFFORT"] = exp_eff
-                        elif has_m and c_im.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS:
-                            env["BATCH_EFFORT"] = c_ie
+                        elif has_m:
+                            env["BATCH_EFFORT"] = eff_inv
                 master_log, log_mode = batch_dir / "batch_master.log", ("a" if is_resume else "w")
                 with open(master_log, log_mode, encoding="utf-8") as log_f:
                     proc = subprocess.Popen(

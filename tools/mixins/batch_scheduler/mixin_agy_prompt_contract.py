@@ -14,6 +14,7 @@ _CUSTOM_BRIEF_RE = re.compile(
     re.MULTILINE,
 )
 _IMMUTABLE_TEMPLATE_RE = re.compile(r"(^|/)docs/v[^/]+/prompt_initio\.txt$")
+_AUTO_CONT_BLOCK_RE = re.compile(r"^--- \[AUTO-CONTINUATION #\d+/\d+\] ---\n[^\n]*(?:\n|$)", re.MULTILINE)
 _NEUTRAL_PROMPT_SKELETON = "# prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n"
 
 
@@ -113,6 +114,8 @@ class AgyPromptContractMixin:
         log_txt = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
         sep_idx = log_txt.find("=================================\n")
         body_txt = log_txt[sep_idx + 34 :] if sep_idx >= 0 else log_txt
+        cont_matches = list(_AUTO_CONT_BLOCK_RE.finditer(body_txt))
+        effective_body = _AUTO_CONT_BLOCK_RE.sub("", body_txt[cont_matches[-1].end() :]) if cont_matches else body_txt
         if mode == "inv":
             if prompt_initio_path is None:
                 raise ValueError("[TOOL-DEVEX-04] prompt_initio_path is required in 'inv' mode.")
@@ -121,7 +124,7 @@ class AgyPromptContractMixin:
                     AgyPromptContractMixin.has_custom_mission_brief(prompt_initio_path)
                     and prompt_initio_path.stat().st_mtime >= session_start_epoch - 1.0
                 )
-            return "[TÉLÉMÉTRIE FIN]" in body_txt
+            return "[TÉLÉMÉTRIE FIN]" in effective_body
         target_report = report_path if report_path is not None else (prompt_initio_path.parent / "final_report.md" if prompt_initio_path is not None else None)
         if target_report is None:
             raise ValueError("[TOOL-DEVEX-04] report_path or prompt_initio_path is required in 'run' mode.")
@@ -129,4 +132,4 @@ class AgyPromptContractMixin:
             p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0
             for p in (target_report, target_report.parent / "audit_report.md")
         )
-        return rep_ok and ("=== RAPPORT DE CLÔTURE ===" in body_txt or "[TÉLÉMÉTRIE FIN]" in body_txt)
+        return rep_ok and ("=== RAPPORT DE CLÔTURE ===" in effective_body or "[TÉLÉMÉTRIE FIN]" in effective_body)
