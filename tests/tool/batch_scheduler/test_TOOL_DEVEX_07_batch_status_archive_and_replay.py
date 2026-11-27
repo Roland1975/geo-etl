@@ -48,7 +48,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert yaml.safe_load((d48 / "batch_plan.yaml").read_text(encoding="utf-8"))["launch_command"] == expected_48
 
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 19
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 21
         st_tbl = pq.read_table(d48 / "batch_state.parquet")
         assert st_tbl.schema.equals(BATCH_STATE_SCHEMA) and len(st_tbl.schema) == 13
         q_map = {r["lot"]: r for r in q_tbl.to_pylist()}
@@ -138,18 +138,17 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         expected_50 = 'make batch-plan ids="003" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         assert del_50["replay_command"] == expected_50 and f"🔁 [REPLAY COMMAND] {expected_50}" in out_del50
 
-        # 7. CLI status --lot and legacy 14-column & 16-column batch_queue.parquet backward compatibility
-        extra5 = ("batch_path", "launch_command", "spawn_depth", "fail_fast_lot", "parent_batch_id")
-        legacy_14_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in extra5])
-        q_cur = [{k: v for k, v in r.items() if k not in extra5} for r in tool.read_queue_rows()]
-        pq.write_table(pa.Table.from_pylist(q_cur, schema=legacy_14_schema), sim_root / "data/batches/batch_queue.parquet", compression="ZSTD")
-        compat_14 = tool.read_queue_rows()
-        assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" and "batch_path" in r and "launch_command" in r for r in compat_14)
-        extra3 = ("spawn_depth", "fail_fast_lot", "parent_batch_id")
-        legacy_16_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in extra3])
-        pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in extra3} for r in compat_14], schema=legacy_16_schema), sim_root / "data/batches/batch_queue.parquet", compression="ZSTD")
-        compat_16 = tool.read_queue_rows()
-        assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" for r in compat_16)
+        # 7. CLI status --lot and legacy 14/16/19-column batch_queue.parquet backward compatibility
+        for drop_cols in (
+            ("batch_path", "launch_command", "spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot"),
+            ("spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot"),
+            ("lot_minor", "parent_lot"),
+        ):
+            leg_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in drop_cols])
+            q_cur = [{k: v for k, v in r.items() if k not in drop_cols} for r in tool.read_queue_rows()]
+            pq.write_table(pa.Table.from_pylist(q_cur, schema=leg_schema), sim_root / "data/batches/batch_queue.parquet", compression="ZSTD")
+            compat = tool.read_queue_rows()
+            assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" and r["lot_minor"] == 0 and r["parent_lot"] == 0 and "batch_path" in r and "launch_command" in r for r in compat)
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["status", "--lot", "49"]) == 0
 

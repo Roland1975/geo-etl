@@ -21,9 +21,9 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("queued_at", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()),
     ("duration_s", pa.float64()), ("pid", pa.int32()), ("exit_code", pa.int32()), ("error_reason", pa.string()),
     ("batch_path", pa.string()), ("launch_command", pa.string()),
-    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()),
+    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()), ("lot_minor", pa.int32()), ("parent_lot", pa.int32()),
 ])
-_QUEUE_LOT_RE = re.compile(r"_lot(\d+)$")
+_QUEUE_LOT_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 
 
 class BatchQueueMixin:
@@ -44,7 +44,7 @@ class BatchQueueMixin:
             m_lot = _QUEUE_LOT_RE.search(bdir.name)
             if m_lot is None:
                 continue
-            lot_num, is_archived = int(m_lot.group(1)), bdir.parent.name in ("_archive", "archived")
+            lot_num, lot_minor, is_archived = int(m_lot.group(1)), int(m_lot.group(2) or 0), bdir.parent.name in ("_archive", "archived")
             plan_p, state_p, pid_p = bdir / "batch_plan.yaml", bdir / "batch_state.parquet", bdir / "batch.pid"
             plan: Dict[str, Any] = {}
             if plan_p.is_file():
@@ -107,17 +107,19 @@ class BatchQueueMixin:
                 t_runs = [r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else None
                 launch_cmd = self.build_batch_plan_command(",".join(m_ids), inv_m, run_m, target_runs=t_runs)
             batch_path = f"data/batches/{bdir.parent.name}/{bdir.name}" if is_archived else f"data/batches/{bdir.name}"
+            p_bid = str(plan.get("parent_batch_id") or "")
+            m_par = _QUEUE_LOT_RE.search(p_bid)
+            lot_min_val, parent_lot = (int(plan["lot_minor"]) if plan.get("lot_minor") is not None else lot_minor), (int(plan["parent_lot"]) if plan.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0))
             rows.append({
-                "batch_id": bdir.name, "lot": lot_num, "status": status, "missions_count": missions_count,
-                "mission_ids": ",".join(m_ids), "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at,
-                "started_at": started_at, "ended_at": ended_at, "duration_s": duration_s, "pid": pid_val,
-                "exit_code": exit_code, "error_reason": err_reason, "batch_path": batch_path, "launch_command": launch_cmd,
-                "spawn_depth": int(plan.get("spawn_depth") or 0),
+                "batch_id": bdir.name, "lot": lot_num, "status": status, "missions_count": missions_count, "mission_ids": ",".join(m_ids),
+                "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at, "started_at": started_at, "ended_at": ended_at,
+                "duration_s": duration_s, "pid": pid_val, "exit_code": exit_code, "error_reason": err_reason, "batch_path": batch_path,
+                "launch_command": launch_cmd, "spawn_depth": int(plan.get("spawn_depth") or 0),
                 "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
-                "parent_batch_id": str(plan.get("parent_batch_id") or ""),
+                "parent_batch_id": p_bid, "lot_minor": lot_min_val, "parent_lot": parent_lot,
             })
         by_id = {str(r["batch_id"]): r for r in rows}
-        rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, "", ""))
+        rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), int(by_id[str(r["parent_batch_id"])]["lot_minor"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, 0, "", ""))
         return rows
 
     def write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Any:
@@ -128,22 +130,21 @@ class BatchQueueMixin:
             st, bid = str(r["status"]), str(r["batch_id"])
             if st not in VALID_QUEUE_STATUSES:
                 raise ValueError(f"[TOOL-DEVEX-07] Invalid batch queue status '{st}' for batch '{bid}'.")
-            default_bp = f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"
+            default_bp, p_bid = (f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"), str(r.get("parent_batch_id") or "")
+            m_cur, m_par = _QUEUE_LOT_RE.search(bid), _QUEUE_LOT_RE.search(p_bid)
             norm_rows.append({
-                "batch_id": bid, "lot": int(r["lot"]), "status": st,
-                "missions_count": int(r["missions_count"]), "mission_ids": str(r["mission_ids"]),
-                "inv_model": str(r["inv_model"]), "run_model": str(r["run_model"]),
-                "queued_at": str(r["queued_at"]), "started_at": str(r["started_at"]),
-                "ended_at": str(r["ended_at"]), "duration_s": float(r["duration_s"]),
+                "batch_id": bid, "lot": int(r["lot"]), "status": st, "missions_count": int(r["missions_count"]), "mission_ids": str(r["mission_ids"]),
+                "inv_model": str(r["inv_model"]), "run_model": str(r["run_model"]), "queued_at": str(r["queued_at"]),
+                "started_at": str(r["started_at"]), "ended_at": str(r["ended_at"]), "duration_s": float(r["duration_s"]),
                 "pid": int(r["pid"]), "exit_code": int(r["exit_code"]), "error_reason": str(r["error_reason"]),
-                "batch_path": str(r.get("batch_path") or default_bp),
-                "launch_command": str(r.get("launch_command") or ""),
-                "spawn_depth": int(r.get("spawn_depth") or 0),
-                "fail_fast_lot": bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")),
-                "parent_batch_id": str(r.get("parent_batch_id") or ""),
+                "batch_path": str(r.get("batch_path") or default_bp), "launch_command": str(r.get("launch_command") or ""),
+                "spawn_depth": int(r.get("spawn_depth") or 0), "fail_fast_lot": bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")),
+                "parent_batch_id": p_bid,
+                "lot_minor": int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0),
+                "parent_lot": int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0),
             })
         by_id = {str(r["batch_id"]): r for r in norm_rows}
-        norm_rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, "", "")); rows[:] = norm_rows
+        norm_rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), int(by_id[str(r["parent_batch_id"])]["lot_minor"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, 0, "", "")); rows[:] = norm_rows
         q_path = batches_dir / "batch_queue.parquet"
         tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_QUEUE_SCHEMA), tmp_path, compression="ZSTD")
@@ -160,10 +161,12 @@ class BatchQueueMixin:
                 if q_path.is_file():
                     rows: List[Dict[str, Any]] = pq.read_table(q_path).to_pylist()
                     for r in rows:
-                        bid, st = str(r["batch_id"]), str(r.get("status") or "")
-                        r["batch_path"] = str(r.get("batch_path") or (f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}"))
-                        r["launch_command"] = str(r.get("launch_command") or "")
-                        r["spawn_depth"], r["fail_fast_lot"], r["parent_batch_id"] = int(r.get("spawn_depth") or 0), bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")), str(r.get("parent_batch_id") or "")
+                        bid, st, p_bid = str(r["batch_id"]), str(r.get("status") or ""), str(r.get("parent_batch_id") or "")
+                        m_cur, m_par = _QUEUE_LOT_RE.search(bid), _QUEUE_LOT_RE.search(p_bid)
+                        r["batch_path"], r["launch_command"] = str(r.get("batch_path") or (f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}")), str(r.get("launch_command") or "")
+                        r["spawn_depth"], r["fail_fast_lot"], r["parent_batch_id"] = int(r.get("spawn_depth") or 0), bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")), p_bid
+                        r["lot_minor"] = int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0)
+                        r["parent_lot"] = int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0)
                     return rows
                 rows = self.bootstrap_queue_from_batches()
                 if ensure_exists:
@@ -172,12 +175,7 @@ class BatchQueueMixin:
             finally:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
-    def mutate_queue_row(
-        self: Any,
-        batch_id: str,
-        updates: Optional[Dict[str, Any]] = None,
-        append_row: Optional[Dict[str, Any]] = None,
-    ) -> List[Dict[str, Any]]:
+    def mutate_queue_row(self: Any, batch_id: str, updates: Optional[Dict[str, Any]] = None, append_row: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         batches_dir = self.root_dir / "data/batches"
         batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"

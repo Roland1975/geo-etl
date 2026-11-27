@@ -142,7 +142,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         assert child_plan["spawn_depth"] == 1 and child_plan["fail_fast_lot"] is True and child_plan["parent_batch_id"] == parent_dir.name
         assert [r["run_id"] for r in child_plan["target_runs"]] == [run_ref.name]
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 19
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 21
         q_by_id = {r["batch_id"]: r for r in q_tbl.to_pylist()}
         assert q_by_id[parent_dir.name]["spawn_depth"] == 0 and q_by_id[parent_dir.name]["parent_batch_id"] == ""
         assert q_by_id[child_dir.name]["spawn_depth"] == 1 and q_by_id[child_dir.name]["fail_fast_lot"] is True and q_by_id[child_dir.name]["parent_batch_id"] == parent_dir.name

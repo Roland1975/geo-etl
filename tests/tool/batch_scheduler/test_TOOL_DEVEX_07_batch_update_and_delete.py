@@ -119,7 +119,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             tool.resolve_batch_target("41")
         tool.delete_batch("ISO_20261124_140000_lot41")
 
-        # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact 16-col schema + replay_command
+        # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact 21-col schema + replay_command
         deleted_41 = tool.delete_batch("41")
         assert deleted_41["batch_id"] == b41_id and not (batches_dir / b41_id).exists() and 'make batch-plan ids="065"' in deleted_41["replay_command"]
         deleted_42 = tool.delete_batch("lot42")
@@ -134,7 +134,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             assert tool.read_queue_rows()[0]["status"] == "DONE"
             assert batch_main(["delete", "--lot", "43"]) == 0
         empty_tbl = pq.read_table(q_pq)
-        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 19
+        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 21
         assert not (batches_dir / b43_id).exists()
 
         # 4. Makefile CLI dry-run checks (lot= & id= aliases + multi-lot ARCHIVED) under isolated env
