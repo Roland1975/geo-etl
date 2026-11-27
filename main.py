@@ -39,6 +39,7 @@ from core.utils.utils_logging_cli import (
     setup_run_logger,
 )
 from core.utils.utils_time_capsule import _generate_docs, freeze_run_artifacts
+from tools.export_infra_maps import export_infra_maps
 
 __all__ = [
     "ColorConsoleFormatter",
@@ -121,6 +122,20 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
                 if requires_overture:
                     verify_overture_preflight(active_cfg, active_stages)
                 execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
+        if (
+            active_dag == "iso"
+            and "global.infra_maps_dir" in active_cfg
+            and "global.active_toi" in active_cfg
+            and str(active_cfg["global.active_toi"]).strip() != "test_toi"
+            and not (
+                base_dir.is_absolute()
+                and not Path(str(active_cfg["global.infra_maps_dir"]).strip().strip('"').strip("'")).is_absolute()
+            )
+        ):
+            maps_res = export_infra_maps(active_cfg)
+            main_logger.info(
+                f"[TOOL-DEVEX-02] Refreshed 4 infra diagnostic GeoJSON maps in {maps_res['maps_dir'].as_posix()}."
+            )
         main_logger.info("")
         elapsed = time.time() - start_time
         main_logger.info(

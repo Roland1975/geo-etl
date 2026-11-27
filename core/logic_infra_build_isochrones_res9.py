@@ -20,6 +20,7 @@ from core.utils.execution.exec_valhalla_h3_partitions import (
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 from core.utils.geometry.halo_envelope import compute_halo_bbox
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
+from tools.export_infra_maps import export_infra_maps
 from tools.mixins.build_valhalla_isochrones.mixin_iso_exporter import IsoExporterMixin
 from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
@@ -167,6 +168,10 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             toi_name=toi_name,
             run_id=run_dir.name,
         )
+        maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
+        maps_summary: Optional[Dict[str, Any]] = None
+        if maps_raw and not (infra_manifest_path.is_absolute() and not Path(maps_raw).is_absolute()):
+            maps_summary = export_infra_maps(self.config)
         pruned_res: Optional[Dict[str, Any]] = None
         if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]):
             pruned_res = prune_valhalla_cache(self.config, prune_all=False)
@@ -196,6 +201,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             "profile_manifest_path": profile_manifest_path.as_posix(),
             "transit_vs_pedestrian_ratio": ratio,
             "infra_manifest_path": infra_manifest_path.as_posix(),
+            "infra_maps_dir": maps_summary["maps_dir"].as_posix() if maps_summary is not None else "skipped",
             "pruned_cache": pruned_res if pruned_res is not None else "skipped",
         }
         if bool(self.config["infra_build_isochrones_res9.export_ascii_reports"]):

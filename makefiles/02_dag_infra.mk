@@ -1,6 +1,6 @@
 # makefiles/02_dag_infra.mk
 
-.PHONY: infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
+.PHONY: infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map
 
 # Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election
 # Examples:
@@ -129,6 +129,18 @@ infra-cache-purge:
 	@CMD="python tools/build_transit_baseline.py --infra-cache-purge$(if $(h3_res6), --h3-res6 \"$(h3_res6)\",)$(if $(profile), --profile \"$(profile)\",)$(if $(table), --table \"$(table)\",)$(if $(filter 1 true TRUE yes,$(all)), --all,)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Selective Valhalla cache purge completed."
+
+# Purpose: Export the 4 geojson.io diagnostic maps (profiles, TOIs, H3 Res 6 coverage, footprints)
+# Examples:
+#   make infra-map
+#   make infra-map profile=benelux_fr_de__gtfs_peak
+infra-map:
+	@echo "=================================================="
+	@echo "🗺️  EXPORTING INFRA DIAGNOSTIC GEOJSON MAPS [TOOL-DEVEX-02]..."
+	@echo "=================================================="
+	@CMD="python tools/export_infra_maps.py$(if $(profile), --profile \"$(profile)\",)"; \
+	$(EXEC_SH) "$$CMD"
+	@echo "✅ Infra GeoJSON maps exported."
 
 prune-valhalla-cache:
 	@echo "=================================================="

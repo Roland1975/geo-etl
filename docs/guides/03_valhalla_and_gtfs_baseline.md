@@ -66,6 +66,11 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/I
                ├── revisions/REV_<TS>_<profile_id>_<tiles_hash>.json    (append-only immutable history)
                ├── profiles/<profile_id>.json                           (latest compiled snapshot per profile)
                └── infra_manifest.json                                  (active pointer consumed by ISO pre_flight)
+         └─► data/infra/maps/                                           (4 geojson.io diagnostic maps [TOOL-DEVEX-02])
+               ├── 01_profiles_bboxes.geojson                           (active GTFS profile prune polygons & hashes)
+               ├── 02_toi_perimeters_crescendo.geojson                  (active TOIs ordered by scale_order 1..6 + admin clip)
+               ├── 03_<profile_id>__<tiles_hash>_coverage.geojson       (H3 Res 6 cache coverage: green cached / red missing)
+               └── 04_osm_and_overture_footprints.geojson               (OSM prepared BBOX, Overture datasets, TOI & halo)
 ```
 
 ---
@@ -139,6 +144,11 @@ make capsule-inspect
 # 6. Selective H3 Res 6 cache purge (tile, profile, table or all=1) & stale fingerprint pruning [REG-VAL-11]
 make infra-cache-purge h3_res6=861fa46ffffffff dry_run=1
 make prune-valhalla-cache
+
+# 7. Export the 4 geojson.io diagnostic maps into data/infra/maps/ [TOOL-DEVEX-02]
+# Automatically refreshed after INFRA Stage 40 (infra_build_isochrones_res9) and at the end of ISO DAG (main.py)
+make infra-map
+make infra-map profile=benelux_fr_de__gtfs_peak
 ```
 
 ---
