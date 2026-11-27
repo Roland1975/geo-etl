@@ -16,7 +16,30 @@ _ACTIVE_BATCH_STATUSES = ("RUNNING", "RUNNING_INV", "RUNNING_RUN")
 
 
 class BatchAdminMixin:
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing resolve_batch_target, update_batch_status & delete_batch."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing resolve_batch_target, reconcile_aborted_batch_state, update_batch_status & delete_batch."""
+
+    def reconcile_aborted_batch_state(self: Any, batch_dir: Path, ended_at: Optional[str] = None, exit_code: int = -15) -> int:
+        state_p = batch_dir / "batch_state.parquet"
+        if not state_p.is_file():
+            return 0
+        s_rows = pq.read_table(state_p).to_pylist()
+        end_ts = str(ended_at or "").strip() or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        changed = 0
+        for r in s_rows:
+            if str(r.get("status") or "").strip().upper() in ("RUNNING_INV", "RUNNING_RUN", "PENDING"):
+                r["status"], r["ended_at"], r["exit_code"] = "ABORTED", end_ts, int(exit_code)
+                if r.get("started_at"):
+                    try:
+                        dt_s, dt_e = datetime.strptime(str(r["started_at"]), "%Y-%m-%d %H:%M:%S"), datetime.strptime(end_ts, "%Y-%m-%d %H:%M:%S")
+                        r["duration_s"] = round(max(0.0, (dt_e - dt_s).total_seconds()), 2)
+                    except ValueError:
+                        pass
+                else:
+                    r["duration_s"] = 0.0
+                changed += 1
+        if changed > 0:
+            self.write_state_parquet_atomic(batch_dir, s_rows)
+        return changed
 
     def resolve_batch_target(
         self: Any,
@@ -64,7 +87,8 @@ class BatchAdminMixin:
                                 os.kill(int(raw_pid), 0); batch_pid_alive = True
                             except OSError:
                                 batch_pid_alive = False
-                        if active_pid is not None or batch_pid_alive:
+                        is_owner_worker = active_pid is not None and int(target.get("pid") or 0) == active_pid
+                        if is_owner_worker or batch_pid_alive:
                             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot update batch '{batch_id}' with active RUNNING_INV/RUNNING_RUN step; run 'make batch-stop' first.")
                     if queue_status == "ARCHIVED":
                         dst_chk = archived_dir / batch_id
@@ -155,7 +179,8 @@ class BatchAdminMixin:
                                 os.kill(int(raw_pid), 0); batch_pid_alive = True
                             except OSError:
                                 batch_pid_alive = False
-                        if active_pid is not None or batch_pid_alive:
+                        is_owner_worker = active_pid is not None and int(target.get("pid") or 0) == active_pid
+                        if is_owner_worker or batch_pid_alive:
                             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot delete batch '{batch_id}' with active RUNNING_INV/RUNNING_RUN step; run 'make batch-stop' first.")
                     if target_dir.exists() and target_dir.resolve().parent not in allowed_parents:
                         raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")

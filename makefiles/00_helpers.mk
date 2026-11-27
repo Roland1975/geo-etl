@@ -265,12 +265,18 @@ batch-cancel:
 	fi; \
 	python3 tools/batch_scheduler.py cancel --id "$$TARGET"
 
-# Purpose: Stop the active batch worker (SIGTERM/SIGKILL) and mark the RUNNING batch ABORTED
+# Purpose: Stop the active batch worker or targeted lot family (cascade lot<N>.*) and reconcile batch_state.parquet to ABORTED
 # Examples:
 #   make batch-stop
-#   make batch-stop && make batch-status
+#   make batch-stop lot=106
+#   make batch-stop lot=106.0
 batch-stop:
-	@python3 tools/batch_scheduler.py stop
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -n "$$TARGET" ]; then \
+		python3 tools/batch_scheduler.py stop --lot "$$TARGET"; \
+	else \
+		python3 tools/batch_scheduler.py stop; \
+	fi
 
 # Purpose: Update queue status of one or more non-active batch lots in batch_queue.parquet
 # Examples:

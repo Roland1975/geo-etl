@@ -123,12 +123,12 @@ class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchArchiveM
                 elif status == "RUNNING_RUN":
                     if not r["started_at"]: r["started_at"] = now_iso
                     r["ended_at"], r["exit_code"] = "", 0
-                elif status in ("DONE", "FAILED"):
+                elif status in ("DONE", "FAILED", "ABORTED"):
                     if not r["started_at"]: r["started_at"] = now_iso
                     r["ended_at"] = now_iso
                     dt_s, dt_e = datetime.strptime(str(r["started_at"]), "%Y-%m-%d %H:%M:%S"), datetime.strptime(now_iso, "%Y-%m-%d %H:%M:%S")
                     r["duration_s"] = round(max(0.0, (dt_e - dt_s).total_seconds()), 2)
-                    r["exit_code"] = int(exit_code) if exit_code is not None else (1 if status == "FAILED" else 0)
+                    r["exit_code"] = int(exit_code) if exit_code is not None else (-15 if status == "ABORTED" else (1 if status == "FAILED" else 0))
                     if commit_sha is not None: r["commit_sha"] = str(commit_sha)
                 r["status"] = status
         if not matched: raise ValueError(f"[TOOL-DEVEX-04] Sequence '{seq}' not found in {state_path.as_posix()}")
@@ -181,12 +181,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str); p_plan.add_argument("--bg", dest="bg", action="store_true", default=True); p_plan.add_argument("--fg", dest="bg", action="store_false"); p_plan.add_argument("--no-start", action="store_true")
     p_res = sub.add_parser("resume"); p_res.add_argument("--id", "--lot", dest="id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_res.add_argument("--bg", dest="bg", action="store_true", default=True); p_res.add_argument("--fg", dest="bg", action="store_false"); p_res.add_argument("--model", default=None, type=str); p_res.add_argument("--inv-model", default=None, type=str); p_res.add_argument("--run-model", default=None, type=str); p_res.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
     p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
-    p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); sub.add_parser("stop"); p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
+    p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); p_stop = sub.add_parser("stop"); p_stop.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
     p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc = sub.add_parser("archive"); p_arc.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc.add_argument("--dry-run", action="store_true")
     p_st = sub.add_parser("status"); p_st.add_argument("--lot", "--id", dest="lot", default=None, type=str)
     p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", "--lot", dest="id", default=None, type=str)
     p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_exp.add_argument("--output", default=None, type=str)
-    p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
+    p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED", "ABORTED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     p_mig = sub.add_parser("migrate-lots"); p_mig.add_argument("--dry-run", action="store_true"); p_mig.add_argument("--include-active", action="store_true")
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
     if args.archive_lots or args.cmd == "archive": tool.archive_batches(args.archive_lots or args.lot, dry_run=args.dry_run); return 0
@@ -197,7 +197,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "cancel": c = tool.cancel_batch(args.id); print(f"🗑️ [BATCH CANCELLED] {c['batch_id']} (lot{c['lot']}.{int(c.get('lot_minor') or 0)})" if "batch_id" in c else f"🗑️ [BATCHES CANCELLED] {c['count']} lot(s): {', '.join(c['batch_ids'])}"); return 0
     if args.cmd == "update": tool.update_batch_status(args.lot, args.status); return 0
     if args.cmd == "delete": tool.delete_batch(args.lot); return 0
-    if args.cmd == "stop": pid = tool.stop_active_batch(); print(f"🛑 [BATCH STOPPED] Terminated active worker PID={pid}" if pid is not None else "⚪ [BATCH STOPPED] No active worker PID; reconciled stale RUNNING states."); return 0
+    if args.cmd == "stop": pid = tool.stop_active_batch(lot_query=args.lot); print(f"🛑 [BATCH STOPPED] Terminated active worker PID={pid}" if pid is not None else (f"⚪ [BATCH STOPPED] Reconciled target '{args.lot}' without interrupting unrelated worker." if args.lot else "⚪ [BATCH STOPPED] No active worker PID; reconciled stale RUNNING states.")); return 0
     if args.cmd == "status": print(tool.render_batch_status(lot_query=args.lot)); return 0
     if args.cmd == "resolve-log":
         log_p, root_r = tool.resolve_batch_log_path(args.id).resolve(), tool.root_dir.resolve()

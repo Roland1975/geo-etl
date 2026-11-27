@@ -92,7 +92,8 @@ class BatchArchiveMixin:
                     if pid_alive: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot archive batch '{bid}' with live batch.pid.")
                     if (st_p := src_dir / "batch_state.parquet").is_file():
                         s_rows = pq.read_table(st_p).to_pylist()
-                        if any(str(sr.get("status", "")) in ("RUNNING_INV", "RUNNING_RUN") for sr in s_rows) and (active_pid is not None or pid_alive):
+                        is_owner_worker = active_pid is not None and q_row is not None and int(q_row.get("pid") or 0) == active_pid
+                        if any(str(sr.get("status", "")) in ("RUNNING_INV", "RUNNING_RUN") for sr in s_rows) and (is_owner_worker or pid_alive):
                             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot archive batch '{bid}' with active RUNNING_INV/RUNNING_RUN step.")
                     if src_dir.exists() and src_dir.resolve().parent != batches_dir.resolve():
                         raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to archive directory outside data/batches: {src_dir.as_posix()}")

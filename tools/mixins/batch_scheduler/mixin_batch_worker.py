@@ -188,7 +188,9 @@ class BatchWorkerMixin:
                     self._active_child_proc = None
                 ended_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 if self._worker_abort:
-                    self.mutate_queue_row(batch_id, updates={"status": "ABORTED", "ended_at": ended_at, "pid": 0, "exit_code": rc or 130, "error_reason": "stopped_by_user"})
+                    abort_rc = rc if rc else -15
+                    self.mutate_queue_row(batch_id, updates={"status": "ABORTED", "ended_at": ended_at, "pid": 0, "exit_code": abort_rc, "error_reason": "stopped_by_user"})
+                    self.reconcile_aborted_batch_state(batch_dir, ended_at=ended_at, exit_code=abort_rc)
                     final_rc = 130
                     break
                 if rc == 0:
