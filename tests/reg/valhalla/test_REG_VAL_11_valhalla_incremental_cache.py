@@ -27,7 +27,7 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         prod_cfg = load_config(apply_override=False)
         assert prod_cfg["route_valhalla_sparse_res11.use_valhalla_cache"] is True
         assert prod_cfg["probe_regional_macro_routes.use_valhalla_cache"] is True
-        assert "prune-valhalla-cache:" in Path("makefiles/02_infra_valhalla.mk").read_text(encoding="utf-8")
+        assert any("prune-valhalla-cache:" in p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
 
         pbf_dir = self.tmp_path / "datalake" / "2026-11-26"
         pbf_dir.mkdir(parents=True, exist_ok=True)

@@ -38,7 +38,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         assert {p["mode"]: p["origin_res"] for p in profs} == {"pedestrian": 9, "bicycle": 9, "transit": 9, "auto": 8}
         assert [p["mode"] for p in profs if p["is_matrix_routable"]] == ["pedestrian", "bicycle", "auto"]
 
-        assert "build-valhalla-isochrones:" in Path("makefiles/02_infra_valhalla.mk").read_text(encoding="utf-8")
+        assert any("build-valhalla-isochrones:" in p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
         spec_p = Path(f"docs/{get_latest_doc_version()}/yaml/specs/reg/REG_VAL_12.yaml")
         spec_lines = spec_p.read_text(encoding="utf-8").splitlines()
         assert len(spec_lines) <= 45

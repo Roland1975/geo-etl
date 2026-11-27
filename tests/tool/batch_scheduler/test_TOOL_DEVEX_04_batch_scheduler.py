@@ -132,7 +132,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert lot10_plan["inv_model"] == "gemini-4-neon-xhigh" and lot10_plan["run_model"] == "gemini-4-argon-medium"
 
         repo_root = Path(__file__).resolve().parents[3]
-        mk_txt = (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
+        mk_txt = "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo_root / "makefiles").glob("*.mk")))
         assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt and all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
         assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt and '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
         pid_f.write_text(f"{os.getpid()}\n", encoding="utf-8")

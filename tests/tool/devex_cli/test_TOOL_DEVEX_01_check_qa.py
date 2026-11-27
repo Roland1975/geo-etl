@@ -133,11 +133,11 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
 
         # 4. Makefile surface: check-q, check-fast & make help documentation
         repo_root = Path(__file__).resolve().parents[3]
-        mk_qa = (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
-        for obsolete in ("session:", "patch:", "rollback:", "export-delta", "export_delta", "run_patches.py"):
-            assert obsolete not in mk_qa
+        mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo_root / "makefiles").glob("*.mk")))
+        for obsolete in ("\nsession:", "\npatch:", "\nrollback:", "export-delta", "export_delta", "run_patches.py"):
+            assert obsolete not in mk_all
         for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "etl-activate", "export-validate", "update-paths", "infra-cache-purge", "make batch-tail"):
-            assert doc_target in mk_qa
+            assert doc_target in mk_all
         dry = subprocess.run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/check_qa.py" in dry.stdout
         dry_fast = subprocess.run(

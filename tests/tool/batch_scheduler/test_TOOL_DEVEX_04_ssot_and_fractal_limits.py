@@ -37,13 +37,10 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
         assert Path("docs/prompts/inv.txt").is_file() and Path("docs/prompts/run.txt").is_file()
-        devex_mk = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
-        qa_mk = Path("makefiles/03_qa_release.mk").read_text(encoding="utf-8")
+        mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
         root_mk = Path("Makefile").read_text(encoding="utf-8")
-        assert all(t not in devex_mk for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
-        assert all(t not in qa_mk for t in ("make agy-inv", "make agy-run", "make agy-tail", "make agy-stop"))
-        assert "night-audit:" not in devex_mk and "om-agy:" not in devex_mk
-        assert "session:" not in qa_mk and "patch:" not in qa_mk and "rollback:" not in qa_mk
+        assert all(t not in mk_all for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop"))
+        assert all(f"\n{t}" not in mk_all for t in ("night-audit:", "om-agy:", "session:", "patch:", "rollback:"))
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk and "DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high" in root_mk and "DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium" in root_mk
         assert AGY_RUN_DEFAULT_MODEL == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
         assert DEFAULT_IDLE_TIMEOUT == 1800.0 and DEFAULT_MAX_TIMEOUT == 14400.0

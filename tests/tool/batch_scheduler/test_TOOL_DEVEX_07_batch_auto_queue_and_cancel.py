@@ -154,8 +154,8 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
 
         # 7. Makefile CLI surface dry-run checks (lot="...", resume=1, zero batch-run, zero --last)
         repo_root = Path(__file__).resolve().parents[3]
-        assert "batch-run" not in (repo_root / "makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
-        assert "batch-run" not in (repo_root / "makefiles/03_qa_release.mk").read_text(encoding="utf-8")
+        mk_files = sorted((repo_root / "makefiles").glob("*.mk"))
+        assert mk_files and all("batch-run" not in p.read_text(encoding="utf-8") for p in mk_files)
         iso_env = _isolated_batch_env(sim_root)
         r_st_def = subprocess.run(["make", "-n", "batch-status"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         r_st_lot = subprocess.run(["make", "-n", "batch-status", "lot=3,4"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)

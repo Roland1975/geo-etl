@@ -35,16 +35,13 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
         )
         assert '"--user", uid_gid' in graph_mixin and '1000:1000' in graph_ini
 
-        mk_devex = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
-        mk_val = Path("makefiles/02_infra_valhalla.mk").read_text(encoding="utf-8")
-        for target in ("infra:", "infra-activate:"):
-            assert target in mk_devex, f"Missing target {target} in makefiles/01_pipeline_devex.mk"
-        for target in ("infra-status:", "infra-check:", "prep-transit:", "build-valhalla:", "check-valhalla:", "start-valhalla:"):
-            assert target in mk_val, f"Missing target {target} in makefiles/02_infra_valhalla.mk"
-        assert "tools/build_transit_baseline.py --infra-check" in mk_val
-        assert "tools/build_transit_baseline.py --infra-status" in mk_val
+        mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
+        for target in ("infra:", "infra-activate:", "infra-status:", "infra-check:", "prep-transit:", "build-valhalla:", "check-valhalla:", "start-valhalla:"):
+            assert f"\n{target}" in mk_all, f"Missing target {target} in makefiles/*.mk"
+        assert "tools/build_transit_baseline.py --infra-check" in mk_all
+        assert "tools/build_transit_baseline.py --infra-status" in mk_all
         for forbidden in ("clean-valhalla", "59999", "condaforge/miniforge3", "build-extract"):
-            assert forbidden not in mk_val, f"Obsolete root/duplicated token '{forbidden}' must be removed from 02_infra_valhalla.mk"
+            assert forbidden not in mk_all, f"Obsolete root/duplicated token '{forbidden}' must be removed from makefiles/*.mk"
 
         doc_ver = get_latest_doc_version()
         spec_10_path = Path(f"docs/{doc_ver}/yaml/specs/reg/REG_VAL_10.yaml")
