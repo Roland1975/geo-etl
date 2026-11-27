@@ -12,9 +12,11 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
 from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
 from core.utils.utils_execution import (
-    compute_required_h3_res6, format_h3_res6_partition_filename, list_h3_res6_partitions, resolve_valhalla_cache_paths,
+    compute_required_h3_res6, compute_toi_required_h3_res6, format_h3_res6_partition_filename,
+    list_h3_res6_partitions, resolve_valhalla_cache_paths,
 )
 from tests.base_test import BaseValhallaTest
+from tools.build_transit_baseline import TransitBaselineTool
 
 
 class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
@@ -160,3 +162,28 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
         ci["isochrones_res9_path"].write_bytes(zstd_bytes)
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
             resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_h3p_orig", "h3_res9", "h3_res8")
+        ci["isochrones_res9_path"].unlink()
+
+        # 7) Profile polygon clip (belgium 2237 vs 2347 raw), halo_buffer_km=15.0 (arlon_luxembourg 129 vs 36 core) & disjoint Fail-Fast
+        assert len(compute_required_h3_res6(cfg["global.toi_belgium"])) == 2347
+        assert len(compute_toi_required_h3_res6(cfg, toi_slug="belgium")) == 2237
+        with pytest.raises(FileNotFoundError, match=r"/2237 H3 Res 6"):
+            verify_infra_preflight(dict(cfg, **{"global.active_toi": "belgium"}), active_stages)
+        assert TransitBaselineTool.render_infra_cache_status(cfg, toi_name="belgium")["required_tiles_count"] == 2237
+        with pytest.raises(FileNotFoundError, match=r"129/129 H3 Res 6"):
+            verify_infra_preflight(dict(cfg, **{"global.active_toi": "arlon_luxembourg", "global.halo_buffer_km": 0.0}), active_stages)
+        assert TransitBaselineTool.render_infra_cache_status(cfg, toi_name="arlon_luxembourg")["required_tiles_count"] == 129
+        arlon_core = compute_required_h3_res6(cfg["global.toi_arlon_luxembourg"])
+        assert len(arlon_core) == 36
+        arlon_meta: Dict[str, Any] = {}
+        for t_hex in arlon_core:
+            (iso_dir / format_h3_res6_partition_filename(t_hex, "isochrones_res9", bundle_hash)).write_bytes(zstd_bytes)
+            arlon_meta[t_hex] = {"status": "complete", "covered_tois": ["arlon_luxembourg"]}
+        pm_base["tables"]["valhalla_isochrones_res9"]["tiles"] = arlon_meta
+        ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
+        im_arlon = InfraManifestPublisherMixin.publish_infra_manifest_atomic(cfg, tiles_hash, "arlon_luxembourg", "INFRA_ARLON")
+        assert "arlon_luxembourg" not in json.loads(im_arlon.read_text(encoding="utf-8"))["isochrones_coverage_tois"]
+        with pytest.raises(ValueError, match=r"\[REG-VAL-11\].*\[GLOBAL-ARC-14\].*disjoint"):
+            TransitBaselineTool.render_infra_cache_status(
+                dict(cfg, **{"global.toi_far_disjoint": [10.0, 45.0, 10.2, 45.2]}), toi_name="far_disjoint",
+            )

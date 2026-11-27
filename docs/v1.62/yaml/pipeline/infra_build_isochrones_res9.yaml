@@ -37,7 +37,7 @@ steps:
       - id: "1"
         name: "Set-Based Incremental H3 Res 6 Isochrones Build & Multi-Partition Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
         details:
-          - "Evaluate set-based coverage over compute_required_h3_res6(toi_bbox) against profile_cache_manifest.json tiles index (status='complete' or status='partial' with covered_tois/BBOX inclusion), removing the monolithic toi lock."
+          - "Evaluate set-based coverage over compute_toi_required_h3_res6() (TOI+halo clipped to profile polygon from gtfs_prune_polygons_cfg.csv) against profile_cache_manifest.json tiles index (status='complete' or status='partial' with covered_tois/BBOX inclusion), removing the monolithic toi lock."
           - "Skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP), or delegate only missing tiles (or full req_tiles under force_rebuild) to ValhallaIsochronesTool with canonical 49 Res 8 + 343 Res 9 origins and lossless partial->complete UNION ALL + MIN(contour_min) promotion."
           - "Validate every required <15-hex>__isochrones_res9__<gtfs_hash8>.parquet partition against contract_valhalla_isochrones_res9.yaml (hive_partitioning=false) and emit bounded continuous TXT audits."
       - id: "2"
@@ -49,7 +49,7 @@ steps:
       auto-descriptif `valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet` (`cache_layout='h3_res6_v2'`,
       `hive_partitioning=false`) isolé sous `data/infra/valhalla_cache/<osm_bundle_id>__<tiles_hash>/profiles/<profile_id>__<gtfs_bundle_hash>/`
       et indexé par tuile dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36]. L'idempotence est évaluée ensemblistement
-      sur `compute_required_h3_res6(toi_bbox)` sans verrou `toi`, permettant l'expansion incrémentale d'un TOI à un autre
+      sur `compute_toi_required_h3_res6()` (TOI+halo clippé au polygone profil `gtfs_prune_polygons_cfg.csv`) sans verrou `toi`, permettant l'expansion incrémentale d'un TOI à un autre
       et la promotion sans perte `partial -> complete`. `ValhallaIsochronesTool` réutilise un pool HTTP unique sur tous
       les tiles/modes/chunks (zéro fuite de sockets `_ACTIVE_SESSIONS`) avec arrêt Fail-Fast non-bloquant des pools
       HTTP/spawn [GLOBAL-ARC-23] [GLOBAL-ARC-48]. L'étape valide chaque partition requise puis publie atomiquement

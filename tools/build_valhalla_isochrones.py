@@ -10,8 +10,7 @@ import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import CONFIG
 from core.udfs.udfs_polyfill_flat import polyfill_wkb_to_flat_arrow_table
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
-from core.utils.utils_execution import format_h3_res6_partition_filename, get_thread_valhalla_session, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
+from core.utils.utils_execution import compute_toi_required_h3_res6, format_h3_res6_partition_filename, get_thread_valhalla_session, list_h3_res6_partitions, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.mixins.build_valhalla_isochrones import IsoExporterMixin, IsoFetcherMixin, IsoOriginsMixin
@@ -98,7 +97,7 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
         req_tiles: List[str] = (
             sorted({str(t).strip().lower() for t in h3_res6_override if str(t).strip()})
             if h3_res6_override
-            else (sorted(pq_origins_by_tile.keys()) if origins_parquet is not None else compute_required_h3_res6(bbox))
+            else (sorted(pq_origins_by_tile.keys()) if origins_parquet is not None else compute_toi_required_h3_res6(active_cfg, toi_slug=toi_name))
         )
         if not force_rebuild and not modes_override and origins_parquet is None:
             skipped_tiles = [t for t in req_tiles if isinstance(tiles_meta.get(t), dict) and tiles_meta[t].get("status") == "complete" and t in disk_parts]

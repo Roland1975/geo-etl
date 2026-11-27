@@ -12,7 +12,8 @@ import pyarrow.parquet as pq
 from core.utils.dag.infra_country_guard import verify_toi_infra_coverage
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.geometry.halo_envelope import compute_halo_bbox
 
 logger = logging.getLogger(__name__)
@@ -143,9 +144,8 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Unknown active_toi BBOX key '{active_key}' for H3 Res 6 preflight."
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)
-        halo_km = float(config["global.halo_buffer_km"])
-        ab = compute_halo_bbox([float(x) for x in config[active_key]], halo_km)
-        req_tiles = compute_required_h3_res6(ab)
+        ab = compute_halo_bbox([float(x) for x in config[active_key]], float(config["global.halo_buffer_km"]))
+        req_tiles = compute_toi_required_h3_res6(config, toi_slug=active_toi)
         pm_tables = pm_doc.get("tables") if isinstance(pm_doc, dict) else None
         iso_entry = pm_tables.get("valhalla_isochrones_res9") if isinstance(pm_tables, dict) else None
         tiles_meta = iso_entry.get("tiles") if isinstance(iso_entry, dict) else None

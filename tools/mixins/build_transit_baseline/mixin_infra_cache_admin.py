@@ -13,8 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path, valhalla_cache_write_lock
-from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+from core.utils.utils_execution import compute_toi_required_h3_res6, list_h3_res6_partitions, resolve_valhalla_cache_paths
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
@@ -37,7 +36,7 @@ class InfraCacheAdminMixin:
         if toi_key not in eff_cfg:
             logger.error(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key})."); raise KeyError(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key}).")
         ab, cache_dir, pm_p, pm_doc = [float(x) for x in eff_cfg[toi_key]], Path(ci["cache_dir"]), Path(ci["profile_manifest_path"]), {}
-        req_tiles = compute_required_h3_res6(ab)
+        req_tiles = compute_toi_required_h3_res6(eff_cfg, toi_slug=eff_toi)
         if pm_p.is_file():
             try:
                 loaded_pm = json.loads(pm_p.read_text(encoding="utf-8"))
@@ -152,7 +151,7 @@ class InfraCacheAdminMixin:
                 raw_iso = pm_tables.get("valhalla_isochrones_res9"); raw_tm = raw_iso.get("tiles") if isinstance(raw_iso, dict) else None
                 t_meta: Dict[str, Any] = raw_tm if isinstance(raw_tm, dict) else {}
                 cand_tois = sorted({str(x).strip() for m in t_meta.values() if isinstance(m, dict) and isinstance(m.get("covered_tois"), list) for x in m["covered_tois"] if isinstance(x, str) and x.strip()})
-                cov_tois = [ct for ct in cand_tois if f"global.toi_{ct}" in config and all(isinstance(t_meta.get(h), dict) and (t_meta[h].get("status") == "complete" or ct in (t_meta[h].get("covered_tois") or [])) for h in compute_required_h3_res6([float(v) for v in config[f"global.toi_{ct}"]]))]
+                cov_tois = [ct for ct in cand_tois if f"global.toi_{ct}" in config and all(isinstance(t_meta.get(h), dict) and (t_meta[h].get("status") == "complete" or ct in (t_meta[h].get("covered_tois") or [])) for h in compute_toi_required_h3_res6(config, toi_slug=ct, profile_id_override=pid))]
                 iso_stats_by_prof[pid] = (len(t_meta), sum(1 for m in t_meta.values() if isinstance(m, dict) and m.get("status") == "complete"), cov_tois)
             im_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
             if norm_table is None or norm_table == "valhalla_isochrones_res9":

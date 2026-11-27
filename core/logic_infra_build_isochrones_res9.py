@@ -13,10 +13,8 @@ from core.utils.execution.exec_valhalla_cache import (
     prune_valhalla_cache,
     resolve_valhalla_cache_paths,
 )
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    compute_required_h3_res6,
-    list_h3_res6_partitions,
-)
+from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 from core.utils.geometry.halo_envelope import compute_halo_bbox
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
@@ -125,7 +123,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         toi_name, toi_bbox = IsoOriginsMixin.resolve_toi_bbox(self.config)
         halo_km = float(self.config["global.halo_buffer_km"])
         eff_bbox = compute_halo_bbox(toi_bbox, halo_km)
-        req_tiles = compute_required_h3_res6(eff_bbox)
+        req_tiles = compute_toi_required_h3_res6(self.config, toi_slug=toi_name)
         min_tr_ratio = float(self.config["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         force_rebuild = bool(self.config["infra_build_isochrones_res9.force_rebuild_isochrones"])
 

@@ -7,9 +7,10 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from core.utils.config.ssot_footprint_resolver import resolve_toi_context
-from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
+from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+from core.utils.execution.exec_valhalla_h3_coverage import compute_profile_required_h3_res6, compute_toi_required_h3_res6
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_manifest_refs import resolve_valhalla_cache_dir_names
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -181,13 +182,39 @@ class InfraAuditDropReportMixin:
             edges_p, macro_p, probes_p, iso_p = set(), set(), set(), set()
 
         invalidated = target_tiles_hash == "UNAVAILABLE" or (active_tiles_hash != "NONE" and target_tiles_hash != active_tiles_hash)
-        rows: List[Dict[str, Any]] = []
+        prof_meta = resolve_active_gtfs_profile(config, profile_id_override=profile_id)
+        poly_scope, prof_iso2 = str(prof_meta["prune_polygon_scope"]), str(prof_meta["country_iso2"])
+        prof_key = f"__PROFILE__:{poly_scope}"
+        if prof_key not in toi_tiles_cache:
+            toi_tiles_cache[prof_key] = compute_profile_required_h3_res6(config, profile_id_override=profile_id)
+        prof_set = set(toi_tiles_cache[prof_key])
+        prof_total = len(prof_set)
+        p_iso, p_edges, p_macro, p_probes = len(prof_set & iso_p), len(prof_set & edges_p), len(prof_set & macro_p), len(prof_set & probes_p)
+        p_act = "REBUILD_ALL" if (invalidated or p_iso == 0) else ("KEEP_CACHE" if p_iso >= prof_total else "BUILD_DELTA")
+        rows: List[Dict[str, Any]] = [{
+            "check_scope": "h3_res6_profile", "item_key": f"PROFILE:{profile_id}", "country_iso2": prof_iso2,
+            "status": "OK" if p_act == "KEEP_CACHE" else "WARN", "action_plan": p_act,
+            "target_gtfs_bundle_hash": target_gtfs_hash, "target_tiles_hash": target_tiles_hash,
+            "size_bytes": prof_total,
+            "details": f"scope={poly_scope} iso={p_iso}/{prof_total} edges={p_edges}/{prof_total} macro={p_macro}/{prof_total} probes={p_probes}/{prof_total}",
+        }]
         for spec in toi_specs:
             slug = str(spec["toi_slug"])
             scale_order = int(spec["scale_order"])
-            if slug not in toi_tiles_cache:
-                toi_tiles_cache[slug] = compute_required_h3_res6(spec["bbox"])
-            req_tiles = toi_tiles_cache[slug]
+            cache_k = f"{poly_scope}:{slug}"
+            if cache_k not in toi_tiles_cache:
+                try:
+                    toi_tiles_cache[cache_k] = compute_toi_required_h3_res6(config, toi_slug=slug, profile_id_override=profile_id)
+                except ValueError:
+                    rows.append({
+                        "check_scope": "h3_res6_toi", "item_key": f"S{scale_order}:{slug}@{profile_id}",
+                        "country_iso2": str(spec["default_country_iso2"]),
+                        "status": "FAIL", "action_plan": "OUT_OF_PROFILE_POLYGON",
+                        "target_gtfs_bundle_hash": target_gtfs_hash, "target_tiles_hash": target_tiles_hash,
+                        "size_bytes": 0, "details": f"scale={scale_order} disjoint_from_profile={profile_id}",
+                    })
+                    continue
+            req_tiles = toi_tiles_cache[cache_k]
             req_set = set(req_tiles)
             total = len(req_tiles)
             iso_cov = len(req_set & iso_p)
@@ -239,7 +266,7 @@ class InfraAuditDropReportMixin:
         ))
         lines.append("")
         lines.append("[CONTROL 3B] H3 RES 6 CRESCENDO CACHE PLAN (ORDERED BY scale_order 1..6)")
-        c3b = [r for r in all_rows if r["check_scope"] == "h3_res6_toi"]
+        c3b = [r for r in all_rows if r["check_scope"] in ("h3_res6_profile", "h3_res6_toi")]
         lines.append(format_ascii_table(
             ("ITEM_KEY", "ISO2", "STATUS", "ACTION_PLAN", "TILES_HASH", "REQ_R6", "COVERAGE"),
             [(r["item_key"], r["country_iso2"], r["status"], r["action_plan"], r["target_tiles_hash"] or "-", str(r["size_bytes"]), r["details"]) for r in c3b],

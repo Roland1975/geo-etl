@@ -9,10 +9,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    compute_required_h3_res6,
-    list_h3_res6_partitions,
-)
+from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_manifest_refs import resolve_valhalla_cache_dir_names
 from core.utils.geometry.halo_envelope import compute_halo_bbox, load_perimeter_spec
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
@@ -127,7 +125,7 @@ class InfraManifestPublisherMixin:
                         spec_c = load_perimeter_spec(config, c_toi, require_enabled=False)
                         c_halo = float(spec_c["halo_buffer_km"]) if spec_c is not None else float(config["global.halo_buffer_km"])
                         ab = compute_halo_bbox([float(x) for x in config[c_key]], c_halo)
-                        req_t = compute_required_h3_res6(ab)
+                        req_t = compute_toi_required_h3_res6(config, toi_slug=c_toi, profile_id_override=profile_id)
                         all_ok = bool(req_t)
                         for t_hex in req_t:
                             t_m = valid_tiles.get(t_hex)
