@@ -12,7 +12,7 @@ contracts:
     metadata:
       target_crs: "NONE"
       geometry: "NONE"
-      cardinality: "1:1 per audited drop item (osm, gtfs, country_coverage, prepared_state, profile_fingerprint, stage_plan, h3_res6_toi)"
+      cardinality: "1:1 per audited drop item (osm, gtfs, country_coverage, prepared_state, profile_fingerprint, stage_plan, h3_res6_toi, toi_country_coverage)"
       compression: "ZSTD"
     columns:
       - name: "check_scope"

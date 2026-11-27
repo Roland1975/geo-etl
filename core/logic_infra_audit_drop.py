@@ -9,6 +9,8 @@ import pyarrow as pa
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_audit_drop import InfraAuditDropChecksMixin, InfraAuditDropReportMixin
+from core.utils.config.ssot_footprint_resolver import resolve_toi_context
+from core.utils.dag.infra_country_guard import resolve_compiled_artifact_countries, resolve_profile_covered_countries
 from tools.mixins.prepare_infra_sources.mixin_infra_sources_osm import InfraSourcesOsmMixin
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,55 @@ class InfraAuditDropProcessor(InfraAuditDropReportMixin, InfraAuditDropChecksMix
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
+
+    def audit_toi_profile_country_coverage(
+        self,
+        profile_spec: Dict[str, Any],
+        gtfs_hash: str,
+        tiles_hash: str,
+    ) -> List[Dict[str, Any]]:
+        """[GLOBAL-ARC-52] [GLOBAL-ARC-32] [GLOBAL-DEF-TOI] Audits TOI active_countries coverage against GTFS profile SSOT & compiled artifacts."""
+        pid = str(profile_spec["profile_id"])
+        declarative_covered = resolve_profile_covered_countries(self.config, profile_id=pid)
+        compiled_covered = resolve_compiled_artifact_countries(
+            self.config, manifest=None, cache_info={"gtfs_bundle_hash": gtfs_hash},
+        )
+        csv_path = Path(str(self.config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'"))
+        lines = [ln for ln in csv_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        toi_specs: List[Dict[str, Any]] = []
+        for raw in csv.DictReader(lines):
+            if raw["enabled"].strip().lower() != "true":
+                continue
+            spec = resolve_toi_context(self.config, toi_slug=raw["toi_slug"].strip(), require_enabled=False)
+            if spec is not None:
+                toi_specs.append(spec)
+        toi_specs.sort(key=lambda s: (int(s["scale_order"]), str(s["toi_slug"])))
+        rows: List[Dict[str, Any]] = []
+        for spec in toi_specs:
+            slug, scale_order = str(spec["toi_slug"]), int(spec["scale_order"])
+            req_countries = sorted(str(c).strip() for c in spec["active_countries"] if str(c).strip() and str(c).strip() != "*")
+            missing_decl = sorted(set(req_countries) - declarative_covered)
+            missing_comp = sorted(set(req_countries) - compiled_covered) if compiled_covered is not None else []
+            status = "FAIL" if missing_decl else ("WARN" if missing_comp else "OK")
+            action_plan = "FIX_PROFILE_COUNTRY_COVERAGE" if missing_decl else ("REBUILD_GTFS_BUNDLE" if missing_comp else "COVERED")
+            comp_txt = ",".join(sorted(compiled_covered)) if compiled_covered is not None else "NONE"
+            details = (
+                f"required={','.join(req_countries)} decl={','.join(sorted(declarative_covered))} "
+                f"missing={','.join(missing_decl) if missing_decl else 'NONE'} "
+                f"compiled={comp_txt} compiled_missing={','.join(missing_comp) if missing_comp else 'NONE'}"
+            )
+            rows.append({
+                "check_scope": "toi_country_coverage",
+                "item_key": f"S{scale_order}:{slug}@{pid}",
+                "country_iso2": str(spec["default_country_iso2"]),
+                "status": status,
+                "action_plan": action_plan,
+                "target_gtfs_bundle_hash": gtfs_hash,
+                "target_tiles_hash": tiles_hash,
+                "size_bytes": len(req_countries),
+                "details": details,
+            })
+        return rows
 
     def run_audit_drop(
         self,
@@ -79,8 +130,12 @@ class InfraAuditDropProcessor(InfraAuditDropReportMixin, InfraAuditDropChecksMix
                 str(meta["active_tiles_hash"]),
                 toi_tiles_cache,
             )
+            toi_cov_rows = self.audit_toi_profile_country_coverage(
+                prof_spec, str(meta["gtfs_bundle_hash"]), str(meta["tiles_hash"]),
+            )
             all_rows.extend(prof_rows)
             all_rows.extend(cresc_rows)
+            all_rows.extend(toi_cov_rows)
             profiles_meta.append(meta)
 
         ok_count = sum(1 for r in all_rows if r["status"] == "OK")

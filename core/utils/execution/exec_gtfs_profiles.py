@@ -138,8 +138,11 @@ def resolve_active_gtfs_profile(config: Mapping[str, Any], profile_id_override: 
     if not prof["enabled"] or not poly["enabled"]:
         raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] GTFS profile '{pid}' or polygon '{prof['prune_polygon_scope']}' is disabled")
     active_countries = {str(c).strip() for c in config["global.active_countries"]}
+    concrete_active = {c for c in active_countries if c != "*"}
     if prof["country_iso2"] not in active_countries or poly["country_iso2"] not in active_countries:
         raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] GTFS profile '{pid}' country scope out of active_countries {sorted(active_countries)}")
+    if (prof["country_iso2"] != "*" and bool(concrete_active - {prof["country_iso2"]})) or (poly["country_iso2"] != "*" and bool(concrete_active - {poly["country_iso2"]})):
+        raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-14] GTFS profile '{pid}' (country={prof['country_iso2']}, poly={poly['country_iso2']}) does not cover active_countries {sorted(concrete_active)}")
     resolved = dict(prof)
     resolved["transit_reference_datetime"] = f"{prof['transit_reference_date']}T{prof['transit_reference_time']}"
     return resolved

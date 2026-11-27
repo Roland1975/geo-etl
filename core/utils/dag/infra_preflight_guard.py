@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterator, List, Sequence, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.dag.infra_country_guard import verify_toi_profile_country_coverage
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
@@ -228,7 +229,9 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
 
 def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str]) -> Dict[str, Any]:
     """[GLOBAL-ARC-14] [GLOBAL-ARC-52] Orchestrates the Fail-Fast infra_v3 INFRA -> ISO pre-flight contract controls."""
+    verify_toi_profile_country_coverage(config)
     manifest, cache_info = _load_and_verify_infra_manifest(config)
+    verify_toi_profile_country_coverage(config, manifest=manifest, cache_info=cache_info)
     live_tiles_hash, live_bundle_hash, live_profile = str(cache_info["tiles_hash"]), str(cache_info["gtfs_bundle_hash"]), str(cache_info["profile_id"])
     active_set = set(active_stages)
     artifacts = manifest["active_artifacts"]

@@ -11,7 +11,9 @@ import pytest
 from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.infra_country_guard import resolve_profile_covered_countries, verify_toi_profile_country_coverage
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 from tests.base_test import BaseValhallaTest
@@ -140,3 +142,45 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
         cfg_st = dict(cfg, **{"global.transit_baseline_dir": "data/infra/transit_baseline", "global.infra_manifest_path": drift_im.as_posix()})
         with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
             IngestOvertureTransitExecutor(cfg_st, st_run, "ingest_overture_transit", {}).execute()
+
+        # 8) Active countries coverage guard: declarative SSOT, directional resolve_active_gtfs_profile & compiled operators_resolved
+        assert resolve_profile_covered_countries(prod_cfg, "weekday_peak_0800") == {"BE"}
+        assert resolve_profile_covered_countries(prod_cfg, "be_crossborder_peak_0800") == {"BE", "LU"}
+        assert resolve_profile_covered_countries(prod_cfg, "benelux_fr_de__gtfs_peak") == {"BE", "LU"}
+        for lu_toi, lu_countries in (("arlon_luxembourg", ["*", "BE", "LU"]), ("luxembourg", ["*", "LU"])):
+            cfg_be_prof = dict(cfg, **{"global.active_toi": lu_toi, "global.active_countries": lu_countries, "global.active_gtfs_profile": "weekday_peak_0800"})
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\].*LU"):
+                verify_infra_preflight(cfg_be_prof, active_stages)
+        tmp_prof_csv = self.tmp_path / "gtfs_profiles_be_only.csv"
+        tmp_prof_csv.write_text(
+            Path("config/csv/gtfs_profiles_cfg.csv").read_text(encoding="utf-8").replace(",be_national,false,", ",be_national,true,"),
+            encoding="utf-8",
+        )
+        tmp_poly_csv = self.tmp_path / "gtfs_polys_be_only.csv"
+        tmp_poly_csv.write_text(
+            Path("config/csv/gtfs_prune_polygons_cfg.csv").read_text(encoding="utf-8").replace(",false,", ",true,"),
+            encoding="utf-8",
+        )
+        cfg_dir = dict(prod_cfg, **{"global.gtfs_profiles_cfg_csv": tmp_prof_csv.as_posix(), "global.gtfs_prune_polygons_cfg_csv": tmp_poly_csv.as_posix(), "global.active_countries": ["*", "BE", "LU"], "global.active_gtfs_profile": "weekday_peak_0800"})
+        with pytest.raises(ValueError, match=r"\[REG-GEN-DAT-01\].*\[GLOBAL-ARC-14\]"):
+            resolve_active_gtfs_profile(cfg_dir)
+        tmp_src_no_lu = self.tmp_path / "gtfs_sources_no_lu.csv"
+        tmp_src_no_lu.write_text(
+            Path("config/csv/gtfs_sources_cfg.csv").read_text(encoding="utf-8").replace("Mobiliteit_LU,LU,Mobiliteit_LU,MOBILITEIT_LU_,true,", "Mobiliteit_LU,LU,Mobiliteit_LU,MOBILITEIT_LU_,false,"),
+            encoding="utf-8",
+        )
+        cfg_no_lu = dict(cfg, **{"global.gtfs_sources_cfg_csv": tmp_src_no_lu.as_posix(), "global.active_toi": "luxembourg", "global.active_countries": ["*", "LU"]})
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\].*missing_countries=\['LU'\]"):
+            verify_toi_profile_country_coverage(cfg_no_lu)
+        be_ops = [{"operator_name": op} for op in ("STIB", "TEC", "De Lijn", "SNCB")]
+        tb_man_p.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bundle_hash, "operators_resolved": be_ops, "files": {}}), encoding="utf-8")
+        res_bru_comp = verify_toi_profile_country_coverage(cfg, manifest=im_doc, cache_info=ci_peak)
+        assert res_bru_comp["compiled_covered"] == ["BE"]
+        for lu_toi, lu_countries in (("arlon_luxembourg", ["*", "BE", "LU"]), ("luxembourg", ["*", "LU"])):
+            cfg_lu = dict(cfg, **{"global.active_toi": lu_toi, "global.active_countries": lu_countries})
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\].*compiled_artifact.*LU"):
+                verify_toi_profile_country_coverage(cfg_lu, manifest=im_doc, cache_info=ci_peak)
+        tb_man_p.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bundle_hash, "operators_resolved": be_ops + [{"operator_name": "Mobiliteit_LU"}], "files": {}}), encoding="utf-8")
+        for lu_toi, lu_countries in (("arlon_luxembourg", ["*", "BE", "LU"]), ("luxembourg", ["*", "LU"])):
+            res_lu_ok = verify_toi_profile_country_coverage(dict(cfg, **{"global.active_toi": lu_toi, "global.active_countries": lu_countries}), manifest=im_doc, cache_info=ci_peak)
+            assert res_lu_ok["compiled_covered"] == ["BE", "LU"]

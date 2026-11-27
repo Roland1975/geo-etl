@@ -16,6 +16,11 @@ from core.utils.dag.dag_stage_paths import (
     get_stage_run_dir,
     resolve_stage_ini_path,
 )
+from core.utils.dag.infra_country_guard import (
+    resolve_compiled_artifact_countries,
+    resolve_profile_covered_countries,
+    verify_toi_profile_country_coverage,
+)
 from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
 from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
 
@@ -28,10 +33,13 @@ __all__ = [
     "infra_read_lock",
     "list_registered_dags",
     "overture_read_lock",
+    "resolve_compiled_artifact_countries",
     "resolve_dependencies",
+    "resolve_profile_covered_countries",
     "resolve_stage_dag",
     "resolve_stage_ini_path",
     "trigger_continuous_audits",
     "verify_infra_preflight",
     "verify_overture_preflight",
+    "verify_toi_profile_country_coverage",
 ]

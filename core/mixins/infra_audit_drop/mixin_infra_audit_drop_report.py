@@ -244,6 +244,13 @@ class InfraAuditDropReportMixin:
             ("ITEM_KEY", "ISO2", "STATUS", "ACTION_PLAN", "TILES_HASH", "REQ_R6", "COVERAGE"),
             [(r["item_key"], r["country_iso2"], r["status"], r["action_plan"], r["target_tiles_hash"] or "-", str(r["size_bytes"]), r["details"]) for r in c3b],
         ))
+        lines.append("")
+        lines.append("[CONTROL 3C] TOI ACTIVE_COUNTRIES VS GTFS PROFILE COVERAGE")
+        c3c = [r for r in all_rows if r["check_scope"] == "toi_country_coverage"]
+        lines.append(format_ascii_table(
+            ("ITEM_KEY", "ISO2", "STATUS", "ACTION_PLAN", "GTFS_HASH", "DETAILS"),
+            [(r["item_key"], r["country_iso2"], r["status"], r["action_plan"], r["target_gtfs_bundle_hash"] or "-", r["details"]) for r in c3c],
+        ))
         report_text = "\n".join(lines) + "\n"
         if out_dir is not None:
             rep_dir = out_dir / "reports"

@@ -36,5 +36,9 @@ steps:
         name: "Dry-Run Fingerprints, Stage Action Plan & H3 Res 6 Crescendo Plan [GLOBAL-ARC-52] [GLOBAL-DEF-TOI]"
         details:
           - "Compare prepared state SHA-256, simulate gtfs_bundle_hash / tiles_hash per profile (SKIP vs REBUILD), and plan H3 Res 6 tile coverage ordered by scale_order (1..6)."
+      - id: "3"
+        name: "TOI Active Countries vs GTFS Profile Coverage [GLOBAL-ARC-52] [GLOBAL-DEF-TOI]"
+        details:
+          - "Audit declarative SSOT & compiled operators_resolved country coverage per active TOI against each audited GTFS profile (OK COVERED, WARN REBUILD_GTFS_BUNDLE, FAIL FIX_PROFILE_COUNTRY_COVERAGE)."
     business_logic: >
-      L'étape `infra_audit_drop` réalise un pré-vol 100 % `READ_ONLY` sur `data/infra/` [GLOBAL-ARC-52] [GLOBAL-ARC-32] (également exposé en CLI sans capsule via `make infra-audit [drop=...] [profile=...]`), vérifie l'intégrité des archives brutes OSM/GTFS et la couverture des 5 pays (`BE/LU/FR/NL/DE`), simule les empreintes `gtfs_bundle_hash` / `tiles_hash` et établit le plan de réutilisation/reconstruction des caches `H3 Res 6` ordonné par `scale_order` (`1..6`).
+      L'étape `infra_audit_drop` réalise un pré-vol 100 % `READ_ONLY` sur `data/infra/` [GLOBAL-ARC-52] [GLOBAL-ARC-32] (également exposé en CLI sans capsule via `make infra-audit [drop=...] [profile=...]`), vérifie l'intégrité des archives brutes OSM/GTFS et la couverture des 5 pays (`BE/LU/FR/NL/DE`), simule les empreintes `gtfs_bundle_hash` / `tiles_hash`, établit le plan de réutilisation/reconstruction des caches `H3 Res 6` ordonné par `scale_order` (`1..6`) et contrôle la couverture `active_countries` de chaque TOI actif face au profil GTFS (`[CONTROL 3C] toi_country_coverage`).

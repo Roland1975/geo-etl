@@ -102,6 +102,19 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert by_key[("gtfs", "sncf_ter_legacy")]["status"] == "WARN" and by_key[("gtfs", "sncf_ter_legacy")]["action_plan"] == "EXCLUDED_EXPIRED"
         assert all(by_key[("country_coverage", f"country_{c}")]["status"] == "OK" for c in ("BE", "LU", "FR", "NL", "DE"))
         assert by_key[("prepared_state", f"infra_prepared:{drop_id}")]["action_plan"] == "PREPARE_REQUIRED"
+        cov_rows_3c = [r for r in res_all["rows"] if r["check_scope"] == "toi_country_coverage"]
+        assert cov_rows_3c and all(r["status"] == "OK" and r["action_plan"] == "COVERED" for r in cov_rows_3c)
+        assert "[CONTROL 3C]" in res_all["report_text"]
+        gtfs_no_lu = sim_root / "gtfs_sources_no_lu.csv"
+        gtfs_no_lu.write_text(gtfs_csv_p.read_text(encoding="utf-8").replace("LU_OP,LU,lu_op,lu_,true,", "LU_OP,LU,lu_op,lu_,false,"), encoding="utf-8")
+        res_no_lu = InfraAuditDropProcessor(self.db, config=dict(cfg, **{"global.gtfs_sources_cfg_csv": gtfs_no_lu.as_posix()})).run_audit_drop(profile_override="benelux_fr_de__gtfs_peak")
+        no_lu_k = {(r["check_scope"], r["item_key"]): r for r in res_no_lu["rows"]}
+        for item_k in ("S5:luxembourg@benelux_fr_de__gtfs_peak", "S4:arlon_luxembourg@benelux_fr_de__gtfs_peak"):
+            assert no_lu_k[("toi_country_coverage", item_k)]["status"] == "FAIL"
+            assert no_lu_k[("toi_country_coverage", item_k)]["action_plan"] == "FIX_PROFILE_COUNTRY_COVERAGE"
+            assert "LU" in no_lu_k[("toi_country_coverage", item_k)]["details"]
+        assert no_lu_k[("toi_country_coverage", "S2:brussels@benelux_fr_de__gtfs_peak")]["status"] == "OK"
+        assert no_lu_k[("toi_country_coverage", "S2:brussels@benelux_fr_de__gtfs_peak")]["action_plan"] == "COVERED"
 
         # 2) Control 2 (profile filter & mono-profile SSOT governance)
         assert res_all["profiles"] == ["benelux_fr_de__gtfs_offpeak", "benelux_fr_de__gtfs_peak"]
