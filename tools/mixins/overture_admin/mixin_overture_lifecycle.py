@@ -161,7 +161,7 @@ class OvertureLifecycleMixin:
             ndoc: Dict[str, Any] = {"schema_version": "overture_v1", "active_release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "promoted_with_force_warn": bool(force_warn), "updated_at_utc": now_utc.isoformat(), "datasets": datasets_summary}
             cls._atomic_write_json_and_symlink(ndoc, [rev_dir / f"{new_rev}.json", rel_man_dir / f"{rel}.json", manifest_path], active_link=base_dir / "active", target_rel=rel)
             if sync_ini:
-                cls._sync_ingest_ini_release_atomic(rel, ini_path=ini_path or Path("config/ini/ingest_overture_transit.ini"))
+                cls._sync_ingest_ini_release_atomic(rel, ini_path=ini_path)
         logger.info(f"[REG-DL-03] [GLOBAL-ARC-52] Promoted Overture release={rel} rev={new_rev} (sync_ini={sync_ini}).")
         return {"action": "promote", "release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "datasets": sorted(datasets_summary.keys()), "ini_synced": bool(sync_ini)}
 
@@ -206,6 +206,6 @@ class OvertureLifecycleMixin:
             ndoc = dict(tdoc, schema_version="overture_v1", active_release=target_rel, revision_id=new_rev, previous_revision_id=curr_rev, rolled_back_to_revision=target_rev, updated_at_utc=now_utc.isoformat())
             cls._atomic_write_json_and_symlink(ndoc, [rev_dir / f"{new_rev}.json", rel_man_dir / f"{target_rel}.json", manifest_path], active_link=base_dir / "active", target_rel=target_rel)
             if sync_ini:
-                cls._sync_ingest_ini_release_atomic(target_rel, ini_path=ini_path or Path("config/ini/ingest_overture_transit.ini"))
+                cls._sync_ingest_ini_release_atomic(target_rel, ini_path=ini_path)
         logger.info(f"[REG-DL-03] [GLOBAL-ARC-52] Rolled back Overture to release={target_rel} (target_rev={target_rev}, new_rev={new_rev}).")
         return {"action": "rollback", "release": target_rel, "revision_id": new_rev, "previous_revision_id": curr_rev, "rolled_back_to_revision": target_rev, "ini_synced": bool(sync_ini)}

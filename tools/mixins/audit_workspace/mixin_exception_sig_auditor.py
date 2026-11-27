@@ -12,6 +12,7 @@ from core.utils.utils_dag_routing import (
     get_all_dag_stage_ids,
     get_dag_spec,
     list_registered_dags,
+    resolve_stage_ini_path,
 )
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
@@ -90,7 +91,7 @@ class ExceptionAndSignatureAuditorMixin:
 
     @staticmethod
     def collect_traceability_graph_issues(root_dir: Path) -> List[str]:
-        if not (root_dir / "config/ini/00_global.ini").exists() or not (root_dir / "Makefile").exists():
+        if not any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini")) or not (root_dir / "Makefile").exists():
             return []
         issues: List[str] = []
         cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
@@ -126,7 +127,8 @@ class ExceptionAndSignatureAuditorMixin:
             dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in get_dag_spec(cfg, d_name)["execution_order"]]
             dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
             for sid in dag_ids:
-                for rel_p in (f"config/ini/{sid}.ini", f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
+                ini_rel = resolve_stage_ini_path(cfg, sid, root_dir / "config/ini").relative_to(root_dir).as_posix()
+                for rel_p in (ini_rel, f"executors/exec_{sid}.py", f"core/logic_{sid}.py"):
                     if not (root_dir / rel_p).exists():
                         issues.append(f"Missing DAG stage file: {rel_p}")
                 deps = [str(d) for d in cfg[f"{sid}.depends_on"]]

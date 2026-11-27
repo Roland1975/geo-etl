@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from config.settings import resolve_ini_file_path
 from core.engine import get_duckdb_connection
 from core.logic_overture_diff_and_audit import OvertureDiffAndAuditLogic
 from core.mixins.overture_fetch_raw.mixin_overture_downloader import OvertureDownloaderMixin
@@ -61,27 +62,28 @@ class OvertureBootstrapMixin:
     def _sync_ingest_ini_release_atomic(
         cls: Any,
         target_release: str,
-        ini_path: Path = Path("config/ini/ingest_overture_transit.ini"),
+        ini_path: Optional[Path] = None,
     ) -> Path:
-        if not ini_path.is_file():
-            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {ini_path.as_posix()}")
-            raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {ini_path.as_posix()}")
-        raw = ini_path.read_text(encoding="utf-8")
+        target_ini = ini_path if ini_path is not None else resolve_ini_file_path(Path("config/ini"), "ingest_overture_transit", dag_name="iso")
+        if not target_ini.is_file():
+            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
+            raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
+        raw = target_ini.read_text(encoding="utf-8")
         if not _INI_RELEASE_RE.search(raw):
-            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {ini_path.as_posix()}.")
-            raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {ini_path.as_posix()}.")
-        bak_path = ini_path.with_name(f"{ini_path.name}.bak")
+            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {target_ini.as_posix()}.")
+            raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {target_ini.as_posix()}.")
+        bak_path = target_ini.with_name(f"{target_ini.name}.bak")
         updated = _INI_RELEASE_RE.sub(f"overture_release = {target_release}", raw, count=1)
-        tmp_p = ini_path.parent / f".{ini_path.name}.tmp.{os.getpid()}"
+        tmp_p = target_ini.parent / f".{target_ini.name}.tmp.{os.getpid()}"
         try:
             bak_path.write_text(raw, encoding="utf-8")
             tmp_p.write_text(updated, encoding="utf-8")
-            os.replace(tmp_p, ini_path)
+            os.replace(tmp_p, target_ini)
         except Exception as exc:
             tmp_p.unlink(missing_ok=True)
-            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {ini_path.as_posix()}: {exc}")
-            raise RuntimeError(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {ini_path.as_posix()}: {exc}") from exc
-        return ini_path
+            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {target_ini.as_posix()}: {exc}")
+            raise RuntimeError(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {target_ini.as_posix()}: {exc}") from exc
+        return target_ini
 
     @classmethod
     def bootstrap_overture_release(

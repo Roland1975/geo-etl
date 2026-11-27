@@ -6,7 +6,7 @@ import re
 from typing import Dict, List, Set, Tuple
 import yaml
 
-from core.utils.utils_dag_routing import get_all_dag_stage_ids
+from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_stage_ini_path
 from tools.mixins.audit_workspace.mixin_stray_scanner import (
     EXPECTED_MIXIN_SUBDIRS,
     StrayScannerMixin,
@@ -58,7 +58,7 @@ class StemAstAuditorMixin:
                 stem_map.setdefault(py_f.stem, []).append(py_f.relative_to(root_dir).as_posix())
         dup_stems = {k: v for k, v in stem_map.items() if len(v) > 1}
 
-        has_local_ini = (root_dir / "config/ini/00_global.ini").exists()
+        has_local_ini = any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini"))
         from config.settings import CONFIG, load_config
 
         local_cfg = (
@@ -144,7 +144,7 @@ class StemAstAuditorMixin:
 
     @staticmethod
     def collect_ssot_7layers_alignment_issues(root_dir: Path) -> List[str]:
-        if not (root_dir / "config/ini/00_global.ini").exists() or not (root_dir / "Makefile").exists():
+        if not any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini")) or not (root_dir / "Makefile").exists():
             return []
         from config.settings import load_config
 
@@ -160,21 +160,23 @@ class StemAstAuditorMixin:
         valid_perims = set(dag_ids) | {"GLOBAL", "CONFIG", "TESTS", "DEVEX", "INFRA"}
         pf_y = yaml.safe_load((pipe_dir / "pre_flight.yaml").read_text(encoding="utf-8")) or {} if (pipe_dir / "pre_flight.yaml").exists() else {}
         pf_keys = {str(ko.get("key", "")).strip() for st in pf_y.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
+        infra_dag_ini = "infra_dag.ini" if (root_dir / "config/ini/infra_dag.ini").exists() else "00_infra_dag.ini"
         if "infra_dag.execution_order" not in pf_keys:
-            issues.append("00_infra_dag.ini -> key 'infra_dag.execution_order' missing from pre_flight.yaml")
+            issues.append(f"{infra_dag_ini} -> key 'infra_dag.execution_order' missing from pre_flight.yaml")
         for sid in dag_ids:
+            sid_ini = resolve_stage_ini_path(cfg, sid, root_dir / "config/ini").name
             yf = pipe_dir / f"{sid}.yaml"
             y_data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {} if yf.exists() else {}
             y_keys = {str(ko.get("key", "")).strip() for st in y_data.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
             has_wc = any("[" in k for k in y_keys)
             if f"{sid}.depends_on" in cfg and bool(cfg[f"{sid}.depends_on"]):
                 if f"{sid}.load_[dep]_current_run" not in y_keys:
-                    issues.append(f"{sid}.ini -> key '{sid}.load_[dep]_current_run' missing from {yf.name}")
+                    issues.append(f"{sid_ini} -> key '{sid}.load_[dep]_current_run' missing from {yf.name}")
             for k in cfg.keys():
                 if not k.startswith(f"{sid}.") or k == f"{sid}.executor" or (k.startswith(f"{sid}.load_") and k.endswith("_current_run")):
                     continue
                 if k not in y_keys and not (has_wc and sid == "ingest_overture_transit"):
-                    issues.append(f"{sid}.ini -> key '{k}' missing from {yf.name}")
+                    issues.append(f"{sid_ini} -> key '{k}' missing from {yf.name}")
         req_keys, spec_ids = {"id", "perimeters", "title", "description", "implementation", "test_binding"}, set()
         for sf in sorted(specs_dir.rglob("*.yaml")):
             if sf.name == "00_document.yaml":

@@ -74,7 +74,7 @@ class ExportStructuredSummarizerMixin:
             dep_m = re.search(r"^\s*depends_on\s*=\s*(\[[^\]]*\])", raw_txt, flags=re.MULTILINE | re.DOTALL)
             dep_s = (" depends_on=" + re.sub(r'["\s]+', "", dep_m.group(1))) if dep_m else ""
             loads_s = f" loads={loads_cnt}" if loads_cnt else ""
-            sec_s = "" if secs == [fpath.stem] else f" sections=[{','.join(secs)}]"
+            sec_s = "" if secs in ([fpath.stem], [fpath.stem.removeprefix("iso_")], [fpath.stem.removeprefix("common_")]) else f" sections=[{','.join(secs)}]"
             keys_s = ",".join(keys[:_MAX_INI_KEYS]) + (f",+{len(keys) - _MAX_INI_KEYS}" if len(keys) > _MAX_INI_KEYS else "")
             return [f"{head_prefix}{sec_s}{dep_s}{loads_s} keys=[{keys_s}]"]
 

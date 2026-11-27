@@ -113,7 +113,7 @@ class PythonAstImpactMixin:
             tags = sorted({t for r in matched_py for t in ast_index[r]["tags"]})
             return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": matched_py, "symbols": [cleaned], "tags": tags}
 
-        stage_cands = [p for p in (f"config/ini/{cleaned}.ini", f"core/logic_{cleaned}.py", f"executors/exec_{cleaned}.py") if (root_dir / p).is_file()]
+        stage_cands = [p for p in (f"config/ini/iso_{cleaned}.ini", f"config/ini/common_{cleaned}.ini", f"config/ini/{cleaned}.ini", f"core/logic_{cleaned}.py", f"executors/exec_{cleaned}.py") if (root_dir / p).is_file()]
         if stage_cands:
             tags = sorted({t for r in stage_cands if r in ast_index for t in ast_index[r]["tags"]})
             return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": sorted(stage_cands), "symbols": [cleaned], "tags": tags}
@@ -175,8 +175,8 @@ class PythonAstImpactMixin:
                 stage_ids.add(p.stem[len("exec_"):])
             elif f.startswith(("core/mixins/", "core/sql/")) and len(p.parts) >= 4:
                 stage_ids.add(p.parts[2])
-            elif f.startswith("config/ini/") and f.endswith(".ini") and not p.stem.startswith("0"):
-                stage_ids.add(p.stem)
+            elif f.startswith("config/ini/") and f.endswith(".ini") and not p.stem.startswith(("0", "global_")) and not p.stem.endswith("_dag"):
+                stage_ids.add(p.stem.removeprefix("iso_").removeprefix("common_"))
             elif f.startswith("config/contracts/contract_") and f.endswith(".yaml"):
                 stage_ids.add(p.stem[len("contract_"):])
             elif "/yaml/pipeline/" in f and f.endswith(".yaml") and p.stem not in ("meta_schema", "pre_flight"):

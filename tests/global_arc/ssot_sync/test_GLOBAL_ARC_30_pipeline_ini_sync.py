@@ -7,12 +7,8 @@ from typing import Dict, List, Set
 import pytest
 import yaml
 
-from config.settings import load_config
-from core.utils.utils_dag_routing import (
-    get_all_dag_stage_ids,
-    get_dag_spec,
-    list_registered_dags,
-)
+from config.settings import load_config, resolve_ini_file_path
+from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags, resolve_stage_ini_path
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
@@ -53,8 +49,9 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             dag_ids = [str(e["id"]) if isinstance(e, dict) else str(e) for e in get_dag_spec(cfg, d_name)["execution_order"]]
             dag_pos = {sid: idx for idx, sid in enumerate(dag_ids)}
             for dag_id in dag_ids:
-                if not (ini_dir / f"{dag_id}.ini").exists():
-                    missing_stage_files.append(f"{dag_id}.ini")
+                stage_ini = resolve_stage_ini_path(cfg, dag_id, ini_dir)
+                if not stage_ini.exists():
+                    missing_stage_files.append(stage_ini.name)
                 if not (pipeline_yaml_dir / f"{dag_id}.yaml").exists():
                     missing_stage_files.append(f"{dag_id}.yaml")
                 deps = [str(d) for d in cfg[f"{dag_id}.depends_on"]]
@@ -72,10 +69,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
                 if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
                     consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
-                for pq_name in re.findall(
-                    r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']",
-                    exec_txt,
-                ):
+                for pq_name in re.findall(r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
                     prods = pq_producers.get(pq_name, set())
                     if prods:
                         if not (prods & set(deps)):
@@ -140,20 +134,22 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if short_k not in code_blob: topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
         pf_keys = yaml_keys_by_stage.get("pre_flight", set())
-        for dag_ini, order_key in (("00_infra_dag.ini", "infra_dag.execution_order"), ("00_overture_dag.ini", "overture_dag.execution_order")):
+        for cands, order_key in ((("infra_dag.ini", "00_infra_dag.ini"), "infra_dag.execution_order"), (("overture_dag.ini", "00_overture_dag.ini"), "overture_dag.execution_order")):
+            dag_ini = next((n for n in cands if (ini_dir / n).is_file()), cands[0])
             if order_key not in pf_keys: missing_ini_keys.append(f"{dag_ini} -> '{order_key}' missing from pre_flight.yaml")
-        cur_sec = ""
-        for ln in Path("config/ini/00_global.ini").read_text(encoding="utf-8").splitlines():
+        cur_sec, global_dags_ini = "", ini_dir / ("global_dags.ini" if (ini_dir / "global_dags.ini").is_file() else "00_global.ini")
+        for ln in global_dags_ini.read_text(encoding="utf-8").splitlines():
             s = ln.strip()
             if s.startswith("[") and s.endswith("]"): cur_sec = s[1:-1].strip()
             elif "=" in s and not s.startswith((";", "#")):
                 k0 = s.split("=", 1)[0].strip()
                 fk = f"{cur_sec}.{k0}"
                 pf_cand = f"dags.[name].{k0}" if cur_sec.startswith("dags.") else ("engine.profiles.[name]" if cur_sec == "engine.profiles" else fk)
-                if pf_cand not in pf_keys: missing_ini_keys.append(f"00_global.ini -> '{fk}' missing from pre_flight.yaml")
-                if not cur_sec.startswith(("dags.", "engine.profiles")) and k0 not in code_blob: topo_and_routing_errors.append(f"Orphan 00_global.ini key never read in code: '{fk}'")
-        for global_ini_name in ("01_global_routing_cube.ini", "02_crossborder_perimeters.ini"):
-            cube_ini_lines = Path(f"config/ini/{global_ini_name}").read_text(encoding="utf-8").splitlines()
+                if pf_cand not in pf_keys: missing_ini_keys.append(f"{global_dags_ini.name} -> '{fk}' missing from pre_flight.yaml")
+                if not cur_sec.startswith(("dags.", "engine.profiles")) and k0 not in code_blob: topo_and_routing_errors.append(f"Orphan {global_dags_ini.name} key never read in code: '{fk}'")
+        for g_cands in (("global_routing_cube.ini", "01_global_routing_cube.ini"), ("global_crossborder_perimeters.ini", "02_crossborder_perimeters.ini")):
+            global_ini_name = next((n for n in g_cands if (ini_dir / n).is_file()), g_cands[0])
+            cube_ini_lines = (ini_dir / global_ini_name).read_text(encoding="utf-8").splitlines()
             cube_keys = [
                 f"global.{ln.split('=', 1)[0].strip()}"
                 for ln in cube_ini_lines
@@ -200,7 +196,17 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 topo_and_routing_errors.append(f"contract_id '{cid}' missing from core/parquet_contracts.py")
 
         if missing_stage_files or missing_ini_keys or topo_and_routing_errors:
-            pytest.fail(
-                f"[GLOBAL-ARC-30] Pipeline YAML <-> INI/DAG/CSV sync violation: "
-                f"files={missing_stage_files}, keys={missing_ini_keys}, graph={topo_and_routing_errors}"
-            )
+            pytest.fail(f"[GLOBAL-ARC-30] Pipeline YAML <-> INI/DAG/CSV sync violation: files={missing_stage_files}, keys={missing_ini_keys}, graph={topo_and_routing_errors}")
+
+        sim_ini = self.tmp_path / "sim_ini"
+        sim_ini.mkdir()
+        for fn, txt in (("global_dags.ini", "[probe]\nk1 = 'g'\nk2 = 'g'\nk3 = 'g'\n"), ("infra_dag.ini", "[probe]\nk1 = 'd'\nk2 = 'd'\n"), ("common_shared.ini", "[probe]\nk2 = 'c'\nk3 = 'c'\n"), ("iso_build_division_store.ini", "[probe]\nk3 = 's'\n"), ("infra_prep_gtfs.ini", "[infra_prep_gtfs]\nenabled = True\n"), ("legacy_stage.ini", "[legacy_stage]\nenabled = True\n")):
+            (sim_ini / fn).write_text(txt, encoding="utf-8")
+        sim_cfg = load_config(ini_dir_name=sim_ini.as_posix(), apply_override=False)
+        assert (sim_cfg["probe.k1"], sim_cfg["probe.k2"], sim_cfg["probe.k3"]) == ("d", "c", "s")
+        assert resolve_stage_ini_path(cfg, "build_division_store", sim_ini).name == "iso_build_division_store.ini"
+        assert resolve_stage_ini_path(cfg, "infra_prep_gtfs", sim_ini).name == "infra_prep_gtfs.ini"
+        assert resolve_ini_file_path(sim_ini, "shared", dag_name="iso").name == "common_shared.ini"
+        assert resolve_ini_file_path(sim_ini, "legacy_stage", dag_name="iso").name == "legacy_stage.ini"
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
+            resolve_ini_file_path(sim_ini, "  ")

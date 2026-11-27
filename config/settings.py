@@ -4,7 +4,7 @@ import ast
 import configparser
 import csv
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, List, Optional, Tuple
 
 OVERTURE_SCHEMAS = [
     "addresses_address", "base_bathymetry", "base_infrastructure",
@@ -50,6 +50,45 @@ def get_latest_override_file(
     return files[0] if files else None
 
 
+def _ini_load_priority(path: Path) -> Tuple[int, str]:
+    """[GLOBAL-CFG-1] Deterministic 4-level INI load priority: global(0) -> *_dag(1) -> common(2) -> stages(3)."""
+    name = path.name
+    if name.endswith("_dag.ini"):
+        return (1, name)
+    if name.startswith(("global_", "00_", "01_", "02_")):
+        return (0, name)
+    if name.startswith("common_"):
+        return (2, name)
+    return (3, name)
+
+
+def resolve_ini_file_path(
+    ini_dir: Path,
+    stage_id: str,
+    dag_name: Optional[str] = None,
+) -> Path:
+    """[GLOBAL-CFG-1] & [GLOBAL-ARC-52] Resolves stage INI path with DAG prefix and legacy fallback."""
+    if not stage_id or not stage_id.strip():
+        raise ValueError("[GLOBAL-ARC-25] [GLOBAL-CFG-1] stage_id must not be empty.")
+    sid = stage_id.strip()
+    clean_dag = dag_name.strip().lower() if dag_name is not None and dag_name.strip() else None
+    if clean_dag is not None:
+        raw_cands: List[Path] = (
+            [ini_dir / f"{sid}.ini", ini_dir / f"common_{sid}.ini"]
+            if sid.startswith(f"{clean_dag}_")
+            else [ini_dir / f"{clean_dag}_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]
+        )
+    elif sid.startswith(("global_", "common_", "iso_", "infra_", "overture_")) or sid.endswith("_dag"):
+        raw_cands = [ini_dir / f"{sid}.ini"]
+    else:
+        raw_cands = [ini_dir / f"iso_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]
+    candidates = list(dict.fromkeys(raw_cands))
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return candidates[0] if clean_dag is not None else (ini_dir / f"{sid}.ini")
+
+
 def load_config(
     ini_dir_name: str = "ini",
     override_dir_name: Optional[str] = None,
@@ -60,7 +99,7 @@ def load_config(
     config_dir = Path(__file__).parent / ini_dir_name
     if not config_dir.exists():
         raise FileNotFoundError(f"[GLOBAL-ARC-25] Missing configuration directory: {config_dir}")
-    ini_files = sorted(config_dir.glob("*.ini"))
+    ini_files = sorted(config_dir.glob("*.ini"), key=_ini_load_priority)
     if not ini_files:
         raise FileNotFoundError(f"[GLOBAL-ARC-25] No INI fragments found in: {config_dir}")
 

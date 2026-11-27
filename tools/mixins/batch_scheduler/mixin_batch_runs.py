@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from config.settings import CONFIG
+from config.settings import CONFIG, resolve_ini_file_path
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import list_perimeter_slugs
@@ -28,7 +28,7 @@ class BatchRunsMixin:
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
             release, rem = m.group(1).strip(), m.group(2).strip()
             known_tois: Set[str] = list_perimeter_slugs(root_dir)
-            for cand_ini in (root_dir / "config/ini/01_global_routing_cube.ini", root_dir / "config/ini/02_crossborder_perimeters.ini", run_dir / "settings.ini"):
+            for cand_ini in (root_dir / "config/ini/global_routing_cube.ini", root_dir / "config/ini/global_crossborder_perimeters.ini", root_dir / "config/ini/01_global_routing_cube.ini", root_dir / "config/ini/02_crossborder_perimeters.ini", run_dir / "settings.ini"):
                 if cand_ini.is_file():
                     known_tois.update(
                         re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
@@ -58,7 +58,7 @@ class BatchRunsMixin:
             try:
                 release = resolve_active_overture_release(CONFIG)
             except (KeyError, ValueError, FileNotFoundError):
-                ing_ini = root_dir / "config/ini/ingest_overture_transit.ini"
+                ing_ini = resolve_ini_file_path(root_dir / "config/ini", "ingest_overture_transit", dag_name="iso")
                 if ing_ini.is_file():
                     icp = configparser.ConfigParser()
                     icp.read(ing_ini, encoding="utf-8")
