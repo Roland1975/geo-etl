@@ -47,7 +47,7 @@ def build_profiles_bboxes_geojson(config: Mapping[str, Any]) -> Dict[str, Any]:
                 "osm_bundle_id": str(prof["osm_bundle_id"]), "prune_polygon_scope": str(prof["prune_polygon_scope"]),
                 "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]),
                 "stop_times_window": str(prof["stop_times_window"]), "tiles_hash": tiles_hash, "gtfs_bundle_hash": gtfs_hash,
-                "bbox": bounds, "stroke": col, "stroke-width": 2.5, "fill": col, "fill-opacity": 0.14,
+                "bbox": bounds, "stroke": col, "stroke-width": 2.5 if idx == 0 else 2.0, "fill": col, "fill-opacity": 0.10 if idx == 0 else 0.0,
             },
         })
     return {"type": "FeatureCollection", "features": features}
@@ -208,7 +208,7 @@ def build_osm_and_overture_footprints_geojson(
     config: Mapping[str, Any], conn: Optional[duckdb.DuckDBPyConnection] = None,
 ) -> Dict[str, Any]:
     """[TOOL-DEVEX-02] [GLOBAL-ARC-32] Builds 04_osm_and_overture_footprints.geojson (OSM, Overture, TOI admin & halos)."""
-    features: List[Dict[str, Any]] = []
+    buckets: Dict[str, List[Dict[str, Any]]] = {"halo": [], "admin": [], "bbox": []}
     try:
         prep = load_infra_prepared_manifest(config)
     except (ValueError, OSError) as exc:
@@ -216,21 +216,21 @@ def build_osm_and_overture_footprints_geojson(
         prep = None
     if isinstance(prep, dict) and "bbox" in prep and isinstance(prep["bbox"], (list, tuple)) and len(prep["bbox"]) == 4:
         p_bbox = [float(v) for v in prep["bbox"]]
-        features.append({
+        buckets["bbox"].append({
             "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*p_bbox)),
             "properties": {
                 "layer": "osm_prepared_bbox", "title": f"OSM prepared ({prep['drop_id'] if 'drop_id' in prep else 'active'})",
                 "drop_id": str(prep["drop_id"]) if "drop_id" in prep else "",
                 "osm_bundle_id": str(prep["osm_bundle_id"]) if "osm_bundle_id" in prep else "",
                 "elected_reference_date": str(prep["elected_reference_date"]) if "elected_reference_date" in prep else "",
-                "stroke": "#d95f02", "stroke-width": 3.0, "fill": "#d95f02", "fill-opacity": 0.06,
+                "stroke": "#d95f02", "stroke-width": 3.0, "fill": "#d95f02", "fill-opacity": 0.0,
             },
         })
     if "global.overture_datalake_bbox" in config and isinstance(config["global.overture_datalake_bbox"], (list, tuple)) and len(config["global.overture_datalake_bbox"]) == 4:
         dl_bbox = [float(v) for v in config["global.overture_datalake_bbox"]]
-        features.append({
+        buckets["bbox"].append({
             "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*dl_bbox)),
-            "properties": {"layer": "overture_datalake_bbox", "title": "Overture Data Lake BBOX", "bbox": dl_bbox, "stroke": "#7570b3", "stroke-width": 2.5, "fill": "#7570b3", "fill-opacity": 0.06},
+            "properties": {"layer": "overture_datalake_bbox", "title": "Overture Data Lake BBOX", "bbox": dl_bbox, "stroke": "#7570b3", "stroke-width": 2.5, "fill": "#7570b3", "fill-opacity": 0.0},
         })
 
     area_expr: Optional[str] = None
@@ -242,13 +242,13 @@ def build_osm_and_overture_footprints_geojson(
                     dm = json.loads(mf.read_text(encoding="utf-8"))
                     if isinstance(dm, dict) and "bbox" in dm and isinstance(dm["bbox"], (list, tuple)) and len(dm["bbox"]) == 4:
                         ds_name = str(dm["dataset"]) if "dataset" in dm else mf.parent.name
-                        features.append({
+                        buckets["bbox"].append({
                             "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*[float(v) for v in dm["bbox"]])),
                             "properties": {
                                 "layer": "overture_dataset_bbox", "title": f"overture:{ds_name}",
                                 "release": str(dm["release"]) if "release" in dm else "", "dataset": ds_name,
                                 "total_rows": int(dm["total_rows"]) if "total_rows" in dm else 0,
-                                "stroke": "#1b9e77", "stroke-width": 1.8, "fill": "#1b9e77", "fill-opacity": 0.08,
+                                "stroke": "#1b9e77", "stroke-width": 1.8, "fill": "#1b9e77", "fill-opacity": 0.0,
                             },
                         })
                 except (OSError, json.JSONDecodeError, ValueError) as exc:
@@ -284,13 +284,13 @@ def build_osm_and_overture_footprints_geojson(
                             halo_geom = shapely_wkt.loads(h_wkt).simplify(0.0005, preserve_topology=True)
                 except (duckdb.Error, ValueError, OSError) as exc:
                     logger.warning(f"[TOOL-DEVEX-02] Footprints admin clip fallback for '{slug}': {exc}")
-            features.append({
+            buckets["admin"].append({
                 "type": "Feature", "geometry": shapely_geom.mapping(toi_geom),
-                "properties": {"layer": "toi_admin_polygon", "title": slug, "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 2.0, "fill": "#e7298a", "fill-opacity": 0.14},
+                "properties": {"layer": "toi_admin_polygon", "title": slug, "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 2.0, "fill": "#e7298a", "fill-opacity": 0.12},
             })
             if halo_geom is not None:
-                features.append({
+                buckets["halo"].append({
                     "type": "Feature", "geometry": shapely_geom.mapping(halo_geom),
                     "properties": {"layer": "toi_halo_envelope", "title": f"{slug}:halo", "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 1.2, "fill": "#e7298a", "fill-opacity": 0.05},
                 })
-    return {"type": "FeatureCollection", "features": features}
+    return {"type": "FeatureCollection", "features": buckets["halo"] + buckets["admin"] + buckets["bbox"]}

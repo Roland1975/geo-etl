@@ -105,6 +105,12 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
                 coords = feat["geometry"]["coordinates"][0]
                 assert coords[0] == coords[-1] and len(coords) >= 4
 
+        fc1 = json.loads(f1.read_text(encoding="utf-8"))
+        assert len(fc1["features"]) >= 2
+        assert fc1["features"][0]["properties"]["fill-opacity"] == 0.10
+        assert fc1["features"][0]["properties"]["stroke-width"] == 2.5
+        assert all(f["properties"]["fill-opacity"] == 0.0 and f["properties"]["stroke-width"] == 2.0 for f in fc1["features"][1:])
+
         fc2 = json.loads(f2.read_text(encoding="utf-8"))
         scale_colors = {f["properties"]["scale_order"]: f["properties"]["stroke"] for f in fc2["features"] if f["properties"]["layer"] == "toi_bbox"}
         assert len(scale_colors) >= 3 and len(set(scale_colors.values())) == len(scale_colors)
@@ -123,8 +129,16 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
         assert missing_fs and all(f["properties"]["fill"] == "#d62728" for f in missing_fs)
 
         fc4 = json.loads(f4.read_text(encoding="utf-8"))
-        layers4 = {f["properties"]["layer"] for f in fc4["features"]}
-        assert {"osm_prepared_bbox", "overture_datalake_bbox", "overture_dataset_bbox", "toi_admin_polygon"}.issubset(layers4)
+        layer_seq4 = [f["properties"]["layer"] for f in fc4["features"]]
+        bbox_layers4 = {"osm_prepared_bbox", "overture_datalake_bbox", "overture_dataset_bbox"}
+        assert (bbox_layers4 | {"toi_admin_polygon", "toi_halo_envelope"}).issubset(set(layer_seq4))
+        halo_idxs = [i for i, lyr in enumerate(layer_seq4) if lyr == "toi_halo_envelope"]
+        admin_idxs = [i for i, lyr in enumerate(layer_seq4) if lyr == "toi_admin_polygon"]
+        bbox_idxs = [i for i, lyr in enumerate(layer_seq4) if lyr in bbox_layers4]
+        assert max(halo_idxs) < min(admin_idxs) and max(admin_idxs) < min(bbox_idxs)
+        assert all(f["properties"]["fill-opacity"] == 0.05 for f in fc4["features"] if f["properties"]["layer"] == "toi_halo_envelope")
+        assert all(f["properties"]["fill-opacity"] == 0.12 for f in fc4["features"] if f["properties"]["layer"] == "toi_admin_polygon")
+        assert all(f["properties"]["fill-opacity"] == 0.0 for f in fc4["features"] if f["properties"]["layer"] in bbox_layers4)
 
         # 3. Fail-Fast guards [TOOL-DEVEX-02]
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-02\]"):
