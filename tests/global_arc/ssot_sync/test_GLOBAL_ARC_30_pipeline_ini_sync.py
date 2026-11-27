@@ -169,7 +169,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
 
         perim_lines = [ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         perim_rows = list(csv.DictReader(perim_lines))
-        assert len(perim_rows) == 15
+        assert len(perim_rows) == 16
         for pr in perim_rows:
             t_key = f"global.toi_{pr['toi_slug'].strip()}"
             exp_box = [float(pr["min_lon"]), float(pr["min_lat"]), float(pr["max_lon"]), float(pr["max_lat"])]

@@ -126,7 +126,7 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert up_by_key[("stage_plan", "infra_prep_gtfs@benelux_fr_de__gtfs_peak")]["action_plan"] == "REBUILD"
         h3_rows = [r for r in res_up["rows"] if r["check_scope"] == "h3_res6_toi"]
         h3_keys = [(int(r["item_key"].split(":", 1)[0][1:]), r["item_key"].split(":", 1)[1].split("@", 1)[0]) for r in h3_rows]
-        assert h3_keys == sorted(h3_keys) and h3_keys[0] == (1, "uccle_churchill")
+        assert h3_keys == sorted(h3_keys) and h3_keys[0] == (1, "uccle_churchill") and (5, "luxembourg") in h3_keys
 
         run_dir = self.tmp_path / "run_infra_audit"
         exec_infra_audit_drop.run(cfg, run_dir, "infra_audit_drop", {})
@@ -159,14 +159,14 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert bad_k[("gtfs", "lu_gtfs")]["status"] == "FAIL" and bad_k[("gtfs", "lu_gtfs")]["action_plan"] == "REPLACE_EXPIRED_GTFS"
         assert PrepareInfraSourcesTool(config=cfg).execute(audit=True, drop=drop_id, profile="benelux_fr_de__gtfs_peak") == 1
 
-        # 4) Crescendo scale_order (1..6) on all 15 real perimeters + Fail-Fast & CSV enum audit
+        # 4) Crescendo scale_order (1..6) on all 16 real perimeters + Fail-Fast & CSV enum audit
         expected_tiers = {
             "uccle_churchill": 1, "brussels": 2, "hainaut": 3,
-            "arlon_luxembourg": 4, "belgium": 5, "benelux_border_corridor": 6,
+            "arlon_luxembourg": 4, "belgium": 5, "luxembourg": 5, "benelux_border_corridor": 6,
         }
         p_lines = [ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         all_rows = list(csv.DictReader(p_lines))
-        assert len(all_rows) == 15
+        assert len(all_rows) == 16
         for row in all_rows:
             spec = resolve_toi_context(prod_cfg, toi_slug=row["toi_slug"].strip(), require_enabled=False)
             assert spec is not None and 1 <= int(spec["scale_order"]) <= 6

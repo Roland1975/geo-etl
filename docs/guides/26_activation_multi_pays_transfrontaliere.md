@@ -8,17 +8,18 @@ Ce guide constitue le runbook opérationnel complet de l'**Étape 5 (`v1.62`)** 
 
 ## 1. Socle Déclaratif des Périmètres (`config/csv/perimeters_toi_cfg.csv` & `config/ini/global_crossborder_perimeters.ini`)
 
-Les **`15` périmètres** (`9` nationaux `BE` + `6` corridors transfrontaliers) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`21` colonnes, PK `toi_slug`) et complétés par les clés BBOX de `config/ini/global_crossborder_perimeters.ini` (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`).
+Les **`16` périmètres** (`9` nationaux `BE` + `1` national `LU` + `6` corridors transfrontaliers) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`22` colonnes incluant `scale_order`, PK `toi_slug`) et leurs BBOX sont hydratées dynamiquement par `config/settings.py` (zéro duplication `toi_*` dans `config/ini/global_crossborder_perimeters.ini`) (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`).
 
 | `toi_slug` | Pays Actifs (`active_countries_pipe`) | `metric_crs` | `halo_buffer_km` | `osm_bundle_id` | `default_gtfs_profile` | Statut (`enabled`) |
 | :--- | :---: | :---: | :---: | :--- | :--- | :---: |
-| `uccle_churchill` .. `belgium` (`9` TOI BE) | `*\|BE` | `EPSG:3812` | `0.0` | `be_national` | `weekday_peak_0800` | `true` |
-| **`arlon_luxembourg`** (pilote) | **`*\|BE\|LU`** | **`EPSG:3035`** | **`15.0`** | **`be_lu_crossborder`** | **`be_crossborder_peak_0800`** | **`true`** |
+| `uccle_churchill` .. `belgium` (`9` TOI BE) | `*\|BE` | `EPSG:3812` | `0.0` | `benelux_fr_de__osm` | `benelux_fr_de__gtfs_peak` | `true` |
+| **`luxembourg`** (`scale_order=5`) | **`*\|LU`** | **`EPSG:3035`** | **`0.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
+| **`arlon_luxembourg`** (pilote) | **`*\|BE\|LU`** | **`EPSG:3035`** | **`15.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
 | `lille_mouscron_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
 | `maastricht_liege_crossborder` | `*\|BE\|NL` | `EPSG:3035` | `15.0` | `be_nl_limburg` | `be_nl_limburg_peak_0800` | `false` |
 | `aachen_eupen_crossborder` | `*\|BE\|DE` | `EPSG:3035` | `15.0` | `be_de_aachen` | `be_de_aachen_peak_0800` | `false` |
 | `hainaut_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
-| `benelux_border_corridor` | `*\|BE\|FR\|NL\|LU\|DE` | `EPSG:3035` | `15.0` | `benelux_border_corridor` | `benelux_corridor_peak_0800` | `false` |
+| `benelux_border_corridor` | `*\|BE\|FR\|NL\|LU\|DE` | `EPSG:3035` | `0.0` | `benelux_border_corridor` | `benelux_corridor_peak_0800` | `false` |
 
 Lors de `make etl-activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` valident d'abord `toi` via `resolve_toi_context(require_enabled=True)` (Fail-Fast sans repli INI silencieux), vérifient la parité `profile.osm_bundle_id == spec.osm_bundle_id`, puis propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `active_gtfs_profile`, `valhalla_health_probe_*`, et `probe_regional_macro_routes.central_hub_lat/lon`.
 

@@ -30,11 +30,12 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         assert fp_s2["active_operators"] == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU"}
         assert verify_active_footprint_preflight(self.config, toi_slug="brussels")["active_countries"] == {"BE"}
         assert verify_active_footprint_preflight(self.config, toi_slug="arlon_luxembourg")["active_countries"] == {"BE", "LU"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="luxembourg")["active_countries"] == {"LU"}
 
         # S1 (BE only), S3 (BE+LU+FR), S4 (Benelux+DE) synthetic clean cascades
         s1: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in s1["perimeters_toi_cfg.csv"]:
-            if r["toi_slug"] == "arlon_luxembourg": r["enabled"] = "false"
+            if r["toi_slug"] in ("arlon_luxembourg", "luxembourg"): r["enabled"] = "false"
         for r in s1["gtfs_sources_cfg.csv"]:
             if r["operator_name"] == "Mobiliteit_LU": r["enabled"] = "false"
         for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
