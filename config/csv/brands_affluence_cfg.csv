@@ -82,14 +82,14 @@ david lloyd,*,premium,85.0,1.70,gym,gym,false,true,super_magnet_index,core/logic
 stadium,BE,premium,85.0,1.70,gym,gym,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kinepolis,*,premium,85.0,1.70,movie_theater,movie_theater,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 ugc,*,premium,85.0,1.70,movie_theater,movie_theater,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-ing,*,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-bnp,*,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-kbc,BE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-belfius,BE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-crelan,BE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-argenta,BE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-degroof,BE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-delens,BE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+ing,*,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bnp,*,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+kbc,BE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+belfius,BE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+crelan,BE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+argenta,BE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+degroof,BE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+delens,BE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 aldi,*,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 lidl,*,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 colruyt,BE,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -135,7 +135,7 @@ o tacos,*,discount,20.0,1.00,fast_food_restaurant,fast_food_restaurant,false,tru
 panos,BE,discount,20.0,1.00,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 point chaud,BE,discount,20.0,1.00,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 paul,*,discount,20.0,1.00,casual_eatery,bakery,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
-bpost,BE,discount,20.0,1.00,post_office,post_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bpost,BE,discount,20.0,1.00,shipping_or_delivery_service,post_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 western union,*,discount,20.0,0.20,financial_service,financial_service,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 ria money,*,discount,20.0,0.20,financial_service,financial_service,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 moneygram,*,discount,20.0,0.20,financial_service,financial_service,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -166,20 +166,20 @@ boulangerie,*,neutral,50.0,1.00,casual_eatery,bakery,false,true,super_magnet_ind
 bakkerij,*,neutral,50.0,1.00,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 boucherie,*,neutral,50.0,1.00,food_and_beverage_store,butcher_shop,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 slagerij,*,neutral,50.0,1.00,food_and_beverage_store,butcher_shop,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-crèche,*,neutral,50.0,1.00,child_care_and_day_care,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-creche,*,neutral,50.0,1.00,child_care_and_day_care,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-kinderopvang,*,neutral,50.0,1.00,child_care_and_day_care,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-garderie,*,neutral,50.0,1.00,child_care_and_day_care,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+crèche,*,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+creche,*,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+kinderopvang,*,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+garderie,*,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 dentiste,*,neutral,50.0,1.00,dental_clinic,dental_clinic,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 tandarts,*,neutral,50.0,1.00,dental_clinic,dental_clinic,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 cabinet dentaire,*,neutral,50.0,1.00,dental_clinic,dental_clinic,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kinésithérapeute,*,neutral,50.0,1.00,physical_medicine_and_rehabilitation,physical_therapy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kinesitherapeute,*,neutral,50.0,1.00,physical_medicine_and_rehabilitation,physical_therapy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kinesist,*,neutral,50.0,1.00,physical_medicine_and_rehabilitation,physical_therapy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-docteur,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-médecin,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-medecin,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-huisarts,*,neutral,50.0,1.00,doctors_office,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+docteur,*,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+médecin,*,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+medecin,*,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+huisarts,*,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 e.leclerc,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 leclerc,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 monoprix,FR,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -199,14 +199,14 @@ vomar,NL,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,sup
 etos,NL,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 gall & gall,NL,premium,85.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 praxis,NL,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
-rabobank,NL,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-abn amro,NL,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+rabobank,NL,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+abn amro,NL,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 cactus,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 pall center,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 fischer,LU,neutral,50.0,1.00,casual_eatery,bakery,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
 naturata,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-spuerkeess,LU,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-bgl bnp,LU,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+spuerkeess,LU,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bgl bnp,LU,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 rewe,DE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 edeka,DE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 kaufland,DE,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -215,4 +215,4 @@ dm,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,true,true,super_magnet_
 dm-drogerie,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 rossmann,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 hornbach,DE,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-sparkasse,DE,premium,85.0,1.70,bank_or_credit_union,bank_credit_union,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+sparkasse,DE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py

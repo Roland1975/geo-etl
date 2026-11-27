@@ -67,35 +67,22 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         sql_fb_errs = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim3)
         assert len(sql_fb_errs) == 5 and any("unaliased" in e for e in sql_fb_errs) and any("CASE WHEN" in e for e in sql_fb_errs), f"Got {sql_fb_errs}"
 
-        # 4) Broken inter-CSV FK graph (ingest/build, pyramid -> routing_tuples, brands -> filter_entity_store)
+        # 4) Broken inter-CSV FK graph (ingest/build, pyramid -> routing_tuples, brands -> filter_entity_store & routing_tuples)
         sim4 = self.tmp_path / "sim_fk"
         (sim4 / "config/csv").mkdir(parents=True)
-        (sim4 / "config/csv/ingest_overture_transit_cfg.csv").write_text(
-            "schema_key,contract_ref,code_entrypoint\nplaces_place,NONE,NONE\n", encoding="utf-8"
-        )
-        (sim4 / "config/csv/build_entity_store_cfg.csv").write_text(
-            "schema_key,contract_ref,code_entrypoint\nghost_schema,NONE,NONE\n", encoding="utf-8"
-        )
-        (sim4 / "config/csv/filter_entity_store_cfg.csv").write_text(
-            "schema_key,allowed_dim1_pipe,contract_ref,code_entrypoint\nplaces_place,grocery_store|cafe,NONE,NONE\nbuildings_building,residential|commercial,NONE,NONE\n", encoding="utf-8"
-        )
-        (sim4 / "config/csv/poi_to_building_cat_cfg.csv").write_text(
-            "rule_id,poi_primary_cat_pattern,match_mode,building_primary_cat,enabled,contract_ref,code_entrypoint\nR1,*,DEFAULT,ghost_bld_cat,true,NONE,NONE\n", encoding="utf-8"
-        )
-        (sim4 / "config/csv/brands_affluence_cfg.csv").write_text(
-            "brand_pattern,fallback_basic_category,contract_ref,code_entrypoint\nfoo,ghost_cat,NONE,NONE\n", encoding="utf-8"
-        )
-        (sim4 / "config/csv/routing_tuples_cfg.csv").write_text(
-            "tuple_slug,routing_stratum,quota_group_slug,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\n"
-            "nms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,1,1,true,NONE,NONE\n", encoding="utf-8"
-        )
-        (sim4 / "config/csv/pyramid_strata_nms_cfg.csv").write_text(
-            "pole_stratum_slug,routing_stratum,input_quota_groups_pipe,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\n"
-            "nms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,9,1,true,NONE,NONE\n", encoding="utf-8"
-        )
+        (sim4 / "config/csv/ingest_overture_transit_cfg.csv").write_text("schema_key,contract_ref,code_entrypoint\nplaces_place,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/build_entity_store_cfg.csv").write_text("schema_key,contract_ref,code_entrypoint\nghost_schema,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/filter_entity_store_cfg.csv").write_text("schema_key,allowed_dim1_pipe,contract_ref,code_entrypoint\nplaces_place,grocery_store|cafe|bank_or_credit_union|post_office|non_routed_bc,NONE,NONE\nbuildings_building,residential|commercial,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/poi_to_building_cat_cfg.csv").write_text("rule_id,poi_primary_cat_pattern,match_mode,building_primary_cat,enabled,contract_ref,code_entrypoint\nR1,*,DEFAULT,ghost_bld_cat,true,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/brands_affluence_cfg.csv").write_text("brand_pattern,fallback_basic_category,fallback_category,contract_ref,code_entrypoint\nbpost,shipping_or_delivery_service,post_office,NONE,NONE\nfoo,ghost_cat,ghost_cat,NONE,NONE\nbnp,bank_or_credit_union,bank_credit_union,NONE,NONE\nnr,non_routed_bc,non_routed_cat,NONE,NONE\nbadnone,NONE,cafe,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/routing_tuples_cfg.csv").write_text("tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,quota_group_slug,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\nnms_x,POLE,nms_x,nms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,1,1,true,NONE,NONE\npoi_shipping_or_delivery_service__post_office,POI,shipping_or_delivery_service,post_office,STRATUM_2_QUARTER_R10,post,900:1200,600:2500,0:0,0:0,1,1,false,NONE,NONE\npoi_non_routed__x,POI,non_routed_bc,non_routed_cat,STRATUM_0_NON_ROUTED,nr,0:0,0:0,0:0,0:0,0,0,false,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/pyramid_strata_nms_cfg.csv").write_text("pole_stratum_slug,routing_stratum,input_quota_groups_pipe,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\nnms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,9,1,true,NONE,NONE\n", encoding="utf-8")
         fk_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim4)
         assert any("FK violation build_entity_store_cfg.schema_key" in e for e in fk_errs) and any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs)
         assert any("FK violation pyramid_strata_nms_cfg 'nms_x'" in e for e in fk_errs) and any("FK violation poi_to_building_cat_cfg.building_primary_cat" in e for e in fk_errs)
+        assert any("FK violation brands_affluence_cfg -> routing_tuples_cfg" in e and "bank_credit_union" in e and "non_routed_cat" in e and "post_office" not in e for e in fk_errs)
+        assert not any("FK violation brands_affluence_cfg.fallback_basic_category" in e and "shipping_or_delivery_service" in e for e in fk_errs)
+        assert any("asymmetric NONE" in e for e in fk_errs)
 
         # 5) Obsolete version path, removed tools, banned OFF, stale counts, ghost make target & legacy CLI
         sim5 = self.tmp_path / "sim_doc"
