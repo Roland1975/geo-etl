@@ -2,7 +2,6 @@
 
 from contextlib import contextmanager
 import json
-import logging
 import os
 from typing import Any, Dict, Iterator, List
 from unittest.mock import patch
@@ -13,7 +12,6 @@ import pytest
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
 from core.utils.execution.exec_overture_locks import overture_swap_lock
-from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE
 from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 import main as main_mod
 from tests.base_test import BaseGeoETLTest
@@ -153,11 +151,7 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
             ):
                 main_mod.main(dag_name="iso", config=cfg_active)
         finally:
-            for h in list(logging.getLogger().handlers):
-                if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
-                    logging.getLogger().removeHandler(h)
-                    h.close()
-            _SINK_STATE["run_dir"] = None
+            self.reset_telemetry_singletons()
         assert lock_order == ["enter:infra", "enter:overture", "exit:overture", "exit:infra"]
 
         # 7. Stage 00 Fail-Fast on missing Overture Parquet & 'active' resolution in Executor + RailFallbackMixin

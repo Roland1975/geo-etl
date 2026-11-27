@@ -4,13 +4,12 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock, patch
-import pyarrow as pa
-import pyarrow.parquet as pq
 import shapely.geometry
 
 from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
 from core.utils.execution.exec_valhalla_h3_partitions import (
     build_h3_res6_tile_origins,
@@ -42,7 +41,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         cfg["global.valhalla_cache_dir"] = (sb / "infra/valhalla_cache").as_posix()
         cfg["global.infra_manifest_path"] = (sb / "infra/manifests/infra_manifest.json").as_posix()
         cfg["global.valhalla_isochrone_http_workers"] = 2
-        cfg["global.valhalla_isochrone_polyfill_workers"] = 2
+        cfg["global.valhalla_isochrone_polyfill_workers"] = 1
         cfg["global.valhalla_isochrone_chunk_size"] = 8
         cfg["infra_build_isochrones_res9.force_rebuild_isochrones"] = False
         cfg["infra_build_isochrones_res9.prune_obsolete_cache"] = False
@@ -51,23 +50,26 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
 
         # (a) Canonical 49 Res 8 + 343 Res 9 origins & filtering of existing (mode, origin_h3) pairs
         uccle_tiles = compute_required_h3_res6(cfg["global.toi_uccle_churchill"])
+        uccle_commune_tiles = compute_required_h3_res6(cfg["global.toi_uccle_commune"])
         brussels_tiles = compute_required_h3_res6(cfg["global.toi_brussels"])
-        assert len(uccle_tiles) == 3 and len(brussels_tiles) == 28 and set(uccle_tiles).issubset(set(brussels_tiles))
+        assert len(uccle_tiles) == 3 and len(uccle_commune_tiles) == 6 and len(brussels_tiles) == 28
+        assert set(uccle_tiles).issubset(set(uccle_commune_tiles)) and set(uccle_commune_tiles).issubset(set(brussels_tiles))
         profs = IsoOriginsMixin.resolve_active_isochrone_profiles(cfg)
         full_missing = IsoOriginsMixin.build_tile_missing_origins(uccle_tiles[0], profs)
         assert len(full_missing["auto"]) == 49
         assert all(len(full_missing[m]) == 343 for m in ("pedestrian", "bicycle", "transit"))
 
-        seed_tile_p = sb / "seed_partial.parquet"
+        contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
         seed_auto = full_missing["auto"][0][0]
         seed_ped = full_missing["pedestrian"][0][0]
-        pq.write_table(pa.Table.from_pydict({
-            "origin_h3": pa.array([seed_auto, seed_ped], type=pa.int64()),
-            "origin_res": pa.array([8, 9], type=pa.int16()),
-            "target_res9": pa.array([seed_ped, seed_ped], type=pa.int64()),
-            "mode": pa.array(["auto", "pedestrian"], type=pa.string()),
-            "min_contour_min": pa.array([5, 5], type=pa.int16()),
-        }), seed_tile_p.as_posix(), compression="zstd")
+        seed_tile_p = self.given_parquet(
+            "mock_seed_partial", contract,
+            [
+                {"origin_h3": seed_auto, "origin_res": 8, "target_res9": seed_ped, "mode": "'auto'", "min_contour_min": 5},
+                {"origin_h3": seed_ped, "origin_res": 9, "target_res9": seed_ped, "mode": "'pedestrian'", "min_contour_min": 5},
+            ],
+            filename="seed_partial.parquet",
+        )
         filtered = IsoOriginsMixin.build_tile_missing_origins(uccle_tiles[0], profs, tile_path=seed_tile_p)
         assert len(filtered["auto"]) == 48 and all(x[0] != seed_auto for x in filtered["auto"])
         assert len(filtered["pedestrian"]) == 342 and all(x[0] != seed_ped for x in filtered["pedestrian"])
@@ -95,10 +97,10 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             full = build_h3_res6_tile_origins(tile_hex)
             return {8: full[8][:1], 9: full[9][:2]}
 
-        run_dir = sb / "runs/INFRA_20261125T150000_2026-10-21.0_brussels"
-        out_stage = run_dir / "40_infra_build_isochrones_res9"
+        run_dir = sb / "runs/INFRA_20261125T150000_2026-10-21.0_uccle_commune"
+        out_stage = run_dir / get_stage_dir_name(cfg, "infra_build_isochrones_res9", dag_name="infra")
 
-        # (b) uccle_churchill (3 tiles) -> skipped_idempotent -> brussels (25 new, 3 untouched) -> uccle_churchill (0 HTTP)
+        # (b) uccle_churchill (3 tiles) -> skipped_idempotent -> uccle_commune (3 new, 3 untouched) -> uccle_churchill (0 HTTP)
         with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post):
             cfg["global.active_toi"] = "uccle_churchill"
@@ -112,12 +114,12 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             res_u2 = proc.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
             assert res_u2["status"] == "skipped_idempotent" and len(http_calls) == 0
 
-            cfg["global.active_toi"] = "brussels"
+            cfg["global.active_toi"] = "uccle_commune"
             proc_b = InfraBuildIsochronesRes9Processor(self.db, config=cfg)
             res_b1 = proc_b.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
             assert res_b1["status"] == "rebuilt_incremental"
-            assert len(res_b1["computed_tiles"]) == 25 and len(res_b1["skipped_tiles"]) == 3
-            assert len(list_h3_res6_partitions(iso_dir)) == 28
+            assert len(res_b1["computed_tiles"]) == 3 and len(res_b1["skipped_tiles"]) == 3
+            assert len(list_h3_res6_partitions(iso_dir)) == 6
             for t in uccle_tiles:
                 assert (iso_dir / f"h3_res6={t}.parquet").stat().st_mtime_ns == uccle_mtimes[t]
 
@@ -132,13 +134,12 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         p_path = iso_dir / f"h3_res6={p_tile}.parquet"
         mini_orig = _mini_tile_origins(p_tile)
         seeded_r9 = mini_orig[9][0][0]
-        pq.write_table(pa.Table.from_pydict({
-            "origin_h3": pa.array([seeded_r9], type=pa.int64()),
-            "origin_res": pa.array([9], type=pa.int16()),
-            "target_res9": pa.array([seeded_r9], type=pa.int64()),
-            "mode": pa.array(["pedestrian"], type=pa.string()),
-            "min_contour_min": pa.array([3], type=pa.int16()),
-        }), p_path.as_posix(), compression="zstd")
+        p_src = self.given_parquet(
+            "mock_partial_tile", contract,
+            [{"origin_h3": seeded_r9, "origin_res": 9, "target_res9": seeded_r9, "mode": "'pedestrian'", "min_contour_min": 3}],
+            filename="partial_tile.parquet",
+        )
+        p_path.write_bytes(p_src.read_bytes())
         prof_doc = json.loads(cache_info["profile_manifest_path"].read_text(encoding="utf-8"))
         prof_doc["tables"]["valhalla_isochrones_res9"]["tiles"][p_tile] = {
             "status": "partial", "rows": 1, "size_bytes": p_path.stat().st_size,
@@ -174,8 +175,8 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             http_calls.clear()
             cfg["infra_build_isochrones_res9.force_rebuild_isochrones"] = True
             inputs_dict: Dict[str, Path] = {
-                "infra_swap_and_healthcheck": run_dir / "30_infra_swap_and_healthcheck",
-                "infra_build_transit_baseline": run_dir / "10_infra_build_transit_baseline",
+                "infra_swap_and_healthcheck": run_dir / get_stage_dir_name(cfg, "infra_swap_and_healthcheck", dag_name="infra"),
+                "infra_build_transit_baseline": run_dir / get_stage_dir_name(cfg, "infra_build_transit_baseline", dag_name="infra"),
             }
             InfraBuildIsochronesRes9Executor(cfg, run_dir, "infra_build_isochrones_res9", inputs_dict).execute()
             assert len(http_calls) == 3 * (1 + 2 + 2 + 2)

@@ -1,7 +1,6 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_14_infra_preflight_fail_fast.py
 
 import json
-import logging
 import os
 from pathlib import Path
 import shutil
@@ -15,7 +14,6 @@ from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_p
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
-from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE
 from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 import main as main_mod
 from tests.base_test import BaseValhallaTest
@@ -104,11 +102,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
                     main_mod.main(dag_name="iso", config=cfg)
                     assert mock_exec.call_count == 1
             finally:
-                for h in list(logging.getLogger().handlers):
-                    if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
-                        logging.getLogger().removeHandler(h)
-                        h.close()
-                _SINK_STATE["run_dir"] = None
+                self.reset_telemetry_singletons()
 
             # Rupture #1: missing / malformed / wrong schema_version manifest + main.main() propagation
             manifest_p.unlink()
@@ -119,11 +113,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
                     with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\].*\[GLOBAL-ARC-14\]"):
                         main_mod.main(dag_name="iso", config=cfg)
             finally:
-                for h in list(logging.getLogger().handlers):
-                    if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
-                        logging.getLogger().removeHandler(h)
-                        h.close()
-                _SINK_STATE["run_dir"] = None
+                self.reset_telemetry_singletons()
             manifest_p.write_text("{bad json", encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-25\]"):
                 verify_infra_preflight(cfg, all_active)

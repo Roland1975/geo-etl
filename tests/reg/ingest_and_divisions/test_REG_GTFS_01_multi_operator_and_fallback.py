@@ -10,6 +10,7 @@ import pytest
 from config.settings import load_config
 from core.logic_infra_build_transit_baseline import InfraBuildTransitBaselineProcessor
 from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import TransitBaselineTool, _prune_and_patch_gtfs, load_gtfs_sources_cfg
@@ -69,8 +70,8 @@ class TestRegGtfs01MultiOperatorAndFallback(BaseGeoETLTest):
         cfg["global.gtfs_sources_cfg_csv"] = src_csv.as_posix()
 
         run_dir = sb / "runs/INFRA_20261124T100000_test"
-        prep_res = InfraPrepGtfsProcessor(self.db, config=cfg).process_prep_gtfs(run_dir, run_dir / "00_infra_prep_gtfs")
-        base_res = InfraBuildTransitBaselineProcessor(self.db, config=cfg).process_build_transit_baseline(run_dir, run_dir / "10_infra_build_transit_baseline")
+        prep_res = InfraPrepGtfsProcessor(self.db, config=cfg).process_prep_gtfs(run_dir, run_dir / get_stage_dir_name(cfg, "infra_prep_gtfs", dag_name="infra"))
+        base_res = InfraBuildTransitBaselineProcessor(self.db, config=cfg).process_build_transit_baseline(run_dir, run_dir / get_stage_dir_name(cfg, "infra_build_transit_baseline", dag_name="infra"))
         h_val = prep_res["gtfs_bundle_hash"]
         assert prep_res["status"] == "rebuilt" and base_res["status"] == "rebuilt"
         assert base_res["gtfs_bundle_hash"] == h_val

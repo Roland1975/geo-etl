@@ -49,6 +49,7 @@ class BaseGeoETLTest(GeoETLAssertionsMixin):
 
     @pytest.fixture(autouse=True)
     def _inject_base_fixtures(self, tmp_path: Path) -> Generator[None, None, None]:
+        prev_root_level = logging.getLogger().level
         self._db = None
         self.tmp_path = tmp_path
         self.config = get_mock_config()
@@ -59,6 +60,24 @@ class BaseGeoETLTest(GeoETLAssertionsMixin):
         if self._db is not None:
             self._db.close()
             self._db = None
+        from core import telemetry_docker
+        from core.utils.execution import exec_batch_runner
+        from core.utils.logging import parquet_telemetry_sink as sink
+
+        root_logger = logging.getLogger()
+        has_leaked_handler = any(
+            type(h) is logging.FileHandler or isinstance(h, sink.ParquetRunEventHandler)
+            for h in root_logger.handlers
+        )
+        if (
+            sink._SINK_STATE["run_dir"] is not None
+            or telemetry_docker._ACTIVE_RUN_DIR is not None
+            or root_logger.level != prev_root_level
+            or has_leaked_handler
+        ):
+            self.reset_telemetry_singletons(prev_root_level)
+        if exec_batch_runner._ACTIVE_SESSIONS:
+            exec_batch_runner.get_thread_valhalla_session(close_all=True)
 
     @staticmethod
     def reset_telemetry_singletons(prev_root_level: Optional[int] = None) -> None:
@@ -68,7 +87,7 @@ class BaseGeoETLTest(GeoETLAssertionsMixin):
 
         root_logger = logging.getLogger()
         for h in list(root_logger.handlers):
-            if isinstance(h, (logging.FileHandler, sink.ParquetRunEventHandler)):
+            if type(h) is logging.FileHandler or isinstance(h, sink.ParquetRunEventHandler):
                 root_logger.removeHandler(h)
                 h.close()
         if prev_root_level is not None:

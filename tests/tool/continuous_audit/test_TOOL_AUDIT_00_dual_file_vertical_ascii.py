@@ -5,6 +5,7 @@ import pytest
 from config.settings import StrictConfig
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 
 
@@ -69,7 +70,7 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
                 config=self.config,
             )
 
-        fb_run_dir = self.tmp_path / "data" / "runs" / "ISO_20261001T000000_fb" / "00_ingest_overture_transit"
+        fb_run_dir = self.tmp_path / "data" / "runs" / "ISO_20261001T000000_fb" / get_stage_dir_name(self.config, "ingest_overture_transit")
         fb_run_dir.mkdir(parents=True, exist_ok=True)
         cfg_fb = StrictConfig(dict(self.config))
         cfg_fb["build_entity_store.depends_on"] = ["ingest_overture_transit"]

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 from tools.sql_probe import SqlProbeTool
@@ -73,7 +74,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert viol_ok == []
 
         synth_run = self.tmp_path / "ISO_SYNTH_PROBE"
-        orig_dir = synth_run / "30_prep_origins_res11"
+        orig_dir = synth_run / get_stage_dir_name(self.config, "prep_origins_res11")
         orig_dir.mkdir(parents=True, exist_ok=True)
         pq_tmp = self.given_parquet(
             "tbl_synth_orig",

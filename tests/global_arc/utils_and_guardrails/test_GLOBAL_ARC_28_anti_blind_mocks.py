@@ -1,9 +1,12 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py
 
+import logging
 import re
 from pathlib import Path
 import pytest
 
+from core import telemetry_docker
+from core.utils.logging import parquet_telemetry_sink as sink
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 
 
@@ -43,6 +46,28 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
         assert Path(self.config["engine.temp_dir"]).is_relative_to(self.tmp_path)
         assert Path(self.config["global.output_base_dir"]).is_relative_to(self.tmp_path)
         assert Path(self.config["global.valhalla_cache_dir"]).is_relative_to(self.tmp_path)
+
+        # Hermetic teardown regression check: reset_telemetry_singletons purges FileHandler/ParquetRunEventHandler & singletons without removing third-party handlers
+        root_logger = logging.getLogger()
+        prev_level = root_logger.level
+        fh = logging.FileHandler(self.tmp_path / "leak_check.log")
+        pq_h = sink.ParquetRunEventHandler()
+        third_party_h = logging.NullHandler()
+        try:
+            root_logger.addHandler(fh)
+            root_logger.addHandler(pq_h)
+            root_logger.addHandler(third_party_h)
+            root_logger.setLevel(logging.DEBUG)
+            sink._SINK_STATE["run_dir"] = self.tmp_path
+            telemetry_docker._ACTIVE_RUN_DIR = self.tmp_path
+            self.reset_telemetry_singletons(prev_root_level=prev_level)
+            assert sink._SINK_STATE["run_dir"] is None
+            assert telemetry_docker._ACTIVE_RUN_DIR is None
+            assert root_logger.level == prev_level
+            assert fh not in root_logger.handlers and pq_h not in root_logger.handlers
+            assert third_party_h in root_logger.handlers
+        finally:
+            root_logger.removeHandler(third_party_h)
 
         if violations:
             pytest.fail(

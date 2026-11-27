@@ -4,12 +4,11 @@ import json
 from pathlib import Path
 from typing import Any, List
 from unittest.mock import patch
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from config.settings import load_config
 from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
+from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
@@ -199,11 +198,12 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
             }),
             encoding="utf-8",
         )
-        dummy_tbl = pa.table({"mode": ["auto"]})
+        halo_pq = self.given_parquet("mock_iso_halo", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [{"origin_h3": 617618153587777535, "origin_res": 9, "target_res9": 617618153587777535, "mode": "'auto'", "min_contour_min": 5}], filename="halo_tile.parquet")
+        halo_bytes = halo_pq.read_bytes()
         for h in halo_tiles[:-1]:
-            pq.write_table(dummy_tbl, (iso_dir / f"h3_res6={h}.parquet").as_posix(), compression="zstd")
+            (iso_dir / f"h3_res6={h}.parquet").write_bytes(halo_bytes)
         with pytest.raises(FileNotFoundError, match="REG-VAL-12"):
             verify_infra_preflight(cfg_halo, ["build_wide_feature_table_res12"])
-        pq.write_table(dummy_tbl, (iso_dir / f"h3_res6={halo_tiles[-1]}.parquet").as_posix(), compression="zstd")
+        (iso_dir / f"h3_res6={halo_tiles[-1]}.parquet").write_bytes(halo_bytes)
         res_ok = verify_infra_preflight(cfg_halo, ["build_wide_feature_table_res12"])
         assert res_ok["isochrones_checked"] is True

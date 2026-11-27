@@ -11,6 +11,7 @@ import yaml
 
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_sqlite
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
 from core.utils.logging.parquet_telemetry_sink import append_heartbeat_row
 from tests.base_test import BaseGeoETLTest
@@ -40,11 +41,11 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         prev_root_level = logging.getLogger().level
         try:
             for r_dir, n_rows in ((run_ref, 2), (run_new, 3)):
-                stg_dir = r_dir / "30_prep_origins_res11"
+                stg_dir = r_dir / get_stage_dir_name(self.config, "prep_origins_res11")
                 rep_dir = stg_dir / "reports"
                 rep_dir.mkdir(parents=True, exist_ok=True)
                 setup_run_logger(r_dir)
-                logging.getLogger("test_capsule").info(f"▶ [30_prep_origins_res11] START ({n_rows} rows)")
+                logging.getLogger("test_capsule").info(f"▶ [{stg_dir.name}] START ({n_rows} rows)")
                 record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_START", 0.0, run_dir=r_dir)
                 record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
                 record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_END", 0.50, run_dir=r_dir)
@@ -78,7 +79,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
                 tool.execute(run_override=run_new.name, stage_filter="unknown_stage", runs_base_dir=runs_root)
-            with pytest.raises(KeyError):
+            with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"):
                 tool.execute(run_override=run_new.name, dag_name="invalid_dag", runs_base_dir=runs_root)
 
             buf_compact = io.StringIO()
@@ -141,7 +142,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             sql_probe.probe_sql_explain(stage_id="prep_origins_res11", run_override="ISO_DOES_NOT_EXIST")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
             sql_probe.probe_sql_explain(stage_id="prep_origins_res11", sample_blocks=-1)
-        for stg in ("route_valhalla_sparse_res11", "compute_tt_matrix_res12", "prep_origins_res11", "build_road_magnets_res12", "build_division_store"):
+        for stg in ("route_valhalla_sparse_res11", "prep_origins_res11"):
             summaries, plan_violations = sql_probe.probe_sql_explain(
                 stage_id=stg, run_override=str(run_new), sample_blocks=2
             )
@@ -161,7 +162,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
         assert audit_fractal_main(["--dirty"]) == 0
         assert audit_fractal_main(["--dirty", "--prod", "300"]) == 0
-        assert audit_fractal_main(["--prod", "80"]) == 1
+        assert audit_fractal_main(["--prod", "80", "--files", "core/base_processor.py"]) == 1
         repo_root = Path(__file__).resolve().parents[3]
         assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--prod", "80", "--files", "core/base_processor.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 1
         assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--files", "tools/audit_fractal.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 0

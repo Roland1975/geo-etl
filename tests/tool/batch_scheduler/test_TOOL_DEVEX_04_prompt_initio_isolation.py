@@ -88,8 +88,9 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
                 with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
                     run_pty_session(m_mode, "om_test", draft_file=draft_p if m_mode == "inv" else None, root_dir=sim_root, agy_cmd=[sys.executable, "-c", "pass"], **bad_kw)  # type: ignore[arg-type]
         for bad_argv in (["run", "--om", "x", "--log-file", "a", "--raw-log-file", "b"], ["run", "--om", "x", "--prompt-file", "p", "--raw-log-file", "b"], ["run", "--om", "x", "--prompt-file", "p", "--log-file", "a"]):
-            with pytest.raises(SystemExit):
+            with pytest.raises(SystemExit) as exc_info:
                 build_arg_parser().parse_args(bad_argv)
+            assert exc_info.value.code == 2
         assert hashlib.sha256(tpl_p.read_bytes()).hexdigest() == orig_sha
 
         # 4. PTY inv/run with explicit capsule paths; sim_root/tmp contains exclusively repo_tree.txt

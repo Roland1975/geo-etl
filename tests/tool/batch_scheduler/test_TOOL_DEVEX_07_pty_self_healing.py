@@ -78,8 +78,8 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         )
         log1 = run_pty_session(
             "inv", "om_unstall", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_unstall],
-            idle_timeout=2.0, max_timeout=10.0, log_file=cap1 / "inv_thinking.log", raw_log_file=cap1 / "inv_raw.log",
-            prompt_file=cap1 / "prompt_initio.txt", unstall_schedule=(0.06, 0.16), startup_stall_timeout=1.5,
+            idle_timeout=0.30, max_timeout=10.0, log_file=cap1 / "inv_thinking.log", raw_log_file=cap1 / "inv_raw.log",
+            prompt_file=cap1 / "prompt_initio.txt", unstall_schedule=(0.04, 0.12), startup_stall_timeout=1.5,
         )
         log1_txt = log1.read_text(encoding="utf-8")
         assert "Unstalled in-place recovery succeeded cleanly." in log1_txt and "[BATCH SELF-HEALING] TUI slash-menu stall detected at t=" in log1_txt
@@ -120,8 +120,8 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         )
         log2 = run_pty_session(
             "inv", "om_restart", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_restart],
-            idle_timeout=2.0, max_timeout=10.0, log_file=cap2 / "inv_thinking.log", raw_log_file=cap2 / "inv_raw.log",
-            prompt_file=cap2 / "prompt_initio.txt", unstall_schedule=(0.05, 0.10), startup_stall_timeout=0.18, max_startup_retries=3,
+            idle_timeout=0.30, max_timeout=10.0, log_file=cap2 / "inv_thinking.log", raw_log_file=cap2 / "inv_raw.log",
+            prompt_file=cap2 / "prompt_initio.txt", unstall_schedule=(0.04, 0.09), startup_stall_timeout=0.16, max_startup_retries=3,
         )
         tool.update_step_state(batch_dir, "01", "DONE", exit_code=0)
         state_rows = pq.read_table(batch_dir / "batch_state.parquet").to_pylist()
@@ -167,13 +167,13 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
             "        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n"
             "        elif '/exit' in line and not in_modal: break\n"
             "        elif line and not in_modal:\n"
-            "            time.sleep(0.03); sys.stdout.write('○ Thought for 0.1s\\n'); sys.stdout.flush()\n"
-            "            time.sleep(0.35); sys.stdout.write('Final answer emitted cleanly after prolonged silence.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
+            "            time.sleep(0.02); sys.stdout.write('○ Thought for 0.1s\\n'); sys.stdout.flush()\n"
+            "            time.sleep(0.18); sys.stdout.write('Final answer emitted cleanly after prolonged silence.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
         )
         log3 = run_pty_session(
             "inv", "om_disarm", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_disarm],
-            idle_timeout=2.0, max_timeout=5.0, log_file=cap3 / "inv_thinking.log", raw_log_file=cap3 / "inv_raw.log",
-            prompt_file=cap3 / "prompt_initio.txt", unstall_schedule=(0.06, 0.12), startup_stall_timeout=0.15, max_startup_retries=3,
+            idle_timeout=0.35, max_timeout=5.0, log_file=cap3 / "inv_thinking.log", raw_log_file=cap3 / "inv_raw.log",
+            prompt_file=cap3 / "prompt_initio.txt", unstall_schedule=(0.04, 0.09), startup_stall_timeout=0.11, max_startup_retries=3,
         )
         log3_txt = log3.read_text(encoding="utf-8")
         assert "Final answer emitted cleanly after prolonged silence." in log3_txt and "[BATCH SELF-HEALING]" not in log3_txt

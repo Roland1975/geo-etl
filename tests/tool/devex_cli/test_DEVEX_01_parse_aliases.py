@@ -33,5 +33,5 @@ class TestDevex01ParseAliases(DevexCliSuiteMixin, BaseGeoETLTest):
         }
         assert parse_aliases("99", execution_order) == set()
 
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"idx"):
             parse_aliases("10", [{"malformed_entry": 10}])

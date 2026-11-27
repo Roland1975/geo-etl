@@ -1,6 +1,7 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_executor_strict_compliance.py
 
 from unittest.mock import MagicMock, patch
+import pytest
 
 from config.settings import StrictConfig
 from executors.exec_build_division_store import run as run_division_store
@@ -28,3 +29,9 @@ class TestGlobalArc25ExecutorStrictCompliance(ConfigSuiteMixin, BaseGeoETLTest):
         inputs_dict = {"ingest_overture_transit": self.tmp_path / "ingest_overture_transit"}
         run_division_store(config, self.tmp_path, "build_division_store", inputs_dict)
         mock_trigger_audits.assert_called_once()
+        assert mock_trigger_audits.call_args[0][2] == "build_division_store"
+
+        missing_cfg = StrictConfig(config)
+        del missing_cfg["build_division_store.point_fallback_buffer_m"]
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            run_division_store(missing_cfg, self.tmp_path, "build_division_store", inputs_dict)

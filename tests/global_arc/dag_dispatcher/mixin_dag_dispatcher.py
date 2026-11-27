@@ -2,11 +2,9 @@
 
 from contextlib import contextmanager
 import importlib
-import logging
 from typing import Any, Dict, Iterator
 from unittest.mock import MagicMock, patch
 
-from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler, _SINK_STATE
 from tests.base_test import BaseGeoETLTest
 
 
@@ -37,9 +35,4 @@ class DagDispatcherSuiteMixin(BaseGeoETLTest):
             ):
                 yield mock_import
         finally:
-            root_logger = logging.getLogger()
-            for h in list(root_logger.handlers):
-                if isinstance(h, (logging.FileHandler, ParquetRunEventHandler)):
-                    root_logger.removeHandler(h)
-                    h.close()
-            _SINK_STATE["run_dir"] = None
+            self.reset_telemetry_singletons()

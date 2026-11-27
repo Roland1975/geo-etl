@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock, patch
 import h3.api.basic_int as h3_int
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import shapely.geometry
@@ -176,14 +175,15 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
                 "transit": {"origins": 10, "avg_targets_per_origin": 35.0},
             }, min_ratio=min_tr_ratio)
 
-        bad_pq = self.tmp_path / "unsorted_iso.parquet"
-        pq.write_table(pa.Table.from_pydict({
-            "origin_h3": pa.array([int(ped_origins[0][0]), int(ped_origins[0][0])], type=pa.int64()),
-            "origin_res": pa.array([9, 9], type=pa.int16()),
-            "target_res9": pa.array([int(ped_origins[0][0]), int(ped_origins[0][0])], type=pa.int64()),
-            "mode": pa.array(["transit", "auto"], type=pa.string()),
-            "min_contour_min": pa.array([15, 5], type=pa.int16()),
-        }), bad_pq.as_posix(), compression="zstd")
+        ped_o0 = int(ped_origins[0][0])
+        bad_pq = self.given_parquet(
+            "mock_unsorted_iso", contract,
+            [
+                {"origin_h3": ped_o0, "origin_res": 9, "target_res9": ped_o0, "mode": "'transit'", "min_contour_min": 15},
+                {"origin_h3": ped_o0, "origin_res": 9, "target_res9": ped_o0, "mode": "'auto'", "min_contour_min": 5},
+            ],
+            filename="unsorted_iso.parquet",
+        )
         with pytest.raises(ValueError, match="GLOBAL-ARC-50"):
             ParquetContractValidator.validate_file(self.db, bad_pq, contract, require_misc=False, rule_tag="[REG-VAL-12]")
 

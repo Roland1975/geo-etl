@@ -6,13 +6,12 @@ from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12P
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
-from tests.conftest import get_mock_config
 
 PROCESSOR_MATRIX = [
-    (SpatialIndexingProcessor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}),
-    (SemanticFilteringProcessor, {}),
-    (ComputeLocalNuisancesRes12Processor, {"config": get_mock_config()}),
-    (BuildDaasIndexRes12Processor, {"config": get_mock_config()}),
+    (SpatialIndexingProcessor, {"toi_bbox": [0.0, 0.0, 0.0, 0.0], "h3_resolutions": [8], "segmentize_step_m": 5.0}, False),
+    (SemanticFilteringProcessor, {}, False),
+    (ComputeLocalNuisancesRes12Processor, {}, True),
+    (BuildDaasIndexRes12Processor, {}, True),
 ]
 
 
