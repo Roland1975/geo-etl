@@ -61,7 +61,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         cfg["global.valhalla_isochrone_chunk_size"] = 8
 
         cache_info = resolve_valhalla_cache_paths(cfg)
-        assert cache_info["isochrones_res9_dir"].parent == cache_info["profile_cache_dir"]
+        assert cache_info["cache_layout"] in ("h3_res6_v1", "h3_res6_v2") and cache_info["isochrones_res9_dir"].parent == cache_info["profile_cache_dir"]
         assert cache_info["isochrones_res9_dir"].name == "valhalla_isochrones_res9"
         write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 12345}})
 
@@ -135,10 +135,10 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
             assert expected_children.issubset(found_children)
 
         manifest_doc = json.loads(cache_info["manifest_path"].read_text(encoding="utf-8"))
-        assert manifest_doc["schema_version"] == "infra_v3" and manifest_doc["cache_layout"] == "h3_res6_v1"
+        assert manifest_doc["schema_version"] == "infra_v3" and manifest_doc["cache_layout"] == cache_info["cache_layout"]
         assert "edges_res11_cache" in manifest_doc["tables"] and cache_info["profile_id"] in manifest_doc["profiles"]
         prof_doc = json.loads(cache_info["profile_manifest_path"].read_text(encoding="utf-8"))
-        assert prof_doc["schema_version"] == "infra_v3" and prof_doc["cache_layout"] == "h3_res6_v1"
+        assert prof_doc["schema_version"] == "infra_v3" and prof_doc["cache_layout"] == cache_info["cache_layout"]
         iso_entry = prof_doc["tables"]["valhalla_isochrones_res9"]
         assert iso_entry["dir"] == "valhalla_isochrones_res9" and "toi" not in iso_entry
         assert set(iso_entry["tiles"].keys()) == set(parts_map.keys())

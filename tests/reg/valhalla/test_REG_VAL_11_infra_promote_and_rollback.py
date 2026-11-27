@@ -13,7 +13,7 @@ from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec
-from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, compute_required_h3_res6, compute_valhalla_graph_fingerprint
+from core.utils.utils_execution import compute_required_h3_res6, format_h3_res6_partition_filename, resolve_valhalla_cache_paths
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.toggle_aliases import generate_override_file, parse_aliases
@@ -64,15 +64,16 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         # 1) Append-only revisions & profile snapshots for peak, offpeak (same tiles_hash) and weekend (distinct tiles_hash)
         tiles_base = Path(cfg["global.valhalla_tiles_base_dir"])
         tb_base = Path(cfg["global.transit_baseline_dir"])
-        cache_base = Path(cfg["global.valhalla_cache_dir"])
         im_path = Path(cfg["global.infra_manifest_path"])
+        ci_by_prof: Dict[str, Dict[str, Any]] = {}
         hashes_by_prof: Dict[str, Dict[str, str]] = {}
         revs_by_prof: Dict[str, str] = {}
         for prof_id in ("benelux_fr_de__gtfs_peak", "benelux_fr_de__gtfs_offpeak", "weekend_sat_1100"):
             pcfg = dict(cfg, **{"global.active_gtfs_profile": prof_id})
-            th, bh = compute_valhalla_graph_fingerprint(pcfg)[0], compute_gtfs_bundle_fingerprint(pcfg)[0]
-            hashes_by_prof[prof_id] = {"tiles": th, "bundle": bh}
-            for d in (tiles_base / th, tb_base / bh, cache_base / th / "profiles" / prof_id):
+            ci = resolve_valhalla_cache_paths(pcfg)
+            th, bh = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"])
+            ci_by_prof[prof_id], hashes_by_prof[prof_id] = ci, {"tiles": th, "bundle": bh}
+            for d in (tiles_base / th, tb_base / bh, ci["profile_cache_dir"]):
                 d.mkdir(parents=True, exist_ok=True)
             (tiles_base / th / "valhalla_tiles.tar").write_bytes(b"TAR_" + th.encode("ascii"))
             (tiles_base / th / "valhalla.json").write_text('{"mjolnir":{}}\n', encoding="utf-8")
@@ -80,13 +81,9 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             (tb_base / bh / "transit_baseline_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bh}), encoding="utf-8")
             (tb_base / bh / "transit_stop_baseline.parquet").write_bytes(stop_pq.read_bytes())
             (tb_base / bh / "transit_route_baseline.parquet").write_bytes(route_pq.read_bytes())
-            (cache_base / th / "cache_manifest.json").write_text(
-                json.dumps({"schema_version": "infra_v3", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh}), encoding="utf-8"
-            )
-            (cache_base / th / "profiles" / prof_id / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
-            (cache_base / th / "profiles" / prof_id / "profile_cache_manifest.json").write_text(
-                json.dumps({"schema_version": "infra_v3", "profile_id": prof_id, "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8"
-            )
+            ci["manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
+            ci["isochrones_res9_path"].write_bytes(iso_pq.read_bytes())
+            ci["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": prof_id, "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
             InfraManifestPublisherMixin.publish_infra_manifest_atomic(pcfg, th, "brussels", f"INFRA_TEST_{prof_id}")
             cur_doc = json.loads(im_path.read_text(encoding="utf-8"))
             revs_by_prof[prof_id] = cur_doc["revision_id"]
@@ -157,7 +154,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         tb_man_peak.write_text(tb_man_valid, encoding="utf-8")
 
         # 5) Fail-Fast guards: missing physical artifact, disabled profile, rollback without previous_revision_id
-        wknd_iso = cache_base / hashes_by_prof["weekend_sat_1100"]["tiles"] / "profiles" / "weekend_sat_1100" / "valhalla_isochrones_res9.parquet"
+        wknd_iso = ci_by_prof["weekend_sat_1100"]["isochrones_res9_path"]
         wknd_iso.unlink()
         before_manifest = im_path.read_text(encoding="utf-8")
         before_link = os.readlink(active_link)
@@ -171,10 +168,10 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=True)
 
         # 5b) H3 Res 6 partitioned profile verification in run_infra_check & promote_infra_profile (+ empty / non-ZSTD Fail-Fast)
-        off_prof_dir = cache_base / hashes_by_prof["benelux_fr_de__gtfs_offpeak"]["tiles"] / "profiles" / "benelux_fr_de__gtfs_offpeak"
-        (off_prof_dir / "valhalla_isochrones_res9.parquet").unlink()
-        (off_prof_dir / "valhalla_isochrones_res9").mkdir(parents=True, exist_ok=True)
-        part_p = off_prof_dir / "valhalla_isochrones_res9" / f"h3_res6={compute_required_h3_res6(cfg['global.toi_uccle_churchill'])[0]}.parquet"
+        off_ci = ci_by_prof["benelux_fr_de__gtfs_offpeak"]
+        off_ci["isochrones_res9_path"].unlink()
+        off_ci["isochrones_res9_dir"].mkdir(parents=True, exist_ok=True)
+        part_p = off_ci["isochrones_res9_dir"] / format_h3_res6_partition_filename(compute_required_h3_res6(cfg["global.toi_uccle_churchill"])[0], "isochrones_res9", str(off_ci["gtfs_bundle_hash"]))
         part_p.write_bytes(iso_pq.read_bytes())
         with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", return_value=hc_ok):
             assert TransitBaselineTool.promote_infra_profile(cfg, "benelux_fr_de__gtfs_offpeak", skip_docker_recreate=True)["profile_id"] == "benelux_fr_de__gtfs_offpeak"

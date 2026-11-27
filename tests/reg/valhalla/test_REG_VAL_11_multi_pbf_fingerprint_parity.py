@@ -11,8 +11,9 @@ from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcess
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
-from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
+from core.utils.utils_execution import (
+    compute_required_h3_res6, compute_valhalla_graph_fingerprint, format_h3_res6_partition_filename, resolve_valhalla_cache_paths,
+)
 from core.utils.geometry.halo_envelope import compute_halo_bbox
 from tests.base_test import BaseValhallaTest
 
@@ -168,21 +169,19 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
                 "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
             },
         )
-        t_hash, t_man = compute_valhalla_graph_fingerprint(cfg_halo)
-        b_hash = str(t_man["gtfs_bundle_hash"])
+        ci_halo = resolve_valhalla_cache_paths(cfg_halo)
+        t_hash, b_hash, c_layout = str(ci_halo["tiles_hash"]), str(ci_halo["gtfs_bundle_hash"]), str(ci_halo["cache_layout"])
         t_dir = infra_root / "valhalla_tiles" / t_hash
         t_dir.mkdir(parents=True)
         (t_dir / "valhalla_tiles_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_hash": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
         (infra_root / "valhalla_tiles" / "active").symlink_to(t_dir)
-        c_dir = infra_root / "valhalla_cache" / t_hash
-        p_dir = c_dir / "profiles" / "benelux_fr_de__gtfs_peak"
-        iso_dir = p_dir / "valhalla_isochrones_res9"
+        c_dir, p_dir, iso_dir = ci_halo["cache_dir"], ci_halo["profile_cache_dir"], ci_halo["isochrones_res9_dir"]
         iso_dir.mkdir(parents=True)
         (c_dir / "cache_manifest.json").write_text(json.dumps({"tiles_hash": t_hash, "graph_fingerprint": t_hash, "gtfs_bundle_hash": b_hash}), encoding="utf-8")
         tiles_idx = {h: {"status": "complete", "covered_tois": ["arlon_luxembourg"]} for h in halo_tiles}
         (p_dir / "profile_cache_manifest.json").write_text(
             json.dumps({
-                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "benelux_fr_de__gtfs_peak",
+                "schema_version": "infra_v3", "cache_layout": c_layout, "profile_id": "benelux_fr_de__gtfs_peak",
                 "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-12-03",
                 "transit_reference_time": "08:00", "tables": {"valhalla_isochrones_res9": {"tiles": tiles_idx}},
             }),
@@ -191,7 +190,7 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         (infra_root / "manifests").mkdir(parents=True)
         (infra_root / "manifests" / "infra_manifest.json").write_text(
             json.dumps({
-                "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "active_gtfs_profile": "benelux_fr_de__gtfs_peak",
+                "schema_version": "infra_v3", "cache_layout": c_layout, "active_gtfs_profile": "benelux_fr_de__gtfs_peak",
                 "osm_bundle_id": "benelux_fr_de__osm", "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
                 "transit_reference_date": "2026-12-03", "transit_reference_time": "08:00",
                 "active_artifacts": {"valhalla_cache": c_dir.as_posix(), "valhalla_profile_cache": p_dir.as_posix()},
@@ -201,9 +200,9 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         halo_pq = self.given_parquet("mock_iso_halo", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [{"origin_h3": 617618153587777535, "origin_res": 9, "target_res9": 617618153587777535, "mode": "'auto'", "min_contour_min": 5}], filename="halo_tile.parquet")
         halo_bytes = halo_pq.read_bytes()
         for h in halo_tiles[:-1]:
-            (iso_dir / f"h3_res6={h}.parquet").write_bytes(halo_bytes)
+            (iso_dir / format_h3_res6_partition_filename(h, "isochrones_res9", b_hash)).write_bytes(halo_bytes)
         with pytest.raises(FileNotFoundError, match="REG-VAL-12"):
             verify_infra_preflight(cfg_halo, ["build_wide_feature_table_res12"])
-        (iso_dir / f"h3_res6={halo_tiles[-1]}.parquet").write_bytes(halo_bytes)
+        (iso_dir / format_h3_res6_partition_filename(halo_tiles[-1], "isochrones_res9", b_hash)).write_bytes(halo_bytes)
         res_ok = verify_infra_preflight(cfg_halo, ["build_wide_feature_table_res12"])
         assert res_ok["isochrones_checked"] is True

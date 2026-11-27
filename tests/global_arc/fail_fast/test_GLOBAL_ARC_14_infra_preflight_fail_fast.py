@@ -45,6 +45,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
 
         ci = resolve_valhalla_cache_paths(cfg)
         live_hash, live_bundle, live_prof = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
+        assert ci["cache_layout"] in ("h3_res6_v1", "h3_res6_v2")
         ref_date, ref_time = str(ci["transit_reference_date"]), str(ci["transit_reference_time"])
         tiles_hash_dir = infra_root / "valhalla_tiles" / live_hash
         tiles_hash_dir.mkdir(parents=True, exist_ok=True)
@@ -76,7 +77,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         iso_pq.write_bytes(iso_src.read_bytes())
 
         manifest_doc: Dict[str, Any] = {
-            "schema_version": "infra_v3", "active_gtfs_profile": live_prof, "gtfs_bundle_hash": live_bundle,
+            "schema_version": "infra_v3", "osm_bundle_id": str(ci["osm_bundle_id"]), "active_gtfs_profile": live_prof, "gtfs_bundle_hash": live_bundle,
             "tiles_hash": live_hash, "graph_hash": live_hash, "osm_release": osm_rel,
             "gtfs_release": gtfs_rel, "transit_reference_date": ref_date, "transit_reference_time": ref_time,
             "isochrones_coverage_tois": ["brussels"],

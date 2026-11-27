@@ -13,9 +13,8 @@ from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Proce
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.utils_execution import (
-    compute_valhalla_graph_fingerprint,
-    prune_valhalla_cache,
-    resolve_valhalla_cache_paths,
+    compute_valhalla_graph_fingerprint, list_h3_res6_partitions,
+    prune_valhalla_cache, resolve_valhalla_cache_paths,
 )
 from tests.base_test import BaseValhallaTest
 
@@ -109,7 +108,7 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
 
             cache_info = resolve_valhalla_cache_paths(cfg)
             c6_hex = f"{_h3_int_to_parent(c_orig, 6):x}"
-            edge_part = cache_info["edges_res11_dir"] / f"h3_res6={c6_hex}.parquet"
+            edge_part = list_h3_res6_partitions(cache_info["edges_res11_dir"])[c6_hex]
             assert edge_part.is_file() and cache_info["manifest_path"].is_file()
             ParquetContractValidator.validate_file(
                 self.db, edge_part,
@@ -166,7 +165,7 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
             with patch("requests.Session.post", side_effect=macro_side_effect) as mock_m1:
                 proc36.process_regional_macro_routes(orig_tbl, t0d_run1, None, None, None, "out_mc_r1", "out_pr_r1")
                 assert mock_m1.call_count > 0
-            macro_part, probe_part = cache_info["macro_edges_res9_dir"] / f"h3_res6={c6_hex}.parquet", cache_info["transit_probes_res9_dir"] / f"h3_res6={c6_hex}.parquet"
+            macro_part, probe_part = list_h3_res6_partitions(cache_info["macro_edges_res9_dir"])[c6_hex], list_h3_res6_partitions(cache_info["transit_probes_res9_dir"])[c6_hex]
             assert macro_part.is_file() and probe_part.is_file() and cache_info["transit_probes_res9_dir"].parent == cache_info["profile_cache_dir"] and cache_info["profile_manifest_path"].is_file()
             ParquetContractValidator.validate_file(
                 self.db, macro_part,
@@ -194,13 +193,13 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         stale_dir.mkdir(parents=True, exist_ok=True)
         (stale_dir / "old.parquet").write_bytes(b"stale")
         pruned_keep = prune_valhalla_cache(cfg, prune_all=False)
-        assert fp2 in pruned_keep["kept"] and "0000000000000000" in pruned_keep["removed"] and not stale_dir.exists()
+        assert cache_info["cache_dir"].name in pruned_keep["kept"] and "0000000000000000" in pruned_keep["removed"] and not stale_dir.exists()
 
         old_ts = time.time() - 5 * 86400
         os.utime(cache_info["manifest_path"], (old_ts, old_ts))
         cfg_ttl = dict(cfg, **{"global.valhalla_cache_ttl_days": 2})
         pruned_ttl = prune_valhalla_cache(cfg_ttl, prune_all=False)
-        assert fp2 in pruned_ttl["removed"] and not cache_info["cache_dir"].exists()
+        assert cache_info["cache_dir"].name in pruned_ttl["removed"] and not cache_info["cache_dir"].exists()
 
         resp_442 = MagicMock(status_code=400, json=lambda: {"error_code": 442, "error": "No path"})
         with patch("requests.Session.post", return_value=resp_442):

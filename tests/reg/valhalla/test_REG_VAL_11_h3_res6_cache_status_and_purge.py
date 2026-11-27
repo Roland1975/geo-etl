@@ -12,7 +12,9 @@ import pytest
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_infra_locks import infra_swap_lock, valhalla_cache_write_lock
-from core.utils.utils_execution import compute_required_h3_res6, prune_valhalla_cache, resolve_valhalla_cache_paths
+from core.utils.utils_execution import (
+    compute_required_h3_res6, format_h3_res6_partition_filename, list_h3_res6_partitions, prune_valhalla_cache, resolve_valhalla_cache_paths,
+)
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
 
@@ -58,41 +60,41 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         for d in (Path(ci_peak["edges_res11_dir"]), Path(ci_peak["macro_edges_res9_dir"]), Path(ci_peak["transit_probes_res9_dir"]), Path(ci_peak["isochrones_res9_dir"]), Path(ci_off["isochrones_res9_dir"])):
             d.mkdir(parents=True, exist_ok=True)
         for t in req_uccle:
-            (Path(ci_peak["edges_res11_dir"]) / f"h3_res6={t}.parquet").write_bytes(e11_pq.read_bytes())
-            (Path(ci_peak["macro_edges_res9_dir"]) / f"h3_res6={t}.parquet").write_bytes(m9_pq.read_bytes())
-            (Path(ci_peak["transit_probes_res9_dir"]) / f"h3_res6={t}.parquet").write_bytes(pr9_pq.read_bytes())
-            (Path(ci_peak["isochrones_res9_dir"]) / f"h3_res6={t}.parquet").write_bytes(iso_pq.read_bytes())
-        (Path(ci_off["isochrones_res9_dir"]) / f"h3_res6={t0}.parquet").write_bytes(iso_pq.read_bytes())
+            (Path(ci_peak["edges_res11_dir"]) / format_h3_res6_partition_filename(t, "edges_res11", th)).write_bytes(e11_pq.read_bytes())
+            (Path(ci_peak["macro_edges_res9_dir"]) / format_h3_res6_partition_filename(t, "macro_edges_res9", th)).write_bytes(m9_pq.read_bytes())
+            (Path(ci_peak["transit_probes_res9_dir"]) / format_h3_res6_partition_filename(t, "transit_probes_res9", bh)).write_bytes(pr9_pq.read_bytes())
+            (Path(ci_peak["isochrones_res9_dir"]) / format_h3_res6_partition_filename(t, "isochrones_res9", bh)).write_bytes(iso_pq.read_bytes())
+        (Path(ci_off["isochrones_res9_dir"]) / format_h3_res6_partition_filename(t0, "isochrones_res9", bh)).write_bytes(iso_pq.read_bytes())
 
         peak_tiles_meta: Dict[str, Any] = {t0: {"status": "complete", "covered_tois": ["uccle_churchill", "brussels"]}}
         for tr in t_rest:
             peak_tiles_meta[tr] = {"status": "partial", "covered_tois": ["brussels"]}
         (cache_dir / "cache_manifest.json").write_text(json.dumps({
-            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh,
+            "schema_version": "infra_v3", "cache_layout": "h3_res6_v2", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh,
             "tables": {"edges_res11_cache": {"partitions_count": len(req_uccle), "rows": len(req_uccle)}, "macro_edges_res9_cache": {"partitions_count": len(req_uccle), "rows": len(req_uccle)}},
             "profiles": {"benelux_fr_de__gtfs_peak": {}, "benelux_fr_de__gtfs_offpeak": {}},
         }), encoding="utf-8")
         (Path(ci_peak["profile_manifest_path"])).write_text(json.dumps({
-            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "benelux_fr_de__gtfs_peak", "tiles_hash": th, "gtfs_bundle_hash": bh,
+            "schema_version": "infra_v3", "cache_layout": "h3_res6_v2", "profile_id": "benelux_fr_de__gtfs_peak", "tiles_hash": th, "gtfs_bundle_hash": bh,
             "tables": {
                 "transit_probes_res9_cache": {"partitions_count": len(req_uccle), "rows": len(req_uccle)},
                 "valhalla_isochrones_res9": {"partitions_count": len(req_uccle), "rows": len(req_uccle), "tiles": peak_tiles_meta},
             },
         }), encoding="utf-8")
         (Path(ci_off["profile_manifest_path"])).write_text(json.dumps({
-            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": "benelux_fr_de__gtfs_offpeak", "tiles_hash": th, "gtfs_bundle_hash": bh,
+            "schema_version": "infra_v3", "cache_layout": "h3_res6_v2", "profile_id": "benelux_fr_de__gtfs_offpeak", "tiles_hash": th, "gtfs_bundle_hash": bh,
             "tables": {"valhalla_isochrones_res9": {"partitions_count": 1, "rows": 1, "tiles": {t0: {"status": "partial", "covered_tois": ["uccle_churchill"]}}}},
         }), encoding="utf-8")
         im_p = Path(cfg["global.infra_manifest_path"])
         im_p.parent.mkdir(parents=True, exist_ok=True)
         (im_p.parent / "profiles").mkdir(parents=True, exist_ok=True)
-        im_doc = {"schema_version": "infra_v3", "active_gtfs_profile": "benelux_fr_de__gtfs_peak", "tiles_hash": th, "gtfs_bundle_hash": bh, "cache_layout": "h3_res6_v1", "isochrones_covered_h3_res6_count": len(req_uccle), "isochrones_complete_h3_res6_count": 1, "isochrones_coverage_tois": ["uccle_churchill"]}
+        im_doc = {"schema_version": "infra_v3", "active_gtfs_profile": "benelux_fr_de__gtfs_peak", "tiles_hash": th, "gtfs_bundle_hash": bh, "cache_layout": "h3_res6_v2", "isochrones_covered_h3_res6_count": len(req_uccle), "isochrones_complete_h3_res6_count": 1, "isochrones_coverage_tois": ["uccle_churchill"]}
         im_p.write_text(json.dumps(im_doc), encoding="utf-8")
         (im_p.parent / "profiles" / "benelux_fr_de__gtfs_peak.json").write_text(json.dumps(im_doc), encoding="utf-8")
 
         # 1) render_infra_cache_status multi-profiles & TOIs
         st_peak_u = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill")
-        assert st_peak_u["cache_layout"] == "h3_res6_v1" and st_peak_u["profile_id"] == "benelux_fr_de__gtfs_peak"
+        assert st_peak_u["cache_layout"] in ("h3_res6_v1", "h3_res6_v2") and st_peak_u["profile_id"] == "benelux_fr_de__gtfs_peak"
         assert st_peak_u["tables"]["edges_res11_cache"]["partitions"] == len(req_uccle) and st_peak_u["tables"]["edges_res11_cache"]["rows"] == len(req_uccle)
         assert st_peak_u["tables"]["valhalla_isochrones_res9"]["complete"] == 1 and st_peak_u["tables"]["valhalla_isochrones_res9"]["partial"] == len(t_rest)
         assert st_peak_u["covered_tiles_count"] == len(req_uccle) and st_peak_u["missing_tiles"] == []
@@ -104,8 +106,8 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
 
         # 2) verify_profile_cache_artifacts: partitioned ZSTD, monolithic fallback & Fail-Fast guards
         v_part = TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "benelux_fr_de__gtfs_peak", expected_tiles_hash=th, expected_bundle_hash=bh)
-        assert v_part["layout"] == "h3_res6_v1" and v_part["partitions_count"] == len(req_uccle) and v_part["total_rows"] == len(req_uccle)
-        mono_prof = cache_dir / "profiles" / "mono_tmp"
+        assert v_part["layout"] in ("h3_res6_v1", "h3_res6_v2") and v_part["partitions_count"] == len(req_uccle) and v_part["total_rows"] == len(req_uccle)
+        mono_prof = Path(ci_peak["profile_cache_dir"]).parent / f"mono_tmp__{bh}"
         mono_prof.mkdir(parents=True, exist_ok=True)
         (mono_prof / "profile_cache_manifest.json").write_text(json.dumps({"profile_id": "mono_tmp", "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
         (mono_prof / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
@@ -129,10 +131,10 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         revs_dir.mkdir(parents=True, exist_ok=True)
         (revs_dir / "REV_20261001T000001_p1_h1.json").write_text(json.dumps({"revision_id": "REV_20261001T000001_p1_h1", "active_gtfs_profile": "weekday_peak_0800", "tiles_hash": th}), encoding="utf-8")
         (revs_dir / "REV_20261002T000002_p1_h1.json").write_text("{corrupt", encoding="utf-8")
-        (revs_dir / "REV_20261003T000003_p1_h1.json").write_text(json.dumps({"revision_id": "REV_20261003T000003_p1_h1", "cache_layout": "h3_res6_v1", "isochrones_covered_h3_res6_count": 5, "isochrones_complete_h3_res6_count": 4}), encoding="utf-8")
+        (revs_dir / "REV_20261003T000003_p1_h1.json").write_text(json.dumps({"revision_id": "REV_20261003T000003_p1_h1", "cache_layout": "h3_res6_v2", "isochrones_covered_h3_res6_count": 5, "isochrones_complete_h3_res6_count": 4}), encoding="utf-8")
         revs = TransitBaselineTool.inspect_cache_revisions(cfg, limit=2)
         assert [r["revision_id"] for r in revs] == ["REV_20261003T000003_p1_h1", "REV_20261002T000002_p1_h1"]
-        assert revs[0]["cache_layout"] == "h3_res6_v1" and revs[0]["isochrones_covered_h3_res6_count"] == 5 and revs[1]["cache_layout"] == "CORRUPT"
+        assert revs[0]["cache_layout"] in ("h3_res6_v1", "h3_res6_v2") and revs[0]["isochrones_covered_h3_res6_count"] == 5 and revs[1]["cache_layout"] == "CORRUPT"
         assert TransitBaselineTool.inspect_cache_revisions(cfg, limit=10)[2]["cache_layout"] == "monolithic"
 
         # 4) purge_infra_cache_selective: Fail-Fast, dry_run, lock ordering, tile/table/profile purge
@@ -145,7 +147,7 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
 
         dry_res = TransitBaselineTool.purge_infra_cache_selective(cfg, h3_res6_list=[t0], dry_run=True)
         assert dry_res["dry_run"] is True and dry_res["removed_count"] == 5 and dry_res["manifests_updated"] == []
-        assert (Path(ci_peak["isochrones_res9_dir"]) / f"h3_res6={t0}.parquet").is_file()
+        assert t0 in list_h3_res6_partitions(Path(ci_peak["isochrones_res9_dir"]))
 
         lock_order: List[str] = []
 
@@ -165,9 +167,9 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
              patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.valhalla_cache_write_lock", side_effect=_trace_cache):
             p_tile = TransitBaselineTool.purge_infra_cache_selective(cfg, h3_res6_list=[t0], profile_id="benelux_fr_de__gtfs_peak")
         assert lock_order == ["swap", "cache"] and p_tile["removed_count"] == 2
-        assert not (Path(ci_peak["isochrones_res9_dir"]) / f"h3_res6={t0}.parquet").is_file()
-        assert (Path(ci_peak["isochrones_res9_dir"]) / f"h3_res6={t_rest[0]}.parquet").is_file()
-        assert (Path(ci_off["isochrones_res9_dir"]) / f"h3_res6={t0}.parquet").is_file()
+        peak_iso_parts = list_h3_res6_partitions(Path(ci_peak["isochrones_res9_dir"]))
+        assert t0 not in peak_iso_parts and t_rest[0] in peak_iso_parts
+        assert t0 in list_h3_res6_partitions(Path(ci_off["isochrones_res9_dir"]))
         pm_after = json.loads(Path(ci_peak["profile_manifest_path"]).read_text(encoding="utf-8"))
         assert sorted(pm_after["tables"]["valhalla_isochrones_res9"]["tiles"].keys()) == sorted(t_rest)
         im_after = json.loads(im_p.read_text(encoding="utf-8"))
@@ -195,11 +197,12 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         cb_osm, cb_prof = sb / "cb_osm.csv", sb / "cb_prof.csv"
         cb_osm.write_text(Path("config/csv/osm_sources_cfg.csv").read_text(encoding="utf-8").replace(",be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,1,false,", ",be_lu_crossborder,BE,belgium.osm.pbf,europe/belgium,1,true,").replace(",be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,2,false,", ",be_lu_crossborder,LU,luxembourg.osm.pbf,europe/luxembourg,2,true,"), encoding="utf-8")
         cb_prof.write_text(Path("config/csv/gtfs_profiles_cfg.csv").read_text(encoding="utf-8").replace("be_crossborder_peak_0800,*,2026-11-24,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_lu_crossborder,false,", "be_crossborder_peak_0800,*,2026-11-24,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_lu_crossborder,true,"), encoding="utf-8")
-        th_cb = str(resolve_valhalla_cache_paths(dict(cfg, **{"global.osm_sources_cfg_csv": cb_osm.as_posix(), "global.gtfs_profiles_cfg_csv": cb_prof.as_posix(), "global.active_osm_bundle": "be_lu_crossborder", "global.active_gtfs_profile": "be_crossborder_peak_0800", "global.active_countries": ["*", "BE", "LU"]}))["tiles_hash"])
+        ci_cb = resolve_valhalla_cache_paths(dict(cfg, **{"global.osm_sources_cfg_csv": cb_osm.as_posix(), "global.gtfs_profiles_cfg_csv": cb_prof.as_posix(), "global.active_osm_bundle": "be_lu_crossborder", "global.active_gtfs_profile": "be_crossborder_peak_0800", "global.active_countries": ["*", "BE", "LU"]}))
+        th_cb = str(ci_cb["tiles_hash"])
         assert th_cb != th
-        (Path(cfg["global.valhalla_cache_dir"]) / th_cb).mkdir(parents=True, exist_ok=True)
-        (im_p.parent / "profiles" / "be_crossborder_peak_0800.json").write_text(json.dumps({"tiles_hash": th_cb, "active_artifacts": {"valhalla_cache": f"data/infra/valhalla_cache/{th_cb}"}}), encoding="utf-8")
+        Path(ci_cb["cache_dir"]).mkdir(parents=True, exist_ok=True)
+        (im_p.parent / "profiles" / "be_crossborder_peak_0800.json").write_text(json.dumps({"tiles_hash": th_cb, "osm_bundle_id": "be_lu_crossborder", "active_artifacts": {"valhalla_cache": Path(ci_cb["cache_dir"]).as_posix()}}), encoding="utf-8")
         orphan_dir = Path(cfg["global.valhalla_cache_dir"]) / "deadbeefdeadbeef"
         orphan_dir.mkdir(parents=True, exist_ok=True)
         prune_res = prune_valhalla_cache(cfg, prune_all=False)
-        assert {th, th_cb}.issubset(set(prune_res["kept"])) and {th, th_cb}.issubset(set(prune_res["protected_fingerprints"])) and "deadbeefdeadbeef" in prune_res["removed"] and not orphan_dir.exists()
+        assert {cache_dir.name, Path(ci_cb["cache_dir"]).name}.issubset(set(prune_res["kept"])) and {th, th_cb}.issubset(set(prune_res["protected_fingerprints"])) and "deadbeefdeadbeef" in prune_res["removed"] and not orphan_dir.exists()

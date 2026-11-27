@@ -10,9 +10,10 @@ import pytest
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
-from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
+from core.utils.utils_execution import (
+    compute_required_h3_res6, format_h3_res6_partition_filename, list_h3_res6_partitions, resolve_valhalla_cache_paths,
+)
 from tests.base_test import BaseValhallaTest
 
 
@@ -75,10 +76,10 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
         iso_dir.mkdir(parents=True, exist_ok=True)
         tiles_meta: Dict[str, Any] = {}
         for t_hex in bxl_tiles:
-            (iso_dir / f"h3_res6={t_hex}.parquet").write_bytes(zstd_bytes)
+            (iso_dir / format_h3_res6_partition_filename(t_hex, "isochrones_res9", bundle_hash)).write_bytes(zstd_bytes)
             tiles_meta[t_hex] = {"status": "complete", "covered_tois": ["brussels"]}
         pm_base: Dict[str, Any] = {
-            "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": prof_id,
+            "schema_version": "infra_v3", "cache_layout": str(ci["cache_layout"]), "profile_id": prof_id,
             "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash,
             "transit_reference_date": ref_date, "transit_reference_time": ref_time,
             "tables": {"valhalla_isochrones_res9": {"tiles": tiles_meta}},
@@ -86,7 +87,7 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
         ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
         im_p = InfraManifestPublisherMixin.publish_infra_manifest_atomic(cfg, tiles_hash, "namur", "INFRA_SEED")
         im_doc = json.loads(im_p.read_text(encoding="utf-8"))
-        assert im_doc["cache_layout"] == "h3_res6_v1"
+        assert im_doc["cache_layout"] == str(ci["cache_layout"]) and im_doc["cache_layout"] in ("h3_res6_v1", "h3_res6_v2")
         assert im_doc["isochrones_covered_h3_res6_count"] == 28 and im_doc["isochrones_complete_h3_res6_count"] == 28
         assert "brussels" in im_doc["isochrones_coverage_tois"] and "namur" not in im_doc["isochrones_coverage_tois"]
 
@@ -96,11 +97,11 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
             assert verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)["isochrones_checked"] is True
 
             # 2) Missing tile on disk -> FileNotFoundError with remediation hint
-            miss_tile = bxl_tiles[0]
-            (iso_dir / f"h3_res6={miss_tile}.parquet").unlink()
+            miss_p = list_h3_res6_partitions(iso_dir)[bxl_tiles[0]]
+            miss_p.unlink()
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\].*make infra-activate stages=\"40\""):
                 verify_infra_preflight(cfg, active_stages)
-            (iso_dir / f"h3_res6={miss_tile}.parquet").write_bytes(zstd_bytes)
+            miss_p.write_bytes(zstd_bytes)
 
             # 3) Partial tile covering active_toi (brussels >= uccle_churchill) -> PASS; non-covering partial -> RuntimeError
             tiles_meta[ucc_tiles[0]] = {"status": "partial", "covered_tois": ["brussels"]}
@@ -114,7 +115,7 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
             ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
 
             # 4) O(1) physical partition controls: empty (0 rows), corrupted, SNAPPY (non-ZSTD)
-            probe_p = iso_dir / f"h3_res6={ucc_tiles[0]}.parquet"
+            probe_p = list_h3_res6_partitions(iso_dir)[ucc_tiles[0]]
             probe_p.write_bytes(empty_src.read_bytes())
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)
@@ -131,29 +132,30 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
             hainaut_tiles: List[str] = compute_required_h3_res6(cfg["global.toi_hainaut"])
             assert len(namur_tiles) == 21 and len(hainaut_tiles) == 448
             for t_hex in namur_tiles[:-1]:
-                (iso_dir / f"h3_res6={t_hex}.parquet").write_bytes(zstd_bytes)
+                (iso_dir / format_h3_res6_partition_filename(t_hex, "isochrones_res9", bundle_hash)).write_bytes(zstd_bytes)
                 tiles_meta[t_hex] = {"status": "complete", "covered_tois": ["namur"]}
             ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg, **{"global.active_toi": "namur"}), active_stages)
-            (iso_dir / f"h3_res6={namur_tiles[-1]}.parquet").write_bytes(zstd_bytes)
+            (iso_dir / format_h3_res6_partition_filename(namur_tiles[-1], "isochrones_res9", bundle_hash)).write_bytes(zstd_bytes)
             tiles_meta[namur_tiles[-1]] = {"status": "complete", "covered_tois": ["namur"]}
             ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
             assert verify_infra_preflight(dict(cfg, **{"global.active_toi": "namur"}), active_stages)["isochrones_checked"] is True
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg, **{"global.active_toi": "hainaut"}), active_stages)
 
-        # 6) Consumer pushdown (Stage 35 / Stage 52): hive_partitioning=false, scoped to touched_h3_res6 only, no legacy fallback when h3_res6_v1
+        # 6) Consumer pushdown (Stage 35 / Stage 52): hive_partitioning=false, scoped to touched_h3_res6 only, no legacy fallback when partitioned
         self.given_table(
             "mock_h3p_orig", ParquetContractValidator.get_origins_res11_contract(),
             [{"origin_res11": int(h3_int.cell_to_center_child(c9_bxl, 11)), "h3_res9": c9_bxl, "h3_res8": c8_bxl}],
         )
         iso_expr, mode_map = resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_h3p_orig", "h3_res9", "h3_res8")
         assert iso_expr is not None and "hive_partitioning=false" in iso_expr
-        assert f"h3_res6={c6_bxl}.parquet" in iso_expr and iso_expr.count("h3_res6=") == 1
+        expected_bxl_fn = format_h3_res6_partition_filename(c6_bxl, "isochrones_res9", bundle_hash)
+        assert expected_bxl_fn in iso_expr and iso_expr.count(".parquet") == 1
         assert mode_map == {"pedestrian": 9}
 
-        for p in list(iso_dir.glob("h3_res6=*.parquet")):
+        for p in list_h3_res6_partitions(iso_dir).values():
             p.unlink()
         ci["isochrones_res9_path"].write_bytes(zstd_bytes)
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):

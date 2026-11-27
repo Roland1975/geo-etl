@@ -110,13 +110,13 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, active_stages)
             ci_peak["profile_manifest_path"].write_text(pm_peak_ok, encoding="utf-8")
-            bad_arts = dict(im_doc["active_artifacts"], valhalla_profile_cache=(infra_root / "valhalla_cache" / tiles_hash / "profiles" / "benelux_fr_de__gtfs_offpeak").as_posix())
+            ci_off = resolve_valhalla_cache_paths(cfg_off)
+            bad_arts = dict(im_doc["active_artifacts"], valhalla_profile_cache=ci_off["profile_cache_dir"].as_posix())
             im_p.write_text(json.dumps(dict(im_doc, active_artifacts=bad_arts)), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
                 verify_infra_preflight(cfg, active_stages)
 
             # 6) Hermetic isolation between benelux_fr_de__gtfs_peak & benelux_fr_de__gtfs_offpeak sharing the same tiles_hash
-            ci_off = resolve_valhalla_cache_paths(cfg_off)
             assert ci_off["tiles_hash"] == tiles_hash and ci_off["profile_cache_dir"] != ci_peak["profile_cache_dir"]
             ci_off["profile_cache_dir"].mkdir(parents=True, exist_ok=True)
             ci_off["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "benelux_fr_de__gtfs_offpeak", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bundle_hash, "transit_reference_date": ci_off["transit_reference_date"], "transit_reference_time": ci_off["transit_reference_time"], "tables": {}}), encoding="utf-8")

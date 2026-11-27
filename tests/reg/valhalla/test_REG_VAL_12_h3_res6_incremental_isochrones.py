@@ -109,7 +109,8 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             res_u1 = proc.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
             assert res_u1["status"] == "rebuilt" and len(res_u1["computed_tiles"]) == 3 and len(http_calls) > 0
             iso_dir: Path = res_u1["output_dir"]
-            uccle_mtimes = {t: (iso_dir / f"h3_res6={t}.parquet").stat().st_mtime_ns for t in uccle_tiles}
+            uccle_parts = list_h3_res6_partitions(iso_dir)
+            uccle_mtimes = {t: uccle_parts[t].stat().st_mtime_ns for t in uccle_tiles}
 
             http_calls.clear()
             res_u2 = proc.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
@@ -120,9 +121,10 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             res_b1 = proc_b.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
             assert res_b1["status"] == "rebuilt_incremental"
             assert len(res_b1["computed_tiles"]) == 3 and len(res_b1["skipped_tiles"]) == 3
-            assert len(list_h3_res6_partitions(iso_dir)) == 6
+            parts_after_b1 = list_h3_res6_partitions(iso_dir)
+            assert len(parts_after_b1) == 6
             for t in uccle_tiles:
-                assert (iso_dir / f"h3_res6={t}.parquet").stat().st_mtime_ns == uccle_mtimes[t]
+                assert parts_after_b1[t].stat().st_mtime_ns == uccle_mtimes[t]
 
             http_calls.clear()
             cfg["global.active_toi"] = "uccle_churchill"
@@ -132,7 +134,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         # (c) Lossless promotion partial -> complete with covered_tois & UNION ALL + MIN(contour_min)
         cache_info = resolve_valhalla_cache_paths(cfg)
         p_tile = uccle_tiles[0]
-        p_path = iso_dir / f"h3_res6={p_tile}.parquet"
+        p_path = list_h3_res6_partitions(iso_dir)[p_tile]
         mini_orig = _mini_tile_origins(p_tile)
         seeded_r9 = mini_orig[9][0][0]
         p_src = self.given_parquet(
@@ -161,6 +163,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             assert res_promote["computed_tiles"] == [p_tile]
             # 1 auto + 1 missing ped + 2 bicycle + 2 transit = 6 HTTP calls (seeded ped origin NOT re-called)
             assert len(http_calls) == 6
+            p_path = list_h3_res6_partitions(iso_dir)[p_tile]
             contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
             assert ParquetContractValidator.validate_file(self.db, p_path, contract, require_misc=False, rule_tag="[REG-VAL-12]")
             preserved = self.db.execute(

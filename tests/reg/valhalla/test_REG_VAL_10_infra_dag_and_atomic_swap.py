@@ -15,8 +15,8 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags, resolve_stage_dag
 from core.utils.utils_execution import (
-    compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint, infra_swap_lock,
-    resolve_infra_swap_lock_path, resolve_valhalla_cache_paths, upsert_edge_cache_atomic,
+    compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint, format_h3_res6_partition_filename,
+    infra_swap_lock, resolve_infra_swap_lock_path, resolve_valhalla_cache_paths, upsert_edge_cache_atomic,
     upsert_probe_cache_atomic, valhalla_cache_write_lock, write_valhalla_cache_manifest,
 )
 from tests.base_test import BaseValhallaTest
@@ -160,7 +160,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         iso_dir, iso_bytes = cache_info["isochrones_res9_dir"], iso_pq.read_bytes()
         iso_dir.mkdir(parents=True, exist_ok=True)
         for t_hex in req_tiles:
-            (iso_dir / f"h3_res6={t_hex}.parquet").write_bytes(iso_bytes)
+            (iso_dir / format_h3_res6_partition_filename(t_hex, "isochrones_res9", str(cache_info["gtfs_bundle_hash"]))).write_bytes(iso_bytes)
         tiles_idx = {t: {"status": "complete", "rows": 1, "size_bytes": len(iso_bytes), "origins_r8": 49, "origins_r9": 343} for t in req_tiles}
         write_valhalla_cache_manifest(cache_info, {"valhalla_isochrones_res9": {"dir": iso_dir.name, "tiles": tiles_idx, "transit_vs_pedestrian_ratio": 12.5, "modes": {"pedestrian": {"origins": 1, "avg_targets_per_origin": 10.0}, "transit": {"origins": 1, "avg_targets_per_origin": 125.0}}}})
         im_path = Path(cfg["global.infra_manifest_path"])

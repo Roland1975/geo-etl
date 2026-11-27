@@ -15,6 +15,7 @@ from core.utils.execution.exec_valhalla_probe_cache import (
     split_probe_cache_delta,
     upsert_probe_cache_atomic,
 )
+from core.utils.utils_execution import format_h3_res6_partition_filename, list_h3_res6_partitions, resolve_valhalla_cache_dir_names
 from tests.base_test import BaseValhallaTest
 
 
@@ -42,10 +43,11 @@ class TestRegVal11H3Res6SparseAndProbeCache(BaseValhallaTest):
         tile_c = f"{_h3_int_to_parent(oc11, 6):x}"
         assert len({tile_a, tile_b, tile_c}) == 3
 
-        cache_root = self.tmp_path / "valhalla_cache" / "deadbeef01234567"
+        g_dir_name, p_dir_name = resolve_valhalla_cache_dir_names("benelux_fr_de__osm", "deadbeef01234567", "weekday_peak_0800", "cafebabe89abcdef")
+        cache_root = self.tmp_path / "valhalla_cache" / g_dir_name
         edges_dir = cache_root / "edges_res11_cache"
         macro_dir = cache_root / "macro_edges_res9_cache"
-        probes_dir = cache_root / "profiles" / "weekday_peak_0800" / "transit_probes_res9_cache"
+        probes_dir = cache_root / "profiles" / p_dir_name / "transit_probes_res9_cache"
 
         edge_c = ParquetContractValidator.get_valhalla_edges_res11_cache_contract()
         macro_c = ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
@@ -80,9 +82,10 @@ class TestRegVal11H3Res6SparseAndProbeCache(BaseValhallaTest):
         ]
         assert upsert_probe_cache_atomic(self.db, probes_dir, probe_init_rows, 1000, probe_c, 32000) == 3
 
-        ea_p, eb_p = edges_dir / f"h3_res6={tile_a}.parquet", edges_dir / f"h3_res6={tile_b}.parquet"
-        ma_p, mb_p = macro_dir / f"h3_res6={tile_a}.parquet", macro_dir / f"h3_res6={tile_b}.parquet"
-        pa_p, pb_p = probes_dir / f"h3_res6={tile_a}.parquet", probes_dir / f"h3_res6={tile_b}.parquet"
+        e_parts, m_parts, p_parts = list_h3_res6_partitions(edges_dir), list_h3_res6_partitions(macro_dir), list_h3_res6_partitions(probes_dir)
+        ea_p, eb_p = e_parts[tile_a], e_parts[tile_b]
+        ma_p, mb_p = m_parts[tile_a], m_parts[tile_b]
+        pa_p, pb_p = p_parts[tile_a], p_parts[tile_b]
         assert all(p.is_file() for p in (ea_p, eb_p, ma_p, mb_p, pa_p, pb_p))
         assert (cache_root / ".cache_write.lock").is_file()
 
@@ -113,8 +116,8 @@ class TestRegVal11H3Res6SparseAndProbeCache(BaseValhallaTest):
         assert ParquetContractValidator.validate_file(self.db, pb_p, probe_c, require_misc=False, rule_tag="[REG-VAL-11]")
 
         # 3) Pushdown read ignoring corrupted untouched tile_c + negative caching (-1 hit, filtered from final view)
-        for d in (edges_dir, macro_dir, probes_dir):
-            (d / f"h3_res6={tile_c}.parquet").write_bytes(b"CORRUPTED_UNTOUCHED_PARTITION")
+        for d, kind, sh in ((edges_dir, "edges_res11", "deadbeef01234567"), (macro_dir, "macro_edges_res9", "deadbeef01234567"), (probes_dir, "transit_probes_res9", "cafebabe89abcdef")):
+            (d / format_h3_res6_partition_filename(tile_c, kind, sh)).write_bytes(b"CORRUPTED_UNTOUCHED_PARTITION")
 
         src_c = {"block_res8": "BIGINT", "origin_res11": "BIGINT", "lon": "DOUBLE", "lat": "DOUBLE"}
         tgt_c = {"block_res8": "BIGINT", "target_res11": "BIGINT", "lon": "DOUBLE", "lat": "DOUBLE", "elig_walk": "BOOLEAN", "elig_bike": "BOOLEAN", "elig_auto": "BOOLEAN"}
@@ -145,9 +148,10 @@ class TestRegVal11H3Res6SparseAndProbeCache(BaseValhallaTest):
         assert p_hits_neg == [] and p_miss_neg == []
 
         # 4) Legacy monolith fallback (pre-OM 83: partitioned dir absent, <dir>.parquet present)
-        leg_root = self.tmp_path / "legacy_cache" / "0123456789abcdef"
+        leg_g_name, leg_p_name = resolve_valhalla_cache_dir_names("benelux_fr_de__osm", "0123456789abcdef", "weekday_peak_0800", "cafebabe89abcdef")
+        leg_root = self.tmp_path / "legacy_cache" / leg_g_name
         leg_edges_dir = leg_root / "edges_res11_cache"
-        leg_probes_dir = leg_root / "profiles" / "weekday_peak_0800" / "transit_probes_res9_cache"
+        leg_probes_dir = leg_root / "profiles" / leg_p_name / "transit_probes_res9_cache"
         assert upsert_edge_cache_atomic(self.db, leg_edges_dir.with_suffix(".parquet"), "t_edge_init", "origin_res11", 1000, edge_c, 32000) == 3
         assert upsert_probe_cache_atomic(self.db, leg_probes_dir.with_suffix(".parquet"), probe_init_rows, 1000, probe_c, 32000) == 3
         assert not leg_edges_dir.exists() and not leg_probes_dir.exists()

@@ -5,7 +5,7 @@ import pytest
 
 from core.logic_wide_query import WideTableQueryEngine
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import get_stage_run_dir, resolve_valhalla_cache_paths
+from core.utils.utils_execution import format_h3_res6_partition_filename, get_stage_run_dir, resolve_valhalla_cache_paths
 from executors.exec_build_wide_feature_table_res12 import (
     run as run_build_wide_feature_table_res12,
 )
@@ -138,7 +138,8 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         cfg_iso["global.valhalla_cache_dir"] = (self.tmp_path / "w12_iso_cache").as_posix()
         cfg_iso["build_wide_feature_table_res12.use_isochrones_res9_mask"] = True
         c6_hex = f"{h3_int.cell_to_parent(c9, 6):x}"
-        iso_part = resolve_valhalla_cache_paths(cfg_iso)["isochrones_res9_dir"] / f"h3_res6={c6_hex}.parquet"
+        ci_iso = resolve_valhalla_cache_paths(cfg_iso)
+        iso_part = ci_iso["isochrones_res9_dir"] / format_h3_res6_partition_filename(c6_hex, "isochrones_res9", str(ci_iso["gtfs_bundle_hash"]))
         iso_part.parent.mkdir(parents=True, exist_ok=True)
         self.write_contract_parquet(
             "mock_w12_iso",
