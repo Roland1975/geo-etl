@@ -4,7 +4,7 @@ from core.telemetry_docker import (
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
     init_telemetry_db,
-    record_heartbeat_sqlite,
+    record_heartbeat_parquet,
 )
 from core.utils.execution.exec_batch_runner import (
     call_valhalla_matrix_batch,
@@ -111,7 +111,7 @@ __all__ = [
     "split_probe_cache_delta",
     "upsert_probe_cache_atomic",
     "init_telemetry_db",
-    "record_heartbeat_sqlite",
+    "record_heartbeat_parquet",
     "format_stage_initial_telemetry",
     "format_stage_summary_telemetry",
 ]

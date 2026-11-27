@@ -19,6 +19,8 @@ _SINK_STATE: Dict[str, Any] = {
     "t0": 0.0,
     "last_flush_ts": 0.0,
     "stage_id": "GLOBAL",
+    "flushed_hb_len": 0,
+    "flushed_ev_len": 0,
 }
 
 _HEARTBEAT_SCHEMA = pa.schema(
@@ -77,16 +79,25 @@ def flush_telemetry_parquets(
         ):
             return hb_path, ev_path
         logs_dir.mkdir(parents=True, exist_ok=True)
-        hb_table = pa.Table.from_pylist(list(_HEARTBEAT_BUFFER), schema=_HEARTBEAT_SCHEMA)
-        ev_table = pa.Table.from_pylist(list(_EVENT_BUFFER), schema=_EVENT_SCHEMA)
+        need_hb = (not hb_path.is_file()) or len(_HEARTBEAT_BUFFER) != int(_SINK_STATE.get("flushed_hb_len", -1))
+        need_ev = (not ev_path.is_file()) or len(_EVENT_BUFFER) != int(_SINK_STATE.get("flushed_ev_len", -1))
+        if not need_hb and not need_ev:
+            _SINK_STATE["last_flush_ts"] = now_ts
+            return hb_path, ev_path
         pid_tid = f"{os.getpid()}_{threading.get_ident()}"
         tmp_hb = logs_dir / f".tmp_hb_{pid_tid}.parquet"
         tmp_ev = logs_dir / f".tmp_ev_{pid_tid}.parquet"
         try:
-            pq.write_table(hb_table, tmp_hb, compression="zstd")
-            os.replace(tmp_hb, hb_path)
-            pq.write_table(ev_table, tmp_ev, compression="zstd")
-            os.replace(tmp_ev, ev_path)
+            if need_hb:
+                hb_table = pa.Table.from_pylist(list(_HEARTBEAT_BUFFER), schema=_HEARTBEAT_SCHEMA)
+                pq.write_table(hb_table, tmp_hb, compression="zstd", row_group_size=100000)
+                os.replace(tmp_hb, hb_path)
+                _SINK_STATE["flushed_hb_len"] = len(_HEARTBEAT_BUFFER)
+            if need_ev:
+                ev_table = pa.Table.from_pylist(list(_EVENT_BUFFER), schema=_EVENT_SCHEMA)
+                pq.write_table(ev_table, tmp_ev, compression="zstd", row_group_size=100000)
+                os.replace(tmp_ev, ev_path)
+                _SINK_STATE["flushed_ev_len"] = len(_EVENT_BUFFER)
         except Exception as exc:
             tmp_hb.unlink(missing_ok=True)
             tmp_ev.unlink(missing_ok=True)
@@ -108,6 +119,8 @@ def init_telemetry_parquet_sink(run_dir: Path) -> Path:
                     "t0": time.time(),
                     "last_flush_ts": 0.0,
                     "stage_id": "GLOBAL",
+                    "flushed_hb_len": 0,
+                    "flushed_ev_len": 0,
                 }
             )
         flush_telemetry_parquets(run_dir, force=True)
@@ -128,6 +141,8 @@ def append_heartbeat_row(
             ev_p = target_dir / "logs" / "telemetry_events.parquet"
             _HEARTBEAT_BUFFER[:] = pq.read_table(hb_p).to_pylist() if hb_p.is_file() else []
             _EVENT_BUFFER[:] = pq.read_table(ev_p).to_pylist() if ev_p.is_file() else []
+            _SINK_STATE["flushed_hb_len"] = len(_HEARTBEAT_BUFFER) if hb_p.is_file() else 0
+            _SINK_STATE["flushed_ev_len"] = len(_EVENT_BUFFER) if ev_p.is_file() else 0
         row_copy = dict(row)
         row_copy["id"] = len(_HEARTBEAT_BUFFER) + 1
         _HEARTBEAT_BUFFER.append(row_copy)
@@ -160,11 +175,10 @@ class ParquetRunEventHandler(logging.Handler):
             }
             _EVENT_BUFFER.append(ev_row)
             should_flush = (
-                record.levelno >= logging.WARNING
+                record.levelno >= logging.ERROR
                 or "STARTING GEO ETL DAG DISPATCHER" in clean_msg
                 or "ETL DAG PIPELINE FINISHED" in clean_msg
                 or "ETL PIPELINE ABORTED" in clean_msg
                 or "[TELEMETRY SUMMARY]" in clean_msg
-                or clean_msg.startswith(("▶ [", "✅ ["))
             )
             flush_telemetry_parquets(force=should_flush)

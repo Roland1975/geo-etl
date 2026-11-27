@@ -2,7 +2,7 @@
 
 # Guide 14 — Grille Hexagonale Multi-Résolution (`H3 Res 7..12` & `Res 15`), Expansion `Ring-3` Plate en PyArrow (`1NF` Strict), Compression des Origines (`30`) & Tri Spatial `Z-Order`
 
-Ce guide expose les fondations géométriques, relationnelles et physiques du moteur **GEO-ETL** (`v1.61`) : la hiérarchie multi-résolution d'indexation spatiale **Uber H3 (`Res 7..12` et `Res 15`)** (`[REG-H3-RES-01]`, `[GLOBAL-ARC-49]`), l'invariant de **Première Forme Normale (`1NF`) stricte** éliminant tout `UNNEST` et toute colonne complexe dans le pipeline d'accessibilité (`[GLOBAL-ARC-33]`, `[GLOBAL-ARC-45]`), l'algorithme de compression topologique **`Res 12 -> Origin Res 11`** en distance euclidienne pure (`1.0x`) de l'étape `30` (`prep_origins_res11`, la pénalité directionnelle `ONEWAY` `1.35x` étant appliquée exclusivement en étape `37` sur `e.mode = 'auto'`), et le tri spatial **Z-Order** couplé au throttling Parquet (`[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`).
+Ce guide expose les fondations géométriques, relationnelles et physiques du moteur **GEO-ETL** (`v1.62`) : la hiérarchie multi-résolution d'indexation spatiale **Uber H3 (`Res 7..12` et `Res 15`)** (`[REG-H3-RES-01]`, `[GLOBAL-ARC-49]`), l'invariant de **Première Forme Normale (`1NF`) stricte** éliminant tout `UNNEST` et toute colonne complexe dans le pipeline d'accessibilité (`[GLOBAL-ARC-33]`, `[GLOBAL-ARC-45]`), l'algorithme de compression topologique **`Res 12 -> Origin Res 11`** en distance euclidienne pure (`1.0x`) de l'étape `30` (`prep_origins_res11`, la pénalité directionnelle `ONEWAY` `1.35x` étant appliquée exclusivement en étape `37` sur `e.mode = 'auto'`), et le tri spatial **Z-Order** couplé au throttling Parquet (`[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`).
 
 ---
 

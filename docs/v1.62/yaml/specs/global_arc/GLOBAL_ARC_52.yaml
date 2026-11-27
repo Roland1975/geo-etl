@@ -8,8 +8,9 @@ specifications:
     title: "Generic N-DAG Registry, INFRA DAG (5 Stages), Flock Locks & Atomic Valhalla Swap"
     description: >
       Paramètre un registre générique à N DAGs dans config/ini/00_global.ini ([dags] registry=['iso','infra','overture'], default_dag='iso',
-      [dags.<name>] prefix, order_key, run_id_fields, requires_infra_preflight, requires_overture_preflight) via core/utils/dag/dag_registry.py
-      (sans branchement binaire dans main.py) et namespacing strict override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA (5 étapes :
+      [dags.<name>] prefix, order_key, run_id_fields, déclaration explicite obligatoire de requires_infra_preflight,
+      requires_overture_preflight et requires_footprint_preflight sans branchement active_dag in (...) dans main.py ni repli
+      target == 'iso' dans dag_registry.py) et namespacing strict override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA (5 étapes :
       config/ini/00_infra_dag.ini) en UID 1000:1000 avec DooD HOST_PWD et enregistre le 3e DAG OVERTURE (config/ini/00_overture_dag.ini, verrous
       POSIX fcntl.flock exec_overture_locks.py et résolution 'active' -> release concrète [REG-DL-03]). Dans toggle_aliases
       (mixin_stage_resolver.py, mixin_override_builder.py, mixin_cli_actions.py), résout déclarativement tout repli persistant via

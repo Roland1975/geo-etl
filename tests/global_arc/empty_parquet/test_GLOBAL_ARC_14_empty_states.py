@@ -15,6 +15,7 @@ from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Proce
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
@@ -41,6 +42,16 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
     """[GLOBAL-ARC-14] & [GLOBAL-ARC-37] Empty State Resilience across all declared DAG stages."""
 
     def test_GLOBAL_ARC_14_empty_state_resilience(self) -> None:
+        raw_empty_pq = self.given_parquet(
+            "raw_empty_places",
+            {"id": "VARCHAR", "version": "INTEGER", "geometry": "GEOMETRY", "names": "STRUCT(primary VARCHAR)", "categories": "STRUCT(primary VARCHAR, alternate VARCHAR[])", "confidence": "DOUBLE", "brand": "STRUCT(names STRUCT(primary VARCHAR))", "addresses": "STRUCT(freeform VARCHAR, postcode VARCHAR, locality VARCHAR)[]"},
+            [],
+            filename="raw_empty_places.parquet",
+        )
+        places_contract = yaml.safe_load(Path("config/contracts/ingest_overture_transit/04_places_place.yaml").read_text(encoding="utf-8"))["contracts"][0]
+        out_00_pq = self.tmp_path / "out_empty_00.parquet"
+        assert SemanticMappingProcessor(self.db, config=self.config).process_raw_download(raw_empty_pq, out_00_pq, places_contract) == 0
+        assert out_00_pq.is_file()
         self.given_table("mock_empty_0", ParquetContractValidator._get_contract("exec_ingest_overture_transit"), rows=[])
         SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10], config=self.config).process_feature(
             "mock_empty_0", "out_empty_10", "places", "place"
@@ -164,21 +175,30 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         self.given_table("rur_feat", ParquetContractValidator.get_super_magnet_features_contract(), [])
         self.given_table("rur_hw", ParquetContractValidator.get_highway_access_targets_contract(), [])
         self.given_table("rur_topo", ParquetContractValidator.get_road_topology_res12_contract(), [])
+        self.given_table("rur_mag", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c12, "h3_res9": c9, "h3_res8": c8}])
+        rur_div_levels = {lvl: f"rur_15_{lbl}" for lvl, lbl, _ in DivisionStoreProcessor.resolve_division_level_specs(self.config)}
+        DivisionStoreProcessor(self.db, config=self.config).process_divisions(None, None, rur_div_levels, "rur_15_bridge")
+        ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12("rur_mag", None, None, {}, None, "rur_20_nuis")
         BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms("rur_feat", "rur_idx", "rur_orig", "rur_25_sc", "rur_25_pl")
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point("rur_feat", "rur_orig", "rur_omap", "rur_31_0d", elected_poles_expr="rur_25_pl")
         PrepTargets1dLineProcessor(self.db, config=self.config).process_targets_1d_line("rur_topo", "rur_hw", "rur_orig", "rur_32_1d")
-        RouteValhallaSparseRes11Processor(self.db, config=self.config).process_sparse_valhalla_res11("rur_orig", "rur_31_0d", "rur_32_1d", None, None, "rur_35_sp")
-        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", None, None, "rur_35_sp", None, "rur_37_bp")
+        PrepTargets2dSingleStreetProcessor(self.db, config=self.config).process_targets_2d_single_street(None, {}, "rur_topo", "rur_feat", "rur_orig", "rur_33_s1")
+        PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(None, {}, "rur_topo", "rur_feat", "rur_orig", "rur_34_sn")
+        RouteValhallaSparseRes11Processor(self.db, config=self.config).process_sparse_valhalla_res11("rur_orig", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp")
+        ProbeRegionalMacroRoutesProcessor(self.db, config=self.config).process_regional_macro_routes("rur_orig", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_36_mac", "rur_36_prb")
+        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp")
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
-        self.assert_count("rur_25_pl", 0)
-        self.assert_count("rur_31_0d", 0)
-        self.assert_count("rur_32_1d", 0)
-        self.assert_count("rur_35_sp", 0)
-        self.assert_count("rur_37_bp", 0)
-        self.assert_count("rur_38_tt", 0)
+        for t in ("rur_15_bridge", "rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp", "rur_38_tt"):
+            self.assert_count(t, 0)
+        self.assert_count("rur_20_nuis", 1)
         assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75
         self.assert_count("rur_52_bool", 1)
         self.assert_count("rur_52_cnt", 1)
+        crs_cfg = dict(self.config)
+        crs_cfg["global.metric_crs"] = "EPSG:3035"
+        SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10], config=crs_cfg).process_feature("mock_empty_0", "out_empty_3035", "places", "place")
+        desc_3035 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_3035").fetchall()}
+        assert desc_3035["geometry"] == "GEOMETRY('EPSG:3035')"
         empty_geom_pq = self.given_parquet("rur_empty_geom", ParquetContractValidator.get_road_magnets_res12_contract(), [], filename="empty_road_magnets.parquet")
         assert ParquetContractValidator.validate_file(self.db, empty_geom_pq, ParquetContractValidator.get_road_magnets_res12_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-38]")

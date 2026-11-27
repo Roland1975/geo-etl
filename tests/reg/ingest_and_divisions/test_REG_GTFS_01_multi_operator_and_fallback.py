@@ -53,11 +53,11 @@ class TestRegGtfs01MultiOperatorAndFallback(BaseGeoETLTest):
             zf.writestr("stop_times.txt", "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nTB1,08:00:00,08:00:00,B1,1\nTB1,08:30:00,08:30:00,B2,2\nTB1,10:00:00,10:00:00,B3,3\n")
 
         src_csv = sb / "gtfs_sources_cfg.csv"
-        hdr = "operator_name,country_iso2,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,operator_release_tag,fallback_release_tag,valid_from,valid_to,prune_polygon_scope,contract_ref,code_entrypoint\n"
+        hdr = "operator_name,country_iso2,folder_name,id_prefix,enabled,default_stop_label,default_route_label,rail_fallback_mode,rail_fallback_exclude_subclasses_pipe,operator_release_tag,fallback_release_tag,valid_from,valid_to,prune_polygon_scope,raw_source_key,source_agency_id_filter,exclude_agency_ids_pipe,contract_ref,code_entrypoint\n"
         src_csv.write_text(
             "# test\n" + hdr
-            + "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py\n"
-            + "OP_B,BE,op_b,OPB_,true,stop_rail,route_rail,NONE,NONE,20261101,NONE,2026-09-01,2026-12-31,BE_CROSSBORDER_HALO,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py\n",
+            + "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,op_a,NONE,NONE,config/contracts/ingest_overture_transit/07_transit_stop.yaml,tools/build_transit_baseline.py\n"
+            + "OP_B,BE,op_b,OPB_,true,stop_rail,route_rail,NONE,NONE,20261101,NONE,2026-09-01,2026-12-31,BE_CROSSBORDER_HALO,op_b,NONE,NONE,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py\n",
             encoding="utf-8",
         )
 
@@ -130,10 +130,10 @@ class TestRegGtfs01MultiOperatorAndFallback(BaseGeoETLTest):
 
         # 5) Strict CSV validation on 5 new columns + {gtfs_bundle_hash} persistent fallback resolution
         for bad_line in (
-            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-12-31,2026-09-01,INHERIT,c,e\n",
-            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,bad tag!,NONE,2026-09-01,2026-12-31,INHERIT,c,e\n",
-            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,c,e\n"
-            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,c,e\n",
+            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-12-31,2026-09-01,INHERIT,op_a,NONE,NONE,c,e\n",
+            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,bad tag!,NONE,2026-09-01,2026-12-31,INHERIT,op_a,NONE,NONE,c,e\n",
+            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,op_a,NONE,NONE,c,e\n"
+            "OP_A,BE,op_a,OPA_,true,stop_bus,route_bus,NONE,NONE,20261002,NONE,2026-09-01,2026-12-31,INHERIT,op_a,NONE,NONE,c,e\n",
         ):
             bad_csv = sb / "bad_sources.csv"
             bad_csv.write_text("# bad\n" + hdr + bad_line, encoding="utf-8")

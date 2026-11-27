@@ -7,6 +7,7 @@ from core.base_processor import BaseProcessor
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
@@ -17,7 +18,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert len(list((root / "config/csv").glob("*.csv"))) == 26
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
-        assert CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(root) == []
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
 
         # 1) Orphan CSV column must be caught even if referenced inside tools/mixins/audit_workspace/
         sim1 = self.tmp_path / "sim_orphan"
@@ -47,21 +48,24 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         (sim2 / "core/bad_csv.py").write_text(
             "def f(self, other_var):\n    cfg = self.load_cfg_csv_to_temp_table('k', 't')\n    for k, row_cfg in cfg.items():\n"
             "        a, b = row_cfg.get('x', 'def'), float(row_cfg['y'] or other_var)\n"
-            "        c, d = _STRATUM_TO_LEVEL_ID.get('s', 'L0'), int(row_cfg['z'].strip() or '0')\n        _ = (row_cfg['z'],)\n",
+            "        c, d = _STRATUM_TO_LEVEL_ID.get('s', 'L0'), int(row_cfg['z'].strip() or '0')\n        _ = (row_cfg['z'],)\n"
+            "        e = row_cfg['x'] if 'x' in row_cfg else ''\n        f_v = cfg[k].get('w', '0')\n        g_v = row_cfg.setdefault('u', '1')\n"
+            "    h_v = [r.get('x') for r in cfg.values()]\n",
             encoding="utf-8",
         )
         py_fb_errs = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim2)
-        assert len(py_fb_errs) == 5 and any("throwaway" in e for e in py_fb_errs), f"Expected 5 AST fallback violations, got {py_fb_errs}"
+        assert len(py_fb_errs) == 9 and any("throwaway" in e for e in py_fb_errs) and any("IfExp" in e for e in py_fb_errs) and any("setdefault" in e for e in py_fb_errs), f"Got {py_fb_errs}"
 
-        # 3) SQL TRY_CAST / COALESCE(NULLIF(TRIM(...))) on non-'cfg' tmp_cfg_* alias
+        # 3) SQL TRY_CAST / COALESCE(NULLIF(TRIM(...))) / CASE WHEN on aliased & unaliased tmp_cfg_*
         sim3 = self.tmp_path / "sim_sql_fb"
         (sim3 / "core/sql/demo").mkdir(parents=True)
         (sim3 / "core/sql/demo/01_bad.sql").write_text(
-            "SELECT TRY_CAST(TRIM(ps.h3_res) AS SMALLINT), COALESCE(NULLIF(TRIM(ps.ring_k), ''), '3') FROM tmp_cfg_pyramid_strata_25 ps;\n",
+            "SELECT TRY_CAST(TRIM(ps.h3_res) AS SMALLINT), COALESCE(NULLIF(TRIM(ps.ring_k), ''), '3'), CASE WHEN NULLIF(TRIM(ps.nms_k), '') IS NULL THEN '3' ELSE ps.nms_k END FROM tmp_cfg_pyramid_strata_25 ps;\n"
+            "SELECT TRY_CAST(h3_res AS INT), COALESCE(NULLIF(TRIM(ring_k), ''), '3') FROM tmp_cfg_pyramid_strata_25 WHERE enabled = 'true';\n",
             encoding="utf-8",
         )
         sql_fb_errs = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim3)
-        assert len(sql_fb_errs) == 2 and all("ps" in e for e in sql_fb_errs), f"Got {sql_fb_errs}"
+        assert len(sql_fb_errs) == 5 and any("unaliased" in e for e in sql_fb_errs) and any("CASE WHEN" in e for e in sql_fb_errs), f"Got {sql_fb_errs}"
 
         # 4) Broken inter-CSV FK graph (ingest/build, pyramid -> routing_tuples, brands -> filter_entity_store)
         sim4 = self.tmp_path / "sim_fk"
@@ -93,18 +97,19 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert any("FK violation build_entity_store_cfg.schema_key" in e for e in fk_errs) and any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs)
         assert any("FK violation pyramid_strata_nms_cfg 'nms_x'" in e for e in fk_errs) and any("FK violation poi_to_building_cat_cfg.building_primary_cat" in e for e in fk_errs)
 
-        # 5) Obsolete version path, removed tools, and stale README.md ([cite: 1], 17-Stage)
+        # 5) Obsolete version path, removed tools, banned OFF, stale counts, ghost make target & legacy CLI
         sim5 = self.tmp_path / "sim_doc"
-        (sim5 / "docs/v1.60/yaml/specs").mkdir(parents=True)
+        (sim5 / "docs/v1.62/yaml/specs").mkdir(parents=True)
         (sim5 / "docs/guides").mkdir(parents=True)
         (sim5 / "docs/prompts").mkdir(parents=True)
-        (sim5 / "README.md").write_text("# 17-Stage DAG[cite: 1]\n", encoding="utf-8")
+        (sim5 / "Makefile").write_text("check-q:\n\techo ok\n", encoding="utf-8")
+        (sim5 / "README.md").write_text("# 17-Stage DAG[cite: 1] 23 CSV 25 guides `OFF`\n", encoding="utf-8")
         (sim5 / "docs/guides/01_test.md").write_text(
-            "See docs/v1.57/yaml/specs/ and run tools/run_patches.py, make night-audit, make agy-run, tmp/agy_logs/ or tmp/audit_report_x.md.\n",
+            "See docs/v1.57/yaml/specs/ v1.61 and run tools/run_patches.py, make night-audit, make agy-run, `make ghost-target`, tmp/agy_logs/ or tmp/audit_report_x.md.\n",
             encoding="utf-8",
         )
-        doc_errs = CsvSovereigntyAuditorMixin.collect_doc_coherence_issues(sim5)
-        for exp_ref in ("docs/v1.57/", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage"):
+        doc_errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim5)
+        for exp_ref in ("docs/v1.57/", "v1.61", "`OFF`", "23 CSV", "25 guides", "make ghost-target", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage"):
             assert any(exp_ref in e for e in doc_errs), f"Expected '{exp_ref}' in {doc_errs}"
 
         # 6) GTFS/Valhalla CSV FK & tools/ silent fallback detection

@@ -1,6 +1,7 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py
 
 from pathlib import Path
+import h3
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
@@ -45,6 +46,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             ("99_custom_spatial.sql", "SELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
             ("98_gy_substring_bypass.sql", "SELECT a.entry_strategy, b.road_topology FROM tbl_a a JOIN tbl_b b ON ST_Intersects(a.geometry, b.geometry);\n"),
             ("97_multi_stmt_masking.sql", "SELECT h3_res8 FROM src;\nSELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
+            ("96_multi_join_masking.sql", "SELECT a.id, b.id, c.id FROM tbl_a a JOIN tbl_b b ON a.h3_res8 = b.h3_res8 AND ST_DWithin(a.geometry, b.geometry, 50.0) JOIN tbl_c c ON ST_DWithin(a.geometry, c.geometry, 50.0);\n"),
         ):
             ug_f = self.tmp_path / fname
             ug_f.write_text(sql_txt, encoding="utf-8")
@@ -74,15 +76,18 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert viol_ok == []
 
         synth_run = self.tmp_path / "ISO_SYNTH_PROBE"
-        orig_dir = synth_run / get_stage_dir_name(self.config, "prep_origins_res11")
-        orig_dir.mkdir(parents=True, exist_ok=True)
-        pq_tmp = self.given_parquet(
-            "tbl_synth_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
-            [{"origin_res11": 626625352842559487, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039}],
-            filename="synth_origins.parquet",
-        )
-        (orig_dir / "origins_res11.parquet").write_bytes(pq_tmp.read_bytes())
+        r11_cells = sorted(h3.str_to_int(c) for c in h3.grid_disk(h3.latlng_to_cell(50.81, 4.35, 11), 5))[:70]
+        r12_cells = sorted(h3.str_to_int(c) for c in h3.grid_disk(h3.latlng_to_cell(50.81, 4.35, 12), 5))[:70]
+        for stg_key, pq_name, contract, rows in (
+            ("prep_origins_res11", "origins_res11.parquet", ParquetContractValidator.get_origins_res11_contract(), [{"origin_res11": c, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r11_cells]),
+            ("prep_targets_0d_point", "targets_0d_point_res11.parquet", ParquetContractValidator.get_targets_0d_point_res11_contract(), [{"target_res11": c, "target_res12": r12_cells[i], "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "tuple_slug": "'poi_bakery'", "entity_id": f"'e{i}'"} for i, c in enumerate(r11_cells)]),
+            ("build_road_magnets_res12", "road_magnets_res12.parquet", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r12_cells]),
+            ("snap_facade_entities_res12", "super_magnet_features.parquet", ParquetContractValidator.get_super_magnet_features_contract(), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "entity_role": "'poi'", "entity_id": f"'p{i}'"} for i, c in enumerate(r12_cells)]),
+        ):
+            s_dir = synth_run / get_stage_dir_name(self.config, stg_key)
+            s_dir.mkdir(parents=True, exist_ok=True)
+            pq_tmp = self.given_parquet(f"tbl_synth_{stg_key}", contract, rows, filename=f"synth_{pq_name}")
+            (s_dir / pq_name).write_bytes(pq_tmp.read_bytes())
 
         sum_35, viol_35 = probe.probe_sql_explain(
             "route_valhalla_sparse_res11", run_override=str(synth_run), sample_blocks=2
@@ -95,6 +100,10 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert len(sum_36) >= 5 and viol_36 == []
 
         for stg in (
+            "ingest_overture_transit",
+            "build_entity_store",
+            "build_entity_clipped_store",
+            "filter_entity_store",
             "build_division_store",
             "build_road_magnets_res12",
             "snap_facade_entities_res12",

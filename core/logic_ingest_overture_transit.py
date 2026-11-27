@@ -135,10 +135,12 @@ class SemanticMappingProcessor(IngestOvertureTransitMixin, BaseProcessor):
             misc_expr = "{'__empty': true} AS misc"
 
         outer_where = self._build_hygiene_where_clause(hygiene_rule, misc_mapping)
+        raw_desc = {r[0]: str(r[1]).upper() for r in self.conn.execute(f"DESCRIBE SELECT geometry FROM read_parquet('{raw_str}')").fetchall()}
+        src_rel = f"(SELECT * REPLACE (ST_GeomFromWKB(geometry) AS geometry) FROM read_parquet('{raw_str}'))" if raw_desc.get("geometry") == "BLOB" else f"read_parquet('{raw_str}')"
         sql = (
             f"CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS "
             f"SELECT * FROM (SELECT {', '.join(root_exprs + [misc_expr])} "
-            f"FROM read_parquet('{raw_str}'){inner_where}){outer_where}"
+            f"FROM {src_rel}{inner_where}){outer_where}"
         )
         try:
             self.conn.execute(sql)

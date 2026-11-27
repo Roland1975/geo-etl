@@ -6,7 +6,7 @@ from core.telemetry_docker import (
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
     init_telemetry_db,
-    record_heartbeat_sqlite,
+    record_heartbeat_parquet,
     reset_docker_peaks,
 )
 from core.utils.dag.dag_dep_resolver import (
@@ -82,7 +82,7 @@ __all__ = [
     "reset_docker_peaks",
     "format_dual_docker_telemetry",
     "init_telemetry_db",
-    "record_heartbeat_sqlite",
+    "record_heartbeat_parquet",
     "format_stage_initial_telemetry",
     "format_stage_summary_telemetry",
     "ProgressTracker",

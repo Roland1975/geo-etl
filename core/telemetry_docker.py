@@ -187,7 +187,7 @@ def _resolve_active_run_dir(run_dir: Optional[Path] = None) -> Optional[Path]:
         if cand.is_dir():
             return cand
     return None
-def record_heartbeat_sqlite(
+def record_heartbeat_parquet(
     stage_id: str, stage_name: str, sub_step: str, elapsed_s: float, tracker: Optional[Any] = None, run_dir: Optional[Path] = None
 ) -> None:
     """[GLOBAL-ARC-46] Persists a 3-container + IO + ProgressTracker heartbeat row into telemetry_heartbeats.parquet."""
@@ -247,7 +247,7 @@ def format_stage_initial_telemetry(stage_id: str, stage_name: str = "", run_dir:
     with _TELEMETRY_LOCK:
         _SINK_STATE["stage_id"] = stage_id
     g, v1, v2 = get_docker_stats("geo-etl"), get_docker_stats("valhalla"), get_docker_stats("valhalla-2")
-    record_heartbeat_sqlite(stage_id, stage_name or stage_id, "STAGE_START", 0.0, run_dir=run_dir)
+    record_heartbeat_parquet(stage_id, stage_name or stage_id, "STAGE_START", 0.0, run_dir=run_dir)
     return (
         f"   🟢 [TELEMETRY START] [{stage_id}] "
         f"geo-etl: {g['cpu_percent']:.1f}% CPU / {g['ram_mb']:.1f} MB | "
@@ -264,7 +264,7 @@ def _calc_series_stats(vals: List[float]) -> Tuple[float, float, float, float]:
 def format_stage_summary_telemetry(stage_id: str, stage_name: str = "", run_dir: Optional[Path] = None) -> str:
     """[GLOBAL-ARC-46] Records STAGE_END and formats min/max/mean/std CPU & RAM across all 3 containers."""
     t0 = float(_ACTIVE_STAGE_CTX.get("t0") or time.time())
-    record_heartbeat_sqlite(stage_id, stage_name or stage_id, "STAGE_END", round(time.time() - t0, 2), run_dir=run_dir)
+    record_heartbeat_parquet(stage_id, stage_name or stage_id, "STAGE_END", round(time.time() - t0, 2), run_dir=run_dir)
     active_run_dir = _resolve_active_run_dir(run_dir)
     with _TELEMETRY_LOCK:
         rows: List[Tuple[float, float, float, float, float, float]] = [

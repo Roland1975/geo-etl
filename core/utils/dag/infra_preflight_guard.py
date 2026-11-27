@@ -148,7 +148,7 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
         pm_tables = pm_doc.get("tables") if isinstance(pm_doc, dict) else None
         iso_entry = pm_tables.get("valhalla_isochrones_res9") if isinstance(pm_tables, dict) else None
         tiles_meta = iso_entry.get("tiles") if isinstance(iso_entry, dict) else None
-        remedy = f'make infra-activate aliases="40" toi={active_toi} && make infra'
+        remedy = f'make infra-activate stages="40" toi={active_toi} && make infra'
         if not iso_dir.is_dir():
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrones directory {iso_dir.as_posix()} for TOI '{active_toi}'; run '{remedy}'."
             logger.error(tagged_msg)

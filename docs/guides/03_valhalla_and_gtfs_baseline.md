@@ -111,11 +111,11 @@ make infra-migrate to_h3_res6=1 dry_run=1
 make infra-migrate to_h3_res6=1
 
 # 3. Incremental multi-TOI workflow (uccle_churchill -> brussels -> belgium: only missing H3 Res 6 tiles are computed!)
-make infra-activate aliases="40" toi=uccle_churchill profile=weekday_peak_0800 && make infra
-make infra-activate aliases="40" toi=brussels profile=weekday_peak_0800 && make infra
-make infra-activate aliases="40" toi=belgium profile=weekday_peak_0800 && make infra
+make infra-activate stages="40" toi=uccle_churchill profile=weekday_peak_0800 && make infra
+make infra-activate stages="40" toi=brussels profile=weekday_peak_0800 && make infra
+make infra-activate stages="40" toi=belgium profile=weekday_peak_0800 && make infra
 # Compile a second intra-day profile (0 Valhalla rebuild, 0 Docker restart — Stage 40 only):
-make infra-activate aliases="40" toi=brussels profile=weekday_offpeak_1400 && make infra
+make infra-activate stages="40" toi=brussels profile=weekday_offpeak_1400 && make infra
 make capsule-inspect dag=infra
 
 # 4. Zero-downtime profile promotion & O(1) revision rollback (0 Docker restart if tiles_hash unchanged)
@@ -124,7 +124,7 @@ make infra-rollback
 make infra-promote rev=REV_20261125T083000_weekday_peak_0800_8f8e102a8e5d2ab3
 
 # 5. Activate and execute the ISO DAG with profile selection & BBOX inclusion guard (toi <= dataset) [TOOL-DEVEX-05]
-make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800 && make etl
+make etl-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800 && make etl
 make capsule-inspect
 
 # 6. Selective H3 Res 6 cache purge (tile, profile, table or all=1) & stale fingerprint pruning [REG-VAL-11]
@@ -149,8 +149,8 @@ The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-
 
 | Symptom / Error | Probable Cause | Solution |
 | :--- | :--- | :--- |
-| `[GLOBAL-ARC-14]` `infra_manifest.json` `infra_v3` mismatch (`tiles_hash`/`gtfs_bundle_hash`/`active_gtfs_profile`) | Active `ISO` profile or CSV/OSM/GTFS state differs from `infra_manifest.json`. | Run `make infra-status`. If the target profile is already compiled, run `make infra-promote profile=<id>`; otherwise run `make infra-activate aliases="0-40" toi=<toi> profile=<id> && make infra`. |
+| `[GLOBAL-ARC-14]` `infra_manifest.json` `infra_v3` mismatch (`tiles_hash`/`gtfs_bundle_hash`/`active_gtfs_profile`) | Active `ISO` profile or CSV/OSM/GTFS state differs from `infra_manifest.json`. | Run `make infra-status`. If the target profile is already compiled, run `make infra-promote profile=<id>`; otherwise run `make infra-activate stages="0-40" toi=<toi> profile=<id> && make infra`. |
 | `[REG-GTFS-01]` Operator GTFS feed missing/invalid | Both `operator_release_tag` and `fallback_release_tag` failed quality checks. | Check `data/in/gtfs/<tag>/<folder_name>` and `config/csv/gtfs_sources_cfg.csv` (`valid_from`/`valid_to`). |
 | `SIGSEGV` (`exit 139`) in `TransitBuilder::Build` | Isolated GTFS stop `> 500 m` from a Level `2` pedestrian edge. | Stage `20` (`infra_build_valhalla_graph`) automatically applies the temporary `/tmp/vbt` patch (`offset 2705487`, `-4789`). See Guide `24`. |
 | `istransit: false` or `/route` `multimodal` `HTTP 400` | Level `3` transit tiles disconnected or unhealthy container after swap. | Stage `30` (`infra_swap_and_healthcheck`) and `make infra-promote` automatically roll back `active` on failure; inspect with `make infra-status` and `make capsule-inspect dag=infra`. |
-| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |
+| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make etl-activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |

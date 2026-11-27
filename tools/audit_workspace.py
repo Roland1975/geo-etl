@@ -18,6 +18,7 @@ from tools.mixins.audit_workspace import (
     LEGACY_FILES_TO_ELIMINATE,
     CsvFootprintAuditorMixin,
     CsvSovereigntyAuditorMixin,
+    DocCoherenceAuditorMixin,
     ExceptionAndSignatureAuditorMixin,
     LineHeaderAuditorMixin,
     StemAstAuditorMixin,
@@ -28,6 +29,7 @@ from tools.mixins.audit_workspace import (
 class AuditWorkspaceTool(
     CsvFootprintAuditorMixin,
     CsvSovereigntyAuditorMixin,
+    DocCoherenceAuditorMixin,
     ExceptionAndSignatureAuditorMixin,
     LineHeaderAuditorMixin,
     StemAstAuditorMixin,

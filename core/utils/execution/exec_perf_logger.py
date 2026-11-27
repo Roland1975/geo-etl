@@ -11,7 +11,7 @@ import duckdb
 from core.telemetry_docker import (
     _ACTIVE_SUBSTEP_STACK,
     _STATS_LOCK,
-    record_heartbeat_sqlite,
+    record_heartbeat_parquet,
     reset_docker_peaks,
 )
 from core.utils.execution.exec_progress_tracker import ProgressTracker
@@ -23,7 +23,7 @@ def log_perf(
     stage: str, start_time: float, context_id: str, conn: Optional[Any] = None
 ) -> float:
     elapsed = time.time() - start_time
-    record_heartbeat_sqlite(context_id, context_id, stage, round(elapsed, 2))
+    record_heartbeat_parquet(context_id, context_id, stage, round(elapsed, 2))
     db_mem_str = ""
     if conn is not None and callable(getattr(conn, "execute", None)):
         try:
@@ -60,7 +60,7 @@ def heartbeat_monitor(
     with _STATS_LOCK:
         is_root = len(_ACTIVE_SUBSTEP_STACK) == 0
         _ACTIVE_SUBSTEP_STACK.append(stack_item)
-    record_heartbeat_sqlite(context_id, context_id, stage, 0.0, tracker=tracker, run_dir=run_dir)
+    record_heartbeat_parquet(context_id, context_id, stage, 0.0, tracker=tracker, run_dir=run_dir)
     hb_thread: Optional[threading.Thread] = None
 
     def _beat() -> None:
@@ -72,7 +72,7 @@ def heartbeat_monitor(
                     else (context_id, stage, tracker, t0)
                 )
             elapsed = round(time.time() - cur_t0, 2)
-            record_heartbeat_sqlite(
+            record_heartbeat_parquet(
                 cur_ctx, cur_ctx, cur_stage, elapsed, tracker=cur_tracker, run_dir=run_dir
             )
 
@@ -85,7 +85,7 @@ def heartbeat_monitor(
         if hb_thread is not None:
             stop_evt.set()
             hb_thread.join(timeout=0.2)
-        record_heartbeat_sqlite(
+        record_heartbeat_parquet(
             context_id, context_id, stage, round(time.time() - t0, 2), tracker=tracker, run_dir=run_dir
         )
         with _STATS_LOCK:

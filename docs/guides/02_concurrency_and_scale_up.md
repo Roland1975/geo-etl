@@ -1,6 +1,6 @@
 # docs/guides/02_concurrency_and_scale_up.md
 
-# High-Concurrency Scale-Up Architecture (`v1.61`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
+# High-Concurrency Scale-Up Architecture (`v1.62`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
 
 Scaling the **20-stage canonical DAG pipeline (`00` to `52`)** to metropolitan (`brussels`) and national (`belgium`) datasets on `tuxedo2` (AMD Ryzen 9 9950X, 16 Physical Cores / 32 Threads, 128 GB RAM) combines:
 1. **Multi-Resolution H3 Spatial Hierarchy (`Res 7` to `Res 12` + `Res 15` anti-stacking)**:
@@ -88,15 +88,16 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
 | `36` | `probe_regional_macro_routes` | **Prep**: Master C++ `parent_res9` Anchors<br>**HTTP**: `ThreadPoolExecutor` (`16` I/O threads, `/sources_to_targets` & `/route`) | `0`<br>`0` | `1`<br>**`16`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
 | `37` | `backprop_tt_edges_res12` | Master C++ Vectorized `Res 11/9 -> Res 12` Backpropagation & TC Synthesis | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `38` | `compute_tt_matrix_res12` | Master C++ Zero-HTTP Entity Ranking, Hansen Gravity & 75-Col DaaS Pivot | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `52` | `build_wide_feature_table_res12` | Master C++ Z-Order Windowed Reachability (`50000`) + Zero-Copy PyArrow Dual Tables | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `52` | `build_wide_feature_table_res12` | Master C++ Z-Order Windowed Reachability (`25000`) + Zero-Copy PyArrow Dual Tables | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 
 ---
 
 ## 5. Z-Order Spatial Sorting & Bounded Window Reachability (`[GLOBAL-ARC-50]`)
 Every exported GeoParquet file is physically sorted on disk along the 64-bit integer H3 space-filling curve (`Z-Order`) and verified prior to completion by `_verify_z_order_sorting` in `core/audit/utils_contract_validator.py`:
-- **`ORDER BY h3_res12 ASC`**: `road_topology_res12.parquet`, `road_magnets_res12.parquet`, `division_lookup.parquet`, `super_magnet_features.parquet`, `magnet_bosa_stats_res12.parquet`, `magnet_nuisances_res12.parquet`, `super_magnet_index.parquet`, `magnet_pyramid_scores_res12.parquet`, `res12_tt_matrix.parquet`, `wide_feature_bool_res12.parquet`, `wide_feature_count_res12.parquet`.
+- **`ORDER BY h3_res12 ASC`**: `road_topology_res12.parquet` (`h3_res12, class_prio, segment_id`), `road_magnets_res12.parquet`, `magnet_bosa_stats_res12.parquet`, `building_3d_bosa_res12.parquet` (`h3_res12, h3_res9, entity_id`), `magnet_nuisances_res12.parquet`, `super_magnet_index.parquet`, `magnet_pyramid_scores_res12.parquet`, `res12_tt_matrix.parquet`, `wide_feature_bool_res12.parquet`, `wide_feature_count_res12.parquet`.
+- **`ORDER BY COALESCE(h3_res12, 0), entity_role, entity_id`**: `super_magnet_features.parquet` (composite key preserving unsnapped entities `h3_res12 = NULL` first).
 - **`ORDER BY origin_res11 ASC` / `target_res11 ASC`**: `origins_res11.parquet`, `elected_nms_poles_res11.parquet`, `targets_0d_point_res11.parquet`, `targets_1d_line_res11.parquet`, `sparse_edges_res11.parquet` (`origin_res11 ASC, target_res11 ASC, mode ASC`).
 - **`ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`**: `res12_tt_edges.parquet`.
 - **`ORDER BY h3_cell ASC, hierarchy_level ASC, division_id ASC`**: `division_h3_res9_bridge.parquet`.
 
-In Stage `52` (`build_wide_feature_table_res12`), because both `tmp_wide12_spine` (`h3_res12`) and `res12_tt_edges.parquet` (`origin_res12`) are sorted in ascending H3 Z-Order, `WideRes12MatrixMixin._compute_mode_profile_matrices` scans `res12_tt_edges` in contiguous windows of `z_order_window_size = 50000` magnets (`WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` in `03_window_reachability.sql`). This activates **100% Parquet Zone Map Data Skipping**, bounds peak intermediate memory, and guarantees exact `COUNT(DISTINCT entity_idx)` (`DISTINCT_ENTITY_ID`) aggregation across all 4 transport modes.
+In Stage `52` (`build_wide_feature_table_res12`), because both `tmp_wide12_spine` (`h3_res12`) and `res12_tt_edges.parquet` (`origin_res12`) are sorted in ascending H3 Z-Order, `WideRes12MatrixMixin._compute_mode_profile_matrices` scans `res12_tt_edges` in contiguous windows of `z_order_window_size = 25000` magnets (`WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` in `03_window_reachability.sql`). This activates **100% Parquet Zone Map Data Skipping**, bounds peak intermediate memory, and guarantees exact `COUNT(DISTINCT entity_idx)` (`DISTINCT_ENTITY_ID`) aggregation across all 4 transport modes.

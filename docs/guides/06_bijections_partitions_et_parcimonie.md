@@ -1,8 +1,8 @@
 # docs/guides/06_bijections_partitions_et_parcimonie.md
 
-# Théorèmes de Structure : Bijections Inter-CSV, Partitions Disjointes & Parcimonie (`~2%` — `v1.61`)
+# Théorèmes de Structure : Bijections Inter-CSV, Partitions Disjointes & Parcimonie (`~2%` — `v1.62`)
 
-Ce guide démontre mathématiquement et empiriquement les **5 théorèmes d'invariance structurelle et de parcimonie** qui relient les tables SSOT `config/csv/*_cfg.csv` et bornent la complexité combinatoire du pipeline `GEO-ETL v1.61`.
+Ce guide démontre mathématiquement et empiriquement les **5 théorèmes d'invariance structurelle et de parcimonie** qui relient les tables SSOT `config/csv/*_cfg.csv` et bornent la complexité combinatoire du pipeline `GEO-ETL v1.62`.
 
 ---
 
@@ -134,7 +134,7 @@ Pour qu'une boulangerie (`STRATUM_1_PROXIMITY_R11`), un restaurant (`STRATUM_2_Q
 1. **Étage 1 — Réduction des Colonnes d'Isochrones en Étape `52` (`9 540` $\to$ `~450` colonnes max $\to$ `~180..320` colonnes effectives selon le TOI)** :
    - *Espace cartésien naïf* : $795\text{ tuples} \times 4\text{ modes} \times 3\text{ contours} = \mathbf{9\,540}$ colonnes d'isochrones (+ $795$ colonnes locales = $10\,335$ colonnes par table large, soit $20\,670$ colonnes sur la paire `bool`/`count`).
    - *Élagage par Stratification (`Théorème 2`)* : seuls **`57` tuples individuels** (`51` `STRATUM_0_DISCRETE_POLE` + `6` `NMS_POLE`) et les **`9` `macro_feature_group`** (`66` entités fonctionnelles sur $795$, soit **$8{,}3\%$**) sont autorisés à émettre des colonnes d'isochrones (`emit_individual_iso_cols = true`).
-   - *Élagage Modal Cinématique (`OFF`)* : désactivation des modes non pertinents dans `wide_isochrone_tuples_cfg.csv` (ex. `walk = OFF`, `bike = OFF`, `tc = OFF` sur `highway_*` et `gas_station` ; `tc = OFF` sur `nms_n1_*` et les commerces de proximité ; `walk = OFF` sur `nms_n3_urban_core_hub`). Sur les $57 \times 4 \times 3 = 684$ colonnes d'isochrones individuelles possibles, seules **`467` colonnes** sont configurées hors `OFF` dans le CSV (**$4{,}89\%$** de l'espace naïf de $9\,540$ colonnes).
+   - *Élagage Modal Cinématique (`NONE`)* : désactivation des modes non pertinents dans `wide_isochrone_tuples_cfg.csv` (ex. `walk = OFF`, `bike = OFF`, `tc = OFF` sur `highway_*` et `gas_station` ; `tc = OFF` sur `nms_n1_*` et les commerces de proximité ; `walk = OFF` sur `nms_n3_urban_core_hub`). Sur les $57 \times 4 \times 3 = 684$ colonnes d'isochrones individuelles possibles, seules **`467` colonnes** sont configurées hors `NONE` dans le CSV (**$4{,}89\%$** de l'espace naïf de $9\,540$ colonnes).
    - *Élagage Dynamique par Empreinte Spatiale (`footprint_pct >= eff_min_pct` et élimination des colonnes nulles `[REG-WIDE-02]`)* : en étape `52`, tout tuple dont la couverture `Res 9` sur le TOI est inférieure à `min_footprint_pct = 1.0%` (ou dont le vecteur NumPy est identiquement nul `int( np.any(cnt_vec > 0) ) == 0` dans `WideRes12MatrixMixin._assemble_wide_res12_arrow_tables`) est écarté avant l'assemblage PyArrow, ramenant le nombre de colonnes d'isochrones actives sur un run réel à **$\sim 180..250$ colonnes** (soit **$\sim 2{,}0\%$ à $2{,}6\%$** des $9\,540$ colonnes théoriques).
 2. **Étage 2 — Réduction de la Matrice de Centralité DaaS en Étape `38` (`75` KPIs sur `~3 600` combinaisons théoriques $\approx 2{,}08\%$)** :
    - *Espace combinatoire théorique* sur les `27` groupes K-NN : $27\text{ groupes} \times 4\text{ modes} \times 3\text{ rangs K-NN} \times 11\text{ règles de calcul} = \mathbf{3\,564}$ colonnes potentielles.

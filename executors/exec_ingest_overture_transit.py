@@ -124,7 +124,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                         raise FileNotFoundError(
                             f"[GLOBAL-ARC-14] [REG-DL-03] Missing raw Overture Parquet at {raw_file.as_posix()} "
                             f"for active schema '{schema}' (release={release_version}, dataset={source_dataset}); "
-                            f'run \'make overture-activate aliases="0-20" release={release_version} dataset={source_dataset} && make overture\'.'
+                            f'run \'make overture-activate stages="0-20" release={release_version} dataset={source_dataset} && make overture\'.'
                         )
                     logger.info(f"   -> Mapping Overture Raw Data: '{schema}' via CSV & SSOT Contract...")
 

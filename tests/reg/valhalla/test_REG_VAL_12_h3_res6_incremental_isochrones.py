@@ -29,6 +29,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         prod_cfg = load_config(apply_override=False)
         sb = self.tmp_path / "iso_inc_sb"
         cfg: Dict[str, Any] = dict(prod_cfg)
+        cfg["global.output_base_dir"] = (sb / "data/runs").as_posix()
         pbf_p = sb / "in/osm/belgium.osm.pbf"
         pbf_p.parent.mkdir(parents=True, exist_ok=True)
         pbf_p.write_bytes(b"MOCK_OSM_PBF_ISO_INC_" * 64)
@@ -97,7 +98,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             full = build_h3_res6_tile_origins(tile_hex)
             return {8: full[8][:1], 9: full[9][:2]}
 
-        run_dir = sb / "runs/INFRA_20261125T150000_2026-10-21.0_uccle_commune"
+        run_dir = sb / "data/runs/INFRA_20261125T150000_2026-10-21.0_uccle_commune"
         out_stage = run_dir / get_stage_dir_name(cfg, "infra_build_isochrones_res9", dag_name="infra")
 
         # (b) uccle_churchill (3 tiles) -> skipped_idempotent -> uccle_commune (3 new, 3 untouched) -> uccle_churchill (0 HTTP)
@@ -181,3 +182,4 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             InfraBuildIsochronesRes9Executor(cfg, run_dir, "infra_build_isochrones_res9", inputs_dict).execute()
             assert len(http_calls) == 3 * (1 + 2 + 2 + 2)
             assert (out_stage / "reports" / "01_report_infra_build_isochrones_res9.txt").is_file()
+            assert not list(Path("data/runs").glob("INFRA_20261125T150000_*")), "[REG-VAL-12] Leaked INFRA_20261125T150000_* into data/runs!"

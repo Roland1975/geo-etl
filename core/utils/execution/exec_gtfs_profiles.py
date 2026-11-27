@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 _PRUNE_POLYGON_COLS = ("prune_polygon_scope", "country_iso2", "polygon_wkt", "description", "enabled", "contract_ref", "code_entrypoint")
 _GTFS_PROFILE_COLS = ("profile_id", "country_iso2", "transit_reference_date", "transit_reference_time", "prune_polygon_scope", "gtfs_min_stops_per_trip", "calendar_patch_start_date", "calendar_patch_end_date", "stop_times_window", "osm_bundle_id", "enabled", "contract_ref", "code_entrypoint")
+_GTFS_PREP_ONLY_COLS = ("raw_source_key", "source_agency_id_filter", "exclude_agency_ids_pipe")
 _SCOPE_RE = re.compile(r"^[A-Z0-9_]+$")
 _PROFILE_ID_RE = re.compile(r"^[a-z0-9_]+$")
 _COUNTRY_RE = re.compile(r"^(?:\*|[A-Z]{2})$")
@@ -163,8 +164,10 @@ def compute_gtfs_bundle_fingerprint(
         if data_lines and "country_iso2" in hdr_cols:
             c_idx = hdr_cols.index("country_iso2")
             en_idx = hdr_cols.index("enabled") if "enabled" in hdr_cols else -1
-            kept = [data_lines[0]] + [
-                ln for ln in data_lines[1:]
+            keep_idx = [i for i, col in enumerate(hdr_cols) if col not in _GTFS_PREP_ONLY_COLS]
+            kept = [",".join(hdr_cols[i] for i in keep_idx) + "\n"] + [
+                ",".join(row_c[i] for i in keep_idx if i < len(row_c)) + "\n"
+                for ln in data_lines[1:]
                 if len(row_c := next(csv.reader([ln]))) > c_idx
                 and row_c[c_idx].strip() in act_c
                 and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))

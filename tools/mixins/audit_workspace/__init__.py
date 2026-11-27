@@ -6,6 +6,9 @@ from tools.mixins.audit_workspace.mixin_csv_footprint_auditor import (
 from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import (
     CsvSovereigntyAuditorMixin,
 )
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import (
+    DocCoherenceAuditorMixin,
+)
 from tools.mixins.audit_workspace.mixin_exception_sig_auditor import (
     FORBIDDEN_DEFAULT_SIGNATURES,
     ExceptionAndSignatureAuditorMixin,
@@ -30,4 +33,5 @@ __all__ = [
     "ExceptionAndSignatureAuditorMixin",
     "CsvFootprintAuditorMixin",
     "CsvSovereigntyAuditorMixin",
+    "DocCoherenceAuditorMixin",
 ]

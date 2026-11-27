@@ -40,7 +40,7 @@ Discipline d'ingénierie logicielle imposant des plafonds de lignes stricts par 
 ### `Z-Order` (*Courbe de Remplissage Spatial H3* `[GLOBAL-ARC-50]`)
 Propriété mathématique de l'indexation hiérarchique H3 64 bits où les cellules géographiquement proches partagent les mêmes bits de poids fort (préfixes parents `Res 7` $\to$ `Res 12`). Le tri physique obligatoire avant écriture Parquet (`ORDER BY h3_res12 ASC`, `origin_res11 ASC`, `target_res11 ASC`, `origin_res12 ASC`, vérifié par `_verify_z_order_sorting` dans `core/audit/utils_contract_validator.py`) concentre les entités voisines dans les mêmes *Row Groups* Parquet (`row_group_size = 100000` `[GLOBAL-ARC-43]`), permettant :
 1. Le **Zone Map Data Skipping** natif de DuckDB lors des jointures par plages d'entiers 64 bits ;
-2. Le fenêtrage borné par tranches de `z_order_window_size = 50000` aimants dans `build_wide_feature_table_res12` (`03_window_reachability.sql`).
+2. Le fenêtrage borné par tranches de `z_order_window_size = 25000` aimants dans `build_wide_feature_table_res12` (`03_window_reachability.sql`).
 
 ---
 

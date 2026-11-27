@@ -98,7 +98,7 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
             # 2) Missing tile on disk -> FileNotFoundError with remediation hint
             miss_tile = bxl_tiles[0]
             (iso_dir / f"h3_res6={miss_tile}.parquet").unlink()
-            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\].*make infra-activate aliases=\"40\""):
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\].*make infra-activate stages=\"40\""):
                 verify_infra_preflight(cfg, active_stages)
             (iso_dir / f"h3_res6={miss_tile}.parquet").write_bytes(zstd_bytes)
 

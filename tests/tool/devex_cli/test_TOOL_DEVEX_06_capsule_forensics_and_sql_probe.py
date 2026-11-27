@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from core.parquet_contracts import ParquetContractValidator
-from core.telemetry_docker import record_heartbeat_sqlite
+from core.telemetry_docker import record_heartbeat_parquet
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
 from core.utils.logging.parquet_telemetry_sink import append_heartbeat_row
@@ -46,9 +46,9 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 rep_dir.mkdir(parents=True, exist_ok=True)
                 setup_run_logger(r_dir)
                 logging.getLogger("test_capsule").info(f"▶ [{stg_dir.name}] START ({n_rows} rows)")
-                record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_START", 0.0, run_dir=r_dir)
-                record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
-                record_heartbeat_sqlite("prep_origins_res11", "prep_origins_res11", "STAGE_END", 0.50, run_dir=r_dir)
+                record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "STAGE_START", 0.0, run_dir=r_dir)
+                record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
+                record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "STAGE_END", 0.50, run_dir=r_dir)
 
                 rows = [
                     {

@@ -82,7 +82,10 @@ class DivisionAuditReportMixin:
 
         probe_q = (
             "SELECT "
-            "COUNT(*) FILTER (WHERE region IN ('BE-WAL', 'BE-VLG') AND hierarchy_level = 3 AND subtype = 'localadmin' "
+            "COUNT(*) FILTER (WHERE region IN (SELECT DISTINCT TRIM(region_scope) FROM tmp_cfg_division_levels "
+            "WHERE LOWER(TRIM(enabled)) = 'true' AND CAST(TRIM(hierarchy_level) AS INTEGER) = 3 "
+            "AND LOWER(TRIM(is_extra_provincial_fallback)) = 'false' AND TRIM(region_scope) != '*' "
+            "AND LOWER(TRIM(overture_subtypes_pipe)) NOT LIKE '%localadmin%') AND hierarchy_level = 3 AND subtype = 'localadmin' "
             "AND EXISTS (SELECT 1 FROM tmp_reconciled_divisions c WHERE c.region = tmp_reconciled_divisions.region AND c.subtype IN ('county', 'macrocounty'))), "
             "COUNT(*) FILTER (WHERE hierarchy_level = 4 AND (COALESCE(parent_subtype, '') = 'locality' OR NOT COALESCE(has_area_poly, FALSE))), "
             "COUNT(*) FILTER (WHERE hierarchy_level BETWEEN 2 AND 5 AND (parent_division_id IS NULL OR TRIM(parent_division_id) = '')), "

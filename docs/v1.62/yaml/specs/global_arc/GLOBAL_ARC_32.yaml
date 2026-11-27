@@ -16,8 +16,9 @@ specifications:
       sous engine.temp_dir) vers benelux_fr_de__osm.osm.pbf + .sha256 ; (3) exclusion des GTFS expirés
       (EXCLUDED_EXPIRED) et normalisation out-of-core DuckDB dans gtfs_normalized/<clé>/ (paramètres explicites
       read_csv_auto delim=',', quote='"', escape='"' obligatoires pour éviter l'auto-détection quote='' sur les
-      fichiers GTFS volumineux ; éclatement be_gtfs par agency_id 6/451/12/5 préservant shapes.txt SNCB, dédoublonnage
-      grand_est != 'SNCF' et ovapi_nl NOT IN ('DELIJN','IFF:NMBS')) ; (4) élection déterministe P90 mar-jeu paramétrée
+      fichiers GTFS volumineux ; règles de split/exclusion d'agences externalisées dans config/csv/gtfs_sources_cfg.csv
+      via raw_source_key, source_agency_id_filter et exclude_agency_ids_pipe avec invariance stricte de gtfs_bundle_hash) ;
+      (4) élection déterministe P90 mar-jeu paramétrée
       en INI (global.infra_date_election_alpha=0.70, global.infra_date_election_horizon_days=35, global.infra_raw_drops_dir,
       global.infra_prepared_dir, global.active_infra_drop dans 02_crossborder_perimeters.ini) hors congés/jours fériés
       config/csv/school_holidays_cfg.csv (2 créneaux 08:00 / 14:00) ; (5) résolveur dual

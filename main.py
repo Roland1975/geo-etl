@@ -114,7 +114,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
         overture_lock_ctx: Any = overture_read_lock(active_cfg) if requires_overture else nullcontext()
         with infra_lock_ctx:
             with overture_lock_ctx:
-                if active_dag in ("iso", "infra") and "global.perimeters_toi_cfg_csv" in active_cfg and "global.active_toi" in active_cfg and str(active_cfg["global.active_toi"]).strip() != "test_toi":
+                if bool(dag_spec["requires_footprint_preflight"]) and "global.perimeters_toi_cfg_csv" in active_cfg and "global.active_toi" in active_cfg and str(active_cfg["global.active_toi"]).strip() != "test_toi":
                     verify_active_footprint_preflight(active_cfg, toi_slug=str(active_cfg["global.active_toi"]))
                 if requires_infra:
                     verify_infra_preflight(active_cfg, active_stages)

@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Dict, Type
+from typing import Dict, Tuple, Type
 import duckdb
 
 from core.audit.utils_parquet_contracts import (
@@ -23,54 +23,33 @@ def _verify_z_order_sorting(
     conn: duckdb.DuckDBPyConnection,
     str_path: str,
     fname: str,
-    is_flat_h3: bool,
-    is_wide_res11: bool,
-    is_div_bridge: bool,
-    is_res12: bool = False,
-    z_order_col: str = "",
-    is_iso_res9: bool = False,
-    is_tt_edges: bool = False,
+    z_key: Tuple[str, ...] = (),
     is_magnet_features: bool = False,
-    is_targets_r11_composite: bool = False,
 ) -> None:
+    if not z_key and not is_magnet_features:
+        return
     prev_row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
     prev_preserve = str(prev_row[0]).lower() == "true" if prev_row else False
     conn.execute("PRAGMA preserve_insertion_order=true")
     try:
-        if is_flat_h3:
+        if z_key:
+            cols_sql = ", ".join(z_key)
+            lags_sql = ", ".join(f"LAG({c}) OVER () AS p{i}" for i, c in enumerate(z_key, start=1))
+            preds = []
+            for i, c in enumerate(z_key, start=1):
+                eq_pfx = "".join(f"p{j} = {z_key[j - 1]} AND " for j in range(1, i))
+                preds.append(f"({eq_pfx}((p{i} IS NULL AND {c} IS NOT NULL) OR p{i} > {c}))")
             unsorted = conn.execute(
-                f"SELECT COUNT(*) FROM (SELECT origin_h3_cell, isochrone_h3_cell, "
-                f"LAG(origin_h3_cell) OVER () AS po, LAG(isochrone_h3_cell) OVER () AS pc, "
+                f"SELECT COUNT(*) FROM (SELECT {cols_sql}, {lags_sql}, "
                 f"ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
-                f"WHERE rn > 1 AND ((po IS NULL AND origin_h3_cell IS NOT NULL) OR po > origin_h3_cell "
-                f"OR (po = origin_h3_cell AND ((pc IS NULL AND isochrone_h3_cell IS NOT NULL) OR pc > isochrone_h3_cell)))"
+                f"WHERE rn > 1 AND ({' OR '.join(preds)})"
             ).fetchone()
             if unsorted and unsorted[0] > 0:
+                key_lbl = f"({', '.join(z_key)})" if len(z_key) > 1 else z_key[0]
                 _raise_contract_error(
-                    f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: "
-                    f"Rows are not strictly ordered by (origin_h3_cell, isochrone_h3_cell).",
+                    f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: not ordered by {key_lbl}.",
                     ValueError,
                 )
-        for active, c1, c2, c3 in (
-            (is_tt_edges, "origin_res12", "target_res12", "mode"),
-            (is_div_bridge, "h3_cell", "hierarchy_level", "division_id"),
-            (is_iso_res9, "mode", "origin_h3", "target_res9"),
-            (is_targets_r11_composite, "target_res11", "tuple_slug", "entity_id"),
-        ):
-            if active:
-                u3 = conn.execute(
-                    f"SELECT COUNT(*) FROM (SELECT {c1}, {c2}, {c3}, "
-                    f"LAG({c1}) OVER () AS p1, LAG({c2}) OVER () AS p2, LAG({c3}) OVER () AS p3, "
-                    f"ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
-                    f"WHERE rn > 1 AND ((p1 IS NULL AND {c1} IS NOT NULL) OR p1 > {c1} "
-                    f"OR (p1 = {c1} AND ((p2 IS NULL AND {c2} IS NOT NULL) OR p2 > {c2})) "
-                    f"OR (p1 = {c1} AND p2 = {c2} AND ((p3 IS NULL AND {c3} IS NOT NULL) OR p3 > {c3})))"
-                ).fetchone()
-                if u3 and u3[0] > 0:
-                    _raise_contract_error(
-                        f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: not ordered by ({c1}, {c2}, {c3}).",
-                        ValueError,
-                    )
         if is_magnet_features:
             umf = conn.execute(
                 f"SELECT COUNT(*) FROM (SELECT COALESCE(h3_res12, 0) AS k1, entity_role AS k2, entity_id AS k3, "
@@ -85,22 +64,6 @@ def _verify_z_order_sorting(
                     f"not ordered by (COALESCE(h3_res12, 0), entity_role, entity_id) or NULL entity_role/entity_id.",
                     ValueError,
                 )
-        for z_col, active in (
-            ("h3_res11", is_wide_res11),
-            ("h3_res12", is_res12),
-            (z_order_col, bool(z_order_col)),
-        ):
-            if active:
-                uz = conn.execute(
-                    f"SELECT COUNT(*) FROM (SELECT {z_col}, LAG({z_col}) OVER () AS pz, "
-                    f"ROW_NUMBER() OVER () AS rn FROM read_parquet('{str_path}')) "
-                    f"WHERE rn > 1 AND ((pz IS NULL AND {z_col} IS NOT NULL) OR pz > {z_col})"
-                ).fetchone()
-                if uz and uz[0] > 0:
-                    _raise_contract_error(
-                        f"[GLOBAL-ARC-50] Z-Order Sorting Violation in {fname}: not ordered by {z_col}.",
-                        ValueError,
-                    )
     finally:
         conn.execute(f"PRAGMA preserve_insertion_order={'true' if prev_preserve else 'false'}")
 
@@ -119,16 +82,14 @@ def validate_parquet_file_contract(
         is_empty = res_count is not None and res_count[0] == 0
         desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
         actual_cols = {r[0]: r[1] for r in desc_rows}
-        is_flat_h3 = "isochrone_h3_cell" in expected_contract or "origin_res12" in expected_contract
-        is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(expected_contract))
-        is_wide_res11 = "h3_res11" in expected_contract and "h3_res12" not in expected_contract
-        is_res12 = "h3_res12" in expected_contract and "entity_role" not in expected_contract
-        is_magnet_features = "h3_res12" in expected_contract and "entity_role" in expected_contract and "entity_id" in expected_contract
-        is_targets_r11_composite = "target_res11" in expected_contract and "tuple_slug" in expected_contract and "entity_id" in expected_contract and "target_node_id" not in expected_contract and "parent_res9" not in expected_contract
-        is_div_bridge = "h3_cell" in expected_contract and "hierarchy_level" in expected_contract
-        is_iso_res9 = "origin_h3" in expected_contract and "target_res9" in expected_contract
+        ec = expected_contract
+        is_flat_h3 = "isochrone_h3_cell" in ec or "origin_res12" in ec
+        is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(ec))
+        is_wide_res11 = "h3_res11" in ec and "h3_res12" not in ec
+        is_magnet_features = "h3_res12" in ec and "entity_role" in ec and "entity_id" in ec
+        is_div_bridge = "h3_cell" in ec and "hierarchy_level" in ec
         is_prep_flat = any(
-            k in expected_contract
+            k in ec
             for k in (
                 "origin_res11",
                 "origin_h3",
@@ -139,23 +100,51 @@ def validate_parquet_file_contract(
                 "elected_cell_h3",
             )
         )
-        z_order_col = (
-            "parent_res9"
-            if "parent_res9" in expected_contract
-            else (
-                "origin_res11"
-                if ("origin_res11" in expected_contract and "h3_res12" not in expected_contract)
-                else (
-                    "target_node_id"
-                    if "target_node_id" in expected_contract
-                    else (
-                        "target_res11"
-                        if ("target_res11" in expected_contract and "target_node_id" not in expected_contract and not is_targets_r11_composite)
-                        else ""
-                    )
-                )
-            )
-        )
+        z_key: Tuple[str, ...] = ()
+        if "isochrone_h3_cell" in ec:
+            z_key = ("origin_h3_cell", "isochrone_h3_cell")
+        elif "origin_res12" in ec:
+            z_key = ("origin_res12", "target_res12", "mode")
+        elif is_div_bridge:
+            z_key = ("h3_cell", "hierarchy_level", "division_id")
+        elif "origin_h3" in ec and "target_res9" in ec:
+            z_key = ("mode", "origin_h3", "target_res9")
+        elif "origin_res11" in ec and "target_res11" in ec and "mode" in ec:
+            z_key = ("origin_res11", "target_res11", "mode")
+        elif "parent_res9" in ec and "target_res11" in ec and "mode" in ec:
+            z_key = ("parent_res9", "target_res11", "mode")
+        elif "parent_res9" in ec and "hub_res11" in ec:
+            z_key = ("parent_res9", "hub_res11")
+        elif "h3_res12" in ec and "class_prio" in ec and "segment_id" in ec:
+            z_key = ("h3_res12", "class_prio", "segment_id")
+        elif "target_res11" in ec and "pole_stratum_slug" in ec and "pole_id" in ec:
+            z_key = ("target_res11", "pole_stratum_slug", "pole_id")
+        elif "target_node_id" in ec and "tuple_slug" in ec and "entity_id" in ec:
+            z_key = ("target_node_id", "tuple_slug", "entity_id")
+        elif "target_res11" in ec and "tuple_slug" in ec and "entity_id" in ec and "target_node_id" not in ec and "parent_res9" not in ec:
+            z_key = ("target_res11", "tuple_slug", "entity_id")
+        elif "h3_res12" in ec and "h3_res9" in ec and "entity_id" in ec and "entity_role" not in ec:
+            z_key = ("h3_res12", "h3_res9", "entity_id")
+        elif "target_slug" in ec and "target_res12" in ec:
+            z_key = ("target_slug", "target_res12")
+        elif "h3_cell" in ec and "siblings_ids" in ec and "hierarchy_level" not in ec:
+            z_key = ("h3_cell",)
+        elif "div_hash_id" in ec and "h3_res12" not in ec:
+            z_key = ("div_hash_id",)
+        elif "division_id" in ec and "hierarchy_level" in ec and "h3_cell" not in ec:
+            z_key = ("division_id",)
+        elif is_wide_res11:
+            z_key = ("h3_res11",)
+        elif "h3_res12" in ec and "entity_role" not in ec:
+            z_key = ("h3_res12",)
+        elif "parent_res9" in ec:
+            z_key = ("parent_res9",)
+        elif "origin_res11" in ec and "h3_res12" not in ec:
+            z_key = ("origin_res11",)
+        elif "target_node_id" in ec:
+            z_key = ("target_node_id",)
+        elif "target_res11" in ec and "target_node_id" not in ec:
+            z_key = ("target_res11",)
         if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge or is_prep_flat:
             for act_col, act_type in actual_cols.items():
                 if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
@@ -195,20 +184,7 @@ def validate_parquet_file_contract(
         if require_misc and ("misc" not in actual_cols or not actual_cols["misc"].startswith("STRUCT")):
             _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' missing in {fname}")
         if not is_empty:
-            _verify_z_order_sorting(
-                conn,
-                str_path,
-                fname,
-                "isochrone_h3_cell" in expected_contract,
-                is_wide_res11,
-                is_div_bridge,
-                is_res12,
-                z_order_col,
-                is_iso_res9,
-                "origin_res12" in expected_contract,
-                is_magnet_features,
-                is_targets_r11_composite,
-            )
+            _verify_z_order_sorting(conn, str_path, fname, z_key=z_key, is_magnet_features=is_magnet_features)
         return True
     except duckdb.Error as e:
         logger.error(f"[GLOBAL-ARC-27] Failed to introspect {file_path.name}: {e}")

@@ -2,7 +2,7 @@
 
 # Guide 17 — Étapes `35` (`route_valhalla_sparse_res11`) & `36` (`probe_regional_macro_routes`) : Double Déduplication Anti-Shadowing, Mutualisation `(h3_res7, mode)`, Dual-Valhalla `/sources_to_targets` & Sondes Multimodales GTFS `Res 9`
 
-Ce guide détaille l'architecture de routage matriciel haute performance du moteur **GEO-ETL** (`v1.61`, baseline validée `ISO_20261123T082456_2026-10-21.0_brussels_brussels` comparée au run froid Lot 12 `ISO_20261122T125530`) : le routage local épars au grain `H3 Res 11` en étape `35` (**`route_valhalla_sparse_res11`**) et le macro-routage régional au grain `H3 Res 9` couplé aux sondes multimodales GTFS `/route` en étape `36` (**`probe_regional_macro_routes`**) (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`, `[REG-VAL-11]`, `[REG-VAL-12]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-50]`).
+Ce guide détaille l'architecture de routage matriciel haute performance du moteur **GEO-ETL** (`v1.62`, baseline validée `ISO_20261123T082456_2026-10-21.0_brussels_brussels` comparée au run froid Lot 12 `ISO_20261122T125530`) : le routage local épars au grain `H3 Res 11` en étape `35` (**`route_valhalla_sparse_res11`**) et le macro-routage régional au grain `H3 Res 9` couplé aux sondes multimodales GTFS `/route` en étape `36` (**`probe_regional_macro_routes`**) (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-09]`, `[REG-VAL-10]`, `[REG-VAL-11]`, `[REG-VAL-12]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-50]`).
 
 ---
 

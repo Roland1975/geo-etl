@@ -14,9 +14,6 @@ from core.engine import get_duckdb_connection
 
 logger = logging.getLogger(__name__)
 
-_BE_AGENCY_MAP: Dict[str, str] = {"6": "stib", "451": "tec", "12": "delijn", "5": "sncb"}
-_EXCLUDE_AGENCIES: Dict[str, Tuple[str, ...]] = {"grand_est": ("SNCF",), "ovapi_nl": ("DELIJN", "IFF:NMBS")}
-
 
 class InfraSourcesGtfsMixin:
     """[GLOBAL-ARC-32] [REG-GTFS-01] Expired GTFS filtering & out-of-core DuckDB infra normalization."""
@@ -132,21 +129,36 @@ class InfraSourcesGtfsMixin:
         shutil.rmtree(work_dir, ignore_errors=True)
         norm_stage = work_dir / "gtfs_normalized"
         norm_stage.mkdir(parents=True, exist_ok=True)
+        src_csv = Path(str(config["global.gtfs_sources_cfg_csv"]).strip().strip('"').strip("'"))
+        if not src_csv.is_file():
+            raise FileNotFoundError(f"[GLOBAL-ARC-32] [GLOBAL-ARC-25] Missing gtfs_sources_cfg.csv: {src_csv}")
+        csv_lines = [ln for ln in src_csv.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        split_rules: Dict[str, List[Tuple[str, str]]] = {}
+        excl_rules: Dict[str, Tuple[str, ...]] = {}
+        for row in csv.DictReader(csv_lines):
+            r_key = row["raw_source_key"].strip().lower()
+            ag_flt = row["source_agency_id_filter"].strip()
+            ex_pipe = row["exclude_agency_ids_pipe"].strip()
+            if ag_flt != "NONE":
+                split_rules.setdefault(r_key, []).append((ag_flt, row["folder_name"].strip()))
+            elif ex_pipe != "NONE":
+                excl_rules[r_key] = tuple(p.strip() for p in ex_pipe.split("|") if p.strip())
         normalized_sources: Dict[str, Dict[str, Any]] = {}
         try:
             with get_duckdb_connection(dict(config), "prepare_infra_sources") as conn:
                 for src_key, zpath, min_d, max_d in active_zips:
-                    if src_key == "be_gtfs":
-                        raw_dir = work_dir / "raw_be_gtfs"
+                    src_k_lo = src_key.lower()
+                    if src_k_lo in split_rules:
+                        raw_dir = work_dir / f"raw_{src_key}"
                         cls._extract_flat_gtfs_zip(zpath, raw_dir)
-                        for ag_id, op_slug in _BE_AGENCY_MAP.items():
+                        for ag_id, op_slug in split_rules[src_k_lo]:
                             st = cls._export_filtered_gtfs_subset(conn, raw_dir, norm_stage / op_slug, f"TRIM(agency_id) = '{ag_id}'")
                             normalized_sources[op_slug] = {"source_key": src_key, "agency_filter": f"={ag_id}", "valid_from": min_d, "valid_to": max_d, **st}
                         shutil.rmtree(raw_dir, ignore_errors=True)
-                    elif src_key in _EXCLUDE_AGENCIES:
+                    elif src_k_lo in excl_rules:
                         raw_dir = work_dir / f"raw_{src_key}"
                         cls._extract_flat_gtfs_zip(zpath, raw_dir)
-                        excl_sql = ", ".join(f"'{a}'" for a in _EXCLUDE_AGENCIES[src_key])
+                        excl_sql = ", ".join(f"'{a}'" for a in excl_rules[src_k_lo])
                         st = cls._export_filtered_gtfs_subset(conn, raw_dir, norm_stage / src_key, f"TRIM(agency_id) NOT IN ({excl_sql})")
                         normalized_sources[src_key] = {"source_key": src_key, "agency_filter": f"NOT IN ({excl_sql})", "valid_from": min_d, "valid_to": max_d, **st}
                         shutil.rmtree(raw_dir, ignore_errors=True)

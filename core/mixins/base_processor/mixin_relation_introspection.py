@@ -75,7 +75,7 @@ class RelationIntrospectionMixin:
         if not target_csv:
             return
         for pk, row in rows_by_pk.items():
-            stratum = row["routing_stratum"].strip() if "routing_stratum" in row else ""
+            stratum = row["routing_stratum"].strip()
             if stratum not in _VALID_ROUTING_STRATA:
                 raise ValueError(
                     f"[REG-VAL-08] [GLOBAL-ARC-25] Invalid or missing routing_stratum in '{csv_name}' for '{pk}': '{stratum}'."
@@ -83,8 +83,8 @@ class RelationIntrospectionMixin:
             if target_csv == "routing_tuples_cfg.csv":
                 is_enabled = row["enabled"].strip().lower() == "true"
                 quota = int(row["knn_quota"].strip())
-                q_grp = row["quota_group_slug"].strip() if "quota_group_slug" in row else ""
-                e_role = row["entity_role"].strip() if "entity_role" in row else ""
+                q_grp = row["quota_group_slug"].strip()
+                e_role = row["entity_role"].strip()
                 if not q_grp:
                     raise ValueError(
                         f"[REG-VAL-08] [GLOBAL-ARC-25] Missing quota_group_slug in routing_tuples_cfg.csv for '{pk}'."

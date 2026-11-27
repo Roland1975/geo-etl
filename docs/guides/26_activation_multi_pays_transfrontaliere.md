@@ -20,7 +20,7 @@ Les **`15` périmètres** (`9` nationaux `BE` + `6` corridors transfrontaliers) 
 | `hainaut_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
 | `benelux_border_corridor` | `*\|BE\|FR\|NL\|LU\|DE` | `EPSG:3035` | `15.0` | `benelux_border_corridor` | `benelux_corridor_peak_0800` | `false` |
 
-Lors de `make activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` valident d'abord `toi` via `resolve_toi_context(require_enabled=True)` (Fail-Fast sans repli INI silencieux), vérifient la parité `profile.osm_bundle_id == spec.osm_bundle_id`, puis propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `active_gtfs_profile`, `valhalla_health_probe_*`, et `probe_regional_macro_routes.central_hub_lat/lon`.
+Lors de `make etl-activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` valident d'abord `toi` via `resolve_toi_context(require_enabled=True)` (Fail-Fast sans repli INI silencieux), vérifient la parité `profile.osm_bundle_id == spec.osm_bundle_id`, puis propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `active_gtfs_profile`, `valhalla_health_probe_*`, et `probe_regional_macro_routes.central_hub_lat/lon`.
 
 ### Résolveur SSOT Unique, Invariants `I1..I9` & Arbitrage `n -> k` Pays (`make check-footprint` & `make toi-select`)
 - **Résolveur SSOT unique** (`core/utils/config/ssot_footprint_resolver.py`, façade `core/utils/utils_config.py`) : centralise `resolve_active_csv_footprint()`, `resolve_toi_context()`, `resolve_osm_bundle_pbfs()` et `resolve_toi_active_operators()`, audité en pré-vol dans `main.py` (`verify_active_footprint_preflight`), dans `make check-q` (`CsvFootprintAuditorMixin`) et en CLI via **`make check-footprint [toi=<slug>]`**.
@@ -40,7 +40,7 @@ Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou i
    - **Stage `15` (`build_division_store`)** : qualification explicite des alias SQL dans `core/sql/build_division_store/01_nodes_and_links.sql` (prévention de résolution corrélée implicite DuckDB) et sonde Fail-Fast `PROBE_HALO_BBOX_TIGHTNESS` (`out_of_halo_bridge_divs = 0`, `out_of_halo_leaf_contours = 0`) garantissant l'étanchéité stricte au halo.
    - **Stages `30`, `38` & `52`** : `core/logic_prep_origins_res11.py` filtre strictement les origines sur le **`TOI` analytique pur** (`toi_bbox`). En Stage `38` (`compute_tt_matrix_res12`) et Stage `52` (`build_wide_feature_table_res12`), la spine et `is_local_occ` sont strictement bornés par `origin_res12_to_res11_map.parquet` (`COUNT(wide_feature_*_res12) == COUNT(res12_tt_matrix) == COUNT(origin_res12_to_res11_map)`, `DEAD_ZERO_COL = 0`), tout en conservant les entités de la couronne halo comme cibles d'isochrones ; `PROBE_TT_ORDER_VIOLATION` qualifie en **`WARN`** les modes géographiquement absents (`absent_geo_kpis`).
 4. **Isochrones `INFRA 40` & Garde Pré-Vol** : `core/logic_infra_build_isochrones_res9.py` et `core/utils/dag/infra_preflight_guard.py` calculent les tuiles `H3 Res 6` requises sur `compute_halo_bbox(toi_bbox, halo_buffer_km)`.
-5. **Garde-Fou Symétrique `[TOOL-DEVEX-05]`** (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) : `make activate` impose `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`. Un dataset transfrontalier auto-porteur (`dataset=arlon_luxembourg` pour `toi=arlon_luxembourg`) ou englobant (`dataset=benelux_border_corridor`) est accepté ; un dataset national sans halo ou trop étroit (`dataset=arlon`) est rejeté en Fail-Fast (`ValueError` `[GLOBAL-CFG-2] [TOOL-DEVEX-05]`).
+5. **Garde-Fou Symétrique `[TOOL-DEVEX-05]`** (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) : `make etl-activate` impose `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`. Un dataset transfrontalier auto-porteur (`dataset=arlon_luxembourg` pour `toi=arlon_luxembourg`) ou englobant (`dataset=benelux_border_corridor`) est accepté ; un dataset national sans halo ou trop étroit (`dataset=arlon`) est rejeté en Fail-Fast (`ValueError` `[GLOBAL-CFG-2] [TOOL-DEVEX-05]`).
 
 ---
 
@@ -87,7 +87,7 @@ Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou i
 
 ```bash
 # 1. Acquisition, validation & promotion globale Bronze Overture (halo +15 km automatique)
-make overture-activate aliases="0,10,20" release=2026-10-21.0 dataset=arlon_luxembourg
+make overture-activate stages="0,10,20" release=2026-10-21.0 dataset=arlon_luxembourg
 make overture
 make capsule-inspect dag=overture
 # Toujours promouvoir SANS dataset= afin de conserver tous les datasets dans overture_manifest.json :
@@ -95,26 +95,26 @@ make overture-promote release=2026-10-21.0
 make overture-status && make overture-check
 
 # 2. Compilation INFRA multi-PBF (be_lu_crossborder) + GTFS multi-pays (be_crossborder_peak_0800)
-make infra-activate aliases="0-40" toi=arlon_luxembourg profile=be_crossborder_peak_0800
+make infra-activate stages="0-40" toi=arlon_luxembourg profile=be_crossborder_peak_0800
 make infra
 make capsule-inspect dag=infra
 make infra-status && make infra-check
 make infra-cache-status profile=be_crossborder_peak_0800 toi=arlon_luxembourg
 
 # 3. Exécution complète du DAG analytique ISO (20 étapes en EPSG:3035) + documentation HTML
-make activate aliases="0-100" release=2026-10-21.0 dataset=arlon_luxembourg toi=arlon_luxembourg profile=be_crossborder_peak_0800
+make etl-activate stages="0-100" release=2026-10-21.0 dataset=arlon_luxembourg toi=arlon_luxembourg profile=be_crossborder_peak_0800
 make etl
 make capsule-inspect run=<arlon_lu_run_id>
 make doc r=data/runs/<arlon_lu_run_id>
 
 # 4. Bascule retour Bruxelles (ORDRE STRICT : activer l'override BE AVANT infra-promote !)
-make activate aliases="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800
+make etl-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800
 make infra-promote profile=weekday_peak_0800
 make infra-check
 make etl
 ```
 
-> **Ordre critique lors du retour Bruxelles** : exécuter impérativement `make activate ... toi=brussels profile=weekday_peak_0800` **avant** `make infra-promote profile=weekday_peak_0800` afin que la sonde de santé post-swap utilise les coordonnées Bruxelles (`50.8456, 4.3571 -> 50.8126, 4.3547`) et non celles du corridor Arlon–Luxembourg.
+> **Ordre critique lors du retour Bruxelles** : exécuter impérativement `make etl-activate ... toi=brussels profile=weekday_peak_0800` **avant** `make infra-promote profile=weekday_peak_0800` afin que la sonde de santé post-swap utilise les coordonnées Bruxelles (`50.8456, 4.3571 -> 50.8126, 4.3547`) et non celles du corridor Arlon–Luxembourg.
 
 ---
 

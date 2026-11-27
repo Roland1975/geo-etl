@@ -132,7 +132,7 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 | `15. targets_0d_hygiene_cfg.csv` | `Res 11 / 12` | `S0_POLE` | `tuple_slug` | `corrob/regex` | - | - | `Stage 31/38/52` | - | **`X`** (`country_iso2`) | `BOOLEAN` |
 | `16. wide_daas_kpis_cfg.csv` | **`X`** (`L0..L3`) | **`X`** (`5` strates) | **`X`** (`target_group`) | **`X`** (`11` familles) | **`X`** (`mode`) | **`X`** (`k=1,2,3`) | `fallback_num/den` | `Hansen / Scale` | - | **`X`** (`SMALLINT/DOUBLE`) |
 | `17. wide_isochrone_tuples_cfg.csv` | **`X`** (`L0..L3`) | **`X`** (`5` strates + `MACRO`) | **`X`** (`9` `macro_cat_*`) | `dedup_rule_enum` | **`X`** (`4` modes) | - | **`X`** (`local` vs `c:d`) | `entity_weight` | `min_footprint` | **`X`** (`BOOLEAN/INTEGER`) |
-| `18. macro_feature_groups_cfg.csv` | `L0..L3` | `MACRO_GROUP` | **`X`** (`9` `macro_cat_*`) | `contours_min_m` | **`X`** (`4` modes) | - | **`X`** (`c:d` / `OFF`) | - | **`X`** (`country_iso2`) | `BOOLEAN` |
+| `18. macro_feature_groups_cfg.csv` | `L0..L3` | `MACRO_GROUP` | **`X`** (`9` `macro_cat_*`) | `contours_min_m` | **`X`** (`4` modes) | - | **`X`** (`c:d` / `NONE`) | - | **`X`** (`country_iso2`) | `BOOLEAN` |
 | `19. gtfs_sources_cfg.csv` | `L0` | - | `operator_name` | `rail_fallback_mode` | `transit` | - | `release/fallback` | - | **`X`** (`country_iso2`) | `1:1_OP` |
 | `20. gtfs_route_types_cfg.csv` | `L0` | - | `category` | `route_type_code` | `tram/metro/rail/bus` | - | `stop/route_label` | - | - | `1:1_CODE` |
 | `21. valhalla_routing_profiles_cfg.csv` | `Res 8 / 9` | - | `valhalla_costing` | `is_matrix_routable` | **`X`** (`4` modes) | - | `contours_pipe` | `costing_opt` | `date_time_type` | `isochrones_res9` |

@@ -195,3 +195,9 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
             )
         cli_src = Path("tools/mixins/toggle_aliases/mixin_cli_actions.py").read_text(encoding="utf-8")
         assert "2026-10-21.0" not in cli_src
+        prod_cfg = load_config(apply_override=False)
+        iso_sp, inf_sp, ov_sp = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra"), get_dag_spec(prod_cfg, "overture")
+        assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
+        assert inf_sp["requires_overture_preflight"] is False and inf_sp["requires_footprint_preflight"] is True
+        assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False
+        assert "active_dag in (" not in Path("main.py").read_text(encoding="utf-8")

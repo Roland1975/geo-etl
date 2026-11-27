@@ -17,8 +17,9 @@ _JOIN_ALWAYS_TRUE_RE = re.compile(r"\bJOIN\b[^;]{0,300}?\bON\s+(?:TRUE|1\s*=\s*1
 _COMMA_JOIN_RE = re.compile(r"\bFROM\s+[a-zA-Z_0-9.{}]+(?:\s+(?:AS\s+)?(?!WHERE\b|JOIN\b|LEFT\b|RIGHT\b|INNER\b|OUTER\b|CROSS\b|ON\b|GROUP\b|ORDER\b|LIMIT\b|UNION\b|QUALIFY\b)[a-zA-Z_][a-zA-Z0-9_]*)?\s*,\s*(?!LATERAL\b)(?!\s*\(\s*VALUES\b)[a-zA-Z_0-9.{}]+", re.IGNORECASE)
 _SPATIAL_PRED_RE = re.compile(r"\bST_(?:DWithin|Intersects|Contains|Within|Distance|Touches|Overlaps|Covers)\s*\(", re.IGNORECASE)
 _SPATIAL_PAIRING_SCRIPTS = {"01_unify_targets_and_blocks.sql", "01_macro_parents_and_targets.sql", "01_local_nuisances_and_perimeters.sql", "01_transit_and_land_use_links.sql", "02_buildings_addresses_pois_links.sql", "01_poly_perimeter_candidates.sql", "01_targets_1d_onramps_and_intersections.sql"}
-_SPATIAL_GUARD_TOKENS = ("gx", "gy", "h3_res8", "block_res8", "ring_r9", "&&", "max_walk_d2", "max_bike_d2", "max_auto_d2", "h3_cell", "ST_MakeEnvelope")
-_SPATIAL_GUARD_RE = re.compile(r"&&|\b(?:" + "|".join(re.escape(t) for t in _SPATIAL_GUARD_TOKENS if t != "&&") + r")\b")
+_SPATIAL_GUARD_TOKENS = ("gx", "gy", "h3_res8", "block_res8", "ring_r9", "&&", "max_walk_d2", "max_bike_d2", "max_auto_d2", "h3_cell", "ST_MakeEnvelope", "BETWEEN..xmin")
+_SPATIAL_GUARD_RE = re.compile(r"&&|(?i:\bBETWEEN\b[\s\S]{0,60}\bxmin\b)|\b(?:" + "|".join(re.escape(t) for t in _SPATIAL_GUARD_TOKENS if t not in ("&&", "BETWEEN..xmin")) + r")\b")
+_JOIN_ON_STOP_RE = re.compile(r"\b(?:LEFT|RIGHT|FULL|INNER|CROSS|OUTER|JOIN|WHERE|GROUP|ORDER|QUALIFY|UNION|HAVING|LIMIT|WINDOW)\b", re.IGNORECASE)
 
 
 class SqlProbeTool(BaseCLITool):
@@ -34,8 +35,23 @@ class SqlProbeTool(BaseCLITool):
             if sf.name in _SPATIAL_PAIRING_SCRIPTS and not _SPATIAL_GUARD_RE.search(clean_sql):
                 violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
             for idx, stmt in enumerate([s.strip() for s in clean_sql.split(";") if s.strip()], start=1):
-                if re.search(r"\bJOIN\b", stmt, re.IGNORECASE) and _SPATIAL_PRED_RE.search(stmt) and not _SPATIAL_GUARD_RE.search(stmt):
-                    violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}#{idx}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
+                if not (re.search(r"\bJOIN\b", stmt, re.IGNORECASE) and _SPATIAL_PRED_RE.search(stmt)): continue
+                on_clauses: List[str] = []
+                for m_on in re.finditer(r"\bON\b", stmt, re.IGNORECASE):
+                    pos, depth, n = m_on.end(), 0, len(stmt)
+                    while pos < n:
+                        ch = stmt[pos]
+                        if ch == "(": depth += 1
+                        elif ch == ")":
+                            if depth == 0: break
+                            depth -= 1
+                        elif depth == 0 and (ch == "," or _JOIN_ON_STOP_RE.match(stmt, pos)): break
+                        pos += 1
+                    on_clauses.append(stmt[m_on.end():pos])
+                sp_ons = [(oi, oc) for oi, oc in enumerate(on_clauses, start=1) if _SPATIAL_PRED_RE.search(oc)]
+                if sp_ons:
+                    violations.extend(f"[GLOBAL-ARC-51] {sf.as_posix()}#{idx} (ON#{oi}): missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS})." for oi, oc in sp_ons if not _SPATIAL_GUARD_RE.search(oc))
+                elif not _SPATIAL_GUARD_RE.search(stmt): violations.append(f"[GLOBAL-ARC-51] {sf.as_posix()}#{idx}: missing spatial partitioning guard ({_SPATIAL_GUARD_TOKENS}).")
         return violations
 
     def _hydrate_stage_context(self, conn: duckdb.DuckDBPyConnection, proc: BaseProcessor, stage_id: str, run_dir: Optional[Path], sample_blocks: int = 0) -> Dict[str, Any]:
@@ -61,8 +77,7 @@ class SqlProbeTool(BaseCLITool):
         params: Dict[str, Any] = {}
         for param_key, pq_name, empty_view, contract in specs:
             matches = sorted(run_dir.rglob(pq_name)) if (run_dir and run_dir.is_dir()) else []
-            if not matches:
-                proc.create_empty_contract_relation(empty_view, contract, is_view=True)
+            if not matches: proc.create_empty_contract_relation(empty_view, contract, is_view=True)
             params[param_key] = f"read_parquet('{matches[0].as_posix()}')" if matches else empty_view
         params["road_topo_src_expr"] = params["road_topo_expr"]
         if sample_blocks > 0:
@@ -79,7 +94,7 @@ class SqlProbeTool(BaseCLITool):
             "CREATE OR REPLACE TEMP TABLE tmp_prb_ent AS SELECT 'id'::VARCHAR AS id, 'id'::VARCHAR AS entity_id, 0::INTEGER AS batch_id, 0::BIGINT AS h3_cell, []::VARCHAR[] AS siblings_ids, NULL::GEOMETRY AS geometry, 'places'::VARCHAR AS theme, 'place'::VARCHAR AS type, 1::INTEGER AS version, TRUE::BOOLEAN AS has_name, 'rail'::VARCHAR AS subtype, 'standard_gauge'::VARCHAR AS \"class\", {'primary': 'n'} AS names, "
             "[]::BIGINT[] AS h3_index_res9, []::BIGINT[] AS h3_index_res10, []::BIGINT[] AS h3_res9, []::BIGINT[] AS h3_res10, {'subtype': 'x', 'subclass': 'x', 'class': 'x', 'basic_category': 'x', 'category': 'x', 'route_type': 'x', 'operator': 'x', 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'x', 'admin_level': 1, 'name': 'x', 'name_fr': 'x', 'name_nl': 'x', 'number': '1', 'unit': '1', 'postcode': '1000', "
             f"'hierarchy': [{{'division_id': 'd', 'subtype': 'locality', 'name': 'n'}}]}} AS misc WHERE 1=0; COPY (SELECT * EXCLUDE (geometry), ST_GeomFromText('MULTIPOLYGON(((4.35 50.81,4.36 50.81,4.36 50.82,4.35 50.81)))') AS geometry FROM (SELECT 1) LEFT JOIN tmp_prb_ent ON TRUE) TO '{prb_pq}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE 100000); CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS SELECT *, 4::SMALLINT AS class_prio, ['']::VARCHAR[] AS all_norms_fr, ['']::VARCHAR[] AS all_norms_nl, ST_Centroid(geometry)::GEOMETRY('{crs}') AS pt_0d_3812, ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 FROM {params['magnets_src_expr']} LIMIT 500; "
-            "CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS SELECT 'id'::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY AS geometry, 'transit'::VARCHAR AS theme, 'route'::VARCHAR AS type, 1::INTEGER AS version, TRUE::BOOLEAN AS has_name, {'operator': 'SNCB', 'route_short_name': 'SNCB', 'route_long_name': 'SNCB', 'route_type': 'route_rail'} AS misc WHERE 1=0; "
+            "CREATE OR REPLACE TEMP TABLE tmp_ingest_mapped AS SELECT 'id'::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY AS geometry, 'transit'::VARCHAR AS theme, 'route'::VARCHAR AS type, 1::INTEGER AS version, TRUE::BOOLEAN AS has_name, {'operator': 'MOCK_OP', 'route_short_name': 'MOCK_OP', 'route_long_name': 'MOCK_OP', 'route_type': 'route_rail'} AS misc WHERE 1=0; "
             "CREATE OR REPLACE TEMP TABLE tmp_ingest_audit_summary (schema_key VARCHAR, source_kind VARCHAR, cardinality VARCHAR, total_rows BIGINT, distinct_ids BIGINT, distinct_h3_res9 BIGINT, geom_types_found VARCHAR, null_name_pct DOUBLE, top_dim1_dim2_sample VARCHAR, hygiene_rule_applied VARCHAR, anomaly_status VARCHAR); CREATE OR REPLACE TEMP TABLE tmp_ingest_top5_pairs (schema_key VARCHAR, dim1_val VARCHAR, dim2_val VARCHAR, row_cnt BIGINT); "
             "CREATE OR REPLACE TEMP TABLE tmp_entity_store_audit (schema_key VARCHAR, h3_index_strategy VARCHAR, input_rows BIGINT, kept_rows BIGINT, pruned_rows BIGINT, avg_h3_res9_per_entity DOUBLE, p90_h3_res10_per_entity DOUBLE, zero_h3_cell_cnt BIGINT); CREATE OR REPLACE TEMP TABLE tmp_clipped_fragmentation_audit (schema_key VARCHAR, distinct_master_entities BIGINT, total_clipped_fragments BIGINT, fragmentation_ratio DOUBLE, single_cell_bypass_pct DOUBLE, multi_cell_intersected_pct DOUBLE, max_fragments_per_entity BIGINT); "
             "CREATE OR REPLACE TEMP TABLE tmp_clipped_top5_entities (schema_key VARCHAR, entity_id VARCHAR, fragments_cnt BIGINT, distinct_h3_cells BIGINT); CREATE OR REPLACE TEMP TABLE tmp_filter_2d_cross_matrix (schema_key VARCHAR, dim1_val VARCHAR, dim2_val VARCHAR, fragments_cnt BIGINT, distinct_entities BIGINT, unpacked_with_siblings BIGINT, pct_entities DOUBLE, cum_pct DOUBLE); "
@@ -118,7 +133,7 @@ class SqlProbeTool(BaseCLITool):
             "dead_end_cte_sql": "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0", "min_chain_occurrences": 3, "score_neutral": 2.0, "mag_flow_expr": "m.flow_direction", "mag_int_expr": "m.is_true_intersection", "toi_filter_sql": "TRUE", "onramp_junction_max_dist_m": 75.0, "facade_max_dist_m": 35.0, "courtyard_fallback_max_dist_m": 75.0, "bosa_door_max_dist_m": 15.0, "path_crossing_max_dist_m": 15.0,
             "valhalla_fetch_margin_cap": int(c["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"]), "origin_res": 9, "max_c_min": 15, "single_cnt_proj": "COALESCE(SUM(s.cnt_weight) FILTER (WHERE e.min_c <= 15), 0)::INTEGER AS c_15", "multi_cnt_proj": "COALESCE(SUM(entity_weight) FILTER (WHERE min_c <= 15), 0)::INTEGER AS c_15", "sum_cnt_proj": "COALESCE(SUM(c_15), 0)::INTEGER AS c_15",
             "res_primary_cat": "residential", "calm_max_speed_kmh": 30, "conf_road_w_surf": 0.5, "conf_road_w_spd": 0.5, "socio_ring_k": 3, "entropy_eps": 1e-9, "day_cats_in": "'cafe'", "day_night_cats_in": "'cafe', 'bar'", "med_spec_cats_in": "'dental_clinic'", "med_all_cats_in": "'dental_clinic', 'pharmacy'", "conf_socio_scale": 10.0, "grad_ring_k": 3, "fb_day_night": 0.5, "w_conf_morpho": 0.3333, "w_conf_road": 0.3333, "w_conf_socio": 0.3334, "w_conf_sum": 1.0, "fl_quiet_mw": 30.0, "fl_quiet_pr": 15.0, "fl_quiet_tr": 15.0, "fl_disp": 30.0, "fl_modal": 60.0, "fl_tc_car": 1.0, "fb_mw_au1": 300.0, "fb_pr_au1": 120.0, "fb_tr_tt1": 300.0, "fb_disp_num": 300.0, "fb_modal_num": 1800.0, "fb_modal_den": 600.0,
-            "operator_name": "SNCB", "id_prefix": "SNCB_", "default_route_label": "route_rail", "fallback_line_label": "SNCB Rail Line", "max_stored_tt_sec": int(c["global.valhalla_max_stored_tt_sec"]), "stop_access_grid_m": float(c["probe_regional_macro_routes.stop_access_grid_m"]), "transit_fallback_walk_sec": float(c["probe_regional_macro_routes.transit_fallback_walk_sec"]), "probe_fallback_tt_sec": int(c["probe_regional_macro_routes.probe_fallback_tt_sec"]), "exclude_road_subclasses_in": "'sidewalk', 'crosswalk'", "postcode_clean_re": r"^[A-Za-z\-\s]+", "house_num_strip_re": r"^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$", "house_num_extract_re": r"(?:^|\s)([0-9]+[A-Za-z]?)(?:\s|$)", "route_type_case_sql": "'route_bus'", "stop_default_op": "UNKNOWN", "stop_default_type": "stop_bus", "lu_exclude_in": "'residential'", "lu_green_in": "'park'", "address_tuple_slug": "addr_bosa", "rl_poly_cls_in": "'railway'", "poi_default_bld_cat": "commercial", "unit_exclude_sql": "", "unit_hundred_expr_sql": "NULL::INTEGER", "unit_pfx_expr_sql": "NULL::INTEGER", "hundred_u_min": 101, "hundred_u_max": 2529, "hundred_mod_min": 1, "hundred_mod_max": 29, "pfx_floor_min": 1, "pfx_floor_max": 25, "min_hundred_units": 2, "max_unit_decoded_floors": 25.0, "density_units_min_fl": 2.0, "density_units_max_fl": 12.0, "density_addrs_min_fl": 2.0, "density_addrs_max_fl": 6.0, "density_min_units": 2, "density_min_addrs": 3, "min_units_per_floor": 1.5, "nonres_default_cats_in": "'commercial', 'education', 'medical', 'civic'", "nonres_default_floors": 3.0, "default_floors_residential": 2.0, "conf_raw_measured": 1.0, "conf_unit_decoded": 0.95, "conf_density_est": 0.80, "conf_fallback": 0.35, "mixed_ground_floor_offset": 1.0, "mixed_min_res_floors": 1.0, "default_country_iso2": "BE", "default_region_scope": "BE-BRU",
+            "operator_name": "MOCK_OP", "id_prefix": "MOCK_OP_", "default_route_label": "route_rail", "fallback_line_label": "MOCK_OP Rail Line", "max_stored_tt_sec": int(c["global.valhalla_max_stored_tt_sec"]), "stop_access_grid_m": float(c["probe_regional_macro_routes.stop_access_grid_m"]), "transit_fallback_walk_sec": float(c["probe_regional_macro_routes.transit_fallback_walk_sec"]), "probe_fallback_tt_sec": int(c["probe_regional_macro_routes.probe_fallback_tt_sec"]), "exclude_road_subclasses_in": "'sidewalk', 'crosswalk'", "postcode_clean_re": r"^[A-Za-z\-\s]+", "house_num_strip_re": r"^\s*[0-9]+[A-Za-z]?\s+|\s+[0-9]+[A-Za-z]?\s*$", "house_num_extract_re": r"(?:^|\s)([0-9]+[A-Za-z]?)(?:\s|$)", "route_type_case_sql": "'route_bus'", "stop_default_op": "UNKNOWN", "stop_default_type": "stop_bus", "lu_exclude_in": "'residential'", "lu_green_in": "'park'", "address_tuple_slug": "addr_bosa", "rl_poly_cls_in": "'railway'", "poi_default_bld_cat": "commercial", "unit_exclude_sql": "", "unit_hundred_expr_sql": "NULL::INTEGER", "unit_pfx_expr_sql": "NULL::INTEGER", "hundred_u_min": 101, "hundred_u_max": 2529, "hundred_mod_min": 1, "hundred_mod_max": 29, "pfx_floor_min": 1, "pfx_floor_max": 25, "min_hundred_units": 2, "max_unit_decoded_floors": 25.0, "density_units_min_fl": 2.0, "density_units_max_fl": 12.0, "density_addrs_min_fl": 2.0, "density_addrs_max_fl": 6.0, "density_min_units": 2, "density_min_addrs": 3, "min_units_per_floor": 1.5, "nonres_default_cats_in": "'commercial', 'education', 'medical', 'civic'", "nonres_default_floors": 3.0, "default_floors_residential": 2.0, "conf_raw_measured": 1.0, "conf_unit_decoded": 0.95, "conf_density_est": 0.80, "conf_fallback": 0.35, "mixed_ground_floor_offset": 1.0, "mixed_min_res_floors": 1.0, "default_country_iso2": "BE", "default_region_scope": "BE-BRU",
         })
         return params
 
@@ -126,22 +141,15 @@ class SqlProbeTool(BaseCLITool):
     def _inspect_plan_nodes(nodes: List[Dict[str, Any]], label: str, ops: List[str], violations: List[str], is_spatial: bool = False) -> None:
         for node in nodes:
             name = str(node.get("name") or node.get("operator_type") or node.get("operator_name") or "").strip()
-            if name and name != "EXPLAIN_ANALYZE":
-                ops.append(name)
+            if name and name != "EXPLAIN_ANALYZE": ops.append(name)
             children = node.get("children", [])
             if name in ("CROSS_PRODUCT", "NESTED_LOOP_JOIN", "BLOCKWISE_NL_JOIN") and isinstance(children, list) and len(children) == 2:
-                cards = [
-                    int(c["operator_cardinality"]) if isinstance(c.get("operator_cardinality"), int) else int(str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0])
-                    for c in children if isinstance(c, dict) and (isinstance(c.get("operator_cardinality"), int) or str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0].isdigit())
-                ]
+                cards = [int(c["operator_cardinality"]) if isinstance(c.get("operator_cardinality"), int) else int(str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0]) for c in children if isinstance(c, dict) and (isinstance(c.get("operator_cardinality"), int) or str(c.get("extra_info", {}).get("Estimated Cardinality", "0")).split()[0].isdigit())]
                 if name == "CROSS_PRODUCT":
                     blob = json.dumps(node)
-                    if not ((cards and min(cards) <= 64) or "COLUMN_DATA_SCAN" in blob or "is_rare_grp" in blob or "is_dense_grp" in blob):
-                        violations.append(f"[GLOBAL-ARC-51] {label}: unbounded CROSS_PRODUCT in execution plan (cards={cards}).")
-                elif (is_spatial or label.split("#", 1)[0] in _SPATIAL_PAIRING_SCRIPTS) and cards and min(cards) > 64:
-                    violations.append(f"[GLOBAL-ARC-51] {label}: unbounded {name} in spatial pairing plan (cards={cards}).")
-            if isinstance(children, list):
-                SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations, is_spatial)
+                    if not ((cards and min(cards) <= 64) or "COLUMN_DATA_SCAN" in blob or "is_rare_grp" in blob or "is_dense_grp" in blob): violations.append(f"[GLOBAL-ARC-51] {label}: unbounded CROSS_PRODUCT in execution plan (cards={cards}).")
+                elif (is_spatial or label.split("#", 1)[0] in _SPATIAL_PAIRING_SCRIPTS) and cards and min(cards) > 64: violations.append(f"[GLOBAL-ARC-51] {label}: unbounded {name} in spatial pairing plan (cards={cards}).")
+            if isinstance(children, list): SqlProbeTool._inspect_plan_nodes([c for c in children if isinstance(c, dict)], label, ops, violations, is_spatial)
 
     def probe_sql_explain(self, stage_id: str = "route_valhalla_sparse_res11", sql_path: Optional[Path] = None, run_override: Optional[str] = None, sample_blocks: int = 0, analyze: bool = False) -> Tuple[List[str], List[str]]:
         if sample_blocks < 0: raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] sample_blocks must be >= 0, got {sample_blocks}.")
@@ -184,8 +192,7 @@ class SqlProbeTool(BaseCLITool):
         stg = stage_override.strip() if (stage_override and stage_override.strip()) else (sql_p.parent.name if sql_p is not None else "route_valhalla_sparse_res11")
         static_v = self.audit_static_sql_joins([sql_p] if sql_p else None)
         stages = [s for s in (x if isinstance(x, str) else str(x["id"]) for x in self.config["dag.execution_order"]) if (self.root_dir / "core/sql" / s).is_dir()] if (stg.lower() == "all" and sql_p is None) else [stg]
-        summaries: List[str] = []
-        plan_v: List[str] = []
+        summaries: List[str] = []; plan_v: List[str] = []
         for s_id in stages:
             s_sum, s_viol = self.probe_sql_explain(stage_id=s_id, sql_path=sql_p, run_override=run_override, sample_blocks=sample_blocks, analyze=analyze)
             summaries.extend(s_sum); plan_v.extend(s_viol)

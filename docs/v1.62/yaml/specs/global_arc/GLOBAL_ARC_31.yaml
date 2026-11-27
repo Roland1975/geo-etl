@@ -17,7 +17,7 @@ specifications:
       tmp/repo_tree.txt ([NL / MAXL], classes/mixins, signatures def, .sql, .yaml, .ini, .csv)
       avec contrôle statique de non-dérive [REPO TREE DRIFT], audite la souveraineté CSV
       (couverture scopée hors auditeur, FK 26/26, interdiction AST/SQL des replis silencieux)
-      et la cohérence documentaire dans tools/audit_workspace.py (CsvSovereigntyAuditorMixin),
+      et la cohérence documentaire dans tools/audit_workspace.py (CsvSovereigntyAuditorMixin & DocCoherenceAuditorMixin),
       dérive dynamiquement EXPECTED_MIXIN_SUBDIRS et _HARDCODED_STAGE_IDX_RE depuis le registre N-DAG
       ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(),
       et pilote les plafonds fractals (incluant CONFTEST <= 60L, YAML_SPEC <= 45L et vigie marge NEAR sur tools/sql_probe.py <= 212/250L)

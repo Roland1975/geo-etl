@@ -8,7 +8,7 @@ from typing import Dict, List, Set, Tuple
 from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
 
 _CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {"brands_affluence_cfg.csv": ["filter_entity_store"], "road_magnets_cfg.csv": ["build_daas_index_res12", "probe_regional_macro_routes"], "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"], "gtfs_sources_cfg.csv": ["ingest_overture_transit", "infra_prep_gtfs", "infra_build_transit_baseline"], "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"], "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"]}
-_CSV_EXTRA_FILES: Dict[str, List[str]] = {"valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"], "gtfs_profiles_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py", "core/utils/config/ssot_footprint_resolver.py"], "gtfs_prune_polygons_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "gtfs_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py"], "perimeters_toi_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/geometry/halo_envelope.py", "tools/mixins/toggle_aliases/mixin_cli_actions.py", "tools/mixins/toggle_aliases/mixin_override_builder.py"], "osm_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/execution/exec_valhalla_cache.py", "core/logic_infra_build_valhalla_graph.py"], "school_holidays_cfg.csv": ["tools/prepare_infra_sources.py", "tools/mixins/prepare_infra_sources/mixin_infra_sources_calendar.py"]}
+_CSV_EXTRA_FILES: Dict[str, List[str]] = {"routing_tuples_cfg.csv": ["core/base_processor.py", "core/mixins/base_processor/mixin_empty_contract.py", "core/mixins/base_processor/mixin_relation_introspection.py"], "valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"], "gtfs_profiles_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py", "core/utils/config/ssot_footprint_resolver.py"], "gtfs_prune_polygons_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "gtfs_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "tools/mixins/prepare_infra_sources/mixin_infra_sources_gtfs.py"], "perimeters_toi_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/geometry/halo_envelope.py", "tools/mixins/toggle_aliases/mixin_cli_actions.py", "tools/mixins/toggle_aliases/mixin_override_builder.py"], "osm_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/execution/exec_valhalla_cache.py", "core/logic_infra_build_valhalla_graph.py"], "school_holidays_cfg.csv": ["tools/prepare_infra_sources.py", "tools/mixins/prepare_infra_sources/mixin_infra_sources_calendar.py"]}
 _SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
     ("build_entity_store_cfg.csv", "schema_key", "ingest_overture_transit_cfg.csv", "schema_key", (), "build_entity_store_cfg.schema_key -> ingest"),
     ("filter_entity_store_cfg.csv", "schema_key", "build_entity_store_cfg.csv", "schema_key", (), "filter_entity_store_cfg.schema_key -> build_entity_store"),
@@ -34,14 +34,14 @@ _ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
 )
 _BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"), "invalid boolean value"),)
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
-_CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row"}
-_FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage")
-_EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh))\b")
+_CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row", "rows_by_pk"}
+_CSV_LOADERS = {"load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context", "load_perimeter_spec", "resolve_active_gtfs_profile", "resolve_enabled_schema_row", "resolve_toi_active_operators"}
+_UNIVERSAL_CSV_COLS = {"contract_ref", "code_entrypoint", "country_iso2", "enabled"}
 _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY|ORDER\s+BY)\b", re.IGNORECASE)
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 26-CSV FK graph, AST/SQL silent-fallback audit & doc coherence."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 26-CSV FK graph & AST/SQL silent-fallback audit."""
 
     @staticmethod
     def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:
@@ -87,6 +87,13 @@ class CsvSovereigntyAuditorMixin:
                 nuis_c = {r["dist_col_name"].strip() for r in csv_rows.get("local_nuisances_cfg.csv", [])} | {"NONE", "euclid_dist_m"}
                 bad_t, bad_n = {r["target_group_or_slug"].strip() for r in csv_rows["wide_daas_kpis_cfg.csv"]} - v_tgts, {r["nuisance_or_perim_col"].strip() for r in csv_rows["wide_daas_kpis_cfg.csv"]} - nuis_c
                 if bad_t or bad_n: issues.append(f"FK violation wide_daas_kpis_cfg (targets={sorted(bad_t)}, nuis={sorted(bad_n)})")
+            pivot_sql = root_dir / "core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql"
+            if pivot_sql.is_file():
+                ptxt = pivot_sql.read_text(encoding="utf-8", errors="replace")
+                sql_ck = set(re.findall(r"\bcat_key\s*=\s*'([^']+)'", ptxt)) | {m for grp in re.findall(r"\bcat_key\s+IN\s*\(([^)]+)\)", ptxt, re.IGNORECASE) for m in re.findall(r"'([^']+)'", grp)}
+                valid_ck = rt_qg | {r["canonical_cat_key"].strip() for r in rt_by.values() if "canonical_cat_key" in r} | {r["target_group_or_slug"].strip() for r in csv_rows.get("wide_daas_kpis_cfg.csv", [])}
+                bad_ck = sorted(sql_ck - valid_ck)
+                if bad_ck: issues.append(f"03_tt_matrix_pivot.sql: unknown cat_key literals {bad_ck}")
         if "division_levels_cfg.csv" in csv_rows:
             d_rows, lvls = csv_rows["division_levels_cfg.csv"], {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"]}
             if [r["rule_id"].strip() for r in d_rows if not (0 <= int(r["fallback_to_level"].strip()) < int(r["hierarchy_level"].strip()) and int(r["fallback_to_level"].strip()) in (lvls | {0}))]: issues.append("FK violation division_levels_cfg.fallback_to_level")
@@ -128,12 +135,11 @@ class CsvSovereigntyAuditorMixin:
             txt = ini_f.read_text(encoding="utf-8", errors="replace")
             for cname in csv_rows:
                 if cname in txt: ini_consumers.setdefault(cname, set()).add(ini_f.stem)
-        base_files = [p for p in ([root_dir / "core/base_processor.py"] + (sorted((root_dir / "core/mixins/base_processor").glob("*.py")) if (root_dir / "core/mixins/base_processor").is_dir() else [])) if p.is_file()]
         for cname, rows in csv_rows.items():
             cols = list(rows[0].keys()) if rows else []
             if "contract_ref" not in cols or "code_entrypoint" not in cols: issues.append(f"{cname}: missing contract_ref or code_entrypoint")
             stages = set(ini_consumers.get(cname, set())) | set(_CSV_TRANSVERSE_CONSUMERS.get(cname, []))
-            scoped: Set[Path] = set(base_files) | {root_dir / p for p in _CSV_EXTRA_FILES.get(cname, []) if (root_dir / p).is_file()}
+            scoped: Set[Path] = {root_dir / p for p in _CSV_EXTRA_FILES.get(cname, []) if (root_dir / p).is_file()}
             for ep in {(r.get("code_entrypoint") or "").strip() for r in rows if (r.get("code_entrypoint") or "").strip()}:
                 if (root_dir / ep).is_file(): scoped.add(root_dir / ep)
                 if ep.startswith("tools/") and (root_dir / "tools/mixins" / Path(ep).stem).is_dir(): scoped.update((root_dir / "tools/mixins" / Path(ep).stem).glob("*.py"))
@@ -155,7 +161,7 @@ class CsvSovereigntyAuditorMixin:
                             if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", sv): exact_keys.add(sv)
                             elif _SQL_STR_HINT_RE.search(sv): sql_chunks.append(sv)
             sql_blob = "\n".join(sql_chunks)
-            dead = [c for c in cols if c not in ("contract_ref", "code_entrypoint") and c not in exact_keys and not re.search(rf"\b{re.escape(c)}\b", sql_blob)]
+            dead = [c for c in cols if c not in _UNIVERSAL_CSV_COLS and c not in exact_keys and not re.search(rf"\b{re.escape(c)}\b", sql_blob)]
             if dead: issues.append(f"{cname}: dead CSV columns {dead} (scoped stages={sorted(stages)})")
         return issues + cls._collect_csv_fk_issues(root_dir, csv_rows)
 
@@ -171,14 +177,19 @@ class CsvSovereigntyAuditorMixin:
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                         fn = node.value.func.attr if isinstance(node.value.func, ast.Attribute) else (node.value.func.id if isinstance(node.value.func, ast.Name) else "")
-                        if fn in ("load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context") or (fn.startswith("get_") and fn.endswith("_cfg")):
+                        if fn in _CSV_LOADERS or (fn.startswith("get_") and fn.endswith("_cfg")):
                             csv_vars.update(t.id for t in node.targets if isinstance(t, ast.Name))
-                    elif isinstance(node, ast.For) and ((isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Attribute) and node.iter.func.attr in ("items", "values") and isinstance(node.iter.func.value, ast.Name) and node.iter.func.value.id in csv_vars) or (isinstance(node.iter, ast.Name) and node.iter.id in csv_vars)):
+                    elif isinstance(node, (ast.For, ast.comprehension)) and ((isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Attribute) and node.iter.func.attr in ("items", "values") and isinstance(node.iter.func.value, ast.Name) and node.iter.func.value.id in csv_vars) or (isinstance(node.iter, ast.Name) and node.iter.id in csv_vars)):
                         elts = node.target.elts if isinstance(node.target, ast.Tuple) else [node.target]
                         csv_vars.update(e.id for e in elts if isinstance(e, ast.Name) and e.id not in ("_", "idx", "k", "key", "pk", "col_name"))
                 for node in ast.walk(tree):
-                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and isinstance(node.func.value, ast.Name) and (node.func.value.id in csv_vars or node.func.value.id == "_STRATUM_TO_LEVEL_ID"):
-                        issues.append(f"{rel}:{node.lineno}: forbidden .get() on CSV dict '{node.func.value.id}'")
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("get", "setdefault"):
+                        recv = node.func.value
+                        r_name = recv.id if isinstance(recv, ast.Name) else (recv.value.id if (isinstance(recv, ast.Subscript) and isinstance(recv.value, ast.Name)) else "")
+                        if r_name in csv_vars or r_name == "_STRATUM_TO_LEVEL_ID":
+                            issues.append(f"{rel}:{node.lineno}: forbidden .{node.func.attr}() on CSV dict '{r_name}'")
+                    elif isinstance(node, ast.IfExp) and isinstance(node.test, ast.Compare) and any(isinstance(op, ast.In) for op in node.test.ops) and any(isinstance(c, ast.Name) and c.id in csv_vars for c in node.test.comparators):
+                        issues.append(f"{rel}:{node.lineno}: forbidden silent IfExp fallback on CSV dict")
                     elif isinstance(node, ast.Assign) and node.targets and all(isinstance(t, ast.Name) and t.id == "_" for t in node.targets):
                         if any(isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in csv_vars for sub in ast.walk(node.value)):
                             issues.append(f"{rel}:{node.lineno}: forbidden throwaway '_ = ...' read on CSV dict")
@@ -190,22 +201,12 @@ class CsvSovereigntyAuditorMixin:
         for sf in sorted((root_dir / "core/sql").rglob("*.sql")) if (root_dir / "core/sql").is_dir() else []:
             rel = sf.relative_to(root_dir).as_posix()
             clean = "\n".join(re.sub(r"--.*$", "", ln) for ln in sf.read_text(encoding="utf-8", errors="replace").splitlines())
-            for al in sorted({a for a in re.findall(r"\b(?:FROM|JOIN)\s+tmp_cfg_[a-zA-Z0-9_]+(?:\s+AS)?\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", clean, re.IGNORECASE) if a.upper() not in _SQL_KW}):
+            aliases = sorted({a for a in re.findall(r"\b(?:FROM|JOIN)\s+tmp_cfg_[a-zA-Z0-9_]+(?:\s+AS)?\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", clean, re.IGNORECASE) if a.upper() not in _SQL_KW})
+            for al in aliases:
                 if re.search(rf"\bTRY_CAST\s*\([^)]*\b{re.escape(al)}\.[a-zA-Z0-9_]+", clean, re.IGNORECASE): issues.append(f"{rel}: forbidden TRY_CAST on CSV alias '{al}'")
                 if re.search(rf"\b(?:COALESCE|IFNULL)\s*\(\s*(?:(?:NULLIF|TRIM|LOWER|UPPER)\s*\(\s*)*\b{re.escape(al)}\.[a-zA-Z0-9_]+\s*(?:\)\s*,\s*'[^']*'\s*|\)\s*)*,", clean, re.IGNORECASE): issues.append(f"{rel}: forbidden COALESCE/IFNULL on CSV alias '{al}'")
-        return issues
-
-    @staticmethod
-    def collect_doc_coherence_issues(root_dir: Path) -> List[str]:
-        ver_dirs = sorted(d.name for d in (root_dir / "docs").glob("v*.*") if d.is_dir()) if (root_dir / "docs").is_dir() else []
-        if not ver_dirs: return []
-        latest_ver = ver_dirs[-1]
-        targets = [root_dir / p for p in ("meta_prompt.yaml", "README.md") if (root_dir / p).is_file()] + [f for sub, pat in (("docs/prompts", "*.txt"), ("docs/guides", "*.md"), (f"docs/{latest_ver}/yaml", "*.yaml")) if (root_dir / sub).is_dir() for f in sorted((root_dir / sub).rglob(pat))]
-        check_disk = (root_dir / "Makefile").is_file()
-        issues: List[str] = []
-        for tf in targets:
-            rel, txt = tf.relative_to(root_dir).as_posix(), tf.read_text(encoding="utf-8", errors="replace")
-            issues.extend(f"{rel}: obsolete version path 'docs/{m}/' (expected 'docs/{latest_ver}/')" for m in re.findall(r"docs/(v\d+\.\d+)/", txt) if m != latest_ver)
-            issues.extend(f"{rel}: obsolete removed reference '{b}'" for b in _FORBIDDEN_DOC_REFS if b in txt)
-            if check_disk: issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())
+                if re.search(rf"\bCASE\s+WHEN\s+NULLIF\s*\(\s*TRIM\s*\(\s*{re.escape(al)}\.[a-zA-Z0-9_]+\s*\)\s*,\s*''\s*\)\s+IS\s+NULL\b", clean, re.IGNORECASE): issues.append(f"{rel}: forbidden CASE WHEN NULLIF(TRIM(...)) IS NULL on CSV alias '{al}'")
+            for sub_q in re.findall(r"\bSELECT\b(?:(?!\bSELECT\b)[\s\S]){0,600}?\bFROM\s+tmp_cfg_[a-zA-Z0-9_]+\s*(?:WHERE|GROUP|ORDER|LIMIT|\)|;|$)", clean, re.IGNORECASE):
+                if re.search(r"\bTRY_CAST\s*\(", sub_q, re.IGNORECASE): issues.append(f"{rel}: forbidden TRY_CAST on unaliased tmp_cfg_* query")
+                if re.search(r"\b(?:COALESCE|IFNULL)\s*\(\s*NULLIF\s*\(\s*TRIM\s*\(", sub_q, re.IGNORECASE): issues.append(f"{rel}: forbidden COALESCE(NULLIF(TRIM(...))) on unaliased tmp_cfg_* query")
         return issues

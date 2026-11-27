@@ -34,7 +34,9 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert len(all_prod_files) >= 100
         for fpath in all_prod_files:
             rel = fpath.as_posix()
-            tree = ast.parse(fpath.read_text(encoding="utf-8"), filename=rel)
+            raw_src = fpath.read_text(encoding="utf-8")
+            assert "record_heartbeat_sqlite" not in raw_src, f"[GLOBAL-ARC-46] Legacy record_heartbeat_sqlite in {rel}."
+            tree = ast.parse(raw_src, filename=rel)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
@@ -115,11 +117,16 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
                 ):
                     time.sleep(0.06)
             log_perf("sub_step_test", time.time() - 0.14, "ingest_overture_transit")
+            ev_before_warn = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{ev_path.as_posix()}')").fetchone()
             root_log.warning("⚠️ Synthetic stage telemetry warning")
+            ev_after_warn = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{ev_path.as_posix()}')").fetchone()
+            assert ev_before_warn == ev_after_warn, "[GLOBAL-ARC-46] Simple WARNING must not force immediate Parquet rewrite"
 
             summary_block = format_stage_summary_telemetry("ingest_overture_transit", run_dir=sim_run)
             root_log.info(summary_block)
             root_log.info("✅ [00_ingest_overture_transit] DONE (0.20s | geo-etl peak 120.0 MB | v1/v2 avg 0.0%)")
+            sink_src = Path("core/utils/logging/parquet_telemetry_sink.py").read_text(encoding="utf-8")
+            assert "row_group_size=100000" in sink_src and "def record_heartbeat_parquet(" in Path("core/telemetry_docker.py").read_text(encoding="utf-8")
             assert "[TELEMETRY SUMMARY] [ingest_overture_transit]" in summary_block
             for cname in ("geo-etl", "valhalla", "valhalla-2"):
                 assert f"- {cname}" in summary_block

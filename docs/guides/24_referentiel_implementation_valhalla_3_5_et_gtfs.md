@@ -30,7 +30,7 @@ Pour l'extrait belge (`data/in/osm/2026-09-09/belgium.osm.pbf` en lecture seule 
 - **Cycle de vie révocable (`tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py`)** : chaque exécution `INFRA 40`, `make infra-promote` ou `make infra-migrate to_h3_res6=1` écrit un snapshot immuable dans `data/infra/manifests/revisions/REV_*.json`, met à jour `data/infra/manifests/profiles/<profile_id>.json` et bascule atomiquement `data/infra/manifests/infra_manifest.json` (`revision_id` / `previous_revision_id`). Pour deux profils intra-journée partageant le même `tiles_hash`, **`make infra-promote` et `make infra-rollback` s'exécutent en $O(1)$ avec `docker_recreated=False` (`0` redémarrage Docker)**.
 
 ```text
-make infra-activate aliases="0-40" toi=brussels profile=weekday_peak_0800 && make infra
+make infra-activate stages="0-40" toi=brussels profile=weekday_peak_0800 && make infra
   │
   ├─► [INFRA 00] infra_prep_gtfs (core/logic_infra_prep_gtfs.py)
   │                └─► data/infra/gtfs_patched/<gtfs_bundle_hash>/ (catalogue multi-versions + élagage + patch calendrier)
@@ -135,7 +135,7 @@ curl -s -X POST http://valhalla:8002/route \
   -d '{"locations":[{"lat":50.8065,"lon":4.3458},{"lat":50.8456,"lon":4.3571}],"costing":"multimodal","date_time":{"type":1,"value":"2026-10-13T08:00"}}'
 
 # 5. Compilation multi-profils intra-journée (0 recompilation Valhalla, Stage 40 uniquement)
-make infra-activate aliases="40" toi=brussels profile=weekday_offpeak_1400 && make infra
+make infra-activate stages="40" toi=brussels profile=weekday_offpeak_1400 && make infra
 make capsule-inspect dag=infra
 
 # 6. Promotion instantanée O(1) & rollback révocable (0 redémarrage Docker si tiles_hash identique)

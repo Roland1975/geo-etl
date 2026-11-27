@@ -99,7 +99,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
   - `infra/` (`infra_v3` + `h3_res6_v1` partitioned cache): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/<gtfs_bundle_hash>/`, `valhalla_tiles/<tiles_hash>/`, `valhalla_cache/<tiles_hash>/<profile_id>/h3_res6/`, `manifests/infra_manifest.json`, `manifests/revisions/INFRA_REV_*.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
 - **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
   - `tmp/repo_tree.txt`: Sole active producer under `./tmp/` during autonomous execution — AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
-  - Mission closure reports reside exclusively inside each batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`). On-demand manual exports (`make export_validate` -> `tmp/validation_<run_id>.txt`, `make batch-export-reports` -> `tmp/batch_reports_last_<N>.txt`, `make export`) and QA failure diagnostics (`tools/check_qa.py` -> `tmp/last_error_report.txt`) remain unchanged.
+  - Mission closure reports reside exclusively inside each batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`). On-demand manual exports (`make export-validate` -> `tmp/validation_<run_id>.txt`, `make batch-export-reports` -> `tmp/batch_reports_last_<N>.txt`, `make export`) and QA failure diagnostics (`tools/check_qa.py` -> `tmp/last_error_report.txt`) remain unchanged.
 
 ---
 

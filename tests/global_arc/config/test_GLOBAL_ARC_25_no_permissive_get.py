@@ -96,8 +96,8 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                             bucket.append(f"{rel}:{node.lineno}: AST forbidden silent membership guard -> {ast.unparse(node)}")
         assert len(neg_cfg_violations) == 1, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
 
-        op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn)['\"]")
-        for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("core/mixins/ingest_overture_transit")):
+        op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn|CFL|RGTR|NS|SNCF|RATP|DB|DELIJN|NMBS|MIVB)['\"]")
+        for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("core/mixins/ingest_overture_transit"), Path("tools/mixins/prepare_infra_sources")):
             for py_file in sorted(op_dir.glob("*.py")):
                 clean_code = read_code_without_comments(py_file)
                 for idx, line in enumerate(clean_code.splitlines(), start=1):

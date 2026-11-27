@@ -48,5 +48,5 @@ Pour évaluer le catalogue complet **sans censure K-NN (`K = ∞`)** et **sans j
 ## 3. Garanties QA : Monotonie Mathématique, `DEAD_ZERO_COL = 0` (`[REG-WIDE-02]`) & Élimination des Inversions Modales
 
 1. **Monotonie mathématique (`monotonicity_violations = 0`)** : les projections cumulatives `FILTER (WHERE min_c <= c_min)` garantissent par construction `count_5m <= count_10m <= count_15m <= count_20m <= count_30m` sur 100 % des aimants ;
-2. **Élimination des colonnes mortes (`DEAD_ZERO_COL = 0 (none)`)** : `01_selected_tuples_and_spine.sql` filtre `s.local_cnt > 0`, `footprint_pct >= eff_min_pct` et éteint les modes hors périmètre (`OFF`) ;
+2. **Élimination des colonnes mortes (`DEAD_ZERO_COL = 0 (none)`)** : `01_selected_tuples_and_spine.sql` filtre `s.local_cnt > 0`, `footprint_pct >= eff_min_pct` et éteint les modes hors périmètre (`NONE`) ;
 3. **Cohérence modale sur Bruxelles** : la bascule sur `valhalla_isochrones_res9.parquet` supprime intégralement les inversions `a15 < w15` et les plafonnements K-NN artificiels sur `poi_food_and_beverage_store__grocery_store`, `poi_pharmacy_and_drug_store__pharmacy`, `poi_hospital__hospital`, `macro_cat_public_transit`, `macro_cat_grocery` et `macro_cat_education`, tout en injectant les temps de parcours `transit` GTFS natifs.

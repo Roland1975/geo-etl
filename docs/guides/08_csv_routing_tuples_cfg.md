@@ -31,7 +31,7 @@ Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routin
   7. `probe_regional_macro_routes` (étape `36`) : route les ancres représentatives `parent_res9` vers les `12` tuples actifs portant `is_macro_regional_target = true` et `knn_quota > 0` ;
   8. `backprop_tt_edges_res12` (étape `37`) : rétro-propage les temps de parcours `Res 11/9 -> Res 12`, identifie les arrêts de transport public (`stop_stib__stop_tram`, `stop_stib__stop_metro`, `stop_sncb__stop_rail`, `lu_transportation__railway` vs `stop_*__stop_bus`) et synthétise le mode analytique `transit` ;
   9. `compute_tt_matrix_res12` (étape `38`) : joint les temps de parcours dédupliqués par `quota_group_slug` pour pivoter les `75` KPIs de centralité DaaS ;
-  10. `build_wide_feature_table_res12` (étape `52`) : vérifie la bijection `1:1` avec `wide_isochrone_tuples_cfg.csv`, propage l'extinction des modes `0:0` vers `OFF` et rattache les tuples diffus `STRATUM_1..3` aux pôles NMS élus.
+  10. `build_wide_feature_table_res12` (étape `52`) : vérifie la bijection `1:1` avec `wide_isochrone_tuples_cfg.csv`, propage l'extinction des modes `0:0` vers `NONE` et rattache les tuples diffus `STRATUM_1..3` aux pôles NMS élus.
 
 ### 1.2. Ventilation Exacte des `795` Tuples sur les 5 Strates Canoniques (`_VALID_ROUTING_STRATA`)
 

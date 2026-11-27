@@ -42,7 +42,7 @@ def _verify_overture_manifest_and_dataset(
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}.")
         raise FileNotFoundError(
             f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}; "
-            f'run \'make overture-activate aliases="0-20" release={resolved_release} dataset={dataset} && make overture\'.'
+            f'run \'make overture-activate stages="0-20" release={resolved_release} dataset={dataset} && make overture\'.'
         )
 
     is_active_setting = raw_release_setting.strip().lower() == "active"

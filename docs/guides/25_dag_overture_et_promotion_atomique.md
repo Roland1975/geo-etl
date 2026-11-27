@@ -65,7 +65,7 @@ Chaque `.ini` du DAG `OVERTURE` déclare :
 ```ini
 persistent_fallback_dir = "{global.overture_base_dir}/{overture_fetch_raw.candidate_release}/{overture_fetch_raw.candidate_dataset}"
 ```
-Ce mécanisme permet d'activer uniquement `aliases="10,20"` (`make overture-activate aliases="10,20" release=2026-10-21.0 dataset=brussels && make overture`) pour revalider et auditer un dataset déjà présent sur disque **sans aucun appel réseau** (`0` re-téléchargement).
+Ce mécanisme permet d'activer uniquement `aliases="10,20"` (`make overture-activate stages="10,20" release=2026-10-21.0 dataset=brussels && make overture`) pour revalider et auditer un dataset déjà présent sur disque **sans aucun appel réseau** (`0` re-téléchargement).
 
 ---
 
@@ -100,11 +100,11 @@ make overture-bootstrap release=2026-10-21.0 dry_run=1
 make overture-bootstrap release=2026-10-21.0
 
 # 2. Acquisition, validation contractuelle & audit différentiel d'une release candidate
-make overture-activate aliases="0-20" release=2026-11-18.0 dataset=brussels [lean=1]
+make overture-activate stages="0-20" release=2026-11-18.0 dataset=brussels [lean=1]
 make overture
 
 # 2 bis. Revalidation + diff local sur disque sans re-téléchargement (fallback persistant Stage 00)
-make overture-activate aliases="10,20" release=2026-10-21.0 dataset=brussels
+make overture-activate stages="10,20" release=2026-10-21.0 dataset=brussels
 make overture
 
 # 3. Diagnostic, vérification pré-vol & synthèse du diff
@@ -120,8 +120,8 @@ make overture-promote release=2026-11-18.0 [force_warn=1] [sync_ini=1]
 make overture-rollback [rev=OVERTURE_REV_20261125T185722_2026-10-21.0] [sync_ini=1]
 ```
 
-> **Double enveloppe halo & garde-fou symétrique `[TOOL-DEVEX-05]`** : un dataset transfrontalier téléchargé via `overture_fetch_raw` (`core/logic_overture_fetch_raw.py`) inclut nativement son `halo_buffer_km` (`compute_halo_bbox`). En cohérence, `make activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) valide `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`, autorisant directement `dataset=arlon_luxembourg` pour `toi=arlon_luxembourg` tout en rejetant les datasets trop étroits. Voir [Guide 26](docs/guides/26_activation_multi_pays_transfrontaliere.md).
+> **Double enveloppe halo & garde-fou symétrique `[TOOL-DEVEX-05]`** : un dataset transfrontalier téléchargé via `overture_fetch_raw` (`core/logic_overture_fetch_raw.py`) inclut nativement son `halo_buffer_km` (`compute_halo_bbox`). En cohérence, `make etl-activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) valide `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`, autorisant directement `dataset=arlon_luxembourg` pour `toi=arlon_luxembourg` tout en rejetant les datasets trop étroits. Voir [Guide 26](docs/guides/26_activation_multi_pays_transfrontaliere.md).
 
 ### Dépréciation de `make fetch-overture` & Rôle de `make audit-overture` (`[TOOL-DEVEX-03]`)
-- **`make fetch-overture`** (`tools/fetch_overture.py`) est conservé comme **wrapper de compatibilité déprécié** qui délègue directement le téléchargement en staging atomique à `OvertureFetchRawLogic` (`core/logic_overture_fetch_raw.py`). Pour tout nouveau téléchargement gouverné, privilégier `make overture-activate aliases="0-20" ... && make overture`.
+- **`make fetch-overture`** (`tools/fetch_overture.py`) est conservé comme **wrapper de compatibilité déprécié** qui délègue directement le téléchargement en staging atomique à `OvertureFetchRawLogic` (`core/logic_overture_fetch_raw.py`). Pour tout nouveau téléchargement gouverné, privilégier `make overture-activate stages="0-20" ... && make overture`.
 - **`make audit-overture`** (`tools/audit_overture.py`) reste l'auditeur vertical ASCII détaillé (`audit_schema_overture_<dataset>.txt` + `audit_samples_overture_<dataset>.txt`, `[TOOL-AUDIT-00]`) pour l'inspection fine des colonnes et échantillons hydratés d'un dataset brut ; il résout désormais automatiquement `overture_release = active` via `resolve_active_overture_release(config)` lorsqu'aucun `release=` n'est forcé.

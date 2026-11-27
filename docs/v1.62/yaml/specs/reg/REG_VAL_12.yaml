@@ -19,7 +19,7 @@ specifications:
       ensembliste sur compute_required_h3_res6(compute_halo_bbox(toi_bbox, halo_buffer_km)) sans verrou monolithique toi,
       scellée dans profile_cache_manifest.json (index tiles), cache_manifest.json et infra_manifest.json (dérivation
       isochrones_coverage_tois symétrique via load_perimeter_spec + compute_halo_bbox sous infra_swap_lock), avec
-      polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50], ZSTD [GLOBAL-ARC-43]
-      et consommation Fail-Fast [GLOBAL-ARC-14] par Stage 52 et Stage 35.
+      polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50], ZSTD [GLOBAL-ARC-43],
+      consommation Fail-Fast [GLOBAL-ARC-14] par Stage 52/35 et isolation hermétique cfg["global.output_base_dir"] en tests INFRA Stage 40.
     implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
     test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py, test_REG_VAL_12_h3_res6_incremental_isochrones.py"

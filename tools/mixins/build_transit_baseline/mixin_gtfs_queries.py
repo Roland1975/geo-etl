@@ -12,10 +12,12 @@ _VALID_GTFS_CATEGORIES = {"heavy_surface", "heavy_grade_separated", "heavy_natio
 _VALID_FALLBACK_MODES = {"NONE", "OVERTURE_STANDARD_GAUGE"}
 _RELEASE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PRUNE_SCOPE_RE = re.compile(r"^[A-Z0-9_]+$")
+_RAW_SRC_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SOURCES_COLS = (
     "operator_name", "country_iso2", "folder_name", "id_prefix", "enabled", "default_stop_label",
     "default_route_label", "rail_fallback_mode", "rail_fallback_exclude_subclasses_pipe",
     "operator_release_tag", "fallback_release_tag", "valid_from", "valid_to", "prune_polygon_scope",
+    "raw_source_key", "source_agency_id_filter", "exclude_agency_ids_pipe",
     "contract_ref", "code_entrypoint",
 )
 _ROUTE_TYPES_COLS = (
@@ -68,6 +70,8 @@ class GtfsQueriesMixin:
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Inverted validity window '{clean_row['valid_from']}' > '{clean_row['valid_to']}' at row {idx}")
             if clean_row["prune_polygon_scope"] != "INHERIT" and not _PRUNE_SCOPE_RE.fullmatch(clean_row["prune_polygon_scope"]):
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid prune_polygon_scope='{clean_row['prune_polygon_scope']}' at row {idx}")
+            if not _RAW_SRC_KEY_RE.fullmatch(clean_row["raw_source_key"]) or not clean_row["source_agency_id_filter"] or not clean_row["exclude_agency_ids_pipe"]:
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid raw_source_key/agency filter at row {idx}")
             if clean_row["country_iso2"] in active_countries:
                 rows.append(clean_row)
         if not rows:

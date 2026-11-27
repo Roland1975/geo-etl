@@ -1,6 +1,6 @@
 # docs/guides/05_hypercube_4_axes_6_modalites.md
 
-# Modèle Mathématique de l'Hypercube Analytique Creux (`4 Axes × 6 Modalités` — `v1.61`)
+# Modèle Mathématique de l'Hypercube Analytique Creux (`4 Axes × 6 Modalités` — `v1.62`)
 
 Ce guide formalise l'espace mathématique à 10 dimensions — structuré en **4 Axes structurels** $(A_1, A_2, A_3, A_4)$ et **6 Modalités orthogonales** $(M_1, M_2, M_3, M_4, M_5, M_6)$ — qui gouverne l'élection pyramidale NMS (`étape 25`), la préparation des cibles et le routage sparse/macro (`étapes 30..37`), le pivot des 75 KPIs de centralité DaaS (`étape 38`) et l'assemblage des tables larges duales à résolution H3 12 (`étape 52`).
 
@@ -8,7 +8,7 @@ Ce guide formalise l'espace mathématique à 10 dimensions — structuré en **4
 
 ## 1. Définition Formelle du Tenseur Analytique Creux $\mathcal{H}$
 
-Pour tout aimant de voirie habitable $x \in \Omega_{\text{Res12}}$ (`road_magnets_res12.parquet`), l'état analytique produit par le pipeline `GEO-ETL v1.61` s'exprime comme une projection parcimonieuse d'un tenseur d'ordre 10 :
+Pour tout aimant de voirie habitable $x \in \Omega_{\text{Res12}}$ (`road_magnets_res12.parquet`), l'état analytique produit par le pipeline `GEO-ETL v1.62` s'exprime comme une projection parcimonieuse d'un tenseur d'ordre 10 :
 
 $$\mathcal{H}(x) \subset \underbrace{\big(A_1 \times A_2 \times A_3 \times A_4\big)}_{\text{4 Axes Structurels (Topologie \& Métier)}} \;\otimes\; \underbrace{\big(M_1 \times M_2 \times M_3 \times M_4 \times M_5 \times M_6\big)}_{\text{6 Modalités Orthogonales (Cinématique \& Mesure)}}$$
 
@@ -123,7 +123,7 @@ En étape `52` (`build_wide_feature_table_res12`), la modalité $M_3$ sépare ph
    $$e.\text{travel\_time\_sec} \le c \times 60 \quad \land \quad e.\text{network\_dist\_m} \le d_{\max}$$
    - `walk_contours_min_m` : `5:400|10:800|15:1200` ($5\text{ min} \le 400\text{ m}$, $10\text{ min} \le 800\text{ m}$, $15\text{ min} \le 1\,200\text{ m}$) ;
    - `bike_contours_min_m` : `5:1500|10:3000|15:4500` (ou `10:3000|15:4500` pour `N2`, `15:5000` pour `N3`) ;
-   - `tc_contours_min_m` : `15:5000|30:12000` (ou `15:5000` pour `N2`, `15:6000|30:12000` pour `N3`, `OFF` pour les tuples purement locaux) ;
+   - `tc_contours_min_m` : `15:5000|30:12000` (ou `15:5000` pour `N2`, `15:6000|30:12000` pour `N3`, `NONE` pour les tuples purement locaux) ;
    - `auto_contours_min_m` : `5:3000|10:6000|15:10000` (ou `10:5000|15:8000` pour `N2`, `10:6000|15:10000` pour `N3`).
 
 ### 3.4. Modalité $M_4$ — Pondération Gravitaire (`raw`, `aff`, `loco` & `entity_weight`)

@@ -58,6 +58,7 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
             "run_id_fields": list(_ISO_DEFAULT_RUN_ID_FIELDS),
             "requires_infra_preflight": True,
             "requires_overture_preflight": True,
+            "requires_footprint_preflight": True,
         }
 
     for req_k in (prefix_k, order_k, fields_k):
@@ -79,9 +80,11 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
     if not isinstance(execution_order, list):
         raise ValueError(f"[GLOBAL-ARC-52] '{order_key}' for DAG '{target}' must be a list.")
     pf_k = f"dags.{target}.requires_infra_preflight"
-    requires_infra_preflight = bool(config[pf_k]) if pf_k in config else (target == "iso")
+    requires_infra_preflight = bool(config[pf_k]) if pf_k in config else False
     ov_pf_k = f"dags.{target}.requires_overture_preflight"
-    requires_overture_preflight = bool(config[ov_pf_k]) if ov_pf_k in config else (target == "iso")
+    requires_overture_preflight = bool(config[ov_pf_k]) if ov_pf_k in config else False
+    fp_pf_k = f"dags.{target}.requires_footprint_preflight"
+    requires_footprint_preflight = bool(config[fp_pf_k]) if fp_pf_k in config else False
     return {
         "name": target,
         "prefix": prefix,
@@ -90,6 +93,7 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
         "run_id_fields": [str(f).strip() for f in run_id_fields],
         "requires_infra_preflight": requires_infra_preflight,
         "requires_overture_preflight": requires_overture_preflight,
+        "requires_footprint_preflight": requires_footprint_preflight,
     }
 
 
