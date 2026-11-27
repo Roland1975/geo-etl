@@ -196,14 +196,18 @@ known_pitfalls:
 auto_spawn_read_only_contract:
   spec_id: "TOOL-DEVEX-07"
   enforcer_module: "tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py"
+  mission_modes:
+    READ_ONLY: "Audit diagnostique pur (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, aucune injection AUTO_PLAN_MANIFEST ; rétro-compatibilité legacy si manifeste présent)."
+    READ_ONLY_PLAN: "Audit planificateur Plan-and-Execute (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, injection SSOT automatique dans inv/run, Fail-Fast si AUTO_PLAN_MANIFEST absent à EXIT 0)."
+    WRITE_COMMIT: "Remédiation directe in-place (MUTATIONS: ALLOWED, aucune injection AUTO_PLAN_MANIFEST, priorité stricte de draft.md)."
   max_spawn_depth: 1
   max_non_doc_files_normative: 12
   max_non_doc_files_fail_fast: 15
-  split_1_to_n_rule: "Cible normative <= 12 fichiers code/config (hors docs/) et 1 seul axe technique par sous-mission WRITE_COMMIT ; tout chantier multi-axes ou > 12 fichiers hors docs/ doit être scindé en N entrées séquentielles dans missions: (ordonnancement Depth-First à spawn_depth = 1). Garde-fou Fail-Fast [TOOL-DEVEX-07] : rejet strict si > 15 fichiers hors docs/."
+  split_1_to_n_rule: "Cible normative <= 12 fichiers code/config (hors docs/), 0 OVER, 0 NEAR et 1 seul axe technique par sous-mission WRITE_COMMIT ; tout chantier multi-axes ou > 12 fichiers hors docs/ doit être scindé en N entrées séquentielles dans missions: (ordonnancement Depth-First à spawn_depth = 1). Garde-fou Fail-Fast [TOOL-DEVEX-07] : rejet strict si > 15 fichiers hors docs/."
   fractal_header_3_lines:
     line_1: "# docs/missions/<id>_<slug>.md"
-    line_2: "# Mission <id> [<READ_ONLY|WRITE_COMMIT>] — <Titre>"
-    line_3: "<!-- MODE: <READ_ONLY|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
+    line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
+    line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
   iso_replay_rule: "requires_etl_replay: true est strictement obligatoire en Fail-Fast [TOOL-DEVEX-07] ; validation_cmd doit inclure le rejeu ISO brussels (make etl-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl) et make capsule-inspect run=<new_run_id> compare=<ref_run_id> (Delta_Rows = +0)."
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"

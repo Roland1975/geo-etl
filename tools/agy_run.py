@@ -9,7 +9,7 @@ from typing import IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
-from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, AgyPromptContractMixin
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
@@ -17,7 +17,7 @@ from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STA
 DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 1800.0, 14400.0, 3, 16384
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
 _INCOMPLETE_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
-_MODE_WRITE_RE, _MODE_RO_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*WRITE_COMMIT\b", re.MULTILINE), re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY\b", re.MULTILINE)
+_MODE_RO_RE = _MODE_RO_ANY_RE
 clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
 prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
 resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
@@ -159,10 +159,12 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path) or (time.monotonic() - start_wall) >= eff_max: break
                     d_txt = (prompt_path.parent / "draft.md").read_text(encoding="utf-8", errors="replace") if (prompt_path.parent / "draft.md").is_file() else ""
                     p_txt = prompt_path.read_text(encoding="utf-8", errors="replace") if prompt_path.is_file() else ""
+                    is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
                     is_ro = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_RE.search(d_txt) or _MODE_RO_RE.search(p_txt))
+                    ro_plan_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} avec bloc AUTO_PLAN_MANIFEST_START..END ou === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git : finalise {report_rel} avec le manifeste AUTO_PLAN_MANIFEST_START..END obligatoire et affiche directement dans ta réponse finale du chat === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
                     ro_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git et n'exécute pas de make check-q post-mutation : finalise {report_rel} et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
                     wc_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    cont_msg = (ro_msg if is_ro else wc_msg) if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
+                    cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
                     _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                     _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0)

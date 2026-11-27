@@ -1,0 +1,160 @@
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_read_only_plan_header_and_prompts.py
+
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import MagicMock, patch
+import pytest
+
+from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tools.agy_run import build_consolidated_prompt, detect_latest_version, has_custom_mission_brief
+from tools.batch_scheduler import BatchSchedulerTool
+from tools.export_codebase import ExportCodebaseTool
+from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
+
+
+class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates header-driven READ_ONLY / READ_ONLY_PLAN / WRITE_COMMIT modes, SSOT prompt injection, and Fail-Fast spawn."""
+
+    def test_TOOL_DEVEX_07_read_only_plan_header_and_prompts(self) -> None:
+        repo_root = Path(__file__).resolve().parents[3]
+        ver = detect_latest_version(repo_root / "docs")
+        sim_root = self.tmp_path / "ro_plan_repo"
+        for sub in (f"docs/v{ver}", "docs/prompts", "docs/missions", "data/batches", "data/runs"):
+            (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        for p_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "meta_prompt.yaml"):
+            (sim_root / p_rel).write_text((repo_root / p_rel).read_text(encoding="utf-8"), encoding="utf-8")
+        (sim_root / f"docs/v{ver}/prompt_initio.txt").write_text(
+            f"# docs/v{ver}/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n",
+            encoding="utf-8",
+        )
+        m_ro = sim_root / "docs/missions/010_audit_pure_ro.md"
+        m_ro.write_text("# docs/missions/010_audit_pure_ro.md\n# Mission 010 [READ_ONLY] — Pure Audit\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
+        m_rop = sim_root / "docs/missions/011_audit_plan_ro.md"
+        m_rop.write_text("# docs/missions/011_audit_plan_ro.md\n# Mission 011 [READ_ONLY_PLAN] — Plan Audit\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
+        m_wc = sim_root / "docs/missions/012_write_with_prose.md"
+        m_wc.write_text(
+            "# docs/missions/012_write_with_prose.md\n# Mission 012 [WRITE_COMMIT] — Direct Fix\n"
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
+            "Prose mentioning <!-- MODE: READ_ONLY_PLAN --> and <!-- MODE: READ_ONLY -->.\n",
+            encoding="utf-8",
+        )
+
+        tool = BatchSchedulerTool(root_dir=sim_root)
+        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            b_ro = tool.plan_batch("010", lot_override=20, auto_start=False)
+            b_rop = tool.plan_batch("011", lot_override=21, auto_start=False)
+            b_wc = tool.plan_batch("012", lot_override=22, auto_start=False)
+
+        s_ro = b_ro / "01__010_audit_pure_ro"
+        s_rop = b_rop / "01__011_audit_plan_ro"
+        s_wc = b_wc / "01__012_write_with_prose"
+        p_dir = sim_root / "docs/prompts"
+
+        # 1. MODE: READ_ONLY pure -> zero AUTO_PLAN_MANIFEST injection, no-op spawn without manifest
+        inv_ro = build_consolidated_prompt("inv", ver, "audit_pure_ro", f"data/batches/{b_ro.name}/01__010_audit_pure_ro/inv_thinking.log", draft_file=s_ro / "draft.md", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_ro.name}/01__010_audit_pure_ro/prompt_initio.txt")
+        run_ro = build_consolidated_prompt("run", ver, "audit_pure_ro", f"data/batches/{b_ro.name}/01__010_audit_pure_ro/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_ro.name}/01__010_audit_pure_ro/prompt_initio.txt")
+        for txt in (inv_ro, run_ro):
+            assert "{AUTO_PLAN_BLOCK}" not in txt and AUTO_PLAN_START_MARKER not in txt and "requires_etl_replay: true" not in txt
+        tool.update_step_state(b_ro, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
+        assert tool.spawn_plan_from_report(b_ro, "01", auto_start=False) is None
+        (s_ro / "final_report.md").write_text("<!-- final_report.md -->\n# Pure audit\n", encoding="utf-8")
+        assert tool.spawn_plan_from_report(b_ro, "01", auto_start=False) is None
+
+        # 2. MODE: READ_ONLY_PLAN -> automatic SSOT injection in inv & run, Fail-Fast if report/manifest missing, nominal spawn when present
+        inv_rop = build_consolidated_prompt("inv", ver, "audit_plan_ro", f"data/batches/{b_rop.name}/01__011_audit_plan_ro/inv_thinking.log", draft_file=s_rop / "draft.md", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_rop.name}/01__011_audit_plan_ro/prompt_initio.txt")
+        run_rop = build_consolidated_prompt("run", ver, "audit_plan_ro", f"data/batches/{b_rop.name}/01__011_audit_plan_ro/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_rop.name}/01__011_audit_plan_ro/prompt_initio.txt")
+        for txt in (inv_rop, run_rop):
+            assert "{AUTO_PLAN_BLOCK}" not in txt
+            assert all(tok in txt for tok in (AUTO_PLAN_START_MARKER, AUTO_PLAN_END_MARKER, "<= 12", "0 OVER", "0 NEAR", "requires_etl_replay: true"))
+        tool.update_step_state(b_rop, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*missing report file"):
+            tool.spawn_plan_from_report(b_rop, "01", auto_start=False)
+        rep_rop = s_rop / "final_report.md"
+        rep_rop.write_text("<!-- final_report.md -->\n# Forgot manifest\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*without mandatory AUTO_PLAN_MANIFEST_START"):
+            tool.spawn_plan_from_report(b_rop, "01", report_path=rep_rop, auto_start=False)
+        cli_env = _isolated_batch_env(sim_root)
+        cli_env.pop("PYTHONPATH", None)
+        fail_cli = subprocess.run(
+            [sys.executable, (repo_root / "tools/batch_spawn_plan.py").as_posix(), "--batch-dir", b_rop.as_posix(), "--seq", "01", "--report-file", rep_rop.as_posix()],
+            cwd=str(self.tmp_path), env=cli_env, capture_output=True, text=True,
+        )
+        assert fail_cli.returncode != 0 and "[TOOL-DEVEX-07]" in fail_cli.stderr
+        valid_manifest = (
+            f"<!-- final_report.md -->\n# Plan\n{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n"
+            "  - slug: fix_plan_item\n    title: Fix Plan Item\n    context_source: Audit 011\n    objectives: [Fix it]\n"
+            "    target_files: [tools/agy_run.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n"
+            f"    validation_cmd: make check-q\n```\n{AUTO_PLAN_END_MARKER}\n"
+        )
+        rep_rop.write_text(valid_manifest, encoding="utf-8")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            sp_rop = tool.spawn_plan_from_report(b_rop, "01", report_path=rep_rop, auto_start=False)
+        assert sp_rop is not None and sp_rop["spawn_depth"] == 1 and sp_rop["child_batch_ids"][0].endswith("_lot21.1")
+        child_ctx = (Path(sp_rop["child_batch_dirs"][0]) / "LOT_CONTEXT.md").read_text(encoding="utf-8")
+        assert f"data/batches/{b_rop.name}/01__011_audit_plan_ro/final_report.md" in child_ctx
+
+        # 3. MODE: WRITE_COMMIT (with prose mentioning READ_ONLY_PLAN) -> draft priority, zero injection, spawn refused
+        inv_wc = build_consolidated_prompt("inv", ver, "write_with_prose", f"data/batches/{b_wc.name}/01__012_write_with_prose/inv_thinking.log", draft_file=s_wc / "draft.md", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_wc.name}/01__012_write_with_prose/prompt_initio.txt")
+        run_wc = build_consolidated_prompt("run", ver, "write_with_prose", f"data/batches/{b_wc.name}/01__012_write_with_prose/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_wc.name}/01__012_write_with_prose/prompt_initio.txt")
+        for txt in (inv_wc, run_wc):
+            assert AUTO_PLAN_START_MARKER not in txt and "requires_etl_replay: true" not in txt
+        (s_wc / "final_report.md").write_text(valid_manifest, encoding="utf-8")
+        tool.update_step_state(b_wc, "01", "DONE", exit_code=0, commit_sha="abc9999")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*not READ_ONLY"):
+            tool.spawn_plan_from_report(b_wc, "01", auto_start=False)
+
+        # 4. Legacy READ_ONLY compatibility + draft READ_ONLY overrides prompt prose READ_ONLY_PLAN
+        (s_ro / "prompt_initio.txt").write_text("<!-- MODE: READ_ONLY_PLAN --> in prose\n", encoding="utf-8")
+        (s_ro / "final_report.md").write_text("<!-- final_report.md -->\n# Still pure RO\n", encoding="utf-8")
+        assert tool.spawn_plan_from_report(b_ro, "01", auto_start=False) is None
+        (s_ro / "final_report.md").write_text(valid_manifest, encoding="utf-8")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            sp_legacy = tool.spawn_plan_from_report(b_ro, "01", auto_start=False)
+        assert sp_legacy is not None and sp_legacy["child_batch_ids"][0].endswith("_lot20.1")
+
+        # 5. Real bash guard in run_batch.sh for all 3 modes + dirty Git Fail-Fast
+        sh_txt = (b_rop / "run_batch.sh").read_text(encoding="utf-8")
+        assert 'COMMIT_SHA="READ_ONLY_PLAN"' in sh_txt and 'COMMIT_SHA="READ_ONLY"' in sh_txt and "IS_READ_ONLY_PLAN=0" in sh_txt
+        subprocess.run(["bash", "-n", (b_rop / "run_batch.sh").as_posix()], check=True)
+        g_repo = self.tmp_path / "guard_3modes"; g_repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=str(g_repo), check=True)
+        subprocess.run(["git", "config", "user.email", "t@t"], cwd=str(g_repo), check=True)
+        subprocess.run(["git", "config", "user.name", "t"], cwd=str(g_repo), check=True)
+        (g_repo / "base.txt").write_text("ok\n", encoding="utf-8")
+        (g_repo / "d_ro.md").write_text("<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        (g_repo / "d_rop.md").write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        (g_repo / "d_wc.md").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n<!-- MODE: READ_ONLY_PLAN -->\n", encoding="utf-8")
+        (g_repo / "p_rop.txt").write_text("<!-- MODE: READ_ONLY_PLAN -->\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=str(g_repo), check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(g_repo), check=True)
+        guard_lines = [ln.strip() for ln in sh_txt.splitlines() if "IS_READ_ONLY" in ln or "COMMIT_SHA=\"READ_ONLY" in ln]
+        assert any("READ_ONLY_PLAN" in ln for ln in guard_lines)
+        guard_sh = (
+            'IS_READ_ONLY=0; IS_READ_ONLY_PLAN=0; '
+            'if ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*WRITE_COMMIT\\b\' "$1" 2>/dev/null; then '
+            '  if grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY_PLAN\\b\' "$1" 2>/dev/null || { ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY\\b\' "$1" 2>/dev/null && grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY_PLAN\\b\' "$2" 2>/dev/null; }; then IS_READ_ONLY=1; IS_READ_ONLY_PLAN=1; '
+            '  elif grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY\\b\' "$1" "$2" 2>/dev/null; then IS_READ_ONLY=1; fi; '
+            'fi; '
+            'if [ "${IS_READ_ONLY}" = "1" ]; then [ -n "$(git status --porcelain)" ] && exit 1; if [ "${IS_READ_ONLY_PLAN}" = "1" ]; then echo READ_ONLY_PLAN; else echo READ_ONLY; fi; else echo WRITE_COMMIT; fi'
+        )
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_ro.md", "p_rop.txt"], cwd=str(g_repo), capture_output=True, text=True, check=True).stdout.strip() == "READ_ONLY"
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_rop.md", "p_rop.txt"], cwd=str(g_repo), capture_output=True, text=True, check=True).stdout.strip() == "READ_ONLY_PLAN"
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_wc.md", "p_rop.txt"], cwd=str(g_repo), capture_output=True, text=True, check=True).stdout.strip() == "WRITE_COMMIT"
+        (g_repo / "base.txt").write_text("dirty\n", encoding="utf-8")
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_rop.md", "p_rop.txt"], cwd=str(g_repo), capture_output=True, text=True).returncode == 1
+        assert subprocess.run(["bash", "-c", guard_sh, "_", "d_ro.md", "p_rop.txt"], cwd=str(g_repo), capture_output=True, text=True).returncode == 1
+
+        # 6. ExportCodebaseTool [READ_ONLY_PLAN], repo_tree FORMAT, agy_run auto-continuation & immutable prompt_initio.txt
+        sum_lines = ExportCodebaseTool.summarize_repo_file_ast("docs/missions/011_audit_plan_ro.md", {}, root_dir=sim_root)
+        assert sum_lines and "[READ_ONLY_PLAN]" in sum_lines[0]
+        tree_out = sim_root / "tmp/test_tree.txt"
+        tree_out.parent.mkdir(parents=True, exist_ok=True)
+        ExportCodebaseTool._write_tree_only_bundle(tree_out, f"v{ver}", ["docs/missions/011_audit_plan_ro.md"], 0, root_dir=sim_root)
+        assert "[READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT]" in tree_out.read_text(encoding="utf-8")
+        agy_src = (repo_root / "tools/agy_run.py").read_text(encoding="utf-8")
+        assert "_MODE_RO_PLAN_RE" in agy_src and "MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN" in agy_src
+        tpl_path = repo_root / f"docs/v{ver}/prompt_initio.txt"
+        assert tpl_path.is_file() and not has_custom_mission_brief(tpl_path) and len(tpl_path.read_text(encoding="utf-8").splitlines()) <= 35

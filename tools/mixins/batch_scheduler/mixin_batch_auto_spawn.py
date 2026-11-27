@@ -1,5 +1,5 @@
 # tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py
-"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Deterministic READ_ONLY -> WRITE_COMMIT auto-spawn mixin (max_spawn_depth = 1)."""
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Deterministic READ_ONLY_PLAN (and legacy READ_ONLY) -> WRITE_COMMIT auto-spawn mixin (max_spawn_depth = 1)."""
 
 import fcntl, os, re
 from pathlib import Path
@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 import pyarrow.parquet as pq, yaml
 
 from tools.export_codebase import sync_repo_tree
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.sync_headers import sync_all_headers
 
 AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
@@ -15,12 +16,11 @@ MAX_SPAWN_DEPTH = 1
 MAX_NON_DOC_TARGET_FILES = 15
 _REQUIRED_MANIFEST_KEYS = ("slug", "title", "context_source", "objectives", "target_files", "ssot_specs", "requires_etl_replay", "validation_cmd")
 _SPAWN_SLUG_RE, _MISSION_ID_PREFIX_RE = re.compile(r"^[a-z0-9_]+$"), re.compile(r"^(\d{1,3})_")
-_FENCED_YAML_RE, _MANIFEST_RO_FORBIDDEN_RE = re.compile(r"^```(?:ya?ml)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE), re.compile(r"MODE:\s*READ_ONLY\b", re.IGNORECASE)
-_STEP_WRITE_RE, _STEP_RO_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*WRITE_COMMIT\b", re.MULTILINE), re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY\b", re.MULTILINE)
+_FENCED_YAML_RE, _MANIFEST_RO_FORBIDDEN_RE = re.compile(r"^```(?:ya?ml)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE), re.compile(r"MODE:\s*READ_ONLY(?:_PLAN)?\b", re.IGNORECASE)
 
 
 class BatchAutoSpawnMixin:
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin chaining READ_ONLY audit reports to WRITE_COMMIT child batches."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin chaining READ_ONLY_PLAN (and legacy READ_ONLY) reports to WRITE_COMMIT child batches."""
 
     @staticmethod
     def extract_auto_plan_manifest(report_text: str) -> Optional[Dict[str, Any]]:
@@ -32,7 +32,7 @@ class BatchAutoSpawnMixin:
             raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Unclosed AUTO_PLAN_MANIFEST_START block in report.")
         raw_block = report_text[start_idx:end_idx].strip()
         if _MANIFEST_RO_FORBIDDEN_RE.search(raw_block):
-            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Auto-spawn manifest must not declare MODE: READ_ONLY.")
+            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Auto-spawn manifest must not declare MODE: READ_ONLY or MODE: READ_ONLY_PLAN.")
         if (m_fence := _FENCED_YAML_RE.match(raw_block)) is not None:
             raw_block = m_fence.group(1).strip()
         try:
@@ -110,25 +110,44 @@ class BatchAutoSpawnMixin:
             loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 plan = loaded
+        parent_batch_id = str(plan.get("batch_id") or bdir.name)
         rep_p: Optional[Path] = (report_path if report_path.is_absolute() else (self.root_dir / report_path)) if report_path is not None else None
+        step_dir: Optional[Path] = rep_p.parent if rep_p is not None else None
         if rep_p is None:
             for m_item in (plan.get("missions") or []):
                 if isinstance(m_item, dict) and str(m_item.get("seq") or "") == seq and m_item.get("report_file"):
                     rep_p = self.root_dir / str(m_item["report_file"])
+                    step_dir = rep_p.parent
                     break
             if rep_p is None and bdir.is_dir():
                 matched_steps = sorted(d for d in bdir.glob(f"{seq}__*") if d.is_dir())
                 if matched_steps:
-                    rep_p = matched_steps[0] / "final_report.md"
+                    step_dir = matched_steps[0]
+                    rep_p = step_dir / "final_report.md"
+        state_commit = ""
+        if state_p.is_file():
+            s_rows = pq.read_table(state_p).to_pylist()
+            s_row = next((r for r in s_rows if str(r.get("seq") or "") == seq), None)
+            state_commit = str(s_row.get("commit_sha") or "") if s_row is not None else ""
+        state_is_ro_plan, state_is_ro = state_commit == "READ_ONLY_PLAN", state_commit in ("READ_ONLY", "READ_ONLY_PLAN")
+        d_txt = (step_dir / "draft.md").read_text(encoding="utf-8", errors="replace") if (step_dir is not None and (step_dir / "draft.md").is_file()) else ""
+        p_txt = (step_dir / "prompt_initio.txt").read_text(encoding="utf-8", errors="replace") if (step_dir is not None and (step_dir / "prompt_initio.txt").is_file()) else ""
+        draft_is_write = bool(_MODE_WRITE_RE.search(d_txt))
+        draft_is_ro_plan = (not draft_is_write) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
+        draft_is_ro = (not draft_is_write) and bool(_MODE_RO_ANY_RE.search(d_txt) or _MODE_RO_ANY_RE.search(p_txt))
+        is_ro_plan, is_ro_any = (state_is_ro_plan or draft_is_ro_plan), (state_is_ro or draft_is_ro)
         if rep_p is None or not rep_p.is_file():
+            if is_ro_plan:
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: READ_ONLY_PLAN step '{seq}' in '{parent_batch_id}' missing report file for mandatory AUTO_PLAN_MANIFEST.")
             return None
         report_text = rep_p.read_text(encoding="utf-8", errors="replace")
         if AUTO_PLAN_START_MARKER not in report_text:
+            if is_ro_plan:
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: READ_ONLY_PLAN step '{seq}' in '{parent_batch_id}' completed without mandatory AUTO_PLAN_MANIFEST_START block in '{rep_p.name}'.")
             return None
         manifest = self.extract_auto_plan_manifest(report_text)
         if manifest is None:
             return None
-        parent_batch_id = str(plan.get("batch_id") or bdir.name)
         plan_depth = int(plan.get("spawn_depth") or 0)
         q_rows = self.read_queue_rows(ensure_exists=False)
         q_row = next((r for r in q_rows if str(r.get("batch_id") or "") == parent_batch_id), None)
@@ -139,17 +158,8 @@ class BatchAutoSpawnMixin:
                 f"[TOOL-DEVEX-07] Fail-Fast: Auto-spawn refused — max_spawn_depth={MAX_SPAWN_DEPTH} exceeded "
                 f"(parent_batch_id='{parent_batch_id}', spawn_depth={parent_depth})."
             )
-        state_is_ro = False
-        if state_p.is_file():
-            s_rows = pq.read_table(state_p).to_pylist()
-            s_row = next((r for r in s_rows if str(r.get("seq") or "") == seq), None)
-            state_is_ro = bool(s_row is not None and str(s_row.get("commit_sha") or "") == "READ_ONLY")
-        step_dir = rep_p.parent
-        d_txt = (step_dir / "draft.md").read_text(encoding="utf-8", errors="replace") if (step_dir / "draft.md").is_file() else ""
-        p_txt = (step_dir / "prompt_initio.txt").read_text(encoding="utf-8", errors="replace") if (step_dir / "prompt_initio.txt").is_file() else ""
-        draft_is_ro = (not _STEP_WRITE_RE.search(d_txt)) and bool(_STEP_RO_RE.search(d_txt) or _STEP_RO_RE.search(p_txt))
-        if not (state_is_ro or draft_is_ro):
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Auto-spawn refused — parent step '{seq}' in '{parent_batch_id}' is not READ_ONLY.")
+        if not is_ro_any:
+            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Auto-spawn refused — parent step '{seq}' in '{parent_batch_id}' is not READ_ONLY or READ_ONLY_PLAN.")
         missions: List[Dict[str, Any]] = manifest["missions"]
         root_abs, rep_abs = self.root_dir.resolve(), rep_p.resolve()
         parent_report_rel = rep_abs.relative_to(root_abs).as_posix() if rep_abs.is_relative_to(root_abs) else rep_p.as_posix()

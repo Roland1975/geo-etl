@@ -66,6 +66,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
             f"{AUTO_PLAN_START_MARKER}\n: invalid: [yaml\n{AUTO_PLAN_END_MARKER}\n",
             f"{AUTO_PLAN_START_MARKER}\nmode: READ_ONLY\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
             f"{AUTO_PLAN_START_MARKER}\n<!-- MODE: READ_ONLY -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\n<!-- MODE: READ_ONLY_PLAN -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
             f"{AUTO_PLAN_START_MARKER}\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
             f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: BAD-SLUG\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
             f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n{AUTO_PLAN_END_MARKER}\n",
@@ -187,10 +188,13 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         orphan_ids = [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)]
         assert orphan_ids == [child1_dir.name, child2_dir.name, wc_dir.name]
 
-        # 9. Constitution & prompts sync (meta_prompt.yaml <= 240L + inv.txt/run.txt contract)
+        # 9. Constitution & prompts sync (meta_prompt.yaml <= 240L + inv.txt/run.txt SSOT placeholder contract)
         meta_lines = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8").splitlines()
         meta_cfg = yaml.safe_load("\n".join(meta_lines))
-        assert len(meta_lines) <= 240 and meta_cfg["auto_spawn_read_only_contract"]["max_non_doc_files_fail_fast"] == MAX_NON_DOC_TARGET_FILES
+        auto_c = meta_cfg["auto_spawn_read_only_contract"]
+        assert len(meta_lines) <= 240 and auto_c["max_non_doc_files_fail_fast"] == MAX_NON_DOC_TARGET_FILES
+        assert set(auto_c["mission_modes"].keys()) == {"READ_ONLY", "READ_ONLY_PLAN", "WRITE_COMMIT"}
+        assert "READ_ONLY_PLAN" in auto_c["fractal_header_3_lines"]["line_2"] and "READ_ONLY_PLAN" in auto_c["fractal_header_3_lines"]["line_3"]
         for prompt_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt"):
             p_txt = (repo_root / prompt_rel).read_text(encoding="utf-8")
-            assert "AUTO_PLAN_MANIFEST_START" in p_txt and "requires_etl_replay: true" in p_txt
+            assert "{AUTO_PLAN_BLOCK}" in p_txt and "READ_ONLY_PLAN" in p_txt and "requires_etl_replay: true" not in p_txt

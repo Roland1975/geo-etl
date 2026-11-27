@@ -120,6 +120,10 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` and orchestrated in FIFO order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="095"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`):
    - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`), leaving the Git-tracked static template `docs/v${VERSION}/prompt_initio.txt` strictly immutable.
    - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy, `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and capsule closure report `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`.
+   - Header-driven mission modes (3-line fractal header, SSOT in `meta_prompt.yaml` `auto_spawn_read_only_contract`, `[TOOL-DEVEX-07]`):
+     - `MODE: READ_ONLY` (`MUTATIONS: FORBIDDEN`): Pure diagnostic audit (`COMMIT_SHA="READ_ONLY"`, clean Git guard, no `AUTO_PLAN_MANIFEST` injection; legacy reports with an inline manifest still auto-spawn).
+     - `MODE: READ_ONLY_PLAN` (`MUTATIONS: FORBIDDEN`): Plan-and-Execute audit (`COMMIT_SHA="READ_ONLY_PLAN"`, clean Git guard, automatic SSOT injection of `{AUTO_PLAN_BLOCK}` from `meta_prompt.yaml` into `inv`/`run`, Fail-Fast at `EXIT 0` if `AUTO_PLAN_MANIFEST_START` is missing).
+     - `MODE: WRITE_COMMIT` (`MUTATIONS: ALLOWED`): Direct in-place remediation without `AUTO_PLAN_MANIFEST` injection (`draft.md` header takes strict precedence).
 
 3. **Native Antigravity CLI & Batch Scheduler Commands**:
    ```bash

@@ -2,7 +2,8 @@
 
 from pathlib import Path
 import re
-from typing import Optional
+from typing import Any, Dict, Optional
+import yaml
 
 DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"
 DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"
@@ -16,6 +17,10 @@ _CUSTOM_BRIEF_RE = re.compile(
 _IMMUTABLE_TEMPLATE_RE = re.compile(r"(^|/)docs/v[^/]+/prompt_initio\.txt$")
 _AUTO_CONT_BLOCK_RE = re.compile(r"^--- \[AUTO-CONTINUATION #\d+/\d+\] ---\n[^\n]*(?:\n|$)", re.MULTILINE)
 _NEUTRAL_PROMPT_SKELETON = "# prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n"
+_MODE_WRITE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*WRITE_COMMIT\b", re.MULTILINE)
+_MODE_RO_PLAN_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY_PLAN\b", re.MULTILINE)
+_MODE_RO_PURE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY\b", re.MULTILINE)
+_MODE_RO_ANY_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY(?:_PLAN)?\b", re.MULTILINE)
 
 
 class AgyPromptContractMixin:
@@ -90,8 +95,55 @@ class AgyPromptContractMixin:
             draft_content = draft_file.read_text(encoding="utf-8").strip()
             if not draft_content:
                 raise ValueError(f"[TOOL-DEVEX-04] Draft file is empty: {draft_file.as_posix()}")
+        base_root = prompts_dir.parent.parent if (prompts_dir.name == "prompts" and prompts_dir.parent.name == "docs") else Path(".")
+        p_cand = Path(eff_prompt_rel) if Path(eff_prompt_rel).is_absolute() else (base_root / eff_prompt_rel)
+        if mode == "inv":
+            d_txt, p_txt = draft_content, ""
+        else:
+            d_src = draft_file if (draft_file is not None and draft_file.is_file()) else (p_cand.parent / "draft.md")
+            d_txt = d_src.read_text(encoding="utf-8", errors="replace") if d_src.is_file() else ""
+            p_txt = p_cand.read_text(encoding="utf-8", errors="replace") if p_cand.is_file() else ""
+        if _MODE_WRITE_RE.search(d_txt):
+            mission_mode = "WRITE_COMMIT"
+        elif _MODE_RO_PLAN_RE.search(d_txt):
+            mission_mode = "READ_ONLY_PLAN"
+        elif _MODE_RO_PURE_RE.search(d_txt):
+            mission_mode = "READ_ONLY"
+        elif _MODE_WRITE_RE.search(p_txt):
+            mission_mode = "WRITE_COMMIT"
+        elif _MODE_RO_PLAN_RE.search(p_txt):
+            mission_mode = "READ_ONLY_PLAN"
+        elif _MODE_RO_PURE_RE.search(p_txt):
+            mission_mode = "READ_ONLY"
+        else:
+            mission_mode = "WRITE_COMMIT"
+        auto_plan_block = ""
+        if mission_mode == "READ_ONLY_PLAN":
+            auto_cfg: Optional[Dict[str, Any]] = None
+            for meta_cand in (base_root / "meta_prompt.yaml", Path(__file__).resolve().parents[3] / "meta_prompt.yaml"):
+                if meta_cand.is_file():
+                    loaded_meta = yaml.safe_load(meta_cand.read_text(encoding="utf-8"))
+                    if isinstance(loaded_meta, dict) and isinstance(loaded_meta.get("auto_spawn_read_only_contract"), dict):
+                        auto_cfg = loaded_meta["auto_spawn_read_only_contract"]
+                        break
+            if auto_cfg is None:
+                raise ValueError("[TOOL-DEVEX-07] Missing auto_spawn_read_only_contract in meta_prompt.yaml.")
+            hdr_3, markers, tpl_yaml = auto_cfg["fractal_header_3_lines"], auto_cfg["manifest_markers"], str(auto_cfg["yaml_template"]).strip()
+            auto_plan_block = (
+                f"Contrat `AUTO_PLAN_MANIFEST` (SSOT `meta_prompt.yaml` — `MODE: READ_ONLY_PLAN` -> sous-lots `WRITE_COMMIT`, `max_spawn_depth = {auto_cfg['max_spawn_depth']}`, Fail-Fast `[TOOL-DEVEX-07]` à `EXIT 0` si absent) :\n"
+                f"- Règle 1-à-N lots (`<= {auto_cfg['max_non_doc_files_normative']}` fichiers code/config hors `docs/`, `0 OVER`, `0 NEAR`, Fail-Fast `> {auto_cfg['max_non_doc_files_fail_fast']}`) : {auto_cfg['split_1_to_n_rule']}\n"
+                f"- En-tête fractal strict 3 lignes : L1 `{hdr_3['line_1']}`, L2 `{hdr_3['line_2']}`, L3 `{hdr_3['line_3']}`.\n"
+                f"- Rejeu ISO : {auto_cfg['iso_replay_rule']}\n"
+                f"- Gabarit YAML obligatoire entre `{markers['start']}` et `{markers['end']}` :\n"
+                f"```yaml\n{tpl_yaml}\n```\n"
+            )
+        raw_tpl = tpl_path.read_text(encoding="utf-8")
+        if "{AUTO_PLAN_BLOCK}" in raw_tpl:
+            rendered = raw_tpl.replace("{AUTO_PLAN_BLOCK}\n", auto_plan_block + ("\n" if auto_plan_block else "")).replace("{AUTO_PLAN_BLOCK}", auto_plan_block)
+        else:
+            rendered = raw_tpl + (f"\n{auto_plan_block}" if auto_plan_block else "")
         return (
-            tpl_path.read_text(encoding="utf-8")
+            rendered
             .replace("{VERSION}", version)
             .replace("{OM_SLUG}", om_slug)
             .replace("{LOG_FILE}", log_rel_path)

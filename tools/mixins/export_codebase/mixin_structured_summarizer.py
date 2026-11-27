@@ -6,7 +6,7 @@ from typing import List
 import yaml
 
 _SQL_CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW|MACRO)\s+(?:IF\s+NOT\s+EXISTS\s+)?(\{[a-zA-Z0-9_]+\}|[a-zA-Z0-9_.]+)", re.IGNORECASE)
-_MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY|WRITE_COMMIT)\b", re.MULTILINE)
+_MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\b", re.MULTILINE)
 _J2_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)")
 _SH_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]+)=", re.MULTILINE)
 _MAX_SQL_PARAMS = 8

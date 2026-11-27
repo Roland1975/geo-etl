@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/batch_spawn_plan.py
-"""[TOOL-DEVEX-07] CLI entrypoint spawning WRITE_COMMIT child batches from READ_ONLY audit reports."""
+"""[TOOL-DEVEX-07] CLI entrypoint spawning WRITE_COMMIT child batches from READ_ONLY_PLAN (and legacy READ_ONLY) reports."""
 
 import argparse
 from pathlib import Path
@@ -35,7 +35,7 @@ class BatchSpawnPlanTool(BaseCLITool):
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="[TOOL-DEVEX-07] Spawn a WRITE_COMMIT child batch from a READ_ONLY report manifest (max_spawn_depth=1)."
+        description="[TOOL-DEVEX-07] Spawn a WRITE_COMMIT child batch from a READ_ONLY_PLAN (or legacy READ_ONLY) report manifest (max_spawn_depth=1)."
     )
     parser.add_argument("--batch-dir", required=True, type=str, help="Parent batch directory path.")
     parser.add_argument("--seq", required=True, type=str, help="Parent step sequence ID (e.g. '01').")
