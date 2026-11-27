@@ -48,6 +48,9 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "tools/watch_patches_tuxedo1.sh",
     "tools/build_datalake.py",
     "core/utils/config/datalake_manifest_resolver.py",
+    "makefiles/01_pipeline_devex.mk",
+    "makefiles/02_infra_valhalla.mk",
+    "makefiles/03_qa_release.mk",
 )
 
 BASE_MIXIN_SUBDIRS: Tuple[str, ...] = (

@@ -1,8 +1,6 @@
-# makefiles/03_qa_release.mk
+# makefiles/00_helpers.mk
 
-tree ?= 0
-
-.PHONY: help check-q check-fast check-footprint audit-workspace audit-fractal budget capsule-inspect sql-probe impact schema-probe test doc export tree export-validate release clean clean-overrides update-paths
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 help:
 	@echo "================================================================================"
@@ -77,9 +75,6 @@ check-fast:
 	@$(EXEC_PY) tools/check_qa.py --fast \
 		$(if $(files),--files "$(files)",) \
 		$(if $(k),--k "$(k)",)
-
-check-footprint:
-	@$(EXEC_PY) tools/toi_country_selector.py --check-footprint $(if $(toi),--toi "$(toi)",)
 
 audit-workspace:
 	@echo "=================================================="
@@ -202,3 +197,87 @@ update-paths:
 	@echo "✅ Files successfully updated in docs/$(v)/"
 
 update_paths: update-paths
+
+# ==============================================================================
+# UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07])
+# ==============================================================================
+# `make batch-plan` is the sole canonical entrypoint (including single-mission
+# runs such as `make batch-plan ids="95"`). `tools/agy_run.py` is an internal
+# PTY runner invoked exclusively by `run_batch.sh`; all session artifacts
+# (isolated `prompt_initio.txt`, logs, `final_report.md`) reside in the batch
+# capsule `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt`
+# via `make tree` is produced under `tmp/` during autonomous execution).
+# ==============================================================================
+batch-plan:
+	@if [ -n "$(filter 1 true TRUE yes,$(if $(filter command line,$(origin resume)),$(resume),))" ]; then \
+		python3 tools/batch_scheduler.py resume \
+			$(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",)) \
+			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin reinv)),$(reinv),)),--reinv,) \
+			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
+			$(if $(inv_model),--inv-model "$(inv_model)",) \
+			$(if $(run_model),--run-model "$(run_model)",) \
+			$(if $(model),--model "$(model)",) \
+			$(if $(effort),--effort "$(effort)",); \
+	else \
+		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
+			echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [lot=...] [reinv=1] [bg=0|1]"; exit 1; \
+		fi; \
+		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
+			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
+			$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
+			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
+			$(if $(inv_model),--inv-model "$(inv_model)",) \
+			$(if $(run_model),--run-model "$(run_model)",) \
+			$(if $(model),--model "$(model)",) \
+			$(if $(effort),--effort "$(effort)",); \
+	fi
+
+batch-cancel:
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ]; then \
+		echo "❌ Usage: make batch-cancel lot=<batch_id|lotN|N> (or id=...)"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py cancel --id "$$TARGET"
+
+batch-stop:
+	@python3 tools/batch_scheduler.py stop
+
+batch-update:
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ] || [ -z "$(if $(filter command line,$(origin status)),$(status),)" ]; then \
+		echo "❌ Usage: make batch-update lot=\"<batch_id|lotN|N|48,49,50>\" status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING|ARCHIVED>"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(if $(filter command line,$(origin status)),$(status),)"
+
+batch-delete:
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ]; then \
+		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN|N|48,49>\""; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
+
+batch-archive:
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -z "$$TARGET" ]; then \
+		echo "❌ Usage: make batch-archive lot=\"<X-Y|10,12,15-20>\" [dry_run=1] (or id=...)"; exit 1; \
+	fi; \
+	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
+
+batch-status:
+	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
+	if [ -n "$$TARGET" ]; then \
+		python3 tools/batch_scheduler.py status --lot "$$TARGET"; \
+	else \
+		python3 tools/batch_scheduler.py status; \
+	fi
+
+batch-export-reports:
+	@python3 tools/batch_scheduler.py export-reports \
+		$(if $(filter command line,$(origin lot)),--lot "$(lot)",$(if $(filter command line,$(origin id)),--lot "$(id)",)) \
+		$(if $(filter command line,$(origin out)),--output "$(out)",)
+
+batch-tail:
+	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin lot)),lot="$(lot)",$(if $(filter command line,$(origin id)),id="$(id)",))
+	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
+	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
+	tail -f "$$LATEST"

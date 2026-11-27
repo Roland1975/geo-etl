@@ -18,7 +18,7 @@ specifications:
       overture-diff, overture-promote, overture-rollback, overture-bootstrap) et du compilateur mensuel infra
       PrepareInfraSourcesTool (tools/prepare_infra_sources.py via make infra-prepare / make infra-sources-status [GLOBAL-ARC-32]),
       unifie la résolution d'override INFRA dans TransitBaselineTool.load_infra_config() (tools/build_transit_baseline.py)
-      avec la cible make clean-overrides (makefiles/03_qa_release.mk, préservant override/.gitkeep) et le flag drop= sur
+      avec la cible make clean-overrides (makefiles/00_helpers.mk, préservant override/.gitkeep) et le flag drop= sur
       make infra-activate, et découple formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
-    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, makefiles/02_infra_valhalla.mk & makefiles/03_qa_release.mk"
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
     test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py"

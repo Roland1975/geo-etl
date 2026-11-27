@@ -92,7 +92,7 @@ Les seuils de décision sont externalisés dans `config/ini/overture_diff_and_au
 
 ---
 
-## 5. Runbook CLI Complet (`tools/overture_admin.py`, `makefiles/02_infra_valhalla.mk`)
+## 5. Runbook CLI Complet (`tools/overture_admin.py`, `makefiles/01_dag_overture.mk`)
 
 ```bash
 # 1. Bootstrap initial non-destructif d'une release existante sur disque (0 téléchargement réseau)
