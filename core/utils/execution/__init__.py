@@ -47,6 +47,11 @@ from core.utils.execution.exec_valhalla_cache_sql import (
     split_edge_cache_delta,
     upsert_edge_cache_atomic,
 )
+from core.utils.execution.exec_valhalla_h3_coverage import (
+    compute_profile_required_h3_res6,
+    compute_toi_required_h3_res6,
+    resolve_profile_polygon_wkt,
+)
 from core.utils.execution.exec_valhalla_h3_partitions import (
     build_h3_res6_tile_origins,
     compute_required_h3_res6,
@@ -102,6 +107,9 @@ __all__ = [
     "coalesce_valhalla_r7_tasks",
     "upsert_edge_cache_atomic",
     "bind_cached_edges_view",
+    "resolve_profile_polygon_wkt",
+    "compute_profile_required_h3_res6",
+    "compute_toi_required_h3_res6",
     "build_h3_res6_tile_origins",
     "compute_required_h3_res6",
     "list_h3_res6_partitions",

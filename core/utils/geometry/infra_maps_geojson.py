@@ -125,7 +125,8 @@ def build_profile_coverage_geojson(
     """[TOOL-DEVEX-02] [REG-VAL-11] Builds 03_<profile_id>__<tiles_hash>_coverage.geojson with H3 Res 6 tile status."""
     from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
     from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-    from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+    from core.utils.execution.exec_valhalla_h3_coverage import compute_profile_required_h3_res6
+    from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 
     norm_prof = profile_id_override.strip().strip('"').strip("'") if (profile_id_override is not None and profile_id_override.strip()) else None
     prof = resolve_active_gtfs_profile(config, profile_id_override=norm_prof)
@@ -158,22 +159,7 @@ def build_profile_coverage_geojson(
         },
     }]
 
-    req_tiles: Set[str] = set()
-    if "global.perimeters_toi_cfg_csv" in eff_cfg:
-        csv_p = Path(str(eff_cfg["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'"))
-        if csv_p.is_file():
-            p_lines = [ln for ln in csv_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-            for raw in csv.DictReader(p_lines):
-                if raw["enabled"].strip().lower() == "true":
-                    spec = resolve_toi_context(eff_cfg, toi_slug=raw["toi_slug"].strip(), require_enabled=False)
-                    if spec is not None and str(spec["osm_bundle_id"]) == str(prof["osm_bundle_id"]):
-                        req_tiles.update(compute_required_h3_res6(compute_halo_bbox(spec["bbox"], float(spec["halo_buffer_km"]))))
-    if "global.active_toi" in eff_cfg:
-        act_key = f"global.toi_{str(eff_cfg['global.active_toi']).strip().strip(chr(34)).strip(chr(39))}"
-        if act_key in eff_cfg and isinstance(eff_cfg[act_key], (list, tuple)) and len(eff_cfg[act_key]) == 4:
-            req_tiles.update(compute_required_h3_res6(eff_cfg[act_key]))
-    if not req_tiles:
-        req_tiles.update(compute_required_h3_res6(str(prof["polygon_wkt"])))
+    req_tiles: Set[str] = set(compute_profile_required_h3_res6(eff_cfg, profile_id_override=pid))
 
     cached_tiles = set(iso_parts) | set(edges_parts) | set(macro_parts) | set(probes_parts)
     for t_hex in sorted(cached_tiles | req_tiles):

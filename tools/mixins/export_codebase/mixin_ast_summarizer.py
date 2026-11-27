@@ -74,6 +74,8 @@ class ExportAstSummarizerMixin:
         if f_sigs:
             if len(f_sigs) > _MAX_FREE_FUNCS:
                 out.append(f"  {';'.join(f_sigs[:_MAX_FREE_FUNCS])};+{len(f_sigs) - _MAX_FREE_FUNCS} defs")
+            elif cls_nodes and len(f_sigs) == 1:
+                out[-1] = f"{out[-1]} | {f_sigs[0]}"
             else:
                 out.append(f"  {';'.join(f_sigs)}")
         return out

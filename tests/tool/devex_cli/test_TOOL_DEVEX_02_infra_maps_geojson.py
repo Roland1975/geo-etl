@@ -13,6 +13,7 @@ from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from core.utils.execution.exec_valhalla_h3_coverage import compute_profile_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 import main as etl_main
@@ -127,6 +128,11 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
         assert cached_f["properties"]["macro_r9"] is False and cached_f["properties"]["probes_r9"] is False
         missing_fs = [f for f in fc3["features"] if f["properties"]["layer"] == "h3_res6_missing"]
         assert missing_fs and all(f["properties"]["fill"] == "#d62728" for f in missing_fs)
+        exp_prof_tiles = set(compute_profile_required_h3_res6(cfg, profile_id_override=pid))
+        h3_hexes = {f["properties"]["h3_res6"] for f in fc3["features"] if "h3_res6" in f["properties"]}
+        assert len(exp_prof_tiles) == 2682 and h3_hexes == exp_prof_tiles and len(missing_fs) == 2681
+        belgium_phantoms = set(compute_required_h3_res6(cfg["global.toi_belgium"])) - exp_prof_tiles
+        assert len(belgium_phantoms) == 110 and h3_hexes.isdisjoint(belgium_phantoms)
 
         fc4 = json.loads(f4.read_text(encoding="utf-8"))
         layer_seq4 = [f["properties"]["layer"] for f in fc4["features"]]

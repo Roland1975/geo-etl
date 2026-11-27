@@ -3,24 +3,32 @@
 import re
 import h3.api.basic_int as h3_int
 import pytest
+from shapely import wkt as shapely_wkt
 
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution import (
     build_h3_res6_tile_origins,
+    compute_profile_required_h3_res6,
     compute_required_h3_res6,
+    compute_toi_required_h3_res6,
     format_h3_res6_partition_filename,
     list_h3_res6_partitions,
+    load_gtfs_prune_polygons_cfg,
     resolve_partition_parquet_expr,
+    resolve_profile_polygon_wkt,
     resolve_valhalla_cache_dir_names,
     resolve_valhalla_cache_paths,
 )
 from core.utils.utils_execution import (
     build_h3_res6_tile_origins as facade_build_origins,
+    compute_profile_required_h3_res6 as facade_compute_profile_h3_res6,
     compute_required_h3_res6 as facade_compute_h3_res6,
+    compute_toi_required_h3_res6 as facade_compute_toi_h3_res6,
     format_h3_res6_partition_filename as facade_format_v2_fn,
     list_h3_res6_partitions as facade_list_partitions,
     resolve_partition_parquet_expr as facade_resolve_expr,
+    resolve_profile_polygon_wkt as facade_resolve_profile_wkt,
     resolve_valhalla_cache_dir_names as facade_resolve_v2_dirs,
 )
 from tests.base_test import BaseGeoETLTest
@@ -170,3 +178,31 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
         assert cache_paths["isochrones_res9_dir"] == cache_paths["profile_cache_dir"] / "valhalla_isochrones_res9"
         for legacy_key in ("edges_res11_path", "macro_edges_res9_path", "transit_probes_res9_path", "isochrones_res9_path"):
             assert legacy_key in cache_paths
+
+        # 8. SSOT profile polygon & clipped TOI coverage (exec_valhalla_h3_coverage)
+        assert facade_resolve_profile_wkt is resolve_profile_polygon_wkt
+        assert facade_compute_profile_h3_res6 is compute_profile_required_h3_res6
+        assert facade_compute_toi_h3_res6 is compute_toi_required_h3_res6
+        pid, prof_wkt = resolve_profile_polygon_wkt(prod_cfg)
+        assert pid == "benelux_fr_de__gtfs_peak"
+        prof_tiles = set(compute_profile_required_h3_res6(prod_cfg))
+        assert len(prof_tiles) == 2682
+        prof_poly = shapely_wkt.loads(prof_wkt)
+        centroid_only = {f"{int(c):x}" for c in h3_int.polygon_to_cells(h3_int.LatLngPoly([(lat, lon) for lon, lat in prof_poly.exterior.coords]), 6)}
+        assert len(centroid_only) == 2566 and len(prof_tiles - centroid_only) >= 111
+        assert len(compute_required_h3_res6(load_gtfs_prune_polygons_cfg(prod_cfg)["BE_NATIONAL"]["polygon_wkt"])) == 1524
+        with pytest.raises(ValueError, match=r"\[REG-GEN-DAT-01\]"):
+            resolve_profile_polygon_wkt(prod_cfg, profile_id_override="weekday_peak_0800")
+        expected_clipped = {
+            "uccle_churchill": 3, "uccle_commune": 6, "colfontaine_commune": 4, "brussels": 28,
+            "leuven": 12, "arlon": 17, "namur": 21, "hainaut": 448,
+            "arlon_luxembourg": 129, "luxembourg": 184, "belgium": 2237,
+        }
+        for slug, exp_cnt in expected_clipped.items():
+            clipped = set(compute_toi_required_h3_res6(prod_cfg, toi_slug=slug))
+            assert len(clipped) == exp_cnt and clipped.issubset(prof_tiles), f"TOI {slug}: got {len(clipped)}"
+        disjoint_cfg = dict(prod_cfg)
+        disjoint_cfg["global.toi_far_away"] = [20.0, 40.0, 21.0, 41.0]
+        for bad_slug in ("far_away", "unknown_toi_xyz", ""):
+            with pytest.raises(ValueError, match=r"\[REG-VAL-11\].*\[GLOBAL-ARC-14\]"):
+                compute_toi_required_h3_res6(disjoint_cfg, toi_slug=bad_slug)
