@@ -2,6 +2,10 @@
 
 .PHONY: infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
 
+# Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election
+# Examples:
+#   make infra-prepare
+#   make infra-prepare drop=2026-11-26 force=1
 infra-prepare:
 	@echo "=================================================="
 	@echo "🏗️ PREPARING MONTHLY INFRA SOURCES (OSM + GTFS + P90 DATE ELECTION) [GLOBAL-ARC-32]..."
@@ -10,23 +14,39 @@ infra-prepare:
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra prepared sources build completed."
 
+# Purpose: Display compiled infra prepared manifest, elected reference date, symlink, and sources
+# Examples:
+#   make infra-sources-status
+#   make infra-sources-status drop=2026-11-26
 infra-sources-status:
 	@CMD="python tools/prepare_infra_sources.py --status$(if $(drop), --drop \"$(drop)\",)"; \
 	$(EXEC_SH) "$$CMD"
 
+# Purpose: Run read-only pre-flight audit of a raw monthly drop (OSM, GTFS, profiles, H3 Res 6 plan)
+# Examples:
+#   make infra-audit
+#   make infra-audit drop=2026-11-26 profile=be_2026_11
 infra-audit:
 	@CMD="python tools/prepare_infra_sources.py --audit$(if $(drop), --drop \"$(drop)\",)$(if $(profile), --profile \"$(profile)\",)"; \
 	$(EXEC_SH) "$$CMD"
 
+# Purpose: Run the INFRA compilation DAG (GTFS, Baseline, Valhalla, Atomic Swap, Isochrones)
+# Examples:
+#   make infra
+#   make infra && make infra-status
 infra:
 	@echo "=================================================="
 	@echo "🏗️  RUNNING GEO ETL INFRA DAG..."
 	@echo "=================================================="
 	@$(EXEC_PY) main.py --dag infra
 
+# Purpose: Generate dynamic INFRA DAG override.ini for stages, drop, TOI, and GTFS profile
+# Examples:
+#   make infra-activate stages="0-40" drop=2026-11-26 toi=brussels
+#   make infra-activate stages="5-40" profile=be_2026_11
 infra-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
-	if [ -z "$$STAGES" ]; then echo "❌ Usage : make infra-activate stages=\"0-40\" [drop=YYYY-MM-DD] [toi=...] [profile=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi; \
+	if [ -z "$$STAGES" ]; then echo "❌ Usage: make infra-activate stages=\"0-40\" [drop=YYYY-MM-DD] [toi=...] [profile=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi; \
 	CMD="python tools/toggle_aliases.py --dag infra --stages \"$$STAGES\""; \
 	if [ -n "$(drop)" ]; then CMD="$$CMD --drop \"$(drop)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
@@ -35,9 +55,17 @@ infra-activate:
 	if [ -n "$(gtfs_release)" ]; then CMD="$$CMD --gtfs-release \"$(gtfs_release)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
+# Purpose: Display infra_v3 manifests, revisions, active symlink, Parquet volumes, and Valhalla health
+# Examples:
+#   make infra-status
+#   make infra-status && make infra-check
 infra-status:
 	@$(EXEC_PY) tools/build_transit_baseline.py --infra-status
 
+# Purpose: Run Fail-Fast check of infra_v3 manifests, profile cache, symlink, and live Valhalla probes
+# Examples:
+#   make infra-check
+#   make infra-check && make infra-cache-status
 infra-check:
 	@echo "=================================================="
 	@echo "🔍 CHECKING INFRA MANIFESTS, ACTIVE SYMLINK & VALHALLA MULTIMODAL HEALTH [REG-VAL-06] [GLOBAL-ARC-52]..."
@@ -45,15 +73,23 @@ infra-check:
 	@$(EXEC_PY) tools/build_transit_baseline.py --infra-check
 	@echo "✅ Infra manifests, active symlink & Valhalla multimodal probes OK."
 
+# Purpose: Atomically promote a compiled infra_v3 profile or revision to the active symlink
+# Examples:
+#   make infra-promote profile=be_2026_11
+#   make infra-promote rev=REV_20261126
 infra-promote:
 	@TARGET="$(if $(profile),$(profile),$(rev))"; \
-	if [ -z "$$TARGET" ]; then echo "❌ Usage : make infra-promote profile=<profile_id> | rev=<REV_*>"; exit 1; fi; \
+	if [ -z "$$TARGET" ]; then echo "❌ Usage: make infra-promote profile=<profile_id> | rev=<REV_*>"; exit 1; fi; \
 	echo "=================================================="; \
 	echo "🚀 PROMOTING INFRA PROFILE/REVISION: $$TARGET [REG-VAL-11] [GLOBAL-ARC-52]..."; \
 	echo "=================================================="; \
 	$(EXEC_PY) tools/build_transit_baseline.py --infra-promote "$$TARGET"
 	@echo "✅ Infra promotion completed."
 
+# Purpose: Perform O(1) rollback of the active INFRA pointer to a previous revision
+# Examples:
+#   make infra-rollback
+#   make infra-rollback rev=REV_20261126
 infra-rollback:
 	@echo "=================================================="
 	@echo "⏪ ROLLING BACK INFRA REVISION$(if $(rev), TO $(rev), (previous_revision_id)) [REG-VAL-11] [GLOBAL-ARC-52]..."
@@ -61,6 +97,10 @@ infra-rollback:
 	@$(EXEC_PY) tools/build_transit_baseline.py --infra-rollback$(if $(rev), "$(rev)",)
 	@echo "✅ Infra rollback completed."
 
+# Purpose: Perform lossless migration of data/infra/ disk layout (infra_v3 and H3 Res 6 partitions)
+# Examples:
+#   make infra-migrate to_v3=1 dry_run=1
+#   make infra-migrate to_h3_res6=1 dry_run=1
 infra-migrate:
 	@echo "=================================================="
 	@echo "🔄 MIGRATING INFRA DISK LAYOUT TO data/infra/ (infra_v2 / infra_v3 / h3_res6_v1) [REG-VAL-11]..."
@@ -69,10 +109,18 @@ infra-migrate:
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra disk layout operation completed."
 
+# Purpose: Display H3 Res 6 Valhalla cache status and TOI tile coverage
+# Examples:
+#   make infra-cache-status
+#   make infra-cache-status profile=be_2026_11 toi=brussels
 infra-cache-status:
 	@CMD="python tools/build_transit_baseline.py --infra-cache-status$(if $(profile), --profile \"$(profile)\",)$(if $(toi), --toi \"$(toi)\",)"; \
 	$(EXEC_SH) "$$CMD"
 
+# Purpose: Selectively purge H3 Res 6 Valhalla cache partitions by cell, profile, or table
+# Examples:
+#   make infra-cache-purge all=1 dry_run=1
+#   make infra-cache-purge h3_res6=861fa4b07ffffff profile=be_2026_11
 infra-cache-purge:
 	@echo "=================================================="
 	@echo "🧹 SELECTIVE H3 RES 6 VALHALLA CACHE PURGE [REG-VAL-11] [GLOBAL-ARC-52]..."

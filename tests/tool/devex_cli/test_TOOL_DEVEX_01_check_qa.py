@@ -10,10 +10,11 @@ from unittest.mock import MagicMock, patch
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.check_qa import CheckQaTool, main as check_qa_main
 
 
-class TestToolDevex01CheckQa(BaseGeoETLTest):
+class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Validates autonomous CheckQaTool 4/4 QA tollgate, --fast Fail-Fast loop & Makefile surface."""
 
     def test_TOOL_DEVEX_01_check_qa_and_makefile_surface(self) -> None:
@@ -164,6 +165,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
             assert t_excl not in phony_targets, f"Excluded alias/deprecated target found in .PHONY: {t_excl}"
         for t_help_excl in (*deprecated_7, *underscore_4):
             assert t_help_excl not in help_txt, f"Excluded alias/deprecated target found in make help: {t_help_excl}"
+        self.assert_makefiles_english_doc_contract(repo_root)
 
         iso_env = _isolated_batch_env(self.tmp_path / "batch_iso")
         for make_args, expected_tokens in (

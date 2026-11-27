@@ -2,86 +2,44 @@
 
 .PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
+# Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
+# Examples:
+#   make help
+#   make help examples=1
 help:
-	@echo "================================================================================"
-	@echo "📖 GEO-ETL MAKEFILE COMMAND REFERENCE"
-	@echo "================================================================================"
-	@echo "  make help                     : Display this Makefile command reference"
-	@echo "  make etl [dag=...]            : Run the active GEO-ETL pipeline ([dag=iso|infra|overture])"
-	@echo "  make etl-activate stages=\"...\": Generate dynamic override.ini (stages, dag, toi, release, dataset, profile)"
-	@echo "  make toi-select toi=<slug>    : Detect n intersecting countries & arbitrate k->k CSV cascade ([countries=BE,LU] [dataset=...] [apply=1])"
-	@echo "  make infra                    : Run the INFRA compilation DAG (GTFS, Baseline, Valhalla, Swap, Isochrones)"
-	@echo "  make infra-activate stages=.. : Generate INFRA override.ini (stages, drop, toi, profile, osm_release, gtfs_release)"
-	@echo "  make overture                 : Run the OVERTURE Bronze DAG (Fetch, Validate Contracts, Diff & Audit)"
-	@echo "  make overture-activate stages=..: Generate OVERTURE override.ini (stages, release, dataset, lean=1)"
-	@echo "  make overture-status          : Display overture_v1 manifest, active_release, revisions, symlink & local releases"
-	@echo "  make overture-check           : Fail-Fast check of overture_v1 manifest, active symlink & Stage 00 Bronze Parquets ([release=...] [dataset=...])"
-	@echo "  make overture-diff            : Display or compute Overture diff summary ([release=...] [baseline=...] [dataset=...])"
-	@echo "  make overture-promote         : Atomically promote a validated Overture release (release=<rel> [dataset=...] [force_warn=1] [sync_ini=1])"
-	@echo "  make overture-rollback [rev=..]: O(1) rollback of active Overture pointer to previous_revision_id or explicit rev=<OVERTURE_REV_*> ([sync_ini=1])"
-	@echo "  make overture-bootstrap       : Bootstrap overture_v1 manifests from existing disk ([release=...] [dry_run=1])"
-	@echo "  make infra-prepare            : Compile monthly raw->infra prepared sources (OSM BBOX clip/merge, GTFS dedup, P90 date election) ([drop=YYYY-MM-DD] [force=1])"
-	@echo "  make infra-sources-status     : Display compiled infra prepared manifest, elected reference date, symlink & sources ([drop=YYYY-MM-DD])"
-	@echo "  make infra-audit              : Read-only pre-flight audit of raw monthly drop (OSM/GTFS, profiles, dry-run hashes & H3 Res 6 plan) ([drop=YYYY-MM-DD] [profile=<id>])"
-	@echo "  make infra-status             : Display infra_v3 manifests, revisions, active symlink, Parquet volumes & Valhalla health"
-	@echo "  make infra-check              : Fail-Fast check of infra_v3 manifests, profile cache, symlink & live Valhalla probes"
-	@echo "  make infra-promote            : Atomically promote a compiled infra_v3 profile or revision (profile=<id> | rev=<REV_*>)"
-	@echo "  make infra-rollback [rev=...] : O(1) rollback of active INFRA pointer to previous_revision_id or explicit rev=<REV_*>"
-	@echo "  make infra-cache-status       : Display H3 Res 6 Valhalla cache status & TOI coverage ([profile=...] [toi=...])"
-	@echo "  make infra-cache-purge        : Selectively purge H3 Res 6 Valhalla cache ([h3_res6=...] [profile=...] [table=...] [all=1] [dry_run=1])"
-	@echo "  make check-q                  : Run 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)"
-	@echo "  make check-fast [files=..] [k=..]: Run fast Fail-Fast QA loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest)"
-	@echo "  make check-footprint [toi=..] : Verify I1..I9 SSOT CSV footprint & k<->k country/PBF/GTFS bijection ([toi=<slug>])"
-	@echo "  make audit-workspace [clean=1]: Audit workspace integrity, headers, AST mixins, CSV sovereignty & repo tree drift"
-	@echo "  make audit-fractal            : Audit fractal ceilings ([prod=.. sql=.. tool=.. test=.. ini=.. files=.. all=1])"
-	@echo "  make budget [files=\"...\"]     : Run fractal & AST def budget check on dirty and NEAR>=85% files"
-	@echo "  make capsule-inspect          : Inspect Time Capsule telemetry_*.parquet, Parquets & ASCII alerts ([run=...] [dag=...] [stage=...] [compare=...] [full=1] [logs=1])"
-	@echo "  make sql-probe                : Probe static & EXPLAIN (FORMAT JSON) SQL join plans ([stage=...|all] [sql=...] [run=...] [sample_blocks=...] [analyze=1])"
-	@echo "  make impact target=<...>      : Trace static AST/SQL/Config/SSOT/Test impact for a file, symbol, or [TAG] ([max_bytes=4096])"
-	@echo "  make schema-probe stage=<id>  : Probe O(1) Parquet metadata/schema, audit_*.parquet & report alerts ([run=...] [dag=...] [max_bytes=4096])"
-	@echo "  make test [k=\"...\"]           : Run workspace audit, mypy, and pytest (filtered by k)"
-	@echo "  make view [h3=...] [geojson=]: Launch QA GeoJSON Visual Debugger CLI (tools/qa_viewer.py)"
-	@echo "  make doc run=data/runs/<ISO|INFRA|OVERTURE>_... : Regenerate Time Capsule HTML & Markdown docs ([v=vX.XX] [preserve_yaml=1])"
-	@echo "  make audit-overture           : Audit raw Overture Data Lake schemas & samples ([release=...] [dataset=...] [samples=...])"
-	@echo "  make infra-migrate            : Lossless migration to data/infra/ layout ([to_v3=1] [to_h3_res6=1] [legacy_hash=...] [dry_run=1] [rollback=1])"
-	@echo "  make batch-plan ids=\"...\"     : Plan & auto-start/queue batch ([lot=N] [runs=\"...\"] [bg=0|1] [resume=1] [reinv=1] [inv_model=...] [run_model=...] [model=...] [effort=...])"
-	@echo "  make batch-cancel lot=...     : Cancel a QUEUED batch (<batch_id|lotN|N>), remove its directory and print [REPLAY COMMAND] (rejects RUNNING)"
-	@echo "  make batch-stop               : Stop active batch worker (SIGTERM/SIGKILL) and mark RUNNING batch ABORTED"
-	@echo "  make batch-update lot=.. status=..: Update one or more non-active lots (incl. ARCHIVED -> data/batches/_archive/) in batch_queue.parquet"
-	@echo "  make batch-delete lot=\"...\"   : Atomically delete one or more non-active lots (active or archived) and print [REPLAY COMMAND]"
-	@echo "  make batch-archive lot=\"X-Y\"  : Archive non-RUNNING lots (all statuses) to data/batches/_archive/ without touching docs/missions/ ([dry_run=1])"
-	@echo "  make batch-status [lot=\"...\"] : Display 10 recent lots or filtered multi-lot status/details ([lot=\"48,49,50\"], DURATION_M)"
-	@echo "  make batch-tail [lot=...]     : Follow live logs of the active or targeted batch lot ([lot=<batch_id|lotN|N>])"
-	@echo "  make batch-export-reports     : Export status, details & final reports ([lot=\"48,49,50\"] [out=...], default: last finished lot, DURATION_M)"
-	@echo "  make export [options]         : Export codebase or directory tree via tools/export_codebase.py"
-	@echo "                                  Options: [v=vX.XX] [tree=0|1] [all=1] [yaml=1]"
-	@echo "                                           [incl=\"dir1,file2\"] [excl=\"pat1,pat2\"] [out=\"path\"]"
-	@echo "                                  - tree=0 (default): full archive -> tmp/export_geo-etl_full_<v>.txt"
-	@echo "                                  - tree=1          : --tree-only -> tmp/repo_tree.txt (orthogonal to incl/excl/yaml/all)"
-	@echo "  make tree [options]           : Shortcut for '\$$(MAKE) export tree=1 all=1' -> tmp/repo_tree.txt"
-	@echo "                                  Enumerates the full repository (YAML/specs, contracts, CSV, INI, code, tests/)"
-	@echo "                                  Overridable with filters, e.g.: make tree incl=\"docs/v\$${VERSION}/yaml,core/sql\""
-	@echo "  make export-validate          : Stream run validation bundle -> tmp/validation_<run_id>.txt ([run=...] [dag=...] [incl=...])"
-	@echo "  make release m=\"...\" [v=vX.XX]: Create a versioned release commit & tag via tools/release.sh"
-	@echo "  make clean                    : Clean caches (__pycache__, mypy, pytest) and non-canonical tmp/ residues (preserves repo_tree & reports)"
-	@echo "  make clean-overrides          : Remove dynamic override/*_override.ini files (preserves override/.gitkeep)"
-	@echo "  make update-paths v=vX.XX     : Rewrite internal docs/vX.XX/ version paths inside docs/\$$(v)/"
-	@echo "================================================================================"
+	@python3 tools/make_help.py $(if $(filter 1 true TRUE yes,$(examples)),--examples,)
 
+# Purpose: Run full 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)
+# Examples:
+#   make check-q
+#   make check-q && make budget
 check-q:
 	@$(EXEC_PY) tools/check_qa.py
 
+# Purpose: Run fast Fail-Fast QA loop on dirty or targeted files (< 4.5 s)
+# Examples:
+#   make check-fast
+#   make check-fast files="tools/check_qa.py" k="TOOL_DEVEX_01"
 check-fast:
 	@$(EXEC_PY) tools/check_qa.py --fast \
 		$(if $(files),--files "$(files)",) \
 		$(if $(k),--k "$(k)",)
 
+# Purpose: Audit workspace integrity, headers, AST mixins, CSV sovereignty, and repo tree drift
+# Examples:
+#   make audit-workspace
+#   make audit-workspace clean=1
 audit-workspace:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
 	@echo "=================================================="
 	@$(EXEC_PY) tools/audit_workspace.py $(if $(filter 1 true TRUE yes,$(clean)),--clean,)
 
+# Purpose: Audit fractal line ceilings across workspace categories or simulated limits
+# Examples:
+#   make audit-fractal
+#   make audit-fractal all=1
+#   make audit-fractal files="tools/check_qa.py" tool=250
 audit-fractal:
 	@echo "=================================================="
 	@echo "📐 [GLOBAL-ARC-31] AUDITING FRACTAL LINE CEILINGS..."
@@ -97,9 +55,18 @@ audit-fractal:
 
 audit_fractal: audit-fractal
 
+# Purpose: Run fractal line and AST def budget check on dirty and NEAR >= 85% files
+# Examples:
+#   make budget
+#   make budget files="tools/make_help.py tests/tool/devex_cli/mixin_devex_cli.py"
 budget:
 	@$(EXEC_PY) tools/audit_fractal.py --dirty $(if $(files),--files "$(files)",)
 
+# Purpose: Inspect Time Capsule telemetry Parquets, stage outputs, ASCII alerts, and run diffs
+# Examples:
+#   make capsule-inspect
+#   make capsule-inspect run=ISO_20261127T113525_2026-10-21.0_brussels_brussels stage=35
+#   make capsule-inspect run=<new_run_id> compare=<ref_run_id>
 capsule-inspect:
 	@$(EXEC_PY) tools/inspect_capsule.py \
 		$(if $(run),--run "$(run)",) \
@@ -109,6 +76,10 @@ capsule-inspect:
 		$(if $(filter 1 true TRUE yes,$(full)),--full,) \
 		$(if $(filter 1 true TRUE yes,$(logs)),--logs,)
 
+# Purpose: Probe static SQL join guards and DuckDB EXPLAIN (FORMAT JSON) plans
+# Examples:
+#   make sql-probe stage=all
+#   make sql-probe stage=35 sample_blocks=5
 sql-probe:
 	@$(EXEC_PY) tools/sql_probe.py \
 		$(if $(sql),--sql "$(sql)",) \
@@ -117,17 +88,29 @@ sql-probe:
 		$(if $(sample_blocks),--sample-blocks "$(sample_blocks)",) \
 		$(if $(filter 1 true TRUE yes,$(analyze)),--analyze,)
 
+# Purpose: Trace static AST, SQL, Config, SSOT, and Test impact for a file, symbol, or [TAG]
+# Examples:
+#   make impact target=tools/check_qa.py
+#   make impact target=TOOL-DEVEX-01 max_bytes=4096
 impact:
-	@if [ -z "$(target)" ]; then echo "❌ Usage : make impact target=<path|symbol|TAG> [max_bytes=4096]"; exit 1; fi
+	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|symbol|TAG> [max_bytes=4096]"; exit 1; fi
 	@$(EXEC_PY) tools/impact_graph.py --target "$(target)" $(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
+# Purpose: Probe O(1) Parquet metadata/schema, audit Parquets, and report alerts for a stage
+# Examples:
+#   make schema-probe stage=prep_origins_res11
+#   make schema-probe dag=infra stage=infra_build_isochrones_res9 max_bytes=4096
 schema-probe:
-	@if [ -z "$(stage)" ]; then echo "❌ Usage : make schema-probe stage=<stage_id> [run=...] [dag=...] [max_bytes=4096]"; exit 1; fi
+	@if [ -z "$(stage)" ]; then echo "❌ Usage: make schema-probe stage=<stage_id> [run=...] [dag=...] [max_bytes=4096]"; exit 1; fi
 	@$(EXEC_PY) tools/schema_probe.py --stage "$(stage)" \
 		$(if $(run),--run "$(run)",) \
 		$(if $(dag),--dag "$(dag)",) \
 		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
+# Purpose: Run workspace audit, mypy static analysis, and pytest suite (optionally filtered by k)
+# Examples:
+#   make test
+#   make test k="TOOL_DEVEX_01"
 test:
 	@echo "=================================================="
 	@echo "🔍 [GLOBAL-ARC-31] AUDITING WORKSPACE INTEGRITY..."
@@ -136,17 +119,26 @@ test:
 	@$(EXEC_PY) -m mypy config core executors tests tools main.py
 	@echo "🧪 RUNNING PYTEST TEST SUITE..."
 	@if [ -n "$(k)" ]; then \
-		echo "🎯 Filtrage sur le mot-clé : $(k)"; \
+		echo "🎯 Filtering by keyword: $(k)"; \
 		$(EXEC_PY) -m pytest -p no:sugar -q --tb=short --no-header tests/ -k "$(k)"; \
 	else \
 		$(EXEC_PY) -m pytest -p no:sugar -q --tb=short --no-header tests/; \
 	fi
 
+# Purpose: Regenerate Time Capsule HTML and Markdown documentation for a target run
+# Examples:
+#   make doc run=data/runs/ISO_20261127T113525_2026-10-21.0_brussels_brussels
+#   make doc run=data/runs/ISO_20261127T113525_2026-10-21.0_brussels_brussels preserve_yaml=1
 doc:
 	@RUN_DIR="$(if $(run),$(run),$(r))"; \
-	if [ -z "$$RUN_DIR" ]; then echo "❌ Usage : make doc run=data/runs/ISO_XXXXXX [v=vX.XX] [preserve_yaml=1] (or r=...)"; exit 1; fi; \
+	if [ -z "$$RUN_DIR" ]; then echo "❌ Usage: make doc run=data/runs/ISO_XXXXXX [v=vX.XX] [preserve_yaml=1] (or r=...)"; exit 1; fi; \
 	$(EXEC_PY) tools/generate_docs.py $(if $(v),"$(v)",) --run-dir "$$RUN_DIR" $(if $(filter 1 true TRUE yes,$(preserve_yaml)),--preserve-yaml,)
 
+# Purpose: Export codebase archive or AST symbol directory tree via tools/export_codebase.py
+# Examples:
+#   make export
+#   make export tree=1 all=1
+#   make export incl="tools,makefiles" out="tmp/custom_export.txt"
 export:
 	@$(EXEC_PY) tools/export_codebase.py \
 		$(if $(v),"$(v)",) \
@@ -157,9 +149,17 @@ export:
 		$(if $(filter 1 true TRUE yes,$(tree)),--tree-only,) \
 		$(if $(out),--out "$(out)",$(if $(filter 1 true TRUE yes,$(tree)),--out "tmp/repo_tree.txt",))
 
+# Purpose: Export full AST repository symbol tree to tmp/repo_tree.txt
+# Examples:
+#   make tree
+#   make tree incl="docs/v1.62/yaml,core/sql"
 tree:
 	@$(MAKE) --no-print-directory export tree=1 all=$(if $(all),$(all),1)
 
+# Purpose: Stream run validation bundle to tmp/validation_<run_id>.txt in O(1) RAM
+# Examples:
+#   make export-validate
+#   make export-validate run=ISO_20261127T113525_2026-10-21.0_brussels_brussels dag=iso
 export-validate:
 	@echo "=================================================="
 	@echo "📋 EXPORTING RUN VALIDATION BUNDLE..."
@@ -172,10 +172,18 @@ export-validate:
 
 export_validate export_validation: export-validate
 
+# Purpose: Create a versioned release commit and Git tag via tools/release.sh
+# Examples:
+#   make release m="feat: standardize makefile help"
+#   make release m="chore: release v1.62" v=v1.62
 release:
-	@if [ -z "$(m)" ]; then echo "❌ Usage : make release m=\"feat: message\" [v=vX.XX]"; exit 1; fi
+	@if [ -z "$(m)" ]; then echo "❌ Usage: make release m=\"feat: message\" [v=vX.XX]"; exit 1; fi
 	@$(EXEC_SH) "chmod +x tools/release.sh && ./tools/release.sh \"$(m)\" \"$(v)\""
 
+# Purpose: Clean Python, mypy, and pytest caches plus non-canonical tmp/ residues
+# Examples:
+#   make clean
+#   make clean && make tree
 clean:
 	@echo "=================================================="
 	@echo "🧹 CLEANING CACHES AND ARTIFACTS..."
@@ -184,11 +192,19 @@ clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 
+# Purpose: Remove dynamic override/*_override.ini files while preserving override/.gitkeep
+# Examples:
+#   make clean-overrides
+#   make clean-overrides && make etl-activate stages="0-100" toi=brussels
 clean-overrides:
 	@echo "🧹 [GLOBAL-ARC-52] Removing dynamic override/*_override.ini files (preserving override/.gitkeep)..."
 	rm -f override/*_override.ini
 	@echo "✅ Dynamic overrides purged."
 
+# Purpose: Rewrite internal docs/vX.XX/ version paths inside docs/<v>/
+# Examples:
+#   make update-paths v=v1.62
+#   make update-paths v=v1.63
 update-paths:
 	@if [ -z "$(v)" ]; then echo "❌ Error: Variable 'v' (version) is required."; exit 1; fi
 	@if [ ! -d "docs/$(v)" ]; then echo "❌ Error: Directory docs/$(v) does not exist."; exit 1; fi
@@ -208,6 +224,12 @@ update_paths: update-paths
 # capsule `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt`
 # via `make tree` is produced under `tmp/` during autonomous execution).
 # ==============================================================================
+
+# Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
+# Examples:
+#   make batch-plan ids="136"
+#   make batch-plan ids="134,135,136" runs="ISO_20261127T113525_2026-10-21.0_brussels_brussels"
+#   make batch-plan resume=1 lot=93
 batch-plan:
 	@if [ -n "$(filter 1 true TRUE yes,$(if $(filter command line,$(origin resume)),$(resume),))" ]; then \
 		python3 tools/batch_scheduler.py resume \
@@ -232,6 +254,10 @@ batch-plan:
 			$(if $(effort),--effort "$(effort)",); \
 	fi
 
+# Purpose: Cancel a QUEUED batch lot, remove its directory, and print its replay command
+# Examples:
+#   make batch-cancel lot=93
+#   make batch-cancel lot=ISO_20261127_115641_lot93
 batch-cancel:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
@@ -239,9 +265,17 @@ batch-cancel:
 	fi; \
 	python3 tools/batch_scheduler.py cancel --id "$$TARGET"
 
+# Purpose: Stop the active batch worker (SIGTERM/SIGKILL) and mark the RUNNING batch ABORTED
+# Examples:
+#   make batch-stop
+#   make batch-stop && make batch-status
 batch-stop:
 	@python3 tools/batch_scheduler.py stop
 
+# Purpose: Update queue status of one or more non-active batch lots in batch_queue.parquet
+# Examples:
+#   make batch-update lot="92" status=DONE
+#   make batch-update lot="90,91" status=ARCHIVED
 batch-update:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ] || [ -z "$(if $(filter command line,$(origin status)),$(status),)" ]; then \
@@ -249,6 +283,10 @@ batch-update:
 	fi; \
 	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(if $(filter command line,$(origin status)),$(status),)"
 
+# Purpose: Atomically delete one or more non-active batch lots and print their replay command
+# Examples:
+#   make batch-delete lot="91"
+#   make batch-delete lot="88,89"
 batch-delete:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
@@ -256,6 +294,10 @@ batch-delete:
 	fi; \
 	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
 
+# Purpose: Archive non-RUNNING batch lots to data/batches/_archive/ without touching docs/missions/
+# Examples:
+#   make batch-archive lot="80-90" dry_run=1
+#   make batch-archive lot="80-90"
 batch-archive:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
@@ -263,6 +305,10 @@ batch-archive:
 	fi; \
 	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
+# Purpose: Display recent batch lots or filtered multi-lot status/details including DURATION_M
+# Examples:
+#   make batch-status
+#   make batch-status lot="92,93"
 batch-status:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -n "$$TARGET" ]; then \
@@ -271,11 +317,19 @@ batch-status:
 		python3 tools/batch_scheduler.py status; \
 	fi
 
+# Purpose: Export batch status, step details, and final reports including DURATION_M
+# Examples:
+#   make batch-export-reports
+#   make batch-export-reports lot="92,93" out="tmp/batch_reports.txt"
 batch-export-reports:
 	@python3 tools/batch_scheduler.py export-reports \
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",$(if $(filter command line,$(origin id)),--lot "$(id)",)) \
 		$(if $(filter command line,$(origin out)),--output "$(out)",)
 
+# Purpose: Follow live batch_master.log output for the active or targeted batch lot
+# Examples:
+#   make batch-tail
+#   make batch-tail lot=93
 batch-tail:
 	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin lot)),lot="$(lot)",$(if $(filter command line,$(origin id)),id="$(id)",))
 	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
