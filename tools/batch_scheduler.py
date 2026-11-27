@@ -187,7 +187,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", "--lot", dest="id", default=None, type=str)
     p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_exp.add_argument("--output", default=None, type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED", "ABORTED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
-    p_mig = sub.add_parser("migrate-lots"); p_mig.add_argument("--dry-run", action="store_true"); p_mig.add_argument("--include-active", action="store_true")
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
     if args.archive_lots or args.cmd == "archive": tool.archive_batches(args.archive_lots or args.lot, dry_run=args.dry_run); return 0
     if not args.cmd: parser.error("the following arguments are required: cmd or --archive-lots")
@@ -203,7 +202,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         log_p, root_r = tool.resolve_batch_log_path(args.id).resolve(), tool.root_dir.resolve()
         print(log_p.as_posix() if os.environ.get("GEO_ETL_BATCH_ROOT", "").strip() else (log_p.relative_to(root_r).as_posix() if log_p.is_relative_to(root_r) else log_p.as_posix())); return 0
     if args.cmd == "export-reports": res = tool.export_batch_reports(lot_query=args.lot, output_path=args.output); print(f"📦 [BATCH REPORTS EXPORTED] lots={res['lots_count']} | reports={res['reports_found']}/{res['missions_total']} (missing={res['reports_missing']}) -> {res['output_path']}"); return 0
-    if args.cmd == "migrate-lots": res = tool.migrate_lots_to_point_zero(dry_run=args.dry_run, skip_active_lot=not args.include_active); print(f"{'🔍 [DRY-RUN MIGRATE-LOTS]' if args.dry_run else '✅ [MIGRATE-LOTS]'} dirs={res['dirs_renamed']} plans={res['plans_updated']} states={res['state_parquets_updated']} scripts={res['scripts_updated']} queue_rows={res['queue_rows_updated']} skipped_active={len(res['skipped_active_lots'])}"); return 0
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha); return 0
 
 __all__ = ["BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "VALID_QUEUE_STATUSES", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]

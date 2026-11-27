@@ -7,7 +7,7 @@ from typing import List, Set
 _FORBIDDEN_DOC_REFS = (
     "tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py",
     "config/nights_missions", "make night-audit", "export_table_to_parquet",
-    "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop",
+    "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "make batch-migrate-lots",
     "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage",
 )
 _EXPLICIT_REPO_PATH_RE = re.compile(

@@ -231,4 +231,3 @@ batch_capsule_anatomy:
   step_files: ["draft.md", "prompt_initio.txt", "final_report.md", "inv_thinking.log", "run_thinking.log"]
   hierarchy_rule: "Lot racine = lot<N>.0 (spawn_depth=0) ; sous-lots auto-spawn WRITE_COMMIT Option B = lot<N>.1..K (spawn_depth=1, 1 mission/sous-lot)."
   discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en priorité (O(1)) pour récupérer lot<major>.<minor>, spawn_depth, parent_batch_id et parent_report (final_report.md du parent .0) sans exploration disque."
-  migration_cmd: "make batch-migrate-lots [dry_run=1]"

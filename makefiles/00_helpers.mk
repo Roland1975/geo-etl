@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail batch-migrate-lots
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -342,13 +342,3 @@ batch-tail:
 	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
 	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
 	tail -f "$$LATEST"
-
-# Purpose: Idempotently migrate legacy _lot<N> capsules and batch_queue.parquet rows to _lot<N>.0
-# Examples:
-#   make batch-migrate-lots dry_run=1
-#   make batch-migrate-lots
-#   make batch-migrate-lots include_active=1
-batch-migrate-lots:
-	@python3 tools/batch_scheduler.py migrate-lots \
-		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
-		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin include_active)),$(include_active),)),--include-active,)
