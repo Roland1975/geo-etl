@@ -183,3 +183,24 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             tool.resolve_batch_log_path("lot99")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
             tool.resume_batch(batch_id="_lot99", bg=False)
+
+        # 9. Open-ended lot=<N>, parity on cancel_batch, resolve_batch_log_path, resume_batch & make -n
+        tool.write_queue_parquet_atomic(q_rows_dup)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            lot10_dir, lot11_dir, lot12_dir = [tool.plan_batch("01", auto_start=False) for _ in range(3)]
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*only QUEUED"):
+            tool.cancel_batch("9,")
+        assert lot10_dir.is_dir() and lot11_dir.is_dir() and lot12_dir.is_dir()
+        can_open = tool.cancel_batch("11,")
+        assert can_open["count"] == 2 and not lot11_dir.exists() and not lot12_dir.exists() and lot10_dir.is_dir()
+        assert tool.resolve_batch_log_path("9,") == lot10_dir / "batch_master.log"
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*not found"):
+            tool.resolve_batch_log_path("9999,")
+        (lot10_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho LOT10_RESUMED\n", encoding="utf-8")
+        os.chmod(lot10_dir / "run_batch.sh", 0o755)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.resume_batch(batch_id="9,", bg=False) == 0
+        assert {r["lot"]: r["status"] for r in tool.read_queue_rows()}[10] == "DONE"
+        r_st_open = subprocess.run(["make", "-n", "batch-status", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_tl_open = subprocess.run(["make", "-n", "batch-tail", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert 'TARGET="91,"' in r_st_open.stdout and 'resolve-log --id "91,"' in r_tl_open.stdout

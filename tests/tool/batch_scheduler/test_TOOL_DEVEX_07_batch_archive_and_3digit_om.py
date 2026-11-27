@@ -170,7 +170,20 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         m2 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
         assert m2 == {"missions_renamed": 0, "step_dirs_renamed": 0, "plans_updated": 0, "state_parquets_updated": 0, "queue_rows_updated": 0, "skipped_active_lots": [b_live.name]}
 
-        # 8. Makefile dry-run CLI surface
+        # 8. Open-ended lot=<N>, archiving parity + Makefile dry-run CLI surface
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            d7, d8, d9, d10 = [tool.plan_batch("1", lot_override=n, auto_start=False) for n in (7, 8, 9, 10)]
+        for ld in (d7, d8, d9, d10):
+            tool.mutate_queue_row(ld.name, updates={"status": "DONE"})
+        assert tool.archive_batches("8,", dry_run=True)["lots_archived"] == [8, 9, 10] and d8.is_dir()
+        res_mix = tool.archive_batches("7-7,9,", dry_run=False)
+        assert res_mix["lots_archived"] == [7, 9, 10] and not d7.exists() and d8.is_dir() and not d9.exists() and not d10.exists()
+        assert tool.archive_batches("8,", dry_run=False)["lots_archived"] == [8] and not d8.exists()
+        for bad_open in ("0,", "abc,", "9999,"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                tool.archive_batches(bad_open, dry_run=True)
         repo_root = Path(__file__).resolve().parents[3]
         r_mk = subprocess.run(["make", "-n", "batch-archive", "lot=1-55", "dry_run=1"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         assert 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk.stdout and 'TARGET="1-55"' in r_mk.stdout
+        r_mk_open = subprocess.run(["make", "-n", "batch-archive", "lot=91,", "dry_run=1"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
+        assert 'TARGET="91,"' in r_mk_open.stdout and 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk_open.stdout

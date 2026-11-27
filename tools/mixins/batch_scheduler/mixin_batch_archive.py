@@ -57,7 +57,6 @@ class BatchArchiveMixin:
         return mids
 
     def archive_batches(self: Any, lot_query: str, dry_run: bool = False) -> Dict[str, Any]:
-        lot_set = set(self.parse_lot_selection(lot_query))
         batches_dir, archive_dir = self.root_dir / "data/batches", self.root_dir / "data/batches/_archive"
         if not batches_dir.is_dir(): raise ValueError(f"[TOOL-DEVEX-07] No batches directory found: {batches_dir.as_posix()}")
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
@@ -66,17 +65,20 @@ class BatchArchiveMixin:
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
                 active_pid = self.get_active_worker_pid()
+                tracked_ids = {str(r["batch_id"]) for r in rows}
+                untracked_rows = [
+                    {"batch_id": d.name, "lot": int(m_d.group(1)), "status": "UNTRACKED", "batch_path": f"data/batches/{d.name}"}
+                    for d in sorted(batches_dir.glob("*_lot*"))
+                    if d.is_dir() and d.name not in tracked_ids and (m_d := _LOT_DIR_NUM_RE.search(d.name))
+                ]
+                resolved = self.resolve_batch_targets(lot_query, rows=rows + untracked_rows)
                 targets: List[Tuple[Optional[Dict[str, Any]], Path, int, str, str]] = []
-                seen_bids: Set[str] = set()
-                for r in rows:
+                for r in resolved:
                     lot_n, bid, st = int(r["lot"]), str(r["batch_id"]), str(r.get("status") or "").upper()
-                    if lot_n in lot_set and st != "ARCHIVED":
+                    if st != "ARCHIVED":
                         sdir = self.resolve_batch_dir(r)
                         if sdir.parent.name not in ("_archive", "archived"):
-                            targets.append((r, sdir, lot_n, bid, st)); seen_bids.add(bid)
-                for d in sorted(batches_dir.glob("*_lot*")):
-                    if d.is_dir() and d.name not in seen_bids and (m_d := _LOT_DIR_NUM_RE.search(d.name)) and int(m_d.group(1)) in lot_set:
-                        targets.append((None, d, int(m_d.group(1)), d.name, "UNTRACKED")); seen_bids.add(d.name)
+                            targets.append((r if bid in tracked_ids else None, sdir, lot_n, bid, st))
                 if not targets: raise ValueError(f"[TOOL-DEVEX-07] No archivable batches found for selection '{lot_query}'.")
                 targets.sort(key=lambda t: (t[2], t[3]))
                 for q_row, src_dir, _, bid, st in targets:

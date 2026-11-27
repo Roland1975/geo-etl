@@ -10,6 +10,7 @@ import yaml
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
 _LOT_PREFIX_RE = re.compile(r"^_?(?:lot|[a-z]+)")
+_LOT_NUM_RE = re.compile(r"^_?(?:lot)?(\d+)$", re.IGNORECASE)
 
 
 class BatchErgonomicsMixin:
@@ -43,33 +44,65 @@ class BatchErgonomicsMixin:
         lot_query: str,
         rows: Optional[List[Dict[str, Any]]] = None,
     ) -> List[Dict[str, Any]]:
-        tokens = [t.strip() for t in (lot_query or "").split(",") if t.strip()]
-        if not tokens:
+        raw = (lot_query or "").strip()
+        if not raw:
             raise ValueError("[TOOL-DEVEX-07] Batch identifier (lot/id) is required.")
+        has_open_end = raw.endswith(",")
+        raw_parts = raw.split(",")[:-1] if has_open_end else raw.split(",")
+        tokens: List[str] = []
+        for p in raw_parts:
+            tok = p.strip()
+            if not tok:
+                raise ValueError(f"[TOOL-DEVEX-07] Empty token in lot selection '{lot_query}'.")
+            tokens.append(tok)
         q_rows = rows if rows is not None else self.read_queue_rows(ensure_exists=True)
         selected: List[Dict[str, Any]] = []
         seen_ids: set[str] = set()
-        for tok in tokens:
-            ref_name = Path(tok).name
-            exact = [r for r in q_rows if str(r["batch_id"]) in (tok, ref_name)]
-            if len(exact) == 1:
-                match_row = exact[0]
+        for idx, tok in enumerate(tokens):
+            is_open_tok = has_open_end and idx == len(tokens) - 1
+            if is_open_tok:
+                m_open = _LOT_NUM_RE.match(tok)
+                if m_open is None or int(m_open.group(1)) <= 0:
+                    raise ValueError(f"[TOOL-DEVEX-07] Invalid open-ended lot lower bound '{tok},' in '{lot_query}' (expected '<N>,' or 'lot<N>,' with N >= 1).")
+                min_lot = int(m_open.group(1))
+                matched_rows = [r for r in q_rows if int(r["lot"]) >= min_lot]
+                if not matched_rows:
+                    raise ValueError(f"[TOOL-DEVEX-07] Open-ended batch target '{tok},' matched 0 batches (lot >= {min_lot}) in batch_queue.parquet.")
             else:
-                norm = _LOT_PREFIX_RE.sub("", tok.strip().lower())
-                suffix = f"_lot{int(norm)}" if norm.isdigit() else tok.strip()
-                matches = [r for r in q_rows if str(r["batch_id"]).endswith(suffix)]
-                if len(matches) == 0:
-                    raise ValueError(f"[TOOL-DEVEX-07] Batch target '{tok}' matched 0 batches in batch_queue.parquet.")
-                if len(matches) > 1:
-                    matched_ids = ", ".join(str(r["batch_id"]) for r in matches)
-                    raise ValueError(
-                        f"[TOOL-DEVEX-07] Ambiguous batch target '{tok}' matched {len(matches)} batches: {matched_ids}. Specify full batch_id."
-                    )
-                match_row = matches[0]
-            bid = str(match_row["batch_id"])
-            if bid not in seen_ids:
-                seen_ids.add(bid)
-                selected.append(match_row)
+                ref_name = Path(tok).name
+                exact = [r for r in q_rows if str(r["batch_id"]) in (tok, ref_name)]
+                if len(exact) == 1:
+                    matched_rows = exact
+                elif "-" in tok:
+                    bounds = tok.split("-")
+                    if len(bounds) != 2:
+                        raise ValueError(f"[TOOL-DEVEX-07] Malformed lot range '{tok}' in '{lot_query}'.")
+                    m_a, m_b = _LOT_NUM_RE.match(bounds[0].strip()), _LOT_NUM_RE.match(bounds[1].strip())
+                    if m_a is None or m_b is None:
+                        raise ValueError(f"[TOOL-DEVEX-07] Malformed lot range '{tok}' in '{lot_query}'.")
+                    a, b = int(m_a.group(1)), int(m_b.group(1))
+                    if a <= 0 or b <= 0 or a > b:
+                        raise ValueError(f"[TOOL-DEVEX-07] Invalid lot range '{tok}' (expected 1 <= start <= end).")
+                    matched_rows = [r for r in q_rows if a <= int(r["lot"]) <= b]
+                    if not matched_rows:
+                        raise ValueError(f"[TOOL-DEVEX-07] Batch range '{tok}' matched 0 batches in batch_queue.parquet.")
+                else:
+                    norm = _LOT_PREFIX_RE.sub("", tok.lower())
+                    suffix = f"_lot{int(norm)}" if norm.isdigit() else tok
+                    matches = [r for r in q_rows if str(r["batch_id"]).endswith(suffix)]
+                    if len(matches) == 0:
+                        raise ValueError(f"[TOOL-DEVEX-07] Batch target '{tok}' matched 0 batches in batch_queue.parquet.")
+                    if len(matches) > 1:
+                        matched_ids = ", ".join(str(r["batch_id"]) for r in matches)
+                        raise ValueError(
+                            f"[TOOL-DEVEX-07] Ambiguous batch target '{tok}' matched {len(matches)} batches: {matched_ids}. Specify full batch_id."
+                        )
+                    matched_rows = matches
+            for match_row in matched_rows:
+                bid = str(match_row["batch_id"])
+                if bid not in seen_ids:
+                    seen_ids.add(bid)
+                    selected.append(match_row)
         return selected
 
     @staticmethod

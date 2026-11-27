@@ -5,7 +5,6 @@ from datetime import datetime
 import fcntl
 import os
 from pathlib import Path
-import re
 import shutil
 import signal
 import time
@@ -13,8 +12,6 @@ from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
 from core.utils.utils_stats import format_ascii_table
-
-_CTRL_LOT_PREFIX_RE = re.compile(r"^_?(?:lot|[a-z]+)")
 
 
 class BatchControlMixin:
@@ -31,31 +28,31 @@ class BatchControlMixin:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
-                ref_name = Path(raw).name
-                exact = [r for r in rows if str(r["batch_id"]) in (raw, ref_name)]
-                norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())
-                suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
-                matches = exact or [r for r in rows if str(r["batch_id"]).endswith(suffix)]
-                if not matches:
-                    raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
-                if len(matches) > 1:
-                    raise ValueError(f"[TOOL-DEVEX-07] Ambiguous batch target '{batch_ref}': matches {[r['batch_id'] for r in matches]}.")
-                target = matches[0]
-                if target["status"] == "RUNNING":
-                    raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch '{target['batch_id']}'; use 'make batch-stop' to interrupt the active worker.")
-                if target["status"] != "QUEUED":
-                    raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled).")
-                target_dir = self.resolve_batch_dir(target)
-                replay_cmd = self.format_batch_replay_command(target)
+                try: targets = self.resolve_batch_targets(raw, rows=rows)
+                except ValueError as exc:
+                    if "matched 0" in str(exc): raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.") from exc
+                    raise ValueError(str(exc) if "[TOOL-DEVEX-07]" in str(exc) else f"[TOOL-DEVEX-07] {exc}") from exc
                 allowed_parents = {batches_dir.resolve(), (batches_dir / "_archive").resolve(), (batches_dir / "archived").resolve()}
-                if target_dir.exists():
-                    if target_dir.resolve().parent not in allowed_parents:
+                prepared: List[Tuple[Dict[str, Any], Path]] = []
+                for target in targets:
+                    if target["status"] == "RUNNING":
+                        raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch '{target['batch_id']}'; use 'make batch-stop' to interrupt the active worker.")
+                    if target["status"] != "QUEUED":
+                        raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled).")
+                    target_dir = self.resolve_batch_dir(target)
+                    if target_dir.exists() and target_dir.resolve().parent not in allowed_parents:
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
-                    shutil.rmtree(target_dir)
-                target.update({"status": "CANCELLED", "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "error_reason": "cancelled_by_user", "pid": 0, "exit_code": 0, "launch_command": replay_cmd})
+                    prepared.append((target, target_dir))
+                now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                cancelled: List[Dict[str, Any]] = []
+                for target, target_dir in prepared:
+                    replay_cmd = self.format_batch_replay_command(target)
+                    if target_dir.exists(): shutil.rmtree(target_dir)
+                    target.update({"status": "CANCELLED", "ended_at": now_iso, "error_reason": "cancelled_by_user", "pid": 0, "exit_code": 0, "launch_command": replay_cmd})
+                    print(f"🔁 [REPLAY COMMAND] {replay_cmd}")
+                    cancelled.append({**dict(target), "replay_command": replay_cmd})
                 self.write_queue_parquet_atomic(rows)
-                print(f"🔁 [REPLAY COMMAND] {replay_cmd}")
-                return {**dict(target), "replay_command": replay_cmd}
+                return cancelled[0] if len(cancelled) == 1 else {"count": len(cancelled), "batch_ids": [c["batch_id"] for c in cancelled], "cancelled": cancelled, "replay_commands": [c["replay_command"] for c in cancelled]}
             finally:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
@@ -170,18 +167,19 @@ class BatchControlMixin:
         if raw:
             for cand in (Path(raw), self.root_dir / raw, batches_dir / raw, batches_dir / "_archive" / raw, batches_dir / "archived" / raw):
                 if (log_p := cand / "batch_master.log").is_file(): return log_p
-            ref_name = Path(raw).name
-            exact = [r for r in rows if str(r["batch_id"]) in (raw, ref_name)]
-            norm = _CTRL_LOT_PREFIX_RE.sub("", raw.lower())
-            suffix = f"_lot{int(norm)}" if norm.isdigit() else raw
-            matches = exact or [r for r in rows if str(r["batch_id"]).endswith(suffix)]
-            if not matches: raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.")
-            if len(matches) > 1: raise ValueError(f"[TOOL-DEVEX-07] Ambiguous batch target '{batch_ref}': matches {[r['batch_id'] for r in matches]}.")
-            m_row = matches[0]
-            if m_row["status"] == "CANCELLED": raise FileNotFoundError(f"[TOOL-DEVEX-07] Cannot tail CANCELLED batch '{m_row['batch_id']}'.")
-            log_p = self.resolve_batch_dir(m_row) / "batch_master.log"
-            if not log_p.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] batch_master.log not found for batch '{m_row['batch_id']}': {log_p.as_posix()}")
-            return log_p
+            try: targets = self.resolve_batch_targets(raw, rows=rows)
+            except ValueError as exc:
+                if "matched 0" in str(exc): raise FileNotFoundError(f"[TOOL-DEVEX-07] Batch '{batch_ref}' not found in batch_queue.parquet.") from exc
+                raise ValueError(str(exc) if "[TOOL-DEVEX-07]" in str(exc) else f"[TOOL-DEVEX-07] {exc}") from exc
+            if len(targets) == 1:
+                m_row = targets[0]
+                if m_row["status"] == "CANCELLED": raise FileNotFoundError(f"[TOOL-DEVEX-07] Cannot tail CANCELLED batch '{m_row['batch_id']}'.")
+                log_p = self.resolve_batch_dir(m_row) / "batch_master.log"
+                if not log_p.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] batch_master.log not found for batch '{m_row['batch_id']}': {log_p.as_posix()}")
+                return log_p
+            for cand_row in ([r for r in targets if r["status"] == "RUNNING"] + [r for r in reversed(targets) if r["status"] != "CANCELLED"]):
+                if (log_p := self.resolve_batch_dir(cand_row) / "batch_master.log").is_file(): return log_p
+            raise FileNotFoundError(f"[TOOL-DEVEX-07] No non-CANCELLED batch with an existing batch_master.log found for selection '{batch_ref}'.")
         for cand_row in ([r for r in rows if r["status"] == "RUNNING"] + [r for r in reversed(rows) if r["status"] != "CANCELLED"]):
             if (log_p := self.resolve_batch_dir(cand_row) / "batch_master.log").is_file(): return log_p
         raise FileNotFoundError("[TOOL-DEVEX-07] No non-CANCELLED batch with an existing batch_master.log found in batch_queue.parquet.")

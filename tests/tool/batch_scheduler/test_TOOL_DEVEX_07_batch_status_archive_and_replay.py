@@ -152,3 +152,31 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" for r in compat_16)
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["status", "--lot", "49"]) == 0
+
+        # 8. Open-ended lot=<N>, selector, ranges, Depth-First ordering, Fail-Fast rejections & parity across status/export/update/delete
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            d52 = tool.plan_batch("001", lot_override=52, auto_start=False)
+            d53 = tool.plan_batch("002", lot_override=53, auto_start=False)
+            d54 = tool.plan_batch("003", lot_override=54, auto_start=False, spawn_depth=1, parent_batch_id=d49.name)
+        for bdir, txt in ((d52, "# REP 52"), (d53, "# REP 53"), (d54, "# REP 54")):
+            (bdir / f"01__{pq.read_table(bdir / 'batch_state.parquet').to_pylist()[0]['source_id']}_{pq.read_table(bdir / 'batch_state.parquet').to_pylist()[0]['slug']}" / "final_report.md").write_text(txt + "\n", encoding="utf-8")
+        # Depth-First order: 49 -> 54 (child of 49) -> 51 -> 52 -> 53
+        assert [r["lot"] for r in tool.resolve_batch_targets("49,")] == [49, 54, 51, 52, 53]
+        assert [r["lot"] for r in tool.resolve_batch_targets("lot49,")] == [49, 54, 51, 52, 53]
+        assert [r["lot"] for r in tool.resolve_batch_targets("_lot49,")] == [49, 54, 51, 52, 53]
+        assert [r["lot"] for r in tool.resolve_batch_targets("01,")] == [49, 54, 51, 52, 53]
+        assert [r["lot"] for r in tool.resolve_batch_targets("49-51,53,")] == [49, 51, 54, 53]
+        assert [r["lot"] for r in tool.resolve_batch_targets("53,52,")] == [53, 54, 52]
+        for bad_sel in ("0,", "lot0,", "-5,", "abc,", "abc49,", "9999,", ",", "49,,", "48-49,", "50-48", "0-50", "1,,2", ",49"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                tool.resolve_batch_targets(bad_sel)
+        st_open = tool.render_batch_status(lot_query="52,")
+        assert d52.name in st_open and d53.name in st_open and d54.name in st_open and d49.name not in st_open
+        exp_open = tool.export_batch_reports(lot_query="52,")
+        assert exp_open["lots_count"] == 3 and "# REP 52" in (sim_root / exp_open["output_path"]).read_text(encoding="utf-8")
+        upd_open = tool.update_batch_status("52,", "DONE")
+        assert upd_open["count"] == 3 and all({r["lot"]: r["status"] for r in tool.read_queue_rows()}[i] == "DONE" for i in (52, 53, 54))
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
+            assert batch_main(["status", "--lot", "52,"]) == 0
+        del_open = tool.delete_batch("53,")
+        assert del_open["count"] == 2 and not d53.exists() and not d54.exists() and d52.is_dir()
