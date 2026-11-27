@@ -1,4 +1,4 @@
-# tools/mixins/build_datalake/mixin_datalake_calendar.py
+# tools/mixins/prepare_infra_sources/mixin_infra_sources_calendar.py
 
 import csv
 from datetime import date, timedelta
@@ -10,7 +10,7 @@ _ALLOWED_HOLIDAY_KINDS = frozenset({"PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"})
 _WEEKDAY_COLS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
-class DatalakeCalendarMixin:
+class InfraSourcesCalendarMixin:
     """[GLOBAL-ARC-32] [REG-GEN-DAT-01] School holiday calendar loader & deterministic P90 Tue-Thu date election."""
 
     @staticmethod
@@ -112,8 +112,8 @@ class DatalakeCalendarMixin:
         alpha: Optional[float] = None,
         horizon_days: Optional[int] = None,
     ) -> Dict[str, Any]:
-        eff_alpha = float(alpha) if alpha is not None else float(config["global.datalake_date_election_alpha"])
-        eff_horizon = int(horizon_days) if horizon_days is not None else int(config["global.datalake_date_election_horizon_days"])
+        eff_alpha = float(alpha) if alpha is not None else float(config["global.infra_date_election_alpha"])
+        eff_horizon = int(horizon_days) if horizon_days is not None else int(config["global.infra_date_election_horizon_days"])
         _, blocked_dates = cls.load_school_holidays_cfg(config)
         sources = sorted(p for p in norm_dir.iterdir() if p.is_dir()) if norm_dir.is_dir() else []
         if not sources:

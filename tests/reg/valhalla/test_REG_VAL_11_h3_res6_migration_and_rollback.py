@@ -27,12 +27,12 @@ class TestRegVal11H3Res6MigrationAndRollback(BaseValhallaTest):
         cfg["global.valhalla_tiles_base_dir"] = (sb / "data/infra/valhalla_tiles").as_posix()
         cfg["global.valhalla_cache_dir"] = (sb / "data/infra/valhalla_cache").as_posix()
         cfg["global.infra_manifest_path"] = (sb / "data/infra/manifests/infra_manifest.json").as_posix()
-        cfg["global.active_gtfs_profile"] = "datalake_peak_0800"
+        cfg["global.active_gtfs_profile"] = "benelux_fr_de__gtfs_peak"
         tool = MigrateInfraLayoutTool(root_dir=sb, config=cfg)
         tiles_hash, fp_man = tool._compute_resolved_fingerprint()
         bh = str(fp_man["gtfs_bundle_hash"])
         vc_dir = sb / "data/infra/valhalla_cache" / tiles_hash
-        p_peak, p_off = vc_dir / "profiles/datalake_peak_0800", vc_dir / "profiles/datalake_offpeak_1400"
+        p_peak, p_off = vc_dir / "profiles/benelux_fr_de__gtfs_peak", vc_dir / "profiles/benelux_fr_de__gtfs_offpeak"
         for d in (p_peak, p_off, sb / "data/infra/manifests/profiles", sb / "data/infra/manifests/revisions"):
             d.mkdir(parents=True, exist_ok=True)
 
@@ -70,13 +70,13 @@ class TestRegVal11H3Res6MigrationAndRollback(BaseValhallaTest):
         (p_peak / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
         (p_off / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
 
-        (vc_dir / "cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "tables": {"edges_res11_cache": {"rows": 2}, "macro_edges_res9_cache": {"rows": 2}}, "profiles": {"datalake_peak_0800": {}, "datalake_offpeak_1400": {}}}), encoding="utf-8")
+        (vc_dir / "cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "tables": {"edges_res11_cache": {"rows": 2}, "macro_edges_res9_cache": {"rows": 2}}, "profiles": {"benelux_fr_de__gtfs_peak": {}, "benelux_fr_de__gtfs_offpeak": {}}}), encoding="utf-8")
         iso_meta = {"file": "valhalla_isochrones_res9.parquet", "toi": "brussels", "total_rows": len(iso_rows), "transit_vs_pedestrian_ratio": 14.19, "modes": {"auto": {"rows": 50}}}
-        (p_peak / "profile_cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "datalake_peak_0800", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "tables": {"transit_probes_res9_cache": {"rows": 1}, "valhalla_isochrones_res9": iso_meta}}), encoding="utf-8")
-        (p_off / "profile_cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "datalake_offpeak_1400", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "tables": {"valhalla_isochrones_res9": iso_meta}}), encoding="utf-8")
-        im_base = {"schema_version": "infra_v3", "revision_id": "REV_BASE", "active_gtfs_profile": "datalake_peak_0800", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "isochrones_coverage_tois": ["brussels"]}
+        (p_peak / "profile_cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "benelux_fr_de__gtfs_peak", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "tables": {"transit_probes_res9_cache": {"rows": 1}, "valhalla_isochrones_res9": iso_meta}}), encoding="utf-8")
+        (p_off / "profile_cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "profile_id": "benelux_fr_de__gtfs_offpeak", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "tables": {"valhalla_isochrones_res9": iso_meta}}), encoding="utf-8")
+        im_base = {"schema_version": "infra_v3", "revision_id": "REV_BASE", "active_gtfs_profile": "benelux_fr_de__gtfs_peak", "tiles_hash": tiles_hash, "gtfs_bundle_hash": bh, "isochrones_coverage_tois": ["brussels"]}
         (sb / "data/infra/manifests/infra_manifest.json").write_text(json.dumps(im_base), encoding="utf-8")
-        for pid in ("datalake_peak_0800", "datalake_offpeak_1400"):
+        for pid in ("benelux_fr_de__gtfs_peak", "benelux_fr_de__gtfs_offpeak"):
             (sb / f"data/infra/manifests/profiles/{pid}.json").write_text(json.dumps({**im_base, "active_gtfs_profile": pid}), encoding="utf-8")
 
         dry = tool.execute(to_h3_res6=True, dry_run=True)
@@ -113,7 +113,7 @@ class TestRegVal11H3Res6MigrationAndRollback(BaseValhallaTest):
         assert tiles_m[tile_b_hex]["status"] == "partial" and tiles_m[tile_b_hex]["covered_tois"] == ["brussels"]
         assert im_after["isochrones_covered_h3_res6_count"] == 2 and im_after["isochrones_complete_h3_res6_count"] == 1
         assert list((sb / "data/infra/manifests/revisions").glob("REV_MIGRATION_H3_RES6_*.json"))
-        for pid in ("datalake_peak_0800", "datalake_offpeak_1400"):
+        for pid in ("benelux_fr_de__gtfs_peak", "benelux_fr_de__gtfs_offpeak"):
             sdoc = json.loads((sb / f"data/infra/manifests/profiles/{pid}.json").read_text(encoding="utf-8"))
             assert sdoc["cache_layout"] == "h3_res6_v1" and sdoc["isochrones_complete_h3_res6_count"] == 1
 

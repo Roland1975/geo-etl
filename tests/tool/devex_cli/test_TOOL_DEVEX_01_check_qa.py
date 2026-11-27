@@ -175,6 +175,8 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
             (["update-paths", "v=v1.62"], ("docs/v1.62",)),
             (["batch-tail", "lot=76"], ('batch_scheduler.py resolve-log --id "76"',)),
             (["batch-plan", "resume=1", "lot=76"], ("batch_scheduler.py resume", '--id "76"')),
+            (["infra-activate", "stages=0-40", "drop=2026-11-26"], ("tools/toggle_aliases.py", "--drop", "2026-11-26")),
+            (["infra-sources-status"], ("tools/prepare_infra_sources.py --status",)),
         ):
             dry_cmd = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
             for tok in expected_tokens:
@@ -193,7 +195,7 @@ class TestToolDevex01CheckQa(BaseGeoETLTest):
 
         # 6. Host/container portability without PYTHONPATH, export boolean eval & audit_fractal space-split --files
         no_pypath_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        for cli_rel in ("tools/build_datalake.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py"):
+        for cli_rel in ("tools/prepare_infra_sources.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py"):
             res_help = subprocess.run([sys.executable, cli_rel, "--help"], cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True)
             assert res_help.returncode == 0, f"{cli_rel} --help failed without PYTHONPATH: {res_help.stderr}"
         exp_dry = subprocess.run(["make", "-n", "export", "tree=true", "yaml=NO", "all=NO"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout

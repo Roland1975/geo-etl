@@ -23,10 +23,10 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
     def test_GLOBAL_ARC_30_canonical_footprint_cascade_and_invariants(self) -> None:
         base_rows = load_ssot_csv_rows(Path("."))
 
-        # S2: Real disk baseline (BE + LU on Silver datalake_benelux_fr_de) passes I1..I9 globally and per-TOI
+        # S2: Real disk baseline (BE + LU on Silver benelux_fr_de__osm) passes I1..I9 globally and per-TOI
         fp_s2 = resolve_active_csv_footprint(base_rows)
         assert fp_s2["issues"] == [] and fp_s2["active_countries"] == {"BE", "LU"}
-        assert fp_s2["active_bundles"] == {"datalake_benelux_fr_de"}
+        assert fp_s2["active_bundles"] == {"benelux_fr_de__osm"}
         assert fp_s2["active_operators"] == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU"}
         assert verify_active_footprint_preflight(self.config, toi_slug="brussels")["active_countries"] == {"BE"}
         assert verify_active_footprint_preflight(self.config, toi_slug="arlon_luxembourg")["active_countries"] == {"BE", "LU"}
@@ -61,9 +61,9 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         s4: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in s4["perimeters_toi_cfg.csv"]: r["enabled"] = "true"
         for r in s4["osm_sources_cfg.csv"]:
-            r["enabled"] = "true" if r["osm_bundle_id"] in ("datalake_benelux_fr_de", "be_fr_nord", "be_nl_limburg", "be_de_aachen", "benelux_border_corridor") else "false"
+            r["enabled"] = "true" if r["osm_bundle_id"] in ("benelux_fr_de__osm", "be_fr_nord", "be_nl_limburg", "be_de_aachen", "benelux_border_corridor") else "false"
         for r in s4["gtfs_profiles_cfg.csv"]:
-            r["enabled"] = "true" if r["osm_bundle_id"] in ("datalake_benelux_fr_de", "be_fr_nord", "be_nl_limburg", "be_de_aachen", "benelux_border_corridor") else "false"
+            r["enabled"] = "true" if r["osm_bundle_id"] in ("benelux_fr_de__osm", "be_fr_nord", "be_nl_limburg", "be_de_aachen", "benelux_border_corridor") else "false"
         for r in s4["gtfs_sources_cfg.csv"]: r["enabled"] = "true"
         for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
             for r in s4[fn]:
@@ -74,11 +74,11 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         s5: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in s4.items()}
         for r in s5["perimeters_toi_cfg.csv"]:
             if r["toi_slug"] == "benelux_border_corridor":
-                r["osm_bundle_id"], r["default_gtfs_profile"] = "datalake_benelux_fr_de", "datalake_peak_0800"
+                r["osm_bundle_id"], r["default_gtfs_profile"] = "benelux_fr_de__osm", "benelux_fr_de__gtfs_peak"
         for r in s5["osm_sources_cfg.csv"]:
-            r["enabled"] = "true" if r["osm_bundle_id"] in ("datalake_benelux_fr_de", "be_fr_nord", "be_nl_limburg", "be_de_aachen") else "false"
+            r["enabled"] = "true" if r["osm_bundle_id"] in ("benelux_fr_de__osm", "be_fr_nord", "be_nl_limburg", "be_de_aachen") else "false"
         for r in s5["gtfs_profiles_cfg.csv"]:
-            r["enabled"] = "true" if r["osm_bundle_id"] in ("datalake_benelux_fr_de", "be_fr_nord", "be_nl_limburg", "be_de_aachen") else "false"
+            r["enabled"] = "true" if r["osm_bundle_id"] in ("benelux_fr_de__osm", "be_fr_nord", "be_nl_limburg", "be_de_aachen") else "false"
         assert resolve_active_csv_footprint(s5)["issues"] == []
 
         # Fail-Fast I1..I9 rejections
@@ -88,7 +88,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
 
         bad_i2 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in bad_i2["osm_sources_cfg.csv"]:
-            if r["osm_source_id"] == "OSM_DATALAKE_BENELUX_FR_DE": r["enabled"] = "false"
+            if r["osm_source_id"] == "OSM_BENELUX_FR_DE": r["enabled"] = "false"
         assert any("I2:" in e for e in resolve_active_csv_footprint(bad_i2)["issues"])
 
         bad_i3 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
@@ -98,7 +98,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
 
         bad_i4 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in bad_i4["gtfs_profiles_cfg.csv"]:
-            if r["profile_id"] == "datalake_peak_0800": r["osm_bundle_id"] = "be_national"
+            if r["profile_id"] == "benelux_fr_de__gtfs_peak": r["osm_bundle_id"] = "be_national"
         assert any("I4:" in e for e in resolve_active_csv_footprint(bad_i4)["issues"])
 
         bad_i5 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
@@ -146,14 +146,14 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
             encoding="utf-8",
         )
         ov_ok = generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_ok", toi_override="arlon_luxembourg", dataset_override="arlon_luxembourg", runs_base_dir=runs_dir)
-        assert 'active_gtfs_profile = "datalake_peak_0800"' in ov_ok.read_text(encoding="utf-8")
+        assert 'active_gtfs_profile = "benelux_fr_de__gtfs_peak"' in ov_ok.read_text(encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
             generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_dis", toi_override="lille_mouscron_crossborder", dataset_override="lille_mouscron_crossborder", runs_base_dir=runs_dir)
         with pytest.raises(ValueError, match=r"\[REG-GEN-DAT-01\]"):
             generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_badp", toi_override="brussels", dataset_override="brussels", gtfs_profile_override="be_crossborder_peak_0800", runs_base_dir=runs_dir)
 
         # Runtime O_toi isolation on toi=brussels (excludes Mobiliteit_LU) & GTFS bundle fingerprint preservation
-        cfg_be = dict(self.config, **{"global.active_countries": ["*", "BE"], "global.active_gtfs_profile": "datalake_peak_0800"})
+        cfg_be = dict(self.config, **{"global.active_countries": ["*", "BE"], "global.active_gtfs_profile": "benelux_fr_de__gtfs_peak"})
         proc = PrepTargets0dPointProcessor(self.db, config=cfg_be)
         rt_be = proc.load_cfg_csv_to_temp_table("prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_rt_be_iso")
         assert "stop_sncb__stop_rail" in rt_be and "stop_mobiliteit_lu__stop_rail" not in rt_be

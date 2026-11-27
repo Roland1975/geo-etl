@@ -161,7 +161,7 @@ class MigrateInfraLayoutTool(H3Res6MigrationMixin, BaseCLITool):
         osm_rel, gtfs_rel, prof = str(self.config["global.osm_release"]).strip().strip('"').strip("'"), str(self.config["global.gtfs_release"]).strip().strip('"').strip("'"), resolve_active_gtfs_profile(self._resolved_cfg())
         ref_date, ref_time = str(prof["transit_reference_date"]), str(prof["transit_reference_time"])
         tb_dir, vt_base, vt_tar_act, vc_base = self._p("global.transit_baseline_dir") / gtfs_rel, self._p("global.valhalla_tiles_base_dir"), self._p("global.valhalla_tiles_tar_path"), self._p("global.valhalla_cache_dir")
-        vt_dir, vc_dir, raw_gtfs, patched_dir, infra_mp = vt_base / new_hash, vc_base / new_hash, (self._p("global.gtfs_root_dir") / gtfs_rel if "global.gtfs_root_dir" in self.config else self._p("global.datalake_base_dir") / gtfs_rel / "gtfs_normalized"), self._p("global.gtfs_patched_base_dir") / f"{gtfs_rel}_{ref_date}", self._p("global.infra_manifest_path")
+        vt_dir, vc_dir, raw_gtfs, patched_dir, infra_mp = vt_base / new_hash, vc_base / new_hash, (self._p("global.gtfs_root_dir") / gtfs_rel if "global.gtfs_root_dir" in self.config else self._p("global.infra_prepared_dir") / gtfs_rel / "gtfs_normalized"), self._p("global.gtfs_patched_base_dir") / f"{gtfs_rel}_{ref_date}", self._p("global.infra_manifest_path")
         legacy_fp = self._detect_legacy_fingerprint(new_hash, vc_base, infra_mp)
         if rollback: return self._run_rollback(new_hash, legacy_fp)
         l_tb, l_vt, l_vc, l_tmp = self.root_dir / "data/in/transit_baseline", self.root_dir / "data/valhalla_tiles", self.root_dir / "data/in/valhalla_cache", self.root_dir / "data/tmp"

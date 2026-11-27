@@ -1,17 +1,17 @@
-# makefiles/02_datalake_valhalla.mk
+# makefiles/02_infra_valhalla.mk
 
-.PHONY: datalake-build datalake-status audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
+.PHONY: infra-prepare infra-sources-status audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
 
-datalake-build:
+infra-prepare:
 	@echo "=================================================="
-	@echo "🏗️ COMPILING MONTHLY SILVER DATA LAKE (OSM + GTFS + P90 DATE ELECTION) [GLOBAL-ARC-32]..."
+	@echo "🏗️ PREPARING MONTHLY INFRA SOURCES (OSM + GTFS + P90 DATE ELECTION) [GLOBAL-ARC-32]..."
 	@echo "=================================================="
-	@CMD="python tools/build_datalake.py --build$(if $(drop), --drop \"$(drop)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)"; \
+	@CMD="python tools/prepare_infra_sources.py --build$(if $(drop), --drop \"$(drop)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)"; \
 	$(EXEC_SH) "$$CMD"
-	@echo "✅ Silver Data Lake build completed."
+	@echo "✅ Infra prepared sources build completed."
 
-datalake-status:
-	@CMD="python tools/build_datalake.py --status$(if $(drop), --drop \"$(drop)\",)"; \
+infra-sources-status:
+	@CMD="python tools/prepare_infra_sources.py --status$(if $(drop), --drop \"$(drop)\",)"; \
 	$(EXEC_SH) "$$CMD"
 
 fetch-overture:

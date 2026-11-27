@@ -32,8 +32,8 @@ class TestToolDevex03InfraOverrideResolution(BaseGeoETLTest):
         caplog.set_level(logging.INFO)
         caplog.clear()
         tool_base = TransitBaselineTool(root_dir=sb)
-        assert tool_base.config["global.active_gtfs_profile"] == "datalake_peak_0800"
-        assert tool_base.config["global.active_osm_bundle"] == "datalake_benelux_fr_de"
+        assert tool_base.config["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
+        assert tool_base.config["global.active_osm_bundle"] == "benelux_fr_de__osm"
         assert tool_base.config["global.osm_release"] == "2026-11-26"
         assert any(
             "[GLOBAL-ARC-52]" in r.message and "[REG-VAL-06]" in r.message and "override=BASE_INI_ONLY" in r.message
@@ -44,17 +44,17 @@ class TestToolDevex03InfraOverrideResolution(BaseGeoETLTest):
         ov_old = ov_dir / "INFRA_20261125000000_override.ini"
         ov_new = ov_dir / "INFRA_20261126120000_override.ini"
         ov_old.write_text(
-            '[global]\nactive_toi = arlon\nactive_gtfs_profile = "datalake_peak_0800"\n',
+            '[global]\nactive_toi = arlon\nactive_gtfs_profile = "benelux_fr_de__gtfs_peak"\n',
             encoding="utf-8",
         )
         ov_new.write_text(
-            '[global]\nactive_toi = arlon_luxembourg\nactive_gtfs_profile = "datalake_offpeak_1400"\n',
+            '[global]\nactive_toi = arlon_luxembourg\nactive_gtfs_profile = "benelux_fr_de__gtfs_offpeak"\n',
             encoding="utf-8",
         )
         caplog.clear()
         tool_ov = TransitBaselineTool(root_dir=sb)
         assert tool_ov.config["global.active_toi"] == "arlon_luxembourg"
-        assert tool_ov.config["global.active_gtfs_profile"] == "datalake_offpeak_1400"
+        assert tool_ov.config["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_offpeak"
         assert any(
             "[GLOBAL-ARC-52]" in r.message
             and "[REG-VAL-06]" in r.message
@@ -68,7 +68,7 @@ class TestToolDevex03InfraOverrideResolution(BaseGeoETLTest):
             assert mock_check.call_count == 1
             passed_cfg = mock_check.call_args.args[0]
             assert passed_cfg["global.active_toi"] == "arlon_luxembourg"
-            assert passed_cfg["global.active_gtfs_profile"] == "datalake_offpeak_1400"
+            assert passed_cfg["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_offpeak"
 
         # 3) Verify make -n clean-overrides command and preservation of override/.gitkeep
         proc = subprocess.run(

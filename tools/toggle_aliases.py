@@ -59,6 +59,7 @@ if __name__ == "__main__":
     parser.add_argument("--release", type=str, default=None)
     parser.add_argument("--toi", type=str, default=None)
     parser.add_argument("--dataset", type=str, default=None)
+    parser.add_argument("--drop", type=str, default=None)
     parser.add_argument("--osm-release", type=str, default=None)
     parser.add_argument("--gtfs-release", type=str, default=None)
     parser.add_argument("--gtfs-profile", type=str, default=None)
@@ -74,6 +75,7 @@ if __name__ == "__main__":
         dataset_override=args.dataset,
         release_override=args.release,
         dag_name=str(dag_spec["name"]),
+        drop_override=args.drop,
         osm_release_override=args.osm_release,
         gtfs_release_override=args.gtfs_release,
         gtfs_profile_override=args.gtfs_profile,

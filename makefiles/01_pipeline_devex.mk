@@ -45,8 +45,9 @@ infra:
 
 infra-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
-	if [ -z "$$STAGES" ]; then echo "❌ Usage : make infra-activate stages=\"0-40\" [toi=...] [profile=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi; \
+	if [ -z "$$STAGES" ]; then echo "❌ Usage : make infra-activate stages=\"0-40\" [drop=YYYY-MM-DD] [toi=...] [profile=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi; \
 	CMD="python tools/toggle_aliases.py --dag infra --stages \"$$STAGES\""; \
+	if [ -n "$(drop)" ]; then CMD="$$CMD --drop \"$(drop)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(profile)" ]; then CMD="$$CMD --gtfs-profile \"$(profile)\""; fi; \
 	if [ -n "$(osm_release)" ]; then CMD="$$CMD --osm-release \"$(osm_release)\""; fi; \

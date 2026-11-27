@@ -1,28 +1,28 @@
-# tools/mixins/build_datalake/mixin_datalake_status.py
+# tools/mixins/prepare_infra_sources/mixin_infra_sources_status.py
 
 import json
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core.utils.config.datalake_manifest_resolver import load_datalake_manifest, resolve_active_datalake_dir
+from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest, resolve_active_infra_prepared_dir
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 
-class DatalakeStatusMixin:
-    """[GLOBAL-ARC-32] [TOOL-DEVEX-03] Atomic datalake_manifest.json persistence, active symlink & ASCII status."""
+class InfraSourcesStatusMixin:
+    """[GLOBAL-ARC-32] [TOOL-DEVEX-03] Atomic infra_prepared_manifest.json persistence, active symlink & ASCII status."""
 
     @staticmethod
-    def write_datalake_manifest_and_symlink(out_dir: Path, base_dir: Path, payload: Dict[str, Any]) -> Path:
+    def write_infra_prepared_manifest_and_symlink(out_dir: Path, base_dir: Path, payload: Dict[str, Any]) -> Path:
         out_dir.mkdir(parents=True, exist_ok=True)
-        manifest_path = out_dir / "datalake_manifest.json"
-        tmp_manifest = out_dir / f".datalake_manifest.json.tmp.{os.getpid()}"
+        manifest_path = out_dir / "infra_prepared_manifest.json"
+        tmp_manifest = out_dir / f".infra_prepared_manifest.json.tmp.{os.getpid()}"
         try:
             tmp_manifest.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             os.replace(tmp_manifest, manifest_path)
         except Exception as exc:
             tmp_manifest.unlink(missing_ok=True)
-            raise RuntimeError(f"[GLOBAL-ARC-32] Failed writing datalake manifest '{manifest_path.as_posix()}': {exc}") from exc
+            raise RuntimeError(f"[GLOBAL-ARC-32] Failed writing infra prepared manifest '{manifest_path.as_posix()}': {exc}") from exc
 
         active_link = base_dir / "active"
         tmp_link = base_dir / f".active.tmp.{os.getpid()}"
@@ -32,18 +32,18 @@ class DatalakeStatusMixin:
             os.replace(tmp_link, active_link)
         except Exception as exc:
             tmp_link.unlink(missing_ok=True)
-            raise RuntimeError(f"[GLOBAL-ARC-32] Failed updating active datalake symlink '{active_link.as_posix()}': {exc}") from exc
+            raise RuntimeError(f"[GLOBAL-ARC-32] Failed updating active infra prepared symlink '{active_link.as_posix()}': {exc}") from exc
         return manifest_path
 
     @staticmethod
-    def render_datalake_status(config: Mapping[str, Any], drop_override: Optional[str] = None) -> str:
-        dl_dir = resolve_active_datalake_dir(config, drop_override=drop_override)
-        manifest = load_datalake_manifest(config, drop_override=drop_override)
-        if dl_dir is None or manifest is None:
+    def render_infra_prepared_status(config: Mapping[str, Any], drop_override: Optional[str] = None) -> str:
+        prep_dir = resolve_active_infra_prepared_dir(config, drop_override=drop_override)
+        manifest = load_infra_prepared_manifest(config, drop_override=drop_override)
+        if prep_dir is None or manifest is None:
             raise FileNotFoundError(
-                f"[GLOBAL-ARC-32] [TOOL-DEVEX-03] No compiled Silver Data Lake manifest found (drop_override={drop_override})."
+                f"[GLOBAL-ARC-32] [TOOL-DEVEX-03] No compiled infra prepared manifest found (drop_override={drop_override})."
             )
-        base_dir = Path(str(config["global.datalake_base_dir"]).strip().strip('"').strip("'"))
+        base_dir = Path(str(config["global.infra_prepared_dir"]).strip().strip('"').strip("'"))
         active_link = base_dir / "active"
         symlink_target = os.readlink(active_link) if active_link.is_symlink() else "NONE"
         norm_sources = manifest["normalized_gtfs_sources"]
@@ -63,5 +63,5 @@ class DatalakeStatusMixin:
             ("gtfs_normalized_sources", f"{len(norm_sources)} ({', '.join(sorted(norm_sources.keys()))})"),
             ("excluded_sources", f"{len(excl_sources)} ({', '.join(e['source_key'] + ':' + e['reason'] for e in excl_sources)})"),
         ]
-        header = f"=== SILVER DATA LAKE STATUS ({manifest['drop_id']}) [GLOBAL-ARC-32] ==="
+        header = f"=== INFRA PREPARED SOURCES STATUS ({manifest['drop_id']}) [GLOBAL-ARC-32] ==="
         return f"{header}\n{format_ascii_table(('Metric', 'Value'), rows)}"

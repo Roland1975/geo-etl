@@ -89,9 +89,11 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
         pbf_b.write_bytes(b"OSM_PBF_PAYLOAD_V2_DIFF_" * 4000)
         assert compute_valhalla_graph_fingerprint(cfg_b)[0] != fp_a
 
-        for csv_path in (csv_src, csv_rt, csv_prof):
+        for csv_path, mut in ((csv_src, "M,BE,m,M,true,s,r,N,N,1,N,2026-01-01,2026-12-31,INHERIT,N,x\n"), (csv_rt, "99,auto,c,s,r,true,N,x\n"), (csv_prof, "m,auto,true,true,11,11,5,1,1,1,1,1,1,N,x\n")):
             orig_txt = csv_path.read_text(encoding="utf-8")
-            csv_path.write_text(orig_txt + "#changed\n", encoding="utf-8")
+            csv_path.write_text(orig_txt + "#changed\n\n", encoding="utf-8")
+            assert compute_valhalla_graph_fingerprint(base_cfg)[0] == fp_a
+            csv_path.write_text(orig_txt + mut, encoding="utf-8")
             assert compute_valhalla_graph_fingerprint(base_cfg)[0] != fp_a
             csv_path.write_text(orig_txt, encoding="utf-8")
 

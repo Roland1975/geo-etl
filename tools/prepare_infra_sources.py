@@ -1,4 +1,4 @@
-# tools/build_datalake.py
+# tools/prepare_infra_sources.py
 
 import argparse
 from datetime import datetime, timezone
@@ -8,52 +8,52 @@ import sys
 from typing import Any, Dict, List, Optional
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from core.utils.config.datalake_manifest_resolver import load_datalake_manifest
+from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from tools.base_tool import BaseCLITool
-from tools.mixins.build_datalake import (
-    DatalakeCalendarMixin,
-    DatalakeGtfsMixin,
-    DatalakeOsmMixin,
-    DatalakeStatusMixin,
+from tools.mixins.prepare_infra_sources import (
+    InfraSourcesCalendarMixin,
+    InfraSourcesGtfsMixin,
+    InfraSourcesOsmMixin,
+    InfraSourcesStatusMixin,
 )
 
 logger = logging.getLogger(__name__)
 
 
-class BuildDatalakeTool(
-    DatalakeStatusMixin,
-    DatalakeCalendarMixin,
-    DatalakeGtfsMixin,
-    DatalakeOsmMixin,
+class PrepareInfraSourcesTool(
+    InfraSourcesStatusMixin,
+    InfraSourcesCalendarMixin,
+    InfraSourcesGtfsMixin,
+    InfraSourcesOsmMixin,
     BaseCLITool,
 ):
-    """[GLOBAL-ARC-32] [REG-GEN-DAT-01] [TOOL-DEVEX-03] Monthly Bronze->Silver Data Lake compiler & status CLI."""
+    """[GLOBAL-ARC-32] [REG-GEN-DAT-01] [TOOL-DEVEX-03] Monthly raw->infra prepared sources compiler & status CLI."""
 
-    def build_datalake(self, drop_id: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
+    def prepare_sources(self, drop_id: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
         resolved_drop = (
             drop_id.strip()
             if (drop_id is not None and drop_id.strip())
-            else str(self.config["global.active_datalake_drop"]).strip().strip('"').strip("'")
+            else str(self.config["global.active_infra_drop"]).strip().strip('"').strip("'")
         )
-        drops_dir = Path(str(self.config["global.datalake_drops_dir"]).strip().strip('"').strip("'"))
-        base_dir = Path(str(self.config["global.datalake_base_dir"]).strip().strip('"').strip("'"))
+        drops_dir = Path(str(self.config["global.infra_raw_drops_dir"]).strip().strip('"').strip("'"))
+        base_dir = Path(str(self.config["global.infra_prepared_dir"]).strip().strip('"').strip("'"))
         bbox = [float(x) for x in self.config["global.overture_datalake_bbox"]]
         drop_dir = drops_dir / resolved_drop
         out_dir = base_dir / resolved_drop
 
         validated = self.validate_drop_naming(drop_dir)
-        prev_manifest = load_datalake_manifest(self.config, drop_override=resolved_drop)
-        osm_res = self.compile_datalake_osm_pbf(
+        prev_manifest = load_infra_prepared_manifest(self.config, drop_override=resolved_drop)
+        osm_res = self.compile_infra_osm_pbf(
             self.config, validated["osm"], out_dir, bbox, prev_manifest=prev_manifest, force=force,
         )
-        gtfs_res = self.normalize_datalake_gtfs(
+        gtfs_res = self.normalize_infra_gtfs(
             self.config, validated["gtfs"], out_dir, drop_date=resolved_drop, prev_manifest=prev_manifest, force=force,
         )
         cal_res = self.elect_common_reference_date(out_dir / "gtfs_normalized", self.config, drop_date=resolved_drop)
 
         excluded_sources = list(osm_res["excluded_osm"]) + list(gtfs_res["excluded_gtfs"])
         payload: Dict[str, Any] = {
-            "schema_version": "datalake_v1",
+            "schema_version": "infra_prepared_v1",
             "drop_id": resolved_drop,
             "compiled_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "bbox": bbox,
@@ -76,15 +76,15 @@ class BuildDatalakeTool(
                 "alpha": cal_res["alpha"],
             },
         }
-        manifest_path = self.write_datalake_manifest_and_symlink(out_dir, base_dir, payload)
+        manifest_path = self.write_infra_prepared_manifest_and_symlink(out_dir, base_dir, payload)
         logger.info(
-            f"[GLOBAL-ARC-32] Silver Data Lake '{resolved_drop}' ready: "
+            f"[GLOBAL-ARC-32] Infra prepared sources '{resolved_drop}' ready: "
             f"date={cal_res['elected_reference_date']} slots={cal_res['elected_slots']} manifest={manifest_path.as_posix()}"
         )
         return payload
 
-    def status_datalake(self, drop_id: Optional[str] = None) -> str:
-        return self.render_datalake_status(self.config, drop_override=drop_id)
+    def status_sources(self, drop_id: Optional[str] = None) -> str:
+        return self.render_infra_prepared_status(self.config, drop_override=drop_id)
 
     def execute(
         self,
@@ -96,20 +96,20 @@ class BuildDatalakeTool(
         if not build and not status:
             raise ValueError("[GLOBAL-ARC-32] [TOOL-DEVEX-03] Either --build or --status is required.")
         if build:
-            self.build_datalake(drop_id=drop, force=force)
+            self.prepare_sources(drop_id=drop, force=force)
         if status or build:
-            print(self.status_datalake(drop_id=drop))
+            print(self.status_sources(drop_id=drop))
         return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="GEO-ETL Monthly Silver Data Lake Compiler & Status CLI")
-    parser.add_argument("--build", action="store_true", help="Compile Bronze drop into Silver Data Lake")
-    parser.add_argument("--status", action="store_true", help="Display compiled Silver Data Lake status")
-    parser.add_argument("--drop", type=str, default=None, help="Drop identifier (YYYY-MM-DD, default active_datalake_drop)")
+    parser = argparse.ArgumentParser(description="GEO-ETL Monthly Infra Prepared Sources Compiler & Status CLI")
+    parser.add_argument("--build", action="store_true", help="Compile raw drop into data/infra/prepared/")
+    parser.add_argument("--status", action="store_true", help="Display compiled infra prepared sources status")
+    parser.add_argument("--drop", type=str, default=None, help="Drop identifier (YYYY-MM-DD, default active_infra_drop)")
     parser.add_argument("--force", action="store_true", help="Force rebuild ignoring SHA256 idempotence cache")
     args = parser.parse_args(argv)
-    return BuildDatalakeTool().execute(
+    return PrepareInfraSourcesTool().execute(
         build=bool(args.build),
         status=bool(args.status),
         drop=args.drop,

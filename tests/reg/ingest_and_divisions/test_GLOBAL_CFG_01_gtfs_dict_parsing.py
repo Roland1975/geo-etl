@@ -38,7 +38,7 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         assert prod_cfg["global.h3_resolutions"] == [8, 9, 10]
         assert prod_cfg["global.valhalla_negative_cache_error_codes"] == [171, 442]
         assert prod_cfg["global.valhalla_isochrone_allowed_origin_res"] == [8, 9]
-        assert prod_cfg["global.valhalla_cache_schema_version"] == "om_c1_v1"
+        assert prod_cfg["global.valhalla_cache_schema_version"] == "cache_v1"
         for purged_k in (
             "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
             "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date",

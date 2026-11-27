@@ -170,7 +170,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         iso_res = iso_proc.process_build_isochrones_res9(run_dir, run_dir / "40_infra_build_isochrones_res9")
         assert iso_res["status"] == "skipped_idempotent" and cache_info["profile_manifest_path"].is_file()
         im_doc = json.loads(im_path.read_text(encoding="utf-8"))
-        assert im_doc["schema_version"] == "infra_v3" and im_doc["active_gtfs_profile"] == "datalake_peak_0800"
+        assert im_doc["schema_version"] == "infra_v3" and im_doc["active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
         assert im_doc["graph_hash"] == graph_hash and im_doc["isochrones_coverage_tois"] == ["brussels"] and "legacy_fingerprint" not in im_doc
 
         gtfs_rel, gtfs_bundle_hash = str(cfg["global.gtfs_release"]), compute_gtfs_bundle_fingerprint(cfg)[0]

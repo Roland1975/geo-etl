@@ -46,6 +46,8 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "tools/run_om_agy.py",
     "tools/run_patches.py",
     "tools/watch_patches_tuxedo1.sh",
+    "tools/build_datalake.py",
+    "core/utils/config/datalake_manifest_resolver.py",
 )
 
 BASE_MIXIN_SUBDIRS: Tuple[str, ...] = (
@@ -59,7 +61,6 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/audit_overture",
     "tools/mixins/audit_workspace",
     "tools/mixins/batch_scheduler",
-    "tools/mixins/build_datalake",
     "tools/mixins/build_transit_baseline",
     "tools/mixins/build_valhalla_isochrones",
     "tools/mixins/export_codebase",
@@ -68,6 +69,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/impact_graph",
     "tools/mixins/migrate_infra_layout",
     "tools/mixins/overture_admin",
+    "tools/mixins/prepare_infra_sources",
     "tools/mixins/sync_headers",
     "tools/mixins/toggle_aliases",
 )

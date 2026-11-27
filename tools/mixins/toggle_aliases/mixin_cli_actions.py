@@ -71,9 +71,18 @@ class ToggleCliActionsMixin:
         gtfs_release_override: Optional[str] = None,
         gtfs_profile_override: Optional[str] = None,
         lean_mode: bool = False,
+        drop_override: Optional[str] = None,
     ) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         extra_global_lines: List[str] = []
+        if drop_override is not None and str(drop_override).strip():
+            clean_drop = str(drop_override).strip().strip('"').strip("'")
+            base_config["global.active_infra_drop"] = clean_drop
+            extra_global_lines.append(f'active_infra_drop = "{clean_drop}"')
+            if osm_release_override is None or not str(osm_release_override).strip():
+                osm_release_override = clean_drop
+            if gtfs_release_override is None or not str(gtfs_release_override).strip():
+                gtfs_release_override = clean_drop
         if osm_release_override is not None and str(osm_release_override).strip():
             clean_osm = str(osm_release_override).strip().strip('"').strip("'")
             base_config["global.osm_release"] = clean_osm

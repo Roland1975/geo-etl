@@ -37,14 +37,14 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 | **`23`** | `gtfs_profiles_cfg.csv` | **`10`** | **`13`** | `profile_id` | `profile_id, country_iso2, transit_reference_date, transit_reference_time, prune_polygon_scope, gtfs_min_stops_per_trip, calendar_patch_start_date, calendar_patch_end_date, stop_times_window, osm_bundle_id, enabled, contract_ref, code_entrypoint` | `global.gtfs_profiles_cfg_csv` | `INFRA 00..40`, `ISO 35`, `36`, `52`, `infra_preflight_guard` | `config/contracts/contract_valhalla_isochrones_res9.yaml` | `core/utils/execution/exec_gtfs_profiles.py` |
 | **`24`** | `perimeters_toi_cfg.csv` | **`15`** | **`21`** | `toi_slug` | `toi_slug, min_lon, min_lat, max_lon, max_lat, active_countries_pipe, default_country_iso2, default_region_scope, metric_crs, halo_buffer_km, central_hub_lat, central_hub_lon, valhalla_probe_origin_lat, valhalla_probe_origin_lon, valhalla_probe_target_lat, valhalla_probe_target_lon, osm_bundle_id, default_gtfs_profile, enabled, contract_ref, code_entrypoint` | `global.perimeters_toi_cfg_csv` | `OVERTURE 00`, `INFRA 20..40`, `ISO 00..52`, `tools/toggle_aliases.py` | `NONE` (socle déclaratif TOI/halo/CRS) | `core/utils/geometry/halo_envelope.py` |
 | **`25`** | `osm_sources_cfg.csv` | **`15`** | **`9`** | `osm_source_id` | `osm_source_id, osm_bundle_id, country_iso2, pbf_filename, geofabrik_region, merge_order, enabled, contract_ref, code_entrypoint` | `global.osm_sources_cfg_csv` | `INFRA 20` (`infra_build_valhalla_graph`), `exec_valhalla_cache` | `config/contracts/contract_valhalla_cache.yaml` | `core/logic_infra_build_valhalla_graph.py` |
-| **`26`** | `school_holidays_cfg.csv` | **`64`** | **`10`** | `holiday_id` | `holiday_id, country_iso2, region_scope, start_date, end_date, holiday_kind, label, enabled, contract_ref, code_entrypoint` | `global.school_holidays_cfg_csv` | `make datalake-build` (`tools/build_datalake.py`) | `NONE` (calendrier jours fériés & congés scolaires `[GLOBAL-ARC-32]`) | `tools/build_datalake.py` |
+| **`26`** | `school_holidays_cfg.csv` | **`64`** | **`10`** | `holiday_id` | `holiday_id, country_iso2, region_scope, start_date, end_date, holiday_kind, label, enabled, contract_ref, code_entrypoint` | `global.school_holidays_cfg_csv` | `make infra-prepare` (`tools/prepare_infra_sources.py`) | `NONE` (calendrier jours fériés & congés scolaires `[GLOBAL-ARC-32]`) | `tools/prepare_infra_sources.py` |
 
 ---
 
 ## 2. Graphe de Dépendance & Jointures Inter-CSV dans le DAG (`INFRA 00..40` & `ISO 00..52`)
 
 ```text
-[DATALAKE]     school_holidays_cfg.csv (64 jours fériés/congés BE/LU/FR/NL/DE, country_iso2 -> tools/build_datalake.py)
+[DATALAKE]     school_holidays_cfg.csv (64 jours fériés/congés BE/LU/FR/NL/DE, country_iso2 -> tools/prepare_infra_sources.py)
 [GLOBAL]       perimeters_toi_cfg.csv (15 périmètres : 9 BE + 6 transfrontaliers, halo_buffer_km, metric_crs)
                  ├──(FK default_gtfs_profile)──► gtfs_profiles_cfg.csv (10 profils, 13 cols, country_iso2 -> exec_gtfs_profiles.py)
                  │                                  └──(FK osm_bundle_id)──► osm_sources_cfg.csv (15 sources / 7 bundles multi-PBF, country_iso2)
@@ -92,7 +92,7 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 
 ### Détail des 5 Chaînes de Jointures Relationnelles Inter-CSV
 1. **Chaîne Amont Périmètres, Data Lake, INFRA, GTFS Multi-Pays & Sémantique (`DATALAKE -> INFRA -> 00 -> 10 -> 11 -> 12`)** :
-   - `school_holidays_cfg.csv` (`64` jours fériés et congés scolaires `BE`/`LU`/`FR`/`NL`/`DE`, `country_iso2`) pilote l'élection de la date commune de référence P90 dans `make datalake-build` (`tools/build_datalake.py`).
+   - `school_holidays_cfg.csv` (`64` jours fériés et congés scolaires `BE`/`LU`/`FR`/`NL`/`DE`, `country_iso2`) pilote l'élection de la date commune de référence P90 dans `make infra-prepare` (`tools/prepare_infra_sources.py`).
    - `perimeters_toi_cfg.csv` (`15` périmètres : `9` BE + `6` transfrontaliers) porte les clés étrangères strictes `default_gtfs_profile -> gtfs_profiles_cfg.csv` (`10` profils, `13` cols incluant la FK `gtfs_profiles_cfg.osm_bundle_id -> osm_sources_cfg.osm_bundle_id`) et `osm_bundle_id -> osm_sources_cfg.csv` (`15` sources / `7` bundles multi-PBF).
    - `gtfs_profiles_cfg.csv` (`10` profils) et `gtfs_sources_cfg.csv` (`13` opérateurs `BE`/`LU`/`FR`/`NL`/`DE`, `16` cols) partagent la clé étrangère stricte `prune_polygon_scope -> gtfs_prune_polygons_cfg.csv` (`2` polygones WKT). `gtfs_sources_cfg.csv` référence également `gtfs_route_types_cfg.csv` (`12` codes) sur `default_stop_label` / `default_route_label`.
    - `ingest_overture_transit_cfg.csv` (`10` lignes) partage ses `8` clés thématiques `schema_key` en relation `1:1` avec `build_entity_store_cfg.csv` (`8` lignes) et `filter_entity_store_cfg.csv` (`8` lignes), tandis que les `2` schémas `divisions_*` alimentent `division_levels_cfg.csv` (`27` règles multi-pays `BE`/`FR`/`NL`/`LU`/`DE`).

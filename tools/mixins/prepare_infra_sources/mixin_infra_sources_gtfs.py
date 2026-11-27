@@ -1,4 +1,4 @@
-# tools/mixins/build_datalake/mixin_datalake_gtfs.py
+# tools/mixins/prepare_infra_sources/mixin_infra_sources_gtfs.py
 
 import csv
 import hashlib
@@ -18,8 +18,8 @@ _BE_AGENCY_MAP: Dict[str, str] = {"6": "stib", "451": "tec", "12": "delijn", "5"
 _EXCLUDE_AGENCIES: Dict[str, Tuple[str, ...]] = {"grand_est": ("SNCF",), "ovapi_nl": ("DELIJN", "IFF:NMBS")}
 
 
-class DatalakeGtfsMixin:
-    """[GLOBAL-ARC-32] [REG-GTFS-01] Expired GTFS filtering & out-of-core DuckDB Silver normalization."""
+class InfraSourcesGtfsMixin:
+    """[GLOBAL-ARC-32] [REG-GTFS-01] Expired GTFS filtering & out-of-core DuckDB infra normalization."""
 
     @staticmethod
     def inspect_gtfs_zip_dates(zip_path: Path) -> Tuple[Optional[str], Optional[str]]:
@@ -55,38 +55,38 @@ class DatalakeGtfsMixin:
         ag_p, rt_p, tr_p = src_dir / "agency.txt", src_dir / "routes.txt", src_dir / "trips.txt"
         st_p, sp_p = src_dir / "stop_times.txt", src_dir / "stops.txt"
         csv_opt = "delim=',', quote='\"', escape='\"', ALL_VARCHAR=TRUE, HEADER=TRUE"
-        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_ag AS SELECT * FROM read_csv_auto('{ag_p.as_posix()}', {csv_opt}) WHERE {agency_predicate}")
-        conn.execute(f"COPY tmp_dl_ag TO '{(dst_dir / 'agency.txt').as_posix()}' (HEADER, DELIMITER ',')")
-        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_rt AS SELECT r.* FROM read_csv_auto('{rt_p.as_posix()}', {csv_opt}) r WHERE TRIM(r.agency_id) IN (SELECT TRIM(agency_id) FROM tmp_dl_ag)")
-        conn.execute(f"COPY tmp_dl_rt TO '{(dst_dir / 'routes.txt').as_posix()}' (HEADER, DELIMITER ',')")
-        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_tr AS SELECT t.* FROM read_csv_auto('{tr_p.as_posix()}', {csv_opt}) t WHERE t.route_id IN (SELECT route_id FROM tmp_dl_rt)")
-        conn.execute(f"COPY tmp_dl_tr TO '{(dst_dir / 'trips.txt').as_posix()}' (HEADER, DELIMITER ',')")
-        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_st AS SELECT st.* FROM read_csv_auto('{st_p.as_posix()}', {csv_opt}) st WHERE st.trip_id IN (SELECT trip_id FROM tmp_dl_tr)")
-        conn.execute(f"COPY tmp_dl_st TO '{(dst_dir / 'stop_times.txt').as_posix()}' (HEADER, DELIMITER ',')")
-        conn.execute("CREATE OR REPLACE TEMP TABLE tmp_dl_sids AS SELECT DISTINCT stop_id FROM tmp_dl_st")
+        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_ag AS SELECT * FROM read_csv_auto('{ag_p.as_posix()}', {csv_opt}) WHERE {agency_predicate}")
+        conn.execute(f"COPY tmp_ip_ag TO '{(dst_dir / 'agency.txt').as_posix()}' (HEADER, DELIMITER ',')")
+        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_rt AS SELECT r.* FROM read_csv_auto('{rt_p.as_posix()}', {csv_opt}) r WHERE TRIM(r.agency_id) IN (SELECT TRIM(agency_id) FROM tmp_ip_ag)")
+        conn.execute(f"COPY tmp_ip_rt TO '{(dst_dir / 'routes.txt').as_posix()}' (HEADER, DELIMITER ',')")
+        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_tr AS SELECT t.* FROM read_csv_auto('{tr_p.as_posix()}', {csv_opt}) t WHERE t.route_id IN (SELECT route_id FROM tmp_ip_rt)")
+        conn.execute(f"COPY tmp_ip_tr TO '{(dst_dir / 'trips.txt').as_posix()}' (HEADER, DELIMITER ',')")
+        conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_st AS SELECT st.* FROM read_csv_auto('{st_p.as_posix()}', {csv_opt}) st WHERE st.trip_id IN (SELECT trip_id FROM tmp_ip_tr)")
+        conn.execute(f"COPY tmp_ip_st TO '{(dst_dir / 'stop_times.txt').as_posix()}' (HEADER, DELIMITER ',')")
+        conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ip_sids AS SELECT DISTINCT stop_id FROM tmp_ip_st")
         stop_cols = {r[0] for r in conn.execute(f"DESCRIBE SELECT * FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt})").fetchall()}
         if "parent_station" in stop_cols:
-            conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_sp AS SELECT s.* FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt}) s WHERE s.stop_id IN (SELECT stop_id FROM tmp_dl_sids) OR s.stop_id IN (SELECT DISTINCT parent_station FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt}) WHERE stop_id IN (SELECT stop_id FROM tmp_dl_sids) AND NULLIF(TRIM(parent_station), '') IS NOT NULL)")
+            conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_sp AS SELECT s.* FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt}) s WHERE s.stop_id IN (SELECT stop_id FROM tmp_ip_sids) OR s.stop_id IN (SELECT DISTINCT parent_station FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt}) WHERE stop_id IN (SELECT stop_id FROM tmp_ip_sids) AND NULLIF(TRIM(parent_station), '') IS NOT NULL)")
         else:
-            conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_sp AS SELECT s.* FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt}) s WHERE s.stop_id IN (SELECT stop_id FROM tmp_dl_sids)")
-        conn.execute(f"COPY tmp_dl_sp TO '{(dst_dir / 'stops.txt').as_posix()}' (HEADER, DELIMITER ',')")
+            conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_sp AS SELECT s.* FROM read_csv_auto('{sp_p.as_posix()}', {csv_opt}) s WHERE s.stop_id IN (SELECT stop_id FROM tmp_ip_sids)")
+        conn.execute(f"COPY tmp_ip_sp TO '{(dst_dir / 'stops.txt').as_posix()}' (HEADER, DELIMITER ',')")
         for cal_f in ("calendar.txt", "calendar_dates.txt"):
             cp = src_dir / cal_f
             if cp.is_file():
-                conn.execute(f"COPY (SELECT c.* FROM read_csv_auto('{cp.as_posix()}', {csv_opt}) c WHERE c.service_id IN (SELECT DISTINCT service_id FROM tmp_dl_tr)) TO '{(dst_dir / cal_f).as_posix()}' (HEADER, DELIMITER ',')")
+                conn.execute(f"COPY (SELECT c.* FROM read_csv_auto('{cp.as_posix()}', {csv_opt}) c WHERE c.service_id IN (SELECT DISTINCT service_id FROM tmp_ip_tr)) TO '{(dst_dir / cal_f).as_posix()}' (HEADER, DELIMITER ',')")
         shapes_cnt = 0
         sh_p = src_dir / "shapes.txt"
-        trip_cols = {r[0] for r in conn.execute("DESCRIBE SELECT * FROM tmp_dl_tr").fetchall()}
+        trip_cols = {r[0] for r in conn.execute("DESCRIBE SELECT * FROM tmp_ip_tr").fetchall()}
         if sh_p.is_file() and "shape_id" in trip_cols:
-            conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_dl_sh AS SELECT sh.* FROM read_csv_auto('{sh_p.as_posix()}', {csv_opt}) sh WHERE sh.shape_id IN (SELECT DISTINCT shape_id FROM tmp_dl_tr WHERE NULLIF(TRIM(shape_id), '') IS NOT NULL)")
-            conn.execute(f"COPY tmp_dl_sh TO '{(dst_dir / 'shapes.txt').as_posix()}' (HEADER, DELIMITER ',')")
-            sh_row = conn.execute("SELECT COUNT(*) FROM tmp_dl_sh").fetchone()
+            conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ip_sh AS SELECT sh.* FROM read_csv_auto('{sh_p.as_posix()}', {csv_opt}) sh WHERE sh.shape_id IN (SELECT DISTINCT shape_id FROM tmp_ip_tr WHERE NULLIF(TRIM(shape_id), '') IS NOT NULL)")
+            conn.execute(f"COPY tmp_ip_sh TO '{(dst_dir / 'shapes.txt').as_posix()}' (HEADER, DELIMITER ',')")
+            sh_row = conn.execute("SELECT COUNT(*) FROM tmp_ip_sh").fetchone()
             shapes_cnt = int(sh_row[0]) if sh_row else 0
         if (src_dir / "feed_info.txt").is_file():
             shutil.copy2(src_dir / "feed_info.txt", dst_dir / "feed_info.txt")
-        rt_n = int(conn.execute("SELECT COUNT(*) FROM tmp_dl_rt").fetchone()[0])
-        tr_n = int(conn.execute("SELECT COUNT(*) FROM tmp_dl_tr").fetchone()[0])
-        sp_n = int(conn.execute("SELECT COUNT(*) FROM tmp_dl_sp").fetchone()[0])
+        rt_n = int(conn.execute("SELECT COUNT(*) FROM tmp_ip_rt").fetchone()[0])
+        tr_n = int(conn.execute("SELECT COUNT(*) FROM tmp_ip_tr").fetchone()[0])
+        sp_n = int(conn.execute("SELECT COUNT(*) FROM tmp_ip_sp").fetchone()[0])
         return {"routes": rt_n, "trips": tr_n, "stops": sp_n, "shapes": shapes_cnt}
 
     @staticmethod
@@ -106,7 +106,7 @@ class DatalakeGtfsMixin:
         return {"txt_files": cnt}
 
     @classmethod
-    def normalize_datalake_gtfs(
+    def normalize_infra_gtfs(
         cls: Any, config: Mapping[str, Any], gtfs_files: Sequence[Tuple[str, Path]], out_dir: Path,
         drop_date: str, prev_manifest: Optional[Dict[str, Any]] = None, force: bool = False,
     ) -> Dict[str, Any]:
@@ -128,13 +128,13 @@ class DatalakeGtfsMixin:
         if not force and norm_final.is_dir() and prev_manifest is not None and "gtfs_inputs_sha256" in prev_manifest and prev_manifest["gtfs_inputs_sha256"] == gtfs_inputs_sha256:
             return {"status": "skipped_idempotent", "gtfs_inputs_sha256": gtfs_inputs_sha256, "normalized_gtfs_sources": prev_manifest["normalized_gtfs_sources"], "excluded_gtfs": excluded}
         temp_root = Path(str(config["engine.temp_dir"]).strip().strip('"').strip("'"))
-        work_dir = temp_root / f"datalake_gtfs_{os.getpid()}"
+        work_dir = temp_root / f"infra_prep_gtfs_{os.getpid()}"
         shutil.rmtree(work_dir, ignore_errors=True)
         norm_stage = work_dir / "gtfs_normalized"
         norm_stage.mkdir(parents=True, exist_ok=True)
         normalized_sources: Dict[str, Dict[str, Any]] = {}
         try:
-            with get_duckdb_connection(dict(config), "build_datalake") as conn:
+            with get_duckdb_connection(dict(config), "prepare_infra_sources") as conn:
                 for src_key, zpath, min_d, max_d in active_zips:
                     if src_key == "be_gtfs":
                         raw_dir = work_dir / "raw_be_gtfs"

@@ -18,7 +18,7 @@ class InfraPrepGtfsExecutor(BaseExecutor):
             "force_repatch",
             "export_ascii_reports",
             "global.valhalla_osm_pbf_path",
-            "global.datalake_base_dir",
+            "global.infra_prepared_dir",
             "global.active_gtfs_profile",
             "global.gtfs_patched_base_dir",
         )

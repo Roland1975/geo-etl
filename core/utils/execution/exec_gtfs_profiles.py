@@ -11,7 +11,7 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from shapely import wkt as shapely_wkt
 
-from core.utils.config.datalake_manifest_resolver import resolve_active_datalake_dir
+from core.utils.config.infra_prepared_resolver import resolve_active_infra_prepared_dir
 
 logger = logging.getLogger(__name__)
 
@@ -158,23 +158,25 @@ def compute_gtfs_bundle_fingerprint(
     if src_p.is_file():
         raw_src = src_p.read_bytes()
         act_c = {str(c).strip() for c in config["global.active_countries"]}
-        lines = raw_src.decode("utf-8").splitlines(keepends=True)
-        hdr_i = next((i for i, ln in enumerate(lines) if ln.strip() and not ln.lstrip().startswith("#")), None)
-        hdr_cols = next(csv.reader([lines[hdr_i]])) if hdr_i is not None else []
-        if hdr_i is not None and "country_iso2" in hdr_cols:
+        data_lines = [ln for ln in raw_src.decode("utf-8").splitlines(keepends=True) if ln.strip() and not ln.lstrip().startswith("#")]
+        hdr_cols = next(csv.reader([data_lines[0]])) if data_lines else []
+        if data_lines and "country_iso2" in hdr_cols:
             c_idx = hdr_cols.index("country_iso2")
             en_idx = hdr_cols.index("enabled") if "enabled" in hdr_cols else -1
-            kept = [
-                ln for i, ln in enumerate(lines)
-                if i <= hdr_i or not ln.strip() or ln.lstrip().startswith("#")
-                or (
-                    len(row_c := next(csv.reader([ln]))) > c_idx
-                    and row_c[c_idx].strip() in act_c
-                    and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))
-                )
+            kept = [data_lines[0]] + [
+                ln for ln in data_lines[1:]
+                if len(row_c := next(csv.reader([ln]))) > c_idx
+                and row_c[c_idx].strip() in act_c
+                and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))
             ]
             raw_src = "".join(kept).encode("utf-8")
+        else:
+            raw_src = "".join(data_lines).encode("utf-8")
         src_sha = hashlib.sha256(raw_src).hexdigest()
+    rt_sha = (
+        hashlib.sha256("".join(ln for ln in rt_p.read_text(encoding="utf-8").splitlines(keepends=True) if ln.strip() and not ln.lstrip().startswith("#")).encode("utf-8")).hexdigest()
+        if rt_p.is_file() else "missing"
+    )
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3_gtfs_bundle", "transit_reference_date": prof["transit_reference_date"],
         "prune_polygon_scope": prof["prune_polygon_scope"], "gtfs_prune_polygon_sha256": prof["polygon_wkt_sha256"],
@@ -182,12 +184,12 @@ def compute_gtfs_bundle_fingerprint(
         "calendar_patch_window": [prof["calendar_patch_start_date"], prof["calendar_patch_end_date"]],
         "stop_times_window": prof["stop_times_window"],
         "gtfs_sources_cfg_sha256": src_sha,
-        "gtfs_route_types_cfg_sha256": hashlib.sha256(rt_p.read_bytes()).hexdigest() if rt_p.is_file() else "missing",
+        "gtfs_route_types_cfg_sha256": rt_sha,
     }
-    dl_dir = resolve_active_datalake_dir(config)
-    has_silver = dl_dir is not None and (dl_dir / "gtfs_normalized").is_dir()
+    prep_dir = resolve_active_infra_prepared_dir(config)
+    has_prepared = prep_dir is not None and (prep_dir / "gtfs_normalized").is_dir()
     has_legacy = "global.gtfs_root_dir" in config and Path(str(config["global.gtfs_root_dir"]).strip().strip('"').strip("'")).is_dir()
-    if operators_resolved is None and (has_silver or has_legacy):
+    if operators_resolved is None and (has_prepared or has_legacy):
         try:
             from tools.build_transit_baseline import TransitBaselineTool
             operators_resolved = TransitBaselineTool.resolve_all_operator_sources(dict(config), prof, conn=None)

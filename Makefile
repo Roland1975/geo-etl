@@ -22,5 +22,5 @@ else
 endif
 
 include makefiles/01_pipeline_devex.mk
-include makefiles/02_datalake_valhalla.mk
+include makefiles/02_infra_valhalla.mk
 include makefiles/03_qa_release.mk

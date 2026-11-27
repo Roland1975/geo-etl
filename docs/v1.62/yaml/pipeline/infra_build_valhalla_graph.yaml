@@ -37,7 +37,7 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ ou PBF Silver pré-fusionné data/datalake/<drop>/datalake_benelux_fr_de.osm.pbf (résolus par config/csv/osm_sources_cfg.csv & datalake_manifest_resolver.py [GLOBAL-ARC-32], court-circuitant osmium merge en mono-PBF) et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
+      read: "OSM PBF (:ro) dans data/in/osm/<osm_release>/ ou PBF Silver pré-fusionné data/infra/prepared/<drop>/benelux_fr_de__osm.osm.pbf (résolus par config/csv/osm_sources_cfg.csv & infra_prepared_resolver.py [GLOBAL-ARC-32], court-circuitant osmium merge en mono-PBF) et GTFS patchés (:ro) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
       write: "valhalla.json, valhalla_tiles.tar et valhalla_tiles_manifest.json (infra_v3, osm_bundle_id) dans data/infra/valhalla_tiles/<tiles_hash>/."
     tasks:
       - id: "1"

@@ -27,15 +27,15 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         prod_cfg = load_config(apply_override=False)
         assert prod_cfg["route_valhalla_sparse_res11.use_valhalla_cache"] is True
         assert prod_cfg["probe_regional_macro_routes.use_valhalla_cache"] is True
-        assert "prune-valhalla-cache:" in Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
+        assert "prune-valhalla-cache:" in Path("makefiles/02_infra_valhalla.mk").read_text(encoding="utf-8")
 
         pbf_dir = self.tmp_path / "datalake" / "2026-11-26"
         pbf_dir.mkdir(parents=True, exist_ok=True)
-        osm_pbf = pbf_dir / "datalake_benelux_fr_de.osm.pbf"
+        osm_pbf = pbf_dir / "benelux_fr_de__osm.osm.pbf"
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V1" * 100)
 
         cfg: Dict[str, Any] = dict(self.config)
-        cfg["global.datalake_base_dir"] = (self.tmp_path / "datalake").as_posix()
+        cfg["global.infra_prepared_dir"] = (self.tmp_path / "datalake").as_posix()
         cfg["global.valhalla_osm_pbf_path"] = osm_pbf.as_posix()
         cfg["global.valhalla_cache_dir"] = (self.tmp_path / "valhalla_cache").as_posix()
         cfg["route_valhalla_sparse_res11.use_valhalla_cache"] = True

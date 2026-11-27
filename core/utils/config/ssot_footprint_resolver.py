@@ -4,7 +4,7 @@ import csv
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
-from core.utils.config.datalake_manifest_resolver import resolve_datalake_osm_pbf
+from core.utils.config.infra_prepared_resolver import resolve_infra_prepared_osm_pbf
 
 ALLOWED_METRIC_CRS: FrozenSet[str] = frozenset({"EPSG:3812", "EPSG:3035"})
 _OSM_SOURCES_COLS = ("osm_source_id", "osm_bundle_id", "country_iso2", "pbf_filename", "geofabrik_region", "merge_order", "enabled")
@@ -249,7 +249,7 @@ def resolve_osm_bundle_pbfs(
     if not rows:
         raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-25] Unknown or disabled active_osm_bundle '{target_bundle}' in {cfg_p}")
     rows.sort(key=lambda r: (int(r["merge_order"].strip()), r["osm_source_id"].strip()))
-    pbf_paths = resolve_datalake_osm_pbf(config, target_bundle, rows, osm_pbf_path)
+    pbf_paths = resolve_infra_prepared_osm_pbf(config, target_bundle, rows, osm_pbf_path)
     return target_bundle, rows, pbf_paths
 
 

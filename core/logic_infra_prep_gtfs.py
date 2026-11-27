@@ -9,7 +9,10 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_prep_gtfs import InfraPrepGtfsAuditMixin
-from core.utils.config.datalake_manifest_resolver import load_datalake_manifest, resolve_active_datalake_dir
+from core.utils.config.infra_prepared_resolver import (
+    load_infra_prepared_manifest,
+    resolve_active_infra_prepared_dir,
+)
 from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
 from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from tools.build_transit_baseline import TransitBaselineTool
@@ -31,25 +34,25 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
             if "global.gtfs_root_dir" in self.config
             else None
         )
-        dl_dir = resolve_active_datalake_dir(self.config)
-        has_silver_gtfs = (
-            load_datalake_manifest(self.config) is not None
-            and dl_dir is not None
-            and (dl_dir / "gtfs_normalized").is_dir()
+        prep_dir = resolve_active_infra_prepared_dir(self.config)
+        has_prepared_gtfs = (
+            load_infra_prepared_manifest(self.config) is not None
+            and prep_dir is not None
+            and (prep_dir / "gtfs_normalized").is_dir()
         )
         has_legacy_gtfs = gtfs_root_dir is not None and gtfs_root_dir.is_dir()
         gtfs_source_str = (
-            (dl_dir / "gtfs_normalized").as_posix()
-            if has_silver_gtfs and dl_dir is not None
-            else (gtfs_root_dir.as_posix() if gtfs_root_dir is not None else str(self.config["global.datalake_base_dir"]))
+            (prep_dir / "gtfs_normalized").as_posix()
+            if has_prepared_gtfs and prep_dir is not None
+            else (gtfs_root_dir.as_posix() if gtfs_root_dir is not None else str(self.config["global.infra_prepared_dir"]))
         )
-        if missing_pbfs or (not has_legacy_gtfs and not has_silver_gtfs):
+        if missing_pbfs or (not has_legacy_gtfs and not has_prepared_gtfs):
             logger.error(
-                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze/Silver prerequisite: "
-                f"missing_pbfs={missing_pbfs}, gtfs_source={gtfs_source_str} (silver={has_silver_gtfs}, legacy={has_legacy_gtfs})"
+                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only raw/prepared prerequisite: "
+                f"missing_pbfs={missing_pbfs}, gtfs_source={gtfs_source_str} (prepared={has_prepared_gtfs}, legacy={has_legacy_gtfs})"
             )
             raise FileNotFoundError(
-                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only Bronze/Silver prerequisite: "
+                f"[REG-GEN-DAT-01] [GLOBAL-ARC-27] Missing read-only raw/prepared prerequisite: "
                 f"missing_pbfs={missing_pbfs}, gtfs_source={gtfs_source_str}"
             )
 

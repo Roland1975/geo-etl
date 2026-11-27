@@ -28,4 +28,4 @@ OSM_BENELUX_LU,benelux_border_corridor,LU,luxembourg.osm.pbf,europe/luxembourg,2
 OSM_BENELUX_FR,benelux_border_corridor,FR,nord-pas-de-calais.osm.pbf,europe/france/nord-pas-de-calais,3,false,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
 OSM_BENELUX_NL,benelux_border_corridor,NL,netherlands.osm.pbf,europe/netherlands,4,false,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
 OSM_BENELUX_DE,benelux_border_corridor,DE,nordrhein-westfalen.osm.pbf,europe/germany/nordrhein-westfalen,5,false,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
-OSM_DATALAKE_BENELUX_FR_DE,datalake_benelux_fr_de,*,datalake_benelux_fr_de.osm.pbf,datalake/benelux_fr_de,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py
+OSM_BENELUX_FR_DE,benelux_fr_de__osm,*,benelux_fr_de__osm.osm.pbf,infra_prepared/benelux_fr_de,1,true,config/contracts/contract_valhalla_cache.yaml,core/logic_infra_build_valhalla_graph.py

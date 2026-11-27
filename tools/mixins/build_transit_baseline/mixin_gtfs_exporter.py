@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from core.engine import get_duckdb_connection
-from core.utils.config.datalake_manifest_resolver import resolve_active_datalake_dir
+from core.utils.config.infra_prepared_resolver import resolve_active_infra_prepared_dir
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 
 logger = logging.getLogger(__name__)
@@ -26,13 +26,13 @@ class GtfsExporterMixin:
         quiet_errors: bool = False,
     ) -> Dict[str, Any]:
         resolved_pbf = osm_pbf_path if osm_pbf_path is not None else Path(str(config["global.valhalla_osm_pbf_path"]))
-        dl_dir = resolve_active_datalake_dir(config)
-        if dl_dir is not None and (dl_dir / "gtfs_normalized").is_dir():
-            gtfs_dir = dl_dir / "gtfs_normalized"
+        prep_dir = resolve_active_infra_prepared_dir(config)
+        if prep_dir is not None and (prep_dir / "gtfs_normalized").is_dir():
+            gtfs_dir = prep_dir / "gtfs_normalized"
         elif "global.gtfs_root_dir" in config:
             gtfs_dir = Path(str(config["global.gtfs_root_dir"]))
         else:
-            gtfs_dir = Path(str(config["global.datalake_base_dir"])) / "active" / "gtfs_normalized"
+            gtfs_dir = Path(str(config["global.infra_prepared_dir"])) / "active" / "gtfs_normalized"
         if not resolved_pbf.is_file() or not gtfs_dir.is_dir():
             logger.error(f"[REG-VAL-06] [GLOBAL-ARC-27] Missing Valhalla build prerequisite: pbf={resolved_pbf}, gtfs={gtfs_dir}")
             raise FileNotFoundError(

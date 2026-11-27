@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/infra_prep_gtfs.yaml
 document:
   title: "GEO ETL INFRA Pipeline - Prep GTFS"
-  description: "Extraction isolée en lecture seule (:ro) depuis le Data Lake Silver global.datalake_base_dir (gtfs_normalized/) par opérateur (avec fallback explicite tracé), élagage spatial/horaire par profil et patch calendrier universel vers data/infra/gtfs_patched/<gtfs_bundle_hash>/ avec manifeste atomique infra_v3 gtfs_patched_manifest.json [REG-GEN-DAT-01] [REG-GTFS-01] [GLOBAL-ARC-52]."
+  description: "Extraction isolée en lecture seule (:ro) depuis le Data Lake Silver global.infra_prepared_dir (gtfs_normalized/) par opérateur (avec fallback explicite tracé), élagage spatial/horaire par profil et patch calendrier universel vers data/infra/gtfs_patched/<gtfs_bundle_hash>/ avec manifeste atomique infra_v3 gtfs_patched_manifest.json [REG-GEN-DAT-01] [REG-GTFS-01] [GLOBAL-ARC-52]."
 
 steps:
   - id: "infra_prep_gtfs"
@@ -25,13 +25,13 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Sources GTFS Silver normalisées en lecture seule (:ro) sous global.datalake_base_dir (data/datalake/<drop>/gtfs_normalized/ via datalake_manifest_resolver.py [GLOBAL-ARC-32]), profil actif gtfs_profiles_cfg.csv / gtfs_prune_polygons_cfg.csv et catalogue config/csv/gtfs_sources_cfg.csv."
+      read: "Sources GTFS Silver normalisées en lecture seule (:ro) sous global.infra_prepared_dir (data/infra/prepared/<drop>/gtfs_normalized/ via infra_prepared_resolver.py [GLOBAL-ARC-32]), profil actif gtfs_profiles_cfg.csv / gtfs_prune_polygons_cfg.csv et catalogue config/csv/gtfs_sources_cfg.csv."
       write: "Flux GTFS élagués/patchés et gtfs_patched_manifest.json (infra_v3) dans data/infra/gtfs_patched/<gtfs_bundle_hash>/."
     tasks:
       - id: "1"
         name: "Read-Only Silver Catalog Resolution, 4-Check Quality Gate & Idempotent Check [REG-GEN-DAT-01] [REG-GTFS-01]"
         details:
-          - "Verify OSM PBF and Silver global.datalake_base_dir (gtfs_normalized/) existence without any write or chmod inside data/in/."
+          - "Verify OSM PBF and Silver global.infra_prepared_dir (gtfs_normalized/) existence without any write or chmod inside data/in/."
           - "Resolve per-operator release (with explicit traced fallback) via GtfsCatalogMixin, compute gtfs_bundle_hash and skip when manifest plus operator folders exist."
       - id: "2"
         name: "Isolated Staging, Per-Operator Spatial/Window Pruning & Atomic Manifest Publish [REG-GEN-DAT-01] [REG-GTFS-01]"
@@ -39,4 +39,4 @@ steps:
           - "Extract each resolved operator feed into engine.temp_dir staging, apply per-operator prune_wkt, stop_times_window and universal calendar patch via TransitBaselineTool."
           - "Move staged output to data/infra/gtfs_patched/<gtfs_bundle_hash>/ and atomically write infra_v3 gtfs_patched_manifest.json."
     business_logic: >
-      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze/Silver [REG-GEN-DAT-01] en résolvant chaque opérateur depuis `global.datalake_base_dir` (`gtfs_normalized/`) avec 4 contrôles qualité et fallback tracé [REG-GTFS-01], en effectuant décompression, élagage spatial/horaire et patch `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_bundle_hash>/` et son manifeste atomique `infra_v3` `gtfs_patched_manifest.json` [GLOBAL-ARC-52].
+      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze/Silver [REG-GEN-DAT-01] en résolvant chaque opérateur depuis `global.infra_prepared_dir` (`gtfs_normalized/`) avec 4 contrôles qualité et fallback tracé [REG-GTFS-01], en effectuant décompression, élagage spatial/horaire et patch `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_bundle_hash>/` et son manifeste atomique `infra_v3` `gtfs_patched_manifest.json` [GLOBAL-ARC-52].

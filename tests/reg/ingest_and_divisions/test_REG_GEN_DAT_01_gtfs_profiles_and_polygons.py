@@ -30,13 +30,13 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             "be_nl_limburg_peak_0800",
             "be_de_aachen_peak_0800",
             "benelux_corridor_peak_0800",
-            "datalake_peak_0800",
-            "datalake_offpeak_1400",
+            "benelux_fr_de__gtfs_peak",
+            "benelux_fr_de__gtfs_offpeak",
         }
         assert profiles["weekday_peak_0800"]["osm_bundle_id"] == "be_national"
         assert profiles["be_crossborder_peak_0800"]["osm_bundle_id"] == "be_lu_crossborder"
         assert profiles["weekend_sat_1100"]["enabled"] is False
-        assert profiles["datalake_peak_0800"]["osm_bundle_id"] == "datalake_benelux_fr_de"
+        assert profiles["benelux_fr_de__gtfs_peak"]["osm_bundle_id"] == "benelux_fr_de__osm"
         assert profiles["be_fr_nord_peak_0800"]["enabled"] is False
         assert profiles["be_fr_nord_peak_0800"]["osm_bundle_id"] == "be_fr_nord"
         expected_sha = "5f8be33aff03c6dbb6bef280e145c5de9d5d017ecea8d25b0bd5f05503910197"
@@ -44,7 +44,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
 
         # 2) Active profile resolution & transit_reference_datetime enrichment
         active = resolve_active_gtfs_profile(self.config)
-        assert active["profile_id"] == "datalake_peak_0800"
+        assert active["profile_id"] == "benelux_fr_de__gtfs_peak"
         assert active["transit_reference_datetime"] == "2026-12-03T08:00"
         assert active["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
         assert active["polygon_wkt_sha256"] == polygons["BE_CROSSBORDER_HALO"]["polygon_wkt_sha256"]
@@ -52,23 +52,23 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
             resolve_active_gtfs_profile(self.config, profile_id_override="weekend_sat_1100")
 
         # 3) Temporal invariance of compute_gtfs_bundle_fingerprint (time excluded, date/window included)
-        h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="datalake_peak_0800")
-        h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="datalake_offpeak_1400")
+        h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="benelux_fr_de__gtfs_peak")
+        h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="benelux_fr_de__gtfs_offpeak")
         assert h_peak == h_offpeak and m_peak == m_offpeak
         assert "transit_reference_time" not in m_peak and m_peak["transit_reference_date"] == "2026-12-03"
 
         # 3b) Traced WARNING [REG-GTFS-01] on operator resolution fallback to gtfs_release
         empty_gtfs = self.tmp_path / "empty_gtfs_root"
         (empty_gtfs / "active" / "gtfs_normalized").mkdir(parents=True, exist_ok=True)
-        cfg_fb = dict(self.config, **{"global.datalake_base_dir": empty_gtfs.as_posix()})
+        cfg_fb = dict(self.config, **{"global.infra_prepared_dir": empty_gtfs.as_posix()})
         with patch("core.utils.execution.exec_gtfs_profiles.logger.warning") as m_warn:
-            _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="datalake_peak_0800")
+            _, m_fb = compute_gtfs_bundle_fingerprint(cfg_fb, profile_id_override="benelux_fr_de__gtfs_peak")
             assert m_warn.called and "[REG-GTFS-01]" in str(m_warn.call_args.args[0])
             assert "gtfs_release" in m_fb and "operators_resolved" not in m_fb
 
         # 4) Active Silver offpeak profile & Fail-Fast rejections on unknown/disabled/out-of-country profiles
-        off_prof = resolve_active_gtfs_profile(self.config, profile_id_override="datalake_offpeak_1400")
-        assert off_prof["profile_id"] == "datalake_offpeak_1400"
+        off_prof = resolve_active_gtfs_profile(self.config, profile_id_override="benelux_fr_de__gtfs_offpeak")
+        assert off_prof["profile_id"] == "benelux_fr_de__gtfs_offpeak"
         assert off_prof["transit_reference_date"] == "2026-12-03"
         assert off_prof["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
         assert off_prof["enabled"] is True

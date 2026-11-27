@@ -99,7 +99,7 @@ Before executing any `ISO` stage (`requires_infra_preflight = true`), `verify_in
 4. Presence of `valhalla_cache/<tiles_hash>/profiles/<profile_id>/profile_cache_manifest.json` & H3 Res 6 partitioned `valhalla_isochrones_res9/h3_res6=<15-hex>.parquet` (or legacy monolith during transition) and exact set-based `required_h3_res6 = p6(r8) U p6(r9)` coverage for `active_toi` (`status == "complete"` or covering `covered_tois`, when Stages `35` or `52` are active with isochrones enabled);
 5. Live Dual-Valhalla multimodal health (`valhalla:8002` and `valhalla-2:8002`, probed at the active profile's `transit_reference_datetime`) when routing stages `35`/`36` are active.
 
-### Official `INFRA` & `ISO` Commands (`makefiles/01_pipeline_devex.mk`, `makefiles/02_datalake_valhalla.mk`)
+### Official `INFRA` & `ISO` Commands (`makefiles/01_pipeline_devex.mk`, `makefiles/02_infra_valhalla.mk`)
 ```bash
 # 1. Inspect current infra_v3 state, H3 Res 6 cache status & blocking health check
 make infra-status

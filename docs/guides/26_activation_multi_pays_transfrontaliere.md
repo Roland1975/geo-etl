@@ -118,15 +118,15 @@ make etl
 
 ---
 
-## 7. Compilateur Data Lake Mensuel Silver (`make datalake-build`) & Élection Date Commune (`[GLOBAL-ARC-32]`)
+## 7. Compilateur Data Lake Mensuel Silver (`make infra-prepare`) & Élection Date Commune (`[GLOBAL-ARC-32]`)
 
-Le pipeline sépare la zone **Bronze** mensuelle (`data/in/drops/<YYYY-MM-DD>/osm/` & `gtfs/`) de la zone **Silver** compilée (`data/datalake/<drop>/` + symlink atomique `data/datalake/active -> <drop>`), pilotée par `tools/build_datalake.py` :
+Le pipeline sépare la zone **Bronze** mensuelle (`data/in/drops/<YYYY-MM-DD>/osm/` & `gtfs/`) de la zone **Silver** compilée (`data/infra/prepared/<drop>/` + symlink atomique `data/infra/prepared/active -> <drop>`), pilotée par `tools/prepare_infra_sources.py` :
 
 ```bash
 # Compiler le drop mensuel Silver (clip+merge OSM sur overture_datalake_bbox, dédoublonnage GTFS, élection P90 hors congés)
-make datalake-build drop=2026-11-26
-make datalake-status
+make infra-prepare drop=2026-11-26
+make infra-sources-status
 ```
 
-- **Découplage OSM unique / GTFS $k$ pays** : `datalake_benelux_fr_de.osm.pbf` (`country_iso2='*'` dans `config/csv/osm_sources_cfg.csv`) est résolu comme mono-PBF par `core/utils/config/datalake_manifest_resolver.py`, court-circuitant `osmium merge` dans `make infra`, tandis que `gtfs_normalized/` expose les `13` opérateurs normalisés (`be_gtfs` éclaté par `agency_id` préservant `shapes.txt`, `grand_est` sans `SNCF`, `ovapi_nl` sans `DELIJN`/`IFF:NMBS`).
-- **Élection Date Commune (`P90`, $\alpha = 0.70$)** : exclut les périodes `PUBLIC_HOLIDAY` / `SCHOOL_HOLIDAY` de `config/csv/school_holidays_cfg.csv` et élit de manière déterministe la date de référence commune (ex. `2026-12-03`, déclinée en `2` créneaux `08:00` / `14:00` dans `datalake_peak_0800` et `datalake_offpeak_1400`).
+- **Découplage OSM unique / GTFS $k$ pays** : `benelux_fr_de__osm.osm.pbf` (`country_iso2='*'` dans `config/csv/osm_sources_cfg.csv`) est résolu comme mono-PBF par `core/utils/config/infra_prepared_resolver.py`, court-circuitant `osmium merge` dans `make infra`, tandis que `gtfs_normalized/` expose les `13` opérateurs normalisés (`be_gtfs` éclaté par `agency_id` préservant `shapes.txt`, `grand_est` sans `SNCF`, `ovapi_nl` sans `DELIJN`/`IFF:NMBS`).
+- **Élection Date Commune (`P90`, $\alpha = 0.70$)** : exclut les périodes `PUBLIC_HOLIDAY` / `SCHOOL_HOLIDAY` de `config/csv/school_holidays_cfg.csv` et élit de manière déterministe la date de référence commune (ex. `2026-12-03`, déclinée en `2` créneaux `08:00` / `14:00` dans `benelux_fr_de__gtfs_peak` et `benelux_fr_de__gtfs_offpeak`).

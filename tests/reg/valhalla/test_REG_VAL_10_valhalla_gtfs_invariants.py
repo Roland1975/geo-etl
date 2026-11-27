@@ -36,15 +36,15 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
         assert '"--user", uid_gid' in graph_mixin and '1000:1000' in graph_ini
 
         mk_devex = Path("makefiles/01_pipeline_devex.mk").read_text(encoding="utf-8")
-        mk_val = Path("makefiles/02_datalake_valhalla.mk").read_text(encoding="utf-8")
+        mk_val = Path("makefiles/02_infra_valhalla.mk").read_text(encoding="utf-8")
         for target in ("infra:", "infra-activate:"):
             assert target in mk_devex, f"Missing target {target} in makefiles/01_pipeline_devex.mk"
         for target in ("infra-status:", "infra-check:", "prep-transit:", "build-valhalla:", "check-valhalla:", "start-valhalla:"):
-            assert target in mk_val, f"Missing target {target} in makefiles/02_datalake_valhalla.mk"
+            assert target in mk_val, f"Missing target {target} in makefiles/02_infra_valhalla.mk"
         assert "tools/build_transit_baseline.py --infra-check" in mk_val
         assert "tools/build_transit_baseline.py --infra-status" in mk_val
         for forbidden in ("clean-valhalla", "59999", "condaforge/miniforge3", "build-extract"):
-            assert forbidden not in mk_val, f"Obsolete root/duplicated token '{forbidden}' must be removed from 02_datalake_valhalla.mk"
+            assert forbidden not in mk_val, f"Obsolete root/duplicated token '{forbidden}' must be removed from 02_infra_valhalla.mk"
 
         doc_ver = get_latest_doc_version()
         spec_10_path = Path(f"docs/{doc_ver}/yaml/specs/reg/REG_VAL_10.yaml")
@@ -77,7 +77,7 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             ("tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py", ("bel_wkt", "20250101", "20301231")),
             ("tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py", ("50.8456", "50.8126")),
             ("core/utils/execution/exec_batch_runner.py", ("(171, 442)",)),
-            ("core/utils/execution/exec_valhalla_cache.py", ("_SAMPLE_BYTES = 65536", '"om_c1_v1"')),
+            ("core/utils/execution/exec_valhalla_cache.py", ("_SAMPLE_BYTES = 65536", '"cache_v1"')),
             ("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql", ("/ 1.33", "/ 6.5", "/ 4.8")),
         )
         for rel_p, tokens in banned_literals:

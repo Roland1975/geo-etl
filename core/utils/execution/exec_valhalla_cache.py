@@ -65,7 +65,10 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
         osm_field_val = pbfs_meta
 
     val_prof_p = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]).strip().strip('"').strip("'"))
-    val_prof_sha = hashlib.sha256(val_prof_p.read_bytes()).hexdigest() if val_prof_p.is_file() else "missing"
+    val_prof_sha = (
+        hashlib.sha256("".join(ln for ln in val_prof_p.read_text(encoding="utf-8").splitlines(keepends=True) if ln.strip() and not ln.lstrip().startswith("#")).encode("utf-8")).hexdigest()
+        if val_prof_p.is_file() else "missing"
+    )
     mjolnir_cache = int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3",
