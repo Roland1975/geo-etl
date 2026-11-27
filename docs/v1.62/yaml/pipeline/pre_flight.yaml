@@ -260,7 +260,7 @@ steps:
         description: "Ratio minimal de couverture moyenne transit/piéton (1.0) exigé après génération d'isochrones."
       - key: "infra_dag.execution_order"
         tag: "[GLOBAL-ARC-52]"
-        description: "Ordre d'exécution canonique des 5 étapes du DAG infra (config/ini/00_infra_dag.ini)."
+        description: "Ordre d'exécution canonique des 6 étapes du DAG infra (config/ini/00_infra_dag.ini)."
       - key: "overture_dag.execution_order"
         tag: "[GLOBAL-ARC-52]"
         description: "Ordre d'exécution canonique des étapes du 3e DAG Bronze overture (config/ini/00_overture_dag.ini)."

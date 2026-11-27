@@ -1,0 +1,35 @@
+# config/contracts/contract_infra_audit_drop.yaml
+document:
+  title: "Parquet Data Contract - INFRA Drop Read-Only Pre-Flight Audit Report"
+  description: "Contrat SSOT de la table scalaire infra_audit_drop_report.parquet produite par l'etape infra_audit_drop (READ_ONLY sur data/infra/) [GLOBAL-ARC-52] [GLOBAL-ARC-32] [GLOBAL-ARC-36] [GLOBAL-ARC-43]."
+
+contracts:
+  - contract_id: "infra_audit_drop_report"
+    executor: "exec_infra_audit_drop"
+    theme: "infra"
+    type: "audit_drop_report"
+    file_pattern: "infra_audit_drop_report.parquet"
+    metadata:
+      target_crs: "NONE"
+      geometry: "NONE"
+      cardinality: "1:1 per audited drop item (osm, gtfs, country_coverage, prepared_state, profile_fingerprint, stage_plan, h3_res6_toi)"
+      compression: "ZSTD"
+    columns:
+      - name: "check_scope"
+        type: "VARCHAR"
+      - name: "item_key"
+        type: "VARCHAR"
+      - name: "country_iso2"
+        type: "VARCHAR"
+      - name: "status"
+        type: "VARCHAR"
+      - name: "action_plan"
+        type: "VARCHAR"
+      - name: "target_gtfs_bundle_hash"
+        type: "VARCHAR"
+      - name: "target_tiles_hash"
+        type: "VARCHAR"
+      - name: "size_bytes"
+        type: "BIGINT"
+      - name: "details"
+        type: "VARCHAR"

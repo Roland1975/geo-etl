@@ -53,7 +53,6 @@ class BatchControlMixin:
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
                     shutil.rmtree(target_dir)
                 target.update({"status": "CANCELLED", "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "error_reason": "cancelled_by_user", "pid": 0, "exit_code": 0, "launch_command": replay_cmd})
-                rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
                 print(f"🔁 [REPLAY COMMAND] {replay_cmd}")
                 return {**dict(target), "replay_command": replay_cmd}
@@ -103,7 +102,6 @@ class BatchControlMixin:
                                 dt_s, dt_e = datetime.strptime(str(r["started_at"]), "%Y-%m-%d %H:%M:%S"), datetime.strptime(now_iso, "%Y-%m-%d %H:%M:%S")
                                 r["duration_s"] = round(max(0.0, (dt_e - dt_s).total_seconds()), 2)
                             except ValueError: pass
-                rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         return stopped_pid

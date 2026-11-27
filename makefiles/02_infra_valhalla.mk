@@ -1,6 +1,6 @@
 # makefiles/02_infra_valhalla.mk
 
-.PHONY: infra-prepare infra-sources-status audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
+.PHONY: infra-prepare infra-sources-status infra-audit audit-overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge
 
 infra-prepare:
 	@echo "=================================================="
@@ -12,6 +12,10 @@ infra-prepare:
 
 infra-sources-status:
 	@CMD="python tools/prepare_infra_sources.py --status$(if $(drop), --drop \"$(drop)\",)"; \
+	$(EXEC_SH) "$$CMD"
+
+infra-audit:
+	@CMD="python tools/prepare_infra_sources.py --audit$(if $(drop), --drop \"$(drop)\",)$(if $(profile), --profile \"$(profile)\",)"; \
 	$(EXEC_SH) "$$CMD"
 
 fetch-overture:
@@ -127,16 +131,16 @@ prune-valhalla-cache:
 # DEPRECATED LEGACY WRAPPERS (delegating to the INFRA DAG [GLOBAL-ARC-52])
 # ==============================================================================
 prep-transit:
-	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"0,10\" && make infra' instead."
-	@$(MAKE) --no-print-directory infra-activate stages="0,10" && $(MAKE) --no-print-directory infra
+	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"5,10\" && make infra' instead."
+	@$(MAKE) --no-print-directory infra-activate stages="5,10" && $(MAKE) --no-print-directory infra
 
 check-valhalla:
 	@echo "⚠️ DEPRECATED: Use 'make infra-check' instead."
 	@$(MAKE) --no-print-directory infra-check
 
 build-valhalla:
-	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"0,10,20,30\" && make infra' instead."
-	@$(MAKE) --no-print-directory infra-activate stages="0,10,20,30" && $(MAKE) --no-print-directory infra
+	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"5,10,20,30\" && make infra' instead."
+	@$(MAKE) --no-print-directory infra-activate stages="5,10,20,30" && $(MAKE) --no-print-directory infra
 
 start-valhalla:
 	@echo "⚠️ DEPRECATED: Use 'make infra-activate stages=\"30\" && make infra' instead."

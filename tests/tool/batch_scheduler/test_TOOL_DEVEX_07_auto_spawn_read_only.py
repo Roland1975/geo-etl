@@ -153,3 +153,27 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         )
         assert "[DRY-RUN AUTO-SPAWN]" in proc.stdout and "ids=052,053" in proc.stdout and "depth=1" in proc.stdout
         assert isinstance(BatchSpawnPlanTool(root_dir=sim_root), BatchSpawnPlanTool)
+
+        # 8. Depth-First ordering in batch_queue.parquet (Lot 10 -> Lot 12 -> Lot 13 -> Lot 11) + orphan resilience
+        q_ids = [r["batch_id"] for r in q_tbl.to_pylist()]
+        assert q_ids.index(parent_dir.name) < q_ids.index(child_dir.name) < q_ids.index(wc_dir.name)
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            child2_dir = tool.plan_batch(
+                "050",
+                lot_override=13,
+                auto_start=False,
+                spawn_depth=1,
+                fail_fast_lot=True,
+                parent_batch_id=parent_dir.name,
+            )
+        q_rows_df = tool.read_queue_rows(ensure_exists=True)
+        expected_df = [parent_dir.name, child_dir.name, child2_dir.name, wc_dir.name]
+        assert [r["batch_id"] for r in q_rows_df] == expected_df
+        boot_rows = tool.bootstrap_queue_from_batches()
+        assert [r["batch_id"] for r in boot_rows] == expected_df
+        tool.update_batch_status(parent_dir.name, "DONE")
+        first_queued = next(r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True) if r["status"] == "QUEUED")
+        assert first_queued == child_dir.name
+        tool.delete_batch(parent_dir.name)
+        orphan_ids = [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)]
+        assert orphan_ids == [wc_dir.name, child_dir.name, child2_dir.name]

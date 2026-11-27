@@ -116,7 +116,8 @@ class BatchQueueMixin:
                 "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
                 "parent_batch_id": str(plan.get("parent_batch_id") or ""),
             })
-        rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
+        by_id = {str(r["batch_id"]): r for r in rows}
+        rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, "", ""))
         return rows
 
     def write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Any:
@@ -141,6 +142,8 @@ class BatchQueueMixin:
                 "fail_fast_lot": bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")),
                 "parent_batch_id": str(r.get("parent_batch_id") or ""),
             })
+        by_id = {str(r["batch_id"]): r for r in norm_rows}
+        norm_rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, "", "")); rows[:] = norm_rows
         q_path = batches_dir / "batch_queue.parquet"
         tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_QUEUE_SCHEMA), tmp_path, compression="ZSTD")
@@ -202,7 +205,6 @@ class BatchQueueMixin:
                             target["duration_s"] = round(max(0.0, (dt_e - dt_s).total_seconds()), 2)
                         except ValueError:
                             pass
-                rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
                 return rows
             finally:

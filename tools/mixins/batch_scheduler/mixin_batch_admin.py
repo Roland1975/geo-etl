@@ -115,7 +115,6 @@ class BatchAdminMixin:
                         self.write_state_parquet_atomic(dst_dir, s_rows)
                     print(f"🔄 [BATCH UPDATED] {batch_id}: {old_status} -> {queue_status}")
                     updated.append({**dict(target), "old_status": old_status})
-                rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(rows)
                 if len(updated) == 1:
                     return updated[0]
@@ -160,7 +159,6 @@ class BatchAdminMixin:
                     prepared.append((target, target_dir, replay_cmd))
                 del_ids = {str(t["batch_id"]) for t, _, _ in prepared}
                 remaining_rows = [r for r in rows if str(r["batch_id"]) not in del_ids]
-                remaining_rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
                 self.write_queue_parquet_atomic(remaining_rows)
                 deleted: List[Dict[str, Any]] = []
                 for target, target_dir, replay_cmd in prepared:

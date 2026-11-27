@@ -201,6 +201,12 @@ def resolve_toi_context(
         halo_buffer_km = float(raw["halo_buffer_km"].strip())
         if halo_buffer_km < 0.0:
             raise ValueError(f"[GLOBAL-DEF-TOI] Negative halo_buffer_km={halo_buffer_km} for perimeter '{target_slug}'.")
+        try:
+            scale_order = int(raw["scale_order"].strip())
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"[GLOBAL-DEF-TOI] Invalid scale_order for perimeter '{target_slug}': {exc}") from exc
+        if not (1 <= scale_order <= 6):
+            raise ValueError(f"[GLOBAL-DEF-TOI] Out-of-range scale_order={scale_order} (expected 1..6) for perimeter '{target_slug}'.")
         min_lon, min_lat, max_lon, max_lat = float(raw["min_lon"].strip()), float(raw["min_lat"].strip()), float(raw["max_lon"].strip()), float(raw["max_lat"].strip())
         ac_pipe = raw["active_countries_pipe"].strip()
         return {
@@ -212,7 +218,8 @@ def resolve_toi_context(
             "central_hub_lat": float(raw["central_hub_lat"].strip()), "central_hub_lon": float(raw["central_hub_lon"].strip()),
             "valhalla_probe_origin_lat": float(raw["valhalla_probe_origin_lat"].strip()), "valhalla_probe_origin_lon": float(raw["valhalla_probe_origin_lon"].strip()),
             "valhalla_probe_target_lat": float(raw["valhalla_probe_target_lat"].strip()), "valhalla_probe_target_lon": float(raw["valhalla_probe_target_lon"].strip()),
-            "osm_bundle_id": raw["osm_bundle_id"].strip(), "default_gtfs_profile": raw["default_gtfs_profile"].strip(), "enabled": enabled,
+            "osm_bundle_id": raw["osm_bundle_id"].strip(), "default_gtfs_profile": raw["default_gtfs_profile"].strip(),
+            "scale_order": scale_order, "enabled": enabled,
         }
     if require_enabled:
         raise ValueError(f"[GLOBAL-DEF-TOI] [GLOBAL-ARC-25] Unknown perimeter '{target_slug}' in '{csv_path.as_posix()}'.")

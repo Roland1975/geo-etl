@@ -28,12 +28,12 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
     """[REG-VAL-10] & [GLOBAL-ARC-52] End-to-end validation of INFRA DAG, transit_baseline contracts, flock locks, atomic swap & rollback."""
 
     def test_REG_VAL_10_infra_dag_contracts_locks_swap_rollback_and_fallback(self) -> None:
-        # 1) Real INI multi-DAG registration & 5 canonical INFRA stages
+        # 1) Real INI multi-DAG registration & 6 canonical INFRA stages
         prod_cfg = load_config(apply_override=False)
         assert "infra" in list_registered_dags(prod_cfg) and "iso" in list_registered_dags(prod_cfg)
         infra_spec = get_dag_spec(prod_cfg, "infra")
         infra_ids = [str(e["id"]) for e in infra_spec["execution_order"]]
-        assert infra_ids == ["infra_prep_gtfs", "infra_build_transit_baseline", "infra_build_valhalla_graph", "infra_swap_and_healthcheck", "infra_build_isochrones_res9"]
+        assert infra_ids == ["infra_audit_drop", "infra_prep_gtfs", "infra_build_transit_baseline", "infra_build_valhalla_graph", "infra_swap_and_healthcheck", "infra_build_isochrones_res9"]
         for sid in infra_ids:
             assert resolve_stage_dag(prod_cfg, sid) == "infra"
 

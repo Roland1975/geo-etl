@@ -119,7 +119,7 @@ class BatchArchiveMixin:
                             rows.append({"batch_id": bid, "lot": lot_n, "status": "ARCHIVED", "missions_count": len(lot_mids), "mission_ids": ",".join(lot_mids), "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": new_bp, "launch_command": self.format_batch_replay_command(dst_dir)})
                     table_rows.append((f"lot{lot_n}", bid, st, ",".join(lot_mids) or "-", f"{dir_bytes / 1048576.0:.3f}", "-" if dry_run else f"{lot_saved / 1048576.0:.3f}"))
                 if not dry_run:
-                    rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]))); self.write_queue_parquet_atomic(rows)
+                    self.write_queue_parquet_atomic(rows)
                 total_mib, saved_mib = round(total_bytes / 1048576.0, 3), round(saved_bytes / 1048576.0, 3)
                 print(f"🔍 [DRY-RUN] Batch archive preview ({len(targets)} lot(s), {total_mib:.3f} MiB)" if dry_run else f"📦 [BATCH ARCHIVED] {len(targets)} lot(s) -> data/batches/_archive/ ({total_mib:.3f} MiB, {compressed_raw_logs} raw log(s) gzipped, saved {saved_mib:.3f} MiB)")
                 print(format_ascii_table(("LOT", "BATCH_ID", "STATUS", "MISSIONS", "SIZE_MIB", "SAVED_MIB"), table_rows))

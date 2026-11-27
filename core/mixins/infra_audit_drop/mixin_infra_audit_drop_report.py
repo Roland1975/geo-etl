@@ -1,0 +1,238 @@
+# core/mixins/infra_audit_drop/mixin_infra_audit_drop_report.py
+
+import csv
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
+from core.utils.config.ssot_footprint_resolver import resolve_toi_context
+from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
+from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
+from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+from core.utils.stats.stats_ascii_formatter import format_ascii_table
+
+
+class InfraAuditDropReportMixin:
+    """[GLOBAL-ARC-52] [GLOBAL-ARC-32] [GLOBAL-DEF-TOI] [TOOL-AUDIT-00] Read-only dry-run hashes, H3 Res 6 Crescendo plan & ASCII report mixin."""
+
+    def audit_prepared_state(
+        self: Any,
+        config: Mapping[str, Any],
+        drop_id: str,
+        pbf_sha: Mapping[str, str],
+        gtfs_sha: Mapping[str, str],
+    ) -> Tuple[List[Dict[str, Any]], bool]:
+        manifest: Optional[Dict[str, Any]] = None
+        try:
+            manifest = load_infra_prepared_manifest(config, drop_override=drop_id)
+        except (ValueError, OSError):
+            manifest = None
+        prep_dir = Path(str(config["global.infra_prepared_dir"]).strip().strip('"').strip("'")) / drop_id
+        pbf_out = prep_dir / "benelux_fr_de__osm.osm.pbf"
+        gtfs_norm = prep_dir / "gtfs_normalized"
+        pbf_match = (
+            manifest is not None
+            and "pbf_inputs_sha256" in manifest
+            and manifest["pbf_inputs_sha256"] == dict(pbf_sha)
+        )
+        gtfs_match = (
+            manifest is not None
+            and "gtfs_inputs_sha256" in manifest
+            and manifest["gtfs_inputs_sha256"] == dict(gtfs_sha)
+        )
+        up_to_date = bool(pbf_out.is_file() and gtfs_norm.is_dir() and pbf_match and gtfs_match)
+        size_bytes = int(pbf_out.stat().st_size) if pbf_out.is_file() else 0
+        details = (
+            f"pbf_out={pbf_out.is_file()} gtfs_norm={gtfs_norm.is_dir()} "
+            f"pbf_sha_match={pbf_match} gtfs_sha_match={gtfs_match}"
+        )
+        row: Dict[str, Any] = {
+            "check_scope": "prepared_state", "item_key": f"infra_prepared:{drop_id}", "country_iso2": "*",
+            "status": "OK" if up_to_date else "WARN",
+            "action_plan": "PREPARED_UP_TO_DATE" if up_to_date else "PREPARE_REQUIRED",
+            "target_gtfs_bundle_hash": "", "target_tiles_hash": "",
+            "size_bytes": size_bytes, "details": details,
+        }
+        return [row], up_to_date
+
+    def simulate_profile_fingerprints_and_stages(
+        self: Any,
+        config: Mapping[str, Any],
+        drop_id: str,
+        profile_spec: Mapping[str, Any],
+        prepared_up_to_date: bool,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        pid = str(profile_spec["profile_id"])
+        bundle_id = str(profile_spec["osm_bundle_id"])
+        sim_cfg: Dict[str, Any] = dict(config)
+        sim_cfg["global.active_gtfs_profile"] = pid
+        sim_cfg["global.active_osm_bundle"] = bundle_id
+        sim_cfg["global.active_infra_drop"] = drop_id
+        sim_cfg["global.osm_release"] = drop_id
+        sim_cfg["global.gtfs_release"] = drop_id
+        try:
+            gtfs_hash, _ = compute_gtfs_bundle_fingerprint(sim_cfg, profile_id_override=pid)
+        except (FileNotFoundError, ValueError, KeyError, RuntimeError):
+            gtfs_hash = "UNAVAILABLE"
+        try:
+            tiles_hash, _ = compute_valhalla_graph_fingerprint(sim_cfg)
+        except (FileNotFoundError, ValueError, KeyError, RuntimeError):
+            tiles_hash = "UNAVAILABLE"
+
+        infra_mp = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+        gtfs_patched_mp = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'")) / gtfs_hash / "gtfs_patched_manifest.json"
+        baseline_mp = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_hash / "transit_baseline_manifest.json"
+        tiles_mp = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / tiles_hash / "valhalla_tiles_manifest.json"
+        cache_base = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / tiles_hash
+        cache_mp = cache_base / "cache_manifest.json"
+        prof_cache_mp = cache_base / "profiles" / pid / "profile_cache_manifest.json"
+
+        loaded: Dict[str, Optional[Dict[str, Any]]] = {}
+        for key, path in (
+            ("infra", infra_mp), ("gtfs_patched", gtfs_patched_mp), ("baseline", baseline_mp),
+            ("tiles", tiles_mp), ("cache", cache_mp), ("prof_cache", prof_cache_mp),
+        ):
+            if path.is_file():
+                try:
+                    raw_j = json.loads(path.read_text(encoding="utf-8"))
+                    loaded[key] = raw_j if isinstance(raw_j, dict) else None
+                except (OSError, json.JSONDecodeError, ValueError):
+                    loaded[key] = None
+            else:
+                loaded[key] = None
+
+        infra_m = loaded["infra"]
+        active_tiles = str(infra_m["tiles_hash"]) if (infra_m is not None and "tiles_hash" in infra_m) else "NONE"
+        active_gtfs = str(infra_m["gtfs_bundle_hash"]) if (infra_m is not None and "gtfs_bundle_hash" in infra_m) else "NONE"
+        hashes_ok = gtfs_hash != "UNAVAILABLE" and tiles_hash != "UNAVAILABLE"
+        rows: List[Dict[str, Any]] = [{
+            "check_scope": "profile_fingerprint", "item_key": pid, "country_iso2": str(profile_spec["country_iso2"]),
+            "status": "OK" if hashes_ok else "WARN",
+            "action_plan": "HASH_MATCH_ACTIVE" if (hashes_ok and tiles_hash == active_tiles and gtfs_hash == active_gtfs) else "HASH_DELTA",
+            "target_gtfs_bundle_hash": gtfs_hash, "target_tiles_hash": tiles_hash, "size_bytes": 0,
+            "details": f"active_gtfs={active_gtfs} active_tiles={active_tiles} ref={profile_spec['transit_reference_date']}T{profile_spec['transit_reference_time']}",
+        }]
+        stage_checks: Tuple[Tuple[str, bool, str], ...] = (
+            ("infra_prepare", prepared_up_to_date, f"drop={drop_id}"),
+            ("infra_prep_gtfs", gtfs_hash != "UNAVAILABLE" and loaded["gtfs_patched"] is not None, f"manifest={gtfs_patched_mp.is_file()}"),
+            ("infra_build_transit_baseline", gtfs_hash != "UNAVAILABLE" and loaded["baseline"] is not None, f"manifest={baseline_mp.is_file()}"),
+            ("infra_build_valhalla_graph", tiles_hash != "UNAVAILABLE" and loaded["tiles"] is not None, f"manifest={tiles_mp.is_file()}"),
+            ("infra_build_isochrones_res9", tiles_hash != "UNAVAILABLE" and loaded["cache"] is not None and loaded["prof_cache"] is not None, f"cache={cache_mp.is_file()} prof_cache={prof_cache_mp.is_file()}"),
+        )
+        stages_map: Dict[str, str] = {}
+        for st_name, is_ready, detail_txt in stage_checks:
+            act = "SKIP" if is_ready else "REBUILD"
+            stages_map[st_name] = act
+            rows.append({
+                "check_scope": "stage_plan", "item_key": f"{st_name}@{pid}", "country_iso2": str(profile_spec["country_iso2"]),
+                "status": "OK" if is_ready else "WARN", "action_plan": act,
+                "target_gtfs_bundle_hash": gtfs_hash, "target_tiles_hash": tiles_hash,
+                "size_bytes": 0, "details": detail_txt,
+            })
+        meta = {
+            "profile_id": pid, "gtfs_bundle_hash": gtfs_hash, "tiles_hash": tiles_hash,
+            "active_gtfs_hash": active_gtfs, "active_tiles_hash": active_tiles, "stages": stages_map,
+        }
+        return rows, meta
+
+    def audit_h3_res6_crescendo_plan(
+        self: Any,
+        config: Mapping[str, Any],
+        profile_id: str,
+        target_gtfs_hash: str,
+        target_tiles_hash: str,
+        active_tiles_hash: str,
+        toi_tiles_cache: Dict[str, List[str]],
+    ) -> List[Dict[str, Any]]:
+        csv_path = Path(str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'"))
+        lines = [ln for ln in csv_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        toi_specs: List[Dict[str, Any]] = []
+        for raw in csv.DictReader(lines):
+            if raw["enabled"].strip().lower() != "true":
+                continue
+            slug = raw["toi_slug"].strip()
+            spec = resolve_toi_context(config, toi_slug=slug, require_enabled=False)
+            if spec is not None:
+                toi_specs.append(spec)
+        toi_specs.sort(key=lambda s: (int(s["scale_order"]), str(s["toi_slug"])))
+
+        if target_tiles_hash != "UNAVAILABLE":
+            cache_base = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / target_tiles_hash
+            edges_p = set(list_h3_res6_partitions(cache_base / "edges_res11_cache"))
+            macro_p = set(list_h3_res6_partitions(cache_base / "macro_edges_res9_cache"))
+            probes_p = set(list_h3_res6_partitions(cache_base / "profiles" / profile_id / "transit_probes_res9_cache"))
+            iso_p = set(list_h3_res6_partitions(cache_base / "profiles" / profile_id / "valhalla_isochrones_res9"))
+        else:
+            edges_p, macro_p, probes_p, iso_p = set(), set(), set(), set()
+
+        invalidated = target_tiles_hash == "UNAVAILABLE" or (active_tiles_hash != "NONE" and target_tiles_hash != active_tiles_hash)
+        rows: List[Dict[str, Any]] = []
+        for spec in toi_specs:
+            slug = str(spec["toi_slug"])
+            scale_order = int(spec["scale_order"])
+            if slug not in toi_tiles_cache:
+                toi_tiles_cache[slug] = compute_required_h3_res6(spec["bbox"])
+            req_tiles = toi_tiles_cache[slug]
+            req_set = set(req_tiles)
+            total = len(req_tiles)
+            iso_cov = len(req_set & iso_p)
+            edges_cov = len(req_set & edges_p)
+            macro_cov = len(req_set & macro_p)
+            probes_cov = len(req_set & probes_p)
+            if invalidated or iso_cov == 0:
+                action = "REBUILD_ALL"
+            elif iso_cov >= total:
+                action = "KEEP_CACHE"
+            else:
+                action = "BUILD_DELTA"
+            rows.append({
+                "check_scope": "h3_res6_toi", "item_key": f"S{scale_order}:{slug}@{profile_id}",
+                "country_iso2": str(spec["default_country_iso2"]),
+                "status": "OK" if action == "KEEP_CACHE" else "WARN", "action_plan": action,
+                "target_gtfs_bundle_hash": target_gtfs_hash, "target_tiles_hash": target_tiles_hash,
+                "size_bytes": total,
+                "details": f"scale={scale_order} iso={iso_cov}/{total} edges={edges_cov}/{total} macro={macro_cov}/{total} probes={probes_cov}/{total}",
+            })
+        return rows
+
+    def format_infra_audit_ascii_report(
+        self: Any,
+        summary: Mapping[str, Any],
+        out_dir: Optional[Path] = None,
+    ) -> str:
+        all_rows: List[Mapping[str, Any]] = list(summary["rows"])
+        lines: List[str] = [
+            "================================================================================",
+            f"INFRA DROP READ-ONLY PRE-FLIGHT AUDIT REPORT — DROP: {summary['drop_id']}",
+            "================================================================================",
+            f"COUNTS   : OK={summary['ok_count']} | WARN={summary['warn_count']} | FAIL={summary['fail_count']} | TOTAL={len(all_rows)}",
+            f"PROFILES : {', '.join(summary['profiles'])}",
+            "",
+            "[CONTROL 1] RAW DROP ARCHIVES (OSM / GTFS) & 5-COUNTRY COVERAGE",
+        ]
+        c1 = [r for r in all_rows if r["check_scope"] in ("osm", "osm_cfg_enabled", "gtfs", "gtfs_cfg_required", "country_coverage")]
+        lines.append(format_ascii_table(
+            ("SCOPE", "ITEM_KEY", "ISO2", "STATUS", "ACTION_PLAN", "SIZE_B", "DETAILS"),
+            [(r["check_scope"], r["item_key"], r["country_iso2"], r["status"], r["action_plan"], str(r["size_bytes"]), r["details"]) for r in c1],
+        ))
+        lines.append("")
+        lines.append("[CONTROL 2 & 3] PREPARED STATE, DRY-RUN FINGERPRINTS & STAGE ACTION PLAN")
+        c23 = [r for r in all_rows if r["check_scope"] in ("prepared_state", "profile_fingerprint", "stage_plan")]
+        lines.append(format_ascii_table(
+            ("SCOPE", "ITEM_KEY", "STATUS", "ACTION_PLAN", "GTFS_HASH", "TILES_HASH", "DETAILS"),
+            [(r["check_scope"], r["item_key"], r["status"], r["action_plan"], r["target_gtfs_bundle_hash"] or "-", r["target_tiles_hash"] or "-", r["details"]) for r in c23],
+        ))
+        lines.append("")
+        lines.append("[CONTROL 3B] H3 RES 6 CRESCENDO CACHE PLAN (ORDERED BY scale_order 1..6)")
+        c3b = [r for r in all_rows if r["check_scope"] == "h3_res6_toi"]
+        lines.append(format_ascii_table(
+            ("ITEM_KEY", "ISO2", "STATUS", "ACTION_PLAN", "TILES_HASH", "REQ_R6", "COVERAGE"),
+            [(r["item_key"], r["country_iso2"], r["status"], r["action_plan"], r["target_tiles_hash"] or "-", str(r["size_bytes"]), r["details"]) for r in c3b],
+        ))
+        report_text = "\n".join(lines) + "\n"
+        if out_dir is not None:
+            rep_dir = out_dir / "reports"
+            rep_dir.mkdir(parents=True, exist_ok=True)
+            (rep_dir / "infra_audit_drop_report.txt").write_text(report_text, encoding="utf-8")
+        return report_text

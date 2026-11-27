@@ -211,6 +211,10 @@ class ParquetContractValidator:
         return cls._get_contract("transit_route_baseline")
 
     @classmethod
+    def get_infra_audit_drop_report_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("infra_audit_drop_report")
+
+    @classmethod
     def get_semantic_dim_pairs(cls) -> Dict[str, Tuple[str, str]]:
         csv_path = Path("config/csv/ingest_overture_transit_cfg.csv")
         if not csv_path.exists():

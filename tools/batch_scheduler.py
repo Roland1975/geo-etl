@@ -96,7 +96,7 @@ class BatchSchedulerTool(BatchAutoSpawnMixin, BatchArchiveMixin, BatchErgonomics
                 (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
                 self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)
                 q_rows.append({"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or "")})
-                q_rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"]))); self.write_queue_parquet_atomic(q_rows)
+                self.write_queue_parquet_atomic(q_rows)
                 if auto_start and worker_pid is None and bg: spawned_pid = self.spawn_detached_worker()
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         mode_msg = f"started worker PID={spawned_pid}" if spawned_pid is not None else (f"queued behind active worker PID={worker_pid}" if worker_pid is not None else ("foreground run" if auto_start and not bg else "queued only"))

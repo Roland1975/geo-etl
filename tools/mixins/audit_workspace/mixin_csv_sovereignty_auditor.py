@@ -1,9 +1,7 @@
 # tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py
 
-import ast
-import csv
+import ast, csv, re
 from pathlib import Path
-import re
 from typing import Dict, List, Set, Tuple
 from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
 
@@ -30,6 +28,7 @@ _ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
     ("poi_to_building_cat_cfg.csv", "match_mode", {"EXACT", "SUFFIX", "DEFAULT"}, True, "invalid match_mode values"),
     ("building_3d_rules_cfg.csv", "rule_family", {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"}, False, "invalid rule_family values"),
     ("perimeters_toi_cfg.csv", "metric_crs", set(ALLOWED_METRIC_CRS), False, "invalid metric_crs values"),
+    ("perimeters_toi_cfg.csv", "scale_order", {"1", "2", "3", "4", "5", "6"}, False, "invalid scale_order values"),
     ("school_holidays_cfg.csv", "holiday_kind", {"PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"}, False, "invalid holiday_kind values"),
 )
 _BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"), "invalid boolean value"),)

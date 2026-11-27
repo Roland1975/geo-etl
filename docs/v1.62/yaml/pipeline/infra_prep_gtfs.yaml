@@ -6,7 +6,7 @@ document:
 steps:
   - id: "infra_prep_gtfs"
     dag: "infra"
-    title: "INFRA 00: Read-Only GTFS Extraction, Spatial Pruning & Calendar Patching"
+    title: "INFRA 05: Read-Only GTFS Extraction, Spatial Pruning & Calendar Patching"
     qa_role: "infra_prep_gtfs"
     ini_keys:
       - key: "infra_prep_gtfs.enabled"

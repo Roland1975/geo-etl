@@ -8,6 +8,8 @@ import sys
 from typing import Any, Dict, List, Optional
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from core.engine import get_duckdb_connection
+from core.logic_infra_audit_drop import InfraAuditDropProcessor
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from tools.base_tool import BaseCLITool
 from tools.mixins.prepare_infra_sources import (
@@ -86,15 +88,31 @@ class PrepareInfraSourcesTool(
     def status_sources(self, drop_id: Optional[str] = None) -> str:
         return self.render_infra_prepared_status(self.config, drop_override=drop_id)
 
+    def audit_sources(self, drop_id: Optional[str] = None, profile_id: Optional[str] = None) -> Dict[str, Any]:
+        cli_cfg: Dict[str, Any] = dict(self.config)
+        cli_cfg["engine.mode"] = "memory"
+        with get_duckdb_connection(cli_cfg, context_id="infra_audit_drop_cli") as conn:
+            return InfraAuditDropProcessor(conn, config=cli_cfg).run_audit_drop(
+                drop_override=drop_id,
+                profile_override=profile_id,
+            )
+
     def execute(
         self,
         build: bool = False,
         status: bool = False,
+        audit: bool = False,
         drop: Optional[str] = None,
+        profile: Optional[str] = None,
         force: bool = False,
     ) -> int:
-        if not build and not status:
-            raise ValueError("[GLOBAL-ARC-32] [TOOL-DEVEX-03] Either --build or --status is required.")
+        if not build and not status and not audit:
+            raise ValueError("[GLOBAL-ARC-32] [TOOL-DEVEX-03] Either --build, --status or --audit is required.")
+        if audit:
+            res = self.audit_sources(drop_id=drop, profile_id=profile)
+            print(res["report_text"])
+            if res["fail_count"] > 0 and bool(self.config["infra_audit_drop.fail_on_audit_error"]):
+                return 1
         if build:
             self.prepare_sources(drop_id=drop, force=force)
         if status or build:
@@ -106,13 +124,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="GEO-ETL Monthly Infra Prepared Sources Compiler & Status CLI")
     parser.add_argument("--build", action="store_true", help="Compile raw drop into data/infra/prepared/")
     parser.add_argument("--status", action="store_true", help="Display compiled infra prepared sources status")
+    parser.add_argument("--audit", action="store_true", help="Run read-only pre-flight audit of raw monthly drop")
     parser.add_argument("--drop", type=str, default=None, help="Drop identifier (YYYY-MM-DD, default active_infra_drop)")
+    parser.add_argument("--profile", type=str, default=None, help="Optional GTFS profile_id filter for --audit")
     parser.add_argument("--force", action="store_true", help="Force rebuild ignoring SHA256 idempotence cache")
     args = parser.parse_args(argv)
     return PrepareInfraSourcesTool().execute(
         build=bool(args.build),
         status=bool(args.status),
+        audit=bool(args.audit),
         drop=args.drop,
+        profile=args.profile,
         force=bool(args.force),
     )
 

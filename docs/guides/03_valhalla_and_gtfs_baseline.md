@@ -4,7 +4,7 @@
 
 Source: [https://data.gtfs.be](https://data.gtfs.be)
 
-Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`, plus cross-border operators such as `Mobiliteit_LU` under profile `be_crossborder_peak_0800` / `BE_CROSSBORDER_HALO`). Since `v1.62`, the full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`5` stages, **`infra_v3`** disk layout, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract). For deep internal invariants, see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`arlon_luxembourg`, `EPSG:3035`, halo `15.0 km`), see [Guide 26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
+Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`, plus cross-border operators such as `Mobiliteit_LU` under profile `be_crossborder_peak_0800` / `BE_CROSSBORDER_HALO`). Since `v1.62`, the full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`6` stages, **`infra_v3`** disk layout, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract). For deep internal invariants, see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`arlon_luxembourg`, `EPSG:3035`, halo `15.0 km`), see [Guide 26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
 
 ---
 
@@ -22,15 +22,18 @@ The routing tier runs two identical Valhalla `3.5.1` HTTP servers in parallel be
 Zero `.log` files are ever written at the `data/` root; all execution logs live inside Time Capsules (`data/runs/INFRA_*/` and `data/runs/ISO_*/`):
 
 ```text
-IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (25 tables)
+IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (26 tables)
   data/in/osm/<osm_release>/*.osm.pbf                           ──► /osm:ro (mono-PBF or osmium merge -> data/infra/osm_merged/<osm_release>/<osm_bundle_id>.osm.pbf)
   data/in/gtfs/<operator_release_tag|fallback_release_tag>/...  ──► /gtfs_feeds:ro
-  config/csv/osm_sources_cfg.csv (9 cols) + gtfs_sources_cfg.csv (16 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (12 cols)
+  config/csv/osm_sources_cfg.csv (9 cols) + gtfs_sources_cfg.csv (19 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (13 cols)
         │
         ▼
 DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/INFRA_<TS>_<osm>_<profile>_<toi>/)
   │
-  ├──► [00] infra_prep_gtfs  (multi-operator resolution + traced fallback + spatial pruning + calendar patch)
+  ├──► [00] infra_audit_drop  (READ_ONLY pre-flight audit of raw drop, profiles, dry-run hashes & H3 Res 6 Crescendo plan)
+  │      └─► <INFRA_capsule>/00_infra_audit_drop/infra_audit_drop_report.parquet + reports/infra_audit_drop_report.txt (0 writes in data/infra/)
+  │
+  ├──► [05] infra_prep_gtfs  (multi-operator resolution + traced fallback + spatial pruning + calendar patch)
   │      └─► data/infra/gtfs_patched/<gtfs_bundle_hash>/
   │            ├── {stib,tec,delijn,sncb}/*.txt                 (pruned by prune_polygon_scope + calendar patch)
   │            └── gtfs_patched_manifest.json                   (schema_version="infra_v3", operators_resolved)
@@ -72,17 +75,18 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/I
 ### Tri-Fingerprint `infra_v3` (Zero `path`, Zero `mtime`, Intra-Day Graph Reuse)
 1. **`gtfs_bundle_hash`** (`compute_gtfs_bundle_fingerprint()` in `core/utils/execution/exec_gtfs_profiles.py`): deterministic 16-hex hash of `transit_reference_date`, `prune_polygon_scope`, `polygon_wkt_sha256`, `gtfs_min_stops_per_trip`, `calendar_patch_window`, `stop_times_window`, CSV hashes (`gtfs_sources_cfg.csv`, `gtfs_route_types_cfg.csv`), and sorted `operators_resolved` (`feed_sha256`, `resolved_release_tag`, `used_fallback`). **`transit_reference_time` is strictly excluded** when `stop_times_window == "ALL_DAY"`.
 2. **`tiles_hash` (alias `graph_hash`)** (`compute_valhalla_graph_fingerprint()` in `core/utils/execution/exec_valhalla_cache.py`): deterministic 16-hex hash of `osm_release`, `osm_pbf` size & head/tail `sample_sha256`, `gtfs_bundle_hash`, `valhalla_cache_schema_version`, `mjolnir_max_cache_size`, `valhalla_workarounds`, and `valhalla_routing_profiles_cfg.csv`. Two intra-day profiles sharing the same date and `ALL_DAY` window (e.g. `weekday_peak_0800` and `weekday_offpeak_1400`) produce the **exact same `tiles_hash`** — enabling **0 Valhalla recompilation** and **0 Docker restart** when switching profiles!
-3. **`profile_id`** (`config/csv/gtfs_profiles_cfg.csv`, `12` cols, FK `prune_polygon_scope -> config/csv/gtfs_prune_polygons_cfg.csv`): isolates temporal artifacts (`transit_probes_res9_cache.parquet`, `valhalla_isochrones_res9.parquet`, `profile_cache_manifest.json`) under `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` while mutualizing non-transit road caches (`edges_res11_cache.parquet`, `macro_edges_res9_cache.parquet`) at `<tiles_hash>/`.
+3. **`profile_id`** (`config/csv/gtfs_profiles_cfg.csv`, `13` cols, FK `prune_polygon_scope -> config/csv/gtfs_prune_polygons_cfg.csv`): isolates temporal artifacts (`transit_probes_res9_cache.parquet`, `valhalla_isochrones_res9.parquet`, `profile_cache_manifest.json`) under `data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/` while mutualizing non-transit road caches (`edges_res11_cache.parquet`, `macro_edges_res9_cache.parquet`) at `<tiles_hash>/`.
 
 ### Multi-Operator Multi-Version Catalog & Traced Non-Silent Fallback (`tools/mixins/build_transit_baseline/mixin_gtfs_catalog.py`)
-`config/csv/gtfs_sources_cfg.csv` (`16` columns) declares per-operator `operator_release_tag`, `fallback_release_tag`, `valid_from`, `valid_to`, and `prune_polygon_scope`. `GtfsCatalogMixin.resolve_operator_gtfs_source()` validates structural feed quality (`stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar*.txt`, date coverage, minimum stop count) on the primary release tag; if invalid or missing, it falls back **explicitly** to `fallback_release_tag` (`used_fallback = True`, `WARNING` logged and persisted in `gtfs_patched_manifest.json["operators_resolved"]`). If both fail, it raises a tagged Fail-Fast error (`[REG-GTFS-01] [GLOBAL-ARC-27]`).
+`config/csv/gtfs_sources_cfg.csv` (`19` columns) declares per-operator `operator_release_tag`, `fallback_release_tag`, `valid_from`, `valid_to`, and `prune_polygon_scope`. `GtfsCatalogMixin.resolve_operator_gtfs_source()` validates structural feed quality (`stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar*.txt`, date coverage, minimum stop count) on the primary release tag; if invalid or missing, it falls back **explicitly** to `fallback_release_tag` (`used_fallback = True`, `WARNING` logged and persisted in `gtfs_patched_manifest.json["operators_resolved"]`). If both fail, it raises a tagged Fail-Fast error (`[REG-GTFS-01] [GLOBAL-ARC-27]`).
 
-### The 5 Stages of the `INFRA` DAG (`config/ini/00_infra_dag.ini`)
-1. **`00` — `infra_prep_gtfs` (`core/logic_infra_prep_gtfs.py`)**: resolves multi-operator feeds via `GtfsCatalogMixin`, applies per-operator `prune_polygon_scope` pruning and the Universal Time Travel Calendar Patch (`[REG-GEN-DAT-01]`) into `data/infra/gtfs_patched/<gtfs_bundle_hash>/`, and writes `gtfs_patched_manifest.json`.
-2. **`10` — `infra_build_transit_baseline` (`core/logic_infra_build_transit_baseline.py`)**: materializes ZSTD `transit_stop_baseline.parquet` and `transit_route_baseline.parquet` under `data/infra/transit_baseline/<gtfs_bundle_hash>/` validated against `config/contracts/contract_infra_build_transit_baseline.yaml` (`[REG-GTFS-01]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`).
-3. **`20` — `infra_build_valhalla_graph` (`core/logic_infra_build_valhalla_graph.py`)**: compiles the full graph in `data/infra/valhalla_tiles/<tiles_hash>/` under **UID `1000:1000`** (`valhalla_build_config -> build-support -> build-transit (L3) -> build-tiles (/tmp/vbt + 0x4004 cleanup) -> valhalla_build_extract`, `[REG-VAL-10]`), and writes `valhalla_tiles_manifest.json`.
-4. **`30` — `infra_swap_and_healthcheck` (`core/logic_infra_swap_and_healthcheck.py`)**: acquires exclusive `fcntl.flock` (`core/utils/execution/exec_infra_locks.py`), swaps `data/infra/valhalla_tiles/active -> <tiles_hash>`, recreates `valhalla` & `valhalla-2` only if needed, and runs blocking multimodal health probes (`/transit_available` + `/route` `multimodal` using `resolve_active_gtfs_profile`, `[REG-VAL-06]`), auto-rolling back on failure.
-5. **`40` — `infra_build_isochrones_res9` (`core/logic_infra_build_isochrones_res9.py`)**: builds or reuses `profiles/<profile_id>/valhalla_isochrones_res9.parquet` (`[REG-VAL-12]`) under `valhalla_cache_write_lock` and atomically publishes `revisions/REV_*.json`, `profiles/<profile_id>.json`, and `infra_manifest.json` (`InfraManifestPublisherMixin`).
+### The 6 Stages of the `INFRA` DAG (`config/ini/00_infra_dag.ini`)
+1. **`00` — `infra_audit_drop` (`core/logic_infra_audit_drop.py`)**: strictly `READ_ONLY` pre-flight audit of the raw monthly drop (OSM/GTFS integrity & 5-country coverage, active profiles, dry-run `gtfs_bundle_hash` / `tiles_hash` simulation, and `H3 Res 6` Crescendo plan ordered by `scale_order` `1..6`, also runnable via `make infra-audit`).
+2. **`05` — `infra_prep_gtfs` (`core/logic_infra_prep_gtfs.py`)**: resolves multi-operator feeds via `GtfsCatalogMixin`, applies per-operator `prune_polygon_scope` pruning and the Universal Time Travel Calendar Patch (`[REG-GEN-DAT-01]`) into `data/infra/gtfs_patched/<gtfs_bundle_hash>/`, and writes `gtfs_patched_manifest.json`.
+3. **`10` — `infra_build_transit_baseline` (`core/logic_infra_build_transit_baseline.py`)**: materializes ZSTD `transit_stop_baseline.parquet` and `transit_route_baseline.parquet` under `data/infra/transit_baseline/<gtfs_bundle_hash>/` validated against `config/contracts/contract_infra_build_transit_baseline.yaml` (`[REG-GTFS-01]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`).
+4. **`20` — `infra_build_valhalla_graph` (`core/logic_infra_build_valhalla_graph.py`)**: compiles the full graph in `data/infra/valhalla_tiles/<tiles_hash>/` under **UID `1000:1000`** (`valhalla_build_config -> build-support -> build-transit (L3) -> build-tiles (/tmp/vbt + 0x4004 cleanup) -> valhalla_build_extract`, `[REG-VAL-10]`), and writes `valhalla_tiles_manifest.json`.
+5. **`30` — `infra_swap_and_healthcheck` (`core/logic_infra_swap_and_healthcheck.py`)**: acquires exclusive `fcntl.flock` (`core/utils/execution/exec_infra_locks.py`), swaps `data/infra/valhalla_tiles/active -> <tiles_hash>`, recreates `valhalla` & `valhalla-2` only if needed, and runs blocking multimodal health probes (`/transit_available` + `/route` `multimodal` using `resolve_active_gtfs_profile`, `[REG-VAL-06]`), auto-rolling back on failure.
+6. **`40` — `infra_build_isochrones_res9` (`core/logic_infra_build_isochrones_res9.py`)**: builds or reuses `profiles/<profile_id>/valhalla_isochrones_res9.parquet` (`[REG-VAL-12]`) under `valhalla_cache_write_lock` and atomically publishes `revisions/REV_*.json`, `profiles/<profile_id>.json`, and `infra_manifest.json` (`InfraManifestPublisherMixin`).
 
 ### Physical Overture `standard_gauge` Rail Replacement (`[REG-DL-01]`, `[REG-DL-02]`)
 In DAG `ISO` Stage `00` (`ingest_overture_transit`), `hygiene_rule_enum = GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`core/sql/ingest_overture_transit/01_standard_gauge_rail_fallback.sql`) purges coarse GTFS rail chords for operators with `rail_fallback_mode = OVERTURE_STANDARD_GAUGE` and injects physical Overture `transportation_segment` tracks (`subtype = 'rail'`, `class = 'standard_gauge'`) within a BBOX halo around the active TOI.
@@ -101,7 +105,9 @@ Before executing any `ISO` stage (`requires_infra_preflight = true`), `verify_in
 
 ### Official `INFRA` & `ISO` Commands (`makefiles/01_pipeline_devex.mk`, `makefiles/02_infra_valhalla.mk`)
 ```bash
-# 1. Inspect current infra_v3 state, H3 Res 6 cache status & blocking health check
+# 1. Pre-flight READ_ONLY drop audit, current infra_v3 state, H3 Res 6 cache status & blocking health check
+make infra-audit drop=2026-11-26
+make infra-audit drop=2026-11-26 profile=benelux_fr_de__gtfs_peak
 make infra-status
 make infra-cache-status toi=brussels
 make infra-check

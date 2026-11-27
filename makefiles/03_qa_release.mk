@@ -24,6 +24,7 @@ help:
 	@echo "  make overture-bootstrap       : Bootstrap overture_v1 manifests from existing disk ([release=...] [dry_run=1])"
 	@echo "  make infra-prepare            : Compile monthly raw->infra prepared sources (OSM BBOX clip/merge, GTFS dedup, P90 date election) ([drop=YYYY-MM-DD] [force=1])"
 	@echo "  make infra-sources-status     : Display compiled infra prepared manifest, elected reference date, symlink & sources ([drop=YYYY-MM-DD])"
+	@echo "  make infra-audit              : Read-only pre-flight audit of raw monthly drop (OSM/GTFS, profiles, dry-run hashes & H3 Res 6 plan) ([drop=YYYY-MM-DD] [profile=<id>])"
 	@echo "  make infra-status             : Display infra_v3 manifests, revisions, active symlink, Parquet volumes & Valhalla health"
 	@echo "  make infra-check              : Fail-Fast check of infra_v3 manifests, profile cache, symlink & live Valhalla probes"
 	@echo "  make infra-promote            : Atomically promote a compiled infra_v3 profile or revision (profile=<id> | rev=<REV_*>)"
