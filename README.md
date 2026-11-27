@@ -8,7 +8,7 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ## 1. N-DAG Architecture (`28` Stages: `20` `iso` + `5` `infra` + `3` `overture`)
 
-The pipeline is governed by a declarative multi-DAG registry (`config/ini/00_global.ini`, `config/ini/00_infra_dag.ini`, `config/ini/00_overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
+The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
 ### 1.1. Analytical DAG `iso` (`20` stages)
 

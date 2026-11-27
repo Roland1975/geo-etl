@@ -13,14 +13,14 @@ Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routin
 - **Dimensions physiques** : `825` lignes physiques = `1` ligne d'en-tête (`# config/csv/routing_tuples_cfg.csv`) + `28` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`795` lignes de données** $\times$ **`23` colonnes** (`col[0]` à `col[22]`).
 - **Clé primaire (`col[0]`)** : `tuple_slug` (`795` identifiants uniques déterministes construits par `<role_prefix>_<primary_cat>__<secondary_cat>` pour `BUILDING`/`LAND_USE`/`POI`/`TRANSIT_STOP`, `highway_<class>_<kind>` pour `HIGHWAY_ACCESS`, `route_<mode>_track` pour `TRANSIT_ROUTE`, et `nms_n<1..3>_<slug>` pour `NMS_POLE`).
 - **Clés `.ini` associées (`8` fichiers `.ini`)** :
-  - `build_pyramid_poles_nms.routing_tuples_cfg_csv` (`config/ini/build_pyramid_poles_nms.ini`)
-  - `prep_targets_0d_point.routing_tuples_cfg_csv` (`config/ini/prep_targets_0d_point.ini`)
-  - `prep_targets_1d_line.routing_tuples_cfg_csv` (`config/ini/prep_targets_1d_line.ini`)
-  - `prep_targets_2d_single_street.routing_tuples_cfg_csv` (`config/ini/prep_targets_2d_single_street.ini`)
-  - `prep_targets_2d_multi_street.routing_tuples_cfg_csv` (`config/ini/prep_targets_2d_multi_street.ini`)
-  - `route_valhalla_sparse_res11.routing_tuples_cfg_csv` (`config/ini/route_valhalla_sparse_res11.ini`)
-  - `probe_regional_macro_routes.routing_tuples_cfg_csv` (`config/ini/probe_regional_macro_routes.ini`)
-  - `backprop_tt_edges_res12.routing_tuples_cfg_csv` (`config/ini/backprop_tt_edges_res12.ini`)
+  - `build_pyramid_poles_nms.routing_tuples_cfg_csv` (`config/ini/iso_build_pyramid_poles_nms.ini`)
+  - `prep_targets_0d_point.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_0d_point.ini`)
+  - `prep_targets_1d_line.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_1d_line.ini`)
+  - `prep_targets_2d_single_street.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_2d_single_street.ini`)
+  - `prep_targets_2d_multi_street.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_2d_multi_street.ini`)
+  - `route_valhalla_sparse_res11.routing_tuples_cfg_csv` (`config/ini/iso_route_valhalla_sparse_res11.ini`)
+  - `probe_regional_macro_routes.routing_tuples_cfg_csv` (`config/ini/iso_probe_regional_macro_routes.ini`)
+  - `backprop_tt_edges_res12.routing_tuples_cfg_csv` (`config/ini/iso_backprop_tt_edges_res12.ini`)
 - **Étapes DAG consommatrices (`10` étapes sur `20`)** :
   1. `build_pyramid_poles_nms` (étape `25`) : filtre `routing_stratum != 'STRATUM_0_NON_ROUTED'` et rattache chaque entité de `super_magnet_features.parquet` à son `quota_group_slug` pour le calcul des scores `Ring-3` (`01_local_masses_and_ring3_scores.sql`) ;
   2. `prep_targets_0d_point` (étape `31`) : extrait les cibles ponctuelles `0D_POINT` (`knn_quota > 0`) et injecte les `6` centroïdes élus `NMS_POLE` (`01_targets_0d_and_hygiene.sql`) ;
@@ -171,7 +171,7 @@ stop_sncb__stop_rail,TRANSIT_STOP,SNCB,stop_rail,STRATUM_0_DISCRETE_POLE,sncb_ra
   1. **Étape `31` (`targets_0d_point_res11.parquet`)** : `01_targets_0d_and_hygiene.sql` extrait chaque gare SNCB depuis `super_magnet_features.parquet` (exemptée du filtre d'hygiène POI car `entity_role = 'TRANSIT_STOP'`), la rattache à son `target_res11` et calcule `d_tgt_offset_m`.
   2. **Étape `35` (`sparse_edges_res11.parquet`)** : `01_unify_targets_and_blocks.sql` sélectionne les $2+1=3$ ancres `sncb_rail` les plus proches par `block_res8` sur les 3 profils Valhalla (`pedestrian`, `bicycle`, `auto`), puis `02_finalize_sparse_edges.sql` filtre selon `900:1200`, `900:3500`, `900:6000` ou `tuple_rk <= 2`.
   3. **Étape `36` (`macro_edges_res9.parquet` & `transit_hub_probes_res9.parquet`)** : `01_macro_parents_and_targets.sql` route chaque représentant `parent_res9` vers les $2+1=3$ gares SNCB régionales (`macro_cat = 'sncb_rail'`). De plus, si aucun pôle `nms_n3_urban_core_hub` n'est disponible sur un petit TOI, `_resolve_dynamic_hub_coords()` (`core/logic_probe_regional_macro_routes.py`) utilise `stop_sncb__stop_rail` comme hub multimodal de repli pour les sondes `/route`.
-  4. **Étape `37` (`res12_tt_edges.parquet`)** : dans `01_prepare_backprop_targets.sql:40`, `stop_sncb__stop_rail` est marqué `is_tram_rail_stop = TRUE`, alimentant `tmp_bp_origin_stop_access` (`walk_to_tram_rail_sec`) pour la synthèse du mode `transit` à vitesse commerciale $6{,}50\text{ m/s}$ (`transit_tram_rail_speed_mps = 6.5` dans `backprop_tt_edges_res12.ini` et `02_backprop_res12_edges.sql`).
+  4. **Étape `37` (`res12_tt_edges.parquet`)** : dans `01_prepare_backprop_targets.sql:40`, `stop_sncb__stop_rail` est marqué `is_tram_rail_stop = TRUE`, alimentant `tmp_bp_origin_stop_access` (`walk_to_tram_rail_sec`) pour la synthèse du mode `transit` à vitesse commerciale $6{,}50\text{ m/s}$ (`transit_tram_rail_speed_mps = 6.5` dans `iso_backprop_tt_edges_res12.ini` et `02_backprop_res12_edges.sql`).
   5. **Étape `38` (`res12_tt_matrix.parquet`)** : génère les 7 colonnes DaaS `tt1_sncb_rail_walk_s`, `tt1_sncb_rail_bike_s`, `tt1_sncb_rail_tc_s`, `tt1_sncb_rail_auto_s`, `tt2_sncb_rail_auto_s`, `disp_ratio_sncb_auto` et `modal_tc_vs_auto_sncb_rail`.
   6. **Étape `52` (`wide_feature_bool_res12.parquet` & `wide_feature_count_res12.parquet`)** : émet la colonne locale, les 11 colonnes d'isochrones individuelles `stop_sncb__stop_rail_*` (`min_footprint_pct_override = 0.0`) et alimente `macro_cat_public_transit`.
 

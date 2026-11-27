@@ -133,7 +133,7 @@ class CsvSovereigntyAuditorMixin:
         for ini_f in sorted((root_dir / "config/ini").glob("*.ini")) if (root_dir / "config/ini").is_dir() else []:
             txt = ini_f.read_text(encoding="utf-8", errors="replace")
             for cname in csv_rows:
-                if cname in txt: ini_consumers.setdefault(cname, set()).add(ini_f.stem)
+                if cname in txt: ini_consumers.setdefault(cname, set()).add(ini_f.stem.removeprefix("iso_").removeprefix("common_"))
         for cname, rows in csv_rows.items():
             cols = list(rows[0].keys()) if rows else []
             if "contract_ref" not in cols or "code_entrypoint" not in cols: issues.append(f"{cname}: missing contract_ref or code_entrypoint")

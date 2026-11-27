@@ -107,11 +107,11 @@ class IngestOvertureTransitExecutor(BaseExecutor):
                     if not raw_file.exists():
                         logger.error(
                             f"[GLOBAL-ARC-14] [REG-GTFS-01] Missing transit baseline Parquet at {raw_file.as_posix()} "
-                            f"for active schema '{schema}'; run 'make infra' or disable global.{schema} in 01_global_routing_cube.ini."
+                            f"for active schema '{schema}'; run 'make infra' or disable global.{schema} in global_routing_cube.ini."
                         )
                         raise FileNotFoundError(
                             f"[GLOBAL-ARC-14] [REG-GTFS-01] Missing transit baseline Parquet at {raw_file.as_posix()} "
-                            f"for active schema '{schema}'; run 'make infra' or disable global.{schema} in 01_global_routing_cube.ini."
+                            f"for active schema '{schema}'; run 'make infra' or disable global.{schema} in global_routing_cube.ini."
                         )
                     logger.info(f"   -> Mapping Local Baseline: '{schema}' via CSV & SSOT Contract...")
                 else:

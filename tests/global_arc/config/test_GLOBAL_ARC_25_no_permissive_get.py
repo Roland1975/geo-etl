@@ -15,7 +15,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_25_no_permissive_config_get_in_codebase(self) -> None:
         assert not Path("core/filters.py").exists(), "[GLOBAL-ARC-25] Residual core/filters.py must be deleted."
-        assert "filter_script_path" not in Path("config/ini/00_global.ini").read_text(encoding="utf-8")
+        assert "filter_script_path" not in Path("config/ini/global_dags.ini").read_text(encoding="utf-8")
         forbidden_re = re.compile(
             r"\b(?:self\.)?config\.get\s*\("
             r"|\bCONFIG\.get\s*\("

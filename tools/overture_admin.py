@@ -81,7 +81,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--dataset", type=str, default=None, help="Optional dataset filter")
     parser.add_argument("--rev", type=str, default=None, help="Explicit OVERTURE_REV_* revision ID for rollback")
     parser.add_argument("--force-warn", action="store_true", help="Allow promotion when diff_severity == WARN")
-    parser.add_argument("--sync-ini", action="store_true", help="Atomically update ingest_overture_transit.ini release")
+    parser.add_argument("--sync-ini", action="store_true", help="Atomically update iso_ingest_overture_transit.ini release")
     parser.add_argument("--dry-run", action="store_true", help="Simulate bootstrap without mutating disk")
     args = parser.parse_args(list(argv) if argv is not None else None)
     OvertureAdminTool(config=CONFIG).execute(

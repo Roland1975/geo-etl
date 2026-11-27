@@ -18,7 +18,7 @@ $$\mathcal{H}(x) \subset \underbrace{\big(A_1 \times A_2 \times A_3 \times A_4\b
 | **Axe 2** | $A_2$ | Strate de Routage (`routing_stratum`) | `_VALID_ROUTING_STRATA` (`mixin_relation_introspection.py`) | `5` strates (+ `1` synthétique) |
 | **Axe 3** | $A_3$ | Groupe Fonctionnel (`quota_group_slug` / `macro_feature_group`) | `routing_tuples_cfg.csv` / `wide_isochrone_tuples_cfg.csv` | `27` groupes K-NN / `9` macro-groupes |
 | **Axe 4** | $A_4$ | Famille de Métriques & Ratios (`calc_rule_enum`) | `wide_daas_kpis_cfg.csv` | `11` familles (`13` enums, `75` cols) |
-| **Modalité 1** | $M_1$ | Mode de Transport (`routing_mode`) | `01_global_routing_cube.ini`, `backprop_tt_edges_res12.ini` | `4` modes routés (+ `local`, `NONE`) |
+| **Modalité 1** | $M_1$ | Mode de Transport (`routing_mode`) | `global_routing_cube.ini`, `iso_backprop_tt_edges_res12.ini` | `4` modes routés (+ `local`, `NONE`) |
 | **Modalité 2** | $M_2$ | Rang d'Ordre K-NN (`rk`, `knn_quota + knn_safety_margin`) | `routing_tuples_cfg.csv`, `02_tt_matrix_and_edges.sql` | $k \in \{1, 2, 3\}$ et fenêtre K-NN |
 | **Modalité 3** | $M_3$ | Horizon Spatial (Présence Locale vs Isochrone Bi-Borné) | `wide_isochrone_tuples_cfg.csv` | `local` (`d=0`) vs `<min>:<dist_m>` |
 | **Modalité 4** | $M_4$ | Schéma de Pondération Gravitaire (`raw`, `aff`, `loco`) | `brands_affluence_cfg.csv`, `01_local_masses_and_ring3_scores.sql` | `3` pondérations |
@@ -97,7 +97,7 @@ Les `75` colonnes de `res12_tt_matrix.parquet` (étape `38`) sont gouvernées pa
 
 ### 3.1. Modalité $M_1$ — Mode de Transport & Cinématique de Rétro-Propagation (`Res 11/9 -> Res 12`)
 Le moteur opère sur 4 modes cinématiques actifs (`pedestrian`, `bicycle`, `transit`, `auto`), complétés par le pseudo-mode `local` (présence sur façade en étape `52`) et `NONE` (colonnes d'identité ou ratios inter-échelles).
-En étape `37` (`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`), le temps de parcours total entre un aimant `origin_res12` (rattaché à `origin_res11` avec un décalage `d_orig_offset_m` et un indicateur `is_oneway_segment`) et une cible `target_res12` (décalage `d_tgt_offset_m`) est rétro-propagé selon les vitesses de `config/ini/backprop_tt_edges_res12.ini` :
+En étape `37` (`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`), le temps de parcours total entre un aimant `origin_res12` (rattaché à `origin_res11` avec un décalage `d_orig_offset_m` et un indicateur `is_oneway_segment`) et une cible `target_res12` (décalage `d_tgt_offset_m`) est rétro-propagé selon les vitesses de `config/ini/iso_backprop_tt_edges_res12.ini` :
 
 $$\Delta t_{\text{offset}}(m) = \text{ROUND}\!\left(\frac{d_{\text{orig\_offset\_m}} \cdot \alpha_{\text{oneway}}(m) + d_{\text{tgt\_offset\_m}}}{v_{\text{offset}}(m)}\right)$$
 

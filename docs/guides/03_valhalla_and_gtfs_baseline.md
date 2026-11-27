@@ -80,7 +80,7 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/I
 ### Multi-Operator Multi-Version Catalog & Traced Non-Silent Fallback (`tools/mixins/build_transit_baseline/mixin_gtfs_catalog.py`)
 `config/csv/gtfs_sources_cfg.csv` (`19` columns) declares per-operator `operator_release_tag`, `fallback_release_tag`, `valid_from`, `valid_to`, and `prune_polygon_scope`. `GtfsCatalogMixin.resolve_operator_gtfs_source()` validates structural feed quality (`stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar*.txt`, date coverage, minimum stop count) on the primary release tag; if invalid or missing, it falls back **explicitly** to `fallback_release_tag` (`used_fallback = True`, `WARNING` logged and persisted in `gtfs_patched_manifest.json["operators_resolved"]`). If both fail, it raises a tagged Fail-Fast error (`[REG-GTFS-01] [GLOBAL-ARC-27]`).
 
-### The 6 Stages of the `INFRA` DAG (`config/ini/00_infra_dag.ini`)
+### The 6 Stages of the `INFRA` DAG (`config/ini/infra_dag.ini`)
 1. **`00` — `infra_audit_drop` (`core/logic_infra_audit_drop.py`)**: strictly `READ_ONLY` pre-flight audit of the raw monthly drop (OSM/GTFS integrity & 5-country coverage, active profiles, dry-run `gtfs_bundle_hash` / `tiles_hash` simulation, and `H3 Res 6` Crescendo plan ordered by `scale_order` `1..6`, also runnable via `make infra-audit`).
 2. **`05` — `infra_prep_gtfs` (`core/logic_infra_prep_gtfs.py`)**: resolves multi-operator feeds via `GtfsCatalogMixin`, applies per-operator `prune_polygon_scope` pruning and the Universal Time Travel Calendar Patch (`[REG-GEN-DAT-01]`) into `data/infra/gtfs_patched/<gtfs_bundle_hash>/`, and writes `gtfs_patched_manifest.json`.
 3. **`10` — `infra_build_transit_baseline` (`core/logic_infra_build_transit_baseline.py`)**: materializes ZSTD `transit_stop_baseline.parquet` and `transit_route_baseline.parquet` under `data/infra/transit_baseline/<gtfs_bundle_hash>/` validated against `config/contracts/contract_infra_build_transit_baseline.yaml` (`[REG-GTFS-01]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`).
@@ -144,8 +144,8 @@ make prune-valhalla-cache
 
 The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-driven. Adding a 3rd sovereign DAG (e.g. `OVERTURE_*`) requires **zero code modification** to `main.py`, `config/settings.py`, `core/utils/dag/dag_dispatcher_runner.py`, `tools/audit_workspace.py`, `tools/inspect_capsule.py`, `tools/generate_docs.py`, or `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py`:
 
-1. **Register the DAG in `config/ini/00_global.ini`**: append `"overture"` to `[dags].registry` and add `[dags.overture]` (`prefix`, `order_key`, `run_id_fields`, `requires_infra_preflight = false`).
-2. **Declare the stage order in `00_overture_dag.ini`** (`config/ini/<dag>_dag.ini`) + one `config/ini/<stage_id>.ini` per stage.
+1. **Register the DAG in `config/ini/global_dags.ini`**: append `"overture"` to `[dags].registry` and add `[dags.overture]` (`prefix`, `order_key`, `run_id_fields`, `requires_infra_preflight = false`).
+2. **Declare the stage order in `overture_dag.ini`** (`config/ini/<dag>_dag.ini`) + one `config/ini/<stage_id>.ini` per stage.
 3. **Implement stages & SSOT contracts**: `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/v1.62/yaml/pipeline/<stage_id>.yaml` with `dag: "overture"`.
 4. **Expose DevEx shortcuts (`makefiles/01_dag_overture.mk`)**: `make overture` / `make overture-activate`.
 

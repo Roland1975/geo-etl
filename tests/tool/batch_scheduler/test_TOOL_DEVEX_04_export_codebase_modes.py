@@ -77,7 +77,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "spec_id=" in tree_txt and "contracts=[" in tree_txt and "stage_id=" in tree_txt
         assert "sections=[" in tree_txt and "rows=" in tree_txt and "cols(" in tree_txt
         assert "tests/" in tree_txt and "def test_" in tree_txt and "targets=[" in tree_txt
-        assert "config/ini/compute_tt_matrix_res12.ini [" in tree_txt
+        assert "config/ini/iso_compute_tt_matrix_res12.ini [" in tree_txt
         ini_dep_lines = [ln for ln in tree_txt.splitlines() if ln.startswith("config/ini/") and "depends_on=[" in ln]
         expected_stage_inis = len(get_all_dag_stage_ids(load_config(apply_override=False)))
         assert len(ini_dep_lines) == expected_stage_inis, (
@@ -105,7 +105,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))
         assert "exports(" in uex_line and ",+" in uex_line
         assert "exports(" in usp_line and ",+" in usp_line
-        tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/compute_tt_matrix_res12.ini "))
+        tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
         assert ",+10]" in tt_ini_line and "sections=[" not in tt_ini_line
         nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
         macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))

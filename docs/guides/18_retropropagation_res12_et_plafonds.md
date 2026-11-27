@@ -33,7 +33,7 @@ La table `tmp_bp_target_nodes` agrège ensuite par `(target_res11, target_res12)
 
 Chaque aimant habitable `origin_res12` ($o_{12}$) est relié à son ancre parente `origin_res11` ($o_{11}$) par `origin_res12_to_res11_map.parquet`, qui fournit sa distance euclidienne pure `om.d_orig_offset_m` et le sens de circulation `om.flow_direction` de son tronçon routier.
 
-Avec les paramètres physiques de `config/ini/backprop_tt_edges_res12.ini` :
+Avec les paramètres physiques de `config/ini/iso_backprop_tt_edges_res12.ini` :
 - Facteur de détour en sens unique : `oneway_detour_factor = 1.35` ;
 - Vitesses d'approche locale : `offset_walk_speed_mps = 1.33` ($4{,}79\text{ km/h}$), `offset_bike_speed_mps = 4.50` ($16{,}20\text{ km/h}$), `offset_auto_speed_mps = 9.70` ($34{,}92\text{ km/h}$).
 

@@ -2,7 +2,7 @@
 
 # Guide 21 — Étape `52` (`build_wide_feature_table_res12`) : Scénario C Hybride sur Masque Isochrone `Res 9` (`K = ∞`, Zéro Censure K-NN & Vrai `transit` GTFS), Pré-Agrégation Single/Multi-Cellules & `DEAD_ZERO_COL = 0`
 
-Ce guide documente l'architecture **Scénario C Hybride (`OM-C3`)** de l'étape finale `52` (**`build_wide_feature_table_res12`**), gouvernée par `config/csv/wide_isochrone_tuples_cfg.csv`, `config/ini/build_wide_feature_table_res12.ini` (`use_isochrones_res9_mask = True`), `core/logic_build_wide_feature_table_res12.py`, `core/mixins/build_wide_feature_table_res12/`, `core/utils/execution/exec_valhalla_isochrone_mask.py` et les cinq micro-SQL `core/sql/build_wide_feature_table_res12/01..05_*.sql` (`[REG-WIDE-01]`, `[REG-WIDE-02]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente l'architecture **Scénario C Hybride (`OM-C3`)** de l'étape finale `52` (**`build_wide_feature_table_res12`**), gouvernée par `config/csv/wide_isochrone_tuples_cfg.csv`, `config/ini/iso_build_wide_feature_table_res12.ini` (`use_isochrones_res9_mask = True`), `core/logic_build_wide_feature_table_res12.py`, `core/mixins/build_wide_feature_table_res12/`, `core/utils/execution/exec_valhalla_isochrone_mask.py` et les cinq micro-SQL `core/sql/build_wide_feature_table_res12/01..05_*.sql` (`[REG-WIDE-01]`, `[REG-WIDE-02]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 

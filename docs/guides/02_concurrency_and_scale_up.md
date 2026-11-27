@@ -15,7 +15,7 @@ Scaling the **20-stage canonical DAG pipeline (`00` to `52`)** to metropolitan (
 
 ---
 
-## 1. Reference Hardware Profile (`very_aggressive` in `config/ini/00_global.ini`)
+## 1. Reference Hardware Profile (`very_aggressive` in `config/ini/global_dags.ini`)
 ```ini
 very_aggressive = {
     "cpu_max_workers": 30,

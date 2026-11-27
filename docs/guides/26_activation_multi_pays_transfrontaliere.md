@@ -6,9 +6,9 @@ Ce guide constitue le runbook opérationnel complet de l'**Étape 5 (`v1.62`)** 
 
 ---
 
-## 1. Socle Déclaratif des Périmètres (`config/csv/perimeters_toi_cfg.csv` & `config/ini/02_crossborder_perimeters.ini`)
+## 1. Socle Déclaratif des Périmètres (`config/csv/perimeters_toi_cfg.csv` & `config/ini/global_crossborder_perimeters.ini`)
 
-Les **`15` périmètres** (`9` nationaux `BE` + `6` corridors transfrontaliers) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`21` colonnes, PK `toi_slug`) et complétés par les clés BBOX de `config/ini/02_crossborder_perimeters.ini` (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`).
+Les **`15` périmètres** (`9` nationaux `BE` + `6` corridors transfrontaliers) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`21` colonnes, PK `toi_slug`) et complétés par les clés BBOX de `config/ini/global_crossborder_perimeters.ini` (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`).
 
 | `toi_slug` | Pays Actifs (`active_countries_pipe`) | `metric_crs` | `halo_buffer_km` | `osm_bundle_id` | `default_gtfs_profile` | Statut (`enabled`) |
 | :--- | :---: | :---: | :---: | :--- | :--- | :---: |

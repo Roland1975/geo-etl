@@ -32,8 +32,8 @@ Un algorithme K-NN naïf qui sélectionnerait les $K$ cellules `target_res11` le
 
 ### 2.2. Cascade SQL K-NN & Élagage Euclidien Modal (`01_unify_targets_and_blocks.sql`)
 Le script `01_unify_targets_and_blocks.sql` résout ces biais sur grille entière `(gx, gy)` (`[GLOBAL-ARC-51]`) puis applique l'élagage euclidien modal (`[REG-VAL-09]`) avant tout appel HTTP Valhalla :
-- **Étape 35 (`route_valhalla_sparse_res11.ini`)** : `max_walk_euclid_m = 4500`, `max_bike_euclid_m = 5500`, `max_auto_euclid_m = 12000` ;
-- **Étape 36 (`probe_regional_macro_routes.ini`)** : `max_walk_euclid_m = 5000`, `max_bike_euclid_m = 6000` (sans plafond euclidien en `auto` pour garantir la couverture régionale complète).
+- **Étape 35 (`iso_route_valhalla_sparse_res11.ini`)** : `max_walk_euclid_m = 4500`, `max_bike_euclid_m = 5500`, `max_auto_euclid_m = 12000` ;
+- **Étape 36 (`iso_probe_regional_macro_routes.ini`)** : `max_walk_euclid_m = 5000`, `max_bike_euclid_m = 6000` (sans plafond euclidien en `auto` pour garantir la couverture régionale complète).
 
 ```sql
 WITH best_ent_anchor AS (

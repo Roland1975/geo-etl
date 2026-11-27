@@ -52,7 +52,7 @@ class SsotImpactResolverMixin:
             for inf in sorted((root_dir / "config/ini").glob("*.ini")):
                 rel_i = inf.relative_to(root_dir).as_posix()
                 txt = inf.read_text(encoding="utf-8", errors="replace")
-                if inf.stem in stage_ids or any(cn in txt for cn in csv_refs) or any(f"[{t}]" in txt for t in tag_filter):
+                if inf.stem.removeprefix("iso_").removeprefix("common_") in stage_ids or any(cn in txt for cn in csv_refs) or any(f"[{t}]" in txt for t in tag_filter):
                     ini_files.add(rel_i)
                     csv_refs.update(_CSV_REF_RE.findall(txt))
 
