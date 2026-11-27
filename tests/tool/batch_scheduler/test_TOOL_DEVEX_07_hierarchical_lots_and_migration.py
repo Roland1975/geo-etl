@@ -1,13 +1,12 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_hierarchical_lots_and_migration.py
 
-import os
+import os, subprocess
+from pathlib import Path
 from unittest.mock import patch
-import pyarrow as pa
-import pyarrow.parquet as pq
-import pytest
-import yaml
+import pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL, BatchSchedulerTool, main as batch_main
 
 
@@ -106,23 +105,12 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
                 tool.resolve_batch_targets(amb_tok, rows=dup_rows)
 
         # 5. write_lot_context_md() atomic output & contract
-        ctx_dir = sim_root / "data/batches" / b94_1
-        ctx_dir.mkdir(parents=True, exist_ok=True)
-        ctx_p = tool.write_lot_context_md(
-            ctx_dir,
-            {
-                "batch_id": b94_1, "lot": 94, "lot_minor": 1, "batch_path": f"data/batches/{b94_1}",
-                "spawn_depth": 1, "parent_batch_id": b94_0, "parent_lot": 94,
-                "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "created_at": "2026-11-27 11:05:00",
-                "missions": [{"seq": "01", "source_id": "147", "slug": "hier_core", "step_dir": "01__147_hier_core", "source_file": "docs/missions/147_hier_core.md"}],
-            },
-            parent_report_rel=f"data/batches/{b94_0}/01__145_audit/final_report.md",
-        )
+        ctx_dir = sim_root / "data/batches" / b94_1; ctx_dir.mkdir(parents=True, exist_ok=True)
+        ctx_p = tool.write_lot_context_md(ctx_dir, {"batch_id": b94_1, "lot": 94, "lot_minor": 1, "batch_path": f"data/batches/{b94_1}", "spawn_depth": 1, "parent_batch_id": b94_0, "parent_lot": 94, "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "created_at": "2026-11-27 11:05:00", "missions": [{"seq": "01", "source_id": "147", "slug": "hier_core", "step_dir": "01__147_hier_core", "source_file": "docs/missions/147_hier_core.md"}]}, parent_report_rel=f"data/batches/{b94_0}/01__145_audit/final_report.md")
         ctx_txt = ctx_p.read_text(encoding="utf-8")
         assert ctx_txt.splitlines()[0] == f"<!-- data/batches/{b94_1}/LOT_CONTEXT.md -->"
         assert f"# Lot Context — lot94.1 ({b94_1})" in ctx_txt and f"data/batches/{b94_0}/01__145_audit/final_report.md" in ctx_txt
-        assert "| 01 | 147 | hier_core | 01__147_hier_core | docs/missions/147_hier_core.md |" in ctx_txt
-        assert not list(ctx_dir.glob("LOT_CONTEXT.md.tmp.*"))
+        assert "| 01 | 147 | hier_core | 01__147_hier_core | docs/missions/147_hier_core.md |" in ctx_txt and not list(ctx_dir.glob("LOT_CONTEXT.md.tmp.*"))
 
         # 6. migrate_lots_to_point_zero() + CLI migrate-lots (collision Fail-Fast, dry-run, active skip, idempotence, finalize)
         mig_root = self.tmp_path / "mig_repo"
@@ -188,7 +176,33 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         (m_bdir / l98 / "batch.pid").unlink()
         m_tool.mutate_queue_row(l98, updates={"status": "DONE", "pid": 0})
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=m_tool):
-            assert batch_main(["migrate-lots", "--dry-run"]) == 0
-            assert (m_bdir / l98).is_dir()
+            assert batch_main(["migrate-lots", "--dry-run"]) == 0 and (m_bdir / l98).is_dir()
             assert batch_main(["migrate-lots"]) == 0
         assert (m_bdir / f"{l98}.0").is_dir() and f"{l98}.0" in {r["batch_id"] for r in m_tool.read_queue_rows()}
+
+        # 7. E2E LOT_CONTEXT.md via plan_batch() & spawn_plan_from_report(), meta_prompt/prompts contract & Makefile batch-migrate-lots
+        e2e_root = self.tmp_path / "e2e_ctx"
+        for sub in ("docs/missions", "docs/prompts", "docs/v1.62"): (e2e_root / sub).mkdir(parents=True, exist_ok=True)
+        (e2e_root / "docs/missions/090_ro_audit.md").write_text("# docs/missions/090_ro_audit.md\n# Mission 090 [READ_ONLY] — Audit\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n", encoding="utf-8")
+        for fn in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "meta_prompt.yaml"): (e2e_root / fn).write_text("ok\n", encoding="utf-8")
+        (e2e_root / "docs/v1.62/prompt_initio.txt").write_text("# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+        e2e_tool = BatchSchedulerTool(root_dir=e2e_root)
+        with patch.object(e2e_tool, "_check_git_clean"), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_all_headers"), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_repo_tree"):
+            root_bdir = e2e_tool.plan_batch("90", auto_start=False)
+            assert (root_bdir / "LOT_CONTEXT.md").is_file() and "**parent_report**: `none`" in (root_bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
+            rep_p = root_bdir / "01__090_ro_audit/final_report.md"
+            rep_p.write_text("<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: child_fix\n    title: Child fix\n    context_source: Audit\n    objectives: [Fix]\n    target_files: [tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n", encoding="utf-8")
+            sp = e2e_tool.spawn_plan_from_report(root_bdir, "01", auto_start=False)
+        assert sp is not None and sp["child_batch_ids"]
+        child_dir = Path(sp["child_batch_dirs"][0]); exp_rep = f"data/batches/{root_bdir.name}/01__090_ro_audit/final_report.md"
+        assert exp_rep in (child_dir / "LOT_CONTEXT.md").read_text(encoding="utf-8") and yaml.safe_load((child_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["parent_report"] == exp_rep
+        repo_root = Path(__file__).resolve().parents[3]; meta_lines = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8").splitlines()
+        meta_cfg = yaml.safe_load("\n".join(meta_lines))
+        assert len(meta_lines) <= 240 and "LOT_CONTEXT.md" in meta_cfg["batch_capsule_anatomy"]["context_discovery_file"] and "make batch-migrate-lots" in meta_cfg["batch_capsule_anatomy"]["migration_cmd"]
+        assert "LOT_CONTEXT.md" in (repo_root / "docs/prompts/inv.txt").read_text(encoding="utf-8") and "LOT_CONTEXT.md" in (repo_root / "docs/prompts/run.txt").read_text(encoding="utf-8")
+        iso_env = _isolated_batch_env(e2e_root)
+        r_plain = subprocess.run(["make", "-n", "batch-migrate-lots"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        r_dry1 = subprocess.run(["make", "-n", "batch-migrate-lots", "dry_run=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        r_dry0 = subprocess.run(["make", "-n", "batch-migrate-lots", "dry_run=0"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        r_help = subprocess.run(["make", "help"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        assert "tools/batch_scheduler.py migrate-lots" in r_plain and "--dry-run" not in r_plain and "--dry-run" in r_dry1 and "--dry-run" not in r_dry0 and "make batch-migrate-lots" in r_help

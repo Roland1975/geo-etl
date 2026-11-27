@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail batch-migrate-lots
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -229,7 +229,7 @@ update_paths: update-paths
 # Examples:
 #   make batch-plan ids="136"
 #   make batch-plan ids="134,135,136" runs="ISO_20261127T113525_2026-10-21.0_brussels_brussels"
-#   make batch-plan resume=1 lot=91,
+#   make batch-plan resume=1 lot=94.1
 batch-plan:
 	@if [ -n "$(filter 1 true TRUE yes,$(if $(filter command line,$(origin resume)),$(resume),))" ]; then \
 		python3 tools/batch_scheduler.py resume \
@@ -242,7 +242,7 @@ batch-plan:
 			$(if $(effort),--effort "$(effort)",); \
 	else \
 		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"01,02\" [runs=\"run1,run2\"] [lot=<N>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [lot=...] [reinv=1] [bg=0|1]"; exit 1; \
+			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1]"; exit 1; \
 		fi; \
 		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
 			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
@@ -256,12 +256,12 @@ batch-plan:
 
 # Purpose: Cancel one or more QUEUED batch lots, remove their directories, and print their replay commands
 # Examples:
-#   make batch-cancel lot=93
-#   make batch-cancel lot=91,
+#   make batch-cancel lot=94.1
+#   make batch-cancel lot=94.1,
 batch-cancel:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-cancel lot=<batch_id|lotN|N|N,> (or id=...)"; exit 1; \
+		echo "❌ Usage: make batch-cancel lot=<batch_id|lotN[.M]|N[.M]|N[.M],> (or id=...)"; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py cancel --id "$$TARGET"
 
@@ -274,41 +274,42 @@ batch-stop:
 
 # Purpose: Update queue status of one or more non-active batch lots in batch_queue.parquet
 # Examples:
-#   make batch-update lot="92" status=DONE
-#   make batch-update lot=91, status=ARCHIVED
+#   make batch-update lot="94.1" status=DONE
+#   make batch-update lot="94.1-94.3" status=ARCHIVED
 batch-update:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ] || [ -z "$(if $(filter command line,$(origin status)),$(status),)" ]; then \
-		echo "❌ Usage: make batch-update lot=\"<batch_id|lotN|N|48,49,50|N,>\" status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING|ARCHIVED>"; exit 1; \
+		echo "❌ Usage: make batch-update lot=\"<batch_id|lotN[.M]|N[.M]|94.1-94.3|N[.M],>\" status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING|ARCHIVED>"; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(if $(filter command line,$(origin status)),$(status),)"
 
 # Purpose: Atomically delete one or more non-active batch lots and print their replay command
 # Examples:
-#   make batch-delete lot="91"
-#   make batch-delete lot=91,
+#   make batch-delete lot="94.1"
+#   make batch-delete lot=94.1,
 batch-delete:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN|N|48,49|N,>\""; exit 1; \
+		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN[.M]|N[.M]|94.1-94.3|N[.M],>\""; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
 
 # Purpose: Archive non-RUNNING batch lots to data/batches/_archive/ without touching docs/missions/
 # Examples:
-#   make batch-archive lot="80-90" dry_run=1
-#   make batch-archive lot=91, dry_run=1
+#   make batch-archive lot="94.1-94.3" dry_run=1
+#   make batch-archive lot=94, dry_run=1
 batch-archive:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-archive lot=\"<X-Y|10,12,15-20|N,>\" [dry_run=1] (or id=...)"; exit 1; \
+		echo "❌ Usage: make batch-archive lot=\"<X[.m]-Y[.n]|94.1,94.2|N[.M],>\" [dry_run=1] (or id=...)"; exit 1; \
 	fi; \
 	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
 # Purpose: Display recent batch lots or filtered multi-lot status/details including DURATION_M
 # Examples:
 #   make batch-status
-#   make batch-status lot=91,
+#   make batch-status lot=94.1
+#   make batch-status lot=94,
 batch-status:
 	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
 	if [ -n "$$TARGET" ]; then \
@@ -320,7 +321,7 @@ batch-status:
 # Purpose: Export batch status, step details, and final reports including DURATION_M
 # Examples:
 #   make batch-export-reports
-#   make batch-export-reports lot=91,
+#   make batch-export-reports lot=94.1-94.3
 batch-export-reports:
 	@python3 tools/batch_scheduler.py export-reports \
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",$(if $(filter command line,$(origin id)),--lot "$(id)",)) \
@@ -329,9 +330,19 @@ batch-export-reports:
 # Purpose: Follow live batch_master.log output for the active or targeted batch lot
 # Examples:
 #   make batch-tail
-#   make batch-tail lot=91,
+#   make batch-tail lot=94.1
 batch-tail:
 	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin lot)),lot="$(lot)",$(if $(filter command line,$(origin id)),id="$(id)",))
 	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
 	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
 	tail -f "$$LATEST"
+
+# Purpose: Idempotently migrate legacy _lot<N> capsules and batch_queue.parquet rows to _lot<N>.0
+# Examples:
+#   make batch-migrate-lots dry_run=1
+#   make batch-migrate-lots
+#   make batch-migrate-lots include_active=1
+batch-migrate-lots:
+	@python3 tools/batch_scheduler.py migrate-lots \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin include_active)),$(include_active),)),--include-active,)

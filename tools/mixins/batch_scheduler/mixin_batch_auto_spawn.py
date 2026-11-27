@@ -194,6 +194,7 @@ class BatchAutoSpawnMixin:
                 spawn_depth=parent_depth + 1,
                 fail_fast_lot=True,
                 parent_batch_id=parent_batch_id,
+                parent_report_rel=parent_report_rel,
             )
             child_dirs.append(c_dir.as_posix())
             child_ids.append(c_dir.name)
