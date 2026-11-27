@@ -130,10 +130,8 @@ def resolve_active_csv_footprint(
                     if p_prof not in prof_by_id or ("enabled" in prof_by_id[p_prof] and prof_by_id[p_prof]["enabled"].strip().lower() != "true"):
                         continue
                     ref_date = prof_by_id[p_prof]["transit_reference_date"].strip() if "transit_reference_date" in prof_by_id[p_prof] else ""
-                    req_c = {c.strip() for c in p["active_countries_pipe"].split("|") if c.strip() and c.strip() != "*"}
                     for o in enabled_gtfs_rows:
-                        o_c = o["country_iso2"].strip() if "country_iso2" in o else "*"
-                        if not ref_date or o_c not in (req_c | {"*"}) or "valid_from" not in o or "valid_to" not in o:
+                        if not ref_date or "valid_from" not in o or "valid_to" not in o:
                             continue
                         fb = o["fallback_release_tag"].strip() if "fallback_release_tag" in o else "NONE"
                         if fb == "NONE" and not (o["valid_from"].strip() <= ref_date <= o["valid_to"].strip()):

@@ -168,9 +168,8 @@ class GtfsCatalogMixin:
             if raw_scope not in polygons:
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Unknown prune_polygon_scope '{raw_scope}' for operator '{op_name}'")
             poly = polygons[raw_scope]
-            active_countries = {str(c).strip() for c in config["global.active_countries"]}
-            if not poly["enabled"] or poly["country_iso2"] not in active_countries:
-                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Disabled or out-of-scope prune_polygon_scope '{raw_scope}' for operator '{op_name}'")
+            if not poly["enabled"]:
+                raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Disabled prune_polygon_scope '{raw_scope}' for operator '{op_name}'")
             eff_scope, eff_wkt = raw_scope, str(poly["polygon_wkt"])
 
         ref_date, min_stops, st_win = str(active_profile["transit_reference_date"]), int(active_profile["gtfs_min_stops_per_trip"]), str(active_profile["stop_times_window"])

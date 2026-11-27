@@ -32,11 +32,11 @@ steps:
         name: "Read-Only Silver Catalog Resolution, 4-Check Quality Gate & Idempotent Check [REG-GEN-DAT-01] [REG-GTFS-01]"
         details:
           - "Verify OSM PBF and Silver global.infra_prepared_dir (gtfs_normalized/) existence without any write or chmod inside data/in/."
-          - "Resolve per-operator release (with explicit traced fallback) via GtfsCatalogMixin, compute gtfs_bundle_hash and skip when manifest plus operator folders exist."
+          - "Resolve 100% of enabled=true operators country-agnostically (independent of active_countries/active_toi, with explicit traced fallback) via GtfsCatalogMixin, compute country-agnostic gtfs_bundle_hash and skip when manifest plus operator folders exist."
       - id: "2"
         name: "Isolated Staging, Per-Operator Spatial/Window Pruning & Atomic Manifest Publish [REG-GEN-DAT-01] [REG-GTFS-01]"
         details:
           - "Extract each resolved operator feed into engine.temp_dir staging, apply per-operator prune_wkt, stop_times_window and universal calendar patch via TransitBaselineTool."
           - "Move staged output to data/infra/gtfs_patched/<gtfs_bundle_hash>/ and atomically write infra_v3 gtfs_patched_manifest.json."
     business_logic: >
-      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze/Silver [REG-GEN-DAT-01] en résolvant chaque opérateur depuis `global.infra_prepared_dir` (`gtfs_normalized/`) avec 4 contrôles qualité et fallback tracé [REG-GTFS-01], en effectuant décompression, élagage spatial/horaire et patch `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_bundle_hash>/` et son manifeste atomique `infra_v3` `gtfs_patched_manifest.json` [GLOBAL-ARC-52].
+      L'étape `infra_prep_gtfs` garantit l'immuabilité totale de la zone Bronze/Silver [REG-GEN-DAT-01] en compilant de manière universelle et agnostique aux pays (`active_countries`/`active_toi`) 100 % des opérateurs `enabled=true` depuis `global.infra_prepared_dir` (`gtfs_normalized/`) avec 4 contrôles qualité et fallback tracé [REG-GTFS-01], en effectuant décompression, élagage spatial/horaire et patch `calendar.txt` dans `engine.temp_dir` avant de publier `data/infra/gtfs_patched/<gtfs_bundle_hash>/` (empreinte `gtfs_bundle_hash` strictement invariante face à `active_countries`/`active_toi`) et son manifeste atomique `infra_v3` `gtfs_patched_manifest.json` [GLOBAL-ARC-52].

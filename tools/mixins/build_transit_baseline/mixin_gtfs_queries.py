@@ -38,7 +38,6 @@ class GtfsQueriesMixin:
         reader = csv.DictReader(lines)
         if not reader.fieldnames or any(c not in reader.fieldnames for c in _SOURCES_COLS):
             raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid columns in {csv_path}: {reader.fieldnames}")
-        active_countries = {str(c).strip() for c in config["global.active_countries"] if str(c).strip()}
         seen_ops: Set[str] = set()
         rows: List[Dict[str, str]] = []
         for idx, raw_row in enumerate(reader, start=1):
@@ -72,10 +71,9 @@ class GtfsQueriesMixin:
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid prune_polygon_scope='{clean_row['prune_polygon_scope']}' at row {idx}")
             if not _RAW_SRC_KEY_RE.fullmatch(clean_row["raw_source_key"]) or not clean_row["source_agency_id_filter"] or not clean_row["exclude_agency_ids_pipe"]:
                 raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Invalid raw_source_key/agency filter at row {idx}")
-            if clean_row["country_iso2"] in active_countries:
-                rows.append(clean_row)
+            rows.append(clean_row)
         if not rows:
-            raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Empty GTFS sources CSV for active_countries={sorted(active_countries)}: {csv_path}")
+            raise ValueError(f"[REG-GTFS-01] [GLOBAL-ARC-25] Empty GTFS sources CSV: {csv_path}")
         return rows
 
     @staticmethod

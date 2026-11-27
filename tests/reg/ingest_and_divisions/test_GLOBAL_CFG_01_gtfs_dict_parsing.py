@@ -15,13 +15,15 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
             assert legacy_k not in prod_cfg
 
         sources = load_gtfs_sources_cfg(prod_cfg)
-        assert {r["operator_name"] for r in sources} == {"STIB", "TEC", "De Lijn", "SNCB"}
-        assert all(r["country_iso2"] == "BE" for r in sources)
-        assert {r["operator_name"]: r["folder_name"] for r in sources}["STIB"] == "stib"
+        assert len(sources) == 13
+        enabled_sources = [r for r in sources if r["enabled"] == "true"]
+        assert {r["operator_name"] for r in enabled_sources} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU"}
+        assert {r["country_iso2"] for r in enabled_sources} == {"BE", "LU"}
+        assert {r["operator_name"]: r["folder_name"] for r in enabled_sources}["STIB"] == "stib"
         assert all(
             r["operator_release_tag"] == "2026-11-26" and r["fallback_release_tag"] == "NONE"
-            and r["valid_from"] == "2026-11-22" and r["valid_to"] == "2027-12-11" and r["prune_polygon_scope"] == "INHERIT"
-            for r in sources
+            and r["valid_from"] <= "2026-12-03" <= r["valid_to"] and r["prune_polygon_scope"] == "INHERIT"
+            for r in enabled_sources
         )
 
         route_types = load_gtfs_route_types_cfg(prod_cfg)

@@ -10,7 +10,7 @@
 # 3. rail_fallback_exclude_subclasses_pipe:
 #    - Pipe-separated Overture rail subclasses excluded from standard-gauge fallback ('NONE' when unused)
 # 4. country_iso2:
-#    - Multi-country scope ('*' or uppercase ISO-3166-1 alpha-2) filtered by global.active_countries in load_gtfs_sources_cfg [REG-GTFS-01]
+#    - Informative country metadata ('*' or uppercase ISO-3166-1 alpha-2); INFRA compiles 100% of enabled=true operators country-agnostically (ISO runtime tuples remain TOI-scoped via resolve_toi_active_operators) [REG-GTFS-01]
 # 5. operator_release_tag:
 #    - Per-operator primary Bronze GTFS release subdirectory under global.gtfs_root_dir (regex ^[A-Za-z0-9._-]+$) [REG-GTFS-01]
 # 6. fallback_release_tag:

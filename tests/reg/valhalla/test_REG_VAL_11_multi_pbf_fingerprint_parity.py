@@ -30,25 +30,21 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         assert len(live_th) == 16 and live_th == compute_valhalla_graph_fingerprint(prod_cfg)[0]
         assert "osm_pbf" in live_man and "osm_pbfs" not in live_man
 
-        # 2) Country-scoped gtfs_sources_cfg_sha256: BE invariance vs BE+LU sensitivity
+        # 2) Country-agnostic gtfs_sources_cfg_sha256: invariant to active_countries & disabled rows, sensitive to enabled=true
         gtfs_csv_full = Path("config/csv/gtfs_sources_cfg.csv").read_text(encoding="utf-8")
-        be_only_csv = self.tmp_path / "gtfs_be_only.csv"
-        be_only_lines = [
-            ln for ln in gtfs_csv_full.splitlines(keepends=True)
-            if ln.lstrip().startswith("#") or ln.startswith("operator_name,") or ",BE," in ln
-        ]
-        be_only_csv.write_text("".join(be_only_lines), encoding="utf-8")
-        cfg_be_full = dict(prod_cfg, **{"global.active_countries": ["*", "BE"]})
-        cfg_be_trim = dict(cfg_be_full, **{"global.gtfs_sources_cfg_csv": be_only_csv.as_posix()})
-        h_be_full, m_be_full = compute_gtfs_bundle_fingerprint(cfg_be_full, operators_resolved=[])
-        h_be_trim, m_be_trim = compute_gtfs_bundle_fingerprint(cfg_be_trim, operators_resolved=[])
-        assert h_be_full == h_be_trim
-        assert m_be_full["gtfs_sources_cfg_sha256"] == m_be_trim["gtfs_sources_cfg_sha256"]
-
-        cfg_belu = dict(prod_cfg, **{"global.active_countries": ["*", "BE", "LU"]})
-        h_belu, m_belu = compute_gtfs_bundle_fingerprint(cfg_belu, operators_resolved=[])
-        assert m_belu["gtfs_sources_cfg_sha256"] != m_be_full["gtfs_sources_cfg_sha256"]
-        assert h_belu != h_be_full
+        cfg_be = dict(prod_cfg, **{"global.active_countries": ["*", "BE"]})
+        h_be, m_be = compute_gtfs_bundle_fingerprint(cfg_be, operators_resolved=[])
+        for c_list in (["*", "BE", "LU"], ["*", "LU"]):
+            h_alt, m_alt = compute_gtfs_bundle_fingerprint(dict(prod_cfg, **{"global.active_countries": c_list}), operators_resolved=[])
+            assert h_alt == h_be and m_alt["gtfs_sources_cfg_sha256"] == m_be["gtfs_sources_cfg_sha256"]
+        en_only_csv = self.tmp_path / "gtfs_enabled_only.csv"
+        en_only_csv.write_text("".join(ln for ln in gtfs_csv_full.splitlines(keepends=True) if ln.lstrip().startswith("#") or ln.startswith("operator_name,") or ",true," in ln), encoding="utf-8")
+        h_en, m_en = compute_gtfs_bundle_fingerprint(dict(cfg_be, **{"global.gtfs_sources_cfg_csv": en_only_csv.as_posix()}), operators_resolved=[])
+        assert h_en == h_be and m_en["gtfs_sources_cfg_sha256"] == m_be["gtfs_sources_cfg_sha256"]
+        no_lu_csv = self.tmp_path / "gtfs_no_lu.csv"
+        no_lu_csv.write_text(gtfs_csv_full.replace("Mobiliteit_LU,LU,Mobiliteit_LU,MOBILITEIT_LU_,true,", "Mobiliteit_LU,LU,Mobiliteit_LU,MOBILITEIT_LU_,false,"), encoding="utf-8")
+        h_nolu, m_nolu = compute_gtfs_bundle_fingerprint(dict(cfg_be, **{"global.gtfs_sources_cfg_csv": no_lu_csv.as_posix()}), operators_resolved=[])
+        assert m_nolu["gtfs_sources_cfg_sha256"] != m_be["gtfs_sources_cfg_sha256"] and h_nolu != h_be
 
         # 3) Multi-PBF deterministic fingerprint: sorted by merge_order, no path/mtime, mutation-sensitive, Fail-Fast
         osm_dir = self.tmp_path / "osm_in" / "20261002"

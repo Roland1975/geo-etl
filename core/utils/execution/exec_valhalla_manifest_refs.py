@@ -117,21 +117,20 @@ def resolve_protected_valhalla_tiles_hashes(
         perim_path = Path(perim_raw) if perim_raw else None
         if perim_path is not None and perim_path.is_file():
             rows = load_ssot_csv_rows(perim_path.parent).get(perim_path.name, [])
-            seen_tuples: Set[Tuple[str, str, str]] = set()
+            seen_tuples: Set[Tuple[str, str]] = set()
             for row in rows:
                 if row["enabled"].strip().lower() != "true":
                     continue
                 spec = resolve_toi_context(config, toi_slug=row["toi_slug"].strip(), require_enabled=True)
                 if spec is None:
                     continue
-                key_t = (str(spec["osm_bundle_id"]), str(spec["default_gtfs_profile"]), str(spec["active_countries_pipe"]))
+                key_t = (str(spec["osm_bundle_id"]), str(spec["default_gtfs_profile"]))
                 if key_t in seen_tuples:
                     continue
                 seen_tuples.add(key_t)
                 alt_cfg: Dict[str, Any] = dict(config)
                 alt_cfg["global.active_osm_bundle"] = spec["osm_bundle_id"]
                 alt_cfg["global.active_gtfs_profile"] = spec["default_gtfs_profile"]
-                alt_cfg["global.active_countries"] = list(spec["active_countries"])
                 alt_cfg.pop("global.transit_reference_date", None)
                 alt_cfg.pop("global.transit_reference_time", None)
                 try:

@@ -129,7 +129,7 @@ def load_gtfs_profiles_cfg(config: Mapping[str, Any]) -> Dict[str, Dict[str, Any
 
 
 def resolve_active_gtfs_profile(config: Mapping[str, Any], profile_id_override: Optional[str] = None) -> Dict[str, Any]:
-    """[REG-GEN-DAT-01] [GLOBAL-ARC-25] Resolves active GTFS profile from CSV SSOT with country scope enforcement."""
+    """[REG-GEN-DAT-01] [GLOBAL-ARC-25] Resolves active GTFS profile from CSV SSOT (country-agnostic)."""
     polygons, profiles = load_gtfs_prune_polygons_cfg(config), load_gtfs_profiles_cfg(config)
     pid = (profile_id_override if profile_id_override is not None else str(config["global.active_gtfs_profile"])).strip().strip('"').strip("'")
     if pid not in profiles:
@@ -137,12 +137,6 @@ def resolve_active_gtfs_profile(config: Mapping[str, Any], profile_id_override: 
     prof, poly = profiles[pid], polygons[profiles[pid]["prune_polygon_scope"]]
     if not prof["enabled"] or not poly["enabled"]:
         raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] GTFS profile '{pid}' or polygon '{prof['prune_polygon_scope']}' is disabled")
-    active_countries = {str(c).strip() for c in config["global.active_countries"]}
-    concrete_active = {c for c in active_countries if c != "*"}
-    if prof["country_iso2"] not in active_countries or poly["country_iso2"] not in active_countries:
-        raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-25] GTFS profile '{pid}' country scope out of active_countries {sorted(active_countries)}")
-    if (prof["country_iso2"] != "*" and bool(concrete_active - {prof["country_iso2"]})) or (poly["country_iso2"] != "*" and bool(concrete_active - {poly["country_iso2"]})):
-        raise ValueError(f"[REG-GEN-DAT-01] [GLOBAL-ARC-14] GTFS profile '{pid}' (country={prof['country_iso2']}, poly={poly['country_iso2']}) does not cover active_countries {sorted(concrete_active)}")
     resolved = dict(prof)
     resolved["transit_reference_datetime"] = f"{prof['transit_reference_date']}T{prof['transit_reference_time']}"
     return resolved
@@ -161,19 +155,16 @@ def compute_gtfs_bundle_fingerprint(
     src_sha = "missing"
     if src_p.is_file():
         raw_src = src_p.read_bytes()
-        act_c = {str(c).strip() for c in config["global.active_countries"]}
         data_lines = [ln for ln in raw_src.decode("utf-8").splitlines(keepends=True) if ln.strip() and not ln.lstrip().startswith("#")]
         hdr_cols = next(csv.reader([data_lines[0]])) if data_lines else []
-        if data_lines and "country_iso2" in hdr_cols:
-            c_idx = hdr_cols.index("country_iso2")
-            en_idx = hdr_cols.index("enabled") if "enabled" in hdr_cols else -1
+        if data_lines and "enabled" in hdr_cols:
+            en_idx = hdr_cols.index("enabled")
             keep_idx = [i for i, col in enumerate(hdr_cols) if col not in _GTFS_PREP_ONLY_COLS]
             kept = [",".join(hdr_cols[i] for i in keep_idx) + "\n"] + [
                 ",".join(row_c[i] for i in keep_idx if i < len(row_c)) + "\n"
                 for ln in data_lines[1:]
-                if len(row_c := next(csv.reader([ln]))) > c_idx
-                and row_c[c_idx].strip() in act_c
-                and (en_idx < 0 or (len(row_c) > en_idx and row_c[en_idx].strip().lower() == "true"))
+                if len(row_c := next(csv.reader([ln]))) > en_idx
+                and row_c[en_idx].strip().lower() == "true"
             ]
             raw_src = "".join(kept).encode("utf-8")
         else:

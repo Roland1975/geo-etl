@@ -162,8 +162,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             encoding="utf-8",
         )
         cfg_dir = dict(prod_cfg, **{"global.gtfs_profiles_cfg_csv": tmp_prof_csv.as_posix(), "global.gtfs_prune_polygons_cfg_csv": tmp_poly_csv.as_posix(), "global.active_countries": ["*", "BE", "LU"], "global.active_gtfs_profile": "weekday_peak_0800"})
-        with pytest.raises(ValueError, match=r"\[REG-GEN-DAT-01\].*\[GLOBAL-ARC-14\]"):
-            resolve_active_gtfs_profile(cfg_dir)
+        assert resolve_active_gtfs_profile(cfg_dir)["profile_id"] == "weekday_peak_0800"
         tmp_src_no_lu = self.tmp_path / "gtfs_sources_no_lu.csv"
         tmp_src_no_lu.write_text(
             Path("config/csv/gtfs_sources_cfg.csv").read_text(encoding="utf-8").replace("Mobiliteit_LU,LU,Mobiliteit_LU,MOBILITEIT_LU_,true,", "Mobiliteit_LU,LU,Mobiliteit_LU,MOBILITEIT_LU_,false,"),

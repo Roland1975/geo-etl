@@ -162,7 +162,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=True)
         assert im_path.read_text(encoding="utf-8") == before_manifest and os.readlink(active_link) == before_link
         with pytest.raises(ValueError, match=r"REG-GEN-DAT-01"):
-            TransitBaselineTool.promote_infra_profile(dict(cfg, **{"global.active_countries": ["*"]}), "weekend_sat_1100", skip_docker_recreate=True)
+            TransitBaselineTool.promote_infra_profile(cfg, "weekday_peak_0800", skip_docker_recreate=True)
         im_path.write_text((revs_dir / f"{rev_peak}.json").read_text(encoding="utf-8"), encoding="utf-8")
         with pytest.raises(ValueError, match=r"no previous_revision_id"):
             TransitBaselineTool.rollback_infra_revision(cfg, skip_docker_recreate=True)

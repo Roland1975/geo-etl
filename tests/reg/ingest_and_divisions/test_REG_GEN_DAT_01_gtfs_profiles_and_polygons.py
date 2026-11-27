@@ -80,8 +80,11 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
 
         cfg_country = dict(self.config)
         cfg_country["global.active_countries"] = ["FR"]
-        with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
-            resolve_active_gtfs_profile(cfg_country)
+        assert resolve_active_gtfs_profile(cfg_country)["profile_id"] == "benelux_fr_de__gtfs_peak"
+        h_ref, m_ref = compute_gtfs_bundle_fingerprint(dict(self.config, **{"global.active_countries": ["*", "BE"]}), operators_resolved=[])
+        for c_list in (["*", "BE", "LU"], ["*", "LU"], ["FR"]):
+            h_alt, m_alt = compute_gtfs_bundle_fingerprint(dict(self.config, **{"global.active_countries": c_list}), operators_resolved=[])
+            assert h_alt == h_ref and m_alt == m_ref
 
         for purged_k in (
             "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",

@@ -34,11 +34,11 @@ steps:
       - id: "1"
         name: "Atomic ZSTD GeoParquet Compilation & Contract Validation [REG-GTFS-01] [GLOBAL-ARC-36] [GLOBAL-ARC-43]"
         details:
-          - "Resolve identical gtfs_bundle_hash via GtfsCatalogMixin, compile operator-prefixed stop and route projections with ROW_GROUP_SIZE throttling into temporary .tmp files."
+          - "Resolve identical country-agnostic gtfs_bundle_hash via GtfsCatalogMixin, compile 100% of enabled=true operators into operator-prefixed stop and route projections with ROW_GROUP_SIZE throttling into temporary .tmp files (runtime O_toi filtering delegated to ISO stages)."
           - "Validate each GeoParquet against contract_infra_build_transit_baseline.yaml before os.replace() and emit audit_schema/audit_samples [TOOL-AUDIT-00]."
       - id: "2"
         name: "SHA-256 infra_v3 Manifest Publication [REG-GTFS-01] [GLOBAL-ARC-52]"
         details:
           - "Compute row counts, byte sizes and SHA-256 digests and atomically write transit_baseline_manifest.json with gtfs_bundle_hash, profile_id and operators_resolved."
     business_logic: >
-      L'étape `infra_build_transit_baseline` matérialise les 2 tables GeoParquet ZSTD souveraines `transit_stop_baseline.parquet` et `transit_route_baseline.parquet` [REG-GTFS-01] dans `data/infra/transit_baseline/<gtfs_bundle_hash>/` (symétrie stricte avec `data/infra/gtfs_patched/<gtfs_bundle_hash>/`), validées contre `config/contracts/contract_infra_build_transit_baseline.yaml` [GLOBAL-ARC-36] [GLOBAL-ARC-38] et scellées par `transit_baseline_manifest.json` (`infra_v3`) [GLOBAL-ARC-52].
+      L'étape `infra_build_transit_baseline` matérialise les 2 tables GeoParquet ZSTD souveraines universelles `transit_stop_baseline.parquet` et `transit_route_baseline.parquet` compilant 100 % des opérateurs `enabled=true` [REG-GTFS-01] dans `data/infra/transit_baseline/<gtfs_bundle_hash>/` (symétrie stricte avec `data/infra/gtfs_patched/<gtfs_bundle_hash>/`, le filtrage `O_toi` runtime étant délégué aux étapes `ISO`), validées contre `config/contracts/contract_infra_build_transit_baseline.yaml` [GLOBAL-ARC-36] [GLOBAL-ARC-38] et scellées par `transit_baseline_manifest.json` (`infra_v3`) [GLOBAL-ARC-52].

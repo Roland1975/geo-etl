@@ -27,11 +27,9 @@ def build_profiles_bboxes_geojson(config: Mapping[str, Any]) -> Dict[str, Any]:
     profiles = load_gtfs_profiles_cfg(config)
     active_profs = sorted(((pid, p) for pid, p in profiles.items() if p["enabled"]), key=lambda item: item[0])
     features: List[Dict[str, Any]] = []
-    base_countries = {str(c).strip() for c in config["global.active_countries"]}
     for idx, (pid, prof) in enumerate(active_profs):
         sim_cfg = dict(config)
         sim_cfg["global.active_gtfs_profile"], sim_cfg["global.active_osm_bundle"] = pid, str(prof["osm_bundle_id"])
-        sim_cfg["global.active_countries"] = sorted(base_countries | {str(prof["country_iso2"]).strip(), "*"})
         try:
             gtfs_hash, _ = compute_gtfs_bundle_fingerprint(sim_cfg, profile_id_override=pid)
             tiles_hash, _ = compute_valhalla_graph_fingerprint(sim_cfg)

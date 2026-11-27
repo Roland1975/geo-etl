@@ -111,6 +111,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         for r in bad_i6["gtfs_sources_cfg.csv"]:
             if r["operator_name"] == "Mobiliteit_LU": r["valid_to"] = "2026-10-01"
         assert any("I6:" in e for e in resolve_active_csv_footprint(bad_i6)["issues"])
+        assert any("I6:" in e for e in resolve_active_csv_footprint(bad_i6, toi_slug="brussels")["issues"])
 
         bad_i7 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in bad_i7["routing_tuples_cfg.csv"]:
@@ -162,3 +163,4 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         assert cnt_lu is not None and int(cnt_lu[0]) == 0
         h_be, _ = compute_gtfs_bundle_fingerprint(cfg_be, operators_resolved=[])
         assert len(h_be) == int(cfg_be["global.valhalla_cache_fingerprint_hex_len"])
+        assert compute_gtfs_bundle_fingerprint(dict(cfg_be, **{"global.active_countries": ["*", "BE", "LU"]}), operators_resolved=[])[0] == h_be
