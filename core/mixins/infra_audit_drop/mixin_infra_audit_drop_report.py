@@ -10,6 +10,7 @@ from core.utils.config.ssot_footprint_resolver import resolve_toi_context
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
 from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+from core.utils.execution.exec_valhalla_manifest_refs import resolve_valhalla_cache_dir_names
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 
@@ -84,9 +85,17 @@ class InfraAuditDropReportMixin:
         gtfs_patched_mp = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'")) / gtfs_hash / "gtfs_patched_manifest.json"
         baseline_mp = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / gtfs_hash / "transit_baseline_manifest.json"
         tiles_mp = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'")) / tiles_hash / "valhalla_tiles_manifest.json"
-        cache_base = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / tiles_hash
+        vc_root = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+        if tiles_hash != "UNAVAILABLE" and gtfs_hash != "UNAVAILABLE":
+            v2_cdir, v2_pdir = resolve_valhalla_cache_dir_names(bundle_id, tiles_hash, pid, gtfs_hash)
+            cache_base = (vc_root / v2_cdir) if (vc_root / v2_cdir).is_dir() else (vc_root / tiles_hash)
+            prof_cache_dir = (cache_base / "profiles" / v2_pdir) if (cache_base / "profiles" / v2_pdir).is_dir() else (cache_base / "profiles" / pid)
+        else:
+            v2_c = (vc_root / f"{bundle_id}__{tiles_hash}") if tiles_hash != "UNAVAILABLE" else None
+            cache_base = v2_c if (v2_c is not None and v2_c.is_dir()) else (vc_root / tiles_hash)
+            prof_cache_dir = cache_base / "profiles" / pid
         cache_mp = cache_base / "cache_manifest.json"
-        prof_cache_mp = cache_base / "profiles" / pid / "profile_cache_manifest.json"
+        prof_cache_mp = prof_cache_dir / "profile_cache_manifest.json"
 
         loaded: Dict[str, Optional[Dict[str, Any]]] = {}
         for key, path in (
@@ -158,11 +167,16 @@ class InfraAuditDropReportMixin:
         toi_specs.sort(key=lambda s: (int(s["scale_order"]), str(s["toi_slug"])))
 
         if target_tiles_hash != "UNAVAILABLE":
-            cache_base = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) / target_tiles_hash
+            vc_root = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+            v2_bases = [d for d in sorted(vc_root.glob(f"*__{target_tiles_hash}")) if d.is_dir()] if vc_root.is_dir() else []
+            cache_base = v2_bases[0] if v2_bases else (vc_root / target_tiles_hash)
+            profs_dir = cache_base / "profiles"
+            v2_prof = profs_dir / f"{profile_id}__{target_gtfs_hash}" if target_gtfs_hash != "UNAVAILABLE" else None
+            prof_base = v2_prof if (v2_prof is not None and v2_prof.is_dir()) else (profs_dir / profile_id)
             edges_p = set(list_h3_res6_partitions(cache_base / "edges_res11_cache"))
             macro_p = set(list_h3_res6_partitions(cache_base / "macro_edges_res9_cache"))
-            probes_p = set(list_h3_res6_partitions(cache_base / "profiles" / profile_id / "transit_probes_res9_cache"))
-            iso_p = set(list_h3_res6_partitions(cache_base / "profiles" / profile_id / "valhalla_isochrones_res9"))
+            probes_p = set(list_h3_res6_partitions(prof_base / "transit_probes_res9_cache"))
+            iso_p = set(list_h3_res6_partitions(prof_base / "valhalla_isochrones_res9"))
         else:
             edges_p, macro_p, probes_p, iso_p = set(), set(), set(), set()
 

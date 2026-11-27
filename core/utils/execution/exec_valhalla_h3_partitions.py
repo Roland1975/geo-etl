@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import re
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import h3.api.basic_int as h3_int
 import shapely.geometry
@@ -14,7 +14,9 @@ from core.udfs.udfs_polyfill_flat import h3_polyfill_udf
 logger = logging.getLogger(__name__)
 
 _H3_RES6_HEX_RE = re.compile(r"^[0-9a-f]{15}$")
-_H3_RES6_PART_RE = re.compile(r"^h3_res6=([0-9a-f]{15})\.parquet$")
+_H3_RES6_PART_RE = re.compile(
+    r"^(?:([0-9a-f]{15})__(?:edges_res11|macro_edges_res9|transit_probes_res9|isochrones_res9)__[0-9a-f]{8}|h3_res6=([0-9a-f]{15}))\.parquet$"
+)
 
 
 def compute_required_h3_res6(geom_or_bbox: Union[Sequence[float], str]) -> List[str]:
@@ -55,21 +57,28 @@ def compute_required_h3_res6(geom_or_bbox: Union[Sequence[float], str]) -> List[
 
 
 def list_h3_res6_partitions(partition_dir: Path) -> Dict[str, Path]:
-    """[REG-VAL-11] Lists valid flat H3 Res 6 partition Parquet files (h3_res6=<15-hex>.parquet) in a directory."""
+    """[REG-VAL-11] Lists valid flat H3 Res 6 partition Parquet files (dual h3_res6_v2 priority + h3_res6_v1) in a directory."""
     p_dir = Path(partition_dir)
     if not p_dir.is_dir():
         return {}
     partitions: Dict[str, Path] = {}
+    v2_tiles: Set[str] = set()
     for entry in sorted(p_dir.iterdir()):
         if not entry.is_file():
             continue
         match = _H3_RES6_PART_RE.match(entry.name)
         if not match:
             continue
-        tile_hex = match.group(1)
+        g1, g2 = match.group(1), match.group(2)
+        is_v2 = g1 is not None
+        tile_hex = g1 if g1 is not None else (g2 or "")
+        if not tile_hex or (not is_v2 and tile_hex in v2_tiles):
+            continue
         cell_int = h3_int.str_to_int(tile_hex)
         if not h3_int.is_valid_cell(cell_int) or h3_int.get_resolution(cell_int) != 6:
             continue
+        if is_v2:
+            v2_tiles.add(tile_hex)
         partitions[tile_hex] = entry
     return partitions
 

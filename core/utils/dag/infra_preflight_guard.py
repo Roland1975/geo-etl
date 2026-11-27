@@ -133,9 +133,9 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
     iso_dir, iso_path = Path(cache_info["isochrones_res9_dir"]), Path(cache_info["isochrones_res9_path"])
     pm_doc = json.loads(Path(cache_info["profile_manifest_path"]).read_text(encoding="utf-8"))
-    pm_layout = str(pm_doc.get("cache_layout", "")).strip() if isinstance(pm_doc, dict) else ""
-    man_layout = str(manifest.get("cache_layout", "")).strip()
-    is_h3_layout = pm_layout == "h3_res6_v1" or man_layout == "h3_res6_v1" or bool(list_h3_res6_partitions(iso_dir))
+    pm_layout, man_layout = (str(pm_doc.get("cache_layout", "")).strip() if isinstance(pm_doc, dict) else ""), str(manifest.get("cache_layout", "")).strip()
+    disk_parts = list_h3_res6_partitions(iso_dir)
+    is_h3_layout = pm_layout in ("h3_res6_v1", "h3_res6_v2") or man_layout in ("h3_res6_v1", "h3_res6_v2") or bool(disk_parts)
     if is_h3_layout:
         active_key = f"global.toi_{active_toi}"
         if active_key not in config:
@@ -156,8 +156,8 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
         missing_files: List[str] = []
         uncovered_tiles: List[str] = []
         for tile_hex in req_tiles:
-            tile_p = iso_dir / f"h3_res6={tile_hex}.parquet"
-            if not tile_p.is_file():
+            tile_p = disk_parts.get(tile_hex)
+            if tile_p is None or not tile_p.is_file():
                 missing_files.append(tile_hex)
                 continue
             t_meta = tiles_meta.get(tile_hex) if isinstance(tiles_meta, dict) else None
@@ -183,7 +183,7 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Uncovered H3 Res 6 isochrone tile(s) for TOI '{active_toi}': {len(uncovered_tiles)}/{len(req_tiles)} (sample={uncovered_tiles[:5]}); run '{remedy}'."
             logger.error(tagged_msg); raise RuntimeError(tagged_msg)
         for tile_hex in req_tiles:
-            tile_p = iso_dir / f"h3_res6={tile_hex}.parquet"
+            tile_p = disk_parts[tile_hex]
             try:
                 meta = pq.read_metadata(tile_p.as_posix())
             except (OSError, pa.ArrowInvalid) as exc:

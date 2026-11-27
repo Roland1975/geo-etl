@@ -90,7 +90,7 @@ def resolve_isochrones_res9_mask_info(
             logger.warning("[REG-VAL-12] Ignoring unreadable profile manifest %s: %s", prof_mp.as_posix(), exc)
     avail_parts = list_h3_res6_partitions(iso_dir)
     if not avail_parts:
-        if pm_layout != "h3_res6_v1" and iso_path.is_file():
+        if pm_layout not in ("h3_res6_v1", "h3_res6_v2") and iso_path.is_file():
             iso_expr: Optional[str] = f"read_parquet('{iso_path.as_posix()}')"
             src_label = iso_path.as_posix()
         else:

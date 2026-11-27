@@ -13,7 +13,11 @@ from core.utils.execution.exec_valhalla_cache import (
     prune_valhalla_cache,
     resolve_valhalla_cache_paths,
 )
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    compute_required_h3_res6,
+    list_h3_res6_partitions,
+)
+from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 from core.utils.geometry.halo_envelope import compute_halo_bbox
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.mixins.build_valhalla_isochrones.mixin_iso_exporter import IsoExporterMixin
@@ -51,13 +55,14 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         if not isinstance(tiles_meta, dict):
             return list(req_tiles), [], None
 
+        disk_parts = list_h3_res6_partitions(iso_dir)
         satisfied: List[str] = []
         missing: List[str] = []
         for t in req_tiles:
-            tile_p = iso_dir / f"h3_res6={t}.parquet"
+            tile_p = disk_parts.get(t)
             t_meta = tiles_meta.get(t)
             is_ok = False
-            if tile_p.is_file() and isinstance(t_meta, dict):
+            if tile_p is not None and tile_p.is_file() and isinstance(t_meta, dict):
                 st = t_meta.get("status")
                 if st == "complete":
                     is_ok = True
@@ -95,7 +100,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
         for t in req_tiles:
             ParquetContractValidator.validate_file(
-                self.conn, iso_dir / f"h3_res6={t}.parquet", contract, require_misc=False, rule_tag="[REG-VAL-12]"
+                self.conn, disk_parts[t], contract, require_misc=False, rule_tag="[REG-VAL-12]"
             )
         modes = iso_meta.get("modes")
         ratio = (
@@ -166,6 +171,9 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
         if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]):
             pruned_res = prune_valhalla_cache(self.config, prune_all=False)
 
+        final_parts = list_h3_res6_partitions(iso_dir)
+        is_v2 = str(cache_info["cache_layout"]) == "h3_res6_v2"
+        gtfs_hash = str(cache_info["gtfs_bundle_hash"])
         summary: Dict[str, Any] = {
             "status": status,
             "toi": toi_name,
@@ -177,8 +185,14 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             "required_tiles": req_tiles,
             "computed_tiles": computed_tiles,
             "skipped_tiles": skipped_tiles,
-            "validated_partitions": [iso_dir / f"h3_res6={t}.parquet" for t in req_tiles],
-            "computed_partitions": [iso_dir / f"h3_res6={t}.parquet" for t in computed_tiles],
+            "validated_partitions": [
+                final_parts[t] if t in final_parts else (iso_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet"))
+                for t in req_tiles
+            ],
+            "computed_partitions": [
+                final_parts[t] if t in final_parts else (iso_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet"))
+                for t in computed_tiles
+            ],
             "profile_manifest_path": profile_manifest_path.as_posix(),
             "transit_vs_pedestrian_ratio": ratio,
             "infra_manifest_path": infra_manifest_path.as_posix(),

@@ -68,7 +68,9 @@ from core.utils.execution.exec_valhalla_isochrone_mask import (
     resolve_isochrones_res9_mask_info,
 )
 from core.utils.execution.exec_valhalla_manifest_refs import (
+    format_h3_res6_partition_filename,
     resolve_protected_valhalla_tiles_hashes,
+    resolve_valhalla_cache_dir_names,
 )
 from core.utils.execution.exec_valhalla_probe_cache import (
     fetch_valhalla_block_batches,
@@ -107,7 +109,9 @@ __all__ = [
     "resolve_valhalla_cache_paths",
     "write_valhalla_cache_manifest",
     "prune_valhalla_cache",
+    "format_h3_res6_partition_filename",
     "resolve_protected_valhalla_tiles_hashes",
+    "resolve_valhalla_cache_dir_names",
     "split_edge_cache_delta",
     "coalesce_valhalla_r7_tasks",
     "upsert_edge_cache_atomic",

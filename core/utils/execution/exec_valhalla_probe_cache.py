@@ -3,6 +3,7 @@
 import logging
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
@@ -21,8 +22,10 @@ from core.utils.execution.exec_valhalla_h3_partitions import (
     list_h3_res6_partitions,
     resolve_partition_parquet_expr,
 )
+from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 
 logger = logging.getLogger(__name__)
+_V2_DIR_HASH_RE = re.compile(r"__([0-9a-f]{8,})$")
 
 
 def split_probe_cache_delta(
@@ -97,31 +100,44 @@ def upsert_probe_cache_atomic(
     rg_size: int,
     expected_contract: Dict[str, str],
     max_stored_tt_sec: int,
+    cache_layout: Optional[str] = None,
+    short_hash: Optional[str] = None,
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD probe cache (partitioned or legacy)."""
     legacy_p = cache_path if cache_path.suffix == ".parquet" else cache_path.with_suffix(".parquet")
-    is_partitioned = cache_path.suffix != ".parquet" and (bool(list_h3_res6_partitions(cache_path)) or not legacy_p.is_file())
+    existing_parts = list_h3_res6_partitions(cache_path) if cache_path.suffix != ".parquet" else {}
+    is_partitioned = cache_path.suffix != ".parquet" and (bool(existing_parts) or not legacy_p.is_file())
     lock_dir = cache_path.parent.parent.parent if cache_path.parent.parent.name == "profiles" else cache_path.parent
     if not new_rows:
         if is_partitioned:
-            return sum(int(pq.read_metadata(p).num_rows) for p in list_h3_res6_partitions(cache_path).values())
+            return sum(int(pq.read_metadata(p).num_rows) for p in existing_parts.values())
         return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
 
-    batches_to_write: List[Tuple[Path, List[Tuple[int, int, int, int, float, int]]]] = []
+    m_prof = _V2_DIR_HASH_RE.search(cache_path.parent.name)
+    eff_hash = short_hash.strip().lower() if (short_hash and short_hash.strip()) else (m_prof.group(1) if m_prof else "")
+    eff_layout = cache_layout or ("h3_res6_v2" if m_prof else "h3_res6_v1")
+    batches_to_write: List[Tuple[Path, Optional[Path], List[Tuple[int, int, int, int, float, int]]]] = []
     if is_partitioned:
         cache_path.mkdir(parents=True, exist_ok=True)
         grouped: Dict[str, List[Tuple[int, int, int, int, float, int]]] = {}
         for r in new_rows:
             tile_hex = f"{_h3_int_to_parent(int(r[0]), 6):x}"
             grouped.setdefault(tile_hex, []).append(r)
-        batches_to_write = [(cache_path / f"h3_res6={t_hex}.parquet", t_rows) for t_hex, t_rows in sorted(grouped.items())]
+        for t_hex, t_rows in sorted(grouped.items()):
+            src_p = existing_parts.get(t_hex)
+            target_p = (
+                cache_path / format_h3_res6_partition_filename(t_hex, "transit_probes_res9", eff_hash)
+                if (eff_layout == "h3_res6_v2" and len(eff_hash) >= 8)
+                else (src_p if src_p is not None else cache_path / f"h3_res6={t_hex}.parquet")
+            )
+            batches_to_write.append((target_p, src_p, t_rows))
     else:
         legacy_p.parent.mkdir(parents=True, exist_ok=True)
-        batches_to_write = [(legacy_p, list(new_rows))]
+        batches_to_write = [(legacy_p, legacy_p if legacy_p.is_file() else None, list(new_rows))]
 
     max_tt = int(max_stored_tt_sec)
     with valhalla_cache_write_lock(lock_dir):
-        for target_p, target_rows in batches_to_write:
+        for target_p, src_p, target_rows in batches_to_write:
             tmp_path = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
             delta_sql = (
                 f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
@@ -130,12 +146,13 @@ def upsert_probe_cache_atomic(
                 f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, GREATEST(-1, d_auto_m)::INTEGER AS d_auto_m "
                 f"FROM v_probe_cache_delta"
             )
-            if target_p.is_file():
+            read_p = src_p if (src_p is not None and src_p.is_file()) else (target_p if target_p.is_file() else None)
+            if read_p is not None:
                 merged_sql = (
                     f"SELECT parent_res9::BIGINT AS parent_res9, hub_res11::BIGINT AS hub_res11, "
                     f"tt_transit_hub_s::SMALLINT AS tt_transit_hub_s, tt_auto_hub_s::SMALLINT AS tt_auto_hub_s, "
                     f"tc_vs_car_ratio::DOUBLE AS tc_vs_car_ratio, d_auto_m::INTEGER AS d_auto_m "
-                    f"FROM read_parquet('{target_p.as_posix()}', hive_partitioning=false) UNION ALL {delta_sql}"
+                    f"FROM read_parquet('{read_p.as_posix()}', hive_partitioning=false) UNION ALL {delta_sql}"
                 )
             else:
                 merged_sql = delta_sql
@@ -243,8 +260,11 @@ def finalize_valhalla_edge_cache_view(
         if chunks_dir is not None:
             had_prev = has_cache
             proc.create_chunks_view(delta_view, chunks_dir)
+            c_layout = str(cache_info.get("cache_layout", "")).strip() or None
+            c_hash = str(cache_info.get("tiles_hash") or cache_info.get("fingerprint") or "").strip() or None
             c_rows = upsert_edge_cache_atomic(
-                proc.conn, cache_path, delta_view, origin_col, rg_size, contract, max_stored_tt_sec
+                proc.conn, cache_path, delta_view, origin_col, rg_size, contract, max_stored_tt_sec,
+                cache_layout=c_layout, short_hash=c_hash,
             )
             entry: Dict[str, Any] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
             if cache_path.suffix != ".parquet":

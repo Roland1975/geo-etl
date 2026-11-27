@@ -11,7 +11,9 @@ specifications:
       (exec_infra_build_isochrones_res9, config/contracts/contract_valhalla_isochrones_res9.yaml) et piloté par
       config/csv/valhalla_routing_profiles_cfg.csv + garde-fous INI. Persisté atomiquement par partition plate
       data/infra/valhalla_cache/<tiles_hash>/profiles/<profile_id>/valhalla_isochrones_res9/h3_res6=<15-hex>.parquet
-      (lecture obligatoire hive_partitioning=false, cache_layout='h3_res6_v1', schema_version='infra_v3') sous verrou
+      (lecture obligatoire hive_partitioning=false, cache_layout='h3_res6_v1', schema_version='infra_v3', avec
+      compatibilité duale h3_res6_v1/h3_res6_v2 dans les consommateurs exec_valhalla_isochrone_mask.py,
+      infra_preflight_guard.py, logic_infra_build_isochrones_res9.py et tools/build_valhalla_isochrones.py) sous verrou
       unique fcntl.flock (<tiles_hash>/.cache_write.lock via valhalla_cache_write_lock, jamais imbriqué avec
       write_valhalla_cache_manifest). Chaque tuile canonique H3 Res 6 couvre 49 origines Res 8 (auto) + 343 origines
       Res 9 (pedestrian/bicycle/transit) et supporte la promotion sans perte partial -> complete par fusion UNION ALL

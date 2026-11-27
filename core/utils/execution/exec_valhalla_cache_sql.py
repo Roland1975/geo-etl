@@ -3,6 +3,7 @@
 import logging
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
@@ -20,8 +21,10 @@ from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
 )
+from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 
 logger = logging.getLogger(__name__)
+_V2_DIR_HASH_RE = re.compile(r"__([0-9a-f]{8,})$")
 
 
 def split_edge_cache_delta(
@@ -150,12 +153,19 @@ def upsert_edge_cache_atomic(
     rg_size: int,
     expected_contract: Dict[str, str],
     max_stored_tt_sec: int,
+    cache_layout: Optional[str] = None,
+    short_hash: Optional[str] = None,
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD edge cache (partitioned or legacy)."""
     legacy_p = cache_path if cache_path.suffix == ".parquet" else cache_path.with_suffix(".parquet")
-    is_partitioned = cache_path.suffix != ".parquet" and (bool(list_h3_res6_partitions(cache_path)) or not legacy_p.is_file())
+    existing_parts = list_h3_res6_partitions(cache_path) if cache_path.suffix != ".parquet" else {}
+    is_partitioned = cache_path.suffix != ".parquet" and (bool(existing_parts) or not legacy_p.is_file())
     lock_dir = cache_path.parent.parent.parent if cache_path.parent.parent.name == "profiles" else cache_path.parent
-    targets: List[Tuple[Path, str]] = []
+    table_kind = "edges_res11" if (cache_path.name == "edges_res11_cache" or origin_col == "origin_res11") else "macro_edges_res9"
+    m_dir = _V2_DIR_HASH_RE.search(lock_dir.name)
+    eff_hash = short_hash.strip().lower() if (short_hash and short_hash.strip()) else (m_dir.group(1) if m_dir else "")
+    eff_layout = cache_layout or ("h3_res6_v2" if m_dir else "h3_res6_v1")
+    targets: List[Tuple[Path, Optional[Path], str]] = []
     if is_partitioned:
         cache_path.mkdir(parents=True, exist_ok=True)
         conn.execute(_H3_PARENT_MACRO_SQL)
@@ -167,28 +177,34 @@ def upsert_edge_cache_atomic(
             ).fetchall()
             if r and r[0]
         ]
-        targets = [
-            (cache_path / f"h3_res6={r6:x}.parquet", f" WHERE h3_to_parent_macro({origin_col}, 6) = {r6}")
-            for r6 in touched_r6
-        ]
+        for r6 in touched_r6:
+            t_hex = f"{r6:x}"
+            src_p = existing_parts.get(t_hex)
+            target_p = (
+                cache_path / format_h3_res6_partition_filename(t_hex, table_kind, eff_hash)
+                if (eff_layout == "h3_res6_v2" and len(eff_hash) >= 8)
+                else (src_p if src_p is not None else cache_path / f"h3_res6={t_hex}.parquet")
+            )
+            targets.append((target_p, src_p, f" WHERE h3_to_parent_macro({origin_col}, 6) = {r6}"))
     else:
         legacy_p.parent.mkdir(parents=True, exist_ok=True)
-        targets = [(legacy_p, "")]
+        targets = [(legacy_p, legacy_p if legacy_p.is_file() else None, "")]
 
     max_tt = int(max_stored_tt_sec)
     with valhalla_cache_write_lock(lock_dir):
-        for target_p, where_sql in targets:
+        for target_p, src_p, where_sql in targets:
             tmp_path = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
             delta_sql = (
                 f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
                 f"LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, "
                 f"GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}{where_sql}"
             )
-            if target_p.is_file():
+            read_p = src_p if (src_p is not None and src_p.is_file()) else (target_p if target_p.is_file() else None)
+            if read_p is not None:
                 merged_sql = (
                     f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, "
                     f"travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m "
-                    f"FROM read_parquet('{target_p.as_posix()}', hive_partitioning=false) UNION ALL {delta_sql}"
+                    f"FROM read_parquet('{read_p.as_posix()}', hive_partitioning=false) UNION ALL {delta_sql}"
                 )
             else:
                 merged_sql = delta_sql

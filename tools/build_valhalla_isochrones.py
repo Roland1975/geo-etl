@@ -10,8 +10,8 @@ import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import CONFIG
 from core.udfs.udfs_polyfill_flat import polyfill_wkb_to_flat_arrow_table
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
-from core.utils.utils_execution import get_thread_valhalla_session, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
+from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6, list_h3_res6_partitions
+from core.utils.utils_execution import format_h3_res6_partition_filename, get_thread_valhalla_session, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.mixins.build_valhalla_isochrones import IsoExporterMixin, IsoFetcherMixin, IsoOriginsMixin
@@ -81,8 +81,9 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
         selected_modes = [str(p["mode"]) for p in profiles]
         is_all_modes = set(selected_modes) == {str(p["mode"]) for p in all_profiles}
         cache_info = resolve_valhalla_cache_paths(active_cfg)
-        out_dir: Path = cache_info["isochrones_res9_dir"]
+        out_dir, is_v2, gtfs_hash = Path(cache_info["isochrones_res9_dir"]), str(cache_info["cache_layout"]) == "h3_res6_v2", str(cache_info["gtfs_bundle_hash"])
         out_dir.mkdir(parents=True, exist_ok=True)
+        disk_parts = list_h3_res6_partitions(out_dir)
         tiles_meta: Dict[str, Any] = {}
         prof_mp: Path = cache_info["profile_manifest_path"]
         if prof_mp.is_file():
@@ -100,9 +101,8 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
             else (sorted(pq_origins_by_tile.keys()) if origins_parquet is not None else compute_required_h3_res6(bbox))
         )
         if not force_rebuild and not modes_override and origins_parquet is None:
-            skipped_tiles = [t for t in req_tiles if isinstance(tiles_meta.get(t), dict) and tiles_meta[t].get("status") == "complete" and (out_dir / f"h3_res6={t}.parquet").is_file()]
-            skipped_set = set(skipped_tiles)
-            tiles_to_build = [t for t in req_tiles if t not in skipped_set]
+            skipped_tiles = [t for t in req_tiles if isinstance(tiles_meta.get(t), dict) and tiles_meta[t].get("status") == "complete" and t in disk_parts]
+            tiles_to_build = [t for t in req_tiles if t not in set(skipped_tiles)]
         else:
             skipped_tiles, tiles_to_build = [], list(req_tiles)
         api_urls = [str(u).rstrip("/") for u in active_cfg["global.valhalla_isochrone_api_urls"]]
@@ -126,7 +126,7 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
                 aborted = False
                 try:
                     for tile_hex in tiles_to_build:
-                        tile_path, tile_chunks_dir = out_dir / f"h3_res6={tile_hex}.parquet", tmp_chunks_dir / tile_hex
+                        tile_path, tile_chunks_dir = out_dir / (format_h3_res6_partition_filename(tile_hex, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={tile_hex}.parquet"), tmp_chunks_dir / tile_hex
                         tile_chunks_dir.mkdir(parents=True, exist_ok=True)
                         orig_by_mode = (
                             {str(p["mode"]): pq_origins_by_tile.get(tile_hex, {}).get(int(p["origin_res"]), []) for p in profiles}
@@ -184,10 +184,11 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
             elapsed_s = time.perf_counter() - t0
             summary = self.format_and_persist_manifest(cache_info, toi_name, mode_stats, out_dir, elapsed_s, updated_tiles=updated_tiles)
             logger.info("\n" + summary)
+            final_parts = list_h3_res6_partitions(out_dir)
             return {
                 "toi": toi_name, "fingerprint": cache_info["fingerprint"], "output_path": out_dir, "output_dir": out_dir,
                 "required_tiles": req_tiles, "computed_tiles": tiles_to_build, "skipped_tiles": skipped_tiles,
-                "tile_paths": [out_dir / f"h3_res6={t}.parquet" for t in req_tiles], "mode_stats": mode_stats,
+                "tile_paths": [final_parts.get(t, out_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet")) for t in req_tiles], "mode_stats": mode_stats,
                 "skipped_400": skipped_by_mode, "transit_vs_pedestrian_ratio": ratio, "elapsed_s": round(elapsed_s, 2), "summary": summary,
             }
         finally:
