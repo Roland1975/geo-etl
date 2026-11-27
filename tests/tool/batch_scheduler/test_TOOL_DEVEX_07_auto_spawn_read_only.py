@@ -12,7 +12,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchSchedulerTool
 from tools.batch_spawn_plan import BatchSpawnPlanTool
-from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, MAX_SPAWN_DEPTH
+from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, MAX_NON_DOC_TARGET_FILES, MAX_SPAWN_DEPTH
 
 
 class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
@@ -56,18 +56,29 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         parent_rep.write_text("<!-- final_report.md -->\n# Audit without manifest\n", encoding="utf-8")
         assert tool.spawn_plan_from_report(parent_dir, "01", report_path=parent_rep, auto_start=False) is None
 
-        # 2. Fail-Fast rejections on malformed manifests (unclosed, invalid YAML, READ_ONLY mode, missing keys, bad slug)
+        # 2. Fail-Fast rejections on malformed manifests + 1-to-N non-docs/ limit boundary
+        assert MAX_NON_DOC_TARGET_FILES == 15
+        files_16 = ", ".join(f"tools/f_{i}.py" for i in range(16))
+        files_15_plus_docs = ", ".join([*(f"tools/f_{i}.py" for i in range(15)), "docs/guides/a.md", "docs/v1.62/yaml/specs/tool/TOOL_DEVEX_07.yaml"])
         bad_payloads = [
-            f"{AUTO_PLAN_START_MARKER}\nmissions: []\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions: []\n",
             f"{AUTO_PLAN_START_MARKER}\n: invalid: [yaml\n{AUTO_PLAN_END_MARKER}\n",
             f"{AUTO_PLAN_START_MARKER}\nmode: READ_ONLY\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
-            f"{AUTO_PLAN_START_MARKER}\n<!-- MODE: READ_ONLY -->\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
-            f"{AUTO_PLAN_START_MARKER}\nmissions:\n  - slug: BAD-SLUG\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
-            f"{AUTO_PLAN_START_MARKER}\nmissions:\n  - slug: ok_slug\n    title: t\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\n<!-- MODE: READ_ONLY -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: x\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: BAD-SLUG\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: []\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: ok_slug\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [f]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: \"true\"\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
+            f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: mega_lot\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [{files_16}]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n",
         ]
         for bad in bad_payloads:
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
                 tool.extract_auto_plan_manifest(bad)
+        ok_boundary = f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\nmissions:\n  - slug: ok_boundary\n    title: t\n    context_source: c\n    objectives: [o]\n    target_files: [{files_15_plus_docs}]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n{AUTO_PLAN_END_MARKER}\n"
+        parsed_b = tool.extract_auto_plan_manifest(ok_boundary)
+        assert parsed_b is not None and len(parsed_b["missions"][0]["target_files"]) == 17
 
         # 3. Valid fenced YAML manifest + dry_run=True (zero mutations, allocates >= 050)
         valid_manifest = (
@@ -83,7 +94,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
             "      - tools/batch_scheduler.py\n"
             "    ssot_specs:\n"
             "      - TOOL-DEVEX-07\n"
-            "    requires_etl_replay: false\n"
+            "    requires_etl_replay: true\n"
             "    validation_cmd: make check-fast\n"
             "  - slug: fix_beta_gap\n"
             "    title: Fix Beta Gap\n"
@@ -118,8 +129,12 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         m51 = sim_root / "docs/missions/051_fix_beta_gap.md"
         assert m50.is_file() and m51.is_file()
         m50_txt = m50.read_text(encoding="utf-8")
-        assert m50_txt.startswith("# docs/missions/050_fix_alpha_gap.md\n")
-        assert f"MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md | PARENT_BATCH: {parent_dir.name} | SPAWN_DEPTH: 1" in m50_txt
+        assert m50_txt.splitlines()[:3] == [
+            "# docs/missions/050_fix_alpha_gap.md",
+            "# Mission 050 [WRITE_COMMIT] — Fix Alpha Gap",
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->",
+        ]
+        assert f"- **Parent Batch** : `{parent_dir.name}`" in m50_txt
         assert (sim_root / "tmp/repo_tree.txt").is_file()
 
         child_dir = Path(res["child_batch_dir"])
@@ -177,3 +192,11 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         tool.delete_batch(parent_dir.name)
         orphan_ids = [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)]
         assert orphan_ids == [wc_dir.name, child_dir.name, child2_dir.name]
+
+        # 9. Constitution & prompts sync (meta_prompt.yaml <= 240L + inv.txt/run.txt contract)
+        meta_lines = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8").splitlines()
+        meta_cfg = yaml.safe_load("\n".join(meta_lines))
+        assert len(meta_lines) <= 240 and meta_cfg["auto_spawn_read_only_contract"]["max_non_doc_files_fail_fast"] == MAX_NON_DOC_TARGET_FILES
+        for prompt_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt"):
+            p_txt = (repo_root / prompt_rel).read_text(encoding="utf-8")
+            assert "AUTO_PLAN_MANIFEST_START" in p_txt and "requires_etl_replay: true" in p_txt

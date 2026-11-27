@@ -17,6 +17,7 @@ from tools.mixins.batch_scheduler.mixin_batch_archive import BatchArchiveMixin
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
     AUTO_PLAN_END_MARKER,
     AUTO_PLAN_START_MARKER,
+    MAX_NON_DOC_TARGET_FILES,
     MAX_SPAWN_DEPTH,
     BatchAutoSpawnMixin,
 )
@@ -59,6 +60,7 @@ __all__ = [
     "TARGET_RUNS_END_MARKER",
     "AUTO_PLAN_START_MARKER",
     "AUTO_PLAN_END_MARKER",
+    "MAX_NON_DOC_TARGET_FILES",
     "MAX_SPAWN_DEPTH",
     "_CUSTOM_BRIEF_RE",
     "_IMMUTABLE_TEMPLATE_RE",

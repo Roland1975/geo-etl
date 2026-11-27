@@ -12,6 +12,7 @@ from tools.sync_headers import sync_all_headers
 AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
 AUTO_PLAN_END_MARKER = "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
 MAX_SPAWN_DEPTH = 1
+MAX_NON_DOC_TARGET_FILES = 15
 _REQUIRED_MANIFEST_KEYS = ("slug", "title", "context_source", "objectives", "target_files", "ssot_specs", "requires_etl_replay", "validation_cmd")
 _SPAWN_SLUG_RE, _MISSION_ID_PREFIX_RE = re.compile(r"^[a-z0-9_]+$"), re.compile(r"^(\d{1,3})_")
 _FENCED_YAML_RE, _MANIFEST_RO_FORBIDDEN_RE = re.compile(r"^```(?:ya?ml)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE), re.compile(r"MODE:\s*READ_ONLY\b", re.IGNORECASE)
@@ -41,8 +42,8 @@ class BatchAutoSpawnMixin:
         if not isinstance(parsed, dict):
             raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST root must be a YAML mapping.")
         top_mode = parsed.get("mode")
-        if top_mode is not None and str(top_mode).strip().upper() != "WRITE_COMMIT":
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST mode must be WRITE_COMMIT, got '{top_mode}'.")
+        if top_mode is None or str(top_mode).strip().upper() != "WRITE_COMMIT":
+            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST requires top-level mode: WRITE_COMMIT, got '{top_mode}'.")
         missions = parsed.get("missions")
         if not isinstance(missions, list) or not missions:
             raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST must contain a non-empty 'missions' list.")
@@ -62,10 +63,13 @@ class BatchAutoSpawnMixin:
                     raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{str_k}' must be a non-empty string.")
             for list_k in ("objectives", "target_files", "ssot_specs"):
                 val = item[list_k]
-                if not isinstance(val, list) or (list_k != "ssot_specs" and not val) or any(not isinstance(x, str) or not x.strip() for x in val):
-                    raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{list_k}' must be a list of non-empty strings.")
-            if not isinstance(item["requires_etl_replay"], bool):
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'requires_etl_replay' must be a boolean.")
+                if not isinstance(val, list) or not val or any(not isinstance(x, str) or not x.strip() for x in val):
+                    raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{list_k}' must be a non-empty list of non-empty strings.")
+            non_doc_files = [f for f in item["target_files"] if not f.strip().startswith("docs/")]
+            if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES:
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")
+            if item["requires_etl_replay"] is not True:
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'requires_etl_replay' must be strictly true (ISO replay mandatory).")
         return parsed
 
     def allocate_next_mission_ids(self: Any, count: int) -> List[str]:
@@ -88,12 +92,12 @@ class BatchAutoSpawnMixin:
         rel_path = f"docs/missions/{mission_id}_{str(spec['slug']).strip()}.md"
         objectives_md = "\n".join(f"- {obj.strip()}" for obj in spec["objectives"])
         files_md = "\n".join(f"- `{fp.strip()}`" for fp in spec["target_files"])
-        specs_md = ", ".join(f"`{s.strip()}`" for s in spec["ssot_specs"]) if spec["ssot_specs"] else "`N/A`"
+        specs_md = ", ".join(f"`{s.strip()}`" for s in spec["ssot_specs"])
         replay_flag = "true" if spec["requires_etl_replay"] else "false"
         return (
             f"# {rel_path}\n# Mission {mission_id} [WRITE_COMMIT] — {str(spec['title']).strip()}\n"
-            f"<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md | PARENT_BATCH: {parent_batch_id} | SPAWN_DEPTH: {MAX_SPAWN_DEPTH} -->\n\n"
-            f"## Contexte & Filiation\n- **Parent Batch** : `{parent_batch_id}`\n- **Parent Report** : `{parent_report_rel}`\n"
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n\n"
+            f"## Contexte & Filiation\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`)\n- **Parent Report** : `{parent_report_rel}`\n"
             f"- **Source** : {str(spec['context_source']).strip()}\n- **SSOT Specs** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`\n\n"
             f"## Objectifs\n{objectives_md}\n\n## Fichiers Cibles\n{files_md}\n\n## Validation\n- `{str(spec['validation_cmd']).strip()}`\n"
         )
