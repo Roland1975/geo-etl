@@ -28,9 +28,9 @@ specifications:
       sur Parquet brut 0 ligne à colonne geometry BLOB) et territoires ruraux partiels (15/20/25/31..38/52). À la frontière INFRA -> ISO
       (requires_infra_preflight), verify_infra_preflight() sous infra_read_lock (LOCK_SH) contrôle Fail-Fast infra_v3, codec ZSTD
       [GLOBAL-ARC-43], zéro repli non versionné, couverture exacte required_h3_res6 <= covered_h3_res6 [REG-VAL-12] (message CLI stages=),
-      couverture pays active_countries <= profile_covered_countries via verify_toi_profile_country_coverage() (infra_country_guard.py :
-      déclaratif SSOT + compilé operators_resolved, rejet ValueError [GLOBAL-ARC-14] [REG-GTFS-01]) + durcissement directionnel
-      exec_gtfs_profiles.py, et santé HTTP Valhalla. À la frontière OVERTURE -> ISO (requires_overture_preflight déclaratif),
+      couverture géométrique TOI+halo (<= overture_datalake_bbox, <= polygon.bounds, intersection & central_hub dans polygon_wkt, zéro blocage par code pays)
+      et exhaustivité 100 % des opérateurs GTFS enabled=true via verify_toi_infra_coverage() (infra_country_guard.py : rejet ValueError [GLOBAL-ARC-14] [REG-GTFS-01]
+      de tout bundle compilé incomplet ou operators_resolved=[] même sur toi=brussels) + résolution agnostique exec_gtfs_profiles.py, et santé HTTP Valhalla. À la frontière OVERTURE -> ISO (requires_overture_preflight déclaratif),
       verify_overture_preflight() sous overture_read_lock (LOCK_SH, ordre infra_swap_lock -> overture_swap_lock) contrôle overture_v1,
       symlink active, contract_compatible/diff_severity != BREAKING et O(1) Bronze Parquets (messages CLI make overture-activate stages="0-20").
     implementation: "core/base_processor.py, core/utils/dag/infra_country_guard.py, core/utils/dag/infra_preflight_guard.py, core/utils/dag/overture_preflight_guard.py, core/utils/execution/exec_gtfs_profiles.py, executors/exec_ingest_overture_transit.py, core/utils/execution/exec_valhalla_isochrone_mask.py & main.py"

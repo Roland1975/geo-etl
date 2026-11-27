@@ -245,8 +245,8 @@ class InfraAuditDropReportMixin:
             [(r["item_key"], r["country_iso2"], r["status"], r["action_plan"], r["target_tiles_hash"] or "-", str(r["size_bytes"]), r["details"]) for r in c3b],
         ))
         lines.append("")
-        lines.append("[CONTROL 3C] TOI ACTIVE_COUNTRIES VS GTFS PROFILE COVERAGE")
-        c3c = [r for r in all_rows if r["check_scope"] == "toi_country_coverage"]
+        lines.append("[CONTROL 3C] TOI GEOMETRY & CATALOG GTFS OPERATORS COVERAGE")
+        c3c = [r for r in all_rows if r["check_scope"] == "toi_infra_coverage"]
         lines.append(format_ascii_table(
             ("ITEM_KEY", "ISO2", "STATUS", "ACTION_PLAN", "GTFS_HASH", "DETAILS"),
             [(r["item_key"], r["country_iso2"], r["status"], r["action_plan"], r["target_gtfs_bundle_hash"] or "-", r["details"]) for r in c3c],

@@ -22,6 +22,7 @@ specifications:
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
+      - "infra_audit_drop"
       - "infra_build_transit_baseline"
       - "infra_build_isochrones_res9"
       - "overture_validate_contracts"
