@@ -64,7 +64,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             lot4_dir = tool.plan_batch("02", auto_start=True, bg=True)
             lot5_dir = tool.plan_batch("01", auto_start=True, bg=True)
             assert mock_spawn2.call_count == 0
-        assert lot4_dir.name.endswith("_lot4") and lot5_dir.name.endswith("_lot5")
+        assert lot4_dir.name.endswith("_lot4.0") and lot5_dir.name.endswith("_lot5.0")
 
         # 3. Cancel QUEUED + reject RUNNING/DONE + monotonic lot numbering skips CANCELLED
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*make batch-stop"):
@@ -92,13 +92,13 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         lot6_dir = tool.plan_batch("02", auto_start=False)
         st_txt = tool.render_batch_status(default_window=4)
         assert "🟢 [BATCH STATUS]" in st_txt and "DURATION_M" in st_txt and "DURATION_S" not in st_txt
-        assert "lot2" in st_txt and "lot3" in st_txt and "lot4" in st_txt and "lot5" in st_txt and "lot1" not in st_txt
+        assert "lot2.0" in st_txt and "lot3.0" in st_txt and "lot4.0" in st_txt and "lot5.0" in st_txt and "lot1.0" not in st_txt
         tool.mutate_queue_row(lot3_dir.name, updates={"status": "DONE", "pid": 0})
         tool.mutate_queue_row(lot6_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
         st_end = tool.render_batch_status(default_window=4)
-        assert "lot3" in st_end and "lot4" in st_end and "lot5" in st_end and "lot6" in st_end and "lot2" not in st_end
+        assert "lot3.0" in st_end and "lot4.0" in st_end and "lot5.0" in st_end and "lot6.0" in st_end and "lot2.0" not in st_end
         st_filt = tool.render_batch_status(lot_query="lot3,6")
-        assert "lot3" in st_filt and "lot6" in st_filt and "lot4" not in st_filt and st_filt.count("📋 [BATCH DETAIL] ") == 2
+        assert "lot3.0" in st_filt and "lot6.0" in st_filt and "lot4.0" not in st_filt and st_filt.count("📋 [BATCH DETAIL] ") == 2
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["status", "--lot", "3,6"]) == 0
         (sim_root / "data/batches/batch_active.pid").unlink()
@@ -204,3 +204,9 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         r_st_open = subprocess.run(["make", "-n", "batch-status", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         r_tl_open = subprocess.run(["make", "-n", "batch-tail", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         assert 'TARGET="91,"' in r_st_open.stdout and 'resolve-log --id "91,"' in r_tl_open.stdout
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            lot10_1 = tool.plan_batch("01", auto_start=False, spawn_depth=1, parent_batch_id=lot10_dir.name)
+        assert lot10_1.name.endswith("_lot10.1") and tool.resolve_batch_log_path("10") == lot10_1 / "batch_master.log"
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*only QUEUED"): tool.cancel_batch("10")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Single batch target"): tool.resolve_batch_target("10")
+        assert lot10_1.is_dir() and tool.resolve_batch_target("10.1")["batch_id"] == lot10_1.name and tool.cancel_batch("10.1")["status"] == "CANCELLED"

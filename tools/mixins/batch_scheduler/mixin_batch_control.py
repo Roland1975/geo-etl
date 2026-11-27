@@ -38,7 +38,8 @@ class BatchControlMixin:
                     if target["status"] == "RUNNING":
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel RUNNING batch '{target['batch_id']}'; use 'make batch-stop' to interrupt the active worker.")
                     if target["status"] != "QUEUED":
-                        raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled).")
+                        hint = f" Target a specific sub-lot (e.g. lot{int(target['lot'])}.<minor>)." if len(targets) > 1 else ""
+                        raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot cancel batch '{target['batch_id']}' with status '{target['status']}' (only QUEUED batches can be cancelled).{hint}")
                     target_dir = self.resolve_batch_dir(target)
                     if target_dir.exists() and target_dir.resolve().parent not in allowed_parents:
                         raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {target_dir.as_posix()}")
@@ -149,7 +150,7 @@ class BatchControlMixin:
                     if fb_dir is not None: detail_dirs = [fb_dir]
             if win_rows:
                 q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
-                q_table: List[Tuple[str, ...]] = [(f"lot{r['lot']}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]
+                q_table: List[Tuple[str, ...]] = [(f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]
                 out.append(format_ascii_table(q_headers, q_table))
             else:
                 out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")

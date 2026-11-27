@@ -45,7 +45,8 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         expected_49 = f'make batch-plan ids="001,002" inv_model="gemini-4-neon-xhigh" run_model="gemini-4-argon-medium" runs="{r1.name},{r2.name}" effort="xhigh"'
         assert (d48 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_48 + "\n"
         assert (d49 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_49 + "\n"
-        assert yaml.safe_load((d48 / "batch_plan.yaml").read_text(encoding="utf-8"))["launch_command"] == expected_48
+        p48 = yaml.safe_load((d48 / "batch_plan.yaml").read_text(encoding="utf-8"))
+        assert d48.name.endswith("_lot48.0") and p48["launch_command"] == expected_48 and p48["lot_minor"] == 0 and p48["parent_lot"] == 0
 
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
         assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 21
@@ -98,14 +99,14 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert tool.resolve_batch_log_path("48") == arch_48 / "batch_master.log"
 
         exp_res = tool.export_batch_reports(lot_query="48,49,50")
-        assert exp_res["lots_count"] == 3 and exp_res["output_path"] == "tmp/batch_reports_lots_48_49_50.txt"
+        assert exp_res["lots_count"] == 3 and exp_res["output_path"] == "tmp/batch_reports_lots_48.0_49.0_50.0.txt"
         exp_txt = (sim_root / exp_res["output_path"]).read_text(encoding="utf-8")
         assert "DURATION_M" in exp_txt and "DURATION_S" not in exp_txt and "46.40" in exp_txt and "DURATION: 46.40m" in exp_txt
         assert "# REP 48" in exp_txt and "# REP 49" in exp_txt and "# REP 50" in exp_txt
 
         # Verify default render_batch_status() displays up to 10 lots
         st_def = tool.render_batch_status()
-        assert "DURATION_M" in st_def and "lot48" in st_def and "lot51" in st_def
+        assert "DURATION_M" in st_def and "lot48.0" in st_def and "lot51.0" in st_def
 
         # 5. Reversible unarchive (ARCHIVED -> DONE)
         unarch_49 = tool.update_batch_status("lot49", "DONE")
@@ -179,3 +180,12 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
             assert batch_main(["status", "--lot", "52,"]) == 0
         del_open = tool.delete_batch("53,")
         assert del_open["count"] == 2 and not d53.exists() and not d54.exists() and d52.is_dir()
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            d49_1 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=d49.name)
+        p49_1 = yaml.safe_load((d49_1 / "batch_plan.yaml").read_text(encoding="utf-8"))
+        assert d49_1.name.endswith("_lot49.1") and p49_1["lot_minor"] == 1 and p49_1["parent_lot"] == 49
+        st_fam = tool.render_batch_status(lot_query="49")
+        assert "lot49.0" in st_fam and "lot49.1" in st_fam
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Single batch target"):
+            tool.resolve_batch_target("49")
+        assert tool.resolve_batch_target("49.1")["batch_id"] == d49_1.name

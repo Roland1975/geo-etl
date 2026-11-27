@@ -25,7 +25,11 @@ class BatchAdminMixin:
     ) -> Dict[str, Any]:
         if "," in (lot_query or ""):
             raise ValueError(f"[TOOL-DEVEX-07] Single batch target expected, got multi-lot query '{lot_query}'.")
-        return self.resolve_batch_targets(lot_query, rows=rows)[0]
+        targets = self.resolve_batch_targets(lot_query, rows=rows)
+        if len(targets) != 1:
+            matched_ids = ", ".join(str(r["batch_id"]) for r in targets)
+            raise ValueError(f"[TOOL-DEVEX-07] Single batch target expected for '{lot_query}', matched {len(targets)} batches: {matched_ids}. Specify lot<N>.<minor> or full batch_id.")
+        return targets[0]
 
     def update_batch_status(self: Any, lot_query: str, new_status: str) -> Dict[str, Any]:
         req_status = (new_status or "").strip().upper()

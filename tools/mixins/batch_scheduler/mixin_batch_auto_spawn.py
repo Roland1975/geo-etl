@@ -160,7 +160,7 @@ class BatchAutoSpawnMixin:
         if dry_run:
             allocated_ids = self.allocate_next_mission_ids(len(missions))
             m_files = [f"docs/missions/{mid}_{m['slug']}.md" for mid, m in zip(allocated_ids, missions)]
-            return {"dry_run": True, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": m_files, "child_batch_dir": None, "child_batch_id": ""}
+            return {"dry_run": True, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": m_files, "child_batch_dirs": [], "child_batch_ids": [], "child_batch_dir": None, "child_batch_id": ""}
         batches_dir = self.root_dir / "data/batches"
         batches_dir.mkdir(parents=True, exist_ok=True)
         missions_dir = self.root_dir / "docs/missions"
@@ -182,15 +182,20 @@ class BatchAutoSpawnMixin:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         sync_all_headers(self.root_dir)
         sync_repo_tree(self.root_dir)
-        child_dir = self.plan_batch(
-            ",".join(allocated_ids),
-            runs_str=runs_str or None,
-            inv_model=inv_model,
-            run_model=run_model,
-            auto_start=auto_start,
-            spawn_depth=parent_depth + 1,
-            fail_fast_lot=True,
-            parent_batch_id=parent_batch_id,
-        )
-        print(f"🌱 [BATCH AUTO-SPAWNED] parent={parent_batch_id} -> child={child_dir.name} (depth={parent_depth + 1}, ids={','.join(allocated_ids)})")
-        return {"dry_run": False, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": mission_files, "child_batch_dir": child_dir.as_posix(), "child_batch_id": child_dir.name}
+        child_dirs: List[str] = []
+        child_ids: List[str] = []
+        for mid in allocated_ids:
+            c_dir = self.plan_batch(
+                mid,
+                runs_str=runs_str or None,
+                inv_model=inv_model,
+                run_model=run_model,
+                auto_start=auto_start,
+                spawn_depth=parent_depth + 1,
+                fail_fast_lot=True,
+                parent_batch_id=parent_batch_id,
+            )
+            child_dirs.append(c_dir.as_posix())
+            child_ids.append(c_dir.name)
+        print(f"🌱 [BATCH AUTO-SPAWNED] parent={parent_batch_id} -> children={','.join(child_ids)} (depth={parent_depth + 1}, ids={','.join(allocated_ids)})")
+        return {"dry_run": False, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": mission_files, "child_batch_dirs": child_dirs, "child_batch_ids": child_ids, "child_batch_dir": child_dirs[0], "child_batch_id": child_ids[0]}

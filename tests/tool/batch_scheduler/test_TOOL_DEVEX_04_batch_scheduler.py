@@ -35,10 +35,10 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc), pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-04\].*not clean"):
             tool.plan_batch("11,02", auto_start=False)
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc): batch_dir = tool.plan_batch("11,02", auto_start=False)
-        assert batch_dir.name.endswith("_lot8") and batch_dir.is_dir()
+        assert batch_dir.name.endswith("_lot8.0") and batch_dir.is_dir()
         assert (batch_dir / "batch_master.log").is_file() and (batch_dir / "batch_master.log").stat().st_size == 0
         plan_doc = yaml.safe_load((batch_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
-        assert plan_doc["lot"] == 8 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL == DEFAULT_AGY_INV_MODEL and plan_doc["effort"] == "high"
+        assert plan_doc["lot"] == 8 and plan_doc["lot_minor"] == 0 and plan_doc["parent_lot"] == 0 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL == DEFAULT_AGY_INV_MODEL and plan_doc["effort"] == "high"
         assert plan_doc["inv_model"] == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and plan_doc["run_model"] == DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
         assert plan_doc["inv_effort"] == "high" and plan_doc["run_effort"] == "medium"
         assert plan_doc["target_runs"] == [] and len(plan_doc["missions"]) == 2
@@ -118,7 +118,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert batch_main(["plan", "--ids", "11", "--lot", "9", "--no-start", "--model", "claude-sonnet-5-5", "--effort", "xhigh", "--runs", f"{r_uccle.name},data/runs/{r_bru.name}"]) == 0
             assert batch_main(["plan", "--ids", "11", "--lot", "10", "--no-start", "--inv-model", "neon-xhigh", "--run-model", "argon-medium"]) == 0
-        lot9_dir = next((sim_root / "data/batches").glob("ISO_*_lot9"))
+        lot9_dir = next((sim_root / "data/batches").glob("ISO_*_lot9.0"))
         lot9_plan = yaml.safe_load((lot9_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert lot9_plan["model"] == "claude-sonnet-5-5" and lot9_plan["inv_model"] == "claude-sonnet-5-5" and lot9_plan["run_model"] == "claude-sonnet-5-5" and lot9_plan["effort"] == "xhigh"
         assert [r["toi"] for r in lot9_plan["target_runs"]] == ["uccle_churchill", "brussels"]
@@ -127,7 +127,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert f"compare={r_uccle.name}" in lot9_draft and f"compare={r_bru.name}" in lot9_draft and m11.read_text(encoding="utf-8") == m11_orig
         lot9_sh = (lot9_dir / "run_batch.sh").read_text(encoding="utf-8")
         assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-claude-sonnet-5-5}}"' in lot9_sh and 'BATCH_INV_EFFORT="${BATCH_INV_EFFORT-${BATCH_EFFORT:-xhigh}}"' in lot9_sh and 'BATCH_RUN_EFFORT="${BATCH_RUN_EFFORT-${BATCH_EFFORT:-xhigh}}"' in lot9_sh
-        lot10_dir = next((sim_root / "data/batches").glob("ISO_*_lot10"))
+        lot10_dir = next((sim_root / "data/batches").glob("ISO_*_lot10.0"))
         lot10_plan = yaml.safe_load((lot10_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert lot10_plan["inv_model"] == "gemini-4-neon-xhigh" and lot10_plan["run_model"] == "gemini-4-argon-medium"
 

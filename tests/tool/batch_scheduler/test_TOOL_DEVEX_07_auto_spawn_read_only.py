@@ -45,6 +45,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             parent_dir = tool.plan_batch("007", lot_override=10, runs_str=run_ref.name, auto_start=False)
             wc_dir = tool.plan_batch("008", lot_override=11, auto_start=False)
+        assert parent_dir.name.endswith("_lot10.0") and wc_dir.name.endswith("_lot11.0")
         tool.update_step_state(parent_dir, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
         tool.update_step_state(wc_dir, "01", "DONE", exit_code=0, commit_sha="abc1234")
 
@@ -112,7 +113,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         parent_rep.write_text(valid_manifest, encoding="utf-8")
         dry_res = tool.spawn_plan_from_report(parent_dir, "01", report_path=parent_rep, dry_run=True)
         assert dry_res is not None and dry_res["dry_run"] is True and dry_res["spawn_depth"] == 1 == MAX_SPAWN_DEPTH
-        assert dry_res["mission_ids"] == ["050", "051"] and not (sim_root / "docs/missions/050_fix_alpha_gap.md").exists()
+        assert dry_res["mission_ids"] == ["050", "051"] and dry_res["child_batch_ids"] == [] and dry_res["child_batch_dirs"] == [] and not (sim_root / "docs/missions/050_fix_alpha_gap.md").exists()
 
         # 4. Fail-Fast rejection when parent step is WRITE_COMMIT (not READ_ONLY)
         wc_rep = wc_dir / "01__008_write_parent/final_report.md"
@@ -137,22 +138,28 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         assert f"- **Parent Batch** : `{parent_dir.name}`" in m50_txt
         assert (sim_root / "tmp/repo_tree.txt").is_file()
 
-        child_dir = Path(res["child_batch_dir"])
-        child_plan = yaml.safe_load((child_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
-        assert child_plan["spawn_depth"] == 1 and child_plan["fail_fast_lot"] is True and child_plan["parent_batch_id"] == parent_dir.name
-        assert [r["run_id"] for r in child_plan["target_runs"]] == [run_ref.name]
+        assert len(res["child_batch_ids"]) == 2 and len(res["child_batch_dirs"]) == 2
+        child1_dir, child2_dir = Path(res["child_batch_dirs"][0]), Path(res["child_batch_dirs"][1])
+        assert child1_dir.name.endswith("_lot10.1") and child2_dir.name.endswith("_lot10.2")
+        assert res["child_batch_id"] == child1_dir.name and res["child_batch_dir"] == child1_dir.as_posix()
+        assert (child1_dir / "01__050_fix_alpha_gap").is_dir() and (child2_dir / "01__051_fix_beta_gap").is_dir()
+        for c_dir, exp_min in ((child1_dir, 1), (child2_dir, 2)):
+            c_plan = yaml.safe_load((c_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
+            assert c_plan["lot"] == 10 and c_plan["lot_minor"] == exp_min and c_plan["parent_lot"] == 10 and c_plan["spawn_depth"] == 1 and c_plan["fail_fast_lot"] is True and c_plan["parent_batch_id"] == parent_dir.name
+            assert [r["run_id"] for r in c_plan["target_runs"]] == [run_ref.name]
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
         assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 21
         q_by_id = {r["batch_id"]: r for r in q_tbl.to_pylist()}
-        assert q_by_id[parent_dir.name]["spawn_depth"] == 0 and q_by_id[parent_dir.name]["parent_batch_id"] == ""
-        assert q_by_id[child_dir.name]["spawn_depth"] == 1 and q_by_id[child_dir.name]["fail_fast_lot"] is True and q_by_id[child_dir.name]["parent_batch_id"] == parent_dir.name
+        assert q_by_id[parent_dir.name]["spawn_depth"] == 0 and q_by_id[parent_dir.name]["lot_minor"] == 0 and q_by_id[parent_dir.name]["parent_lot"] == 0 and q_by_id[parent_dir.name]["parent_batch_id"] == ""
+        for c_dir, exp_min in ((child1_dir, 1), (child2_dir, 2)):
+            assert q_by_id[c_dir.name]["lot"] == 10 and q_by_id[c_dir.name]["lot_minor"] == exp_min and q_by_id[c_dir.name]["parent_lot"] == 10 and q_by_id[c_dir.name]["spawn_depth"] == 1 and q_by_id[c_dir.name]["fail_fast_lot"] is True and q_by_id[c_dir.name]["parent_batch_id"] == parent_dir.name
 
         # 6. Anti-loop Fail-Fast guard: spawn_depth >= 1 is strictly refused even if child step claims READ_ONLY
-        child_rep = child_dir / "01__050_fix_alpha_gap/final_report.md"
+        child_rep = child1_dir / "01__050_fix_alpha_gap/final_report.md"
         child_rep.write_text(valid_manifest, encoding="utf-8")
-        tool.update_step_state(child_dir, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
+        tool.update_step_state(child1_dir, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*max_spawn_depth=1 exceeded"):
-            tool.spawn_plan_from_report(child_dir, "01", report_path=child_rep, auto_start=False)
+            tool.spawn_plan_from_report(child1_dir, "01", report_path=child_rep, auto_start=False)
 
         # 7. CLI invocation tools/batch_spawn_plan.py without PYTHONPATH under isolated GEO_ETL_BATCH_ROOT
         repo_root = Path(__file__).resolve().parents[3]
@@ -169,29 +176,16 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         assert "[DRY-RUN AUTO-SPAWN]" in proc.stdout and "ids=052,053" in proc.stdout and "depth=1" in proc.stdout
         assert isinstance(BatchSpawnPlanTool(root_dir=sim_root), BatchSpawnPlanTool)
 
-        # 8. Depth-First ordering in batch_queue.parquet (Lot 10 -> Lot 12 -> Lot 13 -> Lot 11) + orphan resilience
-        q_ids = [r["batch_id"] for r in q_tbl.to_pylist()]
-        assert q_ids.index(parent_dir.name) < q_ids.index(child_dir.name) < q_ids.index(wc_dir.name)
-        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            child2_dir = tool.plan_batch(
-                "050",
-                lot_override=13,
-                auto_start=False,
-                spawn_depth=1,
-                fail_fast_lot=True,
-                parent_batch_id=parent_dir.name,
-            )
-        q_rows_df = tool.read_queue_rows(ensure_exists=True)
-        expected_df = [parent_dir.name, child_dir.name, child2_dir.name, wc_dir.name]
-        assert [r["batch_id"] for r in q_rows_df] == expected_df
-        boot_rows = tool.bootstrap_queue_from_batches()
-        assert [r["batch_id"] for r in boot_rows] == expected_df
+        # 8. Depth-First ordering in batch_queue.parquet (lot10.0 -> lot10.1 -> lot10.2 -> lot11.0) + orphan resilience
+        expected_df = [parent_dir.name, child1_dir.name, child2_dir.name, wc_dir.name]
+        assert [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)] == expected_df
+        assert [r["batch_id"] for r in tool.bootstrap_queue_from_batches()] == expected_df
         tool.update_batch_status(parent_dir.name, "DONE")
         first_queued = next(r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True) if r["status"] == "QUEUED")
-        assert first_queued == child_dir.name
+        assert first_queued == child1_dir.name
         tool.delete_batch(parent_dir.name)
         orphan_ids = [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)]
-        assert orphan_ids == [wc_dir.name, child_dir.name, child2_dir.name]
+        assert orphan_ids == [child1_dir.name, child2_dir.name, wc_dir.name]
 
         # 9. Constitution & prompts sync (meta_prompt.yaml <= 240L + inv.txt/run.txt contract)
         meta_lines = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8").splitlines()

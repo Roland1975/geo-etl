@@ -91,8 +91,8 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         capsys.readouterr()
         dry_res = tool.archive_batches("1-5", dry_run=True)
         dry_out = capsys.readouterr().out
-        assert dry_res["dry_run"] is True and dry_res["lots_archived"] == [1, 2, 3, 4, 5] and dry_res["compressed_raw_logs"] == 0 and dry_res["saved_mib"] == 0.0
-        assert "missions_archived" not in dry_res and "docs/missions/_archive" not in dry_out
+        assert dry_res["dry_run"] is True and dry_res["lots_archived"] == [1, 2, 3, 4, 5] and dry_res["lot_labels_archived"] == ["lot1.0", "lot2.0", "lot3.0", "lot4.0", "lot5.0"] and dry_res["compressed_raw_logs"] == 0 and dry_res["saved_mib"] == 0.0
+        assert "missions_archived" not in dry_res and "docs/missions/_archive" not in dry_out and "lot1.0" in dry_out
         assert "[DRY-RUN]" in dry_out and "SIZE_MIB" in dry_out and "SAVED_MIB" in dry_out
         assert (l1_step / "inv_raw.log").is_file() and not (l1_step / "inv_raw.log.gz").exists()
         assert not (sim_root / "data/batches/_archive").exists() and not (sim_root / "docs/missions/_archive").exists()
@@ -102,8 +102,8 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         # 5. Real multi-status archive (lots 1-5): archives data/batches/ only, atomically compresses *_raw.log -> *_raw.log.gz, plaintext artifacts intact
         res_arc = tool.archive_batches("1-5", dry_run=False)
         arc_out = capsys.readouterr().out
-        assert res_arc["dry_run"] is False and res_arc["lots_archived"] == [1, 2, 3, 4, 5] and res_arc["compressed_raw_logs"] >= 2 and res_arc["saved_mib"] > 0.0
-        assert "missions_archived" not in res_arc and "docs/missions/_archive" not in arc_out and "SAVED_MIB" in arc_out and "gzipped" in arc_out
+        assert res_arc["dry_run"] is False and res_arc["lots_archived"] == [1, 2, 3, 4, 5] and res_arc["lot_labels_archived"] == ["lot1.0", "lot2.0", "lot3.0", "lot4.0", "lot5.0"] and res_arc["compressed_raw_logs"] >= 2 and res_arc["saved_mib"] > 0.0
+        assert "missions_archived" not in res_arc and "docs/missions/_archive" not in arc_out and "SAVED_MIB" in arc_out and "gzipped" in arc_out and "lot1.0" in arc_out
         for ld in (lot1_dir, lot2_dir, lot3_dir, lot4_dir, lot5_dir):
             assert not ld.exists() and (sim_root / "data/batches/_archive" / ld.name).is_dir()
             assert list((sim_root / "data/batches/_archive" / ld.name).rglob("*_raw.log")) == []
@@ -187,3 +187,14 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         assert 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk.stdout and 'TARGET="1-55"' in r_mk.stdout
         r_mk_open = subprocess.run(["make", "-n", "batch-archive", "lot=91,", "dry_run=1"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         assert 'TARGET="91,"' in r_mk_open.stdout and 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk_open.stdout
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            d11_0 = tool.plan_batch("1", lot_override=11, auto_start=False)
+            d11_1 = tool.plan_batch("94", auto_start=False, spawn_depth=1, parent_batch_id=d11_0.name)
+            d11_2 = tool.plan_batch("100", auto_start=False, spawn_depth=1, parent_batch_id=d11_0.name)
+        for ld in (d11_0, d11_1, d11_2):
+            tool.mutate_queue_row(ld.name, updates={"status": "DONE"})
+        assert tool.archive_batches("11.0", dry_run=False)["lot_labels_archived"] == ["lot11.0"]
+        assert tool.archive_batches("11", dry_run=False)["lot_labels_archived"] == ["lot11.1", "lot11.2"]
+        untracked_sub = sim_root / "data/batches/ISO_20261127_120000_lot12.1"
+        untracked_sub.mkdir(parents=True)
+        assert tool.archive_batches("12.1", dry_run=False)["lot_labels_archived"] == ["lot12.1"]

@@ -9,7 +9,7 @@ import pyarrow.parquet as pq, yaml
 from core.utils.utils_stats import format_ascii_table
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
-_LOT_TOK_RE, _LOT_DIR_NUM_RE = re.compile(r"^_?(?:lot)?(\d+)$", re.IGNORECASE), re.compile(r"_lot(\d+)$")
+_LOT_TOK_RE, _LOT_DIR_NUM_RE = re.compile(r"^_?(?:lot)?(\d+)$", re.IGNORECASE), re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 _STEP_DIR_ANY_RE, _STEP_DIR_2D_RE = re.compile(r"^(\d{2})__(\d{1,3})_([a-z0-9_]+)$"), re.compile(r"\b(\d{2})__(\d{2})_([a-z0-9_]+)\b")
 _MISSION_2D_RE, _MISSION_PATH_2D_RE = re.compile(r"^(\d{2})_([a-z0-9_]+)\.md$"), re.compile(r"docs/missions/(\d{2})_([a-z0-9_]+\.md)")
 _IDS_ATTR_RE, _JSON_SID_RE = re.compile(r'ids="([^"]+)"'), re.compile(r'"source_id"\s*:\s*"(\d{2})"')
@@ -67,21 +67,23 @@ class BatchArchiveMixin:
                 active_pid = self.get_active_worker_pid()
                 tracked_ids = {str(r["batch_id"]) for r in rows}
                 untracked_rows = [
-                    {"batch_id": d.name, "lot": int(m_d.group(1)), "status": "UNTRACKED", "batch_path": f"data/batches/{d.name}"}
+                    {"batch_id": d.name, "lot": int(m_d.group(1)), "lot_minor": int(m_d.group(2) or 0), "status": "UNTRACKED", "batch_path": f"data/batches/{d.name}"}
                     for d in sorted(batches_dir.glob("*_lot*"))
                     if d.is_dir() and d.name not in tracked_ids and (m_d := _LOT_DIR_NUM_RE.search(d.name))
                 ]
                 resolved = self.resolve_batch_targets(lot_query, rows=rows + untracked_rows)
-                targets: List[Tuple[Optional[Dict[str, Any]], Path, int, str, str]] = []
+                targets: List[Tuple[Optional[Dict[str, Any]], Path, int, int, str, str]] = []
                 for r in resolved:
                     lot_n, bid, st = int(r["lot"]), str(r["batch_id"]), str(r.get("status") or "").upper()
+                    m_l = _LOT_DIR_NUM_RE.search(bid)
+                    lot_min = int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_l.group(2) or 0) if m_l is not None else 0)
                     if st != "ARCHIVED":
                         sdir = self.resolve_batch_dir(r)
                         if sdir.parent.name not in ("_archive", "archived"):
-                            targets.append((r if bid in tracked_ids else None, sdir, lot_n, bid, st))
+                            targets.append((r if bid in tracked_ids else None, sdir, lot_n, lot_min, bid, st))
                 if not targets: raise ValueError(f"[TOOL-DEVEX-07] No archivable batches found for selection '{lot_query}'.")
-                targets.sort(key=lambda t: (t[2], t[3]))
-                for q_row, src_dir, _, bid, st in targets:
+                targets.sort(key=lambda t: (t[2], t[3], t[4]))
+                for q_row, src_dir, _, _, bid, st in targets:
                     if st in _ACTIVE_STATUSES: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot archive active batch '{bid}' (status='{st}').")
                     pid_alive = False
                     if (pid_p := src_dir / "batch.pid").is_file() and (raw_p := pid_p.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
@@ -98,7 +100,7 @@ class BatchArchiveMixin:
                         raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Archive destination already exists: {(archive_dir / bid).as_posix()}")
                 table_rows: List[Tuple[str, ...]] = []; total_bytes, saved_bytes, compressed_raw_logs = 0, 0, 0
                 if not dry_run: archive_dir.mkdir(parents=True, exist_ok=True)
-                for q_row, src_dir, lot_n, bid, st in targets:
+                for q_row, src_dir, lot_n, lot_min, bid, st in targets:
                     dir_bytes = sum(f.stat().st_size for f in src_dir.rglob("*") if f.is_file()) if src_dir.is_dir() else 0
                     total_bytes += dir_bytes; lot_saved = 0
                     lot_mids = sorted(self._extract_lot_mission_ids(src_dir, q_row))
@@ -118,14 +120,14 @@ class BatchArchiveMixin:
                         if q_row is not None: q_row.update({"status": "ARCHIVED", "pid": 0, "batch_path": new_bp})
                         else:
                             lot_mids = sorted(self._extract_lot_mission_ids(dst_dir, None))
-                            rows.append({"batch_id": bid, "lot": lot_n, "status": "ARCHIVED", "missions_count": len(lot_mids), "mission_ids": ",".join(lot_mids), "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": new_bp, "launch_command": self.format_batch_replay_command(dst_dir)})
-                    table_rows.append((f"lot{lot_n}", bid, st, ",".join(lot_mids) or "-", f"{dir_bytes / 1048576.0:.3f}", "-" if dry_run else f"{lot_saved / 1048576.0:.3f}"))
+                            rows.append({"batch_id": bid, "lot": lot_n, "lot_minor": lot_min, "parent_lot": 0, "status": "ARCHIVED", "missions_count": len(lot_mids), "mission_ids": ",".join(lot_mids), "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": new_bp, "launch_command": self.format_batch_replay_command(dst_dir)})
+                    table_rows.append((f"lot{lot_n}.{lot_min}", bid, st, ",".join(lot_mids) or "-", f"{dir_bytes / 1048576.0:.3f}", "-" if dry_run else f"{lot_saved / 1048576.0:.3f}"))
                 if not dry_run:
                     self.write_queue_parquet_atomic(rows)
                 total_mib, saved_mib = round(total_bytes / 1048576.0, 3), round(saved_bytes / 1048576.0, 3)
                 print(f"🔍 [DRY-RUN] Batch archive preview ({len(targets)} lot(s), {total_mib:.3f} MiB)" if dry_run else f"📦 [BATCH ARCHIVED] {len(targets)} lot(s) -> data/batches/_archive/ ({total_mib:.3f} MiB, {compressed_raw_logs} raw log(s) gzipped, saved {saved_mib:.3f} MiB)")
                 print(format_ascii_table(("LOT", "BATCH_ID", "STATUS", "MISSIONS", "SIZE_MIB", "SAVED_MIB"), table_rows))
-                return {"dry_run": dry_run, "lots_archived": [t[2] for t in targets], "batch_ids": [t[3] for t in targets], "statuses": {t[3]: t[4] for t in targets}, "total_size_mib": total_mib, "compressed_raw_logs": compressed_raw_logs, "saved_mib": saved_mib}
+                return {"dry_run": dry_run, "lots_archived": [t[2] for t in targets], "lot_labels_archived": [f"lot{t[2]}.{t[3]}" for t in targets], "batch_ids": [t[4] for t in targets], "statuses": {t[4]: t[5] for t in targets}, "total_size_mib": total_mib, "compressed_raw_logs": compressed_raw_logs, "saved_mib": saved_mib}
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
     def migrate_om_ids_to_3_digits(self: Any, dry_run: bool = False, skip_active_lot: bool = True) -> Dict[str, Any]:

@@ -105,37 +105,54 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         out1 = sim_root / "tmp/batch_reports_last_1.txt"
         assert out1.is_file()
         txt1 = out1.read_text(encoding="utf-8")
-        assert "[BATCH STATUS]" in txt1 and "ISO_20261122_100000_lot3" in txt1
+        assert "[BATCH STATUS]" in txt1 and "ISO_20261122_100000_lot3" in txt1 and "lot3.0" in txt1
         assert "DURATION_M" in txt1 and "DURATION_S" not in txt1 and "15.00" in txt1
         assert "📋 [BATCH DETAIL] ISO_20261122_100000_lot3" in txt1
         assert "ISO_20261123_110000_lot4" not in txt1
         assert "# LOT3 SEQ01 FINAL REPORT" in txt1 and "[RAPPORT INDISPONIBLE — STATUS: FAILED]" in txt1
 
-        # 4. Multi-lot --lot "4,2,3" -> chronological order & tmp/batch_reports_lots_2_3_4.txt
+        # 4. Multi-lot --lot "4,2,3" -> chronological order & tmp/batch_reports_lots_2.0_3.0_4.0.txt
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["export-reports", "--lot", "4,2,3"]) == 0
-        out_multi = sim_root / "tmp/batch_reports_lots_2_3_4.txt"
+        out_multi = sim_root / "tmp/batch_reports_lots_2.0_3.0_4.0.txt"
         txt3 = out_multi.read_text(encoding="utf-8")
         assert "ISO_20261120_080000_lot1" not in txt3 and "# LOT1 OLD REPORT" not in txt3
         assert "LOT" in txt3 and "BATCH_ID" in txt3 and "DURATION_M" in txt3 and "DURATION_S" not in txt3
         assert txt3.count("📋 [BATCH DETAIL] ") == 3 and ("=" * 80) in txt3
         ordered_markers = [
-            "[LOT: lot2 | ISO_20261121_090000_lot2] | [SEQ 01 | OM 010 | alpha_task]",
+            "[LOT: lot2.0 | ISO_20261121_090000_lot2] | [SEQ 01 | OM 010 | alpha_task]",
             "STATUS: DONE | DURATION: 10.00m | COMMIT: 222aaaa | EXIT: 0",
             "# LOT2 SEQ01 FINAL REPORT",
-            "[LOT: lot2 | ISO_20261121_090000_lot2] | [SEQ 02 | OM 011 | beta_fallback]",
+            "[LOT: lot2.0 | ISO_20261121_090000_lot2] | [SEQ 02 | OM 011 | beta_fallback]",
             "# LOT2 SEQ02 FALLBACK AUDIT REPORT",
-            "[LOT: lot3 | ISO_20261122_100000_lot3] | [SEQ 01 | OM 012 | gamma_ok]",
+            "[LOT: lot3.0 | ISO_20261122_100000_lot3] | [SEQ 01 | OM 012 | gamma_ok]",
             "# LOT3 SEQ01 FINAL REPORT",
-            "[LOT: lot3 | ISO_20261122_100000_lot3] | [SEQ 02 | OM 013 | delta_fail]",
+            "[LOT: lot3.0 | ISO_20261122_100000_lot3] | [SEQ 02 | OM 013 | delta_fail]",
             "STATUS: FAILED | DURATION: 5.00m | COMMIT: N/A | EXIT: 2",
             "[RAPPORT INDISPONIBLE — STATUS: FAILED]",
-            "[LOT: lot4 | ISO_20261123_110000_lot4] | [SEQ 01 | OM 098 | epsilon_running]",
+            "[LOT: lot4.0 | ISO_20261123_110000_lot4] | [SEQ 01 | OM 098 | epsilon_running]",
             "[RAPPORT INDISPONIBLE — STATUS: RUNNING_INV]",
         ]
         positions = [txt3.index(m) for m in ordered_markers]
         assert positions == sorted(positions)
-        assert [p.name for p in (sim_root / "tmp").glob("batch_reports_lots_2_3_4*")] == ["batch_reports_lots_2_3_4.txt"]
+        assert [p.name for p in (sim_root / "tmp").glob("batch_reports_lots_2.0_3.0_4.0*")] == ["batch_reports_lots_2.0_3.0_4.0.txt"]
+
+        # 4b. 1-to-N family export (lot3.0, lot3.1, lot3.2 inserted out of order -> sorted 3.0 -> 3.1 -> 3.2)
+        for minor, bid, q_at, sid, rep_body in (
+            (2, "ISO_20261122_103000_lot3.2", "2026-11-22 10:30:00", "015", "# LOT3.2 CHILD REPORT"),
+            (1, "ISO_20261122_102000_lot3.1", "2026-11-22 10:20:00", "014", "# LOT3.1 CHILD REPORT"),
+        ):
+            sub_d = batches_dir / bid
+            (sub_d / f"01__{sid}_sub_{minor}").mkdir(parents=True, exist_ok=True)
+            (sub_d / f"01__{sid}_sub_{minor}/final_report.md").write_text(rep_body + "\n", encoding="utf-8")
+            pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": sid, "slug": f"sub_{minor}", "status": "DONE", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": q_at, "ended_at": q_at, "duration_s": 60.0, "commit_sha": f"33{minor}aaaa", "exit_code": 0, "batch_path": f"data/batches/{bid}", "launch_command": ""}], schema=BATCH_STATE_SCHEMA), sub_d / "batch_state.parquet", compression="ZSTD")
+            q_rows.append({"batch_id": bid, "lot": 3, "lot_minor": minor, "parent_lot": 3, "spawn_depth": 1, "parent_batch_id": "ISO_20261122_100000_lot3", "status": "DONE", "missions_count": 1, "mission_ids": sid, "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "queued_at": q_at, "started_at": q_at, "ended_at": q_at, "duration_s": 60.0, "pid": 0, "exit_code": 0, "error_reason": ""})
+        tool.write_queue_parquet_atomic(q_rows)
+        fam_res = tool.export_batch_reports(lot_query="3")
+        assert fam_res["output_path"] == "tmp/batch_reports_lots_3.0_3.1_3.2.txt"
+        fam_txt = (sim_root / fam_res["output_path"]).read_text(encoding="utf-8")
+        fam_pos = [fam_txt.index(m) for m in ("[LOT: lot3.0 | ISO_20261122_100000_lot3]", "[LOT: lot3.1 | ISO_20261122_102000_lot3.1]", "[LOT: lot3.2 | ISO_20261122_103000_lot3.2]")]
+        assert fam_pos == sorted(fam_pos) and "# LOT3.1 CHILD REPORT" in fam_txt and "# LOT3.2 CHILD REPORT" in fam_txt
 
         # 5. Custom --output path
         custom_rel = "tmp/custom_export.txt"

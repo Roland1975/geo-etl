@@ -75,8 +75,9 @@ class BatchReportsMixin:
         queued_cnt = sum(1 for r in rows if r["status"] == "QUEUED")
         if lot_query and lot_query.strip():
             selected_rows = self.resolve_batch_targets(lot_query, rows=rows)
-            selected_rows.sort(key=lambda r: (int(r["lot"]), str(r["queued_at"]), str(r["batch_id"])))
-            default_fname = f"batch_reports_lots_{'_'.join(str(r['lot']) for r in selected_rows)}.txt"
+            selected_rows.sort(key=lambda r: (int(r["lot"]), int(r.get("lot_minor") or 0), str(r["queued_at"]), str(r["batch_id"])))
+            lot_tags = "_".join(f"{int(r['lot'])}.{int(r.get('lot_minor') or 0)}" for r in selected_rows)
+            default_fname = f"batch_reports_lots_{lot_tags}.txt"
         else:
             finished = [r for r in rows if r["status"] in _FINISHED_STATUSES]
             selected_rows = [finished[-1]] if finished else ([rows[-1]] if rows else [])
@@ -91,7 +92,7 @@ class BatchReportsMixin:
             q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
             q_table: List[Tuple[str, ...]] = [
                 (
-                    f"lot{r['lot']}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]),
+                    f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]),
                     str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]),
                     f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"]),
                 )
@@ -123,14 +124,14 @@ class BatchReportsMixin:
 
         missions_total, reports_found, reports_missing = 0, 0, 0
         for q_row, batch_dir, step_rows, step_dir_by_seq in lot_payloads:
-            lot_num, batch_id = int(q_row["lot"]), str(q_row["batch_id"])
+            lot_label, batch_id = f"lot{int(q_row['lot'])}.{int(q_row.get('lot_minor') or 0)}", str(q_row["batch_id"])
             if not step_rows:
                 missions_total += 1
                 reports_missing += 1
                 lot_status = str(q_row["status"])
                 dur_m = round(float(q_row["duration_s"]) / 60.0, 2)
                 lines.extend([
-                    "", _BANNER_LINE, f"[LOT: lot{lot_num} | {batch_id}]",
+                    "", _BANNER_LINE, f"[LOT: {lot_label} | {batch_id}]",
                     f"STATUS: {lot_status} | DURATION: {dur_m:.2f}m | COMMIT: N/A | EXIT: {int(q_row['exit_code'])}",
                     _BANNER_LINE, f"[RAPPORT INDISPONIBLE — STATUS: {lot_status}]",
                 ])
@@ -143,7 +144,7 @@ class BatchReportsMixin:
                 dur_m = round(float(step_row["duration_s"]) / 60.0, 2)
                 report_text, _ = self._resolve_step_report_text(batch_dir, step_row, step_dir_by_seq)
                 lines.extend([
-                    "", _BANNER_LINE, f"[LOT: lot{lot_num} | {batch_id}] | [SEQ {seq} | OM {source_id} | {slug}]",
+                    "", _BANNER_LINE, f"[LOT: {lot_label} | {batch_id}] | [SEQ {seq} | OM {source_id} | {slug}]",
                     f"STATUS: {step_status} | DURATION: {dur_m:.2f}m | COMMIT: {commit_sha} | EXIT: {int(step_row['exit_code'])}",
                     _BANNER_LINE,
                 ])
