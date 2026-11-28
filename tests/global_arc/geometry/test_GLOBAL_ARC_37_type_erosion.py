@@ -27,7 +27,7 @@ class TestGlobalArc37TypeErosion(GeometrySuiteMixin, BaseGeoETLTest):
         processor.process_feature("mock_ingest", "out_entity_store", "places", "place")
 
         schema = {row[0]: row[1] for row in self.db.execute("DESCRIBE out_entity_store").fetchall()}
-        assert schema["geometry"] == "GEOMETRY('EPSG:3812')", (
-            f"[GLOBAL-ARC-37] Type Erosion: Expected GEOMETRY('EPSG:3812'), got {schema['geometry']}."
+        assert schema["geometry"] == "GEOMETRY('EPSG:3035')", (
+            f"[GLOBAL-ARC-37] Type Erosion: Expected GEOMETRY('EPSG:3035'), got {schema['geometry']}."
         )
         assert schema["misc"].startswith("STRUCT"), "[GLOBAL-ARC-37] Type Erosion: STRUCT bypassed."

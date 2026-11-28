@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import List
+import pytest
 import yaml
 
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
@@ -122,11 +123,11 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         desc_30 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_30_orig").fetchall()}
         desc_33 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_33_2d_s1").fetchall()}
         desc_38 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_38").fetchall()}
-        assert desc_10["geometry"] == "GEOMETRY('EPSG:3812')" and desc_10["has_name"] == "BOOLEAN"
-        assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3812')" and desc_18_rm["flow_direction"] == "VARCHAR"
-        assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3812')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
+        assert desc_10["geometry"] == "GEOMETRY('EPSG:3035')" and desc_10["has_name"] == "BOOLEAN"
+        assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3035')" and desc_18_rm["flow_direction"] == "VARCHAR"
+        assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3035')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
         assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
-        assert desc_21["geometry"] == "GEOMETRY('EPSG:3812')" and desc_21["daas_confidence_score"] == "DOUBLE"
+        assert desc_21["geometry"] == "GEOMETRY('EPSG:3035')" and desc_21["daas_confidence_score"] == "DOUBLE"
         assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
         assert (
             len(desc_38) == 75
@@ -195,10 +196,8 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75
         self.assert_count("rur_52_bool", 1)
         self.assert_count("rur_52_cnt", 1)
-        crs_cfg = dict(self.config)
-        crs_cfg["global.metric_crs"] = "EPSG:3035"
-        SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10], config=crs_cfg).process_feature("mock_empty_0", "out_empty_3035", "places", "place")
-        desc_3035 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_3035").fetchall()}
-        assert desc_3035["geometry"] == "GEOMETRY('EPSG:3035')"
+        crs_cfg = dict(self.config, **{"global.metric_crs": "EPSG:3812"})
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+            SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10], config=crs_cfg)
         empty_geom_pq = self.given_parquet("rur_empty_geom", ParquetContractValidator.get_road_magnets_res12_contract(), [], filename="empty_road_magnets.parquet")
         assert ParquetContractValidator.validate_file(self.db, empty_geom_pq, ParquetContractValidator.get_road_magnets_res12_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-38]")

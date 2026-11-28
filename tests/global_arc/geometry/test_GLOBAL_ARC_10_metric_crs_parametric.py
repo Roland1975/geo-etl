@@ -26,28 +26,31 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
     """[GLOBAL-ARC-10], [GLOBAL-ARC-36] & [GLOBAL-ARC-37] Parametric {metric_crs} contracts, SQL, core & sql_probe."""
 
     def test_GLOBAL_ARC_10_metric_crs_parametric(self) -> None:
-        assert ALLOWED_METRIC_CRS == frozenset({"EPSG:3812", "EPSG:3035"})
-        assert validate_metric_crs(" EPSG:3812 ") == "EPSG:3812"
-        assert validate_metric_crs("EPSG:3035") == "EPSG:3035"
-        for bad_crs in ("EPSG:4326", "EPSG:32631", "OGC:CRS84"):
+        assert ALLOWED_METRIC_CRS == frozenset({"EPSG:3035"})
+        assert validate_metric_crs(" EPSG:3035 ") == "EPSG:3035"
+        for bad_crs in ("EPSG:3812", "EPSG:4326", "EPSG:32631", "OGC:CRS84"):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
                 validate_metric_crs(bad_crs)
 
         contracts_data = load_ssot_contracts_yaml()
-        c_3812 = resolve_contract_columns(contracts_data, "exec_build_entity_store", metric_crs="EPSG:3812")
-        c_3035 = resolve_contract_columns(contracts_data, "exec_build_entity_store", metric_crs="EPSG:3035")
-        assert c_3812["geometry"] == "GEOMETRY('EPSG:3812')"
-        assert c_3035["geometry"] == "GEOMETRY('EPSG:3035')"
-        assert ParquetContractValidator(metric_crs="EPSG:3035").get_contract("division_level_contour")["geometry"] == "GEOMETRY('EPSG:3035')"
-        assert resolve_contract_target_crs({"metadata": {"target_crs": "{metric_crs}"}}, "EPSG:3035") == "EPSG:3035"
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-            resolve_contract_columns(contracts_data, "exec_build_entity_store", metric_crs="EPSG:4326")
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-            ParquetContractValidator(metric_crs="EPSG:32631")
+        assert resolve_contract_columns(contracts_data, "exec_build_entity_store")["geometry"] == "GEOMETRY('EPSG:3035')"
+        assert ParquetContractValidator().get_contract("division_level_contour")["geometry"] == "GEOMETRY('EPSG:3035')"
+        assert resolve_contract_target_crs({"metadata": {"target_crs": "{metric_crs}"}}) == "EPSG:3035"
+        for bad_crs in ("EPSG:3812", "EPSG:4326"):
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+                resolve_contract_columns(contracts_data, "exec_build_entity_store", metric_crs=bad_crs)
+        for bad_crs in ("EPSG:3812", "EPSG:32631"):
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+                ParquetContractValidator(metric_crs=bad_crs)
 
         static_scan_files = [
             *sorted(Path("config/contracts").rglob("contract_*.yaml")),
+            *sorted(Path("config/ini").glob("*.ini")),
+            *sorted(Path("config/csv").glob("*.csv")),
             *sorted(Path("core/sql").rglob("*.sql")),
+            Path("core/utils/config/ssot_footprint_resolver.py"),
+            Path("core/audit/utils_parquet_contracts.py"),
+            Path("core/parquet_contracts.py"),
             Path("tools/sql_probe.py"),
             *sorted(Path("core").glob("logic_*.py")),
             *sorted(Path("core/mixins").rglob("*.py")),
@@ -74,6 +77,8 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
             BaseProcessor.render_sql(tpl, metric_crs="EPSG:4326", val="ok")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
             proc.render_sql(tpl, metric_crs="EPSG:32631", val="ok")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+            proc.render_sql(tpl, metric_crs="EPSG:3812", val="ok")
 
         ing_contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit", "places", "place")
         self.given_table(
@@ -95,28 +100,18 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
 
         out_dir = self.tmp_path / "crs_3035"
         out_dir.mkdir(parents=True, exist_ok=True)
-        for tbl_name, contract_3035, contract_3812 in (
-            (
-                "out_idx_3035",
-                ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=False, metric_crs="EPSG:3035"),
-                ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=False, metric_crs="EPSG:3812"),
-            ),
-            (
-                "out_clip_3035",
-                ParquetContractValidator.get_clipped_schema_contract([8, 9, 10], metric_crs="EPSG:3035"),
-                ParquetContractValidator.get_clipped_schema_contract([8, 9, 10], metric_crs="EPSG:3812"),
-            ),
-            (
-                "out_flt_3035",
-                ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True, metric_crs="EPSG:3035"),
-                ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True, metric_crs="EPSG:3812"),
-            ),
+        for tbl_name, contract_3035 in (
+            ("out_idx_3035", ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=False)),
+            ("out_clip_3035", ParquetContractValidator.get_clipped_schema_contract([8, 9, 10])),
+            ("out_flt_3035", ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)),
         ):
             pq_path = out_dir / f"{tbl_name}.parquet"
             self.db.table(tbl_name).write_parquet(pq_path.as_posix())
-            assert ParquetContractValidator.validate_file(self.db, pq_path, contract_3035, metric_crs="EPSG:3035")
+            assert ParquetContractValidator.validate_file(self.db, pq_path, contract_3035)
             with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-36\]"):
-                ParquetContractValidator.validate_file(self.db, pq_path, contract_3812, metric_crs="EPSG:3812")
+                ParquetContractValidator.validate_file(self.db, pq_path, dict(contract_3035, geometry="GEOMETRY('OGC:CRS84')"))
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+                ParquetContractValidator.validate_file(self.db, pq_path, contract_3035, metric_crs="EPSG:3812")
 
         div_area_contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit", "divisions", "division_area")
         self.given_table(
@@ -132,11 +127,12 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
         div_proc.process_divisions(None, "raw_div_area_3035", div_tables, "out_div_bridge_3035")
         div_pq = out_dir / "division_L1_3035.parquet"
         self.db.table(div_tables[1]).write_parquet(div_pq.as_posix())
-        div_c3035 = ParquetContractValidator.get_division_contour_contract(metric_crs="EPSG:3035")
-        div_c3812 = ParquetContractValidator.get_division_contour_contract(metric_crs="EPSG:3812")
-        assert ParquetContractValidator.validate_file(self.db, div_pq, div_c3035, require_misc=False, metric_crs="EPSG:3035")
+        div_c3035 = ParquetContractValidator.get_division_contour_contract()
+        assert ParquetContractValidator.validate_file(self.db, div_pq, div_c3035, require_misc=False)
         with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-36\]"):
-            ParquetContractValidator.validate_file(self.db, div_pq, div_c3812, require_misc=False, metric_crs="EPSG:3812")
+            ParquetContractValidator.validate_file(self.db, div_pq, dict(div_c3035, geometry="GEOMETRY('OGC:CRS84')"), require_misc=False)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+            ParquetContractValidator.get_division_contour_contract(metric_crs="EPSG:3812")
 
         empty_run_dir = self.tmp_path / "empty_run_3035"
         empty_run_dir.mkdir(parents=True, exist_ok=True)

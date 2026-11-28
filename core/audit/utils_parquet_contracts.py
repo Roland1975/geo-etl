@@ -65,7 +65,7 @@ def validate_metric_crs(metric_crs: str) -> str:
     return crs
 
 
-def resolve_contract_target_crs(contract: Dict[str, Any], metric_crs: str = "EPSG:3812") -> Optional[str]:
+def resolve_contract_target_crs(contract: Dict[str, Any], metric_crs: str = "EPSG:3035") -> Optional[str]:
     """[GLOBAL-ARC-10] Resolves {metric_crs} placeholder in contract metadata.target_crs."""
     crs = validate_metric_crs(metric_crs)
     meta = contract.get("metadata")
@@ -79,7 +79,7 @@ def resolve_contract_columns(
     executor_name: str,
     theme: Optional[str] = None,
     feature_type: Optional[str] = None,
-    metric_crs: str = "EPSG:3812",
+    metric_crs: str = "EPSG:3035",
 ) -> Dict[str, str]:
     crs = validate_metric_crs(metric_crs)
 

@@ -33,7 +33,7 @@ def _worker_entity_store(config: Any, task_id: str) -> int:
         out_tbl = f"out_1_{task_id}"
         proc.process_feature(table, out_tbl, "base", "water")
         schema = {r[0]: r[1] for r in conn.execute(f"DESCRIBE {out_tbl}").fetchall()}
-        assert schema["geometry"] == "GEOMETRY('EPSG:3812')"
+        assert schema["geometry"] == "GEOMETRY('EPSG:3035')"
         res = conn.execute(f"SELECT COUNT(*), MIN(len(h3_res10)) FROM {out_tbl}").fetchone()
         assert res is not None and int(res[1] or 0) >= 1
         return int(res[0])
@@ -48,7 +48,7 @@ def _worker_filter_entity_store(config: Any, task_id: str) -> int:
         contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=False)
         rows = [{
             "id": "'id1'",
-            "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649010 665000, 649000 665000))'))",
+            "geometry": "ST_Multi(ST_GeomFromText('POLYGON((3924000 3093000, 3924000 3093010, 3924010 3093010, 3924010 3093000, 3924000 3093000))'))",
             "theme": "'base'", "type": "'water'",
             "misc": "{'class': 'test', 'confidence': 0.9}",
             "h3_res10": "[622053445222498303]::BIGINT[]",

@@ -78,9 +78,11 @@ class TestGlobalArc31CountryBijectionAndToiClip(BaseGeoETLTest):
         # 3) Effective TOI polygon clipping: exact rectangle preserved on Brussels (fully covered by BE, halo=0)
         bru_bbox = [4.22, 50.70, 4.52, 50.93]
         _, _, bru_out_bbox, bru_is_rect = build_effective_toi_polygon_wkt(
-            self.db, f"read_parquet('{area_pq.as_posix()}')", bru_bbox, ["*", "BE"], halo_buffer_km=0.0, metric_crs="EPSG:3812"
+            self.db, f"read_parquet('{area_pq.as_posix()}')", bru_bbox, ["*", "BE"], halo_buffer_km=0.0, metric_crs="EPSG:3035"
         )
         assert bru_is_rect is True and bru_out_bbox == bru_bbox
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
+            build_effective_toi_polygon_wkt(self.db, f"read_parquet('{area_pq.as_posix()}')", bru_bbox, ["*", "BE"], halo_buffer_km=0.0, metric_crs="EPSG:3812")
 
         # Cross-border arlon_luxembourg clipped to BE+LU excludes FR & DE corners in Stage 10 & Stage 15
         _, halo_wkt, halo_bbox, is_rect = build_effective_toi_polygon_wkt(

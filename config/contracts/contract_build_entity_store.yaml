@@ -10,7 +10,7 @@ contracts:
     metadata:
       target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
-      note: "Indexation H3 native sous forme vectorielle (BIGINT[]), ancre scalaire primaire h3_cell (BIGINT Res 9 du centroïde clippé au TOI), propagation de has_name, simplification topologique et conversion Lambert 2008."
+      note: "Indexation H3 native sous forme vectorielle (BIGINT[]), ancre scalaire primaire h3_cell (BIGINT Res 9 du centroïde clippé au TOI), propagation de has_name, simplification topologique et projection métrique ETRS89-LAEA ({metric_crs})."
     columns:
       - name: "id"
         type: "VARCHAR"

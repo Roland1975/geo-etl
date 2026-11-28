@@ -6,7 +6,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set,
 
 from core.utils.config.infra_prepared_resolver import resolve_infra_prepared_osm_pbf
 
-ALLOWED_METRIC_CRS: FrozenSet[str] = frozenset({"EPSG:3812", "EPSG:3035"})
+ALLOWED_METRIC_CRS: FrozenSet[str] = frozenset({"EPSG:3035"})
 _OSM_SOURCES_COLS = ("osm_source_id", "osm_bundle_id", "country_iso2", "pbf_filename", "geofabrik_region", "merge_order", "enabled")
 
 

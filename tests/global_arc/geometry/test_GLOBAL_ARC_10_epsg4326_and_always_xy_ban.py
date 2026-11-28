@@ -11,13 +11,16 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
     """[GLOBAL-ARC-10] Static Meta-Test: EPSG:4326 Ban, always_xy=true, Lambda Syntax & Pinned Requirements."""
 
     def test_GLOBAL_ARC_10_ban_epsg_4326_in_code_and_sql(self) -> None:
-        forbidden_re = re.compile(r"['\"]EPSG:4326['\"]", re.IGNORECASE)
+        forbidden_re = re.compile(r"['\"]EPSG:(?:4326|3812)['\"]", re.IGNORECASE)
+        forbidden_unquoted_re = re.compile(r"\bEPSG:(?:4326|3812)\b", re.IGNORECASE)
         deprecated_lambda_re = re.compile(r"\b(?:list_transform|list_filter|list_reduce|list_sort|array_transform)\s*\([^;)]*->", re.IGNORECASE | re.DOTALL)
         always_xy_re = re.compile(r",\s*true\s*\)$", flags=re.IGNORECASE | re.DOTALL)
         target_files = (
             [Path("main.py")]
             + sorted(Path("config").rglob("*.py"))
             + sorted(Path("config/contracts").rglob("*.yaml"))
+            + sorted(Path("config/ini").glob("*.ini"))
+            + sorted(Path("config/csv").glob("*.csv"))
             + sorted(Path("core").rglob("*.py"))
             + sorted(Path("executors").rglob("*.py"))
             + sorted(Path("tools").rglob("*.py"))
@@ -32,13 +35,15 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
         for fpath in target_files:
             if not fpath.exists():
                 continue
+            is_cfg_text = fpath.suffix in (".yaml", ".ini", ".csv")
             clean_code = (
                 fpath.read_text(encoding="utf-8")
-                if fpath.suffix == ".yaml"
+                if is_cfg_text
                 else read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
             )
+            active_re = forbidden_unquoted_re if is_cfg_text else forbidden_re
             for line_no, line in enumerate(clean_code.splitlines(), start=1):
-                if forbidden_re.search(line):
+                if active_re.search(line):
                     violations.append(f"{fpath.as_posix()}:{line_no}: {line.strip()}")
             for lam_match in deprecated_lambda_re.finditer(clean_code):
                 line_num = clean_code[:lam_match.start()].count("\n") + 1
@@ -53,7 +58,7 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
                     line_num = clean_code[:match.start()].count("\n") + 1
                     violations.append(f"{fpath.as_posix()}:{line_num}: ST_Transform without always_xy=true -> {call_expr.strip()}")
 
-        bad_transform = "SELECT ST_Transform(g, 'OGC:CRS84', 'EPSG:3812') FROM t"
+        bad_transform = "SELECT ST_Transform(g, 'OGC:CRS84', 'EPSG:3035') FROM t"
         bad_match = re.search(r"ST_Transform\s*\(", bad_transform)
         assert bad_match is not None
         b_idx, b_depth = bad_match.end(), 1

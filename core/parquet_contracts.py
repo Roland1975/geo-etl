@@ -21,7 +21,7 @@ class ParquetContractValidator:
     """[REG-H3-SCH-01], [REG-H3-SCH-03] & [GLOBAL-ARC-31] Validates GeoParquet schemas against SSOT contracts."""
     _yaml_cache: Dict[str, Any] = {}
 
-    def __init__(self, metric_crs: str = "EPSG:3812") -> None:
+    def __init__(self, metric_crs: str = "EPSG:3035") -> None:
         self.metric_crs: str = validate_metric_crs(metric_crs)
 
     def get_contract(
@@ -45,7 +45,7 @@ class ParquetContractValidator:
         executor_name: str,
         theme: Optional[str] = None,
         feature_type: Optional[str] = None,
-        metric_crs: str = "EPSG:3812",
+        metric_crs: str = "EPSG:3035",
     ) -> Dict[str, str]:
         return resolve_contract_columns(
             cls._load_yaml(), executor_name, theme=theme, feature_type=feature_type, metric_crs=metric_crs
@@ -56,14 +56,14 @@ class ParquetContractValidator:
         return expand_h3_contract_columns(base_contract, resolutions)
 
     @classmethod
-    def get_clipped_schema_contract(cls, resolutions: List[int], metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+    def get_clipped_schema_contract(cls, resolutions: List[int], metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._expand_h3_contract(
             cls._get_contract("exec_build_entity_clipped_store", metric_crs=metric_crs), resolutions
         )
 
     @classmethod
     def get_master_schema_contract(
-        cls, resolutions: List[int], include_siblings: bool = False, metric_crs: str = "EPSG:3812"
+        cls, resolutions: List[int], include_siblings: bool = False, metric_crs: str = "EPSG:3035"
     ) -> Dict[str, str]:
         base = cls._get_contract(
             "exec_filter_entity_store" if include_siblings else "exec_build_entity_store", metric_crs=metric_crs
@@ -75,7 +75,7 @@ class ParquetContractValidator:
         return contract
 
     @classmethod
-    def get_division_contour_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+    def get_division_contour_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("division_level_contour", metric_crs=metric_crs)
 
     @classmethod
@@ -83,11 +83,11 @@ class ParquetContractValidator:
         return cls._get_contract("division_h3_res9_bridge")
 
     @classmethod
-    def get_road_topology_res12_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+    def get_road_topology_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("road_topology_res12", metric_crs=metric_crs)
 
     @classmethod
-    def get_road_magnets_res12_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+    def get_road_magnets_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("road_magnets_res12", metric_crs=metric_crs)
 
     @classmethod
@@ -95,7 +95,7 @@ class ParquetContractValidator:
         return cls._get_contract("division_lookup")
 
     @classmethod
-    def get_super_magnet_index_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+    def get_super_magnet_index_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("super_magnet_index", metric_crs=metric_crs)
 
     @classmethod
@@ -107,7 +107,7 @@ class ParquetContractValidator:
         return cls._get_contract("magnet_bosa_stats_res12")
 
     @classmethod
-    def get_building_3d_bosa_res12_contract(cls, metric_crs: str = "EPSG:3812") -> Dict[str, str]:
+    def get_building_3d_bosa_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("building_3d_bosa_res12", metric_crs=metric_crs)
 
     @classmethod
