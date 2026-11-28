@@ -300,6 +300,9 @@ steps:
       - key: "global.pinned_res6_scope"
         tag: "[GLOBAL-ARC-14]"
         description: "Verrou d'épinglage optionnel d'une liste CSV/séquence de tuiles H3 Res 6 isolant strictement les lectures/écritures du cache Valhalla [REG-VAL-11]."
+      - key: "global.metrics_dir"
+        tag: "[GLOBAL-ARC-46]"
+        description: "Répertoire du registre analytique persistant multi-DAG (data/metrics) hébergeant run_metrics.parquet et stage_metrics.parquet en ZSTD."
       - key: "global.[schema_name]"
         tag: "[GLOBAL-CFG-2]"
         description: "Bascule booléenne d'activation par schéma métier Overture/GTFS (config/ini/global_routing_cube.ini)."
@@ -325,6 +328,7 @@ steps:
         details:
           - "Freeze execution parameters, generate dag_routing_audit.txt, archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts and all HTML documentation files (4 YAML dashboards + README.html + docs/guides/*.html)."
           - "Initialize a single background telemetry daemon thread strictly restricted to MainProcess polling /var/run/docker.sock (stream=false&one-shot=true) and writing atomic snapshots to /dev/shm [GLOBAL-ARC-46]."
+          - "Persist non-blocking multi-DAG analytical metrics atomically into config['global.metrics_dir'] (run_metrics.parquet & stage_metrics.parquet in ZSTD Z-Order under flock) via record_run_metrics() in main.py finally block [GLOBAL-ARC-46] [GLOBAL-ARC-50]."
       - id: "4"
         name: "INFRA -> ISO Pre-Flight Contract Guard, SSOT Footprint I1..I9 & Shared Read Lock [GLOBAL-ARC-14] [GLOBAL-ARC-30] [GLOBAL-ARC-52]"
         details:

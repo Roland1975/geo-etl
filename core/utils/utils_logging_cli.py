@@ -12,14 +12,18 @@ from core.utils.logging import (
     ParquetRunEventHandler,
     StripANSIFormatter,
     append_heartbeat_row,
+    backfill_metrics_registry,
     build_consolidated_yaml,
     display_global_execution_plan,
+    extract_run_metrics_rows,
     flush_telemetry_parquets,
     format_dag_routing_lines,
     get_latest_doc_version,
     init_telemetry_parquet_sink,
     log_step_context,
+    record_run_metrics,
     setup_run_logger,
+    upsert_metrics_registry_atomic,
 )
 
 __all__ = [
@@ -42,4 +46,8 @@ __all__ = [
     "format_dag_routing_lines",
     "display_global_execution_plan",
     "log_step_context",
+    "backfill_metrics_registry",
+    "extract_run_metrics_rows",
+    "record_run_metrics",
+    "upsert_metrics_registry_atomic",
 ]

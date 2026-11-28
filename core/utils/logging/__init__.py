@@ -23,6 +23,12 @@ from core.utils.logging.cli_step_banners import (
     display_global_execution_plan,
     log_step_context,
 )
+from core.utils.logging.metrics_registry_sink import (
+    backfill_metrics_registry,
+    extract_run_metrics_rows,
+    record_run_metrics,
+    upsert_metrics_registry_atomic,
+)
 from core.utils.logging.parquet_telemetry_sink import (
     ParquetRunEventHandler,
     append_heartbeat_row,
@@ -50,4 +56,8 @@ __all__ = [
     "format_dag_routing_lines",
     "display_global_execution_plan",
     "log_step_context",
+    "backfill_metrics_registry",
+    "extract_run_metrics_rows",
+    "record_run_metrics",
+    "upsert_metrics_registry_atomic",
 ]

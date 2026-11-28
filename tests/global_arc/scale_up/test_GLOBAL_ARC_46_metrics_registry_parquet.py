@@ -1,0 +1,167 @@
+# tests/global_arc/scale_up/test_GLOBAL_ARC_46_metrics_registry_parquet.py
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import yaml
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.logging.metrics_registry_sink import (
+    _RUN_METRICS_SCHEMA,
+    _STAGE_METRICS_SCHEMA,
+    backfill_metrics_registry,
+    extract_run_metrics_rows,
+    record_run_metrics,
+)
+from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
+import main as main_mod
+from tests.base_test import BaseGeoETLTest
+from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
+
+
+class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
+    """[GLOBAL-ARC-46] [GLOBAL-ARC-50] Multi-DAG Parquet metrics registry contract, Z-Order, extraction & atomic upsert."""
+
+    def test_GLOBAL_ARC_46_metrics_registry_parquet(self) -> None:
+        # 1. 1-to-1 SSOT alignment: YAML <-> ParquetContractValidator <-> PyArrow schemas
+        yaml_data = yaml.safe_load(Path("config/contracts/contract_metrics_registry.yaml").read_text(encoding="utf-8"))
+        by_cid = {c["contract_id"]: c for c in yaml_data["contracts"]}
+        assert set(by_cid.keys()) == {"run_metrics", "stage_metrics"}
+        run_c = ParquetContractValidator.get_run_metrics_contract()
+        stg_c = ParquetContractValidator.get_stage_metrics_contract()
+        assert len(run_c) == 33 and len(stg_c) == 10
+        assert {c["name"]: c["type"] for c in by_cid["run_metrics"]["columns"]} == run_c
+        assert {c["name"]: c["type"] for c in by_cid["stage_metrics"]["columns"]} == stg_c
+        type_map = {"VARCHAR": "string", "INTEGER": "int32", "BIGINT": "int64", "DOUBLE": "double"}
+        assert {f.name: str(f.type) for f in _RUN_METRICS_SCHEMA} == {k: type_map[v] for k, v in run_c.items()}
+        assert {f.name: str(f.type) for f in _STAGE_METRICS_SCHEMA} == {k: type_map[v] for k, v in stg_c.items()}
+
+        # 2. Build 3 hermetic capsules (ISO_, INFRA_ legacy settings.ini, OVERTURE_)
+        runs_root = self.tmp_path / "runs"
+        iso_dir = runs_root / "ISO_20261128T100000_2026-10-21.0_brussels_brussels"
+        (iso_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (iso_dir / "lineage_manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": "lineage_v1",
+                    "run_id": iso_dir.name,
+                    "dag_name": "iso",
+                    "created_at_utc": "2026-11-28T10:00:00+00:00",
+                    "profile": "gtfs_peak_brussels",
+                    "active_toi": "brussels",
+                    "overture_dataset": "brussels",
+                    "overture_release": "2026-10-21.0",
+                    "drop_date": "2026-11-26",
+                    "osm_pbf_hash": "osm_h1",
+                    "gtfs_bundle_hash": "gtfs_h1",
+                    "valhalla_graph_hash": "val_h1",
+                    "cache_res6_hash": "cache_h1",
+                    "res6_scope": ["861fa4047ffffff", "861fa4057ffffff", "861fa4067ffffff", "861fa4077ffffff"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        iso_hbs = [
+            {"id": 1, "ts_utc": "2026-11-28T10:00:00Z", "elapsed_s": 0.0, "stage_id": "route_valhalla_sparse_res11", "stage_name": "35", "sub_step": "STAGE_START", "etl_cpu_pct": 100.0, "etl_ram_mb": 1024.0, "valhalla1_cpu_pct": 50.0, "valhalla1_ram_mb": 2048.0, "valhalla2_cpu_pct": 50.0, "valhalla2_ram_mb": 1500.0, "temp_spill_files": 0, "temp_spill_mb": 12.5, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 2, "ts_utc": "2026-11-28T10:00:10Z", "elapsed_s": 10.0, "stage_id": "route_valhalla_sparse_res11", "stage_name": "35", "sub_step": "35.2_http", "etl_cpu_pct": 100.0, "etl_ram_mb": 2048.0, "valhalla1_cpu_pct": 100.0, "valhalla1_ram_mb": 3072.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1024.0, "temp_spill_files": 1, "temp_spill_mb": 25.0, "stage_out_files": 1, "progress_done": 100, "progress_total": 100, "rate_req_s": 10.0},
+            {"id": 3, "ts_utc": "2026-11-28T10:00:15Z", "elapsed_s": 20.0, "stage_id": "compute_tt_matrix_res12", "stage_name": "38", "sub_step": "STAGE_END", "etl_cpu_pct": 200.0, "etl_ram_mb": 4096.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 512.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 512.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+        ]
+        iso_evs = [{"id": 1, "ts_utc": "2026-11-28T10:00:20Z", "elapsed_s": 20.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "ETL DAG PIPELINE FINISHED"}]
+        pq.write_table(pa.Table.from_pylist(iso_hbs, schema=_HEARTBEAT_SCHEMA), iso_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+        pq.write_table(pa.Table.from_pylist(iso_evs, schema=_EVENT_SCHEMA), iso_dir / "logs" / "telemetry_events.parquet", compression="zstd")
+        tt_dir = iso_dir / "38_compute_tt_matrix_res12"
+        tt_dir.mkdir(parents=True, exist_ok=True)
+        self.given_parquet(
+            "res12_tt_matrix",
+            ParquetContractValidator.get_tt_matrix_res12_contract(),
+            rows=[{"h3_res12": 631060208100000000 + i} for i in range(20)],
+            filename=f"runs/{iso_dir.name}/38_compute_tt_matrix_res12/res12_tt_matrix.parquet",
+        )
+
+        infra_dir = runs_root / "INFRA_20261127T180000_2026-11-26_benelux__gtfs_peak_brussels"
+        (infra_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (infra_dir / "settings.ini").write_text("[global]\nactive_gtfs_profile = gtfs_peak_brussels\nactive_infra_drop = 2026-11-26\n", encoding="utf-8")
+        infra_hbs = [
+            {"id": 1, "ts_utc": "2026-11-27T18:00:00Z", "elapsed_s": 3.0, "stage_id": "infra_prep_gtfs", "stage_name": "02", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 2, "ts_utc": "2026-11-27T18:01:00Z", "elapsed_s": 120.0, "stage_id": "infra_build_valhalla_graph", "stage_name": "04", "sub_step": "STAGE_END", "etl_cpu_pct": 400.0, "etl_ram_mb": 8192.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 3, "ts_utc": "2026-11-27T18:02:00Z", "elapsed_s": 40.0, "stage_id": "infra_build_isochrones_res9", "stage_name": "06", "sub_step": "STAGE_END", "etl_cpu_pct": 200.0, "etl_ram_mb": 1024.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 8, "progress_total": 8, "rate_req_s": 0.0},
+        ]
+        pq.write_table(pa.Table.from_pylist(infra_hbs, schema=_HEARTBEAT_SCHEMA), infra_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+
+        ov_dir = runs_root / "OVERTURE_20261126T120000_2026-10-21.0_benelux"
+        (ov_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (ov_dir / "settings.ini").write_text("[overture_fetch_raw]\ncandidate_release = 2026-10-21.0\ncandidate_dataset = benelux\n", encoding="utf-8")
+        ov_hbs = [{"id": 1, "ts_utc": "2026-11-26T12:00:00Z", "elapsed_s": 50.0, "stage_id": "overture_fetch_raw", "stage_name": "01", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0}]
+        pq.write_table(pa.Table.from_pylist(ov_hbs, schema=_HEARTBEAT_SCHEMA), ov_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+
+        # 3. Verify multi-DAG extraction & unit costs
+        fake_pbf = self.tmp_path / "sample.osm.pbf"
+        fake_pbf.write_bytes(b"0" * (1024 * 1024))
+        metrics_dir = self.tmp_path / "metrics"
+        cfg = {"global.metrics_dir": metrics_dir.as_posix(), "global.valhalla_osm_pbf_path": fake_pbf.as_posix()}
+
+        iso_run, iso_stgs = extract_run_metrics_rows(iso_dir, config=cfg)
+        assert iso_run["dag_name"] == "iso" and iso_run["status"] == "SUCCESS"
+        assert iso_run["res6_tiles_count"] == 4 and iso_run["res12_cells_count"] == 20
+        assert iso_run["cost_iso_s"] == pytest.approx(30.0) and iso_run["cost_cache_res6_s"] == pytest.approx(10.0)
+        assert iso_run["cost_iso_s_per_res6"] == pytest.approx(7.5) and iso_run["cpu_time_s"] == pytest.approx(20.0)
+        assert iso_run["max_rss_mb"] == pytest.approx(4096.0) and iso_run["valhalla_max_rss_mb"] == pytest.approx(3072.0)
+        assert {s["stage_id"]: s["cost_bucket"] for s in iso_stgs} == {"compute_tt_matrix_res12": "iso", "route_valhalla_sparse_res11": "iso"}
+
+        infra_run, infra_stgs = extract_run_metrics_rows(infra_dir, config=cfg)
+        assert infra_run["dag_name"] == "infra" and infra_run["cost_gtfs_compile_s"] == pytest.approx(3.0)
+        assert infra_run["cost_valhalla_build_s"] == pytest.approx(120.0) and infra_run["res6_tiles_computed"] == 8
+        assert infra_run["cost_cache_res6_s_per_tile"] == pytest.approx(5.0)
+        assert any(s["cost_bucket"] == "valhalla_build" for s in infra_stgs)
+
+        # 4. Atomic idempotent upsert + flock + ZSTD + backfill Z-Order
+        run_p, stg_p = record_run_metrics(iso_dir, cfg)
+        record_run_metrics(iso_dir, cfg)
+        assert pq.read_table(run_p).num_rows == 1 and (metrics_dir / ".metrics.lock").is_file()
+        assert not list(metrics_dir.glob(".*.tmp.*"))
+        assert pq.ParquetFile(run_p).metadata.row_group(0).column(0).compression == "ZSTD"
+        assert pq.ParquetFile(stg_p).metadata.row_group(0).column(0).compression == "ZSTD"
+
+        bf = backfill_metrics_registry(runs_root, metrics_dir, config=cfg)
+        assert bf["scanned"] == 3 and bf["recorded"] == 3 and bf["skipped"] == 0
+        t_runs = pq.read_table(run_p).to_pylist()
+        assert [r["dag_name"] for r in t_runs] == ["overture", "infra", "iso"]
+
+        # 5. Z-Order [GLOBAL-ARC-50] & Flat [GLOBAL-ARC-45] validation under preserve_insertion_order=false
+        self.db.execute("PRAGMA preserve_insertion_order=false")
+        assert ParquetContractValidator.validate_file(self.db, run_p, run_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+        assert ParquetContractValidator.validate_file(self.db, stg_p, stg_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+        bad_run_p = self.tmp_path / "bad_run_metrics.parquet"
+        pq.write_table(pa.Table.from_pylist(list(reversed(t_runs)), schema=_RUN_METRICS_SCHEMA), bad_run_p, compression="zstd")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
+            ParquetContractValidator.validate_file(self.db, bad_run_p, run_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+        bad_stg_p = self.tmp_path / "bad_stage_metrics.parquet"
+        t_stgs = pq.read_table(stg_p).to_pylist()
+        pq.write_table(pa.Table.from_pylist(list(reversed(t_stgs)), schema=_STAGE_METRICS_SCHEMA), bad_stg_p, compression="zstd")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
+            ParquetContractValidator.validate_file(self.db, bad_stg_p, stg_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+        nested_p = self.tmp_path / "nested_metrics.parquet"
+        nested_tbl = pa.table({"run_id": ["r1"], "stage_id": ["s1"], "cost_bucket": ["iso"], "tags": [["a"]]})
+        pq.write_table(nested_tbl, nested_p, compression="zstd")
+        with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-45\]"):
+            ParquetContractValidator.validate_file(self.db, nested_p, stg_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+
+        # 6. Fail-Fast [GLOBAL-ARC-25] & main.py hermetic guard (absolute base_dir + relative metrics_dir)
+        with pytest.raises(KeyError):
+            record_run_metrics(iso_dir, {})
+        mock_cfg = dict(self.config)
+        mock_cfg["global.output_base_dir"] = (self.tmp_path / "abs_runs").as_posix()
+        mock_cfg["global.metrics_dir"] = "data/metrics"
+        for k in list(mock_cfg.keys()):
+            if k.endswith(".enabled"):
+                mock_cfg[k] = False
+        with patch.object(main_mod, "freeze_run_artifacts"), patch.object(main_mod, "verify_active_footprint_preflight"), patch.object(
+            main_mod, "verify_infra_preflight"
+        ), patch.object(main_mod, "verify_overture_preflight"), patch.object(main_mod, "verify_lineage_pinning"), patch.object(
+            main_mod, "execute_dag_stages"
+        ), patch.object(main_mod, "export_infra_maps"), patch.object(main_mod, "record_run_metrics") as mock_rec:
+            main_mod.main(dag_name="iso", config=mock_cfg)
+            mock_rec.assert_not_called()

@@ -37,6 +37,7 @@ from core.utils.utils_logging_cli import (
     format_dag_routing_lines,
     get_latest_doc_version,
     log_step_context,
+    record_run_metrics,
     setup_run_logger,
 )
 from core.utils.utils_time_capsule import _generate_docs, freeze_run_artifacts
@@ -109,6 +110,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
         if enabled_key in active_cfg and bool(active_cfg[enabled_key]):
             active_stages.append(stage_id)
 
+    run_status = "FAILED"
     try:
         requires_infra = bool(dag_spec["requires_infra_preflight"])
         requires_overture = bool(dag_spec["requires_overture_preflight"])
@@ -143,6 +145,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
         main_logger.info(
             f"🎉 {COLOR_GREEN}ETL DAG PIPELINE FINISHED{COLOR_RESET} (Time: {elapsed:.2f}s)"
         )
+        run_status = "SUCCESS"
     except Exception as e:
         main_logger.error("")
         elapsed = time.time() - start_time
@@ -156,6 +159,18 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
         raise RuntimeError(f"[GLOBAL-ARC-27] ETL pipeline aborted critically: {e}") from e
     finally:
+        if (
+            "global.metrics_dir" in active_cfg
+            and str(active_cfg["global.metrics_dir"]).strip().strip('"').strip("'")
+            and not (
+                base_dir.is_absolute()
+                and not Path(str(active_cfg["global.metrics_dir"]).strip().strip('"').strip("'")).is_absolute()
+            )
+        ):
+            try:
+                record_run_metrics(run_dir, active_cfg, status=run_status)
+            except (OSError, ValueError, KeyError, RuntimeError) as metrics_exc:
+                main_logger.warning(f"[GLOBAL-ARC-46] Non-blocking metrics registry hook failed: {metrics_exc}")
         try:
             clean_temp_spill(active_cfg)
         finally:

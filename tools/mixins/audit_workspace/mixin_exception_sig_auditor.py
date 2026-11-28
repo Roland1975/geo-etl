@@ -104,7 +104,7 @@ class ExceptionAndSignatureAuditorMixin:
             for cf in sorted(contracts_dir.rglob("*.yaml")):
                 if cf.parent == contracts_dir and cf.name.startswith("contract_"):
                     c_stem = cf.stem.removeprefix("contract_")
-                    if c_stem not in all_dag_ids and c_stem not in ("telemetry", "valhalla_cache", "valhalla_isochrones_res9"):
+                    if c_stem not in all_dag_ids and c_stem not in ("telemetry", "metrics_registry", "valhalla_cache", "valhalla_isochrones_res9"):
                         issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in registered DAGs")
                 data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
                 for c_blk in data.get("contracts", []):
@@ -114,7 +114,7 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("telemetry", "core.telemetry_docker", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
+                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("telemetry", "core.telemetry_docker", "metrics_registry", "core.utils.logging.metrics_registry_sink", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
                         issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in registered DAGs")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
                     if fp and "*" not in fp and "{" not in fp and ex_sid in all_dag_ids:
