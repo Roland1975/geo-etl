@@ -23,6 +23,7 @@ from core.utils.dag.infra_country_guard import (
     verify_toi_infra_coverage,
 )
 from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
+from core.utils.dag.lineage_pinning_guard import verify_lineage_pinning
 from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "resolve_stage_ini_path",
     "trigger_continuous_audits",
     "verify_infra_preflight",
+    "verify_lineage_pinning",
     "verify_overture_preflight",
     "verify_toi_infra_coverage",
 ]

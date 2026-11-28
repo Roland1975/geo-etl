@@ -3,11 +3,15 @@
 import logging
 from typing import Any, List, Mapping, Optional, Tuple
 
+import h3.api.basic_int as h3_int
 import shapely.geometry
 import shapely.wkt
 
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
-from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
+from core.utils.execution.exec_valhalla_h3_partitions import (
+    _H3_RES6_HEX_RE,
+    compute_required_h3_res6,
+)
 from core.utils.geometry.halo_envelope import compute_halo_bbox, load_perimeter_spec
 
 logger = logging.getLogger(__name__)
@@ -97,3 +101,39 @@ def compute_toi_required_h3_res6(
             f"is disjoint from GTFS profile '{pid}' prune polygon."
         )
     return compute_required_h3_res6(clipped_geom.wkt)
+
+
+def parse_pinned_res6_scope(raw_scope: Any) -> List[str]:
+    """[GLOBAL-ARC-14] [REG-VAL-11] Parses and strictly validates an optional pinned H3 Res 6 tile scope."""
+    if raw_scope is None:
+        return []
+    tokens: List[str] = []
+    if isinstance(raw_scope, str):
+        cleaned = raw_scope.strip().strip('"').strip("'")
+        if not cleaned:
+            return []
+        tokens = [p.strip().lower() for p in cleaned.split(",") if p.strip()]
+        if not tokens:
+            logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid empty pinned_res6_scope string: {raw_scope!r}")
+            raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid empty pinned_res6_scope string: {raw_scope!r}")
+    elif isinstance(raw_scope, (list, tuple, set)):
+        if not raw_scope:
+            return []
+        for item in raw_scope:
+            if not isinstance(item, str) or not item.strip():
+                logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid empty or non-string entry in pinned_res6_scope: {item!r}")
+                raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid empty or non-string entry in pinned_res6_scope: {item!r}")
+            tokens.append(item.strip().lower())
+    else:
+        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Unsupported pinned_res6_scope type: {type(raw_scope).__name__}")
+        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Unsupported pinned_res6_scope type: {type(raw_scope).__name__}")
+
+    for tok in tokens:
+        if not _H3_RES6_HEX_RE.match(tok):
+            logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid H3 Res 6 hex format in pinned_res6_scope: {tok!r}")
+            raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid H3 Res 6 hex format in pinned_res6_scope: {tok!r}")
+        cell_int = h3_int.str_to_int(tok)
+        if not h3_int.is_valid_cell(cell_int) or h3_int.get_resolution(cell_int) != 6:
+            logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid or non-Res-6 H3 cell in pinned_res6_scope: {tok!r}")
+            raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid or non-Res-6 H3 cell in pinned_res6_scope: {tok!r}")
+    return sorted(set(tokens))

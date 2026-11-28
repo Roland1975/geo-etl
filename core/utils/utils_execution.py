@@ -58,6 +58,7 @@ from core.utils.execution.exec_valhalla_cache_sql import (
 from core.utils.execution.exec_valhalla_h3_coverage import (
     compute_profile_required_h3_res6,
     compute_toi_required_h3_res6,
+    parse_pinned_res6_scope,
     resolve_profile_polygon_wkt,
 )
 from core.utils.execution.exec_valhalla_h3_partitions import (
@@ -124,6 +125,7 @@ __all__ = [
     "resolve_profile_polygon_wkt",
     "compute_profile_required_h3_res6",
     "compute_toi_required_h3_res6",
+    "parse_pinned_res6_scope",
     "build_h3_res6_tile_origins",
     "compute_required_h3_res6",
     "list_h3_res6_partitions",

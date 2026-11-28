@@ -10,10 +10,8 @@ import duckdb
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    list_h3_res6_partitions,
-    resolve_partition_parquet_expr,
-)
+from core.utils.execution.exec_valhalla_h3_coverage import parse_pinned_res6_scope
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 
 logger = logging.getLogger(__name__)
 _PROFILE_COLS = (
@@ -107,7 +105,10 @@ def resolve_isochrones_res9_mask_info(
             f"UNION SELECT DISTINCT h3_to_parent_macro({r8_col}, 6) FROM {origins_tbl} WHERE {r8_col} > 0"
         ).fetchall()
         touched_tiles = sorted({f"{int(r[0]):x}" for r in t_rows if r[0] and int(r[0]) > 0})
-        iso_expr, matched = resolve_partition_parquet_expr(iso_dir, required_tiles=touched_tiles if touched_tiles else None)
+        pin_scope = parse_pinned_res6_scope(config["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in config else []
+        iso_expr, matched = resolve_partition_parquet_expr(
+            iso_dir, required_tiles=touched_tiles if touched_tiles else None, pinned_scope=pin_scope or None
+        )
         if iso_expr is None:
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrone partitions for touched tiles {touched_tiles[:5]} in {iso_dir.as_posix()}; run 'make infra'."
             logger.error(tagged_msg)

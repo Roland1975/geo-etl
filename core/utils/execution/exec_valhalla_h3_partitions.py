@@ -84,15 +84,20 @@ def list_h3_res6_partitions(partition_dir: Path) -> Dict[str, Path]:
 
 
 def resolve_partition_parquet_expr(
-    partition_dir: Path, required_tiles: Optional[Sequence[str]] = None
+    partition_dir: Path,
+    required_tiles: Optional[Sequence[str]] = None,
+    pinned_scope: Optional[Sequence[str]] = None,
 ) -> Tuple[Optional[str], List[Path]]:
     """[REG-VAL-11] Builds a DuckDB read_parquet([...], hive_partitioning=false) expression for matching H3 Res 6 tiles."""
     available = list_h3_res6_partitions(partition_dir)
+    pin_set = {str(t).strip().lower() for t in pinned_scope if str(t).strip()} if pinned_scope else set()
     if required_tiles is None:
-        matched = [available[k] for k in sorted(available)]
+        keys = sorted(k for k in available if (not pin_set or k in pin_set))
     else:
-        req_sorted = sorted({str(t).strip().lower() for t in required_tiles if str(t).strip()})
-        matched = [available[k] for k in req_sorted if k in available]
+        req_set = {str(t).strip().lower() for t in required_tiles if str(t).strip()}
+        eff_set = (req_set & pin_set) if pin_set else req_set
+        keys = sorted(k for k in eff_set if k in available)
+    matched = [available[k] for k in keys]
     if not matched:
         return None, []
     paths_sql = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in matched)

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import duckdb
 import pyarrow.parquet as pq
 
@@ -13,14 +13,9 @@ from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    list_h3_res6_partitions,
-    resolve_partition_parquet_expr,
-)
-from core.utils.execution.exec_valhalla_isochrone_mask import (
-    apply_sparse_isochrone_prefilter,
-    build_sparse_delta_items_from_view,
-)
+from core.utils.execution.exec_valhalla_h3_coverage import parse_pinned_res6_scope
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
+from core.utils.execution.exec_valhalla_isochrone_mask import apply_sparse_isochrone_prefilter, build_sparse_delta_items_from_view
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 
 logger = logging.getLogger(__name__)
@@ -35,6 +30,7 @@ def split_edge_cache_delta(
     tgts_tbl: str,
     skip_self_loop: bool,
     iso_prefilter_cfg: Optional[Dict[str, Any]] = None,
+    pinned_scope: Optional[Sequence[str]] = None,
 ) -> Tuple[int, int, List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]]:
     """[REG-VAL-11] & [GLOBAL-ARC-51] Resolves cache hits vs missing edge delta via DuckDB ANTI JOIN."""
     self_cond = f"AND s.{origin_col} != t.target_res11" if skip_self_loop else ""
@@ -80,8 +76,12 @@ def split_edge_cache_delta(
                 for r in conn.execute(f"SELECT r6 FROM {r6_tbl}").fetchall()
                 if r and r[0]
             })
+            eff_pin = parse_pinned_res6_scope(pinned_scope) if pinned_scope is not None else (
+                parse_pinned_res6_scope(iso_prefilter_cfg["global.pinned_res6_scope"])
+                if (iso_prefilter_cfg is not None and "global.pinned_res6_scope" in iso_prefilter_cfg) else []
+            )
             if list_h3_res6_partitions(cache_path):
-                cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)
+                cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles, pinned_scope=eff_pin or None)
             else:
                 legacy_p = cache_path.with_suffix(".parquet")
                 if legacy_p.is_file():
@@ -155,6 +155,7 @@ def upsert_edge_cache_atomic(
     max_stored_tt_sec: int,
     cache_layout: Optional[str] = None,
     short_hash: Optional[str] = None,
+    pinned_scope: Optional[Sequence[str]] = None,
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD edge cache (partitioned or legacy)."""
     legacy_p = cache_path if cache_path.suffix == ".parquet" else cache_path.with_suffix(".parquet")
@@ -165,6 +166,7 @@ def upsert_edge_cache_atomic(
     m_dir = _V2_DIR_HASH_RE.search(lock_dir.name)
     eff_hash = short_hash.strip().lower() if (short_hash and short_hash.strip()) else (m_dir.group(1) if m_dir else "")
     eff_layout = cache_layout or ("h3_res6_v2" if m_dir else "h3_res6_v1")
+    pin_set = set(parse_pinned_res6_scope(pinned_scope))
     targets: List[Tuple[Path, Optional[Path], str]] = []
     if is_partitioned:
         cache_path.mkdir(parents=True, exist_ok=True)
@@ -179,6 +181,9 @@ def upsert_edge_cache_atomic(
         ]
         for r6 in touched_r6:
             t_hex = f"{r6:x}"
+            if pin_set and t_hex not in pin_set:
+                logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Refused writing cache partition outside pinned_res6_scope: tile={t_hex}")
+                raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Refused writing cache partition outside pinned_res6_scope: tile={t_hex}")
             src_p = existing_parts.get(t_hex)
             target_p = (
                 cache_path / format_h3_res6_partition_filename(t_hex, table_kind, eff_hash)
@@ -233,7 +238,7 @@ def upsert_edge_cache_atomic(
                 logger.error(f"[REG-VAL-11] Atomic upsert failed for {target_p}: {e}")
                 raise RuntimeError(f"[REG-VAL-11] Atomic upsert failed for {target_p}: {e}") from e
         if is_partitioned:
-            return sum(int(pq.read_metadata(p).num_rows) for p in list_h3_res6_partitions(cache_path).values())
+            return sum(int(pq.read_metadata(p).num_rows) for k, p in list_h3_res6_partitions(cache_path).items() if (not pin_set or k in pin_set))
         return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
 
 
@@ -242,6 +247,7 @@ def bind_cached_edges_view(
     view_name: str,
     cache_path: Path,
     origin_col: str,
+    pinned_scope: Optional[Sequence[str]] = None,
 ) -> None:
     """[REG-VAL-11] & [GLOBAL-ARC-44] Binds Zero-RAM virtual view of cached edges scoped to current run candidates."""
     v_cand = f"v_cand_pairs_{origin_col}"
@@ -263,7 +269,7 @@ def bind_cached_edges_view(
             f"{int(r[0]):x}" for r in conn.execute(r6_q).fetchall() if r and r[0]
         })
         if list_h3_res6_partitions(cache_path):
-            cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)
+            cache_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles, pinned_scope=parse_pinned_res6_scope(pinned_scope) or None)
         else:
             legacy_p = cache_path.with_suffix(".parquet")
             if legacy_p.is_file():

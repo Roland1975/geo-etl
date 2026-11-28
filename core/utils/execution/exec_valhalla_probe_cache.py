@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -14,14 +14,9 @@ from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_h3_indexing import _LATLNG_TO_CELL
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
-from core.utils.execution.exec_valhalla_cache_sql import (
-    bind_cached_edges_view,
-    upsert_edge_cache_atomic,
-)
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    list_h3_res6_partitions,
-    resolve_partition_parquet_expr,
-)
+from core.utils.execution.exec_valhalla_cache_sql import bind_cached_edges_view, upsert_edge_cache_atomic
+from core.utils.execution.exec_valhalla_h3_coverage import parse_pinned_res6_scope
+from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 
 logger = logging.getLogger(__name__)
@@ -35,6 +30,7 @@ def split_probe_cache_delta(
     hub_by_r9: Dict[int, Tuple[int, float, float]],
     default_hub_lat: float,
     default_hub_lon: float,
+    pinned_scope: Optional[Sequence[str]] = None,
 ) -> Tuple[List[Tuple[int, int, int, float, int]], List[Tuple[int, float, float, int, float, float]]]:
     """[REG-VAL-11] Splits multimodal /route hub probes into cached hits and missing delta specs."""
     raw_def = _LATLNG_TO_CELL(float(default_hub_lat), float(default_hub_lon), 11)
@@ -52,7 +48,8 @@ def split_probe_cache_delta(
         src_expr = f"read_parquet('{cache_path.as_posix()}')" if cache_path.is_file() else None
     elif list_h3_res6_partitions(cache_path):
         touched_tiles = sorted({f"{_h3_int_to_parent(s[0], 6):x}" for s in req_specs if s[0] > 0})
-        src_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles)
+        eff_pin = parse_pinned_res6_scope(pinned_scope)
+        src_expr, _ = resolve_partition_parquet_expr(cache_path, required_tiles=touched_tiles, pinned_scope=eff_pin or None)
     else:
         legacy_p = cache_path.with_suffix(".parquet")
         if legacy_p.is_file():
@@ -102,15 +99,17 @@ def upsert_probe_cache_atomic(
     max_stored_tt_sec: int,
     cache_layout: Optional[str] = None,
     short_hash: Optional[str] = None,
+    pinned_scope: Optional[Sequence[str]] = None,
 ) -> int:
     """[REG-VAL-11], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Atomically merges and validates ZSTD probe cache (partitioned or legacy)."""
     legacy_p = cache_path if cache_path.suffix == ".parquet" else cache_path.with_suffix(".parquet")
     existing_parts = list_h3_res6_partitions(cache_path) if cache_path.suffix != ".parquet" else {}
     is_partitioned = cache_path.suffix != ".parquet" and (bool(existing_parts) or not legacy_p.is_file())
     lock_dir = cache_path.parent.parent.parent if cache_path.parent.parent.name == "profiles" else cache_path.parent
+    pin_set = set(parse_pinned_res6_scope(pinned_scope))
     if not new_rows:
         if is_partitioned:
-            return sum(int(pq.read_metadata(p).num_rows) for p in existing_parts.values())
+            return sum(int(pq.read_metadata(p).num_rows) for k, p in existing_parts.items() if (not pin_set or k in pin_set))
         return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
 
     m_prof = _V2_DIR_HASH_RE.search(cache_path.parent.name)
@@ -124,6 +123,9 @@ def upsert_probe_cache_atomic(
             tile_hex = f"{_h3_int_to_parent(int(r[0]), 6):x}"
             grouped.setdefault(tile_hex, []).append(r)
         for t_hex, t_rows in sorted(grouped.items()):
+            if pin_set and t_hex not in pin_set:
+                logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Refused writing cache partition outside pinned_res6_scope: tile={t_hex}")
+                raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Refused writing cache partition outside pinned_res6_scope: tile={t_hex}")
             src_p = existing_parts.get(t_hex)
             target_p = (
                 cache_path / format_h3_res6_partition_filename(t_hex, "transit_probes_res9", eff_hash)
@@ -195,7 +197,7 @@ def upsert_probe_cache_atomic(
             finally:
                 conn.unregister("v_probe_cache_delta")
         if is_partitioned:
-            return sum(int(pq.read_metadata(p).num_rows) for p in list_h3_res6_partitions(cache_path).values())
+            return sum(int(pq.read_metadata(p).num_rows) for k, p in list_h3_res6_partitions(cache_path).items() if (not pin_set or k in pin_set))
         return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
 
 
@@ -252,6 +254,7 @@ def finalize_valhalla_edge_cache_view(
     """[REG-VAL-11] Atomically upserts Valhalla edge cache chunks and binds the raw view for SQL finalization."""
     stats: Dict[str, Any] = {}
     if use_cache and cache_path is not None and cache_info is not None:
+        pin_scope = parse_pinned_res6_scope(proc.config["global.pinned_res6_scope"]) if (hasattr(proc, "config") and "global.pinned_res6_scope" in proc.config) else []
         has_cache = (
             cache_path.is_file()
             if cache_path.suffix == ".parquet"
@@ -264,7 +267,7 @@ def finalize_valhalla_edge_cache_view(
             c_hash = str(cache_info.get("tiles_hash") or cache_info.get("fingerprint") or "").strip() or None
             c_rows = upsert_edge_cache_atomic(
                 proc.conn, cache_path, delta_view, origin_col, rg_size, contract, max_stored_tt_sec,
-                cache_layout=c_layout, short_hash=c_hash,
+                cache_layout=c_layout, short_hash=c_hash, pinned_scope=pin_scope or None,
             )
             entry: Dict[str, Any] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
             if cache_path.suffix != ".parquet":
@@ -274,11 +277,11 @@ def finalize_valhalla_edge_cache_view(
                     entry["partitions_count"] = len(parts)
             stats[manifest_key] = entry
             if had_prev:
-                bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)
+                bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col, pinned_scope=pin_scope or None)
             else:
                 proc.create_chunks_view(raw_view, chunks_dir)
         elif has_cache and n_hits > 0:
-            bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col)
+            bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col, pinned_scope=pin_scope or None)
         else:
             proc.create_empty_contract_relation(raw_view, contract, is_view=True)
     elif chunks_dir is not None:

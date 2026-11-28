@@ -11,7 +11,7 @@ from core.mixins.probe_regional_macro_routes import MacroRoutesAuditMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
     ProgressTracker, call_valhalla_matrix_batch, coalesce_valhalla_r7_tasks, fetch_valhalla_block_batches,
-    finalize_valhalla_edge_cache_view, get_thread_valhalla_session, heartbeat_monitor, log_perf,
+    finalize_valhalla_edge_cache_view, get_thread_valhalla_session, heartbeat_monitor, log_perf, parse_pinned_res6_scope,
     resolve_active_gtfs_profile, resolve_valhalla_cache_paths, split_edge_cache_delta, split_probe_cache_delta,
     upsert_probe_cache_atomic, write_valhalla_cache_manifest, write_valhalla_chunk_parquet,
 )
@@ -165,15 +165,17 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             int(c["global.valhalla_max_inflight_multiplier"]), int(c["probe_regional_macro_routes.probe_fallback_min_auto_dist_m"]),
         )
         cache_info, macro_cp, probe_cp, m_hits, m_delta = None, None, None, 0, 0
+        pin_scope: List[str] = []
         tc_routes: List[Tuple[int, int, int, float, int]] = []
         if use_cache:
             cache_info = resolve_valhalla_cache_paths(c)
+            pin_scope = parse_pinned_res6_scope(c["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in c else []
             macro_cp, probe_cp = cache_info["macro_edges_res9_dir"], cache_info["transit_probes_res9_dir"]
-            m_hits, m_delta, m_items = split_edge_cache_delta(self.conn, macro_cp, "parent_res9", "tmp_macro_srcs_flat", "tmp_macro_tgts_flat", False)
+            m_hits, m_delta, m_items = split_edge_cache_delta(self.conn, macro_cp, "parent_res9", "tmp_macro_srcs_flat", "tmp_macro_tgts_flat", False, pinned_scope=pin_scope or None)
             tasks_spec = coalesce_valhalla_r7_tasks(m_items, src_step, tgt_step, coalesce_res) if m_delta > 0 else []
             del m_items
             _, probe_origins, hub_by_r9, fanout_by_rep = self._build_macro_tasks_and_probe_plan([], parent_origins, src_step, tgt_step)
-            cached_probes, missing_probes = split_probe_cache_delta(self.conn, probe_cp, probe_origins, hub_by_r9, hub_lat, hub_lon)
+            cached_probes, missing_probes = split_probe_cache_delta(self.conn, probe_cp, probe_origins, hub_by_r9, hub_lat, hub_lon, pinned_scope=pin_scope or None)
             for res in cached_probes:
                 for child_r9 in fanout_by_rep.get(res[0], [res[0]]):
                     tc_routes.append((child_r9, res[1], res[2], res[3], res[4]))
@@ -257,7 +259,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                     max_stored_tt,
                 )
                 if new_probe_rows:
-                    p_rows = upsert_probe_cache_atomic(self.conn, probe_cp, new_probe_rows, rg_size, ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), max_stored_tt)
+                    p_rows = upsert_probe_cache_atomic(self.conn, probe_cp, new_probe_rows, rg_size, ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), max_stored_tt, pinned_scope=pin_scope or None)
                     m_stats["transit_probes_res9_cache"] = {"rows": p_rows, "delta": len(new_probe_rows)}
                 if m_stats:
                     write_valhalla_cache_manifest(cache_info, m_stats)
