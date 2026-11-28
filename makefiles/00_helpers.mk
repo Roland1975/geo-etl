@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect metrics-summary metrics-forecast sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -78,6 +78,34 @@ capsule-inspect:
 		$(if $(filter 1 true TRUE yes,$(logs)),--logs,) \
 		$(if $(sample_size),--sample-size "$(sample_size)",) \
 		$(if $(filter 1 true TRUE yes,$(strict_lineage)),--strict-lineage,)
+
+# Purpose: Display multi-DAG metrics registry unit costs, RAM peaks, and optional backfill
+# Examples:
+#   make metrics-summary
+#   make metrics-summary backfill=1
+#   make metrics-summary dag=iso profile=benelux_fr_de__gtfs_peak
+metrics-summary:
+	@$(EXEC_PY) tools/metrics_forecast.py --summary \
+		$(if $(filter 1 true TRUE yes,$(backfill)),--backfill,) \
+		$(if $(dag),--dag "$(dag)",) \
+		$(if $(profile),--profile "$(profile)",) \
+		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
+		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
+
+# Purpose: Extrapolate wall time, RAM, and disk across N H3 Res 6 tiles for 4 renewal scenarios
+# Examples:
+#   make metrics-forecast profile=benelux_fr_de__gtfs_peak
+#   make metrics-forecast toi=brussels
+#   make metrics-forecast tiles=1524 scenario=overture_only
+metrics-forecast:
+	@$(EXEC_PY) tools/metrics_forecast.py --forecast \
+		$(if $(filter 1 true TRUE yes,$(backfill)),--backfill,) \
+		$(if $(profile),--profile "$(profile)",) \
+		$(if $(toi),--toi "$(toi)",) \
+		$(if $(tiles),--tiles "$(tiles)",) \
+		$(if $(scenario),--scenario "$(scenario)",) \
+		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
+		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
 
 # Purpose: Probe static SQL join guards and DuckDB EXPLAIN (FORMAT JSON) plans
 # Examples:

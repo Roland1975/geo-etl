@@ -1,0 +1,10 @@
+# docs/v1.62/yaml/specs/tool/TOOL_DEVEX_09.yaml
+specifications:
+  - id: "TOOL-DEVEX-09"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Multi-DAG Metrics Summary & H3 Res 6 Scaling Forecaster CLI (4 Renewal Scenarios)"
+    description: "Fournit deux commandes CLI de synthèse et d'extrapolation budgétaire exploitant le registre Parquet multi-DAG data/metrics/{run_metrics,stage_metrics}.parquet ([GLOBAL-ARC-46]) : 1) make metrics-summary [backfill=1] [dag=iso|infra|overture] [profile=...] (tools/metrics_forecast.py --summary) déclenchant optionnellement backfill_metrics_registry() puis agrégeant les médianes, moyennes et pics des 4 coûts unitaires (GTFS, Valhalla, Cache Res 6/tuile, Overture, ISO/tuile et /10k Res 12), pics RAM ETL/Valhalla, disque/tuile et densité Res 12/Res 6 par cost_bucket ; 2) make metrics-forecast [profile=...] [toi=...] [tiles=N] [scenario=all|full_rebuild|gtfs_only|osm_pbf_only|overture_only] (tools/metrics_forecast.py --forecast) résolvant N tuiles H3 Res 6 par priorité stricte (--tiles > --toi > --profile/défaut via compute_toi_required_h3_res6 / compute_profile_required_h3_res6) sans filtrer les runs OVERTURE/INFRA lors de la calibration, puis produisant la matrice comparative des 4 scénarios de renouvellement avec Delta_vs_Full_Rebuild et la note explicite [REG-VAL-11] de couplage physique tiles_hash <-> gtfs_bundle_hash (exec_valhalla_cache.py:L80 : gtfs_only reconstruit valhalla_tiles.tar + Cache Res 6 + ISO, Overture préservé ; overture_only préserve 100 % INFRA + Cache Res 6)."
+    implementation: "tools/metrics_forecast.py, tools/mixins/metrics_forecast/mixin_*.py & makefiles/00_helpers.mk"
+    test_binding: "test_TOOL_DEVEX_09_metrics_summary_and_forecast.py"
