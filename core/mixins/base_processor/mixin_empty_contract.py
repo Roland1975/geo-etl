@@ -90,15 +90,18 @@ class EmptyContractMixin:
                 if not val:
                     raise ValueError(f"[GLOBAL-ARC-25] Empty/NULL cell in '{csv_path.name}' at row {row_idx}, column '{col_names[i]}'.")
                 rec[col_names[i]] = val
-            rid, c_iso = rec["rule_id"], rec["country_iso2"]
+            rid, c_iso, lz = rec["rule_id"], rec["country_iso2"], rec["language_zone"]
             if rid in seen_pks:
                 raise ValueError(f"[GLOBAL-ARC-25] Duplicate primary key '{rid}' in '{csv_path.name}' at row {row_idx}.")
             seen_pks.add(rid)
             if not re.fullmatch(r"\*|[A-Z]{2}", c_iso):
                 raise ValueError(f"[GLOBAL-ARC-25] Invalid country_iso2 '{c_iso}' in '{csv_path.name}' at row {row_idx}.")
+            if lz not in {"*", "FR", "NL", "DE", "FR_NL", "FR_DE_LB"}:
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid language_zone '{lz}' in '{csv_path.name}' at row {row_idx}.")
             if c_iso in active_countries and rec["enabled"].lower() == "true":
                 active_rows.append(rec)
         active_rows.sort(key=lambda r: (int(r["priority"]), r["rule_id"]))
+        base_s = "strip_accents(REPLACE(LOWER(COALESCE(s, '')), 'ß', 'ss'))"
         prefixes = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "PREFIX"]
         suffixes = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "SUFFIX"]
         stopwords = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "STOPWORD"]
@@ -107,14 +110,27 @@ class EmptyContractMixin:
         stop_re = "\\b(" + "|".join(sorted(stopwords, key=len, reverse=True)) + ")\\b" if stopwords else "^$"
         target_conn.execute(
             f"CREATE OR REPLACE MACRO norm_lex(s) AS (TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace("
-            f"strip_accents(LOWER(COALESCE(s, ''))), '{stop_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
+            f"{base_s}, '{stop_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
         )
+        lang_match = {"FR": {"*", "FR"}, "NL": {"*", "NL"}, "DE": {"*", "DE"}, "FR_NL": {"*", "FR", "NL", "FR_NL"}, "FR_DE_LB": {"*", "FR", "DE", "FR_DE_LB"}}
+        lang_whens: List[str] = []
+        for z_key, z_set in lang_match.items():
+            zp = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "PREFIX" and r["language_zone"] in z_set]
+            zs = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "SUFFIX" and r["language_zone"] in z_set]
+            zw = [r["token_or_regex"].lower() for r in active_rows if r["rule_kind"] == "STOPWORD" and r["language_zone"] in z_set]
+            zp_re = "^(" + "|".join(sorted(zp, key=len, reverse=True)) + ")\\b\\s*" if zp else "^$"
+            zs_re = "\\s*(" + "|".join(sorted(zs, key=len, reverse=True)) + ")\\b$" if zs else "^$"
+            zw_re = "\\b(" + "|".join(sorted(zw, key=len, reverse=True)) + ")\\b" if zw else "^$"
+            lang_whens.append(f"WHEN '{z_key}' THEN TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace({base_s}, '{zw_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g'), '{zp_re}', ''), '{zs_re}', ''))")
+        target_conn.execute(f"CREATE OR REPLACE MACRO norm_lex_by_lang(s, language_zone) AS (CASE UPPER(TRIM(COALESCE(language_zone, ''))) {' '.join(lang_whens)} ELSE norm_lex(s) END);")
         lex_meta: Dict[str, str] = {}
         for kind, out_k in (("POSTCODE_CLEAN_RE", "postcode_clean_re"), ("HOUSE_NUM_STRIP_RE", "house_num_strip_re"), ("HOUSE_NUM_EXTRACT_RE", "house_num_extract_re"), ("BILINGUAL_SPLIT_SEP", "bilingual_split_sep")):
             for r in active_rows:
                 if r["rule_kind"] == kind:
                     lex_meta[out_k] = r["token_or_regex"]
                     break
+        bi_sep = (lex_meta["bilingual_split_sep"] if "bilingual_split_sep" in lex_meta else r"\s+-\s+").replace("'", "''")
+        target_conn.execute(f"CREATE OR REPLACE MACRO split_bilingual_by_lang(s, language_zone, part_idx) AS (CASE WHEN UPPER(TRIM(COALESCE(language_zone, ''))) = 'FR_NL' AND regexp_matches(COALESCE(s, ''), '{bi_sep}') THEN NULLIF(TRIM(regexp_split_to_array(s, '{bi_sep}')[part_idx]), '') ELSE NULLIF(TRIM(s), '') END);")
         missing = [k for k in ("postcode_clean_re", "house_num_strip_re", "house_num_extract_re") if k not in lex_meta]
         if missing:
             raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Missing required regex rule(s) in '{csv_path.name}': {missing}.")

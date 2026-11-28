@@ -42,7 +42,7 @@ steps:
         name: "Single-Pass Vectorized Anti-Stacking Deduplication [REG-FLT-DEDUP-01] [GLOBAL-ARC-49]"
         details:
           - "Bypass GROUP BY clustering entirely for non-point topologies (buildings, roads, land_use, water, transit_route) to maximize C++ throughput."
-          - "For Point geometries (addresses, places, transit_stop), pre-compute pt_wgs84 once in a CTE and evaluate dedup_cell via vectorized PyArrow h3_latlng_to_cell_udf (type='arrow') before grouping."
+          - "For Point geometries (addresses, places, transit_stop), pre-compute pt_wgs84 once in a CTE and evaluate dedup_cell via vectorized PyArrow h3_latlng_to_cell_udf (type='arrow') before grouping; for addresses_address, tolerate misc.postcode IS NULL (DE) via allow_null_d1 = True and canonicalize NL postcodes ('9999AA' -> '9999 AA') with address_level / '__NO_PC__' fallback in dedup_key_expr."
           - "Retain deterministic FIRST(... ORDER BY id ASC) on id, entity_id, h3_cell, geometry, version, misc and all h3_res* columns, and aggregate remaining identical entity_ids into the siblings_ids array."
       - id: "3"
         name: "Data Contract (Filtered Schema) [GLOBAL-ARC-36] [GLOBAL-ARC-43]"

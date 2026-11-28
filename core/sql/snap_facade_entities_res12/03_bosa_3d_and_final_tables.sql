@@ -3,10 +3,10 @@
 
 CREATE OR REPLACE TEMP TABLE tmp_bld_3d_enriched AS
 WITH bosa_parsed AS (
-    SELECT entity_id, building_id, street_fr, street_nl, house_number, unit, postcode, {unit_hundred_expr_sql} AS u_int, {unit_pfx_expr_sql} AS u_pfx_floor
-    FROM tmp_addr_magnet_links WHERE building_id IS NOT NULL {unit_exclude_sql}
+    SELECT entity_id, building_id, country_iso2, street_fr, street_nl, house_number, unit, postcode, CASE WHEN TRUE {unit_exclude_sql} THEN {unit_hundred_expr_sql} END AS u_int, CASE WHEN TRUE {unit_exclude_sql} THEN {unit_pfx_expr_sql} END AS u_pfx_floor
+    FROM tmp_addr_magnet_links WHERE building_id IS NOT NULL
 ), bosa_agg AS (
-    SELECT building_id, COUNT(*)::INTEGER AS n_addrs, COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '')::INTEGER AS n_units,
+    SELECT building_id, FIRST(country_iso2 ORDER BY entity_id ASC) FILTER (WHERE country_iso2 IS NOT NULL AND country_iso2 != '') AS country_iso2, COUNT(*)::INTEGER AS n_addrs, COUNT(DISTINCT unit) FILTER (WHERE unit IS NOT NULL AND unit != '')::INTEGER AS n_units,
         FIRST(street_fr ORDER BY entity_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS bosa_st_fr, FIRST(street_nl ORDER BY entity_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS bosa_st_nl,
         FIRST(house_number ORDER BY entity_id ASC) FILTER (WHERE house_number IS NOT NULL) AS bosa_num, FIRST(unit ORDER BY entity_id ASC) FILTER (WHERE unit IS NOT NULL) AS bosa_unit, FIRST(postcode ORDER BY entity_id ASC) FILTER (WHERE postcode IS NOT NULL) AS bosa_pc,
         MAX(FLOOR(u_int / 100.0)) FILTER (WHERE u_int BETWEEN {hundred_u_min} AND {hundred_u_max} AND (u_int % 100) BETWEEN {hundred_mod_min} AND {hundred_mod_max})::DOUBLE AS max_hundred_floor,

@@ -135,7 +135,9 @@ class SemanticFilteringProcessor(
                 active_cat_paths = []
         else:
             active_cat_paths = self._resolve_active_category_paths(source_expression, theme, feature_type)
-        allow_null_d1 = str(row_cfg["allow_null_dim1"]).strip().lower() == "true"
+        allow_null_d1 = str(row_cfg["allow_null_dim1"]).strip().lower() == "true" or (
+            schema_key == "addresses_address" and ssot_cat_path == "misc.postcode"
+        )
 
         if ssot_cat_path and resolved_cats and "*" not in resolved_cats:
             if active_cat_paths:
@@ -198,8 +200,25 @@ class SemanticFilteringProcessor(
                         valid_paths.append(p)
                     except duckdb.BinderException:
                         pass
+            has_addr_level = False
+            if schema_key == "addresses_address":
+                try:
+                    self.conn.execute(f"SELECT misc.address_level FROM {source_expression} LIMIT 0")
+                    has_addr_level = True
+                except duckdb.BinderException:
+                    has_addr_level = False
+            pc_raw = "TRIM(COALESCE(CAST(misc.postcode AS VARCHAR), ''))"
+            al_fb = ", NULLIF(TRIM(CAST(misc.address_level AS VARCHAR)), '')" if has_addr_level else ""
+            pc_norm_expr = (
+                f"CASE WHEN regexp_matches({pc_raw}, '^[0-9]{{4}}[[:space:]]?[A-Za-z]{{2}}$') "
+                f"THEN UPPER(LEFT({pc_raw}, 4) || ' ' || RIGHT({pc_raw}, 2)) "
+                f"ELSE COALESCE(NULLIF({pc_raw}, ''){al_fb}, '__NO_PC__') END"
+            )
             dedup_key_expr = (
-                " || '|' || ".join(f"COALESCE(CAST({p} AS VARCHAR), '')" for p in valid_paths)
+                " || '|' || ".join(
+                    pc_norm_expr if (schema_key == "addresses_address" and p == "misc.postcode") else f"COALESCE(CAST({p} AS VARCHAR), '')"
+                    for p in valid_paths
+                )
                 if valid_paths
                 else "CAST(to_json(misc) AS VARCHAR)"
             )

@@ -19,6 +19,7 @@ _STRATUM_CSV_NAMES = (
     "road_magnets_cfg.csv",
     "pyramid_strata_nms_cfg.csv",
 )
+_VALID_LANGUAGE_ZONES = {"*", "FR", "NL", "DE", "FR_NL", "FR_DE_LB"}
 
 
 class RelationIntrospectionMixin:
@@ -172,6 +173,7 @@ class RelationIntrospectionMixin:
             return {}
 
         has_country = "country_iso2" in col_names
+        has_lang = "language_zone" in col_names
         active_countries: Set[str] = set()
         if has_country:
             active_countries = {
@@ -196,6 +198,12 @@ class RelationIntrospectionMixin:
                     f"[GLOBAL-ARC-25] Duplicate primary key '{pk}' in '{csv_path.name}' at row {row_idx}."
                 )
             seen_pks.add(pk)
+            if has_lang:
+                lz = row_dict["language_zone"]
+                if lz not in _VALID_LANGUAGE_ZONES:
+                    raise ValueError(
+                        f"[GLOBAL-ARC-25] Invalid language_zone '{lz}' in '{csv_path.name}' at row {row_idx}."
+                    )
             if has_country:
                 c_iso = row_dict["country_iso2"]
                 if not re.fullmatch(r"\*|[A-Z]{2}", c_iso):

@@ -13,10 +13,10 @@ raw_b AS (
 SELECT *, ST_X(centroid_3812) AS cx, ST_Y(centroid_3812) AS cy FROM raw_b QUALIFY row_number() OVER (PARTITION BY entity_id ORDER BY area_2d_m2 DESC, h3_r9 ASC) = 1;
 CREATE OR REPLACE TEMP TABLE tmp_addr_bld AS
 WITH raw_addr_0 AS (
-    SELECT {addr_id_expr}::VARCHAR AS entity_id, {addr_street_fr_expr} AS street_fr, {addr_street_nl_expr} AS street_nl, norm_lex({addr_street_fr_expr}) AS a_norm_fr, norm_lex({addr_street_nl_expr}) AS a_norm_nl, NULLIF(TRIM(CAST(misc.number AS VARCHAR)), '') AS house_number, NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') AS unit,
-        (NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') IS NOT NULL) AS has_u, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '{postcode_clean_re}', ''), '') AS postcode, h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812
+    SELECT {addr_id_expr}::VARCHAR AS entity_id, COALESCE(NULLIF(UPPER(TRIM(to_json(misc)->>'country')), ''), '') AS country_iso2, CASE WHEN UPPER(TRIM(COALESCE(to_json(misc)->>'region', ''))) IN ('BE-WAL', 'WAL') OR UPPER(TRIM(COALESCE(to_json(misc)->>'country', ''))) = 'FR' THEN 'FR' WHEN UPPER(TRIM(COALESCE(to_json(misc)->>'region', ''))) IN ('BE-VLG', 'VLG') OR UPPER(TRIM(COALESCE(to_json(misc)->>'country', ''))) = 'NL' THEN 'NL' WHEN UPPER(TRIM(COALESCE(to_json(misc)->>'country', ''))) = 'DE' THEN 'DE' WHEN UPPER(TRIM(COALESCE(to_json(misc)->>'country', ''))) = 'LU' THEN 'FR_DE_LB' ELSE 'FR_NL' END AS a_lz, {addr_street_fr_expr} AS street_fr, {addr_street_nl_expr} AS street_nl, NULLIF(TRIM(CAST(misc.number AS VARCHAR)), '') AS house_number, NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') AS unit,
+        (NULLIF(TRIM(CAST(misc.unit AS VARCHAR)), '') IS NOT NULL) AS has_u, NULLIF(TRIM(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '{postcode_clean_re}', '')), '') AS raw_pc, h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812
     FROM {flt_addr_expr} WHERE {addr_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
-), raw_addr AS (SELECT *, ST_X(pt_3812) AS ax, ST_Y(pt_3812) AS ay FROM raw_addr_0),
+), raw_addr AS (SELECT *, norm_lex_by_lang(street_fr, a_lz) AS a_norm_fr, norm_lex_by_lang(street_nl, a_lz) AS a_norm_nl, CASE WHEN regexp_matches(COALESCE(raw_pc, ''), '^[0-9]{4}[[:space:]]?[A-Za-z]{2}$') THEN UPPER(LEFT(raw_pc, 4) || ' ' || RIGHT(raw_pc, 2)) ELSE raw_pc END AS postcode, ST_X(pt_3812) AS ax, ST_Y(pt_3812) AS ay FROM raw_addr_0),
 u_pts AS (SELECT ax, ay, has_u, FIRST(pt_3812) AS pt_3812, CAST(FLOOR(ax / 250.0) AS BIGINT) AS gx FROM raw_addr GROUP BY 1, 2, 3),
 b_grid AS (SELECT entity_id, geometry, xmin, xmax, ymin, ymax, unnest(range(CAST(FLOOR((xmin - {addr_via_bld_max_dist_m}) / 250.0) AS BIGINT), CAST(FLOOR((xmax + {addr_via_bld_max_dist_m}) / 250.0) AS BIGINT) + 1)) AS gx FROM tmp_master_buildings),
 pt_bld AS (
@@ -46,7 +46,7 @@ direct_pt AS (
     WHERE oa.ax BETWEEN m.x_3812 - {addr_snap_max_dist_m} AND m.x_3812 + {addr_snap_max_dist_m} AND oa.ay BETWEEN m.y_3812 - {addr_snap_max_dist_m} AND m.y_3812 + {addr_snap_max_dist_m} AND ST_DWithin(oa.pt_3812, m.pt_0d_3812, {addr_snap_max_dist_m})
     QUALIFY row_number() OVER (PARTITION BY oa.entity_id ORDER BY is_same_st DESC, direct_dist_m ASC, m.h3_res12 ASC, m.segment_id ASC) = 1
 )
-SELECT ab.entity_id, ab.street_fr, ab.street_nl, ab.house_number, ab.unit, ab.postcode, ab.h3_r9, ab.building_id,
+SELECT ab.entity_id, ab.country_iso2, ab.street_fr, ab.street_nl, ab.house_number, ab.unit, ab.postcode, ab.h3_r9, ab.building_id,
     COALESCE(vf.magnet_id, dp.magnet_id) AS magnet_id, COALESCE(vf.segment_id, dp.segment_id) AS segment_id, COALESCE(vf.h3_res12, dp.h3_res12) AS h3_res12, COALESCE(vf.h3_res11, dp.h3_res11) AS h3_res11, COALESCE(vf.h3_res9, dp.h3_res9) AS h3_res9,
     COALESCE(dp.direct_dist_m, vf.bld_cent_dist_m)::DOUBLE AS dist_centroid_m, COALESCE(vf.bld_facade_dist_m, dp.direct_dist_m)::DOUBLE AS dist_facade_m
 FROM tmp_addr_bld ab LEFT JOIN via_facade vf ON ab.entity_id = vf.addr_id LEFT JOIN direct_pt dp ON ab.entity_id = dp.addr_id;
@@ -56,10 +56,10 @@ WITH raw_pois_0 AS (
         COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified') AS primary_cat, COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified') AS secondary_cat,
         {poi_name_fr_expr} AS name_fr, {poi_name_nl_expr} AS name_nl, {poi_brand_expr} AS brand_name, {poi_street_fr_expr} AS raw_st_fr, {poi_street_nl_expr} AS raw_st_nl,
         norm_lex(regexp_replace(COALESCE({poi_street_fr_expr}, ''), '{house_num_strip_re}', '', 'g')) AS p_norm_fr, norm_lex(regexp_replace(COALESCE({poi_street_nl_expr}, ''), '{house_num_strip_re}', '', 'g')) AS p_norm_nl,
-        NULLIF(regexp_extract(COALESCE({poi_street_fr_expr}, ''), '{house_num_extract_re}', 1), '') AS house_number, NULLIF(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '{postcode_clean_re}', ''), '') AS postcode,
+        NULLIF(regexp_extract(COALESCE({poi_street_fr_expr}, ''), '{house_num_extract_re}', 1), '') AS house_number, NULLIF(TRIM(REGEXP_REPLACE(COALESCE(CAST(misc.postcode AS VARCHAR), ''), '{postcode_clean_re}', '')), '') AS raw_pc,
         h3_cell::BIGINT AS h3_r9, ST_Centroid(geometry) AS pt_3812
     FROM {flt_poi_expr} WHERE {poi_enabled_sql} AND geometry IS NOT NULL AND {owner_r8_filter}
-), raw_pois AS (SELECT *, ST_X(pt_3812) AS px, ST_Y(pt_3812) AS py, CAST(FLOOR(ST_X(pt_3812) / 250.0) AS BIGINT) AS gx FROM raw_pois_0),
+), raw_pois AS (SELECT *, CASE WHEN regexp_matches(COALESCE(raw_pc, ''), '^[0-9]{4}[[:space:]]?[A-Za-z]{2}$') THEN UPPER(LEFT(raw_pc, 4) || ' ' || RIGHT(raw_pc, 2)) ELSE raw_pc END AS postcode, ST_X(pt_3812) AS px, ST_Y(pt_3812) AS py, CAST(FLOOR(ST_X(pt_3812) / 250.0) AS BIGINT) AS gx FROM raw_pois_0),
 b_grid_p AS (SELECT entity_id, geometry, xmin, xmax, ymin, ymax, unnest(range(CAST(FLOOR((xmin - {poi_to_bld_max_dist_m}) / 250.0) AS BIGINT), CAST(FLOOR((xmax + {poi_to_bld_max_dist_m}) / 250.0) AS BIGINT) + 1)) AS gx FROM tmp_master_buildings),
 poi_bld AS (
     SELECT p.entity_id AS poi_id, b.entity_id AS building_id, ROUND(ST_Distance(p.pt_3812, b.geometry), 2) AS bld_dist_m

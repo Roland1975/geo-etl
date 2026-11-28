@@ -40,13 +40,13 @@ contracts:
         has_name: { path: "(NULLIF(TRIM(street), '') IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         street: { path: "street", source_type: "VARCHAR" }
-        street_fr: { path: "CASE WHEN strpos(COALESCE(street, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(street, ' - ', 1)), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
-        street_nl: { path: "CASE WHEN strpos(COALESCE(street, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(street, ' - ', 2)), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
+        street_fr: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) = 'BE' AND UPPER(TRIM(COALESCE(address_levels[1].value, ''))) IN ('BRU', 'BE-BRU') AND regexp_matches(COALESCE(street, ''), '[[:space:]]+-[[:space:]]+') THEN NULLIF(TRIM(regexp_split_to_array(street, '[[:space:]]+-[[:space:]]+')[1]), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
+        street_nl: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) = 'BE' AND UPPER(TRIM(COALESCE(address_levels[1].value, ''))) IN ('BRU', 'BE-BRU') AND regexp_matches(COALESCE(street, ''), '[[:space:]]+-[[:space:]]+') THEN NULLIF(TRIM(regexp_split_to_array(street, '[[:space:]]+-[[:space:]]+')[2]), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
         number: { path: "number", source_type: "VARCHAR" }
         unit: { path: "unit", source_type: "VARCHAR" }
-        postcode: { path: "postcode", source_type: "VARCHAR" }
-        region: { path: "address_levels[1].value", source_type: "STRUCT(\"value\" VARCHAR)[]" }
-        address_level: { path: "COALESCE(address_levels[2].value, address_levels[1].value)", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        postcode: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) = 'NL' AND regexp_matches(TRIM(COALESCE(postcode, '')), '^[0-9]{4}[[:space:]]?[A-Za-z]{2}$') THEN UPPER(LEFT(TRIM(postcode), 4) || ' ' || RIGHT(TRIM(postcode), 2)) ELSE NULLIF(TRIM(postcode), '') END", source_type: "VARCHAR" }
+        region: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) IN ('BE', 'DE') OR len(COALESCE(address_levels, [])) >= 2 THEN NULLIF(TRIM(address_levels[1].value), '') ELSE NULL::VARCHAR END", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        address_level: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) IN ('BE', 'DE') OR len(COALESCE(address_levels, [])) >= 2 THEN NULLIF(TRIM(COALESCE(address_levels[2].value, address_levels[1].value)), '') ELSE NULLIF(TRIM(address_levels[1].value), '') END", source_type: "STRUCT(\"value\" VARCHAR)[]" }
         country: { path: "country", source_type: "VARCHAR" }
         source_dataset: { path: "sources[1].dataset", source_type: "STRUCT(..., dataset VARCHAR, ...)[]" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }

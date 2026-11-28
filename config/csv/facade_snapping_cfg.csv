@@ -20,17 +20,23 @@
 #    - SUMMARY_ONLY              : Aggregated into magnet_bosa_stats_res12 only (not exported as rows in super_magnet_features)
 #    - 1:1_ENTITY                : 1 row per master entity in super_magnet_features
 #    - AGGREGATE_BY_HOUSE_NUMBER : Deflates apartment unit boxes by (h3_res12, building_id, postcode, street_fr, house_number) in super_magnet_features
-# 4. country_iso2 & role-specific snapping/taxonomy parameters (NONE when not applicable):
+# 4. rule_id, country_iso2 & role-specific snapping/taxonomy parameters (NONE when not applicable):
+#    - rule_id                     : Unique primary key in column 0 identifying the role x country snapping rule [GLOBAL-ARC-30]
 #    - country_iso2                : ISO2 country scope ('*' for global default or uppercase ISO2 code filtered by global.active_countries)
 #    - exclude_subtypes_pipe       : Pipe-separated base_land_use subtypes excluded before snapping (LAND_USE)
 #    - unnamed_green_subtypes_pipe : Pipe-separated green-space subtypes/classes eligible for unnamed green space classification/pruning (LAND_USE)
 #    - default_operator_fallback   : Fallback transit operator name when misc.operator is NULL (TRANSIT_STOP)
 #    - address_tuple_slug          : Output tuple_slug assigned to snapped address rows in super_magnet_features (ADDRESS)
 # ==============================================================================
-entity_role,country_iso2,source_schema,enabled,snap_max_dist_m,active_facade_max_dist_m,to_building_max_dist_m,bbox_pad_m,boundary_simplify_tol_m,min_bosa_units_lock_res,min_bosa_addrs_lock_res,snapping_rule_enum,export_rows_mode,exclude_subtypes_pipe,unnamed_green_subtypes_pipe,default_operator_fallback,address_tuple_slug,contract_ref,code_entrypoint
-TRANSIT_ROUTE,*,transit_route,true,14.0,14.0,0.0,14.0,0.0,0,0,SURFACE_CORRIDOR_DWITHIN,SUMMARY_ONLY,NONE,NONE,NONE,NONE,magnet_bosa_stats_res12,core/logic_snap_facade_entities_res12.py
-TRANSIT_STOP,*,transit_stop,true,45.0,45.0,0.0,45.0,0.0,0,0,POINT_NEAREST_MAGNET,1:1_ENTITY,NONE,NONE,UNKNOWN,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
-LAND_USE,*,base_land_use,true,50.0,25.0,0.0,50.0,0.5,0,0,BOUNDARY_FACADE_1M,1:1_ENTITY,residential|developed|horticulture,park|recreation|garden|nature_reserve|protected,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
-BUILDING,*,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,3,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
-ADDRESS,*,addresses_address,true,120.0,35.0,12.0,120.0,0.0,0,0,VIA_BUILDING_FACADE_OR_DIRECT_PT,AGGREGATE_BY_HOUSE_NUMBER,NONE,NONE,NONE,addr_bosa,super_magnet_features,core/logic_snap_facade_entities_res12.py
-POI,*,places_place,true,90.0,90.0,5.0,90.0,0.0,0,0,LEXICAL_STREET_PRIORITY_NEAREST,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+rule_id,entity_role,country_iso2,source_schema,enabled,snap_max_dist_m,active_facade_max_dist_m,to_building_max_dist_m,bbox_pad_m,boundary_simplify_tol_m,min_bosa_units_lock_res,min_bosa_addrs_lock_res,snapping_rule_enum,export_rows_mode,exclude_subtypes_pipe,unnamed_green_subtypes_pipe,default_operator_fallback,address_tuple_slug,contract_ref,code_entrypoint
+SNAP_STAR_TRANSIT_ROUTE,TRANSIT_ROUTE,*,transit_route,true,14.0,14.0,0.0,14.0,0.0,0,0,SURFACE_CORRIDOR_DWITHIN,SUMMARY_ONLY,NONE,NONE,NONE,NONE,magnet_bosa_stats_res12,core/logic_snap_facade_entities_res12.py
+SNAP_STAR_TRANSIT_STOP,TRANSIT_STOP,*,transit_stop,true,45.0,45.0,0.0,45.0,0.0,0,0,POINT_NEAREST_MAGNET,1:1_ENTITY,NONE,NONE,UNKNOWN,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_STAR_LAND_USE,LAND_USE,*,base_land_use,true,50.0,25.0,0.0,50.0,0.5,0,0,BOUNDARY_FACADE_1M,1:1_ENTITY,residential|developed|horticulture,park|recreation|garden|nature_reserve|protected,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_STAR_BUILDING,BUILDING,*,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,3,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_BE_BUILDING,BUILDING,BE,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,3,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_NL_BUILDING,BUILDING,NL,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,3,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_FR_BUILDING,BUILDING,FR,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,2,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_DE_BUILDING,BUILDING,DE,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,2,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_LU_BUILDING,BUILDING,LU,buildings_building,true,50.0,25.0,0.0,120.0,0.5,2,2,BOSA_DOOR_FACADE_POI_3SOURCE,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_STAR_ADDRESS,ADDRESS,*,addresses_address,true,120.0,35.0,12.0,120.0,0.0,0,0,VIA_BUILDING_FACADE_OR_DIRECT_PT,AGGREGATE_BY_HOUSE_NUMBER,NONE,NONE,NONE,addr_bosa,super_magnet_features,core/logic_snap_facade_entities_res12.py
+SNAP_STAR_POI,POI,*,places_place,true,90.0,90.0,5.0,90.0,0.0,0,0,LEXICAL_STREET_PRIORITY_NEAREST,1:1_ENTITY,NONE,NONE,NONE,NONE,super_magnet_features,core/logic_snap_facade_entities_res12.py

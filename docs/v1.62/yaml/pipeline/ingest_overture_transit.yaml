@@ -49,7 +49,7 @@ steps:
         name: "Data-Driven Semantic Mapping, Standard-Gauge Rail Replacement & ST_Intersects Division Hygiene [REG-DL-01]"
         details:
           - "Parse config/csv/ingest_overture_transit_cfg.csv and SSOT Contracts for each enabled theme."
-          - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc (preserving FR/NL parity and adding additive name_de, name_lb, name_local on the 7 names-bearing Overture contracts)."
+          - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc (preserving FR/NL parity, gating bilingual ' - ' street splitting to BE Brussels FR_NL, canonicalizing NL postcodes '9999AA' -> '9999 AA', distinguishing 2-level BE/DE vs 1-level FR/LU/NL address_levels, and adding additive name_de, name_lb, name_local on the 7 names-bearing Overture contracts)."
           - "Replace coarse GTFS rail chords in transit_route via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, driven by gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) with physical Overture standard_gauge rail segments (excluding configured subclasses)."
           - "Keep divisions_division and divisions_division_area disabled (enabled=false) in ISO Stage 00; administrative hierarchies are built once per dataset in OVERTURE Stage 30 (overture_build_division_store)."
       - id: "3"
