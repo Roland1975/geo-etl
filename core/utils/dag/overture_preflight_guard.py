@@ -60,7 +60,7 @@ def _verify_overture_manifest_and_dataset(
         except (OSError, ValueError) as exc:
             logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in Overture manifest {manifest_path.as_posix()}: {exc}")
             raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in Overture manifest {manifest_path.as_posix()}: {exc}") from exc
-        if not isinstance(manifest, dict) or manifest.get("schema_version") != "overture_v1" or not str(manifest.get("active_release", "")).strip():
+        if not isinstance(manifest, dict) or manifest.get("schema_version") not in ("overture_v1", "overture_v2") or not str(manifest.get("active_release", "")).strip():
             logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed or unsupported overture_v1 manifest at {manifest_path.as_posix()}.")
             raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed or unsupported overture_v1 manifest at {manifest_path.as_posix()}.")
         manifest_verified = True

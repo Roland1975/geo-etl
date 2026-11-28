@@ -95,6 +95,17 @@ class ParquetContractValidator:
         return cls._get_contract("country_envelopes", metric_crs=metric_crs)
 
     @classmethod
+    def get_address_profile_by_cell_contract(cls) -> Dict[str, str]: return cls._get_contract("address_profile_by_cell")
+    @classmethod
+    def get_address_unmatched_residuals_contract(cls) -> Dict[str, str]: return cls._get_contract("address_unmatched_residuals")
+    @classmethod
+    def get_building_3d_calibration_contract(cls) -> Dict[str, str]: return cls._get_contract("building_3d_calibration")
+    @classmethod
+    def get_poi_brand_chains_contract(cls) -> Dict[str, str]: return cls._get_contract("poi_brand_chains")
+    @classmethod
+    def get_places_quality_calibration_contract(cls) -> Dict[str, str]: return cls._get_contract("places_quality_calibration")
+
+    @classmethod
     def get_road_topology_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("road_topology_res12", metric_crs=metric_crs)
 

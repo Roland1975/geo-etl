@@ -26,6 +26,7 @@ specifications:
       - "infra_build_transit_baseline"
       - "infra_build_isochrones_res9"
       - "overture_build_division_store"
+      - "overture_profile_territory_rules"
     title: "Parquet Writer Throttling (Anti-Spike)"
     description: "Tous les exports Parquet sur les étapes du DAG (COPY ... FORMAT PARQUET indépendant de l'ordre des options et pq.write_table() ZSTD / row_group_size, y compris via délégation ValhallaIsochronesTool) brident explicitement la taille des Row Groups via ROW_GROUP_SIZE (global.parquet_row_group_size = 100000) et la compression ZSTD pour empêcher l'explosion des tampons d'écriture en RAM."
     implementation: "FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE ..."

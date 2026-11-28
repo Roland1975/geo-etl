@@ -91,6 +91,9 @@ def validate_parquet_file_contract(
         is_metrics_registry = ("run_id" in ec and "ts_utc" in ec and "dag_name" in ec) or (
             "run_id" in ec and "stage_id" in ec and "cost_bucket" in ec
         )
+        is_territory_profile = any(
+            k in ec for k in ("has_unit_3d_signal", "normalized_pattern", "med_floor_height_m", "brand_key", "conf_p50")
+        )
         is_prep_flat = any(
             k in ec
             for k in (
@@ -138,6 +141,16 @@ def validate_parquet_file_contract(
             z_key = ("division_id",)
         elif "country_iso2" in ec and "division_id" in ec and "area_km2" in ec:
             z_key = ("country_iso2",)
+        elif "country_iso2" in ec and "region_scope" in ec and "language_zone" in ec and "source_dataset" in ec:
+            z_key = ("country_iso2", "region_scope", "language_zone", "source_dataset")
+        elif "country_iso2" in ec and "language_zone" in ec and "field_name" in ec and "row_count" in ec:
+            z_key = ("country_iso2", "language_zone", "field_name", "row_count")
+        elif "country_iso2" in ec and "region_scope" in ec and "med_floor_height_m" in ec:
+            z_key = ("country_iso2", "region_scope", "subtype", "class")
+        elif "brand_key" in ec and "occurrence_count" in ec:
+            z_key = ("brand_key",)
+        elif "country_iso2" in ec and "basic_category" in ec and "conf_p50" in ec:
+            z_key = ("country_iso2", "basic_category")
         elif is_wide_res11:
             z_key = ("h3_res11",)
         elif "h3_res12" in ec and "entity_role" not in ec:
@@ -154,7 +167,7 @@ def validate_parquet_file_contract(
             z_key = ("ts_utc", "run_id")
         elif "run_id" in ec and "stage_id" in ec and "cost_bucket" in ec:
             z_key = ("run_id", "stage_id")
-        if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge or is_prep_flat or is_metrics_registry:
+        if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge or is_prep_flat or is_metrics_registry or is_territory_profile:
             for act_col, act_type in actual_cols.items():
                 if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
                     _raise_contract_error(

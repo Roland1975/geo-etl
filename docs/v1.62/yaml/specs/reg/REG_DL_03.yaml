@@ -1,37 +1,26 @@
 # docs/v1.62/yaml/specs/reg/REG_DL_03.yaml
 specifications:
   - id: "REG-DL-03"
-    perimeters:
-      - "GLOBAL"
-      - "CONFIG"
-      - "DEVEX"
-      - "overture_fetch_raw"
-      - "overture_validate_contracts"
-      - "overture_diff_and_audit"
-      - "overture_build_division_store"
-      - "ingest_overture_transit"
-    title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Pre-Flight & Lifecycle CLI"
+    perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "ingest_overture_transit"]
+    title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Stage 30-40, overture_v2 Promote & Pre-Flight"
     description: >
-      Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini) sous contrat overture_v1
-      (overture_manifest.json), verrou POSIX fcntl.flock (overture_swap_lock), résolution dynamique 'active' et
-      activation découplée ([overture_fetch_raw]).
-      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow acceptant SNAPPY/NONE/ZSTD,
-      déplacement atomique sous overture_swap_lock(exclusive=True), dataset_manifest.json et rapport ASCII.
-      Étape 10 overture_validate_contracts : audit O(1) 8 actifs/7 passifs, BBOX (bbox_tolerance_deg), dry-probe SQL
-      LIMIT 0 (names.common absent -> WARN via _NAMES_COMMON_RE sur element_at(names.common, 'fr'|'nl'|'de'|'lb')[1] et
-      name_local si repli names.primary/NULL::VARCHAR valide, sinon BREAKING ; 01_addresses_address.yaml exempté car
-      addresses/address ne possède pas de colonne names), fail_on_contract_break.
+      Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 5 étapes 00..40) sous contrat overture_v2
+      (overture_manifest.json + rétro-compatibilité transitoire overture_v1 sur status/check/preflight avant Mission 180),
+      verrou POSIX fcntl.flock (overture_swap_lock), résolution dynamique 'active' et activation découplée.
+      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow (SNAPPY/NONE/ZSTD), déplacement
+      atomique, dataset_manifest.json et rapport ASCII.
+      Étape 10 overture_validate_contracts : audit O(1) 8 actifs/7 passifs, BBOX, dry-probe SQL LIMIT 0, fail_on_contract_break.
       Étape 20 overture_diff_and_audit : baseline active_release (ou BOOTSTRAP), diff Arrow O(1), deltas volume/BBOX,
-      stats DuckDB (null_rate, Top-10) sur les 8 actifs, matrice INFO/WARN/BREAKING, overture_diff_report.json.
-      Étape 30 overture_build_division_store : matérialisation sous derived/divisions/ (L1..L5 16c, bridge_res9 15c,
-      country_envelopes 4c, divisions_manifest.json atomique sous overture_swap_lock).
-      Garde Pré-Vol OVERTURE -> ISO (overture_preflight_guard.py) : verrou LOCK_SH chaîné après infra_swap_lock dans
-      main.py, vérification overture_v1/symlink active/O(1) Bronze (SNAPPY|NONE|ZSTD), rejet Fail-Fast Stage 00
-      (exec_ingest_overture_transit.py, mixin_ingest_rail_fallback.py). CLI tools/overture_admin.py (bootstrap, status,
-      check, diff, promote INFO/WARN+--force-warn/BREAKING bloqué, rollback O(1) OVERTURE_REV_*, --sync-ini atomique).
-      Bootstrap disque non-destructif 2026-10-21.0 validé (8 datasets / 120 Parquets / 12 173 578 lignes, codec natif
-      SNAPPY et NONE sur schémas passifs à 0 ligne tel base_bathymetry, snapshot OVERTURE_REV_<TS>_2026-10-21.0.json
-      avec producer_run_id="BOOTSTRAP"), bascule par défaut overture_release = active dans iso_ingest_overture_transit.ini
-      et validation smoke-run OVERTURE (aliases="10,20" sur brussels) avec comparaison ISO Bruxelles Delta_Rows = +0.
-    implementation: "config/ini/global_dags.ini, config/ini/overture_dag.ini, config/ini/global_routing_cube.ini, config/ini/overture_fetch_raw.ini, config/ini/overture_validate_contracts.ini, config/ini/overture_diff_and_audit.ini, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/mixins/overture_fetch_raw/mixin_overture_downloader.py, core/logic_overture_fetch_raw.py, executors/exec_overture_fetch_raw.py, core/mixins/overture_validate_contracts/mixin_overture_contract_probe.py, core/logic_overture_validate_contracts.py, executors/exec_overture_validate_contracts.py, core/mixins/overture_diff_and_audit/mixin_overture_schema_diff.py, core/mixins/overture_diff_and_audit/mixin_overture_stats_diff.py, core/logic_overture_diff_and_audit.py, executors/exec_overture_diff_and_audit.py, executors/exec_ingest_overture_transit.py, core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, main.py, tools/overture_admin.py, tools/mixins/overture_admin/mixin_overture_lifecycle.py, tools/mixins/overture_admin/mixin_overture_bootstrap.py, tools/fetch_overture.py & tools/toggle_aliases.py"
-    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py"
+      stats DuckDB sur 8 actifs, matrice INFO/WARN/BREAKING, overture_diff_report.json.
+      Étape 30 overture_build_division_store : derived/divisions/ (L1..L5 16c, bridge_res9 15c, country_envelopes 4c,
+      divisions_manifest.json SHA-256 atomique sous overture_swap_lock).
+      Étape 40 overture_profile_territory_rules : profilage streaming <= 4GB RAM sous derived/profiles/ (address_profile_by_cell,
+      address_unmatched_residuals Top-K, building_3d_calibration incluant raw_buildings_building_part Arbitrage 4A via semi-join
+      building_id, poi_brand_chains wd:/bp:/nm:, places_quality_calibration, profiles_manifest.json SHA-256 via hashlib.file_digest
+      et rapport ASCII avec sonde WARN PROBE_UNIT_UNMATCHED_RATE).
+      Promotion atomique overture_v2 (tools/overture_admin.py promote_overture_release) : vérifie obligatoirement les 7 artefacts
+      derived/divisions et 5 artefacts derived/profiles + checksum SHA-256 disque, met à jour dataset_manifest.json et
+      overture_manifest.json en schema_version="overture_v2" avec fusion multi-dataset sur --dataset filtré, et préserve
+      schema_version au rollback. Garde Pré-Vol overture_preflight_guard.py : LOCK_SH chaîné, accepte (overture_v1, overture_v2).
+    implementation: "config/ini/global_dags.ini, config/ini/overture_dag.ini, config/ini/overture_profile_territory_rules.ini, config/contracts/contract_overture_profile_territory_rules.yaml, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/logic_overture_*.py, core/mixins/overture_*/mixin_*.py, core/sql/overture_profile_territory_rules/*.sql, executors/exec_overture_*.py, main.py, tools/overture_admin.py, tools/mixins/overture_admin/mixin_overture_lifecycle.py & tools/mixins/overture_admin/mixin_overture_bootstrap.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py, test_REG_DL_03_overture_stage40_and_v2_manifest.py"

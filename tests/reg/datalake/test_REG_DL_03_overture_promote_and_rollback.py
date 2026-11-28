@@ -1,5 +1,6 @@
 # tests/reg/datalake/test_REG_DL_03_overture_promote_and_rollback.py
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,10 @@ _ACTIVE_8 = (
     "transportation_segment",
     "divisions_division",
     "divisions_division_area",
+)
+_DERIVED_SEED = (
+    ("divisions", "divisions_manifest.json", ("L1_country", "L2_region", "L3_admin", "L4_locality", "L5_neighborhood", "division_h3_res9_bridge", "country_envelopes")),
+    ("profiles", "profiles_manifest.json", ("address_profile_by_cell", "address_unmatched_residuals", "building_3d_calibration", "poi_brand_chains", "places_quality_calibration")),
 )
 
 
@@ -93,10 +98,23 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[REG-DL-03\].*WARN"):
             tool.execute(overture_promote=True, release=rel2, force_warn=False)
 
+        for sub, m_fn, keys in _DERIVED_SEED:
+            sd = ov_root / rel2 / ds / "derived" / sub
+            sd.mkdir(parents=True, exist_ok=True)
+            arts: Dict[str, Any] = {}
+            for k in keys:
+                fp = sd / f"{k}.parquet"
+                pq.write_table(tbl2, fp, compression="ZSTD")
+                with fp.open("rb") as fh:
+                    arts[k] = {"filename": fp.name, "row_count": 3, "size_bytes": fp.stat().st_size, "sha256": hashlib.file_digest(fh, "sha256").hexdigest()}
+            (sd / m_fn).write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "artifacts": arts}), encoding="utf-8")
+
         tmp_ini = self.tmp_path / "ingest_overture_transit.ini"
         tmp_ini.write_text("[ingest_overture_transit]\noverture_release = 2026-10-21.0\n", encoding="utf-8")
         prom_warn = tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=True, ini_path=tmp_ini)
         assert prom_warn["release"] == rel2 and prom_warn["previous_revision_id"] == rev1 and prom_warn["ini_synced"] is True
+        assert json.loads(man_path.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        assert json.loads(ds2_man.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
         assert os.readlink(ov_root / "active") == rel2
         assert f"overture_release = {rel2}" in tmp_ini.read_text(encoding="utf-8")
         assert tmp_ini.with_name("ingest_overture_transit.ini.bak").is_file()
