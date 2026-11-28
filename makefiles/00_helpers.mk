@@ -62,11 +62,12 @@ audit_fractal: audit-fractal
 budget:
 	@$(EXEC_PY) tools/audit_fractal.py --dirty $(if $(files),--files "$(files)",)
 
-# Purpose: Inspect Time Capsule telemetry Parquets, stage outputs, ASCII alerts, and run diffs
+# Purpose: Inspect Time Capsule telemetry Parquets, stage outputs, ASCII alerts, and inter-run diffs
 # Examples:
 #   make capsule-inspect
 #   make capsule-inspect run=ISO_20261127T113525_2026-10-21.0_brussels_brussels stage=35
 #   make capsule-inspect run=<new_run_id> compare=<ref_run_id>
+#   make capsule-inspect run=<new_run_id> compare=<ref_run_id> sample_size=100 strict_lineage=1
 capsule-inspect:
 	@$(EXEC_PY) tools/inspect_capsule.py \
 		$(if $(run),--run "$(run)",) \
@@ -74,7 +75,9 @@ capsule-inspect:
 		$(if $(stage),--stage "$(stage)",) \
 		$(if $(compare),--compare "$(compare)",) \
 		$(if $(filter 1 true TRUE yes,$(full)),--full,) \
-		$(if $(filter 1 true TRUE yes,$(logs)),--logs,)
+		$(if $(filter 1 true TRUE yes,$(logs)),--logs,) \
+		$(if $(sample_size),--sample-size "$(sample_size)",) \
+		$(if $(filter 1 true TRUE yes,$(strict_lineage)),--strict-lineage,)
 
 # Purpose: Probe static SQL join guards and DuckDB EXPLAIN (FORMAT JSON) plans
 # Examples:

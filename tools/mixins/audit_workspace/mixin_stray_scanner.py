@@ -95,6 +95,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/export_validate",
     "tools/mixins/generate_docs",
     "tools/mixins/impact_graph",
+    "tools/mixins/inspect_capsule",
     "tools/mixins/migrate_infra_layout",
     "tools/mixins/overture_admin",
     "tools/mixins/prepare_infra_sources",

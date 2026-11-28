@@ -11,6 +11,7 @@ from core.engine import get_duckdb_connection
 from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
+from tools.mixins.inspect_capsule import LineageComparatorMixin, ValueSampleComparatorMixin
 
 _ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|\bBOOL_SAT_100PCT=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
 _CAPSULE_REQUIRED_ARTIFACTS = (
@@ -19,8 +20,8 @@ _CAPSULE_REQUIRED_ARTIFACTS = (
 )
 
 
-class InspectCapsuleTool(BaseCLITool):
-    """[GLOBAL-ARC-46] & [TOOL-DEVEX-06] Read-only Time Capsule Forensics Inspector (telemetry_*.parquet, parquet_metadata, ASCII alerts, --compare, --logs)."""
+class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, BaseCLITool):
+    """[GLOBAL-ARC-46] & [TOOL-DEVEX-06] Read-only Time Capsule Forensics Inspector and v2 inter-run comparator."""
 
     def resolve_run_dir(
         self, run_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"), dag_name: Optional[str] = None
@@ -131,28 +132,11 @@ class InspectCapsuleTool(BaseCLITool):
                 ascii_alerts.append("[WARN-CAPSULE-ARTIFACT-MISSING] [GLOBAL-ARC-4] Missing csv/*_cfg.csv")
         return r4_rows, ascii_alerts
 
-    def compare_capsules(self, run_dir: Path, ref_dir: Path, stage_filter: Optional[str] = None) -> List[Tuple[str, ...]]:
-        r1_new, _, _, _ = self.inspect_telemetry_parquets(run_dir, stage_filter=stage_filter)
-        r1_ref, _, _, _ = self.inspect_telemetry_parquets(ref_dir, stage_filter=stage_filter)
-        r4_new, _ = self.inspect_parquets_and_reports(run_dir, stage_filter=stage_filter)
-        r4_ref, _ = self.inspect_parquets_and_reports(ref_dir, stage_filter=stage_filter)
-
-        t_new, t_ref = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_new}, {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_ref}
-        p_new = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_new}
-        p_ref = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_ref}
-        all_stages = list(dict.fromkeys([str(r[1]) for r in r1_new] + [str(r[1]) for r in r1_ref] + list(p_new.keys()) + list(p_ref.keys())))
-        comp_rows: List[Tuple[str, ...]] = []
-        for stg in all_stages:
-            dn, mn = t_new.get(stg, (0.0, 0.0))
-            dr, mr = t_ref.get(stg, (0.0, 0.0))
-            rn, rr = p_new.get(stg, 0), p_ref.get(stg, 0)
-            comp_rows.append((stg, f"{dn:.2f}s", f"{dr:.2f}s", f"{dn - dr:+.2f}s", f"{mn:.1f}", f"{mr:.1f}", f"{mn - mr:+.1f}", str(rn), str(rr), f"{rn - rr:+d}"))
-        return comp_rows
-
     def execute(
         self, run_override: Optional[str] = None, stage_filter: Optional[str] = None,
         compare_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"),
         include_logs: bool = False, dag_name: Optional[str] = None, full: bool = False,
+        sample_size: int = 100, strict_lineage: bool = False,
     ) -> Dict[str, Any]:
         if dag_name and dag_name.strip():
             get_dag_spec(self.config, dag_name)
@@ -164,37 +148,54 @@ class InspectCapsuleTool(BaseCLITool):
                 raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Unknown DAG stage filter: '{stage_filter}'.")
         r1_rows, r2_rows, anomalies, event_rows = self.inspect_telemetry_parquets(run_dir, stage_filter=eff_stg, include_logs=include_logs)
         r4_rows, ascii_alerts = self.inspect_parquets_and_reports(run_dir, stage_filter=eff_stg)
-        comp_rows = self.compare_capsules(run_dir, self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir), stage_filter=eff_stg) if (compare_override and compare_override.strip()) else []
+        comp_rows: List[Tuple[str, ...]] = []
+        lineage_rows: List[Tuple[str, ...]] = []
+        lineage_drifts: List[str] = []
+        delta_tables: List[Tuple[str, ...]] = []
+        sample_report: Dict[str, Any] = {"spine_table": None, "sample_size_requested": int(sample_size), "sample_size_actual": 0, "sample_h3_res12": [], "tables": [], "divergent_columns": []}
+        if compare_override and compare_override.strip():
+            ref_dir = self.resolve_run_dir(compare_override, runs_base_dir=runs_base_dir)
+            comp_rows = self.compare_capsules(run_dir, ref_dir, stage_filter=eff_stg)
+            lineage_rows, lineage_drifts = self.compare_capsule_lineages(run_dir, ref_dir)
+            delta_tables, common_tables = self.compare_stage_tables(run_dir, ref_dir, stage_filter=eff_stg)
+            sample_report = self.compare_value_samples_100_rows(common_tables, sample_size=sample_size)
+            anomalies.extend(lineage_drifts)
         print(f"=== 🔎 TIME CAPSULE FORENSICS: {run_dir.name} ===")
         if r1_rows:
             print(format_ascii_table(("ID", "Stage_ID", "Ticks", "Dur_s", "CPU_Min", "CPU_Max", "CPU_Avg", "RAM_Min", "RAM_Max", "V1_CPU", "V1_RAM", "V2_CPU", "V2_RAM", "Spill_F", "Spill_MB", "Out_F"), [tuple(str(x) for x in r) for r in r1_rows]))
         if r2_rows:
-            if full or eff_stg:
-                print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]))
-            else:
-                print(f"R2_SubSteps: {len(r2_rows)} rows omitted (use stage=<id> or full=1)")
+            print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]) if (full or eff_stg) else f"R2_SubSteps: {len(r2_rows)} rows omitted (use stage=<id> or full=1)")
         if r4_rows:
             print(format_ascii_table(("Stage_Dir", "Parquets", "Total_Rows", "Row_Groups", "Size_MB"), r4_rows))
         if event_rows:
             print(format_ascii_table(("ID", "Elapsed_s", "Stage_ID", "Level", "Logger", "Message"), [tuple(str(x) for x in r) for r in event_rows]))
         if comp_rows:
             print(format_ascii_table(("Stage_ID", "Dur_New", "Dur_Ref", "Delta_Dur", "RAM_New", "RAM_Ref", "Delta_RAM", "Rows_New", "Rows_Ref", "Delta_Rows"), comp_rows))
+        if lineage_rows:
+            print(format_ascii_table(("Field", "New", "Ref", "Status"), lineage_rows))
+        if delta_tables and (full or any(r[4] != "MATCH" for r in delta_tables)):
+            print(format_ascii_table(("Table", "Rows_New", "Rows_Ref", "Delta_Rows", "Status"), delta_tables))
+        if sample_report["tables"]:
+            sum_rows, div_rows = self.format_sample_comparison_table(sample_report)
+            print(f"Sample Value Diff (N={sample_report['sample_size_actual']} h3_res12, spine={sample_report['spine_table']})")
+            print(format_ascii_table(("Table", "Key", "Rows", "Cols", "Exact_%", "Max_Abs", "Max_Rel", "Null_Delta_%", "Worst_Col"), sum_rows))
+            if div_rows:
+                print(format_ascii_table(("Table", "Column", "Exact_%", "Max_Abs", "Max_Rel", "Null_Delta_%"), div_rows))
         for al in anomalies + ascii_alerts:
             print(f"  -> {al}")
-        exit_code = 1 if any("[FAIL-TEMP-SPILL-LEAK]" in a for a in anomalies) else 0
-        return {"run_dir": run_dir, "r1_stages": r1_rows, "r2_substeps": r2_rows, "r4_parquets": r4_rows, "events": event_rows, "anomalies": anomalies, "ascii_alerts": ascii_alerts, "comparison": comp_rows, "exit_code": exit_code}
+        exit_code = 1 if (any("[FAIL-TEMP-SPILL-LEAK]" in a for a in anomalies) or (strict_lineage and bool(lineage_drifts))) else 0
+        return {"run_dir": run_dir, "r1_stages": r1_rows, "r2_substeps": r2_rows, "r4_parquets": r4_rows, "events": event_rows, "anomalies": anomalies, "ascii_alerts": ascii_alerts, "comparison": comp_rows, "lineage_comparison": lineage_rows, "lineage_drifts": lineage_drifts, "delta_tables": delta_tables, "sample_comparison": sample_report, "exit_code": exit_code}
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Inspect Time Capsule telemetry_*.parquet, Parquets, and ASCII alerts.")
-    parser.add_argument("--run", type=str, default=None)
-    parser.add_argument("--dag", type=str, default=None)
-    parser.add_argument("--stage", type=str, default=None)
-    parser.add_argument("--compare", type=str, default=None)
-    parser.add_argument("--full", action="store_true")
-    parser.add_argument("--logs", action="store_true")
+    for flag in ("--run", "--dag", "--stage", "--compare"):
+        parser.add_argument(flag, type=str, default=None)
+    for flag in ("--full", "--logs", "--strict-lineage"):
+        parser.add_argument(flag, action="store_true")
+    parser.add_argument("--sample-size", type=int, default=100)
     args = parser.parse_args(argv)
-    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs), dag_name=args.dag, full=bool(args.full))
+    res = InspectCapsuleTool().execute(run_override=args.run, stage_filter=args.stage, compare_override=args.compare, include_logs=bool(args.logs), dag_name=args.dag, full=bool(args.full), sample_size=int(args.sample_size), strict_lineage=bool(args.strict_lineage))
     if int(res["exit_code"]) != 0:
         sys.exit(int(res["exit_code"]))
 
