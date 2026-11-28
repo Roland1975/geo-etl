@@ -15,6 +15,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
     """
 
     def test_REG_SUPER_01_daas_clipped_entity_id_and_poi_fallback(self) -> None:
+        self.config["global.metric_crs"] = "EPSG:3035"
         register_core_spatial_udfs(self.db)
         c_row = self.db.execute(
             "SELECT h3_latlng_to_cell_udf(ST_Y(w1), ST_X(w1), 9)::BIGINT, "
@@ -24,23 +25,23 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
             "h3_latlng_to_cell_udf(ST_Y(w2), ST_X(w2), 12)::BIGINT, "
             "h3_latlng_to_cell_udf(ST_Y(w2), ST_X(w2), 10)::BIGINT "
             "FROM ("
-            "  SELECT ST_Transform(ST_Point(649000, 665000), 'EPSG:3812', 'OGC:CRS84', true) AS w1, "
-            "         ST_Transform(ST_Point(649600, 665000), 'EPSG:3812', 'OGC:CRS84', true) AS w2"
+            "  SELECT ST_Transform(ST_Point(3924000, 3093000), 'EPSG:3035', 'OGC:CRS84', true) AS w1, "
+            "         ST_Transform(ST_Point(3924600, 3093000), 'EPSG:3035', 'OGC:CRS84', true) AS w2"
             ")"
         ).fetchone()
         assert c_row is not None
         c9_1, c12_1, c10_1, c9_2, c12_2, c10_2 = (int(v) for v in c_row)
         assert c9_1 != c9_2
         if c9_1 < c9_2:
-            c9_lo, c12_lo, c10_lo, x_lo = c9_1, c12_1, c10_1, 649000
-            c9_hi, c12_hi, c10_hi, x_hi = c9_2, c12_2, c10_2, 649600
+            c9_lo, c12_lo, c10_lo, x_lo = c9_1, c12_1, c10_1, 3924000
+            c9_hi, c12_hi, c10_hi, x_hi = c9_2, c12_2, c10_2, 3924600
         else:
-            c9_lo, c12_lo, c10_lo, x_lo = c9_2, c12_2, c10_2, 649600
-            c9_hi, c12_hi, c10_hi, x_hi = c9_1, c12_1, c10_1, 649000
+            c9_lo, c12_lo, c10_lo, x_lo = c9_2, c12_2, c10_2, 3924600
+            c9_hi, c12_hi, c10_hi, x_hi = c9_1, c12_1, c10_1, 3924000
 
         self.given_table(
             "mock_road_magnets",
-            ParquetContractValidator.get_road_magnets_res12_contract(),
+            ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035"),
             rows=[
                 {
                     "magnet_id": "'mag_lo'",
@@ -49,7 +50,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "h3_res9": str(c9_lo),
                     "h3_res8": "1001",
                     "road_class": "'residential'",
-                    "geometry": f"ST_Multi(ST_Point({x_lo}, 665000))",
+                    "geometry": f"ST_Multi(ST_Point({x_lo}, 3093000))",
                 },
                 {
                     "magnet_id": "'mag_hi'",
@@ -58,15 +59,15 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "h3_res9": str(c9_hi),
                     "h3_res8": "1001",
                     "road_class": "'residential'",
-                    "geometry": f"ST_Multi(ST_Point({x_hi}, 665000))",
+                    "geometry": f"ST_Multi(ST_Point({x_hi}, 3093000))",
                 },
             ],
         )
 
-        clip_contract_9 = ParquetContractValidator.get_clipped_schema_contract(resolutions=[9])
+        clip_contract_9 = ParquetContractValidator.get_clipped_schema_contract(resolutions=[9], metric_crs="EPSG:3035")
         clip_contract_9_road = dict(clip_contract_9)
         clip_contract_9_road["misc"] = 'STRUCT(class VARCHAR, subclass VARCHAR, connectors STRUCT(connector_id VARCHAR, "at" DOUBLE)[])'
-        clip_contract_9_10 = ParquetContractValidator.get_clipped_schema_contract(resolutions=[9, 10])
+        clip_contract_9_10 = ParquetContractValidator.get_clipped_schema_contract(resolutions=[9, 10], metric_crs="EPSG:3035")
 
         # 1) Multi-cell road segment split into 2 clipped fragments sharing canonical entity_id='seg_dead_end'.
         self.given_table(
@@ -75,19 +76,19 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
             rows=[
                 {
                     "id": "'seg_dead_end_p1'", "entity_id": "'seg_dead_end'", "h3_cell": str(c9_lo),
-                    "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({x_lo} 665000, {x_lo + 40} 665000)'))",
+                    "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({x_lo} 3093000, {x_lo + 40} 3093000)'))",
                     "theme": "'transportation'", "type": "'segment'",
                     "misc": "{'class': 'residential', 'subclass': '', 'connectors': [{'connector_id': 'conn_dead', 'at': 0.0}, {'connector_id': 'conn_junc', 'at': 1.0}]}",
                 },
                 {
                     "id": "'seg_dead_end_p2'", "entity_id": "'seg_dead_end'", "h3_cell": str(c9_hi),
-                    "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({x_hi} 665000, {x_hi + 40} 665000)'))",
+                    "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({x_hi} 3093000, {x_hi + 40} 3093000)'))",
                     "theme": "'transportation'", "type": "'segment'",
                     "misc": "{'class': 'residential', 'subclass': '', 'connectors': [{'connector_id': 'conn_dead', 'at': 0.0}, {'connector_id': 'conn_junc', 'at': 1.0}]}",
                 },
                 {
                     "id": "'seg_other_p1'", "entity_id": "'seg_other'", "h3_cell": str(c9_lo),
-                    "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({x_lo + 40} 665000, {x_lo + 80} 665000)'))",
+                    "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({x_lo + 40} 3093000, {x_lo + 80} 3093000)'))",
                     "theme": "'transportation'", "type": "'segment'",
                     "misc": "{'class': 'residential', 'subclass': '', 'connectors': [{'connector_id': 'conn_junc', 'at': 0.0}, {'connector_id': 'conn_dead_2', 'at': 1.0}]}",
                 },
@@ -104,7 +105,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "entity_id": "'lu_green_split'",
                     "h3_cell": str(c9_lo),
                     "has_name": "FALSE",
-                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo} 665000, {x_lo + 20} 665000, {x_lo + 20} 665030, {x_lo} 665030, {x_lo} 665000))'))",
+                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo} 3093000, {x_lo + 20} 3093000, {x_lo + 20} 3093030, {x_lo} 3093030, {x_lo} 3093000))'))",
                     "theme": "'base'",
                     "type": "'land_use'",
                     "misc": "{'subtype': 'park', 'class': 'park'}",
@@ -114,7 +115,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "entity_id": "'lu_green_split'",
                     "h3_cell": str(c9_hi),
                     "has_name": "FALSE",
-                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_hi} 665000, {x_hi + 20} 665000, {x_hi + 20} 665030, {x_hi} 665030, {x_hi} 665000))'))",
+                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_hi} 3093000, {x_hi + 20} 3093000, {x_hi + 20} 3093030, {x_hi} 3093030, {x_hi} 3093000))'))",
                     "theme": "'base'",
                     "type": "'land_use'",
                     "misc": "{'subtype': 'park', 'class': 'park'}",
@@ -124,7 +125,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "entity_id": "'lu_green_tiny'",
                     "h3_cell": str(c9_lo),
                     "has_name": "FALSE",
-                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo + 50} 665000, {x_lo + 70} 665000, {x_lo + 70} 665020, {x_lo + 50} 665020, {x_lo + 50} 665000))'))",
+                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo + 50} 3093000, {x_lo + 70} 3093000, {x_lo + 70} 3093020, {x_lo + 50} 3093020, {x_lo + 50} 3093000))'))",
                     "theme": "'base'",
                     "type": "'land_use'",
                     "misc": "{'subtype': 'park', 'class': 'park'}",
@@ -143,7 +144,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "h3_cell": str(c9_lo),
                     "h3_res10": f"[{c10_lo}]::BIGINT[]",
                     "has_name": "TRUE",
-                    "geometry": f"ST_Multi(ST_Point({x_lo}, 665000))",
+                    "geometry": f"ST_Multi(ST_Point({x_lo}, 3093000))",
                     "theme": "'places'",
                     "type": "'place'",
                     "misc": "{'brand': '', 'name': 'Di Uccle', 'basic_category': 'personal_care_and_beauty_store', 'category': 'custom_venue'}",
@@ -154,7 +155,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "h3_cell": str(c9_lo),
                     "h3_res10": f"[{c10_lo}]::BIGINT[]",
                     "has_name": "TRUE",
-                    "geometry": f"ST_Multi(ST_Point({x_lo + 5}, 665000))",
+                    "geometry": f"ST_Multi(ST_Point({x_lo + 5}, 3093000))",
                     "theme": "'places'",
                     "type": "'place'",
                     "misc": "{'brand': '', 'name': 'Cafe Local', 'basic_category': 'cafe', 'category': 'custom_venue'}",
@@ -165,7 +166,7 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
                     "h3_cell": str(c9_lo),
                     "h3_res10": f"[{c10_lo}]::BIGINT[]",
                     "has_name": "TRUE",
-                    "geometry": f"ST_Multi(ST_Point({x_lo + 10}, 665000))",
+                    "geometry": f"ST_Multi(ST_Point({x_lo + 10}, 3093000))",
                     "theme": "'places'",
                     "type": "'place'",
                     "misc": "{'brand': '', 'name': 'Pharmacie Centrale', 'basic_category': 'pharmacy', 'category': 'custom_venue'}",

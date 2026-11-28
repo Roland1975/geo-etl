@@ -24,23 +24,23 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         pq_div = self.given_parquet("mock_div_lu", c_div, [{"div_hash_id": f"{h_val[0]}::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_div, c_div, require_misc=False)
 
-        pt_3812 = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
-        c_topo = ParquetContractValidator.get_road_topology_res12_contract()
+        pt_3035 = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
+        c_topo = ParquetContractValidator.get_road_topology_res12_contract(metric_crs="EPSG:3035")
         pq_topo = self.given_parquet(
             "mock_road_topo", c_topo,
             [
-                {"h3_res12": "100::BIGINT", "segment_id": "'seg_1'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "geometry": pt_3812},
-                {"h3_res12": "100::BIGINT", "segment_id": "'seg_2'", "flow_direction": "'ONEWAY_FWD'", "is_true_intersection": "TRUE", "geometry": pt_3812},
+                {"h3_res12": "100::BIGINT", "segment_id": "'seg_1'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "geometry": pt_3035},
+                {"h3_res12": "100::BIGINT", "segment_id": "'seg_2'", "flow_direction": "'ONEWAY_FWD'", "is_true_intersection": "TRUE", "geometry": pt_3035},
             ],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_topo, c_topo, require_misc=False)
 
-        c_rmag = ParquetContractValidator.get_road_magnets_res12_contract()
+        c_rmag = ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035")
         pq_rmag = self.given_parquet(
             "mock_road_mag", c_rmag,
             [
-                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "geometry": pt_3812},
-                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "flow_direction": "'PEDESTRIAN_ONLY'", "is_true_intersection": "FALSE", "geometry": pt_3812},
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "geometry": pt_3035},
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "flow_direction": "'PEDESTRIAN_ONLY'", "is_true_intersection": "FALSE", "geometry": pt_3035},
             ],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_rmag, c_rmag, require_misc=False)
@@ -56,13 +56,13 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         )
         assert ParquetContractValidator.validate_file(self.db, pq_nuis, c_nuis, require_misc=False)
 
-        c_idx = ParquetContractValidator.get_super_magnet_index_contract()
+        c_idx = ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035")
         assert len(c_idx) == 63 and "dist_park_perim_m" in c_idx and "dist_campus_perim_m" in c_idx and "dist_aerodrome_perim_m" in c_idx
         pq_idx = self.given_parquet(
             "mock_mag_idx", c_idx,
             [
-                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "geometry": pt_3812},
-                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "geometry": pt_3812},
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "geometry": pt_3035},
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "200::BIGINT", "geometry": pt_3035},
             ],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_idx, c_idx, require_misc=False)
@@ -70,8 +70,8 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         pq_idx_unsorted = self.given_parquet(
             "mock_mag_unsorted", c_idx,
             [
-                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "300::BIGINT", "geometry": pt_3812},
-                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "geometry": pt_3812},
+                {"magnet_id": "'8c1fa44f41303ff'", "h3_res12": "300::BIGINT", "geometry": pt_3035},
+                {"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "geometry": pt_3035},
             ],
         )
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\] Z-Order Sorting Violation"):
@@ -88,10 +88,10 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         )
         assert ParquetContractValidator.validate_file(self.db, pq_mstats, c_mstats, require_misc=False)
 
-        c_bld3d = ParquetContractValidator.get_building_3d_bosa_res12_contract()
+        c_bld3d = ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs="EPSG:3035")
         pq_bld3d = self.given_parquet(
             "mock_bld_3d", c_bld3d,
-            [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT", "is_residential_locked": "TRUE", "geometry": pt_3812}],
+            [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT", "is_residential_locked": "TRUE", "geometry": pt_3035}],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_bld3d, c_bld3d, require_misc=False)
 

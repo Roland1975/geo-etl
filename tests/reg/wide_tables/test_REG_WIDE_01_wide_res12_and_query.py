@@ -21,6 +21,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
     def test_REG_WIDE_01_dual_wide_res12_tables_and_query_engine(self) -> None:
         self.config["global.export_parquet"] = True
+        self.config["global.metric_crs"] = "EPSG:3035"
         c12, c11, c9, c8, mag_hex = self.resolve_h3_hierarchy(50.812, 4.355)
         c12_b, _, _, _, mag_b_hex = self.resolve_h3_hierarchy(50.8125, 4.3558)
         run_dir, dirs = self.create_wide_stage_dirs(
@@ -30,7 +31,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
 
         self.write_contract_parquet(
             "mock_w12_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [{
                 "magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT",
                 "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT",
@@ -40,7 +41,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
                 "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "2::SMALLINT",
                 "n_house_numbers": "4::SMALLINT", "n_bosa_units": "8::SMALLINT",
                 "n_addresses": "10::SMALLINT", "n_pois": "1::SMALLINT",
-                "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')",
             }],
             daas_dir / "super_magnet_index.parquet",
         )
@@ -107,7 +108,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             ([4.360, 50.815, 4.350, 50.810], None, None), ([4.350, 50.810, 4.360, 50.815], None, 16),
             ([4.350, 50.810, 4.360, 50.815], None, True), (["a", "b", "c", "d"], None, None),
             ([float("nan"), 50.81, 4.36, 50.82], None, None), ([4.35, float("inf"), 4.36, 50.82], None, None),
-            ([649000.0, 665000.0, 650000.0, 666000.0], None, None), ([4.350, 50.810, 4.360, 50.815], {"non_existent_flag": True}, None),
+            ([3924000.0, 3093000.0, 3925000.0, 3094000.0], None, None), ([4.350, 50.810, 4.360, 50.815], {"non_existent_flag": True}, None),
         ):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-27\].*\[GLOBAL-ARC-34\]"):
                 qe.query_by_polygon(bool_expr, bad_poly, bad_flt, target_res=bad_res)  # type: ignore[arg-type]
@@ -185,9 +186,9 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         # Analytical TOI spine tightness: halo magnet present in index/features but absent from origin_res12_to_res11_map
         c12_h, c11_h, c9_h, c8_h, mag_h_hex = self.resolve_h3_hierarchy(50.850, 4.420)
         run_dir_ht, ht_dirs = self.create_wide_stage_dirs("ISO_WIDE_HALO_TIGHT", ("snap_facade_entities_res12", "build_daas_index_res12", "prep_origins_res11", "backprop_tt_edges_res12"))
-        self.write_contract_parquet("mock_ht_idx", ParquetContractValidator.get_super_magnet_index_contract(), [
-            {"magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'", "road_class": "'secondary'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "2::SMALLINT", "n_addresses": "2::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"},
-            {"magnet_id": f"'{mag_h_hex}'", "h3_res12": f"{c12_h}::BIGINT", "h3_res11": f"{c11_h}::BIGINT", "h3_res9": f"{c9_h}::BIGINT", "h3_res8": f"{c8_h}::BIGINT", "anchor_res11_h3_res12": f"{c12_h}::BIGINT", "anchor_res9_h3_res12": f"{c12_h}::BIGINT", "div_hash_id": "43::BIGINT", "segment_id": "'seg_h'", "road_class": "'tertiary'", "road_subclass": "'street'", "has_tram": "FALSE", "has_bus": "FALSE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "1::SMALLINT", "n_addresses": "1::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(653000 669000)'))::GEOMETRY('EPSG:3812')"},
+        self.write_contract_parquet("mock_ht_idx", ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"), [
+            {"magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'", "road_class": "'secondary'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "2::SMALLINT", "n_addresses": "2::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"},
+            {"magnet_id": f"'{mag_h_hex}'", "h3_res12": f"{c12_h}::BIGINT", "h3_res11": f"{c11_h}::BIGINT", "h3_res9": f"{c9_h}::BIGINT", "h3_res8": f"{c8_h}::BIGINT", "anchor_res11_h3_res12": f"{c12_h}::BIGINT", "anchor_res9_h3_res12": f"{c12_h}::BIGINT", "div_hash_id": "43::BIGINT", "segment_id": "'seg_h'", "road_class": "'tertiary'", "road_subclass": "'street'", "has_tram": "FALSE", "has_bus": "FALSE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "1::SMALLINT", "n_addresses": "1::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(3928000 3097000)'))::GEOMETRY('EPSG:3035')"},
         ], ht_dirs["build_daas_index_res12"] / "super_magnet_index.parquet")
         self.write_contract_parquet("mock_ht_feat", ParquetContractValidator.get_super_magnet_features_contract(), [
             {"entity_id": "'poi_toi'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},

@@ -14,11 +14,12 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
     """[REG-SUPER-02] Verifies CSV-driven POI->building mapping, BOSA 3D decoding/bounds & Stage 21 3D fallback/mixed offset."""
 
     def test_REG_SUPER_02_poi_to_bld_and_3d_rules(self) -> None:
+        self.config["global.metric_crs"] = "EPSG:3035"
         register_core_spatial_udfs(self.db)
         c_row = self.db.execute(
             "SELECT h3_latlng_to_cell_udf(ST_Y(w), ST_X(w), 9)::BIGINT, h3_latlng_to_cell_udf(ST_Y(w), ST_X(w), 8)::BIGINT, "
             "h3_latlng_to_cell_udf(ST_Y(w), ST_X(w), 12)::BIGINT, h3_latlng_to_cell_udf(ST_Y(w), ST_X(w), 11)::BIGINT "
-            "FROM (SELECT ST_Transform(ST_Point(649030, 665010), 'EPSG:3812', 'OGC:CRS84', true) AS w)"
+            "FROM (SELECT ST_Transform(ST_Point(3924030, 3093010), 'EPSG:3035', 'OGC:CRS84', true) AS w)"
         ).fetchone()
         assert c_row is not None
         c9, c8, c12, c11 = int(c_row[0]), int(c_row[1]), int(c_row[2]), int(c_row[3])
@@ -30,39 +31,39 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         self.config["build_daas_index_res12.export_ascii_reports"] = False
 
         def poly(x0: float, y0: float) -> str:
-            return f"ST_Multi(ST_GeomFromText('POLYGON(({x0} {y0}, {x0} {y0+10}, {x0+10} {y0+10}, {x0+10} {y0}, {x0} {y0}))'))::GEOMETRY('EPSG:3812')"
+            return f"ST_Multi(ST_GeomFromText('POLYGON(({x0} {y0}, {x0} {y0+10}, {x0+10} {y0+10}, {x0+10} {y0}, {x0} {y0}))'))::GEOMETRY('EPSG:3035')"
 
         self.given_master_table("t_bld", rows=[
-            {"id": "'b_med'", "entity_id": "'b_med'", "has_name": "FALSE", "geometry": poly(649000, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
-            {"id": "'b_rel'", "entity_id": "'b_rel'", "has_name": "FALSE", "geometry": poly(649015, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
-            {"id": "'b_def'", "entity_id": "'b_def'", "has_name": "FALSE", "geometry": poly(649030, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
-            {"id": "'b_box'", "entity_id": "'b_box'", "has_name": "FALSE", "geometry": poly(649045, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': ''}", **h3_b},
-            {"id": "'b_hun'", "entity_id": "'b_hun'", "has_name": "FALSE", "geometry": poly(649060, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments', 'height': '', 'num_floors': ''}", **h3_b},
-            {"id": "'b_pfx'", "entity_id": "'b_pfx'", "has_name": "FALSE", "geometry": poly(649075, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments', 'height': '', 'num_floors': ''}", **h3_b},
-            {"id": "'b_zfl'", "entity_id": "'b_zfl'", "has_name": "FALSE", "geometry": poly(649000, 665025), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': '0'}", **h3_b},
-            {"id": "'b_lowh'", "entity_id": "'b_lowh'", "has_name": "FALSE", "geometry": poly(649015, 665025), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '0.4', 'num_floors': ''}", **h3_b},
-            {"id": "'b_unsnap'", "entity_id": "'b_unsnap'", "has_name": "FALSE", "geometry": poly(649500, 665500), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': ''}", **h3_b},
-        ], resolutions=[8, 9, 10], include_siblings=True)
+            {"id": "'b_med'", "entity_id": "'b_med'", "has_name": "FALSE", "geometry": poly(3924000, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_rel'", "entity_id": "'b_rel'", "has_name": "FALSE", "geometry": poly(3924015, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_def'", "entity_id": "'b_def'", "has_name": "FALSE", "geometry": poly(3924030, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': '', 'class': '', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_box'", "entity_id": "'b_box'", "has_name": "FALSE", "geometry": poly(3924045, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_hun'", "entity_id": "'b_hun'", "has_name": "FALSE", "geometry": poly(3924060, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_pfx'", "entity_id": "'b_pfx'", "has_name": "FALSE", "geometry": poly(3924075, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments', 'height': '', 'num_floors': ''}", **h3_b},
+            {"id": "'b_zfl'", "entity_id": "'b_zfl'", "has_name": "FALSE", "geometry": poly(3924000, 3093025), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': '0'}", **h3_b},
+            {"id": "'b_lowh'", "entity_id": "'b_lowh'", "has_name": "FALSE", "geometry": poly(3924015, 3093025), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '0.4', 'num_floors': ''}", **h3_b},
+            {"id": "'b_unsnap'", "entity_id": "'b_unsnap'", "has_name": "FALSE", "geometry": poly(3924500, 3093500), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'house', 'height': '', 'num_floors': ''}", **h3_b},
+        ], resolutions=[8, 9, 10], include_siblings=True, metric_crs="EPSG:3035")
         self.given_master_table("t_poi", rows=[
-            {"id": "'p_med'", "entity_id": "'p_med'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649005 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'H', 'basic_category': 'hospital', 'category': 'hospital', 'street': 'Rue A 1', 'postcode': '1000'}", **h3_b},
-            {"id": "'p_rel'", "entity_id": "'p_rel'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649020 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'C', 'basic_category': 'christian_place_of_worship', 'category': 'christian_place_of_worship', 'street': 'Rue A 2', 'postcode': '1000'}", **h3_b},
-            {"id": "'p_def'", "entity_id": "'p_def'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649035 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'B', 'basic_category': 'bakery', 'category': 'bakery', 'street': 'Rue A 3', 'postcode': '1000'}", **h3_b},
-        ], resolutions=[8, 9, 10], include_siblings=True)
+            {"id": "'p_med'", "entity_id": "'p_med'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924005 3093005)'))::GEOMETRY('EPSG:3035')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'H', 'basic_category': 'hospital', 'category': 'hospital', 'street': 'Rue A 1', 'postcode': '1000'}", **h3_b},
+            {"id": "'p_rel'", "entity_id": "'p_rel'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924020 3093005)'))::GEOMETRY('EPSG:3035')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'C', 'basic_category': 'christian_place_of_worship', 'category': 'christian_place_of_worship', 'street': 'Rue A 2', 'postcode': '1000'}", **h3_b},
+            {"id": "'p_def'", "entity_id": "'p_def'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924035 3093005)'))::GEOMETRY('EPSG:3035')", "theme": "'places'", "type": "'place'", "misc": "{'name': 'B', 'basic_category': 'bakery', 'category': 'bakery', 'street': 'Rue A 3', 'postcode': '1000'}", **h3_b},
+        ], resolutions=[8, 9, 10], include_siblings=True, metric_crs="EPSG:3035")
         self.given_master_table("t_addr", rows=[
-            {"id": "'a_box'", "entity_id": "'a_box'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649050 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '10', 'unit': 'BTE 12', 'postcode': '1000'}", **h3_b},
-            {"id": "'a_h1'", "entity_id": "'a_h1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649065 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '12', 'unit': 'A.302', 'postcode': '1000'}", **h3_b},
-            {"id": "'a_h2'", "entity_id": "'a_h2'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649065 665006)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '12', 'unit': 'A.304', 'postcode': '1000'}", **h3_b},
-            {"id": "'a_px'", "entity_id": "'a_px'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649080 665005)'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '14', 'unit': 'RC+4', 'postcode': '1000'}", **h3_b},
-        ], resolutions=[8, 9, 10], include_siblings=True)
-        self.given_table("t_mags", ParquetContractValidator.get_road_magnets_res12_contract(), rows=[{
+            {"id": "'a_box'", "entity_id": "'a_box'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924050 3093005)'))::GEOMETRY('EPSG:3035')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '10', 'unit': 'BTE 12', 'postcode': '1000'}", **h3_b},
+            {"id": "'a_h1'", "entity_id": "'a_h1'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924065 3093005)'))::GEOMETRY('EPSG:3035')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '12', 'unit': 'A.302', 'postcode': '1000'}", **h3_b},
+            {"id": "'a_h2'", "entity_id": "'a_h2'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924065 3093006)'))::GEOMETRY('EPSG:3035')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '12', 'unit': 'A.304', 'postcode': '1000'}", **h3_b},
+            {"id": "'a_px'", "entity_id": "'a_px'", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924080 3093005)'))::GEOMETRY('EPSG:3035')", "theme": "'addresses'", "type": "'address'", "misc": "{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '14', 'unit': 'RC+4', 'postcode': '1000'}", **h3_b},
+        ], resolutions=[8, 9, 10], include_siblings=True, metric_crs="EPSG:3035")
+        self.given_table("t_mags", ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035"), rows=[{
             "magnet_id": "'m1'", "h3_res12": str(c12), "h3_res11": str(c11), "h3_res9": str(c9), "h3_res8": str(c8),
             "div_hash_id": "1", "segment_id": "'s1'", "road_class": "'residential'", "street_fr": "'Rue A'", "street_nl": "'Straat A'",
-            "street_norm_fr": "'a'", "street_norm_nl": "'a'", "geometry": "ST_Multi(ST_GeomFromText('POINT(649035 665015)'))::GEOMETRY('EPSG:3812')",
+            "street_norm_fr": "'a'", "street_norm_nl": "'a'", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924035 3093015)'))::GEOMETRY('EPSG:3035')",
         }])
-        self.given_table("t_topo", ParquetContractValidator.get_road_topology_res12_contract(), rows=[{
+        self.given_table("t_topo", ParquetContractValidator.get_road_topology_res12_contract(metric_crs="EPSG:3035"), rows=[{
             "segment_id": "'s1'", "h3_res12": str(c12), "h3_res11": str(c11), "h3_res9": str(c9), "h3_res8": str(c8),
             "road_class": "'residential'", "street_fr": "'Rue A'", "street_nl": "'Straat A'", "street_norm_fr": "'a'", "street_norm_nl": "'a'",
-            "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649000 665015, 649085 665015)'))::GEOMETRY('EPSG:3812')",
+            "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(3924000 3093015, 3924085 3093015)'))::GEOMETRY('EPSG:3035')",
         }])
         pq_bld = (s19_dir / "in_bld.parquet").as_posix()
         pq_poi = (s19_dir / "in_poi.parquet").as_posix()
@@ -115,10 +116,10 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         fb_row = self.db.execute("SELECT conf_3d_morpho, floor_area_ratio_3d FROM o_idx_fb").fetchone()
         assert fb_row is not None and abs(float(fb_row[0]) - 0.55) < 1e-4 and float(fb_row[1]) > 0.0
 
-        self.given_table("t_mixed_b3d", ParquetContractValidator.get_building_3d_bosa_res12_contract(), rows=[{
+        self.given_table("t_mixed_b3d", ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs="EPSG:3035"), rows=[{
             "entity_id": "'b_mix'", "primary_cat": "'commercial'", "secondary_cat": "'shop'", "tuple_slug": "'bld_commercial__shop'",
             "is_residential_locked": "FALSE", "n_units": "1", "area_2d_m2": "100.0", "est_floors": "4.0", "bld_3d_conf": "0.95",
-            "h3_res12": str(c12), "h3_res11": str(c11), "h3_res9": str(c9), "geometry": "ST_Multi(ST_GeomFromText('POINT(649035 665015)'))::GEOMETRY('EPSG:3812')",
+            "h3_res12": str(c12), "h3_res11": str(c11), "h3_res9": str(c9), "geometry": "ST_Multi(ST_GeomFromText('POINT(3924035 3093015)'))::GEOMETRY('EPSG:3035')",
         }])
         for v in ("tmp_magnet_bosa_stats", "tmp_magnet_nuisances"):
             self.db.execute(f"DROP VIEW IF EXISTS {v}")
@@ -164,23 +165,23 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
             assert all_br[guard_b]["requires_brand_or_exact"] == "true"
 
         mc_specs = [
-            ("b_fr_etg", 649000, [("ETG 3", 1)], 4.0),
-            ("b_fr_rdc", 649012, [("RDC+2", 2)], 3.0),
-            ("b_fr_app", 649024, [("APP 302", 3), ("APP 304", 3)], 4.0),
-            ("b_nl_hg", 649036, [("2 HOOG", 4)], 3.0),
-            ("b_nl_hs", 649048, [("HS+3", 5)], 4.0),
-            ("b_lu_et", 649060, [("ET 4", 6)], 5.0),
-            ("b_de_og", 649072, [("3. OG", 7)], 4.0),
-            ("b_de_eg", 649084, [("EG+2", 8)], 3.0),
+            ("b_fr_etg", 3924000, [("ETG 3", 1)], 4.0),
+            ("b_fr_rdc", 3924012, [("RDC+2", 2)], 3.0),
+            ("b_fr_app", 3924024, [("APP 302", 3), ("APP 304", 3)], 4.0),
+            ("b_nl_hg", 3924036, [("2 HOOG", 4)], 3.0),
+            ("b_nl_hs", 3924048, [("HS+3", 5)], 4.0),
+            ("b_lu_et", 3924060, [("ET 4", 6)], 5.0),
+            ("b_de_og", 3924072, [("3. OG", 7)], 4.0),
+            ("b_de_eg", 3924084, [("EG+2", 8)], 3.0),
         ]
         self.given_master_table("t_bld_mc", rows=[
-            {"id": f"'{bid}'", "entity_id": f"'{bid}'", "has_name": "FALSE", "geometry": poly(x0, 665000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments'}", **h3_b}
+            {"id": f"'{bid}'", "entity_id": f"'{bid}'", "has_name": "FALSE", "geometry": poly(x0, 3093000), "theme": "'buildings'", "type": "'building'", "misc": "{'subtype': 'residential', 'class': 'apartments'}", **h3_b}
             for bid, x0, _, _ in mc_specs
-        ], resolutions=[8, 9, 10], include_siblings=True)
+        ], resolutions=[8, 9, 10], include_siblings=True, metric_crs="EPSG:3035")
         self.given_master_table("t_addr_mc", rows=[
-            {"id": f"'a_{bid}_{i}'", "entity_id": f"'a_{bid}_{i}'", "has_name": "TRUE", "geometry": f"ST_Multi(ST_GeomFromText('POINT({x0 + 5} {665005 + i})'))::GEOMETRY('EPSG:3812')", "theme": "'addresses'", "type": "'address'", "misc": f"{{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '{hn}', 'unit': '{u}', 'postcode': '1000'}}", **h3_b}
+            {"id": f"'a_{bid}_{i}'", "entity_id": f"'a_{bid}_{i}'", "has_name": "TRUE", "geometry": f"ST_Multi(ST_GeomFromText('POINT({x0 + 5} {3093005 + i})'))::GEOMETRY('EPSG:3035')", "theme": "'addresses'", "type": "'address'", "misc": f"{{'street': 'Rue A', 'street_fr': 'Rue A', 'street_nl': 'Straat A', 'number': '{hn}', 'unit': '{u}', 'postcode': '1000'}}", **h3_b}
             for bid, x0, units, _ in mc_specs for i, (u, hn) in enumerate(units)
-        ], resolutions=[8, 9, 10], include_siblings=True)
+        ], resolutions=[8, 9, 10], include_siblings=True, metric_crs="EPSG:3035")
         pq_bld_mc, pq_addr_mc = (s19_dir / "in_bld_mc.parquet").as_posix(), (s19_dir / "in_addr_mc.parquet").as_posix()
         self.db.execute(f"COPY t_bld_mc TO '{pq_bld_mc}' (FORMAT PARQUET)")
         self.db.execute(f"COPY t_addr_mc TO '{pq_addr_mc}' (FORMAT PARQUET)")

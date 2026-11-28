@@ -36,7 +36,7 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
 
         true_c9_row = self.db.execute(
             "SELECT h3_latlng_to_cell_udf(ST_Y(w), ST_X(w), 9)::BIGINT "
-            "FROM (SELECT ST_Transform(ST_Point(649030, 665010), 'EPSG:3812', 'OGC:CRS84', true) AS w)"
+            "FROM (SELECT ST_Transform(ST_Point(3924030, 3093010), 'EPSG:3035', 'OGC:CRS84', true) AS w)"
         ).fetchone()
         assert true_c9_row is not None
         true_c9 = int(true_c9_row[0])
@@ -74,10 +74,10 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         pq_rm_hw = rm_dir / "highway_access_targets.parquet"
         assert pq_rm_topo.exists() and pq_rm_mag.exists() and pq_rm_div.exists() and pq_rm_hw.exists()
         assert ParquetContractValidator.validate_file(
-            self.db, pq_rm_topo, ParquetContractValidator.get_road_topology_res12_contract(), require_misc=False
+            self.db, pq_rm_topo, ParquetContractValidator.get_road_topology_res12_contract(metric_crs="EPSG:3035"), require_misc=False
         )
         assert ParquetContractValidator.validate_file(
-            self.db, pq_rm_mag, ParquetContractValidator.get_road_magnets_res12_contract(), require_misc=False
+            self.db, pq_rm_mag, ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035"), require_misc=False
         )
         assert ParquetContractValidator.validate_file(
             self.db, pq_rm_div, ParquetContractValidator.get_division_lookup_contract(), require_misc=False
@@ -109,7 +109,7 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
             self.db, pq_s_stats, ParquetContractValidator.get_magnet_bosa_stats_res12_contract(), require_misc=False
         )
         assert ParquetContractValidator.validate_file(
-            self.db, pq_s_bld3d, ParquetContractValidator.get_building_3d_bosa_res12_contract(), require_misc=False
+            self.db, pq_s_bld3d, ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs="EPSG:3035"), require_misc=False
         )
         lock_row = self.db.execute(
             f"SELECT primary_cat, secondary_cat, is_residential_locked, n_units "
@@ -175,7 +175,7 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         pq_idx = daas_dir / "super_magnet_index.parquet"
         assert pq_idx.exists()
         assert ParquetContractValidator.validate_file(
-            self.db, pq_idx, ParquetContractValidator.get_super_magnet_index_contract(), require_misc=False
+            self.db, pq_idx, ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"), require_misc=False
         )
 
         idx_row = self.db.execute(

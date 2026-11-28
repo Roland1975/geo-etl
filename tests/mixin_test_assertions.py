@@ -34,11 +34,18 @@ class GeoETLAssertionsMixin:
         table_name: str,
         rows: Optional[List[Dict[str, Any]]] = None,
         resolutions: Optional[List[int]] = None,
-        include_siblings: bool = False
+        include_siblings: bool = False,
+        metric_crs: Optional[str] = None,
     ) -> str:
         active_res = resolutions if resolutions is not None else [9]
-        contract = ParquetContractValidator.get_master_schema_contract(
-            active_res, include_siblings=include_siblings
+        contract = (
+            ParquetContractValidator.get_master_schema_contract(
+                active_res, include_siblings=include_siblings, metric_crs=metric_crs
+            )
+            if metric_crs is not None
+            else ParquetContractValidator.get_master_schema_contract(
+                active_res, include_siblings=include_siblings
+            )
         )
         ContractMockBuilder.create_table(self.db, table_name, contract, rows)
         return table_name

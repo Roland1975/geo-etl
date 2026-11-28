@@ -11,11 +11,11 @@ class TestRegH3Sch02And03ContractsCompliance(H3ContractsSuiteMixin, BaseGeoETLTe
     """[REG-H3-SCH-03], [REG-H3-RES-01], [GLOBAL-ARC-45] & [GLOBAL-ARC-50] Division Bridge & TT Edges Res 12 contract tests."""
 
     def test_REG_H3_SCH_02_03_contracts_compliance(self) -> None:
-        contract_contour = ParquetContractValidator.get_division_contour_contract()
-        geom_3812 = "ST_Multi(ST_GeomFromText('POLYGON((649000 665000, 649000 665010, 649010 665010, 649000 665000))'))::GEOMETRY('EPSG:3812')"
+        contract_contour = ParquetContractValidator.get_division_contour_contract(metric_crs="EPSG:3035")
+        geom_3035 = "ST_Multi(ST_GeomFromText('POLYGON((3924000 3093000, 3924000 3093010, 3924010 3093010, 3924000 3093000))'))::GEOMETRY('EPSG:3035')"
         pq_contour = self.given_parquet(
             "test_div_contour", contract_contour,
-            [{"division_id": "'div_1'", "hierarchy_level": "1", "geometry": geom_3812}],
+            [{"division_id": "'div_1'", "hierarchy_level": "1", "geometry": geom_3035}],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_contour, contract_contour, require_misc=False)
 

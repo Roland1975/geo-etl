@@ -22,6 +22,7 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
 
     def test_REG_WIDE_02_unsnapped_entities_excluded_and_zero_dead_cols(self) -> None:
         self.config["global.export_parquet"] = True
+        self.config["global.metric_crs"] = "EPSG:3035"
         c12, c11, c9, c8, mag_hex = self.resolve_h3_hierarchy(50.812, 4.355)
         c12_b, c11_b, _, _, mag_b_hex = self.resolve_h3_hierarchy(50.814, 4.358)
         assert c11_b != c11
@@ -33,10 +34,10 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
         snap_dir, daas_dir, bp_dir = dirs["snap_facade_entities_res12"], dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
         orig_dir, pyr_dir, t0d_dir = dirs["prep_origins_res11"], dirs["build_pyramid_poles_nms"], dirs["prep_targets_0d_point"]
 
-        pt_geom = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
+        pt_geom = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
         self.write_contract_parquet(
             "mock_w02_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [
                 {
                     "magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT",
