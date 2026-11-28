@@ -26,6 +26,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
     @patch("requests.Session.post")
     def test_REG_VAL_05_hierarchical_res12_tt_matrix_computation(self, mock_post: MagicMock) -> None:
         self.config["global.export_parquet"] = True
+        self.config["global.metric_crs"] = "EPSG:3035"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_TT_RES12_TEST"
         rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
         snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
@@ -50,12 +51,12 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         c9 = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
         raw_c8 = parent_fn(hex(c12_a)[2:], 8)
         c8 = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
-        pt_a = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
-        pt_b = "ST_Multi(ST_GeomFromText('POINT(649010 665000)'))::GEOMETRY('EPSG:3812')"
+        pt_a = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
+        pt_b = "ST_Multi(ST_GeomFromText('POINT(3924010 3093000)'))::GEOMETRY('EPSG:3035')"
 
         self.given_table(
             "mock_mag_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [
                 {"magnet_id": f"'{hex(c12_a)[2:]}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res10": f"{c10_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue A'", "road_class": "'residential'", "dist_motorway_track_m": "1200.0", "dist_primary_track_m": "300.0", "dist_park_perim_m": "20.0", "dist_campus_perim_m": "40.0", "geometry": pt_a},
                 {"magnet_id": f"'{hex(c12_b)[2:]}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res10": f"{c10_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue B'", "road_class": "'secondary'", "dist_motorway_track_m": "1100.0", "dist_primary_track_m": "250.0", "dist_park_perim_m": "25.0", "dist_campus_perim_m": "50.0", "geometry": pt_b},

@@ -22,21 +22,21 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
 
         self.given_table(
             "mock_38t_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [
                 {
                     "magnet_id": f"'{hex(c12_toi)[2:]}'", "h3_res12": f"{c12_toi}::BIGINT", "h3_res11": f"{c11_toi}::BIGINT",
                     "h3_res10": f"{c10_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT",
                     "anchor_res11_h3_res12": f"{c12_toi}::BIGINT", "anchor_res9_h3_res12": f"{c12_toi}::BIGINT",
                     "div_hash_id": "1::BIGINT", "segment_id": "'s1'", "road_class": "'residential'", "road_subclass": "'street'",
-                    "geometry": "ST_Multi(ST_GeomFromText('POINT(650000 660000)'))::GEOMETRY('EPSG:3812')",
+                    "geometry": "ST_Multi(ST_GeomFromText('POINT(4019000 2961000)'))::GEOMETRY('EPSG:3035')",
                 },
                 {
                     "magnet_id": f"'{hex(c12_halo)[2:]}'", "h3_res12": f"{c12_halo}::BIGINT", "h3_res11": f"{c11_halo}::BIGINT",
                     "h3_res10": f"{c10_halo}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT",
                     "anchor_res11_h3_res12": f"{c12_halo}::BIGINT", "anchor_res9_h3_res12": f"{c12_toi}::BIGINT",
                     "div_hash_id": "2::BIGINT", "segment_id": "'s2'", "road_class": "'residential'", "road_subclass": "'street'",
-                    "geometry": "ST_Multi(ST_GeomFromText('POINT(650050 660050)'))::GEOMETRY('EPSG:3812')",
+                    "geometry": "ST_Multi(ST_GeomFromText('POINT(4019050 2961050)'))::GEOMETRY('EPSG:3035')",
                 },
             ],
         )
@@ -44,8 +44,8 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
             "mock_38t_orig",
             ParquetContractValidator.get_origins_res11_contract(),
             [
-                {"origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "650000.0", "y_3812": "660000.0", "lon": "5.8160", "lat": "49.6830"},
-                {"origin_res11": f"{c11_tgt}::BIGINT", "anchor_res12": f"{c12_tgt}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'primary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "650500.0", "y_3812": "660500.0", "lon": "5.8200", "lat": "49.6860"},
+                {"origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019000.0", "y_3812": "2961000.0", "lon": "5.8160", "lat": "49.6830"},
+                {"origin_res11": f"{c11_tgt}::BIGINT", "anchor_res12": f"{c12_tgt}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'primary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019500.0", "y_3812": "2961500.0", "lon": "5.8200", "lat": "49.6860"},
             ],
         )
         self.given_table(
@@ -56,7 +56,7 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
         self.given_table(
             "mock_38t_t0d",
             ParquetContractValidator.get_targets_0d_point_res11_contract(),
-            [{"entity_id": "'stop_lu_rail_1'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "target_res11": f"{c11_tgt}::BIGINT", "target_res9": f"{c9_shared}::BIGINT", "target_res8": f"{c8_shared}::BIGINT", "x_3812": "650500.0", "y_3812": "660500.0", "lon": "5.8200", "lat": "49.6860"}],
+            [{"entity_id": "'stop_lu_rail_1'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "target_res11": f"{c11_tgt}::BIGINT", "target_res9": f"{c9_shared}::BIGINT", "target_res8": f"{c8_shared}::BIGINT", "x_3812": "4019500.0", "y_3812": "2961500.0", "lon": "5.8200", "lat": "49.6860"}],
         )
         self.given_table(
             "mock_38t_macro",
@@ -69,6 +69,7 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
             [{"parent_res9": f"{c9_shared}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "tt_transit_hub_s": "900::SMALLINT", "tt_auto_hub_s": "600::SMALLINT", "dist_hub_m": "5000"}],
         )
 
+        self.config["global.metric_crs"] = "EPSG:3035"
         self.config["global.active_countries"] = ["*", "BE", "LU"]
         proc = ComputeTtMatrixRes12Processor(self.db, config=self.config)
         n_rows = proc._build_tt_matrix_res12(

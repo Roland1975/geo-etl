@@ -31,6 +31,7 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         self, run_dir: Path, c12_a: int, c12_b: int, c9: int, c8: int
     ) -> None:
         """[REG-VAL-05] Validates DAG stages 30 -> 31 -> 32 -> 33 -> 34 and their Parquet/ASCII reports."""
+        self.config["global.metric_crs"] = "EPSG:3035"
         lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
         parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
         raw_c = lat_fn(50.8180, 4.3650, 12)
@@ -48,12 +49,12 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         for d in (ent_dir, flt_dir, rm_dir, snap_dir, daas_dir):
             d.mkdir(parents=True, exist_ok=True)
 
-        ln_a = "ST_Multi(ST_GeomFromText('LINESTRING(649000 665000, 649010 665000)'))::GEOMETRY('EPSG:3812')"
-        ln_a2 = "ST_Multi(ST_GeomFromText('LINESTRING(649010 665000, 649020 665000)'))::GEOMETRY('EPSG:3812')"
-        ln_b = "ST_Multi(ST_GeomFromText('LINESTRING(649000 665020, 649020 665020)'))::GEOMETRY('EPSG:3812')"
+        ln_a = "ST_Multi(ST_GeomFromText('LINESTRING(3924000 3093000, 3924010 3093000)'))::GEOMETRY('EPSG:3035')"
+        ln_a2 = "ST_Multi(ST_GeomFromText('LINESTRING(3924010 3093000, 3924020 3093000)'))::GEOMETRY('EPSG:3035')"
+        ln_b = "ST_Multi(ST_GeomFromText('LINESTRING(3924000 3093020, 3924020 3093020)'))::GEOMETRY('EPSG:3035')"
         self.given_table(
             "mock_p30_topo",
-            ParquetContractValidator.get_road_topology_res12_contract(),
+            ParquetContractValidator.get_road_topology_res12_contract(metric_crs="EPSG:3035"),
             [
                 {"h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "segment_id": "'seg_a'", "street_fr": "'Rue A'", "street_norm_fr": "'rue_a'", "road_class": "'primary'", "class_prio": "1::SMALLINT", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "dist_to_cell_center_m": "2.0", "geometry": ln_a},
                 {"h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "segment_id": "'seg_a2'", "street_fr": "'Rue A'", "street_norm_fr": "'rue_a'", "road_class": "'secondary'", "class_prio": "2::SMALLINT", "flow_direction": "'ONEWAY_FWD'", "is_true_intersection": "FALSE", "dist_to_cell_center_m": "8.0", "geometry": ln_a2},
@@ -67,9 +68,9 @@ class ValhallaSuiteMixin(BaseValhallaTest):
             "mock_p32_hw",
             ParquetContractValidator.get_highway_access_targets_contract(),
             [
-                {"target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_onramp'", "entity_id": "'onramp_1'", "x_3812": "649005.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
-                {"target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_axis'", "entity_id": "'axis_ok'", "x_3812": "649010.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
-                {"target_res12": f"{c12_c}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_axis'", "entity_id": "'axis_viaduct'", "x_3812": "651000.0", "y_3812": "667000.0", "lon": "4.380", "lat": "50.830"},
+                {"target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_onramp'", "entity_id": "'onramp_1'", "x_3812": "3924005.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_axis'", "entity_id": "'axis_ok'", "x_3812": "3924010.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"target_res12": f"{c12_c}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_axis'", "entity_id": "'axis_viaduct'", "x_3812": "3926000.0", "y_3812": "3095000.0", "lon": "4.380", "lat": "50.830"},
             ],
         )
         self.db.execute(f"COPY mock_p32_hw TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -78,10 +79,10 @@ class ValhallaSuiteMixin(BaseValhallaTest):
             "mock_p31_feat",
             ParquetContractValidator.get_super_magnet_features_contract(),
             [
-                {"entity_id": "'th_valid'", "entity_role": "'POI'", "primary_cat": "'government_office'", "secondary_cat": "'town_hall'", "tuple_slug": "'poi_government_office__town_hall'", "name_fr": "'Maison Communale d Uccle'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "4.0", "x_3812": "649005.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
-                {"entity_id": "'th_bogus'", "entity_role": "'POI'", "primary_cat": "'government_office'", "secondary_cat": "'town_hall'", "tuple_slug": "'poi_government_office__town_hall'", "name_fr": "'Commune de Bruxelles'", "has_name": "TRUE", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "5.0", "x_3812": "649015.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
-                {"entity_id": "'hosp_bogus'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Clinique Dentaire Smile'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "3.0", "x_3812": "649005.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
-                {"entity_id": "'hosp_valid'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Hopital Saint-Pierre'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "3.0", "x_3812": "649005.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
+                {"entity_id": "'th_valid'", "entity_role": "'POI'", "primary_cat": "'government_office'", "secondary_cat": "'town_hall'", "tuple_slug": "'poi_government_office__town_hall'", "name_fr": "'Maison Communale d Uccle'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "4.0", "x_3812": "3924005.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"entity_id": "'th_bogus'", "entity_role": "'POI'", "primary_cat": "'government_office'", "secondary_cat": "'town_hall'", "tuple_slug": "'poi_government_office__town_hall'", "name_fr": "'Commune de Bruxelles'", "has_name": "TRUE", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "5.0", "x_3812": "3924015.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"entity_id": "'hosp_bogus'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Clinique Dentaire Smile'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "3.0", "x_3812": "3924005.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"entity_id": "'hosp_valid'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Hopital Saint-Pierre'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "dist_facade_m": "3.0", "x_3812": "3924005.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
                 {"entity_id": "'bld_school_1'", "entity_role": "'BUILDING'", "primary_cat": "'education'", "secondary_cat": "'school'", "tuple_slug": "'bld_education__school'", "name_fr": "'Ecole Uccle'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
                 {"entity_id": "'lu_park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc Brugmann'", "has_name": "TRUE", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
                 {"entity_id": "'lu_park_2'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc Sans Sentier'", "has_name": "TRUE", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"},
@@ -89,10 +90,10 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_p31_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        c_ent = ParquetContractValidator.get_clipped_schema_contract([12])
+        c_ent = ParquetContractValidator.get_clipped_schema_contract([12], metric_crs="EPSG:3035")
         self.given_table(
             "mock_p33_bld", c_ent,
-            [{"id": "'bld_school_1'", "entity_id": "'bld_school_1'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 664980, 649010 664980, 649010 664990, 649000 664990, 649000 664980))'))::GEOMETRY('EPSG:3812')"}],
+            [{"id": "'bld_school_1'", "entity_id": "'bld_school_1'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((3924000 3092980, 3924010 3092980, 3924010 3092990, 3924000 3092990, 3924000 3092980))'))::GEOMETRY('EPSG:3035')"}],
         )
         self.db.execute(f"COPY mock_p33_bld TO '{(ent_dir / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
         self.db.execute(f"COPY mock_p33_bld TO '{(flt_dir / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -100,8 +101,8 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         self.given_table(
             "mock_p34_lu", c_ent,
             [
-                {"id": "'lu_park_1'", "entity_id": "'lu_park_1'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649000 665002, 650300 665002, 650300 665010, 649000 665010, 649000 665002))'))::GEOMETRY('EPSG:3812')"},
-                {"id": "'lu_park_2'", "entity_id": "'lu_park_2'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((649012 665008, 651612 665008, 651612 665012, 649012 665012, 649012 665008))'))::GEOMETRY('EPSG:3812')"},
+                {"id": "'lu_park_1'", "entity_id": "'lu_park_1'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((3924000 3093002, 3925300 3093002, 3925300 3093010, 3924000 3093010, 3924000 3093002))'))::GEOMETRY('EPSG:3035')"},
+                {"id": "'lu_park_2'", "entity_id": "'lu_park_2'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((3924012 3093008, 3926612 3093008, 3926612 3093012, 3924012 3093012, 3924012 3093008))'))::GEOMETRY('EPSG:3035')"},
             ],
         )
         self.db.execute(f"COPY mock_p34_lu TO '{(flt_dir / 'base_land_use.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -109,15 +110,15 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         self.given_table(
             "mock_p33_addr", c_ent,
             [
-                {"id": "'addr_ok'", "entity_id": "'addr_ok'", "geometry": "ST_Multi(ST_GeomFromText('POINT(649005 664992)'))::GEOMETRY('EPSG:3812')"},
-                {"id": "'addr_far'", "entity_id": "'addr_far'", "geometry": "ST_Multi(ST_GeomFromText('POINT(649005 665016)'))::GEOMETRY('EPSG:3812')"},
+                {"id": "'addr_ok'", "entity_id": "'addr_ok'", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924005 3092992)'))::GEOMETRY('EPSG:3035')"},
+                {"id": "'addr_far'", "entity_id": "'addr_far'", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924005 3093016)'))::GEOMETRY('EPSG:3035')"},
             ],
         )
         self.db.execute(f"COPY mock_p33_addr TO '{(flt_dir / 'addresses_address.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
             "mock_p34_seg", c_ent,
-            [{"id": "'seg_p1'", "entity_id": "'seg_p1'", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(649005 665000, 649005 665005)'))::GEOMETRY('EPSG:3812')"}],
+            [{"id": "'seg_p1'", "entity_id": "'seg_p1'", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(3924005 3093000, 3924005 3093005)'))::GEOMETRY('EPSG:3035')"}],
         )
         self.db.execute(f"COPY mock_p34_seg TO '{(flt_dir / 'transportation_segment.parquet').as_posix()}' (FORMAT PARQUET)")
 

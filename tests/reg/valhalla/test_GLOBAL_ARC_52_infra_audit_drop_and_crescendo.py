@@ -195,7 +195,7 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
             bad_csv = self.tmp_path / f"bad_scale_{bad_val}.csv"
             bad_csv.write_text(
                 "toi_slug,min_lon,min_lat,max_lon,max_lat,active_countries_pipe,default_country_iso2,default_region_scope,metric_crs,halo_buffer_km,central_hub_lat,central_hub_lon,valhalla_probe_origin_lat,valhalla_probe_origin_lon,valhalla_probe_target_lat,valhalla_probe_target_lon,osm_bundle_id,default_gtfs_profile,scale_order,enabled,contract_ref,code_entrypoint\n"
-                f"bad_toi,4.34,50.80,4.37,50.82,*|BE,BE,BE-BRU,EPSG:3812,0.0,50.84,4.35,50.84,4.35,50.81,4.35,benelux_fr_de__osm,benelux_fr_de__gtfs_peak,{bad_val},true,NONE,core/utils/geometry/halo_envelope.py\n",
+                f"bad_toi,4.34,50.80,4.37,50.82,*|BE,BE,BE-BRU,EPSG:3035,0.0,50.84,4.35,50.84,4.35,50.81,4.35,benelux_fr_de__osm,benelux_fr_de__gtfs_peak,{bad_val},true,NONE,core/utils/geometry/halo_envelope.py\n",
                 encoding="utf-8",
             )
             bad_cfg: Dict[str, Any] = dict(prod_cfg)
@@ -204,6 +204,6 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
                 resolve_toi_context(bad_cfg, toi_slug="bad_toi", require_enabled=False)
 
         fk_issues: List[str] = CsvSovereigntyAuditorMixin._collect_csv_fk_issues(
-            Path("."), {"perimeters_toi_cfg.csv": [{"toi_slug": "x", "scale_order": "9", "metric_crs": "EPSG:3812", "default_gtfs_profile": "benelux_fr_de__gtfs_peak", "osm_bundle_id": "benelux_fr_de__osm"}]},
+            Path("."), {"perimeters_toi_cfg.csv": [{"toi_slug": "x", "scale_order": "9", "metric_crs": "EPSG:3035", "default_gtfs_profile": "benelux_fr_de__gtfs_peak", "osm_bundle_id": "benelux_fr_de__osm"}]},
         )
         assert any("invalid scale_order values" in msg for msg in fk_issues)

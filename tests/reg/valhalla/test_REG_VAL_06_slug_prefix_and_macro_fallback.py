@@ -23,6 +23,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
     @patch("requests.Session.post")
     def test_REG_VAL_06_axis_dedup_macro_400_fallback_and_parking_exclusion(self, mock_post: MagicMock) -> None:
         self.config["global.export_parquet"] = True
+        self.config["global.metric_crs"] = "EPSG:3035"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL06_TEST"
         rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
         snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
@@ -54,8 +55,8 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
             "mock_v06_orig",
             ParquetContractValidator.get_origins_res11_contract(),
             [
-                {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3550", "lat": "50.8120"},
-                {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "649040.0", "y_3812": "665030.0", "lon": "4.3580", "lat": "50.8135"},
+                {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.3550", "lat": "50.8120"},
+                {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924040.0", "y_3812": "3093030.0", "lon": "4.3580", "lat": "50.8135"},
             ],
         )
         self.db.execute(f"COPY mock_v06_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -76,7 +77,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
                 "target_slug": "'highway_motorway_axis'", "entity_id": "'mw_axis_e19'",
                 "road_class": "'motorway'", "target_res12": f"{c12_a}::BIGINT",
                 "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-                "x_3812": "649005.0", "y_3812": "665005.0", "lon": "4.3551", "lat": "50.8121",
+                "x_3812": "3924005.0", "y_3812": "3093005.0", "lon": "4.3551", "lat": "50.8121",
             }],
         )
         self.db.execute(f"COPY mock_v06_hw TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -106,7 +107,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
                 "routing_stratum": "'STRATUM_3_CATCHMENT_R9'", "level_id": "'LEVEL_3_RES9_RING3'",
                 "h3_res": "9::SMALLINT", "pole_h3_cell": f"{c9}::BIGINT", "selection_regime": "'URBAN_ABS'",
                 "target_res11": f"{c11_b}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-                "x_3812": "649040.0", "y_3812": "665030.0", "lon": "4.3580", "lat": "50.8135",
+                "x_3812": "3924040.0", "y_3812": "3093030.0", "lon": "4.3580", "lat": "50.8135",
             }],
         )
         self.db.execute(f"COPY mock_v06_poles TO '{(pyr_dir / 'elected_nms_poles_res11.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -156,11 +157,11 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         )
         bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
 
-        pt_a = "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"
-        pt_b = "ST_Multi(ST_GeomFromText('POINT(649040 665030)'))::GEOMETRY('EPSG:3812')"
+        pt_a = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
+        pt_b = "ST_Multi(ST_GeomFromText('POINT(3924040 3093030)'))::GEOMETRY('EPSG:3035')"
         self.given_table(
             "mock_v06_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [
                 {"magnet_id": f"'{hex(c12_a)[2:]}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Avenue Brugmann'", "road_class": "'residential'", "dist_park_perim_m": "10.0", "geometry": pt_a},
                 {"magnet_id": f"'{hex(c12_b)[2:]}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12_b}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "street_fr": "'Rue B'", "road_class": "'secondary'", "dist_park_perim_m": "10.0", "geometry": pt_b},

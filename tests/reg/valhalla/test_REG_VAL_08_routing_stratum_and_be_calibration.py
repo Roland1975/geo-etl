@@ -105,6 +105,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             WideFeatureTableRes12Processor(self.db, config={**self.config, "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv": bad_wi.as_posix()}).get_wide_isochrone_tuples_cfg()
 
         self.config["global.export_parquet"] = True
+        self.config["global.metric_crs"] = "EPSG:3035"
         c12_u, c12_r = int(h3_int.latlng_to_cell(50.812, 4.355, 12)), int(h3_int.latlng_to_cell(50.650, 4.100, 12))
         c11_u, c10_u, c9_u, c8_u = (int(h3_int.cell_to_parent(c12_u, r)) for r in (11, 10, 9, 8))
         c11_r, c10_r, c9_r, c8_r = (int(h3_int.cell_to_parent(c12_r, r)) for r in (11, 10, 9, 8))
@@ -122,8 +123,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             "mock_v08_orig",
             ParquetContractValidator.get_origins_res11_contract(),
             [
-                {"origin_res11": f"{c11_u}::BIGINT", "anchor_res12": f"{c12_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT", "h3_res8": f"{c8_u}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.355", "lat": "50.812"},
-                {"origin_res11": f"{c11_r}::BIGINT", "anchor_res12": f"{c12_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT", "h3_res8": f"{c8_r}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "630000.0", "y_3812": "645000.0", "lon": "4.100", "lat": "50.650"},
+                {"origin_res11": f"{c11_u}::BIGINT", "anchor_res12": f"{c12_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT", "h3_res8": f"{c8_u}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"origin_res11": f"{c11_r}::BIGINT", "anchor_res12": f"{c12_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT", "h3_res8": f"{c8_r}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "3904000.0", "y_3812": "3077000.0", "lon": "4.100", "lat": "50.650"},
             ],
         )
         self.db.execute(f"COPY mock_v08_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
@@ -139,10 +140,10 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
 
         self.given_table(
             "mock_v08_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(),
+            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [
-                {"magnet_id": f"'{mag_u}'", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res10": f"{c10_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT", "h3_res8": f"{c8_u}::BIGINT", "anchor_res11_h3_res12": f"{c12_u}::BIGINT", "anchor_res9_h3_res12": f"{c12_u}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'", "road_class": "'residential'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "2::SMALLINT", "n_addresses": "2::SMALLINT", "n_pois": "12::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))::GEOMETRY('EPSG:3812')"},
-                {"magnet_id": f"'{mag_r}'", "h3_res12": f"{c12_r}::BIGINT", "h3_res11": f"{c11_r}::BIGINT", "h3_res10": f"{c10_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT", "h3_res8": f"{c8_r}::BIGINT", "anchor_res11_h3_res12": f"{c12_r}::BIGINT", "anchor_res9_h3_res12": f"{c12_r}::BIGINT", "div_hash_id": "43::BIGINT", "segment_id": "'seg_2'", "road_class": "'residential'", "road_subclass": "'street'", "has_tram": "FALSE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "1::SMALLINT", "n_addresses": "1::SMALLINT", "n_pois": "4::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(630000 645000)'))::GEOMETRY('EPSG:3812')"},
+                {"magnet_id": f"'{mag_u}'", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res10": f"{c10_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT", "h3_res8": f"{c8_u}::BIGINT", "anchor_res11_h3_res12": f"{c12_u}::BIGINT", "anchor_res9_h3_res12": f"{c12_u}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'", "road_class": "'residential'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "2::SMALLINT", "n_addresses": "2::SMALLINT", "n_pois": "12::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"},
+                {"magnet_id": f"'{mag_r}'", "h3_res12": f"{c12_r}::BIGINT", "h3_res11": f"{c11_r}::BIGINT", "h3_res10": f"{c10_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT", "h3_res8": f"{c8_r}::BIGINT", "anchor_res11_h3_res12": f"{c12_r}::BIGINT", "anchor_res9_h3_res12": f"{c12_r}::BIGINT", "div_hash_id": "43::BIGINT", "segment_id": "'seg_2'", "road_class": "'residential'", "road_subclass": "'street'", "has_tram": "FALSE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "1::SMALLINT", "n_addresses": "1::SMALLINT", "n_pois": "4::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(3904000 3077000)'))::GEOMETRY('EPSG:3035')"},
             ],
         )
         self.db.execute(f"COPY mock_v08_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")

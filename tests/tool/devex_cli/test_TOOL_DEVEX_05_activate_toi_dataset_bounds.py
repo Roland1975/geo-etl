@@ -133,7 +133,7 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
         (ini_dir / "02_crossborder_perimeters.ini").write_text(
             "[global]\n"
             'perimeters_toi_cfg_csv = "config/csv/perimeters_toi_cfg.csv"\n'
-            'metric_crs = "EPSG:3812"\n'
+            'metric_crs = "EPSG:3035"\n'
             "halo_buffer_km = 0.0\n"
             'active_osm_bundle = "be_national"\n'
             "toi_arlon_luxembourg = [5.7500, 49.5500, 6.2200, 49.7500]\n"
