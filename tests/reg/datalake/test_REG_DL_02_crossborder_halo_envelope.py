@@ -5,7 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 import h3
 
-from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
@@ -13,7 +12,7 @@ from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_geometry import compute_halo_bbox
+from core.utils.utils_geometry import build_effective_toi_polygon_wkt, compute_halo_bbox
 from tests.base_test import BaseGeoETLTest
 
 
@@ -81,15 +80,17 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         proc_10.process_feature(f"read_parquet('{out_places_00.as_posix()}')", "out_places_10", "places", "place")
         assert self.db.execute("SELECT COUNT(*) FROM out_places_10 WHERE id IN ('p_in', 'p_halo')").fetchone() == (2,)
 
-        div_area_cols = validator.get_contract("exec_ingest_overture_transit", "divisions", "division_area")
-        self.given_table("in_div_areas_halo", div_area_cols, [
-            {"id": "'div_halo_l4'", "geometry": f"ST_Multi(ST_Buffer(ST_Point({lon_halo}, {lat_halo}), 0.01))::GEOMETRY('OGC:CRS84')",
-             "theme": "'divisions'", "type": "'division_area'", "misc": "{'division_id': 'div_halo_l4', 'subtype': 'locality', 'admin_level': 8, 'country': 'BE', 'region': 'BE-WAL', 'name': 'HaloTown', 'name_fr': 'HaloTown', 'name_nl': 'HaloTown', 'is_land': true, 'class': 'land'}"},
-        ])
-        proc_15 = DivisionStoreProcessor(self.db, toi_bbox=toi_strict, config=cfg_halo)
-        lvl_tbls = {lvl: f"out_div_l{lvl}" for lvl in range(1, 6)}
-        proc_15.process_divisions(None, "in_div_areas_halo", lvl_tbls, "out_div_bridge_halo")
-        assert self.db.execute("SELECT COUNT(*) FROM out_div_l4 WHERE division_id = 'div_halo_l4'").fetchone() == (1,)
+        env_pq = self.given_parquet(
+            "in_country_env_halo", validator.get_country_envelopes_contract(),
+            [{
+                "country_iso2": "'BE'", "division_id": "'div_be'", "area_km2": 30000.0,
+                "geometry": "ST_Multi(ST_Transform(ST_GeomFromText('POLYGON((5.50 49.40, 5.50 50.00, 6.20 50.00, 6.20 49.40, 5.50 49.40))'), 'OGC:CRS84', 'EPSG:3035', true))::GEOMETRY('EPSG:3035')",
+            }],
+        )
+        _, halo_wkt, halo_bbox, is_rect = build_effective_toi_polygon_wkt(
+            self.db, f"read_parquet('{env_pq.as_posix()}')", toi_strict, ["BE"], halo_buffer_km=10.0, metric_crs="EPSG:3035"
+        )
+        assert not is_rect and halo_bbox[2] > lon_halo and "POLYGON" in halo_wkt
 
         c12_in = h3.str_to_int(h3.latlng_to_cell(lat_in, lon_in, 12))
         c11_in = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 11))

@@ -12,11 +12,11 @@ from core.audit.utils_parquet_contracts import (
     validate_metric_crs,
 )
 from core.base_processor import BaseProcessor
-from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tools.sql_probe import SqlProbeTool
@@ -34,7 +34,7 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
 
         contracts_data = load_ssot_contracts_yaml()
         assert resolve_contract_columns(contracts_data, "exec_build_entity_store")["geometry"] == "GEOMETRY('EPSG:3035')"
-        assert ParquetContractValidator().get_contract("division_level_contour")["geometry"] == "GEOMETRY('EPSG:3035')"
+        assert ParquetContractValidator().get_contract("overture_division_level_contour")["geometry"] == "GEOMETRY('EPSG:3035')"
         assert resolve_contract_target_crs({"metadata": {"target_crs": "{metric_crs}"}}) == "EPSG:3035"
         for bad_crs in ("EPSG:3812", "EPSG:4326"):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
@@ -113,26 +113,49 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
                 ParquetContractValidator.validate_file(self.db, pq_path, contract_3035, metric_crs="EPSG:3812")
 
-        div_area_contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit", "divisions", "division_area")
+        ov_div_contract = {
+            "id": "VARCHAR", "subtype": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
+            "class": "VARCHAR", "admin_level": "INTEGER", "parent_division_id": "VARCHAR",
+            "names": "STRUCT(primary VARCHAR, common MAP(VARCHAR, VARCHAR))",
+            "hierarchies": "STRUCT(division_id VARCHAR, subtype VARCHAR, name VARCHAR)[][]",
+            "local_type": "MAP(VARCHAR, VARCHAR)", "geometry": "GEOMETRY('OGC:CRS84')",
+        }
         self.given_table(
-            "raw_div_area_3035", div_area_contract,
+            "raw_div_node_3035", ov_div_contract,
             [{
-                "id": "'div_be'", "geometry": "ST_Multi(ST_GeomFromText('POLYGON((4.30 50.80, 4.40 50.80, 4.40 50.90, 4.30 50.90, 4.30 50.80))'))",
-                "theme": "'divisions'", "type": "'division_area'", "version": "1", "has_name": "TRUE",
-                "misc": "{'division_id': 'div_be', 'subtype': 'country', 'admin_level': 2, 'country': 'BE', 'region': 'BE-BRU', 'name': 'Belgium', 'name_fr': 'Belgique', 'name_nl': 'België'}",
+                "id": "'div_be'", "subtype": "'country'", "country": "'BE'", "region": "NULL",
+                "class": "'land'", "admin_level": "2", "parent_division_id": "NULL",
+                "names": "{'primary': 'Belgium', 'common': MAP {'fr': 'Belgique', 'nl': 'België'}}",
+                "hierarchies": "[[{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgium'}]]",
+                "local_type": "MAP {'fr': 'pays'}", "geometry": "ST_GeomFromText('POINT(4.35 50.85)')::GEOMETRY('OGC:CRS84')",
             }],
         )
-        div_proc = DivisionStoreProcessor(self.db, toi_bbox=[4.30, 50.80, 4.40, 50.90], active_h3_resolution=9, config=cfg)
+        ov_area_contract = {
+            "id": "VARCHAR", "division_id": "VARCHAR", "subtype": "VARCHAR", "admin_level": "INTEGER",
+            "country": "VARCHAR", "region": "VARCHAR", "class": "VARCHAR", "is_land": "BOOLEAN",
+            "is_territorial": "BOOLEAN", "names": "STRUCT(primary VARCHAR, common MAP(VARCHAR, VARCHAR))",
+            "geometry": "GEOMETRY('OGC:CRS84')",
+        }
+        self.given_table(
+            "raw_div_area_3035", ov_area_contract,
+            [{
+                "id": "'a_be'", "division_id": "'div_be'", "subtype": "'country'", "admin_level": "2",
+                "country": "'BE'", "region": "NULL", "class": "'land'", "is_land": "TRUE", "is_territorial": "TRUE",
+                "names": "{'primary': 'Belgium', 'common': MAP {'fr': 'Belgique', 'nl': 'België'}}",
+                "geometry": "ST_Multi(ST_GeomFromText('POLYGON((4.30 50.80, 4.40 50.80, 4.40 50.90, 4.30 50.90, 4.30 50.80))'))::GEOMETRY('OGC:CRS84')",
+            }],
+        )
+        div_proc = OvertureDivisionStoreProcessor(self.db, dataset_bbox=[4.30, 50.80, 4.40, 50.90], active_h3_resolution=9, config=cfg)
         div_tables = {lvl: f"out_div_l{lvl}_3035" for lvl in range(1, 6)}
-        div_proc.process_divisions(None, "raw_div_area_3035", div_tables, "out_div_bridge_3035")
+        div_proc.process_overture_divisions("raw_div_node_3035", "raw_div_area_3035", div_tables, "out_div_bridge_3035", "out_div_env_3035")
         div_pq = out_dir / "division_L1_3035.parquet"
         self.db.table(div_tables[1]).write_parquet(div_pq.as_posix())
-        div_c3035 = ParquetContractValidator.get_division_contour_contract()
+        div_c3035 = ParquetContractValidator.get_overture_division_contour_contract()
         assert ParquetContractValidator.validate_file(self.db, div_pq, div_c3035, require_misc=False)
         with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-36\]"):
             ParquetContractValidator.validate_file(self.db, div_pq, dict(div_c3035, geometry="GEOMETRY('OGC:CRS84')"), require_misc=False)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-            ParquetContractValidator.get_division_contour_contract(metric_crs="EPSG:3812")
+            ParquetContractValidator.get_overture_division_contour_contract(metric_crs="EPSG:3812")
 
         empty_run_dir = self.tmp_path / "empty_run_3035"
         empty_run_dir.mkdir(parents=True, exist_ok=True)

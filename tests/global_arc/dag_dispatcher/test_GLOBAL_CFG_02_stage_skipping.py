@@ -12,7 +12,7 @@ class TestGlobalCfg02StageSkipping(DagDispatcherSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_CFG_02_granular_stage_skipping(self) -> None:
         config = self.prepare_in_memory_dag_config()
-        config["build_division_store.enabled"] = False
+        config["build_road_magnets_res12.enabled"] = False
         config["compute_tt_matrix_res12.enabled"] = False
 
         executed_ids = []
@@ -27,5 +27,5 @@ class TestGlobalCfg02StageSkipping(DagDispatcherSuiteMixin, BaseGeoETLTest):
             main.main()
 
         assert len(executed_ids) == len(config["dag.execution_order"]) - 2
-        assert "build_division_store" not in executed_ids
+        assert "build_road_magnets_res12" not in executed_ids
         assert "compute_tt_matrix_res12" not in executed_ids

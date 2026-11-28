@@ -4,10 +4,10 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
+from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import trigger_continuous_audits
+from core.utils.utils_execution import resolve_active_overture_release, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,26 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
         road_src_expr = clip_road or (
             flt_tables["transportation_segment"] if "transportation_segment" in flt_tables else None
         )
-        div_bridge_expr = self._resolve_pq("build_division_store", "division_h3_res9_bridge.parquet")
+        div_bridge_expr: Optional[str] = None
         div_contours: Dict[int, str] = {}
-        for lvl, _, out_fname in DivisionStoreProcessor.resolve_division_level_specs(self.config):
-            c_expr = self._resolve_pq("build_division_store", out_fname)
-            if c_expr:
-                div_contours[lvl] = c_expr
+        if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
+            ov_base_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
+            ov_base_cand = (self.run_dir.parents[2] / ov_base_raw) if len(self.run_dir.parents) >= 3 else Path(ov_base_raw)
+            ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
+            ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+            try:
+                rel_name = resolve_active_overture_release(self.config)
+            except (FileNotFoundError, KeyError, ValueError):
+                rel_name = ""
+            derived_div_dir = ov_base / rel_name / ds_name / "derived" / "divisions" if rel_name else None
+            if derived_div_dir is not None and derived_div_dir.is_dir():
+                br_p = derived_div_dir / "division_h3_res9_bridge.parquet"
+                if br_p.is_file():
+                    div_bridge_expr = f"read_parquet('{br_p.as_posix()}')"
+                for lvl, _, out_fname in OvertureDivisionStoreProcessor.resolve_overture_division_level_specs(self.config):
+                    c_p = derived_div_dir / out_fname
+                    if c_p.is_file():
+                        div_contours[lvl] = f"read_parquet('{c_p.as_posix()}')"
         return road_src_expr, div_bridge_expr, div_contours
 
     def execute(self) -> None:

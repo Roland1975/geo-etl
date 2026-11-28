@@ -3,7 +3,6 @@ specifications:
   - id: "GLOBAL-ARC-45"
     perimeters:
       - "GLOBAL"
-      - "build_division_store"
       - "prep_origins_res11"
       - "build_pyramid_poles_nms"
       - "prep_targets_0d_point"

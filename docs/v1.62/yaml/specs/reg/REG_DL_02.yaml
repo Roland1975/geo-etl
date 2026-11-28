@@ -6,10 +6,20 @@ specifications:
       - "overture_build_division_store"
       - "ingest_overture_transit"
       - "build_entity_store"
-      - "build_division_store"
       - "build_road_magnets_res12"
       - "prep_origins_res11"
-    title: "Double Enveloppe TOI + Halo (overture_fetch_raw & Stages 00-30), Rail Halo, L5 Clip & Neutralisation BE"
-    description: "Applique la double enveloppe spatiale compute_halo_bbox(toi_bbox, halo_buffer_km) dès overture_fetch_raw (avec support dédié global.overture_datalake_bbox pour dataset=datalake/regional_datalake), matérialise country_envelopes.parquet (EPSG:3035, is_land=true, hors maritime) dès Stage 30 OVERTURE (overture_build_division_store), et applique le découpage topologique pré-filter_entity_store TOI_effectif = BBOX ∩ Country (+ halo clippé aux pays actifs via build_effective_toi_polygon_wkt, préservant l'identité rectangulaire exacte sans dérive flottante sur brussels) en Stages 10 et 15, tout en restreignant les origines routées au TOI analytique strict en Stage 30 lorsque halo_buffer_km > 0.0. Préserve les segments ferroviaires Overture standard_gauge chevauchant le TOI, comptabilise PROBE_DIV_PARENTS_OUTSIDE_TOI, clippe les buffers L5 de 120 m dans geom_wkb_wgs84 (Stage 15), résout central_hub_lat/lon depuis perimeters_toi_cfg.csv et neutralise les couplages SNCB et STIB."
-    implementation: "core/logic_overture_fetch_raw.py, core/logic_ingest_overture_transit.py, core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py, core/logic_build_entity_store.py, core/logic_build_division_store.py, core/sql/build_division_store/03_reconcile_contours.sql, core/logic_prep_origins_res11.py, core/sql/prep_origins_res11/01_origins_and_res12_map.sql, core/logic_probe_regional_macro_routes.py, config/contracts/ingest_overture_transit/08_transit_route.yaml & config/csv/facade_snapping_cfg.csv"
+    title: "Double Enveloppe TOI + Halo (overture_fetch_raw & Stages 00-30), Country Envelopes O(1) & Direct TOI Clip"
+    description: >
+      Applique la double enveloppe spatiale compute_halo_bbox(toi_bbox, halo_buffer_km) dès overture_fetch_raw
+      (avec support dédié global.overture_datalake_bbox), matérialise country_envelopes.parquet (EPSG:3035,
+      is_land=true, hors maritime) dès Stage 30 OVERTURE (overture_build_division_store), et applique le découpage
+      topologique O(1) TOI_effectif = BBOX ∩ Country (+ halo clippé aux pays actifs via build_effective_toi_polygon_wkt
+      directement sur derived/divisions/country_envelopes.parquet en Stage 10, préservant l'identité rectangulaire
+      exacte sans dérive flottante sur brussels). En Stage 18 (build_road_magnets_res12), consomme directement
+      derived/divisions/{division_h3_res9_bridge,division_L1..L5}.parquet par semi-join H3 Res 9 et clipping BBOX
+      +/-500m sur tmp_road_magnets (zéro polygone hors-TOI, saut défensif des contours 0-ligne typés BLOB [GLOBAL-ARC-38]) et produit division_lookup (38 colonnes, 5 codes
+      language_zone, name_de/name_lb/name_local et suffixes L1..L5, div_hash_id inchangé). Restreint les origines
+      routées au TOI strict en Stage 30 lorsque halo_buffer_km > 0.0, préserve les rails standard_gauge et résout
+      central_hub_lat/lon depuis perimeters_toi_cfg.csv.
+    implementation: "core/logic_overture_fetch_raw.py, core/logic_ingest_overture_transit.py, core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py, core/utils/geometry/toi_country_clip.py, executors/exec_build_entity_store.py, core/logic_build_entity_store.py, executors/exec_build_road_magnets_res12.py, core/logic_build_road_magnets_res12.py, core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql, core/logic_prep_origins_res11.py, core/sql/prep_origins_res11/01_origins_and_res12_map.sql, core/logic_probe_regional_macro_routes.py, config/contracts/ingest_overture_transit/08_transit_route.yaml & config/csv/facade_snapping_cfg.csv"
     test_binding: "test_REG_DL_02_rail_halo_and_l5_clip.py, test_REG_DL_02_crossborder_halo_envelope.py"

@@ -54,7 +54,7 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
 
         self.db.execute(f"UPDATE div_bridge SET h3_cell = {true_c9}::BIGINT")
         self.db.execute(
-            f"COPY div_bridge TO '{(stage_dirs['build_division_store'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)"
+            f"COPY div_bridge TO '{(stage_dirs['derived_divisions'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)"
         )
         self.db.execute(
             f"COPY flt_bld TO '{(ent_dir / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)"

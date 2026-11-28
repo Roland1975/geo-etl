@@ -6,14 +6,16 @@ from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
-from executors.exec_build_division_store import run as run_build_division_store
+from executors.exec_overture_build_division_store import (
+    run as run_overture_build_division_store,
+)
 from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl02RailHaloAndL5Clip(BaseGeoETLTest):
     """
     [REG-DL-02] Validates BBOX-halo standard_gauge rail preservation across Stages 00 and 10,
-    hierarchy ancestor counting in PROBE_DIV_PARENTS_OUTSIDE_TOI, and L5 point buffer BBOX clipping in Stage 15.
+    hierarchy ancestor counting in PROBE_DIV_PARENTS_OUTSIDE_TOI, and L5 point buffer BBOX clipping in OVERTURE Stage 30.
     """
 
     def test_REG_DL_02_rail_halo_preservation_and_l5_bbox_clip(self) -> None:
@@ -88,7 +90,6 @@ class TestRegDl02RailHaloAndL5Clip(BaseGeoETLTest):
         ingest_dir = get_stage_run_dir(self.config, run_dir, "ingest_overture_transit")
         ingest_dir.mkdir(parents=True, exist_ok=True)
         div_contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit", theme="divisions", feature_type="division")
-        area_contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit", theme="divisions", feature_type="division_area")
         bbox_poly = "POLYGON((4.340 50.808, 4.340 50.818, 4.375 50.818, 4.375 50.808, 4.340 50.808))"
         hier_str = (
             "[{'division_id': 'div_be', 'subtype': 'country', 'name': 'Belgique'}, "
@@ -106,43 +107,47 @@ class TestRegDl02RailHaloAndL5Clip(BaseGeoETLTest):
         self.given_table(
             "mock_dl02_divs",
             div_contract,
-            [
-                {
-                    "id": "'div_border_l5'",
-                    "geometry": "ST_Multi(ST_GeomFromText('POINT(4.3401 50.8081)'))::GEOMETRY('OGC:CRS84')",
-                    "theme": "'divisions'", "type": "'division'", "version": "1",
-                    "misc": f"{{'name': 'Border L5', 'name_fr': 'Border L5', 'name_nl': 'Border L5', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': {hier_str}}}",
-                },
-                {
-                    "id": "'div_node_poly_l5'",
-                    "geometry": f"ST_Multi(ST_GeomFromText('{node_poly_wkt}'))::GEOMETRY('OGC:CRS84')",
-                    "theme": "'divisions'", "type": "'division'", "version": "1",
-                    "misc": f"{{'name': 'Node Poly L5', 'name_fr': 'Node Poly L5', 'name_nl': 'Node Poly L5', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': {hier_poly_str}}}",
-                },
-            ],
-        )
-        self.given_table(
-            "mock_dl02_areas",
-            area_contract,
-            [
-                {"id": "'a_be'", "geometry": f"ST_Multi(ST_GeomFromText('{bbox_poly}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_be', 'name': 'Belgique', 'name_fr': 'Belgique', 'name_nl': 'België', 'subtype': 'country', 'admin_level': 2, 'class': 'land', 'country': 'BE', 'region': NULL, 'is_land': TRUE, 'is_territorial': TRUE}"},
-                {"id": "'a_bru'", "geometry": f"ST_Multi(ST_GeomFromText('{bbox_poly}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_bru', 'name': 'Bruxelles', 'name_fr': 'Bruxelles', 'name_nl': 'Brussel', 'subtype': 'region', 'admin_level': 4, 'class': 'land', 'country': 'BE', 'region': 'BE-BRU', 'is_land': TRUE, 'is_territorial': TRUE}"},
-                {"id": "'a_bru_adm'", "geometry": f"ST_Multi(ST_GeomFromText('{bbox_poly}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_bru_adm', 'name': 'Bruxelles-Capitale', 'name_fr': 'Bruxelles-Capitale', 'name_nl': 'Brussel-Hoofdstad', 'subtype': 'localadmin', 'admin_level': 6, 'class': 'land', 'country': 'BE', 'region': 'BE-BRU', 'is_land': TRUE, 'is_territorial': TRUE}"},
-                {"id": "'a_uccle'", "geometry": f"ST_Multi(ST_GeomFromText('{bbox_poly}'))::GEOMETRY('OGC:CRS84')", "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": "{'division_id': 'div_uccle', 'name': 'Uccle', 'name_fr': 'Uccle', 'name_nl': 'Ukkel', 'subtype': 'locality', 'admin_level': 8, 'class': 'land', 'country': 'BE', 'region': 'BE-BRU', 'is_land': TRUE, 'is_territorial': TRUE}"},
-            ],
+            [{
+                "id": "'div_border_l5'",
+                "geometry": "ST_Multi(ST_GeomFromText('POINT(4.3401 50.8081)'))::GEOMETRY('OGC:CRS84')",
+                "theme": "'divisions'", "type": "'division'", "version": "1",
+                "misc": f"{{'name': 'Border L5', 'name_fr': 'Border L5', 'name_nl': 'Border L5', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BE-BRU', 'parent_division_id': 'div_uccle', 'hierarchy': {hier_str}}}",
+            }],
         )
         div_pq = ingest_dir / "divisions_division.parquet"
-        area_pq = ingest_dir / "divisions_division_area.parquet"
         self.db.execute(f"COPY mock_dl02_divs TO '{div_pq.as_posix()}' (FORMAT PARQUET)")
-        self.db.execute(f"COPY mock_dl02_areas TO '{area_pq.as_posix()}' (FORMAT PARQUET)")
-
         _, rep_00 = proc_00.generate_ingest_audit_report(ingest_dir, [div_pq, out_tr_pq], cfg_rows)
-        rep_00_txt = rep_00.read_text(encoding="utf-8")
-        assert "0 outside nodes, 3 hierarchy ancestors preserved" in rep_00_txt
+        assert "0 outside nodes, 3 hierarchy ancestors preserved" in rep_00.read_text(encoding="utf-8")
 
-        run_build_division_store(self.config, run_dir, "build_division_store", {"ingest_overture_transit": ingest_dir})
-        div_out = get_stage_run_dir(self.config, run_dir, "build_division_store")
-        bridge_pq = div_out / "division_h3_res9_bridge.parquet"
+        ov_div_c = {
+            "id": "VARCHAR", "subtype": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
+            "class": "VARCHAR", "admin_level": "INTEGER", "parent_division_id": "VARCHAR",
+            "names": "STRUCT(primary VARCHAR, common MAP(VARCHAR, VARCHAR))",
+            "hierarchies": "STRUCT(division_id VARCHAR, subtype VARCHAR, name VARCHAR)[][]",
+            "local_type": "MAP(VARCHAR, VARCHAR)", "geometry": "GEOMETRY('OGC:CRS84')",
+        }
+        ov_area_c = {
+            "id": "VARCHAR", "division_id": "VARCHAR", "subtype": "VARCHAR", "admin_level": "INTEGER",
+            "country": "VARCHAR", "region": "VARCHAR", "class": "VARCHAR", "is_land": "BOOLEAN",
+            "is_territorial": "BOOLEAN", "names": "STRUCT(primary VARCHAR, common MAP(VARCHAR, VARCHAR))",
+            "geometry": "GEOMETRY('OGC:CRS84')",
+        }
+        self.given_table("mock_ov_dl02_divs", ov_div_c, [
+            {"id": "'div_border_l5'", "subtype": "'neighborhood'", "country": "'BE'", "region": "'BE-BRU'", "class": "'land'", "admin_level": "10", "parent_division_id": "'div_uccle'", "names": "{'primary': 'Border L5', 'common': MAP {'fr': 'Border L5'}}", "hierarchies": f"[{hier_str}]", "local_type": "MAP {'fr': 'quartier'}", "geometry": "ST_GeomFromText('POINT(4.3401 50.8081)')::GEOMETRY('OGC:CRS84')"},
+            {"id": "'div_node_poly_l5'", "subtype": "'neighborhood'", "country": "'BE'", "region": "'BE-BRU'", "class": "'land'", "admin_level": "10", "parent_division_id": "'div_uccle'", "names": "{'primary': 'Node Poly L5', 'common': MAP {'fr': 'Node Poly L5'}}", "hierarchies": f"[{hier_poly_str}]", "local_type": "MAP {'fr': 'quartier'}", "geometry": f"ST_GeomFromText('{node_poly_wkt}')::GEOMETRY('OGC:CRS84')"},
+        ])
+        self.given_table("mock_ov_dl02_areas", ov_area_c, [
+            {"id": "'a_be'", "division_id": "'div_be'", "subtype": "'country'", "admin_level": "2", "country": "'BE'", "region": "NULL", "class": "'land'", "is_land": "TRUE", "is_territorial": "TRUE", "names": "{'primary': 'Belgique', 'common': MAP {'fr': 'Belgique', 'nl': 'België'}}", "geometry": f"ST_GeomFromText('{bbox_poly}')::GEOMETRY('OGC:CRS84')"},
+            {"id": "'a_bru'", "division_id": "'div_bru'", "subtype": "'region'", "admin_level": "4", "country": "'BE'", "region": "'BE-BRU'", "class": "'land'", "is_land": "TRUE", "is_territorial": "TRUE", "names": "{'primary': 'Bruxelles', 'common': MAP {'fr': 'Bruxelles', 'nl': 'Brussel'}}", "geometry": f"ST_GeomFromText('{bbox_poly}')::GEOMETRY('OGC:CRS84')"},
+            {"id": "'a_bru_adm'", "division_id": "'div_bru_adm'", "subtype": "'localadmin'", "admin_level": "6", "country": "'BE'", "region": "'BE-BRU'", "class": "'land'", "is_land": "TRUE", "is_territorial": "TRUE", "names": "{'primary': 'Bruxelles-Capitale', 'common': MAP {'fr': 'Bruxelles-Capitale', 'nl': 'Brussel-Hoofdstad'}}", "geometry": f"ST_GeomFromText('{bbox_poly}')::GEOMETRY('OGC:CRS84')"},
+            {"id": "'a_uccle'", "division_id": "'div_uccle'", "subtype": "'locality'", "admin_level": "8", "country": "'BE'", "region": "'BE-BRU'", "class": "'land'", "is_land": "TRUE", "is_territorial": "TRUE", "names": "{'primary': 'Uccle', 'common': MAP {'fr': 'Uccle', 'nl': 'Ukkel'}}", "geometry": f"ST_GeomFromText('{bbox_poly}')::GEOMETRY('OGC:CRS84')"},
+        ])
+        self.db.execute(f"COPY mock_ov_dl02_divs TO '{(ov_dir / 'raw_divisions_division_test_halo.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_ov_dl02_areas TO '{(ov_dir / 'raw_divisions_division_area_test_halo.parquet').as_posix()}' (FORMAT PARQUET)")
+        ov_cfg = dict(self.config, **{"overture_fetch_raw.candidate_release": "2026-10-21.0", "overture_fetch_raw.candidate_dataset": "test_halo", "global.toi_test_halo": [4.340, 50.808, 4.375, 50.818]})
+        ov_run = self.tmp_path / "data/runs/OVERTURE_DL02_TEST"
+        run_overture_build_division_store(ov_cfg, ov_run, "overture_build_division_store", {})
+        bridge_pq = ov_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
         orphan_l5_cells = self.db.execute(
             f"SELECT COUNT(*) FROM ("
             f"SELECT h3_cell, BOOL_OR(hierarchy_level < 5) AS has_upper "

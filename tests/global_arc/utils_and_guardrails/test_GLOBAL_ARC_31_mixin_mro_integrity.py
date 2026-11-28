@@ -7,7 +7,6 @@ import pytest
 
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
-from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
@@ -22,8 +21,10 @@ from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcess
 from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
+from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
 from core.logic_overture_diff_and_audit import OvertureDiffAndAuditLogic
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
+from core.logic_overture_profile_territory_rules import OvertureTerritoryProfilerProcessor
 from core.logic_overture_validate_contracts import OvertureValidateContractsLogic
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
@@ -117,7 +118,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
 
         for proc_cls in (
             SemanticMappingProcessor, SemanticFilteringProcessor, WideTableQueryEngine,
-            SpatialIndexingProcessor, EntityClippedStoreProcessor, DivisionStoreProcessor,
+            SpatialIndexingProcessor, EntityClippedStoreProcessor,
             RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor,
             ComputeLocalNuisancesRes12Processor, BuildDaasIndexRes12Processor,
             PrepOriginsRes11Processor, BuildPyramidPolesNmsProcessor, PrepTargets0dPointProcessor, PrepTargets1dLineProcessor,
@@ -128,7 +129,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
             InfraPrepGtfsProcessor, InfraBuildTransitBaselineProcessor,
             InfraBuildValhallaGraphProcessor, InfraSwapAndHealthcheckProcessor,
             InfraBuildIsochronesRes9Processor, OvertureFetchRawLogic, OvertureValidateContractsLogic,
-            OvertureDiffAndAuditLogic,
+            OvertureDiffAndAuditLogic, OvertureDivisionStoreProcessor, OvertureTerritoryProfilerProcessor,
         ):
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr

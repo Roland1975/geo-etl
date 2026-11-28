@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/ingest_overture_transit.yaml
 document:
   title: "GEO ETL Pipeline - Ingest Overture Transit"
-  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv) sous architecture DAG consommant la release Overture résolue dynamiquement via overture_release='active' (contrat overture_v1 / garde pré-vol OVERTURE -> ISO [REG-DL-03]), supportant le bilinguisme FR/NL et le multilinguisme additif (name_de, name_lb, name_local sur les 7 schémas porteurs de names), le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE), le filtrage ST_Intersects sur division_area et la préservation des nœuds hiérarchiques division [REG-DL-01]."
+  description: "Pur moteur de Mapping Sémantique piloté par les données (Data-Driven via config/csv/ingest_overture_transit_cfg.csv, 6 schémas Overture + 2 GTFS actifs hors divisions déplacées en OVERTURE Stage 30) sous architecture DAG consommant la release Overture résolue dynamiquement via overture_release='active' (contrat strict overture_v2 / garde pré-vol OVERTURE -> ISO [REG-DL-03]), supportant le bilinguisme FR/NL et le multilinguisme additif (name_de, name_lb, name_local), et le remplacement des cordes GTFS rail (GTFS_STANDARD_GAUGE_RAIL_REPLACE via 01_standard_gauge_rail_fallback.sql) [REG-DL-01]."
 
 steps:
   - id: "ingest_overture_transit"
@@ -26,7 +26,7 @@ steps:
         description: "Dossier racine pour les téléchargements bruts d'Overture Maps."
       - key: "ingest_overture_transit.overture_release"
         tag: "[GLOBAL-CFG-1]"
-        description: "Valeur par défaut 'active' résolue dynamiquement via overture_manifest.json / symlink active (contrat overture_v1 [REG-DL-03]), ou release épinglée explicite (ex: 2026-10-21.0)."
+        description: "Valeur par défaut 'active' résolue dynamiquement via overture_manifest.json / symlink active (contrat strict overture_v2 [REG-DL-03]), ou release épinglée explicite (ex: 2026-10-21.0)."
       - key: "global.active_toi"
         tag: "[GLOBAL-DEF-TOI]"
         description: "Clé pivot définissant le Territoire d'Intérêt (Data Mart) actif pour le découpage spatial."
@@ -51,7 +51,7 @@ steps:
           - "Parse config/csv/ingest_overture_transit_cfg.csv and SSOT Contracts for each enabled theme."
           - "Dynamically generate a DuckDB SQL projection using semantic_mapping.root and semantic_mapping.misc (preserving FR/NL parity and adding additive name_de, name_lb, name_local on the 7 names-bearing Overture contracts)."
           - "Replace coarse GTFS rail chords in transit_route via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, driven by gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) with physical Overture standard_gauge rail segments (excluding configured subclasses)."
-          - "Enforce ST_Intersects(geometry, ST_MakeEnvelope(...)) on divisions_division_area polygons while preserving all land divisions_division nodes so that build_division_store retains 100% of parent hierarchy metadata."
+          - "Keep divisions_division and divisions_division_area disabled (enabled=false) in ISO Stage 00; administrative hierarchies are built once per dataset in OVERTURE Stage 30 (overture_build_division_store)."
       - id: "3"
         name: "Zero Trust & Continuous Audit [TOOL-AUDIT-00]"
         details:
@@ -59,8 +59,7 @@ steps:
           - "Emit audit_ingest_summary.parquet and 01_report_ingest_health_and_blindspots.txt."
     business_logic: >
       L'étape `ingest_overture_transit` consacre l'architecture strictement "Data-Driven" [REG-DL-01] pilotée par `config/csv/ingest_overture_transit_cfg.csv` et consolidée en Pre-Flight dans la Time Capsule (`run_dir/csv/ingest_overture_transit_cfg.csv`).
-      Avant toute lecture Bronze, le garde pré-vol `OVERTURE -> ISO` (`verify_overture_preflight()` sous `overture_read_lock` `LOCK_SH` chaîné après `infra_read_lock`) résout dynamiquement `overture_release = active` vers la release promue dans `overture_manifest.json` (`overture_v1` [REG-DL-03]) et vérifie en $O(1)$ la présence des 8 Parquets actifs Stage 00 (rejet Fail-Fast `FileNotFoundError` si manquant).
+      Avant toute lecture Bronze, le garde pré-vol `OVERTURE -> ISO` (`verify_overture_preflight()` sous `overture_read_lock` `LOCK_SH` chaîné après `infra_read_lock`) résout dynamiquement `overture_release = active` vers la release promue dans `overture_manifest.json` (`overture_v2` strict [REG-DL-03]) et vérifie en $O(1)$ la présence des 6 Parquets Overture actifs Stage 00 ainsi que l'intégrité SHA-256 de `derived/divisions/` (7) et `derived/profiles/` (5).
       L'orchestrateur lit le référentiel CSV et le contrat SSOT, génère la requête SQL de projection à la volée,
-      remplace sur `transit_route` les cordes droites GTFS rail via `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`01_standard_gauge_rail_fallback.sql`, piloté par `gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE`) par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`),
-      filtre géométriquement par `ST_Intersects` et exclusion `maritime` les polygones `divisions_division_area` tout en conservant les nœuds `divisions_division` des entités englobantes, et encapsule les métadonnées (dont `name_de`, `name_lb`, `name_local` additifs sur les 7 schémas porteurs de `names`) dans un STRUCT `misc` fortement typé.
+      remplace sur `transit_route` les cordes droites GTFS rail via `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`01_standard_gauge_rail_fallback.sql`, piloté par `gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE`) par les segments ferroviaires physiques Overture (`subtype = 'rail'` et `class = 'standard_gauge'`), et encapsule les métadonnées (dont `name_de`, `name_lb`, `name_local` additifs) dans un STRUCT `misc` fortement typé. Les schémas `divisions_division` et `divisions_division_area` sont désactivés en ISO Stage 00 au profit d'OVERTURE Stage 30.
       Le livrable est validé via le ParquetContractValidator [GLOBAL-ARC-36], audité continuellement [TOOL-AUDIT-00] et résumé dans le rapport ASCII `01_report_ingest_health_and_blindspots.txt`.

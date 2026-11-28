@@ -104,7 +104,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             "build_entity_store",
             "build_entity_clipped_store",
             "filter_entity_store",
-            "build_division_store",
+            "overture_build_division_store",
             "build_road_magnets_res12",
             "snap_facade_entities_res12",
             "compute_local_nuisances_res12",

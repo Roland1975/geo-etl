@@ -71,7 +71,7 @@ make etl
 make infra
 
 # 3. Fast inner-loop QA (< 4.5s) and full 4/4 tollgate (WORKSPACE, FRACTAL, MYPY, PYTEST)
-make check-fast files="core/logic_build_division_store.py" k="REG_DL_01"
+make check-fast files="core/logic_overture_build_division_store.py" k="REG_DL_01"
 make tree && make budget && make check-q
 
 # 4. Forensic telemetry, dry SQL plan benchmarking, AST impact & schema probing

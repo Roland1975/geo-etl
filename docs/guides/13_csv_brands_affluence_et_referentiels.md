@@ -112,8 +112,8 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
   - `exclude_dim2_pipe` (`col[13]`) : `NONE` (`7`), `sidewalk|crosswalk` (`1` sur `transportation_segment`) ;
   - `allowed_dim1_pipe` (`col[14]`) : `*` (`3` : `addresses_address`, `transit_stop`, `transit_route`) et listes blanches explicites sur les `5` autres schémas (`93` catégories autorisées sur `places_place`, `16` sur `base_land_use`, `11` sur `transportation_segment`, `9` sur `buildings_building`, `8` sur `base_water`).
 
-#### 4. `config/csv/division_levels_cfg.csv` (`32` lignes physiques = **`11` lignes de données** $\times$ **`14` colonnes**, Étape `15` `build_division_store`)
-- **Clé primaire & `.ini`** : `col[0] = rule_id` (`11` règles : `L1_ALL`, `L2_ALL`, `L3_BRU`, `L3_WAL`, `L3_VLG`, `L4_BRU`, `L4_WAL`, `L4_VLG`, `L5_BRU`, `L5_WAL`, `L5_VLG`) ; clé `build_division_store.division_levels_cfg_csv` (`core/logic_build_division_store.py`).
+#### 4. `config/csv/division_levels_cfg.csv` (`55` lignes physiques = **`29` lignes de données** $\times$ **`17` colonnes**, Étape `30` `OVERTURE` `overture_build_division_store`)
+- **Clé primaire & `.ini`** : `col[0] = rule_id` (`29` règles multi-pays `BE/FR/NL/LU/DE` incluant `L4/L5_WAL_OSTBELGIEN`) ; clé `overture_build_division_store.division_levels_cfg_csv` (`core/logic_overture_build_division_store.py`).
 - **Énumérations exactes des `14` colonnes** :
   - `country_iso2` (`col[1]`) & `region_scope` (`col[2]`) : `*` / `*` (`2`), `BE` / `BE-BRU` (`3`), `BE` / `BE-WAL` (`3`), `BE` / `BE-VLG` (`3`) ;
   - `hierarchy_level` (`col[3]`) & `level_slug` (`col[4]`) : `1` `L1_country` (`1`), `2` `L2_region` (`1`), `3` `L3_admin` (`3` : `localadmin|county|macrocounty` à Bruxelles extra-provinciale vs `county|macrocounty` Provinces en Wallonie/Flandre), `4` `L4_locality` (`3` : communes officielles), `5` `L5_neighborhood` (`3` : quartiers, anciennes communes fusionnées de 1977 et deelgemeenten) ;

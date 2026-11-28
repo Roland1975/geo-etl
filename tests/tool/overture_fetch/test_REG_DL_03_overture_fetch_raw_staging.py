@@ -82,15 +82,15 @@ class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
         assert res_skip["status"] == "skipped_idempotent"
         assert res_skip["schemas_skipped"] == 15 and res_skip["schemas_downloaded"] == 0
 
-        # 3) Lean mode (8 active Stage 00 schemas on SSOT INI) with force_refetch=True
+        # 3) Lean mode (6 active Stage 00 Overture schemas on SSOT INI) with force_refetch=True
         cfg_lean = StrictConfig(cfg)
         cfg_lean["overture_fetch_raw.lean_mode"] = True
         cfg_lean["overture_fetch_raw.force_refetch"] = True
         res_lean = OvertureFetchRawLogic(conn=None, config=cfg_lean).process_fetch_raw(
             run_dir=run_dir, out_dir=stage_out_dir
         )
-        assert mock_subprocess.call_count == 8
-        assert res_lean["status"] == "downloaded" and res_lean["schemas_downloaded"] == 8
+        assert mock_subprocess.call_count == 6
+        assert res_lean["status"] == "downloaded" and res_lean["schemas_downloaded"] == 6
         mock_subprocess.reset_mock()
 
         # 4) Guaranteed .staging/ cleanup on CalledProcessError without corrupting target_dir

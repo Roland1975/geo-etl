@@ -197,6 +197,8 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         assert "2026-10-21.0" not in cli_src
         prod_cfg = load_config(apply_override=False)
         iso_sp, inf_sp, ov_sp = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra"), get_dag_spec(prod_cfg, "overture")
+        iso_ids = [s["id"] for s in prod_cfg[iso_sp["order_key"]]]
+        assert len(iso_ids) == 19 and "build_division_store" not in iso_ids and len(prod_cfg[ov_sp["order_key"]]) == 5
         assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
         assert inf_sp["requires_overture_preflight"] is False and inf_sp["requires_footprint_preflight"] is True
         assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False

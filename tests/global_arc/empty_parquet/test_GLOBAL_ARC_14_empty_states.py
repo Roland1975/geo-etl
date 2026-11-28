@@ -7,7 +7,6 @@ import yaml
 
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
-from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
@@ -62,11 +61,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         )
         SemanticFilteringProcessor(self.db, config=self.config).process_feature("out_empty_11", "out_empty_12", "places", "place")
 
-        empty_div_levels = {
-            lvl: f"out_empty_15_{lbl}"
-            for lvl, lbl, _ in DivisionStoreProcessor.resolve_division_level_specs(self.config)
-        }
-        DivisionStoreProcessor(self.db, config=self.config).process_divisions(None, None, empty_div_levels, "out_empty_15_bridge")
         RoadMagnetsRes12Processor(self.db, config=self.config).process_road_magnets_res12(
             None, None, {},
             "out_empty_18_topo", "out_empty_18_mag", "out_empty_18_rm_div", "out_empty_18_rm_hw",
@@ -146,7 +140,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "build_entity_store": "out_empty_10",
             "build_entity_clipped_store": "out_empty_11",
             "filter_entity_store": "out_empty_12",
-            "build_division_store": "out_empty_15_bridge",
             "build_road_magnets_res12": "out_empty_18_mag",
             "snap_facade_entities_res12": "out_empty_19_bld3d",
             "compute_local_nuisances_res12": "out_empty_20_nuis",
@@ -177,8 +170,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         self.given_table("rur_hw", ParquetContractValidator.get_highway_access_targets_contract(), [])
         self.given_table("rur_topo", ParquetContractValidator.get_road_topology_res12_contract(), [])
         self.given_table("rur_mag", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c12, "h3_res9": c9, "h3_res8": c8}])
-        rur_div_levels = {lvl: f"rur_15_{lbl}" for lvl, lbl, _ in DivisionStoreProcessor.resolve_division_level_specs(self.config)}
-        DivisionStoreProcessor(self.db, config=self.config).process_divisions(None, None, rur_div_levels, "rur_15_bridge")
         ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12("rur_mag", None, None, {}, None, "rur_20_nuis")
         BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms("rur_feat", "rur_idx", "rur_orig", "rur_25_sc", "rur_25_pl")
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point("rur_feat", "rur_orig", "rur_omap", "rur_31_0d", elected_poles_expr="rur_25_pl")
@@ -190,7 +181,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp")
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
-        for t in ("rur_15_bridge", "rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp", "rur_38_tt"):
+        for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp", "rur_38_tt"):
             self.assert_count(t, 0)
         self.assert_count("rur_20_nuis", 1)
         assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75

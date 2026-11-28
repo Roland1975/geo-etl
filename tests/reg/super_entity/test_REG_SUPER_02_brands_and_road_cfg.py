@@ -115,7 +115,7 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
         self.db.execute(f"COPY flt_stop_02 TO '{(stage_dirs['filter_entity_store'] / 'transit_stop.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.db.execute(f"UPDATE div_bridge SET h3_cell = {true_c9}::BIGINT")
-        self.db.execute(f"COPY div_bridge TO '{(stage_dirs['build_division_store'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY div_bridge TO '{(stage_dirs['derived_divisions'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
         self.db.execute(f"COPY flt_bld_02 TO '{(ent_dir / 'buildings_building.parquet').as_posix()}' (FORMAT PARQUET)")
         self.db.execute(f"COPY flt_road_02 TO '{(clip_dir / 'transportation_segment.parquet').as_posix()}' (FORMAT PARQUET)")
         stage_dirs["build_entity_store"] = ent_dir

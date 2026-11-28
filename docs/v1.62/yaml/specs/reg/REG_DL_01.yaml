@@ -3,35 +3,21 @@ specifications:
   - id: "REG-DL-01"
     perimeters:
       - "ingest_overture_transit"
-      - "build_division_store"
       - "overture_build_division_store"
-    title: "Data-Driven Semantic Mapping, Standard-Gauge Rail Hygiene & Administrative Divisions"
+    title: "Data-Driven Semantic Mapping, Standard-Gauge Rail Hygiene & OVERTURE Stage 30 Administrative Divisions"
     description: >
       Le mapping des schémas bruts Overture (release configurée via overture_release='active' résolue dynamiquement
-      par overture_manifest.json / symlink active [REG-DL-03] ou release épinglée telle que 2026-10-21.0 :
+      par overture_manifest.json / symlink active en contrat strict overture_v2 [REG-DL-03] ou release épinglée :
       taxonomy.primary, operating_status, BOSA address_levels, bilinguisme FR/NL, multilinguisme additif name_de /
       name_lb / name_local sur les 7 contrats porteurs de names {02,03,04,05,06,09,10}_*.yaml avec 01_addresses_address.yaml
-      strictement exempté car dépourvu de colonne names, et thèmes divisions_division / divisions_division_area) est dicté
-      par semantic_mapping du YAML SSOT avec rejet Fail-Fast en Stage 00 si un Parquet actif manque ([GLOBAL-ARC-14]
-      [REG-DL-03]), remplacement des cordes GTFS rail via GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql,
-      piloté par gtfs_sources_cfg.csv:rail_fallback_mode=OVERTURE_STANDARD_GAUGE) par les voies ferrées physiques Overture
-      (subtype='rail', class='standard_gauge'), filtrage ST_Intersects sur le TOI et exclusion maritime dès
-      ingest_overture_transit. L'étape build_division_store consolide les 5 niveaux hiérarchiques multi-pays (L1..L5) et
-      la table de pont H3 Res 9 depuis les 27 règles multi-pays (BE + FR/NL/LU/DE) de config/csv/division_levels_cfg.csv
-      (colonnes country_iso2 et is_extra_provincial_fallback, zéro littéral belge en SQL) avec résolution pays prioritaire
-      via ancestor_country_id (01_nodes_and_links.sql & 02_merged_filtered_view.sql), priorité scope_prio des règles pays
-      sur '*', repli régional strictement borné à country = '{default_country_iso2}' (zéro fuite 'BE'/'BE-*' sur
-      LU/FR/NL/DE) et tie-breaker intra-pays (p.country != f.country) ASC dans 03_reconcile_contours.sql, via
-      DivisionStoreProcessor.resolve_division_level_specs(). Contrainte moteur DuckDB critique dans
-      01_nodes_and_links.sql : qualification explicite de tous les alias (d.id, r.id, a.division_id, hl.child_id)
-      interdisant toute résolution corrélée implicite vers un alias SELECT externe (prévention de fuite BBOX
-      hors-halo), doublée de la sonde Fail-Fast PROBE_HALO_BBOX_TIGHTNESS dans mixin_division_audit_report.py
-      (out_of_halo_bridge_divs == 0 et out_of_halo_leaf_contours == 0) et du filtrage strict pays actif
-      (misc.country IN C_toi) + polygone TOI_effectif (build_effective_toi_polygon_wkt) bloquant les pays
-      frontaliers non retenus partageant une frontière commune en Stage 15, ainsi que la reconstruction de lignée
-      à 7 nœuds (p1..p6 : L5:microhood -> ... -> L1:country) dans 04_division_audit.sql. L'étape OVERTURE 30
-      (overture_build_division_store) industrialise le référentiel multi-pays par dataset (sans filtre TOI,
-      language_zone 5 codes FR|NL|DE|FR_NL|FR_DE_LB, Ostbelgien DE via match_names_pipe, L4_LU=county + L5_LU=locality,
-      name_de/name_lb/name_local/local_type, zéro split ' - ' hors FR_NL).
-    implementation: "core/logic_ingest_overture_transit.py, executors/exec_build_division_store.py, executors/exec_overture_build_division_store.py & core/logic_overture_build_division_store.py"
+      strictement exempté car dépourvu de colonne names) est dicté par semantic_mapping du YAML SSOT avec rejet Fail-Fast
+      en Stage 00 si un Parquet actif manque ([GLOBAL-ARC-14] [REG-DL-03]) et remplacement des cordes GTFS rail via
+      GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv).
+      En ISO Stage 00, divisions_division et divisions_division_area sont désactivés (enabled=false dans
+      ingest_overture_transit_cfg.csv ; 6 schémas Overture + 2 GTFS actifs) au profit de l'étape OVERTURE Stage 30
+      (overture_build_division_store), autorité unique des divisions administratives multi-pays (29 règles dans
+      config/csv/division_levels_cfg.csv, sans filtre TOI, language_zone 5 codes FR|NL|DE|FR_NL|FR_DE_LB,
+      Ostbelgien DE via match_names_pipe, L4_LU=county + L5_LU=locality, name_de/name_lb/name_local/local_type,
+      zéro split ' - ' hors FR_NL, country_envelopes.parquet EPSG:3035) consommée directement par ISO Stages 10 et 18.
+    implementation: "core/logic_ingest_overture_transit.py, executors/exec_overture_build_division_store.py & core/logic_overture_build_division_store.py"
     test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py, test_REG_DL_01_overture_stage30_divisions.py"

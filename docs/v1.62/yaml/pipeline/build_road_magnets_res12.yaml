@@ -26,7 +26,7 @@ steps:
         description: "Chemin vers le référentiel CSV de filtrage sémantique (source SSOT des sous-classes routières exclues exclude_dim2_pipe, config/csv/filter_entity_store_cfg.csv)."
       - key: "build_road_magnets_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (build_entity_clipped_store, filter_entity_store, build_division_store)."
+        description: "Dépendances amont (build_entity_clipped_store, filter_entity_store)."
       - key: "build_road_magnets_res12.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
@@ -40,8 +40,8 @@ steps:
         tag: "[REG-SUPER-01]"
         description: "Seuil métrique maximal (3.0 m) entre points projetés pour qualifier une vraie intersection."
     data_flow:
-      read: "Segments routiers (build_entity_clipped_store / filter_entity_store) et divisions L1..L5 + pont H3 Res 9 (build_division_store)."
-      write: "road_topology_res12.parquet, road_magnets_res12.parquet, division_lookup.parquet, highway_access_targets.parquet et reports/01_report_road_topology_and_divisions.txt."
+      read: "Segments routiers (build_entity_clipped_store / filter_entity_store) et divisions L1..L5 + pont H3 Res 9 lus directement depuis <overture_base_dir>/<release>/<dataset>/derived/divisions/ (clippés au TOI)."
+      write: "road_topology_res12.parquet, road_magnets_res12.parquet, division_lookup.parquet (38 colonnes multilingues + language_zone), highway_access_targets.parquet et reports/01_report_road_topology_and_divisions.txt."
     tasks:
       - id: "1"
         name: "1:N H3 Res 12 Road Topology, Overture Flow Direction & True Intersection Detection [REG-SUPER-01] [GLOBAL-ARC-10]"

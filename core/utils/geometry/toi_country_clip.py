@@ -21,20 +21,38 @@ def detect_bbox_intersecting_countries(
     if len(toi_bbox) != 4:
         raise ValueError(f"[GLOBAL-DEF-TOI] Expected 4-element toi_bbox, got {len(toi_bbox)}.")
     x0, y0, x1, y1 = [float(v) for v in toi_bbox]
-    cols = {str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM {area_expr}").fetchall()}
-    sub_col = "misc.subtype" if "misc" in cols else "subtype"
-    c_col = "misc.country" if "misc" in cols else "country"
-    sql = (
-        f"WITH env AS (SELECT ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}) AS g), "
-        f"hits AS (SELECT UPPER(TRIM(CAST({c_col} AS VARCHAR))) AS country_iso2, "
-        f"ST_Area(ST_Transform(ST_Intersection(a.geometry, env.g), 'OGC:CRS84', 'EPSG:3035', true)) / 1e6 AS area_km2 "
-        f"FROM {area_expr} AS a, env WHERE a.geometry IS NOT NULL "
-        f"AND LOWER(TRIM(CAST({sub_col} AS VARCHAR))) = 'country' "
-        f"AND NULLIF(TRIM(CAST({c_col} AS VARCHAR)), '') IS NOT NULL "
-        f"AND ST_Intersects(a.geometry, env.g)) "
-        f"SELECT country_iso2, SUM(area_km2) AS area_km2 FROM hits "
-        f"WHERE area_km2 > 1e-6 GROUP BY 1 ORDER BY area_km2 DESC, country_iso2 ASC"
-    )
+    cols_types = {str(r[0]): str(r[1]) for r in conn.execute(f"DESCRIBE SELECT * FROM {area_expr}").fetchall()}
+    is_env = "country_iso2" in cols_types and "area_km2" in cols_types
+    if is_env:
+        is_metric = "EPSG:3035" in cols_types["geometry"]
+        env_g = "ST_Transform(env.g, 'OGC:CRS84', 'EPSG:3035', true)" if is_metric else "env.g"
+        inter_area = (
+            f"ST_Area(ST_Intersection(a.geometry, {env_g})) / 1e6"
+            if is_metric
+            else f"ST_Area(ST_Transform(ST_Intersection(a.geometry, {env_g}), 'OGC:CRS84', 'EPSG:3035', true)) / 1e6"
+        )
+        sql = (
+            f"WITH env AS (SELECT ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}) AS g), "
+            f"hits AS (SELECT UPPER(TRIM(CAST(a.country_iso2 AS VARCHAR))) AS country_iso2, {inter_area} AS area_km2 "
+            f"FROM {area_expr} AS a, env WHERE a.geometry IS NOT NULL "
+            f"AND NULLIF(TRIM(CAST(a.country_iso2 AS VARCHAR)), '') IS NOT NULL AND ST_Intersects(a.geometry, {env_g})) "
+            f"SELECT country_iso2, SUM(area_km2) AS area_km2 FROM hits "
+            f"WHERE area_km2 > 1e-6 GROUP BY 1 ORDER BY area_km2 DESC, country_iso2 ASC"
+        )
+    else:
+        sub_col = "misc.subtype" if "misc" in cols_types else "subtype"
+        c_col = "misc.country" if "misc" in cols_types else "country"
+        sql = (
+            f"WITH env AS (SELECT ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}) AS g), "
+            f"hits AS (SELECT UPPER(TRIM(CAST({c_col} AS VARCHAR))) AS country_iso2, "
+            f"ST_Area(ST_Transform(ST_Intersection(a.geometry, env.g), 'OGC:CRS84', 'EPSG:3035', true)) / 1e6 AS area_km2 "
+            f"FROM {area_expr} AS a, env WHERE a.geometry IS NOT NULL "
+            f"AND LOWER(TRIM(CAST({sub_col} AS VARCHAR))) = 'country' "
+            f"AND NULLIF(TRIM(CAST({c_col} AS VARCHAR)), '') IS NOT NULL "
+            f"AND ST_Intersects(a.geometry, env.g)) "
+            f"SELECT country_iso2, SUM(area_km2) AS area_km2 FROM hits "
+            f"WHERE area_km2 > 1e-6 GROUP BY 1 ORDER BY area_km2 DESC, country_iso2 ASC"
+        )
     rows = conn.execute(sql).fetchall()
     total_km2 = sum(float(r[1]) for r in rows)
     return [
@@ -73,29 +91,45 @@ def build_effective_toi_polygon_wkt(
     if not area_expr or not c_in:
         return rect_wkt, h_rect_wkt, h_bbox, True
     try:
-        cols = {str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM {area_expr}").fetchall()}
+        cols_types = {str(r[0]): str(r[1]) for r in conn.execute(f"DESCRIBE SELECT * FROM {area_expr}").fetchall()}
     except duckdb.Error:
         return rect_wkt, h_rect_wkt, h_bbox, True
-    sub_col = "misc.subtype" if "misc" in cols else "subtype"
-    c_col = "misc.country" if "misc" in cols else "country"
     halo_m = halo_km * 1000.0
-    halo_expr = (
-        f"ST_Intersection(ST_Transform(ST_Buffer(ST_Transform(toi_eff, 'OGC:CRS84', '{crs}', true), {halo_m}), "
-        f"'{crs}', 'OGC:CRS84', true), cu)"
-        if halo_km > 0.0
-        else "toi_eff"
-    )
-    sql = (
-        f"WITH cu_t AS (SELECT ST_Union_Agg(geometry) AS cu FROM {area_expr} "
-        f"WHERE geometry IS NOT NULL AND LOWER(TRIM(CAST({sub_col} AS VARCHAR))) = 'country' "
-        f"AND UPPER(TRIM(CAST({c_col} AS VARCHAR))) IN ({c_in})), "
-        f"base AS (SELECT cu, ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}) AS bg FROM cu_t WHERE cu IS NOT NULL AND NOT ST_IsEmpty(cu)), "
-        f"clip AS (SELECT cu, ST_Covers(cu, bg) AS covers_rect, ST_Intersection(bg, cu) AS toi_eff FROM base), "
-        f"fin AS (SELECT covers_rect, toi_eff, {halo_expr} AS halo_eff FROM clip WHERE toi_eff IS NOT NULL AND NOT ST_IsEmpty(toi_eff)) "
-        f"SELECT covers_rect, ST_AsText(toi_eff), ST_AsText(halo_eff), "
-        f"ST_XMin(halo_eff), ST_YMin(halo_eff), ST_XMax(halo_eff), ST_YMax(halo_eff) "
-        f"FROM fin WHERE halo_eff IS NOT NULL AND NOT ST_IsEmpty(halo_eff)"
-    )
+    is_env = "country_iso2" in cols_types and "area_km2" in cols_types
+    if is_env and (crs in cols_types["geometry"] or "EPSG:3035" in cols_types["geometry"]):
+        halo_m_expr = f"ST_Intersection(ST_Buffer(toi_m, {halo_m}), cu_m)" if halo_km > 0.0 else "toi_m"
+        sql = (
+            f"WITH cu_t AS (SELECT ST_Union_Agg(geometry) AS cu_m FROM {area_expr} "
+            f"WHERE geometry IS NOT NULL AND UPPER(TRIM(CAST(country_iso2 AS VARCHAR))) IN ({c_in})), "
+            f"base AS (SELECT cu_m, ST_Transform(ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}), 'OGC:CRS84', '{crs}', true) AS bg_m "
+            f"FROM cu_t WHERE cu_m IS NOT NULL AND NOT ST_IsEmpty(cu_m)), "
+            f"clip AS (SELECT cu_m, ST_Covers(cu_m, bg_m) AS covers_rect, ST_Intersection(bg_m, cu_m) AS toi_m FROM base), "
+            f"fin_m AS (SELECT covers_rect, toi_m, {halo_m_expr} AS halo_m_geom FROM clip WHERE toi_m IS NOT NULL AND NOT ST_IsEmpty(toi_m)), "
+            f"fin AS (SELECT covers_rect, ST_Transform(toi_m, '{crs}', 'OGC:CRS84', true) AS toi_eff, "
+            f"ST_Transform(halo_m_geom, '{crs}', 'OGC:CRS84', true) AS halo_eff FROM fin_m WHERE halo_m_geom IS NOT NULL AND NOT ST_IsEmpty(halo_m_geom)) "
+            f"SELECT covers_rect, ST_AsText(toi_eff), ST_AsText(halo_eff), "
+            f"ST_XMin(halo_eff), ST_YMin(halo_eff), ST_XMax(halo_eff), ST_YMax(halo_eff) FROM fin"
+        )
+    else:
+        sub_col = "misc.subtype" if "misc" in cols_types else "subtype"
+        c_col = "country_iso2" if is_env else ("misc.country" if "misc" in cols_types else "country")
+        sub_pred = "" if is_env else f"AND LOWER(TRIM(CAST({sub_col} AS VARCHAR))) = 'country' "
+        halo_expr = (
+            f"ST_Intersection(ST_Transform(ST_Buffer(ST_Transform(toi_eff, 'OGC:CRS84', '{crs}', true), {halo_m}), "
+            f"'{crs}', 'OGC:CRS84', true), cu)"
+            if halo_km > 0.0
+            else "toi_eff"
+        )
+        sql = (
+            f"WITH cu_t AS (SELECT ST_Union_Agg(geometry) AS cu FROM {area_expr} "
+            f"WHERE geometry IS NOT NULL {sub_pred}AND UPPER(TRIM(CAST({c_col} AS VARCHAR))) IN ({c_in})), "
+            f"base AS (SELECT cu, ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}) AS bg FROM cu_t WHERE cu IS NOT NULL AND NOT ST_IsEmpty(cu)), "
+            f"clip AS (SELECT cu, ST_Covers(cu, bg) AS covers_rect, ST_Intersection(bg, cu) AS toi_eff FROM base), "
+            f"fin AS (SELECT covers_rect, toi_eff, {halo_expr} AS halo_eff FROM clip WHERE toi_eff IS NOT NULL AND NOT ST_IsEmpty(toi_eff)) "
+            f"SELECT covers_rect, ST_AsText(toi_eff), ST_AsText(halo_eff), "
+            f"ST_XMin(halo_eff), ST_YMin(halo_eff), ST_XMax(halo_eff), ST_YMax(halo_eff) "
+            f"FROM fin WHERE halo_eff IS NOT NULL AND NOT ST_IsEmpty(halo_eff)"
+        )
     row = conn.execute(sql).fetchone()
     if row is None or not row[1] or not row[2]:
         return rect_wkt, h_rect_wkt, h_bbox, True

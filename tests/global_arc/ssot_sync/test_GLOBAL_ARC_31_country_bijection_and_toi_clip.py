@@ -4,8 +4,8 @@ from pathlib import Path
 import shutil
 import pytest
 
-from core.logic_build_division_store import DivisionStoreProcessor
 from core.logic_build_entity_store import SpatialIndexingProcessor
+from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_geometry import build_effective_toi_polygon_wkt, detect_bbox_intersecting_countries
 from tests.base_test import BaseGeoETLTest
 from tools.toi_country_selector import ToiCountrySelectorTool
@@ -110,8 +110,18 @@ class TestGlobalArc31CountryBijectionAndToiClip(BaseGeoETLTest):
         kept_pois = {str(r[0]) for r in self.db.execute("SELECT id FROM out_pois_clipped").fetchall()}
         assert kept_pois == {"p_be", "p_lu"}
 
-        div_proc = DivisionStoreProcessor(self.db, toi_bbox=arlon_bbox, active_h3_resolution=9, config=cfg_cb)
-        lvl_tbls = {lvl: f"out_div_l{lvl}" for lvl in (1, 2, 3, 4, 5)}
-        div_proc.process_divisions(None, f"read_parquet('{area_pq.as_posix()}')", lvl_tbls, "out_div_bridge")
-        kept_l1 = {str(r[0]) for r in self.db.execute("SELECT country FROM out_div_l1").fetchall()}
-        assert kept_l1 == {"BE", "LU"}
+        # Direct O(1) country_envelopes.parquet (EPSG:3035) detection & clipping parity
+        env_pq = self.given_parquet(
+            "mock_4c_env", ParquetContractValidator.get_country_envelopes_contract(),
+            [
+                {"country_iso2": "'BE'", "division_id": "'div_be'", "area_km2": 30000.0, "geometry": "ST_Multi(ST_Transform(ST_GeomFromText('POLYGON((4.00 49.65, 4.00 51.20, 5.95 51.20, 5.95 49.65, 4.00 49.65))'), 'OGC:CRS84', 'EPSG:3035', true))::GEOMETRY('EPSG:3035')"},
+                {"country_iso2": "'LU'", "division_id": "'div_lu'", "area_km2": 2500.0, "geometry": "ST_Multi(ST_Transform(ST_GeomFromText('POLYGON((5.95 49.65, 5.95 49.85, 6.20 49.85, 6.20 49.65, 5.95 49.65))'), 'OGC:CRS84', 'EPSG:3035', true))::GEOMETRY('EPSG:3035')"},
+            ],
+            (self.tmp_path / "country_envelopes.parquet").as_posix(),
+        )
+        env_hits = detect_bbox_intersecting_countries(self.db, f"read_parquet('{env_pq.as_posix()}')", arlon_bbox)
+        assert {d["country_iso2"] for d in env_hits} == {"BE", "LU"}
+        _, _, env_bru_bbox, env_bru_rect = build_effective_toi_polygon_wkt(
+            self.db, f"read_parquet('{env_pq.as_posix()}')", bru_bbox, ["BE"], halo_buffer_km=0.0, metric_crs="EPSG:3035"
+        )
+        assert env_bru_rect is True and env_bru_bbox == bru_bbox

@@ -52,9 +52,10 @@ class ToiCountrySelectorTool(BaseCLITool):
         rel = resolve_active_overture_release(self.config)
         candidates = [c for c in (dataset_override, toi_slug, "datalake", "regional_datalake", "belgium", "brussels") if c and str(c).strip()]
         for ds in candidates:
-            p = base_dir / rel / str(ds).strip() / f"raw_divisions_division_area_{str(ds).strip()}.parquet"
-            if p.is_file():
-                return p
+            ds_s = str(ds).strip()
+            for p in (base_dir / rel / ds_s / "derived" / "divisions" / "country_envelopes.parquet", base_dir / rel / ds_s / f"raw_divisions_division_area_{ds_s}.parquet"):
+                if p.is_file():
+                    return p
         raise FileNotFoundError(
             f"[GLOBAL-DEF-TOI] [REG-DL-03] Missing divisions_division_area Parquet under '{(base_dir / rel).as_posix()}' for TOI '{toi_slug}'."
         )

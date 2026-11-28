@@ -118,23 +118,6 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             else "[]::VARCHAR[]"
         )
 
-        c_unions = [
-            f"SELECT {lvl}::INTEGER AS hierarchy_level, division_id, name, name_fr, name_nl, geometry FROM {c_expr}"
-            for lvl, c_expr in div_contour_exprs.items()
-            if self.get_relation_columns(c_expr)
-        ]
-        c_sql = (
-            " UNION ALL ".join(c_unions)
-            if c_unions
-            else f"SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
-        )
-        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_div_contours_all AS {c_sql}")
-        br_expr = (
-            div_bridge_expr
-            if (div_bridge_expr and self.get_relation_columns(div_bridge_expr))
-            else "(SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl WHERE 1=0)"
-        )
-
         dist_m = float(self.config["build_road_magnets_res12.true_intersection_max_dist_m"])
 
         s1 = (_ROAD_MAG_SQL_DIR / "01_road_topo_and_magnets.sql").read_text(encoding="utf-8")
@@ -160,11 +143,62 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         if n_mags == 0:
             return 0
 
+        b_cols = self.get_relation_columns(div_bridge_expr) if div_bridge_expr else []
+        if div_bridge_expr and b_cols:
+            b_iso = "country_iso2" if "country_iso2" in b_cols else "NULL::VARCHAR AS country_iso2"
+            b_reg = "region_scope" if "region_scope" in b_cols else "NULL::VARCHAR AS region_scope"
+            b_lz = "language_zone" if "language_zone" in b_cols else "NULL::VARCHAR AS language_zone"
+            b_de = "name_de" if "name_de" in b_cols else "NULL::VARCHAR AS name_de"
+            b_lb = "name_lb" if "name_lb" in b_cols else "NULL::VARCHAR AS name_lb"
+            b_loc = "name_local" if "name_local" in b_cols else "NULL::VARCHAR AS name_local"
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP TABLE tmp_toi_div_bridge AS "
+                f"SELECT h3_cell, hierarchy_level, division_id, {b_iso}, {b_reg}, {b_lz}, name, name_fr, name_nl, {b_de}, {b_lb}, {b_loc} "
+                f"FROM {div_bridge_expr} WHERE h3_cell IN (SELECT DISTINCT h3_res9 FROM tmp_road_magnets WHERE h3_res9 > 0)"
+            )
+        else:
+            self.conn.execute(
+                "CREATE OR REPLACE TEMP TABLE tmp_toi_div_bridge AS "
+                "SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, "
+                "NULL::VARCHAR AS country_iso2, NULL::VARCHAR AS region_scope, NULL::VARCHAR AS language_zone, "
+                "''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, "
+                "NULL::VARCHAR AS name_de, NULL::VARCHAR AS name_lb, NULL::VARCHAR AS name_local WHERE 1=0"
+            )
+
+        toi_env_sub = (
+            "(SELECT ST_MakeEnvelope(MIN(ST_X(pt_0d_3812)) - 500.0, MIN(ST_Y(pt_0d_3812)) - 500.0, "
+            "MAX(ST_X(pt_0d_3812)) + 500.0, MAX(ST_Y(pt_0d_3812)) + 500.0) FROM tmp_road_magnets)"
+        )
+        c_unions: List[str] = []
+        for lvl, c_expr in div_contour_exprs.items():
+            c_cols = self.get_relation_columns(c_expr)
+            if not c_cols or "geometry" not in c_cols:
+                continue
+            g_row = self.conn.execute(f"DESCRIBE SELECT geometry FROM {c_expr}").fetchone()
+            if not g_row or not str(g_row[1]).startswith("GEOMETRY"):
+                continue
+            c_iso = "country AS country_iso2" if "country" in c_cols else ("country_iso2" if "country_iso2" in c_cols else "NULL::VARCHAR AS country_iso2")
+            c_reg = "region AS region_scope" if "region" in c_cols else ("region_scope" if "region_scope" in c_cols else "NULL::VARCHAR AS region_scope")
+            c_lz = "language_zone" if "language_zone" in c_cols else "NULL::VARCHAR AS language_zone"
+            c_de = "name_de" if "name_de" in c_cols else "NULL::VARCHAR AS name_de"
+            c_lb = "name_lb" if "name_lb" in c_cols else "NULL::VARCHAR AS name_lb"
+            c_loc = "name_local" if "name_local" in c_cols else "NULL::VARCHAR AS name_local"
+            c_unions.append(
+                f"SELECT {lvl}::INTEGER AS hierarchy_level, division_id, {c_iso}, {c_reg}, {c_lz}, name, name_fr, name_nl, {c_de}, {c_lb}, {c_loc}, geometry "
+                f"FROM {c_expr} WHERE geometry IS NOT NULL AND ST_Intersects(geometry, {toi_env_sub})"
+            )
+        c_sql = (
+            " UNION ALL ".join(c_unions)
+            if c_unions
+            else f"SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, NULL::VARCHAR AS country_iso2, NULL::VARCHAR AS region_scope, NULL::VARCHAR AS language_zone, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::VARCHAR AS name_de, NULL::VARCHAR AS name_lb, NULL::VARCHAR AS name_local, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
+        )
+        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_div_contours_all AS {c_sql}")
+
         s2 = (_ROAD_MAG_SQL_DIR / "02_divisions_and_hw_targets.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
                 s2,
-                div_bridge_expr=br_expr,
+                div_bridge_expr="tmp_toi_div_bridge",
                 out_div_lookup_table=out_div_lookup_table,
                 out_road_magnets_table=out_road_magnets_table,
                 out_highway_targets_table=out_highway_targets_table,

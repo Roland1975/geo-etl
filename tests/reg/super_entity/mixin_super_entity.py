@@ -26,11 +26,15 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
         c10_extra = c10 + 1
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_SUPER_TEST"
-        stage_dirs: Dict[str, Path] = {}
-        for stg in ("filter_entity_store", "build_division_store"):
-            s_dir = get_stage_run_dir(self.config, run_dir, stg)
-            s_dir.mkdir(parents=True, exist_ok=True)
-            stage_dirs[stg] = s_dir
+        ov_base = self.tmp_path / "data" / "in" / "overture"
+        self.config["global.overture_base_dir"] = ov_base.as_posix()
+        self.config["ingest_overture_transit.overture_release"] = "2026-10-21.0"
+        self.config["ingest_overture_transit.overture_source_dataset"] = "test_super"
+        derived_div_dir = ov_base / "2026-10-21.0" / "test_super" / "derived" / "divisions"
+        derived_div_dir.mkdir(parents=True, exist_ok=True)
+        flt_dir = get_stage_run_dir(self.config, run_dir, "filter_entity_store")
+        flt_dir.mkdir(parents=True, exist_ok=True)
+        stage_dirs: Dict[str, Path] = {"filter_entity_store": flt_dir, "derived_divisions": derived_div_dir}
 
         h3_base = {"h3_cell": f"{c9}::BIGINT", "h3_res8": f"[{c8}]::BIGINT[]", "h3_res9": f"[{c9}]::BIGINT[]", "h3_res10": f"[{c10}]::BIGINT[]"}
         h3_multi = {"h3_cell": f"{c9}::BIGINT", "h3_res8": f"[{c8}]::BIGINT[]", "h3_res9": f"[{c9}]::BIGINT[]", "h3_res10": f"[{c10}, {c10_extra}]::BIGINT[]"}
@@ -89,8 +93,14 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
             self.db.execute(f"COPY {tbl} TO '{(stage_dirs['filter_entity_store'] / fname).as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
-            "div_bridge", ParquetContractValidator.get_division_bridge_contract(),
-            rows=[{"h3_cell": f"{c9}::BIGINT", "parent_h3_cell": f"{c8}::BIGINT", "hierarchy_level": "3", "division_id": "'div_uccle_l3'", "parent_division_id": "'div_bru'", "subtype": "'localadmin'", "name": "'Uccle'", "name_fr": "'Uccle'", "name_nl": "'Ukkel'"}],
+            "div_bridge", ParquetContractValidator.get_overture_division_bridge_contract(),
+            rows=[{
+                "h3_cell": f"{c9}::BIGINT", "parent_h3_cell": f"{c8}::BIGINT", "hierarchy_level": "3",
+                "division_id": "'div_uccle_l3'", "parent_division_id": "'div_bru'", "subtype": "'localadmin'",
+                "country_iso2": "'BE'", "region_scope": "'BE-BRU'", "language_zone": "'FR_NL'",
+                "name": "'Uccle'", "name_fr": "'Uccle'", "name_nl": "'Ukkel'",
+                "name_de": "'Ukkel'", "name_lb": "'Uccle'", "name_local": "'Uccle'",
+            }],
         )
-        self.db.execute(f"COPY div_bridge TO '{(stage_dirs['build_division_store'] / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY div_bridge TO '{(derived_div_dir / 'division_h3_res9_bridge.parquet').as_posix()}' (FORMAT PARQUET)")
         return run_dir, stage_dirs

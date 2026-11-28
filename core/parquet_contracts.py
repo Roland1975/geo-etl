@@ -76,11 +76,11 @@ class ParquetContractValidator:
 
     @classmethod
     def get_division_contour_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
-        return cls._get_contract("division_level_contour", metric_crs=metric_crs)
+        return cls._get_contract("overture_division_level_contour", metric_crs=metric_crs)
 
     @classmethod
     def get_division_bridge_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("division_h3_res9_bridge")
+        return cls._get_contract("overture_division_h3_res9_bridge")
 
     @classmethod
     def get_overture_division_contour_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:

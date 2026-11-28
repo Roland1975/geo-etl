@@ -37,7 +37,7 @@ steps:
         tag: "[REG-H3-POLY-02]"
         description: "Pas métrique forçant l'ajout de sommets intermédiaires sur les segments routiers."
     data_flow:
-      read: "WGS84 Parquets résolus dynamiquement via le DAG (depuis inputs_dict ou fallback_dir)."
+      read: "WGS84 Parquets résolus dynamiquement via le DAG (depuis inputs_dict ou fallback_dir) et enveloppes pays O(1) depuis <overture_base_dir>/<release>/<dataset>/derived/divisions/country_envelopes.parquet."
       write: "Reprojected & Simplified Parquets ({metric_crs}: EPSG:3035) containing canonical h3_cell (BIGINT Res 9) and exhaustive native H3 indexing (BIGINT[]), written in data/runs/ISO_XXXXXX/10_build_entity_store/."
     tasks:
       - id: "1"
