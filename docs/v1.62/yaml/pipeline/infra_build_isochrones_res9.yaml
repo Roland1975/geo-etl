@@ -43,7 +43,7 @@ steps:
       - id: "2"
         name: "Atomic Infra Manifest Publication, Append-Only Revisions & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
-          - "Publish append-only revisions/REV_<TS>_<profile_id>_<tiles_hash>[_<n>].json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format (revision_id, previous_revision_id, active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
+          - "Publish append-only revisions/REV_<TS>_<profile_id>_<tiles_hash>[_<n>].json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format (revision_id, previous_revision_id, active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, drop_date, osm_pbf_hash, valhalla_graph_hash, cache_res6_hash, compiled_h3_res6_tiles, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
     business_logic: >
       L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en maintenant le répertoire partitionné à plat
       auto-descriptif `valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet` (`cache_layout='h3_res6_v2'`,
@@ -53,4 +53,5 @@ steps:
       et la promotion sans perte `partial -> complete`. `ValhallaIsochronesTool` réutilise un pool HTTP unique sur tous
       les tiles/modes/chunks (zéro fuite de sockets `_ACTIVE_SESSIONS`) avec arrêt Fail-Fast non-bloquant des pools
       HTTP/spawn [GLOBAL-ARC-23] [GLOBAL-ARC-48]. L'étape valide chaque partition requise puis publie atomiquement
-      `revisions/REV_*.json`, `profiles/<profile_id>.json` et `data/infra/manifests/infra_manifest.json` [GLOBAL-ARC-52].
+      `revisions/REV_*.json`, `profiles/<profile_id>.json` et `data/infra/manifests/infra_manifest.json` enrichis des
+      5 clés de lignage (`drop_date`, `osm_pbf_hash`, `valhalla_graph_hash`, `cache_res6_hash`, `compiled_h3_res6_tiles`) [REG-VAL-11] [GLOBAL-ARC-52].

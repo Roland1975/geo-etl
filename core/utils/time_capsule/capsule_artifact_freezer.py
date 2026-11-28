@@ -14,6 +14,7 @@ from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
 from core.utils.logging.cli_doc_consolidator import build_consolidated_yaml
 from core.utils.time_capsule.capsule_csv_consolidator import consolidate_run_csv_configs
+from core.utils.time_capsule.capsule_lineage import write_capsule_lineage_manifest
 
 try:
     from tools.generate_docs import generate_html_docs  # type: ignore
@@ -140,3 +141,9 @@ def freeze_run_artifacts(
                 raise FileNotFoundError(
                     f"[GLOBAL-ARC-4] Time Capsule Error: La source Markdown obligatoire '{expected_md}' n'a pas été figée."
                 )
+
+    lineage_path = write_capsule_lineage_manifest(run_dir, config, dag_name=active_dag)
+    if not lineage_path.is_file():
+        raise FileNotFoundError(
+            "[GLOBAL-ARC-4] Time Capsule Error: Mandatory 'lineage_manifest.json' was not generated."
+        )

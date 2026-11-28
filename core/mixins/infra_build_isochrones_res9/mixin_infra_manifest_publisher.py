@@ -1,19 +1,23 @@
 # core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
+from core.utils.execution.exec_valhalla_cache import compute_valhalla_graph_fingerprint
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_manifest_refs import resolve_valhalla_cache_dir_names
 from core.utils.geometry.halo_envelope import compute_halo_bbox, load_perimeter_spec
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
+from core.utils.time_capsule.capsule_lineage import compute_cache_res6_hash, compute_valhalla_graph_hash
 
 logger = logging.getLogger(__name__)
 
@@ -155,15 +159,71 @@ class InfraManifestPublisherMixin:
             else:
                 coverage_tois = sorted(tois_set)
 
+            compiled_h3_res6_tiles: List[str] = sorted(valid_tiles.keys())
+            prep_manifest: Optional[Dict[str, Any]] = None
+            try:
+                prep_manifest = load_infra_prepared_manifest(config)
+            except (OSError, ValueError) as exc:
+                logger.warning("[REG-VAL-11] Ignoring unreadable infra prepared manifest: %s", exc)
+            drop_date = ""
+            if "global.active_infra_drop" in config:
+                drop_date = str(config["global.active_infra_drop"]).strip().strip('"').strip("'")
+            if not drop_date and isinstance(prep_manifest, dict) and "drop_id" in prep_manifest:
+                drop_date = str(prep_manifest["drop_id"]).strip()
+            if not drop_date:
+                drop_date = osm_rel
+
+            osm_pbf_hash = ""
+            if (
+                isinstance(prep_manifest, dict)
+                and "pbf_output_sha256" in prep_manifest
+                and str(prep_manifest["pbf_output_sha256"]).strip()
+                and osm_bundle_id == "benelux_fr_de__osm"
+            ):
+                osm_pbf_hash = str(prep_manifest["pbf_output_sha256"]).strip()
+            else:
+                _, fp_manifest = compute_valhalla_graph_fingerprint(config)
+                if isinstance(fp_manifest.get("osm_pbf"), dict) and fp_manifest["osm_pbf"].get("sample_sha256"):
+                    osm_pbf_hash = str(fp_manifest["osm_pbf"]["sample_sha256"]).strip()
+                elif isinstance(fp_manifest.get("osm_pbfs"), list):
+                    shas = sorted(
+                        str(it["sample_sha256"]).strip()
+                        for it in fp_manifest["osm_pbfs"]
+                        if isinstance(it, dict) and it.get("sample_sha256")
+                    )
+                    if shas:
+                        osm_pbf_hash = hashlib.sha256(json.dumps(shas, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+            valhalla_graph_hash = compute_valhalla_graph_hash(
+                tiles_hash, osm_pbf_hash, gtfs_bundle_hash, compiled_h3_res6_tiles
+            )
+            cache_res6_hash = compute_cache_res6_hash(
+                tiles_hash,
+                gtfs_bundle_hash,
+                profile_id,
+                compiled_h3_res6_tiles,
+                {
+                    "edges_res11_cache": cache_dir / "edges_res11_cache",
+                    "macro_edges_res9_cache": cache_dir / "macro_edges_res9_cache",
+                    "transit_probes_res9_cache": prof_cache_dir / "transit_probes_res9_cache",
+                    "valhalla_isochrones_res9": iso_dir,
+                },
+            )
+
             doc: Dict[str, Any] = {
                 "schema_version": "infra_v3",
                 "revision_id": revision_id,
                 "previous_revision_id": previous_revision_id,
                 "active_gtfs_profile": profile_id,
-                "osm_bundle_id": str(active_profile["osm_bundle_id"]),
+                "osm_bundle_id": osm_bundle_id,
+                "drop_date": drop_date,
+                "osm_pbf_hash": osm_pbf_hash,
                 "gtfs_bundle_hash": gtfs_bundle_hash,
                 "tiles_hash": tiles_hash,
                 "graph_hash": tiles_hash,
+                "valhalla_graph_hash": valhalla_graph_hash,
+                "cache_res6_hash": cache_res6_hash,
+                "compiled_h3_res6_tiles": compiled_h3_res6_tiles,
                 "osm_release": osm_rel,
                 "gtfs_release": gtfs_rel,
                 "transit_reference_date": ref_date,
