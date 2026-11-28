@@ -64,7 +64,30 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         out_highway_targets_table: str,
     ) -> int:
         """1. Executes 01_road_topo_and_magnets.sql and 02_divisions_and_hw_targets.sql."""
-        self.get_road_magnets_cfg()
+        rm_cfg = self.get_road_magnets_cfg()
+        spd_vals: List[str] = []
+        for rc_key, r_row in rm_cfg.items():
+            raw_pipe = str(r_row["country_default_speeds_pipe"]).strip()
+            if not raw_pipe or raw_pipe.upper() == "NONE":
+                continue
+            for tok in raw_pipe.split("|"):
+                parts = tok.strip().split(":")
+                if len(parts) != 2 or len(parts[0].strip()) != 2 or not parts[1].strip().isdigit() or int(parts[1].strip()) <= 0:
+                    raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid country_default_speeds_pipe token '{tok}' for road_class='{rc_key}'.")
+                spd_vals.append(f"('{rc_key.strip().lower()}', '{parts[0].strip().upper()}', {int(parts[1].strip())}::SMALLINT)")
+        if spd_vals:
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds AS SELECT * FROM (VALUES {', '.join(spd_vals)}) AS t(road_class, country_iso2, speed_kmh)")
+        else:
+            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds AS SELECT ''::VARCHAR AS road_class, ''::VARCHAR AS country_iso2, 0::SMALLINT AS speed_kmh WHERE 1=0")
+        b_cols_pre = self.get_relation_columns(div_bridge_expr) if div_bridge_expr else []
+        if div_bridge_expr and "country_iso2" in b_cols_pre:
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT h3_cell::BIGINT AS cell_r9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2 "
+                f"FROM {div_bridge_expr} WHERE h3_cell > 0 AND country_iso2 IS NOT NULL "
+                f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC) = 1"
+            )
+        else:
+            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT 0::BIGINT AS cell_r9, ''::VARCHAR AS country_iso2 WHERE 1=0")
         daas_cfg = self.load_cfg_csv_to_temp_table(
             "build_road_magnets_res12.daas_variables_cfg_csv", "tmp_cfg_daas_variables_18"
         )
@@ -94,7 +117,21 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             if "name_nl" in m_keys
             else ("NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in m_keys else "NULL::VARCHAR")
         )
-        speed_e = 'TRY_CAST(misc.speed_limits[1].max_speed."value" AS SMALLINT)' if "speed_limits" in m_keys else "NULL::SMALLINT"
+        has_spd_unit = "speed_limits" in m_keys and res_m is not None and "unit" in str(res_m[1]).lower()
+        raw_spd_e = (
+            "CASE WHEN LOWER(TRIM(COALESCE(CAST(misc.speed_limits[1].max_speed.unit AS VARCHAR), ''))) = 'mph' "
+            'THEN CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE) * 1.60934) AS SMALLINT) '
+            'ELSE CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE)) AS SMALLINT) END'
+            if has_spd_unit
+            else ('CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE)) AS SMALLINT)' if "speed_limits" in m_keys else "NULL::SMALLINT")
+        )
+        def_c = str(self.config["global.default_country_iso2"]).strip().upper().replace("'", "''")
+        h3_r9_e = "h3_cell::BIGINT" if "h3_cell" in r_cols else "0::BIGINT"
+        speed_e = (
+            f"COALESCE({raw_spd_e}, (SELECT cs.speed_kmh FROM tmp_road_country_speeds cs "
+            f"WHERE cs.road_class = LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) "
+            f"AND cs.country_iso2 = COALESCE((SELECT cc.country_iso2 FROM tmp_road_cell_country cc WHERE cc.cell_r9 = {h3_r9_e} LIMIT 1), '{def_c}') LIMIT 1))"
+        )
         cobble_e = (
             f'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN ({cobble_in}), FALSE)'
             if "road_surface" in m_keys

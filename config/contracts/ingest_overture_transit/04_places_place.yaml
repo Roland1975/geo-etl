@@ -6,7 +6,7 @@ contracts:
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
-      note: "Overture 2026-10-21.0 taxonomy.primary, brand.names.primary, operating_status, root h3_cell (Res 9), has_name, bilingual FR/NL names & street."
+      note: "Overture 2026-10-21.0 taxonomy.primary, brand.names.primary, brand.wikidata, operating_status, root h3_cell (Res 9), has_name, bilingual FR/NL names & street."
     columns:
       - name: "id"
         type: "VARCHAR"
@@ -23,7 +23,7 @@ contracts:
       - name: "has_name"
         type: "BOOLEAN"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, name_de VARCHAR, name_lb VARCHAR, name_local VARCHAR, brand VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, street_fr VARCHAR, street_nl VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, name_de VARCHAR, name_lb VARCHAR, name_local VARCHAR, brand VARCHAR, brand_wikidata VARCHAR, category VARCHAR, basic_category VARCHAR, operating_status VARCHAR, street VARCHAR, street_fr VARCHAR, street_nl VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR, websites VARCHAR[], emails VARCHAR[], socials VARCHAR[], phones VARCHAR[], confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -41,6 +41,7 @@ contracts:
         name_lb: { path: "NULLIF(TRIM(element_at(names.common, 'lb')[1]), '')", source_type: "MAP(VARCHAR, VARCHAR)" }
         name_local: { path: "COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), NULLIF(TRIM(element_at(names.common, 'de')[1]), ''), NULLIF(TRIM(element_at(names.common, 'lb')[1]), ''))", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
         brand: { path: "NULLIF(TRIM(brand.names.primary), '')", source_type: "STRUCT(\"names\" STRUCT(\"primary\" VARCHAR))" }
+        brand_wikidata: { path: "NULLIF(TRIM(brand.wikidata), '')", source_type: "STRUCT(\"wikidata\" VARCHAR, \"names\" STRUCT(\"primary\" VARCHAR))" }
         category: { path: "taxonomy.primary", source_type: "STRUCT(\"primary\" VARCHAR, hierarchy VARCHAR[], alternates VARCHAR[])" }
         basic_category: { path: "basic_category", source_type: "VARCHAR" }
         operating_status: { path: "operating_status", source_type: "VARCHAR" }

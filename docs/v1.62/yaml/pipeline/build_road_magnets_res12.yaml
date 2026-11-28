@@ -46,7 +46,7 @@ steps:
       - id: "1"
         name: "1:N H3 Res 12 Road Topology, Overture Flow Direction & True Intersection Detection [REG-SUPER-01] [GLOBAL-ARC-10]"
         details:
-          - "Join transportation_segment with road_magnets_cfg.csv on normalized eff_road_class (motorway_link, trunk_link) and extract Overture flow_direction (PEDESTRIAN_ONLY, ONEWAY_FWD, ONEWAY_REV, TWOWAY)."
+          - "Join transportation_segment with road_magnets_cfg.csv on normalized eff_road_class (motorway_link, trunk_link), convert speed_limits from mph to km/h (* 1.60934), resolve country_default_speeds_pipe per country_iso2 via division_h3_res9_bridge before default_speed_kmh fallback, and extract Overture flow_direction (PEDESTRIAN_ONLY, ONEWAY_FWD, ONEWAY_REV, TWOWAY)."
           - "Project densified segments onto H3 Resolution 12 cells and flag is_true_intersection via shared Overture connector_id or <= 3.0m projected distance."
       - id: "2"
         name: "1:1 Road Magnets, Strict L5 0D Point-in-Polygon Divisions & Res 11 Highway Targets [GLOBAL-ARC-36] [GLOBAL-ARC-50]"

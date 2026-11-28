@@ -136,7 +136,7 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
 
         self.config["global.active_countries"] = ["*", "BE", "FR", "NL", "LU", "DE"]
         all_br = proc19.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_all")
-        assert len(all_br) == 194 and all(b in all_br for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"))
+        assert len(all_br) == 210 and all(b in all_br for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"))
         assert all(all_br[g]["requires_brand_or_exact"] == "true" for g in ("dm", "boulanger", "fischer"))
 
         mc_specs = [

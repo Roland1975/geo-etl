@@ -10,7 +10,7 @@
 #    - Commercial anchor locomotive weight decoupled from socio-economic affluence_score [REG-SUPER-02]:
 #      * 1.70 : Premium retail, organic & specialty anchor chains
 #      * 1.40 : High-traffic discount retail locomotives (supermarkets, drugstores, apparel, DIY & home stores)
-#      * 1.00 : '*' (neutral default), fast-food, chain bakeries, postal service (bpost) & generic FR/NL lexical patterns
+#      * 1.00 : '*' (neutral default), fast-food, chain bakeries, postal service (bpost) & generic FR/NL/DE/LB lexical patterns
 #      * 0.20 : Betting shops & money transfer agencies (western union, ria money, moneygram, ladbrokes, circus, etc.)
 # 3. fallback_basic_category & fallback_category (VARCHAR):
 #    - Canonical Overture category pair assigned in Stage 12 when a named POI (has_name=true) has misc.basic_category IS NULL
@@ -216,3 +216,19 @@ dm-drogerie,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,sup
 rossmann,DE,neutral,50.0,1.40,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 hornbach,DE,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 sparkasse,DE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+apotheke,DE,neutral,50.0,1.00,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bäckerei,DE,neutral,50.0,1.00,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+baeckerei,DE,neutral,50.0,1.00,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+metzgerei,DE,neutral,50.0,1.00,food_and_beverage_store,butcher_shop,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+fleischerei,DE,neutral,50.0,1.00,food_and_beverage_store,butcher_shop,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+kindergarten,DE,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+zahnarzt,DE,neutral,50.0,1.00,dental_clinic,dental_clinic,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+physiotherapie,DE,neutral,50.0,1.00,physical_medicine_and_rehabilitation,physical_therapy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hausarzt,DE,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+arztpraxis,DE,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+apdikt,LU,neutral,50.0,1.00,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+metzlerei,LU,neutral,50.0,1.00,food_and_beverage_store,butcher_shop,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+maison relais,LU,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+kinderdagverblijf,NL,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+fysiotherapie,NL,neutral,50.0,1.00,physical_medicine_and_rehabilitation,physical_therapy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+dokter,NL,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py

@@ -61,7 +61,7 @@ class TestRegDl03OvertureValidateContracts(BaseGeoETLTest):
             },
             "places_place": {
                 **base_cols, "names": names_t,
-                "brand": "STRUCT(names STRUCT(primary VARCHAR))",
+                "brand": "STRUCT(wikidata VARCHAR, names STRUCT(primary VARCHAR))",
                 "taxonomy": "STRUCT(primary VARCHAR)",
                 "basic_category": "VARCHAR", "operating_status": "VARCHAR",
                 "addresses": "STRUCT(freeform VARCHAR, locality VARCHAR, postcode VARCHAR, region VARCHAR)[]",

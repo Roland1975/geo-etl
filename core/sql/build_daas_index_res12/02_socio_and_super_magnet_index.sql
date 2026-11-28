@@ -2,7 +2,16 @@
 -- [REG-SUPER-01], [REG-SUPER-02], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] Commercial brand scoring, H3_RES10_RING3 socio-POI & 63-column super_magnet_index.
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_brands_classified AS
-WITH poi_chains AS (SELECT clean_label, COUNT(*) AS occ_cnt FROM tmp_daas_pois WHERE clean_label != '' GROUP BY 1),
+WITH pois_norm AS (
+    SELECT p.*, w.brand_wikidata,
+        CASE WHEN w.brand_wikidata IS NOT NULL THEN 'wd:' || w.brand_wikidata ELSE NULL END AS wd_key,
+        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
+             THEN 'bp:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS bp_key,
+        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
+             THEN 'nm:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS nm_key
+    FROM tmp_daas_pois p LEFT JOIN tmp_poi_wikidata w ON p.entity_id = w.entity_id
+),
+poi_chains AS (SELECT clean_label, COUNT(*) AS occ_cnt FROM tmp_daas_pois WHERE clean_label != '' GROUP BY 1),
 active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier, CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
         TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
@@ -18,9 +27,14 @@ matched AS (
 )
 SELECT p.entity_id, p.h3_res9, CASE WHEN p.h3_res10 > 0 THEN p.h3_res10 WHEN p.h3_res9 > 0 THEN h3_to_children_udf(p.h3_res9, 10)[1]::BIGINT ELSE 0::BIGINT END AS h3_res10,
     p.primary_cat, p.secondary_cat, p.brand_label, p.clean_label,
-    (COALESCE(p.has_explicit_brand, FALSE) OR COALESCE(m.matched_tier, 'neutral') IN ('premium', 'discount') OR COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences})::BOOLEAN AS is_chain,
+    (COALESCE(p.has_explicit_brand, FALSE) OR p.brand_wikidata IS NOT NULL OR COALESCE(m.matched_tier, 'neutral') IN ('premium', 'discount')
+     OR CASE WHEN {has_ov_chains_sql} THEN COALESCE(cw.is_chain, cb.is_chain, cn.is_chain, FALSE) ELSE COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences} END)::BOOLEAN AS is_chain,
     COALESCE(m.matched_tier, 'neutral')::VARCHAR AS affluence_tier, COALESCE(m.matched_score, {score_neutral})::DOUBLE AS brand_score, COALESCE(m.matched_gw, 1.0)::DOUBLE AS gravity_weight
-FROM tmp_daas_pois p LEFT JOIN poi_chains c ON p.clean_label = c.clean_label LEFT JOIN matched m ON p.entity_id = m.entity_id WHERE p.h3_res9 > 0;
+FROM pois_norm p LEFT JOIN poi_chains c ON p.clean_label = c.clean_label LEFT JOIN matched m ON p.entity_id = m.entity_id
+LEFT JOIN tmp_ov_poi_brand_chains cw ON p.wd_key = cw.brand_key
+LEFT JOIN tmp_ov_poi_brand_chains cb ON p.bp_key = cb.brand_key
+LEFT JOIN tmp_ov_poi_brand_chains cn ON p.nm_key = cn.brand_key
+WHERE p.h3_res9 > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_daas_socio_res9 AS
 WITH active_c10 AS (SELECT DISTINCT h3_res10 FROM tmp_road_magnets WHERE h3_res10 > 0),

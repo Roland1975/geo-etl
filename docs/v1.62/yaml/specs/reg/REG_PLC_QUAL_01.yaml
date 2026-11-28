@@ -4,6 +4,6 @@ specifications:
     perimeters:
       - "filter_entity_store"
     title: "Places Dual-Threshold Quality Filtering (0.70 Standard / 0.50 Medical & Childcare)"
-    description: "Filtre qualitatif dual piloté par filter_entity_store_cfg.csv appliquant min_confidence (0.70) par défaut et un seuil abaissé low_min_confidence (0.50) sur les catégories médicales, paramédicales et petite enfance déclarées dans low_conf_categories_pipe."
+    description: "Filtre qualitatif dual piloté par filter_entity_store_cfg.csv appliquant min_confidence (0.70) par défaut et un seuil abaissé low_min_confidence (0.50) sur les catégories médicales, paramédicales et petite enfance déclarées dans low_conf_categories_pipe ; exclut exclusivement operating_status = 'permanently_closed' via LOWER(COALESCE(NULLIF(TRIM(misc.operating_status), ''), 'open')) != 'permanently_closed' afin de préserver les 97.55 % de NULL au LU et temporairement fermés ; et calibre dynamiquement min_confidence par pays depuis derived/profiles/places_quality_calibration.parquet joint à derived/divisions/division_h3_res9_bridge.parquet (médiane pondérée conf_p50 bornée dans [low_min_confidence, 0.85], repli exact sur 0.70 hors bridge/tests)."
     implementation: "core/logic_filter_entity_store.py & core/mixins/filter_entity_store/mixin_filter_2d_audit.py"
     test_binding: "test_REG_PLC_QUAL_01_confidence.py"

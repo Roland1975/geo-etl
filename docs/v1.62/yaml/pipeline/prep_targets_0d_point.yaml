@@ -37,7 +37,7 @@ steps:
       - id: "1"
         name: "Sovereign Hygiene Filter (town_hall, hospital), NMS Pole UNION ALL & Origin Res 11 Colocation [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-45]"
         details:
-          - "Filter active STRATUM_0_DISCRETE_POLE 0D_POINT tuples from routing_tuples_cfg.csv and purge uncorroborated or parasitic town_hall and hospital POIs."
+          - "Filter active STRATUM_0_DISCRETE_POLE 0D_POINT tuples from routing_tuples_cfg.csv and purge uncorroborated or parasitic town_hall and hospital POIs using multilingual labels (name_fr, name_nl, name_de, name_lb, name_local with ß->ss normalization) and country-specific DE/NL/LU exclusion/inclusion regexes in targets_0d_hygiene_cfg.csv."
           - "Inject elected_nms_poles_res11.parquet (entity_role='NMS_POLE') via UNION ALL and colocate target_res11 coordinates onto origins_res11 anchors."
     business_logic: >
       L'étape `prep_targets_0d_point` extrait exclusivement les cibles `0D_POINT` de `STRATUM_0_DISCRETE_POLE` (`TRANSIT_STOP` et `POI` structurants), applique le filtre d'hygiène régalien sur `town_hall` et `hospital`, unit par `UNION ALL` les centroïdes NMS élus (`elected_nms_poles_res11.parquet`, `entity_role = 'NMS_POLE'`) des Niveaux 1, 2 et 3, et mutualise les coordonnées sur `origins_res11.parquet` [REG-VAL-05] [REG-VAL-08] [GLOBAL-ARC-50].

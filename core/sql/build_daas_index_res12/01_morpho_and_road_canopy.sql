@@ -10,21 +10,38 @@ WITH bld_r9_links AS (
     JOIN tmp_road_magnets m ON b.mag_id = m.magnet_id
     WHERE m.h3_res9 > 0
 ),
-bld_cell AS (
-    SELECT l.h3_res9, b.entity_id, b.primary_cat, b.is_residential_locked, b.n_units, b.area_2d_m2, b.est_floors, b.bld_3d_conf
+cal_l1 AS (SELECT country_iso2, region_scope, subtype, bld_class, med_floor_height_m AS fh FROM tmp_ov_bld_3d_cal WHERE n_total_entities >= 5),
+cal_l2 AS (SELECT country_iso2, region_scope, subtype, SUM(med_floor_height_m * n_total_entities) / NULLIF(SUM(n_total_entities), 0) AS fh FROM tmp_ov_bld_3d_cal GROUP BY 1, 2, 3),
+cal_l3 AS (SELECT country_iso2, subtype, bld_class, SUM(med_floor_height_m * n_total_entities) / NULLIF(SUM(n_total_entities), 0) AS fh FROM tmp_ov_bld_3d_cal GROUP BY 1, 2, 3),
+cal_l4 AS (SELECT country_iso2, subtype, SUM(med_floor_height_m * n_total_entities) / NULLIF(SUM(n_total_entities), 0) AS fh FROM tmp_ov_bld_3d_cal GROUP BY 1, 2),
+bld_cell_h AS (
+    SELECT l.h3_res9, b.entity_id, b.primary_cat, b.is_residential_locked, b.n_units, b.area_2d_m2, b.est_floors, b.bld_3d_conf,
+        {bld_raw_h_expr}::DOUBLE AS raw_h_m, {bld_raw_fl_expr}::INTEGER AS raw_fl,
+        COALESCE(c1.fh, c2.fh, c3.fh, c4.fh, {default_floor_height_m})::DOUBLE AS floor_h_m
     FROM bld_r9_links l JOIN tmp_bld_3d_enriched b ON l.entity_id = b.entity_id
+    LEFT JOIN tmp_ov_div_h3_res9 dv ON l.h3_res9 = dv.h3_res9
+    LEFT JOIN cal_l1 c1 ON COALESCE(dv.country_iso2, '{default_country_iso2}') = c1.country_iso2 AND COALESCE(dv.region_scope, '{default_region_scope}') = c1.region_scope AND {bld_sub_expr} = c1.subtype AND {bld_cls_expr} = c1.bld_class
+    LEFT JOIN cal_l2 c2 ON COALESCE(dv.country_iso2, '{default_country_iso2}') = c2.country_iso2 AND COALESCE(dv.region_scope, '{default_region_scope}') = c2.region_scope AND {bld_sub_expr} = c2.subtype
+    LEFT JOIN cal_l3 c3 ON COALESCE(dv.country_iso2, '{default_country_iso2}') = c3.country_iso2 AND {bld_sub_expr} = c3.subtype AND {bld_cls_expr} = c3.bld_class
+    LEFT JOIN cal_l4 c4 ON COALESCE(dv.country_iso2, '{default_country_iso2}') = c4.country_iso2 AND {bld_sub_expr} = c4.subtype
+),
+bld_cell AS (
+    SELECT h3_res9, primary_cat, is_residential_locked, n_units, area_2d_m2, bld_3d_conf,
+        CASE WHEN (raw_fl IS NULL OR raw_fl <= 0) AND raw_h_m > 0 THEN GREATEST(1.0, ROUND(raw_h_m / floor_h_m)) ELSE est_floors END::DOUBLE AS eff_floors,
+        CASE WHEN raw_h_m > 0 THEN raw_h_m ELSE (CASE WHEN (raw_fl IS NULL OR raw_fl <= 0) AND raw_h_m > 0 THEN GREATEST(1.0, ROUND(raw_h_m / floor_h_m)) ELSE est_floors END) * floor_h_m END::DOUBLE AS est_height_m
+    FROM bld_cell_h
 )
 SELECT
     h3_res9,
     LEAST(1.0, ROUND(SUM(area_2d_m2) / {h3_res9_avg_area_m2}, 4))::DOUBLE AS built_coverage_2d,
-    ROUND(SUM(area_2d_m2 * est_floors) / {h3_res9_avg_area_m2}, 4)::DOUBLE AS floor_area_ratio_3d,
-    ROUND(COALESCE(STDDEV_POP(est_floors * {default_floor_height_m}) / NULLIF(AVG(est_floors * {default_floor_height_m}), 0.0), 0.0), 4)::DOUBLE AS height_harmony_cv,
+    ROUND(SUM(area_2d_m2 * eff_floors) / {h3_res9_avg_area_m2}, 4)::DOUBLE AS floor_area_ratio_3d,
+    ROUND(COALESCE(STDDEV_POP(est_height_m) / NULLIF(AVG(est_height_m), 0.0), 0.0), 4)::DOUBLE AS height_harmony_cv,
     ROUND(COALESCE(
         SUM(CASE
-            WHEN primary_cat = '{res_primary_cat}' OR is_residential_locked THEN area_2d_m2 * est_floors
-            WHEN n_units > 0 THEN area_2d_m2 * GREATEST(est_floors - {mixed_ground_floor_offset}, {mixed_min_res_floors})
+            WHEN primary_cat = '{res_primary_cat}' OR is_residential_locked THEN area_2d_m2 * eff_floors
+            WHEN n_units > 0 THEN area_2d_m2 * GREATEST(eff_floors - {mixed_ground_floor_offset}, {mixed_min_res_floors})
             ELSE 0.0
-        END) / NULLIF(SUM(area_2d_m2 * est_floors), 0.0),
+        END) / NULLIF(SUM(area_2d_m2 * eff_floors), 0.0),
         0.0
     ), 4)::DOUBLE AS residential_purity_3d,
     ROUND(COALESCE(SUM(area_2d_m2 * bld_3d_conf) / NULLIF(SUM(area_2d_m2), 0.0), {fb_conf_morpho}), 4)::DOUBLE AS conf_3d_morpho
@@ -40,7 +57,7 @@ WITH segs AS (
         CAST(TRIM(cfg.stress_weight_base) AS DOUBLE) AS w_base,
         CAST(TRIM(cfg.stress_weight_30kmh) AS DOUBLE) AS w_30,
         ST_Length(r.geometry) AS seg_len_m,
-        COALESCE({speed_expr}, CAST(TRIM(cfg.default_speed_kmh) AS INTEGER))::INTEGER AS eff_spd,
+        COALESCE({speed_expr}, cs.speed_kmh, CAST(TRIM(cfg.default_speed_kmh) AS INTEGER))::INTEGER AS eff_spd,
         COALESCE({cobble_expr}, FALSE) AS is_cobble,
         ({conf_road_w_surf} * CAST({has_surf_expr} AS INT) + {conf_road_w_spd} * CAST({has_spd_expr} AS INT)) AS tag_conf
     FROM {road_src_expr} r
@@ -49,6 +66,8 @@ WITH segs AS (
                     AND {road_subclass_expr} = 'link'
                THEN LOWER(CAST(r.misc.class AS VARCHAR)) || '_link'
                ELSE LOWER(COALESCE(CAST(r.misc.class AS VARCHAR), 'unclassified')) END) = LOWER(TRIM(cfg.road_class))
+    LEFT JOIN tmp_ov_div_h3_res9 dv ON r.h3_cell = dv.h3_res9
+    LEFT JOIN tmp_road_country_speeds cs ON LOWER(TRIM(cfg.road_class)) = cs.road_class AND COALESCE(dv.country_iso2, '{default_country_iso2}') = cs.country_iso2
     WHERE r.geometry IS NOT NULL AND LOWER(TRIM(cfg.enabled)) = 'true'
       AND {road_subclass_expr} NOT IN ({exclude_road_subclasses_in})
 ),

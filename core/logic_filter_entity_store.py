@@ -10,6 +10,10 @@ from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.base_processor import BaseProcessor
 from core.mixins.base_processor import SemanticFilterIntrospectionMixin
 from core.mixins.filter_entity_store import FilterEntityStoreAuditMixin
+from core.utils.execution.exec_overture_locks import (
+    resolve_active_overture_release,
+    resolve_overture_manifest_path,
+)
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
@@ -163,19 +167,43 @@ class SemanticFilteringProcessor(
             except duckdb.BinderException:
                 pass
 
+        if schema_key == "places_place":
+            try:
+                self.conn.execute(f"SELECT misc.operating_status FROM {source_expression} LIMIT 0")
+                where_clauses.append("LOWER(COALESCE(NULLIF(TRIM(CAST(misc.operating_status AS VARCHAR)), ''), 'open')) != 'permanently_closed'")
+            except duckdb.BinderException:
+                pass
+
         low_min_conf = float(row_cfg["low_min_confidence"])
         low_cats_raw = str(row_cfg["low_conf_categories_pipe"]).strip()
         low_cats = [c.strip() for c in low_cats_raw.split("|") if c.strip() and c.strip().upper() != "NONE"]
+        eff_conf_expr = str(resolved_conf)
+        if schema_key == "places_place" and confidence_threshold is None:
+            ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
+            ov_rel_raw = str(self.config["ingest_overture_transit.overture_release"]).strip()
+            if ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink():
+                ov_ds_dir = ov_base / resolve_active_overture_release(self.config) / str(self.config["ingest_overture_transit.overture_source_dataset"]).strip()
+                qual_pq, div_pq = ov_ds_dir / "derived" / "profiles" / "places_quality_calibration.parquet", ov_ds_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
+                if qual_pq.is_file() and div_pq.is_file():
+                    self.conn.execute(
+                        f"CREATE OR REPLACE TEMP TABLE tmp_places_cell_min_conf AS "
+                        f"WITH c_med AS (SELECT UPPER(TRIM(country_iso2)) AS c_iso, ROUND(GREATEST({low_min_conf}, LEAST(0.85, SUM(conf_p50 * n_places) / NULLIF(SUM(n_places), 0))), 3)::DOUBLE AS min_conf "
+                        f"FROM read_parquet('{qual_pq.as_posix()}') WHERE conf_p50 IS NOT NULL AND n_places > 0 GROUP BY 1), "
+                        f"c_br AS (SELECT h3_cell::BIGINT AS cell_r9, UPPER(TRIM(country_iso2)) AS c_iso FROM read_parquet('{div_pq.as_posix()}') WHERE h3_cell > 0 AND country_iso2 IS NOT NULL "
+                        f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC) = 1) "
+                        f"SELECT b.cell_r9, m.min_conf FROM c_br b JOIN c_med m ON b.c_iso = m.c_iso"
+                    )
+                    eff_conf_expr = f"COALESCE((SELECT c.min_conf FROM tmp_places_cell_min_conf c WHERE c.cell_r9 = {h3_cell_expr} LIMIT 1), {resolved_conf})"
         try:
             self.conn.execute(f"SELECT misc.confidence FROM {source_expression} LIMIT 0")
             if confidence_threshold is None and low_min_conf < resolved_conf and low_cats and active_cat_paths:
                 low_list = ", ".join(f"'{c}'" for c in low_cats)
                 low_cond = " OR ".join(f"{p} IN ({low_list})" for p in active_cat_paths)
                 where_clauses.append(
-                    f"(misc.confidence >= {resolved_conf} OR (misc.confidence >= {low_min_conf} AND ({low_cond})) OR misc.confidence IS NULL)"
+                    f"(misc.confidence >= {eff_conf_expr} OR (misc.confidence >= {low_min_conf} AND ({low_cond})) OR misc.confidence IS NULL)"
                 )
             else:
-                where_clauses.append(f"(misc.confidence >= {resolved_conf} OR misc.confidence IS NULL)")
+                where_clauses.append(f"(misc.confidence >= {eff_conf_expr} OR misc.confidence IS NULL)")
         except duckdb.BinderException:
             pass
 

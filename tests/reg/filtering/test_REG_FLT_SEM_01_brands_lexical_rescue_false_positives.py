@@ -17,7 +17,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         br_rows = list(csv.DictReader(raw_lines))
-        assert len(br_rows) == 194
+        assert len(br_rows) == 210
         assert all(len(r) == 11 and r["country_iso2"] in ("*", "BE", "FR", "NL", "LU", "DE") and all(str(v or "").strip() != "" for v in r.values()) for r in br_rows)
         br_map = {r["brand_pattern"]: r for r in br_rows}
         assert "domino" not in br_map and "domino's" in br_map
