@@ -11,6 +11,7 @@ from core.utils.utils_dag_routing import get_dag_spec
 from tools.base_tool import BaseCLITool
 from tools.mixins.toggle_aliases import (
     AliasParserMixin,
+    LineagePinningMixin,
     OverrideBuilderMixin,
     StageFallbackResolverMixin,
     ToggleCliActionsMixin,
@@ -19,6 +20,7 @@ from tools.mixins.toggle_aliases import (
 
 class ToggleAliasesTool(
     ToggleCliActionsMixin,
+    LineagePinningMixin,
     OverrideBuilderMixin,
     StageFallbackResolverMixin,
     AliasParserMixin,
@@ -35,6 +37,7 @@ parse_aliases = ToggleAliasesTool.parse_aliases
 parse_stages = ToggleAliasesTool.parse_aliases
 _resolve_override_param = ToggleAliasesTool._resolve_override_param
 _resolve_stage_fallback = ToggleAliasesTool._resolve_stage_fallback
+resolve_lineage_pinning_overrides = ToggleAliasesTool.resolve_lineage_pinning_overrides
 generate_override_file = ToggleAliasesTool.generate_override_file
 update_ini_files = ToggleAliasesTool.generate_override_file
 print_audit = ToggleAliasesTool.print_audit
@@ -46,6 +49,7 @@ __all__ = [
     "parse_stages",
     "_resolve_override_param",
     "_resolve_stage_fallback",
+    "resolve_lineage_pinning_overrides",
     "generate_override_file",
     "update_ini_files",
     "print_audit",
@@ -63,6 +67,9 @@ if __name__ == "__main__":
     parser.add_argument("--osm-release", type=str, default=None)
     parser.add_argument("--gtfs-release", type=str, default=None)
     parser.add_argument("--gtfs-profile", type=str, default=None)
+    parser.add_argument("--baseline-run", type=str, default=None)
+    parser.add_argument("--graph-hash", type=str, default=None)
+    parser.add_argument("--res6-scope", type=str, default=None)
     parser.add_argument("--lean", action="store_true")
     args = parser.parse_args()
     base_cfg = load_config(apply_override=False)
@@ -80,6 +87,9 @@ if __name__ == "__main__":
         gtfs_release_override=args.gtfs_release,
         gtfs_profile_override=args.gtfs_profile,
         lean_mode=args.lean,
+        baseline_run_override=args.baseline_run,
+        graph_hash_override=args.graph_hash,
+        res6_scope_override=args.res6_scope,
     )
     print(f"✅ Override file generated: {created.as_posix()}")
     print_audit(exec_order, dag_name=str(dag_spec["name"]))

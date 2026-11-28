@@ -40,19 +40,23 @@ infra:
 	@echo "=================================================="
 	@$(EXEC_PY) main.py --dag infra
 
-# Purpose: Generate dynamic INFRA DAG override.ini for stages, drop, TOI, and GTFS profile
+# Purpose: Generate dynamic INFRA DAG override.ini for stages, drop, TOI, GTFS profile, and lineage pinning
 # Examples:
 #   make infra-activate stages="0-40" drop=2026-11-26 toi=brussels
 #   make infra-activate stages="5-40" profile=be_2026_11
+#   make infra-activate stages="0-40" baseline_run=ISO_20261127T204636_2026-10-21.0_brussels_brussels
 infra-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
-	if [ -z "$$STAGES" ]; then echo "❌ Usage: make infra-activate stages=\"0-40\" [drop=YYYY-MM-DD] [toi=...] [profile=...] [osm_release=...] [gtfs_release=...]"; exit 1; fi; \
+	if [ -z "$$STAGES" ]; then echo "❌ Usage: make infra-activate stages=\"0-40\" [drop=YYYY-MM-DD] [toi=...] [profile=...] [osm_release=...] [gtfs_release=...] [baseline_run=...] [graph_hash=...] [res6_scope=...]"; exit 1; fi; \
 	CMD="python tools/toggle_aliases.py --dag infra --stages \"$$STAGES\""; \
 	if [ -n "$(drop)" ]; then CMD="$$CMD --drop \"$(drop)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(profile)" ]; then CMD="$$CMD --gtfs-profile \"$(profile)\""; fi; \
 	if [ -n "$(osm_release)" ]; then CMD="$$CMD --osm-release \"$(osm_release)\""; fi; \
 	if [ -n "$(gtfs_release)" ]; then CMD="$$CMD --gtfs-release \"$(gtfs_release)\""; fi; \
+	if [ -n "$(baseline_run)" ]; then CMD="$$CMD --baseline-run \"$(baseline_run)\""; fi; \
+	if [ -n "$(graph_hash)" ]; then CMD="$$CMD --graph-hash \"$(graph_hash)\""; fi; \
+	if [ -n "$(res6_scope)" ]; then CMD="$$CMD --res6-scope \"$(res6_scope)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
 # Purpose: Display infra_v3 manifests, revisions, active symlink, Parquet volumes, and Valhalla health

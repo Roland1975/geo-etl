@@ -18,10 +18,7 @@ class ToggleCliActionsMixin:
 
     @classmethod
     def _resolve_and_validate_dataset_bounds(
-        cls: Any,
-        resolved_toi: str,
-        dataset_override: Optional[str],
-        base_config: Dict[str, Any],
+        cls: Any, resolved_toi: str, dataset_override: Optional[str], base_config: Dict[str, Any],
     ) -> str:
         toi_k = f"global.toi_{resolved_toi}"
         if toi_k in base_config:
@@ -56,22 +53,15 @@ class ToggleCliActionsMixin:
 
     @classmethod
     def generate_override_file(
-        cls: Any,
-        active_stages: Set[str],
-        execution_order: List[Any],
-        ini_dir_name: str = "ini",
-        override_dir: Optional[Path] = None,
-        toi_override: Optional[str] = None,
-        dataset_override: Optional[str] = None,
-        release_override: Optional[str] = None,
-        runs_base_dir: Optional[Path] = None,
-        input_fn: Optional[Callable[[str], str]] = None,
-        dag_name: Optional[str] = None,
-        osm_release_override: Optional[str] = None,
-        gtfs_release_override: Optional[str] = None,
-        gtfs_profile_override: Optional[str] = None,
-        lean_mode: bool = False,
-        drop_override: Optional[str] = None,
+        cls: Any, active_stages: Set[str], execution_order: List[Any], ini_dir_name: str = "ini",
+        override_dir: Optional[Path] = None, toi_override: Optional[str] = None,
+        dataset_override: Optional[str] = None, release_override: Optional[str] = None,
+        runs_base_dir: Optional[Path] = None, input_fn: Optional[Callable[[str], str]] = None,
+        dag_name: Optional[str] = None, osm_release_override: Optional[str] = None,
+        gtfs_release_override: Optional[str] = None, gtfs_profile_override: Optional[str] = None,
+        lean_mode: bool = False, drop_override: Optional[str] = None,
+        baseline_run_override: Optional[str] = None, graph_hash_override: Optional[str] = None,
+        res6_scope_override: Optional[str] = None,
     ) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         extra_global_lines: List[str] = []
@@ -112,6 +102,17 @@ class ToggleCliActionsMixin:
         target_override_dir.mkdir(parents=True, exist_ok=True)
         override_path = target_override_dir / f"{prefix}_{datetime.now().strftime('%Y%m%d%H%M%S')}_override.ini"
         header_block = f"; {override_path.as_posix()}"
+        target_runs_dir = runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
+        pin_res = cls.resolve_lineage_pinning_overrides(
+            base_config=base_config, runs_base_dir=target_runs_dir,
+            baseline_run_override=baseline_run_override, graph_hash_override=graph_hash_override,
+            res6_scope_override=res6_scope_override, toi_override=toi_override,
+            dataset_override=dataset_override, release_override=release_override,
+            gtfs_profile_override=gtfs_profile_override,
+        )
+        toi_override, dataset_override = pin_res["toi_override"], pin_res["dataset_override"]
+        release_override, gtfs_profile_override = pin_res["release_override"], pin_res["gtfs_profile_override"]
+        extra_global_lines.extend(pin_res["extra_global_lines"])
 
         resolved_toi = cls._resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")
         if toi_override is not None and str(toi_override).strip():
@@ -141,7 +142,6 @@ class ToggleCliActionsMixin:
             base_config["global.active_gtfs_profile"] = clean_prof
             extra_global_lines.append(f'active_gtfs_profile = "{clean_prof}"')
 
-        target_runs_dir = runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
         stage_headers: Dict[str, str] = {}
         rel_cfg = base_config if "ingest_overture_transit.overture_release" in base_config else CONFIG
         if "ingest_overture_transit.overture_source_dataset" in run_id_fields:
@@ -191,10 +191,8 @@ class ToggleCliActionsMixin:
 
     @staticmethod
     def print_audit(
-        execution_order: List[Any],
-        ini_dir_name: str = "ini",
-        override_dir: Optional[Path] = None,
-        dag_name: Optional[str] = None,
+        execution_order: List[Any], ini_dir_name: str = "ini",
+        override_dir: Optional[Path] = None, dag_name: Optional[str] = None,
     ) -> None:
         base_cfg = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         if "dag.execution_order" not in base_cfg:
