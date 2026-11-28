@@ -24,7 +24,7 @@ specifications:
       - "build_wide_feature_table_res12"
     title: "Empty State Resilience, INFRA/OVERTURE -> ISO Pre-Flight Contracts & Zero Silent Fallbacks"
     description: >
-      Sortie anticipée propre {metric_crs} (EPSG:3812 / EPSG:3035) sur tables/API vides, incluant Stage 00 (ingest_overture_transit
+      Sortie anticipée propre {metric_crs} (EPSG:3035) sur tables/API vides, incluant Stage 00 (ingest_overture_transit
       sur Parquet brut 0 ligne à colonne geometry BLOB) et territoires ruraux partiels (15/20/25/31..38/52). À la frontière INFRA -> ISO
       (requires_infra_preflight), verify_infra_preflight() sous infra_read_lock (LOCK_SH) contrôle Fail-Fast infra_v3, codec ZSTD
       [GLOBAL-ARC-43], zéro repli non versionné, couverture exacte required_h3_res6 <= covered_h3_res6 [REG-VAL-12] via compute_toi_required_h3_res6() sur box(*halo_bbox) ∩ polygon_wkt (ex. brussels=28, arlon_luxembourg=129, belgium=2237 ; message CLI stages=),

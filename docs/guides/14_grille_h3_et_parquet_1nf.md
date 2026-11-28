@@ -82,11 +82,11 @@ Pour calculer les convolutions radiales `Ring-3` ($k=3$), la suppression des non
 ### 3.1. Algorithme SQL en 3 Phases (`core/sql/prep_origins_res11/01_origins_and_res12_map.sql`)
 Calculer une matrice de temps de parcours directement depuis chacun des `266,702` aimants `h3_res12` de Bruxelles ($\sim 2{,}45\text{ M}$ en Belgique entière) multiplierait inutilement les requêtes HTTP Valhalla par un facteur $\sim 3\times$, alors que les $7$ sous-cellules `Res 12` d'un même hexagone routier `Res 11` ($\varnothing \approx 50\text{ m}$) partagent le même tronçon de rue à $\pm 15\text{ m}$ près. L'étape `30` (`prep_origins_res11`) compresse donc la grille des origines de `Res 12` vers `Res 11` tout en conservant la cinématique exacte de chaque aimant `Res 12` via une table de correspondance directionnelle :
 
-1. **Phase 1 — Fusion `1:1` / `1:N` et Reprojection Lambert Belge 2008 (`tmp_prep_r12_cells`, lignes 5-35)** :
+1. **Phase 1 — Fusion `1:1` / `1:N` et Reprojection Métrique ETRS89-LAEA (EPSG:3035) (`tmp_prep_r12_cells`, lignes 5-35)** :
    - Agrège `road_topology_res12` (`1:N`) par `h3_res12` en ordonnant les segments par `is_true_intersection DESC, (flow_direction = 'TWOWAY') DESC, class_prio ASC, road_id ASC` ;
-   - Effectue un `FULL OUTER JOIN` avec `super_magnet_index` (ou `road_magnets_res12`), calcule le parent `origin_res11 = h3_to_parent_macro(h3_res12, 11)` et projette le centroïde WGS84 (`OGC:CRS84`) de chaque cellule `Res 12` et de son parent `Res 11` en coordonnées métriques **Lambert Belge 2008 (`EPSG:3812`)** avec le 4e argument obligatoire `always_xy = true` (`[GLOBAL-ARC-10]`) :
+   - Effectue un `FULL OUTER JOIN` avec `super_magnet_index` (ou `road_magnets_res12`), calcule le parent `origin_res11 = h3_to_parent_macro(h3_res12, 11)` et projette le centroïde WGS84 (`OGC:CRS84`) de chaque cellule `Res 12` et de son parent `Res 11` en coordonnées métriques **ETRS89-LAEA Europe (`EPSG:3035`)** avec le 4e argument obligatoire `always_xy = true` (`[GLOBAL-ARC-10]`) :
      ```sql
-     ST_X(ST_Transform(ST_Point(h3_cell_to_lng(b.h3_res12), h3_cell_to_lat(b.h3_res12)), 'OGC:CRS84', 'EPSG:3812', true)) AS x_3812
+     ST_X(ST_Transform(ST_Point(h3_cell_to_lng(b.h3_res12), h3_cell_to_lat(b.h3_res12)), 'OGC:CRS84', '{metric_crs}', true)) AS x_3812
      ```
 2. **Phase 2 — Élection Déterministe à 5 Niveaux de l'Ancre `anchor_res12` (`origins_res11.parquet`, `13` colonnes, lignes 37-68)** :
    - Au sein de chaque cellule `origin_res11`, la sous-requête `ranked` élit l'aimant `anchor_res12` le plus apte à servir de nœud de départ universel dans Valhalla selon l'ordre de priorité strict (lignes 55-58) :

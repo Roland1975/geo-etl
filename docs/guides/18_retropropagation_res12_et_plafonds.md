@@ -16,7 +16,7 @@ Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backp
 La table temporaire **`tmp_bp_res11_edges`** (`02_backprop_res12_edges.sql`) projette chaque arête régionale de `parent_res9` sur toutes ses ancres enfants `o.origin_res11` (`JOIN tmp_bp_origins_r11 o ON o.parent_res9 = m.parent_res9`), l'unit par `UNION ALL` avec `sparse_edges_res11`, et déduplique chaque triplet `(origin_res11, target_res11, mode)` en conservant le chemin le plus rapide (`MIN(travel_time_sec)`, `MIN(network_dist_m)`).
 
 ### 1.2. Offset Euclidien Pur en Étape `30` (`prep_origins_res11`) & Projection des Cibles `target_res11 -> target_res12`
-En amont, `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` calcule désormais **`d_orig_offset_m`** dans `origin_res12_to_res11_map.parquet` en **distance euclidienne pure (`1.0x`)** en projection métrique `EPSG:3812`, **sans pré-appliquer la pénalité `ONEWAY`** :
+En amont, `core/sql/prep_origins_res11/01_origins_and_res12_map.sql` calcule désormais **`d_orig_offset_m`** dans `origin_res12_to_res11_map.parquet` en **distance euclidienne pure (`1.0x`)** en projection métrique `EPSG:3035`, **sans pré-appliquer la pénalité `ONEWAY`** :
 - Métriques mesurées sur Bruxelles (`30_prep_origins_res11`) : **`Median = 14.43 m`**, **`P90 = 21.19 m`**, **`Max = 54.14 m <= 80.0 m`** (**`0` alerte `PROBE_OFFSET_OVER_80M`**).
 
 Pour que le graphe final `res12_tt_edges.parquet` soit intégralement indexé au grain atomique `Res 12` (`origin_res12 -> target_res12`), `tmp_bp_enriched_targets` (`01_prepare_backprop_targets.sql`) résout l'identifiant `target_res12` de chaque cible unifiée des étapes `31..34` :

@@ -2,7 +2,7 @@
 
 # Guide 26 — Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`, `v1.62`)
 
-Ce guide constitue le runbook opérationnel complet de l'**Étape 5 (`v1.62`)** qui étend l'architecture **Multi-DAG (`OVERTURE` / `INFRA` / `ISO`)** de la Belgique nationale (`EPSG:3812`) aux **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
+Ce guide constitue le runbook opérationnel complet de l'**Étape 5 (`v1.62`)** qui étend l'architecture **Multi-DAG (`OVERTURE` / `INFRA` / `ISO`)** sur l'ensemble de la Belgique nationale et des **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection pan-européenne unique **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
 
 ---
 
@@ -12,7 +12,7 @@ Les **`16` périmètres** (`9` nationaux `BE` + `1` national `LU` + `6` corridor
 
 | `toi_slug` | Pays Actifs (`active_countries_pipe`) | `metric_crs` | `halo_buffer_km` | `osm_bundle_id` | `default_gtfs_profile` | Statut (`enabled`) |
 | :--- | :---: | :---: | :---: | :--- | :--- | :---: |
-| `uccle_churchill` .. `belgium` (`9` TOI BE) | `*\|BE` | `EPSG:3812` | `0.0` | `benelux_fr_de__osm` | `benelux_fr_de__gtfs_peak` | `true` |
+| `uccle_churchill` .. `belgium` (`9` TOI BE) | `*\|BE` | `EPSG:3035` | `0.0` | `benelux_fr_de__osm` | `benelux_fr_de__gtfs_peak` | `true` |
 | **`luxembourg`** (`scale_order=5`) | **`*\|LU`** | **`EPSG:3035`** | **`0.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
 | **`arlon_luxembourg`** (pilote) | **`*\|BE\|LU`** | **`EPSG:3035`** | **`15.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
 | `lille_mouscron_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
@@ -45,11 +45,11 @@ Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou i
 
 ---
 
-## 3. Arbitrage Paramétrique `metric_crs` (`EPSG:3812` vs `EPSG:3035`) (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-36]`)
+## 3. Unification Pan-Européenne `metric_crs` (`EPSG:3035` unique) (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-36]`)
 
-- **Liste blanche stricte (`ALLOWED_METRIC_CRS`)** : définie dans `core/audit/utils_parquet_contracts.py` et `core/utils/geometry/halo_envelope.py` (`{"EPSG:3812", "EPSG:3035"}`). Toute autre valeur lève une `ValueError` Fail-Fast `[GLOBAL-ARC-10]`.
-- **Parité nationale BE (`EPSG:3812`)** : les `9` TOI belges conservent Lambert 2008 (`EPSG:3812`, `0` dérive géométrique).
-- **Corridors transfrontaliers (`EPSG:3035`)** : ETRS89-LAEA Europe préserve les surfaces et distances métriques au-delà des frontières belges. Les contrats Parquet (`config/contracts/*.yaml`) déclarent `target_crs: "METRIC_CRS"`, résolu dynamiquement en `GEOMETRY('EPSG:3812')` ou `GEOMETRY('EPSG:3035')` par `ParquetContractValidator` (`core/parquet_contracts.py`).
+- **Liste blanche stricte (`ALLOWED_METRIC_CRS`)** : `ALLOWED_METRIC_CRS = frozenset({"EPSG:3035"})` est défini comme source unique dans `core/utils/config/ssot_footprint_resolver.py` (ré-exporté par `core/audit/utils_parquet_contracts.py` et `core/utils/geometry/halo_envelope.py`). Toute autre valeur (dont l'historique `EPSG:3812` ou `EPSG:4326`) lève une `ValueError` Fail-Fast `[GLOBAL-ARC-10]`.
+- **Unification pan-européenne (`16/16` TOI en `EPSG:3035`)** : les `9` TOI belges, le Luxembourg et les `6` corridors transfrontaliers partagent la même projection ETRS89-LAEA Europe (`EPSG:3035`), garantissant une conservation stricte des aires (`Equal-Area`) et supprimant tout biais métrique entre TOI nationaux et transfrontaliers (écart linéaire `< 0.05 %` vs Lambert 2008).
+- **Contrats Parquet paramétriques (`target_crs: "METRIC_CRS"`)** : les contrats Parquet (`config/contracts/*.yaml`) déclarent `target_crs: "METRIC_CRS"`, résolu dynamiquement en `GEOMETRY('EPSG:3035')` via `ParquetContractValidator` (`core/parquet_contracts.py`).
 - **Règle d'axe immuable** : toutes les projections SQL conservent le 4e argument `always_xy = true` (`ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true)`).
 
 ---

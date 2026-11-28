@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/build_entity_store.yaml
 document:
   title: "GEO ETL Pipeline - Build Entity Store"
-  description: "Ancrage spatial C++ multi-threadé, reprojection Lambert 2008, simplification topologique (ST_SimplifyPreserveTopology), élagage surfacique des bâtiments (building_min_area_m2), persistance de l'ancre primaire h3_cell (BIGINT Res 9) et parallélisation H3 multi-processus 'spawn' sous architecture DAG [GLOBAL-ARC-20] [GLOBAL-ARC-42] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-FLT-GEO-01] [REG-GEO-04]."
+  description: "Ancrage spatial C++ multi-threadé, reprojection métrique {metric_crs} (EPSG:3035), simplification topologique (ST_SimplifyPreserveTopology), élagage surfacique des bâtiments (building_min_area_m2), persistance de l'ancre primaire h3_cell (BIGINT Res 9) et parallélisation H3 multi-processus 'spawn' sous architecture DAG [GLOBAL-ARC-20] [GLOBAL-ARC-42] [GLOBAL-ARC-44] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-FLT-GEO-01] [REG-GEO-04]."
 
 steps:
   - id: "build_entity_store"
@@ -26,7 +26,7 @@ steps:
         description: "Surface géométrique minimale par défaut INI (20.0 m²) appliquée en surcharge explicite constructeur ; en production, la préséance SSOT par schéma revient à config/csv/build_entity_store_cfg.csv:min_polygon_area_m2 (et forcée à 0.0 en Stage 12)."
       - key: "build_entity_store.simplify_tolerance_m"
         tag: "[GLOBAL-ARC-10]"
-        description: "Tolérance métrique (0.25 m) pour ST_SimplifyPreserveTopology en {metric_crs} (EPSG:3812/EPSG:3035)."
+        description: "Tolérance métrique (0.25 m) pour ST_SimplifyPreserveTopology en {metric_crs} (EPSG:3035)."
       - key: "build_entity_store.lpt_waves_per_worker"
         tag: "[GLOBAL-ARC-48]"
         description: "Nombre de vagues de micro-lots par worker Spawn pour l'indexation H3 (1 = un lot équilibré par worker, iso-comportement historique)."
@@ -38,13 +38,13 @@ steps:
         description: "Pas métrique forçant l'ajout de sommets intermédiaires sur les segments routiers."
     data_flow:
       read: "WGS84 Parquets résolus dynamiquement via le DAG (depuis inputs_dict ou fallback_dir)."
-      write: "Reprojected & Simplified Parquets ({metric_crs}: EPSG:3812/EPSG:3035) containing canonical h3_cell (BIGINT Res 9) and exhaustive native H3 indexing (BIGINT[]), written in data/runs/ISO_XXXXXX/10_build_entity_store/."
+      write: "Reprojected & Simplified Parquets ({metric_crs}: EPSG:3035) containing canonical h3_cell (BIGINT Res 9) and exhaustive native H3 indexing (BIGINT[]), written in data/runs/ISO_XXXXXX/10_build_entity_store/."
     tasks:
       - id: "1"
         name: "Master C++ Spatial Clipping, Reprojection, Simplification & Area Pruning [GLOBAL-ARC-42] [REG-GEN-GEO-01] [REG-FLT-GEO-01]"
         details:
           - "Resolve routing inputs strictly encapsulated within the stage via the DAG inputs_dict [REG-GEN-SRC-01]."
-          - "Execute BBOX pre-filtering [REG-GEN-GEO-01], physical ST_Intersection, 1D/0D degradation pruning [GLOBAL-ARC-22], ST_Transform to {metric_crs} (EPSG:3812/EPSG:3035), ST_SimplifyPreserveTopology (simplify_tolerance_m), and building area filtering (ST_Area >= building_min_area_m2) on the multi-threaded Master DuckDB connection [GLOBAL-ARC-42]."
+          - "Execute BBOX pre-filtering [REG-GEN-GEO-01], physical ST_Intersection, 1D/0D degradation pruning [GLOBAL-ARC-22], ST_Transform to {metric_crs} (EPSG:3035), ST_SimplifyPreserveTopology (simplify_tolerance_m), and building area filtering (ST_Area >= building_min_area_m2) on the multi-threaded Master DuckDB connection [GLOBAL-ARC-42]."
           - "Partition reprojected features into balanced batch_id chunks and spill to a temporary Parquet file unlinked immediately after worker completion [GLOBAL-ARC-23]."
       - id: "2"
         name: "Spawn Multi-Process Vectorized PyArrow H3 Indexing [GLOBAL-ARC-20] [GLOBAL-ARC-48] [GLOBAL-ARC-49] [REG-GEO-04]"
@@ -59,5 +59,5 @@ steps:
           - "Stream to Parquet with strict ROW_GROUP_SIZE throttling [GLOBAL-ARC-43], validate against SSOT [GLOBAL-ARC-36], and clean up temporary chunk directories."
     business_logic: >
       L'étape `build_entity_store` opère comme l'ancre géospatiale du pipeline DAG en combinant la puissance C++ de DuckDB et le parallélisme multi-processus Python.
-      Les étapes purement C++ (pré-filtrage BBOX [REG-GEN-GEO-01], court-circuit BBOX interne rectangulaire avant `ST_Intersection` sur les schémas `POINT`, `LINE` et `POLYGON` pour accélérer les polygones intérieurs sans perte de cardinalité tout en conservant `ST_Intersection` sur les entités de bordure et les géométries `MIXED`, purge des dégradations dimensionnelles [GLOBAL-ARC-22], reprojection métrique `{metric_crs}` (`EPSG:3812`/`EPSG:3035`) [GLOBAL-ARC-37], simplification topologique et filtrage surfacique `building_min_area_m2` [REG-FLT-GEO-01]) s'exécutent en CTE en cascade (`int_g -> proj_g -> simp_g`, zéro double `ST_Transform`/`ST_Simplify`) sur la connexion Maîtresse multi-threadée (`PRAGMA threads=cpu_max_workers`) [GLOBAL-ARC-42].
+      Les étapes purement C++ (pré-filtrage BBOX [REG-GEN-GEO-01], court-circuit BBOX interne rectangulaire avant `ST_Intersection` sur les schémas `POINT`, `LINE` et `POLYGON` pour accélérer les polygones intérieurs sans perte de cardinalité tout en conservant `ST_Intersection` sur les entités de bordure et les géométries `MIXED`, purge des dégradations dimensionnelles [GLOBAL-ARC-22], reprojection métrique `{metric_crs}` (`EPSG:3035`) [GLOBAL-ARC-37], simplification topologique et filtrage surfacique `building_min_area_m2` [REG-FLT-GEO-01]) s'exécutent en CTE en cascade (`int_g -> proj_g -> simp_g`, zéro double `ST_Transform`/`ST_Simplify`) sur la connexion Maîtresse multi-threadée (`PRAGMA threads=cpu_max_workers`) [GLOBAL-ARC-42].
       Les schémas `POINT` (`addresses_address`, `places_place`, `transit_stop`) empruntent un fast-path Zero-Spawn/Zero-Spill directement en DuckDB multi-threadé en réutilisant `h3_cell` pour `h3_res{t_res}` et en conservant `h3_latlng_to_cell_udf` pour les autres résolutions (contrainte d'ouverture aperture-7 H3 sur points bruts). Les schémas `POLYGON`/`LINE`/`MIXED` sont ordonnés LPT (`ST_NPoints(geometry) DESC, id ASC`) avec `ROW_GROUP_SIZE` de spill aligné par lot et densification linéaire fusionnée `ST_SegmentizeDumpPoints_UDF` dans un `ProcessPoolExecutor('spawn')` [GLOBAL-ARC-20] [GLOBAL-ARC-48] [GLOBAL-ARC-49].

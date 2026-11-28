@@ -116,7 +116,7 @@ steps:
         description: "Référentiel CSV 1NF déclaratif des périmètres TOI nationaux BE et pilotes transfrontaliers (config/csv/perimeters_toi_cfg.csv)."
       - key: "global.metric_crs"
         tag: "[GLOBAL-ARC-10]"
-        description: "CRS métrique planaire actif ('EPSG:3812' pour la Belgique nationale, 'EPSG:3035' pour les périmètres transfrontaliers)."
+        description: "CRS métrique planaire actif ('EPSG:3035' pan-européen ETRS89-LAEA unique, validé en Fail-Fast contre ALLOWED_METRIC_CRS)."
       - key: "global.halo_buffer_km"
         tag: "[GLOBAL-DEF-TOI]"
         description: "Rayon de tampon halo spatial en kilomètres autour de la BBOX du TOI actif (0.0 sur BE historique, 15.0 sur pilotes transfrontaliers)."

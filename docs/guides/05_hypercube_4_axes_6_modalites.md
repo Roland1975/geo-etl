@@ -144,4 +144,4 @@ Chaque cellule active de l'Hypercube est matérialisée avec un typage binaire s
 - **`INTEGER` (`count`)** : cardinalité d'entités distinctes (`<slug>_local_count`, `<slug>_<c>m_<mode>_count` dans `wide_feature_count_res12.parquet`) soumise à l'**invariant strict de monotonie croissante** vérifié par `PROBE_ISOCHRONE_MONOTONICITY` :
   $$\forall x \in \Omega_{\text{Res12}}, \;\forall m \in M_1, \quad C_{5\text{m}}(x, m) \le C_{10\text{m}}(x, m) \le C_{15\text{m}}(x, m) \le C_{30\text{m}}(x, m)$$
 - **`SMALLINT` (`tt`)** : temps de parcours en secondes (`travel_time_sec`, `tt1_*_s`, `tt2_*_s`, `delta_tt3_tt1_*_s` $\in [0, 32\,000]$) ;
-- **`DOUBLE` (`dist` / `ratio` / `score`)** : distances euclidiennes en mètres (`dist_*_m` en `EPSG:3812`), scores pyramidaux Ring-3 (`score_n1_*`, `score_n2_*`, `score_n3_*`), indice de Hansen et ratios adimensionnels arrondis à 2 ou 3 décimales.
+- **`DOUBLE` (`dist` / `ratio` / `score`)** : distances euclidiennes en mètres (`dist_*_m` en `EPSG:3035`), scores pyramidaux Ring-3 (`score_n1_*`, `score_n2_*`, `score_n3_*`), indice de Hansen et ratios adimensionnels arrondis à 2 ou 3 décimales.

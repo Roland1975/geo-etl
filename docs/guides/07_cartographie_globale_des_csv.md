@@ -138,7 +138,7 @@ Chaque fichier CSV porte un en-tête à 1 ligne (`# config/csv/<nom>.csv`), un d
 | `21. valhalla_routing_profiles_cfg.csv` | `Res 8 / 9` | - | `valhalla_costing` | `is_matrix_routable` | **`X`** (`4` modes) | - | `contours_pipe` | `costing_opt` | `date_time_type` | `isochrones_res9` |
 | `22. gtfs_prune_polygons_cfg.csv` | `L0` (`INFRA`) | - | `prune_polygon_scope` | `polygon_wkt` | `transit` | - | `spatial prune` | - | **`X`** (`country_iso2`) | `WKT POLYGON` |
 | `23. gtfs_profiles_cfg.csv` | `Res 9` (`INFRA`) | - | `profile_id` | `stop_times_window` | `multimodal` | - | `date/time/cal` | - | **`X`** (`country_iso2`) | `infra_v3 profile` |
-| `24. perimeters_toi_cfg.csv` | `TOI + Halo` | - | `toi_slug` | `metric_crs` | `hub/probe` | - | `halo_buffer_km` | - | **`X`** (`active_countries`) | `EPSG:3812/3035` |
+| `24. perimeters_toi_cfg.csv` | `TOI + Halo` | - | `toi_slug` | `metric_crs` | `hub/probe` | - | `halo_buffer_km` | - | **`X`** (`active_countries`) | `EPSG:3035` |
 | `25. osm_sources_cfg.csv` | `L0` (`INFRA`) | - | `osm_bundle_id` | `merge_order` | `road+transit` | - | `osmium merge` | - | **`X`** (`country_iso2`) | `multi-PBF` |
 | `26. school_holidays_cfg.csv` | `L0` (`DATALAKE`) | - | `holiday_kind` | `P90 date election` | `transit` | - | `start..end_date` | - | **`X`** (`country_iso2`) | `ISO-8601` |
 

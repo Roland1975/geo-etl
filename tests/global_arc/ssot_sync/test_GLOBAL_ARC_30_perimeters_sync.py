@@ -80,7 +80,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_22.add(stage_id)
             if "export_and_validate(" in exec_c or "ParquetContractValidator.validate_file(" in exec_c:
                 code_36.add(stage_id)
-            if re.search(r"::GEOMETRY\('(?:EPSG:(?:3812|3035)|\{[^}]*metric_crs[^}]*\})'\)", lm_sql):
+            if re.search(r"::GEOMETRY\('(?:EPSG:3035|\{[^}]*metric_crs[^}]*\})'\)", lm_sql):
                 code_37.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c or "ValhallaIsochronesTool" in logic_c:
                 code_43.add(stage_id)

@@ -47,10 +47,10 @@ La table ci-dessous constitue le référentiel de transfert (**Handoff Contract 
 | Étape DAG (`<idx:02d>_<dag_id>`) | Fichier GeoParquet Exposé à `geo-etl-qa` | Contrat YAML (`config/contracts/`) | Nb Cols | Clé Primaire / Tri Spatial Z-Order (`[GLOBAL-ARC-50]`) | Lignes Réelles Bruxelles (`ISO_20261122T180658`) |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | **`00_ingest_overture_transit`** | `01_addresses_address` .. `10_divisions_division_area.parquet` | `ingest_overture_transit/01..10_*.yaml` | `8` | `entity_id` (`OGC:CRS84`, `misc` `STRUCT`) | `10` thèmes/types bruts normalisés |
-| **`10_build_entity_store`** | `<theme>_<type>.parquet` (`8` schémas actifs) | `contract_build_entity_store.yaml` | `9` | `entity_id` (`EPSG:3812`, `h3_index_res7..12`) | `8` tables maîtresses indexées H3 |
+| **`10_build_entity_store`** | `<theme>_<type>.parquet` (`8` schémas actifs) | `contract_build_entity_store.yaml` | `9` | `entity_id` (`EPSG:3035`, `h3_index_res7..12`) | `8` tables maîtresses indexées H3 |
 | **`11_build_entity_clipped_store`** | `<theme>_<type>.parquet` (`8` schémas actifs) | `contract_build_entity_clipped_store.yaml` | `10` | `(entity_id, h3_cell)` à `active_h3_resolution = 9` | Fragments physiques découpés sur `Res 9` |
 | **`12_filter_entity_store`** | `<theme>_<type>.parquet` (`8` schémas actifs) | `contract_build_entity_store.yaml` | `9` | `entity_id` (dédupliqué `H3 Res 15` anti-stacking) | Entités qualifiées (`conf >= 0.70 / 0.50`) |
-| **`15_build_division_store`** | `01_country.parquet` .. `05_neighborhood.parquet` | `contract_build_division_store.yaml` | **`11`** | `division_id` (`MULTIPOLYGON` `EPSG:3812`) | `5` niveaux administratifs (`L1..L5`) |
+| **`15_build_division_store`** | `01_country.parquet` .. `05_neighborhood.parquet` | `contract_build_division_store.yaml` | **`11`** | `division_id` (`MULTIPOLYGON` `EPSG:3035`) | `5` niveaux administratifs (`L1..L5`) |
 | **`15_build_division_store`** | **`division_h3_res9_bridge.parquet`** | `contract_build_division_store.yaml` | **`9`** | **`ORDER BY h3_cell ASC, hierarchy_level ASC, division_id ASC`** | Pont `1NF` plat `H3 Res 9 <-> L1..L5` |
 | **`18_build_road_magnets_res12`** | **`road_topology_res12.parquet`** | `contract_build_road_magnets_res12.yaml` | **`18`** | `(h3_res12, road_id)` (`1:N` segments routiers) | **`330,743`** liens topologiques |
 | **`18_build_road_magnets_res12`** | **`road_magnets_res12.parquet`** | `contract_build_road_magnets_res12.yaml` | **`22`** | **`ORDER BY h3_res12 ASC`** (`1:1` aimant routier) | **`266,702`** aimants habitables |

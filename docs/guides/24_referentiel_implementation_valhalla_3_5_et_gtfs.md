@@ -101,7 +101,7 @@ Contrairement à `/route` `multimodal` qui lève explicitement `HTTP 400`, **`PO
 | **`H3 Res 8`** | $\approx 461\text{ m}$ | **$\approx 306\text{ m}$** | Grain de découpage des blocs K-NN (`859` blocs à Bruxelles) et de déduplication régionale des sondes `/route`. |
 
 ### 3.2. Règles Exactes d'Application de `ONEWAY` (`oneway_detour_factor = 1.35`)
-1. **Stage `30` (`prep_origins_res11`, `01_origins_and_res12_map.sql`)** : `d_orig_offset_m` est une **distance euclidienne pure (`1.0x`)** en `EPSG:3812` entre `origin_res12` et `origin_res11` ;
+1. **Stage `30` (`prep_origins_res11`, `01_origins_and_res12_map.sql`)** : `d_orig_offset_m` est une **distance euclidienne pure (`1.0x`)** en `EPSG:3035` entre `origin_res12` et `origin_res11` ;
 2. **Stage `37` (`backprop_tt_edges_res12`, `02_backprop_res12_edges.sql`)** : `oneway_detour_factor = 1.35` est appliqué **exclusivement à `e.mode = 'auto'`** sous le prédicat `COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')`, et **uniquement sur `om.d_orig_offset_m`** ;
 3. **Stage `38` (`compute_tt_matrix_res12`)** : `dist_to_parent_anchor_m` demeure en distance euclidienne pure (`1.0x`).
 

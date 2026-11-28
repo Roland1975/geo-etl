@@ -121,6 +121,6 @@ ORDER BY target_res11 ASC, pole_stratum_slug ASC, pole_cell_h3 ASC;
   1. **Appartenance géométrique directe (`CASE ... THEN 0 ELSE 1 END ASC`)** : privilégie une ancre `origin_res11` située physiquement à l'intérieur de l'hexagone élu `e.cell_h3` ;
   2. **Densité routière interne (`n_child_res12 DESC`)** : à l'intérieur d'un pôle `Res 10` ou `Res 9`, choisit la cellule `Res 11` concentrant le plus d'aimants routiers `Res 12` ;
   3. **Carrefour réel (`is_true_intersection DESC`)** : favorise un nœud d'intersection routière (degré $\ge 3$) ;
-  4. **Proximité métrique (`d_tgt_offset_m ASC` en `EPSG:3812`)** : minimise le décalage euclidien au centroïde du pôle ;
+  4. **Proximité métrique (`d_tgt_offset_m ASC` en `EPSG:3035`)** : minimise le décalage euclidien au centroïde du pôle ;
   5. **Bris d'égalité déterministe (`o.origin_res11 ASC`)**.
 - **Résultat sur Bruxelles (Table 3)** : **`316 / 316` pôles rattachés (`100.00%`, `orphan_cnt = 0`)**, avec `26/26` et `33/33` correspondances au centre exact (`ring_dist_r11 = 0`, `max_ring_dist_r11 = 0`) sur les deux strates `Res 11` (`N1`), une distance maximale de `max_ring_dist_r11 = 1` anneau `Res 11` sur les trois strates `Res 10` (`N2`), et `max_ring_dist_r11 = 4` anneaux `Res 11` (soit $\le 180\text{ m}$, toujours à l'intérieur du disque d'un hexagone parent `Res 9` !) sur `nms_n3_urban_core_hub`.

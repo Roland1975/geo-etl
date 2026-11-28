@@ -72,7 +72,7 @@ $$\text{traffic\_stress\_index}(r_9) = \text{ROUND}\!\left(\frac{\sum_{s \in r_9
 
 ### 1.5. Moteur Vectorisé de Distances d'Exposition sur Halo `h3_res8` (`ring_k = 3`, $37$ Hexagones) en Étape `20`
 1. **Préparation des sources et filtre SQL piloté par `local_nuisances_cfg.csv` (`core/logic_compute_local_nuisances_res12.py:66-176`)** :
-   - Le processeur `ComputeLocalNuisancesRes12Processor` charge `local_nuisances_cfg.csv` dans `tmp_cfg_local_nuisances`, convertit chaque `filter_values_pipe` (`col[5]`) en liste SQL `IN (...)` via `_pipe_to_sql_in_list()`, et extrait les `3` tables maîtresses projetées en `EPSG:3812` (`always_xy = true`) et indexées sur leur bloc `r8 = h3_to_parent_macro(..., 8)` :
+   - Le processeur `ComputeLocalNuisancesRes12Processor` charge `local_nuisances_cfg.csv` dans `tmp_cfg_local_nuisances`, convertit chaque `filter_values_pipe` (`col[5]`) en liste SQL `IN (...)` via `_pipe_to_sql_in_list()`, et extrait les `3` tables maîtresses projetées en `EPSG:3035` (`always_xy = true`) et indexées sur leur bloc `r8 = h3_to_parent_macro(..., 8)` :
      - `tmp_nuis_roads` (depuis `build_entity_clipped_store/transportation_segment` pour `ROAD_CLASS_IN`) ;
      - `tmp_nuis_routes` (depuis `filter_entity_store/transit_route` pour `ROUTE_TYPE_IN`) ;
      - `tmp_nuis_polys` (union dédupliquée de `filter_entity_store/base_land_use` et `build_entity_store/buildings_building` pour `SUBTYPE_OR_CLASS_IN`) ;

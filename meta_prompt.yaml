@@ -175,7 +175,7 @@ known_pitfalls:
   - id: "GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST"
     tags: ["GLOBAL-ARC-10", "GLOBAL-ARC-45"]
     file: "tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py"
-    rule: "Interdiction statique de EPSG:4326, de la lambda DuckDB 'x -> ...' (utiliser '(lambda x: ...)') et de UNNEST dans les étapes plates ; 4e argument always_xy = true obligatoire sur ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true) (EPSG:3812 / EPSG:3035)."
+    rule: "Interdiction statique de EPSG:4326 et EPSG:3812, de la lambda DuckDB 'x -> ...' (utiliser '(lambda x: ...)') et de UNNEST dans les étapes plates ; 4e argument always_xy = true obligatoire sur ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true) (EPSG:3035 unique)."
   - id: "REPO_TREE_SYNC_TOLLGATE"
     tags: ["GLOBAL-ARC-31", "TOOL-DEVEX-04"]
     file: "tools/audit_workspace.py"

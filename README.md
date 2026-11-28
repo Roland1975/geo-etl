@@ -15,7 +15,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `idx` | Primary Key (`id`) | `qa_role` | Stage Responsibility |
 | :---: | :--- | :--- | :--- |
 | `00` | `ingest_overture_transit` | `semantic_mapping` | Data-driven WGS84 ingestion (`overture_release = active` / `overture_v1`, FR/NL/DE/LU labels, divisions & GTFS baseline). |
-| `10` | `build_entity_store` | `spatial_indexing` | Master C++ BBOX clip (`TOI + halo`), `metric_crs` (`EPSG:3812` / `EPSG:3035`) reprojection, simplification & `spawn` WKB H3 indexing (`[8, 9, 10]`). |
+| `10` | `build_entity_store` | `spatial_indexing` | Master C++ BBOX clip (`TOI + halo`), `metric_crs` (`EPSG:3035`) reprojection, simplification & `spawn` WKB H3 indexing (`[8, 9, 10]`). |
 | `11` | `build_entity_clipped_store` | `spatial_clipping` | `spawn` C++ physical H3 cell geometry clipping (`ST_Intersection` + `ST_ExtractMultiParts_UDF`). |
 | `12` | `filter_entity_store` | `semantic_filtering` | Bi-level semantic pruning, brand lexical rescue & H3 Res 15 anti-stacking deduplication. |
 | `15` | `build_division_store` | `division_store` | Regionalized 5-level administrative contours (`L1..L5` via `division_levels_cfg.csv`) & flat H3 Res 9 bridge. |

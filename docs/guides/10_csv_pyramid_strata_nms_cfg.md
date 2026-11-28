@@ -62,7 +62,7 @@ $$\text{is\_max\_loco}(s) \iff \big(s.\text{r3\_score\_loco} > 0\big) \;\land\; 
 ### 1.6. Attachement Déterministe à une Ancre `Origin Res 11` & Garde-Fous *Fail-Fast*
 - **Attachement routier (`02_nms_election_and_origin_attach.sql:101-115` & `core/logic_build_pyramid_poles_nms.py:130-154`)** : chaque pôle élu `e.cell_h3` (à résolution `11`, `10` ou `9`) est rattaché à une ancre routière habitable `o.origin_res11` (`origins_res11.parquet`) par jointure bornée sur `h3_res7` (`h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)`), ordonnée par 5 critères déterministes :
   1. `CASE WHEN h3_to_parent_macro(o.origin_res11, e.h3_res) = e.cell_h3 THEN 0 ELSE 1 END ASC` (priorité absolue à une ancre routière située **à l'intérieur même** de l'hexagone élu `e.cell_h3`) ;
-  2. Distance euclidienne planaire `EPSG:3812` croissante au centroïde du pôle ;
+  2. Distance euclidienne planaire `EPSG:3035` croissante au centroïde du pôle ;
   3. `CASE WHEN o.is_true_intersection THEN 0 ELSE 1 END ASC` (priorité aux carrefours routiers réels) ;
   4. `o.class_prio ASC` (priorité à la voirie principale) ;
   5. `o.origin_res11 ASC` (bris d'égalité déterministe), puis calcul de `grid_dist_to_center` via l'UDF C++ `compute_h3_center_child_grid_dist_arrow_table`.
