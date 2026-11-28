@@ -11,7 +11,7 @@ specifications:
       [dags.<name>] prefix, order_key, run_id_fields, déclaration explicite obligatoire de requires_infra_preflight,
       requires_overture_preflight et requires_footprint_preflight sans branchement active_dag in (...) dans main.py ni repli
       target == 'iso' dans dag_registry.py) et namespacing strict override/<PREFIX>_<TS>_override.ini. Active le DAG INFRA (6 étapes :
-      config/ini/infra_dag.ini, incluant infra_audit_drop idx 0 READ_ONLY + make infra-audit et infra_prep_gtfs idx 5) en UID 1000:1000 avec DooD HOST_PWD et enregistre le 3e DAG OVERTURE (config/ini/overture_dag.ini, verrous
+      config/ini/infra_dag.ini, incluant infra_audit_drop idx 0 READ_ONLY + make infra-audit et infra_prep_gtfs idx 5) en UID 1000:1000 avec DooD HOST_PWD et enregistre le 3e DAG OVERTURE (4 étapes 00..30 dans config/ini/overture_dag.ini incluant overture_build_division_store, verrous
       POSIX fcntl.flock exec_overture_locks.py et résolution 'active' -> release concrète [REG-DL-03]). Dans toggle_aliases
       (mixin_stage_resolver.py, mixin_override_builder.py, mixin_cli_actions.py), résout déclarativement tout repli persistant via
       <stage_id>.persistent_fallback_dir (excluant logs/telemetry_*.parquet de compat_runs), supporte stage_headers sans duplication de section INI

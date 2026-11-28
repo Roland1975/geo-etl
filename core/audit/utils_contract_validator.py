@@ -136,6 +136,8 @@ def validate_parquet_file_contract(
             z_key = ("div_hash_id",)
         elif "division_id" in ec and "hierarchy_level" in ec and "h3_cell" not in ec:
             z_key = ("division_id",)
+        elif "country_iso2" in ec and "division_id" in ec and "area_km2" in ec:
+            z_key = ("country_iso2",)
         elif is_wide_res11:
             z_key = ("h3_res11",)
         elif "h3_res12" in ec and "entity_role" not in ec:

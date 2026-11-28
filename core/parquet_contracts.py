@@ -83,6 +83,18 @@ class ParquetContractValidator:
         return cls._get_contract("division_h3_res9_bridge")
 
     @classmethod
+    def get_overture_division_contour_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
+        return cls._get_contract("overture_division_level_contour", metric_crs=metric_crs)
+
+    @classmethod
+    def get_overture_division_bridge_contract(cls) -> Dict[str, str]:
+        return cls._get_contract("overture_division_h3_res9_bridge")
+
+    @classmethod
+    def get_country_envelopes_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
+        return cls._get_contract("country_envelopes", metric_crs=metric_crs)
+
+    @classmethod
     def get_road_topology_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("road_topology_res12", metric_crs=metric_crs)
 

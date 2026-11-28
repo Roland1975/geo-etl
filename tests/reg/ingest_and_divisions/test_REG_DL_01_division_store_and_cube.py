@@ -168,7 +168,7 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         cb_in.mkdir(parents=True, exist_ok=True)
         pt = "ST_Multi(ST_GeomFromText('POINT(4.352 50.812)'))::GEOMETRY('OGC:CRS84')"
         pg = f"ST_Multi(ST_GeomFromText('{poly_box}'))::GEOMETRY('OGC:CRS84')"
-        h_lu = "[{'division_id': 'div_lu', 'subtype': 'country', 'name': 'Luxembourg'}, {'division_id': 'div_capellen', 'subtype': 'county', 'name': 'Capellen'}, {'division_id': 'div_steinfort', 'subtype': 'locality', 'name': 'Steinfort'}, {'division_id': 'div_kleinbettingen', 'subtype': 'locality', 'name': 'Kleinbettingen'}]"
+        h_lu = "[{'division_id': 'div_lu', 'subtype': 'country', 'name': 'Luxembourg'}, {'division_id': 'div_capellen', 'subtype': 'region', 'name': 'Capellen'}, {'division_id': 'div_steinfort', 'subtype': 'county', 'name': 'Steinfort'}, {'division_id': 'div_kleinbettingen', 'subtype': 'locality', 'name': 'Kleinbettingen'}]"
         h_fr = "[{'division_id': 'div_fr', 'subtype': 'country', 'name': 'France'}, {'division_id': 'div_nord', 'subtype': 'county', 'name': 'Nord'}, {'division_id': 'div_lille_cb', 'subtype': 'locality', 'name': 'Lille'}]"
         h_nl = "[{'division_id': 'div_nl', 'subtype': 'country', 'name': 'Nederland'}, {'division_id': 'div_limburg', 'subtype': 'region', 'name': 'Limburg'}, {'division_id': 'div_maastricht_la', 'subtype': 'localadmin', 'name': 'Maastricht'}, {'division_id': 'div_maastricht', 'subtype': 'locality', 'name': 'Maastricht'}]"
         h_de = "[{'division_id': 'div_de', 'subtype': 'country', 'name': 'Deutschland'}, {'division_id': 'div_nrw', 'subtype': 'region', 'name': 'NRW'}, {'division_id': 'div_aachen_k', 'subtype': 'county', 'name': 'Städteregion Aachen'}, {'division_id': 'div_aachen', 'subtype': 'locality', 'name': 'Aachen'}]"
@@ -184,7 +184,7 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
             {"id": f"'a_{did}'", "geometry": pg, "theme": "'divisions'", "type": "'division_area'", "version": "1", "misc": f"{{'division_id': '{did}', 'name': '{did}', 'name_fr': '{did}', 'name_nl': '{did}', 'subtype': '{sub}', 'admin_level': NULL, 'class': 'land', 'country': {ctry}, 'region': {reg}, 'is_land': TRUE, 'is_territorial': TRUE}}"}
             for did, sub, ctry, reg in [
                 ("div_be", "country", "'BE'", "NULL"), ("div_wal", "region", "'BE'", "'BE-WAL'"), ("div_arlon", "locality", "'BE'", "NULL"),
-                ("div_lu", "country", "'LU'", "NULL"), ("div_capellen", "county", "NULL", "NULL"), ("div_steinfort", "locality", "NULL", "NULL"),
+                ("div_lu", "country", "'LU'", "NULL"), ("div_capellen", "region", "NULL", "NULL"), ("div_steinfort", "county", "NULL", "NULL"),
                 ("div_fr", "country", "'FR'", "NULL"), ("div_nord", "county", "NULL", "NULL"), ("div_lille_cb", "locality", "NULL", "NULL"),
                 ("div_nl", "country", "'NL'", "NULL"), ("div_limburg", "region", "NULL", "NULL"), ("div_maastricht_la", "localadmin", "NULL", "NULL"), ("div_maastricht", "locality", "NULL", "NULL"),
                 ("div_de", "country", "'DE'", "NULL"), ("div_nrw", "region", "NULL", "NULL"), ("div_aachen_k", "county", "NULL", "NULL"), ("div_aachen", "locality", "NULL", "NULL"),
@@ -198,7 +198,7 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
             level_tables={lvl: f"out_cb_div_L{lvl}" for lvl in range(1, 6)}, bridge_table_name="out_cb_div_bridge",
         )
         cb_map = {r[0]: r[1:] for r in self.db.execute("SELECT division_id, country, region, hierarchy_level, rule_id FROM tmp_reconciled_divisions").fetchall()}
-        assert cb_map["div_capellen"] == ("LU", None, 3, "L3_LU") and cb_map["div_steinfort"] == ("LU", None, 4, "L4_LU") and cb_map["div_kleinbettingen"] == ("LU", None, 5, "L5_LU")
+        assert cb_map["div_capellen"] == ("LU", None, 2, "L2_LU") and cb_map["div_steinfort"] == ("LU", None, 4, "L4_LU") and cb_map["div_kleinbettingen"] == ("LU", None, 5, "L5_LU")
         assert cb_map["div_nord"] == ("FR", None, 3, "L3_FR") and cb_map["div_lille_cb"] == ("FR", None, 4, "L4_FR")
         assert cb_map["div_limburg"] == ("NL", None, 2, "L2_NL") and cb_map["div_maastricht_la"] == ("NL", None, 3, "L3_NL") and cb_map["div_maastricht"] == ("NL", None, 4, "L4_NL")
         assert cb_map["div_nrw"] == ("DE", None, 2, "L2_DE") and cb_map["div_aachen_k"] == ("DE", None, 3, "L3_DE") and cb_map["div_aachen"] == ("DE", None, 4, "L4_DE")

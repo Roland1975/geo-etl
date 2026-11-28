@@ -150,7 +150,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         iso_steps = [s for s in steps if s.get("dag") == "iso"]
         infra_steps = [s for s in steps if s.get("dag") == "infra"]
         overture_steps = [s for s in steps if s.get("dag") == "overture"]
-        assert len(iso_steps) == 20 and len(infra_steps) == 6 and len(overture_steps) == 3
+        assert len(iso_steps) == 20 and len(infra_steps) == 6 and len(overture_steps) == 4
         for st in iso_steps + infra_steps + overture_steps:
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         for html_name in ("pipeline.html", "configuration.html"):

@@ -8,6 +8,7 @@ specifications:
       - "overture_fetch_raw"
       - "overture_validate_contracts"
       - "overture_diff_and_audit"
+      - "overture_build_division_store"
       - "ingest_overture_transit"
     title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Pre-Flight & Lifecycle CLI"
     description: >
@@ -22,6 +23,8 @@ specifications:
       addresses/address ne possède pas de colonne names), fail_on_contract_break.
       Étape 20 overture_diff_and_audit : baseline active_release (ou BOOTSTRAP), diff Arrow O(1), deltas volume/BBOX,
       stats DuckDB (null_rate, Top-10) sur les 8 actifs, matrice INFO/WARN/BREAKING, overture_diff_report.json.
+      Étape 30 overture_build_division_store : matérialisation sous derived/divisions/ (L1..L5 16c, bridge_res9 15c,
+      country_envelopes 4c, divisions_manifest.json atomique sous overture_swap_lock).
       Garde Pré-Vol OVERTURE -> ISO (overture_preflight_guard.py) : verrou LOCK_SH chaîné après infra_swap_lock dans
       main.py, vérification overture_v1/symlink active/O(1) Bronze (SNAPPY|NONE|ZSTD), rejet Fail-Fast Stage 00
       (exec_ingest_overture_transit.py, mixin_ingest_rail_fallback.py). CLI tools/overture_admin.py (bootstrap, status,
