@@ -6,7 +6,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import trigger_continuous_audits
+from core.utils.utils_dag_routing import get_stage_dir_name
+from core.utils.utils_execution import resolve_active_overture_release, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class BuildWideFeatureTableRes12Executor(BaseExecutor):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
+    [REG-WIDE-01], [REG-WIDE-02], [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-50]
     DAG Stage 52: Dual Wide Boolean & Count Feature Tables at H3 Resolution 12 Executor.
     """
 
@@ -23,8 +24,32 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
     ) -> Tuple[
         Optional[str], Optional[str], Optional[str], Optional[str], Optional[str],
         Optional[str], Optional[str], Optional[str], Optional[str], Optional[str],
+        Optional[str], Optional[str], Optional[str],
     ]:
-        """1. Discovers super_magnet_index, super_magnet_features, origins/map/poles/targets (25, 30..34), and res12_tt_edges."""
+        """1. Discovers Stage 52 dependencies plus optional division lookup, bridge, and contours for blind-spot audits."""
+        div_lookup_p = self.run_dir / get_stage_dir_name(self.config, "build_road_magnets_res12") / "division_lookup.parquet"
+        div_lookup_expr = f"read_parquet('{div_lookup_p.as_posix()}')" if div_lookup_p.is_file() else None
+        div_bridge_expr: Optional[str] = None
+        div_contours_expr: Optional[str] = None
+        if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
+            ov_base_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
+            ov_base_cand = (self.run_dir.parents[2] / ov_base_raw) if len(self.run_dir.parents) >= 3 else Path(ov_base_raw)
+            ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
+            ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+            try:
+                rel_name = resolve_active_overture_release(self.config)
+            except (FileNotFoundError, KeyError, ValueError):
+                rel_name = ""
+            derived_div_dir = ov_base / rel_name / ds_name / "derived" / "divisions" if rel_name else None
+            if derived_div_dir is not None and derived_div_dir.is_dir():
+                br_p = derived_div_dir / "division_h3_res9_bridge.parquet"
+                if br_p.is_file():
+                    div_bridge_expr = f"read_parquet('{br_p.as_posix()}')"
+                for cname in ("division_L4_locality.parquet", "country_envelopes.parquet"):
+                    c_p = derived_div_dir / cname
+                    if c_p.is_file():
+                        div_contours_expr = f"read_parquet('{c_p.as_posix()}')"
+                        break
         return (
             self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
             self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
@@ -36,6 +61,9 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
             self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet"),
             self._resolve_pq("prep_targets_2d_multi_street", "targets_2d_multi_street.parquet"),
             self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
+            div_lookup_expr,
+            div_bridge_expr,
+            div_contours_expr,
         )
 
     def execute(self) -> None:
@@ -46,6 +74,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         (
             idx_expr, feat_expr, edges_expr, orig_expr, origin_map_expr,
             t0d_expr, t1d_expr, t2d_s1_expr, t2d_sn_expr, epoles_expr,
+            div_lookup_expr, div_bridge_expr, div_contours_expr,
         ) = self._discover_wide12_inputs()
         c_bool = ParquetContractValidator.get_wide_feature_bool_res12_contract()
         c_cnt = ParquetContractValidator.get_wide_feature_count_res12_contract()
@@ -68,6 +97,9 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 targets_2d_sn_expr=t2d_sn_expr,
                 reports_out_dir=self.out_dir,
                 elected_poles_expr=epoles_expr,
+                division_lookup_expr=div_lookup_expr,
+                div_bridge_expr=div_bridge_expr,
+                div_contours_expr=div_contours_expr,
             )
             cnt_b = self.export_and_validate(
                 conn, t_bool, pq_bool, c_bool, rule_tag="[REG-WIDE-01]",

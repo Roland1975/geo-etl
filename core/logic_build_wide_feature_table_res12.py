@@ -8,7 +8,9 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.mixins.build_wide_feature_table_res12 import (
+    WideRes12BlindSpotsMixin,
     WideRes12MatrixMixin,
+    WideRes12SvgReportMixin,
     WideRes12TuplesMixin,
 )
 from core.parquet_contracts import ParquetContractValidator
@@ -20,12 +22,15 @@ __all__ = ["WideFeatureTableRes12Processor"]
 
 
 class WideFeatureTableRes12Processor(
+    WideRes12BlindSpotsMixin,
+    WideRes12SvgReportMixin,
     WideRes12MatrixMixin,
     WideRes12TuplesMixin,
     BaseProcessor,
 ):
     """
-    [REG-WIDE-01], [GLOBAL-ARC-14], [GLOBAL-ARC-31], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [REG-WIDE-01], [REG-WIDE-02], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-27], [GLOBAL-ARC-31],
+    [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50], [GLOBAL-ARC-51] & [TOOL-AUDIT-00]
     Dual Wide Boolean & Count Feature Table Processor at H3 Resolution 12 (NumPy / PyArrow Zero-Copy).
     """
 
@@ -60,6 +65,9 @@ class WideFeatureTableRes12Processor(
         reports_out_dir: Optional[Path] = None,
         elected_poles_expr: Optional[str] = None,
         origin_map_expr: Optional[str] = None,
+        division_lookup_expr: Optional[str] = None,
+        div_bridge_expr: Optional[str] = None,
+        div_contours_expr: Optional[str] = None,
     ) -> int:
         """
         1. Selects qualifying individual tuples + macro_feature_group rows and builds the H3 Res 12 spine.
@@ -125,5 +133,20 @@ class WideFeatureTableRes12Processor(
         if reports_out_dir is not None and bool(self.config["build_wide_feature_table_res12.export_ascii_reports"]):
             self.generate_wide_res12_audit_report(
                 reports_out_dir, out_count_table, slug_meta_list, iso_col_specs
+            )
+            self.generate_wide_res12_blind_spots_audit(
+                out_dir=reports_out_dir,
+                bool_expr=out_bool_table,
+                count_expr=out_count_table,
+                magnet_index_expr=magnet_index_expr,
+                origins_res11_expr=origins_res11_expr,
+                targets_0d_expr=targets_0d_expr,
+                targets_1d_expr=targets_1d_expr,
+                targets_2d_s1_expr=targets_2d_s1_expr,
+                targets_2d_sn_expr=targets_2d_sn_expr,
+                tt_edges_expr=tt_edges_expr,
+                division_lookup_expr=division_lookup_expr,
+                div_bridge_expr=div_bridge_expr,
+                div_contours_expr=div_contours_expr,
             )
         return len(slug_meta_list)
