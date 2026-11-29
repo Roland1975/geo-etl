@@ -99,7 +99,7 @@ class GtfsPrunerMixin:
         if not cal_exists and not dates_exists:
             return 0
 
-        q_parts, csv_opts = [], "ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"'"
+        q_parts, csv_opts = [], "ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"', null_padding=true"
         if cal_exists:
             q_parts.append(
                 f"SELECT service_id FROM read_csv_auto('{op_dir}/calendar.txt', {csv_opts}) "

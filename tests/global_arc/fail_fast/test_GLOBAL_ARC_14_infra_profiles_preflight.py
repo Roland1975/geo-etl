@@ -144,8 +144,8 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             IngestOvertureTransitExecutor(cfg_st, st_run, "ingest_overture_transit", {}).execute()
 
         # 8) Geometric TOI inclusion & 100% enabled GTFS operator exhaustiveness (country-agnostic)
-        expected_6 = {"De Lijn", "Mobiliteit_LU", "SNCB", "STIB", "TEC", "DELFI_DE"}
-        assert resolve_expected_gtfs_operators(prod_cfg) == expected_6
+        expected_13 = {"De Lijn", "Mobiliteit_LU", "SNCB", "STIB", "TEC", "SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE"}
+        assert resolve_expected_gtfs_operators(prod_cfg) == expected_13
         for ok_toi in ("brussels", "luxembourg", "arlon_luxembourg", "eupen_aachen", "lille_mouscron_crossborder", "aachen_eupen_crossborder", "benelux_border_corridor"):
             assert check_toi_profile_geometry_inclusion(prod_cfg, toi_slug=ok_toi, profile_id="benelux_fr_de__gtfs_peak")["ok"] is True
         for out_toi in ("luxembourg", "arlon_luxembourg"):
@@ -173,7 +173,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
         tb_man_p.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bundle_hash, "operators_resolved": be_ops, "files": {}}), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\].*Mobiliteit_LU"):
             verify_toi_infra_coverage(cfg, manifest=im_doc, cache_info=ci_peak)
-        tb_man_p.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bundle_hash, "operators_resolved": be_ops + [{"operator_name": "Mobiliteit_LU"}, {"operator_name": "DELFI_DE"}], "files": {}}), encoding="utf-8")
-        for toi_ok in ("brussels", "arlon_luxembourg", "luxembourg", "eupen_aachen"):
+        tb_man_p.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bundle_hash, "operators_resolved": [{"operator_name": op} for op in sorted(expected_13)], "files": {}}), encoding="utf-8")
+        for toi_ok in ("brussels", "arlon_luxembourg", "luxembourg", "eupen_aachen", "antwerp_port", "westhoek_rural"):
             res_ok_op = verify_toi_infra_coverage(dict(cfg, **{"global.active_toi": toi_ok}), manifest=im_doc, cache_info=ci_peak)
-            assert res_ok_op["geometry_ok"] is True and set(res_ok_op["compiled_operators"]) == expected_6
+            assert res_ok_op["geometry_ok"] is True and set(res_ok_op["compiled_operators"]) == expected_13

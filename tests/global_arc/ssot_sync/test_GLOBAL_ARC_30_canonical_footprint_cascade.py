@@ -23,40 +23,44 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
     def test_GLOBAL_ARC_30_canonical_footprint_cascade_and_invariants(self) -> None:
         base_rows = load_ssot_csv_rows(Path("."))
 
-        # S2: Real disk baseline (BE + LU + DE on Silver benelux_fr_de__osm) passes I1..I9 globally and per-TOI
+        # S2: Real disk baseline (BE + LU + DE + NL + FR on Silver benelux_fr_de__osm) passes I1..I9 globally and per-TOI
         fp_s2 = resolve_active_csv_footprint(base_rows)
-        assert fp_s2["issues"] == [] and fp_s2["active_countries"] == {"BE", "LU", "DE"}
+        assert fp_s2["issues"] == [] and fp_s2["active_countries"] == {"BE", "LU", "DE", "NL", "FR"}
         assert fp_s2["active_bundles"] == {"benelux_fr_de__osm"}
-        assert fp_s2["active_operators"] == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "DELFI_DE"}
+        assert fp_s2["active_operators"] == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE"}
         assert verify_active_footprint_preflight(self.config, toi_slug="brussels")["active_countries"] == {"BE"}
         assert verify_active_footprint_preflight(self.config, toi_slug="arlon_luxembourg")["active_countries"] == {"BE", "LU"}
         assert verify_active_footprint_preflight(self.config, toi_slug="luxembourg")["active_countries"] == {"LU"}
         assert verify_active_footprint_preflight(self.config, toi_slug="eupen_aachen")["active_countries"] == {"BE", "DE"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="antwerp_port")["active_countries"] == {"BE", "NL"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="westhoek_rural")["active_countries"] == {"BE", "FR"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="hainaut")["active_countries"] == {"BE", "FR"}
 
         # S1 (BE only), S3 (BE+LU+DE+FR), S4 (Benelux+DE) synthetic clean cascades
         s1: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in s1["perimeters_toi_cfg.csv"]:
-            if r["toi_slug"] in ("arlon_luxembourg", "luxembourg", "eupen_aachen"): r["enabled"] = "false"
+            if r["active_countries_pipe"] != "*|BE": r["enabled"] = "false"
         for r in s1["gtfs_sources_cfg.csv"]:
-            if r["operator_name"] in ("Mobiliteit_LU", "DELFI_DE"): r["enabled"] = "false"
+            if r["country_iso2"] != "BE": r["enabled"] = "false"
         for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
             for r in s1[fn]:
-                if r["primary_cat"] in ("Mobiliteit_LU", "DELFI_DE"): r["enabled"] = "false"
+                if r["entity_role"] == "TRANSIT_STOP" and r["primary_cat"] not in ("STIB", "TEC", "De Lijn", "SNCB"): r["enabled"] = "false"
         assert resolve_active_csv_footprint(s1)["issues"] == []
         assert resolve_active_csv_footprint(s1)["active_countries"] == {"BE"}
 
         s3: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in s3["perimeters_toi_cfg.csv"]:
+            if r["toi_slug"] == "antwerp_port": r["enabled"] = "false"
             if r["toi_slug"] == "lille_mouscron_crossborder": r["enabled"] = "true"
         for r in s3["osm_sources_cfg.csv"]:
             if r["osm_bundle_id"] == "be_fr_nord": r["enabled"] = "true"
         for r in s3["gtfs_profiles_cfg.csv"]:
             if r["profile_id"] == "be_fr_nord_peak_0800": r["enabled"] = "true"
         for r in s3["gtfs_sources_cfg.csv"]:
-            if r["country_iso2"] == "FR": r["enabled"] = "true"
+            if r["operator_name"] == "OVapi_NL": r["enabled"] = "false"
         for fn in ("routing_tuples_cfg.csv", "wide_isochrone_tuples_cfg.csv"):
             for r in s3[fn]:
-                if r["primary_cat"] in ("SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles"): r["enabled"] = "true"
+                if r["primary_cat"] == "OVapi_NL": r["enabled"] = "false"
         assert resolve_active_csv_footprint(s3)["issues"] == []
         assert resolve_active_csv_footprint(s3)["active_countries"] == {"BE", "LU", "DE", "FR"}
 
@@ -116,7 +120,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
 
         bad_i7 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in bad_i7["routing_tuples_cfg.csv"]:
-            if r["tuple_slug"] == "stop_sncf_opendata__stop_rail": r["enabled"] = "true"
+            if r["tuple_slug"] == "stop_sncf_opendata__stop_rail": r["enabled"] = "false"
         assert any("I7:" in e for e in resolve_active_csv_footprint(bad_i7)["issues"])
 
         bad_i8 = {k: [dict(r) for r in v] for k, v in base_rows.items()}
@@ -160,6 +164,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         proc = PrepTargets0dPointProcessor(self.db, config=cfg_be)
         rt_be = proc.load_cfg_csv_to_temp_table("prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_rt_be_iso")
         assert "stop_sncb__stop_rail" in rt_be and "stop_mobiliteit_lu__stop_rail" not in rt_be and "stop_delfi_de__stop_rail" not in rt_be
+        assert "stop_sncf_opendata__stop_rail" not in rt_be and "stop_ovapi_nl__stop_rail" not in rt_be
         cnt_lu = self.db.execute("SELECT COUNT(*) FROM tmp_cfg_rt_be_iso WHERE primary_cat = 'Mobiliteit_LU' AND LOWER(TRIM(enabled)) = 'true'").fetchone()
         assert cnt_lu is not None and int(cnt_lu[0]) == 0
         h_be, _ = compute_gtfs_bundle_fingerprint(cfg_be, operators_resolved=[])

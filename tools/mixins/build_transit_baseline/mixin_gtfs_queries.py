@@ -122,7 +122,7 @@ class GtfsQueriesMixin:
             raise FileNotFoundError(
                 f"[GLOBAL-ARC-27] Mandatory 'stops.txt' missing for '{operator_name}' in {op_dir}"
             )
-        csv_opts = "header=true, ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"'"
+        csv_opts = "header=true, ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"', null_padding=true"
         desc = conn.execute(
             f"DESCRIBE SELECT * FROM read_csv_auto('{stops_file.as_posix()}', {csv_opts})"
         ).fetchall()
@@ -163,7 +163,7 @@ class GtfsQueriesMixin:
         default_route_label: str,
         min_stops_per_trip: int,
     ) -> Optional[str]:
-        csv_opts = "header=true, ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"'"
+        csv_opts = "header=true, ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"', null_padding=true"
         if all((op_dir / f).exists() for f in ("shapes.txt", "trips.txt", "routes.txt")):
             return (
                 f"SELECT '{id_prefix}' || r.route_id || '_' || s.shape_id AS id, ST_Multi(s.geometry) AS geometry, 'transit' AS theme, 'route' AS type, 1 AS version, "

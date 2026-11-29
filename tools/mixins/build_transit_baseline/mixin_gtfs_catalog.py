@@ -133,7 +133,7 @@ class GtfsCatalogMixin:
                 return (False, "missing_required_files:stops.txt", 0)
             op_root = stops_f.parent
             q_parts: List[str] = []
-            csv_opts = "ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"'"
+            csv_opts = "ALL_VARCHAR=TRUE, delim=',', quote='\"', escape='\"', null_padding=true"
             if (op_root / "calendar.txt").is_file():
                 q_parts.append(f"SELECT service_id FROM read_csv_auto('{(op_root / 'calendar.txt').as_posix()}', {csv_opts}) WHERE start_date <= '{gtfs_date}' AND end_date >= '{gtfs_date}' AND {weekday} = '1'")
             if (op_root / "calendar_dates.txt").is_file():

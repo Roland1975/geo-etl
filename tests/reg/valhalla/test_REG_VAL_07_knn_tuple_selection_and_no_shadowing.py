@@ -25,13 +25,7 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         s0_active = [r for r in rows if r["routing_stratum"] == "STRATUM_0_DISCRETE_POLE"]
         nms_active = [r for r in rows if r["entity_role"] == "NMS_POLE"]
         assert len(s0_active) == 69 and len(nms_active) == 6
-        deferred_transit = {
-            "stop_sncf_opendata__stop_rail", "stop_grand_est__stop_bus", "stop_grand_est__stop_tram",
-            "stop_ilevia__stop_bus", "stop_ilevia__stop_tram", "stop_ilevia__stop_metro",
-            "stop_dkbus__stop_bus", "stop_stibus__stop_bus", "stop_transvilles__stop_bus", "stop_transvilles__stop_tram",
-            "stop_ovapi_nl__stop_bus", "stop_ovapi_nl__stop_tram", "stop_ovapi_nl__stop_rail",
-        }
-        assert all((r["enabled"].lower() == ("false" if r["tuple_slug"] in deferred_transit else "true")) and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1, 2) for r in (*s0_active, *nms_active))
+        assert all(r["enabled"].lower() == "true" and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1, 2) for r in (*s0_active, *nms_active))
         assert sum(int(r["knn_quota"]) for r in s0_active) == 122 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 150
         grp_quotas = {r["quota_group_slug"]: (int(r["knn_quota"]), int(r["knn_safety_margin"])) for r in s0_active}
         assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 46
