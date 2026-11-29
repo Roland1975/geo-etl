@@ -25,7 +25,7 @@ from tools.toggle_aliases import generate_override_file
 
 
 class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
-    """[GLOBAL-DEF-TOI] Validates perimeters_toi.ini, 17 topological TOIs & dynamic *_ring{1,2,3}_res6 derivation."""
+    """[GLOBAL-DEF-TOI] Validates perimeters_toi.ini, 18 topological TOIs & dynamic *_ring{1,2,3}_res6 derivation."""
 
     def test_GLOBAL_DEF_TOI_ring_res6_and_typologies(self) -> None:
         # 1) perimeters_toi.ini hygiene (zero 'halo' occurrence) & priority level 0
@@ -44,13 +44,13 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
         ):
             assert getattr(utils_cfg_pkg, fn_name) is getattr(utils_cfg_facade, fn_name)
 
-        # 3) Full 17 topological base TOIs & exact H3 Res 6 tile counts
+        # 3) Full 18 topological base TOIs & exact H3 Res 6 tile counts
         cfg = load_config(apply_override=False)
         assert cfg["perimeters_toi.ring_ks"] == [1, 2, 3]
         assert cfg["perimeters_toi.ring_suffix_pattern"] == "{base}_ring{k}_res6"
         assert cfg["perimeters_toi.ring_clip_to_profile"] is True
         catalog = load_toi_typology_catalog(cfg)
-        assert len(catalog) == 17
+        assert len(catalog) == 18
         expected_tile_counts = {
             "brussels": 28,
             "antwerp_port": 24,
@@ -68,6 +68,7 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
             "ardenne_rural": 49,
             "hainaut": 448,
             "arlon_luxembourg": 129,
+            "eupen_aachen": 29,
             "benelux_fr_de": 2682,
         }
         assert set(catalog.keys()) == set(expected_tile_counts.keys())
@@ -75,6 +76,9 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
             assert f"global.toi_{slug}" in cfg
             tiles = compute_toi_required_h3_res6(cfg, toi_slug=slug)
             assert len(tiles) == exp_cnt, f"Tile count mismatch for {slug}: {len(tiles)} != {exp_cnt}"
+        assert "eupen_aachen" in catalog["arlon_luxembourg"]["cousins"] and catalog["eupen_aachen"]["cousins"] == ["arlon_luxembourg"]
+        for k, exp_n in ((1, 53), (2, 83), (3, 119)):
+            assert len(compute_toi_required_h3_res6(cfg, toi_slug=f"eupen_aachen_ring{k}_res6")) == exp_n
 
         # 4) Dynamic ring derivation on brussels: 28 -> 52 -> 82 -> 118, monotonic inclusion & load_config hydration
         profile_tiles = set(compute_profile_required_h3_res6(cfg))

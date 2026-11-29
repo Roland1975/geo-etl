@@ -45,14 +45,13 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             "stop_ilevia__stop_bus", "stop_ilevia__stop_tram", "stop_ilevia__stop_metro",
             "stop_dkbus__stop_bus", "stop_stibus__stop_bus", "stop_transvilles__stop_bus", "stop_transvilles__stop_tram",
             "stop_ovapi_nl__stop_bus", "stop_ovapi_nl__stop_tram", "stop_ovapi_nl__stop_rail",
-            "stop_delfi_de__stop_bus", "stop_delfi_de__stop_rail",
         }
         assert all(
             (r["enabled"] == "false" if r["tuple_slug"] in deferred_transit else r["enabled"] == "true")
             and int(r["knn_quota"]) >= 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true"
             for r in s0_p
         )
-        assert sum(1 for r in s0_p if r["enabled"] == "true") == 54 and sum(1 for r in s0_p if r["enabled"] == "false") == 15
+        assert sum(1 for r in s0_p if r["enabled"] == "true") == 56 and sum(1 for r in s0_p if r["enabled"] == "false") == 13
         assert all(
             (int(r["knn_quota"]) == 1 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "true") if r["entity_role"] == "NMS_POLE"
             else (int(r["knn_quota"]) == 0 and wi_map[r["tuple_slug"]]["emit_individual_iso_cols"] == "false")
@@ -72,8 +71,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         for lu_slug, exp_qg in (("stop_mobiliteit_lu__stop_bus", "stop_bus_any"), ("stop_mobiliteit_lu__stop_tram", "stop_tram_any")):
             assert rt_map[lu_slug]["primary_cat"] == "Mobiliteit_LU" and rt_map[lu_slug]["quota_group_slug"] == exp_qg and wi_map[lu_slug]["quota_group_slug"] == exp_qg
         gtfs_rows = list(csv.DictReader([ln for ln in Path("config/csv/gtfs_sources_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
-        assert {r["operator_name"] for r in gtfs_rows if r["enabled"] == "true"} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU"}
-        assert {r["operator_name"] for r in gtfs_rows if r["enabled"] == "false"} == {"SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE"}
+        assert {r["operator_name"] for r in gtfs_rows if r["enabled"] == "true"} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "DELFI_DE"}
+        assert {r["operator_name"] for r in gtfs_rows if r["enabled"] == "false"} == {"SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL"}
         br_rows = list(csv.DictReader([ln for ln in Path("config/csv/brands_affluence_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
         assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 16
 

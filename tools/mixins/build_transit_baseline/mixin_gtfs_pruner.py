@@ -144,7 +144,7 @@ class GtfsPrunerMixin:
                     f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/stop_times.txt', {csv_opts}) src "
                     f"JOIN valid_trips vt ON src.trip_id = vt.trip_id "
                     f"JOIN valid_stops vs ON src.stop_id = vs.stop_id{win_filter_src}) "
-                    f"TO '{dest_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE, QUOTE '')"
+                    f"TO '{dest_dir}/stop_times.txt' (FORMAT CSV, HEADER TRUE)"
                 )
                 conn.execute(
                     f"COPY (SELECT src.* FROM read_csv_auto('{op_dir}/trips.txt', {csv_opts}) src "

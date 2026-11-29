@@ -18,7 +18,7 @@ VALID_CELL_STATUSES: Tuple[str, ...] = ("DONE", "TODO")
 _P2_TOIS = frozenset({
     "antwerp_port", "zeebrugge", "zaventem_airport", "charleroi_airport", "namur",
     "liege_meuse", "ghent", "leuven", "mons", "halle_vilvoorde", "brabant_wallon",
-    "westhoek_rural", "ardenne_rural", "hainaut", "arlon_luxembourg",
+    "westhoek_rural", "ardenne_rural", "hainaut", "arlon_luxembourg", "eupen_aachen",
 })
 _CRESCENDO_MATRIX_SCHEMA = pa.schema([
     ("cell_id", pa.string()), ("palier", pa.string()), ("axe", pa.string()), ("title", pa.string()),

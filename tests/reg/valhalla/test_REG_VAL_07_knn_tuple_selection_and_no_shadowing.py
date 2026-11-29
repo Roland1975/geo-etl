@@ -30,7 +30,6 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             "stop_ilevia__stop_bus", "stop_ilevia__stop_tram", "stop_ilevia__stop_metro",
             "stop_dkbus__stop_bus", "stop_stibus__stop_bus", "stop_transvilles__stop_bus", "stop_transvilles__stop_tram",
             "stop_ovapi_nl__stop_bus", "stop_ovapi_nl__stop_tram", "stop_ovapi_nl__stop_rail",
-            "stop_delfi_de__stop_bus", "stop_delfi_de__stop_rail",
         }
         assert all((r["enabled"].lower() == ("false" if r["tuple_slug"] in deferred_transit else "true")) and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1) for r in (*s0_active, *nms_active))
         assert sum(int(r["knn_quota"]) for r in s0_active) == 122 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 147

@@ -142,7 +142,7 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert h3_keys == sorted(h3_keys) and h3_keys[0] == (1, "uccle_churchill") and (5, "luxembourg") in h3_keys
         prof_r = up_by_key[("h3_res6_profile", "PROFILE:benelux_fr_de__gtfs_peak")]
         assert prof_r["size_bytes"] == 2682 and "scope=BE_CROSSBORDER_HALO" in prof_r["details"] and "iso=0/2682" in prof_r["details"]
-        assert "PROFILE:benelux_fr_de__gtfs_peak" in res_up["report_text"] and len(h3_rows) == 22
+        assert "PROFILE:benelux_fr_de__gtfs_peak" in res_up["report_text"] and len(h3_rows) == 23
         h3_sz = {r["item_key"].split(":", 1)[1].split("@", 1)[0]: r["size_bytes"] for r in h3_rows}
         assert h3_sz["brussels"] == 28 and h3_sz["arlon_luxembourg"] == 129 and h3_sz["belgium"] == 2237 and h3_sz["luxembourg"] == 184
 
@@ -177,14 +177,14 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert bad_k[("gtfs", "lu_gtfs")]["status"] == "FAIL" and bad_k[("gtfs", "lu_gtfs")]["action_plan"] == "REPLACE_EXPIRED_GTFS"
         assert PrepareInfraSourcesTool(config=cfg).execute(audit=True, drop=drop_id, profile="benelux_fr_de__gtfs_peak") == 1
 
-        # 4) Crescendo scale_order (1..6) on all 28 real perimeters + Fail-Fast & CSV enum audit
+        # 4) Crescendo scale_order (1..6) on all 29 real perimeters + Fail-Fast & CSV enum audit
         expected_tiers = {
-            "uccle_churchill": 1, "brussels": 2, "hainaut": 3,
+            "uccle_churchill": 1, "brussels": 2, "hainaut": 3, "eupen_aachen": 3,
             "arlon_luxembourg": 4, "belgium": 5, "luxembourg": 5, "benelux_border_corridor": 6, "benelux_fr_de": 6,
         }
         p_lines = [ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         all_rows = list(csv.DictReader(p_lines))
-        assert len(all_rows) == 28
+        assert len(all_rows) == 29
         for row in all_rows:
             spec = resolve_toi_context(prod_cfg, toi_slug=row["toi_slug"].strip(), require_enabled=False)
             assert spec is not None and 1 <= int(spec["scale_order"]) <= 6

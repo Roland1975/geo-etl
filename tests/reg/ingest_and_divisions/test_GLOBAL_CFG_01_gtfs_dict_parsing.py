@@ -17,8 +17,8 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         sources = load_gtfs_sources_cfg(prod_cfg)
         assert len(sources) == 13
         enabled_sources = [r for r in sources if r["enabled"] == "true"]
-        assert {r["operator_name"] for r in enabled_sources} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU"}
-        assert {r["country_iso2"] for r in enabled_sources} == {"BE", "LU"}
+        assert {r["operator_name"] for r in enabled_sources} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "DELFI_DE"}
+        assert {r["country_iso2"] for r in enabled_sources} == {"BE", "LU", "DE"}
         assert {r["operator_name"]: r["folder_name"] for r in enabled_sources}["STIB"] == "stib"
         assert all(
             r["operator_release_tag"] == "2026-11-26" and r["fallback_release_tag"] == "NONE"

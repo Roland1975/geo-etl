@@ -175,8 +175,8 @@ def upsert_probe_cache_atomic(
                 pa.Table.from_pydict({
                     "parent_res9": pa.array([r[0] for r in target_rows], type=pa.int64()),
                     "hub_res11": pa.array([r[1] for r in target_rows], type=pa.int64()),
-                    "tt_transit_hub_s": pa.array([r[2] for r in target_rows], type=pa.int16()),
-                    "tt_auto_hub_s": pa.array([r[3] for r in target_rows], type=pa.int16()),
+                    "tt_transit_hub_s": pa.array([r[2] for r in target_rows], type=pa.int32()),
+                    "tt_auto_hub_s": pa.array([r[3] for r in target_rows], type=pa.int32()),
                     "tc_vs_car_ratio": pa.array([r[4] for r in target_rows], type=pa.float64()),
                     "d_auto_m": pa.array([r[5] for r in target_rows], type=pa.int32()),
                 }),
