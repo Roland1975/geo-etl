@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -88,6 +88,18 @@ capsule-audit:
 	@$(EXEC_PY) tools/capsule_audit.py \
 		$(if $(run),--run "$(run)",) \
 		$(if $(out),--out "$(out)",) \
+		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
+
+# Purpose: Generate standalone offline HTML5/SVG/JS explorer for an ISO Time Capsule (EPSG:3035, X-Ray 10..52 & *_cfg.csv)
+# Examples:
+#   make capsule-widget
+#   make capsule-widget run=ISO_20261129T115136_2026-10-21.0_brussels_brussels
+#   make capsule-widget run=<run_id> focus_h3=8c1fa4400000001 out=tmp/widget.html
+capsule-widget:
+	@$(EXEC_PY) tools/capsule_widget.py \
+		$(if $(run),--run "$(run)",) \
+		$(if $(out),--out "$(out)",) \
+		$(if $(focus_h3),--focus-h3 "$(focus_h3)",) \
 		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
 
 # Purpose: Display multi-DAG metrics registry unit costs, RAM peaks, and optional backfill
