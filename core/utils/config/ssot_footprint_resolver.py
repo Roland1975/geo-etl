@@ -24,6 +24,10 @@ def resolve_active_csv_footprint(
     active_transit_tuples: Set[str] = set()
     has_perims, has_gtfs = "perimeters_toi_cfg.csv" in csv_rows, "gtfs_sources_cfg.csv" in csv_rows
     scoped_toi = toi_slug.strip() if (toi_slug is not None and toi_slug.strip()) else None
+    if scoped_toi is not None:
+        from core.utils.config.toi_ring_resolver import parse_toi_ring_slug
+        ring_p = parse_toi_ring_slug(scoped_toi)
+        scoped_toi = ring_p[0] if ring_p is not None else scoped_toi
     selected_perims: List[Mapping[str, str]] = []
 
     if has_perims:
@@ -186,6 +190,9 @@ def resolve_toi_context(
     if not csv_path.is_file():
         raise FileNotFoundError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Configured perimeters_toi_cfg_csv not found: '{csv_path.as_posix()}'.")
     target_slug = (toi_slug if toi_slug is not None else str(config["global.active_toi"])).strip().strip('"').strip("'")
+    from core.utils.config.toi_ring_resolver import parse_toi_ring_slug, resolve_toi_ring_spec
+    if parse_toi_ring_slug(target_slug, config=config) is not None:
+        return resolve_toi_ring_spec(config, target_slug, require_enabled=require_enabled)
     lines = [ln for ln in csv_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     for raw in csv.DictReader(lines):
         if raw["toi_slug"].strip() != target_slug:
@@ -199,10 +206,8 @@ def resolve_toi_context(
         halo_buffer_km = float(raw["halo_buffer_km"].strip())
         if halo_buffer_km < 0.0:
             raise ValueError(f"[GLOBAL-DEF-TOI] Negative halo_buffer_km={halo_buffer_km} for perimeter '{target_slug}'.")
-        try:
-            scale_order = int(raw["scale_order"].strip())
-        except (KeyError, ValueError) as exc:
-            raise ValueError(f"[GLOBAL-DEF-TOI] Invalid scale_order for perimeter '{target_slug}': {exc}") from exc
+        try: scale_order = int(raw["scale_order"].strip())
+        except (KeyError, ValueError) as exc: raise ValueError(f"[GLOBAL-DEF-TOI] Invalid scale_order for perimeter '{target_slug}': {exc}") from exc
         if not (1 <= scale_order <= 6):
             raise ValueError(f"[GLOBAL-DEF-TOI] Out-of-range scale_order={scale_order} (expected 1..6) for perimeter '{target_slug}'.")
         min_lon, min_lat, max_lon, max_lat = float(raw["min_lon"].strip()), float(raw["min_lat"].strip()), float(raw["max_lon"].strip()), float(raw["max_lat"].strip())
@@ -229,10 +234,7 @@ def resolve_osm_bundle_pbfs(
     bundle_id: Optional[str] = None,
 ) -> Tuple[str, List[Dict[str, str]], List[Path]]:
     """[REG-VAL-11] [GLOBAL-ARC-25] Single SSOT resolver for osm_sources_cfg.csv returning (bundle_id, rows, pbf_paths)."""
-    target_bundle = (
-        bundle_id.strip() if (bundle_id is not None and bundle_id.strip())
-        else str(config["global.active_osm_bundle"]).strip().strip('"').strip("'")
-    )
+    target_bundle = bundle_id.strip() if (bundle_id is not None and bundle_id.strip()) else str(config["global.active_osm_bundle"]).strip().strip('"').strip("'")
     osm_pbf_path = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
     if "global.osm_sources_cfg_csv" not in config or not str(config["global.osm_sources_cfg_csv"]).strip():
         return target_bundle, [], [osm_pbf_path]

@@ -55,7 +55,7 @@ def _ini_load_priority(path: Path) -> Tuple[int, str]:
     name = path.name
     if name.endswith("_dag.ini"):
         return (1, name)
-    if name.startswith(("global_", "00_", "01_", "02_")):
+    if name.startswith(("global_", "00_", "01_", "02_")) or name == "perimeters_toi.ini":
         return (0, name)
     if name.startswith("common_"):
         return (2, name)
@@ -170,6 +170,12 @@ def load_config(
         active_toi = str(cfg["global.active_toi"])
         cfg["global.toi_name"] = active_toi
         toi_key = f"global.toi_{active_toi}"
+        if toi_key not in cfg:
+            from core.utils.config.toi_ring_resolver import parse_toi_ring_slug, resolve_toi_ring_spec
+            if parse_toi_ring_slug(active_toi, config=cfg) is not None:
+                ring_spec = resolve_toi_ring_spec(cfg, active_toi, require_enabled=False)
+                if ring_spec is not None:
+                    cfg[toi_key] = list(ring_spec["bbox"])
         if toi_key not in cfg:
             raise KeyError(f"[GLOBAL-ARC-25] Active TOI '{active_toi}' lacks key '{toi_key}'.")
         cfg["global.toi"] = cfg[toi_key]

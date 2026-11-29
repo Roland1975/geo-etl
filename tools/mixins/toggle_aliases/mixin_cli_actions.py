@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, get_latest_override_file, load_config
-from core.utils.config.ssot_footprint_resolver import resolve_toi_context
+from core.utils.utils_config import parse_toi_ring_slug, resolve_toi_context
 from core.utils.execution.exec_gtfs_profiles import load_gtfs_profiles_cfg, resolve_active_gtfs_profile
 from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_execution import resolve_active_overture_release
@@ -20,18 +20,17 @@ class ToggleCliActionsMixin:
     def _resolve_and_validate_dataset_bounds(
         cls: Any, resolved_toi: str, dataset_override: Optional[str], base_config: Dict[str, Any],
     ) -> str:
-        toi_k = f"global.toi_{resolved_toi}"
-        if toi_k in base_config:
-            toi_bbox = base_config[toi_k]
-        elif toi_k in CONFIG:
-            toi_bbox = CONFIG[toi_k]
-        else:
-            raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
         spec = load_perimeter_spec(base_config, resolved_toi, require_enabled=True)
+        toi_k = f"global.toi_{resolved_toi}"
+        if toi_k in base_config: toi_bbox = base_config[toi_k]
+        elif spec is not None: toi_bbox = list(spec["bbox"])
+        elif toi_k in CONFIG: toi_bbox = CONFIG[toi_k]
+        else: raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k}'.")
         halo_km = float(spec["halo_buffer_km"]) if spec is not None else float(base_config["global.halo_buffer_km"])
         req_bbox = compute_halo_bbox(toi_bbox, halo_km)
         req_xmin, req_ymin, req_xmax, req_ymax = req_bbox
-        resolved_dataset = str(dataset_override).strip() if (dataset_override is not None and str(dataset_override).strip()) else resolved_toi
+        default_ds = str(spec["ring_overture_dataset"]).strip() if (spec is not None and "ring_overture_dataset" in spec) else resolved_toi
+        resolved_dataset = str(dataset_override).strip() if (dataset_override is not None and str(dataset_override).strip()) else default_ds
         is_dl = resolved_dataset in ("datalake", "regional_datalake")
         ds_k = "global.overture_datalake_bbox" if (is_dl and ("global.overture_datalake_bbox" in base_config or "global.overture_datalake_bbox" in CONFIG)) else f"global.toi_{resolved_dataset}"
         if ds_k in base_config:
@@ -117,7 +116,7 @@ class ToggleCliActionsMixin:
         resolved_toi = cls._resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")
         if toi_override is not None and str(toi_override).strip():
             toi_k_chk = f"global.toi_{resolved_toi}"
-            if toi_k_chk not in base_config and toi_k_chk not in CONFIG:
+            if toi_k_chk not in base_config and toi_k_chk not in CONFIG and parse_toi_ring_slug(resolved_toi, base_config) is None:
                 raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing bounding box key '{toi_k_chk}'.")
         perim_spec = resolve_toi_context(base_config, resolved_toi, require_enabled=True)
         if gtfs_profile_override is not None and str(gtfs_profile_override).strip():

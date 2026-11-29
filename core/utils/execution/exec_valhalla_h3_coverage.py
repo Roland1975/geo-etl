@@ -7,6 +7,7 @@ import h3.api.basic_int as h3_int
 import shapely.geometry
 import shapely.wkt
 
+from core.utils.config.toi_ring_resolver import parse_toi_ring_slug, resolve_toi_ring_spec
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_h3_partitions import (
     _H3_RES6_HEX_RE,
@@ -70,6 +71,11 @@ def compute_toi_required_h3_res6(
         logger.error("[REG-VAL-11] [GLOBAL-ARC-14] Empty toi_slug provided to compute_toi_required_h3_res6.")
         raise ValueError("[REG-VAL-11] [GLOBAL-ARC-14] Empty toi_slug provided to compute_toi_required_h3_res6.")
 
+    if parse_toi_ring_slug(target_slug, config=config) is not None:
+        ring_spec = resolve_toi_ring_spec(config, target_slug, require_enabled=False, profile_id_override=profile_id_override)
+        if ring_spec is None:
+            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-14] Unknown base TOI for ring slug '{target_slug}'.")
+        return list(ring_spec["h3_res6_tiles"])
     spec = load_perimeter_spec(config, target_slug, require_enabled=False)
     if spec is not None:
         raw_bbox = [float(v) for v in spec["bbox"]]
@@ -77,14 +83,8 @@ def compute_toi_required_h3_res6(
     else:
         toi_key = f"global.toi_{target_slug}"
         if toi_key not in config:
-            logger.error(
-                f"[REG-VAL-11] [GLOBAL-ARC-14] Unknown TOI '{target_slug}': "
-                f"not declared in perimeters_toi_cfg.csv and missing '{toi_key}'."
-            )
-            raise ValueError(
-                f"[REG-VAL-11] [GLOBAL-ARC-14] Unknown TOI '{target_slug}': "
-                f"not declared in perimeters_toi_cfg.csv and missing '{toi_key}'."
-            )
+            logger.error(f"[REG-VAL-11] [GLOBAL-ARC-14] Unknown TOI '{target_slug}': not in perimeters_toi_cfg.csv and missing '{toi_key}'.")
+            raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-14] Unknown TOI '{target_slug}': not in perimeters_toi_cfg.csv and missing '{toi_key}'.")
         raw_bbox = [float(v) for v in config[toi_key]]
         halo_km = float(config["global.halo_buffer_km"])
 

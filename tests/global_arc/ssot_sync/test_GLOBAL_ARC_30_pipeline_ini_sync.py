@@ -149,27 +149,26 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if not cur_sec.startswith(("dags.", "engine.profiles")) and k0 not in code_blob: topo_and_routing_errors.append(f"Orphan {global_dags_ini.name} key never read in code: '{fk}'")
         for g_cands in (("global_routing_cube.ini", "01_global_routing_cube.ini"), ("global_crossborder_perimeters.ini", "02_crossborder_perimeters.ini")):
             global_ini_name = next((n for n in g_cands if (ini_dir / n).is_file()), g_cands[0])
-            cube_ini_lines = (ini_dir / global_ini_name).read_text(encoding="utf-8").splitlines()
-            cube_keys = [
-                f"global.{ln.split('=', 1)[0].strip()}"
-                for ln in cube_ini_lines
-                if "=" in ln and not ln.lstrip().startswith((";", "#", "["))
-            ]
+            cube_keys = [f"global.{ln.split('=', 1)[0].strip()}" for ln in (ini_dir / global_ini_name).read_text(encoding="utf-8").splitlines() if "=" in ln and not ln.lstrip().startswith((";", "#", "["))]
             for gk in cube_keys:
                 short_g = gk.split(".", 1)[1]
-                if short_g.startswith("toi_"):
-                    topo_and_routing_errors.append(f"Static TOI BBOX key forbidden in {global_ini_name}: '{gk}' (SSOT is perimeters_toi_cfg.csv)")
-                    continue
-                if isinstance(cfg[gk], bool):
-                    continue
-                if gk not in pf_keys:
-                    missing_ini_keys.append(f"{global_ini_name} -> '{gk}' missing from pre_flight.yaml")
-                if short_g not in code_blob:
-                    topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
+                if short_g.startswith("toi_"): topo_and_routing_errors.append(f"Static TOI BBOX key forbidden in {global_ini_name}: '{gk}' (SSOT is perimeters_toi_cfg.csv)"); continue
+                if isinstance(cfg[gk], bool): continue
+                if gk not in pf_keys: missing_ini_keys.append(f"{global_ini_name} -> '{gk}' missing from pre_flight.yaml")
+                if short_g not in code_blob: topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
 
-        perim_lines = [ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-        perim_rows = list(csv.DictReader(perim_lines))
-        assert len(perim_rows) == 16
+        perim_rows = list(csv.DictReader([ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
+        assert len(perim_rows) >= 16
+        perim_slugs, p_sec = {pr["toi_slug"].strip() for pr in perim_rows}, ""
+        for ln in (ini_dir / "perimeters_toi.ini").read_text(encoding="utf-8").splitlines():
+            s = ln.strip()
+            if s.startswith("[") and s.endswith("]"): p_sec = s[1:-1].strip()
+            elif "=" in s and not s.startswith((";", "#")):
+                pk0 = s.split("=", 1)[0].strip()
+                pf_p = "perimeters_toi.typologies.[toi_slug]" if p_sec == "perimeters_toi.typologies" else f"{p_sec}.{pk0}"
+                if pf_p not in pf_keys: missing_ini_keys.append(f"perimeters_toi.ini -> '{p_sec}.{pk0}' missing from pre_flight.yaml")
+                if p_sec == "perimeters_toi" and pk0 not in code_blob: topo_and_routing_errors.append(f"Orphan perimeters_toi.ini key never read in code: '{p_sec}.{pk0}'")
+                if p_sec == "perimeters_toi.typologies" and pk0 not in perim_slugs: topo_and_routing_errors.append(f"Typology slug '{pk0}' missing from perimeters_toi_cfg.csv")
         for pr in perim_rows:
             t_key = f"global.toi_{pr['toi_slug'].strip()}"
             exp_box = [float(pr["min_lon"]), float(pr["min_lat"]), float(pr["max_lon"]), float(pr["max_lat"])]

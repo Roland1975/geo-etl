@@ -16,10 +16,19 @@ from core.utils.config.ssot_footprint_resolver import (
     resolve_toi_active_operators,
     resolve_toi_context,
 )
+from core.utils.config.toi_ring_resolver import (
+    compute_ring_res6_tiles_and_bbox,
+    load_toi_typology_catalog,
+    parse_toi_ring_slug,
+    resolve_toi_ring_spec,
+)
 
 __all__ = [
+    "compute_ring_res6_tiles_and_bbox",
     "load_infra_prepared_manifest",
     "load_ssot_csv_rows",
+    "load_toi_typology_catalog",
+    "parse_toi_ring_slug",
     "resolve_active_csv_footprint",
     "resolve_active_infra_prepared_dir",
     "resolve_infra_prepared_gtfs_source_path",
@@ -27,5 +36,6 @@ __all__ = [
     "resolve_osm_bundle_pbfs",
     "resolve_toi_active_operators",
     "resolve_toi_context",
+    "resolve_toi_ring_spec",
     "verify_active_footprint_preflight",
 ]
