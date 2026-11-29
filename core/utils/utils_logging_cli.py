@@ -14,6 +14,7 @@ from core.utils.logging import (
     append_heartbeat_row,
     backfill_metrics_registry,
     build_consolidated_yaml,
+    build_default_crescendo_cells,
     display_global_execution_plan,
     extract_run_metrics_rows,
     flush_telemetry_parquets,
@@ -21,8 +22,11 @@ from core.utils.logging import (
     get_latest_doc_version,
     init_telemetry_parquet_sink,
     log_step_context,
+    reconcile_crescendo_matrix_from_runs,
     record_run_metrics,
+    render_crescendo_markdown_report,
     setup_run_logger,
+    upsert_crescendo_matrix_atomic,
     upsert_metrics_registry_atomic,
 )
 
@@ -47,7 +51,11 @@ __all__ = [
     "display_global_execution_plan",
     "log_step_context",
     "backfill_metrics_registry",
+    "build_default_crescendo_cells",
     "extract_run_metrics_rows",
+    "reconcile_crescendo_matrix_from_runs",
     "record_run_metrics",
+    "render_crescendo_markdown_report",
+    "upsert_crescendo_matrix_atomic",
     "upsert_metrics_registry_atomic",
 ]

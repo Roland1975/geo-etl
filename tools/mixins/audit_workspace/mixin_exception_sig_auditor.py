@@ -114,7 +114,7 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("telemetry", "core.telemetry_docker", "metrics_registry", "core.utils.logging.metrics_registry_sink", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
+                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("telemetry", "core.telemetry_docker", "metrics_registry", "core.utils.logging.metrics_registry_sink", "core.utils.logging.crescendo_matrix_store", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
                         issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in registered DAGs")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
                     if fp and "*" not in fp and "{" not in fp and ex_sid in all_dag_ids:

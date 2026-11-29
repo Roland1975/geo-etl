@@ -29,10 +29,11 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         # 1. 1-to-1 SSOT alignment: YAML <-> ParquetContractValidator <-> PyArrow schemas
         yaml_data = yaml.safe_load(Path("config/contracts/contract_metrics_registry.yaml").read_text(encoding="utf-8"))
         by_cid = {c["contract_id"]: c for c in yaml_data["contracts"]}
-        assert set(by_cid.keys()) == {"run_metrics", "stage_metrics"}
+        assert set(by_cid.keys()) == {"run_metrics", "stage_metrics", "crescendo_matrix"}
         run_c = ParquetContractValidator.get_run_metrics_contract()
         stg_c = ParquetContractValidator.get_stage_metrics_contract()
-        assert len(run_c) == 33 and len(stg_c) == 10
+        mat_c = ParquetContractValidator.get_crescendo_matrix_contract()
+        assert len(run_c) == 33 and len(stg_c) == 10 and len(mat_c) == 22
         assert {c["name"]: c["type"] for c in by_cid["run_metrics"]["columns"]} == run_c
         assert {c["name"]: c["type"] for c in by_cid["stage_metrics"]["columns"]} == stg_c
         type_map = {"VARCHAR": "string", "INTEGER": "int32", "BIGINT": "int64", "DOUBLE": "double"}

@@ -7,6 +7,7 @@ from tools.mixins.metrics_forecast.mixin_metrics_forecaster import (
     VALID_SCENARIO_FILTERS,
     MetricsForecasterMixin,
 )
+from tools.mixins.metrics_forecast.mixin_metrics_matrix import MetricsMatrixMixin
 from tools.mixins.metrics_forecast.mixin_metrics_plotter import MetricsPlotterMixin
 
 __all__ = [
@@ -15,5 +16,6 @@ __all__ = [
     "TILES_HASH_GTFS_COUPLING_NOTE",
     "MetricsAggregatorMixin",
     "MetricsForecasterMixin",
+    "MetricsMatrixMixin",
     "MetricsPlotterMixin",
 ]

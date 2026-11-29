@@ -210,12 +210,11 @@ class ParquetContractValidator:
         return cls._get_contract("telemetry_events")
 
     @classmethod
-    def get_run_metrics_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("run_metrics")
-
+    def get_run_metrics_contract(cls) -> Dict[str, str]: return cls._get_contract("run_metrics")
     @classmethod
-    def get_stage_metrics_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("stage_metrics")
+    def get_stage_metrics_contract(cls) -> Dict[str, str]: return cls._get_contract("stage_metrics")
+    @classmethod
+    def get_crescendo_matrix_contract(cls) -> Dict[str, str]: return cls._get_contract("crescendo_matrix")
 
     @classmethod
     def get_valhalla_edges_res11_cache_contract(cls) -> Dict[str, str]:

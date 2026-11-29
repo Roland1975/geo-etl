@@ -23,6 +23,12 @@ from core.utils.logging.cli_step_banners import (
     display_global_execution_plan,
     log_step_context,
 )
+from core.utils.logging.crescendo_matrix_store import (
+    build_default_crescendo_cells,
+    reconcile_crescendo_matrix_from_runs,
+    render_crescendo_markdown_report,
+    upsert_crescendo_matrix_atomic,
+)
 from core.utils.logging.metrics_registry_sink import (
     backfill_metrics_registry,
     extract_run_metrics_rows,
@@ -57,7 +63,11 @@ __all__ = [
     "display_global_execution_plan",
     "log_step_context",
     "backfill_metrics_registry",
+    "build_default_crescendo_cells",
     "extract_run_metrics_rows",
+    "reconcile_crescendo_matrix_from_runs",
     "record_run_metrics",
+    "render_crescendo_markdown_report",
+    "upsert_crescendo_matrix_atomic",
     "upsert_metrics_registry_atomic",
 ]

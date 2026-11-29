@@ -182,7 +182,7 @@ class MetricsPlotterMixin:
         return []
 
     @classmethod
-    def render_metrics_charts_html(cls: Any, chart_series: Mapping[str, Any], out_path: Path) -> Path:
+    def render_metrics_charts_html(cls: Any, chart_series: Mapping[str, Any], out_path: Path, matrix_html: str = "") -> Path:
         meta, cnts, tgt = chart_series["meta"], chart_series["meta"]["counts_by_dag"], chart_series["meta"]["target_info"]
         panels = "\n".join(cls._render_svg_chart_panel(cid, title, chart_series[cid]) for cid, title in _PANEL_SPECS)
         doc = (
@@ -190,8 +190,10 @@ class MetricsPlotterMixin:
             "<title>GEO ETL Metrics &amp; Scaling Dashboard</title><style>"
             "body{margin:0;padding:24px;background:#0d1117;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}header{margin-bottom:20px;border-bottom:1px solid #30363d;padding-bottom:12px;}h1{margin:0 0 8px;font-size:20px;}"
             ".kpis{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:#8b949e;}.kpi{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px 10px;}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(560px,1fr));gap:16px;}"
-            ".chart-card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px;}.chart-card h2{margin:0 0 10px;font-size:14px;color:#e6edf3;}svg{width:100%;height:auto;display:block;}</style></head><body><header><h1>GEO ETL — Metrics Scaling &amp; Convergence Dashboard</h1>"
-            f'<div class="kpis"><span class="kpi">Target: {html.escape(str(tgt["scope_label"]))} ({int(tgt["tiles_count"])} Res6)</span><span class="kpi">Runs: {int(cnts["total"])} (iso={int(cnts["iso"])}, infra={int(cnts["infra"])}, overture={int(cnts["overture"])})</span><span class="kpi">ISO Median: {float(meta["metrics"]["cost_iso_s_per_res6"]["median"]):.2f} s/Res6</span><span class="kpi">ETL Peak RAM: {float(meta["metrics"]["max_rss_mb"]["max"]):.1f} MB</span></div></header><main class="grid">{panels}</main></body></html>\n'
+            ".chart-card,.matrix-section{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px;}.chart-card h2,.matrix-section h2{margin:0 0 10px;font-size:14px;color:#e6edf3;}svg{width:100%;height:auto;display:block;}"
+            ".matrix-section{margin-top:20px;}.matrix-tbl{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;}.matrix-tbl th,.matrix-tbl td{border:1px solid #30363d;padding:6px 8px;text-align:left;}.matrix-tbl th{background:#21262d;color:#8b949e;}"
+            ".badge-done{background:#238636;color:#fff;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px;}.badge-todo{background:#30363d;color:#8b949e;padding:2px 6px;border-radius:4px;font-weight:600;font-size:11px;}.m-sub{font-size:11px;color:#8b949e;margin-top:3px;}</style></head><body><header><h1>GEO ETL — Metrics Scaling &amp; Convergence Dashboard</h1>"
+            f'<div class="kpis"><span class="kpi">Target: {html.escape(str(tgt["scope_label"]))} ({int(tgt["tiles_count"])} Res6)</span><span class="kpi">Runs: {int(cnts["total"])} (iso={int(cnts["iso"])}, infra={int(cnts["infra"])}, overture={int(cnts["overture"])})</span><span class="kpi">ISO Median: {float(meta["metrics"]["cost_iso_s_per_res6"]["median"]):.2f} s/Res6</span><span class="kpi">ETL Peak RAM: {float(meta["metrics"]["max_rss_mb"]["max"]):.1f} MB</span></div></header><main class="grid">{panels}</main>{matrix_html}</body></html>\n'
         )
         out_p = Path(out_path)
         out_p.parent.mkdir(parents=True, exist_ok=True)

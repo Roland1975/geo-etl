@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect metrics-summary metrics-forecast metrics-chart sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -121,6 +121,19 @@ metrics-chart:
 		$(if $(out),--out "$(out)",) \
 		$(if $(border_runs),--border-runs "$(border_runs)",) \
 		$(if $(border_json),--border-json "$(border_json)",) \
+		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
+		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
+
+# Purpose: Reconcile and export the 3x4 Crescendo campaign matrix Parquet and frozen Markdown report
+# Examples:
+#   make metrics-matrix
+#   make metrics-matrix set="P1_A1:DONE:ISO_20261128T193734_2026-10-21.0_brussels_brussels"
+#   make metrics-matrix backfill=1 out_md=data/metrics/crescendo_matrix_report.md
+metrics-matrix:
+	@$(EXEC_PY) tools/metrics_forecast.py --matrix \
+		$(if $(filter 1 true TRUE yes,$(backfill)),--backfill,) \
+		$(if $(set),--set-cell "$(set)",) \
+		$(if $(out_md),--out-md "$(out_md)",) \
 		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
 		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
 
