@@ -39,34 +39,19 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         pt_a = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
         pt_b = "ST_Multi(ST_GeomFromText('POINT(3924250 3093200)'))::GEOMETRY('EPSG:3035')"
         self.write_contract_parquet(
-            "mock_bs_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
+            "mock_bs_idx", ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
             [
-                {
-                    "magnet_id": f"'{hex_a}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT",
-                    "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT",
-                    "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT",
-                    "div_hash_id": "101::BIGINT", "segment_id": "'s1'", "road_class": "'residential'",
-                    "road_subclass": "'street'", "n_buildings": "3::SMALLINT", "n_bosa_units": "5::SMALLINT",
-                    "geometry": pt_a,
-                },
-                {
-                    "magnet_id": f"'{hex_b}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT",
-                    "h3_res9": f"{c9_b}::BIGINT", "h3_res8": f"{c8_b}::BIGINT",
-                    "anchor_res11_h3_res12": f"{c12_b}::BIGINT", "anchor_res9_h3_res12": f"{c12_b}::BIGINT",
-                    "div_hash_id": "202::BIGINT", "segment_id": "'s2'", "road_class": "'residential'",
-                    "road_subclass": "'street'", "n_buildings": "2::SMALLINT", "n_bosa_units": "4::SMALLINT",
-                    "geometry": pt_b,
-                },
+                {"magnet_id": f"'{hex_a}'", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "anchor_res11_h3_res12": f"{c12_a}::BIGINT", "anchor_res9_h3_res12": f"{c12_a}::BIGINT", "div_hash_id": "101::BIGINT", "segment_id": "'s1'", "road_class": "'residential'", "road_subclass": "'street'", "n_buildings": "3::SMALLINT", "n_bosa_units": "5::SMALLINT", "geometry": pt_a},
+                {"magnet_id": f"'{hex_b}'", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT", "h3_res8": f"{c8_b}::BIGINT", "anchor_res11_h3_res12": f"{c12_b}::BIGINT", "anchor_res9_h3_res12": f"{c12_b}::BIGINT", "div_hash_id": "202::BIGINT", "segment_id": "'s2'", "road_class": "'residential'", "road_subclass": "'street'", "n_buildings": "2::SMALLINT", "n_bosa_units": "4::SMALLINT", "geometry": pt_b},
             ],
             dirs["build_daas_index_res12"] / "super_magnet_index.parquet",
         )
         self.write_contract_parquet(
-            "mock_bs_div",
-            ParquetContractValidator.get_division_lookup_contract(),
+            "mock_bs_div", ParquetContractValidator.get_division_lookup_contract(),
             [
                 {"div_hash_id": "101::BIGINT", "country_iso2": "'BE'", "language_zone": "'FR'"},
                 {"div_hash_id": "202::BIGINT", "country_iso2": "'BE'", "language_zone": "'NL'"},
+                {"div_hash_id": "303::BIGINT", "country_iso2": "'DE'", "language_zone": "'FR_DE_LB'"},
             ],
             dirs["build_road_magnets_res12"] / "division_lookup.parquet",
         )
@@ -104,88 +89,42 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         # 4) transit 15m -> 30m identical at 100% on c12_a -> Dead Horizon Plateau >= 98%
         # 5) poi_cafe__cafe target at c12_b is absent from res12_tt_edges -> Dead Target
         bool_schema = {
-            "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT",
-            "div_hash_id": "BIGINT", "has_route_tram": "BOOLEAN", "has_route_bus": "BOOLEAN",
-            "has_macro_cat_healthcare": "BOOLEAN",
-            "is_macro_cat_healthcare_5m_pedestrian": "BOOLEAN",
-            "is_macro_cat_healthcare_10m_pedestrian": "BOOLEAN",
-            "is_macro_cat_healthcare_15m_transit": "BOOLEAN",
-            "is_macro_cat_healthcare_30m_transit": "BOOLEAN",
+            "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT", "div_hash_id": "BIGINT",
+            "has_route_tram": "BOOLEAN", "has_route_bus": "BOOLEAN", "has_macro_cat_healthcare": "BOOLEAN",
+            "is_macro_cat_healthcare_5m_pedestrian": "BOOLEAN", "is_macro_cat_healthcare_10m_pedestrian": "BOOLEAN",
+            "is_macro_cat_healthcare_15m_transit": "BOOLEAN", "is_macro_cat_healthcare_30m_transit": "BOOLEAN",
         }
         cnt_schema = {
-            "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT",
-            "div_hash_id": "BIGINT",
+            "h3_res12": "BIGINT", "h3_res11": "BIGINT", "h3_res9": "BIGINT", "h3_res8": "BIGINT", "div_hash_id": "BIGINT",
             "total_local_buildings_count": "INTEGER", "total_local_house_numbers_count": "INTEGER",
-            "total_local_bosa_units_count": "INTEGER", "total_local_addresses_count": "INTEGER",
-            "total_local_pois_count": "INTEGER",
-            "macro_cat_healthcare_local_count": "INTEGER",
-            "macro_cat_healthcare_5m_pedestrian_count": "INTEGER",
-            "macro_cat_healthcare_10m_pedestrian_count": "INTEGER",
-            "macro_cat_healthcare_15m_transit_count": "INTEGER",
+            "total_local_bosa_units_count": "INTEGER", "total_local_addresses_count": "INTEGER", "total_local_pois_count": "INTEGER",
+            "macro_cat_healthcare_local_count": "INTEGER", "macro_cat_healthcare_5m_pedestrian_count": "INTEGER",
+            "macro_cat_healthcare_10m_pedestrian_count": "INTEGER", "macro_cat_healthcare_15m_transit_count": "INTEGER",
             "macro_cat_healthcare_30m_transit_count": "INTEGER",
         }
-        self.write_contract_parquet(
-            "mock_bs_wide_bool",
-            bool_schema,
-            [
-                {
-                    "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT",
-                    "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "101::BIGINT",
-                    "has_route_tram": "TRUE", "has_route_bus": "TRUE", "has_macro_cat_healthcare": "TRUE",
-                    "is_macro_cat_healthcare_5m_pedestrian": "TRUE", "is_macro_cat_healthcare_10m_pedestrian": "FALSE",
-                    "is_macro_cat_healthcare_15m_transit": "TRUE", "is_macro_cat_healthcare_30m_transit": "TRUE",
-                },
-                {
-                    "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT",
-                    "h3_res8": f"{c8_b}::BIGINT", "div_hash_id": "202::BIGINT",
-                    "has_route_tram": "FALSE", "has_route_bus": "FALSE", "has_macro_cat_healthcare": "FALSE",
-                    "is_macro_cat_healthcare_5m_pedestrian": "FALSE", "is_macro_cat_healthcare_10m_pedestrian": "FALSE",
-                    "is_macro_cat_healthcare_15m_transit": "FALSE", "is_macro_cat_healthcare_30m_transit": "FALSE",
-                },
-            ],
-            w52_dir / "wide_feature_bool_res12.parquet",
-        )
-        self.write_contract_parquet(
-            "mock_bs_wide_cnt",
-            cnt_schema,
-            [
-                {
-                    "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT",
-                    "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "101::BIGINT",
-                    "total_local_buildings_count": "3", "total_local_house_numbers_count": "2",
-                    "total_local_bosa_units_count": "5", "total_local_addresses_count": "5", "total_local_pois_count": "1",
-                    "macro_cat_healthcare_local_count": "1",
-                    "macro_cat_healthcare_5m_pedestrian_count": "3", "macro_cat_healthcare_10m_pedestrian_count": "1",
-                    "macro_cat_healthcare_15m_transit_count": "2", "macro_cat_healthcare_30m_transit_count": "2",
-                },
-                {
-                    "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT",
-                    "h3_res8": f"{c8_b}::BIGINT", "div_hash_id": "202::BIGINT",
-                    "total_local_buildings_count": "2", "total_local_house_numbers_count": "1",
-                    "total_local_bosa_units_count": "4", "total_local_addresses_count": "4", "total_local_pois_count": "0",
-                    "macro_cat_healthcare_local_count": "0",
-                    "macro_cat_healthcare_5m_pedestrian_count": "0", "macro_cat_healthcare_10m_pedestrian_count": "0",
-                    "macro_cat_healthcare_15m_transit_count": "0", "macro_cat_healthcare_30m_transit_count": "0",
-                },
-            ],
-            w52_dir / "wide_feature_count_res12.parquet",
-        )
+        bool_a = [{"h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "101::BIGINT", "has_route_tram": "TRUE", "has_route_bus": "TRUE", "has_macro_cat_healthcare": "TRUE", "is_macro_cat_healthcare_5m_pedestrian": "TRUE", "is_macro_cat_healthcare_10m_pedestrian": "FALSE", "is_macro_cat_healthcare_15m_transit": "TRUE", "is_macro_cat_healthcare_30m_transit": "TRUE"}] + [
+            {"h3_res12": f"{100001 + i}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "101::BIGINT", "has_route_tram": "TRUE", "has_route_bus": "TRUE", "has_macro_cat_healthcare": "TRUE", "is_macro_cat_healthcare_5m_pedestrian": "TRUE", "is_macro_cat_healthcare_10m_pedestrian": "TRUE", "is_macro_cat_healthcare_15m_transit": "TRUE", "is_macro_cat_healthcare_30m_transit": "TRUE"} for i in range(99)
+        ]
+        bool_b = [{"h3_res12": f"{cid}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT", "h3_res8": f"{c8_b}::BIGINT", "div_hash_id": "202::BIGINT", "has_route_tram": "FALSE", "has_route_bus": "FALSE", "has_macro_cat_healthcare": "FALSE", "is_macro_cat_healthcare_5m_pedestrian": "FALSE", "is_macro_cat_healthcare_10m_pedestrian": "FALSE", "is_macro_cat_healthcare_15m_transit": "FALSE", "is_macro_cat_healthcare_30m_transit": "FALSE"} for cid in [c12_b] + list(range(200001, 200100))]
+        bool_low = [{"h3_res12": f"{cid}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT", "h3_res8": f"{c8_b}::BIGINT", "div_hash_id": "303::BIGINT", "has_route_tram": "FALSE", "has_route_bus": "FALSE", "has_macro_cat_healthcare": "FALSE", "is_macro_cat_healthcare_5m_pedestrian": "FALSE", "is_macro_cat_healthcare_10m_pedestrian": "FALSE", "is_macro_cat_healthcare_15m_transit": "FALSE", "is_macro_cat_healthcare_30m_transit": "FALSE"} for cid in range(300001, 300004)]
+        cnt_a = [{"h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "101::BIGINT", "total_local_buildings_count": "3", "total_local_house_numbers_count": "2", "total_local_bosa_units_count": "5", "total_local_addresses_count": "5", "total_local_pois_count": "1", "macro_cat_healthcare_local_count": "1", "macro_cat_healthcare_5m_pedestrian_count": "3", "macro_cat_healthcare_10m_pedestrian_count": "1", "macro_cat_healthcare_15m_transit_count": "2", "macro_cat_healthcare_30m_transit_count": "2"}] + [
+            {"h3_res12": f"{100001 + i}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "101::BIGINT", "total_local_buildings_count": "1", "total_local_house_numbers_count": "1", "total_local_bosa_units_count": "1", "total_local_addresses_count": "1", "total_local_pois_count": "1", "macro_cat_healthcare_local_count": "1", "macro_cat_healthcare_5m_pedestrian_count": "1", "macro_cat_healthcare_10m_pedestrian_count": "2", "macro_cat_healthcare_15m_transit_count": "2", "macro_cat_healthcare_30m_transit_count": "2"} for i in range(99)
+        ]
+        cnt_b = [{"h3_res12": f"{cid}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT", "h3_res8": f"{c8_b}::BIGINT", "div_hash_id": "202::BIGINT", "total_local_buildings_count": "2", "total_local_house_numbers_count": "1", "total_local_bosa_units_count": "4", "total_local_addresses_count": "4", "total_local_pois_count": "0", "macro_cat_healthcare_local_count": "0", "macro_cat_healthcare_5m_pedestrian_count": "0", "macro_cat_healthcare_10m_pedestrian_count": "0", "macro_cat_healthcare_15m_transit_count": "0", "macro_cat_healthcare_30m_transit_count": "0"} for cid in [c12_b] + list(range(200001, 200100))]
+        cnt_low = [{"h3_res12": f"{cid}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9_b}::BIGINT", "h3_res8": f"{c8_b}::BIGINT", "div_hash_id": "303::BIGINT", "total_local_buildings_count": "0", "total_local_house_numbers_count": "0", "total_local_bosa_units_count": "0", "total_local_addresses_count": "0", "total_local_pois_count": "0", "macro_cat_healthcare_local_count": "0", "macro_cat_healthcare_5m_pedestrian_count": "0", "macro_cat_healthcare_10m_pedestrian_count": "0", "macro_cat_healthcare_15m_transit_count": "0", "macro_cat_healthcare_30m_transit_count": "0"} for cid in range(300001, 300004)]
+        self.write_contract_parquet("mock_bs_wide_bool", bool_schema, bool_a + bool_b + bool_low, w52_dir / "wide_feature_bool_res12.parquet")
+        self.write_contract_parquet("mock_bs_wide_cnt", cnt_schema, cnt_a + cnt_b + cnt_low, w52_dir / "wide_feature_count_res12.parquet")
 
         assert issubclass(CapsuleAuditTool, BaseCLITool)
         tool = CapsuleAuditTool(root_dir=self.tmp_path, config=self.config)
         out_override = self.tmp_path / "custom_reports" / "blind_spots_custom.html"
-        res = tool.execute(
-            run_override=run_dir.name,
-            out_override=str(out_override),
-            runs_base_dir=self.tmp_path / "data" / "runs",
-        )
-        audit_pq = res["audit_parquet"]
-        report_html = res["report_html"]
+        res = tool.execute(run_override=run_dir.name, out_override=str(out_override), runs_base_dir=self.tmp_path / "data" / "runs")
+        audit_pq, report_html = res["audit_parquet"], res["report_html"]
         assert audit_pq.is_file() and report_html == out_override and report_html.is_file()
 
         pq_rows = {
-            str(r[0]): (str(r[1]), float(r[3]))
-            for r in self.db.execute(f"SELECT probe_id, status, metric_key, metric_value FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
+            str(r[0]): (str(r[1]), float(r[3]), str(r[4]))
+            for r in self.db.execute(f"SELECT probe_id, status, metric_key, metric_value, detail FROM read_parquet('{audit_pq.as_posix()}')").fetchall()
         }
         expected_probes = {
             "PROBE_SPATIAL_ORPHANS", "PROBE_TERRITORY_STARVATION",
@@ -194,13 +133,23 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         assert set(pq_rows.keys()) == expected_probes
         for pid in expected_probes:
             assert pq_rows[pid][0] == "WARN" and pq_rows[pid][1] > 0.0, f"Expected WARN > 0 for {pid}, got {pq_rows[pid]}"
+        assert "zones=2/3" in pq_rows["PROBE_TERRITORY_STARVATION"][2]
+        assert "low_n(<100)=[DE/FR_DE_LB (3)]" in pq_rows["PROBE_TERRITORY_STARVATION"][2]
+        assert all("DE/FR_DE_LB" not in (a["min_zone"], a["max_zone"]) for a in res["payload"]["probes"]["territory_starvation"]["alerts"])
 
         html_txt = report_html.read_text(encoding="utf-8")
-        assert html_txt.startswith("<!DOCTYPE html>")
-        assert html_txt.count("<svg") == 3
+        assert html_txt.startswith("<!DOCTYPE html>") and html_txt.count("<svg") == 3
         assert ("<path" in html_txt or "stroke-dasharray" in html_txt) and "<circle" in html_txt
         assert "wide_isochrone_tuples_cfg.csv" in html_txt and "routing_tuples_cfg.csv" in html_txt
+        assert "badge-lown" in html_txt and "LOW_N" in html_txt
         assert "http://" not in html_txt and "https://" not in html_txt
+
+        # Negative LOW_N scenario: only BE/FR (100) + DE/FR_DE_LB (3) -> PROBE_TERRITORY_STARVATION must be OK
+        self.write_contract_parquet("mock_bs_wide_bool_ln", bool_schema, bool_a + bool_low, w52_dir / "wide_feature_bool_res12.parquet")
+        self.write_contract_parquet("mock_bs_wide_cnt_ln", cnt_schema, cnt_a + cnt_low, w52_dir / "wide_feature_count_res12.parquet")
+        res_ln = tool.execute(run_override=run_dir.name, out_override=str(out_override), runs_base_dir=self.tmp_path / "data" / "runs")
+        ln_row = self.db.execute(f"SELECT status, metric_value, detail FROM read_parquet('{res_ln['audit_parquet'].as_posix()}') WHERE probe_id = 'PROBE_TERRITORY_STARVATION'").fetchone()
+        assert ln_row is not None and str(ln_row[0]) == "OK" and float(ln_row[1]) == 0.0 and "zones=1/2" in str(ln_row[2])
 
         # Fail-Fast checks [TOOL-DEVEX-06] [GLOBAL-ARC-27]
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\].*\[GLOBAL-ARC-27\]"):

@@ -16,7 +16,7 @@
 #    - Canonical Overture category pair assigned in Stage 12 when a named POI (has_name=true) has misc.basic_category IS NULL
 #      and matches brand_pattern with UTF-8 word boundaries (NONE for '*' neutral default and scoring-only patterns like ladbrokes) [REG-FLT-SEM-01]
 # 4. requires_brand_or_exact (BOOLEAN):
-#    - True for the 16 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto, boulanger, dirk, praxis, fischer, penny, dm) requiring either
+#    - True for the 20 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto, boulanger, dirk, praxis, fischer, penny, dm, obi, tedi, spar, globus) requiring either
 #      an explicit Overture brand tag (has_explicit_brand), an exact label match, or matching primary_cat = fallback_basic_category
 # 5. country_iso2 (VARCHAR):
 #    - Multi-country scope ('*' for universal/pan-European/generic lexical patterns, 'BE', 'FR', 'NL', 'LU', 'DE' for country-specific chains) filtered by global.active_countries [REG-SUPER-02]
@@ -182,8 +182,8 @@ medecin,*,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,fa
 huisarts,*,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 e.leclerc,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 leclerc,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-monoprix,FR,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
-auchan,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+monoprix,*,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+auchan,*,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 super u,FR,neutral,50.0,1.40,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 franprix,FR,neutral,50.0,1.00,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 biocoop,FR,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
@@ -232,3 +232,18 @@ maison relais,LU,neutral,50.0,1.00,family_service,child_care_and_day_care,false,
 kinderdagverblijf,NL,neutral,50.0,1.00,family_service,child_care_and_day_care,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 fysiotherapie,NL,neutral,50.0,1.00,physical_medicine_and_rehabilitation,physical_therapy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 dokter,NL,neutral,50.0,1.00,diagnostics_imaging_or_lab_service,doctors_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+volksbank,DE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+raiffeisenbank,DE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+deutsche bank,DE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+commerzbank,DE,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+deutsche post,DE,neutral,50.0,1.00,shipping_or_delivery_service,post_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+alnatura,DE,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bauhaus,DE,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+obi,DE,discount,20.0,1.40,hardware_home_and_garden_store,hardware_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+tedi,DE,discount,20.0,1.40,discount_store,discount_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+aral,DE,neutral,50.0,1.00,gas_station,gas_station,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+banque raiffeisen,LU,premium,85.0,1.70,bank_or_credit_union,bank,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+post luxembourg,LU,neutral,50.0,1.00,shipping_or_delivery_service,post_office,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+alima,LU,premium,85.0,1.70,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+spar,*,neutral,50.0,1.40,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+globus,*,neutral,50.0,1.40,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py

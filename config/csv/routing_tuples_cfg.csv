@@ -11,7 +11,7 @@
 #    - DROP       : Redundant or non-routable geometry duplicates excluded from Valhalla routing (enabled=false)
 # 2. entry_strategy:
 #    - SNAP_MAGNET_RES11       : 0D point snapped to H3 Res 11 road cell and colocated with origins_res11 when available
-#    - ONRAMP_JUNCTION_RES11   : Motorway onramp / axis junction within <= 150m of habitable origins_res11 road network
+#    - ONRAMP_JUNCTION_RES11   : Motorway onramp / axis junction within <= 500m of habitable origins_res11 road network
 #    - TRUE_INTERSECTION_RES11 : Primary / secondary road H3 Res 11 cell restricted to true intersections (is_true_intersection=TRUE)
 #    - PATH_CROSSING_OR_FACADE : 2D park/square entry prioritizing path crossings (<= 5m) with facade fallback (<= 25m)
 #    - ADDR_OR_FACADE          : 2D facility entry prioritizing true BOSA doors (<= 5m of polygon) or path crossings
@@ -55,8 +55,8 @@ stop_ovapi_nl__stop_tram,TRANSIT_STOP,OVapi_NL,stop_tram,STRATUM_0_DISCRETE_POLE
 stop_ovapi_nl__stop_rail,TRANSIT_STOP,OVapi_NL,stop_rail,STRATUM_0_DISCRETE_POLE,sncb_rail,0D_POINT,SNAP_MAGNET_RES11,NONE,NONE,0,11,900:1200,900:3500,1800:8000,900:6000,2,1,true,false,sncb_rail,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
 stop_delfi_de__stop_bus,TRANSIT_STOP,DELFI_DE,stop_bus,STRATUM_0_DISCRETE_POLE,stop_bus_any,0D_POINT,SNAP_MAGNET_RES11,NONE,NONE,0,11,600:800,0:0,0:0,0:0,2,0,false,true,stop_bus_any,false,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
 stop_delfi_de__stop_rail,TRANSIT_STOP,DELFI_DE,stop_rail,STRATUM_0_DISCRETE_POLE,sncb_rail,0D_POINT,SNAP_MAGNET_RES11,NONE,NONE,0,11,900:1200,900:3500,1800:8000,900:6000,2,1,true,true,sncb_rail,true,targets_0d_point_res11,core/logic_prep_targets_0d_point.py
-highway_motorway_onramp,HIGHWAY_ACCESS,motorway,onramp,STRATUM_0_DISCRETE_POLE,highway_motorway_onramp,1D_ENTRY,ONRAMP_JUNCTION_RES11,NONE,NONE,0,11,0:0,0:0,0:0,900:10000,1,1,true,true,highway_motorway_onramp,false,NONE,core/logic_prep_targets_1d_line.py
-highway_motorway_axis,HIGHWAY_ACCESS,motorway,axis,STRATUM_0_DISCRETE_POLE,highway_motorway_axis,1D_ENTRY,ONRAMP_JUNCTION_RES11,NONE,NONE,0,11,0:0,0:0,0:0,900:10000,1,0,true,true,highway_motorway_onramp,false,NONE,core/logic_prep_targets_1d_line.py
+highway_motorway_onramp,HIGHWAY_ACCESS,motorway,onramp,STRATUM_0_DISCRETE_POLE,highway_motorway_onramp,1D_ENTRY,ONRAMP_JUNCTION_RES11,NONE,NONE,0,11,0:0,0:0,0:0,900:10000,1,2,true,true,highway_motorway_onramp,false,NONE,core/logic_prep_targets_1d_line.py
+highway_motorway_axis,HIGHWAY_ACCESS,motorway,axis,STRATUM_0_DISCRETE_POLE,highway_motorway_axis,1D_ENTRY,ONRAMP_JUNCTION_RES11,NONE,NONE,0,11,0:0,0:0,0:0,900:10000,1,2,true,true,highway_motorway_onramp,false,NONE,core/logic_prep_targets_1d_line.py
 highway_primary_road,HIGHWAY_ACCESS,primary,road,STRATUM_0_DISCRETE_POLE,highway_primary_road,1D_ENTRY,TRUE_INTERSECTION_RES11,NONE,NONE,0,11,0:0,0:0,0:0,900:8000,2,0,true,true,highway_primary_road,false,NONE,core/logic_prep_targets_1d_line.py
 highway_secondary_road,HIGHWAY_ACCESS,secondary,road,STRATUM_0_DISCRETE_POLE,highway_secondary_road,1D_ENTRY,TRUE_INTERSECTION_RES11,NONE,NONE,0,11,0:0,0:0,0:0,900:6000,1,0,true,true,highway_secondary_road,false,NONE,core/logic_prep_targets_1d_line.py
 route_tram_track,TRANSIT_ROUTE,STIB,route_tram,STRATUM_0_NON_ROUTED,NONE,1D_TRACE,NONE,NONE,NONE,0,12,0:0,0:0,0:0,0:0,0,0,false,false,NONE,false,NONE,core/logic_compute_local_nuisances_res12.py

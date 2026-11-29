@@ -17,7 +17,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         br_rows = list(csv.DictReader(raw_lines))
-        assert len(br_rows) == 210
+        assert len(br_rows) == 225
         assert all(len(r) == 11 and r["country_iso2"] in ("*", "BE", "FR", "NL", "LU", "DE") and all(str(v or "").strip() != "" for v in r.values()) for r in br_rows)
         br_map = {r["brand_pattern"]: r for r in br_rows}
         assert "domino" not in br_map and "domino's" in br_map
@@ -26,13 +26,17 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
         assert br_map["ladbrokes"]["fallback_basic_category"] == "NONE"
         assert br_map["ladbrokes"]["fallback_category"] == "NONE"
         assert br_map["ladbrokes"]["enabled"] == "true"
-        for b_pat in ("bnp", "ing", "rabobank", "spuerkeess", "sparkasse"):
+        for b_pat in ("bnp", "ing", "rabobank", "spuerkeess", "sparkasse", "volksbank", "banque raiffeisen"):
             assert (br_map[b_pat]["fallback_basic_category"], br_map[b_pat]["fallback_category"]) == ("bank_or_credit_union", "bank")
         for c_pat in ("crèche", "kinderopvang"):
             assert (br_map[c_pat]["fallback_basic_category"], br_map[c_pat]["fallback_category"]) == ("family_service", "child_care_and_day_care")
         for d_pat in ("docteur", "huisarts"):
             assert (br_map[d_pat]["fallback_basic_category"], br_map[d_pat]["fallback_category"]) == ("diagnostics_imaging_or_lab_service", "doctors_office")
-        assert (br_map["bpost"]["fallback_basic_category"], br_map["bpost"]["fallback_category"]) == ("shipping_or_delivery_service", "post_office")
+        for p_pat in ("bpost", "deutsche post", "post luxembourg"):
+            assert (br_map[p_pat]["fallback_basic_category"], br_map[p_pat]["fallback_category"]) == ("shipping_or_delivery_service", "post_office")
+        assert all(br_map[g]["country_iso2"] == "*" for g in ("auchan", "monoprix", "spar", "globus"))
+        assert all(br_map[g]["fallback_category"] == "grocery_store" for g in ("alima", "alnatura"))
+        assert all(br_map[g]["requires_brand_or_exact"] == "true" for g in ("obi", "tedi", "spar", "globus"))
 
         rows = [
             {

@@ -47,13 +47,18 @@ class WideRes12SvgReportMixin:
             elems.append('<text x="320" y="144" text-anchor="middle" fill="#8b949e" font-size="13">No territory coverage rows available</text>')
             return f'<section class="card"><h2>2. Territory x Macro-Group Coverage Heatmap (% TRUE)</h2><svg id="svg-language-heatmap" viewBox="0 0 640 280" role="img" aria-label="Territory Coverage Heatmap">{"".join(elems)}</svg></section>'
         zones = sorted({f"{r['country_iso2']}/{r['language_zone']}" for r in heatmap_rows})[:8]
+        zone_low_n = {f"{r['country_iso2']}/{r['language_zone']}": bool("is_low_n" in r and r["is_low_n"]) for r in heatmap_rows}
         fams = sorted({str(r["family"]) for r in heatmap_rows})[:12]
         lookup: Dict[Tuple[str, str], Mapping[str, Any]] = {
             (f"{r['country_iso2']}/{r['language_zone']}", str(r["family"])): r for r in heatmap_rows
         }
         x0, y0, cw, ch = 152.0, 42.0, (624.0 - 152.0) / float(max(1, len(zones))), min(22.0, (264.0 - 42.0) / float(max(1, len(fams))))
         for j, z_lbl in enumerate(zones):
-            elems.append(f'<text x="{x0 + (j + 0.5) * cw:.1f}" y="26" text-anchor="middle" fill="#8b949e" font-size="10">{html.escape(z_lbl[:14])}</text>')
+            is_ln = zone_low_n[z_lbl] if z_lbl in zone_low_n else False
+            hdr_lbl = f"{z_lbl[:11]}*" if is_ln else z_lbl[:14]
+            hdr_clr = "#6e7681" if is_ln else "#8b949e"
+            hdr_tip = f"<title>{html.escape(z_lbl)} [LOW_N]</title>" if is_ln else ""
+            elems.append(f'<text x="{x0 + (j + 0.5) * cw:.1f}" y="26" text-anchor="middle" fill="{hdr_clr}" font-size="10">{hdr_tip}{html.escape(hdr_lbl)}</text>')
         for i, fam in enumerate(fams):
             ry = y0 + i * ch
             elems.append(f'<text x="144" y="{ry + ch * 0.68:.1f}" text-anchor="end" fill="#e6edf3" font-size="10" font-family="monospace">{html.escape(fam.replace("macro_cat_", "")[:18])}</text>')
@@ -65,7 +70,8 @@ class WideRes12SvgReportMixin:
                 g_ch = int(38 + (185 - 38) * ratio)
                 b_ch = int(45 + (80 - 45) * ratio)
                 fill = f"#{r_ch:02x}{g_ch:02x}{b_ch:02x}"
-                tip = html.escape(f"{z_lbl} | {fam}: {pct:.2f}% ({rec['col_count'] if rec else 0} cols)")
+                ln_sfx = " [LOW_N]" if (rec is not None and "is_low_n" in rec and rec["is_low_n"]) else ""
+                tip = html.escape(f"{z_lbl} | {fam}: {pct:.2f}% ({rec['col_count'] if rec else 0} cols){ln_sfx}")
                 rx = x0 + j * cw
                 elems.append(
                     f'<rect x="{rx + 1:.1f}" y="{ry + 1:.1f}" width="{max(4.0, cw - 2):.1f}" height="{max(4.0, ch - 2):.1f}" rx="3" fill="{fill}" stroke="#0d1117"><title>{tip}</title></rect>'
@@ -185,9 +191,11 @@ class WideRes12SvgReportMixin:
             f"<td>{int(r['total_targets']):,}</td><td>{float(r['dead_pct']):.2f}%</td></tr>"
             for r in p5["by_slug"][:25]
         ) or '<tr><td colspan="4" class="muted">Zero dead targets detected (100% routed).</td></tr>'
+        ln_badge = "<span class='badge badge-lown'>LOW_N</span>"
         t_terr = "".join(
             f"<tr><td>{html.escape(str(r['country_iso2']))}</td><td>{html.escape(str(r['language_zone']))}</td>"
-            f"<td><code>{html.escape(str(r['family']))}</code></td><td>{int(r['zone_cells']):,}</td>"
+            f"<td><code>{html.escape(str(r['family']))}</code></td><td>{int(r['zone_cells']):,}"
+            f"{ln_badge if ('is_low_n' in r and r['is_low_n']) else ''}</td>"
             f"<td>{int(r['col_count'])}</td><td>{float(r['avg_true_pct']):.2f}%</td></tr>"
             for r in p2["heatmap_rows"][:40]
         ) or '<tr><td colspan="6" class="muted">No territory coverage rows available.</td></tr>'
@@ -213,7 +221,7 @@ class WideRes12SvgReportMixin:
             "table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;}"
             "th,td{border:1px solid #30363d;padding:6px 8px;text-align:left;}th{background:#21262d;color:#8b949e;}"
             ".badge{padding:2px 7px;border-radius:4px;font-weight:600;font-size:11px;}.badge-ok{background:#238636;color:#fff;}"
-            ".badge-warn{background:#9e6a03;color:#fff;}.muted{color:#8b949e;}.diag-item{border-left:3px solid #58a6ff;padding:6px 12px;margin-bottom:10px;background:#0d1117;}"
+            ".badge-warn{background:#9e6a03;color:#fff;}.badge-lown{background:#30363d;color:#8b949e;margin-left:4px;}.muted{color:#8b949e;}.diag-item{border-left:3px solid #58a6ff;padding:6px 12px;margin-bottom:10px;background:#0d1117;}"
             ".diag-item h3{margin:0 0 4px;font-size:13px;}.diag-item p{margin:3px 0;font-size:12px;}</style></head><body>"
             f"<header><h1>Stage 52 — Wide Feature Blind-Spots Audit ({run_lbl})</h1><div class='kpis'>"
             f"<span class='kpi'>Res 12 Rows: {int(payload['total_rows']):,}</span>"

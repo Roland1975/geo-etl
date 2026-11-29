@@ -156,9 +156,18 @@ def load_config(
                     parsed = v_str
             cfg[f"{section}.{key}"] = parsed
 
+    repo_root = Path(__file__).parent.parent
+    for csv_key in ("global.perimeters_toi_cfg_csv", "global.gtfs_profiles_cfg_csv", "global.gtfs_prune_polygons_cfg_csv"):
+        if csv_key in cfg:
+            raw_csv = str(cfg[csv_key]).strip().strip('"').strip("'")
+            if raw_csv and not Path(raw_csv).is_absolute():
+                cand = repo_root / raw_csv
+                if cand.is_file():
+                    cfg[csv_key] = cand.as_posix()
+
     if "global.perimeters_toi_cfg_csv" in cfg:
         raw_p = str(cfg["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")
-        p_csv = Path(raw_p) if Path(raw_p).is_absolute() else (Path(__file__).parent.parent / raw_p)
+        p_csv = Path(raw_p) if Path(raw_p).is_absolute() else (repo_root / raw_p)
         if p_csv.is_file():
             p_lines = [ln for ln in p_csv.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
             for r in csv.DictReader(p_lines):

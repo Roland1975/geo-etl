@@ -130,3 +130,54 @@ SFX_LU_PLAZ,LU,FR_DE_LB,SUFFIX,plaz,10,true,road_topology_res12,core/mixins/base
 SFX_LU_WEE,LU,FR_DE_LB,SUFFIX,wee,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
 SFX_NL_DIJK,NL,NL,SUFFIX,dijk,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
 SFX_NL_STEEG,NL,NL,SUFFIX,steeg,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_ALLEE,DE,DE,SUFFIX,allee,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_WEG,DE,DE,SUFFIX,weg,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_DAMM,DE,DE,SUFFIX,damm,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_UFER,DE,DE,SUFFIX,ufer,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_CHAUSSEE,DE,DE,SUFFIX,chaussee,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_MARKT,DE,DE,SUFFIX,markt,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_BERG,DE,DE,SUFFIX,berg,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_TAL,DE,DE,SUFFIX,tal,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_HOF,DE,DE,SUFFIX,hof,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_PFAD,DE,DE,SUFFIX,pfad,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_BRUCKE,DE,DE,SUFFIX,brucke,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_DE_BRUECKE,DE,DE,SUFFIX,bruecke,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_AM,DE,DE,PREFIX,am,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_IM,DE,DE,PREFIX,im,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_AUF_DER,DE,DE,PREFIX,auf der,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_AN_DER,DE,DE,PREFIX,an der,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_IN_DER,DE,DE,PREFIX,in der,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_ZUM,DE,DE,PREFIX,zum,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_ZUR,DE,DE,PREFIX,zur,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_ALTE,DE,DE,PREFIX,alte,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_DE_UNTER_DER,DE,DE,PREFIX,unter der,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_DE_AUF,DE,DE,STOPWORD,auf,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_DE_AN,DE,DE,STOPWORD,an,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_DE_IN,DE,DE,STOPWORD,in,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_DE_UNTER,DE,DE,STOPWORD,unter,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_DE_DEN,DE,DE,STOPWORD,den,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_DE_DEM,DE,DE,STOPWORD,dem,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_ALLEE,LU,FR_DE_LB,SUFFIX,allee,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_STRASSE,LU,FR_DE_LB,SUFFIX,strasse,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_PLATZ,LU,FR_DE_LB,SUFFIX,platz,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_GASSE,LU,FR_DE_LB,SUFFIX,gasse,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_WEG,LU,FR_DE_LB,SUFFIX,weg,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_RING,LU,FR_DE_LB,SUFFIX,ring,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+SFX_LU_BIERG,LU,FR_DE_LB,SUFFIX,bierg,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_AM,LU,FR_DE_LB,PREFIX,am,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_OP_DER,LU,FR_DE_LB,PREFIX,op der,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_AN_DE,LU,FR_DE_LB,PREFIX,an de,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_UM,LU,FR_DE_LB,PREFIX,um,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_OM,LU,FR_DE_LB,PREFIX,om,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_BEI,LU,FR_DE_LB,PREFIX,bei,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_BEIM,LU,FR_DE_LB,PREFIX,beim,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_IM,LU,FR_DE_LB,PREFIX,im,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_ENNERT,LU,FR_DE_LB,PREFIX,ennert,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+PFX_LU_HANNERT,LU,FR_DE_LB,PREFIX,hannert,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_AM,LU,FR_DE_LB,STOPWORD,am,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_OP,LU,FR_DE_LB,STOPWORD,op,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_AN,LU,FR_DE_LB,STOPWORD,an,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_UM,LU,FR_DE_LB,STOPWORD,um,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_OM,LU,FR_DE_LB,STOPWORD,om,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_BEIM,LU,FR_DE_LB,STOPWORD,beim,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py
+STP_LU_IM,LU,FR_DE_LB,STOPWORD,im,10,true,road_topology_res12,core/mixins/base_processor/mixin_empty_contract.py

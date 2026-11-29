@@ -10,6 +10,7 @@ import pyarrow as pa
 _ISO_CNT_RE = re.compile(r"^(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)_count$")
 _ISO_BOOL_RE = re.compile(r"^is_(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)$")
 _BATCH_SIZE = 50
+_MIN_STARVATION_ZONE_CELLS = 100
 
 
 class WideRes12BlindSpotsMixin:
@@ -21,10 +22,8 @@ class WideRes12BlindSpotsMixin:
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
-    def _run_spatial_orphans_and_dead_targets(
-        self: Any, bool_expr: str, count_expr: str, magnet_index_expr: Optional[str],
-        origins_res11_expr: Optional[str], targets_exprs: Dict[str, Optional[str]], tt_edges_expr: Optional[str],
-    ) -> Dict[str, Any]:
+    def _run_spatial_orphans_and_dead_targets(self: Any, bool_expr: str, count_expr: str, magnet_index_expr: Optional[str],
+        origins_res11_expr: Optional[str], targets_exprs: Dict[str, Optional[str]], tt_edges_expr: Optional[str]) -> Dict[str, Any]:
         """1. Runs PROBE_SPATIAL_ORPHANS (1 km metric grid [GLOBAL-ARC-51]) and PROBE_DEAD_TARGETS."""
         bool_cols = self.get_relation_columns(bool_expr)
         transit_cols = [c for c in bool_cols if c.startswith("is_") and c.endswith("_transit")]
@@ -75,10 +74,7 @@ class WideRes12BlindSpotsMixin:
                     )
                     rows = self.conn.execute(q_orph).fetchall()
                     cnt = int(rows[0][0]) if rows else 0
-                    if kind == "transit":
-                        transit_orphans = cnt
-                    else:
-                        ped_orphans = cnt
+                    transit_orphans, ped_orphans = (cnt, ped_orphans) if kind == "transit" else (transit_orphans, cnt)
                     orphan_samples.extend({"h3_res12": int(r[1]), "kind": kind, "x_3035": float(r[2]), "y_3035": float(r[3]), "n_buildings": int(r[4]), "n_bosa_units": int(r[5]), "min_target_dist_m": float(r[6]), "nearest_slug": str(r[7])} for r in rows)
         orphan_samples.sort(key=lambda d: (-int(d["n_bosa_units"]), -int(d["n_buildings"]), float(d["min_target_dist_m"])))
         orphan_samples = orphan_samples[:80]
@@ -153,15 +149,21 @@ class WideRes12BlindSpotsMixin:
                     zone_fam_vals.setdefault((zk[0], zk[1], col_to_fam[col_name]), []).append(float(row[3 + idx_c] or 0.0))
 
         zones = sorted(zone_cells.keys())
+        low_n_zones = [f"{c}/{l} ({zone_cells[(c, l)]})" for c, l in zones if zone_cells[(c, l)] < _MIN_STARVATION_ZONE_CELLS]
+        eval_zones = [zk for zk in zones if zone_cells[zk] >= _MIN_STARVATION_ZONE_CELLS]
         heatmap_rows: List[Dict[str, Any]] = []
         by_fam: Dict[str, List[Tuple[Tuple[str, str], float]]] = {}
         for (c_code, l_code, fam), vals in sorted(zone_fam_vals.items()):
-            avg_p = round(sum(vals) / max(1, len(vals)), 2)
-            heatmap_rows.append({"country_iso2": c_code, "language_zone": l_code, "family": fam, "avg_true_pct": avg_p, "col_count": len(vals), "zone_cells": zone_cells[(c_code, l_code)]})
-            by_fam.setdefault(fam, []).append(((c_code, l_code), avg_p))
+            avg_p, z_n = round(sum(vals) / max(1, len(vals)), 2), zone_cells[(c_code, l_code)]
+            is_low_n = z_n < _MIN_STARVATION_ZONE_CELLS
+            heatmap_rows.append({"country_iso2": c_code, "language_zone": l_code, "family": fam, "avg_true_pct": avg_p, "col_count": len(vals), "zone_cells": z_n, "is_low_n": is_low_n})
+            if not is_low_n:
+                by_fam.setdefault(fam, []).append(((c_code, l_code), avg_p))
         starv_alerts: List[Dict[str, Any]] = []
-        if len(zones) >= 2:
+        if len(eval_zones) >= 2:
             for fam, z_vals in sorted(by_fam.items()):
+                if len(z_vals) < 2:
+                    continue
                 (lo_z, lo_v), (hi_z, hi_v) = min(z_vals, key=lambda x: x[1]), max(z_vals, key=lambda x: x[1])
                 gap = round(hi_v - lo_v, 2)
                 if gap >= 25.0 or (lo_v == 0.0 and hi_v >= 20.0):
@@ -206,9 +208,7 @@ class WideRes12BlindSpotsMixin:
                 for idx_c, (kind, lbl, _) in enumerate(m_chunk):
                     v = int(row[idx_c] or 0)
                     if v > 0:
-                        cnt_mono_v += v if kind == "count_mono" else 0
-                        bool_mono_v += v if kind == "bool_mono" else 0
-                        parity_v += v if kind == "parity" else 0
+                        cnt_mono_v, bool_mono_v, parity_v = cnt_mono_v + (v if kind == "count_mono" else 0), bool_mono_v + (v if kind == "bool_mono" else 0), parity_v + (v if kind == "parity" else 0)
                         m3_top.append({"kind": kind, "pair": lbl, "violations": v})
         m3_top.sort(key=lambda d: -int(d["violations"]))
 
@@ -225,7 +225,7 @@ class WideRes12BlindSpotsMixin:
                         plateau_alerts.append({"tuple_slug": sl, "mode": mode, "pair": f"{t_lo}m->{t_hi}m", "active_rows": act_c, "plateau_pct": round(eq_c * 100.0 / float(act_c), 2)})
         plateau_alerts.sort(key=lambda d: (-float(d["plateau_pct"]), -int(d["active_rows"]), str(d["tuple_slug"])))
         return {
-            "territory_starvation": {"status": "WARN" if starv_alerts else "OK", "zones_count": len(zones), "zones": [f"{c}/{l}" for c, l in zones], "heatmap_rows": heatmap_rows, "alerts": starv_alerts[:25]},
+            "territory_starvation": {"status": "WARN" if starv_alerts else "OK", "zones_count": len(zones), "evaluated_zones_count": len(eval_zones), "zones": [f"{c}/{l}" for c, l in zones], "low_n_zones": low_n_zones, "min_zone_cells": _MIN_STARVATION_ZONE_CELLS, "heatmap_rows": heatmap_rows, "alerts": starv_alerts[:25]},
             "monotonicity_and_parity": {"status": "WARN" if (cnt_mono_v + bool_mono_v + parity_v) > 0 else "OK", "count_mono_viol": cnt_mono_v, "bool_mono_viol": bool_mono_v, "bool_count_mismatch": parity_v, "pairs_checked": len(all_m3), "top_violations": m3_top[:25]},
             "dead_horizon_plateaus": {"status": "WARN" if plateau_alerts else "OK", "pairs_checked": len(plateau_pairs), "alerts_count": len(plateau_alerts), "alerts": plateau_alerts[:40]},
         }
@@ -233,48 +233,36 @@ class WideRes12BlindSpotsMixin:
     def _build_blind_spots_diagnostics(self: Any, probe_results: Dict[str, Any]) -> Tuple[List[Tuple[str, str, str, float, str, str]], List[Dict[str, str]]]:
         """3. Builds flat rows for audit_wide_blind_spots.parquet and SSOT CSV / upstream diagnostics."""
         p1, p2, p3, p4, p5 = (probe_results[k] for k in ("spatial_orphans", "territory_starvation", "monotonicity_and_parity", "dead_horizon_plateaus", "dead_targets"))
+        low_n_tag = f", low_n(<{p2['min_zone_cells']})=[{', '.join(p2['low_n_zones'])}]" if p2["low_n_zones"] else ""
         rows: List[Tuple[str, str, str, float, str, str]] = [
             ("PROBE_SPATIAL_ORPHANS", str(p1["status"]), "orphan_cells_total", float(int(p1["transit_orphans"]) + int(p1["pedestrian_orphans"])), f"transit={p1['transit_orphans']}, pedestrian={p1['pedestrian_orphans']} / populated={p1['populated_cells']}", "Audit facade_snapping_cfg.csv, gtfs_sources_cfg.csv & Stages 19, 35..37"),
-            ("PROBE_TERRITORY_STARVATION", str(p2["status"]), "starvation_alerts_count", float(len(p2["alerts"])), f"zones={p2['zones_count']} ({', '.join(p2['zones']) or 'UNKNOWN'}), alerts={len(p2['alerts'])}", "Audit street_lexical_rules_cfg.csv, division_levels_cfg.csv & macro_feature_groups_cfg.csv"),
+            ("PROBE_TERRITORY_STARVATION", str(p2["status"]), "starvation_alerts_count", float(len(p2["alerts"])), f"zones={p2['evaluated_zones_count']}/{p2['zones_count']} ({', '.join(p2['zones']) or 'UNKNOWN'}{low_n_tag}), alerts={len(p2['alerts'])}", "Audit street_lexical_rules_cfg.csv, division_levels_cfg.csv & macro_feature_groups_cfg.csv"),
             ("PROBE_MONOTONICITY_AND_BOOL_COUNT", str(p3["status"]), "total_violations", float(int(p3["count_mono_viol"]) + int(p3["bool_mono_viol"]) + int(p3["bool_count_mismatch"])), f"count_mono={p3['count_mono_viol']}, bool_mono={p3['bool_mono_viol']}, parity={p3['bool_count_mismatch']} ({p3['pairs_checked']} checks)", "Audit wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv & Stage 52"),
             ("PROBE_DEAD_HORIZON_PLATEAUS", str(p4["status"]), "plateau_pairs_ge_98pct", float(p4["alerts_count"]), f"alerts={p4['alerts_count']} / {p4['pairs_checked']} contour pairs (>=98% identical)", "Audit wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv, gtfs_sources_cfg.csv & Stages 35..37"),
             ("PROBE_DEAD_TARGETS", str(p5["status"]), "dead_targets_total", float(p5["dead_total"]), f"dead={p5['dead_total']} / {p5['total_targets']} ({p5['dead_pct']}%) across {len(p5['by_slug'])} slugs", "Audit routing_tuples_cfg.csv, targets_0d_hygiene_cfg.csv & Stages 31..34, 35..37"),
         ]
         interps: List[Dict[str, str]] = [
             {"probe_id": "PROBE_SPATIAL_ORPHANS", "severity": str(p1["status"]), "title": "Populated H3 Res 12 Cells Without Transit/Pedestrian Isochrones (< 1 km)", "csv_ssot": "facade_snapping_cfg.csv, gtfs_sources_cfg.csv, wide_isochrone_tuples_cfg.csv", "upstream_stages": "19, 35..37", "explanation": f"{p1['transit_orphans']} transit and {p1['pedestrian_orphans']} pedestrian orphans out of {p1['populated_cells']} populated cells."},
-            {"probe_id": "PROBE_TERRITORY_STARVATION", "severity": str(p2["status"]), "title": "Cross-Border & Linguistic Zone Feature Coverage Parity", "csv_ssot": "division_levels_cfg.csv, street_lexical_rules_cfg.csv, macro_feature_groups_cfg.csv", "upstream_stages": "18, Overture Stage 30", "explanation": f"Evaluated {p2['zones_count']} zone(s) ({', '.join(p2['zones']) or 'UNKNOWN'}); {len(p2['alerts'])} macro-family gap(s) >= 25 pp."},
+            {"probe_id": "PROBE_TERRITORY_STARVATION", "severity": str(p2["status"]), "title": "Cross-Border & Linguistic Zone Feature Coverage Parity", "csv_ssot": "division_levels_cfg.csv, street_lexical_rules_cfg.csv, macro_feature_groups_cfg.csv", "upstream_stages": "18, Overture Stage 30", "explanation": f"Evaluated {p2['evaluated_zones_count']}/{p2['zones_count']} zone(s) ({', '.join(p2['zones']) or 'UNKNOWN'}{low_n_tag}); {len(p2['alerts'])} macro-family gap(s) >= 25 pp."},
             {"probe_id": "PROBE_MONOTONICITY_AND_BOOL_COUNT", "severity": str(p3["status"]), "title": "Isochrone Monotonicity & Boolean/Count Strict Parity", "csv_ssot": "wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv", "upstream_stages": "52 (build_wide_feature_table_res12)", "explanation": f"count_mono={p3['count_mono_viol']}, bool_mono={p3['bool_mono_viol']}, parity={p3['bool_count_mismatch']} across {p3['pairs_checked']} checks."},
             {"probe_id": "PROBE_DEAD_HORIZON_PLATEAUS", "severity": str(p4["status"]), "title": "Saturated Contour Plateaus (>= 98% Identical Between Horizons)", "csv_ssot": "wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv, gtfs_sources_cfg.csv", "upstream_stages": "35..37, Infra isochrones Res 9", "explanation": f"{p4['alerts_count']} / {p4['pairs_checked']} contour pairs exhibit >= 98% identical non-zero counts."},
             {"probe_id": "PROBE_DEAD_TARGETS", "severity": str(p5["status"]), "title": "Unrouted Targets (Stages 31..34) Absent from res12_tt_edges (Stage 37)", "csv_ssot": "routing_tuples_cfg.csv, targets_0d_hygiene_cfg.csv", "upstream_stages": "31..34, 35..37", "explanation": f"{p5['dead_total']} / {p5['total_targets']} ({p5['dead_pct']}%) targets have zero edge in res12_tt_edges."},
         ]
         return rows, interps
 
-    def generate_wide_res12_blind_spots_audit(
-        self: Any, out_dir: Path, bool_expr: str, count_expr: str,
-        magnet_index_expr: Optional[str] = None, origins_res11_expr: Optional[str] = None,
-        targets_0d_expr: Optional[str] = None, targets_1d_expr: Optional[str] = None,
-        targets_2d_s1_expr: Optional[str] = None, targets_2d_sn_expr: Optional[str] = None,
-        tt_edges_expr: Optional[str] = None, division_lookup_expr: Optional[str] = None,
-        div_bridge_expr: Optional[str] = None, div_contours_expr: Optional[str] = None,
-        out_html_override: Optional[Path] = None, run_label: str = "",
-    ) -> Tuple[Path, Path, Dict[str, Any]]:
+    def generate_wide_res12_blind_spots_audit(self: Any, out_dir: Path, bool_expr: str, count_expr: str, magnet_index_expr: Optional[str] = None,
+        origins_res11_expr: Optional[str] = None, targets_0d_expr: Optional[str] = None, targets_1d_expr: Optional[str] = None,
+        targets_2d_s1_expr: Optional[str] = None, targets_2d_sn_expr: Optional[str] = None, tt_edges_expr: Optional[str] = None,
+        division_lookup_expr: Optional[str] = None, div_bridge_expr: Optional[str] = None, div_contours_expr: Optional[str] = None,
+        out_html_override: Optional[Path] = None, run_label: str = "") -> Tuple[Path, Path, Dict[str, Any]]:
         """4. Orchestrates the 5 blind-spot probes, exports audit_wide_blind_spots.parquet & renders HTML/SVG."""
         reports_dir = Path(out_dir) / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_wide_blind_spots.parquet"
         out_html = Path(out_html_override) if out_html_override is not None else (reports_dir / "02_report_wide_feature_blind_spots.html")
-
-        res_15 = self._run_spatial_orphans_and_dead_targets(
-            bool_expr=bool_expr, count_expr=count_expr, magnet_index_expr=magnet_index_expr, origins_res11_expr=origins_res11_expr,
-            targets_exprs={"targets_0d": targets_0d_expr, "targets_1d": targets_1d_expr, "targets_2d_s1": targets_2d_s1_expr, "targets_2d_sn": targets_2d_sn_expr},
-            tt_edges_expr=tt_edges_expr,
-        )
+        res_15 = self._run_spatial_orphans_and_dead_targets(bool_expr=bool_expr, count_expr=count_expr, magnet_index_expr=magnet_index_expr, origins_res11_expr=origins_res11_expr, targets_exprs={"targets_0d": targets_0d_expr, "targets_1d": targets_1d_expr, "targets_2d_s1": targets_2d_s1_expr, "targets_2d_sn": targets_2d_sn_expr}, tt_edges_expr=tt_edges_expr)
         res_234 = self._run_territory_starvation_and_contours(bool_expr=bool_expr, count_expr=count_expr, division_lookup_expr=division_lookup_expr, div_bridge_expr=div_bridge_expr)
-        probe_results: Dict[str, Any] = {
-            "spatial_orphans": res_15["spatial_orphans"], "territory_starvation": res_234["territory_starvation"],
-            "monotonicity_and_parity": res_234["monotonicity_and_parity"], "dead_horizon_plateaus": res_234["dead_horizon_plateaus"],
-            "dead_targets": res_15["dead_targets"],
-        }
+        probe_results: Dict[str, Any] = {"spatial_orphans": res_15["spatial_orphans"], "territory_starvation": res_234["territory_starvation"], "monotonicity_and_parity": res_234["monotonicity_and_parity"], "dead_horizon_plateaus": res_234["dead_horizon_plateaus"], "dead_targets": res_15["dead_targets"]}
         bbox_3035: Optional[Tuple[float, float, float, float]] = res_15["bbox_3035"]
         contours_geojson: List[Dict[str, Any]] = []
         if div_contours_expr and self.get_relation_columns(div_contours_expr):

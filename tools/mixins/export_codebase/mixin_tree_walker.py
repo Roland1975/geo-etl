@@ -8,6 +8,7 @@ from typing import Any, List, Tuple
 from tools.mixins.export_codebase.mixin_pattern_matcher import EXCLUDED_DIRS, EXCLUDED_EXTS, EXCLUDED_FILES
 
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
+_EPHEMERAL_MISSION_RE = re.compile(r"^docs/missions/(?:0[5-9]\d|[1-9]\d\d)_")
 
 
 class ExportTreeWalkerMixin:
@@ -27,7 +28,7 @@ class ExportTreeWalkerMixin:
                 if file in EXCLUDED_FILES or any(file.endswith(ext) for ext in EXCLUDED_EXTS):
                     continue
                 rel_path = os.path.join(rel_root, file).replace("\\", "/").lstrip("/")
-                if (rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")) or (rel_path.startswith("docs/missions/") and not rel_path.endswith(".md")):
+                if (rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")) or (rel_path.startswith("docs/missions/") and (not rel_path.endswith(".md") or bool(_EPHEMERAL_MISSION_RE.match(rel_path)))):
                     continue
                 if file == "__init__.py" and not _TAG_RE.search(raw_i := Path(rel_path).read_text(encoding="utf-8", errors="replace")) and "__all__" not in raw_i and not re.search(r"^\s*(?:async\s+)?(?:def|class)\b", raw_i, re.MULTILINE):
                     continue

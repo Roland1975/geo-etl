@@ -80,7 +80,7 @@ steps:
         description: "Contour maximal en minutes (30) du masque isochrone transit utilisé en pré-filtre Stage 35."
       - key: "route_valhalla_sparse_res11.valhalla_fetch_margin_cap"
         tag: "[REG-VAL-07]"
-        description: "Plafond global (1) appliqué à knn_safety_margin via LEAST(knn_safety_margin, valhalla_fetch_margin_cap) dans 01_unify_targets_and_blocks.sql."
+        description: "Plafond global (2) appliqué à knn_safety_margin via LEAST(knn_safety_margin, valhalla_fetch_margin_cap) dans 01_unify_targets_and_blocks.sql."
     data_flow:
       read: "Origines H3 Res 11 (origins_res11.parquet), cibles 0D/1D/2D (31..34), référentiel routing_tuples_cfg.csv, masque offline partitionné H3 Res 6 valhalla_isochrones_res9/h3_res6=<hex>.parquet (repli monolithe pré-OM 83) et cache incrémental partitionné H3 Res 6 edges_res11_cache/h3_res6=<hex>.parquet (repli monolithe pré-OM 83)."
       write: "sparse_edges_res11.parquet, cache incrémental partitionné H3 Res 6 edges_res11_cache/h3_res6=<hex>.parquet, reports/audit_valhalla_sparse_efficiency.parquet et reports/01_report_valhalla_sparse_and_shortcircuits.txt."

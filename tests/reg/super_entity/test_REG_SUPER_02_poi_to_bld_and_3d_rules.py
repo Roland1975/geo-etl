@@ -126,7 +126,7 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         self.config["snap_facade_entities_res12.poi_to_building_cat_cfg_csv"] = "config/csv/poi_to_building_cat_cfg.csv"
         self.config["snap_facade_entities_res12.building_3d_rules_cfg_csv"] = "config/csv/building_3d_rules_cfg.csv"
         assert len(proc19.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_hyg_be")) == 6
-        assert len(proc19.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_be")) == 158
+        assert len(proc19.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_be")) == 162
         self.config["global.active_countries"] = ["*", "BE", "NL"]
         nl_hyg = proc19.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_hyg_nl")
         assert len(nl_hyg) == 10 and {"HYG_TOWN_HALL_NL", "HYG_GOV_OFFICE_NL", "HYG_HOSPITAL_NL", "HYG_GROCERY_NL"}.issubset(nl_hyg)
@@ -136,7 +136,7 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
 
         self.config["global.active_countries"] = ["*", "BE", "FR", "NL", "LU", "DE"]
         all_br = proc19.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_all")
-        assert len(all_br) == 210 and all(b in all_br for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"))
+        assert len(all_br) == 225 and all(b in all_br for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"))
         assert all(all_br[g]["requires_brand_or_exact"] == "true" for g in ("dm", "boulanger", "fischer"))
 
         mc_specs = [
@@ -192,5 +192,5 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
             got = self.db.execute("SELECT regexp_replace(?, ?, '')", [raw_pc, lex_meta["postcode_clean_re"]]).fetchone()
             assert got is not None and str(got[0]) == exp_pc
         assert self.db.execute("SELECT norm_lex('Hauptstraße'), norm_lex('GROßSTRASSE')").fetchone() == ("haupt", "gross")
-        assert self.db.execute("SELECT norm_lex_by_lang('Allée des Champs', 'FR'), norm_lex_by_lang('All Park', 'NL'), norm_lex_by_lang('Am Markt', 'DE'), norm_lex_by_lang('Rue Am', 'FR'), norm_lex_by_lang('Ch de Waterloo', 'FR'), norm_lex_by_lang('Ch Street', 'DE')").fetchone() == ("champs", "all", "markt", "am", "waterloo", "ch street")
+        assert self.db.execute("SELECT norm_lex_by_lang('Allée des Champs', 'FR'), norm_lex_by_lang('All Park', 'NL'), norm_lex_by_lang('Am Rathaus', 'DE'), norm_lex_by_lang('Rue Am', 'FR'), norm_lex_by_lang('Ch de Waterloo', 'FR'), norm_lex_by_lang('Ch Street', 'DE')").fetchone() == ("champs", "all", "rathaus", "am", "waterloo", "ch street")
         assert self.db.execute("SELECT split_bilingual_by_lang('Rue A - Straat A', 'FR_NL', 1), split_bilingual_by_lang('Rue A - Straat A', 'FR_NL', 2), split_bilingual_by_lang('Rue Jean - Jacques', 'FR', 1)").fetchone() == ("Rue A", "Straat A", "Rue Jean - Jacques")

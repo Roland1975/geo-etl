@@ -1,12 +1,12 @@
 -- core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql
--- [REG-VAL-05], [REG-VAL-06], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-51] 1NF 1D network entry targets (250m metric grid hash join).
+-- [REG-VAL-05], [REG-VAL-06], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-51] 1NF 1D network entry targets (adaptive GREATEST(250m, onramp_junction_max_dist_m) metric grid hash join).
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_orig_grid AS
-SELECT origin_res11, h3_res9, h3_res8, is_true_intersection, x_3812, y_3812, lon, lat, CAST(FLOOR(x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(y_3812 / 250.0) AS BIGINT) AS gy FROM {origins_res11_expr};
+SELECT origin_res11, h3_res9, h3_res8, is_true_intersection, x_3812, y_3812, lon, lat, CAST(FLOOR(x_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gx, CAST(FLOOR(y_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gy FROM {origins_res11_expr};
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_onramps AS
 WITH h_raw AS (
-    SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, h.target_res12, h3_to_parent_macro(h.target_res12, 11) AS r11, h.target_res9, h.target_res8, h.x_3812, h.y_3812, h.lon, h.lat, CAST(FLOOR(h.x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(h.y_3812 / 250.0) AS BIGINT) AS gy
+    SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, h.target_res12, h3_to_parent_macro(h.target_res12, 11) AS r11, h.target_res9, h.target_res8, h.x_3812, h.y_3812, h.lon, h.lat, CAST(FLOOR(h.x_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gx, CAST(FLOOR(h.y_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gy
     FROM {hw_targets_expr} h JOIN tmp_cfg_routing_tuples_1d cfg ON h.target_slug = TRIM(cfg.tuple_slug)
     WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'ONRAMP_JUNCTION_RES11' AND TRIM(cfg.tuple_slug) = TRIM(cfg.canonical_cat_key) AND LOWER(TRIM(cfg.enabled)) = 'true' AND h.target_res12 > 0
 ),
@@ -24,9 +24,9 @@ FROM h_raw h LEFT JOIN best_o o ON h.entity_id = o.entity_id AND h.r11 = o.r11
 QUALIFY row_number() OVER (PARTITION BY h.entity_id, h.r11 ORDER BY (o.origin_res11 IS NOT NULL) DESC, d_tgt_offset_m ASC, o.origin_res11 ASC) = 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_1d_axis_candidates AS
-WITH r_grid AS (SELECT target_res11, raw_x_3812, raw_y_3812, CAST(FLOOR(raw_x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(raw_y_3812 / 250.0) AS BIGINT) AS gy FROM tmp_1d_onramps),
+WITH r_grid AS (SELECT target_res11, raw_x_3812, raw_y_3812, CAST(FLOOR(raw_x_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gx, CAST(FLOOR(raw_y_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gy FROM tmp_1d_onramps),
 axis_raw AS (
-    SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, h.target_res12, h.target_res9, h.target_res8, h.x_3812, h.y_3812, h.lon, h.lat, h3_to_parent_macro(h.target_res12, 11) AS r11, CAST(FLOOR(h.x_3812 / 250.0) AS BIGINT) AS gx, CAST(FLOOR(h.y_3812 / 250.0) AS BIGINT) AS gy
+    SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug, h.target_res12, h.target_res9, h.target_res8, h.x_3812, h.y_3812, h.lon, h.lat, h3_to_parent_macro(h.target_res12, 11) AS r11, CAST(FLOOR(h.x_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gx, CAST(FLOOR(h.y_3812 / GREATEST(250.0, {onramp_junction_max_dist_m})) AS BIGINT) AS gy
     FROM {hw_targets_expr} h JOIN tmp_cfg_routing_tuples_1d cfg ON h.target_slug = TRIM(cfg.tuple_slug)
     WHERE UPPER(TRIM(cfg.geom_family)) = '1D_ENTRY' AND TRIM(cfg.entry_strategy) = 'ONRAMP_JUNCTION_RES11' AND TRIM(cfg.tuple_slug) != TRIM(cfg.canonical_cat_key) AND LOWER(TRIM(cfg.enabled)) = 'true' AND h.target_res12 > 0
 ),

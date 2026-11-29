@@ -31,12 +31,12 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             "stop_dkbus__stop_bus", "stop_stibus__stop_bus", "stop_transvilles__stop_bus", "stop_transvilles__stop_tram",
             "stop_ovapi_nl__stop_bus", "stop_ovapi_nl__stop_tram", "stop_ovapi_nl__stop_rail",
         }
-        assert all((r["enabled"].lower() == ("false" if r["tuple_slug"] in deferred_transit else "true")) and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1) for r in (*s0_active, *nms_active))
-        assert sum(int(r["knn_quota"]) for r in s0_active) == 122 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 147
+        assert all((r["enabled"].lower() == ("false" if r["tuple_slug"] in deferred_transit else "true")) and int(r["knn_quota"]) >= 1 and int(r["knn_safety_margin"]) in (0, 1, 2) for r in (*s0_active, *nms_active))
+        assert sum(int(r["knn_quota"]) for r in s0_active) == 122 and sum(int(r["knn_quota"]) + int(r["knn_safety_margin"]) for r in s0_active) == 150
         grp_quotas = {r["quota_group_slug"]: (int(r["knn_quota"]), int(r["knn_safety_margin"])) for r in s0_active}
-        assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 43
+        assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 46
         assert grp_quotas["supermarket_anchor"] == (2, 1) and grp_quotas["edu_kindergarten_primary"] == (2, 1)
-        assert int(self.config["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"]) == 1
+        assert int(self.config["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"]) == 2
         for k in ("route_valhalla_sparse_res11.max_local_targets", "probe_regional_macro_routes.max_macro_targets", "probe_regional_macro_routes.macro_max_per_cat"):
             assert k not in self.config
 

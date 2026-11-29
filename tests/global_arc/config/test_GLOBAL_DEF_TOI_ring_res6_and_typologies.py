@@ -1,5 +1,6 @@
 # tests/global_arc/config/test_GLOBAL_DEF_TOI_ring_res6_and_typologies.py
 
+import os
 from pathlib import Path
 from typing import Any, Dict
 
@@ -112,6 +113,21 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
         assert cfg_ring["global.toi_name"] == "brussels_ring1_res6"
         assert cfg_ring["global.toi_brussels_ring1_res6"] == r1_spec["bbox"]
         assert cfg_ring["global.toi"] == r1_spec["bbox"]
+
+        # 4b) CWD-independent resolution of global CSV keys in load_config() [GLOBAL-CFG-1]
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.tmp_path)
+            cfg_cwd = load_config(override_dir_name=ov_dir.as_posix(), apply_override=True)
+            for ck in ("global.perimeters_toi_cfg_csv", "global.gtfs_profiles_cfg_csv", "global.gtfs_prune_polygons_cfg_csv"):
+                p_ck = Path(str(cfg_cwd[ck]))
+                assert p_ck.is_absolute() and p_ck.is_file(), f"Expected anchored absolute CSV for {ck}, got {p_ck}"
+            assert cfg_cwd["global.toi_name"] == "brussels_ring1_res6"
+            cwd_ctx = resolve_toi_context(cfg_cwd, toi_slug="brussels_ring1_res6", require_enabled=True)
+            assert cwd_ctx is not None and cwd_ctx["toi_slug"] == "brussels_ring1_res6"
+            assert len(compute_profile_required_h3_res6(cfg_cwd)) > 0
+        finally:
+            os.chdir(orig_cwd)
 
         # 5) CLI override generation (bounds guard + auto-deduction) & footprint preflight
         fp = verify_active_footprint_preflight(cfg, toi_slug="brussels_ring1_res6")
