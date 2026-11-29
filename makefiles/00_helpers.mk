@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect metrics-summary metrics-forecast sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect metrics-summary metrics-forecast metrics-chart sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -104,6 +104,23 @@ metrics-forecast:
 		$(if $(toi),--toi "$(toi)",) \
 		$(if $(tiles),--tiles "$(tiles)",) \
 		$(if $(scenario),--scenario "$(scenario)",) \
+		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
+		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
+
+# Purpose: Generate standalone dark-mode HTML/SVG scaling and convergence charts from metrics registry
+# Examples:
+#   make metrics-chart
+#   make metrics-chart toi=benelux_fr_de out=data/metrics/crescendo_dashboard.html
+#   make metrics-chart border_runs="ref:ISO_...,k1:ISO_...,k2:ISO_...,k3:ISO_..."
+metrics-chart:
+	@$(EXEC_PY) tools/metrics_forecast.py --chart \
+		$(if $(filter 1 true TRUE yes,$(backfill)),--backfill,) \
+		$(if $(toi),--toi "$(toi)",) \
+		$(if $(profile),--profile "$(profile)",) \
+		$(if $(tiles),--tiles "$(tiles)",) \
+		$(if $(out),--out "$(out)",) \
+		$(if $(border_runs),--border-runs "$(border_runs)",) \
+		$(if $(border_json),--border-json "$(border_json)",) \
 		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
 		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
 

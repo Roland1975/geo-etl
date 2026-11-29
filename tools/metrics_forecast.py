@@ -15,11 +15,12 @@ from tools.mixins.metrics_forecast import (
     VALID_SCENARIO_FILTERS,
     MetricsAggregatorMixin,
     MetricsForecasterMixin,
+    MetricsPlotterMixin,
 )
 
 
-class MetricsForecastTool(MetricsForecasterMixin, MetricsAggregatorMixin, BaseCLITool):
-    """[TOOL-DEVEX-09] [GLOBAL-ARC-46] [REG-VAL-11] Multi-DAG metrics summary and N-tile H3 Res 6 scaling forecaster CLI."""
+class MetricsForecastTool(MetricsPlotterMixin, MetricsForecasterMixin, MetricsAggregatorMixin, BaseCLITool):
+    """[TOOL-DEVEX-09] [GLOBAL-ARC-46] [REG-VAL-11] Multi-DAG metrics summary, scaling forecaster, and SVG dashboard CLI."""
 
     def execute(
         self,
@@ -32,11 +33,14 @@ class MetricsForecastTool(MetricsForecasterMixin, MetricsAggregatorMixin, BaseCL
         backfill: bool = False,
         metrics_dir: Optional[Path] = None,
         runs_base_dir: Optional[Path] = None,
+        out_path: Optional[Path] = None,
+        border_runs: Optional[str] = None,
+        border_json: Optional[Path] = None,
     ) -> Dict[str, Any]:
         norm_mode = str(mode).strip().lower()
-        if norm_mode not in ("summary", "forecast"):
+        if norm_mode not in ("summary", "forecast", "chart"):
             raise ValueError(
-                f"[TOOL-DEVEX-09] Invalid mode '{mode}': expected 'summary' or 'forecast'."
+                f"[TOOL-DEVEX-09] Invalid mode '{mode}': expected 'summary', 'forecast', or 'chart'."
             )
 
         m_dir = (
@@ -71,6 +75,38 @@ class MetricsForecastTool(MetricsForecasterMixin, MetricsAggregatorMixin, BaseCL
                 "report": report,
             }
 
+        if norm_mode == "chart":
+            run_rows, stage_rows = self.load_registry_tables(m_dir, dag_filter=None, profile_filter=None)
+            summary = self.compute_unit_cost_summary(run_rows, stage_rows)
+            target_info = self.resolve_forecast_target_tiles(
+                self.config,
+                profile_override=profile_override,
+                toi_override=toi_override,
+                tiles_override=tiles_override,
+            )
+            default_border_json = m_dir / "border_convergence.json"
+            if border_runs is not None and str(border_runs).strip():
+                border_data = self.resolve_border_convergence_series(border_runs_spec=border_runs, runs_base_dir=r_dir)
+            elif border_json is not None:
+                border_data = self.resolve_border_convergence_series(border_json_path=border_json)
+            elif default_border_json.is_file():
+                border_data = self.resolve_border_convergence_series(border_json_path=default_border_json)
+            else:
+                border_data = []
+            chart_series = self.build_chart_series(run_rows, stage_rows, summary, target_info, border_data=border_data)
+            eff_out = Path(out_path) if out_path is not None else (m_dir / "metrics_charts.html")
+            written = self.render_metrics_charts_html(chart_series, eff_out)
+            print(f"[TOOL-DEVEX-09] Wrote standalone metrics SVG dashboard: {written}")
+            return {
+                "mode": "chart",
+                "metrics_dir": m_dir,
+                "backfill": backfill_info,
+                "target": target_info,
+                "summary": summary,
+                "chart_series": chart_series,
+                "out_path": written,
+            }
+
         run_rows, stage_rows = self.load_registry_tables(
             m_dir,
             dag_filter=None,
@@ -103,21 +139,25 @@ class MetricsForecastTool(MetricsForecasterMixin, MetricsAggregatorMixin, BaseCL
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="[TOOL-DEVEX-09] Multi-DAG metrics registry summary and H3 Res 6 scaling forecaster."
+        description="[TOOL-DEVEX-09] Multi-DAG metrics registry summary, H3 Res 6 scaling forecaster, and SVG dashboard."
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--summary", action="store_true", help="Display calibrated multi-DAG unit costs and resource peaks.")
     group.add_argument("--forecast", action="store_true", help="Extrapolate wall time, RAM, and disk across N H3 Res 6 tiles.")
+    group.add_argument("--chart", action="store_true", help="Generate standalone dark-mode HTML5/SVG metrics dashboard.")
     parser.add_argument("--backfill", action="store_true", help="Backfill run capsules into metrics Parquets before reading.")
     parser.add_argument("--dag", type=str, default=None, help="Filter summary by DAG (iso|infra|overture).")
     parser.add_argument("--profile", type=str, default=None, help="Profile ID for summary filtering or forecast tile scope.")
     parser.add_argument("--toi", type=str, default=None, help="TOI slug for forecast H3 Res 6 tile resolution.")
     parser.add_argument("--tiles", type=int, default=None, help="Explicit positive count of H3 Res 6 tiles for forecast.")
     parser.add_argument("--scenario", type=str, default="all", help="Renewal scenario filter (all|full_rebuild|gtfs_only|osm_pbf_only|overture_only).")
+    parser.add_argument("--out", type=str, default=None, help="Output HTML path for --chart (defaults to <metrics_dir>/metrics_charts.html).")
+    parser.add_argument("--border-runs", type=str, default=None, help="Comma-separated border convergence runs (ref:RUN,k1:RUN,k2:RUN,k3:RUN).")
+    parser.add_argument("--border-json", type=str, default=None, help="Precomputed border convergence JSON path for --chart.")
     parser.add_argument("--metrics-dir", type=str, default=None, help="Override metrics registry directory.")
-    parser.add_argument("--runs-dir", type=str, default=None, help="Override runs base directory for --backfill.")
+    parser.add_argument("--runs-dir", type=str, default=None, help="Override runs base directory for --backfill or --border-runs.")
     args = parser.parse_args(argv)
-    mode = "forecast" if args.forecast else "summary"
+    mode = "chart" if args.chart else ("forecast" if args.forecast else "summary")
     MetricsForecastTool().execute(
         mode=mode,
         dag_filter=args.dag,
@@ -128,6 +168,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         backfill=args.backfill,
         metrics_dir=Path(args.metrics_dir) if args.metrics_dir else None,
         runs_base_dir=Path(args.runs_dir) if args.runs_dir else None,
+        out_path=Path(args.out) if args.out else None,
+        border_runs=args.border_runs,
+        border_json=Path(args.border_json) if args.border_json else None,
     )
     return 0
 

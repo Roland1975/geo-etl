@@ -56,7 +56,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
 
     def assert_makefiles_english_doc_contract(self, repo_root: Path) -> None:
         expected_counts = {
-            "makefiles/00_helpers.mk": 30,
+            "makefiles/00_helpers.mk": 31,
             "makefiles/01_dag_overture.mk": 9,
             "makefiles/02_dag_infra.mk": 13,
             "makefiles/03_dag_iso.mk": 5,
@@ -93,7 +93,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
                 ex_lines = [b[1:].strip() for b in block[ex_idx + 1:] if b.startswith("#")]
                 valid_ex = [ex for ex in ex_lines if ex == f"make {t}" or ex.startswith(f"make {t} ")]
                 assert len(valid_ex) >= 2, f"{rel_path}:{t} needs >=2 'make {t}' examples, got {valid_ex}"
-        assert total_phony == 57
+        assert total_phony == 58
 
         for scan_rel in ("Makefile", *expected_counts.keys()):
             for lineno, ln in enumerate((repo_root / scan_rel).read_text(encoding="utf-8").splitlines(), start=1):

@@ -32,7 +32,7 @@ _STAGE_COST_BUCKETS: Dict[str, str] = {
     "infra_prep_gtfs": "gtfs_compile", "infra_build_transit_baseline": "gtfs_compile",
     "infra_build_valhalla_graph": "valhalla_build", "infra_swap_and_healthcheck": "valhalla_build",
     "infra_build_isochrones_res9": "cache_res6", "infra_audit_drop": "other",
-    "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture",
+    "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture", "overture_build_division_store": "overture", "overture_profile_territory_rules": "overture",
     **{sid: "iso" for sid in ("ingest_overture_transit", "build_division_store", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12")},
 }
 
