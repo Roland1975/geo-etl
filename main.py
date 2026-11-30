@@ -42,7 +42,7 @@ from core.utils.utils_logging_cli import (
     setup_run_logger,
     write_execution_summary_txt,
 )
-from core.utils.utils_time_capsule import _generate_docs, freeze_run_artifacts
+from core.utils.utils_time_capsule import freeze_run_artifacts
 from tools.export_infra_maps import export_infra_maps
 
 __all__ = [
@@ -53,7 +53,6 @@ __all__ = [
     "build_consolidated_yaml",
     "format_dag_routing_lines",
     "ParquetContractValidator",
-    "_generate_docs",
     "freeze_run_artifacts",
     "resolve_dependencies",
     "log_step_context",

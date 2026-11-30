@@ -9,13 +9,9 @@ from tests.base_test import BaseGeoETLTest
 class TimeCapsuleSuiteMixin(BaseGeoETLTest):
     """[GLOBAL-ARC-4] & [GLOBAL-ARC-28] Shared fixtures for Time Capsule tests."""
 
-    EXPECTED_HTML_FILES = (
-        "pipeline.html",
-        "specs.html",
-        "parquet_contracts.html",
-        "configuration.html",
-        "README.html",
-        *tuple(f"{g.stem}.html" for g in sorted(Path("docs/guides").glob("*.md"))),
+    EXPECTED_MD_FILES = (
+        "README.md",
+        *tuple(g.name for g in sorted(Path("docs/guides").glob("*.md"))),
     )
 
     def make_run_dir(self, name: str = "ISO_TEST") -> Path:

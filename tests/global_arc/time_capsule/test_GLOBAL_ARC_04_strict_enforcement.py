@@ -10,14 +10,14 @@ from core.utils.dag.dag_registry import resolve_stage_dag
 from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
-from tools.generate_docs import generate_html_docs
+from tools.inspect_capsule import InspectCapsuleTool, _CAPSULE_REQUIRED_ARTIFACTS
 
 
 class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
     """
     [GLOBAL-ARC-4], [GLOBAL-ARC-25], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Validates that 3 YAMLs,
-    consolidated run_dir/csv/*_cfg.csv with non-destructive stage overrides, Multi-DAG HTML grouping
-    (ISO_* and INFRA_*), and all HTMLs/MDs are frozen.
+    consolidated run_dir/csv/*_cfg.csv with non-destructive stage overrides, Multi-DAG metadata
+    (ISO_* and INFRA_*), and YAML/CSV/MD freeze with zero html/ directory are enforced.
     """
 
     def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(self) -> None:
@@ -62,17 +62,18 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert 7 <= len(guide_files) <= 26, f"Expected between 7 and 26 guides, found {len(guide_files)}"
         assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))
 
-        html_dir = run_dir / "html"
-        for expected_html in self.EXPECTED_HTML_FILES:
-            assert (html_dir / expected_html).exists(), f"Missing {expected_html} in Time Capsule html/"
+        assert not (run_dir / "html").exists()
+        assert list(run_dir.rglob("*.html")) == []
+        for expected_md in self.EXPECTED_MD_FILES:
+            assert (run_dir / "md" / expected_md).is_file(), f"Missing {expected_md} in Time Capsule md/"
         for g in guide_files:
             assert re.match(r"^(0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
-            assert (html_dir / f"{g.stem}.html").exists(), f"Missing HTML for {g.name}"
-            assert (run_dir / "md" / g.name).exists(), f"Missing frozen Markdown for {g.name}"
+            assert (run_dir / "md" / g.name).is_file(), f"Missing frozen Markdown for {g.name}"
+        assert "01_bare_metal_and_dood.md" in (run_dir / "md" / "README.md").read_text(encoding="utf-8")
 
-        readme_html = (html_dir / "README.html").read_text(encoding="utf-8")
-        assert "01_bare_metal_and_dood.html" in readme_html
-        assert "<table" in readme_html
+        assert not any(a.startswith("html/") for a in _CAPSULE_REQUIRED_ARTIFACTS) and "md/README.md" in _CAPSULE_REQUIRED_ARTIFACTS
+        _, cap_alerts = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config).inspect_parquets_and_reports(run_dir)
+        assert not any("[WARN-CAPSULE-ARTIFACT-MISSING]" in a for a in cap_alerts)
 
         bad_cfg = dict(self.config)
         bad_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
@@ -127,25 +128,19 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         infra_pipe_yaml = yaml.safe_load((infra_run_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
         assert infra_pipe_yaml["document"]["active_dag"] == "infra"
         assert infra_pipe_yaml["document"]["dag_prefix"] == "INFRA"
-        for expected_html in self.EXPECTED_HTML_FILES:
-            assert (infra_run_dir / "html" / expected_html).exists()
-        for html_name in ("pipeline.html", "configuration.html"):
-            html_txt = (infra_run_dir / "html" / html_name).read_text(encoding="utf-8")
-            assert 'id="dag-global"' in html_txt
-            assert 'id="dag-iso"' in html_txt
-            assert 'id="dag-infra"' in html_txt
-            assert 'id="dag-infra" class="dag-section active-dag"' in html_txt
-            assert "ACTIVE CAPSULE DAG" in html_txt
+        assert not (infra_run_dir / "html").exists() and not list(infra_run_dir.rglob("*.html"))
+        for expected_md in self.EXPECTED_MD_FILES:
+            assert (infra_run_dir / "md" / expected_md).is_file()
 
-        # Standalone mode on real docs/<latest_ver>/yaml/pipeline/ with INFRA_* auto-detection
-        standalone_infra_dir = self.tmp_path / "INFRA_STANDALONE_TEST"
-        generate_html_docs(standalone_infra_dir, latest_ver, refresh_yaml=True)
-        standalone_pipe = yaml.safe_load(
-            (standalone_infra_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8")
-        )
-        assert standalone_pipe["document"]["active_dag"] == "infra"
-        assert standalone_pipe["document"]["dag_prefix"] == "INFRA"
-        steps = standalone_pipe["steps"]
+        # Real (unmocked) Multi-DAG freeze on docs/<latest_ver>/yaml/ with zero HTML generation
+        real_infra_dir = self.make_run_dir("INFRA_REAL_TEST")
+        real_infra_cfg = dict(infra_cfg)
+        real_infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        freeze_run_artifacts(real_infra_dir, real_infra_cfg, latest_ver, dag_name="infra")
+        real_pipe = yaml.safe_load((real_infra_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
+        assert real_pipe["document"]["active_dag"] == "infra"
+        assert real_pipe["document"]["dag_prefix"] == "INFRA"
+        steps = real_pipe["steps"]
         assert steps[0]["id"] == "pre_flight" and steps[0]["dag"] == "global"
         iso_steps = [s for s in steps if s.get("dag") == "iso"]
         infra_steps = [s for s in steps if s.get("dag") == "infra"]
@@ -153,17 +148,5 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert len(iso_steps) == 19 and len(infra_steps) == 6 and len(overture_steps) == 5
         for st in iso_steps + infra_steps + overture_steps:
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
-        for html_name in ("pipeline.html", "configuration.html"):
-            st_html = (standalone_infra_dir / "html" / html_name).read_text(encoding="utf-8")
-            assert 'id="dag-global"' in st_html
-            assert 'id="dag-iso"' in st_html
-            assert 'id="dag-infra" class="dag-section active-dag"' in st_html
-            assert 'id="dag-overture"' in st_html
-        contracts_html = (standalone_infra_dir / "html" / "parquet_contracts.html").read_text(encoding="utf-8")
-        assert "Inherits all columns from executor" in contracts_html
-        assert "Hérite de toutes les colonnes" not in contracts_html
-        specs_html = (standalone_infra_dir / "html" / "specs.html").read_text(encoding="utf-8")
-        for active_tax in ("REG-GTFS", "REG-SUPER", "REG-WIDE", "TOOL-DEVEX"):
-            assert f"applyCustomFilter('id', '{active_tax}')" in specs_html, f"Missing active taxonomy button '{active_tax}' in specs.html"
-        for obsolete_tax in ("UI-PORTAL", "REG-QA"):
-            assert f"applyCustomFilter('id', '{obsolete_tax}')" not in specs_html, f"Obsolete taxonomy button '{obsolete_tax}' still in specs.html"
+        assert not (real_infra_dir / "html").exists()
+        assert (real_infra_dir / "md" / "README.md").is_file()

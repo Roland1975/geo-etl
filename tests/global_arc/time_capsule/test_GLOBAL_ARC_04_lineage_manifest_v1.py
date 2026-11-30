@@ -165,7 +165,6 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
         }
         p_yml, s_yml, c_yml = self.mock_yaml_payloads()
         with (
-            patch("core.utils.time_capsule.capsule_artifact_freezer._generate_docs", None),
             patch("core.utils.time_capsule.capsule_artifact_freezer.build_consolidated_yaml", side_effect=[p_yml, s_yml, p_yml, s_yml, p_yml, s_yml]),
             patch.object(ParquetContractValidator, "_load_yaml", return_value=c_yml),
         ):
@@ -174,6 +173,7 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
                 freeze_run_artifacts(r_dir, cfg, "v1.62", dag_name=dag_id)
                 lin_path = r_dir / "lineage_manifest.json"
                 assert lin_path.is_file()
+                assert not (r_dir / "html").exists() and (r_dir / "md" / "README.md").is_file()
                 assert not list(r_dir.glob("*.tmp.*"))
                 lin_doc = json.loads(lin_path.read_text(encoding="utf-8"))
                 assert set(lin_doc.keys()) == expected_19_keys

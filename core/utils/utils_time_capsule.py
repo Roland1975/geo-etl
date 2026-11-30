@@ -1,7 +1,6 @@
 # core/utils/utils_time_capsule.py
 
 from core.utils.time_capsule import (
-    _generate_docs,
     build_lineage_manifest,
     compute_cache_res6_hash,
     compute_valhalla_graph_hash,
@@ -11,7 +10,6 @@ from core.utils.time_capsule import (
 )
 
 __all__ = [
-    "_generate_docs",
     "build_lineage_manifest",
     "compute_cache_res6_hash",
     "compute_valhalla_graph_hash",

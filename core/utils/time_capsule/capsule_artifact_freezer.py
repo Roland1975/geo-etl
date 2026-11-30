@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 import shutil
 import sys
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 import yaml
 
 from config.settings import get_latest_override_file
@@ -15,13 +15,6 @@ from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
 from core.utils.logging.cli_doc_consolidator import build_consolidated_yaml
 from core.utils.time_capsule.capsule_csv_consolidator import consolidate_run_csv_configs
 from core.utils.time_capsule.capsule_lineage import write_capsule_lineage_manifest
-
-try:
-    from tools.generate_docs import generate_html_docs  # type: ignore
-
-    _generate_docs: Optional[Callable[[Path, str], None]] = generate_html_docs
-except ImportError:
-    _generate_docs = None
 
 logger = logging.getLogger("main")
 
@@ -73,7 +66,7 @@ def freeze_run_artifacts(
 ) -> None:
     """
     [GLOBAL-ARC-4], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Consolidates *_cfg.csv files into run_dir/csv/,
-    freezes merged configuration, active override file, DAG routing audit, SSOT YAMLs, and HTML docs.
+    freezes merged configuration, active override file, DAG routing audit, SSOT YAMLs, and Markdown docs (zero HTML generation).
     """
     csv_audit_lines = consolidate_run_csv_configs(run_dir, config)
     _write_capsule_ini_and_audit(run_dir, config, csv_audit_lines=csv_audit_lines, dag_name=dag_name)
@@ -94,7 +87,6 @@ def freeze_run_artifacts(
         if main_mod
         else ParquetContractValidator
     )
-    gen_docs_fn = getattr(main_mod, "_generate_docs", _generate_docs) if main_mod else _generate_docs
     dag_spec = get_dag_spec(config, dag_name)
     active_dag, prefix = str(dag_spec["name"]), str(dag_spec["prefix"])
 
@@ -116,31 +108,24 @@ def freeze_run_artifacts(
                 f"[GLOBAL-ARC-4] Time Capsule Error: Le contrat SSOT obligatoire '{fname}' n'a pas été généré."
             )
 
-    if gen_docs_fn is not None:
-        gen_docs_fn(run_dir, version)
-        expected_htmls: List[str] = [
-            "pipeline.html",
-            "specs.html",
-            "parquet_contracts.html",
-            "configuration.html",
-            "README.html",
-        ]
-        expected_mds: List[str] = ["README.md"] if Path("README.md").exists() else []
-        guides_dir = Path("docs/guides")
-        if guides_dir.exists():
-            guide_mds = sorted(guides_dir.glob("*.md"))
-            expected_htmls.extend([f"{g.stem}.html" for g in guide_mds])
-            expected_mds.extend([g.name for g in guide_mds])
-        for expected in expected_htmls:
-            if not (run_dir / "html" / expected).exists():
-                raise FileNotFoundError(
-                    f"[GLOBAL-ARC-4] Time Capsule Error: La documentation HTML obligatoire '{expected}' n'a pas été générée."
-                )
-        for expected_md in expected_mds:
-            if not (run_dir / "md" / expected_md).exists():
-                raise FileNotFoundError(
-                    f"[GLOBAL-ARC-4] Time Capsule Error: La source Markdown obligatoire '{expected_md}' n'a pas été figée."
-                )
+    md_run_dir = run_dir / "md"
+    md_run_dir.mkdir(parents=True, exist_ok=True)
+    readme_src = Path("README.md")
+    if not readme_src.is_file():
+        raise FileNotFoundError(
+            "[GLOBAL-ARC-4] Time Capsule Error: Mandatory Markdown source 'README.md' not found."
+        )
+    md_sources: List[Path] = [readme_src]
+    guides_dir = Path("docs/guides")
+    if guides_dir.is_dir():
+        md_sources.extend(sorted(guides_dir.glob("*.md")))
+    for md_src in md_sources:
+        dst_md = md_run_dir / md_src.name
+        shutil.copy2(md_src, dst_md)
+        if not dst_md.is_file():
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-4] Time Capsule Error: Mandatory Markdown source '{md_src.name}' was not frozen."
+            )
 
     lineage_path = write_capsule_lineage_manifest(run_dir, config, dag_name=active_dag)
     if not lineage_path.is_file():

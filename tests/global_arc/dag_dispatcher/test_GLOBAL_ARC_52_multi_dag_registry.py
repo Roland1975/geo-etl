@@ -141,11 +141,10 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         cap_dir = self.tmp_path / "INFRA_20261124T120000_osm2026_gtfs2026_test_toi"
         cap_dir.mkdir()
         with patch("main.build_consolidated_yaml", side_effect=[{"steps": []}, {"specifications": []}]), \
-             patch("main.ParquetContractValidator._load_yaml", return_value={"contracts": []}), \
-             patch("main._generate_docs", None):
+             patch("main.ParquetContractValidator._load_yaml", return_value={"contracts": []}):
             freeze_run_artifacts(cap_dir, cfg2, "v1.61", dag_name="infra")
         audit_txt = (cap_dir / "dag_routing_audit.txt").read_text(encoding="utf-8")
-        assert "[INFRA_PREP_OSM]" in audit_txt and "[INGEST_OVERTURE_TRANSIT]" not in audit_txt
+        assert "[INFRA_PREP_OSM]" in audit_txt and "[INGEST_OVERTURE_TRANSIT]" not in audit_txt and not (cap_dir / "html").exists()
 
         fh = logging.FileHandler(str(cap_dir / "execution_infra.log"), mode="w", encoding="utf-8")
         root_log = logging.getLogger()
