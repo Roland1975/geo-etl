@@ -312,6 +312,7 @@ update_paths: update-paths
 # Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
 # Examples:
 #   make batch-plan ids="136"
+#   make batch-plan ids="136" timeout=43200 idle_timeout=1800
 #   make batch-plan ids="136" head=1
 #   make batch-plan ids="136" after=127.7
 #   make batch-plan ids="134,135,136" runs="ISO_20261127T113525_2026-10-21.0_brussels_brussels"
@@ -325,10 +326,12 @@ batch-plan:
 			$(if $(inv_model),--inv-model "$(inv_model)",) \
 			$(if $(run_model),--run-model "$(run_model)",) \
 			$(if $(model),--model "$(model)",) \
-			$(if $(effort),--effort "$(effort)",); \
+			$(if $(effort),--effort "$(effort)",) \
+			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
+			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	else \
 		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1]"; exit 1; \
+			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1] [timeout=<sec>] [idle_timeout=<sec>]"; exit 1; \
 		fi; \
 		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
 			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
@@ -339,7 +342,9 @@ batch-plan:
 			$(if $(inv_model),--inv-model "$(inv_model)",) \
 			$(if $(run_model),--run-model "$(run_model)",) \
 			$(if $(model),--model "$(model)",) \
-			$(if $(effort),--effort "$(effort)",); \
+			$(if $(effort),--effort "$(effort)",) \
+			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
+			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	fi
 
 # Purpose: Cancel one or more QUEUED batch lots, remove their directories, and print their replay commands

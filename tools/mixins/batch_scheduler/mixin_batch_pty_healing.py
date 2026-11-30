@@ -9,6 +9,7 @@ import time
 from typing import Any, Callable, IO, Optional, Set, Tuple
 
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
+from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_MAX_TIMEOUT
 
 DEFAULT_UNSTALL_SCHEDULE: Tuple[float, ...] = (15.0, 45.0)
 DEFAULT_STARTUP_STALL_TIMEOUT: float = 75.0
@@ -115,7 +116,7 @@ class BatchPtyHealingMixin:
     @staticmethod
     def run_phase_with_self_healing(
         attempt_fn: Callable[[int, int, float], Any],
-        max_timeout: float = 14400.0,
+        max_timeout: float = DEFAULT_MAX_TIMEOUT,
         max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES,
         log_path: Optional[Path] = None,
         raw_log_path: Optional[Path] = None,

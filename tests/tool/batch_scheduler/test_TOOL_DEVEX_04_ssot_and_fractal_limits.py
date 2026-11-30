@@ -43,7 +43,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert all(f"\n{t}" not in mk_all for t in ("night-audit:", "om-agy:", "session:", "patch:", "rollback:"))
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk and "DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high" in root_mk and "DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium" in root_mk
         assert AGY_RUN_DEFAULT_MODEL == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
-        assert DEFAULT_IDLE_TIMEOUT == 1800.0 and DEFAULT_MAX_TIMEOUT == 14400.0
+        assert DEFAULT_IDLE_TIMEOUT == float(CONFIG["batch.idle_timeout_sec"]) == 1800.0 and DEFAULT_MAX_TIMEOUT == float(CONFIG["batch.max_timeout_sec"]) == 43200.0
         assert resolve_model_and_effort() == ("gemini-4-neon-high", "high")
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
         assert resolve_model_and_effort("argon-high") == ("gemini-4-argon-high", "high") and resolve_model_and_effort("neon-xhigh") == ("gemini-4-neon-xhigh", "xhigh")
@@ -52,7 +52,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             AgySettingsMixin.resolve_model_and_effort("gemini-4-neon-high", "ultra")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGY_TIMEOUT", None); os.environ.pop("AGY_IDLE_TIMEOUT", None)
-            assert resolve_max_timeout() == 14400.0 and resolve_max_timeout(5400.0) == 5400.0
+            assert resolve_max_timeout() == 43200.0 and resolve_max_timeout(5400.0) == 5400.0
             assert resolve_idle_timeout() == 1800.0 and resolve_idle_timeout(300.0) == 300.0
         with patch.dict(os.environ, {"AGY_TIMEOUT": "10800", "AGY_IDLE_TIMEOUT": "1200"}):
             assert resolve_max_timeout() == 10800.0 and resolve_max_timeout(1800.0) == 1800.0

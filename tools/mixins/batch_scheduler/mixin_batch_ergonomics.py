@@ -142,6 +142,8 @@ class BatchErgonomicsMixin:
         runs_str: Optional[str] = None,
         target_runs: Optional[List[Dict[str, str]]] = None,
         effort: Optional[str] = None,
+        timeout: Optional[float] = None,
+        idle_timeout: Optional[float] = None,
     ) -> str:
         ids_clean = ",".join(t.strip() for t in (ids_str or "").split(",") if t.strip())
         cmd = f'make batch-plan ids="{ids_clean}" inv_model="{inv_model}" run_model="{run_model}"'
@@ -156,6 +158,10 @@ class BatchErgonomicsMixin:
                 cmd += f' runs="{runs_val}"'
         if effort and effort.strip():
             cmd += f' effort="{effort.strip().lower()}"'
+        if timeout is not None:
+            cmd += f' timeout="{timeout}"'
+        if idle_timeout is not None:
+            cmd += f' idle_timeout="{idle_timeout}"'
         return cmd
 
     def format_batch_replay_command(self: Any, batch_ref: Any) -> str:
@@ -199,4 +205,4 @@ class BatchErgonomicsMixin:
         )
         raw_tr = plan.get("target_runs")
         t_runs: List[Dict[str, str]] = [r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else []
-        return self.build_batch_plan_command(ids_str, inv_m, run_m, target_runs=t_runs)
+        return self.build_batch_plan_command(ids_str, inv_m, run_m, target_runs=t_runs, timeout=plan.get("timeout"), idle_timeout=plan.get("idle_timeout"))

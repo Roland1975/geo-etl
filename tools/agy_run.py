@@ -11,10 +11,10 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
-from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
+from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
 
-DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 1800.0, 14400.0, 3, 16384
+MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 3, 16384
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
 _INCOMPLETE_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
 _MODE_RO_RE = _MODE_RO_ANY_RE
@@ -33,16 +33,10 @@ def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
 
 def resolve_max_timeout(timeout: Optional[float] = None) -> float:
-    env_raw = os.environ["AGY_TIMEOUT"].strip() if "AGY_TIMEOUT" in os.environ else ""
-    val = float(timeout) if timeout is not None else (float(env_raw) if env_raw else DEFAULT_MAX_TIMEOUT)
-    if val <= 0: raise ValueError(f"[TOOL-DEVEX-04] Timeout must be strictly positive, got {val}.")
-    return val
+    return AgySettingsMixin.resolve_batch_timeout("max", override=timeout)
 
 def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float:
-    env_raw = os.environ["AGY_IDLE_TIMEOUT"].strip() if "AGY_IDLE_TIMEOUT" in os.environ else ""
-    val = float(idle_timeout) if idle_timeout is not None else (float(env_raw) if env_raw else DEFAULT_IDLE_TIMEOUT)
-    if val <= 0: raise ValueError(f"[TOOL-DEVEX-04] Idle timeout must be strictly positive, got {val}.")
-    return val
+    return AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout)
 
 def _write_all(fd: int, payload: bytes) -> None:
     view, offset = memoryview(payload), 0
@@ -196,8 +190,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     for flag, hlp in (("--draft-file", "Draft file path (required for inv)."), ("--report-file", "Final Markdown report path inside batch capsule."), ("--model", "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", "AGY model override for 'run' (default: gemini-4-neon-medium).")):
         parser.add_argument(flag, default=None, type=str, help=hlp)
     parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
-    parser.add_argument("--timeout", default=None, type=float, help="Global safety timeout in seconds (default: 14400.0).")
-    parser.add_argument("--idle-timeout", default=None, type=float, help="Inactivity timeout in seconds (default: 1800.0).")
+    parser.add_argument("--timeout", default=None, type=float, help=f"Global safety timeout in seconds (default: {DEFAULT_MAX_TIMEOUT}s from config/ini/global_dags.ini).")
+    parser.add_argument("--idle-timeout", default=None, type=float, help=f"Inactivity timeout in seconds (default: {DEFAULT_IDLE_TIMEOUT}s from config/ini/global_dags.ini).")
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:

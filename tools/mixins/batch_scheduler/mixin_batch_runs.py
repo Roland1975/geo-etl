@@ -135,35 +135,31 @@ class BatchRunsMixin:
             return raw_md[:s_idx] + block + raw_md[e_idx:]
         return raw_md.rstrip() + "\n\n## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)\n" + block + "\n"
 
-    def render_run_batch_script(
-        self: Any,
-        batch_dir: Path,
-        version: str,
-        queue: List[Tuple[str, str, str, Path]],
-        model: Optional[str] = None,
-        effort: Optional[str] = None,
-        inv_model: Optional[str] = None,
-        run_model: Optional[str] = None,
-    ) -> Path:
+    def render_run_batch_script(self: Any, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]], model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> Path:
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         exp_eff = (effort or "").strip().lower() if (effort and effort.strip()) else ""
         def_inv_eff = exp_eff or (c_inv_e if c_inv_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
         def_run_eff = exp_eff or (c_run_e if c_run_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
+        def_to = "" if timeout is None else str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))
+        def_ito = "" if idle_timeout is None else str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))
         root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
         batch_pos = f"data/batches/{batch_id}"
         lines = [
-            "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL lot ids",
+            "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL lot ids timeout idle_timeout",
             f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}"',
             f'BATCH_INV_MODEL="${{BATCH_INV_MODEL:-${{BATCH_MODEL:-{c_inv_m}}}}}" ; BATCH_RUN_MODEL="${{BATCH_RUN_MODEL:-${{BATCH_MODEL:-{c_run_m}}}}}" ; BATCH_MODEL="${{BATCH_MODEL:-{c_inv_m}}}"',
             f'BATCH_INV_EFFORT="${{BATCH_INV_EFFORT-${{BATCH_EFFORT:-{def_inv_eff}}}}}" ; BATCH_RUN_EFFORT="${{BATCH_RUN_EFFORT-${{BATCH_EFFORT:-{def_run_eff}}}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{def_inv_eff}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
+            f'BATCH_TIMEOUT="${{BATCH_TIMEOUT:-{def_to}}}" ; BATCH_IDLE_TIMEOUT="${{BATCH_IDLE_TIMEOUT:-{def_ito}}}"',
             'cd "${ROOT_DIR}" && mkdir -p "${ROOT_DIR}/data/batches"',
             'echo "$$" > "${BATCH_DIR}/batch.pid"',
             'if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid"; fi',
             'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${BATCH_DIR}/batch.pid"; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then rm -f "${ROOT_DIR}/data/batches/batch_active.pid"; fi\' EXIT',
             "run_step() {",
-            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=()',
+            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=() TIMEOUT_ARGS=()',
             '  if [ -n "${BATCH_INV_EFFORT}" ]; then INV_EFFORT_ARGS=(--effort "${BATCH_INV_EFFORT}"); fi',
             '  if [ -n "${BATCH_RUN_EFFORT}" ]; then RUN_EFFORT_ARGS=(--effort "${BATCH_RUN_EFFORT}"); fi',
+            '  if [ -n "${BATCH_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--timeout "${BATCH_TIMEOUT}"); fi',
+            '  if [ -n "${BATCH_IDLE_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--idle-timeout "${BATCH_IDLE_TIMEOUT}"); fi',
             '  STEP_STATUS=$(python3 -c "import pyarrow.parquet as pq; rows = pq.read_table(\'${BATCH_DIR}/batch_state.parquet\').to_pylist(); print(next((r[\'status\'] for r in rows if r[\'seq\'] == \'${SEQ}\'), \'PENDING\'))")',
             '  if [ "${BATCH_RESUME}" = "1" ] && [ "${STEP_STATUS}" = "DONE" ]; then echo "⏭️ [SKIP DONE] ${SEQ}__${SOURCE_ID}_${SLUG}"; return 0; fi',
             '  make tree && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"',
@@ -171,12 +167,12 @@ class BatchRunsMixin:
             '    echo "⏭️ [REUSE BRIEF] ${STEP_DIR}/prompt_initio.txt"',
             "  else",
             '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
-            '    if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"} || ! python3 -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then',
+            '    if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"} ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} || ! python3 -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then',
             '      python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             "    fi",
             "  fi",
             '  rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
-            '  if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} || [ ! -s "${STEP_DIR}/final_report.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
+            '  if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} || [ ! -s "${STEP_DIR}/final_report.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             "  fi",
             '  if ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*WRITE_COMMIT\\b\' "${STEP_DIR}/draft.md" 2>/dev/null; then',

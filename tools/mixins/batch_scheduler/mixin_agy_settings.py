@@ -1,10 +1,13 @@
 # tools/mixins/batch_scheduler/mixin_agy_settings.py
 
+import math
+import os
 from pathlib import Path
 import re
 import shutil
-from typing import Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
+from config.settings import CONFIG
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     DEFAULT_AGY_EFFORT,
     DEFAULT_AGY_INV_MODEL,
@@ -13,10 +16,14 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
 )
 
 _SHORT_GEMINI4_RE = re.compile(r"^(neon|argon|carbon|hydrogen)-(low|medium|high|xhigh)$", re.IGNORECASE)
+_TIMEOUT_SPECS: Dict[str, Tuple[str, str, str]] = {
+    "max": ("batch.max_timeout_sec", "AGY_TIMEOUT", "Timeout"),
+    "idle": ("batch.idle_timeout_sec", "AGY_IDLE_TIMEOUT", "Idle timeout"),
+}
 
 
 class AgySettingsMixin:
-    """[TOOL-DEVEX-04] Antigravity CLI binary resolver and per-phase model/effort resolver mixin."""
+    """[TOOL-DEVEX-04] Antigravity CLI binary resolver, per-phase model/effort resolver and INI batch timeout resolver mixin."""
 
     @staticmethod
     def _resolve_agy_binary() -> str:
@@ -56,3 +63,39 @@ class AgySettingsMixin:
         c_inv_m, c_inv_e = AgySettingsMixin.resolve_model_and_effort(inv_raw, effort, DEFAULT_AGY_INV_MODEL)
         c_run_m, c_run_e = AgySettingsMixin.resolve_model_and_effort(run_raw, effort, DEFAULT_AGY_RUN_MODEL)
         return c_inv_m, c_inv_e, c_run_m, c_run_e
+
+    @staticmethod
+    def resolve_batch_timeout(
+        kind: str,
+        override: Optional[float] = None,
+        config: Optional[Mapping[str, Any]] = None,
+        ignore_env: bool = False,
+    ) -> float:
+        if kind not in _TIMEOUT_SPECS:
+            raise ValueError(f"[TOOL-DEVEX-04] Unknown batch timeout kind '{kind}'; expected 'max' or 'idle'.")
+        ini_key, env_key, label = _TIMEOUT_SPECS[kind]
+        raw: Any
+        source: str
+        if override is not None:
+            raw, source = override, "CLI/argument override"
+        elif not ignore_env and env_key in os.environ and os.environ[env_key].strip():
+            raw, source = os.environ[env_key].strip(), f"env {env_key}"
+        else:
+            active_cfg: Mapping[str, Any] = CONFIG if config is None else config
+            try:
+                raw, source = active_cfg[ini_key], f"INI '{ini_key}'"
+            except KeyError as exc:
+                raise KeyError(f"[GLOBAL-ARC-25] [TOOL-DEVEX-04] Missing required configuration key '{ini_key}'.") from exc
+        if isinstance(raw, bool):
+            raise ValueError(f"[TOOL-DEVEX-04] {label} must be a finite positive number ({source}), got bool {raw!r}.")
+        try:
+            val = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"[TOOL-DEVEX-04] {label} must be a finite positive number ({source}), got {raw!r}.") from exc
+        if not math.isfinite(val) or val <= 0.0:
+            raise ValueError(f"[TOOL-DEVEX-04] {label} must be strictly positive and finite ({source}), got {val}.")
+        return val
+
+
+DEFAULT_MAX_TIMEOUT: float = AgySettingsMixin.resolve_batch_timeout("max", ignore_env=True)
+DEFAULT_IDLE_TIMEOUT: float = AgySettingsMixin.resolve_batch_timeout("idle", ignore_env=True)

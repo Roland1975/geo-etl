@@ -61,12 +61,13 @@ class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchArchiveM
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_STATE_SCHEMA), tmp_path, compression="ZSTD")
         os.replace(tmp_path, state_path); return state_path
 
-    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True, spawn_depth: int = 0, fail_fast_lot: bool = True, parent_batch_id: str = "", lot_minor_override: Optional[int] = None, parent_report_rel: str = "", head: bool = False, after: Optional[str] = None) -> Path:
+    def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True, spawn_depth: int = 0, fail_fast_lot: bool = True, parent_batch_id: str = "", lot_minor_override: Optional[int] = None, parent_report_rel: str = "", head: bool = False, after: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> Path:
         if head and bool(after and after.strip()): raise ValueError("[TOOL-DEVEX-07] Fail-Fast: --head and --after are mutually exclusive.")
+        eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs, version = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.get_latest_version().lstrip("v")
         mission_ids = ",".join(s for _, s, _, _ in queue)
-        launch_cmd = self.build_batch_plan_command(mission_ids, c_inv_m, c_run_m, runs_str=runs_str, target_runs=target_runs, effort=effort)
+        launch_cmd = self.build_batch_plan_command(mission_ids, c_inv_m, c_run_m, runs_str=runs_str, target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito)
         batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         spawned_pid: Optional[int] = None; worker_pid: Optional[int] = None
@@ -100,9 +101,9 @@ class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchArchiveM
                     for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
                     plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"{batch_path}/{step_name}/prompt_initio.txt", "report_file": f"{batch_path}/{step_name}/final_report.md", "draft_sha256": draft_sha})
                     state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": batch_path, "launch_command": launch_cmd})
-                plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "lot_minor": lot_minor, "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "created_at": now_iso, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "parent_lot": parent_lot, "parent_report": str(parent_report_rel or ""), "target_runs": target_runs, "missions": plan_missions}
+                plan_payload = {"batch_id": batch_id, "version": version, "lot": lot_num, "lot_minor": lot_minor, "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "inv_effort": c_inv_e, "run_effort": c_run_e, "timeout": eff_to, "idle_timeout": eff_ito, "created_at": now_iso, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "parent_lot": parent_lot, "parent_report": str(parent_report_rel or ""), "target_runs": target_runs, "missions": plan_missions}
                 (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
-                self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m)
+                self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m, timeout=eff_to, idle_timeout=eff_ito)
                 self.write_lot_context_md(batch_dir, plan_payload, parent_report_rel=str(parent_report_rel or ""))
                 new_row: Dict[str, Any] = {"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "lot_minor": lot_minor, "parent_lot": parent_lot, "queue_rank": 0.0}
                 self.write_queue_parquet_atomic(self.order_queue_rows(q_rows, insert_row=new_row, head=head, after_batch_id=after_bid or None))
@@ -139,7 +140,8 @@ class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchArchiveM
         t_rows: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in rows]
         print(format_ascii_table(headers, t_rows)); return state_path
 
-    def resume_batch(self, batch_id: Optional[str] = None, reinv: bool = False, bg: bool = True, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None) -> int:
+    def resume_batch(self, batch_id: Optional[str] = None, reinv: bool = False, bg: bool = True, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> int:
+        eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         if (active_pid := self.get_active_worker_pid()) is not None: raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Active batch worker already running (PID={active_pid}).")
         self._check_no_active_pid(); rows = self.read_queue_rows(ensure_exists=True); target: Optional[Dict[str, Any]] = None
         if batch_id and batch_id.strip():
@@ -154,8 +156,7 @@ class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchArchiveM
             if target is None: raise RuntimeError("[TOOL-DEVEX-07] Fail-Fast: No FAILED, ABORTED or QUEUED batch found to resume.")
         if target["status"] in ("DONE", "CANCELLED", "ARCHIVED"): raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Cannot resume batch '{target['batch_id']}' with terminal status '{target['status']}'.")
         target_id = str(target["batch_id"]); batch_dir = self.root_dir / "data/batches" / target_id; state_path = batch_dir / "batch_state.parquet"
-        if not batch_dir.is_dir() or not (batch_dir / "run_batch.sh").is_file() or not state_path.is_file():
-            raise FileNotFoundError(f"[TOOL-DEVEX-07] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
+        if not batch_dir.is_dir() or not (batch_dir / "run_batch.sh").is_file() or not state_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
         if any(bool(v and v.strip()) for v in (model, inv_model, run_model, effort)):
             c_im, _, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
             s_rows = pq.read_table(state_path).to_pylist()
@@ -165,24 +166,22 @@ class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchArchiveM
                     if inv_model or model: r["inv_model"] = c_im
                     if run_model or model: r["run_model"] = c_rm
             self.write_state_parquet_atomic(batch_dir, s_rows)
-            if q_upd := {k: v for k, v, cond in (("inv_model", c_im, inv_model or model), ("run_model", c_rm, run_model or model)) if cond}:
-                self.mutate_queue_row(target_id, updates=q_upd)
+            if q_upd := {k: v for k, v, cond in (("inv_model", c_im, inv_model or model), ("run_model", c_rm, run_model or model)) if cond}: self.mutate_queue_row(target_id, updates=q_upd)
         if bg:
-            pid = self.spawn_detached_worker(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model)
+            pid = self.spawn_detached_worker(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model, timeout=eff_to, idle_timeout=eff_ito)
             print(f"🚀 [BATCH RESUMED BG] Target={target_id} | Worker PID={pid} | Follow: make batch-tail"); return 0
-        return self.run_worker_loop(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model)
+        return self.run_worker_loop(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model, timeout=eff_to, idle_timeout=eff_ito)
 
     def execute(self, *args: Any, **kwargs: Any) -> Any: return self.plan_batch(*args, **kwargs)
-
 
 def main(argv: Optional[List[str]] = None) -> int:
     raw_argv = list(sys.argv[1:]) if argv is None else list(argv)
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-04] [TOOL-DEVEX-07] Unified AGY Batch Auto-Queue Scheduler & Controller.")
     parser.add_argument("--archive-lots", default=None, type=str); parser.add_argument("--dry-run", action="store_true")
     sub = parser.add_subparsers(dest="cmd", required=False)
-    p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str); p_plan.add_argument("--bg", dest="bg", action="store_true", default=True); p_plan.add_argument("--fg", dest="bg", action="store_false"); p_plan.add_argument("--no-start", action="store_true"); p_plan.add_argument("--head", action="store_true"); p_plan.add_argument("--after", default=None, type=str)
-    p_res = sub.add_parser("resume"); p_res.add_argument("--id", "--lot", dest="id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_res.add_argument("--bg", dest="bg", action="store_true", default=True); p_res.add_argument("--fg", dest="bg", action="store_false"); p_res.add_argument("--model", default=None, type=str); p_res.add_argument("--inv-model", default=None, type=str); p_res.add_argument("--run-model", default=None, type=str); p_res.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
-    p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str)
+    p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--model", default=None, type=str); p_plan.add_argument("--inv-model", default=None, type=str); p_plan.add_argument("--run-model", default=None, type=str); p_plan.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_plan.add_argument("--runs", default=None, type=str); p_plan.add_argument("--bg", dest="bg", action="store_true", default=True); p_plan.add_argument("--fg", dest="bg", action="store_false"); p_plan.add_argument("--no-start", action="store_true"); p_plan.add_argument("--head", action="store_true"); p_plan.add_argument("--after", default=None, type=str); p_plan.add_argument("--timeout", default=None, type=float); p_plan.add_argument("--idle-timeout", default=None, type=float)
+    p_res = sub.add_parser("resume"); p_res.add_argument("--id", "--lot", dest="id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_res.add_argument("--bg", dest="bg", action="store_true", default=True); p_res.add_argument("--fg", dest="bg", action="store_false"); p_res.add_argument("--model", default=None, type=str); p_res.add_argument("--inv-model", default=None, type=str); p_res.add_argument("--run-model", default=None, type=str); p_res.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_res.add_argument("--timeout", default=None, type=float); p_res.add_argument("--idle-timeout", default=None, type=float)
+    p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_wrk.add_argument("--timeout", default=None, type=float); p_wrk.add_argument("--idle-timeout", default=None, type=float)
     p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); p_stop = sub.add_parser("stop"); p_stop.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
     p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc = sub.add_parser("archive"); p_arc.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc.add_argument("--dry-run", action="store_true")
     p_st = sub.add_parser("status"); p_st.add_argument("--lot", "--id", dest="lot", default=None, type=str)
@@ -192,9 +191,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
     if args.archive_lots or args.cmd == "archive": tool.archive_batches(args.archive_lots or args.lot, dry_run=args.dry_run); return 0
     if not args.cmd: parser.error("the following arguments are required: cmd or --archive-lots")
-    if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, bg=args.bg, auto_start=not args.no_start, head=args.head, after=args.after); return 0
-    if args.cmd == "resume": return tool.resume_batch(batch_id=args.id, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
-    if args.cmd == "worker": return tool.run_worker_loop(start_batch_id=args.start_id, resume=args.resume, reinv=args.reinv, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model)
+    if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, bg=args.bg, auto_start=not args.no_start, head=args.head, after=args.after, timeout=args.timeout, idle_timeout=args.idle_timeout); return 0
+    if args.cmd == "resume": return tool.resume_batch(batch_id=args.id, reinv=args.reinv, bg=args.bg, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, timeout=args.timeout, idle_timeout=args.idle_timeout)
+    if args.cmd == "worker": return tool.run_worker_loop(start_batch_id=args.start_id, resume=args.resume, reinv=args.reinv, model=args.model, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, timeout=args.timeout, idle_timeout=args.idle_timeout)
     if args.cmd == "cancel": c = tool.cancel_batch(args.id); print(f"🗑️ [BATCH CANCELLED] {c['batch_id']} (lot{c['lot']}.{int(c.get('lot_minor') or 0)})" if "batch_id" in c else f"🗑️ [BATCHES CANCELLED] {c['count']} lot(s): {', '.join(c['batch_ids'])}"); return 0
     if args.cmd == "update": tool.update_batch_status(args.lot, args.status); return 0
     if args.cmd == "delete": tool.delete_batch(args.lot); return 0

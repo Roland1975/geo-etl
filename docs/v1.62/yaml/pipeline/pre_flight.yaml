@@ -321,6 +321,12 @@ steps:
       - key: "perimeters_toi.typologies.[toi_slug]"
         tag: "[GLOBAL-DEF-TOI]"
         description: "Catalogue typologique des 18 TOI de référence (typology, language_zone, overture_dataset, ring_overture_dataset, cousins) dans config/ini/perimeters_toi.ini."
+      - key: "batch.max_timeout_sec"
+        tag: "[TOOL-DEVEX-04]"
+        description: "Plafond global de sécurité (en secondes) pour une phase AGY inv/run du planificateur batch (défaut 43200.0 s / 12 h dans config/ini/global_dags.ini [batch], couvrant benelux_fr_de + QA)."
+      - key: "batch.idle_timeout_sec"
+        tag: "[TOOL-DEVEX-04]"
+        description: "Timeout d'inactivité PTY (en secondes) entre sorties AGY avant interruption (défaut 1800.0 s dans config/ini/global_dags.ini [batch], rafraîchi par le watchdog /proc)."
     data_flow:
       read: "Static codebase, Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
       write: "Secured run directory (data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, lineage_manifest.json, csv/, yaml/, md/)."

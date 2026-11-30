@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
-_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after"})
+_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout"})
 
 
 class BatchWorkerMixin:
@@ -46,33 +46,21 @@ class BatchWorkerMixin:
                 except OSError:
                     pass
 
-    def spawn_detached_worker(
-        self: Any,
-        start_batch_id: Optional[str] = None,
-        resume: bool = False,
-        reinv: bool = False,
-        model: Optional[str] = None,
-        effort: Optional[str] = None,
-        inv_model: Optional[str] = None,
-        run_model: Optional[str] = None,
-    ) -> int:
+    def spawn_detached_worker(self: Any, start_batch_id: Optional[str] = None, resume: bool = False, reinv: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> int:
         batches_dir = self.root_dir / "data/batches"
         batches_dir.mkdir(parents=True, exist_ok=True)
         cmd: List[str] = [sys.executable, (self.root_dir / "tools/batch_scheduler.py").as_posix(), "worker"]
-        if start_batch_id:
-            cmd.extend(["--start-id", start_batch_id])
+        for flag, val in (("--start-id", start_batch_id), ("--model", model), ("--effort", effort), ("--inv-model", inv_model), ("--run-model", run_model)):
+            if val:
+                cmd.extend([flag, val])
         if resume:
             cmd.append("--resume")
         if reinv:
             cmd.append("--reinv")
-        if model:
-            cmd.extend(["--model", model])
-        if effort:
-            cmd.extend(["--effort", effort])
-        if inv_model:
-            cmd.extend(["--inv-model", inv_model])
-        if run_model:
-            cmd.extend(["--run-model", run_model])
+        if timeout is not None:
+            cmd.extend(["--timeout", str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))])
+        if idle_timeout is not None:
+            cmd.extend(["--idle-timeout", str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))])
         env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
         worker_log = batches_dir / "batch_worker.log"
         with open(worker_log, "a", encoding="utf-8") as log_f:
@@ -83,16 +71,7 @@ class BatchWorkerMixin:
         (batches_dir / "batch_active.pid").write_text(f"{proc.pid}\n", encoding="utf-8")
         return int(proc.pid)
 
-    def run_worker_loop(
-        self: Any,
-        start_batch_id: Optional[str] = None,
-        resume: bool = False,
-        reinv: bool = False,
-        model: Optional[str] = None,
-        effort: Optional[str] = None,
-        inv_model: Optional[str] = None,
-        run_model: Optional[str] = None,
-    ) -> int:
+    def run_worker_loop(self: Any, start_batch_id: Optional[str] = None, resume: bool = False, reinv: bool = False, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> int:
         if hasattr(signal, "SIGHUP"):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
         prev_sigterm = signal.getsignal(signal.SIGTERM)
@@ -177,6 +156,10 @@ class BatchWorkerMixin:
                             env["BATCH_EFFORT"] = exp_eff
                         elif has_m:
                             env["BATCH_EFFORT"] = eff_inv
+                    if timeout is not None:
+                        env["BATCH_TIMEOUT"] = str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))
+                    if idle_timeout is not None:
+                        env["BATCH_IDLE_TIMEOUT"] = str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))
                 master_log, log_mode = batch_dir / "batch_master.log", ("a" if is_resume else "w")
                 with open(master_log, log_mode, encoding="utf-8") as log_f:
                     proc = subprocess.Popen(
