@@ -104,27 +104,28 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         with pytest.raises(KeyError, match=r"REG-VAL-11.*Unknown TOI"):
             TransitBaselineTool.render_infra_cache_status(cfg, toi_name="unknown_toi_xyz")
 
-        # 2) verify_profile_cache_artifacts: partitioned ZSTD, monolithic fallback & Fail-Fast guards
+        # 2) verify_profile_cache_artifacts: partitioned ZSTD, offshore 0-row tolerance, monolithic fallback & Fail-Fast guards
         v_part = TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "benelux_fr_de__gtfs_peak", expected_tiles_hash=th, expected_bundle_hash=bh)
         assert v_part["layout"] in ("h3_res6_v1", "h3_res6_v2") and v_part["partitions_count"] == len(req_uccle) and v_part["total_rows"] == len(req_uccle)
+        t0_p, pm_pk = list_h3_res6_partitions(Path(ci_peak["isochrones_res9_dir"]))[t0], Path(ci_peak["profile_manifest_path"]); pm_orig = pm_pk.read_text(encoding="utf-8")
+        t0_p.write_bytes(self.given_parquet("mock_empty_offshore", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [], filename="offshore_empty.parquet", compression="ZSTD").read_bytes()); pm_off = json.loads(pm_orig); pm_off["tables"]["valhalla_isochrones_res9"]["tiles"][t0] = {"status": "complete", "rows": 0}; pm_pk.write_text(json.dumps(pm_off), encoding="utf-8")
+        assert TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "benelux_fr_de__gtfs_peak", th, bh)["total_rows"] == len(req_uccle) - 1
+        pm_off["tables"]["valhalla_isochrones_res9"]["tiles"][t0] = {"status": "complete", "rows": 5}; pm_pk.write_text(json.dumps(pm_off), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"Empty isochrones"): TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "benelux_fr_de__gtfs_peak", th, bh)
+        t0_p.write_bytes(iso_pq.read_bytes()); pm_pk.write_text(pm_orig, encoding="utf-8")
         mono_prof = Path(ci_peak["profile_cache_dir"]).parent / f"mono_tmp__{bh}"
         mono_prof.mkdir(parents=True, exist_ok=True)
         (mono_prof / "profile_cache_manifest.json").write_text(json.dumps({"profile_id": "mono_tmp", "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
         (mono_prof / "valhalla_isochrones_res9.parquet").write_bytes(iso_pq.read_bytes())
         assert TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)["layout"] == "monolithic"
-        with pytest.raises(FileNotFoundError, match=r"Missing target artifact"):
-            TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "absent_prof")
-        with pytest.raises(ValueError, match=r"Invalid profile_cache_manifest"):
-            TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", expected_tiles_hash="badhash")
+        with pytest.raises(FileNotFoundError, match=r"Missing target artifact"): TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "absent_prof")
+        with pytest.raises(ValueError, match=r"Invalid profile_cache_manifest"): TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", expected_tiles_hash="badhash")
         pq.write_table(pq.read_table(iso_pq.as_posix()), (mono_prof / "valhalla_isochrones_res9.parquet").as_posix(), compression="snappy")
-        with pytest.raises(ValueError, match=r"Non-ZSTD"):
-            TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)
+        with pytest.raises(ValueError, match=r"Non-ZSTD"): TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)
         pq.write_table(pq.read_table(iso_pq.as_posix()).slice(0, 0), (mono_prof / "valhalla_isochrones_res9.parquet").as_posix(), compression="zstd")
-        with pytest.raises(ValueError, match=r"Empty isochrones"):
-            TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)
+        with pytest.raises(ValueError, match=r"Empty isochrones"): TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)
         (mono_prof / "valhalla_isochrones_res9.parquet").unlink()
-        with pytest.raises(FileNotFoundError, match=r"Missing target artifact"):
-            TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)
+        with pytest.raises(FileNotFoundError, match=r"Missing target artifact"): TransitBaselineTool.verify_profile_cache_artifacts(cache_dir, "mono_tmp", th, bh)
 
         # 3) inspect_cache_revisions: descending sort, layout detection, CORRUPT resilience & limit
         revs_dir = im_p.parent / "revisions"

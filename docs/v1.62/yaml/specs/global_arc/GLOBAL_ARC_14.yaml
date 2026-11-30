@@ -26,7 +26,7 @@ specifications:
       Sortie anticipée propre {metric_crs} (EPSG:3035) sur tables/API vides, incluant Stage 00 (ingest_overture_transit
       sur Parquet brut 0 ligne à colonne geometry BLOB) et territoires ruraux partiels (15/20/25/31..38/52). À la frontière INFRA -> ISO
       (requires_infra_preflight), verify_infra_preflight() sous infra_read_lock (LOCK_SH) contrôle Fail-Fast infra_v3, codec ZSTD
-      [GLOBAL-ARC-43], zéro repli non versionné, couverture exacte required_h3_res6 <= covered_h3_res6 [REG-VAL-12] via compute_toi_required_h3_res6() (ex. brussels=28, arlon_luxembourg=129, belgium=2237 ; message CLI stages=),
+      [GLOBAL-ARC-43], zéro repli non versionné, couverture exacte required_h3_res6 <= covered_h3_res6 [REG-VAL-12] via compute_toi_required_h3_res6() (ex. brussels=28, arlon_luxembourg=129, belgium=2237 ; message CLI stages=), tolérance stricte dans _verify_toi_isochrone_coverage() des partitions offshore légitimes (rows=0, num_row_groups=0, num_columns>0, déclarées status="complete" et rows=0 dans profile_cache_manifest.json, avec garde global total_rows > 0),
       couverture géométrique TOI+halo (<= overture_datalake_bbox, <= polygon.bounds, intersection & central_hub dans polygon_wkt)
       et exhaustivité 100 % des opérateurs GTFS enabled=true via verify_toi_infra_coverage() (infra_country_guard.py : rejet ValueError [GLOBAL-ARC-14] [REG-GTFS-01]
       de tout bundle incomplet ou operators_resolved=[]) + résolution agnostique exec_gtfs_profiles.py, et santé HTTP Valhalla. À la frontière OVERTURE -> ISO (requires_overture_preflight),

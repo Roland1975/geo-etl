@@ -170,30 +170,32 @@ class InfraCacheAdminMixin:
         v2_cand = profs_root / f"{profile_id}__{expected_bundle_hash}" if expected_bundle_hash else next((d for d in sorted(profs_root.glob(f"{profile_id}__*")) if d.is_dir() and re.search(r"__[0-9a-f]{8,}$", d.name)), None)
         prof_dir = v2_cand if (v2_cand is not None and v2_cand.is_dir()) else (profs_root / profile_id)
         pm_p = prof_dir / "profile_cache_manifest.json"
-        if not pm_p.is_file():
-            logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}")
-        try:
-            pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
+        if not pm_p.is_file(): logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}")
+        try: pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}: {exc}"); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}: {exc}") from exc
         if not isinstance(pm_doc, dict) or pm_doc.get("profile_id") != profile_id or (expected_tiles_hash is not None and pm_doc.get("tiles_hash") != expected_tiles_hash) or (expected_bundle_hash is not None and pm_doc.get("gtfs_bundle_hash") != expected_bundle_hash):
             logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}"); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}")
         iso_dir, iso_mono = prof_dir / "valhalla_isochrones_res9", prof_dir / "valhalla_isochrones_res9.parquet"
         parts = list_h3_res6_partitions(iso_dir)
-        layout, targets = (("h3_res6_v2" if any(not p.name.startswith("h3_res6=") for p in parts.values()) else "h3_res6_v1"), list(parts.values())) if parts else (("monolithic", [iso_mono]) if iso_mono.is_file() else ("", []))
-        if not targets:
-            logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}")
+        layout = ("h3_res6_v2" if any(not p.name.startswith("h3_res6=") for p in parts.values()) else "h3_res6_v1") if parts else ("monolithic" if iso_mono.is_file() else "")
+        items: List[Any] = list(parts.items()) if parts else ([(None, iso_mono)] if iso_mono.is_file() else [])
+        if not items: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}")
+        raw_iso = pm_doc["tables"].get("valhalla_isochrones_res9") if isinstance(pm_doc.get("tables"), dict) else None
+        tiles_meta: Dict[str, Any] = raw_iso["tiles"] if isinstance(raw_iso, dict) and isinstance(raw_iso.get("tiles"), dict) else {}
         total_rows = 0
-        for p in targets:
-            try:
-                meta = pq.read_metadata(p.as_posix())
+        for tile_hex, p in items:
+            try: meta = pq.read_metadata(p.as_posix())
             except (OSError, pa.ArrowInvalid) as exc:
                 logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Corrupted isochrones Parquet {p}: {exc}"); raise RuntimeError(f"[REG-VAL-11] [GLOBAL-ARC-52] Corrupted isochrones Parquet {p}: {exc}") from exc
-            nrows, codec = int(meta.num_rows), (str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN")
+            nrows, t_m = int(meta.num_rows), (tiles_meta.get(tile_hex) if tile_hex is not None else None)
+            if tile_hex is not None and nrows == 0 and int(meta.num_row_groups) == 0 and int(meta.num_columns) > 0 and isinstance(t_m, dict) and t_m.get("status") == "complete" and "rows" in t_m and int(t_m["rows"]) == 0: continue
+            codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"
             if nrows <= 0 or codec != "ZSTD":
                 logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] {'Empty isochrones' if nrows <= 0 else 'Non-ZSTD isochrones'} Parquet {p} (rows={nrows}, compression={codec})."); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] {'Empty isochrones' if nrows <= 0 else 'Non-ZSTD isochrones'} Parquet {p} (rows={nrows}, compression={codec}).")
             total_rows += nrows
-        return {"layout": layout, "profile_id": profile_id, "partitions_count": len(targets), "total_rows": total_rows, "manifest": pm_doc}
+        if total_rows <= 0: logger.error("[REG-VAL-11] [GLOBAL-ARC-52] Empty isochrones profile cache (total_rows=0)."); raise ValueError("[REG-VAL-11] [GLOBAL-ARC-52] Empty isochrones profile cache (total_rows=0).")
+        return {"layout": layout, "profile_id": profile_id, "partitions_count": len(items), "total_rows": total_rows, "manifest": pm_doc}
 
     @classmethod
     def inspect_cache_revisions(cls: Any, config: Dict[str, Any], limit: int = 10) -> List[Dict[str, Any]]:

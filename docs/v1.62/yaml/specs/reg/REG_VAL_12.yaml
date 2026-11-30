@@ -24,6 +24,10 @@ specifications:
       toi, scellée dans profile_cache_manifest.json (index tiles), cache_manifest.json et infra_manifest.json (dérivation
       isochrones_coverage_tois symétrique sous infra_swap_lock), avec polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST
       [GLOBAL-ARC-45], tri Z-Order [GLOBAL-ARC-50], ZSTD [GLOBAL-ARC-43], consommation Fail-Fast [GLOBAL-ARC-14] par
-      Stage 52/35 et isolation hermétique cfg["global.output_base_dir"] en tests INFRA Stage 40.
+      Stage 52/35 et isolation hermétique cfg["global.output_base_dir"] en tests INFRA Stage 40. Contrainte moteur
+      Valhalla sur tuiles 100 % maritimes de BE_CROSSBORDER_HALO (Mer du Nord : 86194c2c7ffffff, 86194c2e7ffffff) :
+      HTTP 400 error_code=171 ("No suitable edges near location") exporté en Parquet valide 5 colonnes (rows=0,
+      num_row_groups=0, origins_r8=0, origins_r9=0, status="complete") toléré par verify_profile_cache_artifacts() et
+      _verify_toi_isochrone_coverage() uniquement sur déclaration explicite dans profile_cache_manifest.json et total_rows > 0.
     implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_h3_coverage.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
     test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py, test_REG_VAL_12_h3_res6_incremental_isochrones.py"

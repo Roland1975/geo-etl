@@ -116,11 +116,29 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
             tiles_meta[ucc_tiles[0]] = {"status": "complete", "covered_tois": ["brussels"]}
             ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
 
-            # 4) O(1) physical partition controls: empty (0 rows), corrupted, SNAPPY (non-ZSTD)
+            # 4) O(1) physical partition controls: empty (0 rows), offshore tolerance, corrupted, SNAPPY (non-ZSTD)
             probe_p = list_h3_res6_partitions(iso_dir)[ucc_tiles[0]]
             probe_p.write_bytes(empty_src.read_bytes())
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)
+            tiles_meta[ucc_tiles[0]] = {"status": "complete", "rows": 0}
+            ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
+            assert verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)["isochrones_checked"] is True
+            tiles_meta[ucc_tiles[0]] = {"status": "complete", "rows": 42}
+            ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)
+            disk_ucc = list_h3_res6_partitions(iso_dir)
+            for t_u in ucc_tiles:
+                disk_ucc[t_u].write_bytes(empty_src.read_bytes())
+                tiles_meta[t_u] = {"status": "complete", "rows": 0}
+            ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
+                verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)
+            for t_u in ucc_tiles:
+                disk_ucc[t_u].write_bytes(zstd_bytes)
+                tiles_meta[t_u] = {"status": "complete", "covered_tois": ["brussels"]}
+            ci["profile_manifest_path"].write_text(json.dumps(pm_base), encoding="utf-8")
             probe_p.write_bytes(b"corrupted_parquet_payload")
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg, **{"global.active_toi": "uccle_churchill"}), active_stages)

@@ -183,20 +183,19 @@ def _verify_toi_isochrone_coverage(config: Dict[str, Any], manifest: Dict[str, A
         if uncovered_tiles:
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Uncovered H3 Res 6 isochrone tile(s) for TOI '{active_toi}': {len(uncovered_tiles)}/{len(req_tiles)} (sample={uncovered_tiles[:5]}); run '{remedy}'."
             logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+        total_rows = 0
         for tile_hex in req_tiles:
             tile_p = disk_parts[tile_hex]
-            try:
-                meta = pq.read_metadata(tile_p.as_posix())
+            try: meta = pq.read_metadata(tile_p.as_posix())
             except (OSError, pa.ArrowInvalid) as exc:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Corrupted H3 Res 6 isochrone partition {tile_p.as_posix()}: {exc}"
-                logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
-            if int(meta.num_rows) <= 0:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty H3 Res 6 isochrone partition {tile_p.as_posix()} (0 rows)."
-                logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Corrupted H3 Res 6 isochrone partition {tile_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
+            nrows, t_m = int(meta.num_rows), (tiles_meta.get(tile_hex) if isinstance(tiles_meta, dict) else None)
+            if nrows == 0 and int(meta.num_row_groups) == 0 and int(meta.num_columns) > 0 and isinstance(t_m, dict) and t_m.get("status") == "complete" and "rows" in t_m and int(t_m["rows"]) == 0: continue
+            if nrows <= 0: tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty H3 Res 6 isochrone partition {tile_p.as_posix()} (0 rows)."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
             codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"
-            if codec != "ZSTD":
-                tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-12] Non-ZSTD H3 Res 6 isochrone partition {tile_p.as_posix()} (compression={codec})."
-                logger.error(tagged_msg); raise ValueError(tagged_msg)
+            if codec != "ZSTD": tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-12] Non-ZSTD H3 Res 6 isochrone partition {tile_p.as_posix()} (compression={codec})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            total_rows += nrows
+        if total_rows <= 0: tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty H3 Res 6 isochrones cache for TOI '{active_toi}' (total_rows=0)."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
         return
 
     if not iso_path.is_file():
