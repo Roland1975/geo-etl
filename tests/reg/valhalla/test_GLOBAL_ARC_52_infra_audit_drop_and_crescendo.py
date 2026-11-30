@@ -142,9 +142,9 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert h3_keys == sorted(h3_keys) and h3_keys[0] == (1, "uccle_churchill") and (5, "luxembourg") in h3_keys
         prof_r = up_by_key[("h3_res6_profile", "PROFILE:benelux_fr_de__gtfs_peak")]
         assert prof_r["size_bytes"] == 2682 and "scope=BE_CROSSBORDER_HALO" in prof_r["details"] and "iso=0/2682" in prof_r["details"]
-        assert "PROFILE:benelux_fr_de__gtfs_peak" in res_up["report_text"] and len(h3_rows) == 23
+        assert "PROFILE:benelux_fr_de__gtfs_peak" in res_up["report_text"] and len(h3_rows) == 24
         h3_sz = {r["item_key"].split(":", 1)[1].split("@", 1)[0]: r["size_bytes"] for r in h3_rows}
-        assert h3_sz["brussels"] == 28 and h3_sz["arlon_luxembourg"] == 129 and h3_sz["belgium"] == 2237 and h3_sz["luxembourg"] == 184
+        assert h3_sz["brussels"] == 28 and h3_sz["arlon_luxembourg"] == 129 and h3_sz["belgium"] == 2237 and h3_sz["luxembourg"] == 184 and h3_sz["benelux_fr_de"] == 2682
 
         run_dir = self.tmp_path / "run_infra_audit"
         exec_infra_audit_drop.run(cfg, run_dir, "infra_audit_drop", {})

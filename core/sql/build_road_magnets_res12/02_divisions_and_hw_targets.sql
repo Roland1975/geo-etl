@@ -1,6 +1,35 @@
 -- core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql
 -- [REG-SUPER-01], [REG-DL-02], [GLOBAL-ARC-10] & [GLOBAL-ARC-50] Partitioned BBOX L1..L4/L5 0D Point-in-Polygon divisions, road_magnets_res12 & Res 11 highway targets.
 
+CREATE OR REPLACE TABLE {out_highway_targets_table} AS
+WITH active_r8 AS (SELECT DISTINCT unnest(h3_grid_disk_udf(h3_res8, 1))::BIGINT AS r8 FROM tmp_road_magnets WHERE h3_res8 > 0),
+raw_hw_seg AS (
+    SELECT {hw_id_expr}::VARCHAR AS entity_id,
+        CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN (SELECT LOWER(TRIM(road_class)) FROM tmp_cfg_road_magnets WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(highway_entry_rule_enum) = 'AXIS_SAMPLE_RES11') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
+             THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END AS eff_road_class,
+        ST_Centroid(geometry) AS pt_3812, ST_Transform(ST_Centroid(geometry), '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
+    FROM {hw_road_expr} WHERE geometry IS NOT NULL AND (COALESCE(h3_cell, 0) = 0 OR h3_to_parent_macro(h3_cell, 8) IN (SELECT r8 FROM active_r8))
+),
+cand_hw AS (
+    SELECT h3_latlng_to_cell_udf(ST_Y(s.pt_wgs84), ST_X(s.pt_wgs84), 12)::BIGINT AS target_res12, TRIM(cfg.highway_target_slug)::VARCHAR AS target_slug, s.entity_id,
+        FALSE AS is_true_intersection, 1::SMALLINT AS crossroad_segments_cnt, s.pt_3812, s.pt_wgs84
+    FROM raw_hw_seg s JOIN tmp_cfg_road_magnets cfg ON s.eff_road_class = LOWER(TRIM(cfg.road_class))
+    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) IN ('ONRAMP_LINK_CENTROID', 'AXIS_SAMPLE_RES11')
+    UNION ALL
+    SELECT t.h3_res12 AS target_res12, TRIM(cfg.highway_target_slug)::VARCHAR AS target_slug, t.segment_id AS entity_id, t.is_true_intersection, COALESCE(m.crossroad_segments_cnt, 1)::SMALLINT AS crossroad_segments_cnt,
+        t.closest_pt_3812 AS pt_3812, ST_Transform(t.closest_pt_3812, '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
+    FROM tmp_road_topo t JOIN tmp_cfg_road_magnets cfg ON t.road_class = LOWER(TRIM(cfg.road_class)) LEFT JOIN tmp_road_magnets m ON t.h3_res12 = m.h3_res12
+    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) = 'INTERSECTION_NODE_RES11'
+)
+SELECT FIRST(target_res12 ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res12,
+    FIRST(h3_to_parent_macro(target_res12, 9) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res9,
+    FIRST(h3_to_parent_macro(target_res12, 8) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res8,
+    target_slug::VARCHAR AS target_slug, FIRST(entity_id ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::VARCHAR AS entity_id,
+    FIRST(ST_X(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS x_3812, FIRST(ST_Y(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS y_3812,
+    FIRST(ST_X(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lon, FIRST(ST_Y(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lat
+FROM cand_hw WHERE target_res12 > 0 GROUP BY h3_to_parent_macro(target_res12, 11), target_slug ORDER BY target_slug, target_res12;
+DROP TABLE IF EXISTS tmp_road_topo;
+
 CREATE OR REPLACE TEMP TABLE tmp_point_divisions AS
 WITH all_pts_raw AS (
     SELECT h3_res12 AS pt_key, h3_res9, pt_0d_3812 FROM tmp_road_magnets
@@ -67,32 +96,4 @@ SELECT m.magnet_id::VARCHAR AS magnet_id, m.h3_res12::BIGINT AS h3_res12, m.h3_r
     m.road_subclass::VARCHAR AS road_subclass, m.flow_direction::VARCHAR AS flow_direction, m.max_speed_kmh::SMALLINT AS max_speed_kmh, m.is_cobblestone_seg::BOOLEAN AS is_cobblestone_seg,
     m.street_fr::VARCHAR AS street_fr, m.street_nl::VARCHAR AS street_nl, m.street_norm_fr::VARCHAR AS street_norm_fr, m.street_norm_nl::VARCHAR AS street_norm_nl,
     ST_Multi(m.pt_0d_3812)::GEOMETRY('{metric_crs}') AS geometry
-FROM tmp_road_magnets m LEFT JOIN tmp_point_divisions pd ON m.h3_res12 = pd.pt_key LEFT JOIN tmp_point_divisions pd9 ON -m.h3_res9 = pd9.pt_key ORDER BY m.h3_res12 ASC;
-
-CREATE OR REPLACE TABLE {out_highway_targets_table} AS
-WITH active_r8 AS (SELECT DISTINCT unnest(h3_grid_disk_udf(h3_res8, 1))::BIGINT AS r8 FROM tmp_road_magnets WHERE h3_res8 > 0),
-raw_hw_seg AS (
-    SELECT {hw_id_expr}::VARCHAR AS entity_id,
-        CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN (SELECT LOWER(TRIM(road_class)) FROM tmp_cfg_road_magnets WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(highway_entry_rule_enum) = 'AXIS_SAMPLE_RES11') AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link'
-             THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END AS eff_road_class,
-        ST_Centroid(geometry) AS pt_3812, ST_Transform(ST_Centroid(geometry), '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
-    FROM {hw_road_expr} WHERE geometry IS NOT NULL AND (COALESCE(h3_cell, 0) = 0 OR h3_to_parent_macro(h3_cell, 8) IN (SELECT r8 FROM active_r8))
-),
-cand_hw AS (
-    SELECT h3_latlng_to_cell_udf(ST_Y(s.pt_wgs84), ST_X(s.pt_wgs84), 12)::BIGINT AS target_res12, TRIM(cfg.highway_target_slug)::VARCHAR AS target_slug, s.entity_id,
-        FALSE AS is_true_intersection, 1::SMALLINT AS crossroad_segments_cnt, s.pt_3812, s.pt_wgs84
-    FROM raw_hw_seg s JOIN tmp_cfg_road_magnets cfg ON s.eff_road_class = LOWER(TRIM(cfg.road_class))
-    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) IN ('ONRAMP_LINK_CENTROID', 'AXIS_SAMPLE_RES11')
-    UNION ALL
-    SELECT t.h3_res12 AS target_res12, TRIM(cfg.highway_target_slug)::VARCHAR AS target_slug, t.segment_id AS entity_id, t.is_true_intersection, COALESCE(m.crossroad_segments_cnt, 1)::SMALLINT AS crossroad_segments_cnt,
-        t.closest_pt_3812 AS pt_3812, ST_Transform(t.closest_pt_3812, '{metric_crs}', 'OGC:CRS84', true) AS pt_wgs84
-    FROM tmp_road_topo t JOIN tmp_cfg_road_magnets cfg ON t.road_class = LOWER(TRIM(cfg.road_class)) LEFT JOIN tmp_road_magnets m ON t.h3_res12 = m.h3_res12
-    WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.highway_target_slug) != 'NONE' AND TRIM(cfg.highway_entry_rule_enum) = 'INTERSECTION_NODE_RES11'
-)
-SELECT FIRST(target_res12 ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res12,
-    FIRST(h3_to_parent_macro(target_res12, 9) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res9,
-    FIRST(h3_to_parent_macro(target_res12, 8) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::BIGINT AS target_res8,
-    target_slug::VARCHAR AS target_slug, FIRST(entity_id ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::VARCHAR AS entity_id,
-    FIRST(ST_X(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS x_3812, FIRST(ST_Y(pt_3812) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS y_3812,
-    FIRST(ST_X(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lon, FIRST(ST_Y(pt_wgs84) ORDER BY is_true_intersection DESC, crossroad_segments_cnt DESC, target_res12 ASC, entity_id ASC)::DOUBLE AS lat
-FROM cand_hw WHERE target_res12 > 0 GROUP BY h3_to_parent_macro(target_res12, 11), target_slug ORDER BY target_slug, target_res12;
+FROM tmp_road_magnets m LEFT JOIN tmp_point_divisions pd ON m.h3_res12 = pd.pt_key LEFT JOIN tmp_point_divisions pd9 ON -m.h3_res9 = pd9.pt_key;

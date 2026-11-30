@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.base_processor import BaseProcessor
@@ -30,19 +30,29 @@ class WideFeatureTableRes12Processor(
 ):
     """
     [REG-WIDE-01], [REG-WIDE-02], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-27], [GLOBAL-ARC-31],
-    [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50], [GLOBAL-ARC-51] & [TOOL-AUDIT-00]
-    Dual Wide Boolean & Count Feature Table Processor at H3 Resolution 12 (NumPy / PyArrow Zero-Copy).
+    [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50], [GLOBAL-ARC-51] & [TOOL-AUDIT-00]
+    Dual Wide Boolean & Count Feature Table Processor at H3 Resolution 12 (Streaming Z-Order PyArrow Chunks).
     """
 
     def __init__(
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self.bool_chunks_dir: Optional[Path] = None
+        self.count_chunks_dir: Optional[Path] = None
+        self.last_slug_meta_list: List[Dict[str, Any]] = []
+        self.last_iso_col_specs: List[Tuple[str, str, int, str]] = []
 
     def _create_empty_dual_wide_tables(
         self, out_bool_table: str, out_count_table: str
     ) -> None:
         """1. Creates 0-row SSOT-compliant wide_feature_bool_res12 and wide_feature_count_res12 tables."""
+        self.bool_chunks_dir = None
+        self.count_chunks_dir = None
+        self.last_slug_meta_list = []
+        self.last_iso_col_specs = []
+        for tbl_name in (out_bool_table, out_count_table):
+            self.conn.execute(f"DROP VIEW IF EXISTS {tbl_name}; DROP TABLE IF EXISTS {tbl_name}")
         self.create_empty_contract_relation(
             out_bool_table, ParquetContractValidator.get_wide_feature_bool_res12_contract(), is_view=False
         )
@@ -68,10 +78,11 @@ class WideFeatureTableRes12Processor(
         division_lookup_expr: Optional[str] = None,
         div_bridge_expr: Optional[str] = None,
         div_contours_expr: Optional[str] = None,
+        chunk_rows: Optional[int] = None,
     ) -> int:
         """
         1. Selects qualifying individual tuples + macro_feature_group rows and builds the H3 Res 12 spine.
-        2. Assembles wide_feature_bool_res12 and wide_feature_count_res12 across 4 modes and emits ASCII audit.
+        2. Streams wide_feature_bool_res12 and wide_feature_count_res12 chunks across 4 modes and binds Zero-RAM views.
         """
         t0 = time.time()
         if not magnet_index_expr or not magnet_features_expr:
@@ -81,7 +92,7 @@ class WideFeatureTableRes12Processor(
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)
             return 0
 
-        slug_meta_list, spine_arrow = self._prepare_tuples_and_spine(
+        slug_meta_list, num_r12 = self._prepare_tuples_and_spine(
             magnet_index_expr=magnet_index_expr,
             magnet_features_expr=magnet_features_expr,
             origins_res11_expr=origins_res11_expr,
@@ -92,39 +103,36 @@ class WideFeatureTableRes12Processor(
             elected_poles_expr=elected_poles_expr,
             origin_map_expr=origin_map_expr,
         )
-        if spine_arrow.num_rows == 0:
+        if num_r12 == 0:
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)
             return 0
 
-        local_mat = self._compute_local_tuple_matrix(
-            spine_arrow.num_rows, len(slug_meta_list)
+        _, bool_chunks_dir = self.create_temp_workspace("wide12_bool")
+        _, count_chunks_dir = self.create_temp_workspace("wide12_cnt")
+        extra_kw: Dict[str, Any] = {"chunk_rows": chunk_rows} if chunk_rows is not None else {}
+        iso_col_specs = self._assemble_wide_res12_arrow_tables(
+            num_r12, slug_meta_list, tt_edges_expr, bool_chunks_dir, count_chunks_dir, **extra_kw
         )
-        bool_tbl, cnt_tbl, iso_col_specs = self._assemble_wide_res12_arrow_tables(
-            spine_arrow, slug_meta_list, local_mat, tt_edges_expr
-        )
-        del local_mat, spine_arrow
         self.conn.execute(
             "DROP TABLE IF EXISTS tmp_wide12_local_entities; "
             "DROP TABLE IF EXISTS tmp_wide12_entity_res12_targets; "
+            "DROP TABLE IF EXISTS tmp_wide12_res9_base; "
             "DROP TABLE IF EXISTS tmp_wide12_res9_single_agg; "
             "DROP TABLE IF EXISTS tmp_wide12_res9_multi_ent; "
             "DROP TABLE IF EXISTS tmp_wide12_iso_origins; "
             "DROP TABLE IF EXISTS tmp_wide12_iso_uncovered_origins; "
+            "DROP TABLE IF EXISTS tmp_wide12_selected_tuples; "
             "DROP TABLE IF EXISTS tmp_wide12_spine; "
             "DROP TABLE IF EXISTS tmp_wide12_origins_r11;"
         )
-        self.conn.register("v_wide12_bool_arrow", bool_tbl)
-        try:
-            self.conn.execute(f"CREATE OR REPLACE TABLE {out_bool_table} AS SELECT * FROM v_wide12_bool_arrow")
-        finally:
-            self.conn.unregister("v_wide12_bool_arrow")
-        del bool_tbl
-        self.conn.register("v_wide12_cnt_arrow", cnt_tbl)
-        try:
-            self.conn.execute(f"CREATE OR REPLACE TABLE {out_count_table} AS SELECT * FROM v_wide12_cnt_arrow")
-        finally:
-            self.conn.unregister("v_wide12_cnt_arrow")
-        del cnt_tbl
+        self.bool_chunks_dir = bool_chunks_dir
+        self.count_chunks_dir = count_chunks_dir
+        self.last_slug_meta_list = slug_meta_list
+        self.last_iso_col_specs = iso_col_specs
+        self.conn.execute(f"DROP VIEW IF EXISTS {out_bool_table}; DROP TABLE IF EXISTS {out_bool_table}")
+        self.conn.execute(f"DROP VIEW IF EXISTS {out_count_table}; DROP TABLE IF EXISTS {out_count_table}")
+        self.create_chunks_view(out_bool_table, bool_chunks_dir)
+        self.create_chunks_view(out_count_table, count_chunks_dir)
         log_perf(
             f"1. Dual Wide Res 12 Boolean & Count Tables ({len(slug_meta_list)} tuples/groups)",
             t0, "build_wide_feature_table_res12", conn=self.conn,

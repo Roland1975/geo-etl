@@ -55,6 +55,8 @@ true_int AS (
 )
 SELECT c1.*, COALESCE(ti.is_true_intersection, FALSE)::BOOLEAN AS is_true_intersection FROM candidates c1 LEFT JOIN true_int ti ON c1.h3_res12 = ti.h3_res12 AND c1.segment_id = ti.segment_id;
 
+DROP TABLE IF EXISTS tmp_merged_roads;
+
 CREATE OR REPLACE TABLE {out_road_topo_table} AS
 SELECT h3_res12::BIGINT AS h3_res12, h3_res11::BIGINT AS h3_res11, h3_res9::BIGINT AS h3_res9, h3_res8::BIGINT AS h3_res8,
     segment_id::VARCHAR AS segment_id, road_class::VARCHAR AS road_class, road_subclass::VARCHAR AS road_subclass,
@@ -63,7 +65,7 @@ SELECT h3_res12::BIGINT AS h3_res12, h3_res11::BIGINT AS h3_res11, h3_res9::BIGI
     street_fr::VARCHAR AS street_fr, street_nl::VARCHAR AS street_nl, street_norm_fr::VARCHAR AS street_norm_fr,
     street_norm_nl::VARCHAR AS street_norm_nl, dist_to_cell_center_m::DOUBLE AS dist_to_cell_center_m,
     ST_Multi(closest_pt_3812)::GEOMETRY('{metric_crs}') AS geometry
-FROM tmp_road_topo ORDER BY h3_res12 ASC, class_prio ASC, segment_id ASC;
+FROM tmp_road_topo;
 
 CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS
 WITH crossroad_meta AS (SELECT h3_res12, COUNT(DISTINCT segment_id)::SMALLINT AS crossroad_segments_cnt, BOOL_OR(is_true_intersection)::BOOLEAN AS cell_true_intersection FROM tmp_road_topo GROUP BY 1),

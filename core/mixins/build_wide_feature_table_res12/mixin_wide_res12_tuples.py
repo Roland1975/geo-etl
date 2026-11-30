@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import numpy as np
-import pyarrow as pa
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_stats import format_ascii_table
@@ -75,10 +74,10 @@ class WideRes12TuplesMixin:
         targets_2d_sn_expr: Optional[str] = None,
         elected_poles_expr: Optional[str] = None,
         origin_map_expr: Optional[str] = None,
-    ) -> Tuple[List[Dict[str, Any]], pa.Table]:
+    ) -> Tuple[List[Dict[str, Any]], int]:
         """
         1. Evaluates Res 9 footprint % across tuples and selects qualifying individual tuples + macro_feature_group rows.
-        2. Builds the Z-Ordered H3 Res 12 spine Arrow table (strictly scoped to TOI origin_map_expr) and 1NF targets.
+        2. Builds the Z-Ordered H3 Res 12 spine table (strictly scoped to TOI origin_map_expr) and 1NF targets.
         """
         self.get_wide_isochrone_tuples_cfg()
         orig_s, omap_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = [
@@ -130,23 +129,23 @@ class WideRes12TuplesMixin:
             }
             for r in self.conn.execute(q_meta).fetchall()
         ]
-        spine_arrow = self.conn.execute("SELECT * FROM tmp_wide12_spine ORDER BY r12_idx ASC").to_arrow_table()
-        return slug_meta_list, spine_arrow
+        r_cnt = self.conn.execute("SELECT COUNT(*) FROM tmp_wide12_spine").fetchone()
+        return slug_meta_list, (int(r_cnt[0]) if r_cnt else 0)
 
     def _compute_local_tuple_matrix(
-        self,
-        num_r12: int,
-        num_slugs: int,
+        self, start_idx: int, end_idx: int, r12_lo: int, r12_hi: int, num_slugs: int
     ) -> np.ndarray:
-        """1. Aggregates distinct 1NF entity_idx per (r12_idx, slug_idx) and returns a 2D int32 NumPy matrix."""
-        local_mat = np.zeros((num_r12, num_slugs), dtype=np.int32)
-        if num_r12 == 0 or num_slugs == 0:
+        """1. Aggregates distinct 1NF entity_idx per (local r12_idx, slug_idx) on slice [start_idx, end_idx]."""
+        chunk_len = max(0, end_idx - start_idx + 1)
+        local_mat = np.zeros((chunk_len, num_slugs), dtype=np.int32)
+        if chunk_len == 0 or num_slugs == 0:
             return local_mat
         q_local = (
-            "SELECT s.r12_idx::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, "
+            f"SELECT (s.r12_idx - {start_idx})::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, "
             "COUNT(DISTINCT t.entity_idx)::INTEGER AS cnt "
-            "FROM tmp_wide12_local_entities t "
-            "JOIN tmp_wide12_spine s ON t.target_res12 = s.h3_res12 GROUP BY 1, 2"
+            "FROM tmp_wide12_local_entities t JOIN tmp_wide12_spine s ON t.target_res12 = s.h3_res12 "
+            f"WHERE s.r12_idx BETWEEN {start_idx} AND {end_idx} "
+            f"AND t.target_res12 BETWEEN {r12_lo} AND {r12_hi} GROUP BY 1, 2"
         )
         local_pairs = self.conn.execute(q_local).fetchnumpy()
         if len(local_pairs["r12_idx"]) > 0:

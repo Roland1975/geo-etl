@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
@@ -77,14 +77,28 @@ class BuildRoadMagnetsRes12Executor(BaseExecutor):
         pq_hw = self.out_dir / "highway_access_targets.parquet"
 
         with self.managed_processor(RoadMagnetsRes12Processor, context_id=f"exec_{self.dag_id}") as (conn, proc):
+            exported_topo_cnt: List[int] = []
+
+            def on_topo_ready(tbl_name: str) -> Optional[Path]:
+                c_t = self.export_and_validate(
+                    conn, tbl_name, pq_topo, ParquetContractValidator.get_road_topology_res12_contract(metric_crs=proc.metric_crs),
+                    rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_res12, class_prio, segment_id", strict_row_group=True,
+                )
+                exported_topo_cnt.append(c_t)
+                return pq_topo if pq_topo.is_file() else None
+
             reports = proc.process_road_magnets_res12(
                 road_src, div_br, div_cts,
                 t_topo, t_mag, t_div, t_hw, reports_out_dir=self.out_dir,
+                on_topo_ready=on_topo_ready,
             )
-            c_topo = self.export_and_validate(
-                conn, t_topo, pq_topo, ParquetContractValidator.get_road_topology_res12_contract(metric_crs=proc.metric_crs),
-                rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_res12, class_prio, segment_id", strict_row_group=True,
-            )
+            if exported_topo_cnt:
+                c_topo = exported_topo_cnt[0]
+            else:
+                c_topo = self.export_and_validate(
+                    conn, t_topo, pq_topo, ParquetContractValidator.get_road_topology_res12_contract(metric_crs=proc.metric_crs),
+                    rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_res12, class_prio, segment_id", strict_row_group=True,
+                )
             c_mag = self.export_and_validate(
                 conn, t_mag, pq_mag, ParquetContractValidator.get_road_magnets_res12_contract(metric_crs=proc.metric_crs),
                 rule_tag="[REG-SUPER-01]", require_misc=False, order_by="h3_res12", strict_row_group=True,

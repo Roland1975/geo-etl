@@ -3,12 +3,11 @@
 import h3.api.basic_int as h3_int
 import pytest
 
+from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_wide_query import WideTableQueryEngine
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import format_h3_res6_partition_filename, get_stage_run_dir, resolve_valhalla_cache_paths
-from executors.exec_build_wide_feature_table_res12 import (
-    run as run_build_wide_feature_table_res12,
-)
+from executors.exec_build_wide_feature_table_res12 import run as run_build_wide_feature_table_res12
 from tests.base_test import BaseGeoETLTest
 from tests.reg.wide_tables.mixin_wide_tables import WideTablesSuiteMixin
 
@@ -29,22 +28,13 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         )
         snap_dir, daas_dir, bp_dir = dirs["snap_facade_entities_res12"], dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
 
-        self.write_contract_parquet(
-            "mock_w12_idx",
-            ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"),
-            [{
-                "magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT",
-                "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT",
-                "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT",
-                "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'",
-                "road_class": "'secondary'", "road_subclass": "'street'",
-                "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "2::SMALLINT",
-                "n_house_numbers": "4::SMALLINT", "n_bosa_units": "8::SMALLINT",
-                "n_addresses": "10::SMALLINT", "n_pois": "1::SMALLINT",
-                "geometry": "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')",
-            }],
-            daas_dir / "super_magnet_index.parquet",
-        )
+        self.write_contract_parquet("mock_w12_idx", ParquetContractValidator.get_super_magnet_index_contract(metric_crs="EPSG:3035"), [{
+            "magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT",
+            "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'",
+            "road_class": "'secondary'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "2::SMALLINT",
+            "n_house_numbers": "4::SMALLINT", "n_bosa_units": "8::SMALLINT", "n_addresses": "10::SMALLINT", "n_pois": "1::SMALLINT",
+            "geometry": "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')",
+        }], daas_dir / "super_magnet_index.parquet")
         self.write_contract_parquet(
             "mock_w12_feat",
             ParquetContractValidator.get_super_magnet_features_contract(),
@@ -170,16 +160,10 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         iso_part.unlink()
         run_dir_fb = self.tmp_path / "data" / "runs" / "ISO_WIDE_RES12_FB"
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
-            run_build_wide_feature_table_res12(
-                cfg_iso, run_dir_fb, "build_wide_feature_table_res12",
-                {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
-            )
+            run_build_wide_feature_table_res12(cfg_iso, run_dir_fb, "build_wide_feature_table_res12", {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir})
         cfg_fb = dict(cfg_iso)
         cfg_fb["build_wide_feature_table_res12.use_isochrones_res9_mask"] = False
-        run_build_wide_feature_table_res12(
-            cfg_fb, run_dir_fb, "build_wide_feature_table_res12",
-            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
-        )
+        run_build_wide_feature_table_res12(cfg_fb, run_dir_fb, "build_wide_feature_table_res12", {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir})
         pq_cnt_fb = get_stage_run_dir(cfg_fb, run_dir_fb, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
         assert int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{pq_cnt_fb.as_posix()}')").fetchone() or (0,))[0]) == 1
 
@@ -206,3 +190,22 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         assert self.db.execute(f"SELECT h3_res12 FROM read_parquet('{(ht_out / 'wide_feature_bool_res12.parquet').as_posix()}')").fetchall() == [(c12,)]
         assert self.db.execute(f"SELECT h3_res12 FROM read_parquet('{(ht_out / 'wide_feature_count_res12.parquet').as_posix()}')").fetchall() == [(c12,)]
         assert "DEAD_ZERO_COL=0 (none)" in (ht_out / "reports/01_report_wide_res12_monotonicity_and_coverage.txt").read_text(encoding="utf-8")
+
+        # Streaming multi-chunk Z-Order parity (chunk_rows=1 vs single-pass on 2-cell spine) [GLOBAL-ARC-44] [GLOBAL-ARC-50]
+        ht_idx_e = f"read_parquet('{(ht_dirs['build_daas_index_res12'] / 'super_magnet_index.parquet').as_posix()}')"
+        ht_feat_e = f"read_parquet('{(ht_dirs['snap_facade_entities_res12'] / 'super_magnet_features.parquet').as_posix()}')"
+        ht_edge_e = f"read_parquet('{(ht_dirs['backprop_tt_edges_res12'] / 'res12_tt_edges.parquet').as_posix()}')"
+        proc_s = WideFeatureTableRes12Processor(self.db, config=self.config)
+        try:
+            proc_s.process_wide_tables_res12(ht_idx_e, ht_feat_e, ht_edge_e, "v_s1_b", "v_s1_c", chunk_rows=1)
+            assert proc_s.bool_chunks_dir is not None and sorted(p.name for p in proc_s.bool_chunks_dir.glob("*.parquet")) == ["chunk_00000.parquet", "chunk_00001.parquet"]
+            assert proc_s.count_chunks_dir is not None and sorted(p.name for p in proc_s.count_chunks_dir.glob("*.parquet")) == ["chunk_00000.parquet", "chunk_00001.parquet"]
+            rows_chunked_b = self.db.execute("SELECT * FROM v_s1_b").fetchall()
+            rows_chunked_c = self.db.execute("SELECT * FROM v_s1_c").fetchall()
+            assert [int(r[0]) for r in rows_chunked_b] == sorted([c12, c12_h])
+            for v in ("orig", "omap", "t0d", "t1d", "t2d_s1", "t2d_sn", "epoles"):
+                self.db.execute(f"DROP VIEW IF EXISTS tmp_empty_52_{v}")
+            proc_s.process_wide_tables_res12(ht_idx_e, ht_feat_e, ht_edge_e, "v_s2_b", "v_s2_c", chunk_rows=100)
+            assert rows_chunked_b == self.db.execute("SELECT * FROM v_s2_b").fetchall() and rows_chunked_c == self.db.execute("SELECT * FROM v_s2_c").fetchall()
+        finally:
+            proc_s.cleanup()

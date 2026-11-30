@@ -35,6 +35,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
         assert verify_active_footprint_preflight(self.config, toi_slug="antwerp_port")["active_countries"] == {"BE", "NL"}
         assert verify_active_footprint_preflight(self.config, toi_slug="westhoek_rural")["active_countries"] == {"BE", "FR"}
         assert verify_active_footprint_preflight(self.config, toi_slug="hainaut")["active_countries"] == {"BE", "FR"}
+        assert verify_active_footprint_preflight(self.config, toi_slug="benelux_fr_de")["active_countries"] == {"BE", "FR", "NL", "LU", "DE"}
 
         # S1 (BE only), S3 (BE+LU+DE+FR), S4 (Benelux+DE) synthetic clean cascades
         s1: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
@@ -50,7 +51,7 @@ class TestGlobalArc30CanonicalFootprintCascade(DevexCliSuiteMixin, BaseGeoETLTes
 
         s3: Dict[str, List[Dict[str, str]]] = {k: [dict(r) for r in v] for k, v in base_rows.items()}
         for r in s3["perimeters_toi_cfg.csv"]:
-            if r["toi_slug"] == "antwerp_port": r["enabled"] = "false"
+            if r["toi_slug"] in ("antwerp_port", "benelux_fr_de"): r["enabled"] = "false"
             if r["toi_slug"] == "lille_mouscron_crossborder": r["enabled"] = "true"
         for r in s3["osm_sources_cfg.csv"]:
             if r["osm_bundle_id"] == "be_fr_nord": r["enabled"] = "true"

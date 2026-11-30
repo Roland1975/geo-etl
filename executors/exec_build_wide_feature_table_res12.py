@@ -95,7 +95,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 targets_1d_expr=t1d_expr,
                 targets_2d_s1_expr=t2d_s1_expr,
                 targets_2d_sn_expr=t2d_sn_expr,
-                reports_out_dir=self.out_dir,
+                reports_out_dir=None,
                 elected_poles_expr=epoles_expr,
                 division_lookup_expr=div_lookup_expr,
                 div_bridge_expr=div_bridge_expr,
@@ -104,11 +104,26 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
             cnt_b = self.export_and_validate(
                 conn, t_bool, pq_bool, c_bool, rule_tag="[REG-WIDE-01]",
                 require_misc=False, order_by="h3_res12", strict_row_group=True,
+                presorted_chunks_dir=proc.bool_chunks_dir,
             )
             cnt_c = self.export_and_validate(
                 conn, t_cnt, pq_cnt, c_cnt, rule_tag="[REG-WIDE-01]",
                 require_misc=False, order_by="h3_res12", strict_row_group=True,
+                presorted_chunks_dir=proc.count_chunks_dir,
             )
+            if cnt_b > 0 and bool(self.config["build_wide_feature_table_res12.export_ascii_reports"]):
+                bool_audit_expr = f"read_parquet('{pq_bool.as_posix()}')" if pq_bool.is_file() else t_bool
+                cnt_audit_expr = f"read_parquet('{pq_cnt.as_posix()}')" if pq_cnt.is_file() else t_cnt
+                proc.generate_wide_res12_audit_report(
+                    self.out_dir, cnt_audit_expr, proc.last_slug_meta_list, proc.last_iso_col_specs
+                )
+                proc.generate_wide_res12_blind_spots_audit(
+                    out_dir=self.out_dir, bool_expr=bool_audit_expr, count_expr=cnt_audit_expr,
+                    magnet_index_expr=idx_expr, origins_res11_expr=orig_expr, targets_0d_expr=t0d_expr,
+                    targets_1d_expr=t1d_expr, targets_2d_s1_expr=t2d_s1_expr, targets_2d_sn_expr=t2d_sn_expr,
+                    tt_edges_expr=edges_expr, division_lookup_expr=div_lookup_expr,
+                    div_bridge_expr=div_bridge_expr, div_contours_expr=div_contours_expr,
+                )
             logger.info(
                 f"Successfully built Dual Wide Res 12 Tables ({n_tuples} tuples/groups) -> "
                 f"Bool: \033[1;92m{cnt_b}\033[0m | Count: \033[1;92m{cnt_c}\033[0m magnets saved."

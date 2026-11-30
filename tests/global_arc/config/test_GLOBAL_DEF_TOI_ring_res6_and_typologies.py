@@ -172,7 +172,9 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
             resolve_toi_ring_spec(cfg, "unknown_city_ring1_res6", require_enabled=True)
         with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
-            resolve_toi_ring_spec(cfg, "benelux_fr_de_ring1_res6", require_enabled=True)
+            resolve_toi_ring_spec(cfg, "hainaut_crossborder_ring1_res6", require_enabled=True)
+        bf_ring = resolve_toi_ring_spec(cfg, "benelux_fr_de_ring1_res6", require_enabled=True)
+        assert bf_ring is not None and bf_ring["base_toi_slug"] == "benelux_fr_de"
         with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
             compute_ring_res6_tiles_and_bbox(cfg, [4.5, 50.8, 4.2, 50.9], 1)
         bad_typ_cfg: Dict[str, Any] = {"perimeters_toi.typologies.bad": {"typology": "invalid_kind", "language_zone": "FR", "overture_dataset": "brussels", "ring_overture_dataset": "benelux_border_corridor", "cousins": []}}
