@@ -54,7 +54,7 @@ SELECT origin_res11, target_res11, mode, travel_time_sec, network_dist_m, is_sho
     primary_slug, max_knn_quota, mode_max_s, euclid_dist_m, slug_rk, is_accepted
 FROM enriched;
 
-CREATE OR REPLACE TABLE {out_sparse_table} AS
+CREATE OR REPLACE TEMP TABLE {out_sparse_table} AS
 SELECT origin_res11::BIGINT AS origin_res11, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode,
     travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m,
     is_short_circuit_d0::BOOLEAN AS is_short_circuit_d0

@@ -4,6 +4,7 @@
 CREATE OR REPLACE TEMP TABLE tmp_sparse_origins AS
 SELECT o.origin_res11::BIGINT AS origin_res11, COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9))::BIGINT AS h3_res9,
     COALESCE(NULLIF(o.h3_res8, 0), h3_to_parent_macro(o.origin_res11, 8))::BIGINT AS block_res8,
+    h3_to_parent_macro(o.origin_res11, 6)::BIGINT AS h3_res6,
     o.x_3812::DOUBLE AS x_3812, o.y_3812::DOUBLE AS y_3812, o.lon::DOUBLE AS lon, o.lat::DOUBLE AS lat
 FROM {origins_res11_expr} o WHERE o.origin_res11 IS NOT NULL AND o.origin_res11 > 0;
 
@@ -20,7 +21,10 @@ SELECT u.entity_id, u.tuple_slug, TRIM(cfg.routing_stratum)::VARCHAR AS routing_
     CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 1) AS INTEGER) AS bike_max_s, CAST(SPLIT_PART(TRIM(cfg.bike_s_m), ':', 2) AS DOUBLE) AS bike_max_m,
     CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 1) AS INTEGER) AS tc_max_s, CAST(SPLIT_PART(TRIM(cfg.tc_s_m), ':', 2) AS DOUBLE) AS tc_max_m,
     CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 1) AS INTEGER) AS auto_max_s, CAST(SPLIT_PART(TRIM(cfg.auto_s_m), ':', 2) AS DOUBLE) AS auto_max_m,
-    CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS INTEGER) AS knn_safety_margin
+    CAST(TRIM(cfg.knn_quota) AS INTEGER) AS knn_quota, CAST(TRIM(cfg.knn_safety_margin) AS INTEGER) AS knn_safety_margin,
+    (COUNT(*) OVER (PARTITION BY TRIM(cfg.quota_group_slug), u.entity_id) = 1) AS is_single_anc,
+    CAST(FLOOR(COALESCE(o.x_3812, u.x_3812) / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gx,
+    CAST(FLOOR(COALESCE(o.y_3812, u.y_3812) / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gy
 FROM raw_union u JOIN tmp_cfg_routing_tuples_35 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug) LEFT JOIN tmp_sparse_origins o ON u.anchor_res11 = o.origin_res11
 WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_1_PROXIMITY_R11', 'STRATUM_2_QUARTER_R10')
   AND CAST(TRIM(cfg.knn_quota) AS INTEGER) > 0 AND u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0;
@@ -32,6 +36,7 @@ SELECT anchor_res11::BIGINT AS target_res11, FIRST(tuple_slug ORDER BY knn_quota
     MAX(tc_max_s)::INTEGER AS tc_max_s, MAX(tc_max_m)::DOUBLE AS tc_max_m, MAX(auto_max_s)::INTEGER AS auto_max_s, MAX(auto_max_m)::DOUBLE AS auto_max_m, MAX(knn_quota)::INTEGER AS max_knn_quota
 FROM tmp_unified_entity_targets GROUP BY 1;
 
+-- [WAVE_BLOCK_START]
 CREATE OR REPLACE TEMP TABLE tmp_shortcircuit_d0_edges_res11 AS
 SELECT o.origin_res11, t.target_res11, 'pedestrian'::VARCHAR AS mode, 0::SMALLINT AS travel_time_sec, 0::INTEGER AS network_dist_m, TRUE::BOOLEAN AS is_short_circuit_d0
 FROM tmp_sparse_origins o JOIN tmp_unique_target_anchors_res11 t ON o.origin_res11 = t.target_res11 WHERE t.walk_max_s > 0 OR t.tc_max_s > 0
@@ -50,17 +55,11 @@ WITH blk_centers AS (
         CAST(FLOOR(AVG(y_3812) / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gy FROM tmp_sparse_origins GROUP BY 1
 ),
 blk_grid AS (SELECT bc.block_res8, bc.bx, bc.by, bc.gx + dx.x AS gx, bc.gy + dy.y AS gy FROM blk_centers bc, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)),
-u_prep AS (
-    SELECT u.*, (COUNT(*) OVER (PARTITION BY u.quota_group_slug, u.entity_id) = 1) AS is_single_anc,
-        CAST(FLOOR(u.x_3812 / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gx,
-        CAST(FLOOR(u.y_3812 / GREATEST(1.0, SQRT({max_auto_d2}))) AS INTEGER) AS gy
-    FROM tmp_unified_entity_targets u
-),
 raw_cands AS (
     SELECT bc.block_res8, u.routing_stratum, u.quota_group_slug, u.tuple_slug, u.entity_id, u.anchor_res11::BIGINT AS target_res11,
         u.lon, u.lat, (u.walk_max_s > 0 OR u.tc_max_s > 0) AS elig_walk, (u.bike_max_s > 0) AS elig_bike, (u.auto_max_s > 0) AS elig_auto,
         u.knn_quota, u.knn_safety_margin, u.is_single_anc, (u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by) AS d2
-    FROM blk_grid bc JOIN u_prep u ON u.gx = bc.gx AND u.gy = bc.gy
+    FROM blk_grid bc JOIN tmp_unified_entity_targets u ON u.gx = bc.gx AND u.gy = bc.gy
     WHERE ((u.x_3812 - bc.bx)*(u.x_3812 - bc.bx) + (u.y_3812 - bc.by)*(u.y_3812 - bc.by)) <= {max_auto_d2}
 )
 SELECT * FROM raw_cands WHERE is_single_anc

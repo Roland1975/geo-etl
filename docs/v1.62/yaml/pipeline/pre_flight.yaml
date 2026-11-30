@@ -47,7 +47,7 @@ steps:
         description: "Répertoire racine de swap DuckDB isolé par contexte et purgé à la fermeture."
       - key: "engine.profiles.[name]"
         tag: "[GLOBAL-ARC-42]"
-        description: "Profils matériels asymétriques (fair, aggressive, very_aggressive) calibrant threads et RAM."
+        description: "Profils matériels asymétriques (fair, aggressive, very_aggressive) calibrant threads et RAM (very_aggressive sur tuxedo2 co-résident Dual Valhalla : 48GB global / 2GB par thread, cible <= 85 Go RSS cumulés)."
       - key: "fractal_limits.max_lines_python"
         tag: "[GLOBAL-ARC-31]"
         description: "Plafond dur absolu (400) pour tout fichier Python du dépôt."

@@ -71,11 +71,7 @@ def split_edge_cache_delta(
                 f"CREATE OR REPLACE TEMP TABLE {r6_tbl} AS "
                 f"SELECT DISTINCT h3_to_parent_macro({origin_col}, 6) AS r6 FROM {srcs_tbl} WHERE {origin_col} > 0"
             )
-            touched_tiles = sorted({
-                f"{int(r[0]):x}"
-                for r in conn.execute(f"SELECT r6 FROM {r6_tbl}").fetchall()
-                if r and r[0]
-            })
+            touched_tiles = sorted({f"{int(r[0]):x}" for r in conn.execute(f"SELECT r6 FROM {r6_tbl}").fetchall() if r and r[0]})
             eff_pin = parse_pinned_res6_scope(pinned_scope) if pinned_scope is not None else (
                 parse_pinned_res6_scope(iso_prefilter_cfg["global.pinned_res6_scope"])
                 if (iso_prefilter_cfg is not None and "global.pinned_res6_scope" in iso_prefilter_cfg) else []
@@ -105,7 +101,10 @@ def split_edge_cache_delta(
         n_delta = n_total
         delta_src = v_cand
 
-    return n_hits, n_delta, build_sparse_delta_items_from_view(conn, delta_src, origin_col)
+    items = build_sparse_delta_items_from_view(conn, delta_src, origin_col)
+    if cache_expr is not None:
+        conn.execute(f"DROP TABLE IF EXISTS {delta_tbl}")
+    return n_hits, n_delta, items
 
 
 def coalesce_valhalla_r7_tasks(

@@ -46,6 +46,7 @@ class RouteValhallaSparseRes11Executor(BaseExecutor):
             "isochrone_prefilter_tc_trigger_sec",
             "isochrone_prefilter_tc_max_contour_min",
             "valhalla_fetch_margin_cap",
+            "h3_res6_wave_size",
         )
 
         orig_r11, t0d, t1d, t2d_s1, t2d_sn = self._discover_sparse_routing_inputs()
@@ -71,6 +72,7 @@ class RouteValhallaSparseRes11Executor(BaseExecutor):
                 require_misc=False,
                 order_by="origin_res11, target_res11, mode",
                 strict_row_group=True,
+                presorted_chunks_dir=proc.presorted_chunks_dir,
             )
             logger.info(
                 f"Successfully routed Sparse Res 11 -> \033[1;92m{c_edges}\033[0m sparse_edges_res11 "
