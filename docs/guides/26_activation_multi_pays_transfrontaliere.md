@@ -153,3 +153,29 @@ make infra-activate stages="40" drop=2026-11-26 profile=benelux_fr_de__gtfs_peak
 
 - **Tuiles offshore Mer du Nord (`rows == 0`, `HTTP 400 error_code=171`)** : sur les `2,682` partitions complètes de `BE_CROSSBORDER_HALO` (`config/csv/gtfs_prune_polygons_cfg.csv`), exactement **`2` partitions 100 % maritimes** (`86194c2c7ffffff` et `86194c2e7ffffff`, `size_bytes=194`, `origins_r8=0`, `origins_r9=0`, `status="complete"`, `rows=0`, `num_row_groups=0`, `num_columns=5`) ont reçu `HTTP 400 error_code=171` (`"No suitable edges near location"`).
 - **Tolérance offshore durcie et couverte par tests unitaires (Mission 205)** : `tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py` (`verify_profile_cache_artifacts`, `[REG-VAL-11]`) et `core/utils/dag/infra_preflight_guard.py` (`_verify_toi_isochrone_coverage`, `[GLOBAL-ARC-14]` `[REG-VAL-12]`) tolèrent désormais les partitions H3 Res 6 à `0` ligne uniquement si le Parquet est lisible avec schéma intact (`num_row_groups == 0 and num_columns > 0`), explicitement déclaré `{"status": "complete", "rows": 0}` dans `profile_cache_manifest.json` et accompagné d'un cumul global `total_rows > 0` (couvert par `test_REG_VAL_11_h3_res6_cache_status_and_purge.py` et `test_GLOBAL_ARC_14_h3_res6_preflight_coverage.py`). Les partitions tronquées/non déclarées, corrompues ou non-ZSTD restent strictement rejetées en Fail-Fast.
+
+---
+
+## 9. Validation Palier 3 (`benelux_fr_de`) : Spill Stage 19, Filtre Polygone `REG-VAL-12` & Métriques Réelles
+
+La montée en charge réelle du corridor complet **`benelux_fr_de`** (`release=2026-10-21.0`, `dataset=benelux_border_corridor`, `toi=benelux_fr_de`, `tuxedo2` `128 GB RAM`) a validé deux durcissements structurants (couverts par `tests/reg/super_entity/test_REG_SUPER_01_stage19_disk_spill_and_presorted_merge.py` et `tests/reg/valhalla/test_REG_VAL_12_isochrone_mask_profile_polygon_filter.py`) :
+
+1. **Stage 19 Disk-Spill & Fusion Streaming `O(1)` RAM (`[REG-SUPER-01]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`)** : substitution des agrégats non spillables `FIRST(... ORDER BY ...)` par `ARG_MIN`/`ANY_VALUE`/`MIN`, plafond micro-lots `step = min(64, ...)`, `tmp_road_magnets` en `TEMP VIEW`, bridage `PRAGMA threads=min(orig_threads, 4)` restauré en `finally`, spill `UNION ALL` branche par branche (`_u_branches/u_<i>.parquet`) + partitionnement 8 quantiles `QUANTILE_DISC(h3_res12, [0.125..0.875])` isolant `h3_res12 = 0` dans `part_00.parquet`, puis fusion `O(1)` RAM via `ExportAndAuditMixin._stream_merge_presorted_chunks()`.
+2. **Filtre Polygone GTFS Transfrontalier en Stage 35 (`[REG-VAL-12]`, `[GLOBAL-ARC-14]`)** : `resolve_isochrones_res9_mask_info()` dans `core/utils/execution/exec_valhalla_isochrone_mask.py` intersecte les tuiles `h3_res6` de chaque vague avec `set(compute_profile_required_h3_res6(config))` : skip propre `(None, {})` si `0` tuile dans le polygone GTFS, filtre `cov_tile_filter` restreignant `min_coverage_ratio` aux origines dans `req_tiles` en cas de chevauchement partiel (les origines hors polygone restant protégées par `ANTI JOIN tmp_sparse_iso_cov_o`), et `RuntimeError` Fail-Fast si la couverture interne tombe sous `min_coverage_ratio`.
+
+### Synthèse des Runs Réels `benelux_fr_de`
+
+| Run (`benelux_fr_de`) | Étapes & Statut | Volume & Taille ZSTD | Télémétrie RAM / Spill & Diagnostic |
+| :--- | :--- | :--- | :--- |
+| **`ISO_20261130T155749`** | Stages `19..34` **DONE** ; arrêt pré-fix Stage `35` | Stage `19` : `61,593,299` rows (`2,479.112 MB`, `1,226` RG) en `1,378.79 s` | Stage `19` : `geo-etl` pic `32,340.6 MB`, spill `9,282.46 MB` (`17,129` fichiers) ; Stage `33` pic `50,875.8 MB` ; arrêt pré-fix Stage `35` `pedestrian 2654/10456 < 50%` sur vague chevauchant la bordure hors polygone GTFS |
+| **`ISO_20261130T163649`** | Stages `35..36` **DONE** (post-fix `REG-VAL-12`, `7,278.59 s`) | Stage `35` : `470,141,955` rows (`1,728.674 MB`, `9,373` RG) en `6,346.12 s`<br>Stage `36` : `20,633,539` rows (`101.969 MB`, `207` RG) en `932.47 s` | `4` timeouts transitoires `bicycle` ; pic combiné Stage `35` `~84.3 GB` (`geo-etl 17,101.2 MB` + `v1 33,389.9 MB` + `v2 33,828.1 MB`, spill `1,904.71 MB`) ; **pic combiné Stage `36` `~91.4 GB`** (`geo-etl 52,082.5 MB` + `v1 18,636.8 MB` + `v2 20,657.1 MB`, spill `10,699.31 MB`) |
+
+### État Consolidé du Cache Valhalla `h3_res6_v2` (`benelux_fr_de`)
+- **Identité d'infrastructure** : `cache_layout = h3_res6_v2`, `tiles_hash = dae097261af7ed04`, `gtfs_bundle_hash = 8badb9008e84bdf4`, `profile_id = benelux_fr_de__gtfs_peak`.
+
+| Table Cache (`h3_res6_v2`) | Partitions `H3 Res 6` | Volume (`Rows`) | Taille ZSTD (`MB`) |
+| :--- | :---: | :---: | :---: |
+| `edges_res11_cache` | `3,063` | `520,449,832` | `2,063.470` |
+| `macro_edges_res9_cache` | `3,063` | `16,049,927` | `77.336` |
+| `transit_probes_res9_cache` | `3,063` | `129,607` | `4.767` |
+| `valhalla_isochrones_res9` | `2,682 / 2,682` (complètes) | `941,428,684` | `810.694` |

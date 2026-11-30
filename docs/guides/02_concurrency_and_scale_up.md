@@ -39,13 +39,13 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
    - **Where it is used**:
      - **`build_entity_store` (`10`)**: `30` spawned workers executing vectorized PyArrow WKB H3 indexing (`_h3_polygon_wkb_to_cells_arrow_udf`, `ST_Segmentize_UDF`, `ST_DumpPoints_UDF`).
      - **`build_entity_clipped_store` (`11`)**: `30` spawned workers executing physical H3 cell intersection (`ST_Intersection`) and `ST_ExtractMultiParts_UDF`, consolidated via a Zero-RAM virtual `VIEW` (`create_chunks_view`, `[GLOBAL-ARC-44]`).
-     - **`snap_facade_entities_res12` (`19`)**: `30` spawned workers processing `h3_res8` spatial blocks sorted in **Longest Processing Time first (`LPT`)** order (`_get_lpt_sorted_r8_cells`) by micro-batches of `r8_micro_batch_size = 4` cells with a `k=1` halo ring, eliminating tail-latency bottlenecks on dense urban cores.
+     - **`snap_facade_entities_res12` (`19`)**: `30` spawned workers processing `h3_res8` spatial blocks sorted in **Longest Processing Time first (`LPT`)** order (`_get_lpt_sorted_r8_cells`) with capped micro-batch step `step = min(64, max(r8_batch_sz, ceil(N / (max_w * 4))))` (`r8_micro_batch_size = 4`, `k=1` halo ring), `tmp_road_magnets` exposed as a `TEMP VIEW`, spillable `ARG_MIN`/`ANY_VALUE`/`MIN` chunk assembly, and `engine.mode = "disk"` 8-quantile pre-sorted spill + $O(1)$ RAM streaming merge (Section 6).
 
 2. **Python I/O Thread Worker (`ThreadPoolExecutor`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-39]`)**:
-   - **What it is**: A lightweight POSIX thread inside `MainProcess` releasing the GIL during HTTP socket waits (`urllib3` / `requests`) against the `valhalla` container (`valhalla_io_workers = 16`). Zero SQL is executed inside HTTP callbacks (`[GLOBAL-ARC-39]`).
+   - **What it is**: A lightweight POSIX thread inside `MainProcess` releasing the GIL during HTTP socket waits (`urllib3` / `requests`) against the Dual-Valhalla containers (`valhalla_io_workers = 24`). Zero SQL is executed inside HTTP callbacks (`[GLOBAL-ARC-39]`).
    - **Where it is used**:
-     - **`route_valhalla_sparse_res11` (`35`)**: Concurrent HTTP `/sources_to_targets` matrix requests over `h3_res8` origin blocks (`valhalla_matrix_src_chunk = 50`, `valhalla_matrix_tgt_chunk = 100`), streamed to ZSTD Parquet chunks (`row_group_size = 100000`).
-     - **`probe_regional_macro_routes` (`36`)**: Concurrent HTTP `/sources_to_targets` matrix requests from representative `parent_res9` anchors to `is_macro_regional_target = true` targets, plus `/route` (`costing = "multimodal"`) transit hub probes (`transit_hub_probes_res9`).
+     - **`route_valhalla_sparse_res11` (`35`)**: Concurrent HTTP `/sources_to_targets` matrix requests streamed in waves of `64` `h3_res6` tiles (`valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`, `valhalla_io_workers = 24`), streamed to ZSTD Parquet chunks (`row_group_size = 100000`) and merged in $O(1)$ RAM.
+     - **`probe_regional_macro_routes` (`36`)**: Concurrent HTTP `/sources_to_targets` matrix requests (`valhalla_io_workers = 24`) from representative `parent_res9` anchors to `is_macro_regional_target = true` targets, plus `/route` (`costing = "multimodal"`) transit hub probes (`transit_hub_probes_res9`).
 
 3. **Master DuckDB C++ Vectorized Engine (`PRAGMA threads = 30`, `PRAGMA memory_limit = '96GB'`)**:
    - **What it is**: Native C++ morsel-driven parallelism inside a single DuckDB connection in `MainProcess` when `context_id` does not contain `"worker"`.
@@ -75,7 +75,7 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
 | `12` | `filter_entity_store` | Master C++ Bi-Level Filter + `Res 15` Anti-Stacking Dedup | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `15` | `build_division_store` | Master C++ 5-Level Regional Contours + PyArrow Flat `Res 9` Bridge | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `18` | `build_road_magnets_res12` | Master C++ `1:N` Road Topology + `1:1` `Res 12` Magnets + `0D` PiP Divisions | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `19` | `snap_facade_entities_res12` | **Map**: `ProcessPoolExecutor` (`spawn`, LPT `h3_res8` micro-batches of `4`)<br>**Reduce**: Master `VIEW` + BOSA 3D Cascade | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (Master DDB) | `3 GB` / worker<br>`96 GB` master | **`90 GB`**<br>`96 GB` |
+| `19` | `snap_facade_entities_res12` | **Map**: `ProcessPoolExecutor` (`spawn`, LPT `h3_res8` micro-batches, `step = min(64, ...)`)<br>**Reduce**: Master `VIEW` (`ARG_MIN`/`ANY_VALUE`/`MIN`) + `disk` 8-Quantile Spill (`threads <= 4`) + `O(1)` Merge | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (or `<= 4` disk spill) | `3 GB` / worker<br>`96 GB` master | **`90 GB`**<br>`96 GB` |
 | `20` | `compute_local_nuisances_res12` | Master C++ `h3_res8` Halo (`k=3`) `1D_TRACE` & `2D_POLY_BOUNDARY` Distances | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `21` | `build_daas_index_res12` | Master C++ 3D BOSA Morphology, Brand Scoring & 63-Col `super_magnet_index` | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `30` | `prep_origins_res11` | Master C++ `Res 12 -> Res 11` Anchor Election & ONEWAY Offset Map | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
@@ -84,8 +84,8 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
 | `32` | `prep_targets_1d_line` | Master C++ Motorway Onramp Junctions vs Primary/Secondary Intersections | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `33` | `prep_targets_2d_single_street` | Master C++ `Res 11` Single-Street Perimeter & `s1_facade_tiers` (`R1/R2/R3`) | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `34` | `prep_targets_2d_multi_street` | Master C++ `Res 11` Multi-Street 3 Entry Strategies & `sn_perim_tiers` | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `35` | `route_valhalla_sparse_res11` | **Prep**: Master C++ `d=0` Short-Circuit + `h3_res8` K-NN Blocks<br>**HTTP**: `ThreadPoolExecutor` (`16` I/O threads) + Master `VIEW` | `0`<br>`0` | `1`<br>**`16`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
-| `36` | `probe_regional_macro_routes` | **Prep**: Master C++ `parent_res9` Anchors<br>**HTTP**: `ThreadPoolExecutor` (`16` I/O threads, `/sources_to_targets` & `/route`) | `0`<br>`0` | `1`<br>**`16`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
+| `35` | `route_valhalla_sparse_res11` | **Prep**: Master C++ `d=0` Short-Circuit + `64`-tile `h3_res6` Waves<br>**HTTP**: `ThreadPoolExecutor` (`24` I/O threads) + `O(1)` Merge | `0`<br>`0` | `1`<br>**`24`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
+| `36` | `probe_regional_macro_routes` | **Prep**: Master C++ `parent_res9` Anchors (`64`-tile `h3_res6` Waves)<br>**HTTP**: `ThreadPoolExecutor` (`24` I/O threads, `/sources_to_targets` & `/route`) | `0`<br>`0` | `1`<br>**`24`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` (combined `~91.4 GB`) |
 | `37` | `backprop_tt_edges_res12` | Master C++ Vectorized `Res 11/9 -> Res 12` Backpropagation & TC Synthesis | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `38` | `compute_tt_matrix_res12` | Master C++ Zero-HTTP Entity Ranking, Hansen Gravity & 75-Col DaaS Pivot | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
 | `52` | `build_wide_feature_table_res12` | Master C++ Z-Order Windowed Reachability (`25000`) + Zero-Copy PyArrow Dual Tables | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
@@ -101,3 +101,21 @@ Every exported GeoParquet file is physically sorted on disk along the 64-bit int
 - **`ORDER BY h3_cell ASC, hierarchy_level ASC, division_id ASC`**: `division_h3_res9_bridge.parquet`.
 
 In Stage `52` (`build_wide_feature_table_res12`), because both `tmp_wide12_spine` (`h3_res12`) and `res12_tt_edges.parquet` (`origin_res12`) are sorted in ascending H3 Z-Order, `WideRes12MatrixMixin._compute_mode_profile_matrices` scans `res12_tt_edges` in contiguous windows of `z_order_window_size = 25000` magnets (`WHERE e.origin_res12 BETWEEN {r12_lo} AND {r12_hi}` in `03_window_reachability.sql`). This activates **100% Parquet Zone Map Data Skipping**, bounds peak intermediate memory, and guarantees exact `COUNT(DISTINCT entity_idx)` (`DISTINCT_ENTITY_ID`) aggregation across all 4 transport modes.
+
+---
+
+## 6. Stage 19 Disk-Spill, 8-Quantile Pre-Sorted Merge & Real Cross-Border RAM Telemetry (`benelux_fr_de`)
+
+To guarantee `Zero-OOM` execution at corridor scale (`benelux_fr_de`, `61.6M+` facade rows on `tuxedo2` `128 GB RAM`), Stage `19` (`snap_facade_entities_res12`, `core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py` & `core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql`) applies a five-part disk-spill architecture:
+1. **Spillable Aggregates & Bounded Micro-Batches**: Ordered non-spillable `FIRST(... ORDER BY ...)` aggregates are replaced by `ARG_MIN`/`ANY_VALUE`/`MIN` in chunk assembly and final tables; LPT micro-batch size is capped at `step = min(64, max(r8_batch_sz, ceil(N / (max_w * 4))))`; `tmp_road_magnets` is bound as a `TEMP VIEW` with targeted `snap_r8_chunks*` cleanup after phase `19.2`.
+2. **Thread Throttling (`PRAGMA threads = min(orig_threads, 4)`)**: In `engine.mode = "disk"`, final materialization throttles DuckDB to at most `4` threads (always restored in `finally`), limiting concurrent sort/hash buffers.
+3. **Branch-by-Branch `UNION ALL` Spill & 8-Quantile Pre-Sorting**: Each `UNION ALL` branch of `out_super_magnet_features` is spilled individually to `_u_branches/u_<i>.parquet`, then partitioned via `QUANTILE_DISC(h3_res12, [0.125..0.875])` isolating unsnapped rows (`h3_res12 = 0`) in `part_00.parquet` and pre-sorting `part_01..part_0K.parquet` by `(h3_res12 ASC, entity_role ASC, entity_id ASC)`.
+4. **Zero-RAM Streaming Merge (`[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`)**: Final tables are exposed as `VIEW`s and registered in `proc._presorted_export_dirs`, consumed row-group by row-group in $O(1)$ RAM by `ExportAndAuditMixin._stream_merge_presorted_chunks()` (`executors/mixins/base_executor/mixin_export_audit.py`, ZSTD `pq.ParquetWriter`), followed by automatic `snap_final_spill*` workspace purge on `managed_processor` exit.
+
+### Observed Cross-Border Telemetry (`benelux_fr_de` on `tuxedo2`, `128 GB RAM`)
+| Run ID | Stage | Duration | Output Volume & ZSTD Size | Peak Container RAM & DuckDB Spill |
+| :--- | :---: | :---: | :--- | :--- |
+| `ISO_20261130T155749` | `19` (`snap_facade_entities_res12`) | `1,378.79 s` | `61,593,299` rows (`2,479.112 MB`, `1,226` RG) | `geo-etl` peak `32,340.6 MB`, spill `9,282.46 MB` (`17,129` files) |
+| `ISO_20261130T155749` | `33` (`prep_targets_2d_single_street`) | — | — | `geo-etl` peak `50,875.8 MB` |
+| `ISO_20261130T163649` | `35` (`route_valhalla_sparse_res11`) | `6,346.12 s` | `470,141,955` rows (`1,728.674 MB`, `9,373` RG) | Combined peak `~84.3 GB` (`geo-etl 17,101.2 MB` + `v1 33,389.9 MB` + `v2 33,828.1 MB`), spill `1,904.71 MB` |
+| `ISO_20261130T163649` | `36` (`probe_regional_macro_routes`) | `932.47 s` | `20,633,539` rows (`101.969 MB`, `207` RG) | **Combined peak `~91.4 GB`** (`geo-etl 52,082.5 MB` + `v1 18,636.8 MB` + `v2 20,657.1 MB`), spill `10,699.31 MB` |
