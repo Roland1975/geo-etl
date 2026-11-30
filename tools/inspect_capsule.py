@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
+from core.utils.logging.docker_cgroup_stats import R1_HEADERS, build_heartbeat_r1_query
 from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
@@ -54,14 +55,8 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
         hb_str = hb_path.as_posix()
         conn = get_duckdb_connection(self.config, context_id="inspect_capsule_telemetry")
         try:
-            w_stg, params = ("WHERE stage_id = ?", [stage_filter]) if stage_filter else ("", [])
-            q_r1 = (
-                "SELECT MIN(id) AS first_id, stage_id, COUNT(*) AS samples, ROUND(MAX(elapsed_s), 2) AS duration_s, "
-                "ROUND(MIN(etl_cpu_pct), 1), ROUND(MAX(etl_cpu_pct), 1), ROUND(AVG(etl_cpu_pct), 1), "
-                "ROUND(MIN(etl_ram_mb), 1), ROUND(MAX(etl_ram_mb), 1), ROUND(AVG(valhalla1_cpu_pct), 1), ROUND(MAX(valhalla1_ram_mb), 1), "
-                "ROUND(AVG(valhalla2_cpu_pct), 1), ROUND(MAX(valhalla2_ram_mb), 1), MAX(temp_spill_files), ROUND(MAX(temp_spill_mb), 2), MAX(stage_out_files) "
-                f"FROM read_parquet('{hb_str}') {w_stg} GROUP BY stage_id ORDER BY first_id ASC"
-            )
+            w_stg = "WHERE stage_id = ?" if stage_filter else ""
+            q_r1, params, q_tmp_growth = build_heartbeat_r1_query(conn, hb_str, stage_filter=stage_filter)
             r1_rows = conn.execute(q_r1, params).fetchall()
             w_r2 = "WHERE sub_step NOT IN ('STAGE_START', 'STAGE_END')" + (" AND stage_id = ?" if stage_filter else "")
             q_r2 = (
@@ -81,6 +76,9 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
             q_leak = f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2) FROM read_parquet('{hb_str}') WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0" + (" AND stage_id = ?" if stage_filter else "")
             for stg, sp_f, sp_mb in conn.execute(q_leak, params).fetchall():
                 anomalies.append(f"[FAIL-TEMP-SPILL-LEAK] [GLOBAL-ARC-23] {stg}: temp_spill_files={sp_f} ({sp_mb} MB) on STAGE_END")
+            if q_tmp_growth:
+                for stg, d_mb, d_f in conn.execute(q_tmp_growth, params).fetchall():
+                    anomalies.append(f"[WARN-TMP-DIR-GROWTH] [GLOBAL-ARC-23] {stg}: tmp_dir +{float(d_mb):.2f} MB ({int(d_f):+d} files) on STAGE_END")
 
             event_rows: List[Tuple[Any, ...]] = []
             if ev_path.is_file():
@@ -162,7 +160,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
             anomalies.extend(lineage_drifts)
         print(f"=== 🔎 TIME CAPSULE FORENSICS: {run_dir.name} ===")
         if r1_rows:
-            print(format_ascii_table(("ID", "Stage_ID", "Ticks", "Dur_s", "CPU_Min", "CPU_Max", "CPU_Avg", "RAM_Min", "RAM_Max", "V1_CPU", "V1_RAM", "V2_CPU", "V2_RAM", "Spill_F", "Spill_MB", "Out_F"), [tuple(str(x) for x in r) for r in r1_rows]))
+            print(format_ascii_table(R1_HEADERS, [tuple(str(x) for x in r) for r in r1_rows]))
         if r2_rows:
             print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]) if (full or eff_stg) else f"R2_SubSteps: {len(r2_rows)} rows omitted (use stage=<id> or full=1)")
         if r4_rows:
@@ -170,7 +168,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
         if event_rows:
             print(format_ascii_table(("ID", "Elapsed_s", "Stage_ID", "Level", "Logger", "Message"), [tuple(str(x) for x in r) for r in event_rows]))
         if comp_rows:
-            print(format_ascii_table(("Stage_ID", "Dur_New", "Dur_Ref", "Delta_Dur", "RAM_New", "RAM_Ref", "Delta_RAM", "Rows_New", "Rows_Ref", "Delta_Rows"), comp_rows))
+            print(format_ascii_table(("Stage_ID", "Dur_New", "Dur_Ref", "Delta_Dur", "RAM_New", "RAM_Ref", "Delta_RAM", "Rows_New", "Rows_Ref", "Delta_Rows", "Delta_V1", "Delta_V2", "Delta_3C", "Delta_Spill", "Delta_Tmp"), comp_rows))
         if lineage_rows:
             print(format_ascii_table(("Field", "New", "Ref", "Status"), lineage_rows))
         if delta_tables and (full or any(r[4] != "MATCH" for r in delta_tables)):

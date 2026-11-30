@@ -1,7 +1,7 @@
 # config/contracts/contract_telemetry.yaml
 document:
   title: "GeoParquet Data Contracts - Docker Cgroups Heartbeats & Structured Execution Events (Parquet ZSTD)"
-  description: "Contrat SSOT des deux tables de télémétrie Parquet ZSTD persistées dans <run_dir>/logs/ sans SQLite : telemetry_heartbeats.parquet (métriques temporelles CPU/RAM des 3 conteneurs geo-etl, valhalla, valhalla-2, spill disque et débit ProgressTracker) et telemetry_events.parquet (journal structuré complet des événements d'exécution du DAG) [GLOBAL-ARC-46] [TOOL-DEVEX-06]."
+  description: "Contrat SSOT des deux tables de télémétrie Parquet ZSTD persistées dans <run_dir>/logs/ sans SQLite : telemetry_heartbeats.parquet (29 colonnes : métriques temporelles CPU/RAM working-set, anon, file-cache et PIDs cgroup v2 des 3 conteneurs geo-etl, valhalla, valhalla-2, spill disque DuckDB, empreinte tmp/ et débit ProgressTracker) et telemetry_events.parquet (journal structuré complet des événements d'exécution du DAG) [GLOBAL-ARC-46] [TOOL-DEVEX-06]."
 
 contracts:
   - contract_id: "telemetry_heartbeats"
@@ -50,6 +50,28 @@ contracts:
       - name: "progress_total"
         type: "BIGINT"
       - name: "rate_req_s"
+        type: "DOUBLE"
+      - name: "etl_ram_anon_mb"
+        type: "DOUBLE"
+      - name: "etl_ram_cache_mb"
+        type: "DOUBLE"
+      - name: "etl_pids"
+        type: "BIGINT"
+      - name: "valhalla1_ram_anon_mb"
+        type: "DOUBLE"
+      - name: "valhalla1_ram_cache_mb"
+        type: "DOUBLE"
+      - name: "valhalla1_pids"
+        type: "BIGINT"
+      - name: "valhalla2_ram_anon_mb"
+        type: "DOUBLE"
+      - name: "valhalla2_ram_cache_mb"
+        type: "DOUBLE"
+      - name: "valhalla2_pids"
+        type: "BIGINT"
+      - name: "tmp_dir_files"
+        type: "BIGINT"
+      - name: "tmp_dir_mb"
         type: "DOUBLE"
 
   - contract_id: "telemetry_events"

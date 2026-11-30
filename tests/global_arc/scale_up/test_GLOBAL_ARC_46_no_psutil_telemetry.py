@@ -4,9 +4,11 @@ import ast
 import logging
 from pathlib import Path
 import time
+from unittest.mock import patch
 import yaml
 
 from core.parquet_contracts import ParquetContractValidator
+import core.telemetry_docker as td
 from core.telemetry_docker import (
     format_dual_docker_telemetry,
     format_stage_initial_telemetry,
@@ -14,10 +16,8 @@ from core.telemetry_docker import (
     reset_docker_peaks,
 )
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
-from core.utils.logging.parquet_telemetry_sink import (
-    _EVENT_SCHEMA,
-    _HEARTBEAT_SCHEMA,
-)
+from core.utils.logging.docker_cgroup_stats import extract_cgroup_container_metrics, scan_dir_footprint
+from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
 from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
@@ -80,73 +80,58 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
         dc_txt = Path("docker-compose.yml").read_text(encoding="utf-8")
         assert "MALLOC_ARENA_MAX=2" in dc_txt and "GLIBC_TUNABLES=" in dc_txt
 
+        v2_m = extract_cgroup_container_metrics({"memory_stats": {"usage": 500 * 1048576, "stats": {"anon": 300 * 1048576, "file": 200 * 1048576, "inactive_file": 100 * 1048576}}, "pids_stats": {"current": 42}})
+        assert v2_m == {"ram_mb": 400.0, "ram_anon_mb": 300.0, "ram_cache_mb": 200.0, "pids": 42.0}
+        v1_m = extract_cgroup_container_metrics({"memory_stats": {"usage": 400 * 1048576, "stats": {"rss": 250 * 1048576, "cache": 150 * 1048576}}, "pids_stats": {"current": 7}})
+        assert v1_m == {"ram_mb": 250.0, "ram_anon_mb": 250.0, "ram_cache_mb": 150.0, "pids": 7.0}
+        scan_root = self.tmp_path / "scan_tmp"
+        (scan_root / "sub").mkdir(parents=True, exist_ok=True)
+        (scan_root / "a.bin").write_bytes(b"x" * 1048576)
+        (scan_root / "sub" / "b.bin").write_bytes(b"y" * 524288)
+        assert scan_dir_footprint(scan_root) == (2, 1.5) and scan_dir_footprint(self.tmp_path / "missing_dir") == (0, 0.0)
+
         sim_run = self.tmp_path / "ISO_20261119T153000_test"
         prev_root_level = logging.getLogger().level
         setup_run_logger(sim_run)
         try:
-            logs_dir = sim_run / "logs"
-            hb_path = logs_dir / "telemetry_heartbeats.parquet"
-            ev_path = logs_dir / "telemetry_events.parquet"
-            assert hb_path.is_file() and ev_path.is_file()
-            assert not list(logs_dir.glob("*.sqlite*"))
+            with patch.object(td, "_TMP_DIR_ROOT", scan_root):
+                logs_dir = sim_run / "logs"
+                hb_path = logs_dir / "telemetry_heartbeats.parquet"
+                ev_path = logs_dir / "telemetry_events.parquet"
+                assert hb_path.is_file() and ev_path.is_file() and not list(logs_dir.glob("*.sqlite*"))
 
-            root_log = logging.getLogger()
-            root_log.info("🚀 STARTING GEO ETL DAG DISPATCHER | Run: ISO_20261119T153000_test | Active stages: 1")
-            root_log.info("▶ [00_ingest_overture_transit] START")
-            root_log.info("   🔗 Routing [ingest_overture_transit]: CURRENT RUN -> data/runs/ISO_test")
+                root_log = logging.getLogger()
+                root_log.info("🚀 STARTING GEO ETL DAG DISPATCHER | Run: ISO_20261119T153000_test | Active stages: 1")
+                root_log.info("▶ [00_ingest_overture_transit] START")
+                root_log.info("   🔗 Routing [ingest_overture_transit]: CURRENT RUN -> data/runs/ISO_test")
 
-            init_line = format_stage_initial_telemetry("ingest_overture_transit", run_dir=sim_run)
-            root_log.info(init_line)
-            assert "[TELEMETRY START] [ingest_overture_transit]" in init_line
-            assert "geo-etl:" in init_line and "valhalla:" in init_line and "valhalla-2:" in init_line
+                init_line = format_stage_initial_telemetry("ingest_overture_transit", run_dir=sim_run)
+                root_log.info(init_line)
+                assert "[TELEMETRY START] [ingest_overture_transit]" in init_line
+                assert "geo-etl:" in init_line and "valhalla:" in init_line and "valhalla-2:" in init_line
 
-            with heartbeat_monitor(
-                "sub_step_test",
-                "ingest_overture_transit",
-                interval_sec=0.05,
-                tracker=tracker,
-                run_dir=sim_run,
-            ):
-                time.sleep(0.08)
-                with heartbeat_monitor(
-                    "nested_child_step",
-                    "ingest_overture_transit",
-                    interval_sec=0.04,
-                    tracker=tracker,
-                    run_dir=sim_run,
-                ):
-                    time.sleep(0.06)
-            log_perf("sub_step_test", time.time() - 0.14, "ingest_overture_transit")
-            ev_before_warn = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{ev_path.as_posix()}')").fetchone()
-            root_log.warning("⚠️ Synthetic stage telemetry warning")
-            ev_after_warn = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{ev_path.as_posix()}')").fetchone()
-            assert ev_before_warn == ev_after_warn, "[GLOBAL-ARC-46] Simple WARNING must not force immediate Parquet rewrite"
+                with heartbeat_monitor("sub_step_test", "ingest_overture_transit", interval_sec=0.05, tracker=tracker, run_dir=sim_run):
+                    time.sleep(0.08)
+                    with heartbeat_monitor("nested_child_step", "ingest_overture_transit", interval_sec=0.04, tracker=tracker, run_dir=sim_run):
+                        time.sleep(0.06)
+                log_perf("sub_step_test", time.time() - 0.14, "ingest_overture_transit")
+                ev_before_warn = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{ev_path.as_posix()}')").fetchone()
+                root_log.warning("⚠️ Synthetic stage telemetry warning")
+                ev_after_warn = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{ev_path.as_posix()}')").fetchone()
+                assert ev_before_warn == ev_after_warn, "[GLOBAL-ARC-46] Simple WARNING must not force immediate Parquet rewrite"
 
-            summary_block = format_stage_summary_telemetry("ingest_overture_transit", run_dir=sim_run)
-            root_log.info(summary_block)
-            root_log.info("✅ [00_ingest_overture_transit] DONE (0.20s | geo-etl peak 120.0 MB | v1/v2 avg 0.0%)")
-            sink_src = Path("core/utils/logging/parquet_telemetry_sink.py").read_text(encoding="utf-8")
-            assert "row_group_size=100000" in sink_src and "def record_heartbeat_parquet(" in Path("core/telemetry_docker.py").read_text(encoding="utf-8")
-            assert "[TELEMETRY SUMMARY] [ingest_overture_transit]" in summary_block
-            for cname in ("geo-etl", "valhalla", "valhalla-2"):
-                assert f"- {cname}" in summary_block
+                summary_block = format_stage_summary_telemetry("ingest_overture_transit", run_dir=sim_run)
+                root_log.info(summary_block)
+                root_log.info("✅ [00_ingest_overture_transit] DONE (0.20s | geo-etl peak 120.0 MB | v1/v2 avg 0.0%)")
+            assert "row_group_size=100000" in Path("core/utils/logging/parquet_telemetry_sink.py").read_text(encoding="utf-8") and "def record_heartbeat_parquet(" in Path("core/telemetry_docker.py").read_text(encoding="utf-8")
+            assert "[TELEMETRY SUMMARY] [ingest_overture_transit]" in summary_block and all(f"- {c}" in summary_block for c in ("geo-etl", "valhalla", "valhalla-2"))
             assert "min=" in summary_block and "max=" in summary_block and "mean=" in summary_block and "std=" in summary_block
 
-            assert not list(logs_dir.glob("*.sqlite*"))
-            assert ParquetContractValidator.validate_file(
-                self.db,
-                hb_path,
-                ParquetContractValidator.get_telemetry_heartbeats_contract(),
-                require_misc=False,
-                rule_tag="[GLOBAL-ARC-46]",
-            )
-            assert ParquetContractValidator.validate_file(
-                self.db,
-                ev_path,
-                ParquetContractValidator.get_telemetry_events_contract(),
-                require_misc=False,
-                rule_tag="[GLOBAL-ARC-46]",
-            )
+            assert not list(logs_dir.glob("*.sqlite*")) and len(_HEARTBEAT_SCHEMA) == 29
+            assert ParquetContractValidator.validate_file(self.db, hb_path, ParquetContractValidator.get_telemetry_heartbeats_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+            assert ParquetContractValidator.validate_file(self.db, ev_path, ParquetContractValidator.get_telemetry_events_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+            cg_row = self.db.execute(f"SELECT etl_ram_anon_mb, etl_ram_cache_mb, etl_pids, tmp_dir_files, tmp_dir_mb FROM read_parquet('{hb_path.as_posix()}') LIMIT 1").fetchone()
+            assert cg_row is not None and all(v is not None for v in cg_row) and int(cg_row[3]) == 2 and float(cg_row[4]) == 1.5
 
             exec_log = sim_run / f"execution_{sim_run.name}.log"
             assert exec_log.is_file()

@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 import subprocess
 import sys
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import yaml
 
@@ -13,7 +15,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_parquet
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
-from core.utils.logging.parquet_telemetry_sink import append_heartbeat_row
+from core.utils.logging.parquet_telemetry_sink import _HEARTBEAT_SCHEMA, append_heartbeat_row
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import main as audit_fractal_main, run_fractal_audit
@@ -50,29 +52,11 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
                 record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "STAGE_END", 0.50, run_dir=r_dir)
 
-                rows = [
-                    {
-                        "origin_res11": 626625352842559487 + i,
-                        "h3_res9": 617618153587777535,
-                        "h3_res8": 613114553960407039,
-                    }
-                    for i in range(n_rows)
-                ]
-                pq_tmp = self.given_parquet(
-                    f"tbl_orig_{n_rows}",
-                    ParquetContractValidator.get_origins_res11_contract(),
-                    rows,
-                    filename=f"origins_{n_rows}.parquet",
-                )
+                rows = [{"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039} for i in range(n_rows)]
+                pq_tmp = self.given_parquet(f"tbl_orig_{n_rows}", ParquetContractValidator.get_origins_res11_contract(), rows, filename=f"origins_{n_rows}.parquet")
                 (stg_dir / "origins_res11.parquet").write_bytes(pq_tmp.read_bytes())
-                (rep_dir / "01_report_origins_res11.txt").write_text(
-                    "=== STAGE 30 REPORT ===\n[WARN] synthetic offset threshold alert\n",
-                    encoding="utf-8",
-                )
-                (stg_dir / "audit_samples_prep_origins_res11.txt").write_text(
-                    "Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n",
-                    encoding="utf-8",
-                )
+                (rep_dir / "01_report_origins_res11.txt").write_text("=== STAGE 30 REPORT ===\n[WARN] synthetic offset threshold alert\n", encoding="utf-8")
+                (stg_dir / "audit_samples_prep_origins_res11.txt").write_text("Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n", encoding="utf-8")
 
             tool = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config)
             with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
@@ -100,21 +84,24 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             assert res_ok["r4_parquets"][0][2] == "3" and len(res_ok["events"]) >= 1
             assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
             assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
-            assert len(res_ok["comparison"]) == 1 and res_ok["comparison"][0][9] == "+1"
+            assert len(res_ok["comparison"]) == 1 and len(res_ok["comparison"][0]) == 15 and res_ok["comparison"][0][9] == "+1"
+            assert all(x.startswith(("+", "-")) for x in res_ok["comparison"][0][10:15])
+            assert "3C_RAM_MB" in out_compact and "Tmp_MB" in out_compact and "ETL_Anon" in out_compact
             assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | BOOL_SAT_100PCT=0 (none) | SATURATED_RADIUS_COL(>99%)=0 (none) | OK |") is None
             assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=1 (foo) | BOOL_SAT_100PCT=0 (none) | SATURATED_RADIUS_COL(>99%)=0 (none) | WARN |") is not None
             assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | BOOL_SAT_100PCT=20 (bar) | SATURATED_RADIUS_COL(>99%)=0 (none) | OK |") is not None
             assert _ALERT_LINE_RE.search("| PROBE_DEAD_OR_SATURATED_COLUMNS | DEAD_ZERO_COL=0 (none) | SATURATED_RADIUS_COL(>99%)=1 (bar) | WARN |") is not None
 
+            run_18c = runs_root / "ISO_20261119T140000_2026-10-21.0_uccle_churchill_uccle_churchill"
+            (run_18c / "logs").mkdir(parents=True, exist_ok=True)
+            pq.write_table(pa.Table.from_pylist([{"id": 1, "ts_utc": "2026-11-19T14:00:00Z", "elapsed_s": 0.4, "stage_id": "prep_origins_res11", "stage_name": "prep_origins_res11", "sub_step": "STAGE_END", "etl_cpu_pct": 10.0, "etl_ram_mb": 100.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 1000.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": None, "progress_total": None, "rate_req_s": None}], schema=pa.schema(list(_HEARTBEAT_SCHEMA)[:18])), run_18c / "logs" / "telemetry_heartbeats.parquet")
+            with contextlib.redirect_stdout(io.StringIO()):
+                res_18c = tool.execute(run_override=run_new.name, compare_override=run_18c.name, runs_base_dir=runs_root)
+            assert res_18c["exit_code"] == 0 and len(res_18c["r1_stages"][0]) == 26 and len(res_18c["comparison"]) >= 1
+
             logging.getLogger("valhalla_client").warning("Synthetic Valhalla retry warning")
-            append_heartbeat_row(
-                {"ts_utc": "2026-11-19T16:00:05Z", "elapsed_s": 2.0, "stage_id": "route_valhalla_sparse_res11", "stage_name": "route_valhalla_sparse_res11", "sub_step": "35.2 Parallel Sparse Valhalla", "etl_cpu_pct": 100.0, "etl_ram_mb": 5000.0, "valhalla1_cpu_pct": 95.0, "valhalla1_ram_mb": 16000.0, "valhalla2_cpu_pct": 5.0, "valhalla2_ram_mb": 16000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": 10, "progress_total": 20, "rate_req_s": 5.0},
-                run_dir=run_new, force_flush=True,
-            )
-            append_heartbeat_row(
-                {"ts_utc": "2026-11-19T16:00:06Z", "elapsed_s": 2.5, "stage_id": "route_valhalla_sparse_res11", "stage_name": "route_valhalla_sparse_res11", "sub_step": "STAGE_END", "etl_cpu_pct": 50.0, "etl_ram_mb": 5000.0, "valhalla1_cpu_pct": 10.0, "valhalla1_ram_mb": 16000.0, "valhalla2_cpu_pct": 10.0, "valhalla2_ram_mb": 16000.0, "temp_spill_files": 2, "temp_spill_mb": 0.5, "stage_out_files": 1, "progress_done": 20, "progress_total": 20, "rate_req_s": 8.0},
-                run_dir=run_new, force_flush=True,
-            )
+            append_heartbeat_row({"ts_utc": "2026-11-19T16:00:05Z", "elapsed_s": 2.0, "stage_id": "route_valhalla_sparse_res11", "stage_name": "route_valhalla_sparse_res11", "sub_step": "35.2 Parallel Sparse Valhalla", "etl_cpu_pct": 100.0, "etl_ram_mb": 5000.0, "valhalla1_cpu_pct": 95.0, "valhalla1_ram_mb": 16000.0, "valhalla2_cpu_pct": 5.0, "valhalla2_ram_mb": 16000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": 10, "progress_total": 20, "rate_req_s": 5.0}, run_dir=run_new, force_flush=True)
+            append_heartbeat_row({"ts_utc": "2026-11-19T16:00:06Z", "elapsed_s": 2.5, "stage_id": "route_valhalla_sparse_res11", "stage_name": "route_valhalla_sparse_res11", "sub_step": "STAGE_END", "etl_cpu_pct": 50.0, "etl_ram_mb": 5000.0, "valhalla1_cpu_pct": 10.0, "valhalla1_ram_mb": 16000.0, "valhalla2_cpu_pct": 10.0, "valhalla2_ram_mb": 16000.0, "temp_spill_files": 2, "temp_spill_mb": 0.5, "stage_out_files": 1, "progress_done": 20, "progress_total": 20, "rate_req_s": 8.0}, run_dir=run_new, force_flush=True)
 
             buf_fail = io.StringIO()
             with contextlib.redirect_stdout(buf_fail):
@@ -125,6 +112,15 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             assert any("[WARN-VALHALLA-ASYMMETRY]" in a for a in res_fail["anomalies"])
             assert any("[FAIL-TEMP-SPILL-LEAK]" in a for a in res_fail["anomalies"])
             assert any("[EVENT-WARNING]" in a and "Synthetic Valhalla retry warning" in a for a in res_fail["anomalies"])
+
+            run_tmp = runs_root / "ISO_20261119T170000_2026-10-21.0_uccle_churchill_uccle_churchill"
+            setup_run_logger(run_tmp)
+            _base_hb = {"ts_utc": "2026-11-19T17:00:00Z", "stage_id": "prep_origins_res11", "stage_name": "prep_origins_res11", "etl_cpu_pct": 10.0, "etl_ram_mb": 100.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 1000.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": None, "progress_total": None, "rate_req_s": None}
+            append_heartbeat_row({**_base_hb, "elapsed_s": 0.0, "sub_step": "STAGE_START", "tmp_dir_files": 1, "tmp_dir_mb": 1.0}, run_dir=run_tmp, force_flush=True)
+            append_heartbeat_row({**_base_hb, "elapsed_s": 1.0, "sub_step": "STAGE_END", "tmp_dir_files": 3, "tmp_dir_mb": 9.5}, run_dir=run_tmp, force_flush=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                res_tmp = tool.execute(run_override=run_tmp.name, runs_base_dir=runs_root)
+            assert res_tmp["exit_code"] == 0 and any("[WARN-TMP-DIR-GROWTH]" in a for a in res_tmp["anomalies"])
         finally:
             self.reset_telemetry_singletons(prev_root_level)
 

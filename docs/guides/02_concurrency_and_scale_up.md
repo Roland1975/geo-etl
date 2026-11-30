@@ -126,3 +126,21 @@ To guarantee `Zero-OOM` execution at corridor scale (`benelux_fr_de`, `61.6M+` f
 | `ISO_20261130T194253` | `37` (`backprop_tt_edges_res12`) | `422.58 s` | **`1,451,635,644` rows** (`4,920.994 MB`, `28,951` RG) | **`geo-etl 9,913.9 MB`** + `v1 18,175.4 MB` + `v2 20,532.8 MB` (`~48.6 GB`), spill `5,144.99 MB` (`366` files) |
 | `ISO_20261130T194253` | `38` (`compute_tt_matrix_res12`) | `742.53 s` | `17,206,262` rows (`978.976 MB`, `172` RG) | **Combined peak `~97.4 GB`** (`geo-etl 58,642.5 MB` + `v1 18,176.6 MB` + `v2 20,533.3 MB`), spill `0.0 MB` |
 | `ISO_20261130T194253` | `52` (`build_wide_feature_table_res12`) | `214.91 s` | `34,415,742` rows (`2 × 17,207,871`, `348.210 MB`, `346` RG) | `geo-etl 41,180.5 MB` + `v1 18,175.4 MB` + `v2 20,532.2 MB` (`~79.9 GB`), spill `370.31 MB` (`70` files) |
+
+---
+
+## 7. 3-Container cgroup v2 Telemetry (`anon` vs `file` Cache, PIDs) & `tmp/` Footprint (`[GLOBAL-ARC-46]`, `[TOOL-DEVEX-06]`)
+
+To distinguish non-reclaimable anonymous heap/stack allocations (`anon`) from reclaimable Linux Page Cache (`file` / `mmap` tiles in Valhalla) and detect process or scratch-disk leaks in real time, `core/telemetry_docker.py` delegates cgroup v2 parsing and directory scanning to `core/utils/logging/docker_cgroup_stats.py` and persists **29-column** ZSTD heartbeats in `logs/telemetry_heartbeats.parquet` (3-way SSOT parity across `meta_prompt.yaml`, `config/contracts/contract_telemetry.yaml`, and `_HEARTBEAT_SCHEMA`):
+
+1. **Per-Container Memory Breakdown (`geo-etl`, `valhalla`, `valhalla-2`)**:
+   - **Working Set (`*_ram_mb`)**: `max(0, usage - inactive_file)` (fallback `cache` on cgroup v1), matching `docker stats` memory accounting.
+   - **Anonymous Heap (`*_ram_anon_mb`)**: cgroup v2 `memory_stats.stats.anon` (fallback `rss` on cgroup v1) — isolates true DuckDB/Python/Valhalla heap pressure from `mmap` tile cache.
+   - **File Page Cache (`*_ram_cache_mb`)**: cgroup v2 `memory_stats.stats.file` (`active_file + inactive_file`, fallback `cache` on cgroup v1).
+   - **Process/Thread Count (`*_pids`)**: `pids_stats.current` for detecting zombie workers or thread leaks.
+2. **Scratch Disk Separation (`data/temp_spill/` vs `tmp/`)**:
+   - `temp_spill_files` / `temp_spill_mb` track DuckDB temporary spill (`config['engine.temp_dir']`) and trigger a blocking **`[FAIL-TEMP-SPILL-LEAK]`** (`exit_code = 1`) if `temp_spill_files > 0` on `STAGE_END`.
+   - `tmp_dir_files` / `tmp_dir_mb` track `/app/tmp/` via iterative `os.scandir` (`scan_dir_footprint()`) and emit a non-blocking **`[WARN-TMP-DIR-GROWTH]`** when `STAGE_END - STAGE_START` grows by `> 5.0 MB` or `> 0` files.
+3. **Forensic Inspection & Inter-Run Comparison (`make capsule-inspect [compare=...]`)**:
+   - The `R1` stage summary table exposes **26 columns** (`ETL_Anon`, `ETL_Cache`, `V1_Anon`, `V2_Anon`, `3C_RAM_MB`, `ETL_PIDs`, `V1_PIDs`, `V2_PIDs`, `Tmp_F`, `Tmp_MB`) via `build_heartbeat_r1_query()`, with automatic schema introspection ensuring seamless backward compatibility with legacy 18-column capsules.
+   - `compare=<ref_run_id>` displays **15 columns**, preserving `Delta_Rows` at index `9` while appending `Delta_V1`, `Delta_V2`, `Delta_3C`, `Delta_Spill`, and `Delta_Tmp` at indices `10..14`.

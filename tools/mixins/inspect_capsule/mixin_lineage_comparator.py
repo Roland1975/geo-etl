@@ -179,15 +179,19 @@ class LineageComparatorMixin:
         r4_new, _ = self.inspect_parquets_and_reports(run_dir, stage_filter=stage_filter)
         r4_ref, _ = self.inspect_parquets_and_reports(ref_dir, stage_filter=stage_filter)
 
-        t_new = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_new}
-        t_ref = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0)) for r in r1_ref}
+        t_new = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0), float(r[10] or 0.0), float(r[12] or 0.0), float(r[20] or 0.0), float(r[14] or 0.0), float(r[25] or 0.0)) for r in r1_new}
+        t_ref = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0), float(r[10] or 0.0), float(r[12] or 0.0), float(r[20] or 0.0), float(r[14] or 0.0), float(r[25] or 0.0)) for r in r1_ref}
         p_new = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_new}
         p_ref = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_ref}
         all_stages = list(dict.fromkeys([str(r[1]) for r in r1_new] + [str(r[1]) for r in r1_ref] + list(p_new.keys()) + list(p_ref.keys())))
         comp_rows: List[Tuple[str, ...]] = []
+        _z7 = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         for stg in all_stages:
-            dn, mn = t_new.get(stg, (0.0, 0.0))
-            dr, mr = t_ref.get(stg, (0.0, 0.0))
+            dn, mn, v1n, v2n, c3n, spn, tmn = t_new.get(stg, _z7)
+            dr, mr, v1r, v2r, c3r, spr, tmr = t_ref.get(stg, _z7)
             rn, rr = p_new.get(stg, 0), p_ref.get(stg, 0)
-            comp_rows.append((stg, f"{dn:.2f}s", f"{dr:.2f}s", f"{dn - dr:+.2f}s", f"{mn:.1f}", f"{mr:.1f}", f"{mn - mr:+.1f}", str(rn), str(rr), f"{rn - rr:+d}"))
+            comp_rows.append((
+                stg, f"{dn:.2f}s", f"{dr:.2f}s", f"{dn - dr:+.2f}s", f"{mn:.1f}", f"{mr:.1f}", f"{mn - mr:+.1f}",
+                str(rn), str(rr), f"{rn - rr:+d}", f"{v1n - v1r:+.1f}", f"{v2n - v2r:+.1f}", f"{c3n - c3r:+.1f}", f"{spn - spr:+.2f}", f"{tmn - tmr:+.2f}",
+            ))
         return comp_rows

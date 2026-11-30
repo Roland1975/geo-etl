@@ -43,6 +43,17 @@ _HEARTBEAT_SCHEMA = pa.schema(
         ("progress_done", pa.int64()),
         ("progress_total", pa.int64()),
         ("rate_req_s", pa.float64()),
+        ("etl_ram_anon_mb", pa.float64()),
+        ("etl_ram_cache_mb", pa.float64()),
+        ("etl_pids", pa.int64()),
+        ("valhalla1_ram_anon_mb", pa.float64()),
+        ("valhalla1_ram_cache_mb", pa.float64()),
+        ("valhalla1_pids", pa.int64()),
+        ("valhalla2_ram_anon_mb", pa.float64()),
+        ("valhalla2_ram_cache_mb", pa.float64()),
+        ("valhalla2_pids", pa.int64()),
+        ("tmp_dir_files", pa.int64()),
+        ("tmp_dir_mb", pa.float64()),
     ]
 )
 

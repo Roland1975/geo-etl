@@ -13,6 +13,10 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.utils.logging.docker_cgroup_stats import (
+    extract_cgroup_container_metrics,
+    scan_dir_footprint,
+)
 from core.utils.logging.parquet_telemetry_sink import (
     _HEARTBEAT_BUFFER,
     _SINK_STATE,
@@ -32,11 +36,12 @@ _LAST_RESET_TS = 0.0
 _ACTIVE_RUN_DIR: Optional[Path] = None
 _ACTIVE_STAGE_CTX: Dict[str, Any] = {"stage_id": "", "stage_name": "", "t0": 0.0}
 _ACTIVE_SUBSTEP_STACK: List[Tuple[str, str, Optional[Any], float]] = []
-_MEM_SNAPSHOT: Dict[str, Dict[str, float]] = {
-    "geo-etl": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
-    "valhalla": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
-    "valhalla-2": {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0},
+_TMP_DIR_ROOT = Path("tmp")
+_DEFAULT_STAT: Dict[str, float] = {
+    "ram_mb": 0.0, "ram_anon_mb": 0.0, "ram_cache_mb": 0.0, "pids": 0.0,
+    "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0,
 }
+_MEM_SNAPSHOT: Dict[str, Dict[str, float]] = {c: dict(_DEFAULT_STAT) for c in _CONTAINERS}
 _TICK_HISTORY: Dict[str, List[Tuple[float, float, float]]] = {}
 _SLIDING_WINDOW_SEC = 5.0
 _SHM_CACHE_PATH = (
@@ -76,10 +81,7 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
             stats = _fetch_raw_container_stats(socket.gethostname())
         except (OSError, ValueError):
             return None
-    mem_stats = stats.get("memory_stats", {})
-    mem_in = mem_stats.get("stats", {})
-    cache = float(mem_in.get("inactive_file", mem_in.get("cache", 0.0)))
-    ram_mb = max(0.0, float(mem_stats.get("usage", 0.0)) - cache) / (1024.0 * 1024.0)
+    mem_m = extract_cgroup_container_metrics(stats)
     cpu_stats = stats.get("cpu_stats", {})
     cpu_u = cpu_stats.get("cpu_usage", {})
     cpu_total, sys_total = float(cpu_u.get("total_usage", 0.0)), float(cpu_stats.get("system_cpu_usage", 0.0))
@@ -91,7 +93,7 @@ def _sample_single_container(container_name: str) -> Optional[Dict[str, float]]:
         hist.pop(0)
     _, prev_cpu, prev_sys = hist[0] if len(hist) > 1 else (now_ts, 0.0, 0.0)
     cpu_pct = (((cpu_total - prev_cpu) / (sys_total - prev_sys)) * float(online_cpus) * 100.0) if (prev_sys > 0.0 and sys_total > prev_sys and cpu_total >= prev_cpu) else 0.0
-    return {"ram_mb": round(ram_mb, 1), "cpu_percent": round(cpu_pct, 1)}
+    return {"ram_mb": mem_m["ram_mb"], "ram_anon_mb": mem_m["ram_anon_mb"], "ram_cache_mb": mem_m["ram_cache_mb"], "pids": mem_m["pids"], "cpu_percent": round(cpu_pct, 1)}
 def _refresh_all_containers_once() -> None:
     updated: Dict[str, Any] = {"timestamp": time.time(), "reset_ts": _LAST_RESET_TS}
     for cname in _CONTAINERS:
@@ -101,7 +103,7 @@ def _refresh_all_containers_once() -> None:
             cur_ram, cur_cpu = sample["ram_mb"], sample["cpu_percent"]
             pk_ram = max(float(prev.get("peak_ram_mb", 0.0)), cur_ram)
             pk_cpu = max(float(prev.get("peak_cpu_percent", 0.0)), cur_cpu)
-            _MEM_SNAPSHOT[cname] = {"ram_mb": cur_ram, "cpu_percent": cur_cpu, "peak_ram_mb": round(pk_ram, 1), "peak_cpu_percent": round(pk_cpu, 1)}
+            _MEM_SNAPSHOT[cname] = {"ram_mb": cur_ram, "ram_anon_mb": sample["ram_anon_mb"], "ram_cache_mb": sample["ram_cache_mb"], "pids": sample["pids"], "cpu_percent": cur_cpu, "peak_ram_mb": round(pk_ram, 1), "peak_cpu_percent": round(pk_cpu, 1)}
         updated[cname] = _MEM_SNAPSHOT[cname]
     try:
         _SHM_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -137,7 +139,7 @@ def _ensure_telemetry_daemon() -> None:
         threading.Thread(target=_telemetry_daemon_loop, name="docker_telemetry", daemon=True).start()
         _DAEMON_STARTED, _DAEMON_PID = True, os.getpid()
 def get_docker_stats(container_name: str = "valhalla") -> Dict[str, float]:
-    default_stat = {"ram_mb": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0}
+    default_stat = dict(_DEFAULT_STAT)
     if _DAEMON_STARTED and _DAEMON_PID == os.getpid():
         return _MEM_SNAPSHOT.get(container_name, default_stat)
     if _SHM_CACHE_PATH.is_file():
@@ -147,7 +149,7 @@ def get_docker_stats(container_name: str = "valhalla") -> Dict[str, float]:
             if time.time() - float(data.get("timestamp", 0.0)) < 5.0 and isinstance(data.get(container_name), dict):
                 c = data[container_name]
                 rm, cp = float(c.get("ram_mb", 0.0)), float(c.get("cpu_percent", 0.0))
-                return {"ram_mb": rm, "cpu_percent": cp, "peak_ram_mb": float(c.get("peak_ram_mb", rm)), "peak_cpu_percent": float(c.get("peak_cpu_percent", cp))}
+                return {"ram_mb": rm, "ram_anon_mb": float(c.get("ram_anon_mb", 0.0)), "ram_cache_mb": float(c.get("ram_cache_mb", 0.0)), "pids": float(c.get("pids", 0.0)), "cpu_percent": cp, "peak_ram_mb": float(c.get("peak_ram_mb", rm)), "peak_cpu_percent": float(c.get("peak_cpu_percent", cp))}
         except (OSError, ValueError) as e:
             logger.debug(f"Telemetry shm read skipped: {e}")
     _ensure_telemetry_daemon()
@@ -204,25 +206,8 @@ def record_heartbeat_parquet(
     g, v1, v2 = get_docker_stats("geo-etl"), get_docker_stats("valhalla"), get_docker_stats("valhalla-2")
     try:
         from config.settings import CONFIG
-        spill_root = Path(str(CONFIG["engine.temp_dir"]).strip())
-        sp_cnt, sp_bytes = 0, 0
-        if spill_root.is_dir():
-            stack = [spill_root.as_posix()]
-            while stack:
-                try:
-                    with os.scandir(stack.pop()) as it:
-                        for entry in it:
-                            try:
-                                if entry.is_dir(follow_symlinks=False):
-                                    stack.append(entry.path)
-                                elif entry.is_file(follow_symlinks=False):
-                                    sp_bytes += entry.stat(follow_symlinks=False).st_size
-                                    sp_cnt += 1
-                            except OSError:
-                                continue
-                except OSError:
-                    continue
-        sp_mb = round(sp_bytes / (1024.0 * 1024.0), 2)
+        sp_cnt, sp_mb = scan_dir_footprint(Path(str(CONFIG["engine.temp_dir"]).strip()))
+        tmp_cnt, tmp_mb = scan_dir_footprint(_TMP_DIR_ROOT)
         stg_dirs = list(active_run_dir.glob(f"*_{eff_stage_id}")) or [active_run_dir / eff_stage_id]
         out_files = [f for d in stg_dirs if d.is_dir() for f in d.rglob("*") if f.is_file()]
         prog_done, prog_total, rate_req_s = None, None, None
@@ -237,6 +222,10 @@ def record_heartbeat_parquet(
             "valhalla2_cpu_pct": float(v2["cpu_percent"]), "valhalla2_ram_mb": float(v2["ram_mb"]),
             "temp_spill_files": sp_cnt, "temp_spill_mb": sp_mb, "stage_out_files": len(out_files),
             "progress_done": prog_done, "progress_total": prog_total, "rate_req_s": rate_req_s,
+            "etl_ram_anon_mb": float(g.get("ram_anon_mb", 0.0)), "etl_ram_cache_mb": float(g.get("ram_cache_mb", 0.0)), "etl_pids": int(g.get("pids", 0)),
+            "valhalla1_ram_anon_mb": float(v1.get("ram_anon_mb", 0.0)), "valhalla1_ram_cache_mb": float(v1.get("ram_cache_mb", 0.0)), "valhalla1_pids": int(v1.get("pids", 0)),
+            "valhalla2_ram_anon_mb": float(v2.get("ram_anon_mb", 0.0)), "valhalla2_ram_cache_mb": float(v2.get("ram_cache_mb", 0.0)), "valhalla2_pids": int(v2.get("pids", 0)),
+            "tmp_dir_files": tmp_cnt, "tmp_dir_mb": tmp_mb,
         }
         append_heartbeat_row(row_dict, run_dir=active_run_dir, force_flush=(eff_sub_step in ("STAGE_START", "STAGE_END")))
     except OSError as err:

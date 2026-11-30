@@ -54,39 +54,22 @@ telemetry_parquet_contracts:
       path_pattern: "data/runs/ISO_*/logs/telemetry_heartbeats.parquet"
       compression: "ZSTD"
       ordering: "ORDER BY id ASC"
-      role: "Métriques temporelles CPU/RAM des 3 conteneurs Docker (geo-etl, valhalla, valhalla-2), spill disque DuckDB et progression/débit ProgressTracker."
-      columns:
-        id: "BIGINT"
-        ts_utc: "VARCHAR"
-        elapsed_s: "DOUBLE"
-        stage_id: "VARCHAR"
-        stage_name: "VARCHAR"
-        sub_step: "VARCHAR"
-        etl_cpu_pct: "DOUBLE"
-        etl_ram_mb: "DOUBLE"
-        valhalla1_cpu_pct: "DOUBLE"
-        valhalla1_ram_mb: "DOUBLE"
-        valhalla2_cpu_pct: "DOUBLE"
-        valhalla2_ram_mb: "DOUBLE"
-        temp_spill_files: "BIGINT"
-        temp_spill_mb: "DOUBLE"
-        stage_out_files: "BIGINT"
-        progress_done: "BIGINT"
-        progress_total: "BIGINT"
-        rate_req_s: "DOUBLE"
+      role: "Métriques temporelles CPU/RAM (working-set, anon, file-cache) et PIDs cgroup v2 des 3 conteneurs Docker (geo-etl, valhalla, valhalla-2), spill disque DuckDB, empreinte tmp/ et progression/débit ProgressTracker (29 colonnes)."
+      columns: {
+        id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", stage_name: "VARCHAR", sub_step: "VARCHAR",
+        etl_cpu_pct: "DOUBLE", etl_ram_mb: "DOUBLE", valhalla1_cpu_pct: "DOUBLE", valhalla1_ram_mb: "DOUBLE", valhalla2_cpu_pct: "DOUBLE", valhalla2_ram_mb: "DOUBLE",
+        temp_spill_files: "BIGINT", temp_spill_mb: "DOUBLE", stage_out_files: "BIGINT", progress_done: "BIGINT", progress_total: "BIGINT", rate_req_s: "DOUBLE",
+        etl_ram_anon_mb: "DOUBLE", etl_ram_cache_mb: "DOUBLE", etl_pids: "BIGINT",
+        valhalla1_ram_anon_mb: "DOUBLE", valhalla1_ram_cache_mb: "DOUBLE", valhalla1_pids: "BIGINT",
+        valhalla2_ram_anon_mb: "DOUBLE", valhalla2_ram_cache_mb: "DOUBLE", valhalla2_pids: "BIGINT",
+        tmp_dir_files: "BIGINT", tmp_dir_mb: "DOUBLE"
+      }
     telemetry_events:
       path_pattern: "data/runs/ISO_*/logs/telemetry_events.parquet"
       compression: "ZSTD"
       ordering: "ORDER BY id ASC"
       role: "Journal structuré complet des événements d'exécution (arbre DAG, routage amont, métriques de sous-étapes, [TELEMETRY START], [TELEMETRY SUMMARY], WARNING et ERROR)."
-      columns:
-        id: "BIGINT"
-        ts_utc: "VARCHAR"
-        elapsed_s: "DOUBLE"
-        stage_id: "VARCHAR"
-        level: "VARCHAR"
-        logger_name: "VARCHAR"
-        message: "VARCHAR"
+      columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", level: "VARCHAR", logger_name: "VARCHAR", message: "VARCHAR"}
 
 run_audit_protocol:
   forbid_monolithic_bundles:
