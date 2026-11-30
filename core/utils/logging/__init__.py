@@ -3,6 +3,7 @@
 from core.utils.logging.cli_dag_audit_lines import (
     format_dag_routing_lines,
     setup_run_logger,
+    write_execution_summary_txt,
 )
 from core.utils.logging.cli_doc_consolidator import (
     build_consolidated_yaml,
@@ -70,4 +71,5 @@ __all__ = [
     "render_crescendo_markdown_report",
     "upsert_crescendo_matrix_atomic",
     "upsert_metrics_registry_atomic",
+    "write_execution_summary_txt",
 ]

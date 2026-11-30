@@ -28,6 +28,7 @@ from core.utils.logging import (
     setup_run_logger,
     upsert_crescendo_matrix_atomic,
     upsert_metrics_registry_atomic,
+    write_execution_summary_txt,
 )
 
 __all__ = [
@@ -58,4 +59,5 @@ __all__ = [
     "render_crescendo_markdown_report",
     "upsert_crescendo_matrix_atomic",
     "upsert_metrics_registry_atomic",
+    "write_execution_summary_txt",
 ]

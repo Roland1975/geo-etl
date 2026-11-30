@@ -22,8 +22,9 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
         old_run.mkdir(parents=True)
         latest_run.mkdir(parents=True)
 
+        (old_run / f"execution_{old_run.name}.log").write_text("LEGACY EXECUTION LOG HEADER\n", encoding="utf-8")
         (latest_run / "dag_routing_audit.txt").write_text("DAG ROUTING AUDIT HEADER\n", encoding="utf-8")
-        (latest_run / f"execution_{latest_run.name}.log").write_text("EXECUTION LOG HEADER\n", encoding="utf-8")
+        (latest_run / f"execution_{latest_run.name}.txt").write_text("EXECUTION SUMMARY TXT HEADER\n", encoding="utf-8")
 
         for s_name, label in (
             ("18_build_road_magnets_res12", "STAGE 18"),
@@ -46,10 +47,13 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
 
         bundle_default = export_validate(None, "", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config)
         default_txt = bundle_default.read_text(encoding="utf-8")
-        assert "DAG ROUTING AUDIT HEADER" in default_txt and "EXECUTION LOG HEADER" in default_txt
+        assert "DAG ROUTING AUDIT HEADER" in default_txt and "EXECUTION SUMMARY TXT HEADER" in default_txt
         assert "SCHEMA STAGE 18" in default_txt and "SCHEMA STAGE 35" in default_txt and "SCHEMA STAGE 52" in default_txt
         assert "REPORT 01 TUPLES" in default_txt and "REPORT 02 DIST" in default_txt
         assert "reports/2d/sub_2d_matrix.txt" in default_txt and "TRUNCATED AT 2 LINES" in default_txt and "L5" not in default_txt
+
+        bundle_legacy = export_validate(old_run.name, "", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config)
+        assert "LEGACY EXECUTION LOG HEADER" in bundle_legacy.read_text(encoding="utf-8")
 
         bundle_filtered = export_validate(
             latest_run.name, "18,compute_tt_matrix_res12", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config

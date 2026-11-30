@@ -47,7 +47,7 @@ class StripANSIFormatter(logging.Formatter):
 
 
 class ExecutionCompactFilter(logging.Filter):
-    """[GLOBAL-ARC-46] Retains only executive lifecycle banners and WARNING/ERROR lines in execution_*.log."""
+    """[GLOBAL-ARC-46] Retains executive lifecycle banners and WARNING/ERROR lines in real-time execution_*.txt before final atomic ASCII summary rewrite."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.levelno >= logging.WARNING:

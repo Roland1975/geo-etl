@@ -30,7 +30,7 @@ class ValidationFileCollectorMixin:
         seen: Set[Path] = set()
 
         cls._add_unique_file(run_dir / "dag_routing_audit.txt", collected, seen)
-        for log_f in sorted(run_dir.glob("execution*.log")):
+        for log_f in sorted(run_dir.glob("execution*.txt")) or sorted(run_dir.glob("execution*.log")):
             cls._add_unique_file(log_f, collected, seen)
 
         eff_dag = dag_name

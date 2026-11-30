@@ -131,11 +131,13 @@ def extract_run_metrics_rows(
                 ).fetchone()
                 status = "FAILED" if (r_st and int(r_st[0]) > 0) else ("SUCCESS" if (r_st and int(r_st[1]) > 0) else "")
             if not status:
-                for log_f in sorted(run_path.glob("execution_*.log")):
+                for log_f in sorted(run_path.glob("execution_*.txt")) + sorted(run_path.glob("execution_*.log")):
                     try:
                         txt = log_f.read_text(encoding="utf-8", errors="ignore")
-                        if "ETL PIPELINE ABORTED" in txt or "ETL DAG PIPELINE FINISHED" in txt:
-                            status = "FAILED" if "ETL PIPELINE ABORTED" in txt else "SUCCESS"
+                        is_fail = ("ETL PIPELINE ABORTED" in txt) or ("GLOBAL STATUS" in txt and ": FAILED" in txt)
+                        is_ok = ("ETL DAG PIPELINE FINISHED" in txt) or ("GLOBAL STATUS" in txt and ": SUCCESS" in txt)
+                        if is_fail or is_ok:
+                            status = "FAILED" if is_fail else "SUCCESS"
                             break
                     except OSError:
                         continue

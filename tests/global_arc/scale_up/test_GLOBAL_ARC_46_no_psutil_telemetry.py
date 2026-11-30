@@ -5,6 +5,8 @@ import logging
 from pathlib import Path
 import time
 from unittest.mock import patch
+import pyarrow as pa
+import pyarrow.parquet as pq
 import yaml
 
 from core.parquet_contracts import ParquetContractValidator
@@ -15,9 +17,9 @@ from core.telemetry_docker import (
     format_stage_summary_telemetry,
     reset_docker_peaks,
 )
-from core.utils.logging.cli_dag_audit_lines import setup_run_logger
+from core.utils.logging.cli_dag_audit_lines import setup_run_logger, write_execution_summary_txt
 from core.utils.logging.docker_cgroup_stats import extract_cgroup_container_metrics, scan_dir_footprint
-from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
+from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA, flush_telemetry_parquets
 from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
@@ -122,7 +124,7 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
 
                 summary_block = format_stage_summary_telemetry("ingest_overture_transit", run_dir=sim_run)
                 root_log.info(summary_block)
-                root_log.info("✅ [00_ingest_overture_transit] DONE (0.20s | geo-etl peak 120.0 MB | v1/v2 avg 0.0%)")
+                root_log.info("✅ [00_ingest_overture_transit] DONE (0.20s | geo-etl 120.0 MB | valhalla 10.0 MB | valhalla-2 11.0 MB | spill 0.50 MB)")
             assert "row_group_size=100000" in Path("core/utils/logging/parquet_telemetry_sink.py").read_text(encoding="utf-8") and "def record_heartbeat_parquet(" in Path("core/telemetry_docker.py").read_text(encoding="utf-8")
             assert "[TELEMETRY SUMMARY] [ingest_overture_transit]" in summary_block and all(f"- {c}" in summary_block for c in ("geo-etl", "valhalla", "valhalla-2"))
             assert "min=" in summary_block and "max=" in summary_block and "mean=" in summary_block and "std=" in summary_block
@@ -133,19 +135,25 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             cg_row = self.db.execute(f"SELECT etl_ram_anon_mb, etl_ram_cache_mb, etl_pids, tmp_dir_files, tmp_dir_mb FROM read_parquet('{hb_path.as_posix()}') LIMIT 1").fetchone()
             assert cg_row is not None and all(v is not None for v in cg_row) and int(cg_row[3]) == 2 and float(cg_row[4]) == 1.5
 
-            exec_log = sim_run / f"execution_{sim_run.name}.log"
-            assert exec_log.is_file()
-            exec_txt = exec_log.read_text(encoding="utf-8")
-            assert "🚀 STARTING GEO ETL DAG DISPATCHER" in exec_txt
-            assert "▶ [00_ingest_overture_transit] START" in exec_txt
-            assert "✅ [00_ingest_overture_transit] DONE" in exec_txt
-            assert "⚠️ Synthetic stage telemetry warning" in exec_txt
-            assert "🔗 Routing" not in exec_txt
-            assert "📊" not in exec_txt
-            assert "[TELEMETRY SUMMARY]" not in exec_txt
-            assert "[HEARTBEAT" not in exec_txt
-            assert "peak:" not in exec_txt
+            exec_txt_path = sim_run / f"execution_{sim_run.name}.txt"
+            assert exec_txt_path.is_file() and not (sim_run / f"execution_{sim_run.name}.log").exists()
+            exec_txt = exec_txt_path.read_text(encoding="utf-8")
+            assert all(tok in exec_txt for tok in ("🚀 STARTING GEO ETL DAG DISPATCHER", "▶ [00_ingest_overture_transit] START", "✅ [00_ingest_overture_transit] DONE", "⚠️ Synthetic stage telemetry warning"))
+            assert all(tok not in exec_txt for tok in ("🔗 Routing", "📊", "[TELEMETRY SUMMARY]", "[HEARTBEAT", "peak:"))
             assert not (logs_dir / "stage_io_watchdog.log").exists()
+
+            stg0_dir = sim_run / "00_ingest_overture_transit"
+            stg0_dir.mkdir(parents=True, exist_ok=True)
+            pq.write_table(pa.table({"id": [1, 2, 3]}), stg0_dir / "sample.parquet")
+            flush_telemetry_parquets(sim_run, force=True)
+            out_ok = write_execution_summary_txt(sim_run, self.config, status="SUCCESS", wall_duration_s=137.31, dag_name="iso")
+            ok_txt = out_ok.read_text(encoding="utf-8")
+            assert all(c in ok_txt for c in ("Stage", "Name", "Status", "Dur (s)", "Rows", "RAM geo-etl (MB)", "RAM valhalla (MB)", "RAM valhalla-2 (MB)", "Spill (MB)"))
+            assert all(t in ok_txt for t in ("+-", "|", "PEAK / TOTAL", "ingest_overture_transit", "3", "WARNINGS & ERRORS", "Synthetic stage telemetry warning", "FINAL EXECUTION SUMMARY", "GLOBAL STATUS", "SUCCESS", "137.31 s (00:02:17)", "PEAK 3-CONTAINER RAM"))
+            assert not list(sim_run.glob(".execution_*.tmp.*"))
+            out_fail = write_execution_summary_txt(sim_run, self.config, status="FAILED", wall_duration_s=42.5, dag_name="iso", error_reason="[GLOBAL-ARC-14] Synthetic abort")
+            fail_txt = out_fail.read_text(encoding="utf-8")
+            assert "FAILED" in fail_txt and "00:00:42" in fail_txt and "Synthetic abort" in fail_txt
 
             rows = self.db.execute(
                 f"SELECT stage_id, sub_step, progress_done, progress_total, rate_req_s, elapsed_s "

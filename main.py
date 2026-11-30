@@ -34,11 +34,13 @@ from core.utils.utils_logging_cli import (
     StripANSIFormatter,
     build_consolidated_yaml,
     display_global_execution_plan,
+    flush_telemetry_parquets,
     format_dag_routing_lines,
     get_latest_doc_version,
     log_step_context,
     record_run_metrics,
     setup_run_logger,
+    write_execution_summary_txt,
 )
 from core.utils.utils_time_capsule import _generate_docs, freeze_run_artifacts
 from tools.export_infra_maps import export_infra_maps
@@ -111,6 +113,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             active_stages.append(stage_id)
 
     run_status = "FAILED"
+    run_error_reason: Optional[str] = None
     try:
         requires_infra = bool(dag_spec["requires_infra_preflight"])
         requires_overture = bool(dag_spec["requires_overture_preflight"])
@@ -147,6 +150,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
         )
         run_status = "SUCCESS"
     except Exception as e:
+        run_error_reason = str(e)
         main_logger.error("")
         elapsed = time.time() - start_time
         main_logger.error(
@@ -168,9 +172,22 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             )
         ):
             try:
+                flush_telemetry_parquets(run_dir, force=True)
                 record_run_metrics(run_dir, active_cfg, status=run_status)
             except (OSError, ValueError, KeyError, RuntimeError) as metrics_exc:
                 main_logger.warning(f"[GLOBAL-ARC-46] Non-blocking metrics registry hook failed: {metrics_exc}")
+        try:
+            flush_telemetry_parquets(run_dir, force=True)
+            write_execution_summary_txt(
+                run_dir,
+                active_cfg,
+                status=run_status,
+                wall_duration_s=time.time() - start_time,
+                dag_name=active_dag,
+                error_reason=run_error_reason,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError) as summary_exc:
+            main_logger.warning(f"[GLOBAL-ARC-46] Non-blocking execution summary hook failed: {summary_exc}")
         try:
             clean_temp_spill(active_cfg)
         finally:

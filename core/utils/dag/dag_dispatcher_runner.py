@@ -26,7 +26,7 @@ def execute_dag_stages(
     dag_name: Optional[str] = None,
 ) -> None:
     """
-    [GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Iterates through the selected DAG's
+    [GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-35], [GLOBAL-ARC-46] & [GLOBAL-ARC-52] Iterates through the selected DAG's
     execution_order, resolves stage dependencies, and dispatches each active executor module.
     """
     dag_spec = get_dag_spec(config, dag_name)
@@ -71,15 +71,15 @@ def execute_dag_stages(
 
             main_logger.info(format_stage_summary_telemetry(dag_id, stage_title, run_dir=run_dir))
             with _TELEMETRY_LOCK:
-                stg_rows = [r for r in _HEARTBEAT_BUFFER if str(r.get("stage_id")) == dag_id]
+                stg_rows = [r for r in _HEARTBEAT_BUFFER if ("stage_id" in r and str(r["stage_id"]) == dag_id)]
             dur_s = time.time() - t0_stg
-            peak_ram = max((float(r["etl_ram_mb"]) for r in stg_rows), default=0.0)
-            v_avg = (
-                sum((float(r["valhalla1_cpu_pct"]) + float(r["valhalla2_cpu_pct"])) * 0.5 for r in stg_rows)
-                / max(1, len(stg_rows))
-            )
+            peak_etl = max((float(r["etl_ram_mb"]) for r in stg_rows), default=0.0)
+            peak_v1 = max((float(r["valhalla1_ram_mb"]) for r in stg_rows), default=0.0)
+            peak_v2 = max((float(r["valhalla2_ram_mb"]) for r in stg_rows), default=0.0)
+            peak_spill = max((float(r["temp_spill_mb"]) for r in stg_rows), default=0.0)
             main_logger.info(
-                f"✅ [{stg_dir_name}] DONE ({dur_s:.2f}s | geo-etl peak {peak_ram:.1f} MB | v1/v2 avg {v_avg:.1f}%)"
+                f"✅ [{stg_dir_name}] DONE ({dur_s:.2f}s | geo-etl {peak_etl:.1f} MB | "
+                f"valhalla {peak_v1:.1f} MB | valhalla-2 {peak_v2:.1f} MB | spill {peak_spill:.2f} MB)"
             )
         else:
             main_logger.info(f"⏭️  Skipping Inactive Stage: {dag_id.upper()}")

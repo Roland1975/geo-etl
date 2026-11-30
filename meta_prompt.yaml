@@ -36,7 +36,7 @@ ai_directives:
     - id: "SYSTEMATIC_MD_REPORT_ON_AGY_RUN"
       rule: "Toute exécution de phase 'run' via 'make batch-plan' (tools/agy_run.py, qu'elle soit en lecture seule ou en remédiation) doit persister un rapport structuré unique dans la capsule 'data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md' (${STEP_DIR}/final_report.md) résumant les constats, les fichiers modifiés, le statut 4/4 OK de 'make check-q' et les métriques de validation."
     - id: "META_TELEMETRY_FIRST"
-      rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' (mode global compact par défaut : table R2_SubSteps masquée derrière un résumé 1 ligne sauf avec stage=<id> ou full=1, interrogeant logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet via DuckDB) en tout premier lors de tout audit de run ; la lecture de <run_dir>/execution_*.log (format exécutif compact < 90 lignes) et des rapports **/reports/*.txt est explicitement autorisée après 'make capsule-inspect'."
+      rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' (mode global compact par défaut : table R2_SubSteps masquée derrière un résumé 1 ligne sauf avec stage=<id> ou full=1, interrogeant logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet via DuckDB) en tout premier lors de tout audit de run ; la lecture de <run_dir>/execution_*.txt (tableau ASCII 9 colonnes 3 conteneurs + encadré FINAL EXECUTION SUMMARY, repli historique execution_*.log) et des rapports **/reports/*.txt est explicitement autorisée après 'make capsule-inspect'."
     - id: "META_BUDGET_PREFLIGHT"
       rule: "[META-BUDGET-PREFLIGHT] Vérifie systématiquement les budgets [NL/MAXL | def=N/MAX] dès la lecture unique de tmp/repo_tree.txt et via 'make budget' (tools/audit_fractal.py --dirty), en respectant le plafond 1 <= def <= 4 des mixins et l'édition à iso-lignes sur les fichiers NEAR >= 85%."
     - id: "META_DRY_BENCHMARK"
@@ -78,7 +78,7 @@ run_audit_protocol:
     - "data/runs/ISO_*/**/audit_samples_*.txt"
   targeted_inspection_sources:
     - "data/runs/ISO_*/logs/telemetry_heartbeats.parquet et data/runs/ISO_*/logs/telemetry_events.parquet (via make capsule-inspect [stage=...] [full=1] [logs=1] en priorité [META-TELEMETRY-FIRST] ; mode global compact par défaut masquant R2_SubSteps)"
-    - "data/runs/ISO_*/execution_*.log (< 90 lignes exécutives compactes, lisible après make capsule-inspect)"
+    - "data/runs/ISO_*/execution_*.txt (tableau ASCII 9 colonnes 3 conteneurs + synthèse finale, repli historique execution_*.log, lisible après make capsule-inspect)"
     - "data/runs/ISO_*/**/reports/*.txt et */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
     - "data/runs/ISO_*/<idx>_<stage>/*.parquet via parquet_metadata() uniquement ; SELECT * autorisé sur data/runs/ISO_*/logs/telemetry_*.parquet et data/runs/ISO_*/**/reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
   mandatory_deliverable: "data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md"
@@ -87,7 +87,7 @@ run_audit_protocol:
     il est formellement interdit de lire intégralement les bundles monolithiques tmp/validation_ISO_*.txt,
     tmp/export_geo-etl_full_*.txt et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect'
     en premier (mode global compact par défaut omettant R2_SubSteps ; ajouter stage=<id> ou full=1 pour le détail),
-    consulte ensuite si nécessaire execution_*.log (< 90 lignes) et les rapports ASCII individuels
+    consulte ensuite si nécessaire execution_*.txt (repli historique execution_*.log) et les rapports ASCII individuels
     data/runs/ISO_*/**/reports/*.txt, interroge les GeoParquet de données via parquet_metadata()
     (SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet), puis consigne
     systématiquement le rapport structuré dans data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md (${STEP_DIR}/final_report.md).
