@@ -131,3 +131,25 @@ make infra-sources-status
 
 - **Découplage OSM unique / GTFS $k$ pays** : `benelux_fr_de__osm.osm.pbf` (`country_iso2='*'` dans `config/csv/osm_sources_cfg.csv`) est résolu comme mono-PBF par `core/utils/config/infra_prepared_resolver.py`, court-circuitant `osmium merge` dans `make infra`, tandis que `gtfs_normalized/` expose les `13` opérateurs normalisés (`be_gtfs` éclaté par `agency_id` préservant `shapes.txt`, `grand_est` sans `SNCF`, `ovapi_nl` sans `DELIJN`/`IFF:NMBS`).
 - **Élection Date Commune (`P90`, $\alpha = 0.70$)** : exclut les périodes `PUBLIC_HOLIDAY` / `SCHOOL_HOLIDAY` de `config/csv/school_holidays_cfg.csv` et élit de manière déterministe la date de référence commune (ex. `2026-12-03`, déclinée en `2` créneaux `08:00` / `14:00` dans `benelux_fr_de__gtfs_peak` et `benelux_fr_de__gtfs_offpeak`).
+
+---
+
+## 8. Complétion Incrémentale Cache H3 Res 6 (`valhalla_isochrones_res9`) — Palier 3 (`benelux_fr_de`)
+
+La complétion du cache partitionné `valhalla_isochrones_res9` (`cache_layout=h3_res6_v2`, `drop=2026-11-26`, `active_osm_bundle=benelux_fr_de__osm`, `active_gtfs_profile=benelux_fr_de__gtfs_peak`, `tiles_hash=dae097261af7ed04`, `gtfs_bundle_hash=8badb9008e84bdf4`) sur les **`2,682` tuiles `H3 Res 6`** de `benelux_fr_de` (`[REG-VAL-11]`, `[REG-VAL-12]`) est pilotée en vagues incrémentales découpées en sous-vagues atomiques de `100` tuiles (checkpoint `profile_cache_manifest.json` et reprise idempotente zéro perte) :
+
+| Jalon (`2026-11-30`) | Couverture `H3 Res 6` | Partitions (`Complete / Partial`) | Volume (`Rows`) | Taille ZSTD (`Size_MB`) | Ratio `transit / pedestrian` | Durée & Débit |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **État Initial** (pré-Mission 204) | `924 / 2,682` (`34.5 %`) | `924 / 0` | `377,389,798` | `328.478` | `6.30x` (`181.86 / 28.85`) | Référence |
+| **Vague 1 — Mission 204** (`+900` tuiles) | `1,824 / 2,682` (`68.0 %`) | `1,824 / 0` | `655,007,239` | `561.566` | `6.08x` (`160.11 / 26.32`) | `5,560.3 s` (`6.18 s/tuile` moy. & méd.) |
+| **Vague 2 — Mission 205** (`+858` tuiles, cible) | `2,682 / 2,682` (`100.0 %`) | `2,682 / 0` | *En attente* | *En attente* | *Seuil `>= 1.00x`* | *Publication `infra_manifest.json`* |
+
+```bash
+# Pré-vol Dual Valhalla & empreintes actives, puis exécution par sous-vagues atomiques de 100 tuiles :
+make infra-check
+python tools/build_valhalla_isochrones.py --toi benelux_fr_de --h3-res6 <100_tiles_csv>
+make infra-cache-status toi=benelux_fr_de
+```
+
+- **Tuiles offshore Mer du Nord (`rows == 0`, `HTTP 400 error_code=171`)** : le polygone `BE_CROSSBORDER_HALO` (`config/csv/gtfs_prune_polygons_cfg.csv`) couvre des tuiles `H3 Res 6` 100 % maritimes où Valhalla retourne `HTTP 400 error_code=171` (`"No suitable edges near location"`). En Vague 1, **`2` partitions** (`86194c2c7ffffff` et `86194c2e7ffffff`) ont été exportées en Parquet valides à `0` ligne (`status="complete", rows=0, num_row_groups=0`), acceptées par `ParquetContractValidator.validate_file()` (`core/audit/utils_contract_validator.py`) et `make infra-cache-status`.
+- **Point d'attention pré-vol avant `toi=benelux_fr_de` (Lots 6–7)** : `core/utils/dag/infra_preflight_guard.py` (`[GLOBAL-ARC-14]`) rejette actuellement toute partition avec `meta.num_rows <= 0` ou `num_row_groups == 0` (`codec="UNKNOWN" != "ZSTD"`). Ce garde-fou n'impacte pas les TOI terrestres (ex. `brussels`), mais devra être adapté avant l'exécution `make etl-activate ... toi=benelux_fr_de && make etl` afin de tolérer les partitions offshore légitimes déclarées `status="complete", rows=0` dans `profile_cache_manifest.json` (tout en maintenant le rejet Fail-Fast sur les partitions tronquées ou corrompues).
