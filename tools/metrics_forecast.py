@@ -1,6 +1,8 @@
 # tools/metrics_forecast.py
 
 import argparse
+import json
+import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional
@@ -83,6 +85,14 @@ class MetricsForecastTool(MetricsMatrixMixin, MetricsPlotterMixin, MetricsForeca
             default_border_json = m_dir / "border_convergence.json"
             if border_runs is not None and str(border_runs).strip():
                 border_data = self.resolve_border_convergence_series(border_runs_spec=border_runs, runs_base_dir=r_dir)
+                m_dir.mkdir(parents=True, exist_ok=True)
+                tmp_border = m_dir / f".border_convergence.json.tmp.{os.getpid()}"
+                try:
+                    tmp_border.write_text(json.dumps(border_data, indent=2) + "\n", encoding="utf-8")
+                    os.replace(tmp_border, default_border_json)
+                except OSError as exc:
+                    tmp_border.unlink(missing_ok=True)
+                    raise RuntimeError(f"[TOOL-DEVEX-09] [GLOBAL-ARC-27] Failed persisting border convergence JSON {default_border_json}: {exc}") from exc
             elif border_json is not None:
                 border_data = self.resolve_border_convergence_series(border_json_path=border_json)
             elif default_border_json.is_file():

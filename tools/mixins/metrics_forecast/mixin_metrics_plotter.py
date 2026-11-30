@@ -12,17 +12,15 @@ from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.metrics_forecast.mixin_metrics_forecaster import MetricsForecasterMixin
 
 _BUCKET_STYLES: Tuple[Tuple[str, str, str], ...] = (("gtfs_compile", "gtfs_s", "#f0883e"), ("valhalla_build", "valhalla_s", "#f85149"), ("cache_res6", "cache_res6_s", "#a371f7"), ("overture", "overture_s", "#3fb950"), ("iso", "iso_s", "#58a6ff"))
-_PROFILE_METRICS: Tuple[Tuple[str, str, str], ...] = (("cost_iso_s_per_res6", "s/Res6", "#58a6ff"), ("density_res12_per_res6", "Res12/Res6", "#3fb950"), ("max_rss_mb", "RAM MB", "#f85149"), ("disk_mb_per_res6", "Disk MB/Res6", "#d29922"))
+_PROFILE_METRICS: Tuple[Tuple[str, str, str], ...] = (("cost_iso_s_per_res6", "s/Res6", "#58a6ff"), ("density_res12_per_res6", "Res12/Res6", "#3fb950"), ("ram_mb_per_res6", "RAM MB/Res6", "#f85149"), ("disk_mb_per_res6", "Disk MB/Res6", "#d29922"))
 _PANEL_SPECS: Tuple[Tuple[str, str], ...] = (("spatial_linearity", "1. Spatial Linearity (Wall, CPU, RAM, Disk vs H3 Res 6)"), ("cost_bucket_scenarios", "2. Renewal Scenarios by Cost Bucket (Stacked Duration)"), ("border_convergence", "3. Border Effect Convergence (ring0..ring3)"), ("topological_profiles", "4. Topological Profiles (Normalized Unit Costs by TOI)"))
+_BORDER_TARGET_TABLES: Tuple[str, ...] = ("res12_tt_matrix.parquet", "wide_feature_bool_res12.parquet")
 
 
 class MetricsPlotterMixin:
     """[TOOL-DEVEX-09] [GLOBAL-ARC-46] Builds series and standalone dark-mode HTML5/SVG scaling dashboards."""
 
-    def build_chart_series(
-        self: Any, run_rows: Sequence[Mapping[str, Any]], stage_rows: Sequence[Mapping[str, Any]],
-        summary: Mapping[str, Any], target_info: Mapping[str, Any], border_data: Optional[Sequence[Mapping[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+    def build_chart_series(self: Any, run_rows: Sequence[Mapping[str, Any]], stage_rows: Sequence[Mapping[str, Any]], summary: Mapping[str, Any], target_info: Mapping[str, Any], border_data: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any]:
         iso_ok = sorted(
             [r for r in run_rows if str(r["dag_name"]).strip().lower() == "iso" and str(r["status"]).strip().upper() == "SUCCESS" and int(r["res6_tiles_count"]) > 0],
             key=lambda r: (int(r["res6_tiles_count"]), str(r["ts_utc"]), str(r["run_id"])),
@@ -51,15 +49,15 @@ class MetricsPlotterMixin:
                     parsed = None
                 if parsed is not None and parsed[0] in catalog:
                     typology = str(catalog[parsed[0]]["typology"])
-            profiles.append({"active_toi": toi, "typology": typology, "runs": len(grp), "cost_iso_s_per_res6": round(statistics.median(float(r["cost_iso_s_per_res6"]) for r in grp), 4), "density_res12_per_res6": round(statistics.median(float(r["res12_cells_count"]) / float(r["res6_tiles_count"]) for r in grp), 2), "max_rss_mb": round(statistics.median(float(r["max_rss_mb"]) for r in grp), 1), "disk_mb_per_res6": round(statistics.median(float(r["disk_output_mb"]) / float(r["res6_tiles_count"]) for r in grp), 3)})
+            profiles.append({"active_toi": toi, "typology": typology, "runs": len(grp), "cost_iso_s_per_res6": round(statistics.median(float(r["cost_iso_s_per_res6"]) for r in grp), 4), "density_res12_per_res6": round(statistics.median(float(r["res12_cells_count"]) / float(r["res6_tiles_count"]) for r in grp), 2), "ram_mb_per_res6": round(statistics.median(float(r["max_rss_mb"]) / float(r["res6_tiles_count"]) for r in grp), 2), "disk_mb_per_res6": round(statistics.median(float(r["disk_output_mb"]) / float(r["res6_tiles_count"]) for r in grp), 3)})
         profiles.sort(key=lambda d: (str(d["typology"]), str(d["active_toi"])))
         return {"meta": {"target_info": dict(target_info), "counts_by_dag": dict(summary["counts_by_dag"]), "metrics": dict(summary["metrics"]), "stage_buckets": dict(summary["stage_buckets"])}, "spatial_linearity": {"kind": "spatial_linearity", "points": spatial_pts, "slope_s_per_res6": slope, "target_tiles": target_tiles, "projection_line": [{"x": 0, "y": 0.0}, {"x": max_x, "y": round(slope * float(max_x), 2)}]}, "cost_bucket_scenarios": {"kind": "cost_bucket_scenarios", "scenarios": scenarios, "stage_buckets": dict(summary["stage_buckets"]), "stage_rows_count": len(stage_rows)}, "border_convergence": {"kind": "border_convergence", "points": border_pts}, "topological_profiles": {"kind": "topological_profiles", "profiles": profiles}}
 
     @staticmethod
     def _render_svg_chart_panel(chart_id: str, title: str, series_spec: Mapping[str, Any]) -> str:
         cid, esc_title, kind = html.escape(chart_id), html.escape(title), str(series_spec["kind"])
-        x0, y0, pw, ph, y1 = 62.0, 26.0, 516.0, 198.0, 224.0
-        elems: List[str] = ['<rect x="0" y="0" width="640" height="300" rx="8" fill="#161b22"/>']
+        x0, y0, pw, ph, y1, svg_h = 62.0, 26.0, 516.0, 198.0, 224.0, (370 if kind == "topological_profiles" else 300)
+        elems: List[str] = [f'<rect x="0" y="0" width="640" height="{svg_h}" rx="8" fill="#161b22"/>']
         axes = f'<line x1="{x0}" y1="{y1}" x2="{x0 + pw}" y2="{y1}" stroke="#30363d"/><line x1="{x0}" y1="{y0}" x2="{x0}" y2="{y1}" stroke="#30363d"/>'
         empty_txt = f'<text x="320" y="152" text-anchor="middle" fill="#8b949e" font-size="13">No data available for {esc_title}</text>'
         if kind == "spatial_linearity":
@@ -126,19 +124,16 @@ class MetricsPlotterMixin:
                 max_by_m = {mk: max([float(p[mk]) for p in profs] + [1e-9]) for mk, _, _ in _PROFILE_METRICS}
                 slot, bw = pw / float(len(profs)), min(14.0, ((pw / float(len(profs))) * 0.72) / 4.0)
                 for i, pr in enumerate(profs):
-                    gx, p_toi, p_typ = x0 + i * slot + (slot - bw * 4.0) * 0.5, str(pr["active_toi"]), str(pr["typology"])
+                    gx, lx, p_toi, p_typ = x0 + i * slot + (slot - bw * 4.0) * 0.5, x0 + i * slot + slot * 0.5, str(pr["active_toi"]), str(pr["typology"])
                     for j, (mk, mlbl, clr) in enumerate(_PROFILE_METRICS):
                         val = float(pr[mk])
                         bh = (val / max_by_m[mk]) * ph
                         elems.append(f'<rect x="{gx + j * bw:.1f}" y="{y1 - bh:.1f}" width="{max(bw - 1.0, 2.0):.1f}" height="{bh:.1f}" fill="{clr}"><title>{html.escape(f"{p_toi} [{p_typ}] {mlbl}: {val}")}</title></rect>')
-                    elems.append(f'<text x="{gx + bw * 2.0:.1f}" y="248" text-anchor="middle" fill="#8b949e" font-size="9">{html.escape(f"{p_toi[:12]} [{p_typ[:6]}]")}</text>')
-                elems.append("".join(f'<text x="{62 + idx * 124}" y="282" fill="{clr}" font-size="10">■ {mlbl}</text>' for idx, (_, mlbl, clr) in enumerate(_PROFILE_METRICS)))
-        return f'<section class="chart-card" id="panel-{cid}"><h2>{esc_title}</h2><svg id="svg-{cid}" viewBox="0 0 640 300" role="img" aria-label="{esc_title}">{"".join(elems)}</svg></section>'
+                    elems.append(f'<text x="{lx:.1f}" y="236.0" text-anchor="end" transform="rotate(-35 {lx:.1f} 236.0)" fill="#8b949e" font-size="8.5">{html.escape(f"{p_toi[:12]} [{p_typ[:4]}]")}</text>')
+                elems.append("".join(f'<text x="{62 + idx * 130}" y="{svg_h - 18}" fill="{clr}" font-size="10">■ {mlbl}</text>' for idx, (_, mlbl, clr) in enumerate(_PROFILE_METRICS)))
+        return f'<section class="chart-card" id="panel-{cid}"><h2>{esc_title}</h2><svg id="svg-{cid}" viewBox="0 0 640 {svg_h}" role="img" aria-label="{esc_title}">{"".join(elems)}</svg></section>'
 
-    def resolve_border_convergence_series(
-        self: Any, border_runs_spec: Optional[str] = None, border_json_path: Optional[Path] = None,
-        runs_base_dir: Optional[Path] = None, sample_size: int = 100,
-    ) -> List[Dict[str, Any]]:
+    def resolve_border_convergence_series(self: Any, border_runs_spec: Optional[str] = None, border_json_path: Optional[Path] = None, runs_base_dir: Optional[Path] = None, sample_size: int = 100) -> List[Dict[str, Any]]:
         if border_runs_spec is not None and str(border_runs_spec).strip():
             parsed: Dict[int, str] = {}
             for raw_tok in str(border_runs_spec).split(","):
@@ -156,16 +151,22 @@ class MetricsPlotterMixin:
             cfg_obj = getattr(self, "config", None)
             base_runs = Path(runs_base_dir) if runs_base_dir is not None else (Path(str(cfg_obj["global.output_base_dir"]).strip().strip('"').strip("'")) if isinstance(cfg_obj, Mapping) and "global.output_base_dir" in cfg_obj else Path("data/runs"))
             inspector = InspectCapsuleTool(root_dir=getattr(self, "root_dir", Path(".")), config=cfg_obj)
-            ref_dir = inspector.resolve_run_dir(parsed[0], runs_base_dir=base_runs)
-            out_rows: List[Dict[str, Any]] = [{"k": 0, "run_id": ref_dir.name, "exact_match_pct": 100.0, "max_abs_diff": 0.0, "worst_col": "-"}]
+            prev_dir = inspector.resolve_run_dir(parsed[0], runs_base_dir=base_runs)
+            pinned_ids: Optional[List[int]] = None
+            out_rows: List[Dict[str, Any]] = [{"k": 0, "run_id": prev_dir.name, "exact_match_pct": 100.0, "max_abs_diff": 0.0, "worst_col": "-"}]
             for k_val in sorted(k for k in parsed if k > 0):
                 run_dir = inspector.resolve_run_dir(parsed[k_val], runs_base_dir=base_runs)
-                _, common_tables = inspector.compare_stage_tables(run_dir, ref_dir)
-                tbls = inspector.compare_value_samples_100_rows(common_tables, sample_size=sample_size)["tables"]
+                _, common_all = inspector.compare_stage_tables(run_dir, prev_dir)
+                common_tables = {k: v for k, v in common_all.items() if Path(k).name in _BORDER_TARGET_TABLES} or common_all
+                cmp_res = inspector.compare_value_samples_100_rows(common_tables, sample_size=sample_size, sample_ids=pinned_ids)
+                if pinned_ids is None and cmp_res["sample_h3_res12"]:
+                    pinned_ids = [int(x) for x in cmp_res["sample_h3_res12"]]
+                tbls = cmp_res["tables"]
                 exact_pct = min((float(t["exact_match_pct"]) for t in tbls), default=100.0)
                 max_abs = max((float(t["max_abs_diff"]) for t in tbls if t["max_abs_diff"] is not None), default=0.0)
-                worst_col = str(min(tbls, key=lambda t: (float(t["exact_match_pct"]), -(float(t["max_abs_diff"]) if t["max_abs_diff"] is not None else -1.0), str(t["worst_col"])))["worst_col"]) if tbls else "-"
+                worst_col = "-" if (not tbls or (exact_pct >= 100.0 and max_abs == 0.0)) else str(min(tbls, key=lambda t: (float(t["exact_match_pct"]), -(float(t["max_abs_diff"]) if t["max_abs_diff"] is not None else -1.0), str(t["worst_col"])))["worst_col"])
                 out_rows.append({"k": k_val, "run_id": run_dir.name, "exact_match_pct": round(exact_pct, 4), "max_abs_diff": round(max_abs, 6), "worst_col": worst_col})
+                prev_dir = run_dir
             return out_rows
         if border_json_path is not None:
             p = Path(border_json_path)

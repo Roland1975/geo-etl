@@ -11,6 +11,7 @@ import pytest
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.logging.metrics_registry_sink import extract_run_metrics_rows
 from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
+from core.utils.utils_dag_routing import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.metrics_forecast import MetricsForecastTool, main as metrics_main
@@ -27,6 +28,10 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         runs_root = self.tmp_path / "runs"
         metrics_dir = self.tmp_path / "metrics"
         tt_contract = ParquetContractValidator.get_tt_matrix_res12_contract()
+        bool_contract = ParquetContractValidator.get_wide_feature_bool_res12_contract()
+        cnt_contract = ParquetContractValidator.get_wide_feature_count_res12_contract()
+        tt_stage = get_stage_dir_name(self.config, "compute_tt_matrix_res12")
+        wide_stage = get_stage_dir_name(self.config, "build_wide_feature_table_res12")
 
         # 2. Overture v2 cost_bucket reclassification (overture_build_division_store + overture_profile_territory_rules)
         ov_dir = runs_root / "OVERTURE_20261128T100000_2026-10-21.0_benelux"
@@ -44,10 +49,11 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         }
         assert ov_run_row["cost_overture_s"] == pytest.approx(75.0)
 
-        # 3. Multi-TOI ISO capsules + INFRA capsule for full 4-chart rendering
+        # 3. Multi-TOI ISO capsules (ring0..ring2 + other TOIs) for full 4-chart rendering
         toi_specs = [
             ("ISO_20261128T110000_2026-10-21.0_brussels_brussels", "brussels", 4, 40.0, 2048.0, 100),
             ("ISO_20261128T120000_2026-10-21.0_brussels_brussels_ring1_res6", "brussels_ring1_res6", 8, 84.0, 3072.0, 105),
+            ("ISO_20261128T123000_2026-10-21.0_brussels_brussels_ring2_res6", "brussels_ring2_res6", 12, 126.0, 3600.0, 105),
             ("ISO_20261128T130000_2026-10-21.0_benelux_antwerp_port", "antwerp_port", 6, 66.0, 2560.0, 100),
             ("ISO_20261128T140000_2026-10-21.0_benelux_custom_unknown_toi", "custom_unknown_toi", 2, 22.0, 1024.0, 100),
         ]
@@ -69,13 +75,18 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
             evs = [{"id": 1, "ts_utc": "2026-11-28T11:00:35Z", "elapsed_s": dur_s, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "ETL DAG PIPELINE FINISHED"}]
             pq.write_table(pa.Table.from_pylist(hbs, schema=_HEARTBEAT_SCHEMA), rdir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
             pq.write_table(pa.Table.from_pylist(evs, schema=_EVENT_SCHEMA), rdir / "logs" / "telemetry_events.parquet", compression="zstd")
-            (rdir / "38_compute_tt_matrix_res12").mkdir(parents=True, exist_ok=True)
-            self.given_parquet(
-                f"tt_{toi}",
-                tt_contract,
-                rows=[{"h3_res12": 631060208100000000 + i, "tt1_supermarket_walk_s": tt_val + i} for i in range(10)],
-                filename=f"runs/{run_id}/38_compute_tt_matrix_res12/res12_tt_matrix.parquet",
-            )
+            (rdir / tt_stage).mkdir(parents=True, exist_ok=True)
+            (rdir / wide_stage).mkdir(parents=True, exist_ok=True)
+            tt_rows = [{"h3_res12": 631060208100000000 + i, "tt1_supermarket_walk_s": tt_val + i} for i in range(10)]
+            if toi in ("brussels_ring1_res6", "brussels_ring2_res6"):
+                outer_val = 200 if toi == "brussels_ring1_res6" else 290
+                tt_rows.extend({"h3_res12": 631060208100000100 + i, "tt1_supermarket_walk_s": outer_val + i} for i in range(5))
+            self.given_parquet(f"tt_{toi}", tt_contract, rows=tt_rows, filename=f"runs/{run_id}/{tt_stage}/res12_tt_matrix.parquet")
+            bool_rows = [{"h3_res12": 631060208100000000 + i, "has_route_bus": True} for i in range(10)]
+            self.given_parquet(f"wb_{toi}", bool_contract, rows=bool_rows, filename=f"runs/{run_id}/{wide_stage}/wide_feature_bool_res12.parquet")
+            poi_cnt = 99 if toi == "brussels_ring2_res6" else 10
+            cnt_rows = [{"h3_res12": 631060208100000000 + i, "total_local_pois_count": poi_cnt} for i in range(10)]
+            self.given_parquet(f"wc_{toi}", cnt_contract, rows=cnt_rows, filename=f"runs/{run_id}/{wide_stage}/wide_feature_count_res12.parquet")
 
         cfg = dict(self.config)
         cfg["global.metrics_dir"] = metrics_dir.as_posix()
@@ -104,15 +115,18 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         html_txt = out_html.read_text(encoding="utf-8")
         assert "<!DOCTYPE html>" in html_txt and "#0d1117" in html_txt
         assert "http://" not in html_txt and "https://" not in html_txt
-        for chart_id in ("spatial_linearity", "cost_bucket_scenarios", "border_convergence", "topological_profiles"):
+        for chart_id in ("spatial_linearity", "cost_bucket_scenarios", "border_convergence"):
             assert f'<svg id="svg-{chart_id}" viewBox="0 0 640 300"' in html_txt
+        assert '<svg id="svg-topological_profiles" viewBox="0 0 640 370"' in html_txt
+        assert 'rotate(-35 ' in html_txt and 'text-anchor="end"' in html_txt
+        assert "RAM MB/Res6" in html_txt and "■ RAM MB<" not in html_txt
         for tag in ("<circle", "<rect", "<polyline", "<line"):
             assert tag in html_txt
-        profs_by_toi = {p["active_toi"]: p["typology"] for p in res_chart["chart_series"]["topological_profiles"]["profiles"]}
-        assert profs_by_toi["brussels"] == "metropolis"
-        assert profs_by_toi["brussels_ring1_res6"] == "metropolis"
-        assert profs_by_toi["antwerp_port"] == "port"
-        assert profs_by_toi["custom_unknown_toi"] == "unclassified"
+        profs_map = {p["active_toi"]: p for p in res_chart["chart_series"]["topological_profiles"]["profiles"]}
+        assert profs_map["brussels"]["typology"] == "metropolis" and profs_map["brussels"]["ram_mb_per_res6"] == pytest.approx(512.0)
+        assert profs_map["brussels_ring1_res6"]["typology"] == "metropolis"
+        assert profs_map["antwerp_port"]["typology"] == "port"
+        assert profs_map["custom_unknown_toi"]["typology"] == "unclassified"
 
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-09\]"):
             tool.resolve_border_convergence_series(border_json_path=self.tmp_path / "missing.json")
@@ -121,12 +135,23 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
             tool.resolve_border_convergence_series(border_json_path=bad_json)
 
-        # 5. --border-runs live value comparison + malformed spec Fail-Fast
-        spec_runs = f"ref:{toi_specs[0][0]},k1:{toi_specs[1][0]}"
+        # 5. --border-runs consecutive ring_k vs ring_{k-1} + pinned core + atomic persistence & reload
+        spec_runs = f"ref:{toi_specs[0][0]},k1:{toi_specs[1][0]},k2:{toi_specs[2][0]}"
         b_series = tool.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=runs_root, sample_size=10)
-        assert len(b_series) == 2 and b_series[0]["k"] == 0 and b_series[0]["exact_match_pct"] == 100.0
+        assert len(b_series) == 3 and b_series[0]["k"] == 0 and b_series[0]["exact_match_pct"] == 100.0
         assert b_series[1]["k"] == 1 and b_series[1]["max_abs_diff"] == pytest.approx(5.0)
         assert b_series[1]["exact_match_pct"] < 100.0 and b_series[1]["worst_col"] == "tt1_supermarket_walk_s"
+        assert b_series[2]["k"] == 2 and b_series[2]["exact_match_pct"] == pytest.approx(100.0)
+        assert b_series[2]["max_abs_diff"] == pytest.approx(0.0) and b_series[2]["worst_col"] == "-"
+        persisted_out = self.tmp_path / "out" / "persisted_border.html"
+        tool.execute(mode="chart", tiles_override=28, out_path=persisted_out, border_runs=spec_runs)
+        persisted_json = metrics_dir / "border_convergence.json"
+        assert persisted_json.is_file() and not list(metrics_dir.glob(".border_convergence.json.tmp.*"))
+        assert len(json.loads(persisted_json.read_text(encoding="utf-8"))) == 3
+        reload_out = self.tmp_path / "out" / "reloaded_border.html"
+        res_reload = tool.execute(mode="chart", tiles_override=28, out_path=reload_out)
+        assert len(res_reload["chart_series"]["border_convergence"]["points"]) == 3
+        assert "No data available for 3. Border Effect Convergence" not in reload_out.read_text(encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
             tool.resolve_border_convergence_series(border_runs_spec="k1:ONLY_NO_REF")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
@@ -138,7 +163,7 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         empty_html = self.tmp_path / "empty_charts.html"
         tool.render_metrics_charts_html(empty_series, empty_html)
         empty_txt = empty_html.read_text(encoding="utf-8")
-        assert empty_txt.count('viewBox="0 0 640 300"') == 4
+        assert empty_txt.count('viewBox="0 0 640 300"') == 3 and empty_txt.count('viewBox="0 0 640 370"') == 1
         assert empty_txt.count("No data available for") == 4
 
         # 7. CLI main(--chart), Makefile dry-run, make help & tools/make_help.py --check

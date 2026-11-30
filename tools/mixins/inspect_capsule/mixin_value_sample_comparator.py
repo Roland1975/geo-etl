@@ -146,21 +146,28 @@ class ValueSampleComparatorMixin:
         return {"table": rel_key, "key_col": key_col, "join_keys": list(join_keys), "rows_compared": rows_compared, "cols_checked": len(col_diffs), "worst_col": str(worst["column"]), "exact_match_pct": min(float(d["exact_match_pct"]) for d in col_diffs), "max_abs_diff": max(num_abs) if num_abs else None, "max_rel_diff": max(num_rel) if num_rel else None, "null_rate_delta_pct": float(worst_null["null_rate_delta_pct"]), "column_diffs": col_diffs}
 
     def compare_value_samples_100_rows(
-        self: Any, common_tables: Mapping[str, Tuple[Path, Path]], sample_size: int = 100
+        self: Any,
+        common_tables: Mapping[str, Tuple[Path, Path]],
+        sample_size: int = 100,
+        sample_ids: Optional[Sequence[int]] = None,
     ) -> Dict[str, Any]:
         conn = get_duckdb_connection(self.config, context_id="inspect_capsule_sample_cmp")
         try:
-            spine_table, sample_ids = self.select_deterministic_h3_res12_sample(conn, common_tables, sample_size=sample_size)
+            if sample_ids is not None:
+                spine_table: Optional[str] = "pinned_sample"
+                resolved_ids: List[int] = [int(x) for x in sample_ids]
+            else:
+                spine_table, resolved_ids = self.select_deterministic_h3_res12_sample(conn, common_tables, sample_size=sample_size)
             table_results: List[Dict[str, Any]] = []
             divergent_columns: List[Dict[str, Any]] = []
-            if sample_ids:
+            if resolved_ids:
                 for rel_key in sorted(common_tables.keys()):
                     new_p, ref_p = common_tables[rel_key]
-                    tbl_res = self._compare_single_table_sample(conn, rel_key, new_p, ref_p, sample_ids)
+                    tbl_res = self._compare_single_table_sample(conn, rel_key, new_p, ref_p, resolved_ids)
                     if tbl_res is not None:
                         table_results.append(tbl_res)
                         divergent_columns.extend(cd for cd in tbl_res["column_diffs"] if float(cd["exact_match_pct"]) < 100.0)
-            return {"spine_table": spine_table, "sample_size_requested": int(sample_size), "sample_size_actual": len(sample_ids), "sample_h3_res12": sample_ids, "tables": table_results, "divergent_columns": divergent_columns}
+            return {"spine_table": spine_table, "sample_size_requested": int(sample_size), "sample_size_actual": len(resolved_ids), "sample_h3_res12": resolved_ids, "tables": table_results, "divergent_columns": divergent_columns}
         finally:
             conn.close()
 
