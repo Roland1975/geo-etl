@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Set
 
-LEAKED_MAKE_ENV_KEYS = ("lot", "ids", "id", "MAKEOVERRIDES", "MAKELEVEL", "MAKEFLAGS", "MFLAGS", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort")
+LEAKED_MAKE_ENV_KEYS = ("lot", "ids", "id", "MAKEOVERRIDES", "MAKELEVEL", "MAKEFLAGS", "MFLAGS", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after")
 
 
 def _isolated_batch_env(sim_root: Path, ignore_live_worker: bool = True, base_env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:

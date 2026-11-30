@@ -21,7 +21,7 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("queued_at", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()),
     ("duration_s", pa.float64()), ("pid", pa.int32()), ("exit_code", pa.int32()), ("error_reason", pa.string()),
     ("batch_path", pa.string()), ("launch_command", pa.string()),
-    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()), ("lot_minor", pa.int32()), ("parent_lot", pa.int32()),
+    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()), ("lot_minor", pa.int32()), ("parent_lot", pa.int32()), ("queue_rank", pa.float64()),
 ])
 _QUEUE_LOT_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 
@@ -116,11 +116,9 @@ class BatchQueueMixin:
                 "duration_s": duration_s, "pid": pid_val, "exit_code": exit_code, "error_reason": err_reason, "batch_path": batch_path,
                 "launch_command": launch_cmd, "spawn_depth": int(plan.get("spawn_depth") or 0),
                 "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
-                "parent_batch_id": p_bid, "lot_minor": lot_min_val, "parent_lot": parent_lot,
+                "parent_batch_id": p_bid, "lot_minor": lot_min_val, "parent_lot": parent_lot, "queue_rank": 0.0,
             })
-        by_id = {str(r["batch_id"]): r for r in rows}
-        rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), int(by_id[str(r["parent_batch_id"])]["lot_minor"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, 0, "", ""))
-        return rows
+        return self.order_queue_rows(rows)
 
     def write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Any:
         batches_dir = self.root_dir / "data/batches"
@@ -142,9 +140,9 @@ class BatchQueueMixin:
                 "parent_batch_id": p_bid,
                 "lot_minor": int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0),
                 "parent_lot": int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0),
+                "queue_rank": float(r["queue_rank"]) if r.get("queue_rank") is not None else 0.0,
             })
-        by_id = {str(r["batch_id"]): r for r in norm_rows}
-        norm_rows.sort(key=lambda r: (int(by_id[str(r["parent_batch_id"])]["lot"]), int(by_id[str(r["parent_batch_id"])]["lot_minor"]), str(by_id[str(r["parent_batch_id"])]["queued_at"]), str(r["parent_batch_id"]), 1, int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"])) if (int(r["spawn_depth"]) > 0 and str(r["parent_batch_id"]) in by_id and str(r["parent_batch_id"]) != str(r["batch_id"])) else (int(r["lot"]), int(r["lot_minor"]), str(r["queued_at"]), str(r["batch_id"]), 0, 0, 0, "", "")); rows[:] = norm_rows
+        norm_rows = self.order_queue_rows(norm_rows); rows[:] = norm_rows
         q_path = batches_dir / "batch_queue.parquet"
         tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_QUEUE_SCHEMA), tmp_path, compression="ZSTD")
@@ -160,13 +158,14 @@ class BatchQueueMixin:
             try:
                 if q_path.is_file():
                     rows: List[Dict[str, Any]] = pq.read_table(q_path).to_pylist()
-                    for r in rows:
+                    for idx, r in enumerate(rows):
                         bid, st, p_bid = str(r["batch_id"]), str(r.get("status") or ""), str(r.get("parent_batch_id") or "")
                         m_cur, m_par = _QUEUE_LOT_RE.search(bid), _QUEUE_LOT_RE.search(p_bid)
                         r["batch_path"], r["launch_command"] = str(r.get("batch_path") or (f"data/batches/_archive/{bid}" if st == "ARCHIVED" else f"data/batches/{bid}")), str(r.get("launch_command") or "")
                         r["spawn_depth"], r["fail_fast_lot"], r["parent_batch_id"] = int(r.get("spawn_depth") or 0), bool(True if r.get("fail_fast_lot") is None else r.get("fail_fast_lot")), p_bid
                         r["lot_minor"] = int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0)
                         r["parent_lot"] = int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0)
+                        raw_rk = r.get("queue_rank"); r["queue_rank"] = float(raw_rk) if (raw_rk is not None and float(raw_rk) > 0.0) else float((idx + 1) * 100)
                     return rows
                 rows = self.bootstrap_queue_from_batches()
                 if ensure_exists:

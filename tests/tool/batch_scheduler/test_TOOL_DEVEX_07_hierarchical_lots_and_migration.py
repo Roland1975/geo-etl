@@ -11,7 +11,7 @@ from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEF
 
 
 class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates <major>.<minor> parsing, 21-col schema, 1-to-N selectors, LOT_CONTEXT.md & removal of one-shot batch-migrate-lots."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates <major>.<minor> parsing, 22-col schema, 1-to-N selectors, LOT_CONTEXT.md & removal of one-shot batch-migrate-lots."""
 
     def test_TOOL_DEVEX_07_hierarchical_lots_and_migration(self) -> None:
         sim_root = self.tmp_path / "hier_repo"
@@ -45,10 +45,11 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
             tool.detect_next_lot_minor(-3)
 
-        # 3. BATCH_QUEUE_SCHEMA 21 cols, backward compat 14/16/19 cols & Depth-First (lot, lot_minor) sort
-        assert len(BATCH_QUEUE_SCHEMA) == 21
+        # 3. BATCH_QUEUE_SCHEMA 22 cols, backward compat 14/16/19/21 cols & Depth-First (lot, lot_minor) sort
+        assert len(BATCH_QUEUE_SCHEMA) == 22
         assert BATCH_QUEUE_SCHEMA.field("lot_minor").type == pa.int32()
         assert BATCH_QUEUE_SCHEMA.field("parent_lot").type == pa.int32()
+        assert BATCH_QUEUE_SCHEMA.field("queue_rank").type == pa.float64()
         base = {
             "status": "DONE", "missions_count": 1, "mission_ids": "147", "inv_model": DEFAULT_AGY_INV_MODEL,
             "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "", "ended_at": "", "duration_s": 10.0,
@@ -77,10 +78,10 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         assert [r["batch_id"] for r in tool.read_queue_rows()] == [b89, b90, b91, b94_1, b94_2, b95_0]
         # Restore full queue & verify 19-col backward compat inference for lot_minor & parent_lot
         tool.write_queue_parquet_atomic(rows_df)
-        leg19_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in ("lot_minor", "parent_lot")])
-        pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in ("lot_minor", "parent_lot")} for r in tool.read_queue_rows()], schema=leg19_schema), q_pq, compression="ZSTD")
+        leg19_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in ("lot_minor", "parent_lot", "queue_rank")])
+        pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in ("lot_minor", "parent_lot", "queue_rank")} for r in tool.read_queue_rows()], schema=leg19_schema), q_pq, compression="ZSTD")
         by_id19 = {r["batch_id"]: r for r in tool.read_queue_rows()}
-        assert by_id19[b94_2]["lot_minor"] == 2 and by_id19[b94_2]["parent_lot"] == 94 and by_id19[b90]["parent_lot"] == 89
+        assert by_id19[b94_2]["lot_minor"] == 2 and by_id19[b94_2]["parent_lot"] == 94 and by_id19[b90]["parent_lot"] == 89 and by_id19[b94_2]["queue_rank"] > 0.0
         tool.write_queue_parquet_atomic(rows_df)
 
         # 4. 1-to-N grammar resolve_batch_targets() + Fail-Fast rejects + Ambiguous guard on duplicate (lot, lot_minor)

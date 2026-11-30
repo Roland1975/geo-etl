@@ -149,7 +149,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
             assert c_plan["lot"] == 10 and c_plan["lot_minor"] == exp_min and c_plan["parent_lot"] == 10 and c_plan["spawn_depth"] == 1 and c_plan["fail_fast_lot"] is True and c_plan["parent_batch_id"] == parent_dir.name
             assert [r["run_id"] for r in c_plan["target_runs"]] == [run_ref.name]
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 21
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 22
         q_by_id = {r["batch_id"]: r for r in q_tbl.to_pylist()}
         assert q_by_id[parent_dir.name]["spawn_depth"] == 0 and q_by_id[parent_dir.name]["lot_minor"] == 0 and q_by_id[parent_dir.name]["parent_lot"] == 0 and q_by_id[parent_dir.name]["parent_batch_id"] == ""
         for c_dir, exp_min in ((child1_dir, 1), (child2_dir, 2)):

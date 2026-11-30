@@ -312,6 +312,8 @@ update_paths: update-paths
 # Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
 # Examples:
 #   make batch-plan ids="136"
+#   make batch-plan ids="136" head=1
+#   make batch-plan ids="136" after=127.7
 #   make batch-plan ids="134,135,136" runs="ISO_20261127T113525_2026-10-21.0_brussels_brussels"
 #   make batch-plan resume=1 lot=94.1
 batch-plan:
@@ -326,11 +328,13 @@ batch-plan:
 			$(if $(effort),--effort "$(effort)",); \
 	else \
 		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1]"; exit 1; \
+			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1]"; exit 1; \
 		fi; \
 		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
 			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
 			$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
+			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin head)),$(head),)),--head,) \
+			$(if $(filter command line,$(origin after)),--after "$(after)",) \
 			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
 			$(if $(inv_model),--inv-model "$(inv_model)",) \
 			$(if $(run_model),--run-model "$(run_model)",) \

@@ -1,5 +1,5 @@
 # tools/mixins/batch_scheduler/mixin_batch_hierarchy.py
-"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Hierarchical lot <major>.<minor> parsing & LOT_CONTEXT.md writer mixin."""
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Hierarchical lot <major>.<minor> parsing, queue_rank priority ordering & LOT_CONTEXT.md writer mixin."""
 
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ _LOT_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 
 
 class BatchHierarchyMixin:
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing <major>.<minor> lot parsing & LOT_CONTEXT.md generation."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing <major>.<minor> parsing, queue_rank priority ordering & LOT_CONTEXT.md generation."""
 
     @staticmethod
     def parse_lot_from_name(name: str) -> Optional[Tuple[int, int]]:
@@ -78,3 +78,91 @@ class BatchHierarchyMixin:
         tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         os.replace(tmp_path, ctx_path)
         return ctx_path
+
+    def order_queue_rows(
+        self: Any,
+        rows: List[Dict[str, Any]],
+        insert_row: Optional[Dict[str, Any]] = None,
+        head: bool = False,
+        after_batch_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        after_bid = str(after_batch_id or "").strip()
+        if head and after_bid:
+            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: --head and --after are mutually exclusive.")
+        ins_bid = str(insert_row["batch_id"]) if insert_row is not None else ""
+        existing: List[Dict[str, Any]] = [dict(r) for r in rows if not ins_bid or str(r["batch_id"]) != ins_bid]
+        lot_min_fn: Any = lambda r: (
+            int(r["lot_minor"])
+            if r.get("lot_minor") is not None
+            else (p[1] if (p := self.parse_lot_from_name(str(r.get("batch_id") or ""))) is not None else 0)
+        )
+        by_id: Dict[str, Dict[str, Any]] = {str(r["batch_id"]): r for r in existing}
+        df_key: Any = lambda r: (
+            (
+                int(by_id[str(r.get("parent_batch_id") or "")]["lot"]),
+                lot_min_fn(by_id[str(r.get("parent_batch_id") or "")]),
+                str(by_id[str(r.get("parent_batch_id") or "")].get("queued_at") or ""),
+                str(r.get("parent_batch_id") or ""),
+                1,
+                int(r["lot"]),
+                lot_min_fn(r),
+                str(r.get("queued_at") or ""),
+                str(r["batch_id"]),
+            )
+            if (
+                int(r.get("spawn_depth") or 0) > 0
+                and str(r.get("parent_batch_id") or "") in by_id
+                and str(r.get("parent_batch_id") or "") != str(r["batch_id"])
+            )
+            else (int(r["lot"]), lot_min_fn(r), str(r.get("queued_at") or ""), str(r["batch_id"]), 0, 0, 0, "", "")
+        )
+        has_ranked = any(r.get("queue_rank") is not None and float(r["queue_rank"]) > 0.0 for r in existing)
+        if not has_ranked:
+            ordered: List[Dict[str, Any]] = sorted(existing, key=df_key)
+        else:
+            ranked = sorted(
+                [r for r in existing if r.get("queue_rank") is not None and float(r["queue_rank"]) > 0.0],
+                key=lambda r: (float(r["queue_rank"]), int(r["lot"]), lot_min_fn(r), str(r.get("queued_at") or ""), str(r["batch_id"])),
+            )
+            unranked = sorted(
+                [r for r in existing if r.get("queue_rank") is None or float(r["queue_rank"]) <= 0.0],
+                key=df_key,
+            )
+            ordered = list(ranked)
+            for u in unranked:
+                p_bid = str(u.get("parent_batch_id") or "")
+                p_idx = next((i for i, r in enumerate(ordered) if str(r["batch_id"]) == p_bid), None) if (int(u.get("spawn_depth") or 0) > 0 and p_bid) else None
+                if p_idx is not None:
+                    ins_i = p_idx + 1
+                    while ins_i < len(ordered) and str(ordered[ins_i].get("parent_batch_id") or "") == p_bid:
+                        ins_i += 1
+                    ordered.insert(ins_i, u)
+                else:
+                    ordered.append(u)
+        if insert_row is not None:
+            ins = dict(insert_row)
+            if head:
+                first_q = next((i for i, r in enumerate(ordered) if str(r.get("status") or "") == "QUEUED"), None)
+                if first_q is not None:
+                    ordered.insert(first_q, ins)
+                else:
+                    ordered.append(ins)
+            elif after_bid:
+                anchor_idx = next((i for i, r in enumerate(ordered) if str(r["batch_id"]) == after_bid), None)
+                if anchor_idx is None:
+                    raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: --after anchor batch '{after_bid}' not found in batch_queue.parquet.")
+                ordered.insert(anchor_idx + 1, ins)
+            elif int(ins.get("spawn_depth") or 0) > 0 and (p_bid := str(ins.get("parent_batch_id") or "")):
+                p_idx = next((i for i, r in enumerate(ordered) if str(r["batch_id"]) == p_bid), None)
+                if p_idx is not None:
+                    ins_i = p_idx + 1
+                    while ins_i < len(ordered) and str(ordered[ins_i].get("parent_batch_id") or "") == p_bid:
+                        ins_i += 1
+                    ordered.insert(ins_i, ins)
+                else:
+                    ordered.append(ins)
+            else:
+                ordered.append(ins)
+        for idx, r in enumerate(ordered):
+            r["queue_rank"] = float((idx + 1) * 100)
+        return ordered

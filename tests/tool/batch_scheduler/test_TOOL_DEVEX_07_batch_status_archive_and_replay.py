@@ -49,7 +49,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert d48.name.endswith("_lot48.0") and p48["launch_command"] == expected_48 and p48["lot_minor"] == 0 and p48["parent_lot"] == 0
 
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 21
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 22
         st_tbl = pq.read_table(d48 / "batch_state.parquet")
         assert st_tbl.schema.equals(BATCH_STATE_SCHEMA) and len(st_tbl.schema) == 13
         q_map = {r["lot"]: r for r in q_tbl.to_pylist()}
@@ -139,17 +139,18 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         expected_50 = 'make batch-plan ids="003" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         assert del_50["replay_command"] == expected_50 and f"🔁 [REPLAY COMMAND] {expected_50}" in out_del50
 
-        # 7. CLI status --lot and legacy 14/16/19-column batch_queue.parquet backward compatibility
+        # 7. CLI status --lot and legacy 14/16/19/21-column batch_queue.parquet backward compatibility
         for drop_cols in (
-            ("batch_path", "launch_command", "spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot"),
-            ("spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot"),
-            ("lot_minor", "parent_lot"),
+            ("batch_path", "launch_command", "spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot", "queue_rank"),
+            ("spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot", "queue_rank"),
+            ("lot_minor", "parent_lot", "queue_rank"),
+            ("queue_rank",),
         ):
             leg_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in drop_cols])
             q_cur = [{k: v for k, v in r.items() if k not in drop_cols} for r in tool.read_queue_rows()]
             pq.write_table(pa.Table.from_pylist(q_cur, schema=leg_schema), sim_root / "data/batches/batch_queue.parquet", compression="ZSTD")
             compat = tool.read_queue_rows()
-            assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" and r["lot_minor"] == 0 and r["parent_lot"] == 0 and "batch_path" in r and "launch_command" in r for r in compat)
+            assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" and r["lot_minor"] == 0 and r["parent_lot"] == 0 and r["queue_rank"] == float((idx + 1) * 100) and "batch_path" in r and "launch_command" in r for idx, r in enumerate(compat))
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["status", "--lot", "49"]) == 0
 
