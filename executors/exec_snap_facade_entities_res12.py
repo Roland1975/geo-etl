@@ -82,6 +82,7 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
                 require_misc=False,
                 order_by="COALESCE(h3_res12, 0), entity_role, entity_id",
                 strict_row_group=True,
+                presorted_chunks_dir=proc._presorted_export_dirs[t_feat] if t_feat in proc._presorted_export_dirs else None,
             )
             c_stats = self.export_and_validate(
                 conn,
@@ -92,6 +93,7 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
                 require_misc=False,
                 order_by="h3_res12",
                 strict_row_group=True,
+                presorted_chunks_dir=proc._presorted_export_dirs[t_stats] if t_stats in proc._presorted_export_dirs else None,
             )
             c_bld3d = self.export_and_validate(
                 conn,
@@ -102,6 +104,7 @@ class SnapFacadeEntitiesRes12Executor(BaseExecutor):
                 require_misc=False,
                 order_by="h3_res12, h3_res9, entity_id",
                 strict_row_group=True,
+                presorted_chunks_dir=proc._presorted_export_dirs[t_bld3d] if t_bld3d in proc._presorted_export_dirs else None,
             )
             logger.info(
                 f"Successfully snapped Facade Entities Res 12 -> \033[1;92m{c_feat}\033[0m features, "

@@ -10,7 +10,7 @@ import duckdb
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from core.utils.execution.exec_valhalla_h3_coverage import parse_pinned_res6_scope
+from core.utils.execution.exec_valhalla_h3_coverage import compute_profile_required_h3_res6, parse_pinned_res6_scope
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 
 logger = logging.getLogger(__name__)
@@ -98,6 +98,7 @@ def resolve_isochrones_res9_mask_info(
     modes_in = ", ".join(f"'{m}'" for m in active_modes)
     if not modes_in:
         return None, {}
+    cov_tile_filter = ""
     if avail_parts:
         conn.execute(_H3_PARENT_MACRO_SQL)
         t_rows = conn.execute(
@@ -105,12 +106,17 @@ def resolve_isochrones_res9_mask_info(
             f"UNION SELECT DISTINCT h3_to_parent_macro({r8_col}, 6) FROM {origins_tbl} WHERE {r8_col} > 0"
         ).fetchall()
         touched_tiles = sorted({f"{int(r[0]):x}" for r in t_rows if r[0] and int(r[0]) > 0})
+        prof_tiles = set(compute_profile_required_h3_res6(config)) if touched_tiles else set()
+        req_tiles = [t for t in touched_tiles if t in prof_tiles] if prof_tiles else touched_tiles
+        if touched_tiles and prof_tiles and not req_tiles:
+            logger.info("[REG-VAL-12] Skipping isochrone mask: 0/%d wave tiles inside GTFS profile polygon.", len(touched_tiles))
+            return None, {}
+        if req_tiles and len(req_tiles) < len(touched_tiles):
+            cov_tile_filter = " AND h3_to_parent_macro(o.{col}, 6) IN (" + ",".join(str(int(t, 16)) for t in req_tiles) + ")"
         pin_scope = parse_pinned_res6_scope(config["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in config else []
-        iso_expr, matched = resolve_partition_parquet_expr(
-            iso_dir, required_tiles=touched_tiles if touched_tiles else None, pinned_scope=pin_scope or None
-        )
+        iso_expr, matched = resolve_partition_parquet_expr(iso_dir, required_tiles=req_tiles if req_tiles else None, pinned_scope=pin_scope or None)
         if iso_expr is None:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrone partitions for touched tiles {touched_tiles[:5]} in {iso_dir.as_posix()}; run 'make infra'."
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrone partitions for touched tiles {req_tiles[:5]} in {iso_dir.as_posix()}; run 'make infra'."
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)
         src_label = f"{iso_dir.as_posix()} ({len(matched)} partitions)"
@@ -129,7 +135,7 @@ def resolve_isochrones_res9_mask_info(
         cov_row = conn.execute(
             f"SELECT COUNT(DISTINCT o.{o_col}), COUNT(DISTINCT i.origin_h3) FROM {origins_tbl} o "
             f"LEFT JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = {o_res}) i "
-            f"ON o.{o_col} = i.origin_h3 WHERE o.{o_col} > 0"
+            f"ON o.{o_col} = i.origin_h3 WHERE o.{o_col} > 0{cov_tile_filter.format(col=o_col) if cov_tile_filter else ''}"
         ).fetchone()
         tot_o, cov_o = (int(cov_row[0]) if (cov_row and cov_row[0]) else 0), (int(cov_row[1]) if (cov_row and cov_row[1]) else 0)
         if tot_o == 0:

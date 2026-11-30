@@ -1,6 +1,8 @@
 # core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
 
 from pathlib import Path
+import re
+import shutil
 from typing import Any, Dict, List, Tuple
 import duckdb
 
@@ -142,7 +144,7 @@ class FacadeSnappingAuditMixin:
         nonres_in = ", ".join(f"'{c.replace(sq, sq * 2)}'" for c in nonres_cats) if nonres_cats else "'__NONE__'"
 
         s3 = (_SNAP_SQL_DIR / "03_bosa_3d_and_final_tables.sql").read_text(encoding="utf-8")
-        self.conn.execute(self.render_sql(
+        rendered_s3 = self.render_sql(
             s3, min_bosa_units_lock_res=min_u_sql, min_bosa_addrs_lock_res=min_a_sql,
             default_floor_height_m=b3d_map[("MORPHOLOGY_PARAM", "default_floor_height_m")][1], min_units_per_floor=b3d_map[("MORPHOLOGY_PARAM", "min_units_per_floor")][1],
             gross_area_per_unit_m2=float(self.config["snap_facade_entities_res12.gross_area_per_unit_m2"]), poi_default_bld_cat=poi_default_bld_cat,
@@ -160,7 +162,51 @@ class FacadeSnappingAuditMixin:
             conf_fallback=b3d_map[("CONFIDENCE_SCORE", "conf_fallback")][1], addr_agg_by_hn_sql="TRUE" if agg_by_hn else "FALSE",
             address_tuple_slug=addr_slug.replace(sq, sq * 2), out_building_3d_table=out_building_3d_table,
             out_magnet_bosa_stats_table=out_magnet_bosa_stats_table, out_magnet_features_table=out_magnet_features_table,
-        ))
+        )
+        if str(self.config["engine.mode"]).lower() == "disk":
+            spill_root, _ = self.create_temp_workspace("snap_final_spill")
+            rg = int(self.config["global.parquet_row_group_size"])
+            orig_threads = max(1, int(self.config["global.cpu_max_workers"]))
+            self._presorted_export_dirs = {}
+            self.conn.execute(f"PRAGMA threads={min(orig_threads, 4)}")
+            try:
+                for m in re.finditer(r"CREATE\s+OR\s+REPLACE\s+(TEMP\s+)?TABLE\s+(\S+)\s+AS\s+(.*?);", rendered_s3, flags=re.S | re.I):
+                    is_temp, tbl_name, sel_sql = bool(m.group(1)), m.group(2).strip(), m.group(3).strip()
+                    tbl_dir = spill_root / tbl_name
+                    tbl_dir.mkdir(parents=True, exist_ok=True)
+                    if tbl_name == out_magnet_features_table and "\nunified AS (" in sel_sql and "\n)\nSELECT u." in sel_sql:
+                        cte_pfx, rest_u = sel_sql.split("\nunified AS (", 1)
+                        cte_pfx = cte_pfx.rstrip().rstrip(",")
+                        u_body, outer_raw = rest_u.split("\n)\nSELECT u.", 1)
+                        outer_sel = "SELECT u." + re.sub(r"\s+ORDER\s+BY\s+.*$", "", outer_raw, flags=re.S | re.I)
+                        u_dir = spill_root / "_u_branches"
+                        u_dir.mkdir(parents=True, exist_ok=True)
+                        u_cols = "entity_id, entity_role, theme, type, has_name, has_bosa_address, has_explicit_brand, primary_cat, secondary_cat, tuple_slug, name_fr, name_nl, street_fr, street_nl, house_number, unit, postcode, segment_id, magnet_id, magnet_ids, h3_res12, h3_res11, h3_res9, dist_centroid_m, dist_facade_m"
+                        for b_idx, br_sql in enumerate(u_body.split("UNION ALL")):
+                            u_pq = u_dir / f"u_{b_idx}.parquet"
+                            self.conn.execute(f"COPY ({cte_pfx},\nunified({u_cols}) AS ({br_sql.strip()})\n{outer_sel}) TO '{u_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})")
+                        u_glob = (u_dir / "u_*.parquet").as_posix()
+                        q_row = self.conn.execute(f"SELECT QUANTILE_DISC(h3_res12, [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]) FROM read_parquet('{u_glob}') WHERE h3_res12 > 0").fetchone()
+                        qs = sorted({int(x) for x in (q_row[0] if q_row and q_row[0] else []) if x is not None and int(x) > 0})
+                        preds = ["h3_res12 = 0"] + ([f"h3_res12 > {lo} AND h3_res12 <= {hi}" for lo, hi in zip([0] + qs[:-1], qs)] + [f"h3_res12 > {qs[-1]}"] if qs else ["h3_res12 > 0"])
+                        for p_idx, pred in enumerate(preds):
+                            pq_part = tbl_dir / f"part_{p_idx:02d}.parquet"
+                            self.conn.execute(f"COPY (SELECT * FROM read_parquet('{u_glob}') WHERE {pred} ORDER BY h3_res12 ASC, entity_role ASC, entity_id ASC) TO '{pq_part.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})")
+                        shutil.rmtree(u_dir, ignore_errors=True)
+                        pq_glob = (tbl_dir / "part_*.parquet").as_posix()
+                    else:
+                        pq_file = tbl_dir / "part_0.parquet"
+                        self.conn.execute(f"COPY ({sel_sql}) TO '{pq_file.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg})")
+                        pq_glob = pq_file.as_posix()
+                    self.conn.execute(f"DROP TABLE IF EXISTS {tbl_name}")
+                    self.conn.execute(f"CREATE OR REPLACE {'TEMP ' if is_temp else ''}VIEW {tbl_name} AS SELECT * FROM read_parquet('{pq_glob}')")
+                    if not is_temp:
+                        self._presorted_export_dirs[tbl_name] = tbl_dir
+                self.conn.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched; DROP VIEW IF EXISTS tmp_road_magnets; DROP TABLE IF EXISTS tmp_road_magnets;")
+            finally:
+                self.conn.execute(f"PRAGMA threads={orig_threads}")
+        else:
+            self.conn.execute(rendered_s3)
         enforce_strict_multipart_geometry(self.conn, out_building_3d_table, "geometry", "MULTIPOINT")
 
     def _build_stage19_tuples_inventory(

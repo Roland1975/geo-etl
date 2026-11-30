@@ -4,6 +4,7 @@ import logging
 import math
 import multiprocessing
 from pathlib import Path
+import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
@@ -60,6 +61,7 @@ class SnapFacadeEntitiesRes12Processor(
         load_spatial: bool = True,
     ) -> None:
         super().__init__(conn, config=config, load_spatial=load_spatial)
+        self._presorted_export_dirs: Dict[str, Path] = {}
 
     def _create_all_empty_outputs(
         self,
@@ -155,47 +157,49 @@ class SnapFacadeEntitiesRes12Processor(
                     tbl_name,
                     chunks_dir / sub_name,
                     select_clause=(
-                        "entity_id, BOOL_OR(has_name) AS has_name, FIRST(raw_subtype ORDER BY h3_r9 ASC) AS raw_subtype, FIRST(raw_class ORDER BY h3_r9 ASC) AS raw_class, "
-                        "FIRST(name_fr ORDER BY h3_r9 ASC) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, FIRST(name_nl ORDER BY h3_r9 ASC) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
-                        "MAX(raw_height_m) AS raw_height_m, MAX(raw_floors) AS raw_floors, FIRST(h3_r9 ORDER BY h3_r9 ASC) AS h3_r9, "
-                        "MAX(area_2d_m2) AS area_2d_m2, FIRST(geometry ORDER BY h3_r9 ASC) AS geometry"
+                        "entity_id, BOOL_OR(has_name) AS has_name, ARG_MIN(raw_subtype, h3_r9) AS raw_subtype, ARG_MIN(raw_class, h3_r9) AS raw_class, "
+                        "ARG_MIN(name_fr, h3_r9) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, ARG_MIN(name_nl, h3_r9) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
+                        "MAX(raw_height_m) AS raw_height_m, MAX(raw_floors) AS raw_floors, MIN(h3_r9) AS h3_r9, "
+                        "MAX(area_2d_m2) AS area_2d_m2, ARG_MIN(geometry, h3_r9) AS geometry"
                     ),
                     group_by="entity_id",
                 )
             elif sub_name == "lu_links":
+                lu_ord = "(COALESCE(dist_facade_m, 1e18), COALESCE(h3_res12, 9223372036854775807), COALESCE(segment_id, '~'))"
                 self.create_chunks_view(
                     tbl_name,
                     chunks_dir / sub_name,
                     select_clause=(
-                        "entity_id, BOOL_OR(has_name) AS has_name, FIRST(primary_cat) AS primary_cat, FIRST(secondary_cat) AS secondary_cat, "
-                        "FIRST(tuple_slug) AS tuple_slug, FIRST(name_fr) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, "
-                        "FIRST(name_nl) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
-                        "FIRST(street_fr ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
-                        "FIRST(street_nl ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
-                        "FIRST(segment_id ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS segment_id, "
-                        "FIRST(magnet_id ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS magnet_id, "
+                        "entity_id, BOOL_OR(has_name) AS has_name, ANY_VALUE(primary_cat) AS primary_cat, ANY_VALUE(secondary_cat) AS secondary_cat, "
+                        "ANY_VALUE(tuple_slug) AS tuple_slug, ANY_VALUE(name_fr) FILTER (WHERE name_fr IS NOT NULL) AS name_fr, "
+                        "ANY_VALUE(name_nl) FILTER (WHERE name_nl IS NOT NULL) AS name_nl, "
+                        f"ARG_MIN(street_fr, {lu_ord}) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
+                        f"ARG_MIN(street_nl, {lu_ord}) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
+                        f"ARG_MIN(segment_id, {lu_ord}) AS segment_id, "
+                        f"ARG_MIN(magnet_id, {lu_ord}) AS magnet_id, "
                         "list_sort(list_distinct(flatten(list(magnet_ids)))) AS magnet_ids, "
-                        "FIRST(h3_res12 ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res12, "
-                        "FIRST(h3_res11 ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res11, "
-                        "FIRST(h3_res9 ORDER BY dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res9, "
+                        f"ARG_MIN(h3_res12, {lu_ord}) AS h3_res12, "
+                        f"ARG_MIN(h3_res11, {lu_ord}) AS h3_res11, "
+                        f"ARG_MIN(h3_res9, {lu_ord}) AS h3_res9, "
                         "MIN(dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(dist_facade_m)::DOUBLE AS dist_facade_m"
                     ),
                     group_by="entity_id",
                 )
             elif sub_name == "bld_agg":
+                bld_ord = "(COALESCE(best_src_prio, 999), -COALESCE(n_door_links, 0), COALESCE(dist_facade_m, 1e18), COALESCE(h3_res12, 9223372036854775807), COALESCE(segment_id, '~'))"
                 self.create_chunks_view(
                     tbl_name,
                     chunks_dir / sub_name,
                     select_clause=(
                         "entity_id, "
-                        "FIRST(segment_id ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS segment_id, "
-                        "FIRST(magnet_id ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS magnet_id, "
+                        f"ARG_MIN(segment_id, {bld_ord}) AS segment_id, "
+                        f"ARG_MIN(magnet_id, {bld_ord}) AS magnet_id, "
                         "list_sort(list_distinct(flatten(list(magnet_ids)))) AS magnet_ids, "
-                        "FIRST(h3_res12 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res12, "
-                        "FIRST(h3_res11 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res11, "
-                        "FIRST(h3_res9 ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) AS h3_res9, "
-                        "FIRST(street_fr ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
-                        "FIRST(street_nl ORDER BY best_src_prio ASC, n_door_links DESC, dist_facade_m ASC NULLS LAST, h3_res12 ASC, segment_id ASC) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
+                        f"ARG_MIN(h3_res12, {bld_ord}) AS h3_res12, "
+                        f"ARG_MIN(h3_res11, {bld_ord}) AS h3_res11, "
+                        f"ARG_MIN(h3_res9, {bld_ord}) AS h3_res9, "
+                        f"ARG_MIN(street_fr, {bld_ord}) FILTER (WHERE street_fr IS NOT NULL) AS street_fr, "
+                        f"ARG_MIN(street_nl, {bld_ord}) FILTER (WHERE street_nl IS NOT NULL) AS street_nl, "
                         "MIN(dist_centroid_m)::DOUBLE AS dist_centroid_m, MIN(dist_facade_m)::DOUBLE AS dist_facade_m, "
                         "MIN(best_src_prio)::SMALLINT AS best_src_prio, SUM(n_door_links)::INTEGER AS n_door_links"
                     ),
@@ -233,11 +237,12 @@ class SnapFacadeEntitiesRes12Processor(
         max_w = max(1, int(self.config["global.cpu_max_workers"]))
         lpt_rank = {c: i for i, c in enumerate(r8_cells)}
         r8_sorted = sorted(r8_cells)
-        step = min(max(r8_batch_sz * 4, 16), max(r8_batch_sz, math.ceil(len(r8_sorted) / max(1, max_w * 4))))
+        step = min(64, max(r8_batch_sz, math.ceil(len(r8_sorted) / max(1, max_w * 4))))
         batches = sorted([r8_sorted[i : i + step] for i in range(0, len(r8_sorted), step)], key=lambda b: min(lpt_rank[c] for c in b))
         pool_workers = min(len(batches), max_w)
         tracker = ProgressTracker(total=max(1, len(r8_cells)), in_flight=pool_workers, unit="blk")
         used_spawn_views = False
+        root_tmp: Optional[Path] = None
         with heartbeat_monitor("19.1 Spawn h3_res8 1-M Facade Snapping & BOSA Reconciliation", "snap_facade_entities_res12", tracker=tracker):
             if is_main and all_pq and len(r8_cells) >= 4 and max_w > 1:
                 root_tmp, chunks_dir = self.create_temp_workspace("snap_r8_chunks")
@@ -248,17 +253,16 @@ class SnapFacadeEntitiesRes12Processor(
                     f"COPY (SELECT * FROM tmp_road_magnets ORDER BY h3_res8 ASC, h3_res9 ASC, h3_res12 ASC) "
                     f"TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {mag_rg})"
                 )
+                self.conn.execute("DROP TABLE IF EXISTS tmp_road_magnets")
+                self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_road_magnets AS SELECT * FROM read_parquet('{mag_pq.as_posix()}')")
                 logger.info(
                     f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers"
                 )
-                try:
-                    self.run_spawn_process_pool(
-                        self._process_chunk, batches, dict(self.config), flt_tables, ent_bld_expr,
-                        f"read_parquet('{mag_pq.as_posix()}')", chunks_dir, sql_meta,
-                        max_workers=pool_workers, on_chunk_done=lambda n_done: tracker.step(int(n_done)),
-                    )
-                finally:
-                    mag_pq.unlink(missing_ok=True)
+                self.run_spawn_process_pool(
+                    self._process_chunk, batches, dict(self.config), flt_tables, ent_bld_expr,
+                    f"read_parquet('{mag_pq.as_posix()}')", chunks_dir, sql_meta,
+                    max_workers=pool_workers, on_chunk_done=lambda n_done: tracker.step(int(n_done)),
+                )
                 self._assemble_spawn_chunks_views(chunks_dir)
                 used_spawn_views = True
             else:
@@ -274,7 +278,8 @@ class SnapFacadeEntitiesRes12Processor(
                 if used_spawn_views:
                     for _, tbl_name, _ in _CHUNK_TABLES:
                         self.conn.execute(f"DROP VIEW IF EXISTS {tbl_name}")
-                    self.cleanup()
+                    if root_tmp is not None and root_tmp.exists():
+                        shutil.rmtree(root_tmp, ignore_errors=True)
         log_perf("19.2 BOSA 3D Cascade & 3-Table Materialization", t0, "snap_facade_entities_res12", conn=self.conn)
 
         if reports_out_dir is not None and bool(self.config["snap_facade_entities_res12.export_ascii_reports"]):
