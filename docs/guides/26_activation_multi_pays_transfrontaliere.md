@@ -169,13 +169,35 @@ La montée en charge réelle du corridor complet **`benelux_fr_de`** (`release=2
 | :--- | :--- | :--- | :--- |
 | **`ISO_20261130T155749`** | Stages `19..34` **DONE** ; arrêt pré-fix Stage `35` | Stage `19` : `61,593,299` rows (`2,479.112 MB`, `1,226` RG) en `1,378.79 s` | Stage `19` : `geo-etl` pic `32,340.6 MB`, spill `9,282.46 MB` (`17,129` fichiers) ; Stage `33` pic `50,875.8 MB` ; arrêt pré-fix Stage `35` `pedestrian 2654/10456 < 50%` sur vague chevauchant la bordure hors polygone GTFS |
 | **`ISO_20261130T163649`** | Stages `35..36` **DONE** (post-fix `REG-VAL-12`, `7,278.59 s`) | Stage `35` : `470,141,955` rows (`1,728.674 MB`, `9,373` RG) en `6,346.12 s`<br>Stage `36` : `20,633,539` rows (`101.969 MB`, `207` RG) en `932.47 s` | `4` timeouts transitoires `bicycle` ; pic combiné Stage `35` `~84.3 GB` (`geo-etl 17,101.2 MB` + `v1 33,389.9 MB` + `v2 33,828.1 MB`, spill `1,904.71 MB`) ; **pic combiné Stage `36` `~91.4 GB`** (`geo-etl 52,082.5 MB` + `v1 18,636.8 MB` + `v2 20,657.1 MB`, spill `10,699.31 MB`) |
+| **`ISO_20261130T194253`** | **Stages `00..52` (`19/19`) DONE** (`0` fallback, `100 %` Warm Cache, **`5,205.11 s`**) | Stage `35` : `470,147,948` rows (`1,728.701 MB`) en `511.88 s`<br>Stage `37` : **`1,451,635,644` rows** (`4,920.994 MB`, `28,951` RG) en `422.58 s`<br>Stage `38` : `17,206,262` rows (`978.976 MB`) en `742.53 s`<br>Stage `52` : `34,415,742` rows (`2 × 17,207,871`, `348.210 MB`) en `214.91 s` | `0` OOM, `0` erreur ; Stage `37` streaming `O(1)` à **`9,913.9 MB`** RAM ; pic global `geo-etl` Stage `38` `58,642.5 MB` (combiné `~97.4 GB`, spill `0 MB`) ; spill max Stage `36` `10,805.16 MB` (`12` fichiers) |
 
 ### État Consolidé du Cache Valhalla `h3_res6_v2` (`benelux_fr_de`)
 - **Identité d'infrastructure** : `cache_layout = h3_res6_v2`, `tiles_hash = dae097261af7ed04`, `gtfs_bundle_hash = 8badb9008e84bdf4`, `profile_id = benelux_fr_de__gtfs_peak`.
 
 | Table Cache (`h3_res6_v2`) | Partitions `H3 Res 6` | Volume (`Rows`) | Taille ZSTD (`MB`) |
 | :--- | :---: | :---: | :---: |
-| `edges_res11_cache` | `3,063` | `520,449,832` | `2,063.470` |
-| `macro_edges_res9_cache` | `3,063` | `16,049,927` | `77.336` |
+| `edges_res11_cache` | `3,063` | `520,456,162` | `2,063.491` |
+| `macro_edges_res9_cache` | `3,063` | `16,049,948` | `77.336` |
 | `transit_probes_res9_cache` | `3,063` | `129,607` | `4.767` |
 | `valhalla_isochrones_res9` | `2,682 / 2,682` (complètes) | `941,428,684` | `810.694` |
+
+---
+
+## 10. Clôture Palier 3 — Axe A1 (`P3_A1` : `benelux_fr_de`, `19/19` Stages Warm Cache & Matrice Crescendo `4/12 DONE`)
+
+La validation autonome complète du corridor 5 pays **`benelux_fr_de`** (`stages="0-100"`, `19/19` étapes `CURRENT RUN`, `0` fallback, `100 %` Warm Cache) clôture la cellule **`P3_A1 = DONE`** (`4 / 12 DONE` avec `P1_A1`, `P2_A1`, `P2_A2`) :
+
+| Dimension `P3_A1` | Valeur Mesurée (`ISO_20261130T194253_2026-10-21.0_benelux_border_corridor_benelux_fr_de`) |
+| :--- | :--- |
+| **Triplet `(release, dataset, toi)`** | `release=2026-10-21.0`, `dataset=benelux_border_corridor`, `toi=benelux_fr_de` (`BE \| FR \| NL \| LU \| DE`, `EPSG:3035`) |
+| **Empreintes `lineage_v1`** | `drop_date=2026-11-26`, `profile=benelux_fr_de__gtfs_peak`, `tiles_hash=dae097261af7ed04`, `gtfs_bundle_hash=8badb9008e84bdf4`, `valhalla_graph_hash=c17ca88bd0faea82`, `cache_res6_hash=a109260a42cb5652` |
+| **Empreinte Spatiale** | **`2,682` tuiles `H3 Res 6`**, `552,839` parents `H3 Res 9`, **`17,207,871` aimants `H3 Res 12`** (`17,206,262` lignes TT Matrix Stage `38`) |
+| **Durée & Volumes Clés (Warm)** | **`5,205.11 s`** (`1 h 26 m 45 s` total / `5,186.55 s` télémétrie) — Stage `35` : `511.88 s` (`470.15M` rows, `1,728.7 MB`) ; Stage `37` : `422.58 s` (**`1,451.64M` rows**, `4,921.0 MB`) ; Stage `38` : `742.53 s` (`17.21M` rows, `979.0 MB`) ; Stage `52` : `214.91 s` (`34.42M` rows, `348.2 MB`) ; Total capsule `30,442.5 MB` |
+| **Télémétrie RAM / Spill** | Pic `geo-etl` : `58,642.5 MB` (Stage `38`, combiné `~97.4 GB`) ; Stage `37` streaming `O(1)` : **`9,913.9 MB`** ; Spill disque max : `10,805.16 MB` (Stage `36`) & `9,508.17 MB` (Stage `19`) |
+| **Matrice Crescendo & Dashboard** | **`4 / 12 DONE`** (`P1_A1`, `P2_A1`, `P2_A2`, `P3_A1`) dans `data/metrics/crescendo_matrix.{parquet,report.md}` et `data/metrics/metrics_charts.html` (`43 KB`, `0` URL externe) |
+
+### Prévisions Recalibrées (`make metrics-forecast toi=benelux_fr_de`, `150` runs) & Forensics Stage 52
+- **Coûts unitaires médians (`150` runs : `99` ISO, `42` INFRA, `9` OVERTURE)** : ISO `3.94 s/Res6` (`4.15 s/10k Res12`), Cache Res 6 `4.68 s/tuile`, Densité `9,525.07 Res12/Res6`, Disque `29.89 MB/Res6`.
+- **4 scénarios de renouvellement (`N = 2,682` Res 6, est. `25,546,241` Res 12)** : `full_rebuild = 6.75 h` (`24,284.7 s`), `gtfs_only = 6.75 h` (`24,281.2 s`, `-0.0 %`), `osm_pbf_only = 6.74 h` (`24,278.7 s`, `-0.0 %`), **`overture_only = 2.94 h`** (`10,580.2 s`, **`-3.81 h` / `-56.4 %`**).
+- **Sondes Stage 52 (`make capsule-audit`)** : `PROBE_MONOTONICITY_AND_BOOL_COUNT = OK` (`0` violation / `880` checks), `PROBE_DEAD_HORIZON_PLATEAUS = OK` (`0 / 307` paires), `PROBE_SPATIAL_ORPHANS = WARN` (`850,154` : `transit=460,126`, `pedestrian=390,028` / `9,844,883` peuplées), `PROBE_TERRITORY_STARVATION = WARN` (`8` alertes sur `10/15` zones), `PROBE_DEAD_TARGETS = WARN` (`522 / 472,433` = `0.11 %` sur `2` slugs) — `audit_wide_blind_spots.parquet` (`2.6 KB`) & `02_report_wide_feature_blind_spots.html` (`82 KB`).
+- **Widget Interactif (`make capsule-widget`)** : `reports/capsule_widget.html` (**`352.453 MB`**), cellule focus `8c1fa44f5326bff` / `891fa44f533ffff` (`552,839` Res 9, `506` Res 12 focus, `800` pôles, `2,800` cibles, `449` règles).

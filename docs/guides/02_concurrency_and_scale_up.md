@@ -2,7 +2,7 @@
 
 # High-Concurrency Scale-Up Architecture (`v1.62`): Multi-Resolution H3, `spawn` Workers & Z-Ordering
 
-Scaling the **20-stage canonical DAG pipeline (`00` to `52`)** to metropolitan (`brussels`) and national (`belgium`) datasets on `tuxedo2` (AMD Ryzen 9 9950X, 16 Physical Cores / 32 Threads, 128 GB RAM) combines:
+Scaling the **19-stage canonical DAG pipeline (`00` to `52`, with `build_division_store` migrated to `OVERTURE` Stage `30`)** to metropolitan (`brussels`), national (`belgium`), and cross-border (`benelux_fr_de`) datasets on `tuxedo2` (AMD Ryzen 9 9950X, 16 Physical Cores / 32 Threads, 128 GB RAM) combines:
 1. **Multi-Resolution H3 Spatial Hierarchy (`Res 7` to `Res 12` + `Res 15` anti-stacking)**:
    - Upstream indexing (`[8, 9, 10]` in `build_entity_store` and physical clipping at `active_h3_resolution = 9` in `build_entity_clipped_store`, `[REG-H3-RES-01]`),
    - Sub-metric point deduplication at `Res 15` in `filter_entity_store` (`[REG-FLT-DEDUP-01]`, `[REG-FLT-DEDUP-02]`),
@@ -23,8 +23,8 @@ very_aggressive = {
     "spatial_batch_size_cpu": 10000,
     "spatial_batch_size_io": 500,
     "parquet_row_group_size": 100000,
-    "max_memory_per_thread": "3GB",
-    "max_memory_global": "96GB"
+    "max_memory_per_thread": "2GB",
+    "max_memory_global": "48GB"
 }
 ```
 
@@ -47,7 +47,7 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
      - **`route_valhalla_sparse_res11` (`35`)**: Concurrent HTTP `/sources_to_targets` matrix requests streamed in waves of `64` `h3_res6` tiles (`valhalla_matrix_src_chunk = 40`, `valhalla_matrix_tgt_chunk = 60`, `valhalla_io_workers = 24`), streamed to ZSTD Parquet chunks (`row_group_size = 100000`) and merged in $O(1)$ RAM.
      - **`probe_regional_macro_routes` (`36`)**: Concurrent HTTP `/sources_to_targets` matrix requests (`valhalla_io_workers = 24`) from representative `parent_res9` anchors to `is_macro_regional_target = true` targets, plus `/route` (`costing = "multimodal"`) transit hub probes (`transit_hub_probes_res9`).
 
-3. **Master DuckDB C++ Vectorized Engine (`PRAGMA threads = 30`, `PRAGMA memory_limit = '96GB'`)**:
+3. **Master DuckDB C++ Vectorized Engine (`PRAGMA threads = 30`, `PRAGMA memory_limit = '48GB'`)**:
    - **What it is**: Native C++ morsel-driven parallelism inside a single DuckDB connection in `MainProcess` when `context_id` does not contain `"worker"`.
    - **Key vectorization mechanisms (`[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`)**:
      - Pure C++ bitwise macro `h3_to_parent_macro(cell, parent_res)` computing hierarchical H3 parents in $O(1)$ CPU registers without Python transitions,
@@ -59,36 +59,35 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
 ## 3. Asymmetric Thread & RAM Calculation Formula (`core/engine.py` — `[GLOBAL-ARC-42]`)
 - **Isolated Worker Connection (`"worker" in context_id.lower()`)**:
   $$\text{safe\_gb} = \max\left(1, \min\left(\text{max\_memory\_per\_thread}, \left\lfloor \frac{\text{max\_memory\_global}}{\text{cpu\_max\_workers}} \right\rfloor\right)\right)$$
-  With `very_aggressive` (`max_memory_global = 96GB`, `cpu_max_workers = 30`, `max_memory_per_thread = 3GB`), `PRAGMA memory_limit` is capped at $\mathbf{3\text{ GB}}$ per worker (`PRAGMA threads=1`), bounding worst-case aggregate worker RAM to $30 \times 3\text{ GB} = \mathbf{90\text{ GB}}$ (leaving $> 33\text{ GB}$ headroom for OS page cache and Valhalla) with automatic `data/temp_spill` cleanup on `close()` (`[GLOBAL-ARC-23]`).
+  With `very_aggressive` (`max_memory_global = 48GB`, `cpu_max_workers = 30`, `max_memory_per_thread = 2GB`), `safe_gb = min(2, floor(48 / 30)) = 1 GB` per worker (`PRAGMA memory_limit = '1GB'`, `PRAGMA threads = 1`), bounding worst-case aggregate worker RAM to $30 \times 1\text{ GB} = \mathbf{30\text{ GB}}$ (ensuring co-residence with Dual Valhalla under the `<= 85 GB` RSS target) with automatic `data/temp_spill` cleanup on `close()` (`[GLOBAL-ARC-23]`).
 - **Master / Reducer / Audit Connection (`"worker" not in context_id.lower()`)**:
-  `PRAGMA memory_limit = '96GB'` and `PRAGMA threads = 30`.
+  `PRAGMA memory_limit = '48GB'` and `PRAGMA threads = 30`.
 
 ---
 
-## 4. Complete 20-Stage DAG Concurrency & Resource Matrix (`very_aggressive` Profile)
+## 4. Complete 19-Stage DAG Concurrency & Resource Matrix (`very_aggressive` Profile)
 
 | `idx` | Stage `id` | Concurrency Model (`Executor` / `Processor`) | Spawned Processes | Python Threads | C++ Threads / Unit | DuckDB RAM Cap | Max RAM Ceiling |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `00` | `ingest_overture_transit` | Master C++ + Overture `standard_gauge` rail fallback | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `10` | `build_entity_store` | **Prep**: Master C++<br>**H3 Index**: `ProcessPoolExecutor` (`spawn`) | `0`<br>**`30`** | `1`<br>`1` | `30` (Master DDB)<br>`1` DDB + `1` Arrow | `96 GB` master<br>`3 GB` / worker | `96 GB`<br>**`90 GB`** |
-| `11` | `build_entity_clipped_store` | **Map**: `ProcessPoolExecutor` (`spawn`)<br>**Reduce**: Master `VIEW` (`create_chunks_view`) + `COPY` | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (Master DDB) | `3 GB` / worker<br>`96 GB` master | **`90 GB`**<br>`96 GB` |
-| `12` | `filter_entity_store` | Master C++ Bi-Level Filter + `Res 15` Anti-Stacking Dedup | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `15` | `build_division_store` | Master C++ 5-Level Regional Contours + PyArrow Flat `Res 9` Bridge | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `18` | `build_road_magnets_res12` | Master C++ `1:N` Road Topology + `1:1` `Res 12` Magnets + `0D` PiP Divisions | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `19` | `snap_facade_entities_res12` | **Map**: `ProcessPoolExecutor` (`spawn`, LPT `h3_res8` micro-batches, `step = min(64, ...)`)<br>**Reduce**: Master `VIEW` (`ARG_MIN`/`ANY_VALUE`/`MIN`) + `disk` 8-Quantile Spill (`threads <= 4`) + `O(1)` Merge | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (or `<= 4` disk spill) | `3 GB` / worker<br>`96 GB` master | **`90 GB`**<br>`96 GB` |
-| `20` | `compute_local_nuisances_res12` | Master C++ `h3_res8` Halo (`k=3`) `1D_TRACE` & `2D_POLY_BOUNDARY` Distances | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `21` | `build_daas_index_res12` | Master C++ 3D BOSA Morphology, Brand Scoring & 63-Col `super_magnet_index` | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `30` | `prep_origins_res11` | Master C++ `Res 12 -> Res 11` Anchor Election & ONEWAY Offset Map | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `25` | `build_pyramid_poles_nms` | Master C++ + PyArrow Ring-3 (`k=3`) Expansion & Adaptive NMS (`nms_k=3`) | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `31` | `prep_targets_0d_point` | Master C++ Sovereign Hygiene Filter, NMS Poles & `origin_res11` Colocation | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `32` | `prep_targets_1d_line` | Master C++ Motorway Onramp Junctions vs Primary/Secondary Intersections | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `33` | `prep_targets_2d_single_street` | Master C++ `Res 11` Single-Street Perimeter & `s1_facade_tiers` (`R1/R2/R3`) | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `34` | `prep_targets_2d_multi_street` | Master C++ `Res 11` Multi-Street 3 Entry Strategies & `sn_perim_tiers` | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `35` | `route_valhalla_sparse_res11` | **Prep**: Master C++ `d=0` Short-Circuit + `64`-tile `h3_res6` Waves<br>**HTTP**: `ThreadPoolExecutor` (`24` I/O threads) + `O(1)` Merge | `0`<br>`0` | `1`<br>**`24`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` |
-| `36` | `probe_regional_macro_routes` | **Prep**: Master C++ `parent_res9` Anchors (`64`-tile `h3_res6` Waves)<br>**HTTP**: `ThreadPoolExecutor` (`24` I/O threads, `/sources_to_targets` & `/route`) | `0`<br>`0` | `1`<br>**`24`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `96 GB` master | `96 GB` (combined `~91.4 GB`) |
-| `37` | `backprop_tt_edges_res12` | Master C++ Vectorized `Res 11/9 -> Res 12` Backpropagation & TC Synthesis | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `38` | `compute_tt_matrix_res12` | Master C++ Zero-HTTP Entity Ranking, Hansen Gravity & 75-Col DaaS Pivot | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
-| `52` | `build_wide_feature_table_res12` | Master C++ Z-Order Windowed Reachability (`25000`) + Zero-Copy PyArrow Dual Tables | `0` | `1` | `30` (Master DDB) | `96 GB` | `96 GB` |
+| `00` | `ingest_overture_transit` | Master C++ + Overture `standard_gauge` rail fallback | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `10` | `build_entity_store` | **Prep**: Master C++<br>**H3 Index**: `ProcessPoolExecutor` (`spawn`) | `0`<br>**`30`** | `1`<br>`1` | `30` (Master DDB)<br>`1` DDB + `1` Arrow | `48 GB` master<br>`1 GB` / worker | `48 GB`<br>**`30 GB` pool** |
+| `11` | `build_entity_clipped_store` | **Map**: `ProcessPoolExecutor` (`spawn`)<br>**Reduce**: Master `VIEW` (`create_chunks_view`) + `COPY` | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (Master DDB) | `1 GB` / worker<br>`48 GB` master | **`30 GB` pool**<br>`48 GB` |
+| `12` | `filter_entity_store` | Master C++ Bi-Level Filter + `Res 15` Anti-Stacking Dedup | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `18` | `build_road_magnets_res12` | Master C++ `1:N` Road Topology + `1:1` `Res 12` Magnets + `0D` PiP Divisions | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `19` | `snap_facade_entities_res12` | **Map**: `ProcessPoolExecutor` (`spawn`, LPT `h3_res8` micro-batches, `step = min(64, ...)`)<br>**Reduce**: Master `VIEW` (`ARG_MIN`/`ANY_VALUE`/`MIN`) + `disk` 8-Quantile Spill (`threads <= 4`) + `O(1)` Merge | **`30`**<br>`0` | `1`<br>`1` | `1` DDB + `1` Arrow<br>`30` (or `<= 4` disk spill) | `1 GB` / worker<br>`48 GB` master | **`30 GB` pool**<br>`48 GB` |
+| `20` | `compute_local_nuisances_res12` | Master C++ `h3_res8` Halo (`k=3`) `1D_TRACE` & `2D_POLY_BOUNDARY` Distances | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `21` | `build_daas_index_res12` | Master C++ 3D BOSA Morphology, Brand Scoring & 63-Col `super_magnet_index` | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `30` | `prep_origins_res11` | Master C++ `Res 12 -> Res 11` Anchor Election & ONEWAY Offset Map | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `25` | `build_pyramid_poles_nms` | Master C++ + PyArrow Ring-3 (`k=3`) Expansion & Adaptive NMS (`nms_k=3`) | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `31` | `prep_targets_0d_point` | Master C++ Sovereign Hygiene Filter, NMS Poles & `origin_res11` Colocation | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `32` | `prep_targets_1d_line` | Master C++ Motorway Onramp Junctions vs Primary/Secondary Intersections | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `33` | `prep_targets_2d_single_street` | Master C++ `Res 11` Single-Street Perimeter & `s1_facade_tiers` (`R1/R2/R3`) | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `34` | `prep_targets_2d_multi_street` | Master C++ `Res 11` Multi-Street 3 Entry Strategies & `sn_perim_tiers` | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` |
+| `35` | `route_valhalla_sparse_res11` | **Prep**: Master C++ `d=0` Short-Circuit + `64`-tile `h3_res6` Waves<br>**HTTP**: `ThreadPoolExecutor` (`24` I/O threads) + `O(1)` Streaming Merge (`ParquetWriter`) | `0`<br>`0` | `1`<br>**`24`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `48 GB` master | `48 GB` |
+| `36` | `probe_regional_macro_routes` | **Prep**: Master C++ `parent_res9` Anchors (`64`-tile `h3_res6` Waves)<br>**HTTP**: `ThreadPoolExecutor` (`24` I/O threads, `/sources_to_targets` & `/route`) + `O(1)` Merge | `0`<br>`0` | `1`<br>**`24`** | `30` (Master DDB)<br>HTTP I/O + PyArrow | `48 GB` master | `48 GB` (combined `~90.2–91.4 GB`) |
+| `37` | `backprop_tt_edges_res12` | Master C++ Windowed `Res 11/9 -> Res 12` Backpropagation + `O(1)` Streaming `ParquetWriter` & Hist/LAG Audit | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` (observed `9.9 GB`) |
+| `38` | `compute_tt_matrix_res12` | Master C++ Zero-HTTP Entity Ranking, Hansen Gravity & 75-Col DaaS Pivot | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` (observed `58.6 GB` RSS) |
+| `52` | `build_wide_feature_table_res12` | Master C++ Z-Order Windowed Reachability (`25k` scan / `500k` chunks Z-Order) + Zero-Copy PyArrow Dual Tables | `0` | `1` | `30` (Master DDB) | `48 GB` | `48 GB` (observed `41.2 GB`) |
 
 ---
 
@@ -119,3 +118,11 @@ To guarantee `Zero-OOM` execution at corridor scale (`benelux_fr_de`, `61.6M+` f
 | `ISO_20261130T155749` | `33` (`prep_targets_2d_single_street`) | — | — | `geo-etl` peak `50,875.8 MB` |
 | `ISO_20261130T163649` | `35` (`route_valhalla_sparse_res11`) | `6,346.12 s` | `470,141,955` rows (`1,728.674 MB`, `9,373` RG) | Combined peak `~84.3 GB` (`geo-etl 17,101.2 MB` + `v1 33,389.9 MB` + `v2 33,828.1 MB`), spill `1,904.71 MB` |
 | `ISO_20261130T163649` | `36` (`probe_regional_macro_routes`) | `932.47 s` | `20,633,539` rows (`101.969 MB`, `207` RG) | **Combined peak `~91.4 GB`** (`geo-etl 52,082.5 MB` + `v1 18,636.8 MB` + `v2 20,657.1 MB`), spill `10,699.31 MB` |
+| **`ISO_20261130T194253`** (`P3_A1`, 19/19 Warm) | **`00..52` Total** (`stages="0-100"`) | **`5,205.11 s`** (`1.45 h`) | `19/19` stages, `0` fallback, `30,442.5 MB` ZSTD total | Global `geo-etl` peak `58,642.5 MB` (Stage `38`), max spill `10,805.16 MB` (Stage `36`) |
+| `ISO_20261130T194253` | `18` (`build_road_magnets_res12`) | `665.85 s` | `37,930,905` rows (`839.224 MB`, `380` RG) | `geo-etl 33,121.1 MB` + `v1 18,299.9 MB` + `v2 20,145.9 MB` (`~71.6 GB`), spill `0.0 MB` |
+| `ISO_20261130T194253` | `19` (`snap_facade_entities_res12`) | `1,379.01 s` | `61,593,299` rows (`2,479.142 MB`, `1,227` RG) | `geo-etl 33,691.1 MB` + `v1 18,299.1 MB` + `v2 20,145.6 MB` (`~72.1 GB`), spill `9,508.17 MB` (`17,130` files) |
+| `ISO_20261130T194253` | `35` (`route_valhalla_sparse_res11`, Warm) | `511.88 s` | `470,147,948` rows (`1,728.701 MB`, `9,370` RG) | `geo-etl 18,263.8 MB` + `v1 21,450.7 MB` + `v2 23,403.9 MB` (`~63.1 GB`), spill `1,884.48 MB` (`48` files) |
+| `ISO_20261130T194253` | `36` (`probe_regional_macro_routes`, Warm) | `214.76 s` | `20,633,542` rows (`101.989 MB`, `207` RG) | `geo-etl 50,920.5 MB` + `v1 18,676.4 MB` + `v2 20,558.2 MB` (`~90.2 GB`), spill `10,805.16 MB` (`12` files) |
+| `ISO_20261130T194253` | `37` (`backprop_tt_edges_res12`) | `422.58 s` | **`1,451,635,644` rows** (`4,920.994 MB`, `28,951` RG) | **`geo-etl 9,913.9 MB`** + `v1 18,175.4 MB` + `v2 20,532.8 MB` (`~48.6 GB`), spill `5,144.99 MB` (`366` files) |
+| `ISO_20261130T194253` | `38` (`compute_tt_matrix_res12`) | `742.53 s` | `17,206,262` rows (`978.976 MB`, `172` RG) | **Combined peak `~97.4 GB`** (`geo-etl 58,642.5 MB` + `v1 18,176.6 MB` + `v2 20,533.3 MB`), spill `0.0 MB` |
+| `ISO_20261130T194253` | `52` (`build_wide_feature_table_res12`) | `214.91 s` | `34,415,742` rows (`2 × 17,207,871`, `348.210 MB`, `346` RG) | `geo-etl 41,180.5 MB` + `v1 18,175.4 MB` + `v2 20,532.2 MB` (`~79.9 GB`), spill `370.31 MB` (`70` files) |
