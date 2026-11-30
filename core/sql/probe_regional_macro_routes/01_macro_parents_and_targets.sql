@@ -72,7 +72,7 @@ SELECT block_res8, parent_res9, origin_res11, lon, lat FROM tmp_macro_sampled_pa
 CREATE OR REPLACE TEMP TABLE tmp_macro_tgts_flat AS
 WITH blk_c AS (
     SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by, CAST(FLOOR(AVG(x_3812) / 15000.0) AS INTEGER) AS gx, CAST(FLOOR(AVG(y_3812) / 15000.0) AS INTEGER) AS gy
-    FROM tmp_macro_sampled_parents GROUP BY 1
+    FROM tmp_macro_sampled_parents WHERE block_res8 BETWEEN {b8_lo} AND {b8_hi} GROUP BY 1
 ),
 blk_grid AS (SELECT bc.block_res8, bc.bx, bc.by, bc.gx + dx.x AS gx, bc.gy + dy.y AS gy FROM blk_c bc, (VALUES (-1), (0), (1)) dx(x), (VALUES (-1), (0), (1)) dy(y)),
 grp_cnt AS (SELECT quota_group_slug, COUNT(*) AS n_rows FROM tmp_macro_entity_targets GROUP BY 1),

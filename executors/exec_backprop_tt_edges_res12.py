@@ -94,6 +94,7 @@ class BackpropTtEdgesRes12Executor(BaseExecutor):
                 require_misc=False,
                 order_by="origin_res12, target_res12, mode",
                 strict_row_group=True,
+                presorted_chunks_dir=proc.presorted_chunks_dir,
             )
             logger.info(
                 f"Successfully backpropagated TT Edges Res 12 -> \033[1;92m{c_edges}\033[0m res12_tt_edges "

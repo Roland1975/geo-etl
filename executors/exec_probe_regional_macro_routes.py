@@ -50,6 +50,7 @@ class ProbeRegionalMacroRoutesExecutor(BaseExecutor):
             "hub_min_dist_m",
             "hub_priority_macro_cats",
             "stop_access_grid_m",
+            "block_res8_wave_size",
             "use_valhalla_cache",
         )
 

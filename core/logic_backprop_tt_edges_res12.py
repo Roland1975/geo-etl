@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional
 import duckdb
+import pyarrow.parquet as pq
 
 from core.base_processor import BaseProcessor
 from core.mixins.backprop_tt_edges_res12 import BackpropRes12AuditMixin
@@ -28,9 +29,11 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
+        self.presorted_chunks_dir: Optional[Path] = None
 
     def _create_all_empty_outputs(self, out_edges_table: str) -> None:
         """1. Generates a 0-row SSOT-typed table when upstream inputs are empty [GLOBAL-ARC-14]."""
+        self.presorted_chunks_dir = None
         self.conn.execute(f"DROP VIEW IF EXISTS {out_edges_table}; DROP TABLE IF EXISTS {out_edges_table}")
         self.create_empty_contract_relation(
             out_edges_table, ParquetContractValidator.get_tt_edges_res12_contract(), is_view=False
@@ -107,6 +110,14 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         if not n_tgts or int(n_tgts[0]) == 0:
             return 0
 
+        self.presorted_chunks_dir = None
+        sw_size = int(self.config["route_valhalla_sparse_res11.h3_res6_wave_size"])
+        if sw_size < 1:
+            raise ValueError(f"[GLOBAL-ARC-25] [REG-VAL-05] h3_res6_wave_size must be >= 1, got {sw_size}.")
+        win_size = int(self.config["backprop_tt_edges_res12.z_order_window_size"])
+        if win_size < 1:
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-50] z_order_window_size must be >= 1, got {win_size}.")
+
         s2 = (_BACKPROP_SQL_DIR / "02_backprop_res12_edges.sql").read_text(encoding="utf-8")
         s2_base = self.render_sql(
             s2,
@@ -127,48 +138,74 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         )
         s2_stmts = [st.strip() for st in s2_base.split(";") if st.strip()]
         stmt_r11, stmt_edges, stmt_drops = s2_stmts[0], s2_stmts[1], s2_stmts[2:]
-        self.conn.execute(stmt_r11)
-        self.conn.execute(
-            "CREATE OR REPLACE TEMP TABLE tmp_bp_r11_mode_counts AS "
-            "SELECT mode, COUNT(*)::BIGINT AS edges_res11 FROM tmp_bp_res11_edges GROUP BY 1"
-        )
-        win_size = max(1, int(self.config["backprop_tt_edges_res12.z_order_window_size"]))
-        win_bounds = [
-            (int(r[0]), int(r[1]))
-            for r in self.conn.execute(
-                "WITH ordered AS ("
-                "SELECT h3_res12::BIGINT AS h3_res12, "
-                f"((row_number() OVER (ORDER BY h3_res12 ASC) - 1) // {win_size})::BIGINT AS win_id "
-                f"FROM (SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM {origin_map_expr} "
-                "WHERE h3_res12 IS NOT NULL AND h3_res12 > 0)"
-                ") SELECT MIN(h3_res12), MAX(h3_res12) FROM ordered GROUP BY win_id ORDER BY win_id ASC"
-            ).fetchall()
-        ]
-        if not win_bounds:
+        r6_rows = self.conn.execute(
+            f"WITH base_m AS ("
+            f"SELECT h3_res12::BIGINT AS h3_res12, origin_res11::BIGINT AS origin_res11, "
+            f"h3_to_parent_macro(origin_res11, 6)::BIGINT AS h3_res6 FROM {origin_map_expr} "
+            f"WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 AND origin_res11 IS NOT NULL AND origin_res11 > 0"
+            f") SELECT h3_res6, MIN(origin_res11)::BIGINT, MAX(origin_res11)::BIGINT, "
+            f"MIN(h3_res12)::BIGINT, MAX(h3_res12)::BIGINT FROM base_m GROUP BY h3_res6 ORDER BY h3_res6 ASC"
+        ).fetchall()
+        if not r6_rows:
             for d_stmt in stmt_drops:
                 self.conn.execute(d_stmt)
             self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
             return 0
 
+        super_waves = [r6_rows[i : i + sw_size] for i in range(0, len(r6_rows), sw_size)]
         select_tmpl = stmt_edges.split(" AS\n", 1)[1]
         rg_size = int(self.config["global.parquet_row_group_size"])
         _, chunks_dir = self.create_temp_workspace("bp_r12_chunks")
+        r11_counts: Dict[str, int] = {}
+        chunk_idx, total_rows = 0, 0
         try:
-            for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
-                win_sql = self.render_sql(select_tmpl, r12_lo=r12_lo, r12_hi=r12_hi)
-                chunk_pq = (chunks_dir / f"chunk_{w_idx:04d}.parquet").as_posix()
-                self.conn.execute(
-                    f"COPY ({win_sql}) TO '{chunk_pq}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
-                )
+            for sw in super_waves:
+                o11_lo, o11_hi = min(int(r[1]) for r in sw), max(int(r[2]) for r in sw)
+                sw_r12_lo, sw_r12_hi = min(int(r[3]) for r in sw), max(int(r[4]) for r in sw)
+                self.conn.execute(self.render_sql(stmt_r11, o11_lo=o11_lo, o11_hi=o11_hi))
+                for m_k, m_c in self.conn.execute(
+                    "SELECT mode::VARCHAR, COUNT(*)::BIGINT FROM tmp_bp_res11_edges GROUP BY 1"
+                ).fetchall():
+                    ms = str(m_k)
+                    r11_counts[ms] = (r11_counts[ms] if ms in r11_counts else 0) + int(m_c)
+                win_bounds = [
+                    (int(r[0]), int(r[1]))
+                    for r in self.conn.execute(
+                        "WITH ordered AS ("
+                        "SELECT h3_res12::BIGINT AS h3_res12, "
+                        f"((row_number() OVER (ORDER BY h3_res12 ASC) - 1) // {win_size})::BIGINT AS win_id "
+                        f"FROM (SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM {origin_map_expr} "
+                        f"WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 AND h3_res12 BETWEEN {sw_r12_lo} AND {sw_r12_hi})"
+                        ") SELECT MIN(h3_res12), MAX(h3_res12) FROM ordered GROUP BY win_id ORDER BY win_id ASC"
+                    ).fetchall()
+                ]
+                for r12_lo, r12_hi in win_bounds:
+                    win_sql = self.render_sql(select_tmpl, r12_lo=r12_lo, r12_hi=r12_hi)
+                    chunk_pq = chunks_dir / f"chunk_{chunk_idx:05d}.parquet"
+                    self.conn.execute(
+                        f"COPY ({win_sql}) TO '{chunk_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+                    )
+                    w_rows = int(pq.read_metadata(chunk_pq).num_rows)
+                    if w_rows > 0:
+                        total_rows += w_rows
+                        chunk_idx += 1
+                    else:
+                        chunk_pq.unlink(missing_ok=True)
+                self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
         finally:
             for d_stmt in stmt_drops:
                 self.conn.execute(d_stmt)
             self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges")
 
+        if total_rows == 0:
+            return 0
+        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bp_r11_mode_counts (mode VARCHAR, edges_res11 BIGINT)")
+        if r11_counts:
+            self.conn.executemany("INSERT INTO tmp_bp_r11_mode_counts VALUES (?, ?)", sorted(r11_counts.items()))
+        self.presorted_chunks_dir = chunks_dir
         self.conn.execute(f"DROP VIEW IF EXISTS {out_edges_table}; DROP TABLE IF EXISTS {out_edges_table}")
         self.create_chunks_view(out_edges_table, chunks_dir)
-        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {out_edges_table}").fetchone()
-        return int(res_cnt[0]) if res_cnt else 0
+        return total_rows
 
     def process_backprop_edges_res12(
         self,

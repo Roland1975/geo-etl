@@ -8,11 +8,13 @@ WITH r11_parents AS (
         COALESCE(NULLIF(h3_res9, 0), h3_to_parent_macro(origin_res11, 9))::BIGINT AS parent_res9
     FROM {origin_map_expr}
     WHERE origin_res11 IS NOT NULL AND origin_res11 > 0
+      AND origin_res11 BETWEEN {o11_lo} AND {o11_hi}
 ),
 combined_r11 AS (
     SELECT s.origin_res11::BIGINT AS origin_res11, s.target_res11::BIGINT AS target_res11,
         s.mode::VARCHAR AS mode, s.travel_time_sec::SMALLINT AS travel_time_sec, s.network_dist_m::INTEGER AS network_dist_m
     FROM {sparse_edges_expr} s
+    WHERE s.origin_res11 BETWEEN {o11_lo} AND {o11_hi}
     UNION ALL
     SELECT rp.origin_res11::BIGINT AS origin_res11, m.target_res11::BIGINT AS target_res11,
         m.mode::VARCHAR AS mode, m.travel_time_sec::SMALLINT AS travel_time_sec, m.network_dist_m::INTEGER AS network_dist_m
@@ -86,5 +88,6 @@ SELECT
     a.origin_res12::BIGINT AS origin_res12, a.target_res12::BIGINT AS target_res12, a.mode::VARCHAR AS mode,
     a.travel_time_sec::SMALLINT AS travel_time_sec, a.network_dist_m::INTEGER AS network_dist_m
 FROM all_res12 a
-SEMI JOIN accepted_keys k ON a.origin_res12 = k.origin_res12 AND a.target_res12 = k.target_res12 AND a.mode = k.mode;
+SEMI JOIN accepted_keys k ON a.origin_res12 = k.origin_res12 AND a.target_res12 = k.target_res12 AND a.mode = k.mode
+ORDER BY a.origin_res12 ASC, a.target_res12 ASC, a.mode ASC;
 DROP TABLE IF EXISTS tmp_bp_enriched_targets; DROP TABLE IF EXISTS tmp_bp_target_nodes; DROP TABLE IF EXISTS tmp_bp_tuple_quotas; DROP TABLE IF EXISTS tmp_bp_origin_stop_access; DROP TABLE IF EXISTS tmp_bp_origins_r11;

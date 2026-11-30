@@ -36,8 +36,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
 
     def _create_all_empty_outputs(self, out_macro_edges_table: str, out_probes_table: str) -> None:
         """1. Generates 0-row SSOT-typed tables when upstream inputs are empty [GLOBAL-ARC-14]."""
-        self.conn.execute(f"DROP TABLE IF EXISTS {out_macro_edges_table}")
-        self.conn.execute(f"DROP TABLE IF EXISTS {out_probes_table}")
+        self.conn.execute(f"DROP TABLE IF EXISTS {out_macro_edges_table}; DROP TABLE IF EXISTS {out_probes_table}")
         self.create_empty_contract_relation(out_macro_edges_table, ParquetContractValidator.get_macro_edges_res9_contract(), is_view=False)
         self.create_empty_contract_relation(out_probes_table, ParquetContractValidator.get_transit_hub_probes_res9_contract(), is_view=False)
 
@@ -125,12 +124,28 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                 (targets_2d_sn_expr, "tmp_empty_36_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
             )
         ]
-        max_walk_m = float(self.config["probe_regional_macro_routes.max_walk_euclid_m"])
-        max_bike_m = float(self.config["probe_regional_macro_routes.max_bike_euclid_m"])
+        max_walk_m, max_bike_m, wave_sz = (
+            float(self.config["probe_regional_macro_routes.max_walk_euclid_m"]),
+            float(self.config["probe_regional_macro_routes.max_bike_euclid_m"]),
+            int(self.config["probe_regional_macro_routes.block_res8_wave_size"]),
+        )
+        if wave_sz < 1: raise ValueError(f"[GLOBAL-ARC-25] [REG-VAL-05] block_res8_wave_size must be >= 1, got {wave_sz}.")
         s1 = (_MACRO_SQL_DIR / "01_macro_parents_and_targets.sql").read_text(encoding="utf-8")
-        self.conn.execute(self.render_sql(s1, origins_res11_expr=origins_res11_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, max_walk_d2=max_walk_m * max_walk_m, max_bike_d2=max_bike_m * max_bike_m))
+        s1_rendered = self.render_sql(s1, origins_res11_expr=origins_res11_expr, targets_0d_expr=t0d_s, targets_1d_expr=t1d_s, targets_2d_s1_expr=t2d_s1, targets_2d_sn_expr=t2d_sn, max_walk_d2=max_walk_m * max_walk_m, max_bike_d2=max_bike_m * max_bike_m)
+        s1_stmts = [st.strip() for st in s1_rendered.split(";") if st.strip()]
+        for st in s1_stmts[:4]: self.conn.execute(st)
         parent_origins = [(int(r[0]), float(r[1]), float(r[2])) for r in self.conn.execute("SELECT parent_res9, lon, lat FROM tmp_macro_sampled_parents ORDER BY parent_res9").fetchall()]
-        if not parent_origins or skip_py_fetch: return [], parent_origins
+        if not parent_origins: return [], []
+        b8_waves = self.conn.execute(
+            f"WITH o AS (SELECT block_res8, ((row_number() OVER (ORDER BY block_res8 ASC) - 1) // {wave_sz})::BIGINT AS wid "
+            "FROM (SELECT DISTINCT block_res8 FROM tmp_macro_sampled_parents)) "
+            "SELECT MIN(block_res8), MAX(block_res8) FROM o GROUP BY wid ORDER BY wid ASC"
+        ).fetchall()
+        tgts_sel = s1_stmts[4].split(" AS\n", 1)[1]
+        for w_idx, (b8_lo, b8_hi) in enumerate(b8_waves):
+            w_sql = self.render_sql(tgts_sel, b8_lo=int(b8_lo), b8_hi=int(b8_hi))
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_macro_tgts_flat AS {w_sql}" if w_idx == 0 else f"INSERT INTO tmp_macro_tgts_flat {w_sql}")
+        if skip_py_fetch: return [], parent_origins
         return fetch_valhalla_block_batches(self.conn, "tmp_macro_srcs_flat", "parent_res9", "tmp_macro_tgts_flat"), parent_origins
 
     def process_regional_macro_routes(
@@ -215,8 +230,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                                 all_futs[pool.submit(self._probe_single_parent_route, api_urls, transit_dt, (r9, lon, lat), h_lat, h_lon, timeout_s, auto_speed_mps, fallback_min_auto_m, use_cache, idx)] = ("probe", h_r11)
                                 continue
                             break
-                        if not all_futs:
-                            break
+                        if not all_futs: break
                         done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
                         for f in done:
                             (kind, h_r11), res = all_futs.pop(f), f.result()
@@ -225,8 +239,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                                 row_buf.extend(res)
                                 if len(row_buf) >= flush_min_rows:
                                     write_valhalla_chunk_parquet(chunks_dir / f"chunk_{chunk_idx}.parquet", row_buf, rg_size, origin_col="parent_res9")
-                                    chunk_idx += 1
-                                    row_buf.clear()
+                                    chunk_idx += 1; row_buf.clear()
                             elif kind == "probe" and res is not None:
                                 if use_cache:
                                     new_probe_rows.append((res[0], h_r11, res[1], res[2], res[3], res[4]))
@@ -238,8 +251,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                         row_buf.clear()
                 except Exception as e:
                     aborted = True
-                    for pf in all_futs:
-                        pf.cancel()
+                    for pf in all_futs: pf.cancel()
                     pool.shutdown(wait=False, cancel_futures=True)
                     raise RuntimeError(f"[GLOBAL-ARC-27] Critical Error in Macro Valhalla Worker: {e}") from e
                 finally:
@@ -252,19 +264,12 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
 
         with heartbeat_monitor("36.3 Finalize Macro Edges & Transit Hub Probes", "probe_regional_macro_routes"):
             if use_cache and cache_info is not None and macro_cp is not None and probe_cp is not None:
-                m_stats = finalize_valhalla_edge_cache_view(
-                    self, True, macro_cp, cache_info, chunks_dir, "parent_res9", rg_size,
-                    ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(),
-                    "v_macro_valhalla_delta", "v_macro_valhalla_raw", m_hits, m_delta, "macro_edges_res9_cache",
-                    max_stored_tt,
-                )
+                m_stats = finalize_valhalla_edge_cache_view(self, True, macro_cp, cache_info, chunks_dir, "parent_res9", rg_size, ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), "v_macro_valhalla_delta", "v_macro_valhalla_raw", m_hits, m_delta, "macro_edges_res9_cache", max_stored_tt)
                 if new_probe_rows:
                     p_rows = upsert_probe_cache_atomic(self.conn, probe_cp, new_probe_rows, rg_size, ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), max_stored_tt, pinned_scope=pin_scope or None)
                     m_stats["transit_probes_res9_cache"] = {"rows": p_rows, "delta": len(new_probe_rows)}
-                if m_stats:
-                    write_valhalla_cache_manifest(cache_info, m_stats)
-            elif chunks_dir is not None:
-                self.create_chunks_view("v_macro_valhalla_raw", chunks_dir)
+                if m_stats: write_valhalla_cache_manifest(cache_info, m_stats)
+            elif chunks_dir is not None: self.create_chunks_view("v_macro_valhalla_raw", chunks_dir)
             t0d_rel = targets_0d_expr if (targets_0d_expr and self.get_relation_columns(targets_0d_expr)) else "tmp_empty_36_t0d"
             self.conn.register("v_macro_tc_probes", pa.Table.from_pydict({
                 "parent_res9": pa.array([r[0] for r in tc_routes], type=pa.int64()), "tt_transit_hub_s": pa.array([r[1] for r in tc_routes], type=pa.int32()),
@@ -274,16 +279,11 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             try:
                 s2 = (_MACRO_SQL_DIR / "02_finalize_macro_edges.sql").read_text(encoding="utf-8")
                 self.conn.execute(self.render_sql(
-                    s2, out_macro_edges_table=out_macro_edges_table, out_probes_table=out_probes_table,
-                    targets_0d_expr=t0d_rel, max_stored_tt_sec=max_stored_tt,
-                    stop_access_grid_m=float(c["probe_regional_macro_routes.stop_access_grid_m"]),
-                    offset_walk_mps=float(c["probe_regional_macro_routes.offset_walk_speed_mps"]),
-                    transit_fallback_walk_sec=float(c["probe_regional_macro_routes.transit_fallback_walk_sec"]),
-                    transit_wait_penalty_sec=float(c["probe_regional_macro_routes.transit_wait_penalty_sec"]),
-                    offset_auto_mps=auto_speed_mps,
-                    transit_tram_rail_speed_mps=float(c["probe_regional_macro_routes.transit_tram_rail_speed_mps"]),
-                    transit_bus_speed_mps=float(c["probe_regional_macro_routes.transit_bus_speed_mps"]),
-                    probe_fallback_tt_sec=int(c["probe_regional_macro_routes.probe_fallback_tt_sec"]),
+                    s2, out_macro_edges_table=out_macro_edges_table, out_probes_table=out_probes_table, targets_0d_expr=t0d_rel, max_stored_tt_sec=max_stored_tt,
+                    stop_access_grid_m=float(c["probe_regional_macro_routes.stop_access_grid_m"]), offset_walk_mps=float(c["probe_regional_macro_routes.offset_walk_speed_mps"]),
+                    transit_fallback_walk_sec=float(c["probe_regional_macro_routes.transit_fallback_walk_sec"]), transit_wait_penalty_sec=float(c["probe_regional_macro_routes.transit_wait_penalty_sec"]),
+                    offset_auto_mps=auto_speed_mps, transit_tram_rail_speed_mps=float(c["probe_regional_macro_routes.transit_tram_rail_speed_mps"]),
+                    transit_bus_speed_mps=float(c["probe_regional_macro_routes.transit_bus_speed_mps"]), probe_fallback_tt_sec=int(c["probe_regional_macro_routes.probe_fallback_tt_sec"]),
                 ))
             finally:
                 self.conn.unregister("v_macro_tc_probes")

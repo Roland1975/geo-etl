@@ -172,8 +172,20 @@ class TestRegVal05MacroRes9AutoAnchor(BaseValhallaTest):
             rep_txt = (reports_dir / "reports" / "01_report_macro_routes_and_transit_probes.txt").read_text(encoding="utf-8")
             assert "PROBE_MACRO_RES9_COVERAGE" in rep_txt
             assert "non_auto_anchors=1/6" in rep_txt
+            ref_edges = self.db.execute("SELECT * FROM out_macro_edges_v05 ORDER BY 1, 2, 3").fetchall()
+            ref_tgts = self.db.execute("SELECT * FROM tmp_macro_tgts_flat ORDER BY 1, 2").fetchall()
         finally:
             proc.cleanup()
+
+        self.db.execute("DROP VIEW IF EXISTS tmp_empty_36_t1d; DROP VIEW IF EXISTS tmp_empty_36_t2d_s1; DROP VIEW IF EXISTS tmp_empty_36_t2d_sn; DROP VIEW IF EXISTS v_macro_valhalla_raw")
+        cfg_w1 = {**self.config, "probe_regional_macro_routes.block_res8_wave_size": 1}
+        proc_w1 = ProbeRegionalMacroRoutesProcessor(self.db, config=cfg_w1)
+        try:
+            proc_w1.process_regional_macro_routes("mock_v05_origins_r11", "mock_v05_t0d", None, None, None, "out_macro_edges_w1", "out_probes_w1")
+            assert self.db.execute("SELECT * FROM out_macro_edges_w1 ORDER BY 1, 2, 3").fetchall() == ref_edges
+            assert self.db.execute("SELECT * FROM tmp_macro_tgts_flat ORDER BY 1, 2").fetchall() == ref_tgts
+        finally:
+            proc_w1.cleanup()
 
         # Verify Dual-Valhalla failover on _probe_single_parent_route and deterministic r_auto.close() on 2nd POST failure
         r_ok = MagicMock(status_code=200, json=lambda: {"trip": {"summary": {"time": 300, "length": 3.0}}})

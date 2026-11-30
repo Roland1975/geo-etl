@@ -1,7 +1,7 @@
 # core/mixins/backprop_tt_edges_res12/mixin_backprop_res12_audit.py
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.utils.utils_stats import format_ascii_table
@@ -10,10 +10,11 @@ from core.utils.utils_stats import format_ascii_table
 class BackpropRes12AuditMixin:
     """
     [REG-VAL-05], [GLOBAL-ARC-43] & [GLOBAL-ARC-50] Loads routing_tuples_cfg.csv into DuckDB and emits
-    audit_backprop_res12.parquet + 01_report_backprop_res12_and_modes.txt.
+    audit_backprop_res12.parquet + 01_report_backprop_res12_and_modes.txt in O(1) RAM.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+    presorted_chunks_dir: Optional[Path]
 
     def get_routing_tuples_37_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads routing_tuples_cfg.csv into tmp_cfg_routing_tuples_37 and caches row dicts."""
@@ -21,33 +22,120 @@ class BackpropRes12AuditMixin:
             "backprop_tt_edges_res12.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_37"
         )
 
+    @staticmethod
+    def _compute_exact_hist_quantiles(
+        hist: List[Tuple[int, int]],
+    ) -> Tuple[int, float, float, float, float, float, int]:
+        """2. Computes exact R-7 continuous quantiles from a sorted discrete histogram."""
+        if not hist:
+            return (0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
+        total = sum(c for _, c in hist)
+        if total <= 0:
+            return (0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
+        specs: List[Tuple[int, int, float]] = []
+        needed_set = set()
+        for p in (0.10, 0.25, 0.50, 0.75, 0.90):
+            pos = p * (total - 1)
+            lo = int(pos)
+            hi = lo if pos == lo else lo + 1
+            specs.append((lo, hi, pos - lo))
+            needed_set.add(lo)
+            needed_set.add(hi)
+        needed = sorted(needed_set)
+        val_at: Dict[int, int] = {}
+        cum, n_idx, n_len = 0, 0, len(needed)
+        for tt_val, cnt in hist:
+            cum += cnt
+            while n_idx < n_len and needed[n_idx] < cum:
+                val_at[needed[n_idx]] = tt_val
+                n_idx += 1
+            if n_idx >= n_len:
+                break
+        qs = [val_at[lo] + frac * (val_at[hi] - val_at[lo]) for lo, hi, frac in specs]
+        return (hist[0][0], qs[0], qs[1], qs[2], qs[3], qs[4], hist[-1][0])
+
     def generate_backprop_res12_audit_report(
         self: Any,
         out_dir: Path,
         out_edges_table: str,
     ) -> Tuple[Path, Path]:
-        """1. Materializes audit_backprop_res12.parquet and writes 01_report_backprop_res12_and_modes.txt."""
+        """3. Materializes audit_backprop_res12.parquet and writes 01_report_backprop_res12_and_modes.txt in O(1) RAM."""
         reports_dir = out_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq = reports_dir / "audit_backprop_res12.parquet"
         report_txt = reports_dir / "01_report_backprop_res12_and_modes.txt"
 
-        q_audit = (
-            f"WITH r11_counts AS (SELECT mode, edges_res11 FROM tmp_bp_r11_mode_counts), "
-            f"r12_stats AS (SELECT mode, COUNT(*)::BIGINT AS edges_res12, "
-            f"COUNT(DISTINCT origin_res12)::BIGINT AS uniq_origins_res12, COUNT(DISTINCT target_res12)::BIGINT AS uniq_targets_res12, "
-            f"COALESCE(MIN(travel_time_sec), 0)::INTEGER AS min_tt_s, "
-            f"ROUND(COALESCE(QUANTILE_CONT(travel_time_sec, 0.10), 0.0), 1)::DOUBLE AS p10_tt_s, "
-            f"ROUND(COALESCE(QUANTILE_CONT(travel_time_sec, 0.25), 0.0), 1)::DOUBLE AS p25_tt_s, "
-            f"ROUND(COALESCE(MEDIAN(travel_time_sec), 0.0), 1)::DOUBLE AS p50_tt_s, "
-            f"ROUND(COALESCE(QUANTILE_CONT(travel_time_sec, 0.75), 0.0), 1)::DOUBLE AS p75_tt_s, "
-            f"ROUND(COALESCE(QUANTILE_CONT(travel_time_sec, 0.90), 0.0), 1)::DOUBLE AS p90_tt_s, "
-            f"COALESCE(MAX(travel_time_sec), 0)::INTEGER AS max_tt_s FROM {out_edges_table} GROUP BY 1) "
-            f"SELECT s.mode, COALESCE(r11.edges_res11, (SELECT edges_res11 FROM r11_counts WHERE mode = 'pedestrian'), 0)::BIGINT AS edges_res11, "
-            f"s.edges_res12, ROUND(s.edges_res12 * 1.0 / NULLIF(COALESCE(r11.edges_res11, (SELECT edges_res11 FROM r11_counts WHERE mode = 'pedestrian'), 1), 0), 2)::DOUBLE AS amp_factor_x, "
-            f"s.uniq_origins_res12, s.uniq_targets_res12, s.min_tt_s, s.p10_tt_s, s.p25_tt_s, s.p50_tt_s, s.p75_tt_s, s.p90_tt_s, s.max_tt_s "
-            f"FROM r12_stats s LEFT JOIN r11_counts r11 ON s.mode = r11.mode ORDER BY s.mode ASC"
-        )
+        hist_rows = self.conn.execute(
+            f"SELECT mode::VARCHAR, travel_time_sec::INTEGER, COUNT(*)::BIGINT "
+            f"FROM {out_edges_table} GROUP BY 1, 2 ORDER BY 1 ASC, 2 ASC"
+        ).fetchall()
+        hist_by_mode: Dict[str, List[Tuple[int, int]]] = {}
+        tot_cnt, neg_cnt = 0, 0
+        for m_raw, tt_raw, c_raw in hist_rows:
+            m_s, tt_i, c_i = str(m_raw), int(tt_raw), int(c_raw)
+            hist_by_mode.setdefault(m_s, []).append((tt_i, c_i))
+            tot_cnt += c_i
+            if tt_i < 0:
+                neg_cnt += c_i
+
+        r11_map: Dict[str, int] = {
+            str(r[0]): int(r[1])
+            for r in self.conn.execute("SELECT mode::VARCHAR, edges_res11::BIGINT FROM tmp_bp_r11_mode_counts").fetchall()
+        }
+        ped_r11: Optional[int] = r11_map["pedestrian"] if "pedestrian" in r11_map else None
+        uniq_tgt_map: Dict[str, int] = {
+            str(r[0]): int(r[1])
+            for r in self.conn.execute(
+                f"SELECT mode::VARCHAR, COUNT(DISTINCT target_res12)::BIGINT FROM {out_edges_table} GROUP BY 1"
+            ).fetchall()
+        }
+        uniq_orig_map: Dict[str, int] = {}
+        chunks_dir: Optional[Path] = getattr(self, "presorted_chunks_dir", None)
+        chunk_files = sorted(chunks_dir.glob("*.parquet")) if chunks_dir is not None else []
+        if chunk_files:
+            for cf in chunk_files:
+                for m_raw, c_raw in self.conn.execute(
+                    f"SELECT mode::VARCHAR, COUNT(DISTINCT origin_res12)::BIGINT "
+                    f"FROM read_parquet('{cf.as_posix()}') GROUP BY 1"
+                ).fetchall():
+                    ms = str(m_raw)
+                    uniq_orig_map[ms] = (uniq_orig_map[ms] if ms in uniq_orig_map else 0) + int(c_raw)
+        else:
+            for m_raw, c_raw in self.conn.execute(
+                f"SELECT mode::VARCHAR, COUNT(DISTINCT origin_res12)::BIGINT FROM {out_edges_table} GROUP BY 1"
+            ).fetchall():
+                uniq_orig_map[str(m_raw)] = int(c_raw)
+
+        val_tuples: List[str] = []
+        for m in sorted(hist_by_mode.keys()):
+            hist = hist_by_mode[m]
+            e12 = sum(c for _, c in hist)
+            r11_e = r11_map[m] if m in r11_map else (ped_r11 if ped_r11 is not None else 0)
+            amp_den = r11_map[m] if m in r11_map else (ped_r11 if ped_r11 is not None else 1)
+            uo = uniq_orig_map[m] if m in uniq_orig_map else 0
+            ut = uniq_tgt_map[m] if m in uniq_tgt_map else 0
+            min_v, q10, q25, q50, q75, q90, max_v = self._compute_exact_hist_quantiles(hist)
+            m_esc = m.replace("'", "''")
+            val_tuples.append(
+                f"('{m_esc}'::VARCHAR, {r11_e}::BIGINT, {e12}::BIGINT, "
+                f"ROUND({e12} * 1.0 / NULLIF({amp_den}, 0), 2)::DOUBLE, {uo}::BIGINT, {ut}::BIGINT, "
+                f"{min_v}::INTEGER, ROUND({q10!r}::DOUBLE, 1)::DOUBLE, ROUND({q25!r}::DOUBLE, 1)::DOUBLE, "
+                f"ROUND({q50!r}::DOUBLE, 1)::DOUBLE, ROUND({q75!r}::DOUBLE, 1)::DOUBLE, "
+                f"ROUND({q90!r}::DOUBLE, 1)::DOUBLE, {max_v}::INTEGER)"
+            )
+        if val_tuples:
+            cols = (
+                "mode, edges_res11, edges_res12, amp_factor_x, uniq_origins_res12, uniq_targets_res12, "
+                "min_tt_s, p10_tt_s, p25_tt_s, p50_tt_s, p75_tt_s, p90_tt_s, max_tt_s"
+            )
+            q_audit = f"SELECT * FROM (VALUES {', '.join(val_tuples)}) AS t({cols}) ORDER BY mode ASC"
+        else:
+            q_audit = (
+                "SELECT ''::VARCHAR AS mode, 0::BIGINT AS edges_res11, 0::BIGINT AS edges_res12, "
+                "0.0::DOUBLE AS amp_factor_x, 0::BIGINT AS uniq_origins_res12, 0::BIGINT AS uniq_targets_res12, "
+                "0::INTEGER AS min_tt_s, 0.0::DOUBLE AS p10_tt_s, 0.0::DOUBLE AS p25_tt_s, 0.0::DOUBLE AS p50_tt_s, "
+                "0.0::DOUBLE AS p75_tt_s, 0.0::DOUBLE AS p90_tt_s, 0::INTEGER AS max_tt_s WHERE 1=0"
+            )
         pq_rows = self.export_audit_parquet(q_audit, audit_pq)
         t1_rows: List[Tuple[str, ...]] = [
             (
@@ -58,11 +146,20 @@ class BackpropRes12AuditMixin:
             for r in pq_rows
         ]
 
-        dup_row = self.conn.execute(
-            f"SELECT COUNT(*) - COUNT(DISTINCT (origin_res12, target_res12, mode)), COUNT(*), "
-            f"COUNT(*) FILTER (WHERE travel_time_sec < 0) FROM {out_edges_table}"
-        ).fetchone() or (0, 0, 0)
-        dup_cnt, tot_cnt, neg_cnt = int(dup_row[0]), int(dup_row[1]), int(dup_row[2])
+        prev_row = self.conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+        prev_preserve = str(prev_row[0]).lower() == "true" if prev_row else False
+        self.conn.execute("PRAGMA preserve_insertion_order=true")
+        try:
+            dup_row = self.conn.execute(
+                f"SELECT COUNT(*)::BIGINT FROM ("
+                f"SELECT origin_res12, target_res12, mode, "
+                f"LAG(origin_res12) OVER () AS p_o, LAG(target_res12) OVER () AS p_t, LAG(mode) OVER () AS p_m "
+                f"FROM {out_edges_table}"
+                f") WHERE p_o = origin_res12 AND p_t = target_res12 AND p_m = mode"
+            ).fetchone() or (0,)
+        finally:
+            self.conn.execute(f"PRAGMA preserve_insertion_order={'true' if prev_preserve else 'false'}")
+        dup_cnt = int(dup_row[0])
         dup_pct = (dup_cnt * 100.0 / tot_cnt) if tot_cnt > 0 else 0.0
         mono_viol = sum(
             1 for r in pq_rows
