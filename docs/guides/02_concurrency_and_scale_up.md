@@ -59,9 +59,13 @@ The engine uses three orthogonal concurrency primitives managed through `BasePro
 ## 3. Asymmetric Thread & RAM Calculation Formula (`core/engine.py` — `[GLOBAL-ARC-42]`)
 - **Isolated Worker Connection (`"worker" in context_id.lower()`)**:
   $$\text{safe\_gb} = \max\left(1, \min\left(\text{max\_memory\_per\_thread}, \left\lfloor \frac{\text{max\_memory\_global}}{\text{cpu\_max\_workers}} \right\rfloor\right)\right)$$
-  With `very_aggressive` (`max_memory_global = 48GB`, `cpu_max_workers = 30`, `max_memory_per_thread = 2GB`), `safe_gb = min(2, floor(48 / 30)) = 1 GB` per worker (`PRAGMA memory_limit = '1GB'`, `PRAGMA threads = 1`), bounding worst-case aggregate worker RAM to $30 \times 1\text{ GB} = \mathbf{30\text{ GB}}$ (ensuring co-residence with Dual Valhalla under the `<= 85 GB` RSS target) with automatic `data/temp_spill` cleanup on `close()` (`[GLOBAL-ARC-23]`).
+  With `very_aggressive` (`max_memory_global = 48GB`, `cpu_max_workers = 30`, `max_memory_per_thread = 2GB`), `safe_gb = min(2, floor(48 / 30)) = 1 GB` per worker (`PRAGMA memory_limit = '1GB'`, `PRAGMA threads = 1`), bounding worst-case aggregate worker RAM to $30 \times 1\text{ GB} = \mathbf{30\text{ GB}}$ (ensuring co-residence with calibrated Dual Valhalla under the `<= 80 GB` 3-container RSS target) with automatic `data/temp_spill` cleanup on `close()` (`[GLOBAL-ARC-23]`).
 - **Master / Reducer / Audit Connection (`"worker" not in context_id.lower()`)**:
   `PRAGMA memory_limit = '48GB'` and `PRAGMA threads = 30`.
+- **NVMe Spill Cap & GTFS Temp Routing (`[GLOBAL-ARC-23]`, `[GLOBAL-ARC-42]`)**:
+  - In `engine.mode = "disk"`, `get_duckdb_connection()` enforces `SET max_temp_directory_size = '100GB'` (`config/ini/global_dags.ini`: `engine.max_temp_directory_size = 100GB`) after `PRAGMA temp_directory` (DuckDB `1.5.6` has no configurable spill compression flag beyond `temp_file_encryption=false`).
+  - `GtfsCatalogMixin.resolve_operator_gtfs_source()` routes `gtfs_qcheck_` temporary zip extractions to NVMe `config["engine.temp_dir"]` instead of the Docker `/tmp` overlay.
+  - Dual-Valhalla co-residence is hard-capped in `docker-compose.yml` (`mem_limit: ${VALHALLA_MEM_LIMIT:-16g}`, `VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}`, runtime `jq` patch enabling `thor.clear_reserved_memory = true` in `/tmp/valhalla_runtime.json`), maintaining the 3-container combined RSS budget at `<= 80 GB`.
 
 ---
 

@@ -1,12 +1,19 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py
 
+from pathlib import Path
+import tempfile
+from typing import Any, List
 from unittest.mock import MagicMock, patch
+import zipfile
+import pytest
+import yaml
 
 from core.engine import get_duckdb_connection
 from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.utils.utils_execution import call_valhalla_matrix_batch, get_thread_valhalla_session
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
+from tools.build_transit_baseline import TransitBaselineTool
 
 
 class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
@@ -33,8 +40,60 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
 
         conn_master = get_duckdb_connection(self.config, context_id="exec_polyfill_master")
         threads_m = conn_master.execute("SELECT current_setting('threads')").fetchone()
+        max_tmp_m = conn_master.execute("SELECT current_setting('max_temp_directory_size')").fetchone()
+        assert self.config["engine.max_temp_directory_size"] == "100GB"
         assert threads_m is not None and int(threads_m[0]) == 28
+        assert max_tmp_m is not None and any(tok in str(max_tmp_m[0]) for tok in ("93.1 GiB", "100"))
         conn_master.close()
+
+        bad_tmp_cfg = dict(self.config, **{"engine.max_temp_directory_size": "invalid_cap"})
+        with pytest.raises(ValueError, match="GLOBAL-ARC-23"):
+            get_duckdb_connection(bad_tmp_cfg, context_id="bad_tmp_cap")
+        missing_tmp_cfg = {k: v for k, v in self.config.items() if k != "engine.max_temp_directory_size"}
+        with pytest.raises(KeyError, match="GLOBAL-ARC-25"):
+            get_duckdb_connection(missing_tmp_cfg, context_id="missing_tmp_cap")
+
+        # [GLOBAL-ARC-23] Verify gtfs_qcheck_ TemporaryDirectory is routed to NVMe config["engine.temp_dir"]
+        nvme_dir = self.tmp_path / "nvme_gtfs_spill"
+        gtfs_root = self.tmp_path / "gtfs_root"
+        op_rel_dir = gtfs_root / "2026-11-26"
+        op_rel_dir.mkdir(parents=True, exist_ok=True)
+        gtfs_zip = op_rel_dir / "stib.zip"
+        with zipfile.ZipFile(gtfs_zip, "w") as zf:
+            zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\nS1,A,50.84,4.35\nS2,B,50.85,4.36\n")
+            zf.writestr("routes.txt", "route_id,route_short_name,route_type\nR1,1,1\n")
+            zf.writestr("trips.txt", "route_id,service_id,trip_id\nR1,SVC1,T1\n")
+            zf.writestr("stop_times.txt", "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nT1,08:00:00,08:00:00,S1,1\nT1,08:05:00,08:05:00,S2,2\n")
+            zf.writestr("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nSVC1,1,1,1,1,1,1,1,20260101,20261231\n")
+        gtfs_cfg = dict(self.config, **{"engine.temp_dir": nvme_dir.as_posix(), "global.gtfs_root_dir": gtfs_root.as_posix(), "global.active_infra_drop": "NONE"})
+        op_row = {
+            "operator_name": "STIB", "country_iso2": "BE", "folder_name": "stib", "id_prefix": "stib_",
+            "default_stop_label": "Stop", "default_route_label": "Line", "rail_fallback_mode": "NONE",
+            "rail_fallback_exclude_subclasses_pipe": "", "operator_release_tag": "2026-11-26",
+            "fallback_release_tag": "NONE", "valid_from": "2026-01-01", "valid_to": "2026-12-31", "prune_polygon_scope": "INHERIT",
+        }
+        profile = {"prune_polygon_scope": "BE", "polygon_wkt": "POLYGON((4.0 50.5, 4.8 50.5, 4.8 51.1, 4.0 51.1, 4.0 50.5))", "transit_reference_date": "2026-11-26", "gtfs_min_stops_per_trip": 2, "stop_times_window": "ALL_DAY"}
+        seen_tmp_dirs: List[Any] = []
+        orig_tmpdir = tempfile.TemporaryDirectory
+
+        def _spy_tmpdir(*args: Any, **kwargs: Any) -> Any:
+            seen_tmp_dirs.append(kwargs.get("dir"))
+            return orig_tmpdir(*args, **kwargs)
+
+        with patch("tools.mixins.build_transit_baseline.mixin_gtfs_catalog.tempfile.TemporaryDirectory", side_effect=_spy_tmpdir):
+            resolved = TransitBaselineTool.resolve_operator_gtfs_source(op_row, profile, gtfs_cfg, conn=self.db)
+        assert resolved["valid_trips_probe"] == 1 and seen_tmp_dirs == [nvme_dir.as_posix()]
+
+        # [GLOBAL-ARC-42] [REG-VAL-10] Verify Dual-Valhalla memory calibration in docker-compose.yml
+        compose_doc = yaml.safe_load(Path("docker-compose.yml").read_text(encoding="utf-8"))
+        for svc_name in ("valhalla", "valhalla-2"):
+            svc = compose_doc["services"][svc_name]
+            assert "mem_limit" in svc and "16g" in str(svc["mem_limit"])
+            ep_str = " ".join(svc["entrypoint"])
+            assert "jq" in ep_str and "/tmp/valhalla_runtime.json" in ep_str and "clear_reserved_memory" in ep_str
+            assert "VALHALLA_CONCURRENCY:-12" in ep_str
+            assert any("VALHALLA_CONCURRENCY" in str(e) and "12" in str(e) for e in svc["environment"])
+            assert any(str(v).endswith(":/custom_files:ro") for v in svc["volumes"])
 
         s1 = get_thread_valhalla_session(pool_size=4)
         assert getattr(s1, "_closed", False) is False

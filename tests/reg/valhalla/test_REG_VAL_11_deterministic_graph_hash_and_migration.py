@@ -170,7 +170,7 @@ class TestRegVal11DeterministicGraphHashAndMigration(BaseValhallaTest):
 
         dc_txt = Path("docker-compose.yml").read_text(encoding="utf-8")
         assert "./data/infra/valhalla_tiles/active:/custom_files:ro" in dc_txt
-        assert "valhalla_service /custom_files/valhalla.json" in dc_txt
+        assert "/custom_files/valhalla.json" in dc_txt and "valhalla_service /tmp/valhalla_runtime.json" in dc_txt
 
         sb3 = self.tmp_path / "sandbox_v3"
         v2_h = "f07f6211c6d2702e"

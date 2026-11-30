@@ -186,6 +186,7 @@ class InfraBuildValhallaGraphProcessor(InfraValhallaDockerMixin, BaseProcessor):
                 (
                     "20.1_config_support",
                     f"valhalla_build_config --mjolnir-max-cache-size {max_cache} "
+                    "--thor-clear-reserved-memory True "
                     "--mjolnir-tile-dir /custom_files/valhalla_tiles "
                     "--mjolnir-tile-extract /custom_files/valhalla_tiles.tar "
                     "--mjolnir-timezone /custom_files/timezone_data/timezones.sqlite "

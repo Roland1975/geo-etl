@@ -1,10 +1,13 @@
 # tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py
 
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 import yaml
 
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
+from tools.build_transit_baseline import TransitBaselineTool
 
 
 class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
@@ -34,12 +37,15 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             "infra_build_valhalla_graph must build valhalla_tiles.tar via valhalla_build_extract"
         )
         assert '"--user", uid_gid' in graph_mixin and '1000:1000' in graph_ini
+        assert "--thor-clear-reserved-memory True" in graph_logic
+        assert "mjolnir_max_cache_size = 536870912" in graph_ini
 
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
-        for target in ("infra:", "infra-activate:", "infra-status:", "infra-check:", "prep-transit:", "build-valhalla:", "check-valhalla:", "start-valhalla:"):
+        for target in ("infra:", "infra-activate:", "infra-status:", "infra-check:", "valhalla-restart:", "prep-transit:", "build-valhalla:", "check-valhalla:", "start-valhalla:"):
             assert f"\n{target}" in mk_all, f"Missing target {target} in makefiles/*.mk"
         assert "tools/build_transit_baseline.py --infra-check" in mk_all
         assert "tools/build_transit_baseline.py --infra-status" in mk_all
+        assert "tools/build_transit_baseline.py --valhalla-restart" in mk_all
         for forbidden in ("clean-valhalla", "59999", "condaforge/miniforge3", "build-extract"):
             assert forbidden not in mk_all, f"Obsolete root/duplicated token '{forbidden}' must be removed from makefiles/*.mk"
 
@@ -63,6 +69,9 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             "0x4004",
             "max_matrix_location_pairs = 0",
             "max_contours = 4",
+            "thor.clear_reserved_memory",
+            "/tmp/valhalla_runtime.json",
+            "valhalla-restart",
         ):
             assert token in desc_10, f"REG_VAL_10.yaml description missing invariant token: {token}"
 
@@ -81,3 +90,23 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             txt = Path(rel_p).read_text(encoding="utf-8")
             for tok in tokens:
                 assert tok not in txt, f"[REG-VAL-10] Extracted constant '{tok}' must not remain hardcoded in {rel_p}"
+
+        # [REG-VAL-10] Hermetic test of TransitBaselineTool.restart_valhalla_services() & execute(valhalla_restart=True)
+        restart_cfg = dict(self.config, **{
+            "infra_swap_and_healthcheck.compose_file": "docker-compose.yml",
+            "infra_swap_and_healthcheck.valhalla_services": ["valhalla", "valhalla-2"],
+            "infra_swap_and_healthcheck.health_wait_max_sec": 30,
+            "infra_swap_and_healthcheck.health_retry_interval_sec": 2,
+            "infra_swap_and_healthcheck.skip_docker_recreate": False,
+        })
+        fake_ep = {"http://valhalla:8002": {"istransit": True, "multimodal_time_s": 120}}
+        with patch("tools.build_transit_baseline.infra_swap_lock", return_value=nullcontext()) as mock_lock, \
+                patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.run_docker_compose_recreate") as mock_rec, \
+                patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=fake_ep) as mock_poll:
+            res_nom = TransitBaselineTool.restart_valhalla_services(restart_cfg)
+            assert res_nom["docker_recreated"] is True and res_nom["services"] == ["valhalla", "valhalla-2"]
+            assert mock_lock.call_count == 1 and mock_rec.call_count == 1 and mock_poll.call_count == 1
+            res_skip = TransitBaselineTool.restart_valhalla_services(restart_cfg, skip_docker_recreate=True)
+            assert res_skip["docker_recreated"] is False and mock_rec.call_count == 1 and mock_poll.call_count == 2
+            TransitBaselineTool(config=restart_cfg).execute(valhalla_restart=True)
+            assert mock_rec.call_count == 2 and mock_poll.call_count == 3

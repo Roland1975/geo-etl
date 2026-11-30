@@ -120,6 +120,9 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
         conn.execute("PRAGMA preserve_insertion_order=false")
         if mode == "disk":
             base_temp_dir = Path(str(config["engine.temp_dir"]))
+            max_temp_dir_size = str(config["engine.max_temp_directory_size"]).strip()
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?\s*(?:B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB|%)", max_temp_dir_size, re.IGNORECASE):
+                raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid engine.max_temp_directory_size: '{max_temp_dir_size}'")
             if "worker" in context_id.lower():
                 raw_pt = str(config["engine.max_memory_per_thread"])
                 g_gb = _parse_memory_gb(str(config["engine.max_memory_global"]))
@@ -141,6 +144,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
                 thread_temp_dir = candidate_dir
             thread_temp_dir.mkdir(parents=True, exist_ok=True)
             conn.execute(f"PRAGMA temp_directory='{thread_temp_dir.as_posix()}'")
+            conn.execute(f"SET max_temp_directory_size='{max_temp_dir_size}'")
             conn.execute(f"PRAGMA memory_limit='{mem_limit}'")
             conn.execute(f"PRAGMA threads={threads_limit}")
             conn.execute("PRAGMA disable_progress_bar")

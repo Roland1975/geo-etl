@@ -15,8 +15,8 @@ The routing tier runs two identical Valhalla `3.5.1` HTTP servers in parallel be
 
 | Service | Host Port | Internal URL | Image | Runtime & Memory Tuning |
 | :--- | :---: | :--- | :--- | :--- |
-| **`valhalla`** | `8002:8002` | `http://valhalla:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
-| **`valhalla-2`** | `8003:8002` | `http://valhalla-2:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
+| **`valhalla`** | `8002:8002` | `http://valhalla:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 16g`, `VALHALLA_CONCURRENCY=12`, runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=536870912`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
+| **`valhalla-2`** | `8003:8002` | `http://valhalla-2:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 16g`, `VALHALLA_CONCURRENCY=12`, runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=536870912`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
 
 ### Strict Separation: Immutable Inputs `data/in/` (`:ro`) vs Compiled Artifacts `data/infra/` (`infra_v3`)
 Zero `.log` files are ever written at the `data/` root; all execution logs live inside Time Capsules (`data/runs/INFRA_*/` and `data/runs/ISO_*/`):
@@ -149,6 +149,10 @@ make prune-valhalla-cache
 # Automatically refreshed after INFRA Stage 40 (infra_build_isochrones_res9) and at the end of ISO DAG (main.py)
 make infra-map
 make infra-map profile=benelux_fr_de__gtfs_peak
+
+# 8. Recreate calibrated Dual-Valhalla containers under infra_swap_lock & verify multimodal probes [REG-VAL-10] [REG-VAL-06]
+make valhalla-restart
+make valhalla-restart && make infra-status
 ```
 
 ---
@@ -173,3 +177,4 @@ The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-
 | `SIGSEGV` (`exit 139`) in `TransitBuilder::Build` | Isolated GTFS stop `> 500 m` from a Level `2` pedestrian edge. | Stage `20` (`infra_build_valhalla_graph`) automatically applies the temporary `/tmp/vbt` patch (`offset 2705487`, `-4789`). See Guide `24`. |
 | `istransit: false` or `/route` `multimodal` `HTTP 400` | Level `3` transit tiles disconnected or unhealthy container after swap. | Stage `30` (`infra_swap_and_healthcheck`) and `make infra-promote` automatically roll back `active` on failure; inspect with `make infra-status` and `make capsule-inspect dag=infra`. |
 | `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make etl-activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |
+| Dual-Valhalla anonymous RAM retention (`> 14 GB` / container) or stale runtime config | Valhalla `3.5.1` retains `~550 MB/worker` of `EdgeLabel` buffers when `thor.clear_reserved_memory=false` or runs with `nproc` workers (`32`). | Ensure `docker-compose.yml` uses the `jq` runtime patch (`/tmp/valhalla_runtime.json`, `VALHALLA_CONCURRENCY=12`, `mem_limit: 16g`) and run `make valhalla-restart && make infra-status` (preserves `:ro` tiles and `tiles_hash`). |

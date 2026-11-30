@@ -1,6 +1,6 @@
 # makefiles/02_dag_infra.mk
 
-.PHONY: infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map
+.PHONY: infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart
 
 # Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election
 # Examples:
@@ -145,6 +145,17 @@ infra-map:
 	@CMD="python tools/export_infra_maps.py$(if $(profile), --profile \"$(profile)\",)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra GeoJSON maps exported."
+
+# Purpose: Recreate Dual-Valhalla containers under infra_swap_lock and verify multimodal health
+# Examples:
+#   make valhalla-restart
+#   make valhalla-restart && make infra-status
+valhalla-restart:
+	@echo "=================================================="
+	@echo "🔄 RESTARTING DUAL-VALHALLA SERVICES & CHECKING MULTIMODAL HEALTH [REG-VAL-10] [REG-VAL-06]..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/build_transit_baseline.py --valhalla-restart
+	@echo "✅ Dual-Valhalla services restarted and multimodal probes OK."
 
 prune-valhalla-cache:
 	@echo "=================================================="

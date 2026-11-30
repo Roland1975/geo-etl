@@ -60,7 +60,7 @@ class GtfsCatalogMixin:
     def validate_gtfs_feed_quality(
         source_path: Path, valid_from: str, valid_to: str, ref_date: str,
         conn: Optional[duckdb.DuckDBPyConnection] = None, prune_wkt: Optional[str] = None,
-        min_stops: int = 2, stop_times_window: str = "ALL_DAY", enforce_csv_window: bool = True,
+        min_stops: int = 2, stop_times_window: str = "ALL_DAY", enforce_csv_window: bool = True, temp_dir: Optional[Path] = None,
     ) -> Tuple[bool, str, Optional[int]]:
         is_zip = source_path.is_file() and source_path.suffix.lower() == ".zip"
         if not source_path.is_dir() and not is_zip:
@@ -121,7 +121,9 @@ class GtfsCatalogMixin:
             t_sec = f"(TRY_CAST(split_part({t_col}, ':', 1) AS INTEGER)*3600 + TRY_CAST(split_part({t_col}, ':', 2) AS INTEGER)*60 + COALESCE(TRY_CAST(split_part({t_col}, ':', 3) AS INTEGER), 0))"
             win_sql = f" WHERE {t_sec} BETWEEN {s_sec} AND {e_sec}"
 
-        with tempfile.TemporaryDirectory(prefix="gtfs_qcheck_") as tmp_s:
+        if temp_dir is not None:
+            temp_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="gtfs_qcheck_", dir=temp_dir.as_posix() if temp_dir is not None else None) as tmp_s:
             probe_dir = source_path
             if is_zip:
                 probe_dir = Path(tmp_s) / "unzipped"
@@ -173,11 +175,10 @@ class GtfsCatalogMixin:
             eff_scope, eff_wkt = raw_scope, str(poly["polygon_wkt"])
 
         ref_date, min_stops, st_win = str(active_profile["transit_reference_date"]), int(active_profile["gtfs_min_stops_per_trip"]), str(active_profile["stop_times_window"])
+        nvme_temp_dir = Path(str(config["engine.temp_dir"]).strip().strip('"').strip("'"))
         prim_path = resolve_infra_prepared_gtfs_source_path(config, gtfs_root, prim_tag, folder)
         ok, reason, trips_cnt = cls.validate_gtfs_feed_quality(
-            prim_path, op_row["valid_from"], op_row["valid_to"], ref_date,
-            conn=conn, prune_wkt=eff_wkt, min_stops=min_stops, stop_times_window=st_win, enforce_csv_window=True,
-        )
+            prim_path, op_row["valid_from"], op_row["valid_to"], ref_date, conn=conn, prune_wkt=eff_wkt, min_stops=min_stops, stop_times_window=st_win, enforce_csv_window=True, temp_dir=nvme_temp_dir)
         base_meta: Dict[str, Any] = {
             "operator_name": op_name, "country_iso2": op_row["country_iso2"], "folder_name": folder,
             "id_prefix": op_row["id_prefix"], "default_stop_label": op_row["default_stop_label"],
@@ -194,9 +195,7 @@ class GtfsCatalogMixin:
         logger.warning(f"[REG-GTFS-01] Operator '{op_name}' primary release '{prim_tag}' failed ({reason}); attempting explicit fallback '{fb_tag}'")
         fb_path = resolve_infra_prepared_gtfs_source_path(config, gtfs_root, fb_tag, folder)
         fb_ok, fb_reason, fb_trips = cls.validate_gtfs_feed_quality(
-            fb_path, op_row["valid_from"], op_row["valid_to"], ref_date,
-            conn=conn, prune_wkt=eff_wkt, min_stops=min_stops, stop_times_window=st_win, enforce_csv_window=False,
-        )
+            fb_path, op_row["valid_from"], op_row["valid_to"], ref_date, conn=conn, prune_wkt=eff_wkt, min_stops=min_stops, stop_times_window=st_win, enforce_csv_window=False, temp_dir=nvme_temp_dir)
         if not fb_ok:
             logger.error(f"[REG-GTFS-01] [GLOBAL-ARC-27] Operator '{op_name}' primary '{prim_tag}' ({reason}) and fallback '{fb_tag}' ({fb_reason}) both failed.")
             raise RuntimeError(f"[REG-GTFS-01] [GLOBAL-ARC-27] Operator '{op_name}' primary '{prim_tag}' ({reason}) and fallback '{fb_tag}' ({fb_reason}) both failed.")

@@ -68,7 +68,8 @@ services:
     ports:
       - "8002:8002"
     user: "1000:1000"
-    entrypoint: ["bash", "-c", "exec valhalla_service /custom_files/valhalla.json $$(nproc)"]
+    mem_limit: ${VALHALLA_MEM_LIMIT:-16g}
+    entrypoint: ["bash", "-c", "jq --argjson clear $${VALHALLA_THOR_CLEAR_MEM:-true} --argjson mcs $${VALHALLA_MAX_CACHE_SIZE:-536870912} '.thor.clear_reserved_memory = $$clear | .mjolnir.max_cache_size = $$mcs' /custom_files/valhalla.json > /tmp/valhalla_runtime.json && exec valhalla_service /tmp/valhalla_runtime.json $${VALHALLA_CONCURRENCY:-12}"]
     ulimits:
       nofile:
         soft: 1048576
@@ -85,6 +86,9 @@ services:
       - build_transit=False
       - MALLOC_ARENA_MAX=2
       - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
+      - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
+      - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}
+      - VALHALLA_MAX_CACHE_SIZE=${VALHALLA_MAX_CACHE_SIZE:-536870912}
 
   valhalla-2:
     image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
@@ -92,7 +96,8 @@ services:
     ports:
       - "8003:8002"
     user: "1000:1000"
-    entrypoint: ["bash", "-c", "exec valhalla_service /custom_files/valhalla.json $$(nproc)"]
+    mem_limit: ${VALHALLA_MEM_LIMIT:-16g}
+    entrypoint: ["bash", "-c", "jq --argjson clear $${VALHALLA_THOR_CLEAR_MEM:-true} --argjson mcs $${VALHALLA_MAX_CACHE_SIZE:-536870912} '.thor.clear_reserved_memory = $$clear | .mjolnir.max_cache_size = $$mcs' /custom_files/valhalla.json > /tmp/valhalla_runtime.json && exec valhalla_service /tmp/valhalla_runtime.json $${VALHALLA_CONCURRENCY:-12}"]
     ulimits:
       nofile:
         soft: 1048576
@@ -107,3 +112,6 @@ services:
       - build_transit=False
       - MALLOC_ARENA_MAX=2
       - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
+      - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
+      - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}
+      - VALHALLA_MAX_CACHE_SIZE=${VALHALLA_MAX_CACHE_SIZE:-536870912}

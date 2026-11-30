@@ -56,6 +56,7 @@ class TestGlobalArc23NoDirectConnect(BaseGeoETLTest):
         disk_cfg = {
             "engine.mode": "disk",
             "engine.temp_dir": spill_root.as_posix(),
+            "engine.max_temp_directory_size": "100GB",
             "engine.max_memory_global": "4GB",
             "engine.max_memory_per_thread": "1GB",
             "global.cpu_max_workers": 2,

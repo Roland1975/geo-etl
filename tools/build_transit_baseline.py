@@ -8,15 +8,11 @@ from typing import Any, Dict, Optional
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import StrictConfig, get_latest_override_file, load_config
+from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_transit_baseline import (
-    GtfsCatalogMixin,
-    GtfsExporterMixin,
-    GtfsPrunerMixin,
-    GtfsQueriesMixin,
-    InfraCacheAdminMixin,
-    InfraLifecycleMixin,
+    GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin, InfraCacheAdminMixin, InfraLifecycleMixin,
 )
 
 logger = logging.getLogger(__name__)
@@ -69,6 +65,23 @@ class TransitBaselineTool(
             config = self.load_infra_config(ini_dir_name=ini_dir, override_dir_name=ov_dir)
         super().__init__(root_dir=root_dir, config=config)
 
+    @classmethod
+    def restart_valhalla_services(cls, config: Dict[str, Any], skip_docker_recreate: Optional[bool] = None) -> Dict[str, Any]:
+        """[REG-VAL-10] [REG-VAL-06] Recreate Dual-Valhalla containers under infra_swap_lock and verify multimodal health."""
+        from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
+
+        compose_file = str(config["infra_swap_and_healthcheck.compose_file"]).strip().strip('"').strip("'")
+        services = [str(s).strip() for s in config["infra_swap_and_healthcheck.valhalla_services"] if str(s).strip()]
+        w_max = int(config["infra_swap_and_healthcheck.health_wait_max_sec"])
+        r_int = int(config["infra_swap_and_healthcheck.health_retry_interval_sec"])
+        eff_skip = bool(config["infra_swap_and_healthcheck.skip_docker_recreate"]) if skip_docker_recreate is None else bool(skip_docker_recreate)
+        with infra_swap_lock(resolve_infra_swap_lock_path(config), exclusive=True):
+            if not eff_skip:
+                InfraAtomicSwapMixin.run_docker_compose_recreate(compose_file, services)
+            endpoints = InfraAtomicSwapMixin.poll_valhalla_multimodal_health(config, w_max, r_int)
+        logger.info(f"[REG-VAL-10] [REG-VAL-06] Dual-Valhalla restart complete (services={services}, docker_recreated={not eff_skip}, endpoints={len(endpoints)}).")
+        return {"services": services, "compose_file": compose_file, "docker_recreated": not eff_skip, "endpoints": endpoints}
+
     def execute(
         self,
         config_override: Optional[Dict[str, Any]] = None,
@@ -82,6 +95,7 @@ class TransitBaselineTool(
         infra_rollback: Optional[str] = None,
         infra_cache_status: bool = False,
         infra_cache_purge: bool = False,
+        valhalla_restart: bool = False,
         profile_id: Optional[str] = None,
         toi_name: Optional[str] = None,
         h3_res6: Optional[str] = None,
@@ -102,6 +116,8 @@ class TransitBaselineTool(
                 f"[REG-VAL-11] [GLOBAL-ARC-52] Infra rolled back to {res['rolled_back_to_revision']} "
                 f"(new_rev={res['revision_id']}, docker_recreated={res['docker_recreated']})"
             )
+        elif valhalla_restart:
+            self.restart_valhalla_services(active_cfg)
         elif infra_cache_status:
             self.render_infra_cache_status(active_cfg, profile_id=profile_id, toi_name=toi_name)
         elif infra_cache_purge:
@@ -143,15 +159,8 @@ load_gtfs_sources_cfg = TransitBaselineTool.load_gtfs_sources_cfg
 load_gtfs_route_types_cfg = TransitBaselineTool.load_gtfs_route_types_cfg
 
 __all__ = [
-    "TransitBaselineTool",
-    "_unzip_and_set_permissions",
-    "_prune_and_patch_gtfs",
-    "_extract_gtfs_parquets",
-    "build_baseline",
-    "check_valhalla_multimodal_health",
-    "load_gtfs_sources_cfg",
-    "load_gtfs_route_types_cfg",
-    "prune_valhalla_cache",
+    "TransitBaselineTool", "_unzip_and_set_permissions", "_prune_and_patch_gtfs", "_extract_gtfs_parquets",
+    "build_baseline", "check_valhalla_multimodal_health", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "prune_valhalla_cache",
 ]
 
 
@@ -168,6 +177,7 @@ if __name__ == "__main__":
     parser.add_argument("--infra-rollback", nargs="?", const="", default=None, help="Rollback active INFRA pointer to previous_revision_id or explicit REV_*.")
     parser.add_argument("--infra-cache-status", action="store_true", help="Display H3 Res 6 Valhalla cache partition status and TOI coverage.")
     parser.add_argument("--infra-cache-purge", action="store_true", help="Selectively purge H3 Res 6 Valhalla cache partitions, tables or profiles.")
+    parser.add_argument("--valhalla-restart", action="store_true", help="Recreate Dual-Valhalla containers under infra_swap_lock and verify multimodal health.")
     parser.add_argument("--profile", type=str, default=None, help="Target GTFS profile_id for cache status or selective purge.")
     parser.add_argument("--toi", type=str, default=None, help="Target TOI name for cache coverage inspection.")
     parser.add_argument("--h3-res6", type=str, default=None, help="Comma-separated H3 Res 6 cell hex IDs to purge selectively.")
@@ -186,6 +196,7 @@ if __name__ == "__main__":
         infra_rollback=cli_args.infra_rollback,
         infra_cache_status=bool(cli_args.infra_cache_status),
         infra_cache_purge=bool(cli_args.infra_cache_purge),
+        valhalla_restart=bool(cli_args.valhalla_restart),
         profile_id=cli_args.profile,
         toi_name=cli_args.toi,
         h3_res6=cli_args.h3_res6,
