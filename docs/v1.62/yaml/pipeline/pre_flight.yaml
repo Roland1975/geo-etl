@@ -1,7 +1,7 @@
 # docs/v1.62/yaml/pipeline/pre_flight.yaml
 document:
   title: "GEO ETL Pipeline - Pre-Flight"
-  description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, les plafonds fractaux paramétriques INI abaissés, le démon de télémétrie Docker MainProcess et la piste d'audit DAG + Markdown/HTML de la Time Capsule."
+  description: "Workflow algorithmique de la pipeline (SSOT). Intègre l'allocation asymétrique C++/RAM par rôle de connexion, les plafonds fractaux paramétriques INI abaissés, le démon de télémétrie Docker MainProcess et la piste d'audit DAG + YAML/CSV/Markdown de la Time Capsule."
 
 steps:
   - id: "pre_flight"
@@ -323,7 +323,7 @@ steps:
         description: "Catalogue typologique des 18 TOI de référence (typology, language_zone, overture_dataset, ring_overture_dataset, cousins) dans config/ini/perimeters_toi.ini."
     data_flow:
       read: "Static codebase, Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
-      write: "Secured run directory (data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, yaml/, md/, html/)."
+      write: "Secured run directory (data/runs/ISO_<datetime>_<release>_<dataset>_<toi>/) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, lineage_manifest.json, csv/, yaml/, md/)."
     tasks:
       - id: "1"
         name: "CI/CD Integration & Defense"
@@ -341,7 +341,7 @@ steps:
       - id: "3"
         name: "Time Capsule Tollgate [GLOBAL-ARC-4] & Non-Blocking Telemetry Daemon [GLOBAL-ARC-46]"
         details:
-          - "Freeze execution parameters, generate dag_routing_audit.txt, archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts and all HTML documentation files (4 YAML dashboards + README.html + docs/guides/*.html)."
+          - "Freeze execution parameters, generate dag_routing_audit.txt, archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts, csv/*_cfg.csv, md/ (README.md + docs/guides/*.md), and lineage_manifest.json (zero html/ directory or HTML documentation rendering)."
           - "Initialize a single background telemetry daemon thread strictly restricted to MainProcess polling /var/run/docker.sock (stream=false&one-shot=true) and writing atomic snapshots to /dev/shm [GLOBAL-ARC-46]."
           - "Persist non-blocking multi-DAG analytical metrics atomically into config['global.metrics_dir'] (run_metrics.parquet & stage_metrics.parquet in ZSTD Z-Order under flock) via record_run_metrics() in main.py finally block [GLOBAL-ARC-46] [GLOBAL-ARC-50]."
       - id: "4"
@@ -356,5 +356,5 @@ steps:
       La phase Pre-Flight garantit l'intégrité absolue de l'environnement avant la moindre allocation de ressources géospatiales.
       L'orchestration des étapes est dictée par la DevEx CLI [TOOL-DEVEX-01] qui génère un fichier d'override horodaté non-destructif [GLOBAL-ARC-35] et résout la logique de fallback dynamiquement [REG-GEN-SRC-01].
       Le moteur de configuration charge les fragments dans un dictionnaire StrictConfig (Fail-Fast) [GLOBAL-ARC-25], applique les plafonds fractaux paramétriques abaissés [GLOBAL-ARC-31] et calibre la Factory `get_duckdb_connection()` [GLOBAL-ARC-1] selon une stratégie d'allocation asymétrique [GLOBAL-ARC-42].
-      L'observabilité Docker Cgroups [GLOBAL-ARC-46] démarre un démon unique dans `MainProcess`, tandis que la Time Capsule fige `dag_routing_audit.txt`, les 3 contrats YAML, les sources Markdown (`md/`) et l'intégralité des documentations HTML (`pipeline.html`, `specs.html`, `parquet_contracts.html`, `configuration.html`, `README.html` et `docs/guides/*.html`) incluant la consolidation Pre-Flight des fichiers `run_dir/csv/*_cfg.csv` [GLOBAL-ARC-4] [GLOBAL-ARC-35].
+      L'observabilité Docker Cgroups [GLOBAL-ARC-46] démarre un démon unique dans `MainProcess`, tandis que la Time Capsule fige `dag_routing_audit.txt`, `lineage_manifest.json`, les 3 contrats YAML, les sources Markdown (`md/`, zéro `html/`) ainsi que la consolidation Pre-Flight des fichiers `run_dir/csv/*_cfg.csv` [GLOBAL-ARC-4] [GLOBAL-ARC-35].
       Pour tout run du DAG `iso`, le garde-fou `verify_infra_preflight()` sous verrou partagé `LOCK_SH` (`infra_read_lock()`) verrouille la frontière contractuelle `INFRA -> ISO` [GLOBAL-ARC-14] [GLOBAL-ARC-52] en vérifiant en *Fail-Fast* le manifeste `infra_v3` (`active_gtfs_profile`, `gtfs_bundle_hash`, `tiles_hash`/`graph_hash`, `cache_layout`, `active_artifacts.valhalla_profile_cache`), le symlink `active`, `valhalla_tiles_manifest.json`, `cache_manifest.json`, `profile_cache_manifest.json`, les baselines GTFS (`ZSTD` obligatoire `[GLOBAL-ARC-43]`), la couverture ensembliste exacte `required_h3_res6(active_toi) ⊆ covered_h3_res6` et le contrôle `O(1)` ZSTD par partition `profiles/<profile_id>/valhalla_isochrones_res9/h3_res6=<hex>.parquet` (`cache_layout = "h3_res6_v1"`, repli monolithe transitoire pré-`OM 83`) ainsi que la santé HTTP Valhalla, interdisant tout skip ou fallback silencieux ; `verify_lineage_pinning()` verrouille ensuite en Fail-Fast les épinglages optionnels (`pinned_baseline_run`, `pinned_graph_hash`, `pinned_res6_scope`) et isole strictement les lectures/écritures du cache Valhalla H3 Res 6 `[REG-VAL-11]`.

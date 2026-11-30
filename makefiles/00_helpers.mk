@@ -209,7 +209,7 @@ test:
 		$(EXEC_PY) -m pytest -p no:sugar -q --tb=short --no-header tests/; \
 	fi
 
-# Purpose: Regenerate Time Capsule HTML and Markdown documentation for a target run
+# Purpose: Synchronize Time Capsule YAML contracts and Markdown documentation for a target run
 # Examples:
 #   make doc run=data/runs/ISO_20261127T113525_2026-10-21.0_brussels_brussels
 #   make doc run=data/runs/ISO_20261127T113525_2026-10-21.0_brussels_brussels preserve_yaml=1

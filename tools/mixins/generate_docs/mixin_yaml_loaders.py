@@ -1,12 +1,16 @@
 # tools/mixins/generate_docs/mixin_yaml_loaders.py
 
+import logging
 from pathlib import Path
-from typing import List, Tuple
+import shutil
+from typing import Any, List, Tuple
 import yaml
+
+logger = logging.getLogger(__name__)
 
 
 class YamlLoadersMixin:
-    """[GLOBAL-ARC-4], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Time Capsule YAML consolidation and Markdown source discovery mixin."""
+    """[GLOBAL-ARC-4], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Time Capsule YAML consolidation and Markdown synchronization mixin."""
 
     @staticmethod
     def _detect_capsule_dag(run_dir: Path) -> Tuple[str, str]:
@@ -52,11 +56,51 @@ class YamlLoadersMixin:
                     yaml.dump(payload, f, sort_keys=False, allow_unicode=True)
 
     @staticmethod
-    def _collect_md_sources(root_dir: Path) -> List[Tuple[Path, str, str]]:
-        md_sources: List[Tuple[Path, str, str]] = []
-        if (root_dir / "README.md").exists():
-            md_sources.append((root_dir / "README.md", "README.html", "README"))
-        if (root_dir / "docs" / "guides").exists():
-            for g_file in sorted((root_dir / "docs" / "guides").glob("*.md")):
-                md_sources.append((g_file, f"{g_file.stem}.html", g_file.stem))
-        return md_sources
+    def _collect_md_sources(root_dir: Path) -> List[Path]:
+        readme_src = root_dir / "README.md"
+        if not readme_src.is_file():
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Mandatory Markdown source '{readme_src.as_posix()}' not found."
+            )
+        guides_dir = root_dir / "docs" / "guides"
+        guide_files = sorted(guides_dir.glob("*.md")) if guides_dir.is_dir() else []
+        return [readme_src, *guide_files]
+
+    @classmethod
+    def generate_capsule_docs(
+        cls: Any,
+        run_dir: Path,
+        version: str,
+        root_dir: Path = Path("."),
+        refresh_yaml: bool = False,
+    ) -> None:
+        if not str(version).strip().startswith("v"):
+            raise ValueError(
+                f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Invalid documentation version '{version}'."
+            )
+        if refresh_yaml:
+            cls._populate_yaml_capsule(run_dir, version, root_dir)
+
+        yaml_dir = run_dir / "yaml"
+        for fname in ("parquet_contracts.yaml", "pipeline.yaml", "specs.yaml"):
+            if not (yaml_dir / fname).is_file():
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Missing YAML source '{fname}' in {yaml_dir.as_posix()}."
+                )
+
+        md_out_dir = run_dir / "md"
+        md_out_dir.mkdir(parents=True, exist_ok=True)
+        md_sources = cls._collect_md_sources(root_dir)
+        for md_src in md_sources:
+            dst_md = md_out_dir / md_src.name
+            shutil.copy2(md_src, dst_md)
+            if not dst_md.is_file():
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Failed to synchronize Markdown source '{dst_md.as_posix()}'."
+                )
+
+        logger.info(
+            "[GLOBAL-ARC-4] Synchronized Time Capsule YAML + Markdown docs (%d files) in %s (zero HTML).",
+            len(md_sources),
+            run_dir.as_posix(),
+        )
