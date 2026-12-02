@@ -120,7 +120,7 @@ class TestToolDevex10SourcesDiscoveryGtfsOsm(BaseGeoETLTest):
         tool = DiscoverSourcesTool(root_dir=repo_root, config=cfg)
 
         # 4. Run online discovery & assert 4 GTFS adapters, Geofabrik BBOX filtering, 5 online diff statuses & atomic artifacts
-        res = tool.discover_sources(toi_override="benelux_fr_de", ref_drop="2026-11-26", target_drop="2026-12-02", offline=False, http_get=fake_get, http_head=fake_head)
+        res = tool.discover_sources(toi_override="benelux_fr_de", ref_drop="2026-11-26", target_drop="2026-12-02", offline=False, skip_overture=True, http_get=fake_get, http_head=fake_head)
         assert res["schema_version"] == "sources_discovery_v1" and res["mode"] == "online"
         osm_by_key = {r["source_key"]: r for r in res["osm_sources"]}
         assert set(osm_by_key.keys()) == {"be_national", "fr_nord_pas_de_calais", "de_nrw", "nl_limburg"}

@@ -92,9 +92,19 @@ Les seuils de décision sont externalisés dans `config/ini/overture_diff_and_au
 
 ---
 
-## 5. Runbook CLI Complet (`tools/overture_admin.py`, `makefiles/01_dag_overture.mk`)
+## 5. Contrôle Pré-Vol Distant STAC + Arrow $O(1)$ (`make overture-schema-check`) & Runbook CLI (`[TOOL-DEVEX-10]`, `[REG-DL-03]`)
+
+Avant tout téléchargement réseau massif via `overture_fetch_raw`, **`make overture-schema-check`** (`tools/discover_sources.py`, `OverturePreflightSchemaMixin`) vérifie à distance la compatibilité contractuelle de la release candidate sans rapatrier de données :
+
+- **Résolution STAC + Footer Parquet S3 $O(1)$** : interroge le catalogue STAC (`overturemaps.core.{get_available_releases, _get_files_from_stac}` avec `BBox`) sur les **`15` schémas** déclarés dans `config/sources_catalog.yaml` (`6` `CRITICAL_STAGE00`, `3` `CRITICAL_STAGE30_40`, `6` `PASSIVE`), puis lit uniquement le footer Parquet distant via `pyarrow.fs.S3FileSystem(anonymous=True, region="us-west-2")` + `pq.ParquetFile.schema_arrow`.
+- **Diff Arrow Récursif & Dry-Probe SQL DuckDB `LIMIT 0`** : compare l'arbre complet (`STRUCT`/`MAP`/`LIST`) contre les Parquets locaux de la baseline (`active` ou release explicite) via `OvertureSchemaDiffMixin.flatten_arrow_schema_paths()`, puis exécute un dry-probe `LIMIT 0` sur table Arrow vide (`v_remote_probe`, via `get_duckdb_connection()` `[GLOBAL-ARC-23]`, avec repli `names.common -> WARN`) contre les `6` contrats YAML Stage 00 et les colonnes requises Stage 30/40 (`stage30_40_required_columns`).
+- **Codes de sortie & Rapport Atomique** : retourne **`EXIT 0`** pour `COMPATIBLE` / `WARN_SCHEMA_DRIFT` et **`EXIT 2`** pour `BREAKING_SCHEMA_CHANGE` (rupture dry-probe ou erreur STAC/S3 sur un des `9` schémas critiques). En mode intégré (`make sources-discover`), le rapport JSON `overture/overture_preflight_schema_report.json` est persisté atomiquement dans le drop cible.
 
 ```bash
+# 0. Contrôle pré-vol distant STAC + footer S3 O(1) + dry-probe DuckDB LIMIT 0 (0 téléchargement de données)
+make overture-schema-check
+make overture-schema-check release=latest dataset=brussels baseline=active
+
 # 1. Bootstrap initial non-destructif d'une release existante sur disque (0 téléchargement réseau)
 make overture-bootstrap release=2026-10-21.0 dry_run=1
 make overture-bootstrap release=2026-10-21.0

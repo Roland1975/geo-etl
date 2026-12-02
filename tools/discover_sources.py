@@ -14,18 +14,20 @@ from tools.mixins.discover_sources import (
     DropDiffManifestMixin,
     GtfsDiscoveryMixin,
     OsmGeofabrikDiscoveryMixin,
+    OverturePreflightSchemaMixin,
 )
 
 logger = logging.getLogger(__name__)
 
 
 class DiscoverSourcesTool(
+    OverturePreflightSchemaMixin,
     DropDiffManifestMixin,
     OsmGeofabrikDiscoveryMixin,
     GtfsDiscoveryMixin,
     BaseCLITool,
 ):
-    """[TOOL-DEVEX-10] [GLOBAL-ARC-32] Upstream GTFS & OSM Geofabrik discovery, drop diff & atomic manifest CLI."""
+    """[TOOL-DEVEX-10] [GLOBAL-ARC-32] [REG-DL-03] Upstream GTFS, OSM Geofabrik & Overture STAC/Arrow pre-flight CLI."""
 
     def discover_sources(
         self,
@@ -33,9 +35,15 @@ class DiscoverSourcesTool(
         ref_drop: Optional[str] = None,
         target_drop: Optional[str] = None,
         overture_release: str = "latest",
+        overture_dataset: str = "brussels",
+        overture_baseline: str = "active",
         offline: bool = False,
+        skip_overture: bool = False,
         http_get: Optional[Any] = None,
         http_head: Optional[Any] = None,
+        stac_releases_fn: Optional[Any] = None,
+        stac_files_fn: Optional[Any] = None,
+        remote_schema_fn: Optional[Any] = None,
     ) -> Dict[str, Any]:
         catalog = self.load_sources_catalog(self.config, root_dir=self.root_dir)
         toi_slug, target_bbox, active_countries = self.resolve_target_bbox_and_countries(
@@ -66,8 +74,32 @@ class DiscoverSourcesTool(
         )
         osm_diff, osm_missing = self.compute_source_diff_status(raw_osm, local_inv["osm"], kind="osm", offline=offline)
         gtfs_diff, gtfs_missing = self.compute_source_diff_status(raw_gtfs, local_inv["gtfs"], kind="gtfs", offline=offline)
-        all_sources = [*osm_diff, *gtfs_diff]
-        all_missing = [*osm_missing, *gtfs_missing]
+        all_sources, all_missing = [*osm_diff, *gtfs_diff], [*osm_missing, *gtfs_missing]
+
+        if not offline and not skip_overture:
+            ov_out = target_drop_dir / "overture" / "overture_preflight_schema_report.json"
+            ov_rep = self.run_overture_preflight_schema_check(
+                self.config, catalog, release_spec=overture_release, dataset=overture_dataset,
+                baseline=overture_baseline, output_report_path=ov_out,
+                stac_releases_fn=stac_releases_fn, stac_files_fn=stac_files_fn, remote_schema_fn=remote_schema_fn,
+            )
+            ov_block: Dict[str, Any] = {
+                "baseline_release": ov_rep["baseline_release"],
+                "target_release": ov_rep["target_release"],
+                "dataset": ov_rep["dataset"],
+                "verdict": ov_rep["verdict"],
+                "report_rel_path": "overture/overture_preflight_schema_report.json",
+                "critical_breaking_count": ov_rep["critical_breaking_count"],
+                "warn_count": ov_rep["warn_count"],
+                "note": f"Remote STAC+Arrow pre-flight completed ({ov_rep['verdict']}).",
+            }
+        else:
+            ov_v = "OFFLINE_SKIPPED" if offline else "SKIPPED"
+            ov_block = {
+                "baseline_release": None, "target_release": overture_release, "dataset": overture_dataset,
+                "verdict": ov_v, "report_rel_path": None, "critical_breaking_count": 0, "warn_count": 0,
+                "note": "Overture pre-flight skipped (offline mode)." if offline else "Overture pre-flight skipped by caller.",
+            }
 
         summary: Dict[str, Any] = {
             "osm_total": len(osm_diff),
@@ -78,56 +110,64 @@ class DiscoverSourcesTool(
             "missing_in_catalog": len(all_missing),
             "unreachable_source": sum(1 for r in all_sources if r["diff_status"] == "UNREACHABLE_SOURCE"),
             "offline_skipped": sum(1 for r in all_sources if r["diff_status"] == "OFFLINE_SKIPPED"),
-            "overture_verdict": "OFFLINE_SKIPPED" if offline else "PENDING_SUBLOT_2",
+            "overture_verdict": ov_block["verdict"],
         }
         payload: Dict[str, Any] = {
             "schema_version": "sources_discovery_v1",
             "generated_at_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "mode": "offline" if offline else "online",
-            "toi_slug": toi_slug,
-            "active_countries": active_countries,
-            "target_bbox": target_bbox,
-            "reference_drop_id": ref_drop_id,
-            "target_drop_id": target_drop_id,
+            "toi_slug": toi_slug, "active_countries": active_countries, "target_bbox": target_bbox,
+            "reference_drop_id": ref_drop_id, "target_drop_id": target_drop_id,
             "catalog_path": str(self.config["global.sources_catalog_yaml"]).strip().strip('"').strip("'"),
-            "summary": summary,
-            "osm_sources": osm_diff,
-            "osm_excluded_out_of_bbox": osm_excluded,
-            "gtfs_sources": gtfs_diff,
-            "missing_in_catalog_local_files": all_missing,
-            "overture_preflight": {
-                "target_release": overture_release,
-                "verdict": summary["overture_verdict"],
-                "note": "Remote Overture STAC/Arrow pre-flight check is scheduled in Sub-lot 2.",
-            },
+            "summary": summary, "osm_sources": osm_diff, "osm_excluded_out_of_bbox": osm_excluded,
+            "gtfs_sources": gtfs_diff, "missing_in_catalog_local_files": all_missing, "overture_preflight": ov_block,
         }
         manifest_path = self.write_discovery_manifest_atomic(target_drop_dir, payload)
         checklist_path = self.render_discovery_checklist_md(target_drop_dir, payload)
         payload["manifest_path"] = manifest_path.as_posix()
         payload["checklist_path"] = checklist_path.as_posix()
-        logger.info(
-            f"[TOOL-DEVEX-10] Sources discovery completed ({payload['mode']}): "
-            f"osm={summary['osm_total']} gtfs={summary['gtfs_total']} manifest={manifest_path.as_posix()}"
-        )
+        logger.info(f"[TOOL-DEVEX-10] Sources discovery completed ({payload['mode']}): osm={summary['osm_total']} gtfs={summary['gtfs_total']} ov={ov_block['verdict']}")
         return payload
 
     def execute(
         self,
         discover: bool = False,
+        overture_schema_check: bool = False,
         toi: Optional[str] = None,
         drop: Optional[str] = None,
         target_drop: Optional[str] = None,
         overture_release: str = "latest",
+        release: str = "latest",
+        dataset: str = "brussels",
+        baseline: str = "active",
+        report_out: Optional[str] = None,
         offline: bool = False,
     ) -> int:
+        if overture_schema_check:
+            catalog = self.load_sources_catalog(self.config, root_dir=self.root_dir)
+            out_p = Path(report_out) if (report_out is not None and report_out.strip()) else None
+            ov = self.run_overture_preflight_schema_check(
+                self.config, catalog, release_spec=release, dataset=dataset, baseline=baseline, output_report_path=out_p,
+            )
+            ov_rows: List[Tuple[str, ...]] = [
+                (
+                    str(s["schema_key"]), str(s["role"]), str(s["tile_count"]), str(s["status"]),
+                    str(len(s["added_columns"])), str(len(s["removed_columns"])), str(len(s["type_changed_columns"])),
+                    str(s["remote_schema_hash"])[:12] if s["remote_schema_hash"] else "-",
+                )
+                for s in ov["schemas"]
+            ]
+            print(format_ascii_table(("Schema", "Role", "Tiles", "Status", "Added", "Removed", "TypeChg", "Hash_12"), ov_rows))
+            print(f"Release  : {ov['target_release']} (baseline={ov['baseline_release']}, dataset={ov['dataset']})")
+            print(f"Verdict  : {ov['verdict']} (breaking={ov['critical_breaking_count']}, warn={ov['warn_count']}, exit={ov['exit_code']})")
+            if "report_path" in ov:
+                print(f"Report   : {ov['report_path']}")
+            return int(ov["exit_code"])
         if not discover:
-            raise ValueError("[TOOL-DEVEX-10] [GLOBAL-ARC-32] The --discover flag is required.")
+            raise ValueError("[TOOL-DEVEX-10] [GLOBAL-ARC-32] Either --discover or --overture-schema-check is required.")
         res = self.discover_sources(
-            toi_override=toi,
-            ref_drop=drop,
-            target_drop=target_drop,
-            overture_release=overture_release,
-            offline=offline,
+            toi_override=toi, ref_drop=drop, target_drop=target_drop,
+            overture_release=overture_release, overture_dataset=dataset, overture_baseline=baseline, offline=offline,
         )
         rows: List[Tuple[str, ...]] = []
         for kind, items in (("OSM", res["osm_sources"]), ("GTFS", res["gtfs_sources"])):
@@ -141,21 +181,24 @@ class DiscoverSourcesTool(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="GEO-ETL Upstream Sources Discovery & Drop Diff CLI")
-    parser.add_argument("--discover", action="store_true", help="Discover upstream GTFS and OSM Geofabrik sources")
+    parser = argparse.ArgumentParser(description="GEO-ETL Upstream Sources Discovery & Overture Pre-Flight CLI")
+    parser.add_argument("--discover", action="store_true", help="Discover upstream GTFS, OSM Geofabrik & Overture sources")
+    parser.add_argument("--overture-schema-check", action="store_true", help="Run remote Overture STAC + O(1) Arrow schema pre-flight")
     parser.add_argument("--toi", type=str, default=None, help="Target TOI slug (default: benelux_fr_de)")
     parser.add_argument("--drop", type=str, default=None, help="Reference drop identifier YYYY-MM-DD (default: active_infra_drop)")
     parser.add_argument("--target-drop", type=str, default=None, help="Target drop identifier YYYY-MM-DD (default: today UTC)")
-    parser.add_argument("--overture-release", type=str, default="latest", help="Target Overture release tag (default: latest)")
-    parser.add_argument("--offline", action="store_true", help="Offline mode (0 HTTP calls, local inventory + catalog check only)")
+    parser.add_argument("--overture-release", type=str, default="latest", help="Target Overture release tag for --discover (default: latest)")
+    parser.add_argument("--release", type=str, default="latest", help="Target Overture release tag for --overture-schema-check (default: latest)")
+    parser.add_argument("--dataset", type=str, default="brussels", help="Reference Overture dataset for BBOX and baseline diff (default: brussels)")
+    parser.add_argument("--baseline", type=str, default="active", help="Baseline Overture release or 'active' (default: active)")
+    parser.add_argument("--report-out", type=str, default=None, help="Optional JSON output path for --overture-schema-check")
+    parser.add_argument("--offline", action="store_true", help="Offline mode (0 HTTP/S3 calls, local inventory + catalog check only)")
     args = parser.parse_args(argv)
     return DiscoverSourcesTool().execute(
-        discover=bool(args.discover),
-        toi=args.toi,
-        drop=args.drop,
-        target_drop=args.target_drop,
-        overture_release=str(args.overture_release),
-        offline=bool(args.offline),
+        discover=bool(args.discover), overture_schema_check=bool(args.overture_schema_check),
+        toi=args.toi, drop=args.drop, target_drop=args.target_drop, overture_release=str(args.overture_release),
+        release=str(args.release), dataset=str(args.dataset), baseline=str(args.baseline),
+        report_out=args.report_out, offline=bool(args.offline),
     )
 
 

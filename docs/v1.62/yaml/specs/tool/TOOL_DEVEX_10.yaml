@@ -4,24 +4,25 @@ specifications:
     perimeters:
       - "DEVEX"
       - "GLOBAL"
-    title: "Upstream Sources Discovery Catalog, GTFS/OSM Geofabrik Resolvers & Drop Diff Manifest CLI"
+    title: "Upstream Sources Discovery Catalog, GTFS/OSM Geofabrik Resolvers, Overture STAC/Arrow Pre-Flight & Drop Diff CLI"
     description: >-
       Fournit un catalogue déclaratif SSOT (config/sources_catalog.yaml, référencé par global.sources_catalog_yaml dans
       config/ini/global_crossborder_perimeters.ini) et l'outil CLI OOP DiscoverSourcesTool (tools/discover_sources.py,
-      cible make sources-discover) pour découvrir et comparer les sources amont avant tout téléchargement massif dans
-      data/in/drops/<YYYY-MM-DD>/.
-      1) Résolveur GTFS (GtfsDiscoveryMixin, 10 flux bruts alignés 1:1 sur raw_source_key de config/csv/gtfs_sources_cfg.csv) :
-      4 adaptateurs HTTP déterministes (html_index avec sidecar .md5/.sha256, udata_api, html_link_regex,
-      transport_data_gouv_api filtrant format=GTFS et excluant SIRI) + sonde HTTP HEAD (Content-Length, ETag, Last-Modified,
-      Content-Disposition) sans jamais télécharger de ZIP complet ; traçage explicite UNREACHABLE_SOURCE en cas d'erreur réseau.
-      2) Résolveur OSM Geofabrik (OsmGeofabrikDiscoveryMixin) : résolution de la BBOX cible et des pays actifs via
-      resolve_toi_context() (ou global.overture_datalake_bbox pour benelux_fr_de), filtrage spatial déterministe sur
-      index-v1.json (unitary_regions + split_parent_regions, intersection Shapely + compute_bbox_overlap_ratio, exclusion tracée
-      EXCLUDED_OUT_OF_BBOX pour les régions hors emprise comme fr_alsace) et sonde .md5 sidecar + HTTP HEAD.
-      3) Diff & Manifestes atomiques (DropDiffManifestMixin) : inventaire non destructif du drop de référence (hydratation
-      osm/checksums.md5 O(1)), calcul des 6 statuts diff_status (UNCHANGED, UPDATE_AVAILABLE, NEW, MISSING_IN_CATALOG,
-      UNREACHABLE_SOURCE, OFFLINE_SKIPPED), écriture atomique (.tmp.<pid> + os.replace) de manifests/discovery_manifest.json
-      (schéma sources_discovery_v1) et manifests/discovery_checklist.md, mode --offline (0 appel HTTP) et compatibilité 100 %
-      non-régressive avec InfraSourcesOsmMixin.validate_drop_naming().
-    implementation: "config/sources_catalog.yaml, config/ini/global_crossborder_perimeters.ini, tools/discover_sources.py, tools/mixins/discover_sources/mixin_gtfs_discovery.py, tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py, tools/mixins/discover_sources/mixin_drop_diff_manifest.py & makefiles/02_dag_infra.mk"
-    test_binding: "test_TOOL_DEVEX_10_sources_discovery_gtfs_osm.py"
+      make sources-discover & make overture-schema-check) pour découvrir et valider les sources amont avant téléchargement.
+      1) Résolveur GTFS (GtfsDiscoveryMixin, 10 flux bruts alignés 1:1 sur raw_source_key de gtfs_sources_cfg.csv) :
+      4 adaptateurs HTTP déterministes (html_index + .md5/.sha256, udata_api, html_link_regex, transport_data_gouv_api
+      filtrant format=GTFS hors SIRI) + sonde HTTP HEAD sans téléchargement ZIP ; traçage UNREACHABLE_SOURCE.
+      2) Résolveur OSM Geofabrik (OsmGeofabrikDiscoveryMixin) : BBOX cible via resolve_toi_context() (ou overture_datalake_bbox),
+      filtrage spatial index-v1.json (unitary_regions + split_parent_regions, EXCLUDED_OUT_OF_BBOX) + .md5 sidecar + HEAD.
+      3) Diff & Manifestes atomiques (DropDiffManifestMixin) : inventaire drop de référence (osm/checksums.md5 O(1)), 6 statuts
+      diff_status (UNCHANGED, UPDATE_AVAILABLE, NEW, MISSING_IN_CATALOG, UNREACHABLE_SOURCE, OFFLINE_SKIPPED), écriture atomique
+      (.tmp.<pid> + os.replace) de manifests/discovery_manifest.json (sources_discovery_v1) et manifests/discovery_checklist.md,
+      mode --offline (0 appel réseau) et compatibilité 100 % avec InfraSourcesOsmMixin.validate_drop_naming().
+      4) Pré-vol distant Overture STAC + Arrow O(1) (OverturePreflightSchemaMixin, make overture-schema-check) : résolution STAC
+      (overturemaps.core.get_available_releases/_get_files_from_stac + BBox) sur 15 schémas (6 CRITICAL_STAGE00, 3 CRITICAL_STAGE30_40,
+      6 PASSIVE), lecture footer Parquet S3 anonyme O(1) (pyarrow.fs.S3FileSystem + pq.ParquetFile.schema_arrow), diff récursif
+      STRUCT/MAP/LIST via OvertureSchemaDiffMixin.flatten_arrow_schema_paths(), dry-probe SQL DuckDB LIMIT 0 via get_duckdb_connection()
+      sur table Arrow vide (v_remote_probe + vue v_remote_probe_geo si geometry=BLOB + repli names.common -> WARN), rapport atomique
+      overture/overture_preflight_schema_report.json et codes EXIT 0 (COMPATIBLE/WARN_SCHEMA_DRIFT) / EXIT 2 (BREAKING_SCHEMA_CHANGE).
+    implementation: "config/sources_catalog.yaml, config/ini/global_crossborder_perimeters.ini, tools/discover_sources.py, tools/mixins/discover_sources/mixin_gtfs_discovery.py, tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py, tools/mixins/discover_sources/mixin_drop_diff_manifest.py, tools/mixins/discover_sources/mixin_overture_preflight_schema.py, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
+    test_binding: "test_TOOL_DEVEX_10_sources_discovery_gtfs_osm.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py"

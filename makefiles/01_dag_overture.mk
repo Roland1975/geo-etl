@@ -1,6 +1,6 @@
 # makefiles/01_dag_overture.mk
 
-.PHONY: overture-activate overture overture-status overture-check overture-diff overture-promote overture-rollback overture-bootstrap audit-overture
+.PHONY: overture-activate overture overture-status overture-check overture-schema-check overture-diff overture-promote overture-rollback overture-bootstrap audit-overture
 
 # Purpose: Run the OVERTURE Bronze DAG (Fetch Raw, Validate Contracts, Diff and Audit)
 # Examples:
@@ -44,6 +44,17 @@ overture-check:
 	@CMD="python tools/overture_admin.py --overture-check$(if $(release), --release \"$(release)\",)$(if $(dataset), --dataset \"$(dataset)\",)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture manifests, active symlink & Bronze Parquets OK."
+
+# Purpose: Run remote Overture STAC + O(1) S3 Arrow footer schema diff & DuckDB LIMIT 0 dry-probe
+# Examples:
+#   make overture-schema-check
+#   make overture-schema-check release=latest dataset=brussels baseline=active
+overture-schema-check:
+	@echo "=================================================="
+	@echo "🛰️  RUNNING REMOTE OVERTURE STAC & ARROW SCHEMA PRE-FLIGHT [TOOL-DEVEX-10] [REG-DL-03]..."
+	@echo "=================================================="
+	@CMD="python tools/discover_sources.py --overture-schema-check$(if $(release), --release \"$(release)\",)$(if $(dataset), --dataset \"$(dataset)\",)$(if $(baseline), --baseline \"$(baseline)\",)$(if $(report_out), --report-out \"$(report_out)\",)"; \
+	$(EXEC_SH) "$$CMD"
 
 # Purpose: Display or compute schema and volume diff summary between two Overture releases
 # Examples:
