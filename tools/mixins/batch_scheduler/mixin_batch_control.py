@@ -141,7 +141,9 @@ class BatchControlMixin:
     def render_batch_status(self: Any, lot_query: Optional[str] = None, default_window: int = 10) -> str:
         if int(default_window) < 1: raise ValueError(f"[TOOL-DEVEX-07] Default status window must be >= 1, got {default_window}.")
         batches_dir, archived_dir = self.root_dir / "data/batches", self.root_dir / "data/batches/_archive"
-        rows, active_pid = self.read_queue_rows(ensure_exists=True), self.get_active_worker_pid()
+        rank_key: Any = lambda r: (float(r["queue_rank"]), int(r["lot"]), int(r.get("lot_minor") or 0), str(r.get("queued_at") or ""), str(r["batch_id"]))
+        rows, active_pid = sorted(self.read_queue_rows(ensure_exists=True), key=rank_key), self.get_active_worker_pid()
+        rank_by_id: Dict[str, int] = {str(r["batch_id"]): i for i, r in enumerate(rows, start=1)}
         queued_cnt, out, ext_dir = sum(1 for r in rows if r["status"] == "QUEUED"), [], None
         if lot_query and lot_query.strip() and "," not in lot_query:
             cand, allowed_parents = Path(lot_query.strip()), {batches_dir.resolve(), archived_dir.resolve(), (batches_dir / "archived").resolve()}
@@ -158,7 +160,7 @@ class BatchControlMixin:
         if ext_dir is None:
             win_rows: List[Dict[str, Any]] = []
             if lot_query and lot_query.strip():
-                win_rows = self.resolve_batch_targets(lot_query, rows=rows)
+                win_rows = sorted(self.resolve_batch_targets(lot_query, rows=rows), key=rank_key)
                 detail_dirs = [self.resolve_batch_dir(r) for r in win_rows]
             elif rows:
                 n = min(int(default_window), len(rows))
@@ -173,8 +175,8 @@ class BatchControlMixin:
                 if run_row is not None and (self.resolve_batch_dir(run_row) / "batch_state.parquet").is_file(): detail_dirs = [self.resolve_batch_dir(run_row)]
                 elif (fb_dir := next((self.resolve_batch_dir(r) for r in reversed(rows) if r["status"] != "CANCELLED" and (self.resolve_batch_dir(r) / "batch_state.parquet").is_file()), None)) is not None: detail_dirs = [fb_dir]
             if win_rows:
-                q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
-                q_table: List[Tuple[str, ...]] = [(f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]
+                q_headers: Tuple[str, ...] = ("RANK", "LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
+                q_table: List[Tuple[str, ...]] = [(str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]
                 out.append(format_ascii_table(q_headers, q_table))
             else: out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
         s_headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT")

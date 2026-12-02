@@ -404,7 +404,7 @@ batch-archive:
 	fi; \
 	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
-# Purpose: Display recent batch lots or filtered multi-lot status/details including DURATION_M
+# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M
 # Examples:
 #   make batch-status
 #   make batch-status lot=94.1

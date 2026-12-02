@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
-from typing import List
+from typing import Any, List
 from unittest.mock import MagicMock, patch
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -81,6 +81,25 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         ]
         assert [r["queue_rank"] for r in rows_3] == [float((i + 1) * 100) for i in range(8)]
 
+        # 3b. render_batch_status(): queue_rank ASC ordering + global 1-based RANK column (default, multi-lot, range, open-ended)
+        parse_tbl: Any = lambda txt: [[c.strip() for c in ln.strip("|").split("|")] for ln in txt.split("📋 [BATCH DETAIL]")[0].splitlines() if ln.startswith("| ") and not ln.startswith("| RANK ")]
+        parse_det: Any = lambda txt: [ln.split("📋 [BATCH DETAIL] ", 1)[1].strip() for ln in txt.splitlines() if ln.startswith("📋 [BATCH DETAIL] ")]
+        st_def = tool.render_batch_status()
+        assert "| RANK | LOT" in st_def
+        tbl_def = parse_tbl(st_def)
+        assert [c[0] for c in tbl_def] == [str(i) for i in range(1, 9)]
+        assert [c[2] for c in tbl_def] == [r["batch_id"] for r in rows_3]
+        assert [r["batch_id"] for r in tool.resolve_batch_targets("128,130,127.1", rows=rows_3)] == [d128_0.name, d130_h2.name, d127_1.name]
+        st_filt = tool.render_batch_status(lot_query="128,130,127.1")
+        assert [(c[0], c[2]) for c in parse_tbl(st_filt)] == [("2", d130_h2.name), ("5", d127_1.name), ("7", d128_0.name)]
+        assert parse_det(st_filt) == [d130_h2.name, d127_1.name, d128_0.name]
+        st_rng = tool.render_batch_status(lot_query="127-130")
+        assert [(c[0], c[2]) for c in parse_tbl(st_rng)] == [("1", d127_0.name), ("2", d130_h2.name), ("3", d129_h1.name), ("5", d127_1.name), ("7", d128_0.name)]
+        assert parse_det(st_rng) == [d127_0.name, d130_h2.name, d129_h1.name, d127_1.name, d128_0.name]
+        st_open = tool.render_batch_status(lot_query="129,")
+        assert [(c[0], c[2]) for c in parse_tbl(st_open)] == [("2", d130_h2.name), ("3", d129_h1.name), ("4", d132_sub.name), ("6", d131_fam.name), ("8", d133_id)]
+        assert parse_det(st_open) == [d130_h2.name, d129_h1.name, d132_sub.name, d131_fam.name, d133_id]
+
         # 4. Persistence across mutate_queue_row (updates & append_row), update_batch_status, delete_batch & auto-spawn of --head parent
         tool.mutate_queue_row(d130_h2.name, updates={"error_reason": "noop_note"})
         tool.update_batch_status(d132_sub.name, "ABORTED")
@@ -124,6 +143,9 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         pq.write_table(pa.Table.from_pylist(leg21_rows, schema=leg21_schema), q_pq, compression="ZSTD")
         compat21 = tool.read_queue_rows()
         assert [r["queue_rank"] for r in compat21] == [float((i + 1) * 100) for i in range(len(compat21))]
+        st_leg21 = tool.render_batch_status()
+        assert "| RANK | LOT" in st_leg21
+        assert [(c[0], c[2]) for c in parse_tbl(st_leg21)] == [(str(i), r["batch_id"]) for i, r in enumerate(compat21, start=1)]
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             d136_up = tool.plan_batch("001", lot_override=136, auto_start=False, head=True)
         up_tbl = pq.read_table(q_pq)
@@ -131,6 +153,11 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         assert pq.ParquetFile(q_pq).metadata.row_group(0).column(0).compression == "ZSTD"
         up_ids = [r["batch_id"] for r in tool.read_queue_rows()]
         assert up_ids.index(d136_up.name) < up_ids.index(d135_tail.name)
+        r_128 = {**next(r for r in rows_tail if r["batch_id"] == d128_0.name), "queue_rank": 150.0}
+        r_130 = {**next(r for r in rows_tail if r["batch_id"] == d130_h2.name), "queue_rank": 50.0}
+        pq.write_table(pa.Table.from_pylist([r_128, r_130], schema=BATCH_QUEUE_SCHEMA), q_pq, compression="ZSTD")
+        assert [(c[0], c[2]) for c in parse_tbl(tool.render_batch_status())] == [("1", d130_h2.name), ("2", d128_0.name)]
+        tool.write_queue_parquet_atomic(rows_tail)
 
         # 7. Fail-Fast [TOOL-DEVEX-07] rejections with strict zero-orphan-directory guarantee
         dirs_before = sorted(p.name for p in batches_dir.iterdir() if p.is_dir())
