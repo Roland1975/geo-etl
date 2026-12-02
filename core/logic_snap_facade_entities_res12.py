@@ -86,6 +86,10 @@ class SnapFacadeEntitiesRes12Processor(
         """1. Prepares tmp_road_magnets with all_norms_fr/nl from Stage 18 road_magnets_res12 and road_topology_res12."""
         if not road_magnets_expr or not self.get_relation_columns(road_magnets_expr):
             return 0
+        res = self.conn.execute(f"SELECT COUNT(*) FROM {road_magnets_expr}").fetchone()
+        n_mag = int(res[0]) if res else 0
+        if n_mag == 0:
+            return 0
         snap_cfg = self.get_facade_snapping_cfg()
         for role_k, r in snap_cfg.items():
             if not r["source_schema"].strip() or not r["snapping_rule_enum"].strip():
@@ -101,7 +105,7 @@ class SnapFacadeEntitiesRes12Processor(
             else "SELECT 0::BIGINT AS h3_res12, []::VARCHAR[] AS t_norms_fr, []::VARCHAR[] AS t_norms_nl WHERE 1=0"
         )
         q_prep = (
-            f"CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
+            f"CREATE OR REPLACE TEMP VIEW tmp_road_magnets AS "
             f"WITH topo_norms AS ({topo_cte}) "
             f"SELECT m.magnet_id, m.h3_res12, m.h3_res11, m.h3_res9, m.h3_res8, COALESCE(m.div_hash_id, 0)::BIGINT AS div_hash_id, "
             f"m.segment_id, m.road_class, m.street_fr, m.street_nl, m.street_norm_fr, m.street_norm_nl, "
@@ -114,8 +118,7 @@ class SnapFacadeEntitiesRes12Processor(
             f"FROM {road_magnets_expr} m LEFT JOIN topo_norms tn ON m.h3_res12 = tn.h3_res12"
         )
         self.conn.execute(q_prep)
-        res = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()
-        return int(res[0]) if res else 0
+        return n_mag
 
     @staticmethod
     def _process_chunk(
@@ -229,7 +232,7 @@ class SnapFacadeEntitiesRes12Processor(
             )
             return []
 
-        r8_cells = self._get_lpt_sorted_r8_cells(flt_tables)
+        r8_cells = self._get_lpt_sorted_r8_cells(flt_tables, magnets_r8_expr=road_magnets_expr)
         sql_meta = self._resolve_snapping_sql_meta(flt_tables, ent_bld_expr)
         is_main = multiprocessing.current_process().name == "MainProcess"
         all_pq = all("read_parquet" in str(v) for v in flt_tables.values()) and (not ent_bld_expr or "read_parquet" in ent_bld_expr)
@@ -253,7 +256,6 @@ class SnapFacadeEntitiesRes12Processor(
                     f"COPY (SELECT * FROM tmp_road_magnets ORDER BY h3_res8 ASC, h3_res9 ASC, h3_res12 ASC) "
                     f"TO '{mag_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {mag_rg})"
                 )
-                self.conn.execute("DROP TABLE IF EXISTS tmp_road_magnets")
                 self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_road_magnets AS SELECT * FROM read_parquet('{mag_pq.as_posix()}')")
                 logger.info(
                     f"       -> LPT Work-Stealing [snap_facade_entities_res12]: {len(r8_cells)} h3_res8 blocks in {len(batches)} micro-batches across {pool_workers} workers"
@@ -275,6 +277,7 @@ class SnapFacadeEntitiesRes12Processor(
             try:
                 self._build_bosa_3d_and_final_tables(out_building_3d_table, out_magnet_bosa_stats_table, out_magnet_features_table)
             finally:
+                self.conn.execute("DROP VIEW IF EXISTS tmp_road_magnets")
                 if used_spawn_views:
                     for _, tbl_name, _ in _CHUNK_TABLES:
                         self.conn.execute(f"DROP VIEW IF EXISTS {tbl_name}")

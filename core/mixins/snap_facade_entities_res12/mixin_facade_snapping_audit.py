@@ -202,7 +202,7 @@ class FacadeSnappingAuditMixin:
                     self.conn.execute(f"CREATE OR REPLACE {'TEMP ' if is_temp else ''}VIEW {tbl_name} AS SELECT * FROM read_parquet('{pq_glob}')")
                     if not is_temp:
                         self._presorted_export_dirs[tbl_name] = tbl_dir
-                self.conn.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched; DROP VIEW IF EXISTS tmp_road_magnets; DROP TABLE IF EXISTS tmp_road_magnets;")
+                self.conn.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched; DROP VIEW IF EXISTS tmp_road_magnets;")
             finally:
                 self.conn.execute(f"PRAGMA threads={orig_threads}")
         else:

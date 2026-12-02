@@ -19,7 +19,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
-    def _get_lpt_sorted_r8_cells(self: Any, flt_tables: Dict[str, str]) -> List[int]:
+    def _get_lpt_sorted_r8_cells(self: Any, flt_tables: Dict[str, str], magnets_r8_expr: Optional[str] = None) -> List[int]:
         """1. Orders active h3_res8 blocks by descending geometric cost (LAND_USE + BUILDING + POI) [GLOBAL-ARC-48]."""
         cost_selects = [
             f"SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, COUNT(*) * {w} AS cost "
@@ -39,7 +39,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
             else "SELECT 0::BIGINT AS r8, 0::BIGINT AS cost WHERE 1=0"
         )
         q_lpt = (
-            f"WITH m_r8 AS (SELECT h3_res8 AS r8, COUNT(*) AS n_mag FROM tmp_road_magnets WHERE h3_res8 > 0 GROUP BY 1), "
+            f"WITH m_r8 AS (SELECT h3_res8 AS r8, COUNT(*) AS n_mag FROM {magnets_r8_expr or 'tmp_road_magnets'} WHERE h3_res8 > 0 GROUP BY 1), "
             f"c_r8 AS (SELECT r8, SUM(cost) AS geom_cost FROM ({cost_union}) WHERE r8 > 0 GROUP BY 1), "
             f"u_r8 AS (SELECT r8 FROM m_r8 UNION SELECT r8 FROM c_r8) "
             f"SELECT u.r8 FROM u_r8 u LEFT JOIN m_r8 m ON u.r8 = m.r8 LEFT JOIN c_r8 c ON u.r8 = c.r8 "

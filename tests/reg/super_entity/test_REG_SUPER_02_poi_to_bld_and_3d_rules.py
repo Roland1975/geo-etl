@@ -166,7 +166,7 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         self.db.execute(f"COPY t_bld_mc TO '{pq_bld_mc}' (FORMAT PARQUET)")
         self.db.execute(f"COPY t_addr_mc TO '{pq_addr_mc}' (FORMAT PARQUET)")
         flt_mc = {"buildings_building": f"read_parquet('{pq_bld_mc}')", "addresses_address": f"read_parquet('{pq_addr_mc}')"}
-        self.db.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched")
+        self.db.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched; DROP TABLE IF EXISTS tmp_road_magnets")
         proc19_mc = SnapFacadeEntitiesRes12Processor(self.db, config=self.config)
         proc19_mc.process_snap_facade_entities_res12(flt_mc, f"read_parquet('{pq_bld_mc}')", f"read_parquet('{pq_mags}')", f"read_parquet('{pq_topo}')", "o_feat_mc", "o_stats_mc", "o_b3d_mc")
         res_mc = {r[0]: (float(r[1]), float(r[2]), int(r[3]), int(r[4])) for r in self.db.execute("SELECT entity_id, est_floors, bld_3d_conf, n_addrs, n_units FROM o_b3d_mc").fetchall()}
@@ -180,7 +180,7 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         self.config["global.overture_base_dir"] = (self.tmp_path / "ov_mock").as_posix()
         self.config["ingest_overture_transit.overture_release"] = "2026-10-21.0"
         self.config["ingest_overture_transit.overture_source_dataset"] = "brussels"
-        self.db.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched")
+        self.db.execute("DROP VIEW IF EXISTS tmp_bld_3d_enriched; DROP TABLE IF EXISTS tmp_road_magnets")
         SnapFacadeEntitiesRes12Processor(self.db, config=self.config).process_snap_facade_entities_res12(flt_mc, f"read_parquet('{pq_bld_mc}')", f"read_parquet('{pq_mags}')", f"read_parquet('{pq_topo}')", "o_feat_sig", "o_stats_sig", "o_b3d_sig")
         sig_fr = self.db.execute("SELECT est_floors, bld_3d_conf FROM o_b3d_sig WHERE entity_id = 'b_fr_etg'").fetchone()
         sig_be = self.db.execute("SELECT est_floors, bld_3d_conf FROM o_b3d_sig WHERE entity_id = 'b_be_3a'").fetchone()
