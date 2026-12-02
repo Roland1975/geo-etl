@@ -42,17 +42,21 @@ class WideRes12SvgReportMixin:
     @staticmethod
     def _render_language_heatmap_svg(heatmap_rows: Sequence[Mapping[str, Any]]) -> str:
         """2. Renders Panel #2: (country_iso2 / language_zone x macro_feature_group) % TRUE heatmap."""
-        elems: List[str] = ['<rect x="0" y="0" width="640" height="280" rx="8" fill="#161b22"/>']
         if not heatmap_rows:
-            elems.append('<text x="320" y="144" text-anchor="middle" fill="#8b949e" font-size="13">No territory coverage rows available</text>')
+            elems: List[str] = [
+                '<rect x="0" y="0" width="640" height="280" rx="8" fill="#161b22"/>',
+                '<text x="320" y="144" text-anchor="middle" fill="#8b949e" font-size="13">No territory coverage rows available</text>',
+            ]
             return f'<section class="card"><h2>2. Territory x Macro-Group Coverage Heatmap (% TRUE)</h2><svg id="svg-language-heatmap" viewBox="0 0 640 280" role="img" aria-label="Territory Coverage Heatmap">{"".join(elems)}</svg></section>'
-        zones = sorted({f"{r['country_iso2']}/{r['language_zone']}" for r in heatmap_rows})[:8]
+        zones = sorted({f"{r['country_iso2']}/{r['language_zone']}" for r in heatmap_rows})[:16]
+        svg_w = max(640, int(152 + len(zones) * 62 + 16))
+        elems = [f'<rect x="0" y="0" width="{svg_w}" height="280" rx="8" fill="#161b22"/>']
         zone_low_n = {f"{r['country_iso2']}/{r['language_zone']}": bool("is_low_n" in r and r["is_low_n"]) for r in heatmap_rows}
         fams = sorted({str(r["family"]) for r in heatmap_rows})[:12]
         lookup: Dict[Tuple[str, str], Mapping[str, Any]] = {
             (f"{r['country_iso2']}/{r['language_zone']}", str(r["family"])): r for r in heatmap_rows
         }
-        x0, y0, cw, ch = 152.0, 42.0, (624.0 - 152.0) / float(max(1, len(zones))), min(22.0, (264.0 - 42.0) / float(max(1, len(fams))))
+        x0, y0, cw, ch = 152.0, 42.0, (float(svg_w) - 16.0 - 152.0) / float(max(1, len(zones))), min(22.0, (264.0 - 42.0) / float(max(1, len(fams))))
         for j, z_lbl in enumerate(zones):
             is_ln = zone_low_n[z_lbl] if z_lbl in zone_low_n else False
             hdr_lbl = f"{z_lbl[:11]}*" if is_ln else z_lbl[:14]
@@ -77,7 +81,7 @@ class WideRes12SvgReportMixin:
                     f'<rect x="{rx + 1:.1f}" y="{ry + 1:.1f}" width="{max(4.0, cw - 2):.1f}" height="{max(4.0, ch - 2):.1f}" rx="3" fill="{fill}" stroke="#0d1117"><title>{tip}</title></rect>'
                     f'<text x="{rx + cw * 0.5:.1f}" y="{ry + ch * 0.68:.1f}" text-anchor="middle" fill="#e6edf3" font-size="9">{pct:.0f}%</text>'
                 )
-        return f'<section class="card"><h2>2. Territory x Macro-Group Coverage Heatmap (% TRUE)</h2><svg id="svg-language-heatmap" viewBox="0 0 640 280" role="img" aria-label="Territory Coverage Heatmap">{"".join(elems)}</svg></section>'
+        return f'<section class="card"><h2>2. Territory x Macro-Group Coverage Heatmap (% TRUE)</h2><svg id="svg-language-heatmap" viewBox="0 0 {svg_w} 280" role="img" aria-label="Territory Coverage Heatmap">{"".join(elems)}</svg></section>'
 
     @staticmethod
     def _render_spatial_map_svg(
@@ -197,7 +201,7 @@ class WideRes12SvgReportMixin:
             f"<td><code>{html.escape(str(r['family']))}</code></td><td>{int(r['zone_cells']):,}"
             f"{ln_badge if ('is_low_n' in r and r['is_low_n']) else ''}</td>"
             f"<td>{int(r['col_count'])}</td><td>{float(r['avg_true_pct']):.2f}%</td></tr>"
-            for r in p2["heatmap_rows"][:40]
+            for r in p2["heatmap_rows"][:200]
         ) or '<tr><td colspan="6" class="muted">No territory coverage rows available.</td></tr>'
         t_interp = "".join(
             f"<div class='diag-item'><h3><span class='badge badge-{str(d['severity']).lower()}'>{html.escape(str(d['severity']))}</span> "

@@ -9,8 +9,9 @@ import pyarrow as pa
 
 _ISO_CNT_RE = re.compile(r"^(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)_count$")
 _ISO_BOOL_RE = re.compile(r"^is_(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)$")
-_BATCH_SIZE = 50
-_MIN_STARVATION_ZONE_CELLS = 100
+_BATCH_SIZE, _MIN_STARVATION_ZONE_CELLS = 50, 100
+_MOTORWAY_STRUCTURAL_SLUGS = ("highway_motorway_onramp", "highway_motorway_axis")
+_STRUCTURAL_MW_WARN_PCT, _UNKNOWN_WARN_PCT = 5.0, 1.0
 
 
 class WideRes12BlindSpotsMixin:
@@ -35,11 +36,14 @@ class WideRes12BlindSpotsMixin:
             if r_bb and r_bb[0] is not None:
                 bbox_3035 = (float(r_bb[0]), float(r_bb[1]), float(r_bb[2]), float(r_bb[3]))
 
-        tgt_parts = [
-            f"SELECT tuple_slug::VARCHAR AS tuple_slug, {anchor_col}::BIGINT AS anchor_res11, x_3812::DOUBLE AS tx, y_3812::DOUBLE AS ty, lat::DOUBLE AS lat, lon::DOUBLE AS lon FROM {targets_exprs[t_key]} WHERE x_3812 IS NOT NULL AND y_3812 IS NOT NULL"
-            for t_key, anchor_col in (("targets_0d", "target_res11"), ("targets_1d", "target_res11"), ("targets_2d_s1", "anchor_res11"), ("targets_2d_sn", "anchor_res11"))
-            if t_key in targets_exprs and targets_exprs[t_key] and self.get_relation_columns(targets_exprs[t_key])
-        ]
+        tgt_parts: List[str] = []
+        for t_key, anchor_col in (("targets_0d", "target_res11"), ("targets_1d", "target_res11"), ("targets_2d_s1", "anchor_res11"), ("targets_2d_sn", "anchor_res11")):
+            t_expr = targets_exprs[t_key] if t_key in targets_exprs else None
+            t_cols = set(self.get_relation_columns(t_expr)) if t_expr else set()
+            if t_expr and t_cols:
+                coloc_e = "COALESCE(is_colocated_origin_res11, TRUE)::BOOLEAN" if "is_colocated_origin_res11" in t_cols else "TRUE::BOOLEAN"
+                w_e, tc_e = ("walk_s_m::VARCHAR" if "walk_s_m" in t_cols else "'0:0'::VARCHAR"), ("tc_s_m::VARCHAR" if "tc_s_m" in t_cols else "'0:0'::VARCHAR")
+                tgt_parts.append(f"SELECT tuple_slug::VARCHAR AS tuple_slug, {anchor_col}::BIGINT AS anchor_res11, x_3812::DOUBLE AS tx, y_3812::DOUBLE AS ty, lat::DOUBLE AS lat, lon::DOUBLE AS lon, {coloc_e} AS is_colocated, {w_e} AS walk_s_m, {tc_e} AS tc_s_m FROM {t_expr} WHERE x_3812 IS NOT NULL AND y_3812 IS NOT NULL")
         has_tgts = bool(tgt_parts)
         if has_tgts:
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bs_targets AS " + " UNION ALL ".join(tgt_parts))
@@ -49,11 +53,7 @@ class WideRes12BlindSpotsMixin:
         transit_orphans, ped_orphans, pop_cnt = 0, 0, 0
         orphan_samples: List[Dict[str, Any]] = []
         if has_mag and magnet_index_expr is not None and has_tgts and (transit_cols or ped_cols):
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP TABLE tmp_bs_pop AS SELECT c.h3_res12::BIGINT AS h3_res12, c.total_local_buildings_count::INTEGER AS n_bld, "
-                f"c.total_local_bosa_units_count::INTEGER AS n_bosa, ST_XMin(m.geometry)::DOUBLE AS ox, ST_YMin(m.geometry)::DOUBLE AS oy, FALSE AS has_t, FALSE AS has_p "
-                f"FROM {count_expr} c JOIN {magnet_index_expr} m ON c.h3_res12 = m.h3_res12 WHERE (c.total_local_buildings_count > 0 OR c.total_local_bosa_units_count > 0) AND m.geometry IS NOT NULL"
-            )
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_pop AS SELECT c.h3_res12::BIGINT AS h3_res12, c.total_local_buildings_count::INTEGER AS n_bld, c.total_local_bosa_units_count::INTEGER AS n_bosa, ST_XMin(m.geometry)::DOUBLE AS ox, ST_YMin(m.geometry)::DOUBLE AS oy, FALSE AS has_t, FALSE AS has_p FROM {count_expr} c JOIN {magnet_index_expr} m ON c.h3_res12 = m.h3_res12 WHERE (c.total_local_buildings_count > 0 OR c.total_local_bosa_units_count > 0) AND m.geometry IS NOT NULL")
             pop_r = self.conn.execute("SELECT COUNT(*) FROM tmp_bs_pop").fetchone()
             pop_cnt = int(pop_r[0]) if pop_r else 0
             if pop_cnt > 0:
@@ -61,14 +61,15 @@ class WideRes12BlindSpotsMixin:
                     for i in range(0, len(cols_list), _BATCH_SIZE):
                         cond = " OR ".join(f"COALESCE({c}, FALSE)" for c in cols_list[i : i + _BATCH_SIZE])
                         self.conn.execute(f"UPDATE tmp_bs_pop SET {flag_col} = TRUE WHERE NOT {flag_col} AND h3_res12 IN (SELECT h3_res12 FROM {bool_expr} WHERE {cond})")
-                self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bs_tgrid AS SELECT DISTINCT tuple_slug, tx, ty, (FLOOR(tx / 1000.0)::BIGINT + dx.dx) AS gx, (FLOOR(ty / 1000.0)::BIGINT + dy.dy) AS gy FROM tmp_bs_targets CROSS JOIN (VALUES (-1),(0),(1)) dx(dx) CROSS JOIN (VALUES (-1),(0),(1)) dy(dy)")
-                for kind, flag_col, active in (("transit", "has_t", bool(transit_cols)), ("pedestrian", "has_p", bool(ped_cols))):
+                self.load_cfg_csv_to_temp_table("prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_routing_bs_52")
+                self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bs_tgrid AS SELECT DISTINCT f.tuple_slug, f.tx, f.ty, f.elig_ped, f.elig_tc, (FLOOR(f.tx / 1000.0)::BIGINT + dx.dx) AS gx, (FLOOR(f.ty / 1000.0)::BIGINT + dy.dy) AS gy FROM (SELECT t.tuple_slug, t.tx, t.ty, (COALESCE(NULLIF(TRIM(rt.walk_s_m), ''), NULLIF(TRIM(t.walk_s_m), ''), '0:0') != '0:0') AS elig_ped, (COALESCE(NULLIF(TRIM(rt.tc_s_m), ''), NULLIF(TRIM(t.tc_s_m), ''), '0:0') != '0:0') AS elig_tc FROM tmp_bs_targets t LEFT JOIN tmp_cfg_routing_bs_52 rt ON t.tuple_slug = rt.tuple_slug WHERE COALESCE(NULLIF(TRIM(rt.walk_s_m), ''), NULLIF(TRIM(t.walk_s_m), ''), '0:0') != '0:0' OR COALESCE(NULLIF(TRIM(rt.tc_s_m), ''), NULLIF(TRIM(t.tc_s_m), ''), '0:0') != '0:0') f CROSS JOIN (VALUES (-1),(0),(1)) dx(dx) CROSS JOIN (VALUES (-1),(0),(1)) dy(dy)")
+                for kind, flag_col, elig_col, active in (("transit", "has_t", "elig_tc", bool(transit_cols)), ("pedestrian", "has_p", "elig_ped", bool(ped_cols))):
                     if not active:
                         continue
                     q_orph = (
                         f"WITH o AS (SELECT h3_res12, n_bld, n_bosa, ox, oy, FLOOR(ox / 1000.0)::BIGINT AS gx, FLOOR(oy / 1000.0)::BIGINT AS gy FROM tmp_bs_pop WHERE NOT {flag_col}), "
                         f"m AS (SELECT o.h3_res12, o.ox, o.oy, o.n_bld, o.n_bosa, MIN(SQRT((o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty))) AS min_d, "
-                        f"ARG_MIN(t.tuple_slug, (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty)) AS slug FROM o JOIN tmp_bs_tgrid t ON o.gx = t.gx AND o.gy = t.gy "
+                        f"ARG_MIN(t.tuple_slug, (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty)) AS slug FROM o JOIN tmp_bs_tgrid t ON o.gx = t.gx AND o.gy = t.gy AND t.{elig_col} "
                         f"WHERE (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty) < 1000000.0 GROUP BY 1, 2, 3, 4, 5) "
                         f"SELECT COUNT(*) OVER() AS tot, h3_res12, ox, oy, n_bld, n_bosa, ROUND(min_d, 1), slug FROM m ORDER BY n_bosa DESC, n_bld DESC, min_d ASC LIMIT 80"
                     )
@@ -79,37 +80,41 @@ class WideRes12BlindSpotsMixin:
         orphan_samples.sort(key=lambda d: (-int(d["n_bosa_units"]), -int(d["n_buildings"]), float(d["min_target_dist_m"])))
         orphan_samples = orphan_samples[:80]
 
-        dead_total, total_targets = 0, 0
+        dead_total, total_targets, actionable_dead, structural_mw_dead, mw_total = 0, 0, 0, 0, 0
         dead_by_slug: List[Dict[str, Any]] = []
         dead_samples: List[Dict[str, Any]] = []
         if has_tgts and tt_edges_expr and self.get_relation_columns(tt_edges_expr):
             has_orig = bool(origins_res11_expr and self.get_relation_columns(origins_res11_expr))
             proj_sql = (
-                f"SELECT u.tuple_slug, COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty "
+                f"SELECT u.tuple_slug, COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty, BOOL_OR(u.is_colocated)::BOOLEAN AS is_colocated "
                 f"FROM tmp_bs_targets u LEFT JOIN {origins_res11_expr} o ON u.anchor_res11 = o.origin_res11 WHERE u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0 GROUP BY 1, 2"
             ) if (has_orig and origins_res11_expr is not None) else (
-                "SELECT u.tuple_slug, h3_latlng_to_cell_udf(u.lat, u.lon, 12)::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty "
+                "SELECT u.tuple_slug, h3_latlng_to_cell_udf(u.lat, u.lon, 12)::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty, BOOL_OR(u.is_colocated)::BOOLEAN AS is_colocated "
                 "FROM tmp_bs_targets u WHERE u.lat IS NOT NULL AND u.lon IS NOT NULL GROUP BY 1, 2"
             )
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_proj_tgts AS {proj_sql}")
-            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_dead_tgts AS SELECT t.tuple_slug, t.target_res12, t.tx, t.ty FROM tmp_bs_proj_tgts t LEFT JOIN (SELECT DISTINCT target_res12 FROM {tt_edges_expr}) e ON t.target_res12 = e.target_res12 WHERE t.target_res12 > 0 AND e.target_res12 IS NULL")
-            for slug, tot, dead in self.conn.execute("SELECT p.tuple_slug, COUNT(*) AS tot, COUNT(d.target_res12) AS dead FROM tmp_bs_proj_tgts p LEFT JOIN tmp_bs_dead_tgts d ON p.tuple_slug = d.tuple_slug AND p.target_res12 = d.target_res12 WHERE p.target_res12 > 0 GROUP BY 1 ORDER BY dead DESC, p.tuple_slug ASC").fetchall():
-                t_i, d_i = int(tot), int(dead)
-                total_targets += t_i
-                dead_total += d_i
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_dead_tgts AS SELECT t.tuple_slug, t.target_res12, t.tx, t.ty, t.is_colocated FROM tmp_bs_proj_tgts t LEFT JOIN (SELECT DISTINCT target_res12 FROM {tt_edges_expr}) e ON t.target_res12 = e.target_res12 WHERE t.target_res12 > 0 AND e.target_res12 IS NULL")
+            for slug, tot, dead, dead_nc in self.conn.execute("SELECT p.tuple_slug, COUNT(*) AS tot, COUNT(d.target_res12) AS dead, COUNT(d.target_res12) FILTER (WHERE NOT d.is_colocated) AS dead_non_coloc FROM tmp_bs_proj_tgts p LEFT JOIN tmp_bs_dead_tgts d ON p.tuple_slug = d.tuple_slug AND p.target_res12 = d.target_res12 WHERE p.target_res12 > 0 GROUP BY 1 ORDER BY dead DESC, p.tuple_slug ASC").fetchall():
+                t_i, d_i, nc_i = int(tot), int(dead), int(dead_nc)
+                total_targets, dead_total = total_targets + t_i, dead_total + d_i
+                if str(slug) in _MOTORWAY_STRUCTURAL_SLUGS:
+                    mw_total, structural_mw_dead, actionable_dead = mw_total + t_i, structural_mw_dead + nc_i, actionable_dead + (d_i - nc_i)
+                else:
+                    actionable_dead += d_i
                 if d_i > 0:
                     dead_by_slug.append({"tuple_slug": str(slug), "dead_count": d_i, "total_targets": t_i, "dead_pct": round(d_i * 100.0 / max(1, t_i), 2)})
             dead_samples = [{"x_3035": float(r[0]), "y_3035": float(r[1]), "tuple_slug": str(r[2]), "target_res12": int(r[3])} for r in self.conn.execute("SELECT tx, ty, tuple_slug, target_res12 FROM tmp_bs_dead_tgts ORDER BY tuple_slug, target_res12 LIMIT 80").fetchall()]
+        structural_mw_pct = round(structural_mw_dead * 100.0 / max(1, mw_total), 2) if mw_total > 0 else 0.0
+        dead_status = "WARN" if (actionable_dead > 0 or structural_mw_pct >= _STRUCTURAL_MW_WARN_PCT) else "OK"
+        dead_metric = float(actionable_dead if actionable_dead > 0 else (structural_mw_dead if structural_mw_pct >= _STRUCTURAL_MW_WARN_PCT else 0))
         self.conn.execute("DROP TABLE IF EXISTS tmp_bs_targets; DROP TABLE IF EXISTS tmp_bs_pop; DROP TABLE IF EXISTS tmp_bs_tgrid; DROP TABLE IF EXISTS tmp_bs_proj_tgts; DROP TABLE IF EXISTS tmp_bs_dead_tgts;")
         return {
             "spatial_orphans": {"status": "WARN" if (transit_orphans + ped_orphans) > 0 else "OK", "transit_orphans": transit_orphans, "pedestrian_orphans": ped_orphans, "populated_cells": pop_cnt, "samples": orphan_samples},
-            "dead_targets": {"status": "WARN" if dead_total > 0 else "OK", "dead_total": dead_total, "total_targets": total_targets, "dead_pct": round(dead_total * 100.0 / max(1, total_targets), 2) if total_targets > 0 else 0.0, "by_slug": dead_by_slug[:30], "samples": dead_samples},
+            "dead_targets": {"status": dead_status, "dead_total": dead_total, "total_targets": total_targets, "dead_pct": round(dead_total * 100.0 / max(1, total_targets), 2) if total_targets > 0 else 0.0, "actionable_dead_total": actionable_dead, "structural_motorway_dead": structural_mw_dead, "motorway_targets_total": mw_total, "structural_motorway_pct": structural_mw_pct, "metric_value": dead_metric, "by_slug": dead_by_slug[:30], "samples": dead_samples},
             "bbox_3035": bbox_3035,
         }
 
-    def _run_territory_starvation_and_contours(
-        self: Any, bool_expr: str, count_expr: str, division_lookup_expr: Optional[str], div_bridge_expr: Optional[str],
-    ) -> Dict[str, Any]:
+    def _run_territory_starvation_and_contours(self: Any, bool_expr: str, count_expr: str, division_lookup_expr: Optional[str], div_bridge_expr: Optional[str]) -> Dict[str, Any]:
         """2. Runs PROBE_TERRITORY_STARVATION, PROBE_MONOTONICITY_AND_BOOL_COUNT & PROBE_DEAD_HORIZON_PLATEAUS."""
         wide_cfg = self.load_cfg_csv_to_temp_table("build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv", "tmp_cfg_wide_bs_52")
         macro_cfg = self.load_cfg_csv_to_temp_table("build_wide_feature_table_res12.macro_feature_groups_cfg_csv", "tmp_cfg_macro_bs_52")
@@ -149,15 +154,18 @@ class WideRes12BlindSpotsMixin:
                     zone_fam_vals.setdefault((zk[0], zk[1], col_to_fam[col_name]), []).append(float(row[3 + idx_c] or 0.0))
 
         zones = sorted(zone_cells.keys())
-        low_n_zones = [f"{c}/{l} ({zone_cells[(c, l)]})" for c, l in zones if zone_cells[(c, l)] < _MIN_STARVATION_ZONE_CELLS]
-        eval_zones = [zk for zk in zones if zone_cells[zk] >= _MIN_STARVATION_ZONE_CELLS]
+        unknown_cells = sum(n for (c, l), n in zone_cells.items() if c == "UNKNOWN" or l == "UNKNOWN")
+        unknown_pct = round(unknown_cells * 100.0 / max(1, sum(zone_cells.values())), 2)
+        unknown_warn, non_unk = (unknown_cells > 0 and unknown_pct >= _UNKNOWN_WARN_PCT), [zk for zk in zones if zk[0] != "UNKNOWN" and zk[1] != "UNKNOWN"]
+        low_n_zones = [f"{c}/{l} ({zone_cells[(c, l)]})" for c, l in non_unk if zone_cells[(c, l)] < _MIN_STARVATION_ZONE_CELLS]
+        eval_zones = [zk for zk in non_unk if zone_cells[zk] >= _MIN_STARVATION_ZONE_CELLS]
         heatmap_rows: List[Dict[str, Any]] = []
         by_fam: Dict[str, List[Tuple[Tuple[str, str], float]]] = {}
         for (c_code, l_code, fam), vals in sorted(zone_fam_vals.items()):
             avg_p, z_n = round(sum(vals) / max(1, len(vals)), 2), zone_cells[(c_code, l_code)]
             is_low_n = z_n < _MIN_STARVATION_ZONE_CELLS
             heatmap_rows.append({"country_iso2": c_code, "language_zone": l_code, "family": fam, "avg_true_pct": avg_p, "col_count": len(vals), "zone_cells": z_n, "is_low_n": is_low_n})
-            if not is_low_n:
+            if not is_low_n and c_code != "UNKNOWN" and l_code != "UNKNOWN":
                 by_fam.setdefault(fam, []).append(((c_code, l_code), avg_p))
         starv_alerts: List[Dict[str, Any]] = []
         if len(eval_zones) >= 2:
@@ -165,9 +173,11 @@ class WideRes12BlindSpotsMixin:
                 if len(z_vals) < 2:
                     continue
                 (lo_z, lo_v), (hi_z, hi_v) = min(z_vals, key=lambda x: x[1]), max(z_vals, key=lambda x: x[1])
-                gap = round(hi_v - lo_v, 2)
+                sv = sorted(v for _, v in z_vals)
+                ref_v = (sv[len(sv) // 2] if len(sv) % 2 else (sv[len(sv) // 2 - 1] + sv[len(sv) // 2]) / 2.0) if len(sv) >= 3 else hi_v
+                gap = round(ref_v - lo_v, 2)
                 if gap >= 25.0 or (lo_v == 0.0 and hi_v >= 20.0):
-                    starv_alerts.append({"family": fam, "min_zone": f"{lo_z[0]}/{lo_z[1]}", "min_pct": lo_v, "max_zone": f"{hi_z[0]}/{hi_z[1]}", "max_pct": hi_v, "gap_pp": gap})
+                    starv_alerts.append({"family": fam, "min_zone": f"{lo_z[0]}/{lo_z[1]}", "min_pct": lo_v, "max_zone": f"{hi_z[0]}/{hi_z[1]}", "max_pct": hi_v, "ref_pct": round(ref_v, 2), "gap_pp": gap})
         self.conn.execute("DROP TABLE IF EXISTS tmp_bs_terr;")
 
         contours_by_sm: Dict[Tuple[str, str], List[int]] = {}
@@ -225,7 +235,7 @@ class WideRes12BlindSpotsMixin:
                         plateau_alerts.append({"tuple_slug": sl, "mode": mode, "pair": f"{t_lo}m->{t_hi}m", "active_rows": act_c, "plateau_pct": round(eq_c * 100.0 / float(act_c), 2)})
         plateau_alerts.sort(key=lambda d: (-float(d["plateau_pct"]), -int(d["active_rows"]), str(d["tuple_slug"])))
         return {
-            "territory_starvation": {"status": "WARN" if starv_alerts else "OK", "zones_count": len(zones), "evaluated_zones_count": len(eval_zones), "zones": [f"{c}/{l}" for c, l in zones], "low_n_zones": low_n_zones, "min_zone_cells": _MIN_STARVATION_ZONE_CELLS, "heatmap_rows": heatmap_rows, "alerts": starv_alerts[:25]},
+            "territory_starvation": {"status": "WARN" if (starv_alerts or unknown_warn) else "OK", "zones_count": len(zones), "evaluated_zones_count": len(eval_zones), "zones": [f"{c}/{l}" for c, l in zones], "low_n_zones": low_n_zones, "min_zone_cells": _MIN_STARVATION_ZONE_CELLS, "unknown_cells": unknown_cells, "unknown_pct": unknown_pct, "unknown_warn": unknown_warn, "comparison_mode": "median" if len(eval_zones) >= 3 else "max_min", "heatmap_rows": heatmap_rows, "alerts": starv_alerts[:25]},
             "monotonicity_and_parity": {"status": "WARN" if (cnt_mono_v + bool_mono_v + parity_v) > 0 else "OK", "count_mono_viol": cnt_mono_v, "bool_mono_viol": bool_mono_v, "bool_count_mismatch": parity_v, "pairs_checked": len(all_m3), "top_violations": m3_top[:25]},
             "dead_horizon_plateaus": {"status": "WARN" if plateau_alerts else "OK", "pairs_checked": len(plateau_pairs), "alerts_count": len(plateau_alerts), "alerts": plateau_alerts[:40]},
         }
@@ -236,17 +246,17 @@ class WideRes12BlindSpotsMixin:
         low_n_tag = f", low_n(<{p2['min_zone_cells']})=[{', '.join(p2['low_n_zones'])}]" if p2["low_n_zones"] else ""
         rows: List[Tuple[str, str, str, float, str, str]] = [
             ("PROBE_SPATIAL_ORPHANS", str(p1["status"]), "orphan_cells_total", float(int(p1["transit_orphans"]) + int(p1["pedestrian_orphans"])), f"transit={p1['transit_orphans']}, pedestrian={p1['pedestrian_orphans']} / populated={p1['populated_cells']}", "Audit facade_snapping_cfg.csv, gtfs_sources_cfg.csv & Stages 19, 35..37"),
-            ("PROBE_TERRITORY_STARVATION", str(p2["status"]), "starvation_alerts_count", float(len(p2["alerts"])), f"zones={p2['evaluated_zones_count']}/{p2['zones_count']} ({', '.join(p2['zones']) or 'UNKNOWN'}{low_n_tag}), alerts={len(p2['alerts'])}", "Audit street_lexical_rules_cfg.csv, division_levels_cfg.csv & macro_feature_groups_cfg.csv"),
+            ("PROBE_TERRITORY_STARVATION", str(p2["status"]), "starvation_alerts_count", float(len(p2["alerts"]) + (1 if p2["unknown_warn"] else 0)), f"zones={p2['evaluated_zones_count']}/{p2['zones_count']} ({', '.join(p2['zones']) or 'UNKNOWN'}{low_n_tag}), unknown={p2['unknown_cells']} ({p2['unknown_pct']}%), alerts={len(p2['alerts'])}", "Audit street_lexical_rules_cfg.csv, division_levels_cfg.csv & macro_feature_groups_cfg.csv"),
             ("PROBE_MONOTONICITY_AND_BOOL_COUNT", str(p3["status"]), "total_violations", float(int(p3["count_mono_viol"]) + int(p3["bool_mono_viol"]) + int(p3["bool_count_mismatch"])), f"count_mono={p3['count_mono_viol']}, bool_mono={p3['bool_mono_viol']}, parity={p3['bool_count_mismatch']} ({p3['pairs_checked']} checks)", "Audit wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv & Stage 52"),
             ("PROBE_DEAD_HORIZON_PLATEAUS", str(p4["status"]), "plateau_pairs_ge_98pct", float(p4["alerts_count"]), f"alerts={p4['alerts_count']} / {p4['pairs_checked']} contour pairs (>=98% identical)", "Audit wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv, gtfs_sources_cfg.csv & Stages 35..37"),
-            ("PROBE_DEAD_TARGETS", str(p5["status"]), "dead_targets_total", float(p5["dead_total"]), f"dead={p5['dead_total']} / {p5['total_targets']} ({p5['dead_pct']}%) across {len(p5['by_slug'])} slugs", "Audit routing_tuples_cfg.csv, targets_0d_hygiene_cfg.csv & Stages 31..34, 35..37"),
+            ("PROBE_DEAD_TARGETS", str(p5["status"]), "dead_targets_total", float(p5["metric_value"]), f"actionable={p5['actionable_dead_total']}, structural_mw={p5['structural_motorway_dead']}/{p5['motorway_targets_total']} ({p5['structural_motorway_pct']}%) | total_dead={p5['dead_total']}/{p5['total_targets']} ({p5['dead_pct']}%) across {len(p5['by_slug'])} slugs", "Audit routing_tuples_cfg.csv, targets_0d_hygiene_cfg.csv & Stages 31..34, 35..37"),
         ]
         interps: List[Dict[str, str]] = [
             {"probe_id": "PROBE_SPATIAL_ORPHANS", "severity": str(p1["status"]), "title": "Populated H3 Res 12 Cells Without Transit/Pedestrian Isochrones (< 1 km)", "csv_ssot": "facade_snapping_cfg.csv, gtfs_sources_cfg.csv, wide_isochrone_tuples_cfg.csv", "upstream_stages": "19, 35..37", "explanation": f"{p1['transit_orphans']} transit and {p1['pedestrian_orphans']} pedestrian orphans out of {p1['populated_cells']} populated cells."},
-            {"probe_id": "PROBE_TERRITORY_STARVATION", "severity": str(p2["status"]), "title": "Cross-Border & Linguistic Zone Feature Coverage Parity", "csv_ssot": "division_levels_cfg.csv, street_lexical_rules_cfg.csv, macro_feature_groups_cfg.csv", "upstream_stages": "18, Overture Stage 30", "explanation": f"Evaluated {p2['evaluated_zones_count']}/{p2['zones_count']} zone(s) ({', '.join(p2['zones']) or 'UNKNOWN'}{low_n_tag}); {len(p2['alerts'])} macro-family gap(s) >= 25 pp."},
+            {"probe_id": "PROBE_TERRITORY_STARVATION", "severity": str(p2["status"]), "title": "Cross-Border & Linguistic Zone Feature Coverage Parity", "csv_ssot": "division_levels_cfg.csv, street_lexical_rules_cfg.csv, macro_feature_groups_cfg.csv", "upstream_stages": "18, Overture Stage 30", "explanation": f"Evaluated {p2['evaluated_zones_count']}/{p2['zones_count']} zone(s) ({p2['comparison_mode']} ref, unknown={p2['unknown_cells']} [{p2['unknown_pct']}%]{low_n_tag}); {len(p2['alerts'])} macro-family gap(s) >= 25 pp."},
             {"probe_id": "PROBE_MONOTONICITY_AND_BOOL_COUNT", "severity": str(p3["status"]), "title": "Isochrone Monotonicity & Boolean/Count Strict Parity", "csv_ssot": "wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv", "upstream_stages": "52 (build_wide_feature_table_res12)", "explanation": f"count_mono={p3['count_mono_viol']}, bool_mono={p3['bool_mono_viol']}, parity={p3['bool_count_mismatch']} across {p3['pairs_checked']} checks."},
             {"probe_id": "PROBE_DEAD_HORIZON_PLATEAUS", "severity": str(p4["status"]), "title": "Saturated Contour Plateaus (>= 98% Identical Between Horizons)", "csv_ssot": "wide_isochrone_tuples_cfg.csv, macro_feature_groups_cfg.csv, gtfs_sources_cfg.csv", "upstream_stages": "35..37, Infra isochrones Res 9", "explanation": f"{p4['alerts_count']} / {p4['pairs_checked']} contour pairs exhibit >= 98% identical non-zero counts."},
-            {"probe_id": "PROBE_DEAD_TARGETS", "severity": str(p5["status"]), "title": "Unrouted Targets (Stages 31..34) Absent from res12_tt_edges (Stage 37)", "csv_ssot": "routing_tuples_cfg.csv, targets_0d_hygiene_cfg.csv", "upstream_stages": "31..34, 35..37", "explanation": f"{p5['dead_total']} / {p5['total_targets']} ({p5['dead_pct']}%) targets have zero edge in res12_tt_edges."},
+            {"probe_id": "PROBE_DEAD_TARGETS", "severity": str(p5["status"]), "title": "Unrouted Targets (Stages 31..34) Absent from res12_tt_edges (Stage 37)", "csv_ssot": "routing_tuples_cfg.csv, targets_0d_hygiene_cfg.csv", "upstream_stages": "31..34, 35..37", "explanation": f"actionable={p5['actionable_dead_total']}, structural_mw={p5['structural_motorway_dead']}/{p5['motorway_targets_total']} ({p5['structural_motorway_pct']}%); total={p5['dead_total']}/{p5['total_targets']} ({p5['dead_pct']}%) absent from res12_tt_edges."},
         ]
         return rows, interps
 
