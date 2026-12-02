@@ -1,0 +1,152 @@
+# config/sources_catalog.yaml
+document:
+  title: "SSOT Upstream Sources Catalog (GTFS, OSM Geofabrik, Overture)"
+  schema_version: "sources_catalog_v1"
+
+http:
+  timeout_sec: 15.0
+  user_agent: "geo-etl-sources-discovery/1.62 (+https://github.com/geo-etl)"
+
+gtfs_sources:
+  - source_key: "be_gtfs"
+    country_iso2: "BE"
+    enabled: true
+    operators: ["STIB", "TEC", "De Lijn", "SNCB"]
+    adapter: "html_index"
+    portal_url: "https://data.gtfs.be/belgium/gtfs/"
+    filename_regex: "^be-gtfs\\.zip$"
+    checksum_sidecars: ["be-gtfs.zip.md5", "be-gtfs.zip.sha256", "MD5SUMS"]
+    default_filename: "be-gtfs.zip"
+
+  - source_key: "mobiliteit_lu"
+    country_iso2: "LU"
+    enabled: true
+    operators: ["Mobiliteit_LU"]
+    adapter: "udata_api"
+    portal_url: "https://data.public.lu/api/1/datasets/horaires-et-arrets-des-transport-publics-gtfs/"
+    filename_regex: "\\.zip$"
+    default_filename: "gtfs.zip"
+
+  - source_key: "ovapi_nl"
+    country_iso2: "NL"
+    enabled: true
+    operators: ["OVapi_NL"]
+    adapter: "html_index"
+    portal_url: "http://gtfs.ovapi.nl/nl/"
+    filename_regex: "^gtfs-nl\\.zip$"
+    checksum_sidecars: ["gtfs-nl.zip.md5", "MD5SUMS"]
+    default_filename: "gtfs-nl.zip"
+
+  - source_key: "delfi_de"
+    country_iso2: "DE"
+    enabled: true
+    operators: ["DELFI_DE"]
+    adapter: "html_link_regex"
+    portal_url: "https://gtfs.de/en/feeds/de_full/"
+    link_regex: "(?:latest|de_full[^\"'\\s]*)\\.zip"
+    default_filename: "latest.zip"
+
+  - source_key: "sncf_opendata"
+    country_iso2: "FR"
+    enabled: true
+    operators: ["SNCF_OpenData"]
+    adapter: "transport_data_gouv_api"
+    portal_url: "https://transport.data.gouv.fr/api/datasets/horaires-sncf"
+    resource_format: "GTFS"
+    default_filename: "Export_OpenData_SNCF_GTFS_NewTripId.zip"
+
+  - source_key: "ilevia"
+    country_iso2: "FR"
+    enabled: true
+    operators: ["Ilevia"]
+    adapter: "transport_data_gouv_api"
+    portal_url: "https://transport.data.gouv.fr/api/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs"
+    resource_format: "GTFS"
+    default_filename: "gtfs.zip"
+
+  - source_key: "transvilles"
+    country_iso2: "FR"
+    enabled: true
+    operators: ["Transvilles"]
+    adapter: "transport_data_gouv_api"
+    portal_url: "https://transport.data.gouv.fr/api/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes"
+    resource_format: "GTFS"
+    default_filename: "google-transit.zip"
+
+  - source_key: "stibus"
+    country_iso2: "FR"
+    enabled: true
+    operators: ["STIBUS"]
+    adapter: "transport_data_gouv_api"
+    portal_url: "https://transport.data.gouv.fr/api/datasets/lot-gtfs-stibus"
+    resource_format: "GTFS"
+    default_filename: "google-transit.zip"
+
+  - source_key: "dkbus"
+    country_iso2: "FR"
+    enabled: true
+    operators: ["DKBUS"]
+    adapter: "transport_data_gouv_api"
+    portal_url: "https://transport.data.gouv.fr/api/datasets/offre-de-transports-reseau-dk-bus-de-la-communaute-urbaine-de-dunkerque-gtfs"
+    resource_format: "GTFS"
+    default_filename: "gtfs-dkbus.zip"
+
+  - source_key: "grand_est"
+    country_iso2: "FR"
+    enabled: true
+    operators: ["Grand_Est"]
+    adapter: "transport_data_gouv_api"
+    portal_url: "https://transport.data.gouv.fr/api/datasets/agregat-des-reseaux-urbains-et-interurbains-en-region-grand-est"
+    resource_format: "GTFS"
+    default_filename: "REGION_GRANDEST.gtfs.zip"
+
+osm_geofabrik:
+  index_url: "https://download.geofabrik.de/index-v1.json"
+  unitary_regions:
+    europe/belgium:
+      source_key: "be_national"
+      country_iso2: "BE"
+    europe/luxembourg:
+      source_key: "lu_national"
+      country_iso2: "LU"
+  split_parent_regions:
+    europe/france: "FR"
+    europe/germany: "DE"
+    europe/netherlands: "NL"
+  source_key_map:
+    europe/france/nord-pas-de-calais: "fr_nord_pas_de_calais"
+    europe/france/picardie: "fr_picardie"
+    europe/france/champagne-ardenne: "fr_champagne_ardenne"
+    europe/france/lorraine: "fr_lorraine"
+    europe/germany/nordrhein-westfalen: "de_nrw"
+    europe/germany/rheinland-pfalz: "de_rp"
+    europe/germany/saarland: "de_sl"
+    europe/netherlands/limburg: "nl_limburg"
+    europe/netherlands/noord-brabant: "nl_noord_brabant"
+    europe/netherlands/zeeland: "nl_zeeland"
+    europe/netherlands/gelderland: "nl_gelderland"
+    europe/netherlands/zuid-holland: "nl_zuid_holland"
+
+overture:
+  critical_stage00:
+    - "addresses_address"
+    - "base_land_use"
+    - "base_water"
+    - "buildings_building"
+    - "places_place"
+    - "transportation_segment"
+  critical_stage30_40:
+    - "divisions_division"
+    - "divisions_division_area"
+    - "buildings_building_part"
+  passive:
+    - "base_bathymetry"
+    - "base_infrastructure"
+    - "base_land"
+    - "base_land_cover"
+    - "divisions_division_boundary"
+    - "transportation_connector"
+  stage30_40_required_columns:
+    divisions_division: ["id", "subtype", "class", "country", "region", "names", "hierarchies", "geometry"]
+    divisions_division_area: ["id", "subtype", "class", "country", "region", "names", "geometry", "is_land"]
+    buildings_building_part: ["id", "building_id", "height", "num_floors", "geometry"]

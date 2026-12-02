@@ -1,0 +1,27 @@
+# docs/v1.62/yaml/specs/tool/TOOL_DEVEX_10.yaml
+specifications:
+  - id: "TOOL-DEVEX-10"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Upstream Sources Discovery Catalog, GTFS/OSM Geofabrik Resolvers & Drop Diff Manifest CLI"
+    description: >-
+      Fournit un catalogue déclaratif SSOT (config/sources_catalog.yaml, référencé par global.sources_catalog_yaml dans
+      config/ini/global_crossborder_perimeters.ini) et l'outil CLI OOP DiscoverSourcesTool (tools/discover_sources.py,
+      cible make sources-discover) pour découvrir et comparer les sources amont avant tout téléchargement massif dans
+      data/in/drops/<YYYY-MM-DD>/.
+      1) Résolveur GTFS (GtfsDiscoveryMixin, 10 flux bruts alignés 1:1 sur raw_source_key de config/csv/gtfs_sources_cfg.csv) :
+      4 adaptateurs HTTP déterministes (html_index avec sidecar .md5/.sha256, udata_api, html_link_regex,
+      transport_data_gouv_api filtrant format=GTFS et excluant SIRI) + sonde HTTP HEAD (Content-Length, ETag, Last-Modified,
+      Content-Disposition) sans jamais télécharger de ZIP complet ; traçage explicite UNREACHABLE_SOURCE en cas d'erreur réseau.
+      2) Résolveur OSM Geofabrik (OsmGeofabrikDiscoveryMixin) : résolution de la BBOX cible et des pays actifs via
+      resolve_toi_context() (ou global.overture_datalake_bbox pour benelux_fr_de), filtrage spatial déterministe sur
+      index-v1.json (unitary_regions + split_parent_regions, intersection Shapely + compute_bbox_overlap_ratio, exclusion tracée
+      EXCLUDED_OUT_OF_BBOX pour les régions hors emprise comme fr_alsace) et sonde .md5 sidecar + HTTP HEAD.
+      3) Diff & Manifestes atomiques (DropDiffManifestMixin) : inventaire non destructif du drop de référence (hydratation
+      osm/checksums.md5 O(1)), calcul des 6 statuts diff_status (UNCHANGED, UPDATE_AVAILABLE, NEW, MISSING_IN_CATALOG,
+      UNREACHABLE_SOURCE, OFFLINE_SKIPPED), écriture atomique (.tmp.<pid> + os.replace) de manifests/discovery_manifest.json
+      (schéma sources_discovery_v1) et manifests/discovery_checklist.md, mode --offline (0 appel HTTP) et compatibilité 100 %
+      non-régressive avec InfraSourcesOsmMixin.validate_drop_naming().
+    implementation: "config/sources_catalog.yaml, config/ini/global_crossborder_perimeters.ini, tools/discover_sources.py, tools/mixins/discover_sources/mixin_gtfs_discovery.py, tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py, tools/mixins/discover_sources/mixin_drop_diff_manifest.py & makefiles/02_dag_infra.mk"
+    test_binding: "test_TOOL_DEVEX_10_sources_discovery_gtfs_osm.py"

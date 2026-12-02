@@ -92,6 +92,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/build_transit_baseline",
     "tools/mixins/build_valhalla_isochrones",
     "tools/mixins/capsule_widget",
+    "tools/mixins/discover_sources",
     "tools/mixins/export_codebase",
     "tools/mixins/export_validate",
     "tools/mixins/generate_docs",

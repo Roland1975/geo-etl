@@ -1,6 +1,14 @@
 # makefiles/02_dag_infra.mk
 
-.PHONY: infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart
+.PHONY: sources-discover infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart
+
+# Purpose: Discover upstream GTFS and OSM Geofabrik sources and write drop diff manifest and checklist
+# Examples:
+#   make sources-discover
+#   make sources-discover toi=benelux_fr_de drop=2026-11-26 offline=1
+sources-discover:
+	@CMD="python tools/discover_sources.py --discover$(if $(toi), --toi \"$(toi)\",)$(if $(drop), --drop \"$(drop)\",)$(if $(target_drop), --target-drop \"$(target_drop)\",)$(if $(overture_release), --overture-release \"$(overture_release)\",)$(if $(filter 1 true TRUE yes,$(offline)), --offline,)"; \
+	$(EXEC_SH) "$$CMD"
 
 # Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election
 # Examples:
