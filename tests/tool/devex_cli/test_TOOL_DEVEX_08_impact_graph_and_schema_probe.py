@@ -53,7 +53,10 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert res_file["target"]["kind"] == "path"
         assert "make check-fast k=" in res_file["check_fast_cmd"]
         assert res_file["bytes"] <= 4096 and len(res_file["report"].encode("utf-8")) <= 4096
-        assert any("test_TOOL_DEVEX_01_check_qa.py" in t for t in res_file["tests"])
+        assert res_file["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py"
+        assert "TOOL_DEVEX_01_check_qa" in res_file["check_fast_cmd"]
+        assert "GLOBAL_ARC_27" not in res_file["check_fast_cmd"] or res_file["check_fast_cmd"].index("TOOL_DEVEX_01_check_qa") < res_file["check_fast_cmd"].index("GLOBAL_ARC_27")
+        assert res_file["def_linenos"]["tools/check_qa.py"]["CheckQaTool"] >= 1 and "defs: CheckQaTool:" in res_file["report"]
 
         buf_sym = io.StringIO()
         with contextlib.redirect_stdout(buf_sym):
@@ -62,7 +65,13 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "tools/inspect_capsule.py" in res_sym["target"]["files"]
         assert "tools/schema_probe.py" in res_sym["python"]["importers"]
         assert any("test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py" in t for t in res_sym["tests"])
-        assert res_sym["bytes"] <= 4096
+        assert res_sym["def_linenos"]["tools/inspect_capsule.py"]["InspectCapsuleTool"] >= 1
+        assert "def: InspectCapsuleTool -> tools/inspect_capsule.py:" in res_sym["report"] and res_sym["bytes"] <= 4096
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_mix = impact.execute(target="tools/mixins/impact_graph/mixin_ssot_impact_resolver.py")
+        assert res_mix["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py"
+        assert "TOOL_DEVEX_08_impact_graph_and_schema_probe" in res_mix["check_fast_cmd"] and res_mix["bytes"] <= 4096
 
         buf_tag8 = io.StringIO()
         with contextlib.redirect_stdout(buf_tag8):

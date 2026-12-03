@@ -1,6 +1,7 @@
 # tools/impact_graph.py
 
 import argparse
+import ast
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -17,6 +18,40 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
         super().__init__(root_dir=root_dir, config=config)
         self._ast_index_cache: Dict[Path, Dict[str, Any]] = {}
 
+    @staticmethod
+    def _extract_def_linenos(root_dir: Path, target_info: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
+        """Extract AST class/function definition line numbers for path and symbol targets."""
+        kind = str(target_info["kind"])
+        if kind not in ("path", "symbol"):
+            return {}
+        canonical = str(target_info["canonical"])
+        out: Dict[str, Dict[str, int]] = {}
+        for rel in target_info["files"]:
+            if not str(rel).endswith(".py"):
+                continue
+            fp = root_dir / rel
+            if not fp.is_file():
+                continue
+            try:
+                tree = ast.parse(fp.read_text(encoding="utf-8", errors="replace"), filename=str(rel))
+            except SyntaxError:
+                continue
+            defs = sorted(
+                (
+                    (node.lineno, node.name)
+                    for node in ast.walk(tree)
+                    if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                    and (kind != "symbol" or node.name == canonical)
+                ),
+                key=lambda item: item[0],
+            )
+            if defs:
+                sym_map: Dict[str, int] = {}
+                for lno, name in defs:
+                    sym_map.setdefault(name, lno)
+                out[str(rel)] = sym_map
+        return out
+
     def execute(self, target: str, max_bytes: int = 4096, refresh_index: bool = False) -> Dict[str, Any]:
         if not target or not target.strip():
             raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target argument must be a non-empty file path, symbol, or tag.")
@@ -28,6 +63,7 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
             self._ast_index_cache[cache_key] = self.scan_python_ast_index(self.root_dir)
         ast_index = self._ast_index_cache[cache_key]
         target_info = self.resolve_impact_target(self.root_dir, target, ast_index)
+        def_linenos = self._extract_def_linenos(self.root_dir, target_info)
         py_impact = self.compute_python_impact(ast_index, target_info)
         tokens = self.extract_target_tokens(target_info, ast_index)
         sql_cfg = self.resolve_sql_and_config_impact(self.root_dir, tokens)
@@ -39,6 +75,16 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
 
         target_lines: List[str] = [f"kind={target_info['kind']} | canonical={target_info['canonical']}"]
         target_lines.extend(f"file: {f}" for f in target_info["files"])
+        if target_info["kind"] == "symbol":
+            for rel, sym_map in def_linenos.items():
+                target_lines.extend(f"def: {sym} -> {rel}:{lno}" for sym, lno in sym_map.items())
+        elif target_info["kind"] == "path":
+            for rel, sym_map in def_linenos.items():
+                items = list(sym_map.items())
+                preview = ", ".join(f"{sym}:{lno}" for sym, lno in items[:12])
+                if len(items) > 12:
+                    preview += f", +{len(items) - 12} more"
+                target_lines.append(f"defs: {preview}")
         if target_info["tags"]:
             target_lines.append(f"tags: {', '.join(target_info['tags'])}")
 
@@ -73,6 +119,7 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
         print(report)
         return {
             "target": target_info,
+            "def_linenos": def_linenos,
             "python": py_impact,
             "sql_config": sql_cfg,
             "ssot": ssot,

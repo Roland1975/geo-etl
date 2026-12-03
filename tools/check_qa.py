@@ -13,7 +13,7 @@ from tools.base_tool import BaseCLITool
 
 _FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")
 _NEAR_COUNT_RE = re.compile(r"NEAR >= 85%:\s*(\d+)")
-_GENERIC_DIRS = frozenset({"core", "executors", "tools", "tests", "config", "docs", "mixins", "utils", "makefiles", "sql", "yaml", "specs", "pipeline"})
+_IMPORT_RE = re.compile(r"^\s*(?:from\s+([a-zA-Z0-9_.]+)\s+import\b|import\s+([a-zA-Z0-9_.]+))", re.MULTILINE)
 _STEM_PREFIX_RE = re.compile(r"^(?:logic_|exec_|mixin_|utils_)")
 
 
@@ -73,33 +73,59 @@ class CheckQaTool(BaseCLITool):
 
     @staticmethod
     def resolve_impacted_tests(root_dir: Path, target_files: List[str]) -> List[str]:
-        """Resolve test files directly modified or referencing stems/subdirs of targeted files."""
+        """Resolve test files directly modified, matching target stems/imports, or via targeted parent-module fallback."""
         direct: List[str] = []
-        tokens: Set[str] = set()
+        non_tests: List[str] = []
         for rel in target_files:
             p = Path(rel)
             if rel.startswith("tests/") and p.name.startswith("test_") and p.suffix == ".py" and (root_dir / rel).is_file():
                 direct.append(rel)
-                continue
-            for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem):
-                if len(cand) >= 4:
-                    tokens.add(cand)
-            if p.parent.name and p.parent.name not in _GENERIC_DIRS and len(p.parent.name) >= 4:
-                tokens.add(p.parent.name)
+            else:
+                non_tests.append(rel)
         matched: List[str] = list(dict.fromkeys(direct))
         tests_dir = root_dir / "tests"
-        if not tokens or not tests_dir.is_dir():
+        if not non_tests or not tests_dir.is_dir():
             return matched
+        test_index: List[Tuple[str, str, Set[str]]] = [
+            (
+                tf.relative_to(root_dir).as_posix(),
+                tf.stem,
+                {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(tf.read_text(encoding="utf-8", errors="replace"))},
+            )
+            for tf in sorted(tests_dir.rglob("test_*.py"))
+        ]
         seen: Set[str] = set(matched)
-        for tf in sorted(tests_dir.rglob("test_*.py")):
-            rel_t = tf.relative_to(root_dir).as_posix()
-            if rel_t not in seen and any(tok in tf.name or tok in tf.read_text(encoding="utf-8", errors="replace") for tok in tokens):
-                seen.add(rel_t)
-                matched.append(rel_t)
+        for rel in non_tests:
+            p = Path(rel)
+            stems: Set[str] = {cand for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem) if p.stem != "__init__" and len(cand) >= 4}
+            mod = rel[:-3].replace("/", ".").removesuffix(".__init__") if p.suffix == ".py" else ""
+            tier1 = [
+                rel_t for rel_t, t_stem, t_imps in test_index
+                if any(s in t_stem for s in stems) or (mod and any(im == mod or im.startswith(f"{mod}.") for im in t_imps))
+            ]
+            if tier1:
+                for rel_t in tier1:
+                    if rel_t not in seen:
+                        seen.add(rel_t)
+                        matched.append(rel_t)
+            elif len(p.parts) >= 4 and p.parts[1] in ("mixins", "sql"):
+                pkg = p.parts[2]
+                parent_pair: Optional[Tuple[str, str]] = (
+                    (pkg, f"tools.{pkg}") if p.parts[0] == "tools" and p.parts[1] == "mixins" and (root_dir / f"tools/{pkg}.py").is_file()
+                    else (pkg, f"core.logic_{pkg}") if p.parts[0] == "core" and (root_dir / f"core/logic_{pkg}.py").is_file()
+                    else (pkg, f"executors.exec_{pkg}") if p.parts[0] == "executors" and p.parts[1] == "mixins" and (root_dir / f"executors/exec_{pkg}.py").is_file()
+                    else None
+                )
+                if parent_pair:
+                    p_stem, p_mod = parent_pair
+                    for rel_t, t_stem, t_imps in test_index:
+                        if rel_t not in seen and ((len(p_stem) >= 4 and p_stem in t_stem) or any(im == p_mod or im.startswith(f"{p_mod}.") for im in t_imps)):
+                            seen.add(rel_t)
+                            matched.append(rel_t)
         return matched
 
     def _run_fast_loop(self, report_path: Optional[Path], files: Optional[str], k_expr: Optional[str]) -> int:
-        """Execute Fail-Fast intermediate QA loop (sync_headers -> audit_fractal --dirty -> audit_workspace --dirty -> mypy -> pytest)."""
+        """Execute Fail-Fast intermediate QA loop (sync_headers --no-tree -> audit_fractal --dirty -> audit_workspace --dirty -> mypy -> pytest)."""
         targets = self.resolve_fast_targets(self.root_dir, files_arg=files)
         explicit_files = bool(files and files.strip())
         files_flags = ["--files", ",".join(targets)] if explicit_files and targets else []
@@ -113,7 +139,7 @@ class CheckQaTool(BaseCLITool):
             else ([sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", *impacted_tests] if impacted_tests else None)
         )
         steps: List[Tuple[str, Optional[List[str]], str]] = [
-            ("1. HEADERS  ", [sys.executable, "tools/sync_headers.py"], ""),
+            ("1. HEADERS  ", [sys.executable, "tools/sync_headers.py", "--no-tree"], ""),
             ("2. FRACTAL  ", fractal_cmd, ""),
             ("3. WORKSPACE", workspace_cmd, ""),
             ("4. MYPY     ", [sys.executable, "-m", "mypy", *mypy_targets] if mypy_targets else None, "SKIP (no modified .py files)"),

@@ -12,6 +12,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.check_qa import CheckQaTool, main as check_qa_main
+from tools.sync_headers import SyncHeadersTool, main as sync_headers_main
 
 
 class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
@@ -26,13 +27,9 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         sample_test = ws / "tests/unit/test_sample_mod.py"
         sample_test.write_text("# tests/unit/test_sample_mod.py\nfrom core.sample_mod import y\n", encoding="utf-8")
 
+        mk = lambda rc, out: MagicMock(returncode=rc, stdout=out, stderr="")
         tool = CheckQaTool(root_dir=ws)
-        ok_res = [
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Zero files exceed fractal ceilings.\n", stderr=""),
-            MagicMock(returncode=0, stdout="Success: no issues found\n", stderr=""),
-            MagicMock(returncode=0, stdout="100 passed in 2.00s\n", stderr=""),
-        ]
+        ok_res = [mk(0, "OK\n"), mk(0, "Zero files exceed fractal ceilings.\n"), mk(0, "Success: no issues found\n"), mk(0, "100 passed in 2.00s\n")]
         buf_ok = io.StringIO()
         with patch("tools.check_qa.subprocess.run", side_effect=ok_res) as m_ok, contextlib.redirect_stdout(buf_ok):
             assert tool.execute() == 0
@@ -40,22 +37,17 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         assert m_ok.call_args_list[1].args[0][-2:] == ["tools/audit_fractal.py", "--dirty"]
         assert "2. FRACTAL   : OK\n" in buf_ok.getvalue()
 
-        near_res = [
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Displayed: 2 files | Total OVER: 0 | NEAR >= 85%: 2\n", stderr=""),
-            MagicMock(returncode=0, stdout="Success: no issues found\n", stderr=""),
-            MagicMock(returncode=0, stdout="100 passed in 2.00s\n", stderr=""),
-        ]
+        near_res = [mk(0, "OK\n"), mk(0, "Displayed: 2 files | Total OVER: 0 | NEAR >= 85%: 2\n"), mk(0, "Success: no issues found\n"), mk(0, "100 passed in 2.00s\n")]
         buf_near = io.StringIO()
         with patch("tools.check_qa.subprocess.run", side_effect=near_res), contextlib.redirect_stdout(buf_near):
             assert tool.execute() == 0
         assert "2. FRACTAL   : OK (NEAR: 2)" in buf_near.getvalue()
 
         fail_res = [
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=1, stdout="Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n", stderr=""),
-            MagicMock(returncode=1, stdout="core/sample_mod.py:3: error: Incompatible types\n", stderr=""),
-            MagicMock(returncode=0, stdout="100 passed in 2.00s\n", stderr=""),
+            mk(0, "OK\n"),
+            mk(1, "Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n"),
+            mk(1, "core/sample_mod.py:3: error: Incompatible types\n"),
+            mk(0, "100 passed in 2.00s\n"),
         ]
         with patch("tools.check_qa.subprocess.run", side_effect=fail_res):
             assert tool.execute() == 1
@@ -63,74 +55,64 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         rep = ws / "tmp/last_error_report.txt"
         assert rep.is_file()
         rep_txt = rep.read_text(encoding="utf-8")
-        assert "--- FAILED CHECK: 2. FRACTAL ---" in rep_txt
-        assert "--- FAILED CHECK: 3. MYPY ---" in rep_txt
-        assert "[SOURCE CONTEXT] core/sample_mod.py:3" in rep_txt
-        assert ">> 0003 | x: int = 'bad'" in rep_txt
+        assert "--- FAILED CHECK: 2. FRACTAL ---" in rep_txt and "--- FAILED CHECK: 3. MYPY ---" in rep_txt
+        assert "[SOURCE CONTEXT] core/sample_mod.py:3" in rep_txt and ">> 0003 | x: int = 'bad'" in rep_txt
 
         custom_rep = self.tmp_path / "custom_err.txt"
         with patch("tools.check_qa.CheckQaTool", return_value=tool), patch("tools.check_qa.subprocess.run", side_effect=fail_res):
             assert check_qa_main(["--report-path", custom_rep.as_posix()]) == 1
         assert custom_rep.is_file()
 
-        # 1. --fast nominal 5-step path with explicit --files, --k and NEAR visibility
-        fast_ok = [
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Displayed: 2 files | Total OVER: 0 | NEAR >= 85%: 2\n", stderr=""),
-            MagicMock(returncode=0, stdout="TARGETED WORKSPACE AUDIT OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Success: no issues found\n", stderr=""),
-            MagicMock(returncode=0, stdout="1 passed in 0.25s\n", stderr=""),
-        ]
+        # 1. --fast nominal 5-step path with --no-tree, explicit --files, --k and NEAR visibility
+        fast_ok = [mk(0, "OK\n"), mk(0, "Displayed: 2 files | Total OVER: 0 | NEAR >= 85%: 2\n"), mk(0, "TARGETED WORKSPACE AUDIT OK\n"), mk(0, "Success: no issues found\n"), mk(0, "1 passed in 0.25s\n")]
         buf_fast = io.StringIO()
         with patch("tools.check_qa.subprocess.run", side_effect=fast_ok) as m_run, contextlib.redirect_stdout(buf_fast):
             assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 0
         cmds = [c.args[0] for c in m_run.call_args_list]
-        assert len(cmds) == 5
-        assert "tools/sync_headers.py" in cmds[0]
+        assert len(cmds) == 5 and cmds[0][-2:] == ["tools/sync_headers.py", "--no-tree"]
         assert cmds[1][-3:] == ["--dirty", "--files", "core/sample_mod.py"]
         assert cmds[2][-4:] == ["tools/audit_workspace.py", "--dirty", "--files", "core/sample_mod.py"]
-        assert cmds[3][-2:] == ["mypy", "core/sample_mod.py"]
-        assert cmds[4][-3:] == ["tests/", "-k", "sample_mod"]
+        assert cmds[3][-2:] == ["mypy", "core/sample_mod.py"] and cmds[4][-3:] == ["tests/", "-k", "sample_mod"]
         assert "2. FRACTAL   : OK (NEAR: 2)" in buf_fast.getvalue()
 
+        # 1b. SyncHeadersTool sync_tree=False/True, CLI --no-tree & strict resolve_impacted_tests() targeting
+        assert SyncHeadersTool(root_dir=ws).execute(target_version="v1.62", sync_tree=False) >= 0
+        assert not (ws / "tmp/repo_tree.txt").exists()
+        assert SyncHeadersTool(root_dir=ws).execute(target_version="v1.62", sync_tree=True) >= 0
+        assert (ws / "tmp/repo_tree.txt").is_file()
+        with patch("tools.sync_headers.SyncHeadersTool") as m_sh:
+            assert sync_headers_main(["--no-tree"]) == 0
+            m_sh.return_value.execute.assert_called_once_with(target_version=None, sync_tree=False)
+        (ws / "tests/unit/test_literal_mention.py").write_text("# tests/unit/test_literal_mention.py\nREF = 'core/sample_mod.py'\n", encoding="utf-8")
+        (ws / "tools/mixins/demo_pkg").mkdir(parents=True)
+        (ws / "tools/demo_pkg.py").write_text("# tools/demo_pkg.py\nclass DemoTool: pass\n", encoding="utf-8")
+        (ws / "tools/mixins/demo_pkg/mixin_part.py").write_text("# tools/mixins/demo_pkg/mixin_part.py\nclass PartMixin: pass\n", encoding="utf-8")
+        (ws / "tests/demo_pkg").mkdir(parents=True)
+        (ws / "tests/demo_pkg/test_unrelated.py").write_text("# tests/demo_pkg/test_unrelated.py\nassert True\n", encoding="utf-8")
+        (ws / "tests/unit/test_demo_pkg.py").write_text("# tests/unit/test_demo_pkg.py\nfrom tools.demo_pkg import DemoTool\n", encoding="utf-8")
+        assert CheckQaTool.resolve_impacted_tests(ws, ["core/sample_mod.py"]) == ["tests/unit/test_sample_mod.py"]
+        assert CheckQaTool.resolve_impacted_tests(ws, ["tools/mixins/demo_pkg/mixin_part.py"]) == ["tests/unit/test_demo_pkg.py"]
+
         # 2. --fast auto-detection via git status --porcelain (5 steps)
-        git_auto = [
-            MagicMock(returncode=0, stdout=" M core/sample_mod.py\n", stderr=""),
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Total OVER: 0\n", stderr=""),
-            MagicMock(returncode=0, stdout="TARGETED WORKSPACE AUDIT OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Success: no issues found\n", stderr=""),
-            MagicMock(returncode=0, stdout="1 passed in 0.20s\n", stderr=""),
-        ]
+        git_auto = [mk(0, " M core/sample_mod.py\n"), mk(0, "OK\n"), mk(0, "Total OVER: 0\n"), mk(0, "TARGETED WORKSPACE AUDIT OK\n"), mk(0, "Success: no issues found\n"), mk(0, "1 passed in 0.20s\n")]
         with patch("tools.check_qa.subprocess.run", side_effect=git_auto) as m_git:
             assert tool.execute(fast=True) == 0
         git_cmds = [c.args[0] for c in m_git.call_args_list]
-        assert git_cmds[0] == ["git", "status", "--porcelain"]
-        assert git_cmds[3][-2:] == ["tools/audit_workspace.py", "--dirty"]
-        assert git_cmds[4][-2:] == ["mypy", "core/sample_mod.py"]
-        assert "tests/unit/test_sample_mod.py" in git_cmds[5]
+        assert git_cmds[0] == ["git", "status", "--porcelain"] and git_cmds[3][-2:] == ["tools/audit_workspace.py", "--dirty"]
+        assert git_cmds[4][-2:] == ["mypy", "core/sample_mod.py"] and "tests/unit/test_sample_mod.py" in git_cmds[5]
 
         # 3. --fast strict Fail-Fast: stops immediately on 2. FRACTAL and 3. WORKSPACE failures
         rep.unlink(missing_ok=True)
-        fast_fail = [
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=1, stdout="Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n", stderr=""),
-        ]
+        fast_fail = [mk(0, "OK\n"), mk(1, "Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n")]
         with patch("tools.check_qa.subprocess.run", side_effect=fast_fail) as m_ff:
             assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
-        assert m_ff.call_count == 2
-        assert rep.is_file() and "--- FAILED CHECK: 2. FRACTAL ---" in rep.read_text(encoding="utf-8")
+        assert m_ff.call_count == 2 and rep.is_file() and "--- FAILED CHECK: 2. FRACTAL ---" in rep.read_text(encoding="utf-8")
 
         rep.unlink(missing_ok=True)
-        ws_fail = [
-            MagicMock(returncode=0, stdout="OK\n", stderr=""),
-            MagicMock(returncode=0, stdout="Total OVER: 0\n", stderr=""),
-            MagicMock(returncode=1, stdout="[UNUSED IMPORT] core/sample_mod.py:1: unused import 'os'\n", stderr=""),
-        ]
+        ws_fail = [mk(0, "OK\n"), mk(0, "Total OVER: 0\n"), mk(1, "[UNUSED IMPORT] core/sample_mod.py:1: unused import 'os'\n")]
         with patch("tools.check_qa.subprocess.run", side_effect=ws_fail) as m_wsf:
             assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
-        assert m_wsf.call_count == 3
-        assert rep.is_file() and "--- FAILED CHECK: 3. WORKSPACE ---" in rep.read_text(encoding="utf-8")
+        assert m_wsf.call_count == 3 and rep.is_file() and "--- FAILED CHECK: 3. WORKSPACE ---" in rep.read_text(encoding="utf-8")
 
         # 4. Makefile surface: check-q, check-fast & make help documentation
         repo_root = Path(__file__).resolve().parents[3]

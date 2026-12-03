@@ -1,8 +1,9 @@
 # tools/sync_headers.py
 
+import argparse
 from pathlib import Path
 import sys
-from typing import Optional
+from typing import List, Optional
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
@@ -25,8 +26,13 @@ class SyncHeadersTool(
 ):
     """[GLOBAL-ARC-31] OOP 1-line relative-path header synchronization tool (forbids obsolete VERSION ID headers)."""
 
-    def execute(self, target_version: Optional[str] = None) -> int:
-        return self.sync_all_headers(root_dir=self.root_dir, target_version=target_version)
+    def execute(self, target_version: Optional[str] = None, sync_tree: bool = True) -> int:
+        updated = self.sync_all_headers(root_dir=self.root_dir, target_version=target_version)
+        if sync_tree:
+            from tools.export_codebase import sync_repo_tree
+
+            sync_repo_tree(root_dir=self.root_dir, version=target_version)
+        return updated
 
 
 _default_prefix = SyncHeadersTool._default_prefix
@@ -34,8 +40,25 @@ validate_file_header = SyncHeadersTool.validate_file_header
 _sync_line = SyncHeadersTool._sync_line
 
 
-def sync_all_headers(root_dir: Path = Path("."), target_version: Optional[str] = None) -> int:
-    return SyncHeadersTool(root_dir=root_dir).execute(target_version=target_version)
+def sync_all_headers(
+    root_dir: Path = Path("."),
+    target_version: Optional[str] = None,
+    sync_tree: bool = False,
+) -> int:
+    return SyncHeadersTool(root_dir=root_dir).execute(
+        target_version=target_version, sync_tree=sync_tree
+    )
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="[GLOBAL-ARC-31] Synchronize 1-line relative-path headers and optionally tmp/repo_tree.txt."
+    )
+    parser.add_argument("--no-tree", action="store_true", help="Skip tmp/repo_tree.txt regeneration (fast header-only sync).")
+    parser.add_argument("--version", type=str, default=None, help="Optional target documentation version.")
+    args = parser.parse_args(argv)
+    SyncHeadersTool().execute(target_version=args.version, sync_tree=not args.no_tree)
+    return 0
 
 
 __all__ = [
@@ -51,11 +74,9 @@ __all__ = [
     "validate_file_header",
     "_sync_line",
     "sync_all_headers",
+    "main",
 ]
 
 
 if __name__ == "__main__":
-    sync_all_headers()
-    from tools.export_codebase import sync_repo_tree
-
-    sync_repo_tree()
+    sys.exit(main())

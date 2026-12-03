@@ -134,13 +134,12 @@ class SsotImpactResolverMixin:
                 by_name[tf.name] = rel_t
                 all_test_paths.append((rel_t, tf))
         direct_tests: Set[str] = {by_name[bn] for bn in spec_test_bindings if bn in by_name}
-        matched: Set[str] = set(direct_tests)
-        for pc in py_callers:
-            if pc.startswith("tests/") and Path(pc).name.startswith("test_"):
-                matched.add(pc)
+        caller_tests: Set[str] = {pc for pc in py_callers if pc.startswith("tests/") and Path(pc).name.startswith("test_")}
+        matched: Set[str] = set(direct_tests) | caller_tests
         norm_tags = {t.replace("-", "_") for t in tokens["tags"]}
-        match_keys = set(tokens["stems"]) | set(tokens["stage_ids"]) | norm_tags
-        sym_only = tokens["kind"] == "symbol"
+        stem_keys: Set[str] = set(tokens["stems"]) | set(tokens["stage_ids"])
+        match_keys = stem_keys | norm_tags
+        sym_only, is_tag_kind = tokens["kind"] == "symbol", tokens["kind"] == "tag"
         for rel_t, tf in all_test_paths:
             if any(nt and len(nt) >= 4 and nt in tf.stem for nt in norm_tags):
                 direct_tests.add(rel_t)
@@ -151,14 +150,20 @@ class SsotImpactResolverMixin:
                 matched.add(rel_t)
             elif sym_only and str(tokens["canonical"]) in tf.read_text(encoding="utf-8", errors="replace"):
                 matched.add(rel_t)
-        sorted_tests = sorted(direct_tests) + sorted(matched - direct_tests)
-        if tokens["kind"] == "tag":
-            k_expr = str(tokens["canonical"]).replace("-", "_")
-        elif sorted_tests:
-            k_tokens = [Path(t).stem.replace("test_", "", 1) for t in sorted_tests[:4]]
-            k_expr = " or ".join(k_tokens)
-        else:
-            k_expr = Path(str(tokens["canonical"])).stem.replace("-", "_")
+        sorted_tests = sorted(
+            matched,
+            key=lambda t: (
+                (0 if t in direct_tests else 1 if t in caller_tests else 2) if is_tag_kind
+                else (0 if t in caller_tests and (not t.startswith("tests/global_arc/") or any(k and len(k) >= 4 and k in Path(t).stem for k in stem_keys))
+                      else 1 if t in caller_tests else 2 if t in direct_tests and not t.startswith("tests/global_arc/") else 3 if t in direct_tests else 4),
+                0 if any(k and len(k) >= 4 and k in Path(t).stem for k in stem_keys) else 1,
+                t,
+            ),
+        )
+        k_expr = (
+            str(tokens["canonical"]).replace("-", "_") if is_tag_kind
+            else (" or ".join(Path(t).stem.replace("test_", "", 1) for t in sorted_tests[:4]) if sorted_tests else Path(str(tokens["canonical"])).stem.replace("-", "_"))
+        )
         return sorted_tests, f'make check-fast k="{k_expr}"'
 
     @staticmethod
