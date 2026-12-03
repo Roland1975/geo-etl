@@ -1,7 +1,6 @@
 # tools/mixins/sync_headers/__init__.py
 
 from tools.mixins.sync_headers.mixin_header_regex import (
-    DOC_VER_RE,
     HTML_COMMENT_RE,
     LINE_COMMENT_RE,
     VERSION_LINE_RE,
@@ -26,7 +25,6 @@ __all__ = [
     "LINE_COMMENT_RE",
     "HTML_COMMENT_RE",
     "VERSION_LINE_RE",
-    "DOC_VER_RE",
     "HeaderRegexMixin",
     "HeaderValidatorMixin",
     "HeaderSynchronizerMixin",

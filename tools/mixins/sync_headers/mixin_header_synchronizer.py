@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from tools.mixins.sync_headers.mixin_header_regex import (
-    DOC_VER_RE,
     HTML_COMMENT_RE,
     LINE_COMMENT_RE,
     VERSION_LINE_RE,
@@ -62,11 +61,7 @@ class HeaderSynchronizerMixin:
                     fpath.write_text(f"# {rel_path}\n", encoding="utf-8")
                     updated_count += 1
                     continue
-                text_to_check = (
-                    DOC_VER_RE.sub(f"docs/{target_version}", raw_text)
-                    if (target_version and rel_path.startswith(f"docs/{target_version}/")) else raw_text
-                )
-                lines: List[str] = text_to_check.splitlines()
+                lines: List[str] = raw_text.splitlines()
                 if not lines:
                     continue
                 target_idx = 1 if (lines[0].startswith("#!") and len(lines) > 1) else 0
@@ -74,7 +69,7 @@ class HeaderSynchronizerMixin:
                 has_obsolete_ver = len(lines) > target_idx + 1 and bool(
                     VERSION_LINE_RE.match(lines[target_idx + 1].strip())
                 )
-                if old_path is not None or has_obsolete_ver or text_to_check != raw_text:
+                if old_path is not None or has_obsolete_ver:
                     lines[target_idx] = new_line
                     if has_obsolete_ver:
                         del lines[target_idx + 1]

@@ -196,7 +196,7 @@ class BatchRunsMixin:
             '    if [ "${IS_READ_ONLY_PLAN}" = "1" ]; then COMMIT_SHA="READ_ONLY_PLAN"; else COMMIT_SHA="READ_ONLY"; fi',
             "  else",
             '    if [ -n "$(git status --porcelain)" ]; then',
-            '      if ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
+            '      if python3 tools/check_qa.py --check-stamp; then echo "⏭️ [SKIP QA STAMP] Valid 4/4 OK QA stamp — skipping redundant post-run make check-q"; elif ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
             '      COMMIT_MSG=$(python3 tools/batch_scheduler.py format-commit --batch-dir "${BATCH_DIR}" --slug "${SLUG}") && git add -A && git commit -m "${COMMIT_MSG}" && COMMIT_SHA=$(git rev-parse --short HEAD)',
             '    else echo "⏭️ [SKIP QA] Clean Git tree (NO_CHANGES) — skipping redundant post-run make check-q"; COMMIT_SHA="NO_CHANGES"; fi',
             "  fi",

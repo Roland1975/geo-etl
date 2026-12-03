@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -226,7 +226,7 @@ test:
 #   make doc run=data/runs/iso/ISO_20261127T113525_2026-10-21.0_brussels_brussels preserve_yaml=1
 doc:
 	@RUN_DIR="$(if $(run),$(run),$(r))"; \
-	if [ -z "$$RUN_DIR" ]; then echo "❌ Usage: make doc run=data/runs/iso/ISO_XXXXXX [v=vX.XX] [preserve_yaml=1] (or r=...)"; exit 1; fi; \
+	if [ -z "$$RUN_DIR" ]; then echo "❌ Usage: make doc run=data/runs/iso/ISO_XXXXXX [preserve_yaml=1] (or r=...)"; exit 1; fi; \
 	$(EXEC_PY) tools/generate_docs.py $(if $(v),"$(v)",) --run-dir "$$RUN_DIR" $(if $(filter 1 true TRUE yes,$(preserve_yaml)),--preserve-yaml,)
 
 # Purpose: Export codebase archive or AST symbol directory tree via tools/export_codebase.py
@@ -247,7 +247,7 @@ export:
 # Purpose: Export full AST repository symbol tree to tmp/repo_tree.txt
 # Examples:
 #   make tree
-#   make tree incl="docs/v1.62/yaml,core/sql"
+#   make tree incl="docs/ssot/yaml,core/sql"
 tree:
 	@$(MAKE) --no-print-directory export tree=1 all=$(if $(all),$(all),1)
 
@@ -270,9 +270,9 @@ export_validate export_validation: export-validate
 # Purpose: Create a versioned release commit and Git tag via tools/release.sh
 # Examples:
 #   make release m="feat: standardize makefile help"
-#   make release m="chore: release v1.62" v=v1.62
+#   make release m="chore: tag baseline" v=v1
 release:
-	@if [ -z "$(m)" ]; then echo "❌ Usage: make release m=\"feat: message\" [v=vX.XX]"; exit 1; fi
+	@if [ -z "$(m)" ]; then echo "❌ Usage: make release m=\"feat: message\" [v=<tag>]"; exit 1; fi
 	@$(EXEC_SH) "chmod +x tools/release.sh && ./tools/release.sh \"$(m)\" \"$(v)\""
 
 # Purpose: Clean Python, mypy, and pytest caches plus non-canonical tmp/ residues
@@ -283,7 +283,7 @@ clean:
 	@echo "=================================================="
 	@echo "🧹 CLEANING CACHES AND ARTIFACTS..."
 	@echo "=================================================="
-	rm -rf .mypy_cache .pytest_cache tmp/sessions tmp/agy_logs tmp/.active_session tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
+	rm -rf .mypy_cache .pytest_cache tmp/.check_qa_stamp.json tmp/sessions tmp/agy_logs tmp/.active_session tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 
@@ -295,19 +295,6 @@ clean-overrides:
 	@echo "🧹 [GLOBAL-ARC-52] Removing dynamic override/*_override.ini files (preserving override/.gitkeep)..."
 	rm -f override/*_override.ini
 	@echo "✅ Dynamic overrides purged."
-
-# Purpose: Rewrite internal docs/vX.XX/ version paths inside docs/<v>/
-# Examples:
-#   make update-paths v=v1.62
-#   make update-paths v=v1.63
-update-paths:
-	@if [ -z "$(v)" ]; then echo "❌ Error: Variable 'v' (version) is required."; exit 1; fi
-	@if [ ! -d "docs/$(v)" ]; then echo "❌ Error: Directory docs/$(v) does not exist."; exit 1; fi
-	@echo "🔄 UPDATING PATHS TO docs/$(v)/"
-	@$(EXEC_SH) "find docs/$(v) -type f -name '*.yaml' -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} + && find docs/$(v) -type f -name '*.txt' -exec sed -i -E 's|docs/v[0-9]+\.[0-9]+[a-z]?|docs/$(v)|g' {} +"
-	@echo "✅ Files successfully updated in docs/$(v)/"
-
-update_paths: update-paths
 
 # ==============================================================================
 # UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07])

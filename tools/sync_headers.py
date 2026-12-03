@@ -8,7 +8,6 @@ from typing import List, Optional
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 from tools.mixins.sync_headers import (
-    DOC_VER_RE,
     EXCLUDED_DIRS,
     HTML_COMMENT_RE,
     LINE_COMMENT_RE,
@@ -68,7 +67,6 @@ __all__ = [
     "LINE_COMMENT_RE",
     "HTML_COMMENT_RE",
     "VERSION_LINE_RE",
-    "DOC_VER_RE",
     "SyncHeadersTool",
     "_default_prefix",
     "validate_file_header",

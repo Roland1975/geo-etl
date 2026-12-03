@@ -209,3 +209,9 @@ cli_investigation_routing:
   metrics_and_scaling: "make metrics-summary [backfill=1] [dag=...] ; make metrics-forecast [toi=...] [tiles=N] ; make metrics-matrix"
   upstream_sources: "make sources-discover [toi=...] ; make overture-schema-check [release=...] [dataset=...] ; make infra-status ; make overture-status"
   activation_and_runs: "make iso-activate stages=\"...\" / make infra-activate / make overture-activate ; capsules partitionnées sous data/runs/<dag_id>/<PREFIX>_* (ex. data/runs/iso/ISO_*)"
+
+git_forensics_routing:
+  rule: "Sondes Git en lecture seule à privilégier pour l'historique des lots, l'audit de diff et la traçabilité des commits (0 mutation Git ; jamais de git add/commit/checkout/reset en READ_ONLY/READ_ONLY_PLAN)."
+  status_and_log: "git status -sb ; git log --oneline -n 20 ; git log --grep='lot<N>' --oneline"
+  diff_stat: "git diff --stat ; git show --stat <sha>"
+  file_diff: "git diff -- <path> ; git log -p -n 3 -- <path>"

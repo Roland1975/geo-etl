@@ -111,21 +111,20 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
             sp_legacy = tool.spawn_plan_from_report(b_ro, "01", auto_start=False)
         assert sp_legacy is not None and sp_legacy["child_batch_ids"][0].endswith("_lot20.1")
 
-        # 5. Real bash guard in run_batch.sh for all 3 modes + dirty Git Fail-Fast
+        # 5. Real bash guard in run_batch.sh for all 3 modes + dirty Git Fail-Fast + --check-stamp / [SKIP QA STAMP]
         sh_txt = (b_rop / "run_batch.sh").read_text(encoding="utf-8")
         assert 'COMMIT_SHA="READ_ONLY_PLAN"' in sh_txt and 'COMMIT_SHA="READ_ONLY"' in sh_txt and "IS_READ_ONLY_PLAN=0" in sh_txt
+        assert "python3 tools/check_qa.py --check-stamp" in sh_txt and "[SKIP QA STAMP]" in sh_txt
         subprocess.run(["bash", "-n", (b_rop / "run_batch.sh").as_posix()], check=True)
         g_repo = self.tmp_path / "guard_3modes"; g_repo.mkdir()
-        subprocess.run(["git", "init", "-q"], cwd=str(g_repo), check=True)
-        subprocess.run(["git", "config", "user.email", "t@t"], cwd=str(g_repo), check=True)
-        subprocess.run(["git", "config", "user.name", "t"], cwd=str(g_repo), check=True)
+        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
+            subprocess.run(gcmd, cwd=str(g_repo), check=True)
         (g_repo / "base.txt").write_text("ok\n", encoding="utf-8")
         (g_repo / "d_ro.md").write_text("<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
         (g_repo / "d_rop.md").write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
         (g_repo / "d_wc.md").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n<!-- MODE: READ_ONLY_PLAN -->\n", encoding="utf-8")
         (g_repo / "p_rop.txt").write_text("<!-- MODE: READ_ONLY_PLAN -->\n", encoding="utf-8")
-        subprocess.run(["git", "add", "."], cwd=str(g_repo), check=True)
-        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(g_repo), check=True)
+        subprocess.run(["git", "add", "."], cwd=str(g_repo), check=True); subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(g_repo), check=True)
         guard_lines = [ln.strip() for ln in sh_txt.splitlines() if "IS_READ_ONLY" in ln or "COMMIT_SHA=\"READ_ONLY" in ln]
         assert any("READ_ONLY_PLAN" in ln for ln in guard_lines)
         guard_sh = (
@@ -169,14 +168,17 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         assert "meta_prompt.yaml" in inv_txt and "yaml/specs/tool/" in inv_txt
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         mp_doc = yaml.safe_load(mp_txt)
-        assert len(mp_txt.splitlines()) <= 240 and "make doc &&" not in mp_doc["auto_spawn_read_only_contract"]["yaml_template"]
+        assert len(mp_txt.splitlines()) <= 220 and "make doc &&" not in mp_doc["auto_spawn_read_only_contract"]["yaml_template"]
         assert "make iso-activate" in mp_doc["auto_spawn_read_only_contract"]["yaml_template"] and "make iso-activate" in mp_doc["auto_spawn_read_only_contract"]["iso_replay_rule"]
         cli_routing_txt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         for cli_cmd in ("capsule-audit", "sql-probe", "metrics-summary", "metrics-forecast", "sources-discover", "overture-schema-check", "budget", "impact", "schema-probe", "capsule-inspect", "check-fast"):
             assert cli_cmd in cli_routing_txt, f"Missing '{cli_cmd}' in cli_investigation_routing"
-        assert all("make etl-activate" not in s for s in (mp_txt, inv_txt, run_txt, tpl_txt))
-        assert all("docs/ssot/" in s and "docs/v1.62/" not in s for s in (mp_txt, inv_txt, run_txt, tpl_txt))
-        assert all("cli_investigation_routing" in s and "make iso-activate" in s for s in (inv_txt, run_txt, tpl_txt))
+        gf = mp_doc["git_forensics_routing"]
+        assert {"rule", "status_and_log", "diff_stat", "file_diff"}.issubset(gf.keys())
+        gf_txt = " ".join(str(v) for v in gf.values())
+        assert all(tok in gf_txt for tok in ("git status -sb", "git log --oneline", "git diff --stat"))
+        assert all("make etl-activate" not in s and "docs/ssot/" in s and "docs/v1.62/" not in s for s in (mp_txt, inv_txt, run_txt, tpl_txt))
+        assert all("cli_investigation_routing" in s and "git_forensics_routing" in s and "make iso-activate" in s for s in (inv_txt, run_txt, tpl_txt))
         u_proto = mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
         assert "EOF" in u_proto and "1001..1200" not in u_proto
         assert {"TOOL-DEVEX-09", "TOOL-DEVEX-10"}.issubset(set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["specs"]))

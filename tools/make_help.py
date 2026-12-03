@@ -21,7 +21,7 @@ DEPRECATED_WRAPPERS: Tuple[str, ...] = (
     "fetch-overture", "prep-transit", "check-valhalla", "build-valhalla",
     "start-valhalla", "build-valhalla-isochrones", "prune-valhalla-cache",
 )
-UNDERSCORE_ALIASES: Tuple[str, ...] = ("audit_fractal", "export_validate", "export_validation", "update_paths")
+UNDERSCORE_ALIASES: Tuple[str, ...] = ("audit_fractal", "export_validate", "export_validation")
 EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "activate", "etl-activate")
 TARGET_DEF_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)")
 FRENCH_ACCENT_RE = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")

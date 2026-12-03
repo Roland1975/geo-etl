@@ -1,16 +1,14 @@
 # tools/check_qa.py
 
-import argparse
-from datetime import datetime
+import argparse, hashlib, json, os, re, subprocess, sys
+from datetime import datetime, timezone
 from pathlib import Path
-import re
-import subprocess
-import sys
 from typing import List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 
+QA_STAMP_REL_PATH: str = "tmp/.check_qa_stamp.json"
 _FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")
 _NEAR_COUNT_RE = re.compile(r"NEAR >= 85%:\s*(\d+)")
 _IMPORT_RE = re.compile(r"^\s*(?:from\s+([a-zA-Z0-9_.]+)\s+import\b|import\s+([a-zA-Z0-9_.]+))", re.MULTILINE)
@@ -18,20 +16,50 @@ _STEM_PREFIX_RE = re.compile(r"^(?:logic_|exec_|mixin_|utils_)")
 
 
 class CheckQaTool(BaseCLITool):
-    """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Autonomous 4/4 QA Tollgate and fast Fail-Fast loop runner with contextual error reporting."""
+    """[TOOL-DEVEX-01] & [GLOBAL-ARC-27] Autonomous 4/4 QA Tollgate, Git-tree stamp cache, and fast Fail-Fast loop runner."""
+
+    @staticmethod
+    def compute_git_tree_fingerprint(root_dir: Path) -> Optional[str]:
+        """Compute a deterministic SHA-256 fingerprint of HEAD, tracked diffs, and untracked non-ignored files."""
+        if not (root_dir / ".git").exists(): return None
+        cwd, h = root_dir.as_posix(), hashlib.sha256()
+        for cmd in (["git", "rev-parse", "HEAD"], ["git", "status", "--porcelain", "-uall"], ["git", "diff", "--binary", "HEAD"]):
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True)
+            if r.returncode != 0: return None
+            h.update(r.stdout + b"\x00")
+        r_un = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=cwd, capture_output=True)
+        if r_un.returncode != 0: return None
+        for raw_rel in sorted(p for p in r_un.stdout.split(b"\x00") if p):
+            fp = root_dir / raw_rel.decode("utf-8", errors="surrogateescape")
+            h.update(raw_rel + b"\x00")
+            if fp.is_symlink(): h.update(b"L:" + os.readlink(fp).encode("utf-8", errors="surrogateescape") + b"\x00")
+            elif fp.is_file():
+                try: h.update(b"F:" + fp.read_bytes() + b"\x00")
+                except OSError: h.update(b"MISSING\x00")
+            else: h.update(b"MISSING\x00")
+        return h.hexdigest()
+
+    def check_stamp(self, stamp_path: Optional[Path] = None) -> bool:
+        """Verify tmp/.check_qa_stamp.json against the current Git tree fingerprint."""
+        sp = stamp_path if stamp_path is not None else (self.root_dir / QA_STAMP_REL_PATH)
+        if not sp.is_file(): return False
+        try: doc = json.loads(sp.read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError): return False
+        if not isinstance(doc, dict) or doc.get("status") != "4/4 OK" or not isinstance(doc.get("fingerprint"), str): return False
+        cur_fp = self.compute_git_tree_fingerprint(self.root_dir)
+        if cur_fp is not None and cur_fp == doc["fingerprint"]:
+            print(f"⏭️ [SKIP QA STAMP] Valid 4/4 OK stamp ({cur_fp[:12]})"); return True
+        return False
 
     @staticmethod
     def _format_step_status(label: str, stdout: str, ok: bool) -> str:
         """Format compact per-step QA status including explicit NEAR >= 85% visibility for FRACTAL."""
-        if not ok:
-            return "FAIL"
+        if not ok: return "FAIL"
         if "FRACTAL" in label:
-            m = _NEAR_COUNT_RE.search(stdout)
-            near_cnt = int(m.group(1)) if m else 0
+            m = _NEAR_COUNT_RE.search(stdout); near_cnt = int(m.group(1)) if m else 0
             return f"OK (NEAR: {near_cnt})" if near_cnt > 0 else "OK"
         if "MYPY" in label or "PYTEST" in label:
-            lines = stdout.strip().splitlines()
-            return lines[-1] if lines else "OK"
+            lines = stdout.strip().splitlines(); return lines[-1] if lines else "OK"
         return "OK"
 
     @staticmethod
@@ -78,20 +106,13 @@ class CheckQaTool(BaseCLITool):
         non_tests: List[str] = []
         for rel in target_files:
             p = Path(rel)
-            if rel.startswith("tests/") and p.name.startswith("test_") and p.suffix == ".py" and (root_dir / rel).is_file():
-                direct.append(rel)
-            else:
-                non_tests.append(rel)
+            if rel.startswith("tests/") and p.name.startswith("test_") and p.suffix == ".py" and (root_dir / rel).is_file(): direct.append(rel)
+            else: non_tests.append(rel)
         matched: List[str] = list(dict.fromkeys(direct))
         tests_dir = root_dir / "tests"
-        if not non_tests or not tests_dir.is_dir():
-            return matched
+        if not non_tests or not tests_dir.is_dir(): return matched
         test_index: List[Tuple[str, str, Set[str]]] = [
-            (
-                tf.relative_to(root_dir).as_posix(),
-                tf.stem,
-                {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(tf.read_text(encoding="utf-8", errors="replace"))},
-            )
+            (tf.relative_to(root_dir).as_posix(), tf.stem, {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(tf.read_text(encoding="utf-8", errors="replace"))})
             for tf in sorted(tests_dir.rglob("test_*.py"))
         ]
         seen: Set[str] = set(matched)
@@ -99,15 +120,10 @@ class CheckQaTool(BaseCLITool):
             p = Path(rel)
             stems: Set[str] = {cand for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem) if p.stem != "__init__" and len(cand) >= 4}
             mod = rel[:-3].replace("/", ".").removesuffix(".__init__") if p.suffix == ".py" else ""
-            tier1 = [
-                rel_t for rel_t, t_stem, t_imps in test_index
-                if any(s in t_stem for s in stems) or (mod and any(im == mod or im.startswith(f"{mod}.") for im in t_imps))
-            ]
+            tier1 = [rel_t for rel_t, t_stem, t_imps in test_index if any(s in t_stem for s in stems) or (mod and any(im == mod or im.startswith(f"{mod}.") for im in t_imps))]
             if tier1:
                 for rel_t in tier1:
-                    if rel_t not in seen:
-                        seen.add(rel_t)
-                        matched.append(rel_t)
+                    if rel_t not in seen: seen.add(rel_t); matched.append(rel_t)
             elif len(p.parts) >= 4 and p.parts[1] in ("mixins", "sql"):
                 pkg = p.parts[2]
                 parent_pair: Optional[Tuple[str, str]] = (
@@ -120,50 +136,41 @@ class CheckQaTool(BaseCLITool):
                     p_stem, p_mod = parent_pair
                     for rel_t, t_stem, t_imps in test_index:
                         if rel_t not in seen and ((len(p_stem) >= 4 and p_stem in t_stem) or any(im == p_mod or im.startswith(f"{p_mod}.") for im in t_imps)):
-                            seen.add(rel_t)
-                            matched.append(rel_t)
+                            seen.add(rel_t); matched.append(rel_t)
         return matched
 
     def _run_fast_loop(self, report_path: Optional[Path], files: Optional[str], k_expr: Optional[str]) -> int:
         """Execute Fail-Fast intermediate QA loop (sync_headers --no-tree -> audit_fractal --dirty -> audit_workspace --dirty -> mypy -> pytest)."""
         targets = self.resolve_fast_targets(self.root_dir, files_arg=files)
-        explicit_files = bool(files and files.strip())
-        files_flags = ["--files", ",".join(targets)] if explicit_files and targets else []
-        fractal_cmd = [sys.executable, "tools/audit_fractal.py", "--dirty", *files_flags]
-        workspace_cmd = [sys.executable, "tools/audit_workspace.py", "--dirty", *files_flags]
+        files_flags = ["--files", ",".join(targets)] if (files and files.strip()) and targets else []
         mypy_targets = [t for t in targets if t.endswith(".py") and (self.root_dir / t).is_file()]
         impacted_tests = self.resolve_impacted_tests(self.root_dir, targets)
-        pytest_cmd: Optional[List[str]] = (
-            [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/", "-k", k_expr.strip()]
-            if (k_expr and k_expr.strip())
-            else ([sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", *impacted_tests] if impacted_tests else None)
-        )
+        pt_base = [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header"]
+        pytest_cmd: Optional[List[str]] = [*pt_base, "tests/", "-k", k_expr.strip()] if (k_expr and k_expr.strip()) else ([*pt_base, *impacted_tests] if impacted_tests else None)
         steps: List[Tuple[str, Optional[List[str]], str]] = [
             ("1. HEADERS  ", [sys.executable, "tools/sync_headers.py", "--no-tree"], ""),
-            ("2. FRACTAL  ", fractal_cmd, ""),
-            ("3. WORKSPACE", workspace_cmd, ""),
+            ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty", *files_flags], ""),
+            ("3. WORKSPACE", [sys.executable, "tools/audit_workspace.py", "--dirty", *files_flags], ""),
             ("4. MYPY     ", [sys.executable, "-m", "mypy", *mypy_targets] if mypy_targets else None, "SKIP (no modified .py files)"),
             ("5. PYTEST   ", pytest_cmd, "SKIP (no impacted test files)"),
         ]
         for label, cmd, skip_msg in steps:
-            if cmd is None:
-                print(f"{label} : {skip_msg}")
-                continue
+            if cmd is None: print(f"{label} : {skip_msg}"); continue
             r = subprocess.run(cmd, cwd=self.root_dir.as_posix(), capture_output=True, text=True)
             ok = r.returncode == 0 and ("FRACTAL" not in label or "Zero files exceed" in r.stdout or "Total OVER: 0" in r.stdout)
             print(f"{label} : {self._format_step_status(label, r.stdout, ok)}")
             if not ok:
-                raw_err = (r.stdout + "\n" + r.stderr).strip()
-                print(raw_err)
+                (self.root_dir / QA_STAMP_REL_PATH).unlink(missing_ok=True)
+                raw_err = (r.stdout + "\n" + r.stderr).strip(); print(raw_err)
                 rep = self.write_error_diagnostic_report(self.root_dir, [(label.strip(), raw_err)], report_path=report_path)
                 print(f"📄 [ERROR REPORT] {rep.relative_to(self.root_dir).as_posix() if rep.is_relative_to(self.root_dir) else rep.as_posix()}")
                 return 1
         return 0
 
-    def execute(self, report_path: Optional[Path] = None, fast: bool = False, files: Optional[str] = None, k_expr: Optional[str] = None) -> int:
-        """Run 4/4 QA Tollgate (or Fail-Fast intermediate loop when fast=True) and persist error diagnostics on failure."""
-        if fast:
-            return self._run_fast_loop(report_path=report_path, files=files, k_expr=k_expr)
+    def execute(self, report_path: Optional[Path] = None, fast: bool = False, files: Optional[str] = None, k_expr: Optional[str] = None, check_stamp: bool = False) -> int:
+        """Run 4/4 QA Tollgate (or --check-stamp / --fast loop) and maintain atomic tmp/.check_qa_stamp.json."""
+        if check_stamp: return 0 if self.check_stamp() else 1
+        if fast: return self._run_fast_loop(report_path=report_path, files=files, k_expr=k_expr)
         cmds = (
             ("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"]),
             ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty"]),
@@ -175,28 +182,30 @@ class CheckQaTool(BaseCLITool):
             r = subprocess.run(cmd, cwd=self.root_dir.as_posix(), capture_output=True, text=True)
             ok = r.returncode == 0 and ("FRACTAL" not in label or "Zero files exceed" in r.stdout or "Total OVER: 0" in r.stdout)
             print(f"{label} : {self._format_step_status(label, r.stdout, ok)}")
-            if not ok:
-                raw_err = (r.stdout + "\n" + r.stderr).strip()
-                failed_blocks.append((label.strip(), raw_err))
-                print(raw_err)
+            if not ok: raw_err = (r.stdout + "\n" + r.stderr).strip(); failed_blocks.append((label.strip(), raw_err)); print(raw_err)
+        stamp_p = self.root_dir / QA_STAMP_REL_PATH
         if failed_blocks:
+            stamp_p.unlink(missing_ok=True)
             rep = self.write_error_diagnostic_report(self.root_dir, failed_blocks, report_path=report_path)
-            disp = rep.relative_to(self.root_dir).as_posix() if rep.is_relative_to(self.root_dir) else rep.as_posix()
-            print(f"📄 [ERROR REPORT] {disp}")
-            return 1
+            print(f"📄 [ERROR REPORT] {rep.relative_to(self.root_dir).as_posix() if rep.is_relative_to(self.root_dir) else rep.as_posix()}"); return 1
+        fp = self.compute_git_tree_fingerprint(self.root_dir)
+        if fp is not None:
+            stamp_p.parent.mkdir(parents=True, exist_ok=True); tmp_p = stamp_p.with_suffix(".json.tmp")
+            tmp_p.write_text(json.dumps({"fingerprint": fp, "stamped_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": "4/4 OK"}, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp_p, stamp_p)
         return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-01] Autonomous 4/4 QA Tollgate & fast Fail-Fast loop.")
-    parser.add_argument("--report-path", type=str, default=None, help="Optional custom error diagnostic report path.")
-    parser.add_argument("--fast", action="store_true", help="Run fast Fail-Fast loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest).")
-    parser.add_argument("--files", type=str, default=None, help="Comma/space-separated relative paths for --fast mode.")
-    parser.add_argument("--k", type=str, default=None, help="Pytest -k filter expression for --fast mode.")
-    args = parser.parse_args(argv)
-    return CheckQaTool().execute(report_path=Path(args.report_path) if args.report_path else None, fast=bool(args.fast), files=args.files, k_expr=args.k)
+    p = argparse.ArgumentParser(description="[TOOL-DEVEX-01] Autonomous 4/4 QA Tollgate, stamp cache & fast Fail-Fast loop.")
+    p.add_argument("--report-path", type=str, default=None, help="Optional custom error diagnostic report path.")
+    p.add_argument("--fast", action="store_true", help="Run fast Fail-Fast loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest).")
+    p.add_argument("--files", type=str, default=None, help="Comma/space-separated relative paths for --fast mode.")
+    p.add_argument("--k", type=str, default=None, help="Pytest -k filter expression for --fast mode.")
+    p.add_argument("--check-stamp", action="store_true", help="Verify tmp/.check_qa_stamp.json against current Git tree fingerprint.")
+    a = p.parse_args(argv)
+    return CheckQaTool().execute(report_path=Path(a.report_path) if a.report_path else None, fast=bool(a.fast), files=a.files, k_expr=a.k, check_stamp=bool(a.check_stamp))
 
 
-__all__ = ["CheckQaTool", "main"]
-if __name__ == "__main__":
-    sys.exit(main())
+__all__ = ["QA_STAMP_REL_PATH", "CheckQaTool", "main"]
+if __name__ == "__main__": sys.exit(main())

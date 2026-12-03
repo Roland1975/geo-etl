@@ -98,7 +98,8 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
   - `batches/`: Unified headless batch execution queues (`batch_queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
   - `infra/` (`infra_v3` + `h3_res6_v1` partitioned cache): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/<gtfs_bundle_hash>/`, `valhalla_tiles/<tiles_hash>/`, `valhalla_cache/<tiles_hash>/<profile_id>/h3_res6/`, `manifests/infra_manifest.json`, `manifests/revisions/INFRA_REV_*.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
 - **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
-  - `tmp/repo_tree.txt`: Sole active producer under `./tmp/` during autonomous execution — AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
+  - `tmp/repo_tree.txt`: AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
+  - `tmp/.check_qa_stamp.json`: Atomic Git-tree SHA-256 stamp written by `tools/check_qa.py` upon a full `4/4 OK` run, unlinked immediately on `FAIL`, and purged by `make clean`. Verified in `< 0.2 s` via `python3 tools/check_qa.py --check-stamp` inside `run_batch.sh` (`[SKIP QA STAMP]`) to avoid redundant post-run `make check-q` executions (`[TOOL-DEVEX-01]`, `[TOOL-DEVEX-04]`).
   - Mission closure reports reside exclusively inside each batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`). On-demand manual exports (`make export-validate` -> `tmp/validation_<run_id>.txt`, `make batch-export-reports` -> `tmp/batch_reports_last_<N>.txt`, `make export`) and QA failure diagnostics (`tools/check_qa.py` -> `tmp/last_error_report.txt`) remain unchanged.
 
 ---
@@ -136,12 +137,16 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    make metrics-summary [backfill=1] [dag=...] && make metrics-forecast [toi=...] [tiles=N]
    make sources-discover [toi=...] && make overture-schema-check [release=...] [dataset=...]
 
+   # 1b. Read-only Git forensics probes (git_forensics_routing; 0 Git mutation)
+   git status -sb && git log --oneline -n 20 && git diff --stat && git show --stat <sha>
+
    # 2. Fast intermediate Fail-Fast QA loop (< 4.5s sync: headers, dirty fractal, targeted mypy, filtered pytest)
    make check-fast [files="..."] [k="..."]
 
-   # 3. Synchronize 1-line path headers, regenerate tmp/repo_tree.txt, and run the final 4-stage QA Tollgate
-   #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST)
+   # 3. Synchronize 1-line path headers, regenerate tmp/repo_tree.txt, run the final 4-stage QA Tollgate
+   #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST) and verify the QA stamp (< 0.2s)
    python tools/sync_headers.py && make tree && make budget && make check-q
+   python3 tools/check_qa.py --check-stamp
 
    # 4. Plan & auto-start/queue single or multi-mission headless batches (sole canonical entrypoint, FIFO auto-queue)
    make batch-plan ids="095"
