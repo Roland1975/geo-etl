@@ -1,24 +1,24 @@
 # docs/missions/007_audit_agy_forensics_et_guardrails.md
-# Mission 07 [READ_ONLY] — Forensique AGY, Économie de Tokens & Durcissement des Guardrails DevEx
-<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+# Mission 007 [READ_ONLY_PLAN] — Forensique AGY, Robustesse PTY/Batch & Garde-Fous d'Orchestration
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en **lecture seule** (`make capsule-inspect run=<ref_run>`, `make schema-probe`, `make impact`) en phases `inv` et `run` (`0` mutation de fichier suivi dans Git, rejeu `make etl` sauté légitimement).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) et forensique des lots `data/batches/` en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
-## Esprit & Problème à Résoudre
-Exploiter les traces d'exécution réelles d'Antigravity (`data/batches/*/*/{inv,run}_{thinking,raw}.log`, `batch_state.parquet`, `data/batches/*/*/final_report.md`) pour identifier ce qui ralentit les sessions, gonfle inutilement le contexte ou provoque des échecs intermédiaires aux tollgates, et renforcer les garde-fous DevEx (`agy_run.py`, `batch_scheduler.py`, carte AST `tmp/repo_tree.txt`, `meta_prompt.yaml`, auditeurs statiques) afin d'accélérer les runs quel que soit le modèle sélectionné par phase (`inv_model=`, `run_model=`, `model=`, `effort=`).
+## Intention & Périmètre Dédié
+- **Finalité** : Auditer la fiabilité opérationnelle, l'isolation des capsules et les garde-fous de l'orchestration AGY/batch (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) à partir des traces réelles (`data/batches/`, `batch_queue.parquet`, `batch_state.parquet`, `*_thinking.log`, `*_raw.log`, `tmp/last_error_report.txt`) afin de planifier le durcissement des mécanismes PTY, de contrôle et d'auto-spawn.
+- **Frontières explicites** : Distinct de `013_audit_ergonomie_agents_outils_et_empreinte_tokens.md` (FinOps empirique, `Δ5h`, budget bootstrap, matrice ROI & Stop-Loss) et de `010_fix_regles_tool.md` (audit normatif exhaustif des specs `TOOL_*.yaml`).
 
-## Invariants & Critères de Succès
-- **Zéro friction récurrente non adressée** : Toute cause fréquente d'exploration redondante (`grep` évitables), d'`AUTO-CONTINUATION` intempestive ou d'échec au premier passage de `make check-q` doit se traduire par un enrichissement préventif de l'outillage ou du guidage SSOT.
-- **Étanchéité et lisibilité de l'orchestration batch (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`)** : Argument `lot=` unifié sur `batch-*` (`batch-status`, `batch-tail`, `batch-export-reports`), isolation stricte du template `docs/v${VERSION}/prompt_initio.txt` vs copie mutable `${STEP_DIR}/prompt_initio.txt`, journaux vierges par capsule et compatibilité multi-modèles (`inv_model=`, `run_model=`, `model=`, `effort=`).
+## Axes d'Exploration Dynamiques (SSOT)
+1. **Robustesse PTY & *Self-Healing* (`tools/agy_run.py`, `tools/mixins/batch_scheduler/`)** :
+   - Analyser les incidents réels d'`AUTO-CONTINUATION`, de blocage TUI, de timeouts ou d'échecs au premier passage de `make check-q` (`tmp/last_error_report.txt`), et auditer `tools/mixins/batch_scheduler/mixin_agy_pty_filter.py` et `tools/mixins/batch_scheduler/mixin_batch_pty_healing.py`.
+2. **Isolation des Capsules & Contrat des 3 Modes (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`)** :
+   - Contrôler l'étanchéité entre le template immuable `docs/v${VERSION}/prompt_initio.txt` et la copie de capsule `${STEP_DIR}/prompt_initio.txt`, le contrat Single-Writer sur `run_thinking.log`, le routage des 3 modes (`READ_ONLY`, `READ_ONLY_PLAN`, `WRITE_COMMIT`) et la cohérence des cibles `make batch-plan`, `make batch-status`, `make batch-tail`, `make batch-export-reports`, `make batch-cancel`, `make batch-stop`.
+3. **Chaîne d'Auto-Spawn & File Hiérarchique (`tools/batch_spawn_plan.py`, `tools/batch_scheduler.py`)** :
+   - Auditer l'extraction et la validation Fail-Fast d'`AUTO_PLAN_MANIFEST` (`tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py`), la réconciliation d'état et l'ordonnancement Depth-First des sous-lots.
 
-## Pistes d'Exploration (phase `inv`)
-- Analyser quantitativement les journaux des derniers lots sous `data/batches/` (durées `inv` vs `run`, déclenchements d'`AUTO-CONTINUATION`, erreurs capturées dans `last_error_report.txt`, appels d'outils répétitifs).
-- Évaluer si des métadonnées manquantes dans `tmp/repo_tree.txt` ou `meta_prompt.yaml` peuvent supprimer des lectures exploratoires, suivre la pagination `tmp/repo_tree.txt` (`< 46 080 B/tranche`) et l'adoption de `make check-fast`, `make impact` et `make schema-probe` (`[TOOL-DEVEX-08]`), et vérifier la robustesse du filtrage PTY (`AgyPtyFilterMixin`) et des auditeurs rapides (`make audit-workspace`, `make audit-fractal` / `make budget`, `AuditWorkspaceTool`, `AuditFractalTool`).
-
-## Contraintes Non-Négociables & Tollgate
-- **`[META-BUDGET-PREFLIGHT]`** : Attention particulière aux fichiers déjà proches du seuil `212/250L` (`tools/agy_run.py`, `tools/batch_scheduler.py`) — factoriser proprement dans les mixins autorisés plutôt que dépasser `85 %` (`Total OVER: 0 | NEAR >= 85%: 0`).
-- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`), puis rapport chiffré dans `${STEP_DIR}/final_report.md`.
-- **`MODE: READ_ONLY` (Audit pur en lecture seule)** : Ne modifier, créer ou supprimer aucun fichier suivi dans Git ni aucune donnée sous `data/` (`0` commit attendu) ; sauter le rejeu `make etl` et formuler les corrections proposées sous forme de spécifications d'OM atomiques (`050`–`999`, `[TOOL-DEVEX-04]`) dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).
+## Règles de Découpage & Livrable
+- **Mode strict `READ_ONLY_PLAN`** (`[TOOL-DEVEX-07]`) : `0` mutation Git, `0` exécution `make etl`, vigilance particulière sur la marge fractale (`config/ini/global_dags.ini` `[fractal_limits]`) de `tools/agy_run.py` et `tools/batch_scheduler.py` lors du découpage.
+- **Rapport & Manifeste** : Persister le diagnostic forensique dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` valide (`auto_spawn_read_only_contract` de `meta_prompt.yaml` : sous-lots `WRITE_COMMIT` atomiques, `1` axe technique/lot, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, propagation des runs de référence dans `validation_cmd`).

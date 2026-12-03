@@ -1,40 +1,27 @@
 # docs/missions/001_fix_hygiene_dette_technique_et_fractales.md
-# Mission 01 [WRITE_COMMIT] — Audit d'Hygiène, Dette Technique, Fail-Fast INI & Relief Fractal
-<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
+# Mission 001 [READ_ONLY_PLAN] — Hygiène, Dette Technique, Fail-Fast INI & Relief Fractal
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, correction directe des écarts en phase `run`, puis rejeu iso-périmètre (`make etl-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`, `Delta_Rows = +0`, `[GLOBAL-ARC-35]`) uniquement si un fichier pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié (saut ETL autorisé sinon).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
-## Contexte & Objectif
-Effectuer une passe périodique d'assainissement sur l'ensemble du code source (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `tests/`) afin d'éliminer toute dette technique, valeur de repli silencieuse, code mort, duplication ou approche du seuil d'alerte fractal (`NEAR >= 85%`), sans jamais fusionner de micro-fichiers existants (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`).
+## Intention & Périmètre Dédié
+- **Finalité** : Diagnostiquer périodiquement sur l'ensemble du code (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `tests/`) la dette technique, les valeurs par défaut cachées, la non-conformité INI, le code mort/dupliqué et les fichiers en zone d'alerte fractale (`NEAR >= 85%`), afin de planifier des lots atomiques de remédiation *in-place* sans fusion de micro-fichiers (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`).
+- **Frontières explicites** : Distinct de `003_fix_alignement_ssot_ast_et_cfg.md` (bijection 7 couches SSOT, schémas/FK CSV et fidélité `tmp/repo_tree.txt`) et de `012_fix_suite_tests_couverture_et_rapidite.md` (hermétisme, discriminance et vélocité de la suite `pytest`).
 
-## Garde-Fous Méthodologiques Obligatoires
-- **`[META-BUDGET-PREFLIGHT]`** : Lire `tmp/repo_tree.txt` en une seule passe complète dès l'ouverture de session et exécuter `make budget` pour localiser immédiatement les compteurs `[NL/MAXL | def=N/MAX]`.
-- **`PRIMARY_KEY_ID_NOMENCLATURE`** : Désigner chaque étape du DAG exclusivement par son `stage_id` immuable (interdiction absolue de `idx`, `alias_XX__*` ou `step_X`).
-- **`[GLOBAL-ARC-25]` & `[GLOBAL-ARC-27]`** : Interdiction absolue de `config.get('clé', 'defaut')`, des commentaires en ligne dans `config/ini/*.ini` et des exceptions non taguées ou `raise` nus.
+## Axes d'Exploration Dynamiques (SSOT)
+1. **Zéro Valeur par Défaut Cachée & Conformité INI (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`)** :
+   - Croiser `main.py`, `config/`, `core/`, `executors/` et `tools/` avec `FORBIDDEN_DEFAULT_SIGNATURES` (`tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`) pour détecter tout `config.get(..., default)`, `if "k" in config else ...`, `getattr(..., default)`, `os.environ.get(...)` non autorisé, argument par défaut masquant une clé `.ini`, commentaire en ligne INI ou exception non taguée.
+   - Auditer les fichiers INI canoniques (`config/ini/global_dags.ini`, `config/ini/global_routing_cube.ini`, `config/ini/global_crossborder_perimeters.ini`, `config/ini/perimeters_toi.ini`, `config/ini/*_dag.ini`, `config/ini/<dag>_<stage_id>.ini`) : zéro clé statique `toi_*` (SSOT unique `config/csv/perimeters_toi_cfg.csv`), convention `<stem>_csv`, accès direct `config["<stage_id>.<clé>"]` et alignement `ini_keys` dans `docs/v${VERSION}/yaml/pipeline/*.yaml`.
+2. **Code Mort, Imports Orphelins & Hygiène Structurelle (`[GLOBAL-ARC-31]`)** :
+   - Exploiter `tmp/repo_tree.txt`, `make impact`, `tools/audit_workspace.py` (`collect_ast_unused_imports_issues`, `collect_stray_files`) et `mypy` pour recenser symboles, imports ou fichiers orphelins.
+   - Contrôler que les façades `core/utils/utils_*.py` conservent exactement `0 def`, que les mixins et micro-modules `core/utils/<pkg>/*.py` respectent `1 <= count(def) <= 4` sans `def` imbriqué, et que tout sous-package figure dans `EXPECTED_MIXIN_SUBDIRS`.
+3. **Factorisation In-Place & Relief Fractal Préventif (`[META-BUDGET-PREFLIGHT]`)** :
+   - Repérer les duplications factorisables *in-place* dans `BaseExecutor`, `BaseProcessor`, `BaseMapReduceProcessor` ou les mixins orthogonaux existants (sans fusion de micro-fichiers).
+   - Exécuter `make audit-fractal all=1` et `make budget` en résolvant dynamiquement tous les plafonds depuis `config/ini/global_dags.ini` (`[fractal_limits]`) pour planifier la compaction *in-place* des fichiers `OVER` ou `NEAR >= 85%` (notamment `.sql` sans renommage ni découpage, objectif `0 OVER`, `0 NEAR`).
 
-## Périmètre d'Inspection & Actions
-1. **Zéro Valeur par Défaut Cachée & Conformité INI (`[GLOBAL-ARC-14]` / `[GLOBAL-ARC-25]`)** :
-   - Inspecter `main.py`, `config/`, `core/`, `executors/` et `tools/` (en croisant avec `FORBIDDEN_DEFAULT_SIGNATURES` dans `tools/mixins/audit_workspace/mixin_exception_sig_auditor.py`) pour traquer tout contournement de configuration : `if "k" in config else <default>`, `getattr(..., <default>)`, `os.environ.get(...)` non autorisé ou arguments par défaut cachant une clé `.ini` dans les constructeurs et méthodes métier.
-   - Rapatrier toute constante ou seuil implicite dans le fichier `config/ini/<stage_id>.ini` ou les INI globaux (`00_global.ini`, `01_global_routing_cube.ini`, `02_crossborder_perimeters.ini`) avec un commentaire descriptif `; [TAG]` sur la ligne précédente (zéro commentaire en ligne), déclarer la clé dans `docs/v${VERSION}/yaml/pipeline/<stage_id>.yaml` (`ini_keys`), imposer l'accès direct `config["<stage_id>.<clé>"]` et vérifier l'hygiène `OM 121` (zéro clé statique `toi_*` dans les `.ini` — SSOT unique `perimeters_toi_cfg.csv`, zéro clé INI morte héritée des dossiers GTFS/OSM purgés au profit de `datalake_base_dir`, convention `<stem>_csv` sur toutes les clés `*_cfg_csv`).
-2. **Élimination du Code Mort, des Imports Orphelins & des Fichiers Résiduels (`[GLOBAL-ARC-31]`)** :
-   - Croiser la carte symbolique AST `tmp/repo_tree.txt`, `tools/audit_workspace.py` (`collect_ast_unused_imports_issues`, `collect_stray_files`) et `mypy` pour identifier et supprimer les fonctions, méthodes, constantes, imports ou fichiers orphelins jamais appelés.
-   - Vérifier que les façades `core/utils/utils_*.py` conservent exactement `0 def` et que chaque micro-module `core/utils/<pkg>/*.py` ou mixin `*/mixins/**/*.py` respecte `1 <= count(def) <= 4` sans `def` imbriqué.
-3. **Factorisation In-Place des Poches de Duplication** :
-   - Identifier les séquences répétées dans `executors/exec_*.py`, `core/logic_*.py` et `core/mixins/` et les factoriser *in-place* dans `BaseExecutor`, `BaseProcessor`, `BaseMapReduceProcessor` ou les mixins orthogonaux existants (sans fusionner de micro-fichiers ni créer de sous-package hors `EXPECTED_MIXIN_SUBDIRS`).
-4. **Relief Fractal Préventif à Iso-Sémantique (`make budget`, `NEAR >= 85%`)** :
-   - Exécuter `make audit-fractal all=1` (`AuditFractalTool`) pour lister tous les fichiers en zone `NEAR >= 85%` (ou `delta >= -10`) :
-     - `PROD` : maintenir `<= 297/350L` ;
-     - `SQL` : maintenir `<= 101/120L` (compaction *in-place* des requêtes `core/sql/<stage_id>/*.sql` à iso-sémantique, **sans jamais renommer ni découper** les fichiers `.sql` existants référencés par les processeurs, les tests ou `tools/sql_probe.py`) ;
-     - `TOOL` et `TEST` : maintenir `<= 212/250L` ;
-     - `INI` : maintenir `<= 118/140L` ;
-     - `YAML_SPEC` : maintenir `<= 38/45L`.
-
-## Tollgate de Validation & Livrable
-1. Exécuter `python tools/sync_headers.py && make tree && make budget && make check-q` jusqu'à obtenir **`4/4 OK`** (`1. WORKSPACE`, `2. FRACTAL`, `3. MYPY`, `4. PYTEST`) et **`Total OVER: 0 | NEAR >= 85%: 0`**.
-2. Si au moins un fichier `core/sql/**/*.sql` ou `core/udfs/*.py` a été compacté, valider les plans d'exécution via `make sql-probe` (`[META-DRY-BENCHMARK]`).
-3. Si le code d'exécution du pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié, rejouer chaque triplet `(release, dataset, toi)` de `target_runs` via `make etl-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` suivi de `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`, ou repli `toi=uccle_churchill dataset=uccle_churchill` si `target_runs` est vide).
-4. Rédiger le rapport complet dans `${STEP_DIR}/final_report.md` (avec en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).
-- **`MODE: WRITE_COMMIT` (Diagnostic & Remédiation Directe)** : Corriger directement dans le dépôt les écarts détectés (code, specs YAML, tests, docs), valider via `make check-q` (`4/4 OK`) et commiter le résultat ; ne laisser sous forme de proposition d'OM dans `${STEP_DIR}/final_report.md` que les chantiers hors périmètre ou nécessitant un arbitrage architectural.
+## Règles de Découpage & Livrable
+- **Mode strict `READ_ONLY_PLAN`** (`[TOOL-DEVEX-07]`) : `0` mutation Git, `0` exécution `make etl`, désignation exclusive des étapes par leur `stage_id` (`PRIMARY_KEY_ID_NOMENCLATURE`).
+- **Rapport & Manifeste** : Persister le diagnostic chiffré dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` conforme à `auto_spawn_read_only_contract` de `meta_prompt.yaml` : découpage 1-à-N sous-lots `WRITE_COMMIT` atomiques (`1` axe technique/lot, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, propagation des runs de référence dans `validation_cmd`).

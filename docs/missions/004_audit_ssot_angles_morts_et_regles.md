@@ -1,25 +1,24 @@
 # docs/missions/004_audit_ssot_angles_morts_et_regles.md
-# Mission 04 [READ_ONLY] — Audit Critique du Corpus Normatif SSOT, Angles Morts Scale-Up & Gouvernance
-<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+# Mission 004 [READ_ONLY_PLAN] — Audit Critique du Corpus Normatif SSOT, Angles Morts Scale-Up & Gouvernance
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en **lecture seule** (`make capsule-inspect run=<ref_run>`, `make schema-probe`, `make impact`) en phases `inv` et `run` (`0` mutation de fichier suivi dans Git, rejeu `make etl` sauté légitimement).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
-## Esprit & Problème à Résoudre
-Challenger de manière critique le corpus normatif lui-même (`docs/v${VERSION}/yaml/**`, `config/contracts/**`, `docs/guides/*.md`, `meta_prompt.yaml`, `docs/prompts/{inv,run}.txt`) pour combler les angles morts architecturaux, supprimer les directives obsolètes et verrouiller par des garde-fous mécaniques les risques liés au passage à l'échelle nationale (`belgium`) et aux périmètres multi-pays (`arlon_luxembourg`, `perimeters_toi_cfg.csv`).
+## Intention & Périmètre Dédié
+- **Finalité** : Challenger de manière critique le corpus normatif lui-même (`docs/v${VERSION}/yaml/**`, `config/contracts/**`, `docs/guides/*.md`, `meta_prompt.yaml`, `docs/prompts/inv.txt`, `docs/prompts/run.txt`) afin de repérer les angles morts architecturaux, règles implicites non formalisées et directives obsolètes, puis planifier le durcissement mécanique des garde-fous.
+- **Frontières explicites** : Distinct de `003_fix_alignement_ssot_ast_et_cfg.md` (alignement factuel code/INI/CSV/AST existant) et de `008_fix_regles_global_arc.md` / `009_fix_regles_reg.md` / `010_fix_regles_tool.md` (audits exhaustifs par famille de specs YAML).
 
-## Invariants & Critères de Succès
-- **Zéro angle mort non gardé** : Tout invariant critique identifié (stabilité des tris Z-Order `[GLOBAL-ARC-50]`, prévention des explosions combinatoires `[GLOBAL-ARC-51]`, résilience aux territoires ruraux/frontaliers `0` ligne `[GLOBAL-ARC-14]`/`[GLOBAL-ARC-38]`, contrats de télémétrie `[GLOBAL-ARC-46]`) doit être adossé à un garde-fou statique ou un test discriminant.
-- **Gouvernance mécanique de la souveraineté CSV (`SSOT_YAML_AND_CSV_COMPLIANCE`)** : Formaliser dans les spécifications SSOT et renforcer dans les auditeurs statiques (`tools/mixins/audit_workspace/`) l'alignement sur `26/26 CSV` (`enabled` obligatoire), les `4` sentinelles canoniques (`NONE`, `*`, `INHERIT`, `ALL_DAY`), la convention `<stem>_csv`, le SSOT BBOX unique `perimeters_toi_cfg.csv`, la vérification `make check-footprint` (`I1..I9`), ainsi que l'interdiction des colonnes CSV orphelines, des valeurs par défaut silencieuses à la lecture des `config/csv/*_cfg.csv` et du codage en dur de règles métier dans le code Python/SQL.
-- **Cohérence documentaire absolue** : Aucune instruction de `meta_prompt.yaml`, `docs/prompts/*.txt` ou `docs/guides/*.md` ne doit contredire l'architecture actuelle, référencer un chemin disparu ou citer un plafond fractal périmé.
+## Axes d'Exploration Dynamiques (SSOT)
+1. **Angles Morts Scale-Up & Invariants Critiques** :
+   - Évaluer la couverture normative et mécanique des risques liés à la montée en charge multi-pays (`config/csv/perimeters_toi_cfg.csv`) : stabilité des tris Z-Order (`[GLOBAL-ARC-50]`), prévention des explosions combinatoires (`[GLOBAL-ARC-51]`), résilience aux territoires vides ou frontaliers (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-38]`) et intégrité des contrats de télémétrie (`[GLOBAL-ARC-46]`).
+2. **Durcissement des Auditeurs Statiques sur la Souveraineté CSV (`[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`)** :
+   - Auditer `tools/mixins/audit_workspace/*.py` pour identifier les règles encore non vérifiées mécaniquement : couverture complète des `config/csv/*_cfg.csv` (colonne `enabled`, sentinelles canoniques `NONE`/`*`/`INHERIT`/`ALL_DAY`, BBOX SSOT `config/csv/perimeters_toi_cfg.csv`, `make check-footprint`), détection de colonnes mortes, de replis silencieux ou de règles métier littérales non externalisées.
+3. **Cohérence Documentaire Mécanique & Guidage Agent** :
+   - Examiner `tools/mixins/audit_workspace/mixin_doc_coherence_auditor.py`, `meta_prompt.yaml` (`spec_routing_index`, `known_pitfalls`), `docs/prompts/` et `docs/guides/*.md` pour combler tout angle mort de détection (chemins disparus, cibles `make` invalides, versions périmées ou plafonds contredisant `config/ini/global_dags.ini` `[fractal_limits]`).
 
-## Pistes d'Exploration (phase `inv`)
-- Confrontation croisée entre `meta_prompt.yaml` (`spec_routing_index`, `known_pitfalls`), les auditeurs AST/workspace (`tools/mixins/audit_workspace/*.py`), les `28` étapes multi-DAG (`20` ISO, `5` INFRA, `3` OVERTURE), les `26` CSV (`v1.62`) et les guides `docs/guides/*.md` pour repérer les règles implicites non encore formalisées ou les règles formelles dépourvues de vérification automatique.
-- Évaluer la couverture des garde-fous statiques sur les référentiels `config/csv/*_cfg.csv` (vérification de couverture des colonnes lues, détection AST des `.get(..., default)` sur les dictionnaires issus des CSV et détection des littéraux métier non externalisés).
-
-## Contraintes Non-Négociables & Tollgate
-- **`[META-BUDGET-PREFLIGHT]` & `SSOT_YAML_AND_CSV_COMPLIANCE`** : Maintenir impérativement chaque fiche `docs/v${VERSION}/yaml/specs/**/*.yaml` sous `<= 38/45L` (`Total OVER: 0 | NEAR >= 85%: 0`) et synchroniser simultanément `test_binding` et `meta_prompt.yaml`.
-- **Validation** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`), puis rapport complet dans `${STEP_DIR}/final_report.md`.
-- **`MODE: READ_ONLY` (Audit pur en lecture seule)** : Ne modifier, créer ou supprimer aucun fichier suivi dans Git ni aucune donnée sous `data/` (`0` commit attendu) ; sauter le rejeu `make etl` et formuler les corrections proposées sous forme de spécifications d'OM atomiques (`050`–`999`, `[TOOL-DEVEX-04]`) dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne `<!-- ${STEP_DIR}/final_report.md -->`).
+## Règles de Découpage & Livrable
+- **Mode strict `READ_ONLY_PLAN`** (`[TOOL-DEVEX-07]`) : `0` mutation Git, `0` exécution `make etl`, respect des plafonds `YAML_SPEC` et `TOOL` résolus depuis `config/ini/global_dags.ini` (`[fractal_limits]`).
+- **Rapport & Manifeste** : Persister le diagnostic normatif dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` valide (`auto_spawn_read_only_contract` de `meta_prompt.yaml` : découpage 1-à-N sous-lots `WRITE_COMMIT` atomiques, `1` axe technique/lot, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, propagation des runs de référence dans `validation_cmd`).

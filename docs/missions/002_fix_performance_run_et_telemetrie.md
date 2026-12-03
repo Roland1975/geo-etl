@@ -1,26 +1,25 @@
 # docs/missions/002_fix_performance_run_et_telemetrie.md
-# Mission 02 [WRITE_COMMIT] — Audit de Performance, Ressources & Goulots sur Time Capsule (`data/runs/ISO_*`)
-<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
+# Mission 002 [READ_ONLY_PLAN] — Performance d'Exécution, Télémétrie & Goulots sur Time Capsule
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, correction directe des écarts en phase `run`, puis rejeu iso-périmètre (`make etl-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`, `Delta_Rows = +0`) uniquement si un fichier pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié (saut ETL autorisé sinon).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make metrics-summary`, `make sql-probe`, `make schema-probe`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
-## Esprit & Problème à Résoudre
-Identifier et résorber les véritables goulots CPU, RAM, I/O disque et routage HTTP révélés par la télémétrie d'exécution réelle du pipeline (`geo-etl`, `valhalla`, `valhalla-2`), afin de garantir une montée en charge linéaire sur l'ensemble des périmètres SSOT de `perimeters_toi_cfg.csv` (`toi=belgium`, `toi=brussels`, corridors multi-pays `toi=arlon_luxembourg`) sans dégradation de précision (`Delta_Rows = +0`).
+## Intention & Périmètre Dédié
+- **Finalité** : Profiler les temps d'exécution, débits, consommations CPU/RAM et plans SQL à partir de la télémétrie réelle des Time Capsules (`data/runs/ISO_*`) afin d'identifier les goulots d'étranglement et de planifier des optimisations à parité stricte (`Delta_Rows = +0`) sur l'ensemble des périmètres SSOT déclarés dans `config/csv/perimeters_toi_cfg.csv`.
+- **Frontières explicites** : Distinct de `011_fix_resilience_memoire_duckdb_et_concurrence.md` (résilience Zero-OOM, fuites de connexions/spill/tmp, concurrence `spawn`) et de `014_audit_sante_infra_et_frontieres_multi_dag.md` (santé disque/manifestes `data/infra/` & `data/in/overture/`, frontières Multi-DAG).
 
-## Invariants & Critères de Succès
-- **Parité stricte des sorties** : Toute optimisation appliquée doit préserver à l'identique les contrats Parquet (`config/contracts/contract_*.yaml`) et la cardinalité des sorties (`Delta_Rows = +0` sur 100 % des étapes face au run de référence).
-- **Sobriété des plans SQL** : Aucune requête ne doit déclencher de produit cartésien, de jointure spatiale non bornée par égalité H3 (`[GLOBAL-ARC-51]`), ni de spill disque évitable.
-- **Équilibre Dual-Valhalla** : La charge de routage doit rester équilibrée entre `valhalla` et `valhalla-2` sans goulot séquentiel côté client.
+## Axes d'Exploration Dynamiques (SSOT)
+1. **Télémétrie Empirique & Classement des Goulots (`[META-TELEMETRY-FIRST]`, `[GLOBAL-ARC-46]`, `[TOOL-DEVEX-09]`)** :
+   - Exécuter `make capsule-inspect` et `make metrics-summary`, puis interroger en DuckDB `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet` pour classer les étapes (`stage_id`) et sous-étapes par durée murale, CPU/RAM P95/max des trois conteneurs (`geo-etl`, `valhalla`, `valhalla-2`), débit `rate_req_s` et déséquilibre `V_Imb`.
+   - Respecter strictement `[META-PARQUET-METADATA-ONLY]` (uniquement `parquet_metadata()` sur les GeoParquet de données) et `[META-NO-SAMPLES-TXT-SCAN]`.
+2. **Audit des Plans SQL & Ordonnancement (`[META-DRY-BENCHMARK]`, `[TOOL-DEVEX-06]`)** :
+   - Valider via `make sql-probe` les plans `EXPLAIN` des étapes les plus coûteuses : efficacité du pruning Z-Order (`[GLOBAL-ARC-50]`), macros bitwise H3 (`[GLOBAL-ARC-49]`), pré-agrégations 1NF, ordonnancement LPT (`[GLOBAL-ARC-48]`) et absence de produit cartésien ou jointure spatiale non bornée par égalité H3 (`[GLOBAL-ARC-51]`).
+3. **Efficacité du Routage & Cache Dual-Valhalla (`[REG-VAL-09]`, `[REG-VAL-11]`, `[REG-VAL-12]`)** :
+   - Mesurer la qualité de l'élagage euclidien amont, le coalescing des matrices, le taux de réutilisation du cache partitionné et l'équilibrage de charge entre les services Valhalla déclarés dans `config/ini/` et `docker-compose.yml`.
 
-## Pistes d'Exploration (phase `inv`)
-- Inspecter d'abord `make capsule-inspect`, puis interroger en DuckDB `logs/telemetry_heartbeats.parquet` et `logs/telemetry_events.parquet` du dernier run `data/runs/ISO_*` pour classer les étapes (`stage_id`) et sous-étapes les plus coûteuses (durée murale, pics/P95 RAM et CPU des 3 conteneurs, spill disque, déséquilibre `V_Imb`).
-- Auditer via `make sql-probe` les plans `EXPLAIN (FORMAT JSON)` du Top 5 identifié (pruning Z-Order `[GLOBAL-ARC-50]`, macros bitwise H3 `[GLOBAL-ARC-49]`, pré-agrégations 1NF, ordonnancement LPT `[GLOBAL-ARC-48]`, élagage euclidien amont `[REG-VAL-09]`).
-
-## Contraintes Non-Négociables & Tollgate
-- **`[META-TELEMETRY-FIRST]` & `[META-PARQUET-METADATA-ONLY]`** : Jamais de `SELECT *` / `SUMMARIZE` sur les GeoParquet de production (uniquement `parquet_metadata()`), ni de lecture de `tmp/validation_ISO_*.txt` ou `*/audit_samples_*.txt`.
-- **`[META-BUDGET-PREFLIGHT]`** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), `make sql-probe`, puis rejeu iso-périmètre de chaque triplet `(release, dataset, toi)` de `target_runs` via `make etl-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>` (`Delta_Rows = +0`) si le code pipeline est modifié.
-- Livrable dans `${STEP_DIR}/final_report.md` (en-tête 1 ligne).
-- **`MODE: WRITE_COMMIT` (Diagnostic & Remédiation Directe)** : Corriger directement dans le dépôt les écarts détectés (code, specs YAML, tests, docs), valider via `make check-q` (`4/4 OK`) et commiter le résultat ; ne laisser sous forme de proposition d'OM dans `${STEP_DIR}/final_report.md` que les chantiers hors périmètre ou nécessitant un arbitrage architectural.
+## Règles de Découpage & Livrable
+- **Mode strict `READ_ONLY_PLAN`** (`[TOOL-DEVEX-07]`) : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds fractals résolus depuis `config/ini/global_dags.ini` (`[fractal_limits]`) dans les lots planifiés.
+- **Rapport & Manifeste** : Persister le classement chiffré et les plans `EXPLAIN` dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` valide (`auto_spawn_read_only_contract` de `meta_prompt.yaml` : sous-lots `WRITE_COMMIT` atomiques, `1` axe technique/lot, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, propagation des runs de référence dans `validation_cmd` pour valider `Delta_Rows = +0`).

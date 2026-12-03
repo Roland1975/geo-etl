@@ -1,25 +1,24 @@
 # docs/missions/005_fix_qualite_donnees_et_rapports_metier.md
-# Mission 05 [WRITE_COMMIT] — Audit Scientifique de la Qualité des Données, Couverture Spatiale & Sondes d'Étape
-<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->
+# Mission 005 [READ_ONLY_PLAN] — Audit Scientifique de la Qualité des Données, Couverture Spatiale & Sondes d'Étape
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 
-## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)
+## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection `make capsule-inspect run=<ref_run>` en phase `inv`, correction directe des écarts en phase `run`, puis rejeu iso-périmètre (`make etl-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`, `Delta_Rows = +0`) uniquement si un fichier pipeline (`main.py`, `core/`, `executors/`, `config/ini/`, `config/csv/`) a été modifié (saut ETL autorisé sinon).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make capsule-audit`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
-## Esprit & Problème à Résoudre
-Vérifier la validité géographique, topologique et statistique des données produites dans la dernière Time Capsule `data/runs/ISO_*` à travers ses artefacts d'audit pré-agrégés, afin de débusquer toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte ou saturée, violation d'ordre des temps de trajet) et de durcir les sondes d'audit là où un défaut passerait inaperçu.
+## Intention & Périmètre Dédié
+- **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/ISO_*`) via les artefacts d'audit pré-agrégés, afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte ou saturée, violation de monotonie) et planifier la remédiation métier ou le durcissement des sondes.
+- **Frontières explicites** : Distinct de `002_fix_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de `009_fix_regles_reg.md` (audit normatif exhaustif des spécifications `REG-*`).
 
-## Invariants & Critères de Succès
-- **Intégrité multi-échelle du DAG** : Continuité administrative multi-pays `L1..L5` (`BE + LU` actifs, `division_levels_cfg.csv` avec colonne `enabled`) sans commune orpheline sur le socle Data Lake Silver `2026-11-26`, équilibre de la déduplication anti-stacking H3 Res 15 (`[REG-FLT-DEDUP-01]`) et du sauvetage lexical (`[REG-FLT-SEM-01]`), couverture complète des aimants routiers Res 12 (`[REG-SUPER-01]`) et des strates NMS.
-- **Cohérence physique des matrices de mobilité** : Routage hybride 2 régimes (Discret K-NN + Pôles NMS), respect des quotas K-NN (`[REG-VAL-07]`), monotonie stricte des quantiles de temps de trajet (`tt_min <= tt_p25 <= tt_median <= tt_p75`), et absence de colonne morte (`0` partout) ou saturée (`100 %`) dans les tables larges Res 12 (`[REG-WIDE-01]`, `[REG-WIDE-02]`).
+## Axes d'Exploration Dynamiques (SSOT)
+1. **Inspection Ciblée des Artefacts d'Audit (`[META-TELEMETRY-FIRST]`, `[TOOL-DEVEX-08]`, `[REG-WIDE-02]`)** :
+   - Démarrer par `make capsule-inspect`, `make schema-probe stage=<stage_id>` et `make capsule-audit`, puis interroger en DuckDB les tables `reports/audit_*.parquet` ainsi que `reports/*.txt` et `audit_schema_*.txt` (en respectant `[META-PARQUET-METADATA-ONLY]` et `[META-NO-SAMPLES-TXT-SCAN]`).
+2. **Intégrité Multi-Échelle des Socles & Entités (`[REG-FLT-DEDUP-01]`, `[REG-FLT-SEM-01]`, `[REG-SUPER-01]`, `[REG-SUPER-02]`)** :
+   - Vérifier la continuité administrative `L1..L5` (`config/csv/division_levels_cfg.csv`) sur les socles actifs (`overture_v2`, `infra_prepared_v1` résolus dynamiquement), l'équilibre de la déduplication anti-stacking et du sauvetage lexical, la couverture des aimants routiers Res 12 et la distribution des strates NMS.
+3. **Cohérence Physique des Matrices de Mobilité & Couverture des Sondes (`[REG-VAL-07]`, `[REG-WIDE-01]`, `[REG-WIDE-02]`)** :
+   - Vérifier le respect des quotas K-NN, la monotonie stricte des quantiles de temps de trajet, l'absence de colonne morte ou saturée dans les tables larges Res 12, et détecter tout angle mort dans les sondes `core/mixins/<stage_id>/mixin_*_audit.py` et `config/contracts/contract_*.yaml`.
 
-## Pistes d'Exploration (phase `inv`)
-- Démarrer par `make capsule-inspect` et `make schema-probe stage=<stage_id>` (`[TOOL-DEVEX-08]`) avant toute requête DuckDB, puis interroger via DuckDB les tables `reports/audit_*.parquet` et les rapports `reports/*.txt` / `audit_schema_*.txt` sur les 3 grands blocs du DAG (Ingestion/Entités/Divisions, Super Magnet Store Res 12 & Pôles NMS, Routage Valhalla/Matrice KPIs/Tables Larges).
-- Identifier toute anomalie métier ou tout angle mort dans les sondes `core/mixins/<stage_id>/mixin_*_audit.py` et `config/contracts/contract_*.yaml`.
-
-## Contraintes Non-Négociables & Tollgate
-- **`[META-TELEMETRY-FIRST]`, `[META-PARQUET-METADATA-ONLY]` & `[META-NO-SAMPLES-TXT-SCAN]`** : Utiliser uniquement `parquet_metadata()` sur les GeoParquet de production, interroger `reports/audit_*.parquet` en SQL, et ignorer `*/audit_samples_*.txt`.
-- **`[META-BUDGET-PREFLIGHT]`** : `python tools/sync_headers.py && make tree && make budget && make check-q` (`4/4 OK`, `Total OVER: 0 | NEAR >= 85%: 0`), plus `make sql-probe` et rejeu iso-périmètre des triplets de `target_runs` (`make etl-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` + `make capsule-inspect run=<new_run> compare=<ref_run>`) si une logique métier ou sonde d'audit est modifiée.
-- Livrable dans `${STEP_DIR}/final_report.md`.
-- **`MODE: WRITE_COMMIT` (Diagnostic & Remédiation Directe)** : Corriger directement dans le dépôt les écarts détectés (code, specs YAML, tests, docs), valider via `make check-q` (`4/4 OK`) et commiter le résultat ; ne laisser sous forme de proposition d'OM dans `${STEP_DIR}/final_report.md` que les chantiers hors périmètre ou nécessitant un arbitrage architectural.
+## Règles de Découpage & Livrable
+- **Mode strict `READ_ONLY_PLAN`** (`[TOOL-DEVEX-07]`) : `0` mutation Git, `0` exécution `make etl`, respect strict des contrats Parquet et des plafonds fractals de `config/ini/global_dags.ini` (`[fractal_limits]`).
+- **Rapport & Manifeste** : Persister le bilan scientifique chiffré dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` valide (`auto_spawn_read_only_contract` de `meta_prompt.yaml` : découpage 1-à-N sous-lots `WRITE_COMMIT` atomiques, `1` axe technique/lot, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, propagation des runs de référence dans `validation_cmd`).

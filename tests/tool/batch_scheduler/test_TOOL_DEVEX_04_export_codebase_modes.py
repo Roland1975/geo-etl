@@ -115,7 +115,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line
         m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_audit_agy_forensics_et_guardrails.md "))
         m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_fix_hygiene_dette_technique_et_fractales.md "))
-        assert "[READ_ONLY]" in m07_line and "[WRITE_COMMIT]" in m01_line
+        m06_line = next(ln for ln in t_plain if ln.startswith("docs/missions/006_fix_surface_cli_makefile_et_contrat_cqrs.md "))
+        assert "[READ_ONLY_PLAN]" in m07_line and "[READ_ONLY_PLAN]" in m01_line and "[WRITE_COMMIT]" in m06_line
         assert not any("— docs/missions/" in ln for ln in t_plain if ln.startswith("docs/missions/"))
         mk_line = next(ln for ln in t_plain if ln.startswith("Makefile "))
         sh_line = next(ln for ln in t_plain if ln.startswith("tools/release.sh "))
