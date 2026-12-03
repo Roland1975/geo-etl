@@ -29,7 +29,9 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches",
         ):
             assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
-        meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
+        meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
+        assert len(meta_raw.splitlines()) <= 220
+        meta_doc = yaml.safe_load(meta_raw)
         assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls"))
         assert len(meta_doc["known_pitfalls"]) >= 10
         batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
@@ -37,6 +39,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
         assert Path("docs/prompts/inv.txt").is_file() and Path("docs/prompts/run.txt").is_file()
+        assert len(Path("docs/prompts/inv.txt").read_bytes()) < 3500 and len(Path("docs/prompts/run.txt").read_bytes()) < 5500
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
         root_mk = Path("Makefile").read_text(encoding="utf-8")
         assert all(t not in mk_all for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop"))

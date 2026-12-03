@@ -9,10 +9,10 @@ from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerM
 
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
-_MAX_SIG_ARGS = 1
 _MAX_FREE_FUNCS = 8
-_MAX_EXPORTS_INLINE = 12
-_EXPORTS_HEAD = 8
+_MAX_EXPORTS_INLINE = 8
+_EXPORTS_HEAD = 5
+_MAX_INLINE_AST_LINE = 165
 
 
 class ExportAstSummarizerMixin:
@@ -27,9 +27,14 @@ class ExportAstSummarizerMixin:
         cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
         if rel_path.startswith("tests/") and fpath.name.startswith("test_") and cls_nodes:
             c0 = cls_nodes[0]
-            t_defs = [f"def {m.name}" for m in c0.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name.startswith("test_")]
-            if t_defs:
-                return [f"{head_prefix}{tags_s} - {';'.join(t_defs)}"]
+            t_nodes = [m for m in c0.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name.startswith("test_")]
+            if t_nodes:
+                stem = fpath.stem
+                t_defs = [
+                    f"+{m.name[len(stem) + 1:]}" if m.name.startswith(f"{stem}_") else f"def {m.name}"
+                    for m in t_nodes if m.name != stem
+                ]
+                return [f"{head_prefix}{tags_s} - {';'.join(t_defs)}"] if t_defs else [f"{head_prefix}{tags_s}"]
             bases0 = f"({','.join(ast.unparse(b) for b in c0.bases)})" if c0.bases else ""
             return [f"{head_prefix}{tags_s} - class {c0.name}{bases0}"]
 
@@ -61,7 +66,7 @@ class ExportAstSummarizerMixin:
                         m_sigs.append(f"{n_getters}× get_*_contract()")
                         getters_emitted = True
                     continue
-                a_str = ",".join(args_l[:_MAX_SIG_ARGS]) + (f",+{len(args_l) - _MAX_SIG_ARGS}" if len(args_l) > _MAX_SIG_ARGS else "")
+                a_str = str(len(args_l)) if args_l else ""
                 m_sigs.append(f"{'async def' if isinstance(m, ast.AsyncFunctionDef) else 'def'} {m.name}({a_str})")
             out.append(f"  class {c_node.name}{bases}: {';'.join(m_sigs)}" if m_sigs else f"  class {c_node.name}{bases}")
 
@@ -69,7 +74,7 @@ class ExportAstSummarizerMixin:
         for fn in tree.body:
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 args_l = [a.arg for a in (fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs) if a.arg not in ("self", "cls")]
-                a_str = ",".join(args_l[:_MAX_SIG_ARGS]) + (f",+{len(args_l) - _MAX_SIG_ARGS}" if len(args_l) > _MAX_SIG_ARGS else "")
+                a_str = str(len(args_l)) if args_l else ""
                 f_sigs.append(f"{'async def' if isinstance(fn, ast.AsyncFunctionDef) else 'def'} {fn.name}({a_str})")
         if f_sigs:
             if len(f_sigs) > _MAX_FREE_FUNCS:
@@ -78,6 +83,8 @@ class ExportAstSummarizerMixin:
                 out[-1] = f"{out[-1]} | {f_sigs[0]}"
             else:
                 out.append(f"  {';'.join(f_sigs)}")
+        if len(out) == 2 and out[1].startswith("  ") and len(out[0]) + 3 + len(out[1].strip()) <= _MAX_INLINE_AST_LINE:
+            return [f"{out[0]} - {out[1].strip()}"]
         return out
 
     @classmethod

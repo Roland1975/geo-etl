@@ -55,15 +55,9 @@ telemetry_parquet_contracts:
       compression: "ZSTD"
       ordering: "ORDER BY id ASC"
       role: "Métriques temporelles CPU/RAM (working-set, anon, file-cache) et PIDs cgroup v2 des 3 conteneurs Docker (geo-etl, valhalla, valhalla-2), spill disque DuckDB, empreinte tmp/ et progression/débit ProgressTracker (29 colonnes)."
-      columns: {
-        id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", stage_name: "VARCHAR", sub_step: "VARCHAR",
-        etl_cpu_pct: "DOUBLE", etl_ram_mb: "DOUBLE", valhalla1_cpu_pct: "DOUBLE", valhalla1_ram_mb: "DOUBLE", valhalla2_cpu_pct: "DOUBLE", valhalla2_ram_mb: "DOUBLE",
-        temp_spill_files: "BIGINT", temp_spill_mb: "DOUBLE", stage_out_files: "BIGINT", progress_done: "BIGINT", progress_total: "BIGINT", rate_req_s: "DOUBLE",
-        etl_ram_anon_mb: "DOUBLE", etl_ram_cache_mb: "DOUBLE", etl_pids: "BIGINT",
-        valhalla1_ram_anon_mb: "DOUBLE", valhalla1_ram_cache_mb: "DOUBLE", valhalla1_pids: "BIGINT",
-        valhalla2_ram_anon_mb: "DOUBLE", valhalla2_ram_cache_mb: "DOUBLE", valhalla2_pids: "BIGINT",
-        tmp_dir_files: "BIGINT", tmp_dir_mb: "DOUBLE"
-      }
+      columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", stage_name: "VARCHAR", sub_step: "VARCHAR", etl_cpu_pct: "DOUBLE", etl_ram_mb: "DOUBLE", valhalla1_cpu_pct: "DOUBLE", valhalla1_ram_mb: "DOUBLE", valhalla2_cpu_pct: "DOUBLE", valhalla2_ram_mb: "DOUBLE",
+        temp_spill_files: "BIGINT", temp_spill_mb: "DOUBLE", stage_out_files: "BIGINT", progress_done: "BIGINT", progress_total: "BIGINT", rate_req_s: "DOUBLE", etl_ram_anon_mb: "DOUBLE", etl_ram_cache_mb: "DOUBLE", etl_pids: "BIGINT",
+        valhalla1_ram_anon_mb: "DOUBLE", valhalla1_ram_cache_mb: "DOUBLE", valhalla1_pids: "BIGINT", valhalla2_ram_anon_mb: "DOUBLE", valhalla2_ram_cache_mb: "DOUBLE", valhalla2_pids: "BIGINT", tmp_dir_files: "BIGINT", tmp_dir_mb: "DOUBLE"}
     telemetry_events:
       path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet"
       compression: "ZSTD"
@@ -72,25 +66,14 @@ telemetry_parquet_contracts:
       columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", level: "VARCHAR", logger_name: "VARCHAR", message: "VARCHAR"}
 
 run_audit_protocol:
-  forbid_monolithic_bundles:
-    - "tmp/validation_ISO_*.txt"
-    - "tmp/export_geo-etl_full_*.txt"
-    - "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"
+  forbid_monolithic_bundles: ["tmp/validation_ISO_*.txt", "tmp/export_geo-etl_full_*.txt", "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"]
   targeted_inspection_sources:
     - "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet et data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet (ex. data/runs/iso/ISO_*, via make capsule-inspect [stage=...] [full=1] [logs=1] en priorité [META-TELEMETRY-FIRST] ; mode global compact par défaut masquant R2_SubSteps)"
     - "data/runs/<dag_id>/<PREFIX>_*/execution_*.txt (tableau ASCII 9 colonnes 3 conteneurs + synthèse finale, repli historique execution_*.log, lisible après make capsule-inspect)"
     - "data/runs/<dag_id>/<PREFIX>_*/**/reports/*.txt et */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
     - "data/runs/<dag_id>/<PREFIX>_*/<idx>_<stage>/*.parquet via parquet_metadata() uniquement ; SELECT * autorisé sur data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_*.parquet et data/runs/<dag_id>/<PREFIX>_*/**/reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
   mandatory_deliverable: "data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md"
-  rule: >
-    Lors d'un audit de run ou d'une session de phase run via make batch-plan (tools/agy_run.py),
-    il est formellement interdit de lire intégralement les bundles monolithiques tmp/validation_ISO_*.txt,
-    tmp/export_geo-etl_full_*.txt et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect'
-    en premier (mode global compact par défaut omettant R2_SubSteps ; ajouter stage=<id> ou full=1 pour le détail),
-    consulte ensuite si nécessaire execution_*.txt (repli historique execution_*.log) et les rapports ASCII individuels
-    data/runs/<dag_id>/<PREFIX>_*/**/reports/*.txt, interroge les GeoParquet de données via parquet_metadata()
-    (SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet), puis consigne
-    systématiquement le rapport structuré dans data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md (${STEP_DIR}/final_report.md).
+  rule: "Lors d'un audit de run ou d'une session de phase run via make batch-plan (tools/agy_run.py), interdiction formelle de lire les bundles monolithiques tmp/validation_ISO_*.txt, tmp/export_geo-etl_full_*.txt et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect' en premier (mode global compact omettant R2_SubSteps ; stage=<id> ou full=1 pour le détail), consulte ensuite execution_*.txt (repli execution_*.log) et **/reports/*.txt, interroge les GeoParquet de données via parquet_metadata() (SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet), puis consigne le rapport structuré dans data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md."
 
 ast_symbol_tree_guide:
   path: "tmp/repo_tree.txt"
@@ -101,14 +84,7 @@ ast_symbol_tree_guide:
     - "Borne 2 (Fin phase inv via make batch-plan) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
     - "Borne 3 (Début phase run via make batch-plan) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
     - "Borne 4 (Fin phase run via make batch-plan) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
-  usage_protocol: >
-    Consulte systématiquement tmp/repo_tree.txt en début de session (en un seul tour d'outil
-    par tranches parallèles de 200 lignes jusqu'à EOF : StartLine=1..200, 201..400, ...,
-    sous le plafond de 46 080 octets/tranche, préfixe de numéro de ligne inclus) pour identifier directement :
-    1) la marge de lignes disponible avant plafond fractal (MAXL - NL) et le budget AST def (def=N/MAX),
-    2) la hiérarchie des classes/mixins et les signatures compactes des méthodes (def/async def) sans grep exploratoire,
-    3) les tables/vues/macros créées (creates=[...]) et paramètres ({param}) des fichiers core/sql/**/*.sql,
-    4) les contrats YAML (executor, contracts, colonnes), étapes pipeline (stage_id, qa_role, ini_keys), sections/clés .ini et schémas .csv (rows, cols).
+  usage_protocol: "Consulte systématiquement tmp/repo_tree.txt en début de session (< 1 160 L, < 34 000 B/tranche préfixe NNN: inclus, sous le plafond read_file de 46 080 B) en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF (StartLine=1..200, 201..400, ...) pour identifier : 1) marge fractale (MAXL - NL) et budget AST def (def=N/MAX), 2) classes/mixins et arités compactes def fn(N)/def fn() sans grep exploratoire, 3) objets SQL creates=[...] et params=[...] de core/sql/**/*.sql, 4) contrats YAML, étapes pipeline, sections/clés .ini et schémas .csv."
 
 spec_routing_index:
   add_or_update_dag_stage:

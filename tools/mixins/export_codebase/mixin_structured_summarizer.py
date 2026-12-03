@@ -9,9 +9,10 @@ _SQL_CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)
 _MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\b", re.MULTILINE)
 _J2_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)")
 _SH_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]+)=", re.MULTILINE)
-_MAX_SQL_PARAMS = 8
-_MAX_INI_KEYS = 8
-_MAX_CSV_COLS = 8
+_MAX_SQL_PARAMS = 5
+_MAX_INI_KEYS = 6
+_MAX_CSV_COLS = 6
+_MAX_SPEC_BINDINGS = 3
 
 
 class ExportStructuredSummarizerMixin:
@@ -23,8 +24,10 @@ class ExportStructuredSummarizerMixin:
             clean_sql = re.sub(r"--[^\n]*", "", raw_txt)
             creates = list(dict.fromkeys(_SQL_CREATE_RE.findall(clean_sql)))
             params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", clean_sql)))
-            params_s = ",".join(params[:_MAX_SQL_PARAMS]) + (f",+{len(params) - _MAX_SQL_PARAMS}" if len(params) > _MAX_SQL_PARAMS else "")
-            return [f"{head_prefix}{tags_s} creates=[{','.join(creates)}] params=[{params_s}]"]
+            creates_s = f" creates=[{','.join(creates)}]" if creates else ""
+            params_inner = ",".join(params[:_MAX_SQL_PARAMS]) + (f",+{len(params) - _MAX_SQL_PARAMS}" if len(params) > _MAX_SQL_PARAMS else "")
+            params_s = f" params=[{params_inner}]" if params else ""
+            return [f"{head_prefix}{tags_s}{creates_s}{params_s}"]
 
         if rel_path.endswith((".yaml", ".yml")):
             try:
@@ -39,7 +42,8 @@ class ExportStructuredSummarizerMixin:
                     sid = sp["id"] if "id" in sp else "-"
                     prms = len(sp["perimeters"]) if "perimeters" in sp and isinstance(sp["perimeters"], list) else 0
                     tb = [t.strip() for t in str(sp["test_binding"] if "test_binding" in sp else "").split(",") if t.strip()]
-                    return [f"{head_prefix} spec_id={sid} perimeters={prms} test_binding=[{', '.join(tb)}]"]
+                    tb_s = ",".join(tb[:_MAX_SPEC_BINDINGS]) + (f",+{len(tb) - _MAX_SPEC_BINDINGS}" if len(tb) > _MAX_SPEC_BINDINGS else "")
+                    return [f"{head_prefix} spec_id={sid} perimeters={prms} test_binding=[{tb_s}]"]
                 if rel_path.startswith("config/contracts/"):
                     c_list = y_doc["contracts"] if "contracts" in y_doc and isinstance(y_doc["contracts"], list) else []
                     ex = str(c_list[0]["executor"]) if c_list and "executor" in c_list[0] else "-"

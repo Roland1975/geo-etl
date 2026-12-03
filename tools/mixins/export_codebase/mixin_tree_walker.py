@@ -1,5 +1,6 @@
 # tools/mixins/export_codebase/mixin_tree_walker.py
 
+import ast
 import os
 from pathlib import Path
 import re
@@ -30,8 +31,25 @@ class ExportTreeWalkerMixin:
                 rel_path = os.path.join(rel_root, file).replace("\\", "/").lstrip("/")
                 if (rel_path.startswith(f"docs/{version}/") and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")) or (rel_path.startswith("docs/missions/") and (not rel_path.endswith(".md") or bool(_EPHEMERAL_MISSION_RE.match(rel_path)))):
                     continue
-                if file == "__init__.py" and not _TAG_RE.search(raw_i := Path(rel_path).read_text(encoding="utf-8", errors="replace")) and "__all__" not in raw_i and not re.search(r"^\s*(?:async\s+)?(?:def|class)\b", raw_i, re.MULTILINE):
-                    continue
+                if file == "__init__.py":
+                    raw_i = Path(rel_path).read_text(encoding="utf-8", errors="replace")
+                    if not _TAG_RE.search(raw_i) and not re.search(r"^\s*(?:async\s+)?(?:def|class)\b", raw_i, re.MULTILINE):
+                        if "__all__" not in raw_i:
+                            continue
+                        if "/mixins/" in rel_path:
+                            try:
+                                init_tree: Any = ast.parse(raw_i, filename=rel_path)
+                            except SyntaxError:
+                                init_tree = None
+                            if init_tree is not None and not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for n in ast.walk(init_tree)):
+                                all_vals = [
+                                    st.value.elts for st in init_tree.body
+                                    if isinstance(st, ast.Assign)
+                                    and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets)
+                                    and isinstance(st.value, (ast.List, ast.Tuple))
+                                ]
+                                if len(all_vals) == 1 and len(all_vals[0]) == 1:
+                                    continue
                 all_files.append(rel_path)
         return sorted(all_files)
 

@@ -85,15 +85,15 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         )
         rt_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/routing_tuples_cfg.csv "))
         pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
-        assert "cols(24)=[" in rt_line and ",+16]" in rt_line
-        assert "cols(24)=[" in pyr_line and ",+16]" in pyr_line
+        assert "cols(24)=[" in rt_line and ",+18]" in rt_line
+        assert "cols(24)=[" in pyr_line and ",+18]" in pyr_line
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
-        assert "bld_active_facade_max_dist_m" in s19_line and ",+31]" in s19_line
+        assert "addr_street_nl_expr" in s19_line and ",+34]" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
-        assert len(t_lines) <= 1200
+        assert len(t_lines) < 1160
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 38000, f"Slice L{st + 1}..{st + 200} exceeded 38000 B: {slice_bytes} B"
+            assert slice_bytes < 34000, f"Slice L{st + 1}..{st + 200} exceeded 34000 B: {slice_bytes} B"
         assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__
         assert ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
         t_plain = tree_txt.splitlines()
@@ -106,7 +106,18 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "exports(" in uex_line and ",+" in uex_line
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
-        assert ",+10]" in tt_ini_line and "sections=[" not in tt_ini_line
+        assert ",+12]" in tt_ini_line and "sections=[" not in tt_ini_line
+        sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
+        spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
+        assert ",+7]" in sp07_line and ",+7]" in spv11_line
+        assert "core/mixins/build_entity_store/__init__.py [" not in tree_txt
+        assert "tools/mixins/generate_docs/__init__.py [" not in tree_txt
+        assert "core/mixins/build_wide_feature_table_res12/__init__.py [" in tree_txt
+        assert "creates=[]" not in tree_txt and "params=[]" not in tree_txt
+        t_exact = next(ln for ln in t_plain if ln.startswith("tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py "))
+        t_ext = next(ln for ln in t_plain if ln.startswith("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py "))
+        assert " - " not in t_exact and "- +and_header_validation" in t_ext
+        assert "def execute(7)" in tree_txt and "def get_duckdb_connection(2)" in tree_txt
         nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
         macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
