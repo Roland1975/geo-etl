@@ -84,7 +84,7 @@ services:
       - build_admins=False
       - build_timezones=False
       - build_transit=False
-      - MALLOC_ARENA_MAX=2
+      - MALLOC_ARENA_MAX=${VALHALLA_MALLOC_ARENA_MAX:-4}
       - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
       - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
       - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}
@@ -110,7 +110,7 @@ services:
       - build_admins=False
       - build_timezones=False
       - build_transit=False
-      - MALLOC_ARENA_MAX=2
+      - MALLOC_ARENA_MAX=${VALHALLA_MALLOC_ARENA_MAX:-4}
       - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
       - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
       - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}

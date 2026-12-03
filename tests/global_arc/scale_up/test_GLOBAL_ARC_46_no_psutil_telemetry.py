@@ -80,7 +80,7 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert "Done: 3/6 (50.0%)" in prog_str and "In-flight: 2" in prog_str and "ETA:" in prog_str
 
         dc_txt = Path("docker-compose.yml").read_text(encoding="utf-8")
-        assert "MALLOC_ARENA_MAX=2" in dc_txt and "GLIBC_TUNABLES=" in dc_txt
+        assert "MALLOC_ARENA_MAX=${VALHALLA_MALLOC_ARENA_MAX:-4}" in dc_txt and "GLIBC_TUNABLES=" in dc_txt
 
         v2_m = extract_cgroup_container_metrics({"memory_stats": {"usage": 500 * 1048576, "stats": {"anon": 300 * 1048576, "file": 200 * 1048576, "inactive_file": 100 * 1048576}}, "pids_stats": {"current": 42}})
         assert v2_m == {"ram_mb": 400.0, "ram_anon_mb": 300.0, "ram_cache_mb": 200.0, "pids": 42.0}

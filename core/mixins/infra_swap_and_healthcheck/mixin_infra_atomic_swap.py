@@ -41,7 +41,7 @@ class InfraAtomicSwapMixin:
         cmd: List[str] = ["docker", "compose"]
         if host_pwd:
             cmd.extend(["--project-directory", host_pwd])
-        cmd.extend(["-f", compose_path.as_posix(), "up", "-d", "--force-recreate", *services])
+        cmd.extend(["-f", compose_path.as_posix(), "up", "-d", "--no-deps", "--force-recreate", *services])
         logger.info(f"[GLOBAL-ARC-52] Recreating Valhalla services: {' '.join(services)}...")
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         for stream in (res.stdout, res.stderr):

@@ -93,6 +93,7 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert "jq" in ep_str and "/tmp/valhalla_runtime.json" in ep_str and "clear_reserved_memory" in ep_str
             assert "VALHALLA_CONCURRENCY:-12" in ep_str
             assert any("VALHALLA_CONCURRENCY" in str(e) and "12" in str(e) for e in svc["environment"])
+            assert any("MALLOC_ARENA_MAX" in str(e) and "4" in str(e) for e in svc["environment"])
             assert any(str(v).endswith(":/custom_files:ro") for v in svc["volumes"])
 
         s1 = get_thread_valhalla_session(pool_size=4)

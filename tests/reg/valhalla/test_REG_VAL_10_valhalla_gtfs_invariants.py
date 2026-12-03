@@ -2,9 +2,10 @@
 
 from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import yaml
 
+from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import TransitBaselineTool
@@ -71,6 +72,8 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             "max_contours = 4",
             "thor.clear_reserved_memory",
             "/tmp/valhalla_runtime.json",
+            "MALLOC_ARENA_MAX=4",
+            "--no-deps",
             "valhalla-restart",
         ):
             assert token in desc_10, f"REG_VAL_10.yaml description missing invariant token: {token}"
@@ -110,3 +113,14 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             assert res_skip["docker_recreated"] is False and mock_rec.call_count == 1 and mock_poll.call_count == 2
             TransitBaselineTool(config=restart_cfg).execute(valhalla_restart=True)
             assert mock_rec.call_count == 2 and mock_poll.call_count == 3
+
+        # [REG-VAL-10] Static & hermetic DooD --no-deps guard in InfraAtomicSwapMixin.run_docker_compose_recreate
+        swap_src = Path("core/mixins/infra_swap_and_healthcheck/mixin_infra_atomic_swap.py").read_text(encoding="utf-8")
+        assert '"--no-deps"' in swap_src
+        ok_proc = MagicMock(returncode=0, stdout="Recreated", stderr="")
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.subprocess.run", return_value=ok_proc) as mock_sub:
+            InfraAtomicSwapMixin.run_docker_compose_recreate("docker-compose.yml", ["valhalla", "valhalla-2"])
+        cmd_arg = mock_sub.call_args.args[0]
+        assert "--no-deps" in cmd_arg and "--force-recreate" in cmd_arg
+        assert cmd_arg.index("--no-deps") < cmd_arg.index("--force-recreate")
+        assert cmd_arg[-2:] == ["valhalla", "valhalla-2"]
