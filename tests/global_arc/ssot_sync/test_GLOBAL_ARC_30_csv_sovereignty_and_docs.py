@@ -19,6 +19,12 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
+        readme_txt = (root / "README.md").read_text(encoding="utf-8")
+        for tok in ("`30` Stages: `19` `iso` + `6` `infra` + `5` `overture`", "infra_audit_drop", "overture_build_division_store", "overture_profile_territory_rules", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
+            assert tok in readme_txt, f"Missing expected README.md token: {tok}"
+        assert "| `15` | `build_division_store`" not in readme_txt
+        guide_files = sorted((root / "docs/guides").glob("*.md"))
+        assert len(guide_files) == 26 and all(f"docs/guides/{g.name}" in readme_txt for g in guide_files)
 
         # 1) Orphan CSV column must be caught even if referenced inside tools/mixins/audit_workspace/
         sim1 = self.tmp_path / "sim_orphan"

@@ -16,6 +16,9 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         assert len(generic_missions) == 14, f"Expected 14 generic missions, found {len(generic_missions)}"
         assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 15)]
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
+        for mf in generic_missions:
+            m_txt = mf.read_text(encoding="utf-8")
+            assert "docs/v${VERSION}/" not in m_txt and "docs/v1." not in m_txt, f"Legacy docs path in {mf.name}"
 
         # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT) without docs/v*/
         sim_ok = self.tmp_path / "sim_ok"
@@ -29,7 +32,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
             "<!-- >>> [TARGET_RUNS_START] -->\n"
             "<!-- <<< [TARGET_RUNS_END] -->\n"
-            "Use `docs/v${VERSION}/`, `overture_v2`, `EPSG:3035`, `make check-q` and `core/engine.py`.\n",
+            "Use `docs/ssot/`, `overture_v2`, `EPSG:3035`, `make check-q` and `core/engine.py`.\n",
             encoding="utf-8",
         )
         (sim_ok / "docs/missions/006_valid_write.md").write_text(
@@ -38,7 +41,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
             "<!-- >>> [TARGET_RUNS_START] -->\n"
             "<!-- <<< [TARGET_RUNS_END] -->\n"
-            "Use `docs/v${VERSION}/`, `overture_v2`, `EPSG:3035`, `make etl`, `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n",
+            "Use `docs/ssot/`, `overture_v2`, `EPSG:3035`, `make etl`, `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n",
             encoding="utf-8",
         )
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_ok) == []
@@ -80,7 +83,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- <<< [TARGET_RUNS_END] -->\n"
             "Paths: docs/v1.62/yaml/ and v1.61.\n"
             "Legacy INIs: 00_global.ini, 01_global_routing_cube.ini.\n"
-            "Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1.\n"
+            "Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`.\n"
             f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\n"
             "Ghost target: `make ghost-target`.\n"
             "Legacy CLI: `make activate aliases=0-100`.\n"
@@ -112,6 +115,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: purged tool/reference 'make datalake-status'",
             "004_bad_content.md: purged tool/reference 'data/datalake/'",
             "004_bad_content.md: purged tool/reference 'datalake_v1'",
+            "004_bad_content.md: purged tool/reference 'make update-paths'",
             f"004_bad_content.md: banned CRS '{banned_crs_be}'",
             f"004_bad_content.md: banned CRS '{banned_crs_wgs}'",
             "004_bad_content.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",

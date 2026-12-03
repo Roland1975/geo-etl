@@ -1,5 +1,6 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
 
+import json
 from pathlib import Path
 import re
 from unittest.mock import patch
@@ -23,6 +24,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
     def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(self) -> None:
         run_dir = self.make_run_dir("ISO_TEST")
         latest_ver = get_latest_doc_version()
+        assert latest_ver == "ssot"
         mock_pipeline, mock_specs, mock_contracts = self.mock_yaml_payloads()
 
         ssot_csv = Path("config/csv/ingest_overture_transit_cfg.csv")
@@ -132,7 +134,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         for expected_md in self.EXPECTED_MD_FILES:
             assert (infra_run_dir / "md" / expected_md).is_file()
 
-        # Real (unmocked) Multi-DAG freeze on docs/<latest_ver>/yaml/ with zero HTML generation
+        # Real (unmocked) Multi-DAG freeze on docs/ssot/yaml/ with build_id and zero HTML generation
         real_infra_dir = self.make_run_dir("INFRA_REAL_TEST")
         real_infra_cfg = dict(infra_cfg)
         real_infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
@@ -140,6 +142,10 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         real_pipe = yaml.safe_load((real_infra_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
         assert real_pipe["document"]["active_dag"] == "infra"
         assert real_pipe["document"]["dag_prefix"] == "INFRA"
+        build_id = str(real_pipe["document"]["build_id"])
+        assert re.match(r"^b\d+-lot\d+\.\d+$", build_id), f"Invalid build_id format: {build_id}"
+        lineage = json.loads((real_infra_dir / "lineage_manifest.json").read_text(encoding="utf-8"))
+        assert lineage["build_id"] == build_id and len(lineage) == 20
         steps = real_pipe["steps"]
         assert steps[0]["id"] == "pre_flight" and steps[0]["dag"] == "global"
         iso_steps = [s for s in steps if s.get("dag") == "iso"]
@@ -149,4 +155,6 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         for st in iso_steps + infra_steps + overture_steps:
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         assert not (real_infra_dir / "html").exists()
-        assert (real_infra_dir / "md" / "README.md").is_file()
+        frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
+        assert "`30` Stages" in frozen_readme
+        assert len(guide_files) == 26 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)
