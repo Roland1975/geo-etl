@@ -41,7 +41,7 @@ class IngestOvertureTransitExecutor(BaseExecutor):
 
         release_version = resolve_active_overture_release(self.config)
 
-        base_dir = self.run_dir.parents[2]
+        base_dir = self.resolve_workspace_root()
         overture_in_dir = base_dir / overture_base / release_version / source_dataset
         gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(self.config)
         tb_root = base_dir / transit_baseline_rel

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 from typing import Any, Dict
+from unittest.mock import patch
 
 import pytest
 
@@ -14,13 +15,14 @@ from core.utils.dag import (
     iter_dag_run_dirs as pkg_iter_dag_run_dirs,
     resolve_run_dir as pkg_resolve_run_dir,
 )
-from core.utils.dag.dag_run_paths import (
-    get_dag_run_dir,
-    infer_run_dag,
-    iter_dag_run_dirs,
-    resolve_run_dir,
-)
-from core.utils.logging.crescendo_matrix_store import build_default_crescendo_cells
+from core.utils.dag.dag_dep_resolver import resolve_dependencies
+from core.utils.dag.dag_run_paths import get_dag_run_dir, infer_run_dag, iter_dag_run_dirs, resolve_run_dir
+from core.utils.dag.lineage_pinning_guard import _load_baseline_lineage_context
+from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
+from core.utils.logging.crescendo_matrix_store import build_default_crescendo_cells, reconcile_crescendo_matrix_from_runs
+from core.utils.logging.metrics_registry_sink import record_run_metrics
+from executors.base_executor import BaseExecutor
+import main as main_mod
 from core.utils.utils_dag_routing import (
     get_dag_run_dir as fac_get_dag_run_dir,
     get_stage_dir_name,
@@ -174,3 +176,37 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
         t_flat = sched.resolve_target_runs(iso_flat.name)
         assert t_part[0]["run_dir"] == f"data/runs/iso/{iso_part.name}"
         assert t_flat[0]["run_dir"] == f"data/runs/{iso_flat.name}"
+
+        # 6. Core writer (main.py) & 5 core dual-read consumers (deps, routing, pinning, crescendo)
+        w_base = self.tmp_path / "writer_runs"
+        w_cfg = {**cfg, "global.output_base_dir": w_base.as_posix(), "global.metrics_dir": "data/metrics"}
+        for k in list(w_cfg.keys()):
+            if k.endswith(".enabled"):
+                w_cfg[k] = False
+        with patch.object(main_mod, "freeze_run_artifacts"), patch.object(main_mod, "verify_active_footprint_preflight"), patch.object(main_mod, "verify_infra_preflight"), patch.object(main_mod, "verify_overture_preflight"), patch.object(main_mod, "verify_lineage_pinning"), patch.object(main_mod, "execute_dag_stages"), patch.object(main_mod, "export_infra_maps"):
+            main_mod.main(dag_name="iso", config=w_cfg)
+            main_mod.main(dag_name="infra", config=w_cfg)
+        assert len(list((w_base / "iso").glob("ISO_*"))) == 1 and list(w_base.glob("ISO_*")) == []
+        assert len(list((w_base / "infra").glob("INFRA_*"))) == 1 and list(w_base.glob("INFRA_*")) == []
+
+        dep_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix(), "build_entity_store.enabled": True, "build_entity_store.load_ingest_overture_transit_current_run": False, "build_entity_store.fallback_ingest_overture_transit_run_id": iso_part.name}
+        assert resolve_dependencies(dep_cfg, iso_part, "build_entity_store")["ingest_overture_transit"] == stg_dir
+        assert any("[✅ OK]" in ln and stg_dir.as_posix() in ln for ln in format_dag_routing_lines(dep_cfg))
+        mig_cfg = {**dep_cfg, "build_entity_store.fallback_ingest_overture_transit_run_id": "", "build_entity_store.fallback_ingest_overture_transit_dir": (runs_base / iso_part.name / stg_dir.name).as_posix()}
+        assert resolve_dependencies(mig_cfg, iso_part, "build_entity_store")["ingest_overture_transit"] == stg_dir
+        assert any("[✅ OK]" in ln and stg_dir.as_posix() in ln for ln in format_dag_routing_lines(mig_cfg))
+
+        pin_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix()}
+        assert _load_baseline_lineage_context(pin_cfg, iso_part.name)["tiles_hash"] == "a1b2c3d4e5f6"
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\] \[REG-VAL-11\]"):
+            _load_baseline_lineage_context(pin_cfg, "ISO_99990101T000000_missing")
+
+        m_dir = self.tmp_path / "crescendo_metrics"
+        record_run_metrics(iso_part, {**cfg, "global.metrics_dir": m_dir.as_posix()}, status="SUCCESS")
+        rec_cells = reconcile_crescendo_matrix_from_runs(m_dir, runs_base, config=cfg)
+        assert next(c for c in rec_cells if c["cell_id"] == "P1_A1")["tiles_hash"] == "a1b2c3d4e5f6"
+        assert BaseExecutor(cfg, iso_part, "ingest_overture_transit", {}).resolve_workspace_root() == sim_root
+        assert BaseExecutor(cfg, iso_flat, "ingest_overture_transit", {}).resolve_workspace_root() == sim_root
+        rel_exec = object.__new__(BaseExecutor)
+        rel_exec.run_dir = Path(f"data/runs/iso/{iso_part.name}")
+        assert rel_exec.resolve_workspace_root() == Path(".")

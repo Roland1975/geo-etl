@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from core.utils.dag.dag_run_paths import resolve_run_dir
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import (
@@ -23,11 +24,31 @@ def _load_baseline_lineage_context(config: Mapping[str, Any], baseline_ref: str)
         run_path = direct_path
     else:
         base_out = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
-        run_path = base_out / baseline_ref
-
-    if not run_path.is_dir():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run directory not found: {run_path.as_posix()}")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run directory not found: {run_path.as_posix()}")
+        if "dags.registry" in config:
+            try:
+                run_path = resolve_run_dir(
+                    config,
+                    run_override=baseline_ref,
+                    runs_base_dir=base_out,
+                    error_tag="[GLOBAL-ARC-14] [REG-VAL-11]",
+                )
+            except FileNotFoundError as exc:
+                logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run directory not found: {exc}")
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run directory not found: {exc}"
+                ) from exc
+            except ValueError as exc:
+                logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run resolution failed: {exc}")
+                raise ValueError(
+                    f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run resolution failed: {exc}"
+                ) from exc
+        else:
+            run_path = base_out / baseline_ref
+            if not run_path.is_dir():
+                logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run directory not found: {run_path.as_posix()}")
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-14] [REG-VAL-11] Pinned baseline run directory not found: {run_path.as_posix()}"
+                )
 
     manifest_path = run_path / "lineage_manifest.json"
     if manifest_path.is_file():

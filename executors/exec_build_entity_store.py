@@ -36,7 +36,7 @@ class BuildEntityStoreExecutor(BaseExecutor):
         area_file = None
         if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
             ov_base_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
-            ov_base_cand = (self.run_dir.parents[2] / ov_base_raw) if len(self.run_dir.parents) >= 3 else Path(ov_base_raw)
+            ov_base_cand = self.resolve_workspace_root() / ov_base_raw
             ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
             ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
             if ov_base.is_dir():

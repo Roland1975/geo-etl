@@ -15,6 +15,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_config import verify_active_footprint_preflight
 from core.utils.utils_dag_dispatcher import execute_dag_stages
 from core.utils.utils_dag_routing import (
+    get_dag_run_dir,
     get_dag_spec,
     infra_read_lock,
     overture_read_lock,
@@ -95,8 +96,8 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
         field_vals.append(val)
     ts_str = datetime.now().strftime("%Y%m%dT%H%M%S")
     run_id = "_".join([prefix, ts_str] + field_vals)
-    base_dir = Path(str(active_cfg["global.output_base_dir"]))
-    run_dir = base_dir / run_id
+    base_dir = Path(str(active_cfg["global.output_base_dir"]).strip().strip('"').strip("'"))
+    run_dir = get_dag_run_dir(active_cfg, active_dag, run_id, runs_base_dir=base_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
 
     setup_run_logger(run_dir)

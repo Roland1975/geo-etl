@@ -36,6 +36,18 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
         self.out_dir = get_stage_run_dir(self.config, self.run_dir, self.dag_id)
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
+    def resolve_workspace_root(self) -> Path:
+        """[GLOBAL-ARC-52] Resolves workspace root from partitioned (data/runs/<dag>/<run>) or flat (data/runs/<run>) run_dir."""
+        if (
+            len(self.run_dir.parents) >= 4
+            and self.run_dir.parents[1].name == "runs"
+            and self.run_dir.parents[2].name == "data"
+        ):
+            return self.run_dir.parents[3]
+        if len(self.run_dir.parents) >= 3:
+            return self.run_dir.parents[2]
+        return Path(".")
+
     def require_config_keys(self, *keys: str) -> None:
         """[GLOBAL-ARC-25] Fail-Fast pre-flight check asserting mandatory configuration keys exist."""
         try:

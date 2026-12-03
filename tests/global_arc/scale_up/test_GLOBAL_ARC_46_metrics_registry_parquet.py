@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import shutil
 from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -131,6 +132,20 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         t_runs = pq.read_table(run_p).to_pylist()
         assert [r["dag_name"] for r in t_runs] == ["overture", "infra", "iso"]
 
+        # 4b. Partitioned multi-DAG backfill + noise dir ignored + dual-layout collision Fail-Fast [GLOBAL-ARC-52]
+        runs_part = self.tmp_path / "runs_part"
+        for sub, src in (("iso", iso_dir), ("infra", infra_dir), ("overture", ov_dir)):
+            shutil.copytree(src, runs_part / sub / src.name)
+        (runs_part / "run_disk").mkdir(parents=True, exist_ok=True)
+        m_part = self.tmp_path / "metrics_part"
+        bf_part = backfill_metrics_registry(runs_part, m_part, config=cfg)
+        assert bf_part["scanned"] == 3 and bf_part["recorded"] == 3 and bf_part["skipped"] == 0
+        assert [r["dag_name"] for r in pq.read_table(m_part / "run_metrics.parquet").to_pylist()] == ["overture", "infra", "iso"]
+        assert ParquetContractValidator.validate_file(self.db, m_part / "run_metrics.parquet", run_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+        shutil.copytree(iso_dir, runs_part / iso_dir.name)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-52\].*collision"):
+            backfill_metrics_registry(runs_part, m_part, config=cfg)
+
         # 5. Z-Order [GLOBAL-ARC-50] & Flat [GLOBAL-ARC-45] validation under preserve_insertion_order=false
         self.db.execute("PRAGMA preserve_insertion_order=false")
         assert ParquetContractValidator.validate_file(self.db, run_p, run_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
@@ -166,3 +181,5 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         ), patch.object(main_mod, "export_infra_maps"), patch.object(main_mod, "record_run_metrics") as mock_rec:
             main_mod.main(dag_name="iso", config=mock_cfg)
             mock_rec.assert_not_called()
+        assert len(list((self.tmp_path / "abs_runs" / "iso").glob("ISO_*"))) == 1
+        assert list((self.tmp_path / "abs_runs").glob("ISO_*")) == []

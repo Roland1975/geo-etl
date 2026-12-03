@@ -62,9 +62,12 @@ def extract_run_metrics_rows(
         except (OSError, configparser.Error):
             ini_vals = {}
 
+    from core.utils.dag.dag_run_paths import infer_run_dag
+
     m_get = lambda k: str(manifest[k]).strip() if k in manifest and manifest[k] else ""
     i_get = lambda *ks: next((ini_vals[k] for k in ks if k in ini_vals and ini_vals[k]), "")
-    dag_name = m_get("dag_name") or ("infra" if run_id.startswith("INFRA_") else ("overture" if run_id.startswith("OVERTURE_") else "iso"))
+    inferred_dag = infer_run_dag(config, run_id) if (config is not None and "dags.registry" in config) else None
+    dag_name = m_get("dag_name") or inferred_dag or ("infra" if run_id.startswith("INFRA_") else ("overture" if run_id.startswith("OVERTURE_") else "iso"))
     ts_utc = m_get("created_at_utc")
     if not ts_utc:
         m_ts = _RUN_TS_RE.search(run_id)
@@ -265,18 +268,19 @@ def record_run_metrics(run_dir: Path, config: Mapping[str, Any], status: Optiona
 def backfill_metrics_registry(
     runs_base_dir: Path, metrics_dir: Path, config: Optional[Mapping[str, Any]] = None
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-46] Backfills ISO_/INFRA_/OVERTURE_ run capsules into data/metrics/ Parquet tables."""
+    """[GLOBAL-ARC-46] [GLOBAL-ARC-52] Backfills partitioned & legacy multi-DAG capsules into data/metrics/ Parquets."""
+    from config.settings import CONFIG
+    from core.utils.dag.dag_run_paths import iter_dag_run_dirs
+
     base, out_dir = Path(runs_base_dir), Path(metrics_dir)
+    dag_cfg: Mapping[str, Any] = config if (config is not None and "dags.registry" in config) else CONFIG
     scanned, recorded, skipped = 0, 0, 0
-    if base.is_dir():
-        for entry in sorted(base.iterdir()):
-            if not entry.is_dir() or not entry.name.startswith(("ISO_", "INFRA_", "OVERTURE_")):
-                continue
-            scanned += 1
-            if (entry / "lineage_manifest.json").is_file() or (entry / "settings.ini").is_file() or (entry / "logs" / "telemetry_heartbeats.parquet").is_file():
-                run_row, stage_rows = extract_run_metrics_rows(entry, config=config)
-                upsert_metrics_registry_atomic(out_dir, run_row, stage_rows, conn_config=config)
-                recorded += 1
-            else:
-                skipped += 1
+    for entry in sorted(iter_dag_run_dirs(dag_cfg, runs_base_dir=base), key=lambda p: p.name):
+        scanned += 1
+        if (entry / "lineage_manifest.json").is_file() or (entry / "settings.ini").is_file() or (entry / "logs" / "telemetry_heartbeats.parquet").is_file():
+            run_row, stage_rows = extract_run_metrics_rows(entry, config=config)
+            upsert_metrics_registry_atomic(out_dir, run_row, stage_rows, conn_config=config)
+            recorded += 1
+        else:
+            skipped += 1
     return {"scanned": scanned, "recorded": recorded, "skipped": skipped, "run_metrics_path": out_dir / "run_metrics.parquet", "stage_metrics_path": out_dir / "stage_metrics.parquet"}

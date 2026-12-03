@@ -13,6 +13,7 @@ from core.audit.utils_audit_formatting import (
     _parse_struct_fields,
     get_top_level_struct_keys,
 )
+from core.utils.utils_dag_routing import get_dag_run_dir, infer_run_dag, resolve_run_dir
 from core.utils.utils_execution import get_stage_dir_name, get_stage_run_dir
 from core.utils.utils_stats import format_ascii_table
 
@@ -36,6 +37,8 @@ def _format_routing_block(
     dep_key = f"{dag_id}.depends_on"
     if active_cfg is None or dep_key not in active_cfg or not active_cfg[dep_key]:
         return ""
+    run_dag = infer_run_dag(active_cfg, run_name) if "dags.registry" in active_cfg else None
+    run_rel = f"data/runs/{run_dag}/{run_name}" if run_dag else f"data/runs/{run_name}"
     lines = ["--- UPSTREAM DAG ROUTING ---"]
     for dep in active_cfg[dep_key]:
         load_k = f"{dag_id}.load_{dep}_current_run"
@@ -44,8 +47,8 @@ def _format_routing_block(
         except KeyError as e:
             raise KeyError(f"[GLOBAL-ARC-25] Missing routing strategy key: {load_k}") from e
         if is_current:
-            s_dir = get_stage_dir_name(active_cfg, dep)
-            lines.append(f"   -> {dep}: CURRENT RUN (data/runs/{run_name}/{s_dir})")
+            s_dir = get_stage_dir_name(active_cfg, dep, dag_name=run_dag)
+            lines.append(f"   -> {dep}: CURRENT RUN ({run_rel}/{s_dir})")
         else:
             r_id = f"{dag_id}.fallback_{dep}_run_id"
             l_fb, u_fb = f"{dag_id}.fallback_{dep}_dir", f"{dep}.fallback_dir"
@@ -55,13 +58,34 @@ def _format_routing_block(
                 if raw_p.exists():
                     fb = raw_id
                 else:
-                    base_r = Path(str(active_cfg["global.output_base_dir"]))
-                    cand_p = get_stage_run_dir(active_cfg, base_r / raw_id, dep)
-                    fb = (cand_p if cand_p.exists() else (base_r / raw_id / dep)).as_posix()
-            elif l_fb in active_cfg:
-                fb = str(active_cfg[l_fb])
-            elif u_fb in active_cfg:
-                fb = str(active_cfg[u_fb])
+                    base_r = Path(str(active_cfg["global.output_base_dir"]).strip().strip('"').strip("'"))
+                    resolved_run = base_r / raw_id
+                    if "dags.registry" in active_cfg:
+                        try:
+                            resolved_run = resolve_run_dir(active_cfg, run_override=raw_id, runs_base_dir=base_r)
+                        except FileNotFoundError:
+                            fb_dag = infer_run_dag(active_cfg, raw_id)
+                            resolved_run = (base_r / fb_dag / Path(raw_id).name) if fb_dag else (base_r / raw_id)
+                    cand_p = get_stage_run_dir(active_cfg, resolved_run, dep)
+                    fb = (cand_p if cand_p.exists() else (resolved_run / dep)).as_posix()
+            elif l_fb in active_cfg or u_fb in active_cfg:
+                fb_p = Path(str(active_cfg[l_fb] if l_fb in active_cfg else active_cfg[u_fb]).strip().strip('"').strip("'"))
+                if not fb_p.exists() and "dags.registry" in active_cfg:
+                    inferred_dag = infer_run_dag(active_cfg, fb_p.parent.name)
+                    if inferred_dag is not None:
+                        try:
+                            mig_run = resolve_run_dir(
+                                active_cfg,
+                                run_override=fb_p.parent.name,
+                                runs_base_dir=fb_p.parent.parent,
+                                dag_name=inferred_dag,
+                            )
+                            cand_m = mig_run / fb_p.name
+                            if cand_m.exists():
+                                fb_p = cand_m
+                        except FileNotFoundError:
+                            pass
+                fb = fb_p.as_posix()
             else:
                 raise KeyError(
                     f"[REG-GEN-SRC-01] Missing fallback directory key: {r_id}, {l_fb} or {u_fb}"
@@ -88,7 +112,20 @@ def generate_txt_audit_step(
         raise ValueError(f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_fast_summarize_max_rows must be >= 0, got {max_sum_rows}.")
     if max_struct_items < 1:
         raise ValueError(f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_struct_array_max_items must be >= 1, got {max_struct_items}.")
-    stage_dir = get_stage_run_dir(active_cfg, base_dir / "data" / "runs" / run_name, dag_id)
+    runs_root = base_dir / "data" / "runs"
+    run_dag = infer_run_dag(active_cfg, run_name) if "dags.registry" in active_cfg else None
+    if "dags.registry" in active_cfg:
+        try:
+            run_root = resolve_run_dir(active_cfg, run_override=run_name, runs_base_dir=runs_root)
+        except FileNotFoundError:
+            run_root = (
+                get_dag_run_dir(active_cfg, run_dag, run_name, runs_base_dir=runs_root)
+                if run_dag is not None
+                else (runs_root / run_name)
+            )
+    else:
+        run_root = runs_root / run_name
+    stage_dir = get_stage_run_dir(active_cfg, run_root, dag_id, dag_name=run_dag)
     stage_dir.mkdir(parents=True, exist_ok=True)
     schema_file = stage_dir / f"audit_schema_{dag_id}.txt"
     samples_file = stage_dir / f"audit_samples_{dag_id}.txt"

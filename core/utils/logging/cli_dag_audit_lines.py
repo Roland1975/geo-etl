@@ -49,6 +49,8 @@ def format_dag_routing_lines(
     config: Dict[str, Any], colorize: bool = False, dag_name: Optional[str] = None
 ) -> List[str]:
     from core.utils.dag.dag_registry import get_dag_spec
+    from core.utils.dag.dag_run_paths import infer_run_dag, resolve_run_dir
+    from core.utils.dag.dag_stage_paths import get_stage_run_dir
 
     lines: List[str] = []
     exec_order = get_dag_spec(config, dag_name)["execution_order"]
@@ -79,10 +81,31 @@ def format_dag_routing_lines(
                 u_fb = f"{dep}.fallback_dir"
                 if r_id in config and str(config[r_id]).strip():
                     raw_id = str(config[r_id]).strip()
-                    base_r = str(config["global.output_base_dir"])
-                    fb_dir = raw_id if Path(raw_id).exists() else f"{base_r}/{raw_id}/{dep}"
+                    if Path(raw_id).exists():
+                        fb_dir = raw_id
+                    else:
+                        base_r = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
+                        resolved_run = base_r / raw_id
+                        if "dags.registry" in config:
+                            try:
+                                resolved_run = resolve_run_dir(config, run_override=raw_id, runs_base_dir=base_r, dag_name=dag_name)
+                            except FileNotFoundError:
+                                fb_dag = infer_run_dag(config, raw_id)
+                                resolved_run = (base_r / fb_dag / Path(raw_id).name) if fb_dag else (base_r / raw_id)
+                        cand_p = get_stage_run_dir(config, resolved_run, dep, dag_name=dag_name)
+                        fb_dir = (cand_p if cand_p.exists() else (resolved_run / dep)).as_posix()
                 elif l_fb in config or u_fb in config:
-                    fb_dir = str(config[l_fb]) if l_fb in config else str(config[u_fb])
+                    fb_p = Path(str(config[l_fb] if l_fb in config else config[u_fb]).strip().strip('"').strip("'"))
+                    if not fb_p.exists() and "dags.registry" in config:
+                        inferred_dag = infer_run_dag(config, fb_p.parent.name)
+                        if inferred_dag is not None:
+                            try:
+                                mig_run = resolve_run_dir(config, run_override=fb_p.parent.name, runs_base_dir=fb_p.parent.parent, dag_name=inferred_dag)
+                                if (mig_run / fb_p.name).exists():
+                                    fb_p = mig_run / fb_p.name
+                            except FileNotFoundError:
+                                pass
+                    fb_dir = fb_p.as_posix()
                 else:
                     raise KeyError(f"[REG-GEN-SRC-01] Missing fallback directory key: {l_fb} or {u_fb}")
                 ok = Path(fb_dir).exists() and Path(fb_dir).is_dir() and any(Path(fb_dir).iterdir())

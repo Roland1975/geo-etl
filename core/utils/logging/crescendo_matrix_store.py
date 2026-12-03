@@ -62,10 +62,17 @@ def build_default_crescendo_cells() -> List[Dict[str, Any]]:
 
 
 def reconcile_crescendo_matrix_from_runs(
-    metrics_dir: Path, runs_dir: Path, existing_cells: Optional[Sequence[Mapping[str, Any]]] = None
+    metrics_dir: Path,
+    runs_dir: Path,
+    existing_cells: Optional[Sequence[Mapping[str, Any]]] = None,
+    config: Optional[Mapping[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """[GLOBAL-ARC-46] [GLOBAL-ARC-50] Reconciles the 12 Crescendo matrix cells from run_metrics & lineage manifests."""
+    from config.settings import CONFIG
+    from core.utils.dag.dag_run_paths import resolve_run_dir
+
     m_dir, r_dir = Path(metrics_dir), Path(runs_dir)
+    dag_cfg: Mapping[str, Any] = config if (config is not None and "dags.registry" in config) else CONFIG
     by_id: Dict[str, Dict[str, Any]] = {str(c["cell_id"]): dict(c) for c in build_default_crescendo_cells()}
     src_existing: Sequence[Mapping[str, Any]] = existing_cells if existing_cells is not None else (
         pq.read_table(m_dir / "crescendo_matrix.parquet").to_pylist()
@@ -85,8 +92,13 @@ def reconcile_crescendo_matrix_from_runs(
     for row in raw_runs:
         rid = str(row["run_id"]).strip()
         mf: Dict[str, Any] = {}
-        mf_p = r_dir / rid / "lineage_manifest.json"
-        if rid and mf_p.is_file():
+        mf_p: Optional[Path] = None
+        if rid:
+            try:
+                mf_p = resolve_run_dir(dag_cfg, run_override=rid, runs_base_dir=r_dir) / "lineage_manifest.json"
+            except FileNotFoundError:
+                mf_p = None
+        if mf_p is not None and mf_p.is_file():
             try:
                 loaded = json.loads(mf_p.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
