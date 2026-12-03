@@ -122,7 +122,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         audit_tbl = pa.table({"metric": [f"m_{i}" for i in range(7)], "val": list(range(7))})
         pq.write_table(audit_tbl, iso_rep_dir / "audit_demo.parquet", compression="zstd")
         (iso_rep_dir / "01_report_origins_res11.txt").write_text(
-            "=== REPORT ===\n[WARN] synthetic probe warning\n", encoding="utf-8"
+            f"=== REPORT ===\n| [WARN] synthetic probe warning{' ' * 260}| WARN   |\n", encoding="utf-8"
         )
         (iso_stg_dir / "audit_samples_prep_origins_res11.txt").write_text(
             "[ERROR] FAKE_SAMPLE root level must be ignored\n", encoding="utf-8"
@@ -167,9 +167,9 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert any(c[0] == "origin_res11" for c in res_iso["data_parquets"][0]["columns"])
         assert len(res_iso["audit_parquets"]) == 1 and res_iso["audit_parquets"][0]["rows"] == 7
         assert len(res_iso["audit_parquets"][0]["sample_rows"]) == 5
-        assert len(res_iso["alerts"]) == 1 and "[WARN] synthetic probe warning" in res_iso["alerts"][0]
-        assert "FAKE_SAMPLE" not in out_iso
-        assert res_iso["bytes"] <= 4096
+        assert len(res_iso["alerts"]) == 1 and "[WARN] synthetic probe warning | WARN |" in res_iso["alerts"][0]
+        assert "  " not in res_iso["alerts"][0] and all(len(ln) < 260 for ln in out_iso.splitlines() if "alert:" in ln)
+        assert "FAKE_SAMPLE" not in out_iso and res_iso["bytes"] <= 4096
 
         buf_trunc = io.StringIO()
         with contextlib.redirect_stdout(buf_trunc):

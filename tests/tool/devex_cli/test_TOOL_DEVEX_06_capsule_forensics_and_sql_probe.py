@@ -15,6 +15,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_parquet
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger
+from core.utils.logging.docker_cgroup_stats import R1_COMPACT_HEADERS
 from core.utils.logging.parquet_telemetry_sink import _HEARTBEAT_SCHEMA, append_heartbeat_row
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -55,7 +56,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 rows = [{"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039} for i in range(n_rows)]
                 pq_tmp = self.given_parquet(f"tbl_orig_{n_rows}", ParquetContractValidator.get_origins_res11_contract(), rows, filename=f"origins_{n_rows}.parquet")
                 (stg_dir / "origins_res11.parquet").write_bytes(pq_tmp.read_bytes())
-                (rep_dir / "01_report_origins_res11.txt").write_text("=== STAGE 30 REPORT ===\n[WARN] synthetic offset threshold alert\n", encoding="utf-8")
+                (rep_dir / "01_report_origins_res11.txt").write_text(f"=== STAGE 30 REPORT ===\n| [WARN] synthetic offset threshold alert{' ' * 260}| WARN   |\n", encoding="utf-8")
                 (stg_dir / "audit_samples_prep_origins_res11.txt").write_text("Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n", encoding="utf-8")
 
             tool = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config)
@@ -72,17 +73,26 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             out_compact = buf_compact.getvalue()
             assert res_ok["exit_code"] == 0 and len(res_ok["r1_stages"]) == 1 and len(res_ok["r2_substeps"]) == 1
             assert "R2_SubSteps: 1 rows omitted (use stage=<id> or full=1)" in out_compact and "30.1 Build Origins" not in out_compact
+            buf_def = io.StringIO()
+            with contextlib.redirect_stdout(buf_def):
+                res_def = tool.execute(run_override=run_new.name, runs_base_dir=runs_root)
+            out_def = buf_def.getvalue()
+            assert len(res_def["r1_stages"][0]) == 26 and len(R1_COMPACT_HEADERS) + 2 <= 16 and len(out_def.encode("utf-8")) < 6000
+            assert all(k in out_def for k in ("3C_RAM_MB", "Tmp_MB", "ETL_Anon", "Rows", "Size_MB", "R4_Parquets:"))
+            assert all(k not in out_def for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
+            assert all(len(ln) < 180 for ln in out_def.splitlines() if ln.startswith(("+", "|")))
             buf_full, buf_stg = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(buf_full):
                 tool.execute(run_override=run_new.name, runs_base_dir=runs_root, full=True)
             with contextlib.redirect_stdout(buf_stg):
                 tool.execute(run_override=run_new.name, stage_filter="prep_origins_res11", runs_base_dir=runs_root)
-            assert "30.1 Build Origins" in buf_full.getvalue() and "rows omitted" not in buf_full.getvalue()
-            assert "30.1 Build Origins" in buf_stg.getvalue() and "rows omitted" not in buf_stg.getvalue()
+            out_full, out_stg = buf_full.getvalue(), buf_stg.getvalue()
+            assert "30.1 Build Origins" in out_full and "rows omitted" not in out_full and all(k in out_full for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
+            assert "30.1 Build Origins" in out_stg and "rows omitted" not in out_stg and all(k in out_stg for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
             dry_full = subprocess.run(["make", "-n", "capsule-inspect", "full=1"], cwd=str(Path(__file__).resolve().parents[3]), capture_output=True, text=True, check=True)
             assert "--full" in dry_full.stdout
             assert res_ok["r4_parquets"][0][2] == "3" and len(res_ok["events"]) >= 1
-            assert len(res_ok["ascii_alerts"]) == 1 and "[WARN] synthetic offset" in res_ok["ascii_alerts"][0]
+            assert len(res_ok["ascii_alerts"]) == 1 and "  " not in res_ok["ascii_alerts"][0] and "[WARN] synthetic offset threshold alert | WARN |" in res_ok["ascii_alerts"][0]
             assert not any("Fake Sample Should Be Ignored" in a for a in res_ok["ascii_alerts"])
             assert len(res_ok["comparison"]) == 1 and len(res_ok["comparison"][0]) == 15 and res_ok["comparison"][0][9] == "+1"
             assert all(x.startswith(("+", "-")) for x in res_ok["comparison"][0][10:15])

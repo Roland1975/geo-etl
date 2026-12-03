@@ -11,6 +11,8 @@ R1_HEADERS: Tuple[str, ...] = (
     "ETL_Anon", "ETL_Cache", "V1_Anon", "V2_Anon", "3C_RAM_MB",
     "ETL_PIDs", "V1_PIDs", "V2_PIDs", "Tmp_F", "Tmp_MB",
 )
+R1_COMPACT_INDICES: Tuple[int, ...] = (1, 3, 5, 8, 10, 12, 14, 16, 20, 21, 25)
+R1_COMPACT_HEADERS: Tuple[str, ...] = tuple(R1_HEADERS[i] for i in R1_COMPACT_INDICES)
 
 
 def extract_cgroup_container_metrics(stats: Mapping[str, Any]) -> Dict[str, float]:

@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
-from core.utils.logging.docker_cgroup_stats import R1_HEADERS, build_heartbeat_r1_query
+from core.utils.logging.docker_cgroup_stats import R1_COMPACT_HEADERS, R1_COMPACT_INDICES, R1_HEADERS, build_heartbeat_r1_query
 from core.utils.utils_dag_routing import (
     get_all_dag_stage_ids,
     get_dag_spec,
@@ -19,6 +19,7 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.inspect_capsule import LineageComparatorMixin, ValueSampleComparatorMixin
 
 _ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|\bBOOL_SAT_100PCT=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
+_MULTI_WS_RE = re.compile(r"\s{2,}")
 _CAPSULE_REQUIRED_ARTIFACTS = (
     "dag_routing_audit.txt", "yaml/pipeline.yaml", "yaml/specs.yaml", "yaml/parquet_contracts.yaml", "md/README.md",
 )
@@ -78,7 +79,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
                 ev_str = ev_path.as_posix()
                 q_ev_warn = f"SELECT level, stage_id, logger_name, message FROM read_parquet('{ev_str}') WHERE level IN ('WARNING', 'ERROR', 'CRITICAL')" + (" AND stage_id = ?" if stage_filter else "") + " ORDER BY id ASC"
                 for lvl, stg, l_name, msg in conn.execute(q_ev_warn, params).fetchall():
-                    anomalies.append(f"[EVENT-{lvl}] {stg} ({l_name}): {msg}")
+                    anomalies.append(f"[EVENT-{lvl}] {stg} ({l_name}): {_MULTI_WS_RE.sub(' ', str(msg).strip())}")
                 if include_logs:
                     event_rows = conn.execute(f"SELECT id, ROUND(elapsed_s, 2), stage_id, level, logger_name, message FROM read_parquet('{ev_str}') {w_stg} ORDER BY id ASC", params).fetchall()
             return r1_rows, r2_rows, anomalies, event_rows
@@ -111,7 +112,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
             txt_targets.extend(sorted(s_dir.glob("audit_schema_*.txt")))
 
         ascii_alerts: List[str] = [
-            f"{tf.relative_to(run_dir).as_posix()}: {ln.strip()}"
+            f"{tf.relative_to(run_dir).as_posix()}: {_MULTI_WS_RE.sub(' ', ln.strip())}"
             for tf in txt_targets if "audit_samples_" not in tf.name
             for ln in tf.read_text(encoding="utf-8", errors="replace").splitlines() if _ALERT_LINE_RE.search(ln)
         ]
@@ -153,11 +154,20 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
             anomalies.extend(lineage_drifts)
         print(f"=== 🔎 TIME CAPSULE FORENSICS: {run_dir.name} ===")
         if r1_rows:
-            print(format_ascii_table(R1_HEADERS, [tuple(str(x) for x in r) for r in r1_rows]))
+            if full or eff_stg:
+                print(format_ascii_table(R1_HEADERS, [tuple(str(x) for x in r) for r in r1_rows]))
+            else:
+                r4_map = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): (r[2], r[4]) for r in r4_rows}
+                c_hdr = R1_COMPACT_HEADERS + (("Rows", "Size_MB") if r4_rows else ())
+                c_rows = [tuple(str(r[i]) for i in R1_COMPACT_INDICES) + ((r4_map[str(r[1])] if str(r[1]) in r4_map else ("-", "-")) if r4_rows else ()) for r in r1_rows]
+                print(format_ascii_table(c_hdr, c_rows))
         if r2_rows:
             print(format_ascii_table(("Stage_ID", "Sub_Step", "Ticks", "Dur_s", "Peak_RAM", "V1_CPU", "V2_CPU", "V_Imb", "Done", "Total", "Avg_Req_s", "Peak_Req_s"), [tuple(str(x) for x in r) for r in r2_rows]) if (full or eff_stg) else f"R2_SubSteps: {len(r2_rows)} rows omitted (use stage=<id> or full=1)")
         if r4_rows:
-            print(format_ascii_table(("Stage_Dir", "Parquets", "Total_Rows", "Row_Groups", "Size_MB"), r4_rows))
+            if full or eff_stg or not r1_rows:
+                print(format_ascii_table(("Stage_Dir", "Parquets", "Total_Rows", "Row_Groups", "Size_MB"), r4_rows))
+            else:
+                print(f"R4_Parquets: {len(r4_rows)} stages, {sum(int(r[1]) for r in r4_rows)} files, {sum(int(r[2]) for r in r4_rows)} rows, {sum(float(r[4]) for r in r4_rows):.3f} MB (use stage=<id> or full=1)")
         if event_rows:
             print(format_ascii_table(("ID", "Elapsed_s", "Stage_ID", "Level", "Logger", "Message"), [tuple(str(x) for x in r) for r in event_rows]))
         if comp_rows:

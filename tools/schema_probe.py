@@ -14,7 +14,7 @@ from core.utils.utils_dag_routing import (
     resolve_stage_dag,
 )
 from tools.base_tool import BaseCLITool
-from tools.inspect_capsule import InspectCapsuleTool, _ALERT_LINE_RE
+from tools.inspect_capsule import InspectCapsuleTool, _ALERT_LINE_RE, _MULTI_WS_RE
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
 
@@ -98,7 +98,7 @@ class SchemaProbeTool(BaseCLITool):
             )
             for ln in lines:
                 if _ALERT_LINE_RE.search(ln):
-                    alerts.append(f"reports/{tf.name}: {ln.strip()}")
+                    alerts.append(f"reports/{tf.name}: {_MULTI_WS_RE.sub(' ', ln.strip())}")
         return report_files, alerts
 
     def execute(
