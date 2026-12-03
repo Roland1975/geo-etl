@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides update-paths batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -101,6 +101,17 @@ capsule-widget:
 		$(if $(out),--out "$(out)",) \
 		$(if $(focus_h3),--focus-h3 "$(focus_h3)",) \
 		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
+
+# Purpose: Atomically migrate flat data/runs/ capsules into data/runs/<dag>/ partitions and optionally purge stray run_* directories
+# Examples:
+#   make runs-migrate dry_run=1
+#   make runs-migrate clean_strays=1
+#   make runs-migrate runs_dir=data/runs dry_run=1 clean_strays=1
+runs-migrate:
+	@$(EXEC_PY) tools/migrate_runs_layout.py \
+		$(if $(runs_dir),--runs-dir "$(runs_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(dry_run)),--dry-run,) \
+		$(if $(filter 1 true TRUE yes,$(clean_strays)),--clean-strays,)
 
 # Purpose: Display multi-DAG metrics registry unit costs, RAM peaks, and optional backfill
 # Examples:
@@ -211,11 +222,11 @@ test:
 
 # Purpose: Synchronize Time Capsule YAML contracts and Markdown documentation for a target run
 # Examples:
-#   make doc run=data/runs/ISO_20261127T113525_2026-10-21.0_brussels_brussels
-#   make doc run=data/runs/ISO_20261127T113525_2026-10-21.0_brussels_brussels preserve_yaml=1
+#   make doc run=data/runs/iso/ISO_20261127T113525_2026-10-21.0_brussels_brussels
+#   make doc run=data/runs/iso/ISO_20261127T113525_2026-10-21.0_brussels_brussels preserve_yaml=1
 doc:
 	@RUN_DIR="$(if $(run),$(run),$(r))"; \
-	if [ -z "$$RUN_DIR" ]; then echo "❌ Usage: make doc run=data/runs/ISO_XXXXXX [v=vX.XX] [preserve_yaml=1] (or r=...)"; exit 1; fi; \
+	if [ -z "$$RUN_DIR" ]; then echo "❌ Usage: make doc run=data/runs/iso/ISO_XXXXXX [v=vX.XX] [preserve_yaml=1] (or r=...)"; exit 1; fi; \
 	$(EXEC_PY) tools/generate_docs.py $(if $(v),"$(v)",) --run-dir "$$RUN_DIR" $(if $(filter 1 true TRUE yes,$(preserve_yaml)),--preserve-yaml,)
 
 # Purpose: Export codebase archive or AST symbol directory tree via tools/export_codebase.py
@@ -279,7 +290,7 @@ clean:
 # Purpose: Remove dynamic override/*_override.ini files while preserving override/.gitkeep
 # Examples:
 #   make clean-overrides
-#   make clean-overrides && make etl-activate stages="0-100" toi=brussels
+#   make clean-overrides && make iso-activate stages="0-100" toi=brussels
 clean-overrides:
 	@echo "🧹 [GLOBAL-ARC-52] Removing dynamic override/*_override.ini files (preserving override/.gitkeep)..."
 	rm -f override/*_override.ini

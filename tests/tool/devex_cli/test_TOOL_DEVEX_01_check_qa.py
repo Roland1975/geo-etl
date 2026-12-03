@@ -137,7 +137,7 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo_root / "makefiles").glob("*.mk")))
         for obsolete in ("\nsession:", "\npatch:", "\nrollback:", "export-delta", "export_delta", "run_patches.py"):
             assert obsolete not in mk_all
-        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "iso-activate", "iso", "export-validate", "update-paths", "infra-cache-purge", "make batch-tail"):
+        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "iso-activate", "iso", "runs-migrate", "export-validate", "update-paths", "infra-cache-purge", "make batch-tail"):
             assert doc_target in mk_all
         dry = subprocess.run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/check_qa.py" in dry.stdout
@@ -176,6 +176,7 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
             (["batch-plan", "resume=1", "lot=76"], ("batch_scheduler.py resume", '--id "76"')),
             (["infra-activate", "stages=0-40", "drop=2026-11-26"], ("tools/toggle_aliases.py", "--drop", "2026-11-26")),
             (["infra-sources-status"], ("tools/prepare_infra_sources.py --status",)),
+            (["runs-migrate", "dry_run=1", "clean_strays=1"], ("tools/migrate_runs_layout.py", "--dry-run", "--clean-strays")),
         ):
             dry_cmd = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
             for tok in expected_tokens:
@@ -187,6 +188,7 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
             (["audit-workspace", "clean=0"], ("--clean",)),
             (["audit-fractal", "all=0"], ("--all",)),
             (["fetch-overture", "lean=0", "all=0"], ("--lean", "--all")),
+            (["runs-migrate", "dry_run=0", "clean_strays=0"], ("--dry-run", "--clean-strays")),
         ):
             dry_out = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
             for flag in forbidden_flags:
@@ -194,7 +196,7 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
 
         # 6. Host/container portability without PYTHONPATH, export boolean eval & audit_fractal space-split --files
         no_pypath_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        for cli_rel in ("tools/prepare_infra_sources.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py"):
+        for cli_rel in ("tools/prepare_infra_sources.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py", "tools/migrate_runs_layout.py"):
             res_help = subprocess.run([sys.executable, cli_rel, "--help"], cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True)
             assert res_help.returncode == 0, f"{cli_rel} --help failed without PYTHONPATH: {res_help.stderr}"
         exp_dry = subprocess.run(["make", "-n", "export", "tree=true", "yaml=NO", "all=NO"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
