@@ -32,12 +32,8 @@ class PrepareInfraSourcesTool(
     """[GLOBAL-ARC-32] [REG-GEN-DAT-01] [TOOL-DEVEX-03] Monthly raw->infra prepared sources compiler & status CLI."""
 
     def prepare_sources(self, drop_id: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
-        resolved_drop = (
-            drop_id.strip()
-            if (drop_id is not None and drop_id.strip())
-            else str(self.config["global.active_infra_drop"]).strip().strip('"').strip("'")
-        )
         drops_dir = Path(str(self.config["global.infra_raw_drops_dir"]).strip().strip('"').strip("'"))
+        resolved_drop = self.resolve_latest_raw_drop_id(drops_dir, drop_override=drop_id, rule_tag="[GLOBAL-ARC-32]")
         base_dir = Path(str(self.config["global.infra_prepared_dir"]).strip().strip('"').strip("'"))
         bbox = [float(x) for x in self.config["global.overture_datalake_bbox"]]
         drop_dir = drops_dir / resolved_drop
@@ -89,11 +85,13 @@ class PrepareInfraSourcesTool(
         return self.render_infra_prepared_status(self.config, drop_override=drop_id)
 
     def audit_sources(self, drop_id: Optional[str] = None, profile_id: Optional[str] = None) -> Dict[str, Any]:
+        drops_dir = Path(str(self.config["global.infra_raw_drops_dir"]).strip().strip('"').strip("'"))
+        resolved_drop = self.resolve_latest_raw_drop_id(drops_dir, drop_override=drop_id, rule_tag="[GLOBAL-ARC-32]")
         cli_cfg: Dict[str, Any] = dict(self.config)
         cli_cfg["engine.mode"] = "memory"
         with get_duckdb_connection(cli_cfg, context_id="infra_audit_drop_cli") as conn:
             return InfraAuditDropProcessor(conn, config=cli_cfg).run_audit_drop(
-                drop_override=drop_id,
+                drop_override=resolved_drop,
                 profile_override=profile_id,
             )
 
@@ -113,10 +111,12 @@ class PrepareInfraSourcesTool(
             print(res["report_text"])
             if res["fail_count"] > 0 and bool(self.config["infra_audit_drop.fail_on_audit_error"]):
                 return 1
+        effective_drop: Optional[str] = drop
         if build:
-            self.prepare_sources(drop_id=drop, force=force)
+            prep_res = self.prepare_sources(drop_id=drop, force=force)
+            effective_drop = str(prep_res["drop_id"])
         if status or build:
-            print(self.status_sources(drop_id=drop))
+            print(self.status_sources(drop_id=effective_drop))
         return 0
 
 
@@ -125,7 +125,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--build", action="store_true", help="Compile raw drop into data/infra/prepared/")
     parser.add_argument("--status", action="store_true", help="Display compiled infra prepared sources status")
     parser.add_argument("--audit", action="store_true", help="Run read-only pre-flight audit of raw monthly drop")
-    parser.add_argument("--drop", type=str, default=None, help="Drop identifier (YYYY-MM-DD, default active_infra_drop)")
+    parser.add_argument(
+        "--drop",
+        type=str,
+        default=None,
+        help="Drop identifier (YYYY-MM-DD, default: latest raw drop for --build/--audit, active prepared for --status)",
+    )
     parser.add_argument("--profile", type=str, default=None, help="Optional GTFS profile_id filter for --audit")
     parser.add_argument("--force", action="store_true", help="Force rebuild ignoring SHA256 idempotence cache")
     args = parser.parse_args(argv)

@@ -16,7 +16,9 @@ specifications:
       (ValueError [TOOL-DEVEX-03] [GLOBAL-ARC-27]) et propageant global.audit_fast_summarize_max_rows et
       global.audit_struct_array_max_items. Complémentaire de tools/overture_admin.py (overture-status, overture-check,
       overture-diff, overture-promote, overture-rollback, overture-bootstrap) et du compilateur mensuel infra
-      PrepareInfraSourcesTool (tools/prepare_infra_sources.py via make infra-prepare / make infra-sources-status [GLOBAL-ARC-32]),
+      PrepareInfraSourcesTool (tools/prepare_infra_sources.py via make infra-audit / make infra-prepare / make infra-sources-status
+      [GLOBAL-ARC-32], résolvant automatiquement le dernier drop raw YYYY-MM-DD quand drop= est omis sur --audit/--build avec
+      propagation effective_drop vers --status après --build, tout en préservant le pinning global.active_infra_drop en Stage 00),
       unifie la résolution d'override INFRA dans TransitBaselineTool.load_infra_config() (tools/build_transit_baseline.py)
       avec la cible make clean-overrides (makefiles/00_helpers.mk, préservant override/.gitkeep) et le flag drop= sur
       make infra-activate, et découple formellement la source (dataset/release ou drop mensuel infra) du TOI actif.

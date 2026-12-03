@@ -1,7 +1,10 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_03_datalake_build_and_status.py
 
+import contextlib
+import io
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 from typing import Any, Dict
@@ -10,6 +13,7 @@ import zipfile
 import zlib
 import pytest
 
+from core.logic_infra_audit_drop import InfraAuditDropProcessor
 from core.utils.config.infra_prepared_resolver import (
     load_infra_prepared_manifest,
     resolve_active_infra_prepared_dir,
@@ -18,6 +22,7 @@ from core.utils.config.infra_prepared_resolver import (
 )
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.prepare_infra_sources.mixin_infra_sources_osm import InfraSourcesOsmMixin
+from tools.mixins.prepare_infra_sources.mixin_infra_sources_status import InfraSourcesStatusMixin
 from tools.prepare_infra_sources import PrepareInfraSourcesTool
 
 
@@ -139,4 +144,44 @@ class TestToolDevex03DatalakeBuildAndStatus(BaseGeoETLTest):
 
         repo_root = Path(__file__).resolve().parents[3]
         mk_out = subprocess.run(["make", "-n", "infra-prepare", "force=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "tools/prepare_infra_sources.py --build" in mk_out and "--force" not in mk_out
+        assert "tools/prepare_infra_sources.py --build" in mk_out and "--force" not in mk_out and "--drop" not in mk_out
+        mk_audit = subprocess.run(["make", "-n", "infra-audit"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "tools/prepare_infra_sources.py --audit" in mk_audit and "--drop" not in mk_audit
+
+        # 4) Auto-resolution of latest YYYY-MM-DD raw drop (prepare_sources, execute, audit_sources) & Stage 00 pinning invariance
+        drops_root = sb / "in/drops"
+        latest_drop = "2026-12-03"
+        shutil.copytree(drop_dir, drops_root / latest_drop)
+        (drops_root / "2026-02-30").mkdir()
+        (drops_root / "2026-12-31").write_text("not_a_dir", encoding="utf-8")
+
+        assert InfraSourcesStatusMixin.resolve_latest_raw_drop_id(drops_root) == latest_drop
+        assert InfraSourcesStatusMixin.resolve_latest_raw_drop_id(drops_root, drop_override=f" {drop_id} ") == drop_id
+        empty_drops = sb / "in/drops_empty"
+        (empty_drops / "bad").mkdir(parents=True)
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-32\]"):
+            InfraSourcesStatusMixin.resolve_latest_raw_drop_id(empty_drops)
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-32\]"):
+            InfraSourcesStatusMixin.resolve_latest_raw_drop_id(sb / "in/drops_missing")
+
+        with patch("tools.mixins.prepare_infra_sources.mixin_infra_sources_osm.shutil.which", return_value="/usr/bin/osmium"), \
+             patch("tools.mixins.prepare_infra_sources.mixin_infra_sources_osm.subprocess.run", side_effect=fake_osmium):
+            m_auto = tool.prepare_sources(drop_id=None, force=False)
+            assert m_auto["drop_id"] == latest_drop and os.readlink(sb / "infra/prepared/active") == latest_drop
+            buf = io.StringIO()
+            with patch.object(tool, "status_sources", wraps=tool.status_sources) as spy_status, contextlib.redirect_stdout(buf):
+                rc = tool.execute(build=True, drop=None)
+            assert rc == 0
+            spy_status.assert_called_once_with(drop_id=latest_drop)
+            assert f"INFRA PREPARED SOURCES STATUS ({latest_drop})" in buf.getvalue()
+
+        audit_cfg: Dict[str, Any] = dict(cfg)
+        audit_cfg["global.gtfs_patched_base_dir"] = (sb / "infra/gtfs_patched").as_posix()
+        audit_cfg["global.transit_baseline_dir"] = (sb / "infra/transit_baseline").as_posix()
+        audit_cfg["global.valhalla_tiles_base_dir"] = (sb / "infra/valhalla_tiles").as_posix()
+        audit_cfg["global.valhalla_cache_dir"] = (sb / "infra/valhalla_cache").as_posix()
+        audit_cfg["global.infra_manifest_path"] = (sb / "infra/infra_manifest.json").as_posix()
+        audit_tool = PrepareInfraSourcesTool(root_dir=sb, config=audit_cfg)
+        assert audit_tool.audit_sources(drop_id=None, profile_id="benelux_fr_de__gtfs_peak")["drop_id"] == latest_drop
+        assert audit_tool.audit_sources(drop_id=drop_id, profile_id="benelux_fr_de__gtfs_peak")["drop_id"] == drop_id
+        assert InfraAuditDropProcessor(self.db, config=audit_cfg).run_audit_drop(profile_override="benelux_fr_de__gtfs_peak")["drop_id"] == drop_id

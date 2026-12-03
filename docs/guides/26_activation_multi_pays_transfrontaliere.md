@@ -134,10 +134,13 @@ make sources-fetch target_drop=2026-12-02
 # Filtres optionnels : only=osm|gtfs, keys=be_national,be_gtfs, force=1 (repli auto sur le dernier drop YYYY-MM-DD si target_drop/drop omis)
 
 # 3. Audit pré-vol READ_ONLY du drop puis compilation mensuelle Silver (clip+merge OSM, dédoublonnage GTFS, élection P90)
-make infra-audit drop=2026-12-02
-make infra-prepare drop=2026-12-02
+# Résolution automatique du dernier drop raw YYYY-MM-DD si drop= est omis (surcharge explicite possible via drop=YYYY-MM-DD)
+make infra-audit
+make infra-prepare
 make infra-sources-status
 ```
+
+- **Résolution automatique du dernier drop raw (`make infra-audit` / `make infra-prepare`) & invariance Stage 00** : lorsque `drop=` est omis, `PrepareInfraSourcesTool.audit_sources()` et `prepare_sources()` sélectionnent automatiquement le sous-répertoire `YYYY-MM-DD` le plus récent sous `data/in/drops/` via `InfraSourcesStatusMixin.resolve_latest_raw_drop_id()` (`[GLOBAL-ARC-32]`, `[TOOL-DEVEX-03]`) ; après `--build`, `execute()` propage `effective_drop` vers `--status` afin d'afficher le drop fraîchement compilé. En revanche, le DAG INFRA Stage 00 (`core/logic_infra_audit_drop.py` via `make infra-activate drop=<YYYY-MM-DD> && make infra`) reste strictement épinglé sur `global.active_infra_drop` afin de garantir la reproductibilité même si un drop raw plus récent est déposé sur disque. La rétention de `data/in/drops/<YYYY-MM-DD>/` demeure strictement manuelle (aucune commande `prune`).
 
 - **Arborescence de découverte non intrusive & garde `:ro`** : `make sources-discover` et `make sources-fetch` valident d'abord l'accès en écriture sur `data/in/drops/` via `SourcesFetchMixin.assert_drops_dir_writable()` (échec Fail-Fast `PermissionError` `[TOOL-DEVEX-10]` si exécutés dans un conteneur avec montage `:ro` ; exécution depuis l'hôte requise). `make sources-discover` persiste atomiquement `data/in/drops/<YYYY-MM-DD>/manifests/{discovery_manifest.json, discovery_checklist.md}` (`schema_version="sources_discovery_v1"`) et `data/in/drops/<YYYY-MM-DD>/overture/overture_preflight_schema_report.json` (`schema_version="overture_preflight_schema_v1"`) sans jamais perturber la grammaire `InfraSourcesOsmMixin.validate_drop_naming()`.
 - **Téléchargement atomique, `osm/checksums.md5` & idempotence `ALREADY_FETCHED`** : `make sources-fetch` copie localement par chunks `4 MiB` les sources `UNCHANGED` depuis `reference_drop_id`, télécharge en streaming `1 MiB` (`User-Agent` catalogue, retries `429`/`5xx`, Fail-Fast immédiat `400`/`403`/`404`) les sources `UPDATE_AVAILABLE` / `NEW`, vérifie taille / MD5 / SHA-256 avant promotion atomique `os.replace`, puis met à jour atomiquement `osm/checksums.md5`, `discovery_manifest.json` et `discovery_checklist.md`. Les relances sans `force=1` court-circuitent les fichiers conformes en `ALREADY_FETCHED` (`0` appel HTTP). Par conception, aucune commande de purge automatique des anciens drops n'est fournie : la rétention de `data/in/drops/<YYYY-MM-DD>/` reste strictement manuelle.
