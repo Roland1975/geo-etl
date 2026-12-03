@@ -9,7 +9,11 @@ from typing import Any, Dict, List, Optional, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
 from core.utils.logging.docker_cgroup_stats import R1_HEADERS, build_heartbeat_r1_query
-from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags
+from core.utils.utils_dag_routing import (
+    get_all_dag_stage_ids,
+    get_dag_spec,
+    resolve_run_dir as resolve_dag_run_dir,
+)
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.inspect_capsule import LineageComparatorMixin, ValueSampleComparatorMixin
@@ -26,24 +30,14 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
     def resolve_run_dir(
         self, run_override: Optional[str] = None, runs_base_dir: Path = Path("data/runs"), dag_name: Optional[str] = None
     ) -> Path:
-        base = runs_base_dir if runs_base_dir.is_absolute() else (self.root_dir / runs_base_dir)
-        if run_override and run_override.strip():
-            raw_p = Path(run_override.strip())
-            cand = raw_p if raw_p.is_dir() else (base / raw_p.name)
-            if not cand.is_dir():
-                raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}'.")
-            return cand
-        prefixes = (
-            (f"{get_dag_spec(self.config, dag_name)['prefix']}_",) if (dag_name and dag_name.strip())
-            else tuple(f"{get_dag_spec(self.config, d)['prefix']}_" for d in list_registered_dags(self.config))
+        return resolve_dag_run_dir(
+            self.config,
+            run_override=run_override,
+            runs_base_dir=runs_base_dir,
+            dag_name=dag_name,
+            root_dir=self.root_dir,
+            error_tag="[TOOL-DEVEX-06]",
         )
-        runs = sorted(
-            [d for d in base.iterdir() if d.is_dir() and d.name.startswith(prefixes)],
-            key=lambda d: (d.name.split("_", 2)[1] if "_" in d.name else "", d.stat().st_mtime, d.name), reverse=True,
-        ) if base.is_dir() else []
-        if not runs:
-            raise FileNotFoundError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] No {'/'.join(f'{p}*' for p in prefixes)} Time Capsule directory found in '{base.as_posix()}'.")
-        return runs[0]
 
     def inspect_telemetry_parquets(
         self, run_dir: Path, stage_filter: Optional[str] = None, include_logs: bool = False

@@ -12,6 +12,7 @@ from core.utils.execution.exec_valhalla_h3_coverage import (
     compute_toi_required_h3_res6,
     parse_pinned_res6_scope,
 )
+from core.utils.utils_dag_routing import resolve_run_dir
 
 _GRAPH_HASH_HEX_RE = re.compile(r"^[0-9a-f]{8,64}$")
 
@@ -48,10 +49,12 @@ class LineagePinningMixin:
         baseline_ref: str, base_config: Mapping[str, Any], runs_base_dir: Path,
     ) -> Dict[str, Any]:
         clean_ref = baseline_ref.strip().strip('"').strip("'")
-        direct_path = Path(clean_ref)
-        run_path = direct_path if direct_path.is_dir() else (runs_base_dir / clean_ref)
-        if not run_path.is_dir():
-            raise FileNotFoundError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Baseline run directory not found: {run_path.as_posix()}")
+        run_path = resolve_run_dir(
+            base_config,
+            run_override=clean_ref,
+            runs_base_dir=runs_base_dir,
+            error_tag="[GLOBAL-CFG-2] [TOOL-DEVEX-05]",
+        )
 
         manifest_path = run_path / "lineage_manifest.json"
         if manifest_path.is_file():

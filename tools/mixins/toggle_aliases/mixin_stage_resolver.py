@@ -6,7 +6,7 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from config.settings import CONFIG
-from core.utils.utils_dag_routing import resolve_stage_dag
+from core.utils.utils_dag_routing import iter_dag_run_dirs, resolve_stage_dag
 from core.utils.utils_execution import (
     compute_gtfs_bundle_fingerprint,
     compute_valhalla_graph_fingerprint,
@@ -89,12 +89,20 @@ class StageFallbackResolverMixin:
             return persistent_dir
 
         stage_dir_name = get_stage_dir_name(base_config, dep_id)
+        owner_dag: Optional[str] = None
+        try:
+            owner_dag = resolve_stage_dag(base_config, dep_id)
+        except (KeyError, ValueError):
+            owner_dag = None
         compat_runs: List[Path] = []
         candidates: List[Path] = []
         if target_runs_dir.exists() and target_runs_dir.is_dir():
-            for run_dir in sorted(target_runs_dir.glob(triplet_glob), reverse=True):
-                if not run_dir.is_dir():
-                    continue
+            for run_dir in iter_dag_run_dirs(
+                base_config,
+                runs_base_dir=target_runs_dir,
+                dag_name=owner_dag,
+                glob_pattern=triplet_glob,
+            ):
                 if any(p for p in run_dir.rglob("*.parquet") if p.parent.name != "logs"):
                     compat_runs.append(run_dir)
                 stage_dir = run_dir / stage_dir_name

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG
-from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
+from core.utils.utils_dag_routing import resolve_run_dir
 from tools.mixins.toggle_aliases import AliasParserMixin
 
 
@@ -19,42 +19,12 @@ class ValidationRunResolverMixin:
         config: Optional[Dict[str, Any]] = None,
     ) -> Path:
         cfg = config if config is not None else CONFIG
-        if dag_name and dag_name.strip():
-            get_dag_spec(cfg, dag_name)
-
-        if run_override and run_override.strip():
-            raw = run_override.strip()
-            cand_direct = Path(raw)
-            if cand_direct.exists() and cand_direct.is_dir():
-                return cand_direct
-            cand_in_runs = runs_base_dir / raw
-            if cand_in_runs.exists() and cand_in_runs.is_dir():
-                return cand_in_runs
-            raise FileNotFoundError(
-                f"[GLOBAL-ARC-27] Specified run directory '{raw}' not found in '{runs_base_dir.as_posix()}'."
-            )
-
-        if not runs_base_dir.exists() or not runs_base_dir.is_dir():
-            raise FileNotFoundError(
-                f"[GLOBAL-ARC-27] Runs directory does not exist: '{runs_base_dir.as_posix()}'."
-            )
-
-        prefixes = (
-            (f"{get_dag_spec(cfg, dag_name)['prefix']}_",)
-            if (dag_name and dag_name.strip())
-            else tuple(f"{get_dag_spec(cfg, d)['prefix']}_" for d in list_registered_dags(cfg))
+        return resolve_run_dir(
+            cfg,
+            run_override=run_override,
+            runs_base_dir=runs_base_dir,
+            dag_name=dag_name,
         )
-        candidates = sorted(
-            [d for d in runs_base_dir.iterdir() if d.is_dir() and d.name.startswith(prefixes)],
-            key=lambda d: (d.name.split("_", 2)[1] if "_" in d.name else "", d.stat().st_mtime, d.name),
-            reverse=True,
-        )
-        if not candidates:
-            lbl = "/".join(f"{p}*" for p in prefixes)
-            raise FileNotFoundError(
-                f"[GLOBAL-ARC-27] No '{lbl}' run directories found in '{runs_base_dir.as_posix()}'."
-            )
-        return candidates[0]
 
     @staticmethod
     def _parse_incl_tokens(

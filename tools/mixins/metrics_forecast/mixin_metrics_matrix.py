@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow.parquet as pq
 
+from config.settings import CONFIG
 from core.utils.logging.crescendo_matrix_store import (
     CRESCENDO_AXES,
     CRESCENDO_PALIERS,
@@ -16,6 +17,7 @@ from core.utils.logging.crescendo_matrix_store import (
     render_crescendo_markdown_report,
     upsert_crescendo_matrix_atomic,
 )
+from core.utils.utils_dag_routing import resolve_run_dir
 from core.utils.utils_stats import format_ascii_table
 
 
@@ -65,19 +67,25 @@ class MetricsMatrixMixin:
                     cell["res6_tiles_count"] = int(rec["res6_tiles_count"])
                     cell["res12_cells_count"] = int(rec["res12_cells_count"])
                     cell["wall_duration_s"] = round(float(rec["wall_duration_s"]), 4)
-                if runs_dir is not None and (Path(runs_dir) / rid / "lineage_manifest.json").is_file():
+                if runs_dir is not None:
+                    r_path: Optional[Path] = None
                     try:
-                        mf = json.loads((Path(runs_dir) / rid / "lineage_manifest.json").read_text(encoding="utf-8"))
-                    except (OSError, ValueError):
-                        mf = {}
-                    if isinstance(mf, dict):
-                        for fld in ("active_toi", "overture_release", "drop_date", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash"):
-                            if fld in mf and mf[fld]:
-                                cell[fld] = str(mf[fld]).strip()
-                        if "pinned_baseline_run" in mf and mf["pinned_baseline_run"]:
-                            cell["baseline_run_id"] = str(mf["pinned_baseline_run"]).strip()
-                        if "res6_scope" in mf and isinstance(mf["res6_scope"], list) and int(cell["res6_tiles_count"]) == 0:
-                            cell["res6_tiles_count"] = len(mf["res6_scope"])
+                        r_path = resolve_run_dir(CONFIG, run_override=rid, runs_base_dir=Path(runs_dir))
+                    except FileNotFoundError:
+                        r_path = None
+                    if r_path is not None and (r_path / "lineage_manifest.json").is_file():
+                        try:
+                            mf = json.loads((r_path / "lineage_manifest.json").read_text(encoding="utf-8"))
+                        except (OSError, ValueError):
+                            mf = {}
+                        if isinstance(mf, dict):
+                            for fld in ("active_toi", "overture_release", "drop_date", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash"):
+                                if fld in mf and mf[fld]:
+                                    cell[fld] = str(mf[fld]).strip()
+                            if "pinned_baseline_run" in mf and mf["pinned_baseline_run"]:
+                                cell["baseline_run_id"] = str(mf["pinned_baseline_run"]).strip()
+                            if "res6_scope" in mf and isinstance(mf["res6_scope"], list) and int(cell["res6_tiles_count"]) == 0:
+                                cell["res6_tiles_count"] = len(mf["res6_scope"])
             elif st == "TODO":
                 cell["run_id"] = ""
                 cell["baseline_run_id"] = ""

@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, resolve_ini_file_path
-from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
+from core.utils.utils_dag_routing import get_dag_spec, infer_run_dag, iter_dag_run_dirs, resolve_run_dir
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import list_perimeter_slugs
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
@@ -75,8 +75,6 @@ class BatchRunsMixin:
     def resolve_target_runs(self: Any, runs_str: Optional[str] = None) -> List[Dict[str, str]]:
         runs_base = self.root_dir / "data/runs"
         cfg = getattr(self, "config", None) or CONFIG
-        prefixes = [str(get_dag_spec(cfg, d)["prefix"]).strip() for d in list_registered_dags(cfg)]
-        default_prefix = str(get_dag_spec(cfg)["prefix"]).strip()
         resolved_dirs: List[Path] = []
         seen: Set[str] = set()
         if runs_str is not None and runs_str.strip():
@@ -84,26 +82,26 @@ class BatchRunsMixin:
             if not tokens:
                 raise ValueError("[TOOL-DEVEX-04] --runs must specify at least one valid registered DAG run directory.")
             for tok in tokens:
-                matched: Optional[Path] = None
-                for cand in (runs_base / Path(tok).name, self.root_dir / tok, Path(tok)):
-                    if cand.is_dir() and any(cand.name.startswith(f"{p}_") for p in prefixes):
-                        matched = cand
-                        break
-                if matched is None:
-                    raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' does not match any valid {prefixes} directory in {runs_base.as_posix()}.")
+                try:
+                    matched = resolve_run_dir(cfg, run_override=tok, runs_base_dir=runs_base, root_dir=self.root_dir)
+                except FileNotFoundError as exc:
+                    raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' not found in {runs_base.as_posix()}.") from exc
+                if infer_run_dag(cfg, matched.name) is None:
+                    raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' does not match any registered DAG prefix.")
                 if matched.name not in seen:
                     seen.add(matched.name)
                     resolved_dirs.append(matched)
         elif runs_base.is_dir():
-            default_runs = sorted([d for d in runs_base.glob(f"{default_prefix}_*") if d.is_dir()], key=lambda p: p.name, reverse=True)
-            if default_runs:
-                resolved_dirs = default_runs[:1]
-            else:
-                resolved_dirs = sorted({d for p in prefixes for d in runs_base.glob(f"{p}_*") if d.is_dir()}, key=lambda p: p.name, reverse=True)[:1]
+            default_dag = str(get_dag_spec(cfg)["name"])
+            default_runs = iter_dag_run_dirs(cfg, runs_base_dir=runs_base, dag_name=default_dag)
+            resolved_dirs = default_runs[:1] if default_runs else iter_dag_run_dirs(cfg, runs_base_dir=runs_base)[:1]
+        root_res = self.root_dir.resolve()
         target_runs: List[Dict[str, str]] = []
         for r_dir in resolved_dirs:
             rel, ds, toi = self.extract_run_triplet(r_dir, self.root_dir)
-            target_runs.append({"run_id": r_dir.name, "run_dir": f"data/runs/{r_dir.name}", "release": rel, "dataset": ds, "toi": toi})
+            r_res = r_dir.resolve()
+            rel_dir = r_res.relative_to(root_res).as_posix() if r_res.is_relative_to(root_res) else r_dir.as_posix()
+            target_runs.append({"run_id": r_dir.name, "run_dir": rel_dir, "release": rel, "dataset": ds, "toi": toi})
         return target_runs
 
     @staticmethod

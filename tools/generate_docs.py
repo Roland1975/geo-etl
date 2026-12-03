@@ -4,9 +4,10 @@ import argparse
 import logging
 from pathlib import Path
 import sys
-from typing import List, Optional
+from typing import List, Optional, Union
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from core.utils.utils_dag_routing import resolve_run_dir
 from tools.base_tool import BaseCLITool
 from tools.mixins.generate_docs import YamlLoadersMixin
 
@@ -14,9 +15,28 @@ from tools.mixins.generate_docs import YamlLoadersMixin
 class GenerateDocsTool(YamlLoadersMixin, BaseCLITool):
     """[GLOBAL-ARC-4] & [GLOBAL-ARC-31] OOP Time Capsule YAML and Markdown Documentation Synchronizer."""
 
-    def execute(self, run_dir: Path, version: str, refresh_yaml: bool = False) -> None:
+    def execute(self, run_dir: Union[Path, str], version: str, refresh_yaml: bool = False) -> None:
+        raw_str = str(run_dir).strip()
+        raw_p = Path(raw_str)
+        if raw_p.is_dir():
+            target_dir = raw_p
+        else:
+            try:
+                target_dir = resolve_run_dir(
+                    self.config,
+                    run_override=raw_str,
+                    root_dir=self.root_dir,
+                    error_tag="[GLOBAL-ARC-4]",
+                )
+            except FileNotFoundError as exc:
+                if raw_p.parent != Path("."):
+                    target_dir = raw_p
+                else:
+                    raise FileNotFoundError(
+                        f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Capsule run_id not found: '{raw_str}'."
+                    ) from exc
         self.generate_capsule_docs(
-            run_dir=run_dir,
+            run_dir=target_dir,
             version=version,
             root_dir=self.root_dir,
             refresh_yaml=refresh_yaml,
@@ -24,7 +44,7 @@ class GenerateDocsTool(YamlLoadersMixin, BaseCLITool):
 
 
 def generate_capsule_docs(
-    run_dir: Path,
+    run_dir: Union[Path, str],
     version: str,
     root_dir: Path = Path("."),
     refresh_yaml: bool = False,

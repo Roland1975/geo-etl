@@ -10,6 +10,12 @@ from core.utils.dag.dag_registry import (
     list_registered_dags,
     resolve_stage_dag,
 )
+from core.utils.dag.dag_run_paths import (
+    get_dag_run_dir,
+    infer_run_dag,
+    iter_dag_run_dirs,
+    resolve_run_dir,
+)
 from core.utils.dag.dag_stage_paths import (
     get_stage_dir_name,
     get_stage_run_dir,
@@ -28,15 +34,19 @@ from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_o
 __all__ = [
     "check_toi_profile_geometry_inclusion",
     "get_all_dag_stage_ids",
+    "get_dag_run_dir",
     "get_dag_spec",
     "get_stage_dir_name",
     "get_stage_run_dir",
+    "infer_run_dag",
     "infra_read_lock",
+    "iter_dag_run_dirs",
     "list_registered_dags",
     "overture_read_lock",
     "resolve_compiled_artifact_operators",
     "resolve_dependencies",
     "resolve_expected_gtfs_operators",
+    "resolve_run_dir",
     "resolve_stage_dag",
     "resolve_stage_ini_path",
     "trigger_continuous_audits",
