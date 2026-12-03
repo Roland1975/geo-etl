@@ -6,10 +6,11 @@ from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
-from typing import Dict
+from typing import Any, Dict, List
 from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tools.discover_sources import DiscoverSourcesTool
@@ -148,3 +149,41 @@ class TestToolDevex10OvertureRemoteSchemaCheck(BaseGeoETLTest):
         assert cli_help.returncode == 0 and "--overture-schema-check" in cli_help.stdout and "--baseline" in cli_help.stdout
         dry_mk = subprocess.run(["make", "-n", "overture-schema-check", "release=latest", "dataset=brussels"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "tools/discover_sources.py --overture-schema-check" in dry_mk and "--release" in dry_mk
+
+        # 6. dataset='datalake' & 'regional_datalake' via global.overture_datalake_bbox + Fail-Fast unknown dataset
+        expected_dl_bbox = [float(v) for v in cfg["global.overture_datalake_bbox"]]
+        for dl_ds in ("datalake", "regional_datalake"):
+            seen_bboxes: List[Any] = []
+            stac_files_cap = lambda th, tp, bb, rel, _acc=seen_bboxes: (_acc.append([bb.xmin, bb.ymin, bb.xmax, bb.ymax]) or stac_files_ok(th, tp, bb, rel))
+            rep_dl = tool.run_overture_preflight_schema_check(
+                cfg, catalog, release_spec=cand_rel, dataset=dl_ds, baseline="active",
+                stac_releases_fn=stac_releases, stac_files_fn=stac_files_cap, remote_schema_fn=key_to_schema(base_schemas),
+            )
+            assert rep_dl["verdict"] == "COMPATIBLE" and rep_dl["exit_code"] == 0 and rep_dl["dataset"] == dl_ds
+            assert rep_dl["target_bbox"] == expected_dl_bbox and len(seen_bboxes) == 15 and all(b == expected_dl_bbox for b in seen_bboxes)
+        with pytest.raises(KeyError, match=r"\[TOOL-DEVEX-10\].*global\.toi_unknown_dataset_xyz"):
+            tool.run_overture_preflight_schema_check(
+                cfg, catalog, release_spec=cand_rel, dataset="unknown_dataset_xyz", baseline="active",
+                stac_releases_fn=stac_releases, stac_files_fn=stac_files_ok, remote_schema_fn=key_to_schema(base_schemas),
+            )
+
+        # 7. make overture-activate pre-flight coupling (dry-run, strict skip_schema_check boolean & hermetic EXIT 2 guard)
+        dry_act = subprocess.run(["make", "-n", "overture-activate", "stages=0-20", f"release={cand_rel}", "dataset=datalake", "baseline=active"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        for tok in ("tools/discover_sources.py --overture-schema-check", f'--release \\"{cand_rel}\\"', '--dataset \\"datalake\\"', '--baseline \\"active\\"', "|| exit $?", "tools/toggle_aliases.py --dag overture"):
+            assert tok in dry_act
+        assert dry_act.index("--overture-schema-check") < dry_act.index("tools/toggle_aliases.py")
+        dry_skip0 = subprocess.run(["make", "-n", "overture-activate", "stages=0-20", f"release={cand_rel}", "dataset=brussels", "skip_schema_check=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "tools/discover_sources.py --overture-schema-check" in dry_skip0
+        dry_skip1 = subprocess.run(["make", "-n", "overture-activate", "stages=0-20", f"release={cand_rel}", "dataset=brussels", "skip_schema_check=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "tools/discover_sources.py --overture-schema-check" not in dry_skip1 and "tools/toggle_aliases.py --dag overture" in dry_skip1
+        calls_log = self.tmp_path / "exec_sh_calls.log"
+        fake_sh = self.tmp_path / "fake_exec_sh.sh"
+        fake_sh.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$1" >> "{calls_log.as_posix()}"\ncase "$1" in *--overture-schema-check*) exit 2 ;; esac\nexit 0\n', encoding="utf-8")
+        fake_sh.chmod(0o755)
+        res_brk = subprocess.run(["make", "overture-activate", "stages=0-20", f"release={cand_rel}", "dataset=datalake", f"EXEC_SH={fake_sh.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True)
+        brk_calls = [ln for ln in calls_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert res_brk.returncode == 2 and len(brk_calls) == 1 and "--overture-schema-check" in brk_calls[0] and "toggle_aliases.py" not in calls_log.read_text(encoding="utf-8")
+        calls_log.write_text("", encoding="utf-8")
+        res_skip = subprocess.run(["make", "overture-activate", "stages=0-20", f"release={cand_rel}", "dataset=datalake", "skip_schema_check=1", f"EXEC_SH={fake_sh.as_posix()}"], cwd=str(repo_root), capture_output=True, text=True)
+        skip_calls = [ln for ln in calls_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert res_skip.returncode == 0 and len(skip_calls) == 1 and "tools/toggle_aliases.py --dag overture" in skip_calls[0] and "--overture-schema-check" not in calls_log.read_text(encoding="utf-8")

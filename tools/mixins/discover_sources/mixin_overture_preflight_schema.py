@@ -134,7 +134,7 @@ class OverturePreflightSchemaMixin:
     ) -> Dict[str, Any]:
         ds = dataset.strip() or "brussels"
         if target_bbox is None:
-            toi_key = f"global.toi_{ds}"
+            toi_key = "global.overture_datalake_bbox" if ds in ("datalake", "regional_datalake") else f"global.toi_{ds}"
             if toi_key not in config:
                 logger.error(f"[TOOL-DEVEX-10] [REG-DL-03] Unknown dataset '{ds}': missing INI key '{toi_key}'.")
                 raise KeyError(f"[TOOL-DEVEX-10] [REG-DL-03] Unknown dataset '{ds}': missing INI key '{toi_key}'.")

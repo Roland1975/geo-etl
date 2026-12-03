@@ -1,9 +1,7 @@
 # docs/v1.62/yaml/specs/tool/TOOL_DEVEX_10.yaml
 specifications:
   - id: "TOOL-DEVEX-10"
-    perimeters:
-      - "DEVEX"
-      - "GLOBAL"
+    perimeters: ["DEVEX", "GLOBAL"]
     title: "Upstream Sources Discovery Catalog, GTFS/OSM Geofabrik Resolvers, Overture STAC/Arrow Pre-Flight & Drop Diff CLI"
     description: >-
       Fournit un catalogue déclaratif SSOT (config/sources_catalog.yaml, référencé par global.sources_catalog_yaml dans
@@ -27,8 +25,10 @@ specifications:
       (overturemaps.core.get_available_releases/_get_files_from_stac + BBox) sur 15 schémas (6 CRITICAL_STAGE00, 3 CRITICAL_STAGE30_40,
       6 PASSIVE), lecture footer Parquet S3 anonyme O(1) (pyarrow.fs.S3FileSystem + pq.ParquetFile.schema_arrow), diff récursif
       STRUCT/MAP/LIST via OvertureSchemaDiffMixin.flatten_arrow_schema_paths(), dry-probe SQL DuckDB LIMIT 0 via get_duckdb_connection()
-      sur table Arrow vide (v_remote_probe + vue v_remote_probe_geo si geometry=BLOB + repli names.common -> WARN), rapport atomique
-      overture/overture_preflight_schema_report.json et codes EXIT 0 (COMPATIBLE/WARN_SCHEMA_DRIFT) / EXIT 2 (BREAKING_SCHEMA_CHANGE).
+      sur table Arrow vide (v_remote_probe + vue v_remote_probe_geo si geometry=BLOB + repli names.common -> WARN), support
+      dataset in ('datalake', 'regional_datalake') via global.overture_datalake_bbox, rapport atomique overture/overture_preflight_schema_report.json,
+      codes EXIT 0 (COMPATIBLE/WARN_SCHEMA_DRIFT) / EXIT 2 (BREAKING_SCHEMA_CHANGE) et couplage bloquant par défaut dans
+      make overture-activate (|| exit $$? bloquant toggle_aliases.py sur EXIT 2 ; opt-out strict skip_schema_check=1, 0 maintenant le contrôle).
       5) Téléchargement atomique & garde :ro (SourcesFetchMixin, make sources-fetch) : assert_drops_dir_writable() en tête de
       discover_sources() et fetch_sources_from_manifest(dry_run=False) (PermissionError [TOOL-DEVEX-10] sur :ro), résolution du
       dernier drop YYYY-MM-DD (InfraSourcesStatusMixin.resolve_latest_raw_drop_id), copie locale 4 MiB (UNCHANGED) ou streaming HTTP

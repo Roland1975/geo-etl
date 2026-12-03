@@ -98,23 +98,26 @@ Avant tout téléchargement réseau massif via `overture_fetch_raw`, **`make ove
 
 - **Résolution STAC + Footer Parquet S3 $O(1)$** : interroge le catalogue STAC (`overturemaps.core.{get_available_releases, _get_files_from_stac}` avec `BBox`) sur les **`15` schémas** déclarés dans `config/sources_catalog.yaml` (`6` `CRITICAL_STAGE00`, `3` `CRITICAL_STAGE30_40`, `6` `PASSIVE`), puis lit uniquement le footer Parquet distant via `pyarrow.fs.S3FileSystem(anonymous=True, region="us-west-2")` + `pq.ParquetFile.schema_arrow`.
 - **Diff Arrow Récursif & Dry-Probe SQL DuckDB `LIMIT 0`** : compare l'arbre complet (`STRUCT`/`MAP`/`LIST`) contre les Parquets locaux de la baseline (`active` ou release explicite) via `OvertureSchemaDiffMixin.flatten_arrow_schema_paths()`, puis exécute un dry-probe `LIMIT 0` sur table Arrow vide (`v_remote_probe`, via `get_duckdb_connection()` `[GLOBAL-ARC-23]`, avec repli `names.common -> WARN`) contre les `6` contrats YAML Stage 00 et les colonnes requises Stage 30/40 (`stage30_40_required_columns`).
-- **Codes de sortie & Rapport Atomique** : retourne **`EXIT 0`** pour `COMPATIBLE` / `WARN_SCHEMA_DRIFT` et **`EXIT 2`** pour `BREAKING_SCHEMA_CHANGE` (rupture dry-probe ou erreur STAC/S3 sur un des `9` schémas critiques). En mode intégré (`make sources-discover`), le rapport JSON `overture/overture_preflight_schema_report.json` est persisté atomiquement dans le drop cible.
+- **Codes de sortie, Support `datalake` & Rapport Atomique** : retourne **`EXIT 0`** pour `COMPATIBLE` / `WARN_SCHEMA_DRIFT` et **`EXIT 2`** pour `BREAKING_SCHEMA_CHANGE` (rupture dry-probe ou erreur STAC/S3 sur un des `9` schémas critiques). Résout nativement `dataset=datalake` / `regional_datalake` via `global.overture_datalake_bbox` (en cohérence avec `tools/toggle_aliases.py`). En mode intégré (`make sources-discover`), le rapport JSON `overture/overture_preflight_schema_report.json` est persisté atomiquement dans le drop cible.
+- **Couplage bloquant par défaut dans `make overture-activate`** : `makefiles/01_dag_overture.mk` exécute automatiquement `python tools/discover_sources.py --overture-schema-check` avant `tools/toggle_aliases.py`. Sur `BREAKING_SCHEMA_CHANGE` (`EXIT 2`), la propagation `|| exit $$?` interrompt immédiatement l'activation et empêche toute génération d'`override/OVERTURE_*_override.ini`. Le contournement explicite **`skip_schema_check=1`** (`1|true|TRUE|yes` ; strictement booléen : `skip_schema_check=0` maintient le contrôle) reste disponible, notamment pour la revalidation locale hors ligne (`stages="10,20"`).
 
 ```bash
 # 0. Contrôle pré-vol distant STAC + footer S3 O(1) + dry-probe DuckDB LIMIT 0 (0 téléchargement de données)
 make overture-schema-check
 make overture-schema-check release=latest dataset=brussels baseline=active
+make overture-schema-check release=latest dataset=datalake baseline=active
 
 # 1. Bootstrap initial non-destructif d'une release existante sur disque (0 téléchargement réseau)
 make overture-bootstrap release=2026-10-21.0 dry_run=1
 make overture-bootstrap release=2026-10-21.0
 
-# 2. Acquisition, validation contractuelle & audit différentiel d'une release candidate
-make overture-activate stages="0-20" release=2026-11-18.0 dataset=brussels [lean=1]
+# 2. Acquisition, validation contractuelle & audit différentiel d'une release candidate (pré-vol distant bloquant actif par défaut)
+make overture-activate stages="0-20" release=2026-11-18.0 dataset=brussels [baseline=active] [lean=1]
+make overture-activate stages="0" release=2026-11-18.0 dataset=datalake lean=1
 make overture
 
-# 2 bis. Revalidation + diff local sur disque sans re-téléchargement (fallback persistant Stage 00)
-make overture-activate stages="10,20" release=2026-10-21.0 dataset=brussels
+# 2 bis. Revalidation + diff local sur disque sans appel réseau (opt-out explicite skip_schema_check=1 + fallback persistant Stage 00)
+make overture-activate stages="10,20" release=2026-10-21.0 dataset=brussels skip_schema_check=1
 make overture
 
 # 3. Diagnostic, vérification pré-vol & synthèse du diff

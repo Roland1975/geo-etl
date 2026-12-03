@@ -12,13 +12,15 @@ overture:
 	@echo "=================================================="
 	@$(EXEC_PY) main.py --dag overture
 
-# Purpose: Generate dynamic OVERTURE DAG override.ini for selected stages, release, and dataset
+# Purpose: Run remote Overture schema pre-flight (unless skip_schema_check=1) and generate OVERTURE DAG override.ini
 # Examples:
 #   make overture-activate stages="0-20" release=2026-10-21.0 dataset=brussels
-#   make overture-activate stages="0" release=2026-10-21.0 dataset=belgium lean=1
+#   make overture-activate stages="0" release=2026-10-21.0 dataset=datalake lean=1
+#   make overture-activate stages="10,20" release=2026-10-21.0 dataset=brussels skip_schema_check=1
 overture-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
-	if [ -z "$$STAGES" ]; then echo "❌ Usage: make overture-activate stages=\"0-20\" [release=...] [dataset=...] [lean=1]"; exit 1; fi; \
+	if [ -z "$$STAGES" ]; then echo "❌ Usage: make overture-activate stages=\"0-20\" [release=...] [dataset=...] [baseline=...] [lean=1] [skip_schema_check=1]"; exit 1; fi; \
+	$(if $(filter 1 true TRUE yes,$(skip_schema_check)),echo "⚠️ Skipping remote Overture schema pre-flight (skip_schema_check=1).";,PREFLIGHT_CMD="python tools/discover_sources.py --overture-schema-check$(if $(release), --release \"$(release)\",)$(if $(dataset), --dataset \"$(dataset)\",)$(if $(baseline), --baseline \"$(baseline)\",)"; $(EXEC_SH) "$$PREFLIGHT_CMD" || exit $$?;) \
 	CMD="python tools/toggle_aliases.py --dag overture --stages \"$$STAGES\"$(if $(release), --release \"$(release)\",)$(if $(dataset), --dataset \"$(dataset)\",)$(if $(filter 1 true TRUE yes,$(lean)), --lean,)"; \
 	$(EXEC_SH) "$$CMD"
 
