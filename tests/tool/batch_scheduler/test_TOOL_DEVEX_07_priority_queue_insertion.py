@@ -111,7 +111,7 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         rep_129.write_text(
             "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: head_child_fix\n"
             "    title: Child of head lot\n    context_source: Audit\n    objectives: [Fix]\n    target_files: [tools/batch_scheduler.py]\n"
-            "    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n",
+            "    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: 'make check-q && make iso-activate stages=\"0-100\" release=2026-10-21.0 dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=ISO_ref'\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n",
             encoding="utf-8",
         )
         tool.update_step_state(d129_h1, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
@@ -157,6 +157,23 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         r_130 = {**next(r for r in rows_tail if r["batch_id"] == d130_h2.name), "queue_rank": 50.0}
         pq.write_table(pa.Table.from_pylist([r_128, r_130], schema=BATCH_QUEUE_SCHEMA), q_pq, compression="ZSTD")
         assert [(c[0], c[2]) for c in parse_tbl(tool.render_batch_status())] == [("1", d130_h2.name), ("2", d128_0.name)]
+        # 6b. Physically disordered Parquet: read_queue_rows(), run_worker_loop() & resume_batch(bg=False) enforce queue_rank order
+        dis_rows = [
+            {**r_128, "status": "QUEUED", "queue_rank": 200.0},
+            {**next(r for r in rows_tail if r["batch_id"] == d129_h1.name), "status": "QUEUED", "queue_rank": 100.0},
+            {**next(r for r in rows_tail if r["batch_id"] == d131_fam.name), "status": "FAILED", "queue_rank": 150.0},
+            {**r_130, "status": "FAILED", "queue_rank": 50.0},
+        ]
+        pq.write_table(pa.Table.from_pylist(dis_rows, schema=BATCH_QUEUE_SCHEMA), q_pq, compression="ZSTD")
+        assert [r["batch_id"] for r in tool.read_queue_rows()] == [d130_h2.name, d129_h1.name, d131_fam.name, d128_0.name]
+        p_dis = MagicMock(side_effect=lambda cmd, **kw: MagicMock(pid=4343, wait=MagicMock(return_value=0)))
+        with patch("tools.mixins.batch_scheduler.mixin_batch_worker.subprocess.Popen", p_dis), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert tool.run_worker_loop() == 0
+        assert [Path(c.args[0][1]).parent.name for c in p_dis.call_args_list] == [d129_h1.name, d128_0.name]
+        pq.write_table(pa.Table.from_pylist(dis_rows, schema=BATCH_QUEUE_SCHEMA), q_pq, compression="ZSTD")
+        with patch.object(tool, "run_worker_loop", return_value=0) as mock_wl:
+            assert tool.resume_batch(bg=False) == 0
+        assert mock_wl.call_args.kwargs["start_batch_id"] == d131_fam.name
         tool.write_queue_parquet_atomic(rows_tail)
 
         # 7. Fail-Fast [TOOL-DEVEX-07] rejections with strict zero-orphan-directory guarantee

@@ -19,8 +19,10 @@ from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
     AUTO_PLAN_START_MARKER,
     MAX_NON_DOC_TARGET_FILES,
     MAX_SPAWN_DEPTH,
+    REQUIRED_VALIDATION_CMD_TOKENS,
     BatchAutoSpawnMixin,
 )
+from tools.mixins.batch_scheduler.mixin_batch_spawn_guards import BatchSpawnGuardsMixin
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE, BatchHierarchyMixin
@@ -63,12 +65,14 @@ __all__ = [
     "AUTO_PLAN_END_MARKER",
     "MAX_NON_DOC_TARGET_FILES",
     "MAX_SPAWN_DEPTH",
+    "REQUIRED_VALIDATION_CMD_TOKENS",
     "_CUSTOM_BRIEF_RE",
     "_IMMUTABLE_TEMPLATE_RE",
     "_LOT_SUFFIX_RE",
     "BatchAdminMixin",
     "BatchArchiveMixin",
     "BatchAutoSpawnMixin",
+    "BatchSpawnGuardsMixin",
     "BatchControlMixin",
     "BatchErgonomicsMixin",
     "BatchHierarchyMixin",

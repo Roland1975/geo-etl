@@ -124,7 +124,7 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
             root_bdir = e2e_tool.plan_batch("90", auto_start=False)
             assert (root_bdir / "LOT_CONTEXT.md").is_file() and "**parent_report**: `none`" in (root_bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
             rep_p = root_bdir / "01__090_ro_audit/final_report.md"
-            rep_p.write_text("<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: child_fix\n    title: Child fix\n    context_source: Audit\n    objectives: [Fix]\n    target_files: [tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n", encoding="utf-8")
+            rep_p.write_text("<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: child_fix\n    title: Child fix\n    context_source: Audit\n    objectives: [Fix]\n    target_files: [tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: 'make check-q && make iso-activate stages=\"0-100\" release=2026-10-21.0 dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=ISO_ref'\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n", encoding="utf-8")
             sp = e2e_tool.spawn_plan_from_report(root_bdir, "01", auto_start=False)
         assert sp is not None and sp["child_batch_ids"]
         child_dir = Path(sp["child_batch_dirs"][0]); exp_rep = f"data/batches/{root_bdir.name}/01__090_ro_audit/final_report.md"

@@ -166,6 +166,7 @@ class BatchQueueMixin:
                         r["lot_minor"] = int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0)
                         r["parent_lot"] = int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0)
                         raw_rk = r.get("queue_rank"); r["queue_rank"] = float(raw_rk) if (raw_rk is not None and float(raw_rk) > 0.0) else float((idx + 1) * 100)
+                    rows.sort(key=lambda r: (float(r["queue_rank"]), int(r["lot"]), int(r["lot_minor"]), str(r.get("queued_at") or ""), str(r["batch_id"])))
                     return rows
                 rows = self.bootstrap_queue_from_batches()
                 if ensure_exists:

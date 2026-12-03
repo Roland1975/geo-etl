@@ -88,7 +88,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
             f"<!-- final_report.md -->\n# Plan\n{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n"
             "  - slug: fix_plan_item\n    title: Fix Plan Item\n    context_source: Audit 011\n    objectives: [Fix it]\n"
             "    target_files: [tools/agy_run.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n"
-            f"    validation_cmd: make check-q\n```\n{AUTO_PLAN_END_MARKER}\n"
+            f"    validation_cmd: 'make check-q && make iso-activate stages=\"0-100\" release=2026-10-21.0 dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=ISO_ref'\n```\n{AUTO_PLAN_END_MARKER}\n"
         )
         rep_rop.write_text(valid_manifest, encoding="utf-8")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
