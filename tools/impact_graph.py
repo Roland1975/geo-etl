@@ -57,7 +57,7 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
             raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target argument must be a non-empty file path, symbol, or tag.")
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
-        version = self.get_latest_version()
+        ssot_sub = self.resolve_ssot_dir().name
         cache_key = self.root_dir.resolve()
         if refresh_index or cache_key not in self._ast_index_cache:
             self._ast_index_cache[cache_key] = self.scan_python_ast_index(self.root_dir)
@@ -67,7 +67,7 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
         py_impact = self.compute_python_impact(ast_index, target_info)
         tokens = self.extract_target_tokens(target_info, ast_index)
         sql_cfg = self.resolve_sql_and_config_impact(self.root_dir, tokens)
-        ssot = self.resolve_ssot_specs_and_pipeline(self.root_dir, version, tokens)
+        ssot = self.resolve_ssot_specs_and_pipeline(self.root_dir, ssot_sub, tokens)
         all_py_refs = sorted(set(py_impact["importers"] + py_impact["callers"] + py_impact["tag_refs"]))
         tests, check_fast_cmd = self.resolve_tests_and_check_fast(
             self.root_dir, tokens, ssot["spec_test_bindings"], all_py_refs

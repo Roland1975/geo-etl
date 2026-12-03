@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from core.utils.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import resolve_ssot_dir
 from tools.export_codebase import EXCLUDED_DIRS, EXCLUDED_EXTS, EXCLUDED_FILES, ExportCodebaseTool
 from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.sync_headers import validate_file_header
@@ -37,8 +37,8 @@ class LineHeaderAuditorMixin:
             ]
         tree_files = [ln.split(" [", 1)[0].strip() for ln in top_lines]
         if root_dir.resolve() == Path(".").resolve():
-            latest_ver = get_latest_doc_version(root_dir / "docs")
-            expected_files = ExportCodebaseTool.get_physical_files(latest_ver)
+            ssot_sub = resolve_ssot_dir(root_dir).name
+            expected_files = ExportCodebaseTool.get_physical_files(ssot_sub)
         else:
             expected_files = []
             for r, dirs, files in os.walk(root_dir):
@@ -77,11 +77,11 @@ class LineHeaderAuditorMixin:
             if (root_dir / "tests").exists() else []
         )
         tools_root = (root_dir / "tools").resolve()
-        latest_ver = get_latest_doc_version(root_dir / "docs")
+        ssot_dir = resolve_ssot_dir(root_dir)
         conftest_p = root_dir / "tests/conftest.py"
         spec_yamls = (
-            sorted((root_dir / f"docs/{latest_ver}/yaml/specs").rglob("*.yaml"))
-            if (root_dir / f"docs/{latest_ver}/yaml/specs").exists() else []
+            sorted((ssot_dir / "yaml/specs").rglob("*.yaml"))
+            if (ssot_dir / "yaml/specs").exists() else []
         )
 
         line_violations: List[str] = []
@@ -119,10 +119,10 @@ class LineHeaderAuditorMixin:
                 if (root_dir / r).exists()
             ]
         )
-        if (root_dir / f"docs/{latest_ver}/prompt_initio.txt").exists():
-            header_targets.append(root_dir / f"docs/{latest_ver}/prompt_initio.txt")
-        if (root_dir / f"docs/{latest_ver}/yaml").exists():
-            header_targets.extend(sorted((root_dir / f"docs/{latest_ver}/yaml").rglob("*.yaml")))
+        if (ssot_dir / "prompt_initio.txt").exists():
+            header_targets.append(ssot_dir / "prompt_initio.txt")
+        if (ssot_dir / "yaml").exists():
+            header_targets.extend(sorted((ssot_dir / "yaml").rglob("*.yaml")))
 
         header_errors: List[str] = []
         for fpath in header_targets:
@@ -171,7 +171,7 @@ class LineHeaderAuditorMixin:
                 or (rel.startswith("docs/missions/") and rel.endswith(".md") and rel.count("/") == 2)
                 or rel in root_governed
                 or (
-                    rel.startswith("docs/v")
+                    rel.startswith(("docs/ssot/", "docs/v"))
                     and (
                         (rel.endswith("/prompt_initio.txt") and rel.count("/") == 2)
                         or ("/yaml/" in rel and rel.endswith(".yaml"))

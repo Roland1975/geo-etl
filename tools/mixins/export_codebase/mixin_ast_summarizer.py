@@ -106,7 +106,7 @@ class ExportAstSummarizerMixin:
             max_l_int = ceilings["TOOL"]
         elif (rel_path == "main.py" or rel_path.startswith(("config/", "core/", "executors/"))) and rel_path.endswith(".py"):
             max_l_int = ceilings["PROD"]
-        elif rel_path.startswith("docs/v") and "/yaml/specs/" in rel_path and rel_path.endswith(".yaml"):
+        elif rel_path.startswith(("docs/ssot/", "docs/v")) and "/yaml/specs/" in rel_path and rel_path.endswith(".yaml"):
             max_l_int = ceilings["YAML_SPEC"]
 
         near_sfx = "!NEAR" if (max_l_int is not None and n_lines * 100 >= max_l_int * 85) else ""

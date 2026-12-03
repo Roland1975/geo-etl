@@ -41,7 +41,7 @@ class ExportCodebaseTool(
         tree_only: bool = False,
         out_path: str = "",
     ) -> Path:
-        resolved_ver = (version or "").strip() or self.get_latest_version()
+        resolved_ver = (version or "").strip() or self.resolve_ssot_dir().name
         return self.run_export_codebase(
             version=resolved_ver,
             excl_str=excl_str,
@@ -89,11 +89,12 @@ def export_codebase(
 
 
 def sync_repo_tree(root_dir: Path = Path("."), version: Optional[str] = None) -> Path:
+    tool = ExportCodebaseTool(root_dir=root_dir)
     clean_v = (version or "").strip()
     resolved_ver = (
         f"v{clean_v}"
         if clean_v and clean_v[0].isdigit()
-        else (clean_v or ExportCodebaseTool(root_dir=root_dir).get_latest_version())
+        else (clean_v or tool.resolve_ssot_dir().name)
     )
     out_file = root_dir / "tmp/repo_tree.txt"
     if root_dir.resolve() == Path(".").resolve():
@@ -113,8 +114,9 @@ def sync_repo_tree(root_dir: Path = Path("."), version: Optional[str] = None) ->
             sim_files.append(os.path.join(rel_r, f).replace("\\", "/").lstrip("/"))
     sim_files.sort()
     out_file.parent.mkdir(parents=True, exist_ok=True)
+    build_id = clean_v if (clean_v and clean_v.startswith("b") and "-lot" in clean_v) else tool.get_current_build_id()
     ExportCodebaseTool._write_tree_only_bundle(
-        out_file, resolved_ver, sim_files, 0, include_all=True, root_dir=root_dir
+        out_file, build_id, sim_files, 0, include_all=True, root_dir=root_dir
     )
     return out_file
 
@@ -139,7 +141,7 @@ __all__ = [
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract GEO ETL codebase or directory tree to a single file.")
-    parser.add_argument("version", nargs="?", default=None, help="Target version (e.g., v1.47; defaults to latest)")
+    parser.add_argument("version", nargs="?", default=None, help="Target SSOT ('ssot'), build_id, or legacy version (defaults to active SSOT & build_id)")
     parser.add_argument("--version", "-v", dest="version_opt", type=str, default=None)
     parser.add_argument("--include-yaml", "--yaml", dest="include_yaml", action="store_true")
     parser.add_argument("--all", action="store_true")

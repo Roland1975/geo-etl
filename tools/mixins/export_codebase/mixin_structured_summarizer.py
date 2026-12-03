@@ -37,7 +37,7 @@ class ExportStructuredSummarizerMixin:
             if isinstance(y_doc, dict):
                 if rel_path.endswith(".yml") and "services" in y_doc and isinstance(y_doc["services"], dict):
                     return [f"{head_prefix}{tags_s} services=[{','.join(str(k) for k in y_doc['services'])}]"]
-                if rel_path.startswith("docs/v") and "/yaml/specs/" in rel_path and "specifications" in y_doc and isinstance(y_doc["specifications"], list) and y_doc["specifications"]:
+                if rel_path.startswith(("docs/ssot/", "docs/v")) and "/yaml/specs/" in rel_path and "specifications" in y_doc and isinstance(y_doc["specifications"], list) and y_doc["specifications"]:
                     sp = y_doc["specifications"][0]
                     sid = sp["id"] if "id" in sp else "-"
                     prms = len(sp["perimeters"]) if "perimeters" in sp and isinstance(sp["perimeters"], list) else 0
@@ -59,7 +59,7 @@ class ExportStructuredSummarizerMixin:
                     omit_exec = rel_path.startswith("config/contracts/contract_") and ex == f"exec_{fpath.stem[len('contract_'):]}"
                     exec_s = "" if omit_exec else f" exec={ex}"
                     return [f"{head_prefix}{exec_s} contracts=[{','.join(c_items)}]"]
-                if rel_path.startswith("docs/v") and "/yaml/pipeline/" in rel_path and "steps" in y_doc and isinstance(y_doc["steps"], list) and y_doc["steps"]:
+                if rel_path.startswith(("docs/ssot/", "docs/v")) and "/yaml/pipeline/" in rel_path and "steps" in y_doc and isinstance(y_doc["steps"], list) and y_doc["steps"]:
                     st = y_doc["steps"][0]
                     stid, qar = (st["id"] if "id" in st else "-"), (st["qa_role"] if "qa_role" in st else "-")
                     inik = len(st["ini_keys"]) if "ini_keys" in st and isinstance(st["ini_keys"], list) else 0

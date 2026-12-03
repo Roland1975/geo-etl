@@ -6,6 +6,8 @@ import re
 from typing import Any, Dict, List, Set, Tuple
 import yaml
 
+from core.utils.utils_logging_cli import resolve_ssot_dir
+
 _CSV_REF_RE = re.compile(r"\b([a-zA-Z0-9_]+_cfg\.csv)\b")
 _TEST_FILE_RE = re.compile(r"\b(test_[a-zA-Z0-9_]+\.py)\b")
 
@@ -69,12 +71,10 @@ class SsotImpactResolverMixin:
         return {"sql": sorted(sql_files), "contracts": sorted(contracts), "ini": sorted(ini_files), "csv": sorted(csv_files), "stage_code": sorted(stage_code)}
 
     @staticmethod
-    def resolve_ssot_specs_and_pipeline(
-        root_dir: Path, version: str, tokens: Dict[str, Any]
-    ) -> Dict[str, List[str]]:
-        ver_dir = version if version.startswith("v") else f"v{version}"
-        specs_dir = root_dir / f"docs/{ver_dir}/yaml/specs"
-        pipe_dir = root_dir / f"docs/{ver_dir}/yaml/pipeline"
+    def resolve_ssot_specs_and_pipeline(root_dir: Path, version: str, tokens: Dict[str, Any]) -> Dict[str, List[str]]:
+        ver_dir = version if (version == "ssot" or version.startswith("v")) else (f"v{version}" if version and version[0].isdigit() else "")
+        ssot_dir = (root_dir / "docs" / ver_dir) if (ver_dir and (root_dir / "docs" / ver_dir).is_dir()) else resolve_ssot_dir(root_dir)
+        specs_dir, pipe_dir = ssot_dir / "yaml/specs", ssot_dir / "yaml/pipeline"
         all_files: Set[str] = set(tokens["all_files"])
         stage_ids: Set[str] = set(tokens["stage_ids"])
         tags: Set[str] = set(tokens["tags"])

@@ -150,7 +150,7 @@ class AuditWorkspaceTool(
             ("8. End-to-End 7-Layer SSOT Graph", "INI/CSV/Contracts/Specs/Tags/SQL", "OK" if not (graph_err or ssot7_err) else f"FAIL ({len(graph_err) + len(ssot7_err)})"),
             ("9. CSV Sovereignty & Doc Coherence", "Scoped CSV/FK/AST/SQL/Docs", "OK" if not (csv_sov_err or csv_fb_err or doc_coh_err) else f"FAIL ({len(csv_sov_err) + len(csv_fb_err) + len(doc_coh_err)})"),
         ]
-        print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Version: {self.get_latest_version()})\n" + "=" * 95)
+        print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Build: {self.get_current_build_id()})\n" + "=" * 95)
         if cleaned_f:
             print(f"🧹 Auto-cleaned stray files: {', '.join(cleaned_f)}\n")
         print(format_ascii_table(("Audit Dimension", "Scope / Metric", "Status"), rows))

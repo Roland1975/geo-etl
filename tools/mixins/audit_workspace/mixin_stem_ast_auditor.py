@@ -7,6 +7,7 @@ from typing import Dict, List, Set, Tuple
 import yaml
 
 from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_stage_ini_path
+from core.utils.utils_logging_cli import resolve_ssot_dir
 from tools.mixins.audit_workspace.mixin_stray_scanner import (
     EXPECTED_MIXIN_SUBDIRS,
     StrayScannerMixin,
@@ -150,12 +151,11 @@ class StemAstAuditorMixin:
 
         issues: List[str] = []
         cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
-        docs_dir = root_dir / "docs"
-        ver_dirs = sorted(d.name for d in docs_dir.glob("v*.*") if d.is_dir()) if docs_dir.exists() else []
-        if not ver_dirs:
+        ssot_dir = resolve_ssot_dir(root_dir)
+        if not ssot_dir.is_dir():
             return issues
-        ver = ver_dirs[-1]
-        pipe_dir, specs_dir = docs_dir / ver / "yaml/pipeline", docs_dir / ver / "yaml/specs"
+        ssot_rel = ssot_dir.relative_to(root_dir).as_posix()
+        pipe_dir, specs_dir = ssot_dir / "yaml/pipeline", ssot_dir / "yaml/specs"
         dag_ids = sorted(get_all_dag_stage_ids(cfg))
         valid_perims = set(dag_ids) | {"GLOBAL", "CONFIG", "TESTS", "DEVEX", "INFRA"}
         pf_y = yaml.safe_load((pipe_dir / "pre_flight.yaml").read_text(encoding="utf-8")) or {} if (pipe_dir / "pre_flight.yaml").exists() else {}
@@ -189,7 +189,7 @@ class StemAstAuditorMixin:
                 bad_p = sorted({str(p).strip() for p in sp.get("perimeters", [])} - valid_perims)
                 if bad_p:
                     issues.append(f"{sf.name} [{sp_id}]: invalid perimeters {bad_p}")
-        for base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml", "docs/guides", "docs/missions"):
+        for base in ("config", "core", "executors", "tools", "tests", f"{ssot_rel}/yaml", "docs/guides", "docs/missions"):
             bp = root_dir / base
             if bp.exists():
                 for f in sorted(bp.rglob("*")):

@@ -42,13 +42,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         with contextlib.redirect_stdout(buf_file):
             res_file = impact.execute(target="tools/check_qa.py")
         out_file = buf_file.getvalue()
-        for hdr in (
-            "[TARGET]",
-            "[PYTHON CALLERS & MIXINS]",
-            "[SQL & CONFIG/CONTRACTS]",
-            "[SSOT SPECS & PIPELINE]",
-            "[TESTS & CHECK-FAST CMD]",
-        ):
+        for hdr in ("[TARGET]", "[PYTHON CALLERS & MIXINS]", "[SQL & CONFIG/CONTRACTS]", "[SSOT SPECS & PIPELINE]", "[TESTS & CHECK-FAST CMD]"):
             assert hdr in out_file
         assert res_file["target"]["kind"] == "path"
         assert "make check-fast k=" in res_file["check_fast_cmd"]
@@ -196,15 +190,19 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "[DATA PARQUETS]\n  - wide_feature_bool_res12.parquet" in out_wide
         assert "more cols)" in out_wide
 
-        dry_imp = subprocess.run(
-            ["make", "-n", "impact", "target=tools/check_qa.py"],
-            cwd=str(repo_root), capture_output=True, text=True, check=True,
-        )
+        dry_imp = subprocess.run(["make", "-n", "impact", "target=tools/check_qa.py"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/impact_graph.py" in dry_imp.stdout and "--target" in dry_imp.stdout
-        dry_prb = subprocess.run(
-            ["make", "-n", "schema-probe", "dag=infra", "stage=infra_build_isochrones_res9"],
-            cwd=str(repo_root), capture_output=True, text=True, check=True,
-        )
+        dry_prb = subprocess.run(["make", "-n", "schema-probe", "dag=infra", "stage=infra_build_isochrones_res9"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/schema_probe.py" in dry_prb.stdout and "--dag" in dry_prb.stdout
         help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "make impact" in help_out.stdout and "make schema-probe" in help_out.stdout
+
+        ssot_root = self.tmp_path / "ssot_impact_sim"
+        (ssot_root / "docs/ssot/yaml/specs/tool").mkdir(parents=True, exist_ok=True)
+        (ssot_root / "docs/ssot/yaml/pipeline").mkdir(parents=True, exist_ok=True)
+        (ssot_root / "docs/ssot/yaml/specs/tool/TOOL_MOCK.yaml").write_text("# docs/ssot/yaml/specs/tool/TOOL_MOCK.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"mock_stage\"]\n    implementation: \"tools/mock.py\"\n    test_binding: \"test_mock.py\"\n", encoding="utf-8")
+        (ssot_root / "docs/ssot/yaml/pipeline/mock_stage.yaml").write_text("# docs/ssot/yaml/pipeline/mock_stage.yaml\nsteps:\n  - id: \"mock_stage\"\n", encoding="utf-8")
+        tok = {"all_files": ["tools/mock.py"], "stage_ids": ["mock_stage"], "tags": ["TOOL-MOCK-01"], "kind": "tag", "canonical": "TOOL-MOCK-01"}
+        for ver_arg in ("ssot", "b212-lot144.2"):
+            res_s = ImpactGraphTool.resolve_ssot_specs_and_pipeline(ssot_root, ver_arg, tok)
+            assert any("docs/ssot/yaml/specs/tool/TOOL_MOCK.yaml" in s for s in res_s["specs"]) and "docs/ssot/yaml/pipeline/mock_stage.yaml" in res_s["pipelines"]

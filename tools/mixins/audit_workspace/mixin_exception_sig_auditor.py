@@ -14,6 +14,7 @@ from core.utils.utils_dag_routing import (
     list_registered_dags,
     resolve_stage_ini_path,
 )
+from core.utils.utils_logging_cli import resolve_ssot_dir
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
@@ -185,15 +186,14 @@ class ExceptionAndSignatureAuditorMixin:
                 if sf.name not in "\n".join(p.read_text(encoding="utf-8") for p in py_cands if p.exists()):
                     issues.append(f"core/sql/{stg}/{sf.name}: unreferenced in core/logic_{stg}.py or core/mixins/{stg}/")
 
-        docs_dir = root_dir / "docs"
-        ver_dirs = sorted(d.name for d in docs_dir.glob("v*.*") if d.is_dir()) if docs_dir.exists() else []
-        if ver_dirs:
-            ver, spec_ids = ver_dirs[-1], set()
-            for sp_f in sorted((docs_dir / ver / "yaml/specs").rglob("*.yaml")):
+        ssot_dir = resolve_ssot_dir(root_dir)
+        if ssot_dir.is_dir():
+            ssot_rel, spec_ids = ssot_dir.relative_to(root_dir).as_posix(), set()
+            for sp_f in sorted((ssot_dir / "yaml/specs").rglob("*.yaml")):
                 for sp in (yaml.safe_load(sp_f.read_text(encoding="utf-8")) or {}).get("specifications", []):
                     if "id" in sp:
                         spec_ids.add(str(sp["id"]))
-            for scan_base in ("config", "core", "executors", "tools", "tests", f"docs/{ver}/yaml/pipeline"):
+            for scan_base in ("config", "core", "executors", "tools", "tests", f"{ssot_rel}/yaml/pipeline"):
                 bp = root_dir / scan_base
                 if bp.exists():
                     for f in sorted(bp.rglob("*")):

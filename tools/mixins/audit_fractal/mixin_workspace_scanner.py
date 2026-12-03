@@ -30,7 +30,7 @@ class WorkspaceScannerMixin:
     def classify_fractal_category(rel_path: str) -> Optional[str]:
         if rel_path == "tests/conftest.py":
             return "CONFTEST"
-        if rel_path.startswith("docs/v") and "/yaml/specs/" in rel_path and rel_path.endswith(".yaml"):
+        if rel_path.startswith(("docs/ssot/", "docs/v")) and "/yaml/specs/" in rel_path and rel_path.endswith(".yaml"):
             return "YAML_SPEC"
         if rel_path.startswith("config/ini/") and rel_path.endswith(".ini"):
             return "INI"

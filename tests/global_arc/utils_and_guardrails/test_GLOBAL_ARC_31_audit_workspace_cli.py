@@ -7,6 +7,7 @@ from pathlib import Path
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import run_fractal_audit
 from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, main as audit_workspace_main, run_workspace_audit
+from tools.mixins.audit_fractal import WorkspaceScannerMixin
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
@@ -151,3 +152,33 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         assert any("007_generic_mission.md" in e and fake_tag in e for e in ssot_errs)
         assert any("01_guide.md" in e and fake_tag in e for e in ssot_errs)
         assert any("core/sample.py" in e and fake_tag in e for e in ssot_errs)
+
+        # Dual-read docs/ssot/ & Build: <build_id> display verification
+        buf_build = io.StringIO()
+        with contextlib.redirect_stdout(buf_build):
+            run_workspace_audit(root_dir=self.tmp_path, clean_stray=False)
+        assert "(Build: " in buf_build.getvalue() and "(Version:" not in buf_build.getvalue()
+        assert WorkspaceScannerMixin.classify_fractal_category("docs/ssot/yaml/specs/tool/X.yaml") == "YAML_SPEC"
+        ssot_sim = self.tmp_path / "ssot_dual_sim"
+        for rel_d in ("config/ini", "docs/ssot/yaml/specs/tool", "docs/ssot/yaml/pipeline", "core"):
+            (ssot_sim / rel_d).mkdir(parents=True, exist_ok=True)
+        (ssot_sim / "Makefile").write_text("# Makefile\n", encoding="utf-8")
+        (ssot_sim / "config/ini/global_dags.ini").write_text(
+            "; config/ini/global_dags.ini\n; [GLOBAL-ARC-52]\n[dags]\nregistry = [\"iso\"]\ndefault_dag = iso\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\n"
+            "[dag]\nexecution_order = []\n",
+            encoding="utf-8",
+        )
+        p_init = ssot_sim / "docs/ssot/prompt_initio.txt"
+        p_spec = ssot_sim / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml"
+        p_init.write_text("# docs/ssot/prompt_initio.txt\nOK\n", encoding="utf-8")
+        p_spec.write_text(
+            "# docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml\nspecifications:\n  - id: \"TOOL-DEVEX-01\"\n"
+            "    perimeters: [\"DEVEX\"]\n    title: \"T\"\n    description: \"D\"\n    implementation: \"I\"\n    test_binding: \"test.py\"\n",
+            encoding="utf-8",
+        )
+        (ssot_sim / "core/sample.py").write_text(f"# core/sample.py\n# {fake_tag}\n", encoding="utf-8")
+        t_line_e, t_hdr_e = AuditWorkspaceTool.collect_targeted_line_and_header_issues(ssot_sim, [p_init, p_spec], {"YAML_SPEC": 45})
+        assert not t_line_e and not t_hdr_e
+        assert any("core/sample.py" in e and fake_tag in e for e in AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(ssot_sim))
+        assert any("core/sample.py" in e and fake_tag in e for e in AuditWorkspaceTool.collect_traceability_graph_issues(ssot_sim))

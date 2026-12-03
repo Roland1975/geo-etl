@@ -66,6 +66,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         tree_out = self.tmp_path / "repo_tree_all.txt"
         export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
         tree_txt = tree_out.read_text(encoding="utf-8")
+        assert "GEO ETL REPOSITORY TREE EXPORT — BUILD: " in tree_txt
+        assert "— VERSION:" not in tree_txt
         assert "[PROJECT DIRECTORY TREE]" in tree_txt
         assert "FORMAT: <filepath> [NL / MAXL]" in tree_txt
         assert f"docs/{ver}/yaml/" in tree_txt
@@ -167,3 +169,27 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
 
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
             export_codebase(ver, inc_str="nonexistent_dir_xyz/*", tree_only=True, out_path=str(flt_out))
+
+        bid_out = self.tmp_path / "export_build_id.txt"
+        ssot_out = self.tmp_path / "export_ssot.txt"
+        export_codebase("b212-lot144.2", inc_str="core/engine.py", out_path=str(bid_out))
+        export_codebase("ssot", inc_str="core/engine.py", out_path=str(ssot_out))
+        assert "# core/engine.py\n" in bid_out.read_text(encoding="utf-8")
+        assert "# core/engine.py\n" in ssot_out.read_text(encoding="utf-8")
+        for bad_ver in ("1.62", "bad_ver"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+                export_codebase(bad_ver, inc_str="core/engine.py", out_path=str(bid_out))
+        (self.tmp_path / "docs/ssot/yaml/specs/tool").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "docs/ssot/yaml/pipeline").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml").write_text(
+            "# docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"DEVEX\"]\n    test_binding: \"test_mock.py\"\n",
+            encoding="utf-8",
+        )
+        (self.tmp_path / "docs/ssot/yaml/pipeline/mock_stage.yaml").write_text(
+            "# docs/ssot/yaml/pipeline/mock_stage.yaml\nsteps:\n  - id: \"mock_stage\"\n    qa_role: \"mock\"\n    ini_keys: []\n",
+            encoding="utf-8",
+        )
+        ssot_sp = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml", ceilings, root_dir=self.tmp_path)[0]
+        ssot_pl = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/pipeline/mock_stage.yaml", ceilings, root_dir=self.tmp_path)[0]
+        assert "[5/45L]" in ssot_sp and "spec_id=TOOL-MOCK-01" in ssot_sp
+        assert "stage_id=mock_stage" in ssot_pl

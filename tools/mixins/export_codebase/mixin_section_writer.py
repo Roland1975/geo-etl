@@ -4,8 +4,12 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
 
-from core.utils.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import resolve_current_build_id, resolve_ssot_dir
 from tools.sync_headers import sync_all_headers, validate_file_header
+
+_LEGACY_DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
+_BUILD_ID_RE = re.compile(r"^b\d+-lot\d+\.\d+$")
+_VALID_EXPORT_VER_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d+-lot\d+\.\d+)$")
 
 
 class ExportSectionWriterMixin:
@@ -34,7 +38,7 @@ class ExportSectionWriterMixin:
     def _write_tree_only_bundle(
         cls: Any,
         final_file: Path,
-        version: str,
+        build_id: str,
         selected_files: List[str],
         skipped_count: int,
         inc_str: str = "",
@@ -52,7 +56,7 @@ class ExportSectionWriterMixin:
             ast_lines.extend(cls.summarize_repo_file_ast(rel_path, ceilings, root_dir=root_dir))
         with open(final_file, "w", encoding="utf-8") as out_f:
             out_f.write(
-                f"{sep}GEO ETL REPOSITORY TREE EXPORT — VERSION: {version}\n"
+                f"{sep}GEO ETL REPOSITORY TREE EXPORT — BUILD: {build_id}\n"
                 f"MODE: tree_only=True | all={include_all} | yaml={include_yaml} | incl={incl_lbl} | excl={excl_lbl}\n"
                 f"MATCHED FILES: {len(selected_files)} ({skipped_count} excluded)\n"
                 f"FORMAT: <filepath> [NL / MAXL] (!NEAR >=85%) [READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)\n{sep}\n"
@@ -71,20 +75,27 @@ class ExportSectionWriterMixin:
         tree_only: bool = False,
         out_path: str = "",
     ) -> Path:
-        resolved_ver = (version or "").strip() or get_latest_doc_version(Path("docs"))
-        if not resolved_ver.startswith("v"):
-            raise ValueError(f"[TOOL-DEVEX-04] Invalid target documentation version: '{resolved_ver}'.")
-        sync_all_headers(target_version=resolved_ver)
+        clean_ver = (version or "").strip()
+        if clean_ver and not _VALID_EXPORT_VER_RE.match(clean_ver):
+            raise ValueError(f"[TOOL-DEVEX-04] Invalid target documentation version or build_id: '{clean_ver}'.")
+        ssot_dir = (
+            (Path("docs") / clean_ver)
+            if (clean_ver and _LEGACY_DOC_VER_RE.match(clean_ver) and (Path("docs") / clean_ver).is_dir())
+            else resolve_ssot_dir(Path("."))
+        )
+        ssot_sub = ssot_dir.name
+        build_id = clean_ver if (clean_ver and _BUILD_ID_RE.match(clean_ver)) else resolve_current_build_id(Path("."))
+        sync_all_headers(target_version=ssot_sub if _LEGACY_DOC_VER_RE.match(ssot_sub) else None)
         if out_path and out_path.strip():
             final_file = Path(out_path.strip())
         elif tree_only:
             final_file = Path("tmp/repo_tree.txt")
         else:
-            final_file = Path(f"tmp/export_geo-etl_full_{resolved_ver}.txt")
+            final_file = Path(f"tmp/export_geo-etl_full_{build_id}.txt")
         final_file.parent.mkdir(parents=True, exist_ok=True)
 
         selected_files, skipped_count = cls.collect_filtered_files(
-            resolved_ver,
+            ssot_sub,
             inc_str=inc_str,
             excl_str=excl_str,
             include_yaml=include_yaml,
@@ -93,7 +104,7 @@ class ExportSectionWriterMixin:
         if tree_only:
             cls._write_tree_only_bundle(
                 final_file,
-                resolved_ver,
+                build_id,
                 selected_files,
                 skipped_count,
                 inc_str=inc_str,
@@ -125,7 +136,8 @@ class ExportSectionWriterMixin:
             out_f.write("\n".join(selected_files) + "\n\n\n")
 
             cls._write_section_header(out_f, "SECTION 3: YAML CONTRACTS")
-            yaml_prefix = f"docs/{resolved_ver}/yaml/"
+            yaml_prefix = f"docs/{ssot_sub}/yaml/"
+            prompt_rel = f"docs/{ssot_sub}/prompt_initio.txt"
             yaml_files = [f for f in selected_files if f.startswith(yaml_prefix) and f.endswith(".yaml")]
             if yaml_files:
                 for rel_yf in yaml_files:
@@ -141,7 +153,7 @@ class ExportSectionWriterMixin:
                 if (
                     filepath.startswith("reg/")
                     or (filepath.startswith(yaml_prefix) and filepath.endswith(".yaml"))
-                    or filepath in (f"docs/{resolved_ver}/prompt_initio.txt", "meta_prompt.yaml")
+                    or filepath in (prompt_rel, "meta_prompt.yaml")
                 ):
                     continue
                 if include_re.search(filepath):
@@ -151,10 +163,10 @@ class ExportSectionWriterMixin:
             out_f.write("\n\n")
 
             cls._write_section_header(out_f, "SECTION 5: PROMPT INITIO")
-            prompt_file = Path(f"docs/{resolved_ver}/prompt_initio.txt")
+            prompt_file = Path(prompt_rel)
             if prompt_file.is_file():
                 p_txt = prompt_file.read_text(encoding="utf-8").strip()
-                validate_file_header(f"docs/{resolved_ver}/prompt_initio.txt", p_txt)
+                validate_file_header(prompt_rel, p_txt)
                 out_f.write(p_txt)
             out_f.write("\n\n")
         print(f"✅ Physical export completed ({skipped_count} excluded): {final_file.as_posix()}")
