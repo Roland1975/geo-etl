@@ -11,7 +11,7 @@ from config.settings import CONFIG, resolve_ini_file_path
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import list_perimeter_slugs
-from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"
@@ -108,21 +108,30 @@ class BatchRunsMixin:
 
     @staticmethod
     def hydrate_draft_target_runs(raw_md: str, target_runs: List[Dict[str, str]]) -> str:
+        is_write = bool(_MODE_WRITE_RE.search(raw_md))
+        is_ro_plan = (not is_write) and bool(_MODE_RO_PLAN_RE.search(raw_md))
+        is_ro_pure = (not is_write) and (not is_ro_plan) and bool(_MODE_RO_PURE_RE.search(raw_md))
         lines: List[str] = [TARGET_RUNS_START_MARKER]
         if target_runs:
             for r in target_runs:
                 lines.append(
                     f"- `{r['run_id']}` (`{r['run_dir']}`) -> triplet `release={r['release']} dataset={r['dataset']} toi={r['toi']}` | Inspection : `make capsule-inspect run={r['run_id']}`"
                 )
-            triplets: List[Tuple[str, str, str]] = []
-            for r in target_runs:
-                tr = (r["release"], r["dataset"], r["toi"])
-                if tr not in triplets:
-                    triplets.append(tr)
-            replay_cmds = " ; ".join(f'`make etl-activate stages="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
-            cmp_cmds = " ; ".join(f"`make capsule-inspect run=<new_run_id> compare={r['run_id']}` (`Delta_Rows = +0`)" for r in target_runs)
-            lines.append(f"- Rejeu iso-périmètre obligatoire (phase `run`, si code pipeline modifié) : {replay_cmds}")
-            lines.append(f"- Comparaison anti-régression obligatoire (phase `run`) : {cmp_cmds}")
+            if is_ro_pure:
+                lines.append("- Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement — inspection lecture seule uniquement).")
+            else:
+                triplets: List[Tuple[str, str, str]] = list(dict.fromkeys((r["release"], r["dataset"], r["toi"]) for r in target_runs))
+                replay_cmds = " ; ".join(f'`make etl-activate stages="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
+                cmp_cmds = " ; ".join(f"`make capsule-inspect run=<new_run_id> compare={r['run_id']}` (`Delta_Rows = +0`)" for r in target_runs)
+                if is_ro_plan:
+                    lines.append(f"- Commandes de rejeu/comparaison à propager dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST` ; ne pas exécuter en phase `READ_ONLY_PLAN`) : {replay_cmds} | {cmp_cmds}")
+                else:
+                    lines.append(f"- Rejeu iso-périmètre obligatoire (phase `run`, si code pipeline modifié) : {replay_cmds}")
+                    lines.append(f"- Comparaison anti-régression obligatoire (phase `run`) : {cmp_cmds}")
+        elif is_ro_pure:
+            lines.append("- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement).")
+        elif is_ro_plan:
+            lines.append("- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager un run de référence valide dans `validation_cmd` des sous-lots `WRITE_COMMIT`).")
         else:
             lines.append(
                 '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make etl-activate stages="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'

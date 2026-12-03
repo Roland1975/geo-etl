@@ -5,6 +5,7 @@ import subprocess
 import sys
 from unittest.mock import MagicMock, patch
 import pytest
+import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
@@ -157,4 +158,39 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         agy_src = (repo_root / "tools/agy_run.py").read_text(encoding="utf-8")
         assert "_MODE_RO_PLAN_RE" in agy_src and "MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN" in agy_src
         tpl_path = repo_root / f"docs/v{ver}/prompt_initio.txt"
-        assert tpl_path.is_file() and not has_custom_mission_brief(tpl_path) and len(tpl_path.read_text(encoding="utf-8").splitlines()) <= 35
+        tpl_raw = tpl_path.read_bytes()
+        tpl_txt = tpl_raw.decode("utf-8")
+        assert tpl_path.is_file() and not has_custom_mission_brief(tpl_path) and len(tpl_txt.splitlines()) <= 35 and len(tpl_raw) < 3500
+
+        # 7. Prompt alignment (Single-Writer, EOF pagination, mode scoping), meta_prompt.yaml SSOT & mode-aware TARGET_RUNS hydration
+        assert "Single-Writer" in tpl_txt and "journal de phase" not in tpl_txt
+        assert "EOF" in tpl_txt and "1001..1200" not in tpl_txt and "READ_ONLY_PLAN" in tpl_txt
+        inv_txt = (repo_root / "docs/prompts/inv.txt").read_text(encoding="utf-8")
+        run_txt = (repo_root / "docs/prompts/run.txt").read_text(encoding="utf-8")
+        for p_txt in (inv_txt, run_txt):
+            assert "EOF" in p_txt and "1001..1200" not in p_txt and "6 appels" not in p_txt
+        assert all(b not in run_txt for b in ("make doc &&", "via `make doc`", "0,23 s", "~48 s", "uccle_churchill"))
+        assert "make doc run=" in run_txt and "perimeters_toi_cfg.csv" in run_txt
+        assert "meta_prompt.yaml" in inv_txt and "yaml/specs/tool/" in inv_txt
+        mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
+        mp_doc = yaml.safe_load(mp_txt)
+        assert len(mp_txt.splitlines()) <= 240 and "make doc &&" not in mp_doc["auto_spawn_read_only_contract"]["yaml_template"]
+        u_proto = mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
+        assert "EOF" in u_proto and "1001..1200" not in u_proto
+        assert {"TOOL-DEVEX-09", "TOOL-DEVEX-10"}.issubset(set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["specs"]))
+        mcc = mp_doc["auto_spawn_read_only_contract"]["mission_catalog_conventions"]
+        assert {"generic_range", "generic_modes", "oneshot_range"}.issubset(mcc.keys())
+        sample_run = {"run_id": "ISO_20261202T231318_2026-10-21.0_brussels_brussels", "run_dir": "data/runs/ISO_20261202T231318_2026-10-21.0_brussels_brussels", "release": "2026-10-21.0", "dataset": "brussels", "toi": "brussels"}
+        wc_md = "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\nProse <!-- MODE: READ_ONLY_PLAN -->\n"
+        ro_md = "<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n"
+        rop_md = "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n"
+        for md_case in (wc_md, "# No mode header\n"):
+            hyd_w = tool.hydrate_draft_target_runs(md_case, [sample_run])
+            assert "Rejeu iso-périmètre obligatoire" in hyd_w and "make etl-activate" in hyd_w
+            assert "uccle_churchill" in tool.hydrate_draft_target_runs(md_case, [])
+        hyd_ro = tool.hydrate_draft_target_runs(ro_md, [sample_run])
+        assert "make capsule-inspect run=" in hyd_ro and "READ_ONLY" in hyd_ro and "Rejeu iso-périmètre obligatoire" not in hyd_ro and "make etl-activate" not in hyd_ro
+        assert "uccle_churchill" not in tool.hydrate_draft_target_runs(ro_md, [])
+        hyd_rop = tool.hydrate_draft_target_runs(rop_md, [sample_run])
+        assert all(tok in hyd_rop for tok in ("make capsule-inspect run=", "validation_cmd", "AUTO_PLAN_MANIFEST", "ne pas exécuter en phase `READ_ONLY_PLAN`")) and "Rejeu iso-périmètre obligatoire" not in hyd_rop
+        assert "uccle_churchill" not in tool.hydrate_draft_target_runs(rop_md, [])
