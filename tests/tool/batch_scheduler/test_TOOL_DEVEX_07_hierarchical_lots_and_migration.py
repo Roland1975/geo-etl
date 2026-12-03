@@ -1,6 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_hierarchical_lots_and_migration.py
 
-import subprocess, sys
+import os, subprocess, sys
 from pathlib import Path
 from unittest.mock import patch
 import pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
@@ -171,8 +171,10 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         step_dir = ssot_bdir / "01__091_ssot_check"
         assert "SSOT_MARKER" in (step_dir / "prompt_initio.txt").read_text(encoding="utf-8")
         p_rel = (step_dir / "prompt_initio.txt").relative_to(ssot_root).as_posix()
-        assert "BID=b1-lot1.0" in build_consolidated_prompt("run", "ssot", "ssot_check", "l.log", prompts_dir=ssot_root / "docs/prompts", prompt_file_rel=p_rel)
-        assert "BID=b99-lot42.1" in build_consolidated_prompt("run", "ssot", "ssot_check", "l.log", prompts_dir=ssot_root / "docs/prompts", prompt_file_rel=p_rel, build_id="b99-lot42.1")
-        mock_cli = "import sys\nsys.stdout.write('>\\n? for shortcuts'); sys.stdout.flush()\nbuf=''\nwhile True:\n ch=sys.stdin.read(1)\n if not ch: break\n if ch=='\\x1b': sys.stdout.write('\\n? for shortcuts'); sys.stdout.flush(); continue\n buf+=ch\n if ch in ('\\r','\\n'):\n  ln,buf=buf.strip(),''\n  if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n  elif '/exit' in ln: break\n  elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
-        inv_log = run_pty_session("inv", "ssot_check", draft_file=step_dir / "draft.md", root_dir=ssot_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=step_dir / "prompt_initio.txt", log_file=step_dir / "inv_thinking.log", raw_log_file=step_dir / "inv_raw.log")
-        assert "VER=ssot BID=b1-lot1.0" in inv_log.read_text(encoding="utf-8")
+        clean_env = {k: v for k, v in os.environ.items() if k != "GEO_ETL_BUILD_ID"}
+        with patch.dict(os.environ, clean_env, clear=True):
+            assert "BID=b1-lot1.0" in build_consolidated_prompt("run", "ssot", "ssot_check", "l.log", prompts_dir=ssot_root / "docs/prompts", prompt_file_rel=p_rel)
+            assert "BID=b99-lot42.1" in build_consolidated_prompt("run", "ssot", "ssot_check", "l.log", prompts_dir=ssot_root / "docs/prompts", prompt_file_rel=p_rel, build_id="b99-lot42.1")
+            mock_cli = "import sys\nsys.stdout.write('>\\n? for shortcuts'); sys.stdout.flush()\nbuf=''\nwhile True:\n ch=sys.stdin.read(1)\n if not ch: break\n if ch=='\\x1b': sys.stdout.write('\\n? for shortcuts'); sys.stdout.flush(); continue\n buf+=ch\n if ch in ('\\r','\\n'):\n  ln,buf=buf.strip(),''\n  if '/usage' in ln: sys.stdout.write('Models & Quota\\nQuota: 99%\\nesc Close'); sys.stdout.flush()\n  elif '/exit' in ln: break\n  elif ln: sys.stdout.write('○ Thought for 1s\\n[TÉLÉMÉTRIE FIN]\\n? for shortcuts'); sys.stdout.flush()\n"
+            inv_log = run_pty_session("inv", "ssot_check", draft_file=step_dir / "draft.md", root_dir=ssot_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=step_dir / "prompt_initio.txt", log_file=step_dir / "inv_thinking.log", raw_log_file=step_dir / "inv_raw.log")
+            assert "VER=ssot BID=b1-lot1.0" in inv_log.read_text(encoding="utf-8")

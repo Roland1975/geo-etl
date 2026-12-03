@@ -97,6 +97,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         run_wc = build_consolidated_prompt("run", ver, "write_with_prose", f"data/batches/{b_wc.name}/01__012_write_with_prose/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_wc.name}/01__012_write_with_prose/prompt_initio.txt")
         for txt in (inv_wc, run_wc):
             assert AUTO_PLAN_START_MARKER not in txt and "requires_etl_replay: true" not in txt
+        assert "{BUILD_ID}" not in run_wc and "{OM_SLUG}" not in run_wc and ': write_with_prose"' in run_wc
         (s_wc / "final_report.md").write_text(valid_manifest, encoding="utf-8")
         tool.update_step_state(b_wc, "01", "DONE", exit_code=0, commit_sha="abc9999")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*not READ_ONLY"):
@@ -163,8 +164,8 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         run_txt = (repo_root / "docs/prompts/run.txt").read_text(encoding="utf-8")
         for p_txt in (inv_txt, run_txt):
             assert "EOF" in p_txt and "1001..1200" not in p_txt and "6 appels" not in p_txt
-        assert all(b not in run_txt for b in ("make doc &&", "via `make doc`", "0,23 s", "~48 s", "uccle_churchill"))
-        assert "make doc run=" in run_txt and "perimeters_toi_cfg.csv" in run_txt
+        assert all(b not in run_txt for b in ("make doc &&", "via `make doc`", "0,23 s", "~48 s", "uccle_churchill", "batch(${BATCH_ID}):", 'git commit -m "..."'))
+        assert "make doc run=" in run_txt and "perimeters_toi_cfg.csv" in run_txt and 'git commit -m "{BUILD_ID}: {OM_SLUG}"' in run_txt
         assert "meta_prompt.yaml" in inv_txt and "yaml/specs/tool/" in inv_txt
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         mp_doc = yaml.safe_load(mp_txt)

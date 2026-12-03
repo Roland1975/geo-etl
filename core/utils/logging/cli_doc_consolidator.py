@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 import yaml
 
 _DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
-_GIT_BUILD_ID_RE = re.compile(r"^\[(b\d+-lot\d+\.\d+)\]")
+_GIT_BUILD_ID_RE = re.compile(r"^(?:\[)?(b\d+-lot\d+\.\d+)(?:\])?(?::|\s|$)")
 _LOT_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 
 

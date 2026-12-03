@@ -10,25 +10,9 @@ import yaml
 from core.utils.logging.cli_doc_consolidator import resolve_current_build_id
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 
-_TYPE_PREFIX_RULES = (
-    ("fix", ("fix_", "bugfix_", "hotfix_")),
-    ("refactor", ("refactor_", "cleanup_", "purge_")),
-    ("docs", ("doc_", "docs_", "update_readme")),
-    ("test", ("test_", "tests_")),
-    ("chore", ("chore_", "migrate_", "upgrade_")),
-    ("plan", ("plan_", "audit_")),
-)
-_SCOPE_TOKEN_RULES = (
-    ("batch", ("batch", "agy", "queue", "spawn", "commit")),
-    ("ssot", ("ssot", "spec", "meta_prompt", "readme", "docs")),
-    ("infra", ("infra", "valhalla", "gtfs", "osm", "isochrone")),
-    ("overture", ("overture",)),
-    ("iso", ("iso", "magnet", "wide", "matrix", "h3", "entity", "road", "facade", "daas", "nuisance", "pyramid", "backprop")),
-)
-
 
 class BatchGitCommitMixin:
-    """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Formats [b<RANK>-lot<N>.<M>] commits, commits parent plans, and syncs queue SHA."""
+    """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Formats b<RANK>-lot<N>.<M>: <slug> commits, commits parent plans, and syncs queue SHA."""
 
     def resolve_lot_build_id(self: Any, batch_dir: Path) -> str:
         bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
@@ -74,18 +58,12 @@ class BatchGitCommitMixin:
         commit_type: Optional[str] = None,
         scope: Optional[str] = None,
     ) -> str:
+        _ = (commit_type, scope)
         clean_slug = str(slug or "").strip()
         if not clean_slug:
             raise ValueError("[TOOL-DEVEX-04] Commit slug must be non-empty.")
         build_id = self.resolve_lot_build_id(batch_dir)
-        low_slug = clean_slug.lower()
-        c_type = str(commit_type).strip().lower() if (commit_type and str(commit_type).strip()) else ""
-        if not c_type:
-            c_type = next((t for t, prefixes in _TYPE_PREFIX_RULES if low_slug.startswith(prefixes)), "feat")
-        c_scope = str(scope).strip().lower() if (scope and str(scope).strip()) else ""
-        if not c_scope:
-            c_scope = next((s for s, tokens in _SCOPE_TOKEN_RULES if any(tok in low_slug for tok in tokens)), "devex")
-        return f"[{build_id}] {c_type}({c_scope}): {clean_slug}"
+        return f"{build_id}: {clean_slug}"
 
     def commit_parent_plan_missions(
         self: Any,
@@ -144,7 +122,7 @@ class BatchGitCommitMixin:
                     (str(m.get("slug") or "").strip() for m in (loaded.get("missions") or []) if isinstance(m, dict) and str(m.get("seq") or "") == str(seq)),
                     "",
                 )
-        msg = self.format_lot_commit_message(bdir, slug or bdir.name, commit_type="plan", scope="batch")
+        msg = self.format_lot_commit_message(bdir, slug or bdir.name)
         ci_res = subprocess.run(["git", "commit", "-m", msg], cwd=str(root_res), capture_output=True, text=True, check=False)
         if ci_res.returncode != 0:
             raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Parent plan commit failed: {ci_res.stderr.strip() or ci_res.stdout.strip()}")

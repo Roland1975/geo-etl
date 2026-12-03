@@ -27,7 +27,8 @@ specifications:
       de [SSOT 7-LAYER] (StemAstAuditorMixin) tout en maintenant l'en-tête 1 ligne. Affiche Build: {build_id}
       (b<RANK>-lot<N>.<M>) sur la racine SSOT unique docs/ssot/ (dual-read resolve_ssot_dir() dans
       WorkspaceScannerMixin, LineHeaderAuditorMixin, StemAstAuditorMixin, ExceptionAndSignatureAuditorMixin),
-      formalise git_forensics_routing (meta_prompt.yaml) et le cache d'empreinte tmp/.check_qa_stamp.json
+      formalise git_forensics_routing (meta_prompt.yaml), la convention de commit Git unifiée b<RANK>-lot<N>.<M>: <slug>
+      (BatchGitCommitMixin & docs/prompts/run.txt) et le cache d'empreinte tmp/.check_qa_stamp.json
       (tools/check_qa.py --check-stamp), et intègre core/utils/config/ (façade utils_config.py à 0 def),
       core/utils/geometry/toi_country_clip.py et tools/toi_country_selector.py (make check-footprint & make toi-select).
     implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"

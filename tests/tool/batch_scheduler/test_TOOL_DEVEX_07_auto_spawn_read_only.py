@@ -191,7 +191,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
             p_txt = (repo_root / prompt_rel).read_text(encoding="utf-8")
             assert "{AUTO_PLAN_BLOCK}" in p_txt and "READ_ONLY_PLAN" in p_txt and "requires_etl_replay: true" not in p_txt
 
-        # 10. Real Git parent plan(batch) commit via git add -f strictly scoped to docs/missions/*.md + Fail-Fast guards
+        # 10. Real Git parent b<RANK>-lot<N>.0: <slug> commit via git add -f strictly scoped to docs/missions/*.md + Fail-Fast guards
         git_root = self.tmp_path / "git_spawn_repo"
         for sub in ("docs/v1.62", "docs/prompts", "docs/missions", "data/batches", "data/runs"): (git_root / sub).mkdir(parents=True, exist_ok=True)
         (git_root / ".gitignore").write_text("data/\ntmp/\ndocs/missions/0[5-9][0-9]_*\ndocs/missions/[1-9][0-9][0-9]_*\n", encoding="utf-8")
@@ -203,7 +203,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         (gpar / "01__009_audit_rop/final_report.md").write_text(valid_manifest, encoding="utf-8")
         gres = gtool.spawn_plan_from_report(gpar, "01", auto_start=False); g_bid = yaml.safe_load((gpar / "batch_plan.yaml").read_text(encoding="utf-8"))["build_id"]
         assert gres is not None and gres["parent_commit_sha"] and subprocess.run(["git", "status", "--porcelain"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip() == ""
-        assert subprocess.run(["git", "log", "-1", "--format=%s"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip() == f"[{g_bid}] plan(batch): audit_rop"
+        assert subprocess.run(["git", "log", "-1", "--format=%s"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip() == f"{g_bid}: audit_rop"
         assert sorted(subprocess.run(["git", "show", "--pretty=", "--name-only", "HEAD"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.splitlines()) == ["docs/missions/050_fix_alpha_gap.md", "docs/missions/051_fix_beta_gap.md"]
         assert pq.read_table(gpar / "batch_state.parquet").to_pylist()[0]["commit_sha"] == gres["parent_commit_sha"] and next(r["commit_sha"] for r in gtool.read_queue_rows() if r["batch_id"] == gpar.name) == gres["parent_commit_sha"]
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*outside docs/missions"): gtool.commit_parent_plan_missions(gpar, "01", [git_root / "meta_prompt.yaml"])

@@ -119,12 +119,16 @@ class TestGlobalArc04StandaloneDocs(TimeCapsuleSuiteMixin, BaseGeoETLTest):
             )
             assert resolve_current_build_id(bid_root) == "b1-lot10.0"
             q_path.unlink()
-            git_ok = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="[b42-lot12.3] feat(core): test\n", stderr="")
-            with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_ok):
+            git_new = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="b217-lot144.7: update_readme_ssot_specs\n", stderr="")
+            with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_new):
+                assert resolve_current_build_id(bid_root) == "b217-lot144.7"
+            git_legacy = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="[b42-lot12.3] feat(core): test\n", stderr="")
+            with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_legacy):
                 assert resolve_current_build_id(bid_root) == "b42-lot12.3"
-            git_miss = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="chore: untagged\n", stderr="")
-            with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_miss):
-                assert resolve_current_build_id(bid_root) == "b0-lot0.0"
+            for bad_msg in ("chore: untagged\n", "b42-lot12.3x: bad\n"):
+                git_miss = subprocess.CompletedProcess(args=["git"], returncode=0, stdout=bad_msg, stderr="")
+                with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_miss):
+                    assert resolve_current_build_id(bid_root) == "b0-lot0.0"
 
         tool = BaseCLITool(root_dir=iso_root)
         assert tool.resolve_ssot_dir() == iso_root / "docs" / "ssot"

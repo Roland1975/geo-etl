@@ -91,11 +91,11 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert all(bad not in script_txt for bad in ("make agy-inv", "make agy-run", "tmp/agy_logs", "tmp/audit_report_")) and "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
         assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt and resolve_model_and_effort("claude-sonnet-5-5") == ("claude-sonnet-5-5", "") and resolve_model_and_effort("gemini-4-neon") == ("gemini-4-neon", "high")
         b_bid = plan_doc["build_id"]
-        assert tool.format_lot_commit_message(batch_dir, "fix_batch_queue_bug") == f"[{b_bid}] fix(batch): fix_batch_queue_bug"
-        assert tool.format_lot_commit_message(batch_dir, "add_wide_matrix_iso") == f"[{b_bid}] feat(iso): add_wide_matrix_iso"
-        assert tool.format_lot_commit_message(batch_dir, "audit_ssot_rules") == f"[{b_bid}] plan(ssot): audit_ssot_rules"
+        assert tool.format_lot_commit_message(batch_dir, "fix_batch_queue_bug") == f"{b_bid}: fix_batch_queue_bug"
+        assert tool.format_lot_commit_message(batch_dir, "add_wide_matrix_iso", commit_type="feat", scope="iso") == f"{b_bid}: add_wide_matrix_iso"
+        assert tool.format_lot_commit_message(batch_dir, "audit_ssot_rules") == f"{b_bid}: audit_ssot_rules"
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
-            assert batch_main(["format-commit", "--batch-dir", batch_dir.as_posix(), "--slug", "fix_alpha_gap"]) == 0
+            assert batch_main(["format-commit", "--batch-dir", batch_dir.as_posix(), "--slug", "fix_alpha_gap", "--type", "fix", "--scope", "batch"]) == 0
 
         r_uccle = sim_root / "data/runs/ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill"
         r_bru = sim_root / "data/runs/ISO_20261120T120627_2026-10-21.0_brussels_brussels"

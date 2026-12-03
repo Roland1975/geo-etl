@@ -11,5 +11,5 @@ Contrat Single-Writer strict sur `{LOG_FILE}` : `tools/agy_run.py` est l'UNIQUE 
 {AUTO_PLAN_BLOCK}
 [TÉLÉMÉTRIE FIN] Exécute `make tree`, relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `{LOG_FILE}` par `tools/agy_run.py`) :
 - Horodatage début / fin et durée totale + table des fichiers impactés (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
-- `MODE: WRITE_COMMIT` : statut `make check-q` (`4/4 OK`), inventaire GeoParquet/rapports et commande `git add -A && git commit -m "..."`.
+- `MODE: WRITE_COMMIT` : statut `make check-q` (`4/4 OK`), inventaire GeoParquet/rapports et commande `git add -A && git commit -m "{BUILD_ID}: {OM_SLUG}"`.
 - `MODE: READ_ONLY` / `MODE: READ_ONLY_PLAN` : confirmation `0 mutation Git` (`COMMIT_SHA=READ_ONLY` ou `READ_ONLY_PLAN`), synthèse des constats et nombre de sous-lots `WRITE_COMMIT` émis dans `AUTO_PLAN_MANIFEST`.
