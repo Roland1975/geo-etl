@@ -75,7 +75,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
 
         # 1. update_batch_status via N, lotN & full batch_id (FAILED->DONE + legacy 9-col upgrade, DONE->FAILED, FAILED->PENDING->QUEUED)
         upd_41 = tool.update_batch_status("41", "done")
-        assert upd_41["old_status"] == "FAILED" and upd_41["status"] == "DONE" and upd_41["exit_code"] == 0 and upd_41["error_reason"] == ""
+        assert upd_41["old_status"] == "FAILED" and upd_41["status"] == "DONE" and upd_41["exit_code"] == 0 and upd_41["error_reason"] == "" and upd_41["build_id"] == "b1-lot41.0" and upd_41["commit_sha"] == ""
         assert pq.ParquetFile(q_pq).metadata.row_group(0).column(0).compression == "ZSTD"
         assert pq.read_table(q_pq).schema.equals(BATCH_QUEUE_SCHEMA)
         st41_tbl = pq.read_table(batches_dir / b41_id / "batch_state.parquet")
@@ -119,7 +119,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             tool.resolve_batch_target("41")
         tool.delete_batch("ISO_20261124_140000_lot41")
 
-        # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact 22-col schema + replay_command
+        # 3. delete_batch by N, lotN & CLI down to 0-row empty table with intact 24-col schema + replay_command
         deleted_41 = tool.delete_batch("41")
         assert deleted_41["batch_id"] == b41_id and not (batches_dir / b41_id).exists() and 'make batch-plan ids="065"' in deleted_41["replay_command"]
         deleted_42 = tool.delete_batch("lot42")
@@ -134,7 +134,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
             assert tool.read_queue_rows()[0]["status"] == "DONE"
             assert batch_main(["delete", "--lot", "43"]) == 0
         empty_tbl = pq.read_table(q_pq)
-        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 22
+        assert empty_tbl.num_rows == 0 and empty_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(empty_tbl.schema) == 24
         assert not (batches_dir / b43_id).exists()
 
         # 4. Makefile CLI dry-run checks (lot= & id= aliases + multi-lot ARCHIVED) under isolated env

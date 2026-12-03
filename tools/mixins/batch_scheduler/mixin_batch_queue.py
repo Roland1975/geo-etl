@@ -2,13 +2,9 @@
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Atomic ZSTD Parquet batch queue registry & legacy lot bootstrap mixin."""
 
 from datetime import datetime
-import fcntl
-import os
-import re
+import fcntl, os, re
 from typing import Any, Dict, List, Optional
-import pyarrow as pa
-import pyarrow.parquet as pq
-import yaml
+import pyarrow as pa, pyarrow.parquet as pq, yaml
 
 from config.settings import CONFIG
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags
@@ -21,7 +17,7 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("queued_at", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()),
     ("duration_s", pa.float64()), ("pid", pa.int32()), ("exit_code", pa.int32()), ("error_reason", pa.string()),
     ("batch_path", pa.string()), ("launch_command", pa.string()),
-    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()), ("lot_minor", pa.int32()), ("parent_lot", pa.int32()), ("queue_rank", pa.float64()),
+    ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()), ("lot_minor", pa.int32()), ("parent_lot", pa.int32()), ("queue_rank", pa.float64()), ("commit_sha", pa.string()), ("build_id", pa.string()),
 ])
 _QUEUE_LOT_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 
@@ -54,9 +50,7 @@ class BatchQueueMixin:
             s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist() if state_p.is_file() else []
             raw_missions = plan.get("missions")
             plan_missions: List[Any] = raw_missions if isinstance(raw_missions, list) else []
-            m_ids = [str(r.get("source_id", "")) for r in s_rows if r.get("source_id")] or [
-                str(m.get("source_id", "")) for m in plan_missions if isinstance(m, dict) and m.get("source_id")
-            ]
+            m_ids = [str(r.get("source_id", "")) for r in s_rows if r.get("source_id")] or [str(m.get("source_id", "")) for m in plan_missions if isinstance(m, dict) and m.get("source_id")]
             missions_count = len(s_rows) if s_rows else len(plan_missions)
             inv_m = str(plan.get("inv_model") or plan.get("model") or (s_rows[0].get("inv_model") if s_rows else "") or DEFAULT_AGY_INV_MODEL)
             run_m = str(plan.get("run_model") or plan.get("model") or (s_rows[0].get("run_model") if s_rows else "") or DEFAULT_AGY_RUN_MODEL)
@@ -104,12 +98,13 @@ class BatchQueueMixin:
             launch_cmd = cmd_p.read_text(encoding="utf-8", errors="replace").strip() if cmd_p.is_file() else ""
             if not launch_cmd and m_ids:
                 raw_tr = plan.get("target_runs")
-                t_runs = [r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else None
-                launch_cmd = self.build_batch_plan_command(",".join(m_ids), inv_m, run_m, target_runs=t_runs)
+                launch_cmd = self.build_batch_plan_command(",".join(m_ids), inv_m, run_m, target_runs=[r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else None)
             batch_path = f"data/batches/{bdir.parent.name}/{bdir.name}" if is_archived else f"data/batches/{bdir.name}"
             p_bid = str(plan.get("parent_batch_id") or "")
             m_par = _QUEUE_LOT_RE.search(p_bid)
             lot_min_val, parent_lot = (int(plan["lot_minor"]) if plan.get("lot_minor") is not None else lot_minor), (int(plan["parent_lot"]) if plan.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0))
+            c_shas = [str(r.get("commit_sha") or "").strip() for r in s_rows if str(r.get("commit_sha") or "").strip()]
+            commit_sha, build_id = (c_shas[-1] if c_shas else str(plan.get("commit_sha") or "").strip()), str(plan.get("build_id") or "").strip()
             rows.append({
                 "batch_id": bdir.name, "lot": lot_num, "status": status, "missions_count": missions_count, "mission_ids": ",".join(m_ids),
                 "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at, "started_at": started_at, "ended_at": ended_at,
@@ -117,12 +112,15 @@ class BatchQueueMixin:
                 "launch_command": launch_cmd, "spawn_depth": int(plan.get("spawn_depth") or 0),
                 "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
                 "parent_batch_id": p_bid, "lot_minor": lot_min_val, "parent_lot": parent_lot, "queue_rank": 0.0,
+                "commit_sha": commit_sha, "build_id": build_id,
             })
-        return self.order_queue_rows(rows)
+        ordered = self.order_queue_rows(rows)
+        for idx, r in enumerate(ordered, start=1):
+            if not r["build_id"]: r["build_id"] = f"b{idx}-lot{int(r['lot'])}.{int(r['lot_minor'])}"
+        return ordered
 
     def write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Any:
-        batches_dir = self.root_dir / "data/batches"
-        batches_dir.mkdir(parents=True, exist_ok=True)
+        batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         norm_rows: List[Dict[str, Any]] = []
         for r in rows:
             st, bid = str(r["status"]), str(r["batch_id"])
@@ -141,17 +139,19 @@ class BatchQueueMixin:
                 "lot_minor": int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0),
                 "parent_lot": int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0),
                 "queue_rank": float(r["queue_rank"]) if r.get("queue_rank") is not None else 0.0,
+                "commit_sha": str(r.get("commit_sha") or ""), "build_id": str(r.get("build_id") or ""),
             })
-        norm_rows = self.order_queue_rows(norm_rows); rows[:] = norm_rows
-        q_path = batches_dir / "batch_queue.parquet"
+        norm_rows = self.order_queue_rows(norm_rows)
+        for idx, r in enumerate(norm_rows, start=1):
+            if not r["build_id"]: r["build_id"] = f"b{idx}-lot{r['lot']}.{r['lot_minor']}"
+        rows[:] = norm_rows; q_path = batches_dir / "batch_queue.parquet"
         tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_QUEUE_SCHEMA), tmp_path, compression="ZSTD")
         os.replace(tmp_path, q_path)
         return q_path
 
     def read_queue_rows(self: Any, ensure_exists: bool = True) -> List[Dict[str, Any]]:
-        batches_dir = self.root_dir / "data/batches"
-        batches_dir.mkdir(parents=True, exist_ok=True)
+        batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
@@ -166,7 +166,10 @@ class BatchQueueMixin:
                         r["lot_minor"] = int(r["lot_minor"]) if r.get("lot_minor") is not None else (int(m_cur.group(2) or 0) if m_cur else 0)
                         r["parent_lot"] = int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0)
                         raw_rk = r.get("queue_rank"); r["queue_rank"] = float(raw_rk) if (raw_rk is not None and float(raw_rk) > 0.0) else float((idx + 1) * 100)
+                        r["commit_sha"], r["build_id"] = str(r.get("commit_sha") or ""), str(r.get("build_id") or "")
                     rows.sort(key=lambda r: (float(r["queue_rank"]), int(r["lot"]), int(r["lot_minor"]), str(r.get("queued_at") or ""), str(r["batch_id"])))
+                    for idx, r in enumerate(rows, start=1):
+                        if not r["build_id"]: r["build_id"] = f"b{idx}-lot{int(r['lot'])}.{int(r['lot_minor'])}"
                     return rows
                 rows = self.bootstrap_queue_from_batches()
                 if ensure_exists:
@@ -176,8 +179,7 @@ class BatchQueueMixin:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
     def mutate_queue_row(self: Any, batch_id: str, updates: Optional[Dict[str, Any]] = None, append_row: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        batches_dir = self.root_dir / "data/batches"
-        batches_dir.mkdir(parents=True, exist_ok=True)
+        batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)

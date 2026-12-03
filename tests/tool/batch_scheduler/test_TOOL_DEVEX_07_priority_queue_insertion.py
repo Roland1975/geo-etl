@@ -16,7 +16,7 @@ from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
 
 
 class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates queue_rank 22-col schema, --head/--after priority insertion, worker drainage & Makefile guards."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates queue_rank 24-col schema, --head/--after priority insertion, worker drainage & Makefile guards."""
 
     def test_TOOL_DEVEX_07_priority_queue_insertion(self) -> None:
         sim_root = self.tmp_path / "prio_repo"
@@ -47,15 +47,15 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         q_pq = batches_dir / "batch_queue.parquet"
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
 
-        # 1. 22-col schema (queue_rank: float64) & atomic re-indexing 100.0, 200.0, ...
-        assert len(BATCH_QUEUE_SCHEMA) == 22 and BATCH_QUEUE_SCHEMA.field("queue_rank").type == pa.float64()
+        # 1. 24-col schema (queue_rank: float64, commit_sha & build_id: string) & atomic re-indexing 100.0, 200.0, ...
+        assert len(BATCH_QUEUE_SCHEMA) == 24 and BATCH_QUEUE_SCHEMA.field("queue_rank").type == pa.float64() and BATCH_QUEUE_SCHEMA.field("commit_sha").type == pa.string() and BATCH_QUEUE_SCHEMA.field("build_id").type == pa.string()
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             d127_0 = tool.plan_batch("001", lot_override=127, auto_start=False)
             d127_1 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=d127_0.name)
             d128_0 = tool.plan_batch("003", lot_override=128, auto_start=False)
         tool.mutate_queue_row(d127_0.name, updates={"status": "DONE"})
         q_tbl = pq.read_table(q_pq)
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 22
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 24
         rows_1 = tool.read_queue_rows()
         assert [r["batch_id"] for r in rows_1] == [d127_0.name, d127_1.name, d128_0.name]
         assert [r["queue_rank"] for r in rows_1] == [100.0, 200.0, 300.0]
@@ -137,19 +137,19 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         rows_tail = tool.read_queue_rows()
         assert rows_tail[-1]["batch_id"] == d135_tail.name and rows_tail[-1]["queue_rank"] == float(len(rows_tail) * 100)
 
-        # 6. Backward compatibility with legacy 21-column Parquet -> read_queue_rows() & plan_batch(..., head=True) atomic upgrade to 22-col ZSTD
-        leg21_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name != "queue_rank"])
-        leg21_rows = [{k: v for k, v in r.items() if k != "queue_rank"} for r in rows_tail]
+        # 6. Backward compatibility with legacy 21-column Parquet -> read_queue_rows() & plan_batch(..., head=True) atomic upgrade to 24-col ZSTD
+        leg21_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in ("queue_rank", "commit_sha", "build_id")])
+        leg21_rows = [{k: v for k, v in r.items() if k not in ("queue_rank", "commit_sha", "build_id")} for r in rows_tail]
         pq.write_table(pa.Table.from_pylist(leg21_rows, schema=leg21_schema), q_pq, compression="ZSTD")
         compat21 = tool.read_queue_rows()
-        assert [r["queue_rank"] for r in compat21] == [float((i + 1) * 100) for i in range(len(compat21))]
+        assert [r["queue_rank"] for r in compat21] == [float((i + 1) * 100) for i in range(len(compat21))] and all(r["commit_sha"] == "" and r["build_id"] == f"b{i + 1}-lot{r['lot']}.{r['lot_minor']}" for i, r in enumerate(compat21))
         st_leg21 = tool.render_batch_status()
         assert "| RANK | LOT" in st_leg21
         assert [(c[0], c[2]) for c in parse_tbl(st_leg21)] == [(str(i), r["batch_id"]) for i, r in enumerate(compat21, start=1)]
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             d136_up = tool.plan_batch("001", lot_override=136, auto_start=False, head=True)
         up_tbl = pq.read_table(q_pq)
-        assert up_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(up_tbl.schema) == 22
+        assert up_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(up_tbl.schema) == 24
         assert pq.ParquetFile(q_pq).metadata.row_group(0).column(0).compression == "ZSTD"
         up_ids = [r["batch_id"] for r in tool.read_queue_rows()]
         assert up_ids.index(d136_up.name) < up_ids.index(d135_tail.name)

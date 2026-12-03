@@ -138,6 +138,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         for c_dir, exp_min in ((child1_dir, 1), (child2_dir, 2)):
             c_plan = yaml.safe_load((c_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
             assert c_plan["lot"] == 10 and c_plan["lot_minor"] == exp_min and c_plan["parent_lot"] == 10 and c_plan["spawn_depth"] == 1 and c_plan["parent_batch_id"] == parent_dir.name and c_plan["parent_seq"] == "01"
+            assert c_plan["build_id"].endswith(f"-lot10.{exp_min}") and f"**build_id**: `{c_plan['build_id']}`" in (c_dir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
             assert c_plan["explicit_effort"] is None and c_plan["run_effort"] == "medium" and c_plan["timeout"] == 5400.0 and c_plan["idle_timeout"] == 600.0 and [r["run_id"] for r in c_plan["target_runs"]] == [run_ref.name]
             cmd_c = (c_dir / "batch_plan_command.txt").read_text(encoding="utf-8")
             assert 'timeout="5400.0"' in cmd_c and 'idle_timeout="600.0"' in cmd_c and 'effort="' not in cmd_c
@@ -175,7 +176,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
 
         # 9. Depth-First ordering in batch_queue.parquet, orphan resilience & constitution/prompts SSOT sync
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 22
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 24
         expected_df = [parent_dir.name, child1_dir.name, child2_dir.name, child3_dir.name, wc_dir.name, eff_dir.name, eff_c_dir.name]
         assert [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)] == expected_df
         assert [r["batch_id"] for r in tool.bootstrap_queue_from_batches()] == expected_df

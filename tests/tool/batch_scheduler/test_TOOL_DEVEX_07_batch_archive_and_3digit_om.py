@@ -118,7 +118,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         assert sorted(p.name for p in (sim_root / "docs/missions").iterdir()) == sorted(expected_missions)
         assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
-        assert all(q_by_lot[i]["status"] == "ARCHIVED" and q_by_lot[i]["batch_path"].startswith("data/batches/_archive/") for i in range(1, 6))
+        assert all(q_by_lot[i]["status"] == "ARCHIVED" and q_by_lot[i]["batch_path"].startswith("data/batches/_archive/") and q_by_lot[i]["build_id"] == f"b{i}-lot{i}.0" for i in range(1, 6))
         assert pq.read_table(sim_root / "data/batches/_archive" / lot1_dir.name / "batch_state.parquet").to_pylist()[0]["batch_path"] == f"data/batches/_archive/{lot1_dir.name}"
 
         # 6. Archive remaining lot6 (100% lots archived) -> docs/missions/ stays 100% intact, monotone lot counter stays 7
@@ -152,9 +152,10 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         (b_hist / "meta.json").write_text(json.dumps({"source_id": "07", "step": "01__07_old_audit"}), encoding="utf-8")
         pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "07", "slug": "old_audit", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "", "ended_at": "", "duration_s": 1.0, "commit_sha": "abc", "exit_code": 0, "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"'}], schema=BATCH_STATE_SCHEMA), b_hist / "batch_state.parquet", compression="ZSTD")
         pq.write_table(pa.Table.from_pylist([
-            {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": ""},
-            {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": ""},
+            {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "commit_sha": "abc", "build_id": "b1-lot11.0"},
+            {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "commit_sha": "", "build_id": "b2-lot61.0"},
         ], schema=BATCH_QUEUE_SCHEMA), mig_root / "data/batches/batch_queue.parquet", compression="ZSTD")
+        assert len(pq.read_table(mig_root / "data/batches/batch_queue.parquet").schema) == 24
 
         mig_tool = BatchSchedulerTool(root_dir=mig_root)
         m1 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
@@ -164,7 +165,8 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         assert os.access(b_hist / "run_batch.sh", os.X_OK) and "01__007_old_audit" in (b_hist / "run_batch.sh").read_text(encoding="utf-8")
         assert json.loads((b_hist / "meta.json").read_text(encoding="utf-8")) == {"source_id": "007", "step": "01__007_old_audit"}
         assert pq.read_table(b_hist / "batch_state.parquet").to_pylist()[0]["source_id"] == "007"
-        assert {r["lot"]: r["mission_ids"] for r in pq.read_table(mig_root / "data/batches/batch_queue.parquet").to_pylist()} == {11: "007", 61: "095"}
+        q_mig_tbl = pq.read_table(mig_root / "data/batches/batch_queue.parquet")
+        assert len(q_mig_tbl.schema) == 24 and {r["lot"]: (r["mission_ids"], r["commit_sha"], r["build_id"]) for r in q_mig_tbl.to_pylist()} == {11: ("007", "abc", "b1-lot11.0"), 61: ("095", "", "b2-lot61.0")}
 
         # Second pass is strictly idempotent (0 changes)
         m2 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)

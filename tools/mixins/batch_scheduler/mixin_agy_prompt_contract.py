@@ -5,6 +5,7 @@ import re
 from typing import Any, Dict, Optional
 import yaml
 
+from core.utils.utils_logging_cli import resolve_current_build_id
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE
 
 DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"
@@ -16,7 +17,7 @@ _CUSTOM_BRIEF_RE = re.compile(
     r"(^[^\n]*DÉBUT ZONE CUSTOM : MISSION BRIEF[^\n]*\n)([\s\S]*?)(^[^\n]*FIN ZONE CUSTOM : MISSION BRIEF[^\n]*)",
     re.MULTILINE,
 )
-_IMMUTABLE_TEMPLATE_RE = re.compile(r"(^|/)docs/v[^/]+/prompt_initio\.txt$")
+_IMMUTABLE_TEMPLATE_RE = re.compile(r"(^|/)docs/(?:ssot|v[^/]+)/prompt_initio\.txt$")
 _AUTO_CONT_BLOCK_RE = re.compile(r"^--- \[AUTO-CONTINUATION #\d+/\d+\] ---\n[^\n]*(?:\n|$)", re.MULTILINE)
 _NEUTRAL_PROMPT_SKELETON = "# prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n"
 _MODE_WRITE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*WRITE_COMMIT\b", re.MULTILINE)
@@ -66,6 +67,7 @@ class AgyPromptContractMixin:
         prompts_dir: Path = Path("docs/prompts"),
         prompt_file_rel: Optional[str] = None,
         report_file_rel: Optional[str] = None,
+        build_id: Optional[str] = None,
     ) -> str:
         if mode not in ("inv", "run"):
             raise ValueError(f"[TOOL-DEVEX-04] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
@@ -146,9 +148,12 @@ class AgyPromptContractMixin:
             rendered = raw_tpl.replace("{AUTO_PLAN_BLOCK}\n", auto_plan_block + ("\n" if auto_plan_block else "")).replace("{AUTO_PLAN_BLOCK}", auto_plan_block)
         else:
             rendered = raw_tpl + (f"\n{auto_plan_block}" if auto_plan_block else "")
+        b_cand = p_cand.parent.parent if (p_cand.parent.parent / "batch_plan.yaml").is_file() else (p_cand.parent if (p_cand.parent / "batch_plan.yaml").is_file() else None)
+        eff_build_id = (build_id or "").strip() or resolve_current_build_id(base_root, batch_dir=b_cand)
         return (
             rendered
             .replace("{VERSION}", version)
+            .replace("{BUILD_ID}", eff_build_id)
             .replace("{OM_SLUG}", om_slug)
             .replace("{LOG_FILE}", log_rel_path)
             .replace("{DRAFT_CONTENT}", draft_content)

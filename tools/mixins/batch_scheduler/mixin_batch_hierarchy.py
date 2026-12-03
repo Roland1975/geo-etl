@@ -59,10 +59,13 @@ class BatchHierarchyMixin:
         created_at = str(plan_payload.get("created_at") or "")
         raw_m = plan_payload.get("missions")
         missions: List[Dict[str, Any]] = [m for m in raw_m if isinstance(m, dict)] if isinstance(raw_m, list) else []
+        build_id = str(plan_payload.get("build_id") or "").strip() or (
+            self.get_current_build_id(batch_dir=batch_dir) if hasattr(self, "get_current_build_id") else f"b0-lot{major}.{minor}"
+        )
         lines: List[str] = [
             f"<!-- {batch_path}/LOT_CONTEXT.md -->",
             f"# Lot Context — lot{major}.{minor} ({batch_id})",
-            f"- **batch_id**: `{batch_id}` | **lot**: `{major}` | **lot_minor**: `{minor}` | **spawn_depth**: `{spawn_depth}`",
+            f"- **batch_id**: `{batch_id}` | **build_id**: `{build_id}` | **lot**: `{major}` | **lot_minor**: `{minor}` | **spawn_depth**: `{spawn_depth}`",
             f"- **parent_batch_id**: `{parent_bid}` | **parent_lot**: `{parent_lot}` | **parent_report**: `{parent_rep}`",
             f"- **inv_model**: `{inv_m}` | **run_model**: `{run_m}` | **created_at**: `{created_at}`",
             "", "## Missions", "| SEQ | ID | SLUG | STEP_DIR | SOURCE_FILE |", "| :--- | :--- | :--- | :--- | :--- |",

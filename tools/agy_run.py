@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from core.utils.utils_logging_cli import resolve_current_build_id
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
@@ -28,8 +29,9 @@ install_sighup_shield()
 
 def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     if not docs_dir.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Documentation directory not found: {docs_dir.as_posix()}")
+    if (docs_dir / "ssot").is_dir(): return "ssot"
     candidates: List[Tuple[Tuple[int, ...], str, str]] = [(tuple(int(x) for x in re.findall(r"\d+", e.name)), re.sub(r"^v\d+\.\d+", "", e.name), e.name[1:]) for e in docs_dir.iterdir() if e.is_dir() and _VER_DIR_RE.match(e.name)]
-    if not candidates: raise FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")
+    if not candidates: raise FileNotFoundError("[TOOL-DEVEX-04] No docs/ssot/ or versioned directory docs/v*/ found.")
     return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
 
 def resolve_max_timeout(timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("max", override=timeout)
@@ -112,8 +114,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
     c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort)
     resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
-    version = detect_latest_version(root_dir / "docs")
-    tpl_prompt = root_dir / f"docs/v{version}/prompt_initio.txt"
+    version = detect_latest_version(root_dir / "docs"); ssot_rel = "docs/ssot" if version == "ssot" else f"docs/v{version}"; tpl_prompt = root_dir / f"{ssot_rel}/prompt_initio.txt"
     prompt_path, log_path = (prompt_file if prompt_file.is_absolute() else root_dir / prompt_file), (log_file if log_file.is_absolute() else root_dir / log_file)
     raw_log_path, report_path = (raw_log_file if raw_log_file.is_absolute() else root_dir / raw_log_file), ((report_file if report_file.is_absolute() else root_dir / report_file) if report_file is not None else (prompt_path.parent / "final_report.md"))
     root_abs, log_abs, raw_abs, prompt_abs, report_abs = Path(os.path.abspath(root_dir)), Path(os.path.abspath(log_path)), Path(os.path.abspath(raw_log_path)), Path(os.path.abspath(prompt_path)), Path(os.path.abspath(report_path))
@@ -127,11 +128,11 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     log_path.write_text("", encoding="utf-8"); raw_log_path.write_text("", encoding="utf-8")
     log_rel, raw_rel = (log_abs.relative_to(root_abs).as_posix() if log_abs.is_relative_to(root_abs) else log_path.as_posix()), (raw_abs.relative_to(root_abs).as_posix() if raw_abs.is_relative_to(root_abs) else raw_log_path.as_posix())
     prompt_rel, report_rel = (prompt_abs.relative_to(root_abs).as_posix() if prompt_abs.is_relative_to(root_abs) else prompt_path.as_posix()), (report_abs.relative_to(root_abs).as_posix() if report_abs.is_relative_to(root_abs) else report_path.as_posix())
-    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts", prompt_file_rel=prompt_rel, report_file_rel=report_rel)
-    safe_prompt, start_wall = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic()
+    build_id = resolve_current_build_id(root_dir, batch_dir=prompt_abs.parent.parent if (prompt_abs.parent.parent / "batch_plan.yaml").is_file() else None)
+    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts", prompt_file_rel=prompt_rel, report_file_rel=report_rel, build_id=build_id)
+    safe_prompt, start_wall, aborted_by_sigterm = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic(), False
     has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
     cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if resolved_effort and not has_sfx else [])]
-    aborted_by_sigterm = False
     def _run_single_attempt(_attempt: int, _max_attempts: int, rem_max: float) -> Path:
         master_fd, slave_fd = pty.openpty()
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
@@ -157,7 +158,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     ro_plan_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} avec bloc AUTO_PLAN_MANIFEST_START..END ou === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git : finalise {report_rel} avec le manifeste AUTO_PLAN_MANIFEST_START..END obligatoire et affiche directement dans ta réponse finale du chat === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
                     ro_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git et n'exécute pas de make check-q post-mutation : finalise {report_rel} et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
                     wc_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide python tools/sync_headers.py && make tree && make check-q (4/4 OK) et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
+                    cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais {ssot_rel}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
                     _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                     _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
