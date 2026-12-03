@@ -84,7 +84,7 @@ ast_symbol_tree_guide:
     - "Borne 2 (Fin phase inv via make batch-plan) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
     - "Borne 3 (Début phase run via make batch-plan) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
     - "Borne 4 (Fin phase run via make batch-plan) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
-  usage_protocol: "Consulte systématiquement tmp/repo_tree.txt en début de session (< 1 160 L, < 34 000 B/tranche préfixe NNN: inclus, sous le plafond read_file de 46 080 B) en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF (StartLine=1..200, 201..400, ...) pour identifier : 1) marge fractale (MAXL - NL) et budget AST def (def=N/MAX), 2) classes/mixins et arités compactes def fn(N)/def fn() sans grep exploratoire, 3) objets SQL creates=[...] et params=[...] de core/sql/**/*.sql, 4) contrats YAML, étapes pipeline, sections/clés .ini et schémas .csv."
+  usage_protocol: "Consulte systématiquement tmp/repo_tree.txt en début de session (<= 1 200 L, < 34 000 B/tranche préfixe NNN: inclus, sous le plafond read_file de 46 080 B) en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF (StartLine=1..200, 201..400, ...) pour identifier : 1) marge fractale (MAXL - NL) et budget AST def (def=N/MAX), 2) classes/mixins et arités compactes def fn(N)/def fn() sans grep exploratoire, 3) objets SQL creates=[...] et params=[...] de core/sql/**/*.sql, 4) contrats YAML, étapes pipeline, sections/clés .ini et schémas .csv."
 
 spec_routing_index:
   add_or_update_dag_stage:
