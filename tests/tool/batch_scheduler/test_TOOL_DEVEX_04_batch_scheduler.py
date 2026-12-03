@@ -1,7 +1,8 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_batch_scheduler.py
 
-import os, subprocess, sys
+import os, signal, subprocess, sys, time
 from pathlib import Path
+from typing import List
 from unittest.mock import MagicMock, patch
 import pyarrow.parquet as pq, pytest, yaml
 from tests.base_test import BaseGeoETLTest
@@ -63,28 +64,19 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert [r["seq"] for r in rows] == ["01", "02"] and all(r["status"] == "PENDING" for r in rows)
         assert all(r["inv_model"] == "gemini-4-neon-high" and r["run_model"] == "gemini-4-neon-medium" for r in rows)
 
-        tool.update_step_state(batch_dir, "01", "RUNNING_INV")
-        r01 = pq.read_table(state_p).to_pylist()[0]
+        tool.update_step_state(batch_dir, "01", "RUNNING_INV"); r01 = pq.read_table(state_p).to_pylist()[0]
         assert r01["status"] == "RUNNING_INV" and r01["started_at"] != ""
-        tool.update_step_state(batch_dir, "01", "RUNNING_RUN")
-        tool.update_step_state(batch_dir, "01", "DONE", exit_code=0, commit_sha="abc1234")
+        tool.update_step_state(batch_dir, "01", "RUNNING_RUN"); tool.update_step_state(batch_dir, "01", "DONE", exit_code=0, commit_sha="abc1234")
         r01_done = pq.read_table(state_p).to_pylist()[0]
         assert r01_done["status"] == "DONE" and r01_done["commit_sha"] == "abc1234" and r01_done["exit_code"] == 0 and r01_done["ended_at"] != ""
-
-        tool.update_step_state(batch_dir, "02", "RUNNING_INV")
-        tool.update_step_state(batch_dir, "02", "FAILED", exit_code=1)
+        tool.update_step_state(batch_dir, "02", "RUNNING_INV"); tool.update_step_state(batch_dir, "02", "FAILED", exit_code=1)
         r02_fail = pq.read_table(state_p).to_pylist()[1]
         assert r02_fail["status"] == "FAILED" and r02_fail["exit_code"] == 1 and r02_fail["ended_at"] != ""
-        tool.update_step_state(batch_dir, "02", "RUNNING_RUN")
-        r02_resumed = pq.read_table(state_p).to_pylist()[1]
+        tool.update_step_state(batch_dir, "02", "RUNNING_RUN"); r02_resumed = pq.read_table(state_p).to_pylist()[1]
         assert r02_resumed["status"] == "RUNNING_RUN" and r02_resumed["ended_at"] == "" and r02_resumed["exit_code"] == 0
-        tool.update_step_state(batch_dir, "02", "FAILED", exit_code=1)
-        tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
-
-        pid_f = sim_root / "data/batches/batch_active.pid"
-        pid_f.write_text(f"{os.getpid()}\n", encoding="utf-8")
-        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*Active batch worker"):
-            tool.resume_batch(batch_dir.name, bg=False)
+        tool.update_step_state(batch_dir, "02", "FAILED", exit_code=1); tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
+        pid_f = sim_root / "data/batches/batch_active.pid"; pid_f.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*Active batch worker"): tool.resume_batch(batch_dir.name, bg=False)
         pid_f.unlink()
 
         script_p = batch_dir / "run_batch.sh"
@@ -190,8 +182,30 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         out_log = run_pty_session("inv", "audit_resilience_memoire_duckdb_et_concurrence", draft_file=m11, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
         assert out_log == c_log and "RESIDUAL_STALE_THINKING_LOG_TAIL" not in c_log.read_text(encoding="utf-8") and c_log.read_text(encoding="utf-8").rstrip().splitlines()[-1].startswith("=== [TÉLÉMÉTRIE FIN]")
         assert sorted(p.name for p in (sim_root / "tmp").iterdir()) == ["repo_tree.txt"] and not (sim_root / "tmp/agy_logs").exists()
-        # Verify --effort omitted for non-Gemini model without explicit effort
+        # Verify --effort omitted for non-Gemini model without explicit effort + end /usage timeout tolerance & residual budget
         fake_proc = MagicMock(pid=99999); fake_proc.poll.return_value = 0
         with patch("tools.agy_run.subprocess.Popen", return_value=fake_proc) as m_pop, patch("tools.agy_run._read_until_prompt_ready", return_value=""), patch("tools.agy_run._write_all"):
             run_pty_session("run", "slug_x", root_dir=sim_root, model="claude-sonnet-5-5", log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
             assert "--effort" not in m_pop.call_args[0][0] and "--model" in m_pop.call_args[0][0]
+        live_proc = MagicMock(pid=99999); live_proc.poll.side_effect = [None, None, None, 0]
+        seen_usage_max: List[float] = []
+        def _mock_usage(_fd: int, _p: MagicMock, _idle: float, m_to: float, **_kw: object) -> str:
+            seen_usage_max.append(m_to)
+            if len(seen_usage_max) == 1: time.sleep(0.03); return "Quota: 99%"
+            raise TimeoutError("end usage stall")
+        with patch("tools.agy_run.subprocess.Popen", return_value=live_proc), patch("tools.agy_run._read_until_prompt_ready", return_value=""), patch("tools.agy_run._write_all"), patch("tools.agy_run._capture_and_close_usage", side_effect=_mock_usage), patch("tools.agy_run._is_mission_deliverable_ready", return_value=True):
+            run_pty_session("run", "slug_u", root_dir=sim_root, agy_cmd=["true"], max_timeout=10.0, log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
+            assert len(seen_usage_max) == 2 and seen_usage_max[1] < 10.0 and "[TOOL-DEVEX-04] post-deliverable /usage timeout tolerated" in c_log.read_text(encoding="utf-8")
+        live_proc2 = MagicMock(pid=99999); live_proc2.poll.side_effect = [None, None, None, 0]; seen_usage_max.clear()
+        with patch("tools.agy_run.subprocess.Popen", return_value=live_proc2), patch("tools.agy_run._read_until_prompt_ready", return_value=""), patch("tools.agy_run._write_all"), patch("tools.agy_run._capture_and_close_usage", side_effect=_mock_usage), patch("tools.agy_run._is_mission_deliverable_ready", return_value=False), pytest.raises(TimeoutError, match=r"\[TOOL-DEVEX-04\] End /usage timed out without ready deliverable"):
+            run_pty_session("run", "slug_u2", root_dir=sim_root, agy_cmd=["true"], max_timeout=10.0, log_file=c_log, raw_log_file=c_raw, prompt_file=c_prompt)
+        # Real SIGTERM on tools/agy_run.py must tear down PGID3 child cleanly (0 orphan)
+        child_pid_f = c_step / "pgid3_child.pid"
+        mock_agy_s = f"import os, pathlib, sys, time; pathlib.Path({str(child_pid_f)!r}).write_text(str(os.getpid())); sys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush(); time.sleep(30)"
+        runner_code = f"import pathlib, sys; sys.path.insert(0, {str(repo_root)!r}); from tools.agy_run import run_pty_session; run_pty_session('run', 'slug_sig', root_dir=pathlib.Path({str(sim_root)!r}), agy_cmd=[sys.executable, '-u', '-c', {mock_agy_s!r}], idle_timeout=5.0, max_timeout=20.0, log_file=pathlib.Path({str(c_log)!r}), raw_log_file=pathlib.Path({str(c_raw)!r}), prompt_file=pathlib.Path({str(c_prompt)!r}))"
+        r_proc = subprocess.Popen([sys.executable, "-c", runner_code], cwd=str(sim_root))
+        t_sig = time.monotonic()
+        while not child_pid_f.is_file() and time.monotonic() - t_sig < 5.0: time.sleep(0.05)
+        assert child_pid_f.is_file(); child_pid = int(child_pid_f.read_text(encoding="utf-8").strip())
+        r_proc.send_signal(signal.SIGTERM); assert r_proc.wait(timeout=5) == 143
+        with pytest.raises(OSError): os.kill(child_pid, 0)

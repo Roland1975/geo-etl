@@ -6,7 +6,7 @@ from typing import List, Set
 import pyarrow.parquet as pq, pytest
 
 from tests.base_test import BaseGeoETLTest
-from tools.agy_run import _is_mission_deliverable_ready, detect_latest_version, extract_clean_turn_lines, run_pty_session
+from tools.agy_run import _is_mission_deliverable_ready, clean_ansi, detect_latest_version, extract_clean_turn_lines, run_pty_session
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.batch_scheduler import BatchPtyHealingMixin, PTY_STARTUP_STALL_MARKER
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CHILD_WORKLOAD_RE
@@ -55,73 +55,21 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         draft_p.write_text("Self-healing PTY draft payload", encoding="utf-8")
 
         # 3) In-place unstall (ESC + Enter) on slash-menu stall -> succeeds on attempt 1/3 with zero restart
-        cap1 = sim_root / "data/batches/ISO_20261125_000001_lot1/01__76_unstall"
-        cap1.mkdir(parents=True, exist_ok=True)
-        cli_unstall = (
-            "import sys\nsys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "in_modal, stalled, esc_seen, buf = False, False, False, ''\n"
-            "while True:\n"
-            "    ch = sys.stdin.read(1)\n"
-            "    if not ch: break\n"
-            "    if ch == '\\x1b':\n"
-            "        if in_modal: in_modal = False; sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "        elif stalled: esc_seen = True\n"
-            "        continue\n"
-            "    buf += ch\n"
-            "    if ch in ('\\r', '\\n'):\n"
-            "        line, buf = buf.strip(), ''\n"
-            "        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n"
-            "        elif '/exit' in line and not in_modal: break\n"
-            "        elif stalled and esc_seen: stalled = False; sys.stdout.write('○ Thought for 0.1s\\nUnstalled in-place recovery succeeded cleanly.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "        elif line and not in_modal and not stalled: stalled = True; sys.stdout.write('> /add-dir   Add a directory to the workspace\\n↓ 34 more\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-        )
-        log1 = run_pty_session(
-            "inv", "om_unstall", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_unstall],
-            idle_timeout=0.30, max_timeout=10.0, log_file=cap1 / "inv_thinking.log", raw_log_file=cap1 / "inv_raw.log",
-            prompt_file=cap1 / "prompt_initio.txt", unstall_schedule=(0.04, 0.12), startup_stall_timeout=1.5,
-        )
+        cap1 = sim_root / "data/batches/ISO_20261125_000001_lot1/01__76_unstall"; cap1.mkdir(parents=True, exist_ok=True)
+        cli_unstall = "import sys\nsys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\nin_modal, stalled, esc_seen, buf = False, False, False, ''\nwhile (ch := sys.stdin.read(1)):\n    if ch == '\\x1b':\n        if in_modal: in_modal = False; sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush()\n        elif stalled: esc_seen = True\n        continue\n    buf += ch\n    if ch in ('\\r', '\\n'):\n        line, buf = buf.strip(), ''\n        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n        elif '/exit' in line and not in_modal: break\n        elif stalled and esc_seen: stalled = False; sys.stdout.write('○ Thought for 0.1s\\nUnstalled in-place recovery succeeded cleanly.\\n? for shortcuts\\n'); sys.stdout.flush()\n        elif line and not in_modal and not stalled: stalled = True; sys.stdout.write('> /add-dir   Add a directory to the workspace\\n↓ 34 more\\n? for shortcuts\\n'); sys.stdout.flush()\n"
+        log1 = run_pty_session("inv", "om_unstall", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_unstall], idle_timeout=0.30, max_timeout=10.0, log_file=cap1 / "inv_thinking.log", raw_log_file=cap1 / "inv_raw.log", prompt_file=cap1 / "prompt_initio.txt", unstall_schedule=(0.04, 0.12), startup_stall_timeout=1.5)
         log1_txt = log1.read_text(encoding="utf-8")
         assert "Unstalled in-place recovery succeeded cleanly." in log1_txt and "[BATCH SELF-HEALING] TUI slash-menu stall detected at t=" in log1_txt
-        assert "resuming phase seamlessly" not in log1_txt and not (cap1 / "inv_raw.aborted_attempt1.log").exists()
-        assert log1_txt.count("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===") == 1
+        assert "resuming phase seamlessly" not in log1_txt and not (cap1 / "inv_raw.aborted_attempt1.log").exists() and log1_txt.count("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===") == 1
 
         # 4) Seamless restart (attempt 1/3 -> 2/3), DONE state (never FAILED), and global timeout deduction
-        batch_dir = sim_root / "data/batches/ISO_20261125_000002_lot2"
-        cap2 = batch_dir / "01__76_restart"
-        cap2.mkdir(parents=True, exist_ok=True)
+        batch_dir = sim_root / "data/batches/ISO_20261125_000002_lot2"; cap2 = batch_dir / "01__76_restart"; cap2.mkdir(parents=True, exist_ok=True)
         tool = BatchSchedulerTool(root_dir=sim_root)
-        tool.write_state_parquet_atomic(batch_dir, [{
-            "seq": "01", "source_id": "76", "slug": "restart", "status": "PENDING",
-            "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium",
-            "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0,
-        }])
+        tool.write_state_parquet_atomic(batch_dir, [{"seq": "01", "source_id": "76", "slug": "restart", "status": "PENDING", "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0}])
         tool.update_step_state(batch_dir, "01", "RUNNING_INV")
         attempt_counter = cap2 / "attempt_count.txt"
-        cli_restart = (
-            f"import sys, pathlib\np = pathlib.Path({str(attempt_counter)!r})\n"
-            "n = int(p.read_text()) + 1 if p.exists() else 1; p.write_text(str(n))\n"
-            "sys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "in_modal, buf = False, ''\n"
-            "while True:\n"
-            "    ch = sys.stdin.read(1)\n"
-            "    if not ch: break\n"
-            "    if ch == '\\x1b':\n"
-            "        if in_modal: in_modal = False; sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "        continue\n"
-            "    buf += ch\n"
-            "    if ch in ('\\r', '\\n'):\n"
-            "        line, buf = buf.strip(), ''\n"
-            "        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n"
-            "        elif '/exit' in line and not in_modal: break\n"
-            "        elif line and not in_modal:\n"
-            "            if n == 1: sys.stdout.write('> /add-dir   Add a directory to the workspace\\nModels & Quota\\n0m\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "            else: sys.stdout.write('○ Thought for 0.1s\\nRecovered transparently on attempt 2 after restart.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-        )
-        log2 = run_pty_session(
-            "inv", "om_restart", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_restart],
-            idle_timeout=0.30, max_timeout=10.0, log_file=cap2 / "inv_thinking.log", raw_log_file=cap2 / "inv_raw.log",
-            prompt_file=cap2 / "prompt_initio.txt", unstall_schedule=(0.04, 0.09), startup_stall_timeout=0.16, max_startup_retries=3,
-        )
+        cli_restart = f"import sys, pathlib\np = pathlib.Path({str(attempt_counter)!r})\nn = int(p.read_text()) + 1 if p.exists() else 1; p.write_text(str(n))\nsys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\nin_modal, buf = False, ''\nwhile (ch := sys.stdin.read(1)):\n    if ch == '\\x1b':\n        if in_modal: in_modal = False; sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush()\n        continue\n    buf += ch\n    if ch in ('\\r', '\\n'):\n        line, buf = buf.strip(), ''\n        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n        elif '/exit' in line and not in_modal: break\n        elif line and not in_modal:\n            sys.stdout.write('> /add-dir   Add a directory to the workspace\\nModels & Quota\\n0m\\n? for shortcuts\\n' if n == 1 else '○ Thought for 0.1s\\nRecovered transparently on attempt 2 after restart.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
+        log2 = run_pty_session("inv", "om_restart", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_restart], idle_timeout=0.30, max_timeout=10.0, log_file=cap2 / "inv_thinking.log", raw_log_file=cap2 / "inv_raw.log", prompt_file=cap2 / "prompt_initio.txt", unstall_schedule=(0.04, 0.09), startup_stall_timeout=0.16, max_startup_retries=3)
         tool.update_step_state(batch_dir, "01", "DONE", exit_code=0)
         state_rows = pq.read_table(batch_dir / "batch_state.parquet").to_pylist()
         assert state_rows[0]["status"] == "DONE" and state_rows[0]["exit_code"] == 0
@@ -194,13 +142,29 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         assert all(bad not in cleaned_lns for bad in ("### Sta", "### Tab", "• Ge", "• dat", "────────┼────", "• Horo", "ed 1 file (final_report.md)"))
         assert all(_CHILD_WORKLOAD_RE.search(c) for c in ("python3 foo.py", "docker ps", "osmium merge", "valhalla_service", "curl http://x", "bash -c ok"))
 
-        # 8) Anti-self-satisfaction of cont_msg in _is_mission_deliverable_ready & READ_ONLY vs WRITE_COMMIT cont_msg
+        # 8) Anti-self-satisfaction, TUI closure fragments (CHA/SGR splits), READ_ONLY_PLAN manifest guard & AUTO-CONTINUATION watchdog
+        assert clean_ansi("│col1\x1b[38X\x1b[38C│col2\t│\r\n") == "│col1 │col2 │\n"
+        assert clean_ansi("===\x1b[24GRAPPORT\x1b[1m DE CLÔTURE\x1b[0m ===") == "=== RAPPORT DE CLÔTURE ==="
+        p_norm_close = "affiche === RAPPORT DE CLÔTURE === dans ta réponse finale"
+        for frag in ("  === RAPPORT DE CLÔTURE ", "  === RAPPORT DE CLÔ", "== RAPPORT D", "E CLÔ", "ORT DE CLÔT", "LÔTURE ==="):
+            assert extract_clean_turn_lines(f"⣷ Generating...\n{frag}\n", True, set(), prompt_norm=p_norm_close) == [frag.rstrip()]
         cap4 = sim_root / "data/batches/ISO_20261125_000004_lot4/01__76_cont"; cap4.mkdir(parents=True, exist_ok=True)
-        rep4, log4 = cap4 / "final_report.md", cap4 / "run_thinking.log"
+        rep4, log4, p4, d4 = cap4 / "final_report.md", cap4 / "run_thinking.log", cap4 / "prompt_initio.txt", cap4 / "draft.md"
         rep4.write_text("<!-- final_report.md -->\n# Report\n", encoding="utf-8")
         log4.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\n\n--- [AUTO-CONTINUATION #1/3] ---\n[AUTO-CONTINUATION #1/3] ... === RAPPORT DE CLÔTURE === ...\n● Ran make tree\n", encoding="utf-8")
-        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=cap4 / "prompt_initio.txt", report_path=rep4) is False
-        log4.write_text(log4.read_text(encoding="utf-8") + "=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
-        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=cap4 / "prompt_initio.txt", report_path=rep4) is True
+        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=p4, report_path=rep4) is False
+        for frag_ln in ("  === RAPPORT DE CLÔ\n", "ORT DE CLÔT\n", "=== RAPPORT DE CLÔTURE ===\n"):
+            log4.write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\n" + frag_ln, encoding="utf-8")
+            assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=p4, report_path=rep4) is True
+        d4.write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=p4, report_path=rep4) is False
+        rep4.write_text("# Report\n<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\n", encoding="utf-8")
+        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=p4, report_path=rep4) is False
+        rep4.write_text("# Report\n<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n", encoding="utf-8")
+        assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=p4, report_path=rep4) is True
+        for mode_hdr in ("<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n", "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n"):
+            d4.write_text(mode_hdr, encoding="utf-8"); rep4.write_text("# Report without manifest\n", encoding="utf-8")
+            assert _is_mission_deliverable_ready("run", "om_cont", sim_root, ver, log4, 0.0, prompt_initio_path=p4, report_path=rep4) is True
         agy_src = Path("tools/agy_run.py").read_text(encoding="utf-8")
         assert "MODE: READ_ONLY | MUTATIONS: FORBIDDEN" in agy_src and "_MODE_WRITE_RE" in agy_src and "_MODE_RO_RE" in agy_src
+        assert agy_src.count("startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout") >= 2

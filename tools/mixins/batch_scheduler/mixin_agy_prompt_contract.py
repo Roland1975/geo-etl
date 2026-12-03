@@ -5,6 +5,8 @@ import re
 from typing import Any, Dict, Optional
 import yaml
 
+from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE
+
 DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"
 DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"
 DEFAULT_AGY_MODEL = DEFAULT_AGY_INV_MODEL
@@ -21,6 +23,8 @@ _MODE_WRITE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*WRITE_COMMIT\b", re.MU
 _MODE_RO_PLAN_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY_PLAN\b", re.MULTILINE)
 _MODE_RO_PURE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY\b", re.MULTILINE)
 _MODE_RO_ANY_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY(?:_PLAN)?\b", re.MULTILINE)
+_AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
+_AUTO_PLAN_END_MARKER = "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
 
 
 class AgyPromptContractMixin:
@@ -180,8 +184,23 @@ class AgyPromptContractMixin:
         target_report = report_path if report_path is not None else (prompt_initio_path.parent / "final_report.md" if prompt_initio_path is not None else None)
         if target_report is None:
             raise ValueError("[TOOL-DEVEX-04] report_path or prompt_initio_path is required in 'run' mode.")
-        rep_ok = any(
-            p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0
-            for p in (target_report, target_report.parent / "audit_report.md")
+        ready_rep = next(
+            (p for p in (target_report, target_report.parent / "audit_report.md") if p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0),
+            None,
         )
-        return rep_ok and ("=== RAPPORT DE CLÔTURE ===" in effective_body or "[TÉLÉMÉTRIE FIN]" in effective_body)
+        if ready_rep is None:
+            return False
+        d_path = (prompt_initio_path.parent / "draft.md") if prompt_initio_path is not None else (target_report.parent / "draft.md")
+        d_txt = d_path.read_text(encoding="utf-8", errors="replace") if d_path.is_file() else ""
+        p_txt = prompt_initio_path.read_text(encoding="utf-8", errors="replace") if (prompt_initio_path is not None and prompt_initio_path.is_file()) else ""
+        is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
+        if is_ro_plan:
+            rep_txt = ready_rep.read_text(encoding="utf-8", errors="replace")
+            s_idx = rep_txt.find(_AUTO_PLAN_START_MARKER)
+            if s_idx < 0 or rep_txt.find(_AUTO_PLAN_END_MARKER, s_idx + len(_AUTO_PLAN_START_MARKER)) < 0:
+                return False
+        return (
+            "=== RAPPORT DE CLÔTURE ===" in effective_body
+            or "[TÉLÉMÉTRIE FIN]" in effective_body
+            or any(_CLOSURE_FRAG_RE.match(ln.strip()) for ln in effective_body.splitlines())
+        )

@@ -5,7 +5,7 @@
 import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 from datetime import datetime
 from pathlib import Path
-from typing import IO, List, Optional, Set, Tuple
+from typing import Any, IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.export_codebase import sync_repo_tree
@@ -32,19 +32,13 @@ def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     if not candidates: raise FileNotFoundError("[TOOL-DEVEX-04] No versioned directory docs/v*/ found.")
     return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
 
-def resolve_max_timeout(timeout: Optional[float] = None) -> float:
-    return AgySettingsMixin.resolve_batch_timeout("max", override=timeout)
-
-def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float:
-    return AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout)
-
+def resolve_max_timeout(timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("max", override=timeout)
+def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout)
 def _write_all(fd: int, payload: bytes) -> None:
     view, offset = memoryview(payload), 0
     while offset < len(view):
-        written = os.write(fd, view[offset : offset + 4096])
-        if written <= 0: raise RuntimeError("[GLOBAL-ARC-27] Zero bytes written to PTY master descriptor.")
+        if (written := os.write(fd, view[offset : offset + 4096])) <= 0: raise RuntimeError("[GLOBAL-ARC-27] Zero bytes written to PTY master descriptor.")
         offset += written
-
 def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
     for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(text); h.flush()
     try: sys.stdout.write(text); sys.stdout.flush()
@@ -137,11 +131,16 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     safe_prompt, start_wall = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic()
     has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
     cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if resolved_effort and not has_sfx else [])]
+    aborted_by_sigterm = False
     def _run_single_attempt(_attempt: int, _max_attempts: int, rem_max: float) -> Path:
         master_fd, slave_fd = pty.openpty()
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
         proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
-        os.close(slave_fd)
+        os.close(slave_fd); terminated = False
+        def _on_sigterm(signum: int, _frame: Any) -> None:
+            nonlocal aborted_by_sigterm, terminated; terminated = aborted_by_sigterm = True; sys.exit(128 + signum)
+        try: prev_sigterm: Any = signal.signal(signal.SIGTERM, _on_sigterm)
+        except ValueError: prev_sigterm = None
         try:
             with open(log_path, "a", encoding="utf-8") as log_f, open(raw_log_path, "a", encoding="utf-8") as raw_f:
                 _emit_dual(log_f, f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n", raw_f)
@@ -161,37 +160,45 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais docs/v{version}/prompt_initio.txt), exécute make tree et affiche [TÉLÉMÉTRIE FIN]."
                     _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
-                    _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0)
-                u_end = _capture_and_close_usage(master_fd, proc, eff_idle, rem_max, raw_handle=raw_f) if proc.poll() is None else "N/A"
+                    _read_until_prompt_ready(master_fd, proc, eff_idle, max(60.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
+                rem_end = max(1.0, eff_max - (time.monotonic() - start_wall))
+                try: u_end = _capture_and_close_usage(master_fd, proc, eff_idle, rem_end, raw_handle=raw_f) if proc.poll() is None else "N/A"
+                except TimeoutError as u_err:
+                    if _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path): u_end = f"N/A ([TOOL-DEVEX-04] post-deliverable /usage timeout tolerated: {u_err})"
+                    else: raise TimeoutError(f"[TOOL-DEVEX-04] End /usage timed out without ready deliverable: {u_err}") from u_err
                 _emit_dual(log_f, f"\n--- [USAGE FIN] ---\n{u_end}\n", raw_f)
                 if proc.poll() is None: _write_all(master_fd, b"/exit\r")
                 _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | DURATION={time.monotonic() - start_wall:.2f}s | LOG={log_rel} | RAW={raw_rel} ===\n", raw_f)
         finally:
-            try: os.close(master_fd)
-            except OSError as close_err: sys.stderr.write(f"[TOOL-DEVEX-04] PTY master close notice: {close_err}\n")
-            if proc.poll() is None:
-                try: os.killpg(proc.pid, signal.SIGTERM)
-                except OSError: proc.terminate()
-                try: proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    try: os.killpg(proc.pid, signal.SIGKILL)
-                    except OSError: proc.kill()
-                    proc.wait(timeout=2.0)
+            try:
+                if prev_sigterm is not None: signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                try: os.close(master_fd)
+                except OSError as close_err: sys.stderr.write(f"[TOOL-DEVEX-04] PTY master close notice: {close_err}\n")
+                if proc.poll() is None or terminated:
+                    for sig, kill_fn, wait_s in ((signal.SIGTERM, proc.terminate, 1.5), (signal.SIGKILL, proc.kill, 1.0)):
+                        try: os.killpg(proc.pid, sig)
+                        except OSError:
+                            try: kill_fn()
+                            except OSError: pass
+                        try: proc.wait(timeout=wait_s); break
+                        except subprocess.TimeoutExpired: continue
+            finally:
+                if prev_sigterm is not None:
+                    try: signal.signal(signal.SIGTERM, prev_sigterm)
+                    except ValueError: pass
         return log_path
     try: return BatchPtyHealingMixin.run_phase_with_self_healing(_run_single_attempt, max_timeout=eff_max, max_startup_retries=max_startup_retries, log_path=log_path, raw_log_path=raw_log_path, start_wall=start_wall)
-    finally: sync_repo_tree(root_dir=root_dir, version=version)
+    finally:
+        if not aborted_by_sigterm: sync_repo_tree(root_dir=root_dir, version=version)
 
 def build_arg_parser() -> argparse.ArgumentParser:
     epilog = "Internal PTY runner invoked exclusively by run_batch.sh (user entrypoint: make batch-plan ids=\"...\").\nExamples:\n  python3 tools/agy_run.py inv --om <slug> --draft-file <step>/draft.md --prompt-file <step>/prompt_initio.txt --log-file <step>/inv_thinking.log --raw-log-file <step>/inv_raw.log\n  python3 tools/agy_run.py run --om <slug> --prompt-file <step>/prompt_initio.txt --report-file <step>/final_report.md --log-file <step>/run_thinking.log --raw-log-file <step>/run_raw.log\n"
     parser = argparse.ArgumentParser(description="Internal non-interactive PTY runner for Antigravity CLI (inv / run phases via batch_scheduler).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
-    for flag, hlp in (("--om", "Short mission identifier."), ("--prompt-file", "Isolated batch capsule prompt_initio.txt path."), ("--log-file", "Batch capsule thinking log file path."), ("--raw-log-file", "Batch capsule raw PTY log file path.")):
-        parser.add_argument(flag, required=True, type=str, help=hlp)
-    for flag, hlp in (("--draft-file", "Draft file path (required for inv)."), ("--report-file", "Final Markdown report path inside batch capsule."), ("--model", "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", "AGY model override for 'run' (default: gemini-4-neon-medium).")):
-        parser.add_argument(flag, default=None, type=str, help=hlp)
-    parser.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), help="Reasoning effort override.")
-    parser.add_argument("--timeout", default=None, type=float, help=f"Global safety timeout in seconds (default: {DEFAULT_MAX_TIMEOUT}s from config/ini/global_dags.ini).")
-    parser.add_argument("--idle-timeout", default=None, type=float, help=f"Inactivity timeout in seconds (default: {DEFAULT_IDLE_TIMEOUT}s from config/ini/global_dags.ini).")
+    for flag, req, hlp in (("--om", True, "Short mission identifier."), ("--prompt-file", True, "Isolated batch capsule prompt_initio.txt path."), ("--log-file", True, "Batch capsule thinking log file path."), ("--raw-log-file", True, "Batch capsule raw PTY log file path."), ("--draft-file", False, "Draft file path (required for inv)."), ("--report-file", False, "Final Markdown report path inside batch capsule."), ("--model", False, "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", False, "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", False, "AGY model override for 'run' (default: gemini-4-neon-medium).")):
+        parser.add_argument(flag, required=req, default=None, type=str, help=hlp)
+    for flag, hlp, kw in (("--effort", "Reasoning effort override.", {"choices": list(VALID_EFFORT_LEVELS)}), ("--timeout", f"Global safety timeout in seconds (default: {DEFAULT_MAX_TIMEOUT}s from config/ini/global_dags.ini).", {"type": float}), ("--idle-timeout", f"Inactivity timeout in seconds (default: {DEFAULT_IDLE_TIMEOUT}s from config/ini/global_dags.ini).", {"type": float})):
+        parser.add_argument(flag, default=None, help=hlp, **kw)  # type: ignore[arg-type]
     return parser
 
 def main(argv: Optional[List[str]] = None) -> int:

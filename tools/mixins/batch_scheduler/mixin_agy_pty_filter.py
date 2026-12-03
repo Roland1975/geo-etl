@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 _TERM_ID_RE = re.compile(r"\x1bP[^\x07\x1b]*(?:\x07|\x1b\\)|\^\[P>\|.*?\^\[\\|\x1b\[\?[0-9;]*c|\^\[\[\?[0-9;]*c", re.DOTALL)
 _OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-_VERT_MOVE_RE, _HORIZ_FWD_RE = re.compile(r"\x1b\[\d*(?:;\d*)?[HfABEF]"), re.compile(r"\x1b\[\d*C")
+_VERT_MOVE_RE, _HORIZ_FWD_RE = re.compile(r"\x1b\[\d*(?:;\d*)?[HfABEF]"), re.compile(r"\x1b\[\d*[CG]")
 _CSI_RE = re.compile(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 _ORPHAN_CSI_RE = re.compile(r"8;id=[^;\s]*;file://[^\s\x1b]*|\d*;;|\[(?:\d+;)+\d*m|\[\d+[mX]|[\ufffa-\ufffd]")
 _CTRL_RE, _CTRL_O_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"), re.compile(r"\s*\(ctrl\+o[^)\n]*\)?")
@@ -26,6 +26,12 @@ _CHROME_RE = re.compile(
     r"\b\d+\s+task\(s\)\s*·\s*/tasks\b)"
 )
 _CLOSURE_MARKER_RE = re.compile(r"(?:===\s*RAPPORT DE CLÔTURE\s*===|\[TÉLÉMÉTRIE FIN\]|\[USAGE FIN\])")
+_CLOSURE_FRAG_RE = re.compile(
+    r"^(?:={1,3}\s*RAPPORT(?:\s+DE?(?:\s+CL(?:[ÔO](?:T(?:U(?:R(?:E)?)?)?)?)?)?)?(?:\s*={1,3})?|"
+    r"RAPPORT\s+DE(?:\s+C(?:L(?:[ÔO](?:T(?:U(?:R(?:E)?)?)?)?)?)?)?(?:\s*={1,3})?|"
+    r"(?:[A-Z]{1,7}\s+)?D?E\s+CL[ÔO](?:T(?:U(?:R(?:E)?)?)?)?(?:\s*={1,3})?|"
+    r"(?:CL[ÔO]T|L[ÔO]T|CL[ÔO])(?:U(?:R(?:E)?)?)?(?:\s*={1,3})?)$"
+)
 _TRANSIENT_RE = re.compile(
     r"^(?:[○●✦]?\s*(?:Running|Using|Used|Thinking|Editing|Reading|Creating|Writing|Checking|Searching|Exploring|Analyzing|Waiting)\b|"
     r"[○●]\s*\[\d{2}:\d{2}:\d{2}\].*\brunning$|\(Analyzing\s+[^\n)]+\)|"
@@ -177,7 +183,7 @@ class AgyPtyFilterMixin:
                     continue
                 if s.count("[") != s.count("]") or (s.count("`") % 2 == 1 and not s.startswith("```")):
                     continue
-                is_closure = bool(_CLOSURE_MARKER_RE.search(s))
+                is_closure = bool(_CLOSURE_MARKER_RE.search(s) or _CLOSURE_FRAG_RE.match(s))
                 norm_p = " ".join(s.lstrip(">•-* ").split())
                 if not is_closure and ((prompt_norm and len(norm_p) >= 18 and norm_p in prompt_norm) or (has_tui_spinners and ((len(s) < 25 and not _STRUCT_MD_RE.match(s)) or (_STRUCT_MD_RE.match(s) and sum(ch.isalnum() for ch in s) < 4)))):
                     continue

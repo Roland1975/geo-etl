@@ -158,6 +158,23 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             assert 'TARGET=""' in r_def.stdout and "batch_scheduler.py stop" in r_def.stdout
             assert 'TARGET="106"' in r_lot.stdout and 'batch_scheduler.py stop --lot "$TARGET"' in r_lot.stdout
             assert 'TARGET="106.0"' in r_id.stdout and 'batch_scheduler.py stop --lot "$TARGET"' in r_id.stdout
+            # 8. Real 3-PGID cascade (PGID1 worker -> PGID2 run_batch.sh -> PGID3 detached child ignoring SIGTERM): 0 orphan
+            p_w30.terminate(); p_w30.wait(timeout=5); (sim_root / "data/batches/batch_active.pid").unlink(missing_ok=True)
+            with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+                lot40_0 = tool.plan_batch("001", lot_override=40, auto_start=False)
+            pgid2_f, pgid3_f, spawner_py = lot40_0 / "pgid2.pid", lot40_0 / "pgid3.pid", lot40_0 / "spawn_pgid3.py"
+            spawner_py.write_text(f"import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import os, pathlib, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)', {str(pgid3_f)!r}], start_new_session=True).wait()\n", encoding="utf-8")
+            (lot40_0 / "run_batch.sh").write_text(f"#!/usr/bin/env bash\necho $$ > \"{pgid2_f.as_posix()}\"\npython3 \"{spawner_py.as_posix()}\"\nsleep 30\n", encoding="utf-8")
+            os.chmod(lot40_0 / "run_batch.sh", 0o755)
+            w_proc40 = subprocess.Popen([sys.executable, (repo_root / "tools/batch_scheduler.py").as_posix(), "worker", "--start-id", lot40_0.name], cwd=str(sim_root), env=w_env, start_new_session=True); spawned_procs.append(w_proc40)
+            t40 = time.monotonic()
+            while (not pgid2_f.is_file() or not pgid3_f.is_file()) and time.monotonic() - t40 < 8.0: time.sleep(0.05)
+            assert pgid2_f.is_file() and pgid3_f.is_file()
+            p2_id, p3_id = int(pgid2_f.read_text(encoding="utf-8").strip()), int(pgid3_f.read_text(encoding="utf-8").strip())
+            assert tool.stop_active_batch() == w_proc40.pid
+            w_proc40.wait(timeout=5); time.sleep(0.1)
+            for dead_pid in (w_proc40.pid, p2_id, p3_id):
+                with pytest.raises(OSError): os.kill(dead_pid, 0)
         finally:
             for p in spawned_procs:
                 if p.poll() is None:
