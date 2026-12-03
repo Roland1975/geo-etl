@@ -86,7 +86,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
       - `manifests/releases/<release>.json` (release-wide inventory across all indexed datasets),
       - `manifests/revisions/OVERTURE_REV_<TS>_<release>.json` (immutable promotion/bootstrap snapshots for $O(1)$ rollback),
       - `<release>/<dataset>/{dataset_manifest.json, overture_diff_report.json, raw_*.parquet}` (`8` datasets / `120` Parquets for `2026-10-21.0`).
-  - `runs/`: Timestamped Time Capsule execution directories `ISO_<datetime>_<release>_<dataset>_<toi>/`, `INFRA_<datetime>_<osm>_<gtfs>_<toi>/`, and `OVERTURE_<datetime>_<release>_<dataset>/` across the **28-stage Multi-DAG (`20 ISO + 5 INFRA + 3 OVERTURE`)** (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-52]`, `[REG-GEN-SRC-01]`):
+  - `runs/`: DAG-partitioned timestamped Time Capsule execution directories (`data/runs/iso/ISO_<datetime>_<release>_<dataset>_<toi>/`, `data/runs/infra/INFRA_<datetime>_<osm>_<gtfs>_<toi>/`, and `data/runs/overture/OVERTURE_<datetime>_<release>_<dataset>/`, resolved via `core/utils/dag/dag_run_paths.py` with dual-read fallback and `make runs-migrate`) across the **28-stage Multi-DAG (`20 ISO + 5 INFRA + 3 OVERTURE`)** (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-52]`, `[REG-GEN-SRC-01]`):
     - `<idx:02d>_<id>/`: Stage output directory (e.g., `00_ingest_overture_transit/`, `18_build_road_magnets_res12/`, `19_snap_facade_entities_res12/`, `21_build_daas_index_res12/`, `25_build_pyramid_poles_nms/`, `35_route_valhalla_sparse_res11/`, `38_compute_tt_matrix_res12/`, `52_build_wide_feature_table_res12/`, or `00_overture_fetch_raw/`, `10_overture_validate_contracts/`, `20_overture_diff_and_audit/`) containing:
       - Stage output GeoParquet / Parquet files sorted in Z-Order (`[GLOBAL-ARC-50]`),
       - `reports/01_report_*.txt` and `reports/audit_*.parquet` (Parquet-First analytical stage reports),
@@ -127,9 +127,14 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 3. **Native Antigravity CLI & Batch Scheduler Commands**:
    ```bash
-   # 1. Deterministic read-only investigation probes (< 0.5s, strictly bounded <= 4096 B, [TOOL-DEVEX-08]; note: rg is absent from geo-etl)
+   # 1. Deterministic read-only investigation probes (cli_investigation_routing; note: rg is absent from geo-etl)
    make impact target=<path|symbol|TAG> [max_bytes=4096]
    make schema-probe stage=<stage_id> [run=...] [dag=...] [max_bytes=4096]
+   make capsule-inspect [run=...] [dag=iso|infra|overture] [compare=...]
+   make capsule-audit [run=...]
+   make sql-probe stage=<stage_id> [sample_blocks=5]
+   make metrics-summary [backfill=1] [dag=...] && make metrics-forecast [toi=...] [tiles=N]
+   make sources-discover [toi=...] && make overture-schema-check [release=...] [dataset=...]
 
    # 2. Fast intermediate Fail-Fast QA loop (< 4.5s sync: headers, dirty fractal, targeted mypy, filtered pytest)
    make check-fast [files="..."] [k="..."]

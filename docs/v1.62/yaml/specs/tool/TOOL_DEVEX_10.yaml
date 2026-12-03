@@ -6,7 +6,7 @@ specifications:
     description: >-
       Fournit un catalogue déclaratif SSOT (config/sources_catalog.yaml, référencé par global.sources_catalog_yaml dans
       config/ini/global_crossborder_perimeters.ini) et l'outil CLI OOP DiscoverSourcesTool (tools/discover_sources.py,
-      make sources-discover & make overture-schema-check) pour découvrir et valider les sources amont avant téléchargement.
+      make sources-discover & make overture-schema-check, routés dans meta_prompt.yaml cli_investigation_routing) pour découvrir et valider les sources amont avant téléchargement.
       1) Résolveur GTFS (GtfsDiscoveryMixin, 10 flux bruts alignés 1:1 sur raw_source_key de gtfs_sources_cfg.csv) :
       4 adaptateurs HTTP déterministes (html_index + .md5/.sha256, udata_api, html_link_regex, transport_data_gouv_api via
       GET /api/datasets mis en cache 1x/run, recherche par dataset_slug, filtrage strict format=GTFS hors SIRI/GTFS-RT et

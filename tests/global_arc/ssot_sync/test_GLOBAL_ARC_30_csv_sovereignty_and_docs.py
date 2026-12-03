@@ -89,15 +89,20 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         (sim5 / "docs/v1.62/yaml/specs").mkdir(parents=True)
         (sim5 / "docs/guides").mkdir(parents=True)
         (sim5 / "docs/prompts").mkdir(parents=True)
-        (sim5 / "Makefile").write_text("check-q:\n\techo ok\n", encoding="utf-8")
+        (sim5 / "Makefile").write_text("check-q:\n\techo ok\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim5 / "README.md").write_text("# 17-Stage DAG[cite: 1] 23 CSV 25 guides `OFF`\n", encoding="utf-8")
         (sim5 / "docs/guides/01_test.md").write_text(
-            "See docs/v1.57/yaml/specs/ v1.61 and run tools/run_patches.py, make night-audit, make agy-run, `make ghost-target`, tmp/agy_logs/ or tmp/audit_report_x.md.\n",
+            'See docs/v1.57/yaml/specs/ v1.61 and run tools/run_patches.py, make night-audit, make agy-run, `make ghost-target`, make etl-activate stages="0-100", tmp/agy_logs/ or tmp/audit_report_x.md.\n',
+            encoding="utf-8",
+        )
+        (sim5 / "docs/guides/02_alias_ok.md").write_text(
+            'Use make iso-activate stages="0-100" (alias silencieux: make etl-activate).\n',
             encoding="utf-8",
         )
         doc_errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim5)
-        for exp_ref in ("docs/v1.57/", "v1.61", "`OFF`", "23 CSV", "25 guides", "make ghost-target", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage"):
+        for exp_ref in ("docs/v1.57/", "v1.61", "`OFF`", "23 CSV", "25 guides", "make ghost-target", "legacy 'make activate'/'make etl-activate'", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage"):
             assert any(exp_ref in e for e in doc_errs), f"Expected '{exp_ref}' in {doc_errs}"
+        assert not any("02_alias_ok.md" in e for e in doc_errs), f"Unexpected alias error: {doc_errs}"
 
         # 6) GTFS/Valhalla CSV FK & tools/ silent fallback detection
         sim6 = self.tmp_path / "sim_gtfs_val"

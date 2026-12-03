@@ -65,20 +65,24 @@ All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers,
 # 1. Start background services (ETL & dual Valhalla routing instances)
 docker compose up -d geo-etl valhalla valhalla-2
 
-# 2. Activate stages & execute the analytical ISO DAG or INFRA DAG
-make etl-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
-make etl
+# 2. Activate stages & execute the analytical ISO DAG or INFRA DAG (partitioned capsules under data/runs/{iso,infra,overture}/<RUN_ID>/)
+make iso-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
+make iso   # or: make etl (generic active-DAG entrypoint)
 make infra
 
 # 3. Fast inner-loop QA (< 4.5s) and full 4/4 tollgate (WORKSPACE, FRACTAL, MYPY, PYTEST)
 make check-fast files="core/logic_overture_build_division_store.py" k="REG_DL_01"
 make tree && make budget && make check-q
 
-# 4. Forensic telemetry, dry SQL plan benchmarking, AST impact & schema probing
-make capsule-inspect run=<run_id> [compare=<ref_run_id>]
+# 4. Forensic telemetry, dry SQL plan benchmarking, AST impact, metrics, upstream discovery & layout migration
+make capsule-inspect run=<run_id> [dag=iso|infra|overture] [compare=<ref_run_id>]
+make capsule-audit run=<run_id>
 make sql-probe stage=probe_regional_macro_routes sample_blocks=5
 make impact target=GLOBAL-ARC-30
 make schema-probe stage=build_wide_feature_table_res12
+make metrics-summary [backfill=1] && make metrics-forecast toi=brussels
+make sources-discover toi=benelux_fr_de && make overture-schema-check release=latest dataset=brussels
+make runs-migrate dry_run=1
 
 # 5. Autonomous AGY batch orchestration (INV -> RUN)
 make batch-plan ids="03" runs="<ref_run_id>"

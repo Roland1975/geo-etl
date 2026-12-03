@@ -4,11 +4,11 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make metrics-summary`, `make sql-probe`, `make schema-probe`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make metrics-summary`, `make sql-probe`, `make schema-probe`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Intention & Périmètre Dédié
-- **Finalité** : Profiler les temps d'exécution, débits, consommations CPU/RAM et plans SQL à partir de la télémétrie réelle des Time Capsules (`data/runs/ISO_*`) afin d'identifier les goulots d'étranglement et de planifier des optimisations à parité stricte (`Delta_Rows = +0`) sur l'ensemble des périmètres SSOT déclarés dans `config/csv/perimeters_toi_cfg.csv`.
+- **Finalité** : Profiler les temps d'exécution, débits, consommations CPU/RAM et plans SQL à partir de la télémétrie réelle des Time Capsules (`data/runs/iso/ISO_*`) afin d'identifier les goulots d'étranglement et de planifier des optimisations à parité stricte (`Delta_Rows = +0`) sur l'ensemble des périmètres SSOT déclarés dans `config/csv/perimeters_toi_cfg.csv`.
 - **Frontières explicites** : Distinct de `011_fix_resilience_memoire_duckdb_et_concurrence.md` (résilience Zero-OOM, fuites de connexions/spill/tmp, concurrence `spawn`) et de `014_audit_sante_infra_et_frontieres_multi_dag.md` (santé disque/manifestes `data/infra/` & `data/in/overture/`, frontières Multi-DAG).
 
 ## Axes d'Exploration Dynamiques (SSOT)

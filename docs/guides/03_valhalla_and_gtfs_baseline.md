@@ -19,7 +19,7 @@ The routing tier runs two identical Valhalla `3.5.1` HTTP servers in parallel be
 | **`valhalla-2`** | `8003:8002` | `http://valhalla-2:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 16g`, `VALHALLA_CONCURRENCY=12`, runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=536870912`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
 
 ### Strict Separation: Immutable Inputs `data/in/` (`:ro`) vs Compiled Artifacts `data/infra/` (`infra_v3`)
-Zero `.log` files are ever written at the `data/` root; all execution logs live inside Time Capsules (`data/runs/INFRA_*/` and `data/runs/ISO_*/`):
+Zero `.log` files are ever written at the `data/` root; all execution logs live inside DAG-partitioned Time Capsules (`data/runs/infra/INFRA_*/` and `data/runs/iso/ISO_*/`):
 
 ```text
 IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (26 tables)
@@ -28,7 +28,7 @@ IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (26 tables)
   config/csv/osm_sources_cfg.csv (9 cols) + gtfs_sources_cfg.csv (19 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (13 cols)
         │
         ▼
-DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/INFRA_<TS>_<osm>_<profile>_<toi>/)
+DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/infra/INFRA_<TS>_<osm>_<profile>_<toi>/)
   │
   ├──► [00] infra_audit_drop  (READ_ONLY pre-flight audit of raw drop, profiles, dry-run hashes & H3 Res 6 Crescendo plan)
   │      └─► <INFRA_capsule>/00_infra_audit_drop/infra_audit_drop_report.parquet + reports/infra_audit_drop_report.txt (0 writes in data/infra/)
@@ -138,7 +138,7 @@ make infra-rollback
 make infra-promote rev=REV_20261125T083000_weekday_peak_0800_8f8e102a8e5d2ab3
 
 # 5. Activate and execute the ISO DAG with profile selection & BBOX inclusion guard (toi <= dataset) [TOOL-DEVEX-05]
-make etl-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800 && make etl
+make iso-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels profile=weekday_peak_0800 && make etl
 make capsule-inspect
 
 # 6. Selective H3 Res 6 cache purge (tile, profile, table or all=1) & stale fingerprint pruning [REG-VAL-11]
@@ -176,5 +176,5 @@ The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-
 | `[REG-GTFS-01]` Operator GTFS feed missing/invalid | Both `operator_release_tag` and `fallback_release_tag` failed quality checks. | Check `data/in/gtfs/<tag>/<folder_name>` and `config/csv/gtfs_sources_cfg.csv` (`valid_from`/`valid_to`). |
 | `SIGSEGV` (`exit 139`) in `TransitBuilder::Build` | Isolated GTFS stop `> 500 m` from a Level `2` pedestrian edge. | Stage `20` (`infra_build_valhalla_graph`) automatically applies the temporary `/tmp/vbt` patch (`offset 2705487`, `-4789`). See Guide `24`. |
 | `istransit: false` or `/route` `multimodal` `HTTP 400` | Level `3` transit tiles disconnected or unhealthy container after swap. | Stage `30` (`infra_swap_and_healthcheck`) and `make infra-promote` automatically roll back `active` on failure; inspect with `make infra-status` and `make capsule-inspect dag=infra`. |
-| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make etl-activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |
+| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make iso-activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |
 | Dual-Valhalla anonymous RAM retention (`> 14 GB` / container) or stale runtime config | Valhalla `3.5.1` retains `~550 MB/worker` of `EdgeLabel` buffers when `thor.clear_reserved_memory=false` or runs with `nproc` workers (`32`). | Ensure `docker-compose.yml` uses the `jq` runtime patch (`/tmp/valhalla_runtime.json`, `VALHALLA_CONCURRENCY=12`, `mem_limit: 16g`) and run `make valhalla-restart && make infra-status` (preserves `:ro` tiles and `tiles_hash`). |

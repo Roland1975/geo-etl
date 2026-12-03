@@ -4,7 +4,7 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-08]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : audit empirique en lecture seule sur les derniers lots `DONE` de `data/batches/` (`batch_queue.parquet`, `batch_state.parquet`, `*_thinking.log`, `*_raw.log`, `final_report.md`) et les artefacts bootstrap en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : audit empirique en lecture seule sur les derniers lots `DONE` de `data/batches/` (`batch_queue.parquet`, `batch_state.parquet`, `*_thinking.log`, `*_raw.log`, `final_report.md`) et les artefacts bootstrap en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Intention & Périmètre Dédié

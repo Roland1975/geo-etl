@@ -4,11 +4,11 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make capsule-audit`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make capsule-audit`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Intention & Périmètre Dédié
-- **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/ISO_*`) via les artefacts d'audit pré-agrégés, afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte ou saturée, violation de monotonie) et planifier la remédiation métier ou le durcissement des sondes.
+- **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/iso/ISO_*`) via les artefacts d'audit pré-agrégés, afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte ou saturée, violation de monotonie) et planifier la remédiation métier ou le durcissement des sondes.
 - **Frontières explicites** : Distinct de `002_fix_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de `009_fix_regles_reg.md` (audit normatif exhaustif des spécifications `REG-*`).
 
 ## Axes d'Exploration Dynamiques (SSOT)

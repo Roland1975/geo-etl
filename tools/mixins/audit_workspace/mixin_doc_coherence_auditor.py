@@ -16,7 +16,7 @@ _EXPLICIT_REPO_PATH_RE = re.compile(
 _OBSOLETE_VER_RE = re.compile(r"\bv1\.(?:5\d|60|61)\b")
 _BANNED_OFF_RE = re.compile(r"(?:`OFF`|\"OFF\"|'OFF'|OFF\|OFF)")
 _OBSOLETE_COUNT_RE = re.compile(r"\b(?:23/23|23\s+CSV|25\s+CSV|25-CSV|25\s+guides?|01\.\.25)\b", re.IGNORECASE)
-_LEGACY_ACTIVATE_RE = re.compile(r"\bmake\s+(?:activate\b|[a-z-]+-activate\b[^\n`]*\baliases=)")
+_LEGACY_ACTIVATE_RE = re.compile(r"\bmake\s+(?:(?:etl-)?activate\b|[a-z-]+-activate\b[^\n`]*\baliases=)")
 _MAKE_CMD_RE = re.compile(r"(?:`|^\s*(?:\$\s*)?|&&\s*)make\s+([a-zA-Z][a-zA-Z0-9_-]*)\b", re.MULTILINE)
 _MK_TARGET_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)", re.MULTILINE)
 _MISSION_L2_RE = re.compile(r"^# Mission (\d{3}) \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$")
@@ -85,8 +85,8 @@ class DocCoherenceAuditorMixin:
             issues.extend(f"{rel}: legacy INI filename '{m}' forbidden in generic mission" for m in sorted(set(_LEGACY_INI_RE.findall(txt))))
             issues.extend(f"{rel}: purged tool/reference '{b}' forbidden in generic mission" for b in _FORBIDDEN_DOC_REFS + _PURGED_MISSION_REFS if b in txt)
             issues.extend(f"{rel}: banned CRS '{m}' forbidden in generic mission" for m in sorted(set(_BANNED_CRS_RE.findall(txt))))
-            if _LEGACY_ACTIVATE_RE.search(txt):
-                issues.append(f"{rel}: legacy 'make activate' or 'aliases=' CLI syntax forbidden in generic mission")
+            if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()):
+                issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax forbidden in generic mission")
             if mk_targets:
                 for m_tgt in sorted(set(_MAKE_CMD_RE.findall(txt))):
                     if m_tgt not in mk_targets and m_tgt not in ("curl", "gcc", "install"):
@@ -124,7 +124,7 @@ class DocCoherenceAuditorMixin:
                         issues.append(f"{rel}: banned OFF sentinel '{m_off}' (use NONE)")
                 issues.extend(f"{rel}: obsolete counter '{m}'" for m in sorted(set(_OBSOLETE_COUNT_RE.findall(txt))))
                 if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()):
-                    issues.append(f"{rel}: legacy 'make activate' or 'aliases=' CLI syntax (use 'make <dag>-activate stages=...')")
+                    issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax (use 'make <dag>-activate stages=...')")
                 if mk_targets:
                     for m_tgt in sorted(set(_MAKE_CMD_RE.findall(txt))):
                         if m_tgt not in mk_targets and m_tgt not in ("curl", "gcc", "install"):

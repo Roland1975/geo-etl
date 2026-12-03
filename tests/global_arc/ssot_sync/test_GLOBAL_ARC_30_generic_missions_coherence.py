@@ -21,7 +21,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         sim_ok = self.tmp_path / "sim_ok"
         (sim_ok / "docs/missions").mkdir(parents=True)
         (sim_ok / "core").mkdir(parents=True)
-        (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\n", encoding="utf-8")
+        (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim_ok / "core/engine.py").write_text("# core/engine.py\n", encoding="utf-8")
         (sim_ok / "docs/missions/001_valid_plan.md").write_text(
             "# docs/missions/001_valid_plan.md\n"
@@ -38,7 +38,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
             "<!-- >>> [TARGET_RUNS_START] -->\n"
             "<!-- <<< [TARGET_RUNS_END] -->\n"
-            "Use `docs/v${VERSION}/`, `overture_v2`, `EPSG:3035`, `make etl` and `core/engine.py`.\n",
+            "Use `docs/v${VERSION}/`, `overture_v2`, `EPSG:3035`, `make etl`, `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n",
             encoding="utf-8",
         )
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_ok) == []
@@ -46,7 +46,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         # 3) Isolated negative fixture covering every Fail-Fast rejection category
         sim_bad = self.tmp_path / "sim_bad"
         (sim_bad / "docs/missions").mkdir(parents=True)
-        (sim_bad / "Makefile").write_text("check-q:\n\techo ok\n", encoding="utf-8")
+        (sim_bad / "Makefile").write_text("check-q:\n\techo ok\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim_bad / "docs/missions/001_bad_l1_l2_l3.md").write_text(
             "# wrong/path/001_bad_l1_l2_l3.md\n"
             "# Mission 002 [READ_ONLY_PLAN] — Wrong Mission ID\n"
@@ -87,6 +87,15 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "Dangling path: core/ghost_missing_module.py.\n",
             encoding="utf-8",
         )
+        (sim_bad / "docs/missions/005_bad_etl_activate.md").write_text(
+            "# docs/missions/005_bad_etl_activate.md\n"
+            "# Mission 005 [READ_ONLY_PLAN] — Legacy etl-activate Violation\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n"
+            'Legacy CLI: `make etl-activate stages="0-100"`.\n',
+            encoding="utf-8",
+        )
         errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_bad)
         expected_fragments = (
             "001_bad_l1_l2_l3.md: invalid L1 fractal header",
@@ -105,9 +114,10 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: purged tool/reference 'datalake_v1'",
             f"004_bad_content.md: banned CRS '{banned_crs_be}'",
             f"004_bad_content.md: banned CRS '{banned_crs_wgs}'",
-            "004_bad_content.md: legacy 'make activate' or 'aliases=' CLI syntax",
+            "004_bad_content.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
             "004_bad_content.md: unknown Makefile target 'make ghost-target'",
             "004_bad_content.md: dangling file path 'core/ghost_missing_module.py'",
+            "005_bad_etl_activate.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
         )
         for frag in expected_fragments:
             assert any(frag in e for e in errs), f"Expected '{frag}' in {errs}"

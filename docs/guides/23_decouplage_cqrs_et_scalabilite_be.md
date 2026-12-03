@@ -11,12 +11,12 @@ Ce guide appartient à la collection des **`26` guides techniques et métier (`0
 ### 1.1. Pourquoi `geo-etl` Est un Pur Moteur Batch *Zero-Server*
 Conformément à la spécification **`[GLOBAL-ARC-34]`** (`docs/v1.62/yaml/specs/global_arc/GLOBAL_ARC_34.yaml`), le dépôt **`geo-etl`** est strictement dédié au calcul OLAP massif (*Command side*) :
 - Il ne contient aucun serveur web applicatif, aucune base relationnelle transactionnelle PostgreSQL/PostGIS, ni aucun bundle JavaScript front-end ;
-- Son unique responsabilité est de transformer les sources brutes (Overture Maps + GTFS multi-opérateurs + graphe routier Valhalla) en une **Time Capsule immuable et auto-contenue** sous `data/runs/ISO_<timestamp>_<release>_<dataset>_<toi>/` (`[GLOBAL-ARC-4]`), accompagnée en interne de deux briques légères de requêtage et de débogage CLI :
+- Son unique responsabilité est de transformer les sources brutes (Overture Maps + GTFS multi-opérateurs + graphe routier Valhalla) en une **Time Capsule immuable et auto-contenue** sous `data/runs/iso/ISO_<timestamp>_<release>_<dataset>_<toi>/` (`[GLOBAL-ARC-4]`), accompagnée en interne de deux briques légères de requêtage et de débogage CLI :
   1. **`WideTableQueryEngine` (`core/logic_wide_query.py`)** : moteur analytique DuckDB/PyArrow en lecture seule exposant les primitives `query_by_isochrone()` et `query_by_polygon()` ;
   2. **`tools/qa_viewer.py` (`make view h3="<cell_id>"`, `[TOOL-DEVEX-02]`)** : utilitaire CLI en ligne de commande qui convertit à la volée une liste d'identifiants H3 en polygone GeoJSON (`h3_to_geojson`) pour inspection rapide sur `geojson.io`.
 
 ### 1.2. Architecture de l'Application Aval `geo-etl-qa` (FastAPI + DuckDB Read-Only + MapLibre GL JS / Deck.gl)
-Le dépôt compagnon **`geo-etl-qa`** (*Query side*) monte directement le répertoire `data/runs/ISO_*/` en **lecture seule** (`read_only = True`) sans aucune étape d'import ETL supplémentaire :
+Le dépôt compagnon **`geo-etl-qa`** (*Query side*) monte directement le répertoire `data/runs/iso/ISO_*/` en **lecture seule** (`read_only = True`) sans aucune étape d'import ETL supplémentaire :
 1. **Zéro base de données intermédiaire grâce au *Zone Map Data Skipping* $O(\log N)$ (`[GLOBAL-ARC-50]`)** :
    - Tous les fichiers GeoParquet produits par `geo-etl` étant physiquement triés par index spatial H3 (`ORDER BY h3_res12 ASC`, `ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC`, `ORDER BY target_res11 ASC`) et découpés en `ROW_GROUP_SIZE = 100000` (`[GLOBAL-ARC-43]`), le serveur **FastAPI** de `geo-etl-qa` interroge directement les fichiers `.parquet` via une connexion **DuckDB in-memory** ;
    - Les *Zone Maps* (`min`/`max` int64 par Row Group) permettent d'extraire le profil complet d'un aimant `h3_res12` (`63` variables DaaS + `75` KPIs de centralité + `474` drapeaux booléens + `477` comptages d'isochrones) ou ses arêtes de routage en quelques millisecondes.
@@ -42,7 +42,7 @@ Le dépôt compagnon **`geo-etl-qa`** (*Query side*) monte directement le réper
 
 ## 2. Contrat de Schéma Consolidé Post-`OM-C3` (`Delta Contrat CQRS -> geo-etl-qa`)
 
-La table ci-dessous constitue le référentiel de transfert (**Handoff Contract CQRS**) entre `geo-etl` (`v1.62`) et `geo-etl-qa`, récapitulant l'ensemble des livrables GeoParquet d'une Time Capsule `data/runs/ISO_*/`, leur contrat YAML SSOT, leur nombre exact de colonnes, leur clé de tri Z-Order et leur volumétrie réelle sur le jalon Bruxelles post-`OM-C3` (`ISO_20261122T180658_2026-10-21.0_brussels_brussels`, `160.26 s` à chaud) :
+La table ci-dessous constitue le référentiel de transfert (**Handoff Contract CQRS**) entre `geo-etl` (`v1.62`) et `geo-etl-qa`, récapitulant l'ensemble des livrables GeoParquet d'une Time Capsule `data/runs/iso/ISO_*/`, leur contrat YAML SSOT, leur nombre exact de colonnes, leur clé de tri Z-Order et leur volumétrie réelle sur le jalon Bruxelles post-`OM-C3` (`ISO_20261122T180658_2026-10-21.0_brussels_brussels`, `160.26 s` à chaud) :
 
 | Étape DAG (`<idx:02d>_<dag_id>`) | Fichier GeoParquet Exposé à `geo-etl-qa` | Contrat YAML (`config/contracts/`) | Nb Cols | Clé Primaire / Tri Spatial Z-Order (`[GLOBAL-ARC-50]`) | Lignes Réelles Bruxelles (`ISO_20261122T180658`) |
 | :--- | :--- | :--- | :---: | :--- | :---: |
@@ -83,7 +83,7 @@ La table ci-dessous constitue le référentiel de transfert (**Handoff Contract 
 
 ### 3.1. Les 4 Invariants de Passage à l'Échelle Nationale Belge (`Lots 9A..9E`)
 Le passage du TOI métropolitain `toi_brussels` (`[4.22, 50.70, 4.52, 50.93]`) aux TOIs provinciaux (`toi_leuven`, `toi_hainaut`, `toi_namur`, `toi_arlon`) et national (`toi_belgium = [2.40, 49.40, 6.55, 51.55]`, $30\,689\text{ km}^2$) dans `config/csv/perimeters_toi_cfg.csv` repose sur quatre garde-fous structurels :
-1. **Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`)** : lors de `make etl-activate`, `ToggleCliActionsMixin._resolve_and_validate_dataset_bounds()` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) vérifie mathématiquement que la BBOX du `dataset` couvre 100 % de la BBOX du `toi` ($\text{BBOX}_{\text{toi}} \subseteq \text{BBOX}_{\text{dataset}}$), levant immédiatement une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` en cas de débordement ;
+1. **Garde-fou d'inclusion spatiale BBOX (`[GLOBAL-CFG-2]` / `[TOOL-DEVEX-05]`)** : lors de `make iso-activate`, `ToggleCliActionsMixin._resolve_and_validate_dataset_bounds()` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) vérifie mathématiquement que la BBOX du `dataset` couvre 100 % de la BBOX du `toi` ($\text{BBOX}_{\text{toi}} \subseteq \text{BBOX}_{\text{dataset}}$), levant immédiatement une `ValueError` taguée `[GLOBAL-CFG-2] [TOOL-DEVEX-05]` en cas de débordement ;
 2. **Règles administratives et linguistiques régionalisées (`BE-BRU`, `BE-VLG`, `BE-WAL`)** :
    - `config/csv/division_levels_cfg.csv` réconcilie sans trou le niveau `L5_neighborhood` sur les 3 régions belges : quartiers Monitoring en Région bruxelloise (`BE-BRU`), *deelgemeenten* en Flandre (`BE-VLG`, avec repli tampon `point_fallback_buffer_m = 200.0 m`) et sections / anciennes communes d'avant la fusion de 1977 en Wallonie (`BE-WAL`, `point_fallback_buffer_m = 250.0 m`) ;
    - Normalisation lexicale bilingue FR/NL (`street_prefixes_fr_nl`, `street_suffixes_nl`) et dictionnaire d'enseignes pan-belge (`brands_affluence_cfg.csv` incluant `Albert Heijn`, `Jumbo`, `Kruidvat`, `Colruyt`, `Delhaize`, `Cora`, `Intermarché`).
