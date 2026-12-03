@@ -146,7 +146,7 @@ class DropDiffManifestMixin:
             f"- **Generated (UTC)**: `{payload['generated_at_utc']}` | **Mode**: `{payload['mode']}` | **TOI**: `{payload['toi_slug']}`",
             f"- **Reference Drop**: `{payload['reference_drop_id']}` | **Active Countries**: `{', '.join(payload['active_countries'])}`",
             f"- **Target BBOX**: `{payload['target_bbox']}` | **Catalog**: `{payload['catalog_path']}`",
-            f"- **Summary**: OSM=`{summary['osm_total']}`, GTFS=`{summary['gtfs_total']}`, UNCHANGED=`{summary['unchanged']}`, UPDATE=`{summary['update_available']}`, NEW=`{summary['new']}`, MISSING_IN_CATALOG=`{summary['missing_in_catalog']}`, UNREACHABLE=`{summary['unreachable_source']}`, OFFLINE=`{summary['offline_skipped']}`",
+            f"- **Summary**: OSM=`{summary['osm_total']}`, GTFS=`{summary['gtfs_total']}`, UNCHANGED=`{summary['unchanged']}`, UPDATE=`{summary['update_available']}`, NEW=`{summary['new']}`, FETCHED=`{summary['fetched'] if 'fetched' in summary else 0}`, ALREADY_FETCHED=`{summary['already_fetched'] if 'already_fetched' in summary else 0}`, MISSING_IN_CATALOG=`{summary['missing_in_catalog']}`, UNREACHABLE=`{summary['unreachable_source']}`, OFFLINE=`{summary['offline_skipped']}`",
             "",
             f"## 1. OSM PBF Sources ({len(osm_rows)})",
             "",
@@ -154,7 +154,7 @@ class DropDiffManifestMixin:
             "| :---: | :--- | :---: | :--- | ---: | :--- | :--- |",
         ]
         for r in osm_rows:
-            box_mark = "[x]" if r["diff_status"] == "UNCHANGED" else "[ ]"
+            box_mark = "[x]" if r["diff_status"] in ("UNCHANGED", "FETCHED", "ALREADY_FETCHED") else "[ ]"
             sz = f"{r['remote_size_bytes'] / (1024 * 1024):.1f}" if r["remote_size_bytes"] is not None else "-"
             lines.append(f"| {box_mark} | `{r['source_key']}` | `{r['country_iso2']}` | `{r['diff_status']}` | {sz} | `{r['target_rel_path']}` | {r['upstream_url'] or '-'} |")
         lines.extend([
@@ -165,7 +165,7 @@ class DropDiffManifestMixin:
             "| :---: | :--- | :---: | :--- | ---: | :--- | :--- |",
         ])
         for r in gtfs_rows:
-            box_mark = "[x]" if r["diff_status"] == "UNCHANGED" else "[ ]"
+            box_mark = "[x]" if r["diff_status"] in ("UNCHANGED", "FETCHED", "ALREADY_FETCHED") else "[ ]"
             sz = f"{r['remote_size_bytes'] / (1024 * 1024):.1f}" if r["remote_size_bytes"] is not None else "-"
             lines.append(f"| {box_mark} | `{r['source_key']}` | `{r['country_iso2']}` | `{r['diff_status']}` | {sz} | `{r['target_rel_path']}` | {r['upstream_url'] or '-'} |")
         alerts = [r for r in (*osm_rows, *gtfs_rows) if r["diff_status"] == "UNREACHABLE_SOURCE"]
@@ -184,6 +184,7 @@ class DropDiffManifestMixin:
             "## 5. Recommended Next Commands",
             "",
             "```bash",
+            f"make sources-fetch target_drop={payload['target_drop_id']}",
             f"make infra-audit drop={payload['target_drop_id']}",
             f"make infra-prepare drop={payload['target_drop_id']}",
             "```",

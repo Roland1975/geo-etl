@@ -1,16 +1,43 @@
 # tools/mixins/prepare_infra_sources/mixin_infra_sources_status.py
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest, resolve_active_infra_prepared_dir
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
+_RAW_DROP_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
 
 class InfraSourcesStatusMixin:
     """[GLOBAL-ARC-32] [TOOL-DEVEX-03] Atomic infra_prepared_manifest.json persistence, active symlink & ASCII status."""
+
+    @staticmethod
+    def resolve_latest_raw_drop_id(
+        drops_dir: Path,
+        drop_override: Optional[str] = None,
+        rule_tag: str = "[GLOBAL-ARC-32]",
+    ) -> str:
+        if drop_override is not None and str(drop_override).strip():
+            return str(drop_override).strip()
+        if not drops_dir.is_dir():
+            raise FileNotFoundError(f"{rule_tag} Raw drops directory not found: '{drops_dir.as_posix()}'.")
+        valid_names: List[str] = []
+        for entry in drops_dir.iterdir():
+            if not entry.is_dir() or not _RAW_DROP_DATE_RE.fullmatch(entry.name):
+                continue
+            try:
+                datetime.strptime(entry.name, "%Y-%m-%d")
+            except ValueError:
+                continue
+            valid_names.append(entry.name)
+        if not valid_names:
+            raise FileNotFoundError(f"{rule_tag} No valid YYYY-MM-DD raw drop found under '{drops_dir.as_posix()}'.")
+        return max(valid_names)
 
     @staticmethod
     def write_infra_prepared_manifest_and_symlink(out_dir: Path, base_dir: Path, payload: Dict[str, Any]) -> Path:

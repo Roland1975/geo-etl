@@ -1,6 +1,6 @@
 # makefiles/02_dag_infra.mk
 
-.PHONY: sources-discover infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart
+.PHONY: sources-discover sources-fetch infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart
 
 # Purpose: Discover upstream GTFS and OSM Geofabrik sources and write drop diff manifest and checklist
 # Examples:
@@ -8,6 +8,15 @@
 #   make sources-discover toi=benelux_fr_de drop=2026-11-26 offline=1
 sources-discover:
 	@CMD="python tools/discover_sources.py --discover$(if $(toi), --toi \"$(toi)\",)$(if $(drop), --drop \"$(drop)\",)$(if $(target_drop), --target-drop \"$(target_drop)\",)$(if $(overture_release), --overture-release \"$(overture_release)\",)$(if $(filter 1 true TRUE yes,$(offline)), --offline,)"; \
+	$(EXEC_SH) "$$CMD"
+
+# Purpose: Atomically fetch OSM and GTFS sources from discovery_manifest.json with checksum verification
+# Examples:
+#   make sources-fetch
+#   make sources-fetch target_drop=2026-12-02 only=osm dry_run=1
+#   make sources-fetch drop=2026-12-02 keys=be_national,be_gtfs force=1
+sources-fetch:
+	@CMD="python tools/discover_sources.py --fetch$(if $(target_drop), --target-drop \"$(target_drop)\",$(if $(drop), --target-drop \"$(drop)\",))$(if $(only), --only \"$(only)\",)$(if $(keys), --keys \"$(keys)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)"; \
 	$(EXEC_SH) "$$CMD"
 
 # Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election

@@ -119,22 +119,28 @@ make etl
 
 ---
 
-## 7. Découverte Amont (`make sources-discover`), Compilateur Silver (`make infra-prepare`) & Élection Date Commune (`[TOOL-DEVEX-10]`, `[GLOBAL-ARC-32]`)
+## 7. Découverte Amont (`make sources-discover`), Téléchargement Atomique (`make sources-fetch`), Compilateur Silver (`make infra-prepare`) & Élection Date Commune (`[TOOL-DEVEX-10]`, `[GLOBAL-ARC-32]`)
 
-Le pipeline sépare la découverte pré-vol amont (`tools/discover_sources.py`, `config/sources_catalog.yaml`), la zone **Bronze** mensuelle (`data/in/drops/<YYYY-MM-DD>/{osm,gtfs,manifests,overture}/`) et la zone **Silver** compilée (`data/infra/prepared/<drop>/` + symlink atomique `data/infra/prepared/active -> <drop>`), pilotée par `tools/prepare_infra_sources.py` :
+Le pipeline sépare la découverte pré-vol amont (`tools/discover_sources.py`, `config/sources_catalog.yaml`), le téléchargement atomique (`make sources-fetch`), la zone **Bronze** mensuelle (`data/in/drops/<YYYY-MM-DD>/{osm,gtfs,manifests,overture}/`) et la zone **Silver** compilée (`data/infra/prepared/<drop>/` + symlink atomique `data/infra/prepared/active -> <drop>`), pilotée par `tools/prepare_infra_sources.py` :
 
 ```bash
 # 1. Découverte amont GTFS (10 flux) / OSM Geofabrik (BBOX) + pré-vol Overture STAC/Arrow O(1) -> manifests/ & overture/
 make sources-discover toi=benelux_fr_de drop=2026-11-26 target_drop=2026-12-02
 make overture-schema-check release=latest dataset=brussels baseline=active
 
-# 2. Audit pré-vol READ_ONLY du drop puis compilation mensuelle Silver (clip+merge OSM, dédoublonnage GTFS, élection P90)
-make infra-audit drop=2026-11-26
-make infra-prepare drop=2026-11-26
+# 2. Téléchargement atomique depuis discovery_manifest.json (exécuter sur l'hôte en rw, garde :ro intégrée)
+make sources-fetch target_drop=2026-12-02 dry_run=1
+make sources-fetch target_drop=2026-12-02
+# Filtres optionnels : only=osm|gtfs, keys=be_national,be_gtfs, force=1 (repli auto sur le dernier drop YYYY-MM-DD si target_drop/drop omis)
+
+# 3. Audit pré-vol READ_ONLY du drop puis compilation mensuelle Silver (clip+merge OSM, dédoublonnage GTFS, élection P90)
+make infra-audit drop=2026-12-02
+make infra-prepare drop=2026-12-02
 make infra-sources-status
 ```
 
-- **Arborescence de découverte non intrusive** : `make sources-discover` persiste atomiquement `data/in/drops/<YYYY-MM-DD>/manifests/{discovery_manifest.json, discovery_checklist.md}` (`schema_version="sources_discovery_v1"`) et `data/in/drops/<YYYY-MM-DD>/overture/overture_preflight_schema_report.json` (`schema_version="overture_preflight_schema_v1"`) sans jamais perturber la grammaire `InfraSourcesOsmMixin.validate_drop_naming()`.
+- **Arborescence de découverte non intrusive & garde `:ro`** : `make sources-discover` et `make sources-fetch` valident d'abord l'accès en écriture sur `data/in/drops/` via `SourcesFetchMixin.assert_drops_dir_writable()` (échec Fail-Fast `PermissionError` `[TOOL-DEVEX-10]` si exécutés dans un conteneur avec montage `:ro` ; exécution depuis l'hôte requise). `make sources-discover` persiste atomiquement `data/in/drops/<YYYY-MM-DD>/manifests/{discovery_manifest.json, discovery_checklist.md}` (`schema_version="sources_discovery_v1"`) et `data/in/drops/<YYYY-MM-DD>/overture/overture_preflight_schema_report.json` (`schema_version="overture_preflight_schema_v1"`) sans jamais perturber la grammaire `InfraSourcesOsmMixin.validate_drop_naming()`.
+- **Téléchargement atomique, `osm/checksums.md5` & idempotence `ALREADY_FETCHED`** : `make sources-fetch` copie localement par chunks `4 MiB` les sources `UNCHANGED` depuis `reference_drop_id`, télécharge en streaming `1 MiB` (`User-Agent` catalogue, retries `429`/`5xx`, Fail-Fast immédiat `400`/`403`/`404`) les sources `UPDATE_AVAILABLE` / `NEW`, vérifie taille / MD5 / SHA-256 avant promotion atomique `os.replace`, puis met à jour atomiquement `osm/checksums.md5`, `discovery_manifest.json` et `discovery_checklist.md`. Les relances sans `force=1` court-circuitent les fichiers conformes en `ALREADY_FETCHED` (`0` appel HTTP). Par conception, aucune commande de purge automatique des anciens drops n'est fournie : la rétention de `data/in/drops/<YYYY-MM-DD>/` reste strictement manuelle.
 
 - **Découplage OSM unique / GTFS $k$ pays** : `benelux_fr_de__osm.osm.pbf` (`country_iso2='*'` dans `config/csv/osm_sources_cfg.csv`) est résolu comme mono-PBF par `core/utils/config/infra_prepared_resolver.py`, court-circuitant `osmium merge` dans `make infra`, tandis que `gtfs_normalized/` expose les `13` opérateurs normalisés (`be_gtfs` éclaté par `agency_id` préservant `shapes.txt`, `grand_est` sans `SNCF`, `ovapi_nl` sans `DELIJN`/`IFF:NMBS`).
 - **Élection Date Commune (`P90`, $\alpha = 0.70$)** : exclut les périodes `PUBLIC_HOLIDAY` / `SCHOOL_HOLIDAY` de `config/csv/school_holidays_cfg.csv` et élit de manière déterministe la date de référence commune (ex. `2026-12-03`, déclinée en `2` créneaux `08:00` / `14:00` dans `benelux_fr_de__gtfs_peak` et `benelux_fr_de__gtfs_offpeak`).
