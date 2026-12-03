@@ -186,10 +186,10 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         rop_md = "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n"
         for md_case in (wc_md, "# No mode header\n"):
             hyd_w = tool.hydrate_draft_target_runs(md_case, [sample_run])
-            assert "Rejeu iso-périmètre obligatoire" in hyd_w and "make etl-activate" in hyd_w
+            assert "Rejeu iso-périmètre obligatoire" in hyd_w and "make iso-activate" in hyd_w
             assert "uccle_churchill" in tool.hydrate_draft_target_runs(md_case, [])
         hyd_ro = tool.hydrate_draft_target_runs(ro_md, [sample_run])
-        assert "make capsule-inspect run=" in hyd_ro and "READ_ONLY" in hyd_ro and "Rejeu iso-périmètre obligatoire" not in hyd_ro and "make etl-activate" not in hyd_ro
+        assert "make capsule-inspect run=" in hyd_ro and "READ_ONLY" in hyd_ro and "Rejeu iso-périmètre obligatoire" not in hyd_ro and "make iso-activate" not in hyd_ro
         assert "uccle_churchill" not in tool.hydrate_draft_target_runs(ro_md, [])
         hyd_rop = tool.hydrate_draft_target_runs(rop_md, [sample_run])
         assert all(tok in hyd_rop for tok in ("make capsule-inspect run=", "validation_cmd", "AUTO_PLAN_MANIFEST", "ne pas exécuter en phase `READ_ONLY_PLAN`")) and "Rejeu iso-périmètre obligatoire" not in hyd_rop

@@ -59,7 +59,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             "makefiles/00_helpers.mk": 34,
             "makefiles/01_dag_overture.mk": 10,
             "makefiles/02_dag_infra.mk": 16,
-            "makefiles/03_dag_iso.mk": 5,
+            "makefiles/03_dag_iso.mk": 6,
         }
         accent_re = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
         typo_re = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")
@@ -93,7 +93,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
                 ex_lines = [b[1:].strip() for b in block[ex_idx + 1:] if b.startswith("#")]
                 valid_ex = [ex for ex in ex_lines if ex == f"make {t}" or ex.startswith(f"make {t} ")]
                 assert len(valid_ex) >= 2, f"{rel_path}:{t} needs >=2 'make {t}' examples, got {valid_ex}"
-        assert total_phony == 65
+        assert total_phony == 66
 
         for scan_rel in ("Makefile", *expected_counts.keys()):
             for lineno, ln in enumerate((repo_root / scan_rel).read_text(encoding="utf-8").splitlines(), start=1):
@@ -106,7 +106,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
         assert positions == sorted(positions), f"Canonical section order violated: {positions}"
 
         help_ex = subprocess.run(["make", "help", "examples=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "$ make help examples=1" in help_ex and "$ make etl-activate" in help_ex
+        assert "$ make help examples=1" in help_ex and "$ make iso-activate" in help_ex and "$ make iso" in help_ex and "$ make etl-activate" not in help_ex
         assert len(help_ex.splitlines()) > len(help_std.splitlines())
 
         no_pypath_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
@@ -120,6 +120,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             ("missing_purpose", ".PHONY: alpha\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo ok\n"),
             ("too_few_examples", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\nalpha:\n\t@echo ok\n"),
             ("french_typo", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo \"Usage : Filtrage été\"\n"),
+            ("excluded_alias", ".PHONY: etl-activate\n# Purpose: Alias\n# Examples:\n#   make etl-activate\n#   make etl-activate stages=0\netl-activate:\n\t@echo ok\n"),
         ):
             bad_ws = self.tmp_path / f"bad_mk_{case_name}"
             (bad_ws / "makefiles").mkdir(parents=True, exist_ok=True)

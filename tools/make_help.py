@@ -22,7 +22,7 @@ DEPRECATED_WRAPPERS: Tuple[str, ...] = (
     "start-valhalla", "build-valhalla-isochrones", "prune-valhalla-cache",
 )
 UNDERSCORE_ALIASES: Tuple[str, ...] = ("audit_fractal", "export_validate", "export_validation", "update_paths")
-EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "activate")
+EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "activate", "etl-activate")
 TARGET_DEF_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)")
 FRENCH_ACCENT_RE = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
 FRENCH_TYPO_RE = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")
@@ -99,7 +99,7 @@ class MakeHelpTool(BaseCLITool):
                     issues.append(f"[TOOL-DEVEX-01] French typography/lexicon in {rel}:{lineno}")
         rendered = self.render_help(show_examples=False)
         issues.extend(f"[TOOL-DEVEX-01] Target missing from rendered help: {t}" for t in phony_targets if f"make {t}" not in rendered)
-        issues.extend(f"[TOOL-DEVEX-01] Excluded alias/deprecated target leaked in help output: {e}" for e in (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES) if e in rendered)
+        issues.extend(f"[TOOL-DEVEX-01] Excluded alias/deprecated target leaked in help output: {e}" for e in (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "etl-activate") if e in rendered)
         return issues
 
     def render_help(self, show_examples: bool = False) -> str:

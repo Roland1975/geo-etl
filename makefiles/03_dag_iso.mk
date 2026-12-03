@@ -1,6 +1,6 @@
 # makefiles/03_dag_iso.mk
 
-.PHONY: etl-activate etl toi-select check-footprint view
+.PHONY: iso-activate iso etl toi-select check-footprint view
 
 # Purpose: Run the active GEO-ETL pipeline (default ISO DAG, or explicit dag=iso|infra|overture)
 # Examples:
@@ -12,16 +12,25 @@ etl:
 	@echo "=================================================="
 	@$(EXEC_PY) main.py $(if $(dag),--dag "$(dag)",)
 
+# Purpose: Run the ISO Silver/Gold GEO-ETL DAG (main.py --dag iso)
+# Examples:
+#   make iso
+#   make iso && make capsule-inspect
+iso:
+	@echo "=================================================="
+	@echo "🚀 RUNNING GEO ETL ISO DAG..."
+	@echo "=================================================="
+	@$(EXEC_PY) main.py --dag iso
+
 # Purpose: Generate dynamic ISO override.ini for selected stages, TOI, release, dataset, profile, and lineage pinning
 # Examples:
-#   make etl-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
-#   make etl-activate stages="35-52" toi=uccle_churchill dataset=uccle_churchill
-#   make etl-activate stages="0-100" baseline_run=ISO_20261127T204636_2026-10-21.0_brussels_brussels
-etl-activate:
+#   make iso-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
+#   make iso-activate stages="35-52" toi=uccle_churchill dataset=uccle_churchill
+#   make iso-activate stages="0-100" baseline_run=ISO_20261127T204636_2026-10-21.0_brussels_brussels
+iso-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
-	if [ -z "$$STAGES" ]; then echo "❌ Usage: make etl-activate stages=\"0-52\" [dag=iso] [release=...] [dataset=...] [toi=...] [profile=...] [baseline_run=...] [graph_hash=...] [res6_scope=...]"; exit 1; fi; \
-	CMD="python tools/toggle_aliases.py --stages \"$$STAGES\""; \
-	if [ -n "$(dag)" ]; then CMD="$$CMD --dag \"$(dag)\""; fi; \
+	if [ -z "$$STAGES" ]; then echo "❌ Usage: make iso-activate stages=\"0-52\" [dag=iso] [release=...] [dataset=...] [toi=...] [profile=...] [baseline_run=...] [graph_hash=...] [res6_scope=...]"; exit 1; fi; \
+	CMD="python tools/toggle_aliases.py --dag \"$(if $(dag),$(dag),iso)\" --stages \"$$STAGES\""; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
@@ -31,7 +40,9 @@ etl-activate:
 	if [ -n "$(res6_scope)" ]; then CMD="$$CMD --res6-scope \"$(res6_scope)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
-activate: etl-activate
+etl-activate: iso-activate
+
+activate: iso-activate
 
 # Purpose: Detect intersecting countries for a TOI and arbitrate the k<->k SSOT CSV cascade
 # Examples:

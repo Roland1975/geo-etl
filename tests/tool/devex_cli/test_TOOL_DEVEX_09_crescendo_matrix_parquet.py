@@ -45,6 +45,7 @@ class TestToolDevex09CrescendoMatrixParquet(DevexCliSuiteMixin, BaseGeoETLTest):
             f"{p}_{a}" for p in ("P1", "P2", "P3") for a in ("A1", "A2", "A3", "A4")
         ]
         assert all(c["status"] == "TODO" for c in defaults)
+        assert all("make iso-activate" in c["commands_block"] and "make etl-activate" not in c["commands_block"] for c in defaults)
 
         # 3. Auto-reconciliation from synthetic run_metrics.parquet + lineage_manifest.json
         runs_root, metrics_dir = self.tmp_path / "runs", self.tmp_path / "metrics"
@@ -84,7 +85,9 @@ class TestToolDevex09CrescendoMatrixParquet(DevexCliSuiteMixin, BaseGeoETLTest):
             })
         pq.write_table(pa.Table.from_pylist(run_rows, schema=_RUN_METRICS_SCHEMA), metrics_dir / "run_metrics.parquet", compression="zstd")
 
-        reconciled = reconcile_crescendo_matrix_from_runs(metrics_dir, runs_root)
+        legacy_cells = [dict(c, commands_block=c["commands_block"].replace("make iso-activate", "make etl-activate")) for c in defaults]
+        reconciled = reconcile_crescendo_matrix_from_runs(metrics_dir, runs_root, existing_cells=legacy_cells)
+        assert all("make iso-activate" in c["commands_block"] and "make etl-activate" not in c["commands_block"] for c in reconciled)
         by_cid_rec = {c["cell_id"]: c for c in reconciled}
         assert by_cid_rec["P1_A1"]["status"] == "DONE" and by_cid_rec["P1_A1"]["res6_tiles_count"] == 52
         assert by_cid_rec["P1_A2"]["status"] == "DONE" and by_cid_rec["P1_A2"]["drop_date"] == "2026-12-01"
@@ -125,6 +128,7 @@ class TestToolDevex09CrescendoMatrixParquet(DevexCliSuiteMixin, BaseGeoETLTest):
         render_crescendo_markdown_report(reconciled, md_out)
         md_txt = md_out.read_text(encoding="utf-8")
         assert "5 / 12" in md_txt and "## 1. Synthetic 3x4 Campaign Matrix" in md_txt and "## 3. Chronological Command Journal" in md_txt
+        assert "make iso-activate" in md_txt and "make etl-activate" not in md_txt
         cfg = dict(self.config)
         cfg["global.metrics_dir"], cfg["global.output_base_dir"] = metrics_dir.as_posix(), runs_root.as_posix()
         tool = MetricsForecastTool(root_dir=Path("."), config=cfg)

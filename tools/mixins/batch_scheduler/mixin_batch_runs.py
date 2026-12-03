@@ -121,7 +121,7 @@ class BatchRunsMixin:
                 lines.append("- Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement — inspection lecture seule uniquement).")
             else:
                 triplets: List[Tuple[str, str, str]] = list(dict.fromkeys((r["release"], r["dataset"], r["toi"]) for r in target_runs))
-                replay_cmds = " ; ".join(f'`make etl-activate stages="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
+                replay_cmds = " ; ".join(f'`make iso-activate stages="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
                 cmp_cmds = " ; ".join(f"`make capsule-inspect run=<new_run_id> compare={r['run_id']}` (`Delta_Rows = +0`)" for r in target_runs)
                 if is_ro_plan:
                     lines.append(f"- Commandes de rejeu/comparaison à propager dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST` ; ne pas exécuter en phase `READ_ONLY_PLAN`) : {replay_cmds} | {cmp_cmds}")
@@ -134,7 +134,7 @@ class BatchRunsMixin:
             lines.append("- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager un run de référence valide dans `validation_cmd` des sous-lots `WRITE_COMMIT`).")
         else:
             lines.append(
-                '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make etl-activate stages="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'
+                '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make iso-activate stages="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'
             )
         lines.append(TARGET_RUNS_END_MARKER)
         block = "\n".join(lines)

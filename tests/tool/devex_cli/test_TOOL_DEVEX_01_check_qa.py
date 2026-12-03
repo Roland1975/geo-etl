@@ -137,17 +137,11 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo_root / "makefiles").glob("*.mk")))
         for obsolete in ("\nsession:", "\npatch:", "\nrollback:", "export-delta", "export_delta", "run_patches.py"):
             assert obsolete not in mk_all
-        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "etl-activate", "export-validate", "update-paths", "infra-cache-purge", "make batch-tail"):
+        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "iso-activate", "iso", "export-validate", "update-paths", "infra-cache-purge", "make batch-tail"):
             assert doc_target in mk_all
         dry = subprocess.run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/check_qa.py" in dry.stdout
-        dry_fast = subprocess.run(
-            ["make", "-n", "check-fast", "files=tools/check_qa.py", "k=check_qa"],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        dry_fast = subprocess.run(["make", "-n", "check-fast", "files=tools/check_qa.py", "k=check_qa"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "--fast" in dry_fast.stdout and "--files" in dry_fast.stdout and "--k" in dry_fast.stdout
 
         # 5. 100% .PHONY <-> make help parity, deprecated/underscore exclusion & canonical dry-runs
@@ -161,16 +155,19 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         assert missing_from_help == [], f"Undocumented .PHONY targets in make help: {missing_from_help}"
         deprecated_7 = ("fetch-overture", "prep-transit", "check-valhalla", "build-valhalla", "start-valhalla", "build-valhalla-isochrones", "prune-valhalla-cache")
         underscore_4 = ("audit_fractal", "export_validate", "export_validation", "update_paths")
-        for t_excl in (*deprecated_7, *underscore_4, "activate"):
+        for t_excl in (*deprecated_7, *underscore_4, "activate", "etl-activate"):
             assert t_excl not in phony_targets, f"Excluded alias/deprecated target found in .PHONY: {t_excl}"
-        for t_help_excl in (*deprecated_7, *underscore_4):
+        for t_help_excl in (*deprecated_7, *underscore_4, "etl-activate"):
             assert t_help_excl not in help_txt, f"Excluded alias/deprecated target found in make help: {t_help_excl}"
         self.assert_makefiles_english_doc_contract(repo_root)
 
         iso_env = _isolated_batch_env(self.tmp_path / "batch_iso")
         for make_args, expected_tokens in (
-            (["etl-activate", "stages=0-52"], ("tools/toggle_aliases.py", "--stages", 'STAGES="0-52"')),
-            (["activate", "aliases=0-52"], ("tools/toggle_aliases.py", "--stages", 'STAGES="0-52"')),
+            (["iso-activate", "stages=0-52"], ("tools/toggle_aliases.py", '--dag \\"iso\\"', "--stages", 'STAGES="0-52"')),
+            (["iso-activate", "stages=0-40", "dag=infra"], ("tools/toggle_aliases.py", '--dag \\"infra\\"', "--stages", 'STAGES="0-40"')),
+            (["iso"], ("main.py --dag iso",)),
+            (["etl-activate", "stages=0-52"], ("tools/toggle_aliases.py", '--dag \\"iso\\"', "--stages", 'STAGES="0-52"')),
+            (["activate", "aliases=0-52"], ("tools/toggle_aliases.py", '--dag \\"iso\\"', "--stages", 'STAGES="0-52"')),
             (["doc", "run=data/runs/ISO_DEMO"], ("tools/generate_docs.py", 'RUN_DIR="data/runs/ISO_DEMO"')),
             (["doc", "r=data/runs/ISO_DEMO"], ("tools/generate_docs.py", 'RUN_DIR="data/runs/ISO_DEMO"')),
             (["export-validate"], ("tools/export_validate.py",)),
