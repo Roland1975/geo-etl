@@ -27,7 +27,7 @@ __all__ = ["RouteValhallaSparseRes11Processor"]
 
 class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [REG-VAL-07], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25],
+    [REG-VAL-05], [REG-VAL-07], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25],
     [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43], [GLOBAL-ARC-44],
     [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Sparse H3 Res 11 Dual-Valhalla Matrix Router with H3 Res 6 Wave Streaming, Incremental Cache & d=0 Short-Circuit.
@@ -53,13 +53,13 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         api_urls: Union[str, Sequence[str]], mode: str, sources: List[Tuple[int, float, float]],
         targets: List[Tuple[int, float, float]], timeout_sec: int, src_step: int, tgt_step: int,
         batch_idx: int = 0, include_unreachable: bool = False,
-        negative_cache_error_codes: Optional[Sequence[int]] = None,
+        negative_cache_error_codes: Optional[Sequence[int]] = None, max_eff_src_step: Optional[int] = None,
     ) -> List[Tuple[int, int, str, int, int]]:
         """1. Queries /sources_to_targets in Round-Robin across api_urls without self-loop d=0 pairs."""
         return call_valhalla_matrix_batch(
             api_urls, mode, sources, targets, timeout_sec, src_step, tgt_step,
             batch_idx=batch_idx, skip_self_loop=True, include_unreachable=include_unreachable,
-            negative_cache_error_codes=negative_cache_error_codes,
+            negative_cache_error_codes=negative_cache_error_codes, max_eff_src_step=max_eff_src_step,
         )
 
     def _prepare_sparse_blocks(
@@ -114,6 +114,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         self, tasks_spec: List[Tuple[str, List[Any], List[Tuple[int, float, float]]]], api_urls: List[str],
         timeout_s: int, src_step: int, tgt_step: int, io_workers: int, inflight_mult: int,
         rg_size: int, flush_min_rows: int, use_cache: bool, neg_codes: List[int], wave_label: str,
+        max_eff_src_step: Optional[int] = None,
     ) -> Tuple[Optional[Path], Optional[Path]]:
         """1. Dispatches wave HTTP /sources_to_targets tasks and streams ZSTD Parquet chunks to temp_spill."""
         if not tasks_spec and use_cache:
@@ -137,7 +138,7 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                             if nxt is None:
                                 break
                             idx, (m, s_list, t_list) = nxt
-                            pending.add(pool.submit(self._call_valhalla_sparse_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache, neg_codes))
+                            pending.add(pool.submit(self._call_valhalla_sparse_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache, neg_codes, max_eff_src_step))
                         if not pending:
                             break
                         done, pending = wait(pending, return_when=FIRST_COMPLETED)
@@ -211,7 +212,8 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
         waves = [r6_tiles[i : i + wave_size] for i in range(0, len(r6_tiles), wave_size)]
         c = self.config
         api_urls = [str(u) for u in c["route_valhalla_sparse_res11.valhalla_api_urls"]]
-        timeout_s, src_step, tgt_step = int(c["route_valhalla_sparse_res11.valhalla_timeout_sec"]), int(c["route_valhalla_sparse_res11.valhalla_matrix_src_chunk"]), int(c["route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk"])
+        timeout_s, src_step, tgt_step, max_eff_src = int(c["route_valhalla_sparse_res11.valhalla_timeout_sec"]), int(c["route_valhalla_sparse_res11.valhalla_matrix_src_chunk"]), int(c["route_valhalla_sparse_res11.valhalla_matrix_tgt_chunk"]), int(c["route_valhalla_sparse_res11.valhalla_max_eff_src_step"])
+        if max_eff_src < 1: raise ValueError(f"[REG-VAL-09] [GLOBAL-ARC-25] valhalla_max_eff_src_step must be >= 1, got {max_eff_src}.")
         io_workers = max(1, min(int(c["route_valhalla_sparse_res11.valhalla_io_workers"]), int(c["global.io_max_workers"])))
         rg_size, flush_min_rows = int(c["global.parquet_row_group_size"]), int(c["route_valhalla_sparse_res11.chunk_flush_min_rows"])
         neg_codes = [int(x) for x in c["global.valhalla_negative_cache_error_codes"]]
@@ -234,19 +236,19 @@ class RouteValhallaSparseRes11Processor(ValhallaSparseAuditMixin, BaseProcessor)
                     w_hits, w_delta = 0, 0
                     if use_cache:
                         w_hits, w_delta, d_items = split_edge_cache_delta(self.conn, cache_path, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat", True, iso_prefilter_cfg=c)
-                        tasks_spec = coalesce_valhalla_r7_tasks(d_items, src_step, tgt_step, coalesce_res) if w_delta > 0 else []
+                        tasks_spec = coalesce_valhalla_r7_tasks(d_items, src_step, tgt_step, coalesce_res, max_eff_src) if w_delta > 0 else []
                         del d_items
                         tot_hits += w_hits; tot_delta += w_delta
                     elif use_prefilter:
                         _, _, bm_items = split_edge_cache_delta(self.conn, None, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat", True, iso_prefilter_cfg=c)
-                        tasks_spec = coalesce_valhalla_r7_tasks(bm_items, src_step, tgt_step, coalesce_res)
+                        tasks_spec = coalesce_valhalla_r7_tasks(bm_items, src_step, tgt_step, coalesce_res, max_eff_src)
                         del bm_items
                     else:
                         w_batches = fetch_valhalla_block_batches(self.conn, "tmp_sparse_block_srcs_flat", "origin_res11", "tmp_sparse_block_tgts_flat")
                         bm_items = [(blk, m, [(s[0], s[1], s[2], frozenset(pt[0] for pt in t_map[m])) for s in s_list], t_map[m]) for blk, s_list, t_map in w_batches for m in matrix_modes if t_map.get(m)]
-                        tasks_spec = coalesce_valhalla_r7_tasks(bm_items, src_step, tgt_step, coalesce_res)
+                        tasks_spec = coalesce_valhalla_r7_tasks(bm_items, src_step, tgt_step, coalesce_res, max_eff_src)
                         del w_batches, bm_items
-                    wave_http_root, wave_http_dir = self._dispatch_wave_http_tasks(tasks_spec, api_urls, timeout_s, src_step, tgt_step, io_workers, inflight_mult, rg_size, flush_min_rows, use_cache, neg_codes, w_lbl)
+                    wave_http_root, wave_http_dir = self._dispatch_wave_http_tasks(tasks_spec, api_urls, timeout_s, src_step, tgt_step, io_workers, inflight_mult, rg_size, flush_min_rows, use_cache, neg_codes, w_lbl, max_eff_src)
                     tasks_spec.clear()
                     if use_cache and cache_path is not None and cache_info is not None:
                         c_stats = finalize_valhalla_edge_cache_view(

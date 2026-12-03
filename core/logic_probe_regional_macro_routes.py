@@ -25,7 +25,7 @@ __all__ = ["ProbeRegionalMacroRoutesProcessor"]
 
 class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
     """
-    [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-14],
+    [REG-VAL-05], [REG-VAL-06], [REG-VAL-07], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-14],
     [GLOBAL-ARC-25], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-39], [GLOBAL-ARC-43],
     [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Regional Macro K-NN Router (parent_res9 -> K macro targets) & Incremental Multimodal /route Prober.
@@ -45,13 +45,13 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
         api_urls: Union[str, Sequence[str]], mode: str, sources: List[Tuple[int, float, float]],
         targets: List[Tuple[int, float, float]], timeout_sec: int, src_step: int, tgt_step: int,
         batch_idx: int = 0, include_unreachable: bool = False,
-        negative_cache_error_codes: Optional[Sequence[int]] = None,
+        negative_cache_error_codes: Optional[Sequence[int]] = None, max_eff_src_step: Optional[int] = None,
     ) -> List[Tuple[int, int, str, int, int]]:
         """1. Queries /sources_to_targets in Round-Robin across api_urls for regional macro targets."""
         return call_valhalla_matrix_batch(
             api_urls, mode, sources, targets, timeout_sec, src_step, tgt_step,
             batch_idx=batch_idx, skip_self_loop=False, include_unreachable=include_unreachable,
-            negative_cache_error_codes=negative_cache_error_codes,
+            negative_cache_error_codes=negative_cache_error_codes, max_eff_src_step=max_eff_src_step,
         )
 
     @staticmethod
@@ -166,7 +166,8 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             return []
 
         api_urls = [str(u) for u in c["probe_regional_macro_routes.valhalla_api_urls"]]
-        timeout_s, src_step, tgt_step = int(c["probe_regional_macro_routes.valhalla_timeout_sec"]), int(c["probe_regional_macro_routes.valhalla_matrix_src_chunk"]), int(c["probe_regional_macro_routes.valhalla_matrix_tgt_chunk"])
+        timeout_s, src_step, tgt_step, max_eff_src = int(c["probe_regional_macro_routes.valhalla_timeout_sec"]), int(c["probe_regional_macro_routes.valhalla_matrix_src_chunk"]), int(c["probe_regional_macro_routes.valhalla_matrix_tgt_chunk"]), int(c["probe_regional_macro_routes.valhalla_max_eff_src_step"])
+        if max_eff_src < 1: raise ValueError(f"[REG-VAL-09] [GLOBAL-ARC-25] valhalla_max_eff_src_step must be >= 1, got {max_eff_src}.")
         perim_spec = load_perimeter_spec(c, str(c["global.active_toi"]), require_enabled=False) if "global.active_toi" in c else None
         hub_lat = float(perim_spec["central_hub_lat"]) if (perim_spec is not None and "central_hub_lat" in perim_spec) else float(c["probe_regional_macro_routes.central_hub_lat"])
         hub_lon = float(perim_spec["central_hub_lon"]) if (perim_spec is not None and "central_hub_lon" in perim_spec) else float(c["probe_regional_macro_routes.central_hub_lon"])
@@ -187,7 +188,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
             pin_scope = parse_pinned_res6_scope(c["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in c else []
             macro_cp, probe_cp = cache_info["macro_edges_res9_dir"], cache_info["transit_probes_res9_dir"]
             m_hits, m_delta, m_items = split_edge_cache_delta(self.conn, macro_cp, "parent_res9", "tmp_macro_srcs_flat", "tmp_macro_tgts_flat", False, pinned_scope=pin_scope or None)
-            tasks_spec = coalesce_valhalla_r7_tasks(m_items, src_step, tgt_step, coalesce_res) if m_delta > 0 else []
+            tasks_spec = coalesce_valhalla_r7_tasks(m_items, src_step, tgt_step, coalesce_res, max_eff_src) if m_delta > 0 else []
             del m_items
             _, probe_origins, hub_by_r9, fanout_by_rep = self._build_macro_tasks_and_probe_plan([], parent_origins, src_step, tgt_step)
             cached_probes, missing_probes = split_probe_cache_delta(self.conn, probe_cp, probe_origins, hub_by_r9, hub_lat, hub_lon, pinned_scope=pin_scope or None)
@@ -222,7 +223,7 @@ class ProbeRegionalMacroRoutesProcessor(MacroRoutesAuditMixin, BaseProcessor):
                             nxt_m = next(mat_iter, None)
                             if nxt_m is not None:
                                 idx, (m, s_list, t_list) = nxt_m
-                                all_futs[pool.submit(self._call_valhalla_macro_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache, neg_codes)] = ("mat", 0)
+                                all_futs[pool.submit(self._call_valhalla_macro_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, use_cache, neg_codes, max_eff_src)] = ("mat", 0)
                                 continue
                             nxt_p = next(prb_iter, None)
                             if nxt_p is not None:

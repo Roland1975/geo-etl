@@ -111,12 +111,16 @@ def call_valhalla_matrix_batch(
     skip_self_loop: bool = True,
     include_unreachable: bool = False,
     negative_cache_error_codes: Optional[Sequence[int]] = None,
+    max_eff_src_step: Optional[int] = None,
 ) -> List[Tuple[int, int, str, int, int]]:
     """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets in Round-Robin across api_urls."""
     if include_unreachable and not negative_cache_error_codes:
         raise ValueError(
             "[REG-VAL-11] [GLOBAL-ARC-25] negative_cache_error_codes is required when include_unreachable=True."
         )
+    if max_eff_src_step is not None and int(max_eff_src_step) < 1:
+        raise ValueError(f"[REG-VAL-09] [GLOBAL-ARC-25] max_eff_src_step must be >= 1, got {max_eff_src_step}.")
+    eff_cap = max(1, src_step, int(max_eff_src_step) if max_eff_src_step is not None else src_step * 2)
     neg_codes = {int(c) for c in negative_cache_error_codes} if negative_cache_error_codes else set()
     raw_urls = [api_urls] if isinstance(api_urls, str) else list(api_urls)
     urls = [str(u).strip().rstrip("/") for u in raw_urls if str(u).strip()]
@@ -129,7 +133,7 @@ def call_valhalla_matrix_batch(
     for t_start in range(0, len(targets), tgt_step):
         t_chunk = targets[t_start : t_start + tgt_step]
         eff_src_step = max(
-            1, max(src_step, min(len(sources), (src_step * tgt_step) // max(1, len(t_chunk))))
+            1, min(eff_cap, max(src_step, min(len(sources), (src_step * tgt_step) // max(1, len(t_chunk)))))
         )
         for s_start in range(0, len(sources), eff_src_step):
             s_chunk = sources[s_start : s_start + eff_src_step]

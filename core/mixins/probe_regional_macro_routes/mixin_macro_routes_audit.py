@@ -37,6 +37,7 @@ class MacroRoutesAuditMixin:
         """1. Coalesces sibling block_res8 macro matrix batches by configured parent H3 res and deduplicates /route probes."""
         matrix_modes = [p["mode"] for p in load_valhalla_routing_profiles_csv(self.config) if p["is_matrix_routable"]]
         coalesce_res = int(self.config["global.valhalla_coalesce_parent_h3_res"])
+        max_eff_src = int(self.config["probe_regional_macro_routes.valhalla_max_eff_src_step"])
         dedup_min_parents = int(self.config["probe_regional_macro_routes.probe_dedup_min_parents"])
         hub_min_dist_m = float(self.config["probe_regional_macro_routes.hub_min_dist_m"])
         hub_prio_cats = [str(x) for x in self.config["probe_regional_macro_routes.hub_priority_macro_cats"]]
@@ -47,7 +48,7 @@ class MacroRoutesAuditMixin:
                     t_list = t_map[m]
                     t_ids = frozenset(pt[0] for pt in t_list)
                     block_mode_items.append((blk, m, [(s[0], s[1], s[2], t_ids) for s in s_list], t_list))
-        tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step, coalesce_res)
+        tasks_spec = coalesce_valhalla_r7_tasks(block_mode_items, src_step, tgt_step, coalesce_res, max_eff_src)
 
         if len(parent_origins) > dedup_min_parents:
             probe_origins: List[Tuple[int, float, float]] = []
