@@ -1,0 +1,174 @@
+# tools/mixins/batch_scheduler/mixin_batch_git_commit.py
+"""[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal Git commit formatting, parent plan commit & queue SHA sync mixin."""
+
+from pathlib import Path
+import subprocess
+from typing import Any, Dict, List, Optional
+import pyarrow.parquet as pq
+import yaml
+
+from core.utils.logging.cli_doc_consolidator import resolve_current_build_id
+from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
+
+_TYPE_PREFIX_RULES = (
+    ("fix", ("fix_", "bugfix_", "hotfix_")),
+    ("refactor", ("refactor_", "cleanup_", "purge_")),
+    ("docs", ("doc_", "docs_", "update_readme")),
+    ("test", ("test_", "tests_")),
+    ("chore", ("chore_", "migrate_", "upgrade_")),
+    ("plan", ("plan_", "audit_")),
+)
+_SCOPE_TOKEN_RULES = (
+    ("batch", ("batch", "agy", "queue", "spawn", "commit")),
+    ("ssot", ("ssot", "spec", "meta_prompt", "readme", "docs")),
+    ("infra", ("infra", "valhalla", "gtfs", "osm", "isochrone")),
+    ("overture", ("overture",)),
+    ("iso", ("iso", "magnet", "wide", "matrix", "h3", "entity", "road", "facade", "daas", "nuisance", "pyramid", "backprop")),
+)
+
+
+class BatchGitCommitMixin:
+    """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Formats [b<RANK>-lot<N>.<M>] commits, commits parent plans, and syncs queue SHA."""
+
+    def resolve_lot_build_id(self: Any, batch_dir: Path) -> str:
+        bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
+        plan_p = bdir / "batch_plan.yaml"
+        if plan_p.is_file():
+            try:
+                loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    plan_bid = str(loaded.get("build_id") or "").strip()
+                    if plan_bid:
+                        return plan_bid
+            except (OSError, yaml.YAMLError):
+                pass
+        q_path = self.root_dir / "data/batches/batch_queue.parquet"
+        if q_path.is_file():
+            try:
+                rows: List[Dict[str, Any]] = pq.read_table(q_path).to_pylist()
+                rows.sort(
+                    key=lambda r: (
+                        float(r.get("queue_rank") or 0.0),
+                        int(r.get("lot") or 0),
+                        int(r.get("lot_minor") or 0),
+                        str(r.get("queued_at") or ""),
+                        str(r.get("batch_id") or ""),
+                    )
+                )
+                for rank, row in enumerate(rows, start=1):
+                    if str(row.get("batch_id") or "") == bdir.name:
+                        row_bid = str(row.get("build_id") or "").strip()
+                        if row_bid:
+                            return row_bid
+                        return f"b{rank}-lot{int(row.get('lot') or 0)}.{int(row.get('lot_minor') or 0)}"
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if (m_lot := _LOT_SUFFIX_RE.search(bdir.name)) is not None:
+            return f"b0-lot{int(m_lot.group(1))}.{int(m_lot.group(2) or 0)}"
+        return resolve_current_build_id(root_dir=self.root_dir, batch_dir=bdir)
+
+    def format_lot_commit_message(
+        self: Any,
+        batch_dir: Path,
+        slug: str,
+        commit_type: Optional[str] = None,
+        scope: Optional[str] = None,
+    ) -> str:
+        clean_slug = str(slug or "").strip()
+        if not clean_slug:
+            raise ValueError("[TOOL-DEVEX-04] Commit slug must be non-empty.")
+        build_id = self.resolve_lot_build_id(batch_dir)
+        low_slug = clean_slug.lower()
+        c_type = str(commit_type).strip().lower() if (commit_type and str(commit_type).strip()) else ""
+        if not c_type:
+            c_type = next((t for t, prefixes in _TYPE_PREFIX_RULES if low_slug.startswith(prefixes)), "feat")
+        c_scope = str(scope).strip().lower() if (scope and str(scope).strip()) else ""
+        if not c_scope:
+            c_scope = next((s for s, tokens in _SCOPE_TOKEN_RULES if any(tok in low_slug for tok in tokens)), "devex")
+        return f"[{build_id}] {c_type}({c_scope}): {clean_slug}"
+
+    def commit_parent_plan_missions(
+        self: Any,
+        batch_dir: Path,
+        seq: str,
+        mission_paths: List[Path],
+        parent_slug: str = "",
+    ) -> str:
+        if not mission_paths or not (self.root_dir / ".git").exists():
+            return ""
+        root_res = self.root_dir.resolve()
+        missions_root = (root_res / "docs/missions").resolve()
+        rel_paths: List[str] = []
+        for mp in mission_paths:
+            cand = (mp if mp.is_absolute() else (self.root_dir / mp)).resolve()
+            if not cand.is_relative_to(missions_root) or cand.suffix.lower() != ".md":
+                raise ValueError(
+                    f"[TOOL-DEVEX-07] Fail-Fast: Refusing parent plan commit outside docs/missions/*.md: '{mp.as_posix()}'."
+                )
+            rel_paths.append(cand.relative_to(root_res).as_posix())
+        pre_idx = subprocess.run(
+            ["git", "diff", "--cached", "--name-only"], cwd=str(root_res), capture_output=True, text=True, check=False
+        )
+        if pre_idx.returncode != 0:
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to inspect Git index: {pre_idx.stderr.strip()}")
+        unrelated = [p.strip() for p in pre_idx.stdout.splitlines() if p.strip() and not p.strip().startswith("docs/missions/")]
+        if unrelated:
+            raise RuntimeError(
+                f"[TOOL-DEVEX-07] Fail-Fast: Refusing parent plan commit with unrelated staged files: {', '.join(unrelated)}"
+            )
+        add_res = subprocess.run(
+            ["git", "add", "-f", "--", *rel_paths], cwd=str(root_res), capture_output=True, text=True, check=False
+        )
+        if add_res.returncode != 0:
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: git add -f failed on missions: {add_res.stderr.strip()}")
+        post_idx = subprocess.run(
+            ["git", "diff", "--cached", "--name-only"], cwd=str(root_res), capture_output=True, text=True, check=False
+        )
+        if post_idx.returncode != 0:
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to verify Git index: {post_idx.stderr.strip()}")
+        staged = [p.strip() for p in post_idx.stdout.splitlines() if p.strip()]
+        if not staged:
+            return ""
+        bad_staged = [p for p in staged if not (p.startswith("docs/missions/") and p.endswith(".md"))]
+        if bad_staged:
+            subprocess.run(["git", "reset", "-q", "HEAD", "--"], cwd=str(root_res), capture_output=True, text=True, check=False)
+            raise RuntimeError(
+                f"[TOOL-DEVEX-07] Fail-Fast: Aborted parent plan commit with non-mission staged files: {', '.join(bad_staged)}"
+            )
+        bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
+        slug = str(parent_slug or "").strip()
+        if not slug and (plan_p := bdir / "batch_plan.yaml").is_file():
+            loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                slug = next(
+                    (str(m.get("slug") or "").strip() for m in (loaded.get("missions") or []) if isinstance(m, dict) and str(m.get("seq") or "") == str(seq)),
+                    "",
+                )
+        msg = self.format_lot_commit_message(bdir, slug or bdir.name, commit_type="plan", scope="batch")
+        ci_res = subprocess.run(["git", "commit", "-m", msg], cwd=str(root_res), capture_output=True, text=True, check=False)
+        if ci_res.returncode != 0:
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Parent plan commit failed: {ci_res.stderr.strip() or ci_res.stdout.strip()}")
+        sha_res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(root_res), capture_output=True, text=True, check=False)
+        if sha_res.returncode != 0 or not sha_res.stdout.strip():
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to resolve short HEAD SHA: {sha_res.stderr.strip()}")
+        sha = sha_res.stdout.strip()
+        if (bdir / "batch_state.parquet").is_file():
+            self.update_step_state(bdir, seq, "DONE", exit_code=0, commit_sha=sha)
+            self.sync_queue_commit_sha(bdir.name, bdir, commit_sha=sha)
+        else:
+            self.sync_queue_commit_sha(bdir.name, bdir, commit_sha=sha)
+        return sha
+
+    def sync_queue_commit_sha(self: Any, batch_id: str, batch_dir: Path, commit_sha: Optional[str] = None) -> str:
+        sha = str(commit_sha or "").strip()
+        bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
+        if not sha and (state_p := bdir / "batch_state.parquet").is_file():
+            s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist()
+            c_shas = [str(r.get("commit_sha") or "").strip() for r in s_rows if str(r.get("commit_sha") or "").strip()]
+            if c_shas:
+                sha = c_shas[-1]
+        if sha and (self.root_dir / "data/batches/batch_queue.parquet").is_file():
+            q_rows = self.read_queue_rows(ensure_exists=False)
+            if any(str(r.get("batch_id") or "") == batch_id for r in q_rows):
+                self.mutate_queue_row(batch_id, updates={"commit_sha": sha})
+        return sha

@@ -11,11 +11,11 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchHierarchyMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchSpawnGuardsMixin, BatchWorkerMixin
+from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchSpawnGuardsMixin, BatchWorkerMixin
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
 
-class BatchSchedulerTool(BatchHierarchyMixin, BatchAutoSpawnMixin, BatchSpawnGuardsMixin, BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpawnMixin, BatchSpawnGuardsMixin, BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
     def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
         if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):
@@ -186,8 +186,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true"); p_wrk.add_argument("--model", default=None, type=str); p_wrk.add_argument("--inv-model", default=None, type=str); p_wrk.add_argument("--run-model", default=None, type=str); p_wrk.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_wrk.add_argument("--timeout", default=None, type=float); p_wrk.add_argument("--idle-timeout", default=None, type=float)
     p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); p_stop = sub.add_parser("stop"); p_stop.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
     p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc = sub.add_parser("archive"); p_arc.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc.add_argument("--dry-run", action="store_true")
-    p_st = sub.add_parser("status"); p_st.add_argument("--lot", "--id", dest="lot", default=None, type=str)
-    p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", "--lot", dest="id", default=None, type=str)
+    p_st = sub.add_parser("status"); p_st.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", "--lot", dest="id", default=None, type=str)
+    p_fc = sub.add_parser("format-commit"); p_fc.add_argument("--batch-dir", required=True, type=str); p_fc.add_argument("--slug", required=True, type=str); p_fc.add_argument("--type", dest="commit_type", default=None, type=str); p_fc.add_argument("--scope", default=None, type=str)
     p_exp = sub.add_parser("export-reports"); p_exp.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_exp.add_argument("--output", default=None, type=str)
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED", "ABORTED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
@@ -205,8 +205,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         log_p, root_r = tool.resolve_batch_log_path(args.id).resolve(), tool.root_dir.resolve()
         print(log_p.as_posix() if os.environ.get("GEO_ETL_BATCH_ROOT", "").strip() else (log_p.relative_to(root_r).as_posix() if log_p.is_relative_to(root_r) else log_p.as_posix())); return 0
     if args.cmd == "export-reports": res = tool.export_batch_reports(lot_query=args.lot, output_path=args.output); print(f"📦 [BATCH REPORTS EXPORTED] lots={res['lots_count']} | reports={res['reports_found']}/{res['missions_total']} (missing={res['reports_missing']}) -> {res['output_path']}"); return 0
+    if args.cmd == "format-commit": print(tool.format_lot_commit_message(Path(args.batch_dir), args.slug, commit_type=args.commit_type, scope=args.scope)); return 0
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha); return 0
 
 __all__ = ["BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "VALID_QUEUE_STATUSES", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]
-
 if __name__ == "__main__": sys.exit(main())

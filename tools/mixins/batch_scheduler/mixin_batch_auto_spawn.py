@@ -169,7 +169,7 @@ class BatchAutoSpawnMixin:
         if dry_run:
             allocated_ids = self.allocate_next_mission_ids(len(missions))
             m_files = [f"docs/missions/{mid}_{m['slug']}.md" for mid, m in zip(allocated_ids, missions)]
-            return {"dry_run": True, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": m_files, "child_batch_dirs": [], "child_batch_ids": [], "child_batch_dir": None, "child_batch_id": ""}
+            return {"dry_run": True, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": m_files, "child_batch_dirs": [], "child_batch_ids": [], "child_batch_dir": None, "child_batch_id": "", "parent_commit_sha": ""}
         batches_dir, missions_dir = self.root_dir / "data/batches", self.root_dir / "docs/missions"
         batches_dir.mkdir(parents=True, exist_ok=True); missions_dir.mkdir(parents=True, exist_ok=True)
         written_paths: List[Path] = []; created_child_dirs: List[Path] = []; mission_files: List[str] = []; child_dirs: List[str] = []; child_ids: List[str] = []
@@ -194,6 +194,8 @@ class BatchAutoSpawnMixin:
                             parent_batch_id=parent_batch_id, parent_report_rel=parent_report_rel, parent_seq=seq, timeout=prop_to, idle_timeout=prop_ito,
                         )
                         created_child_dirs.append(c_dir); child_dirs.append(c_dir.as_posix()); child_ids.append(c_dir.name)
+                    parent_slug = next((str(m.get("slug") or "").strip() for m in (plan.get("missions") or []) if isinstance(m, dict) and str(m.get("seq") or "") == str(seq)), "") or (step_dir.name if step_dir is not None else "")
+                    parent_commit_sha = self.commit_parent_plan_missions(bdir, seq, written_paths, parent_slug=parent_slug)
                 except Exception as exc:
                     self.rollback_partial_spawn(written_paths, created_child_dirs)
                     sync_repo_tree(self.root_dir)
@@ -203,5 +205,5 @@ class BatchAutoSpawnMixin:
                     raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Auto-spawn rollback ({parent_batch_id}/{seq}): {raw_msg}") from exc
             finally:
                 fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
-        print(f"🌱 [BATCH AUTO-SPAWNED] parent={parent_batch_id} -> children={','.join(child_ids)} (depth={parent_depth + 1}, ids={','.join(allocated_ids)})")
-        return {"dry_run": False, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": mission_files, "child_batch_dirs": child_dirs, "child_batch_ids": child_ids, "child_batch_dir": child_dirs[0], "child_batch_id": child_ids[0]}
+        print(f"🌱 [BATCH AUTO-SPAWNED] parent={parent_batch_id} -> children={','.join(child_ids)} (depth={parent_depth + 1}, ids={','.join(allocated_ids)}{f', commit={parent_commit_sha}' if parent_commit_sha else ''})")
+        return {"dry_run": False, "parent_batch_id": parent_batch_id, "spawn_depth": parent_depth + 1, "fail_fast_lot": True, "mission_ids": allocated_ids, "mission_files": mission_files, "child_batch_dirs": child_dirs, "child_batch_ids": child_ids, "child_batch_dir": child_dirs[0], "child_batch_id": child_ids[0], "parent_commit_sha": parent_commit_sha}

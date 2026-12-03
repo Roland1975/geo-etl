@@ -25,6 +25,7 @@ from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
 from tools.mixins.batch_scheduler.mixin_batch_spawn_guards import BatchSpawnGuardsMixin
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
+from tools.mixins.batch_scheduler.mixin_batch_git_commit import BatchGitCommitMixin
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE, BatchHierarchyMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import (
     DEFAULT_MAX_STARTUP_RETRIES,
@@ -75,6 +76,7 @@ __all__ = [
     "BatchSpawnGuardsMixin",
     "BatchControlMixin",
     "BatchErgonomicsMixin",
+    "BatchGitCommitMixin",
     "BatchHierarchyMixin",
     "BatchPtyHealingMixin",
     "BatchQueueMixin",

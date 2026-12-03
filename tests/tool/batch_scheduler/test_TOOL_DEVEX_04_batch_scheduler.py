@@ -40,14 +40,10 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert (batch_dir / "batch_master.log").is_file() and (batch_dir / "batch_master.log").stat().st_size == 0
         plan_doc = yaml.safe_load((batch_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert plan_doc["lot"] == 8 and plan_doc["lot_minor"] == 0 and plan_doc["parent_lot"] == 0 and plan_doc["version"] == "1.58" and plan_doc["model"] == DEFAULT_AGY_MODEL == DEFAULT_AGY_INV_MODEL and plan_doc["effort"] == "high"
-        assert plan_doc["inv_model"] == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and plan_doc["run_model"] == DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
-        assert plan_doc["inv_effort"] == "high" and plan_doc["run_effort"] == "medium"
-        assert plan_doc["target_runs"] == [] and len(plan_doc["missions"]) == 2
-        assert len(plan_doc["missions"][0]["draft_sha256"]) == 64
-        assert plan_doc["missions"][0]["step_dir"] == "01__011_audit_resilience_memoire_duckdb_et_concurrence"
-        assert plan_doc["missions"][0]["prompt_file"] == f"data/batches/{batch_dir.name}/01__011_audit_resilience_memoire_duckdb_et_concurrence/prompt_initio.txt"
-        assert plan_doc["missions"][0]["report_file"] == f"data/batches/{batch_dir.name}/01__011_audit_resilience_memoire_duckdb_et_concurrence/final_report.md"
-        assert plan_doc["missions"][1]["step_dir"] == "02__002_audit_performance_run_et_telemetrie"
+        assert plan_doc["inv_model"] == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and plan_doc["run_model"] == DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium" and plan_doc["inv_effort"] == "high" and plan_doc["run_effort"] == "medium"
+        assert plan_doc["target_runs"] == [] and len(plan_doc["missions"]) == 2 and len(plan_doc["missions"][0]["draft_sha256"]) == 64
+        assert plan_doc["missions"][0]["step_dir"] == "01__011_audit_resilience_memoire_duckdb_et_concurrence" and plan_doc["missions"][1]["step_dir"] == "02__002_audit_performance_run_et_telemetrie"
+        assert plan_doc["missions"][0]["prompt_file"] == f"data/batches/{batch_dir.name}/01__011_audit_resilience_memoire_duckdb_et_concurrence/prompt_initio.txt" and plan_doc["missions"][0]["report_file"] == f"data/batches/{batch_dir.name}/01__011_audit_resilience_memoire_duckdb_et_concurrence/final_report.md"
 
         for step_sub in ("01__011_audit_resilience_memoire_duckdb_et_concurrence", "02__002_audit_performance_run_et_telemetrie"):
             sd = batch_dir / step_sub
@@ -83,21 +79,23 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert script_p.is_file() and os.access(script_p, os.X_OK)
         subprocess.run(["bash", "-n", script_p.as_posix()], check=True)
         script_txt = script_p.read_text(encoding="utf-8")
-        assert "trap '' HUP PIPE" in script_txt and "unset MAKEFLAGS MFLAGS" in script_txt and "[SKIP DONE]" in script_txt
-        assert 'if [ "${BATCH_SUPERVISED:-0}" != "1" ]' in script_txt
-        assert f'BATCH_DIR="data/batches/{batch_dir.name}"' in script_txt and "/datadisk" not in script_txt
-        assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-gemini-4-neon-high}}"' in script_txt
-        assert 'BATCH_RUN_MODEL="${BATCH_RUN_MODEL:-${BATCH_MODEL:-gemini-4-neon-medium}}"' in script_txt
+        assert "trap '' HUP PIPE" in script_txt and "unset MAKEFLAGS MFLAGS" in script_txt and "[SKIP DONE]" in script_txt and 'if [ "${BATCH_SUPERVISED:-0}" != "1" ]' in script_txt
+        assert f'BATCH_DIR="data/batches/{batch_dir.name}"' in script_txt and "/datadisk" not in script_txt and 'BUILD_ID="b' in script_txt and 'export GEO_ETL_BUILD_ID="${BUILD_ID}"' in script_txt
+        assert 'format-commit --batch-dir "${BATCH_DIR}" --slug "${SLUG}"' in script_txt and "automated checkpoint" not in script_txt
+        assert 'BATCH_INV_MODEL="${BATCH_INV_MODEL:-${BATCH_MODEL:-gemini-4-neon-high}}"' in script_txt and 'BATCH_RUN_MODEL="${BATCH_RUN_MODEL:-${BATCH_MODEL:-gemini-4-neon-medium}}"' in script_txt
         assert 'BATCH_INV_EFFORT="${BATCH_INV_EFFORT-${BATCH_EFFORT:-}}"' in script_txt and 'BATCH_RUN_EFFORT="${BATCH_RUN_EFFORT-${BATCH_EFFORT:-}}"' in script_txt and 'BATCH_EFFORT="${BATCH_EFFORT:-}"' in script_txt
         assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"}' in script_txt
         assert 'env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"}' in script_txt
-        assert '[ ! -s "${STEP_DIR}/final_report.md" ]' in script_txt and "--allow-empty" not in script_txt
-        assert 'COMMIT_SHA="READ_ONLY"' in script_txt and 'COMMIT_SHA="NO_CHANGES"' in script_txt and "MODE:[[:space:]]*READ_ONLY" in script_txt and "MODE:[[:space:]]*WRITE_COMMIT" in script_txt
+        assert '[ ! -s "${STEP_DIR}/final_report.md" ]' in script_txt and "--allow-empty" not in script_txt and 'COMMIT_SHA="READ_ONLY"' in script_txt and 'COMMIT_SHA="NO_CHANGES"' in script_txt and "MODE:[[:space:]]*READ_ONLY" in script_txt and "MODE:[[:space:]]*WRITE_COMMIT" in script_txt
         assert "[SKIP QA] Clean Git tree (NO_CHANGES)" in script_txt and 'python3 tools/batch_spawn_plan.py --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --report-file "${STEP_DIR}/final_report.md"' in script_txt
-        assert all(bad not in script_txt for bad in ("make agy-inv", "make agy-run", "tmp/agy_logs", "tmp/audit_report_"))
-        assert "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
-        assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt
-        assert resolve_model_and_effort("claude-sonnet-5-5") == ("claude-sonnet-5-5", "") and resolve_model_and_effort("gemini-4-neon") == ("gemini-4-neon", "high")
+        assert all(bad not in script_txt for bad in ("make agy-inv", "make agy-run", "tmp/agy_logs", "tmp/audit_report_")) and "has_custom_mission_brief" in script_txt and "docs/v${VERSION}/prompt_initio.txt" not in script_txt
+        assert "pkill -P $$ 2>/dev/null || true" in script_txt and "git reset" not in script_txt and resolve_model_and_effort("claude-sonnet-5-5") == ("claude-sonnet-5-5", "") and resolve_model_and_effort("gemini-4-neon") == ("gemini-4-neon", "high")
+        b_bid = plan_doc["build_id"]
+        assert tool.format_lot_commit_message(batch_dir, "fix_batch_queue_bug") == f"[{b_bid}] fix(batch): fix_batch_queue_bug"
+        assert tool.format_lot_commit_message(batch_dir, "add_wide_matrix_iso") == f"[{b_bid}] feat(iso): add_wide_matrix_iso"
+        assert tool.format_lot_commit_message(batch_dir, "audit_ssot_rules") == f"[{b_bid}] plan(ssot): audit_ssot_rules"
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
+            assert batch_main(["format-commit", "--batch-dir", batch_dir.as_posix(), "--slug", "fix_alpha_gap"]) == 0
 
         r_uccle = sim_root / "data/runs/ISO_20261120T092826_2026-10-21.0_uccle_churchill_uccle_churchill"
         r_bru = sim_root / "data/runs/ISO_20261120T120627_2026-10-21.0_brussels_brussels"
@@ -140,6 +138,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, model="claude-opus-5-5-medium") == 0
         assert "RESUMED=1 REINV=0 SUP=1 INV=claude-opus-5-5-medium RUN=claude-opus-5-5-medium MODEL=claude-opus-5-5-medium EFFORT= INV_EFF= RUN_EFF=\n" in (batch_dir / "batch_master.log").read_text(encoding="utf-8")
+        assert next(r["commit_sha"] for r in tool.read_queue_rows() if r["batch_id"] == batch_dir.name) == "abc1234"
         tool.mutate_queue_row(batch_dir.name, updates={"status": "FAILED", "exit_code": 1})
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_dir.name, reinv=False, bg=False, inv_model="argon-high", run_model="neon-low") == 0

@@ -154,11 +154,11 @@ class BatchRunsMixin:
         def_run_eff = exp_eff or (c_run_e if c_run_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
         def_to = "" if timeout is None else str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))
         def_ito = "" if idle_timeout is None else str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))
-        root_pos, batch_id, clean_ver = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v")
+        root_pos, batch_id, clean_ver, build_id = self.root_dir.resolve().as_posix(), batch_dir.name, version.lstrip("v"), self.resolve_lot_build_id(batch_dir)
         batch_pos = f"data/batches/{batch_id}"
         lines = [
             "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL lot ids timeout idle_timeout",
-            f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}"',
+            f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}" ; BUILD_ID="{build_id}" ; export GEO_ETL_BUILD_ID="${{BUILD_ID}}"',
             f'BATCH_INV_MODEL="${{BATCH_INV_MODEL:-${{BATCH_MODEL:-{c_inv_m}}}}}" ; BATCH_RUN_MODEL="${{BATCH_RUN_MODEL:-${{BATCH_MODEL:-{c_run_m}}}}}" ; BATCH_MODEL="${{BATCH_MODEL:-{c_inv_m}}}"',
             f'BATCH_INV_EFFORT="${{BATCH_INV_EFFORT-${{BATCH_EFFORT:-{def_inv_eff}}}}}" ; BATCH_RUN_EFFORT="${{BATCH_RUN_EFFORT-${{BATCH_EFFORT:-{def_run_eff}}}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{def_inv_eff}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
             f'BATCH_TIMEOUT="${{BATCH_TIMEOUT:-{def_to}}}" ; BATCH_IDLE_TIMEOUT="${{BATCH_IDLE_TIMEOUT:-{def_ito}}}"',
@@ -167,7 +167,7 @@ class BatchRunsMixin:
             'if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid"; fi',
             'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${BATCH_DIR}/batch.pid"; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then rm -f "${ROOT_DIR}/data/batches/batch_active.pid"; fi\' EXIT',
             "run_step() {",
-            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=() TIMEOUT_ARGS=()',
+            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA COMMIT_MSG IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=() TIMEOUT_ARGS=()',
             '  if [ -n "${BATCH_INV_EFFORT}" ]; then INV_EFFORT_ARGS=(--effort "${BATCH_INV_EFFORT}"); fi',
             '  if [ -n "${BATCH_RUN_EFFORT}" ]; then RUN_EFFORT_ARGS=(--effort "${BATCH_RUN_EFFORT}"); fi',
             '  if [ -n "${BATCH_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--timeout "${BATCH_TIMEOUT}"); fi',
@@ -197,7 +197,7 @@ class BatchRunsMixin:
             "  else",
             '    if [ -n "$(git status --porcelain)" ]; then',
             '      if ! (python3 tools/sync_headers.py && make tree && make check-q); then python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
-            '      git add -A && git commit -m "batch(${BATCH_ID}): [${SEQ}__${SOURCE_ID}_${SLUG}] automated checkpoint" && COMMIT_SHA=$(git rev-parse --short HEAD)',
+            '      COMMIT_MSG=$(python3 tools/batch_scheduler.py format-commit --batch-dir "${BATCH_DIR}" --slug "${SLUG}") && git add -A && git commit -m "${COMMIT_MSG}" && COMMIT_SHA=$(git rev-parse --short HEAD)',
             '    else echo "⏭️ [SKIP QA] Clean Git tree (NO_CHANGES) — skipping redundant post-run make check-q"; COMMIT_SHA="NO_CHANGES"; fi',
             "  fi",
             '  python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status DONE --exit-code 0 --commit-sha "${COMMIT_SHA}"',

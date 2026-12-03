@@ -190,3 +190,22 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         for prompt_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt"):
             p_txt = (repo_root / prompt_rel).read_text(encoding="utf-8")
             assert "{AUTO_PLAN_BLOCK}" in p_txt and "READ_ONLY_PLAN" in p_txt and "requires_etl_replay: true" not in p_txt
+
+        # 10. Real Git parent plan(batch) commit via git add -f strictly scoped to docs/missions/*.md + Fail-Fast guards
+        git_root = self.tmp_path / "git_spawn_repo"
+        for sub in ("docs/v1.62", "docs/prompts", "docs/missions", "data/batches", "data/runs"): (git_root / sub).mkdir(parents=True, exist_ok=True)
+        (git_root / ".gitignore").write_text("data/\ntmp/\ndocs/missions/0[5-9][0-9]_*\ndocs/missions/[1-9][0-9][0-9]_*\n", encoding="utf-8")
+        (git_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8"); (git_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
+        (git_root / "docs/v1.62/prompt_initio.txt").write_text("# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+        (git_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8"); (git_root / "docs/missions/009_audit_rop.md").write_text("# docs/missions/009_audit_rop.md\n# Mission 009 [READ_ONLY_PLAN]\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"], ["git", "add", "."], ["git", "commit", "-q", "-m", "init"]): subprocess.run(gcmd, cwd=str(git_root), check=True)
+        gtool = BatchSchedulerTool(root_dir=git_root); gpar = gtool.plan_batch("009", lot_override=20, auto_start=False); gtool.update_step_state(gpar, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
+        (gpar / "01__009_audit_rop/final_report.md").write_text(valid_manifest, encoding="utf-8")
+        gres = gtool.spawn_plan_from_report(gpar, "01", auto_start=False); g_bid = yaml.safe_load((gpar / "batch_plan.yaml").read_text(encoding="utf-8"))["build_id"]
+        assert gres is not None and gres["parent_commit_sha"] and subprocess.run(["git", "status", "--porcelain"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip() == ""
+        assert subprocess.run(["git", "log", "-1", "--format=%s"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip() == f"[{g_bid}] plan(batch): audit_rop"
+        assert sorted(subprocess.run(["git", "show", "--pretty=", "--name-only", "HEAD"], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.splitlines()) == ["docs/missions/050_fix_alpha_gap.md", "docs/missions/051_fix_beta_gap.md"]
+        assert pq.read_table(gpar / "batch_state.parquet").to_pylist()[0]["commit_sha"] == gres["parent_commit_sha"] and next(r["commit_sha"] for r in gtool.read_queue_rows() if r["batch_id"] == gpar.name) == gres["parent_commit_sha"]
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*outside docs/missions"): gtool.commit_parent_plan_missions(gpar, "01", [git_root / "meta_prompt.yaml"])
+        (git_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndirty: true\n", encoding="utf-8"); subprocess.run(["git", "add", "meta_prompt.yaml"], cwd=str(git_root), check=True)
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*unrelated staged files"): gtool.commit_parent_plan_missions(gpar, "01", [git_root / "docs/missions/050_fix_alpha_gap.md"])
