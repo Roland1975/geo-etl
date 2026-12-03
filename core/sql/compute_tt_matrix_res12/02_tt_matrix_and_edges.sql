@@ -30,7 +30,7 @@ entity_best_base AS MATERIALIZED (
         MIN(e.travel_time_sec)::SMALLINT AS travel_time_sec, MIN(e.network_dist_m)::INTEGER AS network_dist_m,
         CASE WHEN e.mode = 'pedestrian' THEN MIN(SQRT((m.x_3812 - f.x_3812)*(m.x_3812 - f.x_3812) + (m.y_3812 - f.y_3812)*(m.y_3812 - f.y_3812)))::DOUBLE ELSE NULL::DOUBLE END AS euclid_dist_m,
         CASE WHEN e.mode = 'pedestrian' AND f.cat_key = 'major_park'
-             THEN FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC) ELSE NULL::VARCHAR END AS entity_label
+             THEN FIRST(f.label ORDER BY e.travel_time_sec ASC, e.network_dist_m ASC, f.label ASC NULLS LAST) ELSE NULL::VARCHAR END AS entity_label
     FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
     JOIN active_mode_cats amc ON e.mode = amc.mode AND f.cat_key = amc.cat_key
     JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 AND m.h3_res12 BETWEEN {r12_lo} AND {r12_hi}
@@ -55,7 +55,7 @@ transit_fallback AS (
 ),
 entity_best_all AS (
     SELECT origin_res12, mode, cat_key, entity_idx, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m,
-        MIN(euclid_dist_m)::DOUBLE AS euclid_dist_m, FIRST(entity_label ORDER BY travel_time_sec ASC) AS entity_label
+        MIN(euclid_dist_m)::DOUBLE AS euclid_dist_m, FIRST(entity_label ORDER BY travel_time_sec ASC, network_dist_m ASC, entity_label ASC NULLS LAST) AS entity_label
     FROM (SELECT * FROM entity_best_base UNION ALL SELECT * FROM transit_fallback) GROUP BY 1, 2, 3, 4
 ),
 max_rk_by_mode_cat AS (
@@ -85,7 +85,7 @@ food_entities AS (
     FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
     WHERE e.mode = 'pedestrian' AND f.is_food_slug AND e.travel_time_sec <= {max_food_tt_s} GROUP BY 1, 2
 ),
-grav AS (SELECT origin_res12, SUM(entity_weight * EXP(-{hansen_beta} * tt_sec))::DOUBLE AS gravity_food_walk FROM food_entities GROUP BY 1)
+grav AS (SELECT origin_res12, SUM(entity_weight * EXP(-{hansen_beta} * tt_sec) ORDER BY entity_idx ASC)::DOUBLE AS gravity_food_walk FROM food_entities GROUP BY 1)
 SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(c.circuity_walk, {default_circ_walk}), 3)::DOUBLE AS circuity_walk,
     ROUND(COALESCE(g.gravity_food_walk, 0.0), 3)::DOUBLE AS gravity_food_walk

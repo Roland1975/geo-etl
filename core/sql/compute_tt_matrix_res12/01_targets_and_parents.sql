@@ -40,7 +40,7 @@ WITH routed_slugs AS (
 SELECT u.entity_id::VARCHAR AS entity_id, u.tuple_slug::VARCHAR AS tuple_slug,
     u.entity_role::VARCHAR AS entity_role, COALESCE(u.label, u.tuple_slug)::VARCHAR AS label,
     COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12,
-    u.x_3812::DOUBLE AS x_3812, u.y_3812::DOUBLE AS y_3812, u.entity_weight::INTEGER AS entity_weight
+    u.x_3812::DOUBLE AS x_3812, u.y_3812::DOUBLE AS y_3812, u.entity_weight::INTEGER AS entity_weight, 1::TINYINT AS src_prio
 FROM (
     SELECT entity_id, tuple_slug, entity_role, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_0d_expr} WHERE entity_role != 'NMS_POLE'
     UNION ALL SELECT entity_id, tuple_slug, entity_role, label, target_res11 AS anchor_res11, x_3812, y_3812, lon, lat, 1::INTEGER AS entity_weight FROM {targets_0d_expr} WHERE entity_role = 'NMS_POLE' AND (SELECT COUNT(*) FROM {elected_poles_expr}) = 0
@@ -52,7 +52,7 @@ FROM (
 UNION ALL
 SELECT f.entity_id::VARCHAR AS entity_id, f.tuple_slug::VARCHAR AS tuple_slug,
     f.entity_role::VARCHAR AS entity_role, COALESCE(f.name_fr, f.name_nl, f.tuple_slug)::VARCHAR AS label,
-    m.h3_res12 AS target_res12, m.x_3812, m.y_3812, 1::INTEGER AS entity_weight
+    m.h3_res12 AS target_res12, m.x_3812, m.y_3812, 1::INTEGER AS entity_weight, 2::TINYINT AS src_prio
 FROM {magnet_features_expr} f JOIN tmp_tt_road_magnets m ON f.h3_res12 = m.h3_res12
 WHERE COALESCE(f.primary_cat, '') != 'green_space_unnamed'
   AND f.tuple_slug NOT IN (SELECT DISTINCT TRIM(h.tuple_slug) FROM tmp_cfg_targets_0d_hygiene_38 h WHERE LOWER(TRIM(h.enabled)) = 'true' AND LOWER(TRIM(h.guard_in_tt_matrix)) = 'true')
@@ -60,17 +60,21 @@ WHERE COALESCE(f.primary_cat, '') != 'green_space_unnamed'
 UNION ALL
 SELECT h.entity_id::VARCHAR AS entity_id, h.target_slug::VARCHAR AS tuple_slug,
     'HIGHWAY_ACCESS'::VARCHAR AS entity_role, h.target_slug::VARCHAR AS label,
-    h.target_res12::BIGINT AS target_res12, h.x_3812::DOUBLE AS x_3812, h.y_3812::DOUBLE AS y_3812, 1::INTEGER AS entity_weight
+    h.target_res12::BIGINT AS target_res12, h.x_3812::DOUBLE AS x_3812, h.y_3812::DOUBLE AS y_3812, 1::INTEGER AS entity_weight, 3::TINYINT AS src_prio
 FROM {hw_targets_expr} h;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_tgt_coords AS
-SELECT target_res12, FIRST(x_3812)::DOUBLE AS x_3812, FIRST(y_3812)::DOUBLE AS y_3812
+SELECT target_res12,
+    FIRST(x_3812 ORDER BY src_prio ASC, x_3812 ASC NULLS LAST, y_3812 ASC NULLS LAST)::DOUBLE AS x_3812,
+    FIRST(y_3812 ORDER BY src_prio ASC, x_3812 ASC NULLS LAST, y_3812 ASC NULLS LAST)::DOUBLE AS y_3812
 FROM tmp_tt_raw_targets WHERE target_res12 IS NOT NULL AND target_res12 > 0 GROUP BY 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_targets AS
 WITH classified AS (
     SELECT rt.target_res12, rt.tuple_slug, rt.entity_id,
-        FIRST(rt.label) AS label, FIRST(rt.x_3812) AS x_3812, FIRST(rt.y_3812) AS y_3812,
+        FIRST(rt.label ORDER BY rt.src_prio ASC, rt.label ASC NULLS LAST, rt.x_3812 ASC NULLS LAST, rt.y_3812 ASC NULLS LAST) AS label,
+        FIRST(rt.x_3812 ORDER BY rt.src_prio ASC, rt.label ASC NULLS LAST, rt.x_3812 ASC NULLS LAST, rt.y_3812 ASC NULLS LAST) AS x_3812,
+        FIRST(rt.y_3812 ORDER BY rt.src_prio ASC, rt.label ASC NULLS LAST, rt.x_3812 ASC NULLS LAST, rt.y_3812 ASC NULLS LAST) AS y_3812,
         CASE WHEN TRIM(cfg.canonical_cat_key) != 'NONE' THEN TRIM(cfg.canonical_cat_key) ELSE NULL END::VARCHAR AS cat_key,
         COALESCE(TRIM(wi.gravity_group) = 'food_walk', FALSE)::BOOLEAN AS is_food_slug,
         MAX(rt.entity_weight)::INTEGER AS entity_weight
