@@ -8,12 +8,12 @@
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Intention & Périmètre Dédié
-- **Finalité** : Auditer exhaustivement le socle normatif architectural (`docs/v${VERSION}/yaml/specs/global_arc/*.yaml` : `GLOBAL-ARC-*`, `GLOBAL-CFG-*`, `GLOBAL-DEF-*`) face au code de production/outillage, aux auditeurs AST et à la suite `tests/global_arc/**` afin de planifier toute correction de dérive ou renforcement de verrou.
+- **Finalité** : Auditer exhaustivement le socle normatif architectural (`docs/ssot/yaml/specs/global_arc/*.yaml` : `GLOBAL-ARC-*`, `GLOBAL-CFG-*`, `GLOBAL-DEF-*`) face au code de production/outillage, aux auditeurs AST et à la suite `tests/global_arc/**` afin de planifier toute correction de dérive ou renforcement de verrou.
 - **Frontières explicites** : Distinct de `009_fix_regles_reg.md` (spécifications métier `REG-*`), de `010_fix_regles_tool.md` (spécifications outillage `TOOL-*`) et de `004_audit_ssot_angles_morts_et_regles.md` (conception de nouveaux garde-fous transverses).
 
 ## Axes d'Exploration Dynamiques (SSOT)
 1. **Recensement Dynamique & Bijection `perimeters` / `test_binding`** :
-   - Énumérer dynamiquement tous les fichiers YAML de `docs/v${VERSION}/yaml/specs/global_arc/*.yaml` et vérifier pour chaque spécification l'alignement exact avec le code réel, les `perimeters` et un `test_binding` réellement discriminant dans `tests/global_arc/**` (zéro test tautologique).
+   - Énumérer dynamiquement tous les fichiers YAML de `docs/ssot/yaml/specs/global_arc/*.yaml` et vérifier pour chaque spécification l'alignement exact avec le code réel, les `perimeters` et un `test_binding` réellement discriminant dans `tests/global_arc/**` (zéro test tautologique).
 2. **Vérification des Invariants Structurels Critiques** :
    - Confinement DuckDB (`ConnectionTracker`), CRS métrique unique `EPSG:3035` (`OGC:CRS84`, `always_xy = true`, `[GLOBAL-ARC-10]`), zéro `UNNEST` sur les étapes plates (`[GLOBAL-ARC-45]`), fail-fast configuration/exceptions (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`), Anti-Blind Mocks (`[GLOBAL-ARC-28]`), souveraineté CSV (`[GLOBAL-ARC-30]`), socle préparé `infra_prepared_v1` (`[GLOBAL-ARC-32]`) et CLI `stages=` (`[GLOBAL-ARC-35]`).
 3. **Scale-Up & Gouvernance Multi-DAG (`[GLOBAL-ARC-42]`..`[GLOBAL-ARC-51]`, `[GLOBAL-ARC-52]`)** :

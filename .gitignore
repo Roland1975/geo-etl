@@ -43,7 +43,7 @@ audit_*.txt
 # ==========================================
 # 1. On ignore tout le contenu du dossier docs
 docs/*
-# 2. On autorise Git à "voir" les dossiers de version (ex: docs/v0.38/)
+# 2. On autorise Git à "voir" les sous-dossiers de documentation (ex: docs/ssot/, docs/guides/, docs/prompts/, docs/missions/)
 !docs/*/
 # 3. On ignore TOUT le contenu à l'intérieur de ces dossiers (html, .md, .txt)
 docs/*/*

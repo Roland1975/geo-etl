@@ -8,11 +8,11 @@
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Intention & Périmètre Dédié
-- **Finalité** : Auditer de bout en bout la fidélité algorithmique, géométrique et statistique de toutes les spécifications métier (`docs/v${VERSION}/yaml/specs/reg/*.yaml` : `REG-*`) face aux processeurs (`core/logic_*.py`, `core/mixins/**/*.py`), requêtes SQL (`core/sql/**/*.sql`), UDFs (`core/udfs/*.py`), référentiels `config/csv/*_cfg.csv` et tests `tests/reg/**`.
+- **Finalité** : Auditer de bout en bout la fidélité algorithmique, géométrique et statistique de toutes les spécifications métier (`docs/ssot/yaml/specs/reg/*.yaml` : `REG-*`) face aux processeurs (`core/logic_*.py`, `core/mixins/**/*.py`), requêtes SQL (`core/sql/**/*.sql`), UDFs (`core/udfs/*.py`), référentiels `config/csv/*_cfg.csv` et tests `tests/reg/**`.
 - **Frontières explicites** : Distinct de `005_fix_qualite_donnees_et_rapports_metier.md` (analyse statistique des capsules de run), de `008_fix_regles_global_arc.md` (`GLOBAL-*`) et de `010_fix_regles_tool.md` (`TOOL-*`).
 
 ## Axes d'Exploration Dynamiques (SSOT)
-1. **Recensement Dynamique par Famille Métier (`docs/v${VERSION}/yaml/specs/reg/*.yaml`)** :
+1. **Recensement Dynamique par Famille Métier (`docs/ssot/yaml/specs/reg/*.yaml`)** :
    - Ingestion, socle préparé `infra_prepared_v1` & élection de date P90 (`[REG-GEN-DAT-01]`, `[REG-GTFS-01]`), halo multi-pays (`[REG-DL-02]`), DAG Bronze `overture_v2` (`[REG-DL-03]`) et hiérarchie administrative `L1..L5` (`[REG-DL-01]`, `config/csv/division_levels_cfg.csv`).
    - Indexation H3, déduplication & filtrage sémantique, Super Magnet Store Res 12 & pyramide NMS (`[REG-SUPER-01]`, `[REG-SUPER-02]`), routage Valhalla / cache partitionné / isochrones (`[REG-VAL-05]`..`[REG-VAL-12]`) et tables larges & angles morts (`[REG-WIDE-01]`, `[REG-WIDE-02]`).
 2. **Vérification Code, SQL, UDFs & Cas Limites `tests/reg/**`** :

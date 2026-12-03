@@ -64,7 +64,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert "make agy-inv" not in help_txt and "make agy-run" not in help_txt and "make batch-plan" in help_txt
         assert "gemini-4-neon-high" in help_txt and "gemini-4-neon-medium" in help_txt and "--inv-model" in help_txt and "--run-model" in help_txt and "--idle-timeout" in help_txt and "--report-file" in help_txt
         ver = detect_latest_version(Path("docs"))
-        assert not ver.startswith("v") and "." in ver
+        assert ver == "ssot"
         assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
         assert clean_ansi("^[P>|xterm.js(6.1.0-beta.304)^[\\^[[?1;2cOK\n") == "OK\n"
         assert clean_ansi("mixin_stray_scanner.py\x1b[20;1Hutils_contract_validator.py") == "mixin_stray_scanner.py\nutils_contract_validator.py"
@@ -78,7 +78,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert extract_clean_turn_lines(raw_tui, False, seen_tui) == ["● Ran make check-q"]
         assert extract_clean_turn_lines(raw_tui, True, seen_tui) == ["│ tools/agy_run.py │ [FULL FILE | MODIFY] │ Factorisation │"]
         sim_root = self.tmp_path / "sim_repo"
-        (sim_root / f"docs/v{ver}").mkdir(parents=True, exist_ok=True)
+        (sim_root / ("docs/ssot" if ver == "ssot" else f"docs/v{ver}")).mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         cap_dir = sim_root / "data/batches/ISO_20261123_000001_lot1/01__95_om_test"

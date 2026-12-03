@@ -1,0 +1,26 @@
+# docs/ssot/yaml/specs/tool/TOOL_DEVEX_03.yaml
+specifications:
+  - id: "TOOL-DEVEX-03"
+    perimeters:
+      - "DEVEX"
+      - "CONFIG"
+    title: "Overture Maps Data Lake Fetch OOP CLI (FetchOvertureTool) & Raw Schema Audit CLI"
+    description: >
+      Outil CLI OOP FetchOvertureTool(BaseCLITool) (tools/fetch_overture.py, wrapper déprécié zéro sys.exit(1),
+      exceptions Fail-Fast typées) déléguant directement le téléchargement atomique en staging au DAG OVERTURE
+      (OvertureFetchRawLogic : 15 schémas Overture par défaut hors transit_*, ou 8 schémas actifs via --lean / lean=1,
+      avec options --dataset, --release et --force-refetch ; repli sur la config si surcharge blanche et résolution
+      explicite de release_override="active" via resolve_active_overture_release) et auditeur autonome de schémas/samples
+      en streaming sur le Data Lake brut (tools/audit_overture.py via make audit-overture) résolvant dynamiquement
+      overture_release = active via resolve_active_overture_release(config), rejetant en Fail-Fast --samples <= 0
+      (ValueError [TOOL-DEVEX-03] [GLOBAL-ARC-27]) et propageant global.audit_fast_summarize_max_rows et
+      global.audit_struct_array_max_items. Complémentaire de tools/overture_admin.py (overture-status, overture-check,
+      overture-diff, overture-promote, overture-rollback, overture-bootstrap) et du compilateur mensuel infra
+      PrepareInfraSourcesTool (tools/prepare_infra_sources.py via make infra-audit / make infra-prepare / make infra-sources-status
+      [GLOBAL-ARC-32], résolvant automatiquement le dernier drop raw YYYY-MM-DD quand drop= est omis sur --audit/--build avec
+      propagation effective_drop vers --status après --build, tout en préservant le pinning global.active_infra_drop en Stage 00),
+      unifie la résolution d'override INFRA dans TransitBaselineTool.load_infra_config() (tools/build_transit_baseline.py)
+      avec la cible make clean-overrides (makefiles/00_helpers.mk, préservant override/.gitkeep) et le flag drop= sur
+      make infra-activate, et découple formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
+    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py"

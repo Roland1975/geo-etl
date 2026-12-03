@@ -9,7 +9,7 @@
 
 ## Intention & Périmètre Dédié
 - **Finalité** : Maintenir de façon homogène, résiliente et rétrocompatible la surface opérationnelle exposée à l'opérateur (`Makefile`, `makefiles/*.mk`, `tools/*.py`), la complétude autonome des Time Capsules (`[GLOBAL-ARC-4]`) et la stabilité du contrat analytique CQRS (`[GLOBAL-ARC-34]`) consommé par `geo-etl-qa`.
-- **Frontières explicites** : Distinct de `010_fix_regles_tool.md` (audit normatif exhaustif du répertoire `docs/v${VERSION}/yaml/specs/tool/TOOL_*.yaml` et des `test_binding` `tests/tool/**`).
+- **Frontières explicites** : Distinct de `010_fix_regles_tool.md` (audit normatif exhaustif du répertoire `docs/ssot/yaml/specs/tool/TOOL_*.yaml` et des `test_binding` `tests/tool/**`).
 
 ## Axes d'Exploration Dynamiques (SSOT)
 1. **Parité `Makefile` / `makefiles/*.mk` <-> `make help` <-> CLI `tools/*.py` (`[GLOBAL-ARC-25]`, `[GLOBAL-ARC-27]`, `[GLOBAL-ARC-35]`, `[TOOL-DEVEX-01]`)** :

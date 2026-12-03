@@ -13,13 +13,13 @@
 
 ## Axes d'Exploration Dynamiques (SSOT)
 1. **Bijection INI / Pipeline YAML / Contrats Parquet (`[GLOBAL-ARC-30]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-52]`)** :
-   - Résoudre dynamiquement l'ensemble des DAGs enregistrés (`config/ini/global_dags.ini`, `config/ini/*_dag.ini`, `config/ini/*.ini`) et contrôler la bijection exacte avec `docs/v${VERSION}/yaml/pipeline/*.yaml`, le graphe `depends_on` / `load_<dep_id>_current_run` et le code exécutable (zéro clé INI fantôme ou orpheline, zéro clé `toi_*` statique, convention `<stem>_csv`).
+   - Résoudre dynamiquement l'ensemble des DAGs enregistrés (`config/ini/global_dags.ini`, `config/ini/*_dag.ini`, `config/ini/*.ini`) et contrôler la bijection exacte avec `docs/ssot/yaml/pipeline/*.yaml`, le graphe `depends_on` / `load_<dep_id>_current_run` et le code exécutable (zéro clé INI fantôme ou orpheline, zéro clé `toi_*` statique, convention `<stem>_csv`).
    - Vérifier la parité de schéma et de typage entre `config/contracts/*.yaml`, `core/parquet_contracts.py` et `core/sql/**/*.sql`.
 2. **Souveraineté Relationnelle des Référentiels `config/csv/*_cfg.csv`** :
    - Auditer dynamiquement tous les fichiers `config/csv/*_cfg.csv` : présence obligatoire de la colonne `enabled`, usage exclusif des sentinelles canoniques (`NONE`, `*`, `INHERIT`, `ALL_DAY`), fermeture du graphe FK inter-CSV (`routing_stratum`, `tuple_slug`, `quota_group_slug`, `kpi_col_name`, `var_name`, `contract_ref`, `code_entrypoint`) et cohérence d'empreinte multi-pays via `make check-footprint`.
    - Traquer toute colonne CSV morte (non consommée dans `core/` ou `executors/`), tout repli silencieux (`.get(..., default)`, `COALESCE` masquant une absence) et toute règle métier codée en dur contournant les CSV.
 3. **Complétude `perimeters` / `test_binding` & Fidélité de `tmp/repo_tree.txt` (`[TOOL-DEVEX-04]`)** :
-   - Croiser `docs/v${VERSION}/yaml/specs/**/*.yaml` (`perimeters`, `test_binding`) avec le code et `tests/**`.
+   - Croiser `docs/ssot/yaml/specs/**/*.yaml` (`perimeters`, `test_binding`) avec le code et `tests/**`.
    - Contrôler que `tools/export_codebase.py` et ses mixins exposent sans angle mort les métadonnées structurelles de chaque fichier suivi dans `tmp/repo_tree.txt`.
 
 ## Règles de Découpage & Livrable

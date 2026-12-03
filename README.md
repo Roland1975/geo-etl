@@ -1,6 +1,6 @@
 # README.md
 
-# GEO ETL & QGIS Unified Environment (`v1.62`)
+# GEO ETL & QGIS Unified Environment
 
 High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **PyArrow Zero-Copy IPC**, **Uber H3** multi-resolution indexing (`Res 7..12` & `Res 15`), and **Valhalla 3.5.1** multimodal routing. Uses **Conda-forge** to link GDAL with Apache Arrow for native **GeoParquet (`ZSTD`)** I/O and **QGIS Desktop** inspection.
 

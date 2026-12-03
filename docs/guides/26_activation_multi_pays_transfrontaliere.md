@@ -1,8 +1,8 @@
 # docs/guides/26_activation_multi_pays_transfrontaliere.md
 
-# Guide 26 — Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`, `v1.62`)
+# Guide 26 — Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`)
 
-Ce guide constitue le runbook opérationnel complet de l'**Étape 5 (`v1.62`)** qui étend l'architecture **Multi-DAG (`OVERTURE` / `INFRA` / `ISO`)** sur l'ensemble de la Belgique nationale et des **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection pan-européenne unique **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
+Ce guide constitue le runbook opérationnel complet de l'**Étape 5** qui étend l'architecture **Multi-DAG (`OVERTURE` / `INFRA` / `ISO`)** sur l'ensemble de la Belgique nationale et des **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection pan-européenne unique **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
 
 ---
 

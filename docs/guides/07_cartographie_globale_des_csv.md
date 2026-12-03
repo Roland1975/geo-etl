@@ -1,8 +1,8 @@
 # docs/guides/07_cartographie_globale_des_csv.md
 
-# Cartographie Globale des 26 CSV SSOT : Schémas, Portée Multi-Pays `country_iso2`, Périmètres Transfrontaliers & Garde-Fous Multi-DAG (`v1.62`)
+# Cartographie Globale des 26 CSV SSOT : Schémas, Portée Multi-Pays `country_iso2`, Périmètres Transfrontaliers & Garde-Fous Multi-DAG
 
-Ce guide dresse l'inventaire exhaustif des **26 tables de configuration paramétrique `config/csv/*_cfg.csv`** qui pilotent le pipeline Multi-DAG `GEO-ETL v1.62` (`29` étapes au total : `20` étapes `ISO` + `6` étapes `INFRA` + `3` étapes `OVERTURE`, réparties en `18` tables métier `ISO` + `8` référentiels transverses périmètres/OSM/GTFS/Valhalla/Data Lake, dont **`13` tables à colonne `country_iso2`** + `perimeters_toi_cfg.csv` filtrées dynamiquement par `global.active_countries`). Il documente leurs schémas exacts, leurs clés `.ini`, le graphe de leurs jointures SQL/FK, leur projection dans l'Hypercube `4 Axes × 6 Modalités` et les mécanismes de surcharge non-destructive Time Capsule.
+Ce guide dresse l'inventaire exhaustif des **26 tables de configuration paramétrique `config/csv/*_cfg.csv`** qui pilotent le pipeline Multi-DAG `GEO-ETL` (`29` étapes au total : `20` étapes `ISO` + `6` étapes `INFRA` + `3` étapes `OVERTURE`, réparties en `18` tables métier `ISO` + `8` référentiels transverses périmètres/OSM/GTFS/Valhalla/Data Lake, dont **`13` tables à colonne `country_iso2`** + `perimeters_toi_cfg.csv` filtrées dynamiquement par `global.active_countries`). Il documente leurs schémas exacts, leurs clés `.ini`, le graphe de leurs jointures SQL/FK, leur projection dans l'Hypercube `4 Axes × 6 Modalités` et les mécanismes de surcharge non-destructive Time Capsule.
 
 ---
 

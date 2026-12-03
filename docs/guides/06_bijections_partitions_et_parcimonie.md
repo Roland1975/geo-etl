@@ -1,8 +1,8 @@
 # docs/guides/06_bijections_partitions_et_parcimonie.md
 
-# Théorèmes de Structure : Bijections Inter-CSV, Partitions Disjointes & Parcimonie (`~2%` — `v1.62`)
+# Théorèmes de Structure : Bijections Inter-CSV, Partitions Disjointes & Parcimonie (`~2%`)
 
-Ce guide démontre mathématiquement et empiriquement les **5 théorèmes d'invariance structurelle et de parcimonie** qui relient les tables SSOT `config/csv/*_cfg.csv` et bornent la complexité combinatoire du pipeline `GEO-ETL v1.62`.
+Ce guide démontre mathématiquement et empiriquement les **5 théorèmes d'invariance structurelle et de parcimonie** qui relient les tables SSOT `config/csv/*_cfg.csv` et bornent la complexité combinatoire du pipeline `GEO-ETL`.
 
 ---
 

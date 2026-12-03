@@ -1,0 +1,13 @@
+# docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_42.yaml
+specifications:
+  - id: "GLOBAL-ARC-42"
+    perimeters:
+      - "GLOBAL"
+      - "build_entity_store"
+      - "build_entity_clipped_store"
+      - "filter_entity_store"
+      - "snap_facade_entities_res12"
+    title: "Anti-MVCC Map-Reduce & Asymmetric RAM/Thread Confinement"
+    description: "Allocation asymétrique dans get_duckdb_connection() et BaseMapReduceProcessor.init_worker_connection() : profil very_aggressive co-résident Dual Valhalla sur tuxedo2 plafonné à max_memory_global=48GB et max_memory_per_thread=2GB, associé à une calibration Dual-Valhalla dans docker-compose.yml (VALHALLA_CONCURRENCY=12 workers/instance, mem_limit=16g par conteneur, thor.clear_reserved_memory=true via /tmp/valhalla_runtime.json, cible cumulée 3 conteneurs <= 80 GB RSS) ; chaque worker isolé ('worker' in context_id) est bridé à PRAGMA threads=1 et reçoit eff_gb = min(pt_gb, g_gb / w_cnt) formaté en GB si eff_gb >= 1.0 ou en MB (max(256, int(eff_gb * 1024))MB) sous 1GB afin de ne jamais dépasser max_memory_global, avec Spill-to-Disk dédié (plafonné par engine.max_temp_directory_size=100GB) purgé dès close(). Les connexions maîtresses reçoivent max_memory_global et PRAGMA threads=cpu_max_workers."
+    implementation: "core.engine.get_duckdb_connection(), BaseMapReduceProcessor.init_worker_connection(), TrackedDuckDBConnection.close() & docker-compose.yml"
+    test_binding: "test_GLOBAL_ARC_42_asymmetric_worker_ram.py, test_GLOBAL_ARC_48_spawn_pools_enforcement.py"

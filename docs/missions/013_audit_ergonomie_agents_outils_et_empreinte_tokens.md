@@ -15,10 +15,10 @@
 1. **Autopsie Quantitative `INV` vs `RUN` (`data/batches/`)** :
    - Extraire sur les derniers lots `DONE` : durées murales, temps de réflexion, consommation réelle `Δ5h` via `/usage` (hors fenêtre hebdomadaire), volumes `*_raw.log` / `*_thinking.log`, et top schémas de gaspillage d'appels d'outils (cascades `grep` / `python3 -c`, relectures redondantes, relances évitables de `make check-q`).
 2. **Audit du Budget Fixe de Bootstrap & Pagination `tmp/repo_tree.txt`** :
-   - Mesurer l'empreinte réelle (lignes et octets) de `docs/v${VERSION}/prompt_initio.txt`, `meta_prompt.yaml`, `docs/prompts/inv.txt`, `docs/prompts/run.txt` et `tmp/repo_tree.txt`.
+   - Mesurer l'empreinte réelle (lignes et octets) de `docs/ssot/prompt_initio.txt`, `meta_prompt.yaml`, `docs/prompts/inv.txt`, `docs/prompts/run.txt` et `tmp/repo_tree.txt`.
    - Vérifier la pagination dynamique par tranches de `200` lignes jusqu'à EOF de `tmp/repo_tree.txt` sous le plafond `read_file` (sans troncature, préfixe de numéro de ligne inclus).
 3. **Matrice ROI & Critère *Stop-Loss* de l'Outillage Agent** :
-   - Évaluer adoption, latence synchrone (`< 5 s`) et densité de sortie sur `make check-fast`, `make impact`, `make schema-probe` et `make capsule-inspect`, puis classer chaque outil (`CONSERVER`, `CONDENSER`, `COMPLÉTER`, `SUPPRIMER`) et vérifier son alignement avec `docs/v${VERSION}/yaml/specs/tool/TOOL_*.yaml`, `make help` et `meta_prompt.yaml`.
+   - Évaluer adoption, latence synchrone (`< 5 s`) et densité de sortie sur `make check-fast`, `make impact`, `make schema-probe` et `make capsule-inspect`, puis classer chaque outil (`CONSERVER`, `CONDENSER`, `COMPLÉTER`, `SUPPRIMER`) et vérifier son alignement avec `docs/ssot/yaml/specs/tool/TOOL_*.yaml`, `make help` et `meta_prompt.yaml`.
 
 ## Règles de Découpage & Livrable
 - **Mode strict `READ_ONLY_PLAN`** (`[TOOL-DEVEX-07]`) : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds fractals de `config/ini/global_dags.ini` (`[fractal_limits]`) dans les lots proposés.

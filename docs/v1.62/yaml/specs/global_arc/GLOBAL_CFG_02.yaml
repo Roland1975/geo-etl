@@ -1,9 +1,0 @@
-# docs/v1.62/yaml/specs/global_arc/GLOBAL_CFG_02.yaml
-specifications:
-  - id: "GLOBAL-CFG-2"
-    perimeters:
-      - "GLOBAL"
-    title: "Granular Stage Activation & Spatial BBOX + Halo Inclusion Guardrail"
-    description: "Contrôle le déroulement global de l'architecture DAG étape par étape via la clé primaire id en lisant des interrupteurs booléens explicites dans la configuration INI, et verrouille lors de l'activation CLI (make iso-activate) l'ordre strict de validation toi (resolve_toi_context require_enabled=True) -> profile (resolve_active_gtfs_profile avec active_countries du TOI) -> osm_bundle_id (parité stricte profile.osm_bundle_id == spec.osm_bundle_id), l'émission systématique de active_gtfs_profile dans l'override, ainsi que l'inclusion spatiale stricte de la BBOX étendue du TOI cible (toi + halo_buffer_km <= dataset, require_enabled=False sur dataset Data Lake)."
-    implementation: "config/ini/global_dags.ini, config/ini/global_routing_cube.ini, config/ini/global_crossborder_perimeters.ini, core/utils/geometry/halo_envelope.py & tools/mixins/toggle_aliases/mixin_cli_actions.py"
-    test_binding: "test_GLOBAL_CFG_02_active_schemas.py, test_GLOBAL_CFG_02_stage_skipping.py, test_DEVEX_01_parse_aliases.py, test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py"

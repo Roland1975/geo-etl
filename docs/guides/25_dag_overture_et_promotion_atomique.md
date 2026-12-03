@@ -1,6 +1,6 @@
 # docs/guides/25_dag_overture_et_promotion_atomique.md
 
-# Guide 25 — DAG Bronze `OVERTURE` (`v1.62`), Contrat `overture_v1`, Garde Pré-Vol & Promotion Atomique (`[REG-DL-03]`)
+# Guide 25 — DAG Bronze `OVERTURE`, Contrat `overture_v1`, Garde Pré-Vol & Promotion Atomique (`[REG-DL-03]`)
 
 Ce guide constitue le runbook opérationnel complet du **3e DAG `OVERTURE`** (`config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`, `[REG-DL-03]`) qui gouverne l'acquisition, la validation contractuelle, l'audit différentiel et la promotion atomique révocable des releases **Overture Maps** consommées par le DAG analytique `ISO`.
 
@@ -8,7 +8,7 @@ Ce guide constitue le runbook opérationnel complet du **3e DAG `OVERTURE`** (`c
 
 ## 1. Architecture `overture_v1` Hors Git & Résolution Dynamique `overture_release = active`
 
-Contrairement aux versions antérieures où la release Overture était épinglée en dur dans `config/ini/iso_ingest_overture_transit.ini`, **`v1.62`** active par défaut **`overture_release = active`** (`[GLOBAL-CFG-1]`, `[REG-DL-03]`). À l'exécution, `resolve_active_overture_release(config)` (`core/utils/execution/exec_overture_locks.py`) résout dynamiquement ce mot-clé depuis `data/in/overture/manifests/overture_manifest.json` (et vérifie la cohérence avec le symlink relatif `data/in/overture/active -> <release>`). Le `run_id` des capsules `ISO_*` reçoit toujours la release concrète résolue (ex. `ISO_<TS>_2026-10-21.0_brussels_brussels`, jamais le littéral `"active"`).
+Contrairement aux versions antérieures où la release Overture était épinglée en dur dans `config/ini/iso_ingest_overture_transit.ini`, le pipeline active par défaut **`overture_release = active`** (`[GLOBAL-CFG-1]`, `[REG-DL-03]`). À l'exécution, `resolve_active_overture_release(config)` (`core/utils/execution/exec_overture_locks.py`) résout dynamiquement ce mot-clé depuis `data/in/overture/manifests/overture_manifest.json` (et vérifie la cohérence avec le symlink relatif `data/in/overture/active -> <release>`). Le `run_id` des capsules `ISO_*` reçoit toujours la release concrète résolue (ex. `ISO_<TS>_2026-10-21.0_brussels_brussels`, jamais le littéral `"active"`).
 
 ### 1.1. Arborescence Disque `data/in/overture/` (`overture_v1`)
 

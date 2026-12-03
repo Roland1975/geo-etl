@@ -20,7 +20,7 @@ from tools.batch_scheduler import BatchSchedulerTool
 
 
 class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
-    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates strict immutability of docs/v*/prompt_initio.txt and capsule isolation."""
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates strict immutability of docs/ssot/prompt_initio.txt (and legacy docs/v*) and capsule isolation."""
 
     def test_TOOL_DEVEX_04_prompt_initio_capsule_isolation(self) -> None:
         sim_root = self.tmp_path / "iso_prompt_repo"
@@ -70,9 +70,11 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
             prepare_isolated_prompt_initio(tpl_p, sim_root / "docs/v1.99/prompt_initio.txt")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+            prepare_isolated_prompt_initio(tpl_p, sim_root / "docs/ssot/prompt_initio.txt")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
             prepare_isolated_prompt_initio(tpl_p, sim_root / "tmp/agy_logs/prompt_initio_x.txt")
         for m_mode in ("inv", "run"):
-            for bad_pf in (None, "docs/v1.60/prompt_initio.txt", "tmp/agy_logs/prompt_initio_x.txt"):
+            for bad_pf in (None, "docs/v1.60/prompt_initio.txt", "docs/ssot/prompt_initio.txt", "tmp/agy_logs/prompt_initio_x.txt"):
                 with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
                     build_consolidated_prompt(m_mode, "1.60", "om_test", "data/batches/x/l.log", draft_file=draft_p if m_mode == "inv" else None, prompts_dir=sim_root / "docs/prompts", prompt_file_rel=bad_pf)
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
@@ -82,6 +84,7 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
                 {"prompt_file": step_prompt, "log_file": None, "raw_log_file": c_inv_raw},
                 {"prompt_file": step_prompt, "log_file": c_inv_log, "raw_log_file": None},
                 {"prompt_file": Path("docs/v1.60/prompt_initio.txt"), "log_file": c_inv_log, "raw_log_file": c_inv_raw},
+                {"prompt_file": Path("docs/ssot/prompt_initio.txt"), "log_file": c_inv_log, "raw_log_file": c_inv_raw},
                 {"prompt_file": Path("tmp/agy_logs/prompt_initio_x.txt"), "log_file": c_inv_log, "raw_log_file": c_inv_raw},
                 {"prompt_file": step_prompt, "log_file": Path("tmp/agy_logs/l.log"), "raw_log_file": c_inv_raw},
                 {"prompt_file": step_prompt, "log_file": c_inv_log, "raw_log_file": c_inv_raw, "report_file": Path("tmp/audit_report_om.md")},
@@ -125,7 +128,8 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         # 6. Real repository template invariant: exists, has custom zone markers, and has zero residual brief
         repo_root = Path(__file__).resolve().parents[3]
         real_ver = detect_latest_version(repo_root / "docs")
-        real_tpl = repo_root / f"docs/v{real_ver}/prompt_initio.txt"
+        assert real_ver == "ssot"
+        real_tpl = repo_root / "docs/ssot/prompt_initio.txt"
         assert real_tpl.is_file()
         real_txt = real_tpl.read_text(encoding="utf-8")
         assert "DÉBUT ZONE CUSTOM : MISSION BRIEF" in real_txt and "FIN ZONE CUSTOM : MISSION BRIEF" in real_txt

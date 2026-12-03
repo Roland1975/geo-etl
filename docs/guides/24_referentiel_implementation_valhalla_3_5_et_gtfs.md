@@ -1,6 +1,6 @@
 # docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md
 
-# Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs, DAG INFRA (`infra_v3`) & Précision Spatiale H3 (`v1.62`)
+# Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs, DAG INFRA (`infra_v3`) & Précision Spatiale H3
 
 Ce vade-mecum technique et opérationnel formalise les invariants internes de **Valhalla `3.5.1`**, de son intégration **GTFS multi-opérateurs multi-versions** (`STIB`, `TEC`, `De Lijn`, `SNCB`), de son orchestration souveraine par le **DAG `INFRA`** (**`infra_v3`**, `5` étapes, tri-empreinte `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, cycle de vie révocable `make infra-promote` / `make infra-rollback`), de son contrat d'API HTTP et de sa précision spatiale sur grille **H3 (`Res 8..12`)** (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-52]`, `[REG-GEN-DAT-01]`, `[REG-GTFS-01]`, `[REG-VAL-05]` à `[REG-VAL-12]`).
 
@@ -153,7 +153,7 @@ make prune-valhalla-cache
 
 ### 4.2. Table de Correspondance SSOT (`REG_GEN_DAT_01`, `REG_GTFS_01`, `REG_VAL_05` à `REG_VAL_12`, `GLOBAL_ARC_14`, `GLOBAL_ARC_52`)
 
-| Règle SSOT | Fichier Spec (`docs/v1.62/yaml/specs/`) | Périmètre Principal | Test(s) Unitaire(s) Lié(s) (`tests/`) |
+| Règle SSOT | Fichier Spec (`docs/ssot/yaml/specs/`) | Périmètre Principal | Test(s) Unitaire(s) Lié(s) (`tests/`) |
 | :--- | :--- | :--- | :--- |
 | **`[REG-GEN-DAT-01]`** | `reg/REG_GEN_DAT_01.yaml` | Patch calendrier universel, polygones d'élagage (`gtfs_prune_polygons_cfg.csv`) & profils horaires (`gtfs_profiles_cfg.csv`) | `test_REG_GEN_DAT_01_valhalla_patch.py`, `test_REG_GEN_DAT_01_gtfs_profiles_and_polygons.py` |
 | **`[REG-GTFS-01]`** | `reg/REG_GTFS_01.yaml` | Préfixage IDs GTFS, catalogue multi-opérateurs multi-versions (`operator_release_tag` / `fallback_release_tag`) & contrôle qualité | `test_REG_GTFS_01_id_prefixing.py`, `test_REG_GTFS_01_multi_operator_and_fallback.py` |

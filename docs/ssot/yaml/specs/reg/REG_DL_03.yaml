@@ -1,0 +1,32 @@
+# docs/ssot/yaml/specs/reg/REG_DL_03.yaml
+specifications:
+  - id: "REG-DL-03"
+    perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "ingest_overture_transit"]
+    title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Stage 30-40, overture_v2 Promote & Strict Pre-Flight"
+    description: >
+      Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 5 étapes 00..40) sous contrat strict
+      overture_v2 (overture_manifest.json + dataset_manifest.json en schema_version='overture_v2'), verrou POSIX
+      fcntl.flock (overture_swap_lock), résolution dynamique 'active' et activation découplée.
+      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow (SNAPPY/NONE/ZSTD), déplacement
+      atomique, dataset_manifest.json et rapport ASCII.
+      Étape 10 overture_validate_contracts : audit O(1) 8 actifs/7 passifs, BBOX, dry-probe SQL LIMIT 0, fail_on_contract_break.
+      Étape 20 overture_diff_and_audit : baseline active_release (ou BOOTSTRAP), diff Arrow O(1), deltas volume/BBOX,
+      stats DuckDB sur 8 actifs, matrice INFO/WARN/BREAKING, overture_diff_report.json.
+      Étape 30 overture_build_division_store : derived/divisions/ (L1..L5 16c, bridge_res9 15c, country_envelopes 4c,
+      divisions_manifest.json SHA-256 atomique sous overture_swap_lock).
+      Étape 40 overture_profile_territory_rules : profilage streaming <= 4GB RAM sous derived/profiles/ (address_profile_by_cell,
+      address_unmatched_residuals Top-K, building_3d_calibration incluant raw_buildings_building_part Arbitrage 4A via semi-join
+      building_id, poi_brand_chains wd:/bp:/nm:, places_quality_calibration, profiles_manifest.json SHA-256 via hashlib.file_digest).
+      Promotion atomique overture_v2 (tools/overture_admin.py) : vérifie les 7 artefacts derived/divisions et 5 artefacts
+      derived/profiles + SHA-256 disque et met à jour dataset_manifest.json et overture_manifest.json en overture_v2.
+      Garde Pré-Vol strict overture_preflight_guard.py : déclenché sur Stages ISO {00, 10, 18}, rejette Fail-Fast
+      overture_v1 legacy et tout artefact derived/{divisions,profiles}/ manquant, vide, corrompu ou au SHA-256 altéré.
+      Pré-vol distant avant overture_fetch_raw (make overture-schema-check, mixin_overture_preflight_schema.py) : résolution
+      STAC + lecture O(1) du footer Parquet S3 anonyme (pyarrow.fs.S3FileSystem) + diff Arrow STRUCT/MAP/LIST + dry-probe
+      DuckDB LIMIT 0 via get_duckdb_connection() sur 6 critiques Stage 00, 3 critiques Stage 30/40 et 6 passifs (EXIT 0 sur
+      COMPATIBLE/WARN_SCHEMA_DRIFT, EXIT 2 sur BREAKING_SCHEMA_CHANGE), avec support natif dataset in ('datalake',
+      'regional_datalake') via global.overture_datalake_bbox et couplage bloquant par défaut en tête de make overture-activate
+      (makefiles/01_dag_overture.mk, || exit $$? bloquant toggle_aliases.py sur EXIT 2 ; opt-out strict skip_schema_check=1,
+      skip_schema_check=0 maintenant le contrôle).
+    implementation: "config/ini/global_dags.ini, config/ini/overture_dag.ini, config/ini/overture_profile_territory_rules.ini, config/contracts/contract_overture_profile_territory_rules.yaml, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/logic_overture_*.py, core/mixins/overture_*/mixin_*.py, core/sql/overture_profile_territory_rules/*.sql, executors/exec_overture_*.py, main.py, makefiles/01_dag_overture.mk, tools/overture_admin.py, tools/mixins/overture_admin/mixin_overture_lifecycle.py, tools/mixins/overture_admin/mixin_overture_bootstrap.py & tools/mixins/discover_sources/mixin_overture_preflight_schema.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py, test_REG_DL_03_overture_stage40_and_v2_manifest.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py"

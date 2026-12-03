@@ -8,7 +8,7 @@
 <!-- <<< [TARGET_RUNS_END] -->
 
 ## Intention & Périmètre Dédié
-- **Finalité** : Challenger de manière critique le corpus normatif lui-même (`docs/v${VERSION}/yaml/**`, `config/contracts/**`, `docs/guides/*.md`, `meta_prompt.yaml`, `docs/prompts/inv.txt`, `docs/prompts/run.txt`) afin de repérer les angles morts architecturaux, règles implicites non formalisées et directives obsolètes, puis planifier le durcissement mécanique des garde-fous.
+- **Finalité** : Challenger de manière critique le corpus normatif lui-même (`docs/ssot/yaml/**`, `config/contracts/**`, `docs/guides/*.md`, `meta_prompt.yaml`, `docs/prompts/inv.txt`, `docs/prompts/run.txt`) afin de repérer les angles morts architecturaux, règles implicites non formalisées et directives obsolètes, puis planifier le durcissement mécanique des garde-fous.
 - **Frontières explicites** : Distinct de `003_fix_alignement_ssot_ast_et_cfg.md` (alignement factuel code/INI/CSV/AST existant) et de `008_fix_regles_global_arc.md` / `009_fix_regles_reg.md` / `010_fix_regles_tool.md` (audits exhaustifs par famille de specs YAML).
 
 ## Axes d'Exploration Dynamiques (SSOT)

@@ -20,16 +20,11 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_07_read_only_plan_header_and_prompts(self) -> None:
         repo_root = Path(__file__).resolve().parents[3]
-        ver = detect_latest_version(repo_root / "docs")
+        ver = detect_latest_version(repo_root / "docs"); assert ver == "ssot"
         sim_root = self.tmp_path / "ro_plan_repo"
-        for sub in (f"docs/v{ver}", "docs/prompts", "docs/missions", "data/batches", "data/runs"):
-            (sim_root / sub).mkdir(parents=True, exist_ok=True)
-        for p_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "meta_prompt.yaml"):
-            (sim_root / p_rel).write_text((repo_root / p_rel).read_text(encoding="utf-8"), encoding="utf-8")
-        (sim_root / f"docs/v{ver}/prompt_initio.txt").write_text(
-            f"# docs/v{ver}/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n",
-            encoding="utf-8",
-        )
+        for sub in ("docs/ssot", "docs/prompts", "docs/missions", "data/batches", "data/runs"): (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        for p_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "meta_prompt.yaml"): (sim_root / p_rel).write_text((repo_root / p_rel).read_text(encoding="utf-8"), encoding="utf-8")
+        (sim_root / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
         m_ro = sim_root / "docs/missions/010_audit_pure_ro.md"
         m_ro.write_text("# docs/missions/010_audit_pure_ro.md\n# Mission 010 [READ_ONLY] — Pure Audit\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
         m_rop = sim_root / "docs/missions/011_audit_plan_ro.md"
@@ -153,11 +148,11 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         assert sum_lines and "[READ_ONLY_PLAN]" in sum_lines[0]
         tree_out = sim_root / "tmp/test_tree.txt"
         tree_out.parent.mkdir(parents=True, exist_ok=True)
-        ExportCodebaseTool._write_tree_only_bundle(tree_out, f"v{ver}", ["docs/missions/011_audit_plan_ro.md"], 0, root_dir=sim_root)
+        ExportCodebaseTool._write_tree_only_bundle(tree_out, "b0-lot0.0", ["docs/missions/011_audit_plan_ro.md"], 0, root_dir=sim_root)
         assert "[READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT]" in tree_out.read_text(encoding="utf-8")
         agy_src = (repo_root / "tools/agy_run.py").read_text(encoding="utf-8")
         assert "_MODE_RO_PLAN_RE" in agy_src and "MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN" in agy_src
-        tpl_path = repo_root / f"docs/v{ver}/prompt_initio.txt"
+        tpl_path = repo_root / "docs/ssot/prompt_initio.txt"
         tpl_raw = tpl_path.read_bytes()
         tpl_txt = tpl_raw.decode("utf-8")
         assert tpl_path.is_file() and not has_custom_mission_brief(tpl_path) and len(tpl_txt.splitlines()) <= 35 and len(tpl_raw) < 3500
@@ -180,6 +175,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         for cli_cmd in ("capsule-audit", "sql-probe", "metrics-summary", "metrics-forecast", "sources-discover", "overture-schema-check", "budget", "impact", "schema-probe", "capsule-inspect", "check-fast"):
             assert cli_cmd in cli_routing_txt, f"Missing '{cli_cmd}' in cli_investigation_routing"
         assert all("make etl-activate" not in s for s in (mp_txt, inv_txt, run_txt, tpl_txt))
+        assert all("docs/ssot/" in s and "docs/v1.62/" not in s for s in (mp_txt, inv_txt, run_txt, tpl_txt))
         assert all("cli_investigation_routing" in s and "make iso-activate" in s for s in (inv_txt, run_txt, tpl_txt))
         u_proto = mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
         assert "EOF" in u_proto and "1001..1200" not in u_proto

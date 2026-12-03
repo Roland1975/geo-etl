@@ -1,0 +1,9 @@
+# docs/ssot/yaml/specs/reg/REG_FLT_SEM_01.yaml
+specifications:
+  - id: "REG-FLT-SEM-01"
+    perimeters:
+      - "filter_entity_store"
+    title: "Bi-Level Semantic Targeting & Named Brand/Lexical Null-Category Rescue"
+    description: "Élagage sémantique bi-niveau sous souveraineté exclusive de config/csv/filter_entity_store_cfg.csv:allowed_dim1_pipe (0 clé *_filter_values dans iso_filter_entity_store.ini, incluant les 19 catégories débloquées) sur la macro-catégorie (misc.subtype pour buildings_building et base_land_use, misc.basic_category OR misc.category en filtrage bi-niveau pour places_place, misc.class pour transportation_segment), tout en repêchant en amont les POIs nommés (has_name=true) ayant misc.basic_category IS NULL par correspondance UTF-8 word-boundary sur brands_affluence_cfg.csv avec alignement canonique strict des couples (fallback_basic_category, fallback_category) sur routing_tuples_cfg.csv tout en préservant le seuil low_min_confidence = 0.50 [REG-PLC-QUAL-01] évalué sur misc.category, en inspectant les libellés multilingues (brand, name_fr, name_nl, name_de, name_lb, name_local, name) alignés sur [REG-DL-01], en excluant les motifs scoring-only à fallback_basic_category = NONE et en appliquant le verrou requires_brand_or_exact ; pour addresses_address, tolère misc.postcode IS NULL (DE 94,3 %) via allow_null_d1 = True et canonise le code postal NL (9999AA -> 9999 AA) avec repli misc.address_level / '__NO_PC__' dans la clé sémantique de déduplication H3 Res 15."
+    implementation: "core/logic_filter_entity_store.py, core/mixins/filter_entity_store/mixin_filter_2d_audit.py & executors/exec_filter_entity_store.py"
+    test_binding: "test_REG_FLT_SEM_01_places_bilevel.py, test_REG_FLT_SEM_01_land_use_bilevel.py, test_REG_FLT_SEM_01_brands_lexical_rescue_false_positives.py"

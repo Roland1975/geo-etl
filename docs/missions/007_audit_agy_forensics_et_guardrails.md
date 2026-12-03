@@ -15,7 +15,7 @@
 1. **Robustesse PTY & *Self-Healing* (`tools/agy_run.py`, `tools/mixins/batch_scheduler/`)** :
    - Analyser les incidents réels d'`AUTO-CONTINUATION`, de blocage TUI, de timeouts ou d'échecs au premier passage de `make check-q` (`tmp/last_error_report.txt`), et auditer `tools/mixins/batch_scheduler/mixin_agy_pty_filter.py` et `tools/mixins/batch_scheduler/mixin_batch_pty_healing.py`.
 2. **Isolation des Capsules & Contrat des 3 Modes (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`)** :
-   - Contrôler l'étanchéité entre le template immuable `docs/v${VERSION}/prompt_initio.txt` et la copie de capsule `${STEP_DIR}/prompt_initio.txt`, le contrat Single-Writer sur `run_thinking.log`, le routage des 3 modes (`READ_ONLY`, `READ_ONLY_PLAN`, `WRITE_COMMIT`) et la cohérence des cibles `make batch-plan`, `make batch-status`, `make batch-tail`, `make batch-export-reports`, `make batch-cancel`, `make batch-stop`.
+   - Contrôler l'étanchéité entre le template immuable `docs/ssot/prompt_initio.txt` et la copie de capsule `${STEP_DIR}/prompt_initio.txt`, le contrat Single-Writer sur `run_thinking.log`, le routage des 3 modes (`READ_ONLY`, `READ_ONLY_PLAN`, `WRITE_COMMIT`) et la cohérence des cibles `make batch-plan`, `make batch-status`, `make batch-tail`, `make batch-export-reports`, `make batch-cancel`, `make batch-stop`.
 3. **Chaîne d'Auto-Spawn & File Hiérarchique (`tools/batch_spawn_plan.py`, `tools/batch_scheduler.py`)** :
    - Auditer l'extraction et la validation Fail-Fast d'`AUTO_PLAN_MANIFEST` (`tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py`), la réconciliation d'état et l'ordonnancement Depth-First des sous-lots.
 

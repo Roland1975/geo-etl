@@ -46,9 +46,10 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
 
         # Shared isolated simulated repo for real PTY self-healing scenarios
         ver = detect_latest_version(Path("docs"))
+        ssot_rel = "docs/ssot" if ver == "ssot" else f"docs/v{ver}"
         sim_root = self.tmp_path / "sim_healing_repo"
-        (sim_root / f"docs/v{ver}").mkdir(parents=True, exist_ok=True)
-        (sim_root / f"docs/v{ver}/prompt_initio.txt").write_text("# template\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+        (sim_root / ssot_rel).mkdir(parents=True, exist_ok=True)
+        (sim_root / f"{ssot_rel}/prompt_initio.txt").write_text("# template\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
         (sim_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         draft_p = sim_root / "draft_heal.md"

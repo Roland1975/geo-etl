@@ -1,10 +1,10 @@
 # docs/guides/03_valhalla_and_gtfs_baseline.md
 
-# Multimodal Valhalla 3.5.1 Routing Graph, GTFS Transit Baseline, DAG INFRA (`infra_v3`) & Multi-DAG Extension (`v1.62`)
+# Multimodal Valhalla 3.5.1 Routing Graph, GTFS Transit Baseline, DAG INFRA (`infra_v3`) & Multi-DAG Extension
 
 Source: [https://data.gtfs.be](https://data.gtfs.be)
 
-Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`, plus cross-border operators such as `Mobiliteit_LU` under profile `be_crossborder_peak_0800` / `BE_CROSSBORDER_HALO`). Since `v1.62`, the full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`6` stages, **`infra_v3`** disk layout, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract). For deep internal invariants, see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`arlon_luxembourg`, `EPSG:3035`, halo `15.0 km`), see [Guide 26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
+Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`, plus cross-border operators such as `Mobiliteit_LU` under profile `be_crossborder_peak_0800` / `BE_CROSSBORDER_HALO`). The full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`6` stages, **`infra_v3`** disk layout, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract). For deep internal invariants, see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`arlon_luxembourg`, `EPSG:3035`, halo `15.0 km`), see [Guide 26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
 
 ---
 
@@ -163,7 +163,7 @@ The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-
 
 1. **Register the DAG in `config/ini/global_dags.ini`**: append `"overture"` to `[dags].registry` and add `[dags.overture]` (`prefix`, `order_key`, `run_id_fields`, `requires_infra_preflight = false`).
 2. **Declare the stage order in `overture_dag.ini`** (`config/ini/<dag>_dag.ini`) + one `config/ini/<stage_id>.ini` per stage.
-3. **Implement stages & SSOT contracts**: `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/v1.62/yaml/pipeline/<stage_id>.yaml` with `dag: "overture"`.
+3. **Implement stages & SSOT contracts**: `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/ssot/yaml/pipeline/<stage_id>.yaml` with `dag: "overture"`.
 4. **Expose DevEx shortcuts (`makefiles/01_dag_overture.mk`)**: `make overture` / `make overture-activate`.
 
 ---

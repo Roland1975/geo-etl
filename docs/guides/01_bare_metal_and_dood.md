@@ -1,6 +1,6 @@
 # docs/guides/01_bare_metal_and_dood.md
 
-# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference (`v1.62`)
+# Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference
 
 ## 1. Distributed Hardware Architecture
 - **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB).
@@ -73,7 +73,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 ---
 
-## 2. Storage Architecture & `/datadisk` Layout (`v1.62` — 28-Stage Multi-DAG: `20 ISO + 5 INFRA + 3 OVERTURE`)
+## 2. Storage Architecture & `/datadisk` Layout (28-Stage Multi-DAG: `20 ISO + 5 INFRA + 3 OVERTURE`)
 - **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
 - **Directory Layout in `/datadisk/geo-etl-data/`**:
   - `in/` (strict `:ro` immutable raw inputs + `overture_v1` Bronze Data Lake):
@@ -117,8 +117,8 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-neon-high` for `inv`, `gemini-4-neon-medium` for `run`) are persisted on `tuxedo2` in `~/.gemini/`.
 
 2. **Mission Drafts & Unified Batch Queue (`docs/missions/` & `tools/batch_scheduler.py`)**:
-   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` — split between Git-tracked generic recurring missions (`001`–`049`: `13/14` in `MODE: READ_ONLY_PLAN` + `006` in `MODE: WRITE_COMMIT`, zero hardcoded/obsolete counters) and gitignored one-shot missions (`050`–`999`, manual or auto-spawned `WRITE_COMMIT` at `spawn_depth=1`) — and orchestrated in FIFO/Depth-First order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="095"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`), enforcing the strict Single-Writer log contract and dynamic EOF pagination over `tmp/repo_tree.txt` across `docs/prompts/{inv,run}.txt` and `docs/v1.62/prompt_initio.txt`:
-   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`), leaving the Git-tracked static template `docs/v${VERSION}/prompt_initio.txt` strictly immutable.
+   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` — split between Git-tracked generic recurring missions (`001`–`049`: `13/14` in `MODE: READ_ONLY_PLAN` + `006` in `MODE: WRITE_COMMIT`, zero hardcoded/obsolete counters) and gitignored one-shot missions (`050`–`999`, manual or auto-spawned `WRITE_COMMIT` at `spawn_depth=1`) — and orchestrated in FIFO/Depth-First order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="095"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`), enforcing the strict Single-Writer log contract and dynamic EOF pagination over `tmp/repo_tree.txt` across `docs/prompts/{inv,run}.txt` and `docs/ssot/prompt_initio.txt`:
+   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`), leaving the Git-tracked static template `docs/ssot/prompt_initio.txt` strictly immutable.
    - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy (for `WRITE_COMMIT`), `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and capsule closure report `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`.
    - Header-driven mission modes & mode-aware `TARGET_RUNS` hydration (`BatchRunsMixin.hydrate_draft_target_runs()`, SSOT in `meta_prompt.yaml` `auto_spawn_read_only_contract`, `[TOOL-DEVEX-07]`):
      - `MODE: READ_ONLY` (`MUTATIONS: FORBIDDEN`): Pure diagnostic audit (`COMMIT_SHA="READ_ONLY"`, clean Git guard, read-only `TARGET_RUNS` inspection without ETL commands, no `AUTO_PLAN_MANIFEST` injection; legacy reports with an inline manifest still auto-spawn).

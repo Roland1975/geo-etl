@@ -2,7 +2,7 @@
 
 # Guide 22 — Gouvernance QA : Quadruple Barrière `make check-q`, Règles `GLOBAL-ARC-*` & `REG-*`, Plafonds Fractals (`350L` Python / `120L` SQL), Résilience aux États Vides (`[GLOBAL-ARC-14]`) & Lecture des Rapports ASCII
 
-Ce guide documente l'écosystème d'assurance qualité, de vérification statique AST et d'audit continu du moteur **GEO-ETL** (`v1.62`) : la quadruple barrière **`make check-q`** (`tools/check_qa.py`), la matrice complète des spécifications `GLOBAL-ARC-*` (dont le registre *N*-DAG `[GLOBAL-ARC-52]`, les frontières Fail-Fast `INFRA -> ISO` et `OVERTURE -> ISO` `[GLOBAL-ARC-14]` et la Time Capsule HTML Multi-DAG `[GLOBAL-ARC-4]`), `GLOBAL-CFG-*`, `REG-*` (dont `[REG-DL-03]`) et `TOOL-*` (dont `[TOOL-DEVEX-08]`), la résilience aux états vides (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-38]`), et le guide de lecture des rapports d'audit ASCII continus et Parquet-First (`[TOOL-AUDIT-00]`, `[GLOBAL-ARC-31]`).
+Ce guide documente l'écosystème d'assurance qualité, de vérification statique AST et d'audit continu du moteur **GEO-ETL** : la quadruple barrière **`make check-q`** (`tools/check_qa.py`), la matrice complète des spécifications `GLOBAL-ARC-*` (dont le registre *N*-DAG `[GLOBAL-ARC-52]`, les frontières Fail-Fast `INFRA -> ISO` et `OVERTURE -> ISO` `[GLOBAL-ARC-14]` et la Time Capsule HTML Multi-DAG `[GLOBAL-ARC-4]`), `GLOBAL-CFG-*`, `REG-*` (dont `[REG-DL-03]`) et `TOOL-*` (dont `[TOOL-DEVEX-08]`), la résilience aux états vides (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-38]`), et le guide de lecture des rapports d'audit ASCII continus et Parquet-First (`[TOOL-AUDIT-00]`, `[GLOBAL-ARC-31]`).
 
 ---
 
@@ -21,7 +21,7 @@ Toute modification du dépôt est soumise à l'exécution séquentielle et bloqu
 
 ## 2. Matrice Synthétique des Garde-Fous Architecturaux (`GLOBAL-ARC-*`, `GLOBAL-CFG-*`, `REG-*`, `TOOL-*`)
 
-| Domaine Architectural | Tags SSOT (`docs/v1.62/yaml/specs/`) | Règle Souveraine & Mécanisme d'Application |
+| Domaine Architectural | Tags SSOT (`docs/ssot/yaml/specs/`) | Règle Souveraine & Mécanisme d'Application |
 | :--- | :--- | :--- |
 | **Géométrie, CRS & Indexation H3** | `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-20]`, `[GLOBAL-ARC-22]`, `[GLOBAL-ARC-33]`, `[GLOBAL-ARC-37]`, `[REG-GEO-04]`, `[REG-H3-OVL-01]`, `[REG-H3-POLY-02]`, `[REG-H3-RES-01]`, `[REG-H3-SCH-01]`, `[REG-H3-SCH-03]` | Interdiction statique de `EPSG:4326` et de la syntaxe lambda `x ->` ; 4e argument `always_xy = true` obligatoire sur `ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true)` ; densification métrique (`segmentize_step_m`) avant extraction H3 ; préservation stricte des types géométriques et numériques DuckDB (anti-érosion de type). |
 | **Concurrence, Mémoire & Stockage Parquet** | `[GLOBAL-ARC-1]`, `[GLOBAL-ARC-11]`, `[GLOBAL-ARC-23]`, `[GLOBAL-ARC-39]`, `[GLOBAL-ARC-40]`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-46]`, `[GLOBAL-ARC-48]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`, `[GLOBAL-ARC-51]` | Singleton `ConnectionTracker` anti-fuite ; confinement RAM asymétrique master (`96 GB`) vs workers `spawn` (`3 GB`, `threads=1`) ; zéro requête SQL dans les callbacks HTTP ou UDFs pures (`[GLOBAL-ARC-39]`) ; throttling Parquet `ROW_GROUP_SIZE 100000` (`[GLOBAL-ARC-43]`) ; réduction Zero-RAM par `create_chunks_view` (`[GLOBAL-ARC-44]`) ; schéma `1NF` plat sans `UNNEST` (`[GLOBAL-ARC-45]`) ; macro C++ bit-à-bit `h3_to_parent_macro` et IPC PyArrow Zero-Copy (`[GLOBAL-ARC-49]`) ; tri spatial Z-Order vérifié avant export (`[GLOBAL-ARC-50]`) et garde statique/EXPLAIN des jointures spatiales (`[GLOBAL-ARC-51]`). |
@@ -36,7 +36,7 @@ Toute modification du dépôt est soumise à l'exécution séquentielle et bloqu
 Lorsqu'une étape du DAG s'exécute sur une zone géographique dépourvue d'une catégorie d'entités (par exemple `0` station de métro en zone rurale, ou une table amont vide à `0` ligne lors d'un test d'intégration partiel), le pipeline ne doit jamais lever d'erreur SQL sur une table inexistante ni produire un fichier Parquet au schéma dégradé :
 
 1. **Court-circuit déterministe `_create_all_empty_outputs()` (`[GLOBAL-ARC-14]`)** :
-   - Chacune des **`20` étapes** déclarées dans `docs/v1.62/yaml/specs/global_arc/GLOBAL_ARC_14.yaml` (testées de bout en bout par `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`) vérifie dès l'entrée si ses sources amont sont absentes ou à `0` ligne ;
+   - Chacune des **`20` étapes** déclarées dans `docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_14.yaml` (testées de bout en bout par `tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py`) vérifie dès l'entrée si ses sources amont sont absentes ou à `0` ligne ;
    - Si tel est le cas, le processeur invoque `self.create_empty_contract_relation(table_name, contract)` (`EmptyContractMixin` dans `core/mixins/base_processor/mixin_empty_contract.py`), qui construit une table DuckDB à `0` ligne dont chaque colonne porte le type exact défini dans `config/contracts/contract_<stage_id>.yaml` (`CAST(NULL AS <col_type>) AS <col_name> WHERE 1=0`), puis l'exécuteur l'exporte via `self.export_and_validate(...)`.
 2. **Tolérance contrôlée des métadonnées `BLOB` sur GeoParquet vide (`[GLOBAL-ARC-38]`)** :
    - Lorsqu'une table contenant une colonne `GEOMETRY` est exportée en Parquet avec **`0` ligne**, l'extension spatiale de DuckDB écrit parfois le type physique sous-jacent `BLOB` (WKB brut) faute d'enregistrement permettant d'attacher l'extension logique GeoParquet ;
@@ -80,7 +80,7 @@ Chaque étape métier matérialise d'abord ses métriques agrégées dans un fic
 
 ## 5. Gouvernance Opérationnelle des 3 DAGs Actifs (`ISO` `20` + `INFRA` `5` + `OVERTURE` `3` = `28` Étapes, `[GLOBAL-ARC-52]`)
 
-Le moteur **GEO-ETL `v1.62`** opère trois DAGs souverains enregistrés dans `config/ini/global_dags.ini` (`[dags].registry = ["iso", "infra", "overture"]`) et pilotés dynamiquement par `core/utils/dag/dag_registry.py` (`list_registered_dags`, `get_all_dag_stage_ids`, `resolve_stage_dag`), avec zéro dépendance directe `depends_on` inter-DAG :
+Le moteur **GEO-ETL** opère trois DAGs souverains enregistrés dans `config/ini/global_dags.ini` (`[dags].registry = ["iso", "infra", "overture"]`) et pilotés dynamiquement par `core/utils/dag/dag_registry.py` (`list_registered_dags`, `get_all_dag_stage_ids`, `resolve_stage_dag`), avec zéro dépendance directe `depends_on` inter-DAG :
 
 1. **Hiérarchie Globale de Verrous POSIX sans Deadlock (`[GLOBAL-ARC-52]`, `[REG-DL-03]`)** :
    - Tout consommateur `ISO` dans `main.py` acquiert les verrous partagés (`LOCK_SH`) dans l'ordre total immuable **`infra_swap_lock -> overture_swap_lock`** (`infra_read_lock` puis `overture_read_lock`), avant d'exécuter `verify_infra_preflight()` (`core/utils/dag/infra_preflight_guard.py`) puis `verify_overture_preflight()` (`core/utils/dag/overture_preflight_guard.py`).
