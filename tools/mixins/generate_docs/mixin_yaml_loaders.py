@@ -2,11 +2,16 @@
 
 import logging
 from pathlib import Path
+import re
 import shutil
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
 import yaml
 
 logger = logging.getLogger(__name__)
+
+_LEGACY_DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
+_BUILD_ID_RE = re.compile(r"^b\d+-lot\d+\.\d+$")
+_VALID_DOC_VERSION_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d+-lot\d+\.\d+)$")
 
 
 class YamlLoadersMixin:
@@ -25,32 +30,51 @@ class YamlLoadersMixin:
         return "", ""
 
     @staticmethod
-    def _populate_yaml_capsule(run_dir: Path, version: str, root_dir: Path) -> None:
+    def _populate_yaml_capsule(run_dir: Path, version: Optional[str], root_dir: Path) -> None:
         from core.parquet_contracts import ParquetContractValidator
-        from core.utils.utils_logging_cli import build_consolidated_yaml
+        from core.utils.utils_logging_cli import (
+            build_consolidated_yaml,
+            resolve_current_build_id,
+            resolve_ssot_dir,
+        )
 
         yaml_dir = run_dir / "yaml"
         yaml_dir.mkdir(parents=True, exist_ok=True)
         active_dag, dag_prefix = YamlLoadersMixin._detect_capsule_dag(run_dir)
+        ver_clean = str(version or "").strip()
+        ssot_dir = (
+            (root_dir / "docs" / ver_clean)
+            if (
+                ver_clean
+                and _LEGACY_DOC_VER_RE.match(ver_clean)
+                and (root_dir / "docs" / ver_clean).is_dir()
+            )
+            else resolve_ssot_dir(root_dir)
+        )
+        build_id = (
+            ver_clean
+            if (ver_clean and _BUILD_ID_RE.match(ver_clean))
+            else resolve_current_build_id(root_dir)
+        )
         payloads = [
             (
                 "pipeline.yaml",
-                build_consolidated_yaml(root_dir / "docs" / version / "yaml" / "pipeline", "steps"),
+                build_consolidated_yaml(ssot_dir / "yaml" / "pipeline", "steps"),
             ),
             (
                 "specs.yaml",
-                build_consolidated_yaml(
-                    root_dir / "docs" / version / "yaml" / "specs", "specifications"
-                ),
+                build_consolidated_yaml(ssot_dir / "yaml" / "specs", "specifications"),
             ),
             ("parquet_contracts.yaml", ParquetContractValidator._load_yaml()),
         ]
         for fname, payload in payloads:
-            if fname == "pipeline.yaml" and isinstance(payload, dict) and payload and active_dag:
+            if fname == "pipeline.yaml" and isinstance(payload, dict) and payload:
                 doc_meta = payload.setdefault("document", {})
                 if isinstance(doc_meta, dict):
-                    doc_meta["active_dag"] = active_dag
-                    doc_meta["dag_prefix"] = dag_prefix
+                    doc_meta["build_id"] = build_id
+                    if active_dag:
+                        doc_meta["active_dag"] = active_dag
+                        doc_meta["dag_prefix"] = dag_prefix
             if payload:
                 with open(yaml_dir / fname, "w", encoding="utf-8") as f:
                     yaml.dump(payload, f, sort_keys=False, allow_unicode=True)
@@ -70,11 +94,11 @@ class YamlLoadersMixin:
     def generate_capsule_docs(
         cls: Any,
         run_dir: Path,
-        version: str,
+        version: Optional[str] = None,
         root_dir: Path = Path("."),
         refresh_yaml: bool = False,
     ) -> None:
-        if not str(version).strip().startswith("v"):
+        if version is not None and not _VALID_DOC_VERSION_RE.match(str(version).strip()):
             raise ValueError(
                 f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Invalid documentation version '{version}'."
             )

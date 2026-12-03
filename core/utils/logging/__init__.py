@@ -8,6 +8,8 @@ from core.utils.logging.cli_dag_audit_lines import (
 from core.utils.logging.cli_doc_consolidator import (
     build_consolidated_yaml,
     get_latest_doc_version,
+    resolve_current_build_id,
+    resolve_ssot_dir,
 )
 from core.utils.logging.cli_log_formatters import (
     COLOR_BOLD_YELLOW,
@@ -59,6 +61,8 @@ __all__ = [
     "init_telemetry_parquet_sink",
     "setup_run_logger",
     "get_latest_doc_version",
+    "resolve_current_build_id",
+    "resolve_ssot_dir",
     "build_consolidated_yaml",
     "format_dag_routing_lines",
     "display_global_execution_plan",

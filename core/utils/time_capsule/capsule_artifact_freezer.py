@@ -3,6 +3,7 @@
 import configparser
 import logging
 from pathlib import Path
+import re
 import shutil
 import sys
 from typing import Any, Dict, List, Optional
@@ -12,7 +13,11 @@ from config.settings import get_latest_override_file
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
-from core.utils.logging.cli_doc_consolidator import build_consolidated_yaml
+from core.utils.logging.cli_doc_consolidator import (
+    build_consolidated_yaml,
+    resolve_current_build_id,
+    resolve_ssot_dir,
+)
 from core.utils.time_capsule.capsule_csv_consolidator import consolidate_run_csv_configs
 from core.utils.time_capsule.capsule_lineage import write_capsule_lineage_manifest
 
@@ -62,7 +67,11 @@ def _write_capsule_ini_and_audit(
 
 
 def freeze_run_artifacts(
-    run_dir: Path, config: Dict[str, Any], version: str, dag_name: Optional[str] = None
+    run_dir: Path,
+    config: Dict[str, Any],
+    version: Optional[str] = None,
+    dag_name: Optional[str] = None,
+    build_id: Optional[str] = None,
 ) -> None:
     """
     [GLOBAL-ARC-4], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Consolidates *_cfg.csv files into run_dir/csv/,
@@ -90,9 +99,17 @@ def freeze_run_artifacts(
     dag_spec = get_dag_spec(config, dag_name)
     active_dag, prefix = str(dag_spec["name"]), str(dag_spec["prefix"])
 
+    ver_str = str(version or "").strip()
+    ssot_dir = (
+        Path("docs") / ver_str
+        if (ver_str and re.match(r"^v\d+\.\d+$", ver_str) and (Path("docs") / ver_str).is_dir())
+        else resolve_ssot_dir()
+    )
+    resolved_build_id = str(build_id or "").strip() or resolve_current_build_id()
+
     for fname, payload in [
-        ("pipeline.yaml", consolidate_fn(Path(f"docs/{version}/yaml/pipeline"), "steps")),
-        ("specs.yaml", consolidate_fn(Path(f"docs/{version}/yaml/specs"), "specifications")),
+        ("pipeline.yaml", consolidate_fn(ssot_dir / "yaml" / "pipeline", "steps")),
+        ("specs.yaml", consolidate_fn(ssot_dir / "yaml" / "specs", "specifications")),
         ("parquet_contracts.yaml", validator_cls._load_yaml()),
     ]:
         if fname == "pipeline.yaml" and isinstance(payload, dict) and payload:
@@ -100,6 +117,7 @@ def freeze_run_artifacts(
             if isinstance(doc_meta, dict):
                 doc_meta["active_dag"] = active_dag
                 doc_meta["dag_prefix"] = prefix
+                doc_meta["build_id"] = resolved_build_id
         if payload:
             with open(yaml_run_dir / fname, "w", encoding="utf-8") as f:
                 yaml.dump(payload, f, sort_keys=False, allow_unicode=True)
@@ -127,7 +145,9 @@ def freeze_run_artifacts(
                 f"[GLOBAL-ARC-4] Time Capsule Error: Mandatory Markdown source '{md_src.name}' was not frozen."
             )
 
-    lineage_path = write_capsule_lineage_manifest(run_dir, config, dag_name=active_dag)
+    lineage_path = write_capsule_lineage_manifest(
+        run_dir, config, dag_name=active_dag, build_id=resolved_build_id
+    )
     if not lineage_path.is_file():
         raise FileNotFoundError(
             "[GLOBAL-ARC-4] Time Capsule Error: Mandatory 'lineage_manifest.json' was not generated."

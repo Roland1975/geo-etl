@@ -15,7 +15,12 @@ from tools.mixins.generate_docs import YamlLoadersMixin
 class GenerateDocsTool(YamlLoadersMixin, BaseCLITool):
     """[GLOBAL-ARC-4] & [GLOBAL-ARC-31] OOP Time Capsule YAML and Markdown Documentation Synchronizer."""
 
-    def execute(self, run_dir: Union[Path, str], version: str, refresh_yaml: bool = False) -> None:
+    def execute(
+        self,
+        run_dir: Union[Path, str],
+        version: Optional[str] = None,
+        refresh_yaml: bool = False,
+    ) -> None:
         raw_str = str(run_dir).strip()
         raw_p = Path(raw_str)
         if raw_p.is_dir():
@@ -45,7 +50,7 @@ class GenerateDocsTool(YamlLoadersMixin, BaseCLITool):
 
 def generate_capsule_docs(
     run_dir: Union[Path, str],
-    version: str,
+    version: Optional[str] = None,
     root_dir: Path = Path("."),
     refresh_yaml: bool = False,
 ) -> None:
@@ -63,7 +68,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--preserve-yaml", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
-    resolved_ver = (args.version or "").strip() or GenerateDocsTool().get_latest_version()
+    resolved_ver: Optional[str] = (args.version or "").strip() or None
     generate_capsule_docs(
         Path(args.run_dir), resolved_ver, refresh_yaml=not bool(args.preserve_yaml)
     )

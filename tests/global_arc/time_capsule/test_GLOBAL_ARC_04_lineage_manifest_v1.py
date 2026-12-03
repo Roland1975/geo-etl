@@ -2,9 +2,11 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import patch
+import yaml
 
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import (
     InfraManifestPublisherMixin,
@@ -157,14 +159,15 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
         assert prof_copy["cache_res6_hash"] == infra_doc["cache_res6_hash"] == rev_copy["cache_res6_hash"]
 
         # 5. Exact parity infra_manifest.json <-> lineage_manifest.json across iso, infra, overture via freeze_run_artifacts()
-        expected_19_keys = {
-            "schema_version", "run_id", "dag_name", "created_at_utc", "overture_release", "overture_dataset",
-            "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash", "valhalla_graph_hash",
-            "cache_res6_hash", "profile", "active_toi", "res6_scope", "pinned_baseline_run", "pinned_graph_hash",
-            "pinned_res6_scope",
+        expected_20_keys = {
+            "schema_version", "build_id", "run_id", "dag_name", "created_at_utc", "overture_release",
+            "overture_dataset", "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash",
+            "valhalla_graph_hash", "cache_res6_hash", "profile", "active_toi", "res6_scope",
+            "pinned_baseline_run", "pinned_graph_hash", "pinned_res6_scope",
         }
         p_yml, s_yml, c_yml = self.mock_yaml_payloads()
         with (
+            patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b211-lot144.1"}),
             patch("core.utils.time_capsule.capsule_artifact_freezer.build_consolidated_yaml", side_effect=[p_yml, s_yml, p_yml, s_yml, p_yml, s_yml]),
             patch.object(ParquetContractValidator, "_load_yaml", return_value=c_yml),
         ):
@@ -176,10 +179,13 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
                 assert not (r_dir / "html").exists() and (r_dir / "md" / "README.md").is_file()
                 assert not list(r_dir.glob("*.tmp.*"))
                 lin_doc = json.loads(lin_path.read_text(encoding="utf-8"))
-                assert set(lin_doc.keys()) == expected_19_keys
+                assert set(lin_doc.keys()) == expected_20_keys
                 assert lin_doc["schema_version"] == "lineage_v1"
+                assert lin_doc["build_id"] == "b211-lot144.1"
                 assert lin_doc["run_id"] == r_name
                 assert lin_doc["dag_name"] == dag_id
+                pipe_doc = yaml.safe_load((r_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
+                assert pipe_doc["document"]["build_id"] == "b211-lot144.1"
                 if dag_id == "iso":
                     assert lin_doc["overture_release"] == "2026-10-21.0"
                     assert lin_doc["valhalla_graph_hash"] == infra_doc["valhalla_graph_hash"]

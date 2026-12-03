@@ -17,6 +17,7 @@ from core.utils.execution.exec_overture_locks import resolve_active_overture_rel
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
+from core.utils.logging.cli_doc_consolidator import resolve_current_build_id
 
 logger = logging.getLogger(__name__)
 
@@ -85,8 +86,9 @@ def build_lineage_manifest(
     run_dir: Path,
     config: Mapping[str, Any],
     dag_name: Optional[str] = None,
+    build_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-4] [REG-VAL-11] Builds the 19-key SSOT lineage_v1 manifest dictionary for a run capsule."""
+    """[GLOBAL-ARC-4] [REG-VAL-11] Builds the 20-key SSOT lineage_v1 manifest dictionary for a run capsule."""
     active_dag = (
         str(get_dag_spec(dict(config), dag_name)["name"])
         if "dags.registry" in config
@@ -221,8 +223,10 @@ def build_lineage_manifest(
             if raw_pin_s:
                 pinned_res6_scope = sorted({t.strip().lower() for t in raw_pin_s.split(",") if t.strip()})
 
+    resolved_build_id = str(build_id or "").strip() or resolve_current_build_id()
     return {
         "schema_version": "lineage_v1",
+        "build_id": resolved_build_id,
         "run_id": Path(run_dir).name,
         "dag_name": active_dag,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -248,12 +252,20 @@ def write_capsule_lineage_manifest(
     run_dir: Path,
     config: Mapping[str, Any],
     dag_name: Optional[str] = None,
+    build_id: Optional[str] = None,
 ) -> Path:
     """[GLOBAL-ARC-4] [GLOBAL-ARC-27] Atomically persists <run_dir>/lineage_manifest.json (lineage_v1) via os.replace()."""
     run_path = Path(run_dir)
     run_path.mkdir(parents=True, exist_ok=True)
     target_path = run_path / "lineage_manifest.json"
-    payload = json.dumps(build_lineage_manifest(run_path, config, dag_name=dag_name), indent=2, sort_keys=True) + "\n"
+    payload = (
+        json.dumps(
+            build_lineage_manifest(run_path, config, dag_name=dag_name, build_id=build_id),
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
     tmp_path = target_path.parent / f".{target_path.name}.tmp.{os.getpid()}"
     try:
         tmp_path.write_text(payload, encoding="utf-8")

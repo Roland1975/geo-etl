@@ -40,6 +40,8 @@ from core.utils.utils_logging_cli import (
     get_latest_doc_version,
     log_step_context,
     record_run_metrics,
+    resolve_current_build_id,
+    resolve_ssot_dir,
     setup_run_logger,
     write_execution_summary_txt,
 )
@@ -51,6 +53,8 @@ __all__ = [
     "StripANSIFormatter",
     "setup_run_logger",
     "get_latest_doc_version",
+    "resolve_current_build_id",
+    "resolve_ssot_dir",
     "build_consolidated_yaml",
     "format_dag_routing_lines",
     "ParquetContractValidator",
@@ -102,7 +106,10 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
 
     setup_run_logger(run_dir)
     latest_version = get_latest_doc_version()
-    freeze_run_artifacts(run_dir, active_cfg, version=latest_version, dag_name=active_dag)
+    current_build_id = resolve_current_build_id()
+    freeze_run_artifacts(
+        run_dir, active_cfg, version=latest_version, dag_name=active_dag, build_id=current_build_id
+    )
     display_global_execution_plan(main_logger, run_id, run_dir, active_cfg, dag_name=active_dag)
 
     active_stages: List[str] = []

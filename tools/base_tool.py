@@ -4,7 +4,11 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from config.settings import CONFIG, StrictConfig
-from core.utils.utils_logging_cli import get_latest_doc_version
+from core.utils.utils_logging_cli import (
+    get_latest_doc_version,
+    resolve_current_build_id,
+    resolve_ssot_dir,
+)
 
 
 class BaseCLITool:
@@ -27,6 +31,12 @@ class BaseCLITool:
 
     def get_latest_version(self) -> str:
         return get_latest_doc_version(self.root_dir / "docs")
+
+    def resolve_ssot_dir(self) -> Path:
+        return resolve_ssot_dir(self.root_dir)
+
+    def get_current_build_id(self, batch_dir: Optional[Path] = None) -> str:
+        return resolve_current_build_id(self.root_dir, batch_dir=batch_dir)
 
     def execute(self, *args: Any, **kwargs: Any) -> Any:
         return None
