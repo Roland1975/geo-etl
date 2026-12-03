@@ -51,23 +51,14 @@ class DiscoverSourcesTool(
         )
         drops_raw = str(self.config["global.infra_raw_drops_dir"]).strip().strip('"').strip("'")
         drops_dir = Path(drops_raw) if Path(drops_raw).is_absolute() else (self.root_dir / drops_raw)
-        ref_drop_id = (
-            ref_drop.strip()
-            if (ref_drop is not None and ref_drop.strip())
-            else str(self.config["global.active_infra_drop"]).strip().strip('"').strip("'")
-        )
+        ref_drop_id = ref_drop.strip() if (ref_drop is not None and ref_drop.strip()) else str(self.config["global.active_infra_drop"]).strip().strip('"').strip("'")
         now_utc = datetime.now(timezone.utc)
-        target_drop_id = (
-            target_drop.strip()
-            if (target_drop is not None and target_drop.strip())
-            else now_utc.strftime("%Y-%m-%d")
-        )
-        ref_drop_dir = drops_dir / ref_drop_id
-        target_drop_dir = drops_dir / target_drop_id
+        target_drop_id = target_drop.strip() if (target_drop is not None and target_drop.strip()) else now_utc.strftime("%Y-%m-%d")
+        ref_drop_dir, target_drop_dir = drops_dir / ref_drop_id, drops_dir / target_drop_id
 
         local_inv = self.scan_reference_drop_inventory(ref_drop_dir, compute_md5=False)
         raw_osm, osm_excluded = self.discover_osm_geofabrik_sources(
-            catalog, target_bbox, offline=offline, http_get=http_get, http_head=http_head,
+            catalog, target_bbox, offline=offline, http_get=http_get, http_head=http_head, active_countries=active_countries,
         )
         raw_gtfs = self.discover_gtfs_sources(
             catalog, active_countries, offline=offline, http_get=http_get, http_head=http_head,
@@ -169,14 +160,21 @@ class DiscoverSourcesTool(
             toi_override=toi, ref_drop=drop, target_drop=target_drop,
             overture_release=overture_release, overture_dataset=dataset, overture_baseline=baseline, offline=offline,
         )
-        rows: List[Tuple[str, ...]] = []
-        for kind, items in (("OSM", res["osm_sources"]), ("GTFS", res["gtfs_sources"])):
-            for it in items:
-                sz = f"{it['remote_size_bytes'] / (1024 * 1024):.1f} MB" if it["remote_size_bytes"] is not None else "-"
-                rows.append((kind, str(it["source_key"]), str(it["country_iso2"]), str(it["diff_status"]), sz, str(it["target_rel_path"])))
-        print(format_ascii_table(("Kind", "Source Key", "Country", "Diff Status", "Size", "Target Path"), rows))
-        print(f"Manifest : {res['manifest_path']}")
-        print(f"Checklist: {res['checklist_path']}")
+        for title, items in (("OSM PBF", res["osm_sources"]), ("GTFS", res["gtfs_sources"])):
+            print(f"\n=== {title} ({len(items)}) ===")
+            if not items:
+                print("(none)")
+                continue
+            rows: List[Tuple[str, ...]] = [
+                (
+                    str(it["source_key"]), str(it["country_iso2"]), str(it["diff_status"]),
+                    f"{it['remote_size_bytes'] / (1024 * 1024):.1f} MB" if it["remote_size_bytes"] is not None else "-",
+                    str(it["target_rel_path"]), str(it["upstream_url"] or "-"),
+                )
+                for it in items
+            ]
+            print(format_ascii_table(("Source Key", "Country", "Diff Status", "Size", "Target Path", "Upstream URL"), rows))
+        print(f"\nManifest : {res['manifest_path']}\nChecklist: {res['checklist_path']}")
         return 0
 
 

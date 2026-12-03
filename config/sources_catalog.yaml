@@ -51,7 +51,9 @@ gtfs_sources:
     enabled: true
     operators: ["SNCF_OpenData"]
     adapter: "transport_data_gouv_api"
-    portal_url: "https://transport.data.gouv.fr/api/datasets/horaires-sncf"
+    portal_url: "https://transport.data.gouv.fr/datasets/horaires-sncf"
+    api_url: "https://transport.data.gouv.fr/api/datasets"
+    dataset_slug: "horaires-sncf"
     resource_format: "GTFS"
     default_filename: "Export_OpenData_SNCF_GTFS_NewTripId.zip"
 
@@ -60,7 +62,9 @@ gtfs_sources:
     enabled: true
     operators: ["Ilevia"]
     adapter: "transport_data_gouv_api"
-    portal_url: "https://transport.data.gouv.fr/api/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs"
+    portal_url: "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs"
+    api_url: "https://transport.data.gouv.fr/api/datasets"
+    dataset_slug: "ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs"
     resource_format: "GTFS"
     default_filename: "gtfs.zip"
 
@@ -69,7 +73,9 @@ gtfs_sources:
     enabled: true
     operators: ["Transvilles"]
     adapter: "transport_data_gouv_api"
-    portal_url: "https://transport.data.gouv.fr/api/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes"
+    portal_url: "https://transport.data.gouv.fr/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes"
+    api_url: "https://transport.data.gouv.fr/api/datasets"
+    dataset_slug: "simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes"
     resource_format: "GTFS"
     default_filename: "google-transit.zip"
 
@@ -78,7 +84,9 @@ gtfs_sources:
     enabled: true
     operators: ["STIBUS"]
     adapter: "transport_data_gouv_api"
-    portal_url: "https://transport.data.gouv.fr/api/datasets/lot-gtfs-stibus"
+    portal_url: "https://transport.data.gouv.fr/datasets/lot-gtfs-stibus"
+    api_url: "https://transport.data.gouv.fr/api/datasets"
+    dataset_slug: "lot-gtfs-stibus"
     resource_format: "GTFS"
     default_filename: "google-transit.zip"
 
@@ -87,7 +95,9 @@ gtfs_sources:
     enabled: true
     operators: ["DKBUS"]
     adapter: "transport_data_gouv_api"
-    portal_url: "https://transport.data.gouv.fr/api/datasets/offre-de-transports-reseau-dk-bus-de-la-communaute-urbaine-de-dunkerque-gtfs"
+    portal_url: "https://transport.data.gouv.fr/datasets/offre-de-transports-reseau-dk-bus-de-la-communaute-urbaine-de-dunkerque-gtfs"
+    api_url: "https://transport.data.gouv.fr/api/datasets"
+    dataset_slug: "offre-de-transports-reseau-dk-bus-de-la-communaute-urbaine-de-dunkerque-gtfs"
     resource_format: "GTFS"
     default_filename: "gtfs-dkbus.zip"
 
@@ -96,36 +106,38 @@ gtfs_sources:
     enabled: true
     operators: ["Grand_Est"]
     adapter: "transport_data_gouv_api"
-    portal_url: "https://transport.data.gouv.fr/api/datasets/agregat-des-reseaux-urbains-et-interurbains-en-region-grand-est"
+    portal_url: "https://transport.data.gouv.fr/datasets/agregat-des-reseaux-urbains-et-interurbains-en-region-grand-est"
+    api_url: "https://transport.data.gouv.fr/api/datasets"
+    dataset_slug: "agregat-des-reseaux-urbains-et-interurbains-en-region-grand-est"
     resource_format: "GTFS"
     default_filename: "REGION_GRANDEST.gtfs.zip"
 
 osm_geofabrik:
   index_url: "https://download.geofabrik.de/index-v1.json"
   unitary_regions:
-    europe/belgium:
+    belgium:
       source_key: "be_national"
       country_iso2: "BE"
-    europe/luxembourg:
+    luxembourg:
       source_key: "lu_national"
       country_iso2: "LU"
   split_parent_regions:
-    europe/france: "FR"
-    europe/germany: "DE"
-    europe/netherlands: "NL"
+    france: "FR"
+    germany: "DE"
+    netherlands: "NL"
   source_key_map:
-    europe/france/nord-pas-de-calais: "fr_nord_pas_de_calais"
-    europe/france/picardie: "fr_picardie"
-    europe/france/champagne-ardenne: "fr_champagne_ardenne"
-    europe/france/lorraine: "fr_lorraine"
-    europe/germany/nordrhein-westfalen: "de_nrw"
-    europe/germany/rheinland-pfalz: "de_rp"
-    europe/germany/saarland: "de_sl"
-    europe/netherlands/limburg: "nl_limburg"
-    europe/netherlands/noord-brabant: "nl_noord_brabant"
-    europe/netherlands/zeeland: "nl_zeeland"
-    europe/netherlands/gelderland: "nl_gelderland"
-    europe/netherlands/zuid-holland: "nl_zuid_holland"
+    nord-pas-de-calais: "fr_nord_pas_de_calais"
+    picardie: "fr_picardie"
+    champagne-ardenne: "fr_champagne_ardenne"
+    lorraine: "fr_lorraine"
+    nordrhein-westfalen: "de_nrw"
+    rheinland-pfalz: "de_rp"
+    saarland: "de_sl"
+    limburg: "nl_limburg"
+    noord-brabant: "nl_noord_brabant"
+    zeeland: "nl_zeeland"
+    gelderland: "nl_gelderland"
+    zuid-holland: "nl_zuid_holland"
 
 overture:
   critical_stage00:

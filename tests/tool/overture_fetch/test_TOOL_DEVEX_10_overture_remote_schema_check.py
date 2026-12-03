@@ -120,7 +120,8 @@ class TestToolDevex10OvertureRemoteSchemaCheck(BaseGeoETLTest):
         assert by_sk["addresses_address"]["status"] == "BREAKING"
 
         # 4. Integration with discover_sources(offline=False) + atomic overture_preflight_schema_report.json + validate_drop_naming()
-        fake_get = lambda url, _t: SimpleNamespace(status_code=200, json=(lambda: {"type": "FeatureCollection", "features": []}) if "geofabrik" in url else (lambda: {"resources": []}), text="")
+        be_feat = {"type": "Feature", "properties": {"id": "belgium", "parent": "europe", "urls": {"pbf": "https://download.geofabrik.de/europe/belgium-latest.osm.pbf"}}, "geometry": {"type": "Polygon", "coordinates": [[[2.5, 49.5], [6.4, 49.5], [6.4, 51.5], [2.5, 51.5], [2.5, 49.5]]]}}
+        fake_get = lambda url, _t: SimpleNamespace(status_code=200, json=(lambda: {"type": "FeatureCollection", "features": [be_feat]}) if "index-v1.json" in url else (lambda: {"resources": []}), text="")
         fake_head = lambda url, _t: SimpleNamespace(status_code=200, url=url, headers={"Content-Length": "100"})
         disc = tool.discover_sources(
             toi_override="benelux_fr_de", ref_drop="2026-11-26", target_drop="2026-12-02", offline=False,
