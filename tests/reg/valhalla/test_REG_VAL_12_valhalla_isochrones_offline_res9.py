@@ -30,6 +30,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
 
     def test_REG_VAL_12_offline_isochrones_res9_pipeline_and_contract(self) -> None:
         prod_cfg = load_config(apply_override=False)
+        assert int(prod_cfg["global.valhalla_isochrone_tile_pipeline"]) == 4
         profs = load_valhalla_routing_profiles_csv(prod_cfg)
         assert [p["mode"] for p in profs] == ["pedestrian", "bicycle", "transit", "auto"]
         for p in profs:
@@ -161,12 +162,17 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
 
         cfg_mc = dict(cfg)
         cfg_mc["global.valhalla_isochrone_chunk_size"] = 1
+        cfg_mc["global.valhalla_isochrone_tile_pipeline"] = 2
         with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
                 patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=_spy_fetch):
             tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg_mc)
         assert len(seen_pools) >= 2 and all(p is not None and p is seen_pools[0] for p in seen_pools)
         assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0
+        cfg_bad_pipe = dict(cfg)
+        cfg_bad_pipe["global.valhalla_isochrone_tile_pipeline"] = 0
+        with pytest.raises(ValueError, match="REG-VAL-12"):
+            tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg_bad_pipe)
 
         min_tr_ratio = float(prod_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         with pytest.raises(RuntimeError, match="REG-VAL-10"):

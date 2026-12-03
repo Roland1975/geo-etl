@@ -1,16 +1,14 @@
 # tools/build_valhalla_isochrones.py
 
-import argparse, json, logging, multiprocessing, os, shutil, sys, time
-from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, ThreadPoolExecutor, wait
-from datetime import datetime, timezone
+import argparse, json, logging, os, shutil, sys, time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import CONFIG
 from core.udfs.udfs_polyfill_flat import polyfill_wkb_to_flat_arrow_table
-from core.utils.utils_execution import compute_toi_required_h3_res6, format_h3_res6_partition_filename, get_thread_valhalla_session, list_h3_res6_partitions, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
+from core.utils.utils_execution import compute_toi_required_h3_res6, format_h3_res6_partition_filename, list_h3_res6_partitions, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.mixins.build_valhalla_isochrones import IsoExporterMixin, IsoFetcherMixin, IsoOriginsMixin
@@ -104,80 +102,16 @@ class ValhallaIsochronesTool(IsoOriginsMixin, IsoFetcherMixin, IsoExporterMixin,
             tiles_to_build = [t for t in req_tiles if t not in set(skipped_tiles)]
         else:
             skipped_tiles, tiles_to_build = [], list(req_tiles)
-        api_urls = [str(u).rstrip("/") for u in active_cfg["global.valhalla_isochrone_api_urls"]]
-        http_workers = int(active_cfg["global.valhalla_isochrone_http_workers"])
-        polyfill_workers = int(active_cfg["global.valhalla_isochrone_polyfill_workers"])
-        timeout_sec = int(active_cfg["global.valhalla_isochrone_timeout_sec"])
-        chunk_size = max(1, int(active_cfg["global.valhalla_isochrone_chunk_size"]))
-        rg_size = int(active_cfg["global.parquet_row_group_size"])
         transit_dt = str(resolve_active_gtfs_profile(active_cfg)["transit_reference_datetime"])
         tmp_chunks_dir: Path = cache_info["cache_dir"] / f".iso_chunks_{os.getpid()}"
         shutil.rmtree(tmp_chunks_dir, ignore_errors=True)
         tmp_chunks_dir.mkdir(parents=True, exist_ok=True)
-        skipped_by_mode: Dict[str, int] = {m: 0 for m in selected_modes}
-        updated_tiles: Dict[str, Dict[str, Any]] = {}
         try:
-            pending: Set[Future[int]] = set()
-            max_inflight, chunk_idx = max(2, polyfill_workers * 2), 0
-            if tiles_to_build:
-                http_pool = ThreadPoolExecutor(max_workers=max(1, http_workers))
-                pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"))
-                aborted = False
-                try:
-                    for tile_hex in tiles_to_build:
-                        tile_path, tile_chunks_dir = out_dir / (format_h3_res6_partition_filename(tile_hex, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={tile_hex}.parquet"), tmp_chunks_dir / tile_hex
-                        tile_chunks_dir.mkdir(parents=True, exist_ok=True)
-                        orig_by_mode = (
-                            {str(p["mode"]): pq_origins_by_tile.get(tile_hex, {}).get(int(p["origin_res"]), []) for p in profiles}
-                            if origins_parquet is not None
-                            else self.build_tile_missing_origins(tile_hex, profiles, tile_path=tile_path, force_rebuild=force_rebuild, replace_modes=bool(modes_override))
-                        )
-                        for prof in profiles:
-                            mode, o_res, t_res = str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"])
-                            min_c, orig_items = min(int(c) for c in prof["contours"]), orig_by_mode.get(mode, [])
-                            for start in range(0, len(orig_items), chunk_size):
-                                wkb_rows, ok_origs, sk_400 = self.fetch_isochrone_wkb_chunk(
-                                    api_urls, orig_items[start : start + chunk_size], prof, transit_dt, timeout_sec, http_workers, start, http_pool=http_pool
-                                )
-                                skipped_by_mode[mode] += sk_400
-                                if wkb_rows or ok_origs:
-                                    c_path = tile_chunks_dir / f"chunk_{mode}_{chunk_idx:05d}.parquet"
-                                    chunk_idx += 1
-                                    pending.add(pool.submit(_polyfill_isochrone_chunk_worker, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size))
-                                    while len(pending) >= max_inflight:
-                                        done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                                        for fut in done:
-                                            fut.result()
-                        while pending:
-                            done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                            for fut in done:
-                                fut.result()
-                        merge_ex = (not force_rebuild) and tile_path.is_file()
-                        part_res = self.reduce_and_export_isochrones_atomic(
-                            active_cfg, tile_chunks_dir, tile_path, selected_modes, merge_existing=merge_ex,
-                            merge_same_modes=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"],
-                        )
-                        shutil.rmtree(tile_chunks_dir, ignore_errors=True)
-                        prev_st = tiles_meta.get(tile_hex, {}).get("status") if isinstance(tiles_meta.get(tile_hex), dict) else None
-                        updated_tiles[tile_hex] = {
-                            "status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial",
-                            "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"],
-                            "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat(),
-                        }
-                except Exception as exc:
-                    aborted = True
-                    for pf in pending:
-                        pf.cancel()
-                    pool.shutdown(wait=False, cancel_futures=True)
-                    http_pool.shutdown(wait=False, cancel_futures=True)
-                    tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
-                    logger.error(tagged_msg)
-                    raise RuntimeError(tagged_msg) from exc
-                finally:
-                    if not aborted:
-                        pool.shutdown(wait=True)
-                        http_pool.shutdown(wait=True)
-                    get_thread_valhalla_session(close_all=True)
+            skipped_by_mode, updated_tiles = self.run_pipelined_isochrone_tiles(
+                active_cfg, cache_info, out_dir, tmp_chunks_dir, tiles_to_build, profiles,
+                selected_modes, tiles_meta, pq_origins_by_tile, origins_parquet, modes_override,
+                force_rebuild, is_all_modes, transit_dt, _polyfill_isochrone_chunk_worker,
+            )
             mode_stats = self.compute_partitioned_mode_stats(active_cfg, out_dir)
             ratio = self.verify_multimodal_gtfs_coverage(mode_stats, min_ratio=float(active_cfg["global.valhalla_isochrone_min_transit_vs_ped_ratio"]))
             elapsed_s = time.perf_counter() - t0

@@ -1,21 +1,18 @@
 # tests/reg/valhalla/test_REG_VAL_12_h3_res6_incremental_isochrones.py
 
-import json
+import json, threading, time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock, patch
-import shapely.geometry
+import pytest, shapely.geometry
 
 from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
+from core.utils.execution import exec_batch_runner
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    build_h3_res6_tile_origins,
-    compute_required_h3_res6,
-    list_h3_res6_partitions,
-)
+from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins, compute_required_h3_res6, list_h3_res6_partitions
 from executors.exec_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Executor
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
@@ -29,25 +26,18 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         prod_cfg = load_config(apply_override=False)
         sb = self.tmp_path / "iso_inc_sb"
         cfg: Dict[str, Any] = dict(prod_cfg)
-        cfg["global.output_base_dir"] = (sb / "data/runs").as_posix()
         pbf_p = sb / "in/osm/belgium.osm.pbf"
-        pbf_p.parent.mkdir(parents=True, exist_ok=True)
-        pbf_p.write_bytes(b"MOCK_OSM_PBF_ISO_INC_" * 64)
-        cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
-        cfg["global.gtfs_root_dir"] = (sb / "in/gtfs").as_posix()
+        pbf_p.parent.mkdir(parents=True, exist_ok=True); pbf_p.write_bytes(b"MOCK_OSM_PBF_ISO_INC_" * 64)
+        cfg.update({
+            "global.output_base_dir": (sb / "data/runs").as_posix(), "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
+            "global.gtfs_root_dir": (sb / "in/gtfs").as_posix(), "global.gtfs_patched_base_dir": (sb / "infra/gtfs_patched").as_posix(),
+            "global.transit_baseline_dir": (sb / "infra/transit_baseline").as_posix(), "global.valhalla_tiles_base_dir": (sb / "infra/valhalla_tiles").as_posix(),
+            "global.valhalla_cache_dir": (sb / "infra/valhalla_cache").as_posix(), "global.infra_manifest_path": (sb / "infra/manifests/infra_manifest.json").as_posix(),
+            "global.valhalla_isochrone_http_workers": 2, "global.valhalla_isochrone_polyfill_workers": 1, "global.valhalla_isochrone_chunk_size": 8,
+            "infra_build_isochrones_res9.force_rebuild_isochrones": False, "infra_build_isochrones_res9.prune_obsolete_cache": False,
+            "infra_build_isochrones_res9.export_ascii_reports": True, "infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run": True,
+        })
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
-        cfg["global.gtfs_patched_base_dir"] = (sb / "infra/gtfs_patched").as_posix()
-        cfg["global.transit_baseline_dir"] = (sb / "infra/transit_baseline").as_posix()
-        cfg["global.valhalla_tiles_base_dir"] = (sb / "infra/valhalla_tiles").as_posix()
-        cfg["global.valhalla_cache_dir"] = (sb / "infra/valhalla_cache").as_posix()
-        cfg["global.infra_manifest_path"] = (sb / "infra/manifests/infra_manifest.json").as_posix()
-        cfg["global.valhalla_isochrone_http_workers"] = 2
-        cfg["global.valhalla_isochrone_polyfill_workers"] = 1
-        cfg["global.valhalla_isochrone_chunk_size"] = 8
-        cfg["infra_build_isochrones_res9.force_rebuild_isochrones"] = False
-        cfg["infra_build_isochrones_res9.prune_obsolete_cache"] = False
-        cfg["infra_build_isochrones_res9.export_ascii_reports"] = True
-        cfg["infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run"] = True
 
         # (a) Canonical 49 Res 8 + 343 Res 9 origins & filtering of existing (mode, origin_h3) pairs
         uccle_tiles = compute_required_h3_res6(cfg["global.toi_uccle_churchill"])
@@ -186,3 +176,37 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             assert len(http_calls) == 3 * (1 + 2 + 2 + 2)
             assert (out_stage / "reports" / "01_report_infra_build_isochrones_res9.txt").is_file()
             assert not list(Path("data/runs").glob("INFRA_20261125T150000_*")), "[REG-VAL-12] Leaked INFRA_20261125T150000_* into data/runs!"
+
+        # (e) 3-stage inter-tile pipeline: DuckDB reducer serialization (max_workers=1), parity vs tile_pipeline=1 & Fail-Fast
+        red_lock, act_red, max_red, orig_red = threading.Lock(), [0], [0], ValhallaIsochronesTool.reduce_and_export_isochrones_atomic
+        def _spy_red(*args: Any, **kwargs: Any) -> Any:
+            with red_lock:
+                act_red[0] += 1; max_red[0] = max(max_red[0], act_red[0])
+            time.sleep(0.02)
+            try: return orig_red(*args, **kwargs)
+            finally:
+                with red_lock: act_red[0] -= 1
+        snap_rows: Dict[int, Dict[str, List[Any]]] = {}
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch("requests.Session.post", side_effect=_fake_iso_post), \
+                patch.object(ValhallaIsochronesTool, "reduce_and_export_isochrones_atomic", side_effect=_spy_red):
+            for pipe_w in (1, 3):
+                c_p = dict(cfg); c_p["global.valhalla_isochrone_tile_pipeline"] = pipe_w
+                r_p = ValhallaIsochronesTool(config=c_p).execute(toi_override="uccle_churchill", skip_health_check=True, config_override=c_p, force_rebuild=True)
+                p_map = list_h3_res6_partitions(r_p["output_dir"])
+                snap_rows[pipe_w] = {t: self.db.execute(f"SELECT mode, origin_h3, target_res9, min_contour_min FROM read_parquet('{p_map[t].as_posix()}', hive_partitioning=false)").fetchall() for t in uccle_tiles}
+                for t in uccle_tiles:
+                    assert ParquetContractValidator.validate_file(self.db, p_map[t], contract, require_misc=False, rule_tag="[REG-VAL-12]")
+        assert max_red[0] == 1 and snap_rows[1] == snap_rows[3]
+        seen_t, orig_miss = [0], ValhallaIsochronesTool.build_tile_missing_origins
+        def _boom_t2(*args: Any, **kwargs: Any) -> Any:
+            seen_t[0] += 1
+            if seen_t[0] == 2: raise RuntimeError("simulated tile2 boom")
+            return orig_miss(*args, **kwargs)
+        c_ff = dict(cfg); c_ff["global.valhalla_isochrone_tile_pipeline"] = 3
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch("requests.Session.post", side_effect=_fake_iso_post), \
+                patch.object(ValhallaIsochronesTool, "build_tile_missing_origins", side_effect=_boom_t2):
+            with pytest.raises(RuntimeError, match=r"REG-VAL-12.*GLOBAL-ARC-27"):
+                ValhallaIsochronesTool(config=c_ff).execute(toi_override="uccle_churchill", skip_health_check=True, config_override=c_ff, force_rebuild=True)
+        assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0 and not list(cache_info["cache_dir"].glob(".iso_chunks_*"))
