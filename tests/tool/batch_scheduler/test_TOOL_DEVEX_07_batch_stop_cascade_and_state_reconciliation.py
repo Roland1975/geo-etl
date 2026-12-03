@@ -175,6 +175,31 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             w_proc40.wait(timeout=5); time.sleep(0.1)
             for dead_pid in (w_proc40.pid, p2_id, p3_id):
                 with pytest.raises(OSError): os.kill(dead_pid, 0)
+            # 9. Non-SIGTERM crash reconciliation: target_status="FAILED" preserves PENDING + run_worker_loop cleans batch.pid
+            b_crash = sim_root / "data/batches/ISO_20261127_120000_lot41.0"; b_crash.mkdir(parents=True)
+            tool.write_state_parquet_atomic(b_crash, [
+                {"seq": "01", "source_id": "001", "slug": "done_s", "status": "DONE", "started_at": "2026-11-27 12:00:00", "ended_at": "2026-11-27 12:01:00", "duration_s": 60.0, "commit_sha": "aaa", "exit_code": 0},
+                {"seq": "02", "source_id": "002", "slug": "inv_s", "status": "RUNNING_INV", "started_at": "2026-11-27 12:01:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0},
+                {"seq": "03", "source_id": "003", "slug": "run_s", "status": "RUNNING_RUN", "started_at": "2026-11-27 12:02:00", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0},
+                {"seq": "04", "source_id": "004", "slug": "pend_s", "status": "PENDING", "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0},
+                {"seq": "05", "source_id": "005", "slug": "fail_s", "status": "FAILED", "started_at": "2026-11-27 12:03:00", "ended_at": "2026-11-27 12:04:00", "duration_s": 60.0, "commit_sha": "", "exit_code": 1},
+                {"seq": "06", "source_id": "006", "slug": "ab_s", "status": "ABORTED", "started_at": "2026-11-27 12:04:00", "ended_at": "2026-11-27 12:05:00", "duration_s": 60.0, "commit_sha": "", "exit_code": -15},
+            ])
+            assert tool.reconcile_aborted_batch_state(b_crash, ended_at="2026-11-27 12:03:00", exit_code=137, target_status="FAILED") == 2
+            sc = {r["seq"]: r for r in pq.read_table(b_crash / "batch_state.parquet").to_pylist()}
+            assert sc["02"]["status"] == "FAILED" and sc["02"]["exit_code"] == 137 and sc["02"]["duration_s"] == 120.0
+            assert sc["03"]["status"] == "FAILED" and sc["03"]["exit_code"] == 137 and sc["03"]["duration_s"] == 60.0
+            assert sc["04"]["status"] == "PENDING" and sc["01"]["status"] == "DONE" and sc["05"]["status"] == "FAILED" and sc["06"]["status"] == "ABORTED"
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"): tool.reconcile_aborted_batch_state(b_crash, target_status="INVALID")
+            with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+                lot42_0 = tool.plan_batch("001,002", lot_override=42, auto_start=False)
+            (lot42_0 / "run_batch.sh").write_text(f"#!/usr/bin/env bash\necho $$ > \"{ (lot42_0 / 'batch.pid').as_posix() }\"\npython3 {(repo_root / 'tools/batch_scheduler.py').as_posix()} update-state --batch-dir \"{lot42_0.as_posix()}\" --seq 01 --status RUNNING_RUN\nexit 137\n", encoding="utf-8")
+            os.chmod(lot42_0 / "run_batch.sh", 0o755)
+            assert tool.run_worker_loop(start_batch_id=lot42_0.name) == 137
+            q42 = {r["batch_id"]: r for r in tool.read_queue_rows()}[lot42_0.name]
+            s42 = {r["seq"]: r for r in pq.read_table(lot42_0 / "batch_state.parquet").to_pylist()}
+            assert q42["status"] == "FAILED" and q42["exit_code"] == 137 and not (lot42_0 / "batch.pid").exists()
+            assert s42["01"]["status"] == "FAILED" and s42["01"]["exit_code"] == 137 and s42["02"]["status"] == "PENDING"
         finally:
             for p in spawned_procs:
                 if p.poll() is None:

@@ -1,11 +1,12 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_prompt_initio_isolation.py
 
-import hashlib, sys, time
+import hashlib, subprocess, sys, time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import (
     _is_mission_deliverable_ready,
     build_arg_parser,
@@ -129,3 +130,30 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         real_txt = real_tpl.read_text(encoding="utf-8")
         assert "DÉBUT ZONE CUSTOM : MISSION BRIEF" in real_txt and "FIN ZONE CUSTOM : MISSION BRIEF" in real_txt
         assert has_custom_mission_brief(real_tpl) is False
+
+        # 7. Makefile batch-plan origin command line guards on inv_model/run_model/model/effort (plan & resume)
+        polluted_env = {**_isolated_batch_env(sim_root), "inv_model": "evil", "run_model": "evil", "model": "evil", "effort": "low"}
+        for mk_args in (["make", "-n", "batch-plan", "ids=001"], ["make", "-n", "batch-plan", "resume=1"]):
+            r_clean = subprocess.run(mk_args, cwd=str(repo_root), env=polluted_env, capture_output=True, text=True, check=True)
+            assert all(flag not in r_clean.stdout for flag in ("--inv-model", "--run-model", "--model", "--effort"))
+            r_cli = subprocess.run(mk_args + ["inv_model=neon-xhigh", "run_model=argon-medium", "model=claude-sonnet-5-5", "effort=xhigh"], cwd=str(repo_root), env=polluted_env, capture_output=True, text=True, check=True)
+            assert all(tok in r_cli.stdout for tok in ('--inv-model "neon-xhigh"', '--run-model "argon-medium"', '--model "claude-sonnet-5-5"', '--effort "xhigh"'))
+
+        # 8. Non-tautological post-run bash guard extracted from generated run_batch.sh (4 real cases)
+        guard_line = next(ln for ln in sh_txt.splitlines() if "tools/agy_run.py run" in ln)
+        assert "! grep -qE" not in guard_line and '[ ! -s "${STEP_DIR}/final_report.md" ]' in guard_line
+        guard_tail = guard_line.split('|| [ ! -s "${STEP_DIR}/final_report.md" ] || ! ', 1)[1].rsplit("; then", 1)[0]
+        guard_cmd = f'STEP_DIR="$1"; ! [ ! -s "${{STEP_DIR}}/final_report.md" ] && {guard_tail}'
+        g_dir = self.tmp_path / "post_run_guard"; g_dir.mkdir()
+        (g_dir / "final_report.md").write_text("# Report\n", encoding="utf-8")
+        (g_dir / "run_thinking.log").write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=== RAPPORT DE CLÔTURE ===\n=================================\n=== [TÉLÉMÉTRIE FIN] END=2026-12-03 12:00:00 ===\n", encoding="utf-8")
+        assert subprocess.run(["bash", "-c", guard_cmd, "_", g_dir.as_posix()], cwd=str(repo_root), capture_output=True, text=True).returncode != 0
+        (g_dir / "final_report.md").write_text("   \n\t\n", encoding="utf-8")
+        (g_dir / "run_thinking.log").write_text("header\n=================================\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
+        assert subprocess.run(["bash", "-c", guard_cmd, "_", g_dir.as_posix()], cwd=str(repo_root), capture_output=True, text=True).returncode != 0
+        (g_dir / "final_report.md").write_text("# Report\n", encoding="utf-8")
+        (g_dir / "run_thinking.log").write_text("header\n=================================\n--- [AUTO-CONTINUATION #1/3] ---\nEmit === RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
+        assert subprocess.run(["bash", "-c", guard_cmd, "_", g_dir.as_posix()], cwd=str(repo_root), capture_output=True, text=True).returncode != 0
+        for valid_body in ("=== RAPPORT DE CLÔTURE ===\n", "  === RAPPORT DE CLÔ\n"):
+            (g_dir / "run_thinking.log").write_text(f"header\n=================================\n{valid_body}--- [USAGE FIN] ---\n=== [TÉLÉMÉTRIE FIN] END=2026-12-03 12:00:00 ===\n", encoding="utf-8")
+            assert subprocess.run(["bash", "-c", guard_cmd, "_", g_dir.as_posix()], cwd=str(repo_root), capture_output=True, text=True).returncode == 0

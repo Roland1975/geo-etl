@@ -190,13 +190,22 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         wc_md = "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\nProse <!-- MODE: READ_ONLY_PLAN -->\n"
         ro_md = "<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n"
         rop_md = "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n"
+        runs_src = (repo_root / "tools/mixins/batch_scheduler/mixin_batch_runs.py").read_text(encoding="utf-8")
+        assert "uccle_churchill" not in runs_src and "data/runs/ISO_*" not in runs_src
+        (sim_root / "config/ini").mkdir(parents=True, exist_ok=True)
+        (sim_root / "config/ini/global_routing_cube.ini").write_text("[global]\nactive_toi = brussels\n", encoding="utf-8")
+        (sim_root / "config/ini/iso_ingest_overture_transit.ini").write_text("[ingest_overture_transit]\noverture_source_dataset = brussels\n", encoding="utf-8")
+        assert tool.extract_run_triplet(sim_root / "ISO_no_triplet", sim_root)[1:] == ("brussels", "brussels")
         for md_case in (wc_md, "# No mode header\n"):
-            hyd_w = tool.hydrate_draft_target_runs(md_case, [sample_run])
+            hyd_w = tool.hydrate_draft_target_runs(md_case, [sample_run], root_dir=sim_root)
             assert "Rejeu iso-périmètre obligatoire" in hyd_w and "make iso-activate" in hyd_w
-            assert "uccle_churchill" in tool.hydrate_draft_target_runs(md_case, [])
-        hyd_ro = tool.hydrate_draft_target_runs(ro_md, [sample_run])
+            hyd_w0 = tool.hydrate_draft_target_runs(md_case, [], root_dir=sim_root)
+            assert "data/runs/<dag>/<RUN_ID>/" in hyd_w0 and "toi=brussels dataset=brussels" in hyd_w0 and "uccle_churchill" not in hyd_w0 and "data/runs/ISO_*" not in hyd_w0
+        hyd_ro = tool.hydrate_draft_target_runs(ro_md, [sample_run], root_dir=sim_root)
         assert "make capsule-inspect run=" in hyd_ro and "READ_ONLY" in hyd_ro and "Rejeu iso-périmètre obligatoire" not in hyd_ro and "make iso-activate" not in hyd_ro
-        assert "uccle_churchill" not in tool.hydrate_draft_target_runs(ro_md, [])
-        hyd_rop = tool.hydrate_draft_target_runs(rop_md, [sample_run])
+        hyd_ro0 = tool.hydrate_draft_target_runs(ro_md, [], root_dir=sim_root)
+        assert "data/runs/<dag>/<RUN_ID>/" in hyd_ro0 and "uccle_churchill" not in hyd_ro0 and "data/runs/ISO_*" not in hyd_ro0
+        hyd_rop = tool.hydrate_draft_target_runs(rop_md, [sample_run], root_dir=sim_root)
         assert all(tok in hyd_rop for tok in ("make capsule-inspect run=", "validation_cmd", "AUTO_PLAN_MANIFEST", "ne pas exécuter en phase `READ_ONLY_PLAN`")) and "Rejeu iso-périmètre obligatoire" not in hyd_rop
-        assert "uccle_churchill" not in tool.hydrate_draft_target_runs(rop_md, [])
+        hyd_rop0 = tool.hydrate_draft_target_runs(rop_md, [], root_dir=sim_root)
+        assert "data/runs/<dag>/<RUN_ID>/" in hyd_rop0 and "uccle_churchill" not in hyd_rop0 and "data/runs/ISO_*" not in hyd_rop0

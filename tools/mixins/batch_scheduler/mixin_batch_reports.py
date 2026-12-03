@@ -70,12 +70,13 @@ class BatchReportsMixin:
         lot_query: Optional[str] = None,
         output_path: Optional[str] = None,
     ) -> Dict[str, Any]:
-        rows = self.read_queue_rows(ensure_exists=True)
+        rank_key: Any = lambda r: (float(r["queue_rank"]), int(r["lot"]), int(r.get("lot_minor") or 0), str(r.get("queued_at") or ""), str(r["batch_id"]))
+        rows = sorted(self.read_queue_rows(ensure_exists=True), key=rank_key)
+        rank_by_id = {str(r["batch_id"]): i for i, r in enumerate(rows, start=1)}
         active_pid = self.get_active_worker_pid()
         queued_cnt = sum(1 for r in rows if r["status"] == "QUEUED")
         if lot_query and lot_query.strip():
-            selected_rows = self.resolve_batch_targets(lot_query, rows=rows)
-            selected_rows.sort(key=lambda r: (int(r["lot"]), int(r.get("lot_minor") or 0), str(r["queued_at"]), str(r["batch_id"])))
+            selected_rows = sorted(self.resolve_batch_targets(lot_query, rows=rows), key=rank_key)
             lot_tags = "_".join(f"{int(r['lot'])}.{int(r.get('lot_minor') or 0)}" for r in selected_rows)
             default_fname = f"batch_reports_lots_{lot_tags}.txt"
         else:
@@ -89,10 +90,10 @@ class BatchReportsMixin:
             else f"⚪ [BATCH STATUS] Batch worker IDLE | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)"
         ]
         if selected_rows:
-            q_headers: Tuple[str, ...] = ("LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
+            q_headers: Tuple[str, ...] = ("RANK", "LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT")
             q_table: List[Tuple[str, ...]] = [
                 (
-                    f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]),
+                    str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]),
                     str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]),
                     f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"]),
                 )

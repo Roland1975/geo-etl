@@ -1,10 +1,7 @@
 # tools/mixins/batch_scheduler/mixin_batch_runs.py
 
-import configparser
-import json
-import os
+import configparser, json, os, re
 from pathlib import Path
-import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, resolve_ini_file_path
@@ -24,15 +21,13 @@ class BatchRunsMixin:
 
     @staticmethod
     def extract_run_triplet(run_dir: Path, root_dir: Path = Path(".")) -> Tuple[str, str, str]:
-        release, dataset, toi = "", "uccle_churchill", "uccle_churchill"
+        release, dataset, toi = "", "", ""
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
             release, rem = m.group(1).strip(), m.group(2).strip()
             known_tois: Set[str] = list_perimeter_slugs(root_dir)
             for cand_ini in (root_dir / "config/ini/global_routing_cube.ini", root_dir / "config/ini/global_crossborder_perimeters.ini", root_dir / "config/ini/01_global_routing_cube.ini", root_dir / "config/ini/02_crossborder_perimeters.ini", run_dir / "settings.ini"):
                 if cand_ini.is_file():
-                    known_tois.update(
-                        re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
-                    )
+                    known_tois.update(re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE))
             for k_toi in sorted(known_tois, key=len, reverse=True):
                 if rem.endswith(f"_{k_toi}") and len(rem) > len(k_toi) + 1:
                     dataset, toi = rem[: -(len(k_toi) + 1)], k_toi
@@ -44,32 +39,43 @@ class BatchRunsMixin:
                 elif "_" in rem:
                     dataset, toi = rem.rsplit("_", 1)
         if (ini_p := run_dir / "settings.ini").is_file():
-            cp = configparser.ConfigParser()
-            cp.read(ini_p, encoding="utf-8")
+            cp = configparser.ConfigParser(); cp.read(ini_p, encoding="utf-8")
             if cp.has_option("ingest_overture_transit", "overture_release"):
                 ini_rel = cp["ingest_overture_transit"]["overture_release"].strip()
-                if ini_rel and not (ini_rel.lower() == "active" and release and release.lower() != "active"):
-                    release = ini_rel
+                if ini_rel and not (ini_rel.lower() == "active" and release and release.lower() != "active"): release = ini_rel
             if cp.has_option("ingest_overture_transit", "overture_source_dataset") and cp["ingest_overture_transit"]["overture_source_dataset"].strip():
                 dataset = cp["ingest_overture_transit"]["overture_source_dataset"].strip()
             if cp.has_option("global", "active_toi") and cp["global"]["active_toi"].strip():
                 toi = cp["global"]["active_toi"].strip()
+        ing_cp: Optional[configparser.ConfigParser] = None
+        if not release or release.lower() == "active" or not dataset:
+            ing_ini = resolve_ini_file_path(root_dir / "config/ini", "ingest_overture_transit", dag_name="iso")
+            if ing_ini.is_file(): ing_cp = configparser.ConfigParser(); ing_cp.read(ing_ini, encoding="utf-8")
         if not release or release.lower() == "active":
-            try:
-                release = resolve_active_overture_release(CONFIG)
+            try: release = resolve_active_overture_release(CONFIG)
             except (KeyError, ValueError, FileNotFoundError):
-                ing_ini = resolve_ini_file_path(root_dir / "config/ini", "ingest_overture_transit", dag_name="iso")
-                if ing_ini.is_file():
-                    icp = configparser.ConfigParser()
-                    icp.read(ing_ini, encoding="utf-8")
-                    if icp.has_option("ingest_overture_transit", "overture_release"):
-                        release = icp["ingest_overture_transit"]["overture_release"].strip()
+                if ing_cp is not None and ing_cp.has_option("ingest_overture_transit", "overture_release"):
+                    release = ing_cp["ingest_overture_transit"]["overture_release"].strip()
                 if not release or release.lower() == "active":
                     ov_man = root_dir / "data/in/overture/manifests/overture_manifest.json"
                     if ov_man.is_file():
                         mdoc = json.loads(ov_man.read_text(encoding="utf-8"))
-                        if isinstance(mdoc, dict) and str(mdoc.get("active_release", "")).strip():
-                            release = str(mdoc["active_release"]).strip()
+                        if isinstance(mdoc, dict) and str(mdoc.get("active_release", "")).strip(): release = str(mdoc["active_release"]).strip()
+        if not toi or not dataset:
+            cfg_toi, cfg_ds = "", ""
+            if (g_ini := root_dir / "config/ini/global_routing_cube.ini").is_file():
+                gcp = configparser.ConfigParser(); gcp.read(g_ini, encoding="utf-8")
+                if gcp.has_option("global", "active_toi"): cfg_toi = gcp["global"]["active_toi"].strip()
+            if not cfg_toi:
+                try: cfg_toi = str(CONFIG["global.active_toi"]).strip()
+                except KeyError: pass
+            cfg_toi = cfg_toi or next(iter(sorted(list_perimeter_slugs(root_dir))), "")
+            if ing_cp is not None and ing_cp.has_option("ingest_overture_transit", "overture_source_dataset"):
+                cfg_ds = ing_cp["ingest_overture_transit"]["overture_source_dataset"].strip()
+            if not cfg_ds:
+                try: cfg_ds = str(CONFIG["ingest_overture_transit.overture_source_dataset"]).strip()
+                except KeyError: pass
+            toi, dataset = toi or cfg_toi, dataset or cfg_ds or (toi or cfg_toi)
         return release or "active", dataset, toi
 
     def resolve_target_runs(self: Any, runs_str: Optional[str] = None) -> List[Dict[str, str]]:
@@ -105,16 +111,14 @@ class BatchRunsMixin:
         return target_runs
 
     @staticmethod
-    def hydrate_draft_target_runs(raw_md: str, target_runs: List[Dict[str, str]]) -> str:
+    def hydrate_draft_target_runs(raw_md: str, target_runs: List[Dict[str, str]], root_dir: Path = Path(".")) -> str:
         is_write = bool(_MODE_WRITE_RE.search(raw_md))
         is_ro_plan = (not is_write) and bool(_MODE_RO_PLAN_RE.search(raw_md))
         is_ro_pure = (not is_write) and (not is_ro_plan) and bool(_MODE_RO_PURE_RE.search(raw_md))
         lines: List[str] = [TARGET_RUNS_START_MARKER]
         if target_runs:
             for r in target_runs:
-                lines.append(
-                    f"- `{r['run_id']}` (`{r['run_dir']}`) -> triplet `release={r['release']} dataset={r['dataset']} toi={r['toi']}` | Inspection : `make capsule-inspect run={r['run_id']}`"
-                )
+                lines.append(f"- `{r['run_id']}` (`{r['run_dir']}`) -> triplet `release={r['release']} dataset={r['dataset']} toi={r['toi']}` | Inspection : `make capsule-inspect run={r['run_id']}`")
             if is_ro_pure:
                 lines.append("- Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement — inspection lecture seule uniquement).")
             else:
@@ -127,12 +131,13 @@ class BatchRunsMixin:
                     lines.append(f"- Rejeu iso-périmètre obligatoire (phase `run`, si code pipeline modifié) : {replay_cmds}")
                     lines.append(f"- Comparaison anti-régression obligatoire (phase `run`) : {cmp_cmds}")
         elif is_ro_pure:
-            lines.append("- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement).")
+            lines.append("- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement).")
         elif is_ro_plan:
-            lines.append("- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager un run de référence valide dans `validation_cmd` des sous-lots `WRITE_COMMIT`).")
+            lines.append("- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager un run de référence valide dans `validation_cmd` des sous-lots `WRITE_COMMIT`).")
         else:
+            _, fb_ds, fb_toi = BatchRunsMixin.extract_run_triplet(root_dir / "__no_run__", root_dir)
             lines.append(
-                '- Aucun run `data/runs/ISO_*` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (si code pipeline modifié) : `make iso-activate stages="0-100" toi=uccle_churchill dataset=uccle_churchill && make etl` suivi de `make capsule-inspect`.'
+                f'- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (résolu depuis `config/ini/global_routing_cube.ini` / `config/csv/perimeters_toi_cfg.csv`, si code pipeline modifié) : `make iso-activate stages="0-100" toi={fb_toi} dataset={fb_ds} && make etl` suivi de `make capsule-inspect`.'
             )
         lines.append(TARGET_RUNS_END_MARKER)
         block = "\n".join(lines)
@@ -179,7 +184,7 @@ class BatchRunsMixin:
             "    fi",
             "  fi",
             '  rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
-            '  if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} || [ ! -s "${STEP_DIR}/final_report.md" ] || ! grep -qE "=== RAPPORT DE CLÔTURE ===|\\[TÉLÉMÉTRIE FIN\\]" "${STEP_DIR}/run_thinking.log"; then',
+            '  if ! env -u MAKEFLAGS -u MFLAGS python3 tools/agy_run.py run --om "${SLUG}" --prompt-file "${STEP_DIR}/prompt_initio.txt" --report-file "${STEP_DIR}/final_report.md" --log-file "${STEP_DIR}/run_thinking.log" --raw-log-file "${STEP_DIR}/run_raw.log" --run-model "${BATCH_RUN_MODEL}" --model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} || [ ! -s "${STEP_DIR}/final_report.md" ] || ! python3 -c \'import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _AUTO_CONT_BLOCK_RE; from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE; sd=Path(sys.argv[1]); rep=(sd/"final_report.md").read_text(encoding="utf-8",errors="replace").strip() if (sd/"final_report.md").is_file() else ""; raw=(sd/"run_thinking.log").read_text(encoding="utf-8",errors="replace") if (sd/"run_thinking.log").is_file() else ""; body=raw.split("=================================\\n",1)[1] if "=================================\\n" in raw else raw; body=body.rsplit("--- [USAGE FIN] ---",1)[0] if "--- [USAGE FIN] ---" in body else body; body="\\n".join(l for l in body.splitlines() if not l.lstrip().startswith("=== [TÉLÉMÉTRIE FIN] END=")); eff=_AUTO_CONT_BLOCK_RE.sub("",body); ok=bool(rep) and ("=== RAPPORT DE CLÔTURE ===" in eff or "[TÉLÉMÉTRIE FIN]" in eff or any(_CLOSURE_FRAG_RE.match(l.strip()) for l in eff.splitlines())); sys.exit(0 if ok else 1)\' "${STEP_DIR}"; then',
             '    python3 tools/batch_scheduler.py update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1',
             "  fi",
             '  if ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*WRITE_COMMIT\\b\' "${STEP_DIR}/draft.md" 2>/dev/null; then',

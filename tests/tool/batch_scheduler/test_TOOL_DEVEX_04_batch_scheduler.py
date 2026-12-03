@@ -126,7 +126,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         mk_txt = "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo_root / "makefiles").glob("*.mk")))
         assert "batch-run:" not in mk_txt and "batch-cancel:" in mk_txt and "batch-stop:" in mk_txt and all(t not in mk_txt for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:"))
-        assert '$(if $(inv_model),--inv-model "$(inv_model)",)' in mk_txt and '$(if $(run_model),--run-model "$(run_model)",)' in mk_txt and '$(if $(model),--model "$(model)",)' in mk_txt and '$(if $(effort),--effort "$(effort)",)' in mk_txt
+        assert all(f'$(if $(filter command line,$(origin {k})),--{k.replace("_", "-")} "$({k})",)' in mk_txt for k in ("inv_model", "run_model", "model", "effort"))
         pid_f.write_text(f"{os.getpid()}\n", encoding="utf-8")
         st_res = subprocess.run(["make", "--no-print-directory", "batch-status", f"id={batch_dir.as_posix()}"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         pid_f.unlink()

@@ -180,6 +180,8 @@ class BatchWorkerMixin:
                     self.mutate_queue_row(batch_id, updates={"status": "DONE", "ended_at": ended_at, "pid": 0, "exit_code": 0, "error_reason": ""})
                     continue
                 self.mutate_queue_row(batch_id, updates={"status": "FAILED", "ended_at": ended_at, "pid": 0, "exit_code": rc, "error_reason": "batch_script_failed"})
+                (batch_dir / "batch.pid").unlink(missing_ok=True)
+                self.reconcile_aborted_batch_state(batch_dir, ended_at=ended_at, exit_code=rc, target_status="FAILED")
                 final_rc = rc
                 break
         finally:

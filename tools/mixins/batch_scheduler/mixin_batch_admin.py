@@ -18,16 +18,21 @@ _ACTIVE_BATCH_STATUSES = ("RUNNING", "RUNNING_INV", "RUNNING_RUN")
 class BatchAdminMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing resolve_batch_target, reconcile_aborted_batch_state, update_batch_status & delete_batch."""
 
-    def reconcile_aborted_batch_state(self: Any, batch_dir: Path, ended_at: Optional[str] = None, exit_code: int = -15) -> int:
+    def reconcile_aborted_batch_state(self: Any, batch_dir: Path, ended_at: Optional[str] = None, exit_code: int = -15, target_status: str = "ABORTED", include_pending: Optional[bool] = None) -> int:
+        norm_target = (target_status or "ABORTED").strip().upper()
+        if norm_target not in ("ABORTED", "FAILED"):
+            raise ValueError(f"[TOOL-DEVEX-07] Invalid reconcile target_status '{target_status}'. Allowed: ABORTED, FAILED.")
         state_p = batch_dir / "batch_state.parquet"
         if not state_p.is_file():
             return 0
+        inc_pend = (norm_target == "ABORTED") if include_pending is None else bool(include_pending)
+        active_statuses = ("RUNNING_INV", "RUNNING_RUN", "PENDING") if inc_pend else ("RUNNING_INV", "RUNNING_RUN")
         s_rows = pq.read_table(state_p).to_pylist()
         end_ts = str(ended_at or "").strip() or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         changed = 0
         for r in s_rows:
-            if str(r.get("status") or "").strip().upper() in ("RUNNING_INV", "RUNNING_RUN", "PENDING"):
-                r["status"], r["ended_at"], r["exit_code"] = "ABORTED", end_ts, int(exit_code)
+            if str(r.get("status") or "").strip().upper() in active_statuses:
+                r["status"], r["ended_at"], r["exit_code"] = norm_target, end_ts, int(exit_code)
                 if r.get("started_at"):
                     try:
                         dt_s, dt_e = datetime.strptime(str(r["started_at"]), "%Y-%m-%d %H:%M:%S"), datetime.strptime(end_ts, "%Y-%m-%d %H:%M:%S")

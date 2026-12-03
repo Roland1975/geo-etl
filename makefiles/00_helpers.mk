@@ -334,10 +334,10 @@ batch-plan:
 			$(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",)) \
 			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin reinv)),$(reinv),)),--reinv,) \
 			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
-			$(if $(inv_model),--inv-model "$(inv_model)",) \
-			$(if $(run_model),--run-model "$(run_model)",) \
-			$(if $(model),--model "$(model)",) \
-			$(if $(effort),--effort "$(effort)",) \
+			$(if $(filter command line,$(origin inv_model)),--inv-model "$(inv_model)",) \
+			$(if $(filter command line,$(origin run_model)),--run-model "$(run_model)",) \
+			$(if $(filter command line,$(origin model)),--model "$(model)",) \
+			$(if $(filter command line,$(origin effort)),--effort "$(effort)",) \
 			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
 			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	else \
@@ -350,10 +350,10 @@ batch-plan:
 			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin head)),$(head),)),--head,) \
 			$(if $(filter command line,$(origin after)),--after "$(after)",) \
 			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
-			$(if $(inv_model),--inv-model "$(inv_model)",) \
-			$(if $(run_model),--run-model "$(run_model)",) \
-			$(if $(model),--model "$(model)",) \
-			$(if $(effort),--effort "$(effort)",) \
+			$(if $(filter command line,$(origin inv_model)),--inv-model "$(inv_model)",) \
+			$(if $(filter command line,$(origin run_model)),--run-model "$(run_model)",) \
+			$(if $(filter command line,$(origin model)),--model "$(model)",) \
+			$(if $(filter command line,$(origin effort)),--effort "$(effort)",) \
 			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
 			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	fi

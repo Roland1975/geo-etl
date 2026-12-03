@@ -105,19 +105,21 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         out1 = sim_root / "tmp/batch_reports_last_1.txt"
         assert out1.is_file()
         txt1 = out1.read_text(encoding="utf-8")
-        assert "[BATCH STATUS]" in txt1 and "ISO_20261122_100000_lot3" in txt1 and "lot3.0" in txt1
+        assert "[BATCH STATUS]" in txt1 and "ISO_20261122_100000_lot3" in txt1 and "lot3.0" in txt1 and "| RANK | LOT" in txt1
         assert "DURATION_M" in txt1 and "DURATION_S" not in txt1 and "15.00" in txt1
         assert "📋 [BATCH DETAIL] ISO_20261122_100000_lot3" in txt1
         assert "ISO_20261123_110000_lot4" not in txt1
         assert "# LOT3 SEQ01 FINAL REPORT" in txt1 and "[RAPPORT INDISPONIBLE — STATUS: FAILED]" in txt1
 
-        # 4. Multi-lot --lot "4,2,3" -> chronological order & tmp/batch_reports_lots_2.0_3.0_4.0.txt
+        # 4. Multi-lot --lot "4,2,3" -> chronological order, global 1-based RANK (2,3,4) & tmp/batch_reports_lots_2.0_3.0_4.0.txt
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["export-reports", "--lot", "4,2,3"]) == 0
         out_multi = sim_root / "tmp/batch_reports_lots_2.0_3.0_4.0.txt"
         txt3 = out_multi.read_text(encoding="utf-8")
         assert "ISO_20261120_080000_lot1" not in txt3 and "# LOT1 OLD REPORT" not in txt3
-        assert "LOT" in txt3 and "BATCH_ID" in txt3 and "DURATION_M" in txt3 and "DURATION_S" not in txt3
+        assert "| RANK | LOT" in txt3 and "BATCH_ID" in txt3 and "DURATION_M" in txt3 and "DURATION_S" not in txt3
+        rank_lines = {ln.split("|")[2].strip(): ln.split("|")[1].strip() for ln in txt3.splitlines() if "| lot" in ln}
+        assert rank_lines == {"lot2.0": "2", "lot3.0": "3", "lot4.0": "4"}
         assert txt3.count("📋 [BATCH DETAIL] ") == 3 and ("=" * 80) in txt3
         ordered_markers = [
             "[LOT: lot2.0 | ISO_20261121_090000_lot2] | [SEQ 01 | OM 010 | alpha_task]",
@@ -153,6 +155,22 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         fam_txt = (sim_root / fam_res["output_path"]).read_text(encoding="utf-8")
         fam_pos = [fam_txt.index(m) for m in ("[LOT: lot3.0 | ISO_20261122_100000_lot3]", "[LOT: lot3.1 | ISO_20261122_102000_lot3.1]", "[LOT: lot3.2 | ISO_20261122_103000_lot3.2]")]
         assert fam_pos == sorted(fam_pos) and "# LOT3.1 CHILD REPORT" in fam_txt and "# LOT3.2 CHILD REPORT" in fam_txt
+
+        # 4c. Parity with render_batch_status() on physically shuffled Parquet with inverted queue_rank
+        q_pq = batches_dir / "batch_queue.parquet"
+        raw_q = pq.read_table(q_pq).to_pylist()
+        rank_map = {"ISO_20261123_110000_lot4": 10.0, "ISO_20261121_090000_lot2": 20.0, "ISO_20261122_100000_lot3": 30.0, "ISO_20261122_102000_lot3.1": 40.0, "ISO_20261122_103000_lot3.2": 50.0, "ISO_20261120_080000_lot1": 60.0}
+        for r in raw_q: r["queue_rank"] = rank_map[r["batch_id"]]
+        pq.write_table(pa.Table.from_pylist(list(reversed(raw_q)), schema=pq.read_table(q_pq).schema), q_pq, compression="ZSTD")
+        st_par = tool.render_batch_status(lot_query="1,2,4")
+        exp_par = tool.export_batch_reports(lot_query="1,2,4", output_path="tmp/parity_rank.txt")
+        par_txt = (sim_root / exp_par["output_path"]).read_text(encoding="utf-8")
+        st_ranks = [(ln.split("|")[1].strip(), ln.split("|")[2].strip()) for ln in st_par.splitlines() if "| lot" in ln]
+        ex_ranks = [(ln.split("|")[1].strip(), ln.split("|")[2].strip()) for ln in par_txt.splitlines() if "| lot" in ln]
+        assert st_ranks == ex_ranks == [("1", "lot4.0"), ("2", "lot2.0"), ("6", "lot1.0")]
+        det_pos = [par_txt.index(f"📋 [BATCH DETAIL] {b}") for b in ("ISO_20261123_110000_lot4", "ISO_20261121_090000_lot2", "ISO_20261120_080000_lot1")]
+        ban_pos = [par_txt.index(f"[LOT: {lbl} |") for lbl in ("lot4.0", "lot2.0", "lot1.0")]
+        assert det_pos == sorted(det_pos) and ban_pos == sorted(ban_pos)
 
         # 5. Custom --output path
         custom_rel = "tmp/custom_export.txt"
