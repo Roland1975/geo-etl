@@ -26,12 +26,8 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         self.config["global.export_parquet"] = True
         self.config["global.metric_crs"] = "EPSG:3035"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL06_TEST"
-        rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
-        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
-        nuis_dir = get_stage_run_dir(self.config, run_dir, "compute_local_nuisances_res12")
-        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
-        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
-        pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
+        rm_dir, snap_dir, nuis_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12")]
+        daas_dir, orig_dir, pyr_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms")]
         for d in (rm_dir, snap_dir, nuis_dir, daas_dir, orig_dir, pyr_dir):
             d.mkdir(parents=True, exist_ok=True)
 
@@ -39,35 +35,20 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         c11_a, c11_b = int(h3_int.cell_to_parent(c12_a, 11)), int(h3_int.cell_to_parent(c12_b, 11))
         c9, c8 = int(h3_int.cell_to_parent(c12_a, 9)), int(h3_int.cell_to_parent(c12_a, 8))
 
-        self.given_table(
-            "mock_v06_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
-            [
-                {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.3550", "lat": "50.8120"},
-                {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924040.0", "y_3812": "3093030.0", "lon": "4.3580", "lat": "50.8135"},
-            ],
-        )
+        self.given_table("mock_v06_orig", ParquetContractValidator.get_origins_res11_contract(), [
+            {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.3550", "lat": "50.8120"},
+            {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924040.0", "y_3812": "3093030.0", "lon": "4.3580", "lat": "50.8135"},
+        ])
         self.db.execute(f"COPY mock_v06_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
-        self.given_table(
-            "mock_v06_map",
-            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
-            [
-                {"h3_res12": f"{c12_a}::BIGINT", "origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
-                {"h3_res12": f"{c12_b}::BIGINT", "origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
-            ],
-        )
+        self.given_table("mock_v06_map", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), [
+            {"h3_res12": f"{c12_a}::BIGINT", "origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
+            {"h3_res12": f"{c12_b}::BIGINT", "origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
+        ])
         self.db.execute(f"COPY mock_v06_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        self.given_table(
-            "mock_v06_hw",
-            ParquetContractValidator.get_highway_access_targets_contract(),
-            [{
-                "target_slug": "'highway_motorway_axis'", "entity_id": "'mw_axis_e19'",
-                "road_class": "'motorway'", "target_res12": f"{c12_a}::BIGINT",
-                "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-                "x_3812": "3924005.0", "y_3812": "3093005.0", "lon": "4.3551", "lat": "50.8121",
-            }],
-        )
+        self.given_table("mock_v06_hw", ParquetContractValidator.get_highway_access_targets_contract(), [
+            {"target_slug": "'highway_motorway_axis'", "entity_id": "'mw_axis_e19'", "road_class": "'motorway'", "target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "x_3812": "3924005.0", "y_3812": "3093005.0", "lon": "4.3551", "lat": "50.8121"},
+        ])
         self.db.execute(f"COPY mock_v06_hw TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
         run_prep_targets_1d_line(self.config, run_dir, "prep_targets_1d_line", {"build_road_magnets_res12": rm_dir, "prep_origins_res11": orig_dir})
         t1d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line")
@@ -201,7 +182,21 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
                 resp.json.return_value = {"trip": {"summary": {"time": t_s, "length": 2.0}}}
             return resp
         mock_post.side_effect = _clamp_side_effect
-        ProbeRegionalMacroRoutesProcessor(self.db, config=self.config).process_regional_macro_routes(
+        proc_v06 = ProbeRegionalMacroRoutesProcessor(self.db, config=self.config)
+        proc_v06.process_regional_macro_routes(
             "mock_v06_orig", f"read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')", None, None, None, "out_v06_mac_clamp", "out_v06_prb_clamp"
         )
         assert self.db.execute("SELECT tt_transit_hub_s, tt_auto_hub_s, tc_vs_car_ratio FROM out_v06_prb_clamp").fetchone() == (1000, 200, 5.0)
+        self.given_table(
+            "mock_v06_raw_probes",
+            ParquetContractValidator.get_transit_hub_probes_res9_contract(),
+            [{"parent_res9": f"{c9 + i}::BIGINT", "origin_res11": f"{c11_a}::BIGINT", "tt_transit_hub_s": "12000::SMALLINT", "tt_auto_hub_s": "200::SMALLINT", "tc_vs_car_ratio": "60.0::DOUBLE"} for i in range(105)],
+        )
+        _, rep_clamped_path = proc_v06.generate_macro_routes_audit_report(self.tmp_path / "rep_v06_clamped", "out_v06_mac_clamp", "mock_v06_raw_probes")
+        clamped_line = next(ln for ln in rep_clamped_path.read_text(encoding="utf-8").splitlines() if "| PROBE_TRANSIT_VS_AUTO_HUB_RATIO" in ln)
+        assert "probed_res9_parents=105" in clamped_line and "med_transit=1000.0s" in clamped_line and "max_tt_transit_s=12000.0s" in clamped_line
+        assert "ratio(med/min/max)=5.00/5.00/5.00" in clamped_line and "extreme_ratio_cnt(>50x)=0" in clamped_line and "| OK" in clamped_line and "| WARN" not in clamped_line
+        self.config["global.valhalla_max_stored_tt_sec"] = 32000
+        _, rep_warn_path = proc_v06.generate_macro_routes_audit_report(self.tmp_path / "rep_v06_warn", "out_v06_mac_clamp", "mock_v06_raw_probes")
+        warn_line = next(ln for ln in rep_warn_path.read_text(encoding="utf-8").splitlines() if "| PROBE_TRANSIT_VS_AUTO_HUB_RATIO" in ln)
+        assert "max_tt_transit_s=12000.0s" in warn_line and "ratio(med/min/max)=60.00/60.00/60.00" in warn_line and "extreme_ratio_cnt(>50x)=105" in warn_line and "| WARN" in warn_line

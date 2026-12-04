@@ -10,7 +10,7 @@ from core.utils.utils_stats import format_ascii_table
 
 class MacroRoutesAuditMixin:
     """
-    [REG-VAL-05] & [GLOBAL-ARC-43] Loads routing_tuples_cfg.csv into DuckDB and emits
+    [REG-VAL-05], [REG-VAL-06] & [GLOBAL-ARC-43] Loads routing_tuples_cfg.csv into DuckDB and emits
     audit_macro_routes_res9.parquet + 01_report_macro_routes_and_transit_probes.txt.
     """
     conn: duckdb.DuckDBPyConnection
@@ -122,18 +122,19 @@ class MacroRoutesAuditMixin:
             for r in pq_rows
         ]
 
+        max_stored_tt = int(self.config["global.valhalla_max_stored_tt_sec"])
         probe_row = self.conn.execute(
-            f"SELECT COUNT(*), "
-            f"ROUND(COALESCE(MEDIAN(tt_transit_hub_s), 0.0), 1), "
-            f"ROUND(COALESCE(MEDIAN(tt_auto_hub_s), 0.0), 1), "
-            f"ROUND(COALESCE(MEDIAN(tc_vs_car_ratio), 1.0), 2), "
-            f"ROUND(COALESCE(MIN(tc_vs_car_ratio), 1.0), 2), "
-            f"ROUND(COALESCE(MAX(tc_vs_car_ratio), 1.0), 2), "
-            f"ROUND(COALESCE(MAX(tt_transit_hub_s), 0.0), 1), "
-            f"COUNT(*) FILTER (WHERE tc_vs_car_ratio > 50.0) "
-            f"FROM {out_probes_table}"
-        ).fetchone() or (0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0)
-        p_cnt, max_tr_s, ext_rat = int(probe_row[0]), float(probe_row[6]), int(probe_row[7])
+            f"WITH clamped AS (SELECT tt_transit_hub_s, "
+            f"LEAST({max_stored_tt}, GREATEST(1, tt_transit_hub_s))::DOUBLE AS c_tr_s, "
+            f"LEAST({max_stored_tt}, GREATEST(1, tt_auto_hub_s))::DOUBLE AS c_au_s FROM {out_probes_table}), "
+            f"scored AS (SELECT tt_transit_hub_s, c_tr_s, c_au_s, "
+            f"ROUND(c_tr_s / GREATEST(1.0, c_au_s), 2)::DOUBLE AS c_ratio FROM clamped) "
+            f"SELECT COUNT(*), ROUND(COALESCE(MEDIAN(c_tr_s), 0.0), 1), ROUND(COALESCE(MEDIAN(c_au_s), 0.0), 1), "
+            f"ROUND(COALESCE(MEDIAN(c_ratio), 1.0), 2), ROUND(COALESCE(MIN(c_ratio), 1.0), 2), "
+            f"ROUND(COALESCE(MAX(c_ratio), 1.0), 2), ROUND(COALESCE(MAX(tt_transit_hub_s), 0.0), 1), "
+            f"COUNT(*) FILTER (WHERE c_ratio > 50.0), ROUND(COALESCE(MAX(c_tr_s), 0.0), 1) FROM scored"
+        ).fetchone() or (0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0, 0.0)
+        p_cnt, max_tr_s, ext_rat, max_c_tr_s = int(probe_row[0]), float(probe_row[6]), int(probe_row[7]), float(probe_row[8])
         tot_r9_row = self.conn.execute(
             "SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT is_auto_routable) FROM tmp_macro_sampled_parents"
         ).fetchone() or (0, 0)
@@ -153,7 +154,7 @@ class MacroRoutesAuditMixin:
                     f"{float(probe_row[3]):.2f}/{float(probe_row[4]):.2f}/{float(probe_row[5]):.2f} | "
                     f"extreme_ratio_cnt(>50x)={ext_rat}"
                 ),
-                "WARN" if (p_cnt == 0 or (p_cnt > 100 and (max_tr_s > 7200.0 or ext_rat > 0))) else "OK",
+                "WARN" if (p_cnt == 0 or (p_cnt > 100 and (max_c_tr_s > 7200.0 or ext_rat > 0))) else "OK",
             ),
             (
                 "PROBE_MACRO_RES9_COVERAGE",
