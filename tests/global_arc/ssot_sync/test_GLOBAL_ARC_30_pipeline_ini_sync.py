@@ -158,7 +158,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if short_g not in code_blob: topo_and_routing_errors.append(f"Orphan global INI key never read in code: '{gk}'")
 
         perim_rows = list(csv.DictReader([ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
-        assert len(perim_rows) >= 16
+        assert len(perim_rows) >= 29
         perim_slugs, p_sec = {pr["toi_slug"].strip() for pr in perim_rows}, ""
         for ln in (ini_dir / "perimeters_toi.ini").read_text(encoding="utf-8").splitlines():
             s = ln.strip()
