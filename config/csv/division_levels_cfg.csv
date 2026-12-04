@@ -1,0 +1,55 @@
+# config/csv/division_levels_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Administrative Division Store (Stage 30 OVERTURE)
+# ==============================================================================
+# 1. country_iso2 & region_scope:
+#    - country_iso2 : '*' universal rule or ISO-3166-1 alpha-2 country code ('BE', 'FR', 'NL', 'LU', 'DE')
+#    - *      : Universal or country-wide rule applied across all regions (L1..L2 universal; L2..L5 for FR/NL/LU/DE)
+#    - BE-BRU : Brussels-Capital Region (extra-provincial: L3=localadmin, L4=locality)
+#    - BE-WAL : Walloon Region (L3=county Province, L4=official commune locality, L5=1977 sections & neighborhoods)
+#    - BE-VLG : Flemish Region (L3=county Province, L4=official commune locality, L5=deelgemeenten & neighborhoods)
+# 2. is_extra_provincial_fallback:
+#    - true   : Extra-provincial L3 fallback rule for localadmin in regions without county (e.g. L3_BRU, L3_LU)
+#    - false  : Standard hierarchy rule
+# 3. require_area_polygon:
+#    - true   : Requires a physical polygon in divisions_division_area (prevents point-only localities from polluting L4)
+#    - false  : Allows point-only division nodes buffered by point_fallback_buffer_m in {metric_crs}
+# 4. locality L4 vs L5 disambiguation:
+#    - Official Commune (L4_locality) : subtype='locality' with parent_subtype != 'locality' AND require_area_polygon=true (or county for LU)
+#    - 1977 Section / Hamlet (L5)     : subtype='locality' with parent_subtype == 'locality' OR lacking an area polygon (or LU locality)
+# 5. language_zone & match_names_pipe:
+#    - language_zone    : Strict 5-code enum (*|FR|NL|DE|FR_NL|FR_DE_LB) controlling linguistic normalization and name_local
+#    - match_names_pipe : '*' wildcard or pipe-delimited official division names for sub-regional overrides (e.g. Ostbelgien DE)
+# 6. enabled:
+#    - true | false : Strict lowercase boolean activating or deactivating the division rule [GLOBAL-ARC-30]
+# ==============================================================================
+rule_id,country_iso2,region_scope,hierarchy_level,level_slug,output_filename,overture_subtypes_pipe,parent_subtypes_pipe,require_area_polygon,point_fallback_buffer_m,fallback_to_level,is_extra_provincial_fallback,language_zone,match_names_pipe,enabled,contract_ref,code_entrypoint
+L1_ALL,*,*,1,L1_country,division_L1_country.parquet,country|dependency,*,false,25.0,0,false,*,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L2_ALL,*,*,2,L2_region,division_L2_region.parquet,region|macroregion,country|dependency|*,false,25.0,1,false,*,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_BRU,BE,BE-BRU,3,L3_admin,division_L3_admin.parquet,localadmin|county|macrocounty,region|macroregion|country|*,false,25.0,2,true,FR_NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_WAL,BE,BE-WAL,3,L3_admin,division_L3_admin.parquet,county|macrocounty,region|macroregion|country|*,false,25.0,2,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_VLG,BE,BE-VLG,3,L3_admin,division_L3_admin.parquet,county|macrocounty,region|macroregion|country|*,false,25.0,2,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_BRU,BE,BE-BRU,4,L4_locality,division_L4_locality.parquet,locality,localadmin|region|country|*,true,25.0,3,false,FR_NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_WAL,BE,BE-WAL,4,L4_locality,division_L4_locality.parquet,locality,localadmin|county|region|*,true,25.0,3,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_WAL_OSTBELGIEN,BE,BE-WAL,4,L4_locality,division_L4_locality.parquet,locality,localadmin|county|region|*,true,25.0,3,false,DE,Amel|Amblève|Büllingen|Bullange|Bütgenbach|Butgenbach|Burg-Reuland|Eupen|Kelmis|Kelmis - La Calamine|La Calamine|Lontzen|Raeren|Sankt Vith|Saint-Vith,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_VLG,BE,BE-VLG,4,L4_locality,division_L4_locality.parquet,locality,localadmin|county|region|*,true,25.0,3,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_BRU,BE,BE-BRU,5,L5_neighborhood,division_L5_neighborhood.parquet,macrohood|neighborhood|microhood|borough|locality,locality|macrohood|neighborhood|localadmin|*,false,120.0,4,false,FR_NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_WAL,BE,BE-WAL,5,L5_neighborhood,division_L5_neighborhood.parquet,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|*,false,250.0,4,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_WAL_OSTBELGIEN,BE,BE-WAL,5,L5_neighborhood,division_L5_neighborhood.parquet,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|*,false,250.0,4,false,DE,Amel|Amblève|Büllingen|Bullange|Bütgenbach|Butgenbach|Burg-Reuland|Eupen|Kelmis|Kelmis - La Calamine|La Calamine|Lontzen|Raeren|Sankt Vith|Saint-Vith,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_VLG,BE,BE-VLG,5,L5_neighborhood,division_L5_neighborhood.parquet,locality|macrohood|neighborhood|microhood|borough,locality|macrohood|neighborhood|*,false,200.0,4,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L2_FR,FR,*,2,L2_region,division_L2_region.parquet,region,country|dependency|*,false,25.0,1,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_FR,FR,*,3,L3_admin,division_L3_admin.parquet,county,region|macroregion|macrocounty|country|*,false,25.0,2,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_FR,FR,*,4,L4_locality,division_L4_locality.parquet,locality,county|localadmin|region|macrocounty|country|*,true,25.0,3,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_FR,FR,*,5,L5_neighborhood,division_L5_neighborhood.parquet,neighborhood|macrohood|microhood|borough,locality|macrohood|neighborhood|localadmin|county|*,false,150.0,4,false,FR,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L2_NL,NL,*,2,L2_region,division_L2_region.parquet,region,country|dependency|*,false,25.0,1,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_NL,NL,*,3,L3_admin,division_L3_admin.parquet,county|localadmin,region|macroregion|macrocounty|country|*,false,25.0,2,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_NL,NL,*,4,L4_locality,division_L4_locality.parquet,locality,county|localadmin|region|macrocounty|country|*,true,25.0,3,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_NL,NL,*,5,L5_neighborhood,division_L5_neighborhood.parquet,neighborhood|macrohood|microhood|borough,locality|macrohood|neighborhood|localadmin|county|*,false,150.0,4,false,NL,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L2_LU,LU,*,2,L2_region,division_L2_region.parquet,region|macroregion,country|dependency|*,false,25.0,1,false,FR_DE_LB,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_LU,LU,*,3,L3_admin,division_L3_admin.parquet,macrocounty|localadmin,region|macroregion|macrocounty|country|*,false,25.0,2,true,FR_DE_LB,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_LU,LU,*,4,L4_locality,division_L4_locality.parquet,county,region|macroregion|macrocounty|country|*,true,25.0,3,false,FR_DE_LB,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_LU,LU,*,5,L5_neighborhood,division_L5_neighborhood.parquet,locality|neighborhood|macrohood|microhood|borough,county|locality|macrohood|neighborhood|localadmin|region|*,false,150.0,4,false,FR_DE_LB,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L2_DE,DE,*,2,L2_region,division_L2_region.parquet,region,country|dependency|*,false,25.0,1,false,DE,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L3_DE,DE,*,3,L3_admin,division_L3_admin.parquet,county,region|macroregion|macrocounty|country|*,false,25.0,2,false,DE,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L4_DE,DE,*,4,L4_locality,division_L4_locality.parquet,locality,county|localadmin|region|macrocounty|country|*,true,25.0,3,false,DE,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py
+L5_DE,DE,*,5,L5_neighborhood,division_L5_neighborhood.parquet,neighborhood|macrohood|microhood|borough,locality|macrohood|neighborhood|localadmin|county|*,false,150.0,4,false,DE,*,true,config/contracts/contract_overture_build_division_store.yaml,core/logic_overture_build_division_store.py

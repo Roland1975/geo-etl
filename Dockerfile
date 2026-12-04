@@ -1,5 +1,4 @@
 # Dockerfile
-# VERSION ID: DKF36
 # Unified Conda environment for Geospatial ETL and QGIS (GeoParquet & H3)
 
 FROM condaforge/miniforge3:latest
@@ -22,6 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     docker.io \
     docker-compose-v2 \
     openssh-client \
+    osmium-tool \
     cron \
     && rm -rf /var/lib/apt/lists/*
 

@@ -1,5 +1,4 @@
 # tests/mixin_test_assertions.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -35,11 +34,18 @@ class GeoETLAssertionsMixin:
         table_name: str,
         rows: Optional[List[Dict[str, Any]]] = None,
         resolutions: Optional[List[int]] = None,
-        include_siblings: bool = False
+        include_siblings: bool = False,
+        metric_crs: Optional[str] = None,
     ) -> str:
         active_res = resolutions if resolutions is not None else [9]
-        contract = ParquetContractValidator.get_master_schema_contract(
-            active_res, include_siblings=include_siblings
+        contract = (
+            ParquetContractValidator.get_master_schema_contract(
+                active_res, include_siblings=include_siblings, metric_crs=metric_crs
+            )
+            if metric_crs is not None
+            else ParquetContractValidator.get_master_schema_contract(
+                active_res, include_siblings=include_siblings
+            )
         )
         ContractMockBuilder.create_table(self.db, table_name, contract, rows)
         return table_name
@@ -49,13 +55,14 @@ class GeoETLAssertionsMixin:
         table_name: str,
         contract: Dict[str, str],
         rows: Optional[List[Dict[str, Any]]] = None,
-        filename: Optional[str] = None
+        filename: Optional[str] = None,
+        compression: str = "ZSTD",
     ) -> Path:
         ContractMockBuilder.create_table(self.db, table_name, contract, rows)
         out_name = filename if filename is not None else f"{table_name}.parquet"
         pq_path = self.tmp_path / out_name
         pq_path.parent.mkdir(parents=True, exist_ok=True)
-        self.db.execute(f"COPY {table_name} TO '{pq_path.as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY {table_name} TO '{pq_path.as_posix()}' (FORMAT PARQUET, COMPRESSION '{compression}')")
         return pq_path
 
     def assert_count(self, table_name: str, expected: int) -> None:

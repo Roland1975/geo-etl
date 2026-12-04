@@ -1,0 +1,127 @@
+# tools/mixins/batch_scheduler/mixin_batch_spawn_guards.py
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Auto-spawn guards mixin: markdown rendering, parent settings propagation, idempotence & atomic rollback."""
+
+import fcntl
+from pathlib import Path
+import re
+import shutil
+from typing import Any, Dict, List, Optional, Tuple
+import pyarrow.parquet as pq
+import yaml
+
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
+
+MAX_SPAWN_DEPTH = 1
+_LAUNCH_EFFORT_RE = re.compile(r'\beffort="([^"]+)"')
+
+
+class BatchSpawnGuardsMixin:
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing auto-spawn markdown rendering, settings resolution, idempotence and rollback."""
+
+    @staticmethod
+    def render_spawned_mission_markdown(mission_id: str, spec: Dict[str, Any], parent_batch_id: str, parent_report_rel: str) -> str:
+        rel_path = f"docs/missions/{mission_id}_{str(spec['slug']).strip()}.md"
+        objectives_md = "\n".join(f"- {obj.strip()}" for obj in spec["objectives"])
+        files_md = "\n".join(f"- `{fp.strip()}`" for fp in spec["target_files"])
+        specs_md = ", ".join(f"`{s.strip()}`" for s in spec["ssot_specs"])
+        replay_flag = "true" if spec["requires_etl_replay"] else "false"
+        return (
+            f"# {rel_path}\n# Mission {mission_id} [WRITE_COMMIT] — {str(spec['title']).strip()}\n"
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n\n"
+            f"## Contexte & Filiation\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`)\n- **Parent Report** : `{parent_report_rel}`\n"
+            f"- **Source** : {str(spec['context_source']).strip()}\n- **SSOT Specs** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`\n\n"
+            f"## Objectifs\n{objectives_md}\n\n## Fichiers Cibles\n{files_md}\n\n## Validation\n- `{str(spec['validation_cmd']).strip()}`\n"
+        )
+
+    @staticmethod
+    def resolve_spawn_parent_settings(plan: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], Optional[str], Any, Any]:
+        inv_model = str(manifest.get("inv_model") or plan.get("inv_model") or "").strip() or None
+        run_model = str(manifest.get("run_model") or plan.get("run_model") or "").strip() or None
+        manifest_eff = str(manifest.get("effort") or "").strip().lower()
+        effort: Optional[str] = None
+        if manifest_eff:
+            effort = manifest_eff
+        elif "explicit_effort" in plan:
+            raw_exp = str(plan.get("explicit_effort") or "").strip().lower()
+            effort = raw_exp or None
+        else:
+            m_eff = _LAUNCH_EFFORT_RE.search(str(plan.get("launch_command") or ""))
+            if m_eff is not None:
+                effort = m_eff.group(1).strip().lower() or None
+            else:
+                inv_suf = inv_model.rsplit("-", 1)[-1].lower() if (inv_model and "-" in inv_model) else ""
+                run_suf = run_model.rsplit("-", 1)[-1].lower() if (run_model and "-" in run_model) else ""
+                if inv_suf not in VALID_EFFORT_LEVELS or run_suf not in VALID_EFFORT_LEVELS:
+                    effort = str(plan.get("effort") or "").strip().lower() or None
+        timeout = manifest.get("timeout") if manifest.get("timeout") is not None else plan.get("timeout")
+        idle_timeout = manifest.get("idle_timeout") if manifest.get("idle_timeout") is not None else plan.get("idle_timeout")
+        return inv_model, run_model, effort, timeout, idle_timeout
+
+    def find_existing_spawned_children(
+        self: Any,
+        parent_batch_id: str,
+        seq: str,
+        parent_report_rel: str,
+        q_rows: List[Dict[str, Any]],
+        spawn_depth: int,
+    ) -> Optional[Dict[str, Any]]:
+        matched: List[Tuple[Dict[str, Any], Path, Dict[str, Any]]] = []
+        for r in q_rows:
+            if str(r.get("parent_batch_id") or "") != parent_batch_id or str(r.get("status") or "") == "CANCELLED":
+                continue
+            c_dir = self.resolve_batch_dir(r)
+            c_plan: Dict[str, Any] = {}
+            plan_p = c_dir / "batch_plan.yaml"
+            if plan_p.is_file():
+                loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    c_plan = loaded
+            c_seq = str(c_plan.get("parent_seq") or "").strip()
+            c_rep = str(c_plan.get("parent_report") or "").strip()
+            is_match = (c_seq == seq) if c_seq else ((bool(parent_report_rel) and c_rep == parent_report_rel) or (f"/{seq}__" in c_rep))
+            if is_match:
+                matched.append((r, c_dir, c_plan))
+        if not matched:
+            return None
+        matched.sort(key=lambda item: (float(item[0].get("queue_rank") or 0.0), int(item[0]["lot"]), int(item[0].get("lot_minor") or 0), str(item[0]["batch_id"])))
+        child_ids = [str(r["batch_id"]) for r, _, _ in matched]
+        child_dirs = [c_dir.as_posix() for _, c_dir, _ in matched]
+        m_ids: List[str] = []
+        m_files: List[str] = []
+        for r, _, c_plan in matched:
+            raw_ms = c_plan.get("missions")
+            if isinstance(raw_ms, list) and raw_ms:
+                for m_item in raw_ms:
+                    if isinstance(m_item, dict):
+                        if m_item.get("source_id"):
+                            m_ids.append(str(m_item["source_id"]))
+                        if m_item.get("source_file"):
+                            m_files.append(str(m_item["source_file"]))
+            else:
+                m_ids.extend(tok.strip() for tok in str(r.get("mission_ids") or "").split(",") if tok.strip())
+        return {
+            "dry_run": False, "already_spawned": True, "parent_batch_id": parent_batch_id,
+            "spawn_depth": spawn_depth, "fail_fast_lot": True, "mission_ids": m_ids,
+            "mission_files": m_files, "child_batch_dirs": child_dirs, "child_batch_ids": child_ids,
+            "child_batch_dir": child_dirs[0], "child_batch_id": child_ids[0],
+        }
+
+    def rollback_partial_spawn(self: Any, written_paths: List[Path], created_child_dirs: List[Path]) -> None:
+        if created_child_dirs:
+            created_ids = {d.name for d in created_child_dirs}
+            batches_dir = self.root_dir / "data/batches"
+            lock_path, q_path = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet"
+            if q_path.is_file():
+                batches_dir.mkdir(parents=True, exist_ok=True)
+                with open(lock_path, "a+", encoding="utf-8") as lock_f:
+                    fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+                    try:
+                        cur_rows = pq.read_table(q_path).to_pylist()
+                        remaining = [r for r in cur_rows if str(r.get("batch_id") or "") not in created_ids]
+                        self.write_queue_parquet_atomic(remaining)
+                    finally:
+                        fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+            for c_dir in created_child_dirs:
+                shutil.rmtree(c_dir, ignore_errors=True)
+        for mp in written_paths:
+            mp.unlink(missing_ok=True)

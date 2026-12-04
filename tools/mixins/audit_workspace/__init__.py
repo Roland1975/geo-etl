@@ -1,6 +1,14 @@
 # tools/mixins/audit_workspace/__init__.py
-# VERSION ID: 02
 
+from tools.mixins.audit_workspace.mixin_csv_footprint_auditor import (
+    CsvFootprintAuditorMixin,
+)
+from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import (
+    CsvSovereigntyAuditorMixin,
+)
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import (
+    DocCoherenceAuditorMixin,
+)
 from tools.mixins.audit_workspace.mixin_exception_sig_auditor import (
     FORBIDDEN_DEFAULT_SIGNATURES,
     ExceptionAndSignatureAuditorMixin,
@@ -23,4 +31,7 @@ __all__ = [
     "StemAstAuditorMixin",
     "LineHeaderAuditorMixin",
     "ExceptionAndSignatureAuditorMixin",
+    "CsvFootprintAuditorMixin",
+    "CsvSovereigntyAuditorMixin",
+    "DocCoherenceAuditorMixin",
 ]

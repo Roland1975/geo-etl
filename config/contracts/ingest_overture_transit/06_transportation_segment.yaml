@@ -1,5 +1,4 @@
 # config/contracts/ingest_overture_transit/06_transportation_segment.yaml
-# VERSION ID: 05
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transportation"
@@ -24,7 +23,7 @@ contracts:
       - name: "has_name"
         type: "BOOLEAN"
       - name: "misc"
-        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
+        type: "STRUCT(name VARCHAR, name_fr VARCHAR, name_nl VARCHAR, name_de VARCHAR, name_lb VARCHAR, name_local VARCHAR, class VARCHAR, subclass VARCHAR, subclass_rules STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], connectors STRUCT(connector_id VARCHAR, \"at\" DOUBLE)[], road_surface STRUCT(\"value\" VARCHAR, \"between\" DOUBLE[])[], access_restrictions STRUCT(access_type VARCHAR, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], speed_limits STRUCT(min_speed STRUCT(\"value\" INTEGER, unit VARCHAR), max_speed STRUCT(\"value\" INTEGER, unit VARCHAR), is_max_speed_variable BOOLEAN, \"when\" STRUCT(during VARCHAR, heading VARCHAR, \"using\" VARCHAR[], recognized VARCHAR[], \"mode\" VARCHAR[], vehicle STRUCT(dimension VARCHAR, comparison VARCHAR, \"value\" DOUBLE, unit VARCHAR)[]), \"between\" DOUBLE[])[], confidence DOUBLE)"
     semantic_mapping:
       root:
         id: { path: "id", source_type: "VARCHAR" }
@@ -38,6 +37,9 @@ contracts:
         name: { path: "names.primary", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
         name_fr: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
         name_nl: { path: "COALESCE(NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END)", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_de: { path: "NULLIF(TRIM(element_at(names.common, 'de')[1]), '')", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_lb: { path: "NULLIF(TRIM(element_at(names.common, 'lb')[1]), '')", source_type: "MAP(VARCHAR, VARCHAR)" }
+        name_local: { path: "COALESCE(NULLIF(TRIM(names.primary), ''), NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), NULLIF(TRIM(element_at(names.common, 'nl')[1]), ''), NULLIF(TRIM(element_at(names.common, 'de')[1]), ''), NULLIF(TRIM(element_at(names.common, 'lb')[1]), ''))", source_type: "STRUCT(\"primary\" VARCHAR, ...)" }
         class: { path: "class", source_type: "VARCHAR" }
         subclass: { path: "subclass", source_type: "VARCHAR" }
         subclass_rules: { path: "subclass_rules", source_type: "STRUCT(...)[]" }
@@ -46,4 +48,4 @@ contracts:
         access_restrictions: { path: "access_restrictions", source_type: "STRUCT(...)[]" }
         speed_limits: { path: "speed_limits", source_type: "STRUCT(...)[]" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    filter_in: "misc.class"
+    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

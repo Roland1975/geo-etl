@@ -1,0 +1,24 @@
+# config/csv/gtfs_route_types_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — GTFS Route Type Taxonomy (Standard + EU Rail)
+# ==============================================================================
+# 1. mode:
+#    - Strict enum in {'tram', 'metro', 'rail', 'bus'} [REG-GTFS-01]
+# 2. category:
+#    - Strict enum in {'heavy_surface', 'heavy_grade_separated', 'heavy_national_rail', 'surface_bus'}
+# 3. enabled:
+#    - Strict lowercase boolean ('true' | 'false') controlling route_type inclusion
+# ==============================================================================
+gtfs_route_type_code,mode,category,stop_label,route_label,enabled,contract_ref,code_entrypoint
+0,tram,heavy_surface,stop_tram,route_tram,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+1,metro,heavy_grade_separated,stop_metro,route_metro,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+2,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+3,bus,surface_bus,stop_bus,route_bus,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+100,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+101,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+102,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+103,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+105,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+106,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+107,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py
+109,rail,heavy_national_rail,stop_rail,route_rail,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,tools/build_transit_baseline.py

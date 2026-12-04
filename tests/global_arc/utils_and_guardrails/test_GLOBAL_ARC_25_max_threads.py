@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_25_max_threads.py
-# VERSION ID: 02
 
 import pytest
 

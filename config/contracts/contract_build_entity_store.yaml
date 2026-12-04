@@ -1,37 +1,23 @@
 # config/contracts/contract_build_entity_store.yaml
-# VERSION ID: 18
 document:
   title: "GeoParquet Data Contracts - Indexing & Filtering"
-  description: "Contrats stricts pour l'indexation H3 et le filtrage post-clipping incluant h3_cell BIGINT scalaire (Res 9), has_name BOOLEAN à la racine et olap_contract [TOOL-STATS-01]. Application stricte du CRS [GLOBAL-ARC-37]."
+  description: "Contrats stricts pour l'indexation H3 et le filtrage post-clipping incluant h3_cell BIGINT scalaire (Res 9) et has_name BOOLEAN à la racine. Application stricte du CRS [GLOBAL-ARC-37]."
 
 contracts:
   - executor: "exec_build_entity_store"
     theme: "ALL_ACTIVE_THEMES"
     file_pattern: "10_build_entity_store/*.parquet"
-    olap_contract:
-      enabled: true
-      stage_id: "build_entity_store"
-      grain_mode: "atomic_entity_1_to_1"
-      h3_scalar_col: "h3_cell"
-      h3_native_res: 9
-      division_join_col: "h3_cell"
-      toi_bounded: true
-      allow_array_unnest: false
-      dimensions:
-        - report_id: "entity_overview"
-          dimension_cols: ["dim_1", "dim_2", "has_name", "division"]
-          measure_expr: "COUNT(*)"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
-      note: "Indexation H3 native sous forme vectorielle (BIGINT[]), ancre scalaire primaire h3_cell (BIGINT Res 9 du centroïde clippé au TOI), propagation de has_name, simplification topologique et conversion Lambert 2008."
+      note: "Indexation H3 native sous forme vectorielle (BIGINT[]), ancre scalaire primaire h3_cell (BIGINT Res 9 du centroïde clippé au TOI), propagation de has_name, simplification topologique et projection métrique ETRS89-LAEA ({metric_crs})."
     columns:
       - name: "id"
         type: "VARCHAR"
       - name: "h3_cell"
         type: "BIGINT"
       - name: "geometry"
-        type: "GEOMETRY('EPSG:3812')"
+        type: "GEOMETRY('{metric_crs}')"
       - name: "theme"
         type: "VARCHAR"
       - name: "type"
@@ -44,28 +30,17 @@ contracts:
         type: "STRUCT"
       - name: "h3_resX"
         type: "BIGINT[]"
+    csv_cfg_ref: { file_key: "build_entity_store.build_entity_store_cfg_csv", lookup_key: "schema_key" }
 
   - executor: "exec_filter_entity_store"
     theme: "ALL_ACTIVE_THEMES"
     inherits_from: "exec_build_entity_clipped_store"
     file_pattern: "12_filter_entity_store/*.parquet"
-    olap_contract:
-      enabled: true
-      stage_id: "filter_entity_store"
-      grain_mode: "spatial_cell_fanout"
-      h3_scalar_col: "h3_cell"
-      h3_native_res: 9
-      division_join_col: "h3_cell"
-      toi_bounded: true
-      allow_array_unnest: false
-      dimensions:
-        - report_id: "filtered_entity_overview"
-          dimension_cols: ["dim_1", "dim_2", "has_name", "division"]
-          measure_expr: "COUNT(*)"
     metadata:
-      target_crs: "EPSG:3812"
+      target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
       note: "Filtrage sémantique bi-niveau, qualitatif et déduplication Anti-Stacking sur entités clippées."
     added_columns:
       - name: "siblings_ids"
         type: "VARCHAR[]"
+    csv_cfg_ref: { file_key: "filter_entity_store.filter_entity_store_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "preserve_dim2" }

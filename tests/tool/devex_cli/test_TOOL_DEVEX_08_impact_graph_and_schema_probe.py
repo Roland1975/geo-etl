@@ -1,0 +1,208 @@
+# tests/tool/devex_cli/test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py
+
+import contextlib
+import io
+from pathlib import Path
+import subprocess
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import get_stage_dir_name
+from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.base_tool import BaseCLITool
+from tools.impact_graph import ImpactGraphTool
+from tools.schema_probe import SchemaProbeTool
+
+
+class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTest):
+    """[TOOL-DEVEX-08] Validates ImpactGraphTool (path/symbol/tag, MRO, <=4096 B truncation) & Multi-DAG SchemaProbeTool."""
+
+    def test_TOOL_DEVEX_08_impact_graph_and_schema_probe(self) -> None:
+        assert issubclass(ImpactGraphTool, BaseCLITool) and len(ImpactGraphTool.__mro__) >= 4
+        assert issubclass(SchemaProbeTool, BaseCLITool)
+
+        repo_root = Path(__file__).resolve().parents[3]
+        impact = ImpactGraphTool(root_dir=repo_root)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target="   ")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target="tools/check_qa.py", max_bytes=128)
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target="tools/nonexistent_probe_xyz.py")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target="NonExistentSymbolXYZ999")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target="TOOL-DEVEX-999")
+
+        buf_file = io.StringIO()
+        with contextlib.redirect_stdout(buf_file):
+            res_file = impact.execute(target="tools/check_qa.py")
+        out_file = buf_file.getvalue()
+        for hdr in ("[TARGET]", "[PYTHON CALLERS & MIXINS]", "[SQL & CONFIG/CONTRACTS]", "[SSOT SPECS & PIPELINE]", "[TESTS & CHECK-FAST CMD]"):
+            assert hdr in out_file
+        assert res_file["target"]["kind"] == "path"
+        assert "make check-fast k=" in res_file["check_fast_cmd"]
+        assert res_file["bytes"] <= 4096 and len(res_file["report"].encode("utf-8")) <= 4096
+        assert res_file["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py"
+        assert "TOOL_DEVEX_01_check_qa" in res_file["check_fast_cmd"]
+        assert "GLOBAL_ARC_27" not in res_file["check_fast_cmd"] or res_file["check_fast_cmd"].index("TOOL_DEVEX_01_check_qa") < res_file["check_fast_cmd"].index("GLOBAL_ARC_27")
+        assert res_file["def_linenos"]["tools/check_qa.py"]["CheckQaTool"] >= 1 and "defs: CheckQaTool:" in res_file["report"]
+
+        buf_sym = io.StringIO()
+        with contextlib.redirect_stdout(buf_sym):
+            res_sym = impact.execute(target="InspectCapsuleTool")
+        assert res_sym["target"]["kind"] == "symbol"
+        assert "tools/inspect_capsule.py" in res_sym["target"]["files"]
+        assert "tools/schema_probe.py" in res_sym["python"]["importers"]
+        assert any("test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py" in t for t in res_sym["tests"])
+        assert res_sym["def_linenos"]["tools/inspect_capsule.py"]["InspectCapsuleTool"] >= 1
+        assert "def: InspectCapsuleTool -> tools/inspect_capsule.py:" in res_sym["report"] and res_sym["bytes"] <= 4096
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_mix = impact.execute(target="tools/mixins/impact_graph/mixin_ssot_impact_resolver.py")
+        assert res_mix["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py"
+        assert "TOOL_DEVEX_08_impact_graph_and_schema_probe" in res_mix["check_fast_cmd"] and res_mix["bytes"] <= 4096
+
+        buf_tag8 = io.StringIO()
+        with contextlib.redirect_stdout(buf_tag8):
+            res_tag8 = impact.execute(target="TOOL-DEVEX-08")
+        assert res_tag8["target"]["kind"] == "tag"
+        assert any("TOOL_DEVEX_08.yaml" in s for s in res_tag8["ssot"]["specs"])
+        assert any("test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py" in t for t in res_tag8["tests"])
+        assert res_tag8["bytes"] <= 4096
+        assert res_tag8["truncated"] is False
+        assert all("AuditFractalTool" not in h and "BatchSchedulerTool" not in h for h in res_tag8["python"]["hierarchy"])
+        assert "tools/audit_fractal.py" not in res_tag8["python"]["importers"]
+        assert any("ImpactGraphTool(" in h for h in res_tag8["python"]["hierarchy"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_base = impact.execute(target="BaseCLITool")
+        assert any("AuditFractalTool(" in h for h in res_base["python"]["hierarchy"])
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_ta = impact.execute(target="TOOL-AUDIT-00")
+        assert res_ta["bytes"] <= 4096
+        assert "spec: TOOL-AUDIT-00" in res_ta["report"]
+        assert "test_TOOL_AUDIT_00_dual_file_vertical_ascii.py" in res_ta["report"]
+
+        buf_tag46 = io.StringIO()
+        with contextlib.redirect_stdout(buf_tag46):
+            res_tag46 = impact.execute(target="[GLOBAL-ARC-46]", max_bytes=512)
+        assert res_tag46["target"]["kind"] == "tag"
+        assert len(res_tag46["report"].encode("utf-8")) <= 512
+        assert res_tag46["truncated"] is True and "truncated)" in res_tag46["report"]
+
+        runs_root = self.tmp_path / "runs"
+        iso_run = runs_root / "ISO_20261123T120000_2026-10-21.0_uccle_churchill_uccle_churchill"
+        infra_run = runs_root / "INFRA_20261123T115000_2026-09-09_20261002_uccle_churchill"
+
+        iso_stg_dir = iso_run / get_stage_dir_name(self.config, "prep_origins_res11", dag_name="iso")
+        iso_rep_dir = iso_stg_dir / "reports"
+        iso_rep_dir.mkdir(parents=True, exist_ok=True)
+        orig_rows = [
+            {"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039}
+            for i in range(3)
+        ]
+        pq_orig = self.given_parquet(
+            "tbl_probe_origins",
+            ParquetContractValidator.get_origins_res11_contract(),
+            orig_rows,
+            filename="origins_probe.parquet",
+        )
+        (iso_stg_dir / "origins_res11.parquet").write_bytes(pq_orig.read_bytes())
+        audit_tbl = pa.table({"metric": [f"m_{i}" for i in range(7)], "val": list(range(7))})
+        pq.write_table(audit_tbl, iso_rep_dir / "audit_demo.parquet", compression="zstd")
+        (iso_rep_dir / "01_report_origins_res11.txt").write_text(
+            f"=== REPORT ===\n| [WARN] synthetic probe warning{' ' * 260}| WARN   |\n", encoding="utf-8"
+        )
+        (iso_stg_dir / "audit_samples_prep_origins_res11.txt").write_text(
+            "[ERROR] FAKE_SAMPLE root level must be ignored\n", encoding="utf-8"
+        )
+        (iso_rep_dir / "audit_samples_nested.txt").write_text(
+            "[ERROR] FAKE_SAMPLE nested must be ignored\n", encoding="utf-8"
+        )
+
+        infra_stg_dir = infra_run / get_stage_dir_name(self.config, "infra_build_isochrones_res9", dag_name="infra")
+        infra_stg_dir.mkdir(parents=True, exist_ok=True)
+        iso_r9_rows = [
+            {"origin_h3": 617618153587777535, "origin_res": 9, "target_res9": 617618153587777535, "mode": "'walk'", "min_contour_min": 10}
+        ]
+        pq_iso = self.given_parquet(
+            "tbl_probe_iso9",
+            ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
+            iso_r9_rows,
+            filename="iso9_probe.parquet",
+        )
+        (infra_stg_dir / "valhalla_isochrones_res9.parquet").write_bytes(pq_iso.read_bytes())
+
+        probe = SchemaProbeTool(root_dir=self.tmp_path, config=self.config)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="   ", runs_base_dir=runs_root)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root, max_bytes=128)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"):
+            probe.execute(stage_id="prep_origins_res11", dag_name="invalid_dag", runs_base_dir=runs_root)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="unknown_stage_xyz", runs_base_dir=runs_root)
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="build_entity_store", run_override=iso_run.name, runs_base_dir=runs_root)
+
+        buf_iso = io.StringIO()
+        with contextlib.redirect_stdout(buf_iso):
+            res_iso = probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root)
+        out_iso = buf_iso.getvalue()
+        for hdr in ("[PROBE TARGET]", "[DATA PARQUETS]", "[AUDIT PARQUETS]", "[REPORT TXT ALERTS]"):
+            assert hdr in out_iso
+        assert res_iso["dag"] == "iso" and len(res_iso["data_parquets"]) == 1
+        assert res_iso["data_parquets"][0]["rows"] == 3 and res_iso["data_parquets"][0]["row_groups"] >= 1
+        assert any(c[0] == "origin_res11" for c in res_iso["data_parquets"][0]["columns"])
+        assert len(res_iso["audit_parquets"]) == 1 and res_iso["audit_parquets"][0]["rows"] == 7
+        assert len(res_iso["audit_parquets"][0]["sample_rows"]) == 5
+        assert len(res_iso["alerts"]) == 1 and "[WARN] synthetic probe warning | WARN |" in res_iso["alerts"][0]
+        assert "  " not in res_iso["alerts"][0] and all(len(ln) < 260 for ln in out_iso.splitlines() if "alert:" in ln)
+        assert "FAKE_SAMPLE" not in out_iso and res_iso["bytes"] <= 4096
+
+        buf_trunc = io.StringIO()
+        with contextlib.redirect_stdout(buf_trunc):
+            res_trunc = probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root, max_bytes=512)
+        assert len(res_trunc["report"].encode("utf-8")) <= 512 and res_trunc["truncated"] is True
+        assert "truncated)" in res_trunc["report"]
+
+        buf_inf = io.StringIO()
+        with contextlib.redirect_stdout(buf_inf):
+            res_inf = probe.execute(stage_id="infra_build_isochrones_res9", dag_name="infra", runs_base_dir=runs_root)
+        assert res_inf["dag"] == "infra" and len(res_inf["data_parquets"]) == 1
+        assert res_inf["data_parquets"][0]["rows"] == 1 and res_inf["bytes"] <= 4096
+
+        wide_stg_dir = iso_run / get_stage_dir_name(self.config, "build_wide_feature_table_res12", dag_name="iso")
+        wide_stg_dir.mkdir(parents=True, exist_ok=True)
+        wide_cols = {f"col_feature_{i:03d}_very_long_name_for_wide_table": [i] for i in range(32)}
+        pq.write_table(pa.table(wide_cols), wide_stg_dir / "wide_feature_bool_res12.parquet", compression="zstd")
+        buf_wide = io.StringIO()
+        with contextlib.redirect_stdout(buf_wide):
+            res_wide = probe.execute(stage_id="build_wide_feature_table_res12", run_override=iso_run.name, runs_base_dir=runs_root)
+        out_wide = buf_wide.getvalue()
+        assert res_wide["bytes"] <= 4096 and len(res_wide["data_parquets"][0]["columns"]) == 32
+        assert "[PROBE TARGET]\n  - run=" in out_wide
+        assert "[DATA PARQUETS]\n  - wide_feature_bool_res12.parquet" in out_wide
+        assert "more cols)" in out_wide
+
+        dry_imp = subprocess.run(["make", "-n", "impact", "target=tools/check_qa.py"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert "tools/impact_graph.py" in dry_imp.stdout and "--target" in dry_imp.stdout
+        dry_prb = subprocess.run(["make", "-n", "schema-probe", "dag=infra", "stage=infra_build_isochrones_res9"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert "tools/schema_probe.py" in dry_prb.stdout and "--dag" in dry_prb.stdout
+        help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert "make impact" in help_out.stdout and "make schema-probe" in help_out.stdout
+
+        ssot_root = self.tmp_path / "ssot_impact_sim"
+        (ssot_root / "docs/ssot/yaml/specs/tool").mkdir(parents=True, exist_ok=True)
+        (ssot_root / "docs/ssot/yaml/pipeline").mkdir(parents=True, exist_ok=True)
+        (ssot_root / "docs/ssot/yaml/specs/tool/TOOL_MOCK.yaml").write_text("# docs/ssot/yaml/specs/tool/TOOL_MOCK.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"mock_stage\"]\n    implementation: \"tools/mock.py\"\n    test_binding: \"test_mock.py\"\n", encoding="utf-8")
+        (ssot_root / "docs/ssot/yaml/pipeline/mock_stage.yaml").write_text("# docs/ssot/yaml/pipeline/mock_stage.yaml\nsteps:\n  - id: \"mock_stage\"\n", encoding="utf-8")
+        tok = {"all_files": ["tools/mock.py"], "stage_ids": ["mock_stage"], "tags": ["TOOL-MOCK-01"], "kind": "tag", "canonical": "TOOL-MOCK-01"}
+        for ver_arg in ("ssot", "b212-lot144.2"):
+            res_s = ImpactGraphTool.resolve_ssot_specs_and_pipeline(ssot_root, ver_arg, tok)
+            assert any("docs/ssot/yaml/specs/tool/TOOL_MOCK.yaml" in s for s in res_s["specs"]) and "docs/ssot/yaml/pipeline/mock_stage.yaml" in res_s["pipelines"]

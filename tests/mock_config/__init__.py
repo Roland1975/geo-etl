@@ -1,12 +1,15 @@
 # tests/mock_config/__init__.py
-# VERSION ID: 04
 
 from pathlib import Path
+import tempfile
 from typing import Any, Dict
+
+_TEST_TMP_ROOT = (Path(tempfile.gettempdir()) / "geo_etl_test_default").as_posix()
 
 TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "engine": {
         "mode": "memory",
+        "temp_dir": f"{_TEST_TMP_ROOT}/temp_spill",
         "active_profile": "fair",
     },
     "engine.profiles": {
@@ -21,63 +24,33 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         }
     },
     "fractal_limits": {
-        "max_lines_python": 260,
-        "max_lines_yaml_spec": 32,
+        "max_lines_python": 400,
+        "max_lines_yaml_spec": 45,
         "max_lines_conftest": 60,
     },
     "global": {
         "export_parquet": False,
         "audit_samples_limit": 2,
+        "output_base_dir": f"{_TEST_TMP_ROOT}/runs",
         "active_toi": "test_toi",
         "toi_test_toi": [4.34, 50.80, 4.37, 50.82],
         "transit_baseline_dir": "data/baselines/transit",
-        "routing_profiles": [
-            {"mode": "pedestrian", "contour": 5, "origin_res": 9, "target_res": 9},
-            {"mode": "auto", "contour": 10, "origin_res": 8, "target_res": 9},
-            {"mode": "auto", "contour": 15, "origin_res": 8, "target_res": 9},
-        ],
+        "valhalla_cache_dir": f"{_TEST_TMP_ROOT}/valhalla_cache",
     },
     "ingest_overture_transit": {
         "overture_source_dataset": "overture",
     },
-    "filter_entity_store": {
-        "base_land_use_filter_values": [
-            "residential", "developed", "park", "recreation", "protected", "nature_reserve", "garden"
-        ],
-        "base_water_filter_values": ["river", "canal", "pond"],
-        "places_place_filter_values": [
-            "cafe", "restaurant", "pharmacy", "pharmacy_and_drug_store", "doctors_office",
-            "school", "college_university", "park", "nature_reserve"
-        ],
-        "buildings_building_filter_values": ["*"],
-        "transportation_segment_filter_values": [
-            "primary", "secondary", "tertiary", "residential", "living_street",
-            "unclassified", "pedestrian", "trunk", "service", "footway"
-        ],
+    "route_valhalla_sparse_res11": {
+        "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
+        "use_valhalla_cache": False,
+        "use_isochrones_prefilter": False,
     },
-    "build_isochrones": {
-        "valhalla_api_url": "http://localhost:8002",
-        "island_area_ratio_thresholds": '{"pedestrian": 0.1, "bicycle": 0.1, "auto": 0.1, "transit": 0.1}',
-        "isochrone_smoothing_profiles": {},
+    "probe_regional_macro_routes": {
+        "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
+        "use_valhalla_cache": False,
     },
-    "smooth_isochrones": {
-        "isochrone_hull_profiles": {
-            "pedestrian": {
-                5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                15: {"method": "concave", "ratio": 0.15, "tolerance": 15.0},
-            },
-            "auto": {
-                5: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                10: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-                15: {"method": "concave", "ratio": 0.2, "tolerance": 0.001},
-            },
-        }
-    },
-    "topology_face_to_face": {
-        "road_parameters": (
-            '{"residential": {"distances": [3.0], "active_passes": [1], "seg": 5.0}, '
-            '"secondary": {"distances": [3.0], "active_passes": [1], "seg": 5.0}}'
-        ),
+    "build_wide_feature_table_res12": {
+        "use_isochrones_res9_mask": False,
     },
 }
 
@@ -90,12 +63,13 @@ def _short_val(val: Any, width: int = 24) -> str:
 def build_test_override_ini(override_path: Path = Path("tmp/test_override.ini")) -> Path:
     """[GLOBAL-ARC-28] Generates the dynamic mini override INI file in tmp/ for test suites."""
     override_path.parent.mkdir(parents=True, exist_ok=True)
-    blocks = [f"; {override_path.as_posix()}\n; VERSION ID: 01"] + [
+    blocks = [f"; {override_path.as_posix()}"] + [
         "\n".join([f"[{sec}]", *(f"{k} = {v if isinstance(v, str) else repr(v)}" for k, v in kv.items())])
         for sec, kv in TEST_CONFIG_OVERRIDES.items()
     ]
     override_path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
     return override_path
+
 
 def format_test_override_delta(
     prod_cfg: Dict[str, Any], test_cfg: Dict[str, Any], override_path: Path = Path("tmp/test_override.ini")

@@ -1,0 +1,23 @@
+# docs/ssot/yaml/specs/reg/REG_DL_01.yaml
+specifications:
+  - id: "REG-DL-01"
+    perimeters:
+      - "ingest_overture_transit"
+      - "overture_build_division_store"
+    title: "Data-Driven Semantic Mapping, Standard-Gauge Rail Hygiene & OVERTURE Stage 30 Administrative Divisions"
+    description: >
+      Le mapping des schémas bruts Overture (release configurée via overture_release='active' résolue dynamiquement
+      par overture_manifest.json / symlink active en contrat strict overture_v2 [REG-DL-03] ou release épinglée :
+      taxonomy.primary, operating_status, BOSA address_levels, bilinguisme FR/NL, multilinguisme additif name_de /
+      name_lb / name_local sur les 7 contrats porteurs de names {02,03,04,05,06,09,10}_*.yaml avec 01_addresses_address.yaml
+      strictement exempté car dépourvu de colonne names) est dicté par semantic_mapping du YAML SSOT avec rejet Fail-Fast
+      en Stage 00 si un Parquet actif manque ([GLOBAL-ARC-14] [REG-DL-03]) et remplacement des cordes GTFS rail via
+      GTFS_STANDARD_GAUGE_RAIL_REPLACE (01_standard_gauge_rail_fallback.sql, piloté par gtfs_sources_cfg.csv).
+      En ISO Stage 00, divisions_division et divisions_division_area sont désactivés (enabled=false dans
+      ingest_overture_transit_cfg.csv ; 6 schémas Overture + 2 GTFS actifs) au profit de l'étape OVERTURE Stage 30
+      (overture_build_division_store), autorité unique des divisions administratives multi-pays (29 règles dans
+      config/csv/division_levels_cfg.csv, sans filtre TOI, language_zone 5 codes FR|NL|DE|FR_NL|FR_DE_LB,
+      Ostbelgien DE via match_names_pipe, L4_LU=county + L5_LU=locality, name_de/name_lb/name_local/local_type,
+      zéro split ' - ' hors FR_NL, country_envelopes.parquet EPSG:3035) consommée directement par ISO Stages 10 et 18.
+    implementation: "core/logic_ingest_overture_transit.py, executors/exec_overture_build_division_store.py & core/logic_overture_build_division_store.py"
+    test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py, test_REG_DL_01_overture_stage30_divisions.py"

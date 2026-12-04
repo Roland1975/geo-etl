@@ -1,0 +1,178 @@
+# core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
+
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+import duckdb
+
+from core.mixins.base_processor import SchemaIntrospectionMixin
+
+_TT_SQL_DIR = Path("core/sql/compute_tt_matrix_res12")
+_STRATUM_TO_LEVEL_ID = {
+    "STRATUM_0_DISCRETE_POLE": "LEVEL_0_DISCRETE",
+    "STRATUM_1_PROXIMITY_R11": "LEVEL_1_RES11_NMS",
+    "STRATUM_2_QUARTER_R10": "LEVEL_2_RES10_NMS",
+    "STRATUM_3_CATCHMENT_R9": "LEVEL_3_RES9_NMS",
+    "STRATUM_0_NON_ROUTED": "LEVEL_0_NON_ROUTED",
+}
+
+
+class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
+    """
+    [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-31], [GLOBAL-ARC-43], [GLOBAL-ARC-45] & [GLOBAL-ARC-49]
+    Loads wide_daas_kpis_cfg.csv into DuckDB and emits audit_tt_matrix_kpis.parquet +
+    01_report_centrality_kpis_and_barrier_anomalies.txt.
+    """
+    conn: duckdb.DuckDBPyConnection
+    config: Dict[str, Any]
+
+    def get_wide_daas_kpis_cfg(self: Any) -> Dict[str, Dict[str, str]]:
+        """1. Loads wide_daas_kpis_cfg.csv into tmp_cfg_wide_daas_kpis_38 and caches row dicts."""
+        return self.load_cfg_csv_to_temp_table(
+            "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv", "tmp_cfg_wide_daas_kpis_38"
+        )
+
+    def _run_windowed_tt_matrix_pivot(
+        self: Any,
+        s2_base: str,
+        s3_rendered: str,
+        output_table_name: str,
+    ) -> int:
+        """1. Executes 02_tt_matrix_and_edges.sql + pivot over disjoint Z-Order H3 Res 12 windows [GLOBAL-ARC-50]."""
+        s3_stmts = [st.strip() for st in s3_rendered.split(";") if st.strip()]
+        pivot_stmt, drop_ranked_stmt, final_stmts = s3_stmts[0], s3_stmts[1], s3_stmts[2:]
+        win_size = max(1, int(self.config["compute_tt_matrix_res12.z_order_window_size"]))
+        win_bounds = [
+            (int(r[0]), int(r[1]))
+            for r in self.conn.execute(
+                "WITH ordered AS ("
+                "SELECT h3_res12::BIGINT AS h3_res12, "
+                f"((row_number() OVER (ORDER BY h3_res12 ASC) - 1) // {win_size})::BIGINT AS win_id "
+                "FROM (SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM tmp_tt_road_magnets "
+                "WHERE h3_res12 IS NOT NULL AND h3_res12 > 0)"
+                ") SELECT MIN(h3_res12), MAX(h3_res12) FROM ordered GROUP BY win_id ORDER BY win_id ASC"
+            ).fetchall()
+        ]
+        if not win_bounds:
+            return 0
+        try:
+            for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
+                self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
+                self.conn.execute(pivot_stmt)
+                self.conn.execute(drop_ranked_stmt)
+                if w_idx == 0:
+                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_acc AS SELECT * FROM tmp_tt_pivot_aux")
+                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_gc_acc AS SELECT * FROM tmp_tt_gravity_circuity")
+                else:
+                    self.conn.execute("INSERT INTO tmp_tt_pivot_acc SELECT * FROM tmp_tt_pivot_aux")
+                    self.conn.execute("INSERT INTO tmp_tt_gc_acc SELECT * FROM tmp_tt_gravity_circuity")
+                self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity")
+        finally:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords")
+
+        n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gc_acc").fetchone()
+        if not n_edges or int(n_edges[0]) == 0:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_acc; DROP TABLE IF EXISTS tmp_tt_gc_acc")
+            return 0
+        self.conn.execute(
+            "ALTER TABLE tmp_tt_pivot_acc RENAME TO tmp_tt_pivot_aux; "
+            "ALTER TABLE tmp_tt_gc_acc RENAME TO tmp_tt_gravity_circuity"
+        )
+        for stmt in final_stmts:
+            self.conn.execute(stmt)
+        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
+        return int(res_cnt[0]) if res_cnt else 0
+
+    def generate_tt_matrix_kpis_audit_report(
+        self: Any,
+        out_dir: Path,
+        output_table_name: str,
+    ) -> Tuple[Path, Path]:
+        """
+        1. Computes distribution metrics across all active numeric KPIs in wide_daas_kpis_cfg.csv.
+        2. Materializes audit_tt_matrix_kpis.parquet and writes 01_report_centrality_kpis_and_barrier_anomalies.txt.
+        """
+        reports_dir = out_dir / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        audit_pq = reports_dir / "audit_tt_matrix_kpis.parquet"
+        report_txt = reports_dir / "01_report_centrality_kpis_and_barrier_anomalies.txt"
+
+        cfg_rows = self.get_wide_daas_kpis_cfg()
+        union_selects: List[str] = []
+        for idx, (col_name, row_cfg) in enumerate(cfg_rows.items()):
+            if str(row_cfg["enabled"]).strip().lower() != "true":
+                continue
+            rule_enum = str(row_cfg["calc_rule_enum"]).strip()
+            if rule_enum == "SPINE_IDENTITY" and col_name != "dist_to_parent_anchor_m":
+                continue
+            stratum = str(row_cfg["routing_stratum"]).strip()
+            lvl_id = _STRATUM_TO_LEVEL_ID[stratum]
+            r_mode = str(row_cfg["routing_mode"]).strip()
+            max_tt = float(row_cfg["max_tt_filter_s"])
+            f_cap = float(row_cfg["floor_or_cap_val"])
+            if rule_enum in ("KTH_NEAREST_TT_S", "DELTA_TT_K_MINUS_1_S") and max_tt > 0:
+                uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {max_tt}"
+            elif rule_enum in ("STAGE20_NUISANCE_DIST", "MEDIAN_CIRCUITY_RATIO") and f_cap > 0:
+                uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {f_cap}"
+            else:
+                uncap_cond = f"{col_name} IS NOT NULL"
+            union_selects.append(
+                f"SELECT {idx}::INTEGER AS ord_idx, '{col_name}'::VARCHAR AS kpi_col_name, "
+                f"'{lvl_id}'::VARCHAR AS level_id, '{stratum}'::VARCHAR AS routing_stratum, "
+                f"'{rule_enum}'::VARCHAR AS calc_rule_enum, '{r_mode}'::VARCHAR AS routing_mode, "
+                f"ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS null_pct, "
+                f"ROUND(COUNT(*) FILTER (WHERE {uncap_cond}) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS uncapped_pct, "
+                f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS min_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.10), 0.0), 2)::DOUBLE AS p10_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.25), 0.0), 2)::DOUBLE AS p25_val, "
+                f"ROUND(COALESCE(MEDIAN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS median_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.75), 0.0), 2)::DOUBLE AS p75_val, "
+                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.90), 0.0), 2)::DOUBLE AS p90_val, "
+                f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val, "
+                f"ROUND(COALESCE(AVG(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mean_val "
+                f"FROM {output_table_name}"
+            )
+
+        q_stats = (
+            f"SELECT kpi_col_name, level_id, routing_stratum, calc_rule_enum, routing_mode, "
+            f"null_pct, uncapped_pct, min_val, p10_val, p25_val, median_val, p75_val, p90_val, max_val, mean_val "
+            f"FROM ({' UNION ALL '.join(union_selects)}) ORDER BY ord_idx ASC"
+        )
+        stats_rows = self.export_audit_parquet(q_stats, audit_pq)
+
+        s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
+        try:
+            self.conn.execute(
+                self.render_sql(
+                    s4,
+                    output_table_name=output_table_name,
+                    enclave_perim_max_m=float(self.config["compute_tt_matrix_res12.barrier_enclave_perim_max_m"]),
+                    enclave_tt_min_s=int(self.config["compute_tt_matrix_res12.barrier_enclave_tt_min_s"]),
+                )
+            )
+            viol_row = self.conn.execute("SELECT total_magnets, order_violation_cnt FROM tmp_tt_order_violations").fetchone() or (0, 0)
+            tot_mag, viol_cnt = int(viol_row[0]), int(viol_row[1])
+            top5_rows = self.conn.execute("SELECT * FROM tmp_tt_barrier_enclave_top5").fetchall()
+        finally:
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_tt_pivot_aux; "
+                "DROP TABLE IF EXISTS tmp_tt_road_magnets; "
+                "DROP TABLE IF EXISTS tmp_tt_order_violations; "
+                "DROP TABLE IF EXISTS tmp_tt_barrier_enclave_top5"
+            )
+
+        kpi_target_map: Dict[str, str] = {
+            col_name: str(row_cfg["target_group_or_slug"]).strip()
+            for col_name, row_cfg in cfg_rows.items()
+        }
+        report_txt.write_text(
+            self.format_tt_kpis_ascii_report(
+                stats_rows,
+                viol_cnt,
+                tot_mag,
+                top5_rows,
+                present_cat_keys=getattr(self, "_present_target_cat_keys", None),
+                kpi_target_map=kpi_target_map,
+            ),
+            encoding="utf-8",
+        )
+        return audit_pq, report_txt

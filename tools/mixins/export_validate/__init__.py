@@ -1,5 +1,4 @@
 # tools/mixins/export_validate/__init__.py
-# VERSION ID: 01
 
 from tools.mixins.export_validate.mixin_bundle_writer import (
     SUBREPORT_DIRS,

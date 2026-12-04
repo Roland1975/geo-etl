@@ -1,45 +1,206 @@
 # tools/build_transit_baseline.py
-# VERSION ID: 12
 
+import argparse
 import logging
 from pathlib import Path
 import sys
 from typing import Any, Dict, Optional
 
-sys.path.append(str(Path(__file__).parent.parent))
-from config.settings import CONFIG
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from config.settings import StrictConfig, get_latest_override_file, load_config
+from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
+from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_transit_baseline import (
-    GtfsExporterMixin,
-    GtfsPrunerMixin,
-    GtfsQueriesMixin,
+    GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin, InfraCacheAdminMixin, InfraLifecycleMixin,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class TransitBaselineTool(
-    GtfsExporterMixin, GtfsQueriesMixin, GtfsPrunerMixin, BaseCLITool
+    InfraCacheAdminMixin,
+    InfraLifecycleMixin,
+    GtfsCatalogMixin,
+    GtfsExporterMixin,
+    GtfsQueriesMixin,
+    GtfsPrunerMixin,
+    BaseCLITool,
 ):
-    """[REG-GEN-DAT-01], [REG-GTFS-01] & [GLOBAL-ARC-31] OOP Multi-Operator GTFS Baseline Builder."""
+    """[REG-GEN-DAT-01], [REG-GTFS-01], [REG-VAL-06], [REG-VAL-11], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] GTFS Baseline Builder & Infra Lifecycle CLI."""
 
-    def execute(self, config_override: Optional[Dict[str, Any]] = None) -> None:
+    @classmethod
+    def load_infra_config(
+        cls,
+        ini_dir_name: str = "ini",
+        override_dir_name: Optional[str] = None,
+    ) -> StrictConfig:
+        """[GLOBAL-ARC-52] [REG-VAL-06] Resolve INFRA DAG config identically to main.py --dag infra."""
+        if override_dir_name is not None:
+            ov_dir = Path(override_dir_name)
+        elif ini_dir_name == "ini":
+            ov_dir = Path(__file__).resolve().parent.parent / "override"
+        else:
+            ov_dir = Path(ini_dir_name) / "override"
+        latest_ov = get_latest_override_file(ov_dir, dag_prefix="INFRA")
+        cfg = load_config(
+            ini_dir_name=ini_dir_name,
+            override_dir_name=override_dir_name,
+            apply_override=True,
+            dag_name="infra",
+        )
+        ov_label = latest_ov.as_posix() if latest_ov is not None else "BASE_INI_ONLY"
+        logger.info(f"[GLOBAL-ARC-52] [REG-VAL-06] TransitBaselineTool config loaded (dag=infra, override={ov_label}).")
+        return cfg
+
+    def __init__(self, root_dir: Path = Path("."), config: Optional[Dict[str, Any]] = None) -> None:
+        if config is None:
+            if root_dir != Path("."):
+                resolved_root = root_dir.resolve()
+                ini_dir = (resolved_root / "config/ini").as_posix() if (resolved_root / "config/ini").is_dir() else "ini"
+                ov_dir: Optional[str] = (resolved_root / "override").as_posix()
+            else:
+                ini_dir = "ini"
+                ov_dir = None
+            config = self.load_infra_config(ini_dir_name=ini_dir, override_dir_name=ov_dir)
+        super().__init__(root_dir=root_dir, config=config)
+
+    @classmethod
+    def restart_valhalla_services(cls, config: Dict[str, Any], skip_docker_recreate: Optional[bool] = None) -> Dict[str, Any]:
+        """[REG-VAL-10] [REG-VAL-06] Recreate Dual-Valhalla containers under infra_swap_lock and verify multimodal health."""
+        from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
+
+        compose_file = str(config["infra_swap_and_healthcheck.compose_file"]).strip().strip('"').strip("'")
+        services = [str(s).strip() for s in config["infra_swap_and_healthcheck.valhalla_services"] if str(s).strip()]
+        w_max = int(config["infra_swap_and_healthcheck.health_wait_max_sec"])
+        r_int = int(config["infra_swap_and_healthcheck.health_retry_interval_sec"])
+        eff_skip = bool(config["infra_swap_and_healthcheck.skip_docker_recreate"]) if skip_docker_recreate is None else bool(skip_docker_recreate)
+        with infra_swap_lock(resolve_infra_swap_lock_path(config), exclusive=True):
+            if not eff_skip:
+                InfraAtomicSwapMixin.run_docker_compose_recreate(compose_file, services)
+            endpoints = InfraAtomicSwapMixin.poll_valhalla_multimodal_health(config, w_max, r_int)
+        logger.info(f"[REG-VAL-10] [REG-VAL-06] Dual-Valhalla restart complete (services={services}, docker_recreated={not eff_skip}, endpoints={len(endpoints)}).")
+        return {"services": services, "compose_file": compose_file, "docker_recreated": not eff_skip, "endpoints": endpoints}
+
+    def execute(
+        self,
+        config_override: Optional[Dict[str, Any]] = None,
+        check_valhalla: bool = False,
+        check_prereqs_only: bool = False,
+        prune_cache: bool = False,
+        prune_all: bool = False,
+        infra_status: bool = False,
+        infra_check: bool = False,
+        infra_promote: Optional[str] = None,
+        infra_rollback: Optional[str] = None,
+        infra_cache_status: bool = False,
+        infra_cache_purge: bool = False,
+        valhalla_restart: bool = False,
+        profile_id: Optional[str] = None,
+        toi_name: Optional[str] = None,
+        h3_res6: Optional[str] = None,
+        table_name: Optional[str] = None,
+        all_cache: bool = False,
+        dry_run: bool = False,
+    ) -> None:
         active_cfg = config_override if config_override is not None else self.config
-        self.build_baseline(active_cfg)
+        if infra_promote is not None:
+            res = self.promote_infra_profile(active_cfg, infra_promote)
+            logger.info(
+                f"[REG-VAL-11] [GLOBAL-ARC-52] Infra promoted: profile={res['profile_id']} "
+                f"rev={res['revision_id']} docker_recreated={res['docker_recreated']}"
+            )
+        elif infra_rollback is not None:
+            res = self.rollback_infra_revision(active_cfg, revision_id=(infra_rollback or None))
+            logger.info(
+                f"[REG-VAL-11] [GLOBAL-ARC-52] Infra rolled back to {res['rolled_back_to_revision']} "
+                f"(new_rev={res['revision_id']}, docker_recreated={res['docker_recreated']})"
+            )
+        elif valhalla_restart:
+            self.restart_valhalla_services(active_cfg)
+        elif infra_cache_status:
+            self.render_infra_cache_status(active_cfg, profile_id=profile_id, toi_name=toi_name)
+        elif infra_cache_purge:
+            h3_list = [t.strip() for t in h3_res6.split(",") if t.strip()] if h3_res6 else None
+            res = self.purge_infra_cache_selective(
+                active_cfg,
+                h3_res6_list=h3_list,
+                profile_id=profile_id,
+                table_name=table_name,
+                all_cache=all_cache,
+                dry_run=dry_run,
+            )
+            logger.info(
+                f"[REG-VAL-11] [GLOBAL-ARC-52] Selective cache purge (dry_run={res['dry_run']}): "
+                f"removed={res['removed_count']} freed_mb={res['freed_mb']} manifests={len(res['manifests_updated'])}"
+            )
+        elif infra_status:
+            self.render_infra_status(active_cfg)
+        elif infra_check:
+            self.run_infra_check(active_cfg)
+        elif prune_cache:
+            res = prune_valhalla_cache(active_cfg, prune_all=prune_all)
+            logger.info(
+                f"[REG-VAL-11] Pruned Valhalla cache (active={res['active_fingerprint']}): "
+                f"kept={res['kept']} removed={res['removed']} freed_mb={res['freed_mb']}"
+            )
+        elif check_valhalla or check_prereqs_only:
+            self.check_valhalla_multimodal_health(active_cfg, check_http=not check_prereqs_only)
+        else:
+            self.build_baseline(active_cfg)
 
 
 _unzip_and_set_permissions = TransitBaselineTool._unzip_and_set_permissions
 _prune_and_patch_gtfs = TransitBaselineTool._prune_and_patch_gtfs
 _extract_gtfs_parquets = TransitBaselineTool._extract_gtfs_parquets
 build_baseline = TransitBaselineTool.build_baseline
+check_valhalla_multimodal_health = TransitBaselineTool.check_valhalla_multimodal_health
+load_gtfs_sources_cfg = TransitBaselineTool.load_gtfs_sources_cfg
+load_gtfs_route_types_cfg = TransitBaselineTool.load_gtfs_route_types_cfg
 
 __all__ = [
-    "TransitBaselineTool",
-    "_unzip_and_set_permissions",
-    "_prune_and_patch_gtfs",
-    "_extract_gtfs_parquets",
-    "build_baseline",
+    "TransitBaselineTool", "_unzip_and_set_permissions", "_prune_and_patch_gtfs", "_extract_gtfs_parquets",
+    "build_baseline", "check_valhalla_multimodal_health", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "prune_valhalla_cache",
 ]
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="\033[96m%(levelname)s:\033[0m %(message)s")
-    build_baseline(CONFIG)
+    parser = argparse.ArgumentParser(description="Build GTFS transit baseline, check/promote/rollback Infra, or prune cache.")
+    parser.add_argument("--check-valhalla", action="store_true", help="Verify OSM/GTFS prerequisites and live Valhalla multimodal probes.")
+    parser.add_argument("--check-prereqs", action="store_true", help="Verify OSM PBF and GTFS folder prerequisites only.")
+    parser.add_argument("--prune-valhalla-cache", action="store_true", help="Remove obsolete fingerprinted Valhalla Parquet cache directories.")
+    parser.add_argument("--prune-all", action="store_true", help="Remove all Valhalla Parquet cache directories including the active fingerprint.")
+    parser.add_argument("--infra-status", action="store_true", help="Display infra_v3 manifest, symlink, revisions, Parquet volumes and Valhalla health.")
+    parser.add_argument("--infra-check", action="store_true", help="Fail-Fast verification of infra_v3 manifests, active symlink and live Valhalla probes.")
+    parser.add_argument("--infra-promote", type=str, default=None, help="Promote a compiled infra_v3 profile_id or REV_* revision atomically.")
+    parser.add_argument("--infra-rollback", nargs="?", const="", default=None, help="Rollback active INFRA pointer to previous_revision_id or explicit REV_*.")
+    parser.add_argument("--infra-cache-status", action="store_true", help="Display H3 Res 6 Valhalla cache partition status and TOI coverage.")
+    parser.add_argument("--infra-cache-purge", action="store_true", help="Selectively purge H3 Res 6 Valhalla cache partitions, tables or profiles.")
+    parser.add_argument("--valhalla-restart", action="store_true", help="Recreate Dual-Valhalla containers under infra_swap_lock and verify multimodal health.")
+    parser.add_argument("--profile", type=str, default=None, help="Target GTFS profile_id for cache status or selective purge.")
+    parser.add_argument("--toi", type=str, default=None, help="Target TOI name for cache coverage inspection.")
+    parser.add_argument("--h3-res6", type=str, default=None, help="Comma-separated H3 Res 6 cell hex IDs to purge selectively.")
+    parser.add_argument("--table", type=str, default=None, help="Target Valhalla cache table name for selective purge.")
+    parser.add_argument("--all", action="store_true", help="Explicitly allow purging all 4 tables in the active tiles_hash cache.")
+    parser.add_argument("--dry-run", action="store_true", help="Preview selective cache purge without deleting files or mutating manifests.")
+    cli_args = parser.parse_args()
+    TransitBaselineTool().execute(
+        check_valhalla=bool(cli_args.check_valhalla),
+        check_prereqs_only=bool(cli_args.check_prereqs),
+        prune_cache=bool(cli_args.prune_valhalla_cache),
+        prune_all=bool(cli_args.prune_all),
+        infra_status=bool(cli_args.infra_status),
+        infra_check=bool(cli_args.infra_check),
+        infra_promote=cli_args.infra_promote,
+        infra_rollback=cli_args.infra_rollback,
+        infra_cache_status=bool(cli_args.infra_cache_status),
+        infra_cache_purge=bool(cli_args.infra_cache_purge),
+        valhalla_restart=bool(cli_args.valhalla_restart),
+        profile_id=cli_args.profile,
+        toi_name=cli_args.toi,
+        h3_res6=cli_args.h3_res6,
+        table_name=cli_args.table,
+        all_cache=bool(cli_args.all),
+        dry_run=bool(cli_args.dry_run),
+    )

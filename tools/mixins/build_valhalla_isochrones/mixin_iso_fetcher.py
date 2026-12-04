@@ -1,0 +1,208 @@
+# tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py
+
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed, wait
+from datetime import datetime, timezone
+import logging, multiprocessing, shutil
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple
+import requests, shapely.geometry
+
+from core.utils.execution.exec_batch_runner import get_thread_valhalla_session
+from core.utils.utils_execution import format_h3_res6_partition_filename
+
+logger = logging.getLogger(__name__)
+
+
+class IsoFetcherMixin:
+    """[REG-VAL-10], [REG-VAL-12], [GLOBAL-ARC-27] & [GLOBAL-ARC-48] Concurrent HTTP /isochrone fetcher & 3-stage tile pipeline mixin."""
+
+    @staticmethod
+    def build_isochrone_payload(lat: float, lon: float, profile: Dict[str, Any], transit_dt: str) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "locations": [{"lat": float(lat), "lon": float(lon)}], "costing": str(profile["costing"]),
+            "contours": [{"time": int(c)} for c in profile["contours"]], "polygons": True,
+            "denoise": float(profile["denoise"]), "generalize": float(profile["generalize"]),
+            "costing_options": dict(profile["costing_options"]),
+        }
+        dt_type = int(profile["date_time_type"])
+        if dt_type > 0:
+            payload["date_time"] = {"type": dt_type, "value": transit_dt}
+        return payload
+
+    @classmethod
+    def _fetch_single_origin_wkb(
+        cls: Any, api_urls: Sequence[str], origin_item: Tuple[int, float, float],
+        profile: Dict[str, Any], transit_dt: str, timeout_sec: int, req_idx: int,
+    ) -> Tuple[List[Tuple[int, str, int, bytes]], bool, bool]:
+        if not api_urls:
+            raise ValueError("[REG-VAL-12] [GLOBAL-ARC-25] Empty api_urls list.")
+        origin_h3, lat, lon = origin_item
+        mode, n_urls = str(profile["mode"]), len(api_urls)
+        payload = cls.build_isochrone_payload(lat, lon, profile, transit_dt)
+        sess = get_thread_valhalla_session(pool_size=max(8, n_urls * 4))
+        last_err = ""
+        for attempt in range(n_urls):
+            base_url = str(api_urls[(req_idx + attempt) % n_urls]).rstrip("/")
+            try:
+                resp = sess.post(f"{base_url}/isochrone", json=payload, timeout=timeout_sec)
+            except requests.RequestException as exc:
+                last_err = f"{base_url} request error: {exc}"
+                continue
+            try:
+                if resp.status_code == 400:
+                    return [], False, True
+                if resp.status_code == 200:
+                    data = resp.json()
+                    features = data.get("features", []) if isinstance(data, dict) else []
+                    rows: List[Tuple[int, str, int, bytes]] = []
+                    for feat in features:
+                        if not isinstance(feat, dict):
+                            continue
+                        geom_dict, props = feat.get("geometry"), feat.get("properties") or {}
+                        contour_raw = props.get("contour")
+                        if not geom_dict or contour_raw is None:
+                            continue
+                        geom = shapely.geometry.shape(geom_dict)
+                        if not geom.is_empty:
+                            rows.append((origin_h3, mode, int(round(float(contour_raw))), geom.wkb))
+                    return rows, True, False
+                last_err = f"{base_url} HTTP {resp.status_code}: {str(resp.text)[:200]}"
+            finally:
+                resp.close()
+        tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Valhalla /isochrone failed on all {n_urls} instance(s) for origin={origin_h3} mode={mode}: {last_err}"
+        logger.error(tagged_msg)
+        raise RuntimeError(tagged_msg)
+
+    @classmethod
+    def fetch_isochrone_wkb_chunk(
+        cls: Any, api_urls: Sequence[str], origin_chunk: Sequence[Tuple[int, float, float]],
+        profile: Dict[str, Any], transit_dt: str, timeout_sec: int, http_workers: int,
+        base_idx: int, http_pool: Optional[ThreadPoolExecutor] = None,
+    ) -> Tuple[List[Tuple[int, str, int, bytes]], List[int], int]:
+        if not origin_chunk:
+            return [], [], 0
+        wkb_rows: List[Tuple[int, str, int, bytes]] = []
+        succeeded_origins: List[int] = []
+        skipped_400, own_pool, aborted = 0, http_pool is None, False
+        pool: ThreadPoolExecutor = http_pool if http_pool is not None else ThreadPoolExecutor(max_workers=max(1, min(int(http_workers), len(origin_chunk))))
+        try:
+            futs = {pool.submit(cls._fetch_single_origin_wkb, api_urls, item, profile, transit_dt, timeout_sec, base_idx + offset): item[0] for offset, item in enumerate(origin_chunk)}
+            for fut in as_completed(futs):
+                orig_id = futs[fut]
+                try:
+                    rows, ok, was_400 = fut.result()
+                except Exception as exc:
+                    aborted = True
+                    for pending in futs:
+                        pending.cancel()
+                    if own_pool:
+                        pool.shutdown(wait=False, cancel_futures=True)
+                    tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] /isochrone chunk failed at origin={orig_id}: {exc}"
+                    logger.error(tagged_msg)
+                    raise RuntimeError(tagged_msg) from exc
+                if was_400:
+                    skipped_400 += 1
+                elif ok:
+                    succeeded_origins.append(orig_id)
+                    wkb_rows.extend(rows)
+        finally:
+            if own_pool:
+                try:
+                    if not aborted:
+                        pool.shutdown(wait=True)
+                finally:
+                    get_thread_valhalla_session(close_all=True)
+        return wkb_rows, succeeded_origins, skipped_400
+
+    def run_pipelined_isochrone_tiles(
+        self: Any, active_cfg: Dict[str, Any], cache_info: Dict[str, Any], out_dir: Path, tmp_chunks_dir: Path,
+        tiles_to_build: Sequence[str], profiles: Sequence[Dict[str, Any]], selected_modes: Sequence[str],
+        tiles_meta: Dict[str, Any], pq_origins_by_tile: Dict[str, Dict[int, List[Tuple[int, float, float]]]],
+        origins_parquet: Optional[Path], modes_override: Optional[str], force_rebuild: bool,
+        is_all_modes: bool, transit_dt: str, polyfill_worker_fn: Callable[..., int],
+    ) -> Tuple[Dict[str, int], Dict[str, Dict[str, Any]]]:
+        api_urls = [str(u).rstrip("/") for u in active_cfg["global.valhalla_isochrone_api_urls"]]
+        http_workers, polyfill_workers = int(active_cfg["global.valhalla_isochrone_http_workers"]), int(active_cfg["global.valhalla_isochrone_polyfill_workers"])
+        timeout_sec, chunk_size = int(active_cfg["global.valhalla_isochrone_timeout_sec"]), max(1, int(active_cfg["global.valhalla_isochrone_chunk_size"]))
+        tile_pipeline, rg_size = int(active_cfg["global.valhalla_isochrone_tile_pipeline"]), int(active_cfg["global.parquet_row_group_size"])
+        if tile_pipeline < 1:
+            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid global.valhalla_isochrone_tile_pipeline={tile_pipeline} (expected >= 1).")
+        skipped_by_mode: Dict[str, int] = {str(m): 0 for m in selected_modes}
+        updated_tiles: Dict[str, Dict[str, Any]] = {}
+        if not tiles_to_build:
+            return skipped_by_mode, updated_tiles
+        is_v2, gtfs_hash = str(cache_info["cache_layout"]) == "h3_res6_v2", str(cache_info["gtfs_bundle_hash"])
+        max_inflight, tile_idx, chunk_idx, aborted = max(2, polyfill_workers * 2), 0, 0, False
+        http_pool = ThreadPoolExecutor(max_workers=max(1, http_workers))
+        chunk_pool = ThreadPoolExecutor(max_workers=tile_pipeline)
+        polyfill_pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"))
+        reduce_pool = ThreadPoolExecutor(max_workers=1)
+        active_tiles: Dict[str, Dict[str, Any]] = {}
+        ready_poly: Deque[Tuple[str, str, int, int, int, List[Tuple[int, str, int, bytes]], List[int]]] = deque()
+        fetch_futs: Dict[Future[Any], Tuple[str, str, int, int, int]] = {}
+        poly_futs: Dict[Future[int], str] = {}
+        reduce_futs: Dict[Future[Dict[str, Any]], str] = {}
+        try:
+            while tile_idx < len(tiles_to_build) or active_tiles:
+                while tile_idx < len(tiles_to_build) and len(active_tiles) < tile_pipeline:
+                    t_hex, cur_idx = tiles_to_build[tile_idx], tile_idx; tile_idx += 1
+                    t_path = out_dir / (format_h3_res6_partition_filename(t_hex, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t_hex}.parquet")
+                    t_dir = tmp_chunks_dir / t_hex; t_dir.mkdir(parents=True, exist_ok=True)
+                    orig_by_mode = ({str(p["mode"]): pq_origins_by_tile.get(t_hex, {}).get(int(p["origin_res"]), []) for p in profiles} if origins_parquet is not None else self.build_tile_missing_origins(t_hex, profiles, tile_path=t_path, force_rebuild=force_rebuild, replace_modes=bool(modes_override)))
+                    rem_chunks: Deque[Tuple[Dict[str, Any], int, List[Tuple[int, float, float]]]] = deque(
+                        (prof, start + cur_idx, orig_items[start : start + chunk_size])
+                        for prof in profiles for orig_items in (orig_by_mode.get(str(prof["mode"]), []),) for start in range(0, len(orig_items), chunk_size)
+                    )
+                    active_tiles[t_hex] = {"tile_path": t_path, "chunks_dir": t_dir, "rem_chunks": rem_chunks, "fetch_inflight": False, "ready_poly_cnt": 0, "poly_inflight": 0, "reducing": False}
+                for t_hex, st in active_tiles.items():
+                    if not st["fetch_inflight"] and st["rem_chunks"] and (len(poly_futs) + len(ready_poly) < max_inflight):
+                        prof, base_idx, items = st["rem_chunks"].popleft(); st["fetch_inflight"] = True
+                        fetch_futs[chunk_pool.submit(self.fetch_isochrone_wkb_chunk, api_urls, items, prof, transit_dt, timeout_sec, http_workers, base_idx, http_pool=http_pool)] = (t_hex, str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"]), min(int(c) for c in prof["contours"]))
+                while ready_poly and len(poly_futs) < max_inflight:
+                    t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs = ready_poly.popleft()
+                    st = active_tiles[t_hex]
+                    st["ready_poly_cnt"], st["poly_inflight"] = st["ready_poly_cnt"] - 1, st["poly_inflight"] + 1
+                    c_path = st["chunks_dir"] / f"chunk_{mode}_{chunk_idx:05d}.parquet"; chunk_idx += 1
+                    poly_futs[polyfill_pool.submit(polyfill_worker_fn, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size)] = t_hex
+                for t_hex, st in active_tiles.items():
+                    if not st["reducing"] and not st["rem_chunks"] and not st["fetch_inflight"] and st["ready_poly_cnt"] == 0 and st["poly_inflight"] == 0:
+                        st["reducing"] = True
+                        merge_ex = (not force_rebuild) and st["tile_path"].is_file()
+                        reduce_futs[reduce_pool.submit(self.reduce_and_export_isochrones_atomic, active_cfg, st["chunks_dir"], st["tile_path"], selected_modes, merge_existing=merge_ex, merge_same_modes=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"])] = t_hex
+                all_futs: Set[Future[Any]] = set(fetch_futs) | set(poly_futs) | set(reduce_futs)
+                done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    if fut in fetch_futs:
+                        t_hex, mode, o_res, t_res, min_c = fetch_futs.pop(fut)
+                        active_tiles[t_hex]["fetch_inflight"] = False
+                        wkb_rows, ok_origs, sk_400 = fut.result()
+                        skipped_by_mode[mode] += sk_400
+                        if wkb_rows or ok_origs:
+                            ready_poly.append((t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs))
+                            active_tiles[t_hex]["ready_poly_cnt"] += 1
+                    elif fut in poly_futs:
+                        t_hex = poly_futs.pop(fut)
+                        fut.result()
+                        active_tiles[t_hex]["poly_inflight"] -= 1
+                    else:
+                        t_hex = reduce_futs.pop(fut)
+                        part_res, st = fut.result(), active_tiles.pop(t_hex)
+                        shutil.rmtree(st["chunks_dir"], ignore_errors=True)
+                        prev_st = tiles_meta.get(t_hex, {}).get("status") if isinstance(tiles_meta.get(t_hex), dict) else None
+                        updated_tiles[t_hex] = {"status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial", "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"], "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat()}
+        except Exception as exc:
+            aborted = True
+            for pf in list(fetch_futs) + list(poly_futs) + list(reduce_futs):
+                pf.cancel()
+            for p_obj in (reduce_pool, polyfill_pool, chunk_pool, http_pool):
+                p_obj.shutdown(wait=False, cancel_futures=True)
+            tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
+            logger.error(tagged_msg)
+            raise RuntimeError(tagged_msg) from exc
+        finally:
+            if not aborted:
+                for p_obj in (reduce_pool, polyfill_pool, chunk_pool, http_pool):
+                    p_obj.shutdown(wait=True)
+            get_thread_valhalla_session(close_all=True)
+        return skipped_by_mode, updated_tiles

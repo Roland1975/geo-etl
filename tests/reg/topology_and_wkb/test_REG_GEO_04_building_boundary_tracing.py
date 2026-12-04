@@ -1,5 +1,4 @@
 # tests/reg/topology_and_wkb/test_REG_GEO_04_building_boundary_tracing.py
-# VERSION ID: 01
 
 from pathlib import Path
 import h3
@@ -27,7 +26,9 @@ class TestRegGeo04BuildingBoundaryTracing(TopologySuiteMixin, BaseGeoETLTest):
         }]
         self.given_table("mock_raw_bld", contract_ingest, rows_ingest)
 
-        SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10]).process_feature(
+        SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.82], [10], config=self.config
+        ).process_feature(
             "mock_raw_bld", "out_idx_bld", "buildings", "building"
         )
 
@@ -39,7 +40,7 @@ class TestRegGeo04BuildingBoundaryTracing(TopologySuiteMixin, BaseGeoETLTest):
         expected_mid_cell = raw_mid_cell if isinstance(raw_mid_cell, int) else int(raw_mid_cell, 16)
         assert expected_mid_cell in res_idx[0]
 
-        SemanticFilteringProcessor(self.db).process_feature(
+        SemanticFilteringProcessor(self.db, config=self.config).process_feature(
             "out_idx_bld", "out_flt_bld", "buildings", "building",
             categories_filter=["residential"], confidence_threshold=0.70, building_min_area_m2=20.0,
         )

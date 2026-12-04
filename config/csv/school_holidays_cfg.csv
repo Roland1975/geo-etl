@@ -1,0 +1,82 @@
+# config/csv/school_holidays_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Public & School Holidays Calendar (BE/LU/FR/NL/DE)
+# ==============================================================================
+# 1. holiday_id:
+#    - Unique uppercase identifier (PK col 0) for each public or school holiday period [GLOBAL-ARC-32]
+# 2. country_iso2:
+#    - Uppercase ISO-3166-1 alpha-2 country code ('BE' | 'LU' | 'FR' | 'NL' | 'DE')
+# 3. region_scope:
+#    - Regional calendar scope ('BE-FWB', 'BE-VLG', 'LU-ALL', 'FR-ZA', 'FR-ZB', 'FR-ZC', 'NL-ZUID', 'NL-MIDDEN', 'DE-NRW', 'DE-RP', 'DE-SL', or '<ISO2>-ALL')
+# 4. start_date / end_date:
+#    - Inclusive ISO dates (YYYY-MM-DD) with start_date <= end_date [REG-GEN-DAT-01]
+# 5. holiday_kind:
+#    - Strict enum ('PUBLIC_HOLIDAY' | 'SCHOOL_HOLIDAY') excluded during common transit reference date election
+# 6. label / enabled:
+#    - Human-readable period label and strict lowercase boolean ('true' | 'false')
+# ==============================================================================
+holiday_id,country_iso2,region_scope,start_date,end_date,holiday_kind,label,enabled,contract_ref,code_entrypoint
+BE_PUB_2026_01_01,BE,BE-ALL,2026-01-01,2026-01-01,PUBLIC_HOLIDAY,New Year Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_04_06,BE,BE-ALL,2026-04-06,2026-04-06,PUBLIC_HOLIDAY,Easter Monday BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_05_01,BE,BE-ALL,2026-05-01,2026-05-01,PUBLIC_HOLIDAY,Labour Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_05_14,BE,BE-ALL,2026-05-14,2026-05-14,PUBLIC_HOLIDAY,Ascension Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_05_25,BE,BE-ALL,2026-05-25,2026-05-25,PUBLIC_HOLIDAY,Whit Monday BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_07_21,BE,BE-ALL,2026-07-21,2026-07-21,PUBLIC_HOLIDAY,Belgian National Day,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_08_15,BE,BE-ALL,2026-08-15,2026-08-15,PUBLIC_HOLIDAY,Assumption Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_11_01,BE,BE-ALL,2026-11-01,2026-11-01,PUBLIC_HOLIDAY,All Saints Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_11_11,BE,BE-ALL,2026-11-11,2026-11-11,PUBLIC_HOLIDAY,Armistice Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2026_12_25,BE,BE-ALL,2026-12-25,2026-12-25,PUBLIC_HOLIDAY,Christmas Day BE,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2027_01_01,BE,BE-ALL,2027-01-01,2027-01-01,PUBLIC_HOLIDAY,New Year Day BE 2027,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2027_03_29,BE,BE-ALL,2027-03-29,2027-03-29,PUBLIC_HOLIDAY,Easter Monday BE 2027,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2027_05_01,BE,BE-ALL,2027-05-01,2027-05-01,PUBLIC_HOLIDAY,Labour Day BE 2027,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2027_05_06,BE,BE-ALL,2027-05-06,2027-05-06,PUBLIC_HOLIDAY,Ascension Day BE 2027,true,NONE,tools/prepare_infra_sources.py
+BE_PUB_2027_05_17,BE,BE-ALL,2027-05-17,2027-05-17,PUBLIC_HOLIDAY,Whit Monday BE 2027,true,NONE,tools/prepare_infra_sources.py
+BE_FWB_SCH_2026_AUTUMN,BE,BE-FWB,2026-10-19,2026-11-01,SCHOOL_HOLIDAY,Autumn Break BE-FWB 2026,true,NONE,tools/prepare_infra_sources.py
+BE_FWB_SCH_2026_WINTER,BE,BE-FWB,2026-12-21,2027-01-03,SCHOOL_HOLIDAY,Winter Break BE-FWB 2026,true,NONE,tools/prepare_infra_sources.py
+BE_FWB_SCH_2027_CARNIVAL,BE,BE-FWB,2027-02-22,2027-03-07,SCHOOL_HOLIDAY,Carnival Break BE-FWB 2027,true,NONE,tools/prepare_infra_sources.py
+BE_FWB_SCH_2027_SPRING,BE,BE-FWB,2027-05-03,2027-05-16,SCHOOL_HOLIDAY,Spring Break BE-FWB 2027,true,NONE,tools/prepare_infra_sources.py
+BE_VLG_SCH_2026_AUTUMN,BE,BE-VLG,2026-11-02,2026-11-08,SCHOOL_HOLIDAY,Autumn Break BE-VLG 2026,true,NONE,tools/prepare_infra_sources.py
+BE_VLG_SCH_2026_WINTER,BE,BE-VLG,2026-12-21,2027-01-03,SCHOOL_HOLIDAY,Winter Break BE-VLG 2026,true,NONE,tools/prepare_infra_sources.py
+BE_VLG_SCH_2027_CARNIVAL,BE,BE-VLG,2027-02-08,2027-02-14,SCHOOL_HOLIDAY,Carnival Break BE-VLG 2027,true,NONE,tools/prepare_infra_sources.py
+BE_VLG_SCH_2027_EASTER,BE,BE-VLG,2027-03-29,2027-04-11,SCHOOL_HOLIDAY,Easter Break BE-VLG 2027,true,NONE,tools/prepare_infra_sources.py
+LU_PUB_2026_05_09,LU,LU-ALL,2026-05-09,2026-05-09,PUBLIC_HOLIDAY,Europe Day LU,true,NONE,tools/prepare_infra_sources.py
+LU_PUB_2026_06_23,LU,LU-ALL,2026-06-23,2026-06-23,PUBLIC_HOLIDAY,National Day LU,true,NONE,tools/prepare_infra_sources.py
+LU_PUB_2026_11_01,LU,LU-ALL,2026-11-01,2026-11-01,PUBLIC_HOLIDAY,All Saints Day LU,true,NONE,tools/prepare_infra_sources.py
+LU_PUB_2026_12_25,LU,LU-ALL,2026-12-25,2026-12-26,PUBLIC_HOLIDAY,Christmas Holidays LU,true,NONE,tools/prepare_infra_sources.py
+LU_ALL_SCH_2026_AUTUMN,LU,LU-ALL,2026-10-31,2026-11-08,SCHOOL_HOLIDAY,Autumn Break LU 2026,true,NONE,tools/prepare_infra_sources.py
+LU_ALL_SCH_2026_WINTER,LU,LU-ALL,2026-12-19,2027-01-03,SCHOOL_HOLIDAY,Winter Break LU 2026,true,NONE,tools/prepare_infra_sources.py
+LU_ALL_SCH_2027_CARNIVAL,LU,LU-ALL,2027-02-13,2027-02-21,SCHOOL_HOLIDAY,Carnival Break LU 2027,true,NONE,tools/prepare_infra_sources.py
+LU_ALL_SCH_2027_EASTER,LU,LU-ALL,2027-03-27,2027-04-11,SCHOOL_HOLIDAY,Easter Break LU 2027,true,NONE,tools/prepare_infra_sources.py
+FR_PUB_2026_05_08,FR,FR-ALL,2026-05-08,2026-05-08,PUBLIC_HOLIDAY,Victory Day FR,true,NONE,tools/prepare_infra_sources.py
+FR_PUB_2026_07_14,FR,FR-ALL,2026-07-14,2026-07-14,PUBLIC_HOLIDAY,Bastille Day FR,true,NONE,tools/prepare_infra_sources.py
+FR_PUB_2026_11_01,FR,FR-ALL,2026-11-01,2026-11-01,PUBLIC_HOLIDAY,All Saints Day FR,true,NONE,tools/prepare_infra_sources.py
+FR_PUB_2026_11_11,FR,FR-ALL,2026-11-11,2026-11-11,PUBLIC_HOLIDAY,Armistice Day FR,true,NONE,tools/prepare_infra_sources.py
+FR_PUB_2026_12_25,FR,FR-ALL,2026-12-25,2026-12-25,PUBLIC_HOLIDAY,Christmas Day FR,true,NONE,tools/prepare_infra_sources.py
+FR_ZA_SCH_2026_AUTUMN,FR,FR-ZA,2026-10-17,2026-11-01,SCHOOL_HOLIDAY,All Saints Break FR-ZA 2026,true,NONE,tools/prepare_infra_sources.py
+FR_ZA_SCH_2026_WINTER,FR,FR-ZA,2026-12-19,2027-01-03,SCHOOL_HOLIDAY,Winter Break FR-ZA 2026,true,NONE,tools/prepare_infra_sources.py
+FR_ZA_SCH_2027_FEB,FR,FR-ZA,2027-02-13,2027-02-28,SCHOOL_HOLIDAY,Winter Sports Break FR-ZA 2027,true,NONE,tools/prepare_infra_sources.py
+FR_ZB_SCH_2026_AUTUMN,FR,FR-ZB,2026-10-17,2026-11-01,SCHOOL_HOLIDAY,All Saints Break FR-ZB 2026,true,NONE,tools/prepare_infra_sources.py
+FR_ZB_SCH_2026_WINTER,FR,FR-ZB,2026-12-19,2027-01-03,SCHOOL_HOLIDAY,Winter Break FR-ZB 2026,true,NONE,tools/prepare_infra_sources.py
+FR_ZB_SCH_2027_FEB,FR,FR-ZB,2027-02-20,2027-03-07,SCHOOL_HOLIDAY,Winter Sports Break FR-ZB 2027,true,NONE,tools/prepare_infra_sources.py
+FR_ZC_SCH_2026_AUTUMN,FR,FR-ZC,2026-10-17,2026-11-01,SCHOOL_HOLIDAY,All Saints Break FR-ZC 2026,true,NONE,tools/prepare_infra_sources.py
+FR_ZC_SCH_2026_WINTER,FR,FR-ZC,2026-12-19,2027-01-03,SCHOOL_HOLIDAY,Winter Break FR-ZC 2026,true,NONE,tools/prepare_infra_sources.py
+FR_ZC_SCH_2027_FEB,FR,FR-ZC,2027-02-06,2027-02-21,SCHOOL_HOLIDAY,Winter Sports Break FR-ZC 2027,true,NONE,tools/prepare_infra_sources.py
+NL_PUB_2026_04_27,NL,NL-ALL,2026-04-27,2026-04-27,PUBLIC_HOLIDAY,Kings Day NL,true,NONE,tools/prepare_infra_sources.py
+NL_PUB_2026_05_05,NL,NL-ALL,2026-05-05,2026-05-05,PUBLIC_HOLIDAY,Liberation Day NL,true,NONE,tools/prepare_infra_sources.py
+NL_PUB_2026_12_25,NL,NL-ALL,2026-12-25,2026-12-26,PUBLIC_HOLIDAY,Christmas Holidays NL,true,NONE,tools/prepare_infra_sources.py
+NL_ZUID_SCH_2026_AUTUMN,NL,NL-ZUID,2026-10-17,2026-10-25,SCHOOL_HOLIDAY,Autumn Break NL-ZUID 2026,true,NONE,tools/prepare_infra_sources.py
+NL_ZUID_SCH_2026_WINTER,NL,NL-ZUID,2026-12-19,2027-01-03,SCHOOL_HOLIDAY,Winter Break NL-ZUID 2026,true,NONE,tools/prepare_infra_sources.py
+NL_ZUID_SCH_2027_SPRING,NL,NL-ZUID,2027-02-13,2027-02-21,SCHOOL_HOLIDAY,Spring Break NL-ZUID 2027,true,NONE,tools/prepare_infra_sources.py
+NL_MIDDEN_SCH_2026_AUTUMN,NL,NL-MIDDEN,2026-10-17,2026-10-25,SCHOOL_HOLIDAY,Autumn Break NL-MIDDEN 2026,true,NONE,tools/prepare_infra_sources.py
+NL_MIDDEN_SCH_2026_WINTER,NL,NL-MIDDEN,2026-12-19,2027-01-03,SCHOOL_HOLIDAY,Winter Break NL-MIDDEN 2026,true,NONE,tools/prepare_infra_sources.py
+NL_MIDDEN_SCH_2027_SPRING,NL,NL-MIDDEN,2027-02-20,2027-02-28,SCHOOL_HOLIDAY,Spring Break NL-MIDDEN 2027,true,NONE,tools/prepare_infra_sources.py
+DE_PUB_2026_10_03,DE,DE-ALL,2026-10-03,2026-10-03,PUBLIC_HOLIDAY,German Unity Day DE,true,NONE,tools/prepare_infra_sources.py
+DE_PUB_2026_11_01,DE,DE-ALL,2026-11-01,2026-11-01,PUBLIC_HOLIDAY,All Saints Day DE,true,NONE,tools/prepare_infra_sources.py
+DE_PUB_2026_12_25,DE,DE-ALL,2026-12-25,2026-12-26,PUBLIC_HOLIDAY,Christmas Holidays DE,true,NONE,tools/prepare_infra_sources.py
+DE_NRW_SCH_2026_AUTUMN,DE,DE-NRW,2026-10-17,2026-10-31,SCHOOL_HOLIDAY,Autumn Break DE-NRW 2026,true,NONE,tools/prepare_infra_sources.py
+DE_NRW_SCH_2026_WINTER,DE,DE-NRW,2026-12-23,2027-01-06,SCHOOL_HOLIDAY,Winter Break DE-NRW 2026,true,NONE,tools/prepare_infra_sources.py
+DE_NRW_SCH_2027_EASTER,DE,DE-NRW,2027-03-22,2027-04-03,SCHOOL_HOLIDAY,Easter Break DE-NRW 2027,true,NONE,tools/prepare_infra_sources.py
+DE_RP_SCH_2026_AUTUMN,DE,DE-RP,2026-10-05,2026-10-16,SCHOOL_HOLIDAY,Autumn Break DE-RP 2026,true,NONE,tools/prepare_infra_sources.py
+DE_RP_SCH_2026_WINTER,DE,DE-RP,2026-12-23,2027-01-08,SCHOOL_HOLIDAY,Winter Break DE-RP 2026,true,NONE,tools/prepare_infra_sources.py
+DE_SL_SCH_2026_AUTUMN,DE,DE-SL,2026-10-05,2026-10-16,SCHOOL_HOLIDAY,Autumn Break DE-SL 2026,true,NONE,tools/prepare_infra_sources.py
+DE_SL_SCH_2026_WINTER,DE,DE-SL,2026-12-23,2027-01-04,SCHOOL_HOLIDAY,Winter Break DE-SL 2026,true,NONE,tools/prepare_infra_sources.py

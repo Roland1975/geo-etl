@@ -1,5 +1,4 @@
 # core/audit/utils_assertions.py
-# VERSION ID: 01
 
 import logging
 import duckdb

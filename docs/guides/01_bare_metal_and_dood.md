@@ -1,11 +1,10 @@
 # docs/guides/01_bare_metal_and_dood.md
-# VERSION ID: 04
 
 # Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference
 
 ## 1. Distributed Hardware Architecture
-- **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB)[cite: 1].
-- **`tuxedo2` (Headless Compute Server - `192.168.129.20`)**: AMD Ryzen 9 9950X (16 Physical Cores / 32 Threads) / 128 GB RAM (123.2 GiB usable)[cite: 1]. Runs SSH daemon, Docker Engine, `/datadisk` NVMe storage, and all containers (`geo-etl`, `valhalla`)[cite: 1].
+- **`tuxedo1` (Workstation / Thin Client)**: Runs VS Code UI (Remote-SSH) and local QGIS Desktop (reading GeoParquet outputs over CIFS/SMB).
+- **`tuxedo2` (Headless Compute Server - `192.168.129.20`)**: AMD Ryzen 9 9950X (16 Physical Cores / 32 Threads) / 128 GB RAM (123.2 GiB usable). Runs SSH daemon, Docker Engine, `/datadisk` NVMe storage, and all containers (`geo-etl`, `valhalla`).
 
 ### Step 1: Prepare `tuxedo2` (Headless Server)
 1. **System packages & SSH Server**:
@@ -30,7 +29,7 @@
    echo 'export COMPOSE_BAKE=false' >> ~/.profile
    ```
 5. **Expose `/datadisk` via Samba (for `tuxedo1` QGIS access)**:
-   Add to `/etc/samba/smb.conf` on `tuxedo2`[cite: 1]:
+   Add to `/etc/samba/smb.conf` on `tuxedo2`:
    ```ini
    [datadisk]
       path = /datadisk
@@ -40,7 +39,7 @@
       force user = roland
       force group = roland
    ```
-   Set Samba password and restart: `sudo smbpasswd -a roland && sudo systemctl restart smbd`[cite: 1].
+   Set Samba password and restart: `sudo smbpasswd -a roland && sudo systemctl restart smbd`.
 
 ### Step 2: Prepare `tuxedo1` (Client Workstation)
 1. **SSH Key-Based Authentication**:
@@ -48,7 +47,7 @@
    ssh-keygen -t ed25519
    ssh-copy-id roland@192.168.129.20
    ```
-   Configure `~/.ssh/config` on `tuxedo1`[cite: 1]:
+   Configure `~/.ssh/config` on `tuxedo1`:
    ```sshconfig
    Host tuxedo2
        HostName 192.168.129.20
@@ -56,11 +55,11 @@
        ForwardAgent yes
    ```
 2. **Mount `tuxedo2:/datadisk` via CIFS on `tuxedo1`**:
-   Add to `/etc/fstab`[cite: 1]:
+   Add to `/etc/fstab`:
    ```fstab
    //192.168.129.20/datadisk /datadisk cifs credentials=/home/roland/.smbcredentials,uid=1000,gid=1000,iocharset=utf8,_netdev,noperm 0 0
    ```
-3. **VS Code Extensions**: Install **Remote - SSH** (`ms-vscode-remote.remote-ssh`) and **Dev Containers** (`ms-vscode-remote.remote-containers`)[cite: 1].
+3. **VS Code Extensions**: Install **Remote - SSH** (`ms-vscode-remote.remote-ssh`) and **Dev Containers** (`ms-vscode-remote.remote-containers`).
 
 ### Step 3: Clone & Initialize Project on `tuxedo2`
 ```bash
@@ -68,26 +67,47 @@ ssh tuxedo2
 mkdir -p ~/Projets && cd ~/Projets
 git clone <YOUR_GIT_REPO_URL> geo-etl && cd geo-etl
 rm -rf data && ln -s /datadisk/geo-etl-data data
-mkdir -p data/in data/out data/runs data/valhalla_tiles tmp ~/.gemini
+mkdir -p data/in data/infra data/out data/runs tmp ~/.gemini
 echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 ```
 
 ---
 
-## 2. Storage Architecture & `/datadisk` Layout
-* **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker[cite: 1].
-* **Directory Layout in `/datadisk/geo-etl-data/`**:
-  - `in/`: Raw inputs (`osm/2026-09-09/belgium.osm.pbf`, `gtfs/20261002`, `overture/2026-10-21.0/<dataset>/`) and `transit_baseline/`[cite: 1].
-  - `runs/`: Timestamped execution capsules (`ISO_<datetime>_<release>_<dataset>_<toi>/<idx>_<id>/`) and nightly LLM reports (`night_audits/`)[cite: 1].
-  - `valhalla_tiles/`: Mounted to `/custom_files` for compiled Valhalla routing tiles[cite: 1].
-* **Validation Sanctuary (`./tmp/`)**: `make export_validate` packages run logs, continuous TXT schema/sample audits, and Stage 99 cube reports into `tmp/validation_<run_id>.txt`[cite: 1].
+## 2. Storage Architecture & `/datadisk` Layout (28-Stage Multi-DAG: `20 ISO + 5 INFRA + 3 OVERTURE`)
+- **Symlink Design**: `./data` points to `/datadisk/geo-etl-data`, protecting root OS disk space while keeping relative paths (`./data/...`) portable across Git and Docker.
+- **Directory Layout in `/datadisk/geo-etl-data/`**:
+  - `in/` (strict `:ro` immutable raw inputs + `overture_v1` Bronze Data Lake):
+    - `osm/2026-09-09/belgium.osm.pbf` and `gtfs/<operator>/<release>/` (zero compiled artifacts; `transit_baseline/`, `gtfs_patched/`, `valhalla_tiles/`, and `valhalla_cache/` live under `data/infra/`).
+    - `overture/` (`overture_v1` Bronze Data Lake `[REG-DL-03]`):
+      - `active -> 2026-10-21.0` (atomic relative symlink swapped under POSIX `LOCK_EX`),
+      - `.overture_swap.lock` (POSIX `fcntl.flock` lock chained after `infra_swap_lock` to prevent deadlocks),
+      - `.staging/` (ephemeral atomic download staging area cleaned after commit),
+      - `manifests/overture_manifest.json` (active pointer `schema_version = "overture_v1"`, `active_release`, `revision_id`, `previous_revision_id`),
+      - `manifests/releases/<release>.json` (release-wide inventory across all indexed datasets),
+      - `manifests/revisions/OVERTURE_REV_<TS>_<release>.json` (immutable promotion/bootstrap snapshots for $O(1)$ rollback),
+      - `<release>/<dataset>/{dataset_manifest.json, overture_diff_report.json, raw_*.parquet}` (`8` datasets / `120` Parquets for `2026-10-21.0`).
+  - `runs/`: DAG-partitioned timestamped Time Capsule execution directories (`data/runs/iso/ISO_<datetime>_<release>_<dataset>_<toi>/`, `data/runs/infra/INFRA_<datetime>_<osm>_<gtfs>_<toi>/`, and `data/runs/overture/OVERTURE_<datetime>_<release>_<dataset>/`, resolved via `core/utils/dag/dag_run_paths.py` with dual-read fallback and `make runs-migrate`) across the **28-stage Multi-DAG (`20 ISO + 5 INFRA + 3 OVERTURE`)** (`[GLOBAL-ARC-4]`, `[GLOBAL-ARC-52]`, `[REG-GEN-SRC-01]`):
+    - `<idx:02d>_<id>/`: Stage output directory (e.g., `00_ingest_overture_transit/`, `18_build_road_magnets_res12/`, `19_snap_facade_entities_res12/`, `21_build_daas_index_res12/`, `25_build_pyramid_poles_nms/`, `35_route_valhalla_sparse_res11/`, `38_compute_tt_matrix_res12/`, `52_build_wide_feature_table_res12/`, or `00_overture_fetch_raw/`, `10_overture_validate_contracts/`, `20_overture_diff_and_audit/`) containing:
+      - Stage output GeoParquet / Parquet files sorted in Z-Order (`[GLOBAL-ARC-50]`),
+      - `reports/01_report_*.txt` and `reports/audit_*.parquet` (Parquet-First analytical stage reports),
+      - `audit/audit_schema_<id>.txt` and `audit/audit_samples_<id>.txt` (continuous streamed pure-ASCII vertical schema and hydrated samples audit `[TOOL-AUDIT-00]`).
+    - `yaml/`: Consolidated `pipeline.yaml`, `specs.yaml`, and `parquet_contracts.yaml` frozen at run startup (`[GLOBAL-ARC-4]`).
+    - `csv/`: Consolidated `*_cfg.csv` (`23` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
+    - `md/`: Frozen Markdown documentation (`README.md` and all `01_*.md` .. `26_*.md` guides; zero HTML compilation and zero `html/` directory).
+    - `settings.ini`, `dag_routing_audit.txt`, `execution_<run_id>.txt`, and `logs/telemetry_{heartbeats,events}.parquet`: Exact effective INI snapshot, upstream fallback routing table, 9-column 3-container ASCII execution summary transcript (real-time compact stream rewritten atomically at run end), and ZSTD Parquet telemetry tables (`[GLOBAL-ARC-46]`).
+  - `batches/`: Unified headless batch execution queues (`batch_queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
+  - `infra/` (`infra_v3` + `h3_res6_v1` partitioned cache): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/<gtfs_bundle_hash>/`, `valhalla_tiles/<tiles_hash>/`, `valhalla_cache/<tiles_hash>/<profile_id>/h3_res6/`, `manifests/infra_manifest.json`, `manifests/revisions/INFRA_REV_*.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.
+- **Workspace Metadata & Validation Sanctuary (`./tmp/`)**:
+  - `tmp/repo_tree.txt`: AST symbol tree and fractal line-budget map (`make tree`), synchronized and verified against `[REPO TREE DRIFT]` by `tools/audit_workspace.py` (`[GLOBAL-ARC-31]`, `[TOOL-DEVEX-04]`).
+  - `tmp/.check_qa_stamp.json`: Atomic Git-tree SHA-256 stamp written by `tools/check_qa.py` upon a full `4/4 OK` run, unlinked immediately on `FAIL`, and purged by `make clean`. Verified in `< 0.2 s` via `python3 tools/check_qa.py --check-stamp` inside `run_batch.sh` (`[SKIP QA STAMP]`) to avoid redundant post-run `make check-q` executions (`[TOOL-DEVEX-01]`, `[TOOL-DEVEX-04]`).
+  - Mission closure reports reside exclusively inside each batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`). On-demand manual exports (`make export-validate` -> `tmp/validation_<run_id>.txt`, `make batch-export-reports` -> `tmp/batch_reports_last_<N>.txt`, `make export`) and QA failure diagnostics (`tools/check_qa.py` -> `tmp/last_error_report.txt`) remain unchanged.
 
 ---
 
-## 3. Nightly Headless Auditor (`[TOOL-DEVEX-04]`) — Antigravity CLI (`agy`) OAuth & Cron Setup
+## 3. Unified Batch Scheduler & Antigravity CLI Workflow (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`)
 
 1. **One-Time Interactive OAuth Login (Google AI Ultra via `agy`)**:
-   Ensure `~/.gemini` is a directory on `tuxedo2`, start the container, and complete the interactive `agy` login & color scheme wizard once[cite: 1]:
+   Ensure `~/.gemini` is a directory on `tuxedo2`, start the container, and complete the interactive `agy` login & color scheme wizard once:
    ```bash
    mkdir -p ~/.gemini
    docker compose up -d --build geo-etl
@@ -95,21 +115,51 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
    # 1. Select "1. Google OAuth" and complete browser authentication.
    # 2. Press Enter on the color scheme onboarding screen until the chat prompt appears, then exit (Ctrl+C).
    ```
-   The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-argon-high` with `--effort high`) are persisted on `tuxedo2` in `~/.gemini/`[cite: 1].
+   The OAuth credentials and `~/.gemini/antigravity-cli` state (`gemini-4-neon-high` for `inv`, `gemini-4-neon-medium` for `run`) are persisted on `tuxedo2` in `~/.gemini/`.
 
-2. **Manual Verification & Night Inbox**:
-   - Add optional architectural questions in `docs/night_questions.md`[cite: 1].
-   - Test a single mission or full audit[cite: 1]:
-     ```bash
-     make night-audit missions="mission_1,inbox"
-     make night-audit
-     ```
+2. **Mission Drafts & Unified Batch Queue (`docs/missions/` & `tools/batch_scheduler.py`)**:
+   Autonomous engineering missions are authored as Markdown drafts under `docs/missions/` — split between Git-tracked generic recurring missions (`001`–`049`: `13/14` in `MODE: READ_ONLY_PLAN` + `006` in `MODE: WRITE_COMMIT`, zero hardcoded/obsolete counters) and gitignored one-shot missions (`050`–`999`, manual or auto-spawned `WRITE_COMMIT` at `spawn_depth=1`) — and orchestrated in FIFO/Depth-First order by `make batch-plan` (`tools/batch_scheduler.py`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`) as the sole canonical entrypoint (including single-mission runs such as `make batch-plan ids="095"`). `tools/agy_run.py` acts strictly as an internal PTY runner invoked by `run_batch.sh` with mandatory capsule paths (`--prompt-file`, `--log-file`, `--raw-log-file`, `--report-file`), enforcing the strict Single-Writer log contract and dynamic EOF pagination over `tmp/repo_tree.txt` across `docs/prompts/{inv,run}.txt` and `docs/ssot/prompt_initio.txt`:
+   - Phase `inv` (`gemini-4-neon-high`): Read-only forensic investigation and calibration of an isolated mutable copy of `prompt_initio.txt` inside the batch capsule (`data/batches/<BATCH_ID>/<seq>__<id>_<slug>/prompt_initio.txt`), leaving the Git-tracked static template `docs/ssot/prompt_initio.txt` strictly immutable.
+   - Phase `run` (`gemini-4-neon-medium`): Direct in-place disk remediation from the isolated `prompt_initio.txt` copy (for `WRITE_COMMIT`), `4/4 OK` QA validation (`tools/check_qa.py`), iso-perimeter ETL replay, and capsule closure report `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md`.
+   - Header-driven mission modes & mode-aware `TARGET_RUNS` hydration (`BatchRunsMixin.hydrate_draft_target_runs()`, SSOT in `meta_prompt.yaml` `auto_spawn_read_only_contract`, `[TOOL-DEVEX-07]`):
+     - `MODE: READ_ONLY` (`MUTATIONS: FORBIDDEN`): Pure diagnostic audit (`COMMIT_SHA="READ_ONLY"`, clean Git guard, read-only `TARGET_RUNS` inspection without ETL commands, no `AUTO_PLAN_MANIFEST` injection; legacy reports with an inline manifest still auto-spawn).
+     - `MODE: READ_ONLY_PLAN` (`MUTATIONS: FORBIDDEN`): Plan-and-Execute audit (`COMMIT_SHA="READ_ONLY_PLAN"`, clean Git guard, `TARGET_RUNS` commands scoped for propagation into child `WRITE_COMMIT` `validation_cmd` only, automatic SSOT injection of `{AUTO_PLAN_BLOCK}` from `meta_prompt.yaml` into `inv`/`run`, Fail-Fast at `EXIT 0` if `AUTO_PLAN_MANIFEST_START` is missing).
+     - `MODE: WRITE_COMMIT` (`MUTATIONS: ALLOWED`): Direct in-place remediation without `AUTO_PLAN_MANIFEST` injection (`draft.md` header takes strict precedence, mandatory iso-perimeter replay commands hydrated when pipeline code is impacted).
 
-3. **Automated Nightly Cron Job (`crontab -e` on `tuxedo2`)**:
-   Uses `make night-audit` (`docker exec -i` without `-t`) so `cron` executes cleanly without a TTY[cite: 1]:
-   ```cron
-   0 2 * * * cd /home/roland/Projets/geo-etl && /usr/bin/make night-audit >> /datadisk/geo-etl-data/night_audit_cron.log 2>&1
+3. **Native Antigravity CLI & Batch Scheduler Commands**:
+   ```bash
+   # 1. Deterministic read-only investigation probes (cli_investigation_routing; note: rg is absent from geo-etl)
+   make impact target=<path|symbol|TAG> [max_bytes=4096]
+   make schema-probe stage=<stage_id> [run=...] [dag=...] [max_bytes=4096]
+   make capsule-inspect [run=...] [dag=iso|infra|overture] [compare=...]
+   make capsule-audit [run=...]
+   make sql-probe stage=<stage_id> [sample_blocks=5]
+   make metrics-summary [backfill=1] [dag=...] && make metrics-forecast [toi=...] [tiles=N]
+   make sources-discover [toi=...] && make overture-schema-check [release=...] [dataset=...]
+
+   # 1b. Read-only Git forensics probes (git_forensics_routing; 0 Git mutation)
+   git status -sb && git log --oneline -n 20 && git diff --stat && git show --stat <sha>
+
+   # 2. Fast intermediate Fail-Fast QA loop (< 4.5s sync: headers, dirty fractal, targeted mypy, filtered pytest)
+   make check-fast [files="..."] [k="..."]
+
+   # 3. Synchronize 1-line path headers, regenerate tmp/repo_tree.txt, run the final 4-stage QA Tollgate
+   #    (1. WORKSPACE + [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST) and verify the QA stamp (< 0.2s)
+   python tools/sync_headers.py && make tree && make budget && make check-q
+   python3 tools/check_qa.py --check-stamp
+
+   # 4. Plan & auto-start/queue single or multi-mission headless batches (sole canonical entrypoint, FIFO auto-queue)
+   make batch-plan ids="095"
+   make batch-plan ids="001,004" runs="ISO_..."
+   make batch-status
+   make batch-archive lot="1-55" [dry_run=1]
+   make batch-export-reports [lot="..."] # Default: last finished lot -> tmp/batch_reports_last_1.txt
+   make batch-cancel id=<batch_id>
+   make batch-stop
    ```
+
+4. **Headless Detached Worker Execution (`[TOOL-DEVEX-07]`)**:
+   `make batch-plan` spawns a detached background worker inside `geo-etl` (via `nohup` / PTY runner without requiring an attached interactive terminal) that drains queued batches sequentially and persists state atomically to `data/batches/batch_queue.parquet`. Use `make batch-export-reports [lot="..."]` (default: last finished lot, or `lot="48,49,50"` / `out=<path>`) to aggregate the `batch-status` header, per-lot `BATCH DETAIL` tables, and chronological `final_report.md` (with `audit_report.md` fallback) into `tmp/batch_reports_last_1.txt` (or `tmp/batch_reports_lots_*.txt`).
 
 ---
 
@@ -117,9 +167,9 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 
 | Symptom / Error | Probable Cause | Solution |
 | :--- | :--- | :--- |
-| `additional privileges requested: pass "--allow=fs.read=/tmp/devcontainercli-..."` | `docker buildx bake` blocks reading the temporary Dockerfile in `/tmp` during Rebuild[cite: 1]. | Export `COMPOSE_BAKE=false` in `~/.bashrc` and `~/.profile` on `tuxedo2`, and set `"updateRemoteUserUID": false` in `devcontainer.json`[cite: 1]. |
-| Valhalla volumes missing or mounted from `/home/roland` | `${PWD}` in Remote-SSH resolves to `$HOME` instead of the project folder[cite: 1]. | Set `HOST_PWD=/home/roland/Projets/geo-etl` in `.env` and use `HOST_PWD=${HOST_PWD}` in `docker-compose.yml`[cite: 1]. |
-| `permission denied at unix:///var/run/docker.sock` | Container lacks permissions on host Docker socket[cite: 1]. | Match `group_add` in `docker-compose.yml` with `stat -c '%g' /var/run/docker.sock` on `tuxedo2`, or run `sudo chmod 666 /var/run/docker.sock`[cite: 1]. |
-| Pipeline freezes at `0.39% CPU` with `450+ PIDs` during `build_entity_store`, `build_entity_clipped_store`, `topology_face_to_face`, `polyfill_isochrones`, or `smooth_isochrones` | `ProcessPoolExecutor` using default POSIX `fork()` in a multi-threaded DuckDB/PyArrow parent process[cite: 1]. | Always pass `mp_context=multiprocessing.get_context("spawn")` to `ProcessPoolExecutor` and set `pa.set_cpu_count(1)` inside workers (`[GLOBAL-ARC-48]`)[cite: 1]. |
-| `BrokenProcessPool` (OOM) | Worker duplication on `parent_h3_cell` or unthrottled per-worker `memory_limit`[cite: 1]. | Partition `smooth_isochrones` and `compute_metrics` on contiguous `origin_h3_cell` ranges (`[GLOBAL-ARC-50]`) and let `core/engine.py` cap worker RAM (`[GLOBAL-ARC-42]`)[cite: 1]. |
-| `the input device is not a TTY` during `cron` execution | `docker exec -it` invoked from a non-interactive `cron` daemon[cite: 1]. | Use `make night-audit` which routes through `EXEC_PY_HEADLESS` (`docker exec -i`)[cite: 1]. |
+| `additional privileges requested: pass "--allow=fs.read=/tmp/devcontainercli-..."` | `docker buildx bake` blocks reading the temporary Dockerfile in `/tmp` during Rebuild. | Export `COMPOSE_BAKE=false` in `~/.bashrc` and `~/.profile` on `tuxedo2`, and set `"updateRemoteUserUID": false` in `devcontainer.json`. |
+| Valhalla volumes missing or mounted from `/home/roland` | `${PWD}` in Remote-SSH resolves to `$HOME` instead of the project folder. | Set `HOST_PWD=/home/roland/Projets/geo-etl` in `.env` and use `HOST_PWD=${HOST_PWD}` in `docker-compose.yml`. |
+| `permission denied at unix:///var/run/docker.sock` | Container lacks permissions on host Docker socket. | Match `group_add` in `docker-compose.yml` with `stat -c '%g' /var/run/docker.sock` on `tuxedo2`, or run `sudo chmod 666 /var/run/docker.sock`. |
+| Pipeline freezes at `0.39% CPU` with `450+ PIDs` during `build_entity_store`, `build_entity_clipped_store`, or `snap_facade_entities_res12` | `ProcessPoolExecutor` using default POSIX `fork()` in a multi-threaded DuckDB/PyArrow parent process. | Always pass `mp_context=multiprocessing.get_context("spawn")` to `ProcessPoolExecutor` and set `pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, and `PRAGMA threads=1` inside workers (`[GLOBAL-ARC-48]`). |
+| `BrokenProcessPool` (OOM) or memory spike during `snap_facade_entities_res12` or `build_wide_feature_table_res12` | Unbounded worker batch size, unsorted Parquet reads, or unthrottled per-worker `memory_limit`. | Use LPT-sorted `h3_res8` micro-batches (`r8_micro_batch_size = 4` `[GLOBAL-ARC-48]`), enforce physical Z-Order sorting on `h3_res12` / `origin_res11` (`[GLOBAL-ARC-50]`), and let `core/engine.py` cap worker RAM (`[GLOBAL-ARC-42]`). |
+| `the input device is not a TTY` during `cron` or headless execution | `docker exec -it` invoked from a non-interactive daemon. | Use `make batch-plan` / `make batch-status` which route through `EXEC_PY_HEADLESS` (`docker exec -i`). |

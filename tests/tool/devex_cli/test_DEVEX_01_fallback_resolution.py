@@ -1,5 +1,4 @@
 # tests/tool/devex_cli/test_DEVEX_01_fallback_resolution.py
-# VERSION ID: 02
 
 import pytest
 
@@ -10,7 +9,7 @@ from tools.toggle_aliases import generate_override_file
 
 
 class TestDevex01FallbackResolution(DevexCliSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-01], [GLOBAL-ARC-27] & [REG-GEN-SRC-01] Validates auto, partial-run, interactive, and Fail-Fast fallback resolution."""
+    """[TOOL-DEVEX-01], [GLOBAL-ARC-27], [GLOBAL-ARC-35] & [REG-GEN-SRC-01] Validates auto, partial-run, interactive, and Fail-Fast fallback resolution."""
 
     def test_DEVEX_01_fallback_run_resolution_auto_interactive_and_fail_fast(self) -> None:
         ini_dir, runs_dir, _, _ = self.setup_mock_ini_environment()

@@ -1,5 +1,4 @@
 # tools/mixins/audit_overture/mixin_overture_inspector.py
-# VERSION ID: 02
 
 import logging
 from pathlib import Path
@@ -19,8 +18,9 @@ class OvertureInspectorMixin:
                 f"[GLOBAL-ARC-27] Overture release directory does not exist: {release_dir.as_posix()}"
             )
 
-        if dataset_override:
-            ds_dir = release_dir / dataset_override
+        clean_ds = (dataset_override or "").strip()
+        if clean_ds:
+            ds_dir = release_dir / clean_ds
             if not ds_dir.exists() or not ds_dir.is_dir() or not list(ds_dir.glob("*.parquet")):
                 logger.error(f"[GLOBAL-ARC-27] Target dataset directory missing or empty: {ds_dir.as_posix()}")
                 raise FileNotFoundError(

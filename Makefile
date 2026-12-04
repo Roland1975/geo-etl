@@ -1,12 +1,24 @@
 # Makefile
-# VERSION ID: 31
+
+.DEFAULT_GOAL := help
+
+tree ?= 0
+DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high
+DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium
+ifdef GEO_ETL_BATCH_ROOT
+export GEO_ETL_BATCH_ROOT
+endif
+ifdef GEO_ETL_IGNORE_LIVE_WORKER
+export GEO_ETL_IGNORE_LIVE_WORKER
+endif
 
 DOCKER_ENV := $(wildcard /.dockerenv)
 
 ifeq ($(DOCKER_ENV),)
-	EXEC_PY := docker exec -it geo-etl python
+	DOCKER_TTY := $(shell [ -t 0 ] && echo "-it" || echo "-i")
+	EXEC_PY := docker exec $(DOCKER_TTY) geo-etl python
 	EXEC_PY_HEADLESS := docker exec -i geo-etl python
-	EXEC_SH := docker exec -it geo-etl bash -c
+	EXEC_SH := docker exec $(DOCKER_TTY) geo-etl bash -c
 	COMPOSE := docker compose
 	ROOT_DIR := $(PWD)
 else
@@ -17,6 +29,7 @@ else
 	ROOT_DIR := $(HOST_PWD)
 endif
 
-include makefiles/01_pipeline_devex.mk
-include makefiles/02_datalake_valhalla.mk
-include makefiles/03_qa_release.mk
+include makefiles/00_helpers.mk
+include makefiles/01_dag_overture.mk
+include makefiles/02_dag_infra.mk
+include makefiles/03_dag_iso.mk

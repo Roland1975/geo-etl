@@ -1,0 +1,158 @@
+# tests/reg/datalake/test_REG_DL_03_overture_promote_and_rollback.py
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+from typing import Any, Dict
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from tests.base_test import BaseGeoETLTest
+from tools.mixins.batch_scheduler.mixin_batch_runs import BatchRunsMixin
+from tools.overture_admin import OvertureAdminTool
+
+_ACTIVE_8 = (
+    "addresses_address",
+    "base_land_use",
+    "base_water",
+    "buildings_building",
+    "places_place",
+    "transportation_segment",
+    "divisions_division",
+    "divisions_division_area",
+)
+_DERIVED_SEED = (
+    ("divisions", "divisions_manifest.json", ("L1_country", "L2_region", "L3_admin", "L4_locality", "L5_neighborhood", "division_h3_res9_bridge", "country_envelopes")),
+    ("profiles", "profiles_manifest.json", ("address_profile_by_cell", "address_unmatched_residuals", "building_3d_calibration", "poi_brand_chains", "places_quality_calibration")),
+)
+
+
+class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
+    """[REG-DL-03], [GLOBAL-ARC-52] & [TOOL-DEVEX-01] Overture bootstrap, status, check, diff, promote, rollback & Makefile."""
+
+    def test_REG_DL_03_overture_promote_and_rollback(self) -> None:
+        ov_root = self.tmp_path / "overture"
+        man_path = ov_root / "manifests" / "overture_manifest.json"
+        rel1, rel2, ds = "2026-10-21.0", "2026-11-18.0", "brussels"
+        tbl1 = pa.table({"id": ["a1", "a2"]})
+        tbl2 = pa.table({"id": ["b1", "b2", "b3"]})
+
+        for rel, tbl in ((rel1, tbl1), (rel2, tbl2)):
+            d = ov_root / rel / ds
+            d.mkdir(parents=True, exist_ok=True)
+            for sk in _ACTIVE_8:
+                pq.write_table(tbl, d / f"raw_{sk}_{ds}.parquet", compression="SNAPPY")
+
+        cfg: Dict[str, Any] = dict(self.config)
+        cfg.update({
+            "global.overture_base_dir": ov_root.as_posix(),
+            "global.overture_manifest_path": man_path.as_posix(),
+            "ingest_overture_transit.overture_release": rel1,
+            "ingest_overture_transit.overture_source_dataset": ds,
+            "overture_fetch_raw.candidate_release": rel2,
+            "overture_fetch_raw.candidate_dataset": ds,
+        })
+        tool = OvertureAdminTool(config=cfg)
+
+        # 1. Bootstrap dry-run (0 disk mutations) then live bootstrap
+        dry_res = tool.execute(overture_bootstrap=True, release=rel1, dry_run=True)
+        assert dry_res["dry_run"] is True and not man_path.exists() and not (ov_root / "active").exists()
+
+        boot_res = tool.execute(overture_bootstrap=True, release=rel1, dry_run=False)
+        assert boot_res["dry_run"] is False and boot_res["release"] == rel1
+        assert boot_res["revision_id"].startswith("OVERTURE_REV_")
+        assert man_path.is_file() and (ov_root / rel1 / ds / "dataset_manifest.json").is_file()
+        assert os.readlink(ov_root / "active") == rel1
+        rev1 = boot_res["revision_id"]
+
+        # 2. Status & Check (nominal + Fail-Fast on desync symlink)
+        st = tool.execute(overture_status=True)
+        assert st["manifest_status"] == "OK" and st["active_release"] == rel1 and st["revision_id"] == rev1
+        chk = tool.execute(overture_check=True)
+        assert chk["status"] == "OK" and chk["release"] == rel1
+
+        (ov_root / "active").unlink()
+        with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
+            tool.execute(overture_check=True)
+        os.symlink(rel1, ov_root / "active")
+
+        # 3. Diff summary (computes overture_diff_report.json when absent)
+        diff_res = tool.execute(overture_diff=True, release=rel2, baseline=rel1, dataset=ds)
+        assert diff_res["candidate_release"] == rel2 and diff_res["baseline_release"] == rel1
+        assert (ov_root / rel2 / ds / "overture_diff_report.json").is_file()
+
+        # 4. Promote matrix: BREAKING always blocked, WARN blocked without --force-warn, INFO/force-warn OK + --sync-ini
+        ds2_man = ov_root / rel2 / ds / "dataset_manifest.json"
+        ds2_man.write_text(json.dumps({"schema_version": "overture_v1", "contract_compatible": True, "diff_severity": "BREAKING"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-DL-03\].*BREAKING"):
+            tool.execute(overture_promote=True, release=rel2, force_warn=True)
+
+        ds2_man.write_text(json.dumps({"schema_version": "overture_v1", "contract_compatible": False, "diff_severity": "INFO"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-DL-03\].*contract_compatible"):
+            tool.execute(overture_promote=True, release=rel2, force_warn=True)
+
+        ds2_man.write_text(json.dumps({"schema_version": "overture_v1", "contract_compatible": True, "diff_severity": "WARN"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-DL-03\].*WARN"):
+            tool.execute(overture_promote=True, release=rel2, force_warn=False)
+
+        for sub, m_fn, keys in _DERIVED_SEED:
+            sd = ov_root / rel2 / ds / "derived" / sub
+            sd.mkdir(parents=True, exist_ok=True)
+            arts: Dict[str, Any] = {}
+            for k in keys:
+                fp = sd / f"{k}.parquet"
+                pq.write_table(tbl2, fp, compression="ZSTD")
+                with fp.open("rb") as fh:
+                    arts[k] = {"filename": fp.name, "row_count": 3, "size_bytes": fp.stat().st_size, "sha256": hashlib.file_digest(fh, "sha256").hexdigest()}
+            (sd / m_fn).write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "artifacts": arts}), encoding="utf-8")
+
+        tmp_ini = self.tmp_path / "ingest_overture_transit.ini"
+        tmp_ini.write_text("[ingest_overture_transit]\noverture_release = 2026-10-21.0\n", encoding="utf-8")
+        prom_warn = tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=True, ini_path=tmp_ini)
+        assert prom_warn["release"] == rel2 and prom_warn["previous_revision_id"] == rev1 and prom_warn["ini_synced"] is True
+        assert json.loads(man_path.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        assert json.loads(ds2_man.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        assert os.readlink(ov_root / "active") == rel2
+        assert f"overture_release = {rel2}" in tmp_ini.read_text(encoding="utf-8")
+        assert tmp_ini.with_name("ingest_overture_transit.ini.bak").is_file()
+        rev2 = prom_warn["revision_id"]
+
+        # 5. Rollback implicit (previous_revision_id) & explicit (--rev OVERTURE_REV_*)
+        rb_imp = tool.execute(overture_rollback=True, sync_ini=True, ini_path=tmp_ini)
+        assert rb_imp["action"] == "rollback" and rb_imp["release"] == rel1 and rb_imp["rolled_back_to_revision"] == rev1
+        assert os.readlink(ov_root / "active") == rel1
+        assert f"overture_release = {rel1}" in tmp_ini.read_text(encoding="utf-8")
+
+        rb_exp = tool.execute(overture_rollback=True, rev=rev2)
+        assert rb_exp["release"] == rel2 and rb_exp["rolled_back_to_revision"] == rev2
+        assert os.readlink(ov_root / "active") == rel2
+
+        # 6. Zero hardcoded release literal in mixin_batch_runs.py & concrete release preservation
+        repo_root = Path(__file__).resolve().parents[3]
+        mbr_src = (repo_root / "tools/mixins/batch_scheduler/mixin_batch_runs.py").read_text(encoding="utf-8")
+        assert "2026-10-21.0" not in mbr_src
+        fake_run = self.tmp_path / "ISO_20261125T120000_2026-11-18.0_brussels_brussels"
+        fake_run.mkdir(parents=True)
+        (fake_run / "settings.ini").write_text("[ingest_overture_transit]\noverture_release = active\noverture_source_dataset = brussels\n[global]\nactive_toi = brussels\n", encoding="utf-8")
+        assert BatchRunsMixin.extract_run_triplet(fake_run, repo_root) == ("2026-11-18.0", "brussels", "brussels")
+
+        # 7. Makefile dry-run checks (safe booleans & deprecated fetch-overture)
+        for make_args, must_have, must_not in (
+            (["overture"], ("main.py --dag overture",), ()),
+            (["overture-activate", "aliases=0-20", "release=2026-11-18.0", "dataset=brussels", "lean=0"], ("--dag overture",), ("--lean",)),
+            (["overture-status"], ("tools/overture_admin.py --overture-status",), ()),
+            (["overture-check", "release=2026-11-18.0"], ("--overture-check",), ()),
+            (["overture-diff", "release=2026-11-18.0"], ("--overture-diff",), ()),
+            (["overture-promote", "release=2026-11-18.0", "force_warn=0", "sync_ini=0"], ("--overture-promote",), ("--force-warn", "--sync-ini")),
+            (["overture-rollback", "sync_ini=0"], ("--overture-rollback",), ("--sync-ini",)),
+            (["overture-bootstrap", "dry_run=0"], ("--overture-bootstrap",), ("--dry-run",)),
+            (["fetch-overture", "lean=0", "all=0"], ("DEPRECATED", "overture-activate"), ("--lean", "--all")),
+        ):
+            out = subprocess.run(["make", "-n", *make_args], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+            for token in must_have:
+                assert token in out, f"Missing '{token}' in make -n {make_args}: {out}"
+            for token in must_not:
+                assert token not in out, f"Unexpected '{token}' in make -n {make_args}: {out}"

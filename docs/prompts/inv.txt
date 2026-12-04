@@ -1,0 +1,19 @@
+[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`date '+%Y-%m-%d %H:%M:%S'`) et initialise la session d'investigation :
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+
+Mode lecture seule sur le code (0 mutation hors `{PROMPT_FILE}` dans la capsule isolée et `tmp/repo_tree.txt` via `make tree` ; interdiction absolue de modifier `docs/ssot/prompt_initio.txt`).
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (répertoire parent de `{PROMPT_FILE}`, anatomie `batch_capsule_anatomy` dans `meta_prompt.yaml`) pour récupérer `lot<major>.<minor>`, `spawn_depth`, `parent_batch_id` et `parent_report`.
+2. Exécute `make tree`, lis `meta_prompt.yaml` (règles absolues, garde-fous `[META-*]`, `cli_investigation_routing`, `git_forensics_routing`, `spec_routing_index`, `telemetry_parquet_contracts`, `known_pitfalls`), puis lis **intégralement en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF** la totalité de `tmp/repo_tree.txt` (`[NL/MAXL | def=N/MAX]`).
+3. Applique `cli_investigation_routing` (`make capsule-inspect run=<ref_run_id>` en premier sur chaque `target_runs`, puis `make impact`, `make schema-probe`, etc. avant tout `grep` — `rg` absent — ou script `python3 -c`) et `git_forensics_routing` (`git status -sb`, `git log --oneline -n 20`, `git diff --stat`) pour l'inspection Git lecture seule, puis inspecte uniquement les fichiers ciblés dans `/app` (en utilisant `docs/ssot/`).
+4. Rédige un Ordre de Mission complet et exécutable in-place dans la zone custom de `{PROMPT_FILE}` (sans lots `.zip` ni `"SUIVANT"`, aligné SSOT / plafonds fractals / `make check-q`) selon le mode déclaré en en-tête :
+   - `MODE: WRITE_COMMIT` : remédiation in-place avec numéros de lignes exacts, extraits ciblés, budgets `NL/MAXL`, runs de référence `<ref_run_id>` & triplets `(release, dataset, toi)`, commande `make iso-activate stages="0-100" release=<r> dataset=<d> toi=<t> && make etl` (si pipeline impacté) et `make capsule-inspect run=<new_run_id> compare=<ref_run_id>` (`Delta_Rows = +0`).
+   - `MODE: READ_ONLY` : audit diagnostique pur (`MUTATIONS: FORBIDDEN`), en-tête `MODE: READ_ONLY` conservé, 0 manifeste requis, 0 ETL.
+   - `MODE: READ_ONLY_PLAN` : conserver `<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->`, reporter runs/commandes de rejeu uniquement pour `validation_cmd` des sous-lots `WRITE_COMMIT` (0 ETL ici), et cadrer le découpage 1-à-N `AUTO_PLAN_MANIFEST` (`<= 12` fichiers hors `docs/`, `0 OVER`, `0 NEAR`).
+   - Capitalisation SSOT : identifier explicitement dans `{PROMPT_FILE}` les fichiers `meta_prompt.yaml`, `docs/ssot/yaml/specs/`, `docs/ssot/yaml/specs/tool/` et `docs/ssot/yaml/pipeline/` à enrichir.
+5. Exécute `make tree`.
+
+{AUTO_PLAN_BLOCK}
+[TÉLÉMÉTRIE FIN] Relève l'heure de fin, calcule la durée écoulée et affiche le résumé des fichiers impactés, points d'attention et métriques.
+
+Besoin / Brouillon :
+{DRAFT_CONTENT}

@@ -1,0 +1,4 @@
+# docs/ssot/yaml/specs/00_document.yaml
+document:
+  title: "GEO ETL - Tag-Driven Matrix"
+  description: "Contrats de données, règles architecturales et mappages stricts des tests. Ce dictionnaire sert de Single Source of Truth (SSOT) et de mémoire perpétuelle pour l'IA."

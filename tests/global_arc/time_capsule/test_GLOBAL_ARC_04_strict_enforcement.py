@@ -1,33 +1,160 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
-# VERSION ID: 01
 
+import json
+from pathlib import Path
+import re
 from unittest.mock import patch
+import pytest
+import yaml
 
-from main import freeze_run_artifacts
+from core.utils.dag.dag_registry import resolve_stage_dag
+from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
+from tools.inspect_capsule import InspectCapsuleTool, _CAPSULE_REQUIRED_ARTIFACTS
 
 
 class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-04] Validates that 3 YAMLs and all mandatory HTMLs are frozen into the run directory."""
+    """
+    [GLOBAL-ARC-4], [GLOBAL-ARC-25], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Validates that 3 YAMLs,
+    consolidated run_dir/csv/*_cfg.csv with non-destructive stage overrides, Multi-DAG metadata
+    (ISO_* and INFRA_*), and YAML/CSV/MD freeze with zero html/ directory are enforced.
+    """
 
     def test_GLOBAL_ARC_04_time_capsule_strict_enforcement(self) -> None:
         run_dir = self.make_run_dir("ISO_TEST")
+        latest_ver = get_latest_doc_version()
+        assert latest_ver == "ssot"
         mock_pipeline, mock_specs, mock_contracts = self.mock_yaml_payloads()
+
+        ssot_csv = Path("config/csv/ingest_overture_transit_cfg.csv")
+        assert ssot_csv.exists(), "SSOT config/csv/ingest_overture_transit_cfg.csv must exist."
+        original_ssot_text = ssot_csv.read_text(encoding="utf-8")
+
+        self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        self.config["ingest_overture_transit.override.transit_route"] = {"hygiene_rule_enum": "NONE"}
+        self.config["ingest_overture_transit.override.divisions_division"] = {"enabled": False}
+        self.config["global.pct_format_sample"] = "%Y-%m-%d %H:%M"
 
         with patch("main.build_consolidated_yaml", side_effect=[mock_pipeline, mock_specs]):
             with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
-                freeze_run_artifacts(run_dir, self.config, "v1.10")
+                freeze_run_artifacts(run_dir, self.config, latest_ver)
+        assert "%Y-%m-%d %H:%M" in (run_dir / "settings.ini").read_text(encoding="utf-8")
 
         yaml_dir = run_dir / "yaml"
         assert (yaml_dir / "pipeline.yaml").exists()
         assert (yaml_dir / "specs.yaml").exists()
         assert (yaml_dir / "parquet_contracts.yaml").exists()
 
-        html_dir = run_dir / "html"
-        for expected_html in self.EXPECTED_HTML_FILES:
-            assert (html_dir / expected_html).exists(), f"Missing {expected_html} in Time Capsule html/"
+        frozen_csv = run_dir / "csv" / "ingest_overture_transit_cfg.csv"
+        assert frozen_csv.exists()
+        assert self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] == frozen_csv.as_posix()
 
-        readme_html = (html_dir / "README.html").read_text(encoding="utf-8")
-        assert "01_bare_metal_and_dood.html" in readme_html
-        assert "<table" in readme_html
+        frozen_text = frozen_csv.read_text(encoding="utf-8")
+        assert "# [BUSINESS RULES & ENUMS DICTIONARY]" in frozen_text
+        assert "transit_route,transit,route,GTFS_BASELINE,true,1:N_RAIL_SEG,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE," in frozen_text
+        assert "divisions_division,divisions,division,OVERTURE_RAW,false," in frozen_text
+        assert ssot_csv.read_text(encoding="utf-8") == original_ssot_text
+
+        audit_txt = (run_dir / "dag_routing_audit.txt").read_text(encoding="utf-8")
+        assert "CONSOLIDATED TIME CAPSULE CSV CONFIGS" in audit_txt
+        assert "ingest_overture_transit.override.transit_route" in audit_txt
+
+        guide_files = sorted(Path("docs/guides").glob("*.md"))
+        assert 7 <= len(guide_files) <= 26, f"Expected between 7 and 26 guides, found {len(guide_files)}"
+        assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))
+
+        assert not (run_dir / "html").exists()
+        assert list(run_dir.rglob("*.html")) == []
+        for expected_md in self.EXPECTED_MD_FILES:
+            assert (run_dir / "md" / expected_md).is_file(), f"Missing {expected_md} in Time Capsule md/"
+        for g in guide_files:
+            assert re.match(r"^(0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
+            assert (run_dir / "md" / g.name).is_file(), f"Missing frozen Markdown for {g.name}"
+        assert "01_bare_metal_and_dood.md" in (run_dir / "md" / "README.md").read_text(encoding="utf-8")
+
+        assert not any(a.startswith("html/") for a in _CAPSULE_REQUIRED_ARTIFACTS) and "md/README.md" in _CAPSULE_REQUIRED_ARTIFACTS
+        _, cap_alerts = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config).inspect_parquets_and_reports(run_dir)
+        assert not any("[WARN-CAPSULE-ARTIFACT-MISSING]" in a for a in cap_alerts)
+
+        bad_cfg = dict(self.config)
+        bad_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        bad_cfg["ingest_overture_transit.override.unknown_schema"] = {"enabled": False}
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*unknown_schema"):
+            freeze_run_artifacts(self.make_run_dir("ISO_BAD_ROW"), bad_cfg, latest_ver)
+
+        bad_col_cfg = dict(self.config)
+        bad_col_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        bad_col_cfg["ingest_overture_transit.override.transit_route"] = {"non_existent_col": "NONE"}
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*non_existent_col"):
+            freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, latest_ver)
+
+        # Multi-DAG INFRA_* Time Capsule freeze verification
+        infra_run_dir = self.make_run_dir("INFRA_TEST")
+        infra_cfg = dict(self.config)
+        infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        infra_cfg.pop("ingest_overture_transit.override.transit_route", None)
+        infra_cfg.pop("ingest_overture_transit.override.divisions_division", None)
+        multi_dag_pipeline = {
+            "document": {"title": "GEO ETL Pipeline", "description": "Multi-DAG Test"},
+            "steps": [
+                {
+                    "id": "pre_flight",
+                    "dag": "global",
+                    "title": "Pre-Flight",
+                    "ini_keys": [{"key": "dags.registry", "tag": "[GLOBAL-ARC-52]", "description": "Registry"}],
+                    "tasks": [],
+                },
+                {
+                    "id": "ingest_overture_transit",
+                    "dag": "iso",
+                    "title": "ISO 00",
+                    "ini_keys": [{"key": "ingest_overture_transit.enabled", "tag": "[GLOBAL-CFG-2]", "description": "Toggle"}],
+                    "tasks": [],
+                },
+                {
+                    "id": "infra_prep_gtfs",
+                    "dag": "infra",
+                    "title": "INFRA 00",
+                    "ini_keys": [{"key": "infra_prep_gtfs.enabled", "tag": "[GLOBAL-CFG-2]", "description": "Toggle"}],
+                    "tasks": [],
+                },
+            ],
+        }
+        with patch("main.build_consolidated_yaml", side_effect=[multi_dag_pipeline, mock_specs]):
+            with patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
+                freeze_run_artifacts(infra_run_dir, infra_cfg, latest_ver, dag_name="infra")
+
+        infra_audit_txt = (infra_run_dir / "dag_routing_audit.txt").read_text(encoding="utf-8")
+        assert "Active DAG: infra (INFRA)" in infra_audit_txt
+        infra_pipe_yaml = yaml.safe_load((infra_run_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
+        assert infra_pipe_yaml["document"]["active_dag"] == "infra"
+        assert infra_pipe_yaml["document"]["dag_prefix"] == "INFRA"
+        assert not (infra_run_dir / "html").exists() and not list(infra_run_dir.rglob("*.html"))
+        for expected_md in self.EXPECTED_MD_FILES:
+            assert (infra_run_dir / "md" / expected_md).is_file()
+
+        # Real (unmocked) Multi-DAG freeze on docs/ssot/yaml/ with build_id and zero HTML generation
+        real_infra_dir = self.make_run_dir("INFRA_REAL_TEST")
+        real_infra_cfg = dict(infra_cfg)
+        real_infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        freeze_run_artifacts(real_infra_dir, real_infra_cfg, latest_ver, dag_name="infra")
+        real_pipe = yaml.safe_load((real_infra_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
+        assert real_pipe["document"]["active_dag"] == "infra"
+        assert real_pipe["document"]["dag_prefix"] == "INFRA"
+        build_id = str(real_pipe["document"]["build_id"])
+        assert re.match(r"^b\d+-lot\d+\.\d+$", build_id), f"Invalid build_id format: {build_id}"
+        lineage = json.loads((real_infra_dir / "lineage_manifest.json").read_text(encoding="utf-8"))
+        assert lineage["build_id"] == build_id and len(lineage) == 20
+        steps = real_pipe["steps"]
+        assert steps[0]["id"] == "pre_flight" and steps[0]["dag"] == "global"
+        iso_steps = [s for s in steps if s.get("dag") == "iso"]
+        infra_steps = [s for s in steps if s.get("dag") == "infra"]
+        overture_steps = [s for s in steps if s.get("dag") == "overture"]
+        assert len(iso_steps) == 19 and len(infra_steps) == 6 and len(overture_steps) == 5
+        for st in iso_steps + infra_steps + overture_steps:
+            assert st["dag"] == resolve_stage_dag(self.config, st["id"])
+        assert not (real_infra_dir / "html").exists()
+        frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
+        assert "`30` Stages" in frozen_readme
+        assert len(guide_files) == 26 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)

@@ -1,0 +1,44 @@
+# docs/ssot/yaml/pipeline/infra_audit_drop.yaml
+document:
+  title: "GEO ETL INFRA Pipeline - Read-Only Drop Pre-Flight Audit"
+  description: "Audit pré-vol strictement READ_ONLY des drops mensuels bruts OSM/GTFS, des profils actifs, des empreintes dry-run infra_v3 et du plan de caches H3 Res 6 ordonné par palier Crescendo scale_order [GLOBAL-ARC-52] [GLOBAL-ARC-32] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [TOOL-AUDIT-00]."
+
+steps:
+  - id: "infra_audit_drop"
+    dag: "infra"
+    title: "INFRA 00: Read-Only Pre-Flight Audit of Raw Monthly Drop, Profiles & H3 Res 6 Plan"
+    qa_role: "infra_audit_drop"
+    ini_keys:
+      - key: "infra_audit_drop.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape d'audit pré-vol en lecture seule du drop mensuel brut."
+      - key: "infra_audit_drop.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG INFRA (liste vide)."
+      - key: "infra_audit_drop.audit_profile_override"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Filtre optionnel sur un profile_id GTFS unique (chaîne vide audite tous les profils enabled=true)."
+      - key: "infra_audit_drop.fail_on_audit_error"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Interrompt l'exécution en Fail-Fast lorsqu'au moins une anomalie bloquante FAIL est détectée."
+      - key: "infra_audit_drop.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport d'audit ASCII pur dans la capsule INFRA (zéro écriture dans data/infra/)."
+    data_flow:
+      read: "Drops mensuels bruts (:ro) sous global.infra_raw_drops_dir/<drop>/, manifestes existants sous data/infra/ (:ro), et référentiels CSV (osm_sources_cfg.csv, gtfs_sources_cfg.csv, gtfs_profiles_cfg.csv, gtfs_prune_polygons_cfg.csv, perimeters_toi_cfg.csv)."
+      write: "infra_audit_drop_report.parquet (9 colonnes scalaires ZSTD, contract_infra_audit_drop.yaml) et reports/infra_audit_drop_report.txt dans la capsule INFRA uniquement (0 écriture dans data/infra/)."
+    tasks:
+      - id: "1"
+        name: "Raw Drop OSM/GTFS Integrity & 5-Country Coverage Audit [GLOBAL-ARC-32]"
+        details:
+          - "Validate raw drop filename grammar, OSMHeader BBOX overlap (WARN EXCLUDED_OUT_OF_BBOX), GTFS ZIP integrity/expiry (WARN non-active vs FAIL active), and BE/LU/FR/NL/DE coverage."
+      - id: "2"
+        name: "Dry-Run Fingerprints, Stage Action Plan & H3 Res 6 Crescendo Plan [GLOBAL-ARC-52] [GLOBAL-DEF-TOI]"
+        details:
+          - "Compare prepared state SHA-256, simulate gtfs_bundle_hash / tiles_hash per profile (SKIP vs REBUILD), and plan H3 Res 6 tile coverage for the full profile polygon (check_scope='h3_res6_profile' via compute_profile_required_h3_res6) and each active TOI+halo clipped to profile polygon (check_scope='h3_res6_toi' via compute_toi_required_h3_res6 ordered by scale_order 1..6)."
+      - id: "3"
+        name: "TOI Geometry & Catalog GTFS Operators Coverage [GLOBAL-ARC-52] [GLOBAL-DEF-TOI]"
+        details:
+          - "Audit geometric inclusion of TOI+halo & central_hub inside each GTFS profile polygon and 100% enabled GTFS operator exhaustiveness on compiled artifacts (OK COVERED, WARN REBUILD_GTFS_BUNDLE, FAIL FIX_PROFILE_GEOMETRY_COVERAGE)."
+    business_logic: >
+      L'étape `infra_audit_drop` réalise un pré-vol 100 % `READ_ONLY` sur `data/infra/` [GLOBAL-ARC-52] [GLOBAL-ARC-32] (également exposé en CLI sans capsule via `make infra-audit [drop=...] [profile=...]`), vérifie l'intégrité des archives brutes OSM/GTFS et la couverture des 5 pays (`BE/LU/FR/NL/DE`), simule les empreintes `gtfs_bundle_hash` / `tiles_hash`, établit le plan de réutilisation/reconstruction des caches `H3 Res 6` pour la couverture globale du polygone profil (`check_scope='h3_res6_profile'` via `compute_profile_required_h3_res6`) et chaque TOI+halo clippé au polygone profil (`check_scope='h3_res6_toi'` via `compute_toi_required_h3_res6` ordonné par `scale_order` `1..6`) et contrôle l'inclusion géométrique de chaque TOI actif face au polygone du profil GTFS ainsi que l'exhaustivité 100 % des opérateurs GTFS `enabled=true` compilés (`[CONTROL 3C] toi_infra_coverage`).

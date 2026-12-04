@@ -1,5 +1,4 @@
 # tests/global_arc/ssot_sync/mixin_ssot_sync.py
-# VERSION ID: 03
 
 import ast
 from pathlib import Path
@@ -7,26 +6,24 @@ from typing import Any, Dict, List, Set
 import pytest
 import yaml
 
+from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
+from tools.mixins.audit_workspace.mixin_csv_footprint_auditor import CsvFootprintAuditorMixin
 
 ALLOWED_BASE_MIXIN_DIRS: Set[str] = {
     "base_processor",
     "base_mapreduce",
-    "base_wide_context",
     "base_executor",
 }
 
 
 def assert_mixins_dag_id_alignment(config: Dict[str, Any]) -> None:
     """
-    [GLOBAL-ARC-30] & [GLOBAL-ARC-31] Enforces strict <dag_id> | base_* alignment
+    [GLOBAL-ARC-30], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] Enforces strict <dag_id> | base_* alignment
     and cross-stage import isolation across core/mixins/ and executors/mixins/.
     """
-    valid_dag_ids = {
-        str(e["id"]) if isinstance(e, dict) else str(e)
-        for e in config["dag.execution_order"]
-    }
+    valid_dag_ids = get_all_dag_stage_ids(config)
     allowed_dirs = valid_dag_ids | ALLOWED_BASE_MIXIN_DIRS
     violations: List[str] = []
 
@@ -41,6 +38,14 @@ def assert_mixins_dag_id_alignment(config: Dict[str, Any]) -> None:
                 violations.append(
                     f"{sub.as_posix()}: mixin directory '{sub.name}' not in dag.execution_order or base_*"
                 )
+
+    sql_root = Path("core/sql")
+    if sql_root.exists():
+        for flat_sql in sorted(sql_root.glob("*.sql")):
+            violations.append(f"{flat_sql.as_posix()}: flat SQL file at root is forbidden")
+        for sub_sql in sorted(sql_root.iterdir()):
+            if sub_sql.is_dir() and sub_sql.name not in valid_dag_ids:
+                violations.append(f"{sub_sql.as_posix()}: SQL directory '{sub_sql.name}' not in dag.execution_order")
 
     stage_files = (
         sorted(Path("core").glob("logic_*.py"))
@@ -109,3 +114,56 @@ class SsotSyncSuiteMixin(BaseGeoETLTest):
                         str(p) for p in spec.get("perimeters", []) if str(p) not in ("GLOBAL", "pre_flight")
                     }
         return perimeters_map
+
+    def verify_dynamic_csv_footprint_scenarios(self) -> None:
+        """[GLOBAL-ARC-30] Validates enabled=true dynamic footprint, BE/BE+LU/FR-disabled PBF coherence, and Sens A/B transit FK."""
+        rows_be: Dict[str, List[Dict[str, str]]] = {
+            "perimeters_toi_cfg.csv": [
+                {"toi_slug": "brussels", "active_countries_pipe": "*|BE", "osm_bundle_id": "be_national", "default_gtfs_profile": "weekday_peak_0800", "enabled": "true"},
+                {"toi_slug": "lille_cb", "active_countries_pipe": "*|BE|FR", "osm_bundle_id": "be_fr_nord", "default_gtfs_profile": "be_crossborder_peak_0800", "enabled": "false"},
+            ],
+            "osm_sources_cfg.csv": [
+                {"osm_source_id": "OSM_BE", "osm_bundle_id": "be_national", "country_iso2": "BE", "enabled": "true"},
+            ],
+            "gtfs_sources_cfg.csv": [
+                {"operator_name": "SNCB", "country_iso2": "BE", "enabled": "true"},
+                {"operator_name": "SNCF_TER_HDF", "country_iso2": "FR", "enabled": "false"},
+            ],
+            "routing_tuples_cfg.csv": [
+                {"tuple_slug": "stop_sncb__stop_rail", "entity_role": "TRANSIT_STOP", "primary_cat": "SNCB", "enabled": "true"},
+                {"tuple_slug": "stop_sncf__stop_rail", "entity_role": "TRANSIT_STOP", "primary_cat": "SNCF", "enabled": "false"},
+            ],
+            "wide_isochrone_tuples_cfg.csv": [
+                {"tuple_slug": "stop_sncb__stop_rail", "entity_role": "TRANSIT_STOP", "primary_cat": "SNCB", "enabled": "true"},
+                {"tuple_slug": "stop_sncf__stop_rail", "entity_role": "TRANSIT_STOP", "primary_cat": "SNCF", "enabled": "false"},
+            ],
+        }
+        fp_be = CsvFootprintAuditorMixin.resolve_active_csv_footprint(rows_be)
+        assert fp_be["active_countries"] == {"BE"} and fp_be["active_bundles"] == {"be_national"} and fp_be["active_operators"] == {"SNCB"}
+        assert CsvFootprintAuditorMixin.collect_active_footprint_issues(rows_be) == []
+
+        # BE+LU active with FR disabled (no FR PBF -> 0 false positives)
+        rows_belu = {k: [dict(r) for r in v] for k, v in rows_be.items()}
+        rows_belu["perimeters_toi_cfg.csv"].append({"toi_slug": "arlon_lu", "active_countries_pipe": "*|BE|LU", "osm_bundle_id": "be_lu_cb", "default_gtfs_profile": "be_crossborder_peak_0800", "enabled": "true"})
+        rows_belu["osm_sources_cfg.csv"].extend([
+            {"osm_source_id": "OSM_BELU_BE", "osm_bundle_id": "be_lu_cb", "country_iso2": "BE", "enabled": "true"},
+            {"osm_source_id": "OSM_BELU_LU", "osm_bundle_id": "be_lu_cb", "country_iso2": "LU", "enabled": "true"},
+        ])
+        rows_belu["gtfs_sources_cfg.csv"].append({"operator_name": "Mobiliteit_LU", "country_iso2": "LU", "enabled": "true"})
+        rows_belu["routing_tuples_cfg.csv"].append({"tuple_slug": "stop_mobiliteit_lu__stop_rail", "entity_role": "TRANSIT_STOP", "primary_cat": "Mobiliteit_LU", "enabled": "true"})
+        rows_belu["wide_isochrone_tuples_cfg.csv"].append({"tuple_slug": "stop_mobiliteit_lu__stop_rail", "entity_role": "TRANSIT_STOP", "primary_cat": "Mobiliteit_LU", "enabled": "true"})
+        assert CsvFootprintAuditorMixin.resolve_active_csv_footprint(rows_belu)["active_countries"] == {"BE", "LU"}
+        assert CsvFootprintAuditorMixin.collect_active_footprint_issues(rows_belu) == []
+
+        # Missing enabled PBF on active BE+LU perimeter -> rejected
+        rows_bad_pbf = {k: [dict(r) for r in v] for k, v in rows_belu.items()}
+        rows_bad_pbf["osm_sources_cfg.csv"][-1]["enabled"] = "false"
+        pbf_errs = CsvFootprintAuditorMixin.collect_active_footprint_issues(rows_bad_pbf)
+        assert any("missing enabled PBF countries" in e and "LU" in e for e in pbf_errs)
+
+        # Sens B: enabled=true TRANSIT_STOP referencing absent/disabled operator + parity mismatch -> rejected
+        rows_sens_b = {k: [dict(r) for r in v] for k, v in rows_be.items()}
+        rows_sens_b["routing_tuples_cfg.csv"][1]["enabled"] = "true"
+        sens_b_errs = CsvFootprintAuditorMixin.collect_active_footprint_issues(rows_sens_b)
+        assert any("routing_tuples_cfg.csv TRANSIT_STOP (enabled=true)" in e and "stop_sncf__stop_rail" in e for e in sens_b_errs)
+        assert any("enabled parity mismatch" in e for e in sens_b_errs)

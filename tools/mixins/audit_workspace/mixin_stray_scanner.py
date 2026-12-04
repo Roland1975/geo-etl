@@ -1,11 +1,11 @@
 # tools/mixins/audit_workspace/mixin_stray_scanner.py
-# VERSION ID: 06
 
 from pathlib import Path
 import shutil
-from typing import List, Tuple
+from typing import Any, List, Mapping, Optional, Tuple
 
 LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
+    "core/filters.py",
     "core/mixins/mixin_batch_spill.py",
     "core/mixins/mixin_clip_worker.py",
     "core/mixins/mixin_concurrency.py",
@@ -21,8 +21,6 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "core/mixins/mixin_valhalla_worker.py",
     "core/mixins/mixin_wide_lookups.py",
     "core/mixins/mixin_wide_res11.py",
-    "core/mixins/build_feature_store/mixin_category_paths.py",
-    "core/mixins/build_feature_store/mixin_semantic_expressions.py",
     "executors/mixins/mixin_discovery.py",
     "executors/mixins/mixin_export_audit.py",
     "tools/audit_fractal_targets.py",
@@ -43,46 +41,99 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "tools/mixins/night_auditor/night_payload.py",
     "tools/mixins/night_auditor/night_settings.py",
     "config/night_missions.yaml",
+    "config/contracts/contract_build_super_magnet_store.yaml",
+    "tools/night_auditor.py",
+    "tools/run_om_agy.py",
+    "tools/run_patches.py",
+    "tools/watch_patches_tuxedo1.sh",
+    "tools/build_datalake.py",
+    "core/utils/config/datalake_manifest_resolver.py",
+    "makefiles/01_pipeline_devex.mk",
+    "makefiles/02_infra_valhalla.mk",
+    "makefiles/03_qa_release.mk",
+    "config/ini/00_global.ini",
+    "config/ini/01_global_routing_cube.ini",
+    "config/ini/02_crossborder_perimeters.ini",
+    "config/ini/00_infra_dag.ini",
+    "config/ini/00_overture_dag.ini",
+    "config/ini/ingest_overture_transit.ini",
+    "config/ini/build_entity_store.ini",
+    "config/ini/build_entity_clipped_store.ini",
+    "config/ini/filter_entity_store.ini",
+    "config/ini/build_division_store.ini",
+    "config/ini/build_road_magnets_res12.ini",
+    "config/ini/snap_facade_entities_res12.ini",
+    "config/ini/compute_local_nuisances_res12.ini",
+    "config/ini/build_daas_index_res12.ini",
+    "config/ini/prep_origins_res11.ini",
+    "config/ini/build_pyramid_poles_nms.ini",
+    "config/ini/prep_targets_0d_point.ini",
+    "config/ini/prep_targets_1d_line.ini",
+    "config/ini/prep_targets_2d_single_street.ini",
+    "config/ini/prep_targets_2d_multi_street.ini",
+    "config/ini/route_valhalla_sparse_res11.ini",
+    "config/ini/probe_regional_macro_routes.ini",
+    "config/ini/backprop_tt_edges_res12.ini",
+    "config/ini/compute_tt_matrix_res12.ini",
+    "config/ini/build_wide_feature_table_res12.ini",
 )
 
-EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = (
+BASE_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "core/mixins/base_processor",
     "core/mixins/base_mapreduce",
-    "core/mixins/ingest_overture_transit",
-    "core/mixins/build_entity_clipped_store",
-    "core/mixins/build_feature_store",
-    "core/mixins/build_isochrones",
-    "core/mixins/build_super_entity_store",
-    "core/mixins/base_wide_context",
-    "core/mixins/build_context_store_res10",
-    "core/mixins/build_wide_feature_table_res11",
-    "core/mixins/map_res8_cube",
-    "core/mixins/reduce_res8_reports",
     "executors/mixins/base_executor",
+)
+
+TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/audit_fractal",
     "tools/mixins/audit_overture",
-    "tools/mixins/audit_tripartite",
     "tools/mixins/audit_workspace",
+    "tools/mixins/batch_scheduler",
     "tools/mixins/build_transit_baseline",
+    "tools/mixins/build_valhalla_isochrones",
+    "tools/mixins/capsule_widget",
+    "tools/mixins/discover_sources",
     "tools/mixins/export_codebase",
     "tools/mixins/export_validate",
     "tools/mixins/generate_docs",
-    "tools/mixins/night_auditor",
+    "tools/mixins/impact_graph",
+    "tools/mixins/inspect_capsule",
+    "tools/mixins/metrics_forecast",
+    "tools/mixins/migrate_infra_layout",
+    "tools/mixins/overture_admin",
+    "tools/mixins/prepare_infra_sources",
     "tools/mixins/sync_headers",
     "tools/mixins/toggle_aliases",
 )
 
 
 class StrayScannerMixin:
-    """[GLOBAL-ARC-31] Detects and optionally purges legacy or root-level flat mixin files."""
+    """[GLOBAL-ARC-31] & [GLOBAL-ARC-52] Detects and purges legacy files and empty deleted package directories."""
+
+    @staticmethod
+    def resolve_expected_mixin_subdirs(config: Optional[Mapping[str, Any]] = None) -> Tuple[str, ...]:
+        from config.settings import CONFIG
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids
+
+        active_cfg = config if config is not None else CONFIG
+        stage_dirs = tuple(f"core/mixins/{sid}" for sid in sorted(get_all_dag_stage_ids(active_cfg)))
+        return BASE_MIXIN_SUBDIRS + stage_dirs + TOOL_MIXIN_SUBDIRS
 
     @staticmethod
     def collect_stray_files(
         root_dir: Path, clean_stray: bool = False
     ) -> Tuple[List[Path], List[str]]:
-        misplaced_dir = root_dir / "core/utils/stats/super_entity"
-        if misplaced_dir.exists():
-            shutil.rmtree(misplaced_dir, ignore_errors=True)
+        for rel_pkg in ("core", "executors", "tools", "tests"):
+            pkg_root = root_dir / rel_pkg
+            if not pkg_root.exists():
+                continue
+            for sub in sorted(pkg_root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+                if sub.is_dir() and sub.name != "__pycache__":
+                    for pyc in sub.glob("__pycache__"):
+                        shutil.rmtree(pyc, ignore_errors=True)
+                    if not any(sub.iterdir()):
+                        sub.rmdir()
+
         stray: List[Path] = [
             root_dir / p for p in LEGACY_FILES_TO_ELIMINATE if (root_dir / p).exists()
         ]
@@ -101,3 +152,6 @@ class StrayScannerMixin:
                 cleaned.append(rel_s)
             stray = [p for p in stray if p.exists()]
         return stray, cleaned
+
+
+EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...] = StrayScannerMixin.resolve_expected_mixin_subdirs()

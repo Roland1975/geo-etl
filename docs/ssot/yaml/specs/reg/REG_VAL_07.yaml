@@ -1,0 +1,11 @@
+# docs/ssot/yaml/specs/reg/REG_VAL_07.yaml
+specifications:
+  - id: "REG-VAL-07"
+    perimeters:
+      - "route_valhalla_sparse_res11"
+      - "probe_regional_macro_routes"
+      - "backprop_tt_edges_res12"
+    title: "CSV-Driven Per-Group K-NN Selection, Pre-Deduplication Anti-Shadowing & Zero Static Target Caps"
+    description: "Pilote la sélection des cibles envoyées à Valhalla exclusivement par les colonnes quota_group_slug, knn_quota et knn_safety_margin de routing_tuples_cfg.csv (69/69 tuples STRATUM_0_DISCRETE_POLE actifs dont 24 TRANSIT_STOP couvrant 13/13 opérateurs BE/LU/DE/FR/NL, 0 différé, mutualisés en 21 groupes fonctionnels : budgets découplés 122 (+28) = 150 sur les 69 tuples et 35 (+11) = 46 sur les groupes + 6 centroïdes NMS_POLE, incluant knn_safety_margin = 2 sur highway_motorway_onramp et highway_motorway_axis plafonnés par valhalla_fetch_margin_cap = 2 en Stage 35, tandis que Stage 52 est libéré de la censure K-NN via le masque isochrone Res 9 K=inf), applique en étape 35 la double déduplication (block_res8, quota_group_slug, entity_id) (Variante B multi-entrées 2D) puis (block_res8, quota_group_slug, target_res11) avant le K-NN par (block_res8, quota_group_slug), garantit l'exemption absolue des candidats prioritaires rk <= knn_quota (is_knn_core_*) dans le pré-filtre isochrone Stage 35 pour préserver l'anti-NULL rural/périurbain, sélectionne les cibles macro en étape 36 par (parent_res9, quota_group_slug) incluant nms_n3_urban_core_hub, évalue le rang K-NN post-Valhalla en étapes 35 et 37 par quota_group_slug sans écrasement par primary_slug, et vérifie la compatibilité modale (elig_walk/elig_bike/elig_auto) + diagnostic top5_under=(quota_group_slug:cnt) dans PROBE_KNN_QUOTA_FULFILLMENT."
+    implementation: "config/csv/routing_tuples_cfg.csv, config/ini/iso_route_valhalla_sparse_res11.ini, config/ini/iso_probe_regional_macro_routes.ini, core/logic_route_valhalla_sparse_res11.py, core/logic_probe_regional_macro_routes.py, core/utils/execution/exec_valhalla_isochrone_mask.py, core/sql/route_valhalla_sparse_res11/*.sql, core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql & core/sql/backprop_tt_edges_res12/*.sql"
+    test_binding: "test_REG_VAL_07_knn_tuple_selection_and_no_shadowing.py"

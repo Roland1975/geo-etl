@@ -1,0 +1,36 @@
+# docs/ssot/yaml/specs/reg/REG_VAL_12.yaml
+specifications:
+  - id: "REG-VAL-12"
+    perimeters:
+      - "build_wide_feature_table_res12"
+      - "route_valhalla_sparse_res11"
+      - "infra_build_isochrones_res9"
+    title: "Incremental H3 Res 6 Offline Valhalla Isochrones Res 9, Flock Lock, Infra Manifest & Z-Order Contract"
+    description: >-
+      Générateur offline incrémental d'isochrones Valhalla H3 Res 9 rattaché à l'étape INFRA 40
+      (exec_infra_build_isochrones_res9, config/contracts/contract_valhalla_isochrones_res9.yaml) et piloté par
+      config/csv/valhalla_routing_profiles_cfg.csv + garde-fous INI. Persisté atomiquement par partition plate
+      auto-descriptive data/infra/valhalla_cache/<osm_bundle_id>__<tiles_hash>/profiles/<profile_id>__<gtfs_bundle_hash>/valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet
+      (hive_partitioning=false, cache_layout='h3_res6_v2', schema_version='infra_v3', rétro-compatibilité h3_res6_v1)
+      sous verrou unique fcntl.flock (<osm_bundle_id>__<tiles_hash>/.cache_write.lock via valhalla_cache_write_lock,
+      jamais imbriqué avec write_valhalla_cache_manifest). Chaque tuile H3 Res 6 couvre 49 origines Res 8 (auto) + 343
+      origines Res 9 (pedestrian/bicycle/transit) et supporte la promotion sans perte partial -> complete (UNION ALL +
+      MIN(contour_min)). L'idempotence d'INFRA Stage 40 est ensembliste sur compute_toi_required_h3_res6() (box(*halo) ∩
+      polygon_wkt via exec_valhalla_h3_coverage.py, partagé par Stage 40, mixin_infra_manifest_publisher.py,
+      build_valhalla_isochrones.py, infra_preflight_guard.py, mixin_infra_cache_admin.py et mixin_infra_audit_drop_report.py),
+      scellée dans profile_cache_manifest.json, cache_manifest.json et infra_manifest.json (dérivation
+      isochrones_coverage_tois sous infra_swap_lock), avec polyfill Spawn [GLOBAL-ARC-48], zéro UNNEST [GLOBAL-ARC-45],
+      Z-Order [GLOBAL-ARC-50], ZSTD [GLOBAL-ARC-43], consommation Fail-Fast [GLOBAL-ARC-14] par Stage 52/35 et isolation
+      hermétique cfg["global.output_base_dir"] en tests. Tuiles 100 % maritimes de BE_CROSSBORDER_HALO (86194c2c7ffffff,
+      86194c2e7ffffff) : HTTP 400 error_code=171 exporté en Parquet valide 5 colonnes (rows=0, status="complete") toléré
+      par verify_profile_cache_artifacts() et _verify_toi_isochrone_coverage() uniquement sur déclaration explicite dans
+      profile_cache_manifest.json et total_rows > 0. Contrainte transfrontalière dans resolve_isochrones_res9_mask_info() :
+      intersection touched_tiles ∩ set(compute_profile_required_h3_res6(config)) ; si 0 tuile de la vague dans le polygone
+      GTFS -> skip propre (None, {}) ; si chevauchement partiel -> cov_tile_filter restreint min_coverage_ratio aux
+      origines dans req_tiles (origines hors polygone protégées par ANTI JOIN tmp_sparse_iso_cov_o en Stage 35) ; si
+      couverture < min_coverage_ratio dans req_tiles -> RuntimeError Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12]. Pipelining
+      inter-tuiles 3-étages (global.valhalla_isochrone_tile_pipeline = 6, IsoFetcherMixin.run_pipelined_isochrone_tiles, S40 brussels 107.4s / V1+V2 P90 21.4c) :
+      pool HTTP unique partagé (http_pool + chunk_pool), polyfill Spawn borné max_inflight [GLOBAL-ARC-48], reducer
+      DuckDB sérialisé (reduce_pool max_workers=1), Fail-Fast non-bloquant [GLOBAL-ARC-27] et close_all.
+    implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_h3_coverage.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
+    test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py, test_REG_VAL_12_h3_res6_incremental_isochrones.py, test_REG_VAL_12_isochrone_mask_profile_polygon_filter.py"

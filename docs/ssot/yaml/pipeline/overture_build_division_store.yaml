@@ -1,0 +1,51 @@
+# docs/ssot/yaml/pipeline/overture_build_division_store.yaml
+document:
+  title: "GEO ETL OVERTURE Pipeline - Dataset-Scoped Division Store, 5-Code Language Zones & Country Envelopes"
+  description: "Construction multi-pays des 5 niveaux de divisions administratives (L1..L5, 16 cols), de la table de pont plate H3 Res 9 (15 cols sans UNNEST) et des enveloppes terrestres souveraines country_envelopes.parquet (4 cols) sur le périmètre complet du dataset Overture (zéro dépendance TOI) [REG-DL-01] [REG-DL-02] [REG-DL-03] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "overture_build_division_store"
+    dag: "overture"
+    title: "OVERTURE 30: Multi-Country Division Store (L1..L5), H3 Res 9 Bridge & Country Envelopes"
+    qa_role: "overture_build_division_store"
+    ini_keys:
+      - key: "overture_build_division_store.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape de construction du référentiel de divisions Overture Bronze."
+      - key: "overture_build_division_store.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG OVERTURE (overture_diff_and_audit)."
+      - key: "overture_build_division_store.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Interrupteur dynamique de routage courant vs persistant pour overture_diff_and_audit."
+      - key: "overture_build_division_store.division_levels_cfg_csv"
+        tag: "[REG-DL-01]"
+        description: "Chemin vers config/csv/division_levels_cfg.csv chargé intégralement (tous pays, zéro filtre TOI)."
+      - key: "overture_build_division_store.point_fallback_buffer_m"
+        tag: "[REG-DL-01]"
+        description: "Rayon de buffer par défaut (mètres en {metric_crs}) pour les nœuds sans polygone d'aire."
+      - key: "overture_build_division_store.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte audit_overture_divisions.parquet et 01_report_overture_division_store.txt."
+      - key: "overture_build_division_store.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire cible persistant derived/divisions pour toggle_aliases."
+    data_flow:
+      read: "raw_divisions_division_<dataset>.parquet, raw_divisions_division_area_<dataset>.parquet et config/csv/division_levels_cfg.csv (100% des règles multi-pays)."
+      write: "derived/divisions/{division_L1..L5.parquet, division_h3_res9_bridge.parquet, country_envelopes.parquet, divisions_manifest.json} + audit_overture_divisions.parquet & 01_report_overture_division_store.txt."
+    tasks:
+      - id: "1"
+        name: "Multi-Country Hierarchy Reconciliation, Ostbelgien DE & L4_LU County Fix [REG-DL-01] [REG-DL-03]"
+        details:
+          - "Filter raw division_area by is_land=true, class!='maritime' and dataset_bbox, unpack hierarchies[1] without hardcoded ' - ' split, classify all countries via division_levels_cfg.csv (5-code language_zone FR|NL|DE|FR_NL|FR_DE_LB, Ostbelgien DE override, L4_LU=county + L5_LU=locality), and project L1..L5 contours and country_envelopes to {metric_crs}."
+      - id: "2"
+        name: "Flat H3 Res 9 Bridge, Atomic Manifest & Continuous Audits [GLOBAL-ARC-33] [GLOBAL-ARC-45] [GLOBAL-ARC-50]"
+        details:
+          - "Polyfill reconciled contours via polyfill_divisions_to_flat_arrow_table() (zero UNNEST), join country_iso2/region_scope/language_zone/name_de/name_lb/name_local, export and validate all 7 Z-Ordered Parquets under overture_swap_lock(exclusive=True), write divisions_manifest.json atomically and emit continuous TXT audits."
+    business_logic: >
+      L'étape `overture_build_division_store` matérialise une seule fois par release et dataset Overture (sans
+      dépendance TOI) les 5 niveaux de contours administratifs `L1..L5` (`16` colonnes incluant `language_zone` à 5
+      codes stricts `FR|NL|DE|FR_NL|FR_DE_LB`, `name_de`, `name_lb`, `name_local` et `local_type`, avec dérogation
+      Ostbelgien `DE`, correction `L4_LU = county` et split `' - '` strictement restreint à `FR_NL`), la table de
+      pont plate `division_h3_res9_bridge.parquet` (`15` colonnes) et les enveloppes terrestres souveraines
+      `country_envelopes.parquet` (`4` colonnes en `{metric_crs}`).

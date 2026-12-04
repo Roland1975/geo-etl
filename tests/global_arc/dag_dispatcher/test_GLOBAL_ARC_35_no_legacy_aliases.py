@@ -1,5 +1,4 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_35_no_legacy_aliases.py
-# VERSION ID: 02
 
 from pathlib import Path
 import re

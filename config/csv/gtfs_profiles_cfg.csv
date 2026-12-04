@@ -1,0 +1,34 @@
+# config/csv/gtfs_profiles_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — GTFS Temporal & Spatial Profiles
+# ==============================================================================
+# 1. profile_id:
+#    - Unique lowercase snake_case identifier (^[a-z0-9_]+$) selected by global.active_gtfs_profile [REG-GEN-DAT-01]
+# 2. country_iso2:
+#    - Multi-country scope ('*' or uppercase ISO-3166-1 alpha-2) checked against global.active_countries [GLOBAL-ARC-25]
+# 3. transit_reference_date / transit_reference_time:
+#    - Strict ISO date (YYYY-MM-DD) and 24h time (HH:MM) for GTFS pruning & Valhalla multimodal routing [REG-GEN-DAT-01]
+# 4. prune_polygon_scope:
+#    - Strict FK -> gtfs_prune_polygons_cfg.prune_polygon_scope
+# 5. gtfs_min_stops_per_trip:
+#    - Integer >= 2 enforcing minimum valid stops per trip after spatial pruning
+# 6. calendar_patch_start_date / calendar_patch_end_date:
+#    - Strict YYYYMMDD calendar patch bounds with start <= end
+# 7. stop_times_window:
+#    - 'ALL_DAY' or 'HH:MM-HH:MM' (strictly start < end)
+# 8. osm_bundle_id:
+#    - Strict FK -> osm_sources_cfg.osm_bundle_id binding the profile to its OSM PBF bundle [REG-GEN-DAT-01] [REG-VAL-11]
+# 9. enabled:
+#    - Strict lowercase boolean ('true' | 'false') activating profile resolution
+# ==============================================================================
+profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,osm_bundle_id,enabled,contract_ref,code_entrypoint
+weekday_peak_0800,BE,2026-10-13,08:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+weekday_offpeak_1400,BE,2026-10-13,14:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+weekend_sat_1100,BE,2026-10-17,11:00,BE_NATIONAL,2,20250101,20301231,ALL_DAY,be_national,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+be_crossborder_peak_0800,*,2026-11-24,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_lu_crossborder,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+be_fr_nord_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_fr_nord,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+be_nl_limburg_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_nl_limburg,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+be_de_aachen_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,be_de_aachen,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+benelux_corridor_peak_0800,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,benelux_border_corridor,false,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+benelux_fr_de__gtfs_peak,*,2026-12-03,08:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,benelux_fr_de__osm,true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+benelux_fr_de__gtfs_offpeak,*,2026-12-03,14:00,BE_CROSSBORDER_HALO,2,20250101,20301231,ALL_DAY,benelux_fr_de__osm,true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py

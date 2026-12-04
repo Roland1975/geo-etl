@@ -1,6 +1,8 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_struct_array_hydration.py
-# VERSION ID: 04
 
+import pytest
+
+from config.settings import StrictConfig
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
@@ -14,32 +16,48 @@ class TestToolAudit00StructArrayHydration(BaseGeoETLTest):
         run_dir = self.tmp_path / "data" / "runs" / run_name
         run_dir.mkdir(parents=True, exist_ok=True)
 
-        topo_contract = ParquetContractValidator._get_contract(
-            "exec_topology_face_to_face", theme="topology", feature_type="store"
+        div_contract = ParquetContractValidator._get_contract(
+            "exec_ingest_overture_transit", theme="divisions", feature_type="division"
         )
-        six_segments = ", ".join(
-            f"{{'segment_id': 'seg_{i}', 'class': 'primary', 'street_fr': 'Rue {i}', "
-            f"'street_nl': 'Straat {i}', 'distance_pass': {i}, 'distance_m': {float(i * 3)}, "
-            f"'anchor_h3_res14': {100 + i}::BIGINT}}"
+        six_hier = ", ".join(
+            f"{{'division_id': 'div_{i}', 'subtype': 'localadmin', 'name': 'Level {i}'}}"
             for i in range(1, 7)
         )
-        topo_rows = [
-            {"building_id": "'bld_empty'", "facing_segments": "NULL"},
-            {"building_id": "'bld_corner_6'", "facing_segments": f"[{six_segments}]"},
+        div_rows = [
+            {
+                "id": f"'div_empty_{idx}'",
+                "misc": "{'name': 'Empty', 'name_fr': 'Empty', 'name_nl': 'Empty', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BRU', 'parent_division_id': NULL, 'hierarchy': NULL}",
+            }
+            for idx in range(15)
+        ] + [
+            {
+                "id": "'div_deep_6'",
+                "misc": f"{{'name': 'Deep', 'name_fr': 'Deep', 'name_nl': 'Deep', 'subtype': 'neighborhood', 'admin_level': 10, 'class': NULL, 'country': 'BE', 'region': 'BRU', 'parent_division_id': 'div_5', 'hierarchy': [{six_hier}]}}",
+            }
         ]
-        self.given_table("mock_topo_store", topo_contract, topo_rows)
-        pq_topo = run_dir / "face_to_face_store_test.parquet"
-        self.db.execute(f"COPY mock_topo_store TO '{pq_topo.as_posix()}' (FORMAT PARQUET)")
+        self.given_table("mock_div_struct_arr", div_contract, div_rows)
+        pq_div = run_dir / "divisions_division_test.parquet"
+        self.db.execute(f"COPY mock_div_struct_arr TO '{pq_div.as_posix()}' (FORMAT PARQUET)")
 
         self.config["global.audit_samples_limit"] = 2
 
         schema_path = generate_txt_audit_step(
-            run_name, self.tmp_path, self.db, [pq_topo], dag_id="topology_face_to_face", config=self.config
+            run_name, self.tmp_path, self.db, [pq_div], dag_id="ingest_overture_transit", config=self.config
         )
-        samples_txt = (schema_path.parent / "audit_samples_topology_face_to_face.txt").read_text(encoding="utf-8")
+        samples_txt = (schema_path.parent / "audit_samples_ingest_overture_transit.txt").read_text(encoding="utf-8")
 
         for idx in range(5):
-            assert f"facing_segments[{idx}].segment_id" in samples_txt
-            assert f"seg_{idx + 1}" in samples_txt
-        assert "facing_segments[5].segment_id" not in samples_txt
-        assert "facing_segments[...]" in samples_txt and "... (6 items total)" in samples_txt
+            assert f"misc.hierarchy[{idx}].division_id" in samples_txt
+            assert f"div_{idx + 1}" in samples_txt
+        assert "misc.hierarchy[5].division_id" not in samples_txt
+        assert "misc.hierarchy[...]" in samples_txt and "... (6 items total)" in samples_txt
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_txt_audit_step(
+                run_name,
+                self.tmp_path,
+                self.db,
+                [pq_div],
+                dag_id="ingest_overture_transit",
+                config=StrictConfig(),
+            )

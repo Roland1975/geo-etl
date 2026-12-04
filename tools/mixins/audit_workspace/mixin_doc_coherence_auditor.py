@@ -1,0 +1,139 @@
+# tools/mixins/audit_workspace/mixin_doc_coherence_auditor.py
+
+from pathlib import Path
+import re
+from typing import List, Set
+
+_FORBIDDEN_DOC_REFS = (
+    "tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py",
+    "config/nights_missions", "make night-audit", "export_table_to_parquet",
+    "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "make batch-migrate-lots",
+    "make update-paths", "update_paths",
+    "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage",
+)
+_EXPLICIT_REPO_PATH_RE = re.compile(
+    r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh))\b"
+)
+_OBSOLETE_VER_RE = re.compile(r"\bv1\.(?:5\d|60|61|62)\b")
+_VERSIONED_DOCS_PATH_RE = re.compile(r"docs/v\d+\.\d+/")
+_BANNED_OFF_RE = re.compile(r"(?:`OFF`|\"OFF\"|'OFF'|OFF\|OFF)")
+_OBSOLETE_COUNT_RE = re.compile(r"\b(?:23/23|23\s+CSV|25\s+CSV|25-CSV|25\s+guides?|01\.\.25)\b", re.IGNORECASE)
+_LEGACY_ACTIVATE_RE = re.compile(r"\bmake\s+(?:(?:etl-)?activate\b|[a-z-]+-activate\b[^\n`]*\baliases=)")
+_MAKE_CMD_RE = re.compile(r"(?:`|^\s*(?:\$\s*)?|&&\s*)make\s+([a-zA-Z][a-zA-Z0-9_-]*)\b", re.MULTILINE)
+_MK_TARGET_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)", re.MULTILINE)
+_MISSION_L2_RE = re.compile(r"^# Mission (\d{3}) \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$")
+_MISSION_L3_RE = re.compile(
+    r"^<!-- MODE: (READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT) \| MUTATIONS: (FORBIDDEN|ALLOWED) \| DELIVERABLE: final_report\.md -->$"
+)
+_TARGET_RUNS_START = "<!-- >>> [TARGET_RUNS_START] -->"
+_TARGET_RUNS_END = "<!-- <<< [TARGET_RUNS_END] -->"
+_HARDCODED_VER_RE = re.compile(r"(?:docs/v\d+\.\d+/|\bv\d+\.\d+\b)")
+_LEGACY_INI_RE = re.compile(
+    r"\b(?:00_global\.ini|01_global_routing_cube\.ini|02_crossborder_perimeters\.ini|00_infra_dag\.ini|00_overture_dag\.ini)\b"
+)
+_PURGED_MISSION_REFS = (
+    "tools/build_datalake.py", "make datalake-build", "make datalake-status",
+    "data/datalake/", "datalake_v1", "datalake_base_dir",
+)
+_BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
+
+
+class DocCoherenceAuditorMixin:
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Mechanical documentation coherence auditor (versions, sentinels, counts, Makefile targets)."""
+
+    @staticmethod
+    def _collect_makefile_targets(root_dir: Path) -> Set[str]:
+        targets: Set[str] = set()
+        mk_files = [root_dir / "Makefile"] if (root_dir / "Makefile").is_file() else []
+        if (root_dir / "makefiles").is_dir():
+            mk_files.extend(sorted((root_dir / "makefiles").glob("*.mk")))
+        for mf in mk_files:
+            targets.update(_MK_TARGET_RE.findall(mf.read_text(encoding="utf-8", errors="replace")))
+        return targets
+
+    @classmethod
+    def _collect_generic_mission_issues(cls, root_dir: Path, mk_targets: Set[str], check_disk: bool) -> List[str]:
+        missions_dir = root_dir / "docs/missions"
+        if not missions_dir.is_dir():
+            return []
+        issues: List[str] = []
+        for mf in sorted(missions_dir.glob("0[0-4][0-9]_*.md")):
+            if not mf.is_file():
+                continue
+            rel = mf.relative_to(root_dir).as_posix()
+            txt = mf.read_text(encoding="utf-8", errors="replace")
+            lines = txt.splitlines()
+            expected_id = mf.name[:3]
+            if len(lines) < 3 or lines[0].strip() != f"# {rel}":
+                issues.append(f"{rel}: invalid L1 fractal header (expected '# {rel}')")
+            l2_match = _MISSION_L2_RE.match(lines[1].strip()) if len(lines) >= 2 else None
+            if l2_match is None or l2_match.group(1) != expected_id:
+                issues.append(f"{rel}: invalid L2 mission header (expected '# Mission {expected_id} [<MODE>] — <Title>')")
+            l3_match = _MISSION_L3_RE.match(lines[2].strip()) if len(lines) >= 3 else None
+            if l3_match is None:
+                issues.append(f"{rel}: invalid L3 mode comment (expected '<!-- MODE: ... | MUTATIONS: ... | DELIVERABLE: final_report.md -->')")
+            if l2_match is not None and l3_match is not None:
+                l2_mode = l2_match.group(2)
+                l3_mode, l3_mut = l3_match.group(1), l3_match.group(2)
+                expected_mut = "ALLOWED" if l3_mode == "WRITE_COMMIT" else "FORBIDDEN"
+                if l2_mode != l3_mode or l3_mut != expected_mut:
+                    issues.append(
+                        f"{rel}: inconsistent header mode/mutations (L2={l2_mode}, L3={l3_mode}/{l3_mut}, expected {l3_mode}/{expected_mut})"
+                    )
+            start_pos, end_pos = txt.find(_TARGET_RUNS_START), txt.find(_TARGET_RUNS_END)
+            if start_pos == -1 or end_pos == -1 or start_pos >= end_pos:
+                issues.append(f"{rel}: missing or malformed TARGET_RUNS markers")
+            issues.extend(f"{rel}: hardcoded version '{m}' forbidden in generic mission" for m in sorted(set(_HARDCODED_VER_RE.findall(txt))))
+            issues.extend(f"{rel}: legacy INI filename '{m}' forbidden in generic mission" for m in sorted(set(_LEGACY_INI_RE.findall(txt))))
+            issues.extend(f"{rel}: purged tool/reference '{b}' forbidden in generic mission" for b in _FORBIDDEN_DOC_REFS + _PURGED_MISSION_REFS if b in txt)
+            issues.extend(f"{rel}: banned CRS '{m}' forbidden in generic mission" for m in sorted(set(_BANNED_CRS_RE.findall(txt))))
+            if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()):
+                issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax forbidden in generic mission")
+            if mk_targets:
+                for m_tgt in sorted(set(_MAKE_CMD_RE.findall(txt))):
+                    if m_tgt not in mk_targets and m_tgt not in ("curl", "gcc", "install"):
+                        issues.append(f"{rel}: unknown Makefile target 'make {m_tgt}'")
+            if check_disk:
+                issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())
+        return issues
+
+    @classmethod
+    def collect_doc_coherence_issues(cls, root_dir: Path) -> List[str]:
+        check_disk = (root_dir / "Makefile").is_file()
+        mk_targets = cls._collect_makefile_targets(root_dir) if check_disk else set()
+        issues: List[str] = []
+        targets = [
+            root_dir / p
+            for p in ("meta_prompt.yaml", "README.md", "docs/ssot/prompt_initio.txt")
+            if (root_dir / p).is_file()
+        ] + [
+            f
+            for sub, pat in (("docs/prompts", "*.txt"), ("docs/guides", "*.md"), ("docs/ssot/yaml", "*.yaml"))
+            if (root_dir / sub).is_dir()
+            for f in sorted((root_dir / sub).rglob(pat))
+        ]
+        for tf in targets:
+            rel, txt = tf.relative_to(root_dir).as_posix(), tf.read_text(encoding="utf-8", errors="replace")
+            issues.extend(
+                f"{rel}: obsolete version path '{m}' (expected 'docs/ssot/')"
+                for m in sorted(set(_VERSIONED_DOCS_PATH_RE.findall(txt)))
+            )
+            issues.extend(
+                f"{rel}: obsolete version mention '{m}' (use dynamic build_id or docs/ssot/)"
+                for m in sorted(set(_OBSOLETE_VER_RE.findall(txt)))
+            )
+            issues.extend(f"{rel}: obsolete removed reference '{b}'" for b in _FORBIDDEN_DOC_REFS if b in txt)
+            for m_off in sorted(set(_BANNED_OFF_RE.findall(txt))):
+                if "interdit" not in txt.lower() and "forbidden" not in txt.lower() and "banni" not in txt.lower():
+                    issues.append(f"{rel}: banned OFF sentinel '{m_off}' (use NONE)")
+            issues.extend(f"{rel}: obsolete counter '{m}'" for m in sorted(set(_OBSOLETE_COUNT_RE.findall(txt))))
+            if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()):
+                issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax (use 'make <dag>-activate stages=...')")
+            if mk_targets:
+                for m_tgt in sorted(set(_MAKE_CMD_RE.findall(txt))):
+                    if m_tgt not in mk_targets and m_tgt not in ("curl", "gcc", "install"):
+                        issues.append(f"{rel}: unknown Makefile target 'make {m_tgt}'")
+            if check_disk:
+                issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())
+        issues.extend(cls._collect_generic_mission_issues(root_dir, mk_targets, check_disk))
+        return issues

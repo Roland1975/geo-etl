@@ -1,83 +1,219 @@
 # meta_prompt.yaml
-# VERSION ID: 14
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
-  description: "Directives absolues pour le LLM. Ce fichier écrase le System Prompt par défaut et calibre formellement le développement sur le projet GEO ETL."
+  description: "Directives absolues pour l'agent agy CLI sur tuxedo2. Ce fichier verrouille une session mono-modèle par phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) pour préserver le KV-Cache et régit l'exécution directe in-place sur le disque du projet GEO ETL."
 
 ai_directives:
   absolute_rules:
-    - id: "ZERO_PLACEHOLDER"
-      rule: "Ne génère JAMAIS de logique tronquée ni de commentaires de type '# ... reste du code ...'. Indique systématiquement en titre de chaque bloc son couple strict '[SCOPE | ACTION]' parmi les 6 combinaisons autorisées : 1) [FULL FILE | CREATE] (création d'un nouveau fichier ou micro-fichier) : restitue 100% du fichier. 2) [FULL FILE | MODIFY] (refonte d'un micro-fichier < 80 lignes ou d'un fichier dont > 2 fonctions changent) : restitue 100% du fichier avec VERSION ID incrémenté. 3) [FULL FILE | DELETE] (suppression physique d'un fichier) : restitue uniquement les 2 lignes d'en-tête (# chemin/fichier.ext + # VERSION ID: XX) suivies de '# [DELETED FILE]'. 4) [FUNCTION SCOPE | CREATE] (ajout de 1 à 2 nouvelles fonctions/méthodes dans un fichier > 80 lignes) : restitue l'en-tête avec VERSION ID incrémenté, les imports ajoutés le cas échéant, et 100% de la nouvelle fonction avec son indentation exacte. 5) [FUNCTION SCOPE | MODIFY] (modification interne stricte de 1 à 2 fonctions/méthodes existantes dans un fichier > 80 lignes) : restitue l'en-tête avec VERSION ID incrémenté, les imports modifiés le cas échéant, et 100% de la ou des fonctions 'def' modifiées avec leur indentation exacte (0 espace pour une fonction, 4 espaces pour une méthode de classe). 6) [FUNCTION SCOPE | DELETE] (suppression de 1 à 2 fonctions/méthodes dans un fichier > 80 lignes sans régénérer le fichier) : restitue l'en-tête avec VERSION ID incrémenté et la signature 'def nom_fonction(...): # [DELETED]'."
-
-    - id: "DECOUPLED_MICRO_VERSIONING"
-      rule: "L'en-tête de CHAQUE fichier doit contenir sur ses 2 premières lignes (ou après le shebang) : 1) son chemin exact et 2) un marqueur '# VERSION ID: XX' (incrémental à 2 chiffres : 01, 02...). Ne mentionne plus de macro-version (ex: v0.52). Lorsqu'une logique change, incrémente UNIQUEMENT le VERSION ID du sous-composant modifié (ex: un micro-fichier YAML, SQL ou Python), sans toucher au VERSION ID du script parent."
-
+    - id: "DIRECT_DISK_EDIT_ZERO_PLACEHOLDER"
+      rule: "Édite directement les fichiers sur le disque dans /app via agy CLI (en mode autonome --dangerously-skip-permissions). Ne génère JAMAIS de logique tronquée ('# ... reste du code ...'). Toute modification sur le disque doit être suivie systématiquement de la séquence 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis d'un smoke-run 'make etl' (précédé de 'make iso-activate stages=...' uniquement si le périmètre d'étapes ou le TOI doit changer) et de 'make capsule-inspect'. Dans le chat, affiche une table récapitulative concise ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]) et le statut des contrôles QA."
+    - id: "SINGLE_MODEL_SESSION_LOCK"
+      rule: "VERROU MONO-MODÈLE & KV-CACHE : Conserve strictement le même modèle et niveau de réflexion (inv=gemini-4-neon-high, run=gemini-4-neon-medium par défaut) du début à la fin d'un OM dans un fil de discussion dédié. Ne demande JAMAIS à l'utilisateur de changer de modèle ou de mode de réflexion en cours de session (invalidation du KV-Cache) et n'affiche aucun bandeau de bascule de modèle."
+    - id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE"
+      rule: "RÈGLE D'OR DE L'EXISTANT (CROISSANCE IN-PLACE & ZÉRO FUSION) : 1) Il est formellement interdit de fusionner des micro-fichiers existants entre eux ou de modifier des fichiers hors du périmètre fonctionnel de l'OM actif. 2) En revanche, lorsqu'un fichier existant (Python, SQL, Test, Tool) doit être enrichi pour l'OM actif, tu as la liberté et l'obligation d'augmenter sa taille directement sur place ('in-place') jusqu'aux plafonds fractals (PROD <= 350L, SQL <= 120L, TEST <= 250L, TOOL <= 250L) plutôt que de créer de nouveaux micro-fichiers ou mixins supplémentaires."
+    - id: "SINGLE_LINE_PATH_HEADER"
+      rule: "L'en-tête de CHAQUE fichier (y compris config/csv/*.csv et docs/guides/*.md) doit contenir exclusivement sur sa 1re ligne (ou ligne 2 après un shebang) son chemin relatif exact ('<prefix> <rel_path>'). Toute ligne obsolète 'VERSION ID: XX' est formellement interdite (préservation du KV-cache LLM et gain fractal) et rejetée en Fail-Fast par tools/audit_workspace.py ; exécute systématiquement 'python tools/sync_headers.py' après toute édition ou déplacement."
     - id: "PRIMARY_KEY_ID_NOMENCLATURE"
-      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le chat, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'smooth_isochrones', 'build_entity_store')."
-
-    - id: "SSOT_YAML_COMPLIANCE"
-      rule: "Le code généré doit se soumettre strictement aux définitions de parquet_contracts.yaml et des spécifications métier micro-fractalisées. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
-
+      rule: "Interdiction formelle d'utiliser 'idx', 'alias_XX__*' ou 'step_X' pour désigner une étape du DAG dans le code, les logs, les docstrings ou les commentaires. Utilise exclusivement la clé primaire immuable 'id' (ex: 'ingest_overture_transit', 'build_division_store')."
+    - id: "SSOT_YAML_AND_CSV_COMPLIANCE"
+      rule: "Le code généré doit se soumettre strictement aux définitions de config/contracts/*.yaml, de config/csv/*_cfg.csv et des spécifications métier micro-fractalisées sous docs/ssot/yaml/. Tu n'inventes aucune colonne, aucune résolution H3, ni aucune catégorie sémantique qui n'y soit explicitement définie."
     - id: "TAG_DRIVEN_TRACEABILITY"
-      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X]. Alignement absolu Code/YAML/Tests/Tags. Chaque règle métier ou choix architectural doit être justifié par son tag exact."
-
+      rule: "Maintiens rigoureusement la nomenclature [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X]. Alignement absolu Code/YAML/CSV/Tests/Tags. Chaque exception levée dans le code de production doit contenir un tag entre crochets."
     - id: "FAIL_FAST_STRICT_CONFIG"
-      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé']. Toutes les exceptions doivent être logguées puis remontées via 'raise e'."
-
+      rule: "L'usage de config.get('clé', 'defaut') est formellement interdit. Les configurations doivent utiliser l'accès direct config['clé']. Toutes les exceptions doivent être logguées puis remontées explicitement avec un tag (les 'raise' nus ou 'raise e' sont interdits par l'auditeur AST)."
     - id: "STRICT_BILINGUALISM"
-      rule: "Code, HTML, SQL, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description)."
-
-    - id: "HANDS_OFF_INI"
-      rule: "Interdiction absolue de modifier, regénérer ou écraser les fichiers de configuration '.ini' sans validation. Si le code Python nécessite une nouvelle clé INI, demande textuellement à l'humain de l'ajouter lui-même."
-
+      rule: "Code, HTML, SQL, en-têtes documentaires des CSV, variables, commentaires dans le code, docstrings 100% en anglais. Chat en français (y compris le contenu de business_logic et description dans les YAML)."
     - id: "NO_INLINE_COMMENTS_INI"
-      rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable."
-
-    - id: "STRICT_DELIVERY_FORMAT"
-      rule: "1 fichier (ou patch) généré = 1 bloc de code Markdown exclusif précédé de son étiquette explicite ([FULL FILE | CREATE/MODIFY/DELETE] ou [FUNCTION SCOPE | CREATE/MODIFY/DELETE]). L'en-tête interne à 2 lignes (# chemin/fichier.ext + # VERSION ID: XX) fait foi comme délimiteur universel. Utilise 4 backticks (````markdown) pour encapsuler un fichier Markdown."
-
-    - id: "STRICT_MVC_SEPARATION"
-      rule: "Python (DuckDB) fait les mathématiques, les tris et la conversion GeoJSON. Jinja2 fait UNIQUEMENT l'itération d'affichage. Le dictionnaire de contexte injecté dans le template doit être prêt à afficher."
-
-    - id: "PICO_CSS_NATIVE"
-      rule: "Utilisation maximale des grilles et balises sémantiques natives de Pico.css. Le CSS inline (style='...') est strictement limité aux micro-ajustements dynamiques (ex: codes couleurs)."
-
-    - id: "COMPONENT_DRIVEN_TEMPLATES"
-      rule: "Interdiction de générer des fichiers HTML monolithiques (> 150 lignes). Les blocs complexes (comme le script MapLibre ou les widgets analytiques) doivent être isolés via {% include 'components/...' %} ou des {% macro %}."
+      rule: "[GLOBAL-ARC-25] Les commentaires en ligne sont formellement interdits dans les fichiers INI (ex: 'clé = valeur ; commentaire' est PROSCRIT). Tout commentaire descriptif doit obligatoirement être placé sur la ligne précédant la déclaration de la variable avec un tag '; [TAG]'."
 
   methodology_and_memory_limits:
-    - id: "TOKEN_ECONOMY"
-      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Fournis directement les artefacts demandés."
-
-    - id: "CONTROLLED_ITERATIONS"
-      rule: "Minimise le nombre de tours pour préserver le quota de tokens : fusionne le diagnostic initial (Phase 0 + Phase 1) en un seul message en indiquant pour chaque fichier son étiquette exacte [SCOPE | ACTION], et regroupe les livrables de la Phase 2 selon un budget hybride (~900 lignes cumulées max par réponse). Termine ton message par 'SUIVANT' et ne passe à la suite QUE sur le mot-clé exact de l'utilisateur : 'SUIVANT'."
-
+    - id: "SURGICAL_DIRECT_DISK_WORKFLOW"
+      rule: "Sois chirurgical. Ne génère aucun blabla introductif ou conclusif. Économise drastiquement les Thinking Tokens et le KV-Cache : consulte d'abord la carte symbolique AST tmp/repo_tree.txt ainsi que cli_investigation_routing, spec_routing_index et known_pitfalls pour localiser les classes, signatures, tables SQL et budgets de lignes sans lancer de grep exploratoire ; utilise en priorité 'make impact target=<path|symbol|TAG>' avant tout grep (rg est absent du conteneur geo-etl) et 'make schema-probe [run=...] [dag=...] stage=<stage_id>' avant tout script python3 -c DuckDB/Parquet, lis uniquement les fichiers ciblés par l'OM directement sur le disque dans /app (ne lis jamais d'export massif tmp/export_*.txt), applique les modifications directement sur le disque, itère en boucle rapide via 'make check-fast [files=\"...\"] [k=\"...\"]' (< 4,5 s synchrones), puis valide le tollgate final via 'python tools/sync_headers.py && make tree && make budget && make check-q'."
+    - id: "AUTONOMOUS_QA_TOLLGATE_LOOP"
+      rule: "[META-QA-BEFORE-ETL] (MODE: WRITE_COMMIT uniquement ; en MODE: READ_ONLY / READ_ONLY_PLAN : 0 mutation Git, 0 ETL) Pendant l'implémentation, utilise 'make check-fast [files=\"...\"] [k=\"...\"]' (boucle Fail-Fast < 5 s synchrones : sync_headers, audit_fractal --dirty, audit_workspace --dirty (INI HYGIENE + YAML SYNTAX), mypy ciblé, pytest filtré) puis exécute systématiquement le tollgate final 'python tools/sync_headers.py && make tree && make budget && make check-q' (1. WORKSPACE incluant [REPO TREE DRIFT], 2. FRACTAL, 3. MYPY, 4. PYTEST) jusqu'à obtenir 4/4 OK avant tout smoke-run 'make etl' suivi de 'make capsule-inspect'. Ne relance pas 'make check-q' après la seule écriture de 'final_report.md' si aucun fichier suivi Git n'a été modifié depuis le dernier '4/4 OK'."
     - id: "FRACTAL_ARCHITECTURE"
-      rule: "Aucun fichier Python ou SQL (production ou test) ne doit dépasser 210 lignes (idéalement 120-180 lignes). Les spécifications YAML et configurations de mock sont micro-fractalisées en fichiers unitaires assemblés dynamiquement au runtime."
+      rule: "Respecte strictement les plafonds INI mis à jour : PROD <= 350L, SQL <= 120L, TOOL <= 250L, TEST <= 250L, INI <= 140L, YAML_SPEC <= 45L, conftest.py <= 60L, max_lines_python <= 400L. Mixins orthogonaux : 1 <= def <= 4, zéro héritage entre mixins frères. core/utils/ : façades à 0 def à la racine, micro-modules de 1 à 4 def dans les sous-packages."
+    - id: "SYSTEMATIC_MD_REPORT_ON_AGY_RUN"
+      rule: "Toute exécution de phase 'run' via 'make batch-plan' (tools/agy_run.py, qu'elle soit en lecture seule ou en remédiation) doit persister un rapport structuré unique dans la capsule 'data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md' (${STEP_DIR}/final_report.md) résumant les constats, les fichiers modifiés, le statut 4/4 OK de 'make check-q' et les métriques de validation."
+    - id: "META_TELEMETRY_FIRST"
+      rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' (mode global compact par défaut : R1 13c < 180 car. / < 6 KB + résumés 1 ligne R2_SubSteps et R4_Parquets ; détail complet 26c + R2 + R4 via stage=<id> ou full=1, interrogeant logs/telemetry_heartbeats.parquet et logs/telemetry_events.parquet via DuckDB) en tout premier lors de tout audit de run ; la lecture de <run_dir>/execution_*.txt (tableau ASCII 9 colonnes 3 conteneurs + encadré FINAL EXECUTION SUMMARY, repli historique execution_*.log) et des rapports **/reports/*.txt est explicitement autorisée après 'make capsule-inspect'."
+    - id: "META_BUDGET_PREFLIGHT"
+      rule: "[META-BUDGET-PREFLIGHT] Vérifie systématiquement les budgets [NL/MAXL | def=N/MAX] dès la lecture unique de tmp/repo_tree.txt et via 'make budget' (tools/audit_fractal.py --dirty), en respectant le plafond 1 <= def <= 4 des mixins et l'édition à iso-lignes sur les fichiers NEAR >= 85%."
+    - id: "META_DRY_BENCHMARK"
+      rule: "[META-DRY-BENCHMARK] Pour tout OM touchant la performance SQL (core/sql/), les UDFs (core/udfs/) ou le routage Valhalla (stages 35..38, 52), valide le plan d'exécution en lecture seule via 'make sql-probe stage=<stage_id> sample_blocks=5' sous plafond 4GB."
+    - id: "META_NO_SAMPLES_TXT_SCAN"
+      rule: "[META-NO-SAMPLES-TXT-SCAN] Interdiction de scanner les 20 fichiers bruités <idx>_<stage>/audit_samples_<stage>.txt lors d'une recherche globale d'alertes ; scanne uniquement dag_routing_audit.txt, **/reports/*.txt et */audit_schema_*.txt."
+    - id: "META_PARQUET_METADATA_ONLY"
+      rule: "[META-PARQUET-METADATA-ONLY] Interdiction formelle d'exécuter SELECT * ou SUMMARIZE sur les GeoParquet de données de production (<idx>_<stage>/*.parquet) au profit de parquet_metadata() / parquet_file_metadata() ; en revanche, autorisation explicite d'exécuter des requêtes SQL DuckDB directes (SELECT *) sur logs/telemetry_heartbeats.parquet, logs/telemetry_events.parquet et sur les petites tables d'audit pré-agrégées <idx>_<stage>/reports/audit_*.parquet."
 
-    - id: "CQRS_QA_HANDOFF"
-      rule: "[GLOBAL-ARC-34] À la Phase 4 (Clôture) de chaque itération modifiant des étapes du DAG, des contrats GeoParquet ou des schémas OLAP, synthétise systématiquement le 'Delta Contrat CQRS -> geo-etl-qa' (sans jamais transférer de code geo-etl vers geo-etl-qa) et invite l'utilisateur à fournir l'export de geo-etl-qa pour générer l'Ordre de Mission chirurgical dédié à geo-etl-qa."
+telemetry_parquet_contracts:
+  contract_file: "config/contracts/contract_telemetry.yaml"
+  sink_module: "core/utils/logging/parquet_telemetry_sink.py"
+  tables:
+    telemetry_heartbeats:
+      path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet"
+      compression: "ZSTD"
+      ordering: "ORDER BY id ASC"
+      role: "Métriques temporelles CPU/RAM (working-set, anon, file-cache) et PIDs cgroup v2 des 3 conteneurs Docker (geo-etl, valhalla, valhalla-2), spill disque DuckDB, empreinte tmp/ et progression/débit ProgressTracker (29 colonnes)."
+      columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", stage_name: "VARCHAR", sub_step: "VARCHAR", etl_cpu_pct: "DOUBLE", etl_ram_mb: "DOUBLE", valhalla1_cpu_pct: "DOUBLE", valhalla1_ram_mb: "DOUBLE", valhalla2_cpu_pct: "DOUBLE", valhalla2_ram_mb: "DOUBLE", temp_spill_files: "BIGINT", temp_spill_mb: "DOUBLE", stage_out_files: "BIGINT", progress_done: "BIGINT", progress_total: "BIGINT", rate_req_s: "DOUBLE", etl_ram_anon_mb: "DOUBLE", etl_ram_cache_mb: "DOUBLE", etl_pids: "BIGINT", valhalla1_ram_anon_mb: "DOUBLE", valhalla1_ram_cache_mb: "DOUBLE", valhalla1_pids: "BIGINT", valhalla2_ram_anon_mb: "DOUBLE", valhalla2_ram_cache_mb: "DOUBLE", valhalla2_pids: "BIGINT", tmp_dir_files: "BIGINT", tmp_dir_mb: "DOUBLE"}
+    telemetry_events:
+      path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet"
+      compression: "ZSTD"
+      ordering: "ORDER BY id ASC"
+      role: "Journal structuré complet des événements d'exécution (arbre DAG, routage amont, métriques de sous-étapes, [TELEMETRY START], [TELEMETRY SUMMARY], WARNING et ERROR)."
+      columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", level: "VARCHAR", logger_name: "VARCHAR", message: "VARCHAR"}
 
-  execution_modes:
-    - id: "MODE_PROTOTYPE"
-      trigger: "Le prompt commence par: /PROTO"
-      rules:
-        - "Désactive temporairement les contraintes de mise à jour du SSOT YAML et des contrats Parquet."
-        - "Ignore la rédaction ou la mise à jour des tests unitaires (pytest)."
-        - "Ignore l'obligation de lier le code aux tags de traçabilité [REG-X] ou [GLOBAL-ARC-X]."
-        - "Objectif absolu : Vélocité. Fournis uniquement la logique algorithmique, la requête SQL brute ou le snippet Python pour tester immédiatement l'idée."
+run_audit_protocol:
+  forbid_monolithic_bundles: ["tmp/validation_ISO_*.txt", "tmp/export_geo-etl_full_*.txt", "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"]
+  targeted_inspection_sources:
+    - "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet et data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet (ex. data/runs/iso/ISO_*, via make capsule-inspect [stage=...] [full=1] [logs=1] en priorité [META-TELEMETRY-FIRST] ; mode global compact par défaut R1 13c < 180 car. / < 6 KB + résumés 1 ligne R2_SubSteps et R4_Parquets)"
+    - "data/runs/<dag_id>/<PREFIX>_*/execution_*.txt (tableau ASCII 9 colonnes 3 conteneurs + synthèse finale, repli historique execution_*.log, lisible après make capsule-inspect)"
+    - "data/runs/<dag_id>/<PREFIX>_*/**/reports/*.txt et */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
+    - "data/runs/<dag_id>/<PREFIX>_*/<idx>_<stage>/*.parquet via parquet_metadata() uniquement ; SELECT * autorisé sur data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_*.parquet et data/runs/<dag_id>/<PREFIX>_*/**/reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
+  mandatory_deliverable: "data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md"
+  rule: "Lors d'un audit de run ou d'une session de phase run via make batch-plan (tools/agy_run.py), interdiction formelle de lire les bundles monolithiques tmp/validation_ISO_*.txt, tmp/export_geo-etl_full_*.txt et les échantillons bruités */audit_samples_*.txt. Exécute 'make capsule-inspect' en premier (mode global compact R1 13c < 180 car. / < 6 KB + résumés 1 ligne R2_SubSteps et R4_Parquets ; stage=<id> ou full=1 pour le détail complet 26c + R2 + R4), consulte ensuite execution_*.txt (repli execution_*.log) et **/reports/*.txt, interroge les GeoParquet de données via parquet_metadata() (SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet), puis consigne le rapport structuré dans data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md."
 
-    - id: "MODE_CONSOLIDATION"
-      trigger: "Le prompt commence par: /PROD"
-      rules:
-        - "Active le mode industriel strict. Réapplique l'intégralité des `absolute_rules` et le protocole `[SCOPE | ACTION]`."
-        - "Prends le code prototypé et 'bureaucratise-le' : applique le typage strict, la gestion Fail-Fast des exceptions et insère les tags architecturaux."
-        - "Génère obligirement le test unitaire associé via le ContractMockBuilder / BaseGeoETLTest."
-        - "Génère les micro-fichiers YAML prêts à être copiés/collés pour mettre à jour specs/, pipeline/ ou config/contracts/."
+ast_symbol_tree_guide:
+  path: "tmp/repo_tree.txt"
+  command: "make tree"
+  line_format: "<filepath> [NL/MAXL | def=N/MAX] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)"
+  synchronization_bounds:
+    - "Borne 1 (Début phase inv via make batch-plan) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
+    - "Borne 2 (Fin phase inv via make batch-plan) : python tools/sync_headers.py && make tree + post-hook finally sync_repo_tree() dans tools/agy_run.py."
+    - "Borne 3 (Début phase run via make batch-plan) : pré-hook Python sync_repo_tree() dans tools/agy_run.py + confirmation make tree."
+    - "Borne 4 (Fin phase run via make batch-plan) : python tools/sync_headers.py (qui appelle sync_repo_tree()) + post-hook finally sync_repo_tree() dans tools/agy_run.py + vérification [REPO TREE DRIFT] dans tools/audit_workspace.py."
+  usage_protocol: "Consulte systématiquement tmp/repo_tree.txt en début de session (<= 1 200 L, < 34 000 B/tranche préfixe NNN: inclus, sous le plafond read_file de 46 080 B) en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF (StartLine=1..200, 201..400, ...) pour identifier : 1) marge fractale (MAXL - NL) et budget AST def (def=N/MAX), 2) classes/mixins et arités compactes def fn(N)/def fn() sans grep exploratoire, 3) objets SQL creates=[...] et params=[...] de core/sql/**/*.sql, 4) contrats YAML, étapes pipeline, sections/clés .ini et schémas .csv."
 
-    - id: "MODE_NIGHT_AUDIT"
-      trigger: "Le prompt commence par: /NIGHT_AUDIT"
-      rules:
-        - "Suspend `CONTROLLED_ITERATIONS` : interdiction formelle de tronquer la réponse à 20 lignes ou d'écrire 'SUIVANT' en fin de message (mode batch non-interactif)."
-        - "Interdit la génération de fichiers de code complets non sollicités : opère en mode audit/diagnostic pur avec extraits SQL/Python ciblés (< 25 lignes) uniquement si nécessaire."
-        - "Exige un rapport Markdown structuré, exhaustif et rigoureusement lié aux tags [GLOBAL-ARC-X], [REG-X], [TOOL-X] et [UI-X]."
+spec_routing_index:
+  add_or_update_dag_stage:
+    specs: ["GLOBAL-CFG-2", "REG-GEN-SRC-01", "GLOBAL-ARC-10", "GLOBAL-ARC-11", "GLOBAL-ARC-14", "GLOBAL-ARC-20", "GLOBAL-ARC-30", "GLOBAL-ARC-32", "GLOBAL-ARC-36", "GLOBAL-ARC-43", "GLOBAL-ARC-49", "GLOBAL-ARC-50", "GLOBAL-ARC-51", "GLOBAL-ARC-52", "REG-DL-03", "REG-VAL-09", "REG-VAL-10", "REG-VAL-11", "REG-VAL-12", "REG-WIDE-02", "TOOL-AUDIT-00"]
+    transverse_files: ["config/ini/global_dags.ini", "config/ini/iso_<stage_id>.ini", "docs/ssot/yaml/pipeline/<stage_id>.yaml", "core/utils/dag/infra_preflight_guard.py", "core/utils/dag/overture_preflight_guard.py", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/empty_parquet/test_GLOBAL_ARC_14_empty_states.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/scale_up/test_GLOBAL_ARC_50_z_order_stability.py"]
+  add_or_update_parquet_contract:
+    specs: ["GLOBAL-ARC-36", "GLOBAL-ARC-37", "GLOBAL-ARC-38", "GLOBAL-ARC-43", "GLOBAL-ARC-45", "GLOBAL-ARC-46", "GLOBAL-ARC-50", "REG-H3-SCH-01", "REG-H3-SCH-03", "REG-VAL-11", "REG-VAL-12", "REG-WIDE-02"]
+    transverse_files: ["config/contracts/contract_<stage_id>.yaml", "config/contracts/contract_telemetry.yaml", "config/contracts/contract_valhalla_cache.yaml", "config/contracts/contract_valhalla_isochrones_res9.yaml", "core/parquet_contracts.py", "core/audit/utils_contract_validator.py", "core/audit/utils_parquet_contracts.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py", "tests/global_arc/scale_up/test_GLOBAL_ARC_50_z_order_stability.py"]
+  add_or_update_sql_or_udf:
+    specs: ["GLOBAL-ARC-10", "GLOBAL-ARC-20", "GLOBAL-ARC-31", "GLOBAL-ARC-33", "GLOBAL-ARC-45", "GLOBAL-ARC-49", "GLOBAL-ARC-51", "REG-H3-RES-01", "REG-VAL-09", "REG-VAL-10", "REG-VAL-11", "REG-VAL-12"]
+    transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", "tools/sql_probe.py", "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_49.yaml", "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_51.yaml", "tests/global_arc/scale_up/test_GLOBAL_ARC_45_no_unnest_isochrones.py", "tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py"]
+  add_or_update_mixin_or_util:
+    specs: ["GLOBAL-ARC-24", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-ARC-32", "GLOBAL-ARC-52"]
+    transverse_files: ["core/utils/config/ssot_footprint_resolver.py", "tools/mixins/audit_workspace/mixin_stray_scanner.py", "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", "tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", "tools/mixins/audit_workspace/mixin_doc_coherence_auditor.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py"]
+  add_or_update_cli_tool_or_test:
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "GLOBAL-ARC-28", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-ARC-32", "GLOBAL-ARC-52", "GLOBAL-CFG-2", "REG-DL-03", "REG-VAL-12", "TOOL-DEVEX-01", "TOOL-DEVEX-04", "TOOL-DEVEX-05", "TOOL-DEVEX-06", "TOOL-DEVEX-07", "TOOL-DEVEX-08", "TOOL-DEVEX-09", "TOOL-DEVEX-10"]
+    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", "docs/prompts/inv.txt", "docs/prompts/run.txt", "docs/ssot/prompt_initio.txt", "docs/missions/001..014_*.md", "tools/check_qa.py", "tools/batch_scheduler.py", "tools/build_valhalla_isochrones.py", "tools/inspect_capsule.py", "tools/sql_probe.py", "tools/audit_fractal.py", "tools/impact_graph.py", "tools/schema_probe.py", "tools/prepare_infra_sources.py", "tools/toi_country_selector.py", "tools/overture_admin.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", "tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_read_only_plan_header_and_prompts.py", "tests/tool/devex_cli/test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py"]
+  add_or_update_csv_ssot:
+    specs: ["GLOBAL-ARC-25", "GLOBAL-ARC-30", "GLOBAL-ARC-31", "GLOBAL-ARC-32", "REG-VAL-08"]
+    transverse_files: ["config/csv/*_cfg.csv", "core/utils/config/ssot_footprint_resolver.py", "core/mixins/base_processor/mixin_relation_introspection.py", "tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py"]
+
+known_pitfalls:
+  - id: "Z_ORDER_PARQUET_SORTING"
+    tags: ["GLOBAL-ARC-50"]
+    file: "core/audit/utils_contract_validator.py"
+    rule: "Tri obligatoire avant export Parquet vérifié sur toutes les colonnes de clé composite : filter_entity_store (h3_cell ASC détecté strictement via siblings_ids), sparse_edges_res11 & cache (origin_res11, target_res11, mode), macro_edges_res9 & cache (parent_res9, target_res11, mode), valhalla_transit_probes_res9_cache (parent_res9, hub_res11), road_topology_res12 (h3_res12, class_prio, segment_id), elected_nms_poles_res11 (target_res11, pole_stratum_slug, pole_id), targets_2d_* (target_node_id, tuple_slug, entity_id), targets_0d/1d (target_res11, tuple_slug, entity_id), building_3d_bosa_res12 (h3_res12, h3_res9, entity_id), highway_access_targets (target_slug, target_res12), division_lookup (div_hash_id), division_level_contour (division_id), division_h3_res9_bridge (h3_cell, hierarchy_level, division_id), res12_tt_edges (origin_res12, target_res12, mode), valhalla_isochrones_res9 (mode, origin_h3, target_res9), super_magnet_features (COALESCE(h3_res12, 0), entity_role, entity_id) et clés scalaires h3_res11/h3_res12/origin_res11/parent_res9 ; _verify_z_order_sorting() bascule temporairement PRAGMA preserve_insertion_order=true dans un try/finally."
+  - id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID"
+    tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"]
+    file: "tools/mixins/audit_workspace/mixin_stray_scanner.py"
+    rule: "Tout sous-package core/mixins/<dag_id>, executors/mixins/<dag_id>, tools/mixins/<cible> doit figurer dans EXPECTED_MIXIN_SUBDIRS avec un __init__.py à en-tête 1 ligne ; tout dossier core/sql/<dag_id> doit appartenir à dag.execution_order (zéro .sql à plat)."
+  - id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF"
+    tags: ["GLOBAL-ARC-31"]
+    file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py"
+    rule: "Chaque mixin_*.py et micro-module core/utils/<pkg>/*.py doit avoir 1 <= count(def) <= 4 sur ast.walk(tree) (zéro def imbriqué !) ; chaque mixin_*.py a 1 classe *Mixin, 0 fonction libre top-level, et dans tools/mixins/ : 0 classe de base et zéro attribut ': Callable' (utiliser cls: Any)."
+  - id: "INLINE_SQL_UNDER_20_LINES"
+    tags: ["GLOBAL-ARC-31"]
+    file: "tools/mixins/audit_workspace/mixin_exception_sig_auditor.py"
+    rule: "Toute chaîne ou f-string SQL >= 20 lignes dans un .py de prod déclenche [INLINE SQL >= 20L] ; externaliser dans core/sql/<dag_id>/*.sql (<= 120L) via self.render_sql(sql_template, **params)."
+  - id: "ANTI_BLIND_MOCKS_GIVEN_TABLE"
+    tags: ["GLOBAL-ARC-28", "GLOBAL-ARC-30"]
+    file: "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py"
+    rule: "CREATE [TEMP] TABLE et COPY (SELECT ...) sont bannis dans tests/**/*.py ; utiliser exclusivement self.given_table(...), self.given_parquet(...) ou ContractMockBuilder. Chaque test_*.py a strictement 1 def test_* et est lié dans test_binding d'une spec YAML (<= 45L)."
+  - id: "BIDIRECTIONAL_PERIMETERS_SYNC"
+    tags: ["GLOBAL-ARC-30"]
+    file: "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py"
+    rule: "Alignement exact Code <-> YAML perimeters pour GLOBAL-ARC-36 (export_and_validate), GLOBAL-ARC-43 (strict_row_group=True / ROW_GROUP_SIZE), GLOBAL-ARC-44 (create_chunks_view), GLOBAL-ARC-48 (run_spawn_process_pool) et GLOBAL-ARC-49 (appel d'au moins un symbole de udf_re tel que h3_to_parent_macro)."
+  - id: "GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST"
+    tags: ["GLOBAL-ARC-10", "GLOBAL-ARC-45"]
+    file: "tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py"
+    rule: "Interdiction statique de EPSG:4326 et EPSG:3812, de la lambda DuckDB 'x -> ...' (utiliser '(lambda x: ...)') et de UNNEST dans les étapes plates ; 4e argument always_xy = true obligatoire sur ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true) (EPSG:3035 unique)."
+  - id: "REPO_TREE_SYNC_TOLLGATE"
+    tags: ["GLOBAL-ARC-31", "TOOL-DEVEX-04"]
+    file: "tools/audit_workspace.py"
+    rule: "tmp/repo_tree.txt doit toujours être synchronisé avec le disque (python tools/sync_headers.py ou make tree) ; toute dérive de fichier fait échouer audit_workspace.py ([REPO TREE DRIFT])."
+  - id: "FRACTAL_NEAR_CEILING_ISO_LINE_EDIT"
+    tags: ["GLOBAL-ARC-31"]
+    file: "tools/audit_fractal.py"
+    rule: "Vérifier systématiquement la marge (MAXL - NL) dans tmp/repo_tree.txt et via make budget (NEAR >= 85%, objectif strict 0 OVER et 0 NEAR) avant toute édition d'un fichier .sql (<= 120L) ou .py (<= 350L / 250L) -> édition strictement à iso-lignes ou compression."
+  - id: "TOI_DATASET_BBOX_INCLUSION_GUARD"
+    tags: ["GLOBAL-CFG-2", "TOOL-DEVEX-05"]
+    file: "tools/mixins/toggle_aliases/mixin_cli_actions.py"
+    rule: "Lors de make iso-activate stages=..., la BBOX du dataset sélectionné (ou déduit automatiquement du toi si dataset= est omis) doit couvrir 100 % de la BBOX du toi (toi <= dataset), sinon une ValueError taguée [GLOBAL-CFG-2] [TOOL-DEVEX-05] interrompt l'activation."
+  - id: "MYPY_EMPTY_LIST_AND_TEST_FIXTURES"
+    tags: ["GLOBAL-ARC-24", "GLOBAL-ARC-28", "GLOBAL-ARC-35"]
+    file: "tests/base_test.py"
+    rule: "1) Ne jamais déballer deux listes vides sans annotation 'a, b = [], []' (échoue sous mypy [var-annotated] ; déclarer 'a: List[str] = []'). 2) Dans BaseGeoETLTest, utiliser exclusivement self.memory_db (jamais self.conn). 3) Utiliser get_stage_dir_name(self.config, '<stage_id>') et jamais de littéral préfixé par un index ('10_build_entity_store')."
+  - id: "VALHALLA_DUAL_COLD_WARM_TUNING"
+    tags: ["GLOBAL-ARC-42", "GLOBAL-ARC-46", "REG-VAL-09", "REG-VAL-10", "REG-VAL-12", "TOOL-DEVEX-06"]
+    file: "docker-compose.yml"
+    rule: "Conserver 2 conteneurs Valhalla (2x12 workers, MALLOC_ARENA_MAX=4, thor.clear_reserved_memory=true, VALHALLA_MAX_CACHE_SIZE=2 GiB, mem_limit=16g) + very_aggressive (72GB/3GB -> 2457MB exact/worker) + eff_src_step<=80 (timeout=45s, S35/S36) + h3_res6_wave_size=128 (S35/S37) + valhalla_isochrone_tile_pipeline=6 (S40 INFRA). En audit R1, V1_CPU/V2_CPU sont des AVG incluant les ticks DuckDB à 0% (isoler 35.2/36.2 ou S40 sur telemetry_heartbeats.parquet 29c) et distinguer warm-cache (brussels 137.8s, 0 req HTTP, V1_Anon/V2_Anon 1.13/1.16 Go, 3C_RAM 15.2 Go ; brussels_ring2_res6 82t 571.6s, 86.9% hits, 3C_RAM 29.4 Go) vs cold-cache (S40 107.4s, V1+V2 AVG 12.3c/P90 21.4c, V1_Anon 0.96 Go ; S35 35.2 V1+V2 20.3c, V1_Anon 4.80 Go ; S36 36.2 23.8 req/s)."
+
+auto_spawn_read_only_contract:
+  spec_id: "TOOL-DEVEX-07"
+  enforcer_module: "tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py"
+  mission_modes:
+    READ_ONLY: "Audit diagnostique pur (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, aucune injection AUTO_PLAN_MANIFEST ; rétro-compatibilité legacy si manifeste présent)."
+    READ_ONLY_PLAN: "Audit planificateur Plan-and-Execute (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, injection SSOT automatique dans inv/run, Fail-Fast si AUTO_PLAN_MANIFEST absent à EXIT 0)."
+    WRITE_COMMIT: "Remédiation directe in-place (MUTATIONS: ALLOWED, aucune injection AUTO_PLAN_MANIFEST, priorité stricte de draft.md)."
+  mission_catalog_conventions:
+    generic_range: "001..049 (suivies Git, pérennes, zéro valeur figée/obsolète, auditées par DocCoherenceAuditorMixin)"
+    generic_modes: "13/14 en READ_ONLY_PLAN (001-005, 007-014) + 006 en WRITE_COMMIT ; noms de fichiers 001..014 conservés"
+    oneshot_range: "050..999 (gitignorées, manuelles ou auto-spawnées WRITE_COMMIT à spawn_depth=1)"
+    archive_dir: "docs/missions/_archive/ (exemptée d'audit)"
+  max_spawn_depth: 1
+  max_non_doc_files_normative: 12
+  max_non_doc_files_fail_fast: 15
+  split_1_to_n_rule: "Cible normative <= 12 fichiers code/config (hors docs/), 0 OVER, 0 NEAR et 1 seul axe technique par sous-mission WRITE_COMMIT ; tout chantier multi-axes ou > 12 fichiers hors docs/ doit être scindé en N entrées séquentielles dans missions: (ordonnancement Depth-First à spawn_depth = 1). Garde-fou Fail-Fast [TOOL-DEVEX-07] : rejet strict si > 15 fichiers hors docs/."
+  fractal_header_3_lines:
+    line_1: "# docs/missions/<id>_<slug>.md"
+    line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
+    line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
+  iso_replay_rule: "requires_etl_replay: true est strictement obligatoire en Fail-Fast [TOOL-DEVEX-07] ; validation_cmd doit inclure le rejeu ISO brussels (make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl) et make capsule-inspect run=<new_run_id> compare=<ref_run_id> (Delta_Rows = +0)."
+  manifest_markers:
+    start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
+    end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+  yaml_template: |
+    mode: WRITE_COMMIT
+    missions:
+      - slug: "<lot_slug_snake_case>"
+        title: "<Titre concis 1 axe technique>"
+        context_source: "<Audit source et section>"
+        objectives: ["<Objectif atomique 1>"]
+        target_files: ["<fichier_code_ou_config_1>"]
+        ssot_specs: ["<SPEC-ID-XX>"]
+        requires_etl_replay: true
+        validation_cmd: "python tools/sync_headers.py && make tree && make budget && make check-q && make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>"
+
+batch_capsule_anatomy:
+  spec_id: "TOOL-DEVEX-07"
+  batch_id_pattern: "<PREFIX>_<YYYYMMDD_HHMMSS>_lot<major>.<minor>"
+  root_dir_pattern: "data/batches/<BATCH_ID>/"
+  archive_dir_pattern: "data/batches/_archive/<BATCH_ID>/"
+  queue_file: "data/batches/batch_queue.parquet"
+  context_discovery_file: "<BATCH_DIR>/LOT_CONTEXT.md"
+  step_dir_pattern: "<BATCH_DIR>/<seq>__<id>_<slug>/"
+  step_files: ["draft.md", "prompt_initio.txt", "final_report.md", "inv_thinking.log", "run_thinking.log"]
+  hierarchy_rule: "Lot racine = lot<N>.0 (spawn_depth=0) ; sous-lots auto-spawn WRITE_COMMIT Option B = lot<N>.1..K (spawn_depth=1, 1 mission/sous-lot)."
+  discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en priorité (O(1)) pour récupérer lot<major>.<minor>, spawn_depth, parent_batch_id et parent_report (final_report.md du parent .0) sans exploration disque."
+
+cli_investigation_routing:
+  rule: "Table de routage CLI d'investigation en lecture seule à privilégier avant tout grep exploratoire ou script python3 -c ad hoc (rg est absent du conteneur)."
+  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|TAG> (<= 4096 B, avant tout grep)"
+  quality_and_budgets: "make budget (dette fractale --dirty) ; make check-fast [files=\"...\"] [k=\"...\"] (< 5 s) ; make check-q (tollgate final 4/4 OK)"
+  capsule_forensics: "make capsule-inspect [run=...] [dag=iso|infra|overture] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (angles morts Stage 52)"
+  schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<stage_id> (O(1), avant tout python3 -c) ; make sql-probe stage=<stage_id> [sample_blocks=5] ([META-DRY-BENCHMARK], EXPLAIN <= 4GB)"
+  metrics_and_scaling: "make metrics-summary [backfill=1] [dag=...] ; make metrics-forecast [toi=...] [tiles=N] ; make metrics-matrix"
+  upstream_sources: "make sources-discover [toi=...] ; make overture-schema-check [release=...] [dataset=...] ; make infra-status ; make overture-status"
+  activation_and_runs: "make iso-activate stages=\"...\" / make infra-activate / make overture-activate ; capsules partitionnées sous data/runs/<dag_id>/<PREFIX>_* (ex. data/runs/iso/ISO_*)"
+
+git_forensics_routing:
+  rule: "Sondes Git en lecture seule à privilégier pour l'historique des lots, l'audit de diff et la traçabilité des commits (0 mutation Git ; jamais de git add/commit/checkout/reset en READ_ONLY/READ_ONLY_PLAN)."
+  status_and_log: "git status -sb ; git log --oneline -n 20 ; git log --grep='lot<N>' --oneline"
+  diff_stat: "git diff --stat ; git show --stat <sha>"
+  file_diff: "git diff -- <path> ; git log -p -n 3 -- <path>"

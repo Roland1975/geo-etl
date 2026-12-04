@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_CFG_01_dynamic_loading.py
-# VERSION ID: 01
 
 import pytest
 

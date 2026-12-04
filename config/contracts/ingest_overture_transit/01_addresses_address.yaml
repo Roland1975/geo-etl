@@ -1,27 +1,13 @@
 # config/contracts/ingest_overture_transit/01_addresses_address.yaml
-# VERSION ID: 06
 document:
   title: "GeoParquet Data Contracts - Semantic Mapping Master (SSOT)"
-  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit bornés au TOI [GLOBAL-DEF-TOI]. Définit le schéma d'extraction Data-Driven [REG-DL-01], l'ancre spatiale scalaire h3_cell (Res 9), la colonne racine has_name, le bilinguisme FR/NL, le filtrage sémantique bi-niveau [REG-FLT-SEM-01] et le contrat olap_contract [TOOL-STATS-01] [GLOBAL-ARC-36]."
+  description: "Contrats stricts, exhaustifs et centralisés pour l'ingestion Overture Maps et les Baselines Transit bornés au TOI [GLOBAL-DEF-TOI]. Définit le schéma d'extraction Data-Driven [REG-DL-01], l'ancre spatiale scalaire h3_cell (Res 9), la colonne racine has_name, le bilinguisme FR/NL et le filtrage sémantique bi-niveau [REG-FLT-SEM-01] [GLOBAL-ARC-36]."
 
 contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "addresses"
     type: "address"
     file_pattern: "00_ingest_overture_transit/*.parquet"
-    olap_contract:
-      enabled: true
-      stage_id: "ingest_overture_transit"
-      grain_mode: "atomic_entity_1_to_1"
-      h3_scalar_col: "h3_cell"
-      h3_native_res: 9
-      division_join_col: "h3_cell"
-      toi_bounded: true
-      allow_array_unnest: false
-      dimensions:
-        - report_id: "thematic_overview"
-          dimension_cols: ["dim_1", "dim_2", "has_name", "division"]
-          measure_expr: "COUNT(*)"
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
@@ -54,14 +40,14 @@ contracts:
         has_name: { path: "(NULLIF(TRIM(street), '') IS NOT NULL)", source_type: "BOOLEAN" }
       misc:
         street: { path: "street", source_type: "VARCHAR" }
-        street_fr: { path: "CASE WHEN strpos(COALESCE(street, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(street, ' - ', 1)), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
-        street_nl: { path: "CASE WHEN strpos(COALESCE(street, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(street, ' - ', 2)), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
+        street_fr: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) = 'BE' AND UPPER(TRIM(COALESCE(address_levels[1].value, ''))) IN ('BRU', 'BE-BRU') AND regexp_matches(COALESCE(street, ''), '[[:space:]]+-[[:space:]]+') THEN NULLIF(TRIM(regexp_split_to_array(street, '[[:space:]]+-[[:space:]]+')[1]), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
+        street_nl: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) = 'BE' AND UPPER(TRIM(COALESCE(address_levels[1].value, ''))) IN ('BRU', 'BE-BRU') AND regexp_matches(COALESCE(street, ''), '[[:space:]]+-[[:space:]]+') THEN NULLIF(TRIM(regexp_split_to_array(street, '[[:space:]]+-[[:space:]]+')[2]), '') ELSE NULLIF(TRIM(street), '') END", source_type: "VARCHAR" }
         number: { path: "number", source_type: "VARCHAR" }
         unit: { path: "unit", source_type: "VARCHAR" }
-        postcode: { path: "postcode", source_type: "VARCHAR" }
-        region: { path: "address_levels[1].value", source_type: "STRUCT(\"value\" VARCHAR)[]" }
-        address_level: { path: "COALESCE(address_levels[2].value, address_levels[1].value)", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        postcode: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) = 'NL' AND regexp_matches(TRIM(COALESCE(postcode, '')), '^[0-9]{4}[[:space:]]?[A-Za-z]{2}$') THEN UPPER(LEFT(TRIM(postcode), 4) || ' ' || RIGHT(TRIM(postcode), 2)) ELSE NULLIF(TRIM(postcode), '') END", source_type: "VARCHAR" }
+        region: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) IN ('BE', 'DE') OR len(COALESCE(address_levels, [])) >= 2 THEN NULLIF(TRIM(address_levels[1].value), '') ELSE NULL::VARCHAR END", source_type: "STRUCT(\"value\" VARCHAR)[]" }
+        address_level: { path: "CASE WHEN UPPER(TRIM(COALESCE(country, ''))) IN ('BE', 'DE') OR len(COALESCE(address_levels, [])) >= 2 THEN NULLIF(TRIM(COALESCE(address_levels[2].value, address_levels[1].value)), '') ELSE NULLIF(TRIM(address_levels[1].value), '') END", source_type: "STRUCT(\"value\" VARCHAR)[]" }
         country: { path: "country", source_type: "VARCHAR" }
         source_dataset: { path: "sources[1].dataset", source_type: "STRUCT(..., dataset VARCHAR, ...)[]" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    filter_in: ""
+    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

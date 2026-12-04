@@ -1,5 +1,4 @@
 # core/mixins/base_mapreduce/mixin_batch_spill.py
-# VERSION ID: 01
 
 import math
 import multiprocessing
@@ -10,8 +9,8 @@ import duckdb
 
 class BatchSpillMapReduceMixin:
     """
-    [GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-41], [GLOBAL-ARC-43] & [GLOBAL-ARC-48]
-    Factorizes balanced batch_id Parquet spill preparation for Spawn ProcessPool stages[cite: 1].
+    [GLOBAL-ARC-23], [GLOBAL-ARC-31], [GLOBAL-ARC-42], [GLOBAL-ARC-43] & [GLOBAL-ARC-48]
+    Factorizes LPT-ordered balanced batch_id Parquet spill preparation for Spawn ProcessPool stages.
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
@@ -23,26 +22,32 @@ class BatchSpillMapReduceMixin:
         workspace_prefix: str,
         parquet_name: str,
         total_rows: int,
+        waves_per_worker: int,
         select_cols: str = "*",
         where_clause: str = "",
+        order_by_expr: str = "",
     ) -> Tuple[Path, Path, str, List[List[int]], int]:
         max_workers = int(self.config["global.cpu_max_workers"])
         row_group_size = int(self.config["global.parquet_row_group_size"])
+        min_rows = int(self.config["global.min_rows_per_batch"])
         is_main = multiprocessing.current_process().name == "MainProcess"
-        if not is_main or total_rows < 200 or max_workers <= 1:
+        max_batches = max(1, max_workers * max(1, int(waves_per_worker)))
+        if not is_main or total_rows < min_rows or max_workers <= 1:
             num_batches = 1
         else:
-            num_batches = max(1, min(max_workers, math.ceil(total_rows / 200)))
+            num_batches = max(1, min(max_batches, math.ceil(total_rows / min_rows)))
 
         root_temp_dir, chunks_dir = self.create_temp_workspace(workspace_prefix)
         prepped_parquet = root_temp_dir / parquet_name
         where_sql = f" WHERE {where_clause}" if where_clause else ""
+        win_order = f"ORDER BY {order_by_expr}" if order_by_expr else ""
+        spill_rg = max(2048, min(row_group_size, math.ceil(total_rows / max(1, num_batches))))
         copy_sql = (
             f"COPY ("
-            f"SELECT CAST((row_number() OVER () - 1) % {num_batches} AS INTEGER) AS batch_id, "
+            f"SELECT CAST((row_number() OVER ({win_order}) - 1) % {num_batches} AS INTEGER) AS batch_id, "
             f"{select_cols} FROM {source_sql}{where_sql} ORDER BY batch_id"
             f") TO '{prepped_parquet.as_posix()}' "
-            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {row_group_size})"
+            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {spill_rg})"
         )
         self.conn.execute(copy_sql)
         prepped_expr = f"read_parquet('{prepped_parquet.as_posix()}')"

@@ -1,0 +1,35 @@
+# docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_31.yaml
+specifications:
+  - id: "GLOBAL-ARC-31"
+    perimeters:
+      - "GLOBAL"
+    title: "Code Deduplication, Orthogonal Mixins, Micro-SQL, Functional core/utils/, AST Repo Tree & Predictive Fractal Auditor"
+    description: >
+      Structure core/, executors/ et tools/ en sous-packages de Mixins OOP orthogonaux
+      (core/mixins/<dag_id|base_*>/mixin_*.py, executors/mixins/<dag_id|base_*>/mixin_*.py, tools/mixins/<cible>/mixin_*.py),
+      éclate core/utils/ en sous-packages de micro-modules fonctionnels stateless (1 à 4 def max par fichier),
+      interdit toute requête SQL inline >= 20 lignes dans les fichiers .py au profit de micro-fichiers
+      core/sql/**/*.sql <= 120 lignes chaînés par TEMP VIEW/MACRO, impose un en-tête strict à 1 ligne
+      (<prefix> <rel_path> en ligne 1 ou ligne 2 après shebang) avec interdiction absolue des lignes
+      obsolètes VERSION ID: XX (préservation du KV-cache LLM et gain d'1 ligne fractale par fichier),
+      purgées de manière idempotente via tools/sync_headers.py (purge finale DOC_VER_RE dans tools/sync_headers.py
+      et tools/mixins/sync_headers/) et rejetées en Fail-Fast par HeaderValidatorMixin / tools/audit_workspace.py,
+      génère la carte symbolique AST déterministe tmp/repo_tree.txt ([NL / MAXL], classes/mixins, signatures def,
+      .sql, .yaml, .ini, .csv) avec contrôle statique [REPO TREE DRIFT], audite la souveraineté CSV
+      (couverture scopée hors auditeur, FK 26/26, interdiction AST/SQL des replis silencieux)
+      et la cohérence documentaire dans tools/audit_workspace.py (CsvSovereigntyAuditorMixin & DocCoherenceAuditorMixin),
+      dérive dynamiquement EXPECTED_MIXIN_SUBDIRS et _HARDCODED_STAGE_IDX_RE depuis le registre N-DAG
+      ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(), et pilote les plafonds fractals (CONFTEST <= 60L,
+      YAML_SPEC <= 45L, vigie NEAR sur tools/sql_probe.py <= 212/250L) via make budget / make audit-fractal.
+      Supporte un mode ciblé rapide (< 0,5 s) via tools/audit_workspace.py --dirty [--files ...] contrôlant
+      plafonds, en-têtes 1 ligne, AST mixins/core/utils/SQL, [INI HYGIENE], [YAML SYNTAX], raises tagués,
+      signatures/SQL inline et imports inutilisés, et exempte docs/missions/(?:0[5-9][0-9]|[1-9][0-9]{2})_*.md
+      de [SSOT 7-LAYER] (StemAstAuditorMixin) tout en maintenant l'en-tête 1 ligne. Affiche Build: {build_id}
+      (b<RANK>-lot<N>.<M>) sur la racine SSOT unique docs/ssot/ (dual-read resolve_ssot_dir() dans
+      WorkspaceScannerMixin, LineHeaderAuditorMixin, StemAstAuditorMixin, ExceptionAndSignatureAuditorMixin),
+      formalise git_forensics_routing (meta_prompt.yaml), la convention de commit Git unifiée b<RANK>-lot<N>.<M>: <slug>
+      (BatchGitCommitMixin & docs/prompts/run.txt) et le cache d'empreinte tmp/.check_qa_stamp.json
+      (tools/check_qa.py --check-stamp), et intègre core/utils/config/ (façade utils_config.py à 0 def),
+      core/utils/geometry/toi_country_clip.py et tools/toi_country_selector.py (make check-footprint & make toi-select).
+    implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
+    test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py, test_GLOBAL_ARC_31_country_bijection_and_toi_clip.py"

@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_workspace_integrity.py
-# VERSION ID: 03
 
 import ast
 from pathlib import Path
@@ -11,14 +10,11 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
-    """[GLOBAL-ARC-31] & [GLOBAL-ARC-25] Verifies workspace integrity, tools <= 100 lines, and INI-driven production line ceiling."""
+    """[GLOBAL-ARC-31] & [GLOBAL-ARC-25] Verifies workspace integrity and INI-driven production/tools line ceilings."""
 
     def test_GLOBAL_ARC_31_workspace_and_line_ceiling_integrity(self) -> None:
         max_prod_lines = int(CONFIG["global.fractal_max_lines_prod"])
-        max_tools_lines = (
-            int(CONFIG["global.fractal_max_lines_tools"])
-            if "global.fractal_max_lines_tools" in CONFIG else 100
-        )
+        max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"])
         prod_py = [Path("main.py")] + [
             p for d in ("config", "core", "executors", "tools") if Path(d).exists() for p in sorted(Path(d).rglob("*.py"))
         ]
@@ -49,7 +45,7 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
             if len(paths) > 1:
                 violations.append(f"Duplicate module stem '{stem}': {paths}")
 
-        for mk_file in ("01_pipeline_devex.mk", "02_datalake_valhalla.mk", "03_qa_release.mk"):
+        for mk_file in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk", "03_dag_iso.mk"):
             if not (Path("makefiles") / mk_file).exists():
                 violations.append(f"Missing makefiles/{mk_file}")
 

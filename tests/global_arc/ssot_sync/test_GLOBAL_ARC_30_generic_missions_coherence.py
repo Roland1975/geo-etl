@@ -1,0 +1,140 @@
+# tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py
+
+from pathlib import Path
+
+from tests.base_test import BaseGeoETLTest
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
+
+
+class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
+    """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
+
+    def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
+        # 1) Real repository check: exactly 14 tracked generic missions (001..014) and zero coherence issues
+        root = Path(".")
+        generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
+        assert len(generic_missions) == 14, f"Expected 14 generic missions, found {len(generic_missions)}"
+        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 15)]
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
+        for mf in generic_missions:
+            m_txt = mf.read_text(encoding="utf-8")
+            assert "docs/v${VERSION}/" not in m_txt and "docs/v1." not in m_txt, f"Legacy docs path in {mf.name}"
+
+        # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT) without docs/v*/
+        sim_ok = self.tmp_path / "sim_ok"
+        (sim_ok / "docs/missions").mkdir(parents=True)
+        (sim_ok / "core").mkdir(parents=True)
+        (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
+        (sim_ok / "core/engine.py").write_text("# core/engine.py\n", encoding="utf-8")
+        (sim_ok / "docs/missions/001_valid_plan.md").write_text(
+            "# docs/missions/001_valid_plan.md\n"
+            "# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n"
+            "Use `docs/ssot/`, `overture_v2`, `EPSG:3035`, `make check-q` and `core/engine.py`.\n",
+            encoding="utf-8",
+        )
+        (sim_ok / "docs/missions/006_valid_write.md").write_text(
+            "# docs/missions/006_valid_write.md\n"
+            "# Mission 006 [WRITE_COMMIT] — Valid Write Mission\n"
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n"
+            "Use `docs/ssot/`, `overture_v2`, `EPSG:3035`, `make etl`, `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n",
+            encoding="utf-8",
+        )
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_ok) == []
+
+        # 3) Isolated negative fixture covering every Fail-Fast rejection category
+        sim_bad = self.tmp_path / "sim_bad"
+        (sim_bad / "docs/missions").mkdir(parents=True)
+        (sim_bad / "Makefile").write_text("check-q:\n\techo ok\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
+        (sim_bad / "docs/missions/001_bad_l1_l2_l3.md").write_text(
+            "# wrong/path/001_bad_l1_l2_l3.md\n"
+            "# Mission 002 [READ_ONLY_PLAN] — Wrong Mission ID\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: CODE_SPECS_TESTS_AND_REPORT -->\n"
+            "Body without target runs markers.\n",
+            encoding="utf-8",
+        )
+        (sim_bad / "docs/missions/002_bad_mode_mismatch.md").write_text(
+            "# docs/missions/002_bad_mode_mismatch.md\n"
+            "# Mission 002 [READ_ONLY_PLAN] — Mode vs Mutations Mismatch\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n",
+            encoding="utf-8",
+        )
+        (sim_bad / "docs/missions/003_bad_mode_cross.md").write_text(
+            "# docs/missions/003_bad_mode_cross.md\n"
+            "# Mission 003 [WRITE_COMMIT] — Cross Mode Mismatch\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n",
+            encoding="utf-8",
+        )
+        banned_crs_be = "EPSG:" + "3812"
+        banned_crs_wgs = "EPSG:" + "4326"
+        (sim_bad / "docs/missions/004_bad_content.md").write_text(
+            "# docs/missions/004_bad_content.md\n"
+            "# Mission 004 [READ_ONLY_PLAN] — Forbidden Content Violations\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n"
+            "Paths: docs/v1.62/yaml/ and v1.61.\n"
+            "Legacy INIs: 00_global.ini, 01_global_routing_cube.ini.\n"
+            "Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`.\n"
+            f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\n"
+            "Ghost target: `make ghost-target`.\n"
+            "Legacy CLI: `make activate aliases=0-100`.\n"
+            "Dangling path: core/ghost_missing_module.py.\n",
+            encoding="utf-8",
+        )
+        (sim_bad / "docs/missions/005_bad_etl_activate.md").write_text(
+            "# docs/missions/005_bad_etl_activate.md\n"
+            "# Mission 005 [READ_ONLY_PLAN] — Legacy etl-activate Violation\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n"
+            'Legacy CLI: `make etl-activate stages="0-100"`.\n',
+            encoding="utf-8",
+        )
+        errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_bad)
+        expected_fragments = (
+            "001_bad_l1_l2_l3.md: invalid L1 fractal header",
+            "001_bad_l1_l2_l3.md: invalid L2 mission header",
+            "001_bad_l1_l2_l3.md: invalid L3 mode comment",
+            "001_bad_l1_l2_l3.md: missing or malformed TARGET_RUNS markers",
+            "002_bad_mode_mismatch.md: inconsistent header mode/mutations",
+            "003_bad_mode_cross.md: inconsistent header mode/mutations",
+            "004_bad_content.md: hardcoded version 'docs/v1.62/'",
+            "004_bad_content.md: hardcoded version 'v1.61'",
+            "004_bad_content.md: legacy INI filename '00_global.ini'",
+            "004_bad_content.md: legacy INI filename '01_global_routing_cube.ini'",
+            "004_bad_content.md: purged tool/reference 'tools/build_datalake.py'",
+            "004_bad_content.md: purged tool/reference 'make datalake-status'",
+            "004_bad_content.md: purged tool/reference 'data/datalake/'",
+            "004_bad_content.md: purged tool/reference 'datalake_v1'",
+            "004_bad_content.md: purged tool/reference 'make update-paths'",
+            f"004_bad_content.md: banned CRS '{banned_crs_be}'",
+            f"004_bad_content.md: banned CRS '{banned_crs_wgs}'",
+            "004_bad_content.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
+            "004_bad_content.md: unknown Makefile target 'make ghost-target'",
+            "004_bad_content.md: dangling file path 'core/ghost_missing_module.py'",
+            "005_bad_etl_activate.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
+        )
+        for frag in expected_fragments:
+            assert any(frag in e for e in errs), f"Expected '{frag}' in {errs}"
+
+        # 4) Strict exemption for one-shot missions (050..999) and docs/missions/_archive/
+        sim_exempt = self.tmp_path / "sim_exempt"
+        (sim_exempt / "docs/missions/_archive").mkdir(parents=True)
+        (sim_exempt / "Makefile").write_text("check-q:\n\techo ok\n", encoding="utf-8")
+        dirty_payload = (
+            "# invalid header\n"
+            f"v1.62 00_global.ini tools/build_datalake.py {banned_crs_be} `make datalake-status`\n"
+        )
+        (sim_exempt / "docs/missions/050_oneshot_exempt.md").write_text(dirty_payload, encoding="utf-8")
+        (sim_exempt / "docs/missions/237_oneshot_exempt.md").write_text(dirty_payload, encoding="utf-8")
+        (sim_exempt / "docs/missions/_archive/001_archived_exempt.md").write_text(dirty_payload, encoding="utf-8")
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_exempt) == []

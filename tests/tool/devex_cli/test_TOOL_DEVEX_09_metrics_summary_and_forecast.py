@@ -1,0 +1,156 @@
+# tests/tool/devex_cli/test_TOOL_DEVEX_09_metrics_summary_and_forecast.py
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
+from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.metrics_forecast import (
+    FORECAST_SCENARIOS,
+    MetricsForecastTool,
+    main as metrics_main,
+)
+from tools.mixins.audit_workspace.mixin_stray_scanner import TOOL_MIXIN_SUBDIRS
+from tools.mixins.metrics_forecast import MetricsAggregatorMixin, MetricsForecasterMixin
+
+
+class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTest):
+    """[TOOL-DEVEX-09] [GLOBAL-ARC-46] [REG-VAL-11] Multi-DAG metrics-summary and N-tile metrics-forecast CLI."""
+
+    def test_TOOL_DEVEX_09_metrics_summary_and_forecast(self) -> None:
+        # 1. MRO integrity & TOOL_MIXIN_SUBDIRS registration
+        assert issubclass(MetricsForecastTool, MetricsForecasterMixin)
+        assert issubclass(MetricsForecastTool, MetricsAggregatorMixin)
+        assert "tools/mixins/metrics_forecast" in TOOL_MIXIN_SUBDIRS
+
+        # 2. Build 3 hermetic capsules (ISO_, INFRA_, OVERTURE_)
+        runs_root = self.tmp_path / "runs"
+        metrics_dir = self.tmp_path / "metrics"
+        iso_dir = runs_root / "ISO_20261128T110000_2026-10-21.0_brussels_brussels"
+        (iso_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (iso_dir / "lineage_manifest.json").write_text(
+            json.dumps({
+                "schema_version": "lineage_v1", "run_id": iso_dir.name, "dag_name": "iso",
+                "created_at_utc": "2026-11-28T11:00:00+00:00", "profile": "benelux_fr_de__gtfs_peak",
+                "active_toi": "brussels", "overture_dataset": "brussels", "overture_release": "2026-10-21.0",
+                "drop_date": "2026-11-26", "osm_pbf_hash": "osm1", "gtfs_bundle_hash": "gtfs1",
+                "valhalla_graph_hash": "val1", "cache_res6_hash": "c1",
+                "res6_scope": ["861fa4047ffffff", "861fa4057ffffff", "861fa4067ffffff", "861fa4077ffffff"],
+            }),
+            encoding="utf-8",
+        )
+        iso_hbs = [
+            {"id": 1, "ts_utc": "2026-11-28T11:00:00Z", "elapsed_s": 12.0, "stage_id": "route_valhalla_sparse_res11", "stage_name": "35", "sub_step": "35.2_http", "etl_cpu_pct": 100.0, "etl_ram_mb": 2048.0, "valhalla1_cpu_pct": 80.0, "valhalla1_ram_mb": 3072.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1024.0, "temp_spill_files": 0, "temp_spill_mb": 10.0, "stage_out_files": 1, "progress_done": 100, "progress_total": 100, "rate_req_s": 8.0},
+            {"id": 2, "ts_utc": "2026-11-28T11:00:30Z", "elapsed_s": 28.0, "stage_id": "compute_tt_matrix_res12", "stage_name": "38", "sub_step": "STAGE_END", "etl_cpu_pct": 150.0, "etl_ram_mb": 4096.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 512.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 512.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+        ]
+        iso_evs = [{"id": 1, "ts_utc": "2026-11-28T11:00:35Z", "elapsed_s": 28.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "ETL DAG PIPELINE FINISHED"}]
+        pq.write_table(pa.Table.from_pylist(iso_hbs, schema=_HEARTBEAT_SCHEMA), iso_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+        pq.write_table(pa.Table.from_pylist(iso_evs, schema=_EVENT_SCHEMA), iso_dir / "logs" / "telemetry_events.parquet", compression="zstd")
+        (iso_dir / "38_compute_tt_matrix_res12").mkdir(parents=True, exist_ok=True)
+        self.given_parquet(
+            "res12_tt_matrix",
+            ParquetContractValidator.get_tt_matrix_res12_contract(),
+            rows=[{"h3_res12": 631060208100000000 + i} for i in range(40)],
+            filename=f"runs/{iso_dir.name}/38_compute_tt_matrix_res12/res12_tt_matrix.parquet",
+        )
+
+        infra_dir = runs_root / "INFRA_20261127T180000_2026-11-26_benelux_fr_de__gtfs_peak"
+        (infra_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (infra_dir / "settings.ini").write_text("[global]\nactive_gtfs_profile = benelux_fr_de__gtfs_peak\nactive_infra_drop = 2026-11-26\n", encoding="utf-8")
+        infra_hbs = [
+            {"id": 1, "ts_utc": "2026-11-27T18:00:05Z", "elapsed_s": 10.0, "stage_id": "infra_prep_gtfs", "stage_name": "02", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 2, "ts_utc": "2026-11-27T18:02:00Z", "elapsed_s": 200.0, "stage_id": "infra_build_valhalla_graph", "stage_name": "04", "sub_step": "STAGE_END", "etl_cpu_pct": 400.0, "etl_ram_mb": 8192.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 3, "ts_utc": "2026-11-27T18:03:00Z", "elapsed_s": 80.0, "stage_id": "infra_build_isochrones_res9", "stage_name": "06", "sub_step": "STAGE_END", "etl_cpu_pct": 200.0, "etl_ram_mb": 1024.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 8, "progress_total": 8, "rate_req_s": 0.0},
+        ]
+        pq.write_table(pa.Table.from_pylist(infra_hbs, schema=_HEARTBEAT_SCHEMA), infra_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+
+        ov_dir = runs_root / "OVERTURE_20261126T120000_2026-10-21.0_benelux"
+        (ov_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (ov_dir / "settings.ini").write_text("[overture_fetch_raw]\ncandidate_release = 2026-10-21.0\ncandidate_dataset = benelux\n", encoding="utf-8")
+        ov_hbs = [{"id": 1, "ts_utc": "2026-11-26T12:00:50Z", "elapsed_s": 60.0, "stage_id": "overture_fetch_raw", "stage_name": "01", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0}]
+        pq.write_table(pa.Table.from_pylist(ov_hbs, schema=_HEARTBEAT_SCHEMA), ov_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+
+        # 3. Fail-Fast on missing registry, then --summary --backfill & filters
+        cfg = dict(self.config)
+        cfg["global.metrics_dir"] = metrics_dir.as_posix()
+        cfg["global.output_base_dir"] = runs_root.as_posix()
+        tool = MetricsForecastTool(root_dir=Path("."), config=cfg)
+
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-09\]"):
+            tool.execute(mode="summary")
+
+        res_sum = tool.execute(mode="summary", backfill=True)
+        assert res_sum["backfill"]["scanned"] == 3 and res_sum["backfill"]["recorded"] == 3
+        counts = res_sum["summary"]["counts_by_dag"]
+        assert counts == {"total": 3, "iso": 1, "infra": 1, "overture": 1}
+        m = res_sum["summary"]["metrics"]
+        assert m["cost_gtfs_compile_s"]["median"] == pytest.approx(10.0)
+        assert m["cost_valhalla_build_s"]["median"] == pytest.approx(200.0)
+        assert m["cost_cache_res6_s_per_tile"]["median"] == pytest.approx(6.5)
+        assert m["cost_overture_s"]["median"] == pytest.approx(60.0)
+        assert m["cost_iso_s_per_res6"]["median"] == pytest.approx(10.0)
+        assert m["max_rss_mb"]["max"] == pytest.approx(8192.0)
+        assert m["valhalla_max_rss_mb"]["max"] == pytest.approx(3072.0)
+        assert m["res12_per_res6_density"]["median"] == pytest.approx(10.0)
+        assert m["iso_disk_mb_per_res6"]["median"] > 0.0
+        assert "Cost_Bucket" in res_sum["report"] and "Backfill: scanned=3" in res_sum["report"]
+
+        res_iso = tool.execute(mode="summary", dag_filter="iso", profile_override="benelux_fr_de__gtfs_peak")
+        assert res_iso["summary"]["counts_by_dag"]["total"] == 1
+        assert res_iso["summary"]["counts_by_dag"]["iso"] == 1
+
+        # 4. --forecast target resolution: explicit --tiles, --toi brussels (28), --profile benelux_fr_de__gtfs_peak (2682)
+        fc_tiles = tool.execute(mode="forecast", tiles_override=1524)
+        assert fc_tiles["target"]["tiles_count"] == 1524 and fc_tiles["target"]["scope_kind"] == "explicit_tiles"
+        fc_toi = tool.execute(mode="forecast", toi_override="brussels")
+        assert fc_toi["target"]["tiles_count"] == 28 and fc_toi["target"]["scope_kind"] == "toi"
+        fc_prof = tool.execute(mode="forecast", profile_override="benelux_fr_de__gtfs_peak")
+        assert fc_prof["target"]["tiles_count"] == 2682 and fc_prof["target"]["scope_kind"] == "profile"
+
+        # 5. Four renewal scenarios matrix, coupling note [REG-VAL-11] & --scenario filter
+        by_sc = {r["scenario"]: r for r in fc_tiles["matrix"]}
+        assert tuple(by_sc.keys()) == FORECAST_SCENARIOS
+        assert by_sc["full_rebuild"]["delta_vs_full_s"] == 0.0
+        assert by_sc["gtfs_only"]["components"]["valhalla_s"] == pytest.approx(200.0)
+        assert by_sc["gtfs_only"]["components"]["cache_res6_s"] == pytest.approx(6.5 * 1524)
+        assert by_sc["gtfs_only"]["components"]["overture_s"] == 0.0
+        assert by_sc["osm_pbf_only"]["components"]["gtfs_s"] == 0.0
+        assert by_sc["overture_only"]["components"]["valhalla_s"] == 0.0
+        assert by_sc["overture_only"]["components"]["cache_res6_s"] == 0.0
+        assert by_sc["overture_only"]["total_s"] < by_sc["full_rebuild"]["total_s"]
+        assert by_sc["overture_only"]["delta_vs_full_pct"] < 0.0
+        assert "[REG-VAL-11]" in fc_tiles["report"] and "Delta_vs_Full_Rebuild" in fc_tiles["report"]
+
+        fc_ov = tool.execute(mode="forecast", tiles_override=100, scenario="overture_only")
+        assert len(fc_ov["matrix"]) == 1 and fc_ov["matrix"][0]["scenario"] == "overture_only"
+
+        # 6. Fail-Fast validation errors [TOOL-DEVEX-09]
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
+            tool.execute(mode="summary", dag_filter="invalid_dag")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
+            tool.execute(mode="forecast", tiles_override=0)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
+            tool.execute(mode="forecast", tiles_override=10, scenario="bogus_scenario")
+
+        # 7. CLI main(), Makefile dry-runs, make help & direct execution without PYTHONPATH
+        assert metrics_main(["--summary", "--metrics-dir", metrics_dir.as_posix()]) == 0
+        assert metrics_main(["--forecast", "--tiles", "10", "--metrics-dir", metrics_dir.as_posix()]) == 0
+        mk_bf1 = subprocess.run(["make", "-n", "metrics-summary", "backfill=1"], capture_output=True, text=True, check=True)
+        assert "--backfill" in mk_bf1.stdout
+        mk_bf0 = subprocess.run(["make", "-n", "metrics-summary", "backfill=0"], capture_output=True, text=True, check=True)
+        assert "--backfill" not in mk_bf0.stdout
+        mk_fc = subprocess.run(["make", "-n", "metrics-forecast", "toi=brussels", "scenario=overture_only"], capture_output=True, text=True, check=True)
+        assert "--forecast" in mk_fc.stdout and "--toi" in mk_fc.stdout and "--scenario" in mk_fc.stdout
+        mk_help = subprocess.run(["make", "help"], capture_output=True, text=True, check=True)
+        assert "make metrics-summary" in mk_help.stdout and "make metrics-forecast" in mk_help.stdout
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        direct_help = subprocess.run([sys.executable, "tools/metrics_forecast.py", "--help"], capture_output=True, text=True, env=clean_env, check=True)
+        assert "--forecast" in direct_help.stdout

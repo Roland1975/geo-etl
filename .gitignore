@@ -1,5 +1,4 @@
 # .gitignore
-# VERSION ID: 02
 
 # Environnements virtuels
 #.env
@@ -44,7 +43,7 @@ audit_*.txt
 # ==========================================
 # 1. On ignore tout le contenu du dossier docs
 docs/*
-# 2. On autorise Git à "voir" les dossiers de version (ex: docs/v0.38/)
+# 2. On autorise Git à "voir" les sous-dossiers de documentation (ex: docs/ssot/, docs/guides/, docs/prompts/, docs/missions/)
 !docs/*/
 # 3. On ignore TOUT le contenu à l'intérieur de ces dossiers (html, .md, .txt)
 docs/*/*
@@ -54,5 +53,14 @@ docs/*/*
 !docs/*/prompt_initio.txt
 # 6. On force la conservation des guides techniques fractals
 !docs/guides/*.md
-# 7. On force la conservation des guides techniques fractals
-!docs/night_questions.md
+# 8. On force la conservation des templates de prompts CLI non-interactifs
+!docs/prompts/inv.txt
+!docs/prompts/run.txt
+
+# 9. Autoriser les demandes génériques de batch
+!docs/missions/*.md
+
+# 10. test d'execution unique & archive locale
+docs/missions/_archive/
+docs/missions/0[5-9][0-9]_*
+docs/missions/[1-9][0-9][0-9]_*

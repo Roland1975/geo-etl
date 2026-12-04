@@ -1,7 +1,7 @@
 # tests/tool/devex_cli/test_DEVEX_01_override_generation.py
-# VERSION ID: 01
 
-import time
+import pytest
+
 from config.settings import load_config
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -35,6 +35,8 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         assert override_b.exists()
 
         override_b_content = override_b.read_text(encoding="utf-8")
+        assert override_b_content.startswith(f"; {override_b.as_posix()}\n")
+        assert "VERSION ID:" not in override_b_content
         assert "[global]\nactive_toi = uccle_commune" in override_b_content
         assert (
             "[ingest_overture_transit]\n"
@@ -52,7 +54,7 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         assert merged_b["filter_entity_store.enabled"] is True
         assert merged_b["filter_entity_store.load_ingest_overture_transit_current_run"] is False
 
-        time.sleep(1.1)
+        override_b = override_b.rename(override_dir / "ISO_20261020000000_override.ini")
         override_a = generate_override_file(
             {"ingest_overture_transit", "filter_entity_store"},
             self.EXECUTION_ORDER,
@@ -66,3 +68,32 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         )
         assert merged_a["ingest_overture_transit.enabled"] is True
         assert merged_a["filter_entity_store.load_ingest_overture_transit_current_run"] is True
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_override_file(
+                {"ingest_overture_transit"},
+                self.EXECUTION_ORDER,
+                ini_dir_name=ini_dir.as_posix(),
+                override_dir=override_dir,
+                toi_override="nonexistent_toi_xyz",
+            )
+
+        infra_order = [{"idx": 0, "id": "infra_prep_gtfs"}]
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_override_file(
+                {"infra_prep_gtfs"},
+                infra_order,
+                ini_dir_name="ini",
+                override_dir=override_dir,
+                dag_name="infra",
+                toi_override="nonexistent_toi_xyz",
+            )
+        infra_ok = generate_override_file(
+            {"infra_prep_gtfs"},
+            infra_order,
+            ini_dir_name="ini",
+            override_dir=override_dir,
+            dag_name="infra",
+            toi_override=None,
+        )
+        assert infra_ok.exists() and infra_ok.name.startswith("INFRA_")

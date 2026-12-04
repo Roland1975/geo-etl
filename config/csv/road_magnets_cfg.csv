@@ -1,0 +1,33 @@
+# config/csv/road_magnets_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Build Road Magnets Res 12
+# ==============================================================================
+# 1. cardinality_topo / cardinality_magnet:
+#    - 1:N_CELL_SEG / 1:1_RES12 : Habitable road segments projected to 1:N road_topology_res12 and 1:1 road_magnets_res12 [REG-SUPER-01]
+#    - 1:N_SEG / NONE           : Non-habitable high-speed road axes/links retained for highway_access_targets only
+#    - NONE / NONE              : Excluded service roads (enabled=false)
+# 2. highway_entry_rule_enum:
+#    - ONRAMP_LINK_CENTROID     : Centroid of motorway_link / trunk_link ramp indexed at H3 Res 12
+#    - AXIS_SAMPLE_RES11        : Centroid of motorway / trunk axis segment deduplicated per H3 Res 11
+#    - INTERSECTION_NODE_RES11  : H3 Res 12 road node prioritizing true intersections (is_true_intersection DESC) per H3 Res 11
+#    - NONE                     : Not eligible as a macro highway access target
+# 3. routing_stratum (Cross-CSV Stratification Bridge [REG-VAL-08]):
+#    - STRATUM_0_DISCRETE_POLE: 6 arterial/motorway road classes emitting highway_target_slug != NONE for 1D routing
+#    - STRATUM_0_NON_ROUTED   : 6 local/service road classes without macro highway entry targets (highway_target_slug = NONE)
+# 4. country_iso2 & country_default_speeds_pipe [REG-SUPER-01]:
+#    - country_iso2: '*' (universal road class PK)
+#    - country_default_speeds_pipe: Pipe-delimited '<ISO2>:<kmh>' overrides per country (or 'NONE' to fall back to default_speed_kmh)
+# ==============================================================================
+road_class,country_iso2,enabled,is_habitable_magnet,class_prio,default_speed_kmh,country_default_speeds_pipe,densify_step_m,is_calm_class,stress_weight_base,stress_weight_30kmh,highway_target_slug,routing_stratum,highway_entry_rule_enum,contract_ref,code_entrypoint
+motorway,*,true,false,99,100,BE:100|FR:130|NL:100|LU:130|DE:130,0.0,false,4.0,4.0,highway_motorway_axis,STRATUM_0_DISCRETE_POLE,AXIS_SAMPLE_RES11,highway_access_targets,core/logic_build_road_magnets_res12.py
+motorway_link,*,true,false,99,70,BE:70|FR:70|NL:70|LU:70|DE:80,0.0,false,4.0,4.0,highway_motorway_onramp,STRATUM_0_DISCRETE_POLE,ONRAMP_LINK_CENTROID,highway_access_targets,core/logic_build_road_magnets_res12.py
+trunk,*,true,false,99,70,BE:70|FR:80|NL:80|LU:90|DE:100,0.0,false,4.0,4.0,highway_motorway_axis,STRATUM_0_DISCRETE_POLE,AXIS_SAMPLE_RES11,highway_access_targets,core/logic_build_road_magnets_res12.py
+trunk_link,*,true,false,99,50,BE:50|FR:50|NL:50|LU:50|DE:60,0.0,false,3.5,3.5,highway_motorway_onramp,STRATUM_0_DISCRETE_POLE,ONRAMP_LINK_CENTROID,highway_access_targets,core/logic_build_road_magnets_res12.py
+primary,*,true,true,1,50,BE:50|FR:50|NL:50|LU:50|DE:50,2.5,false,3.5,3.0,highway_primary_road,STRATUM_0_DISCRETE_POLE,INTERSECTION_NODE_RES11,road_magnets_res12,core/logic_build_road_magnets_res12.py
+secondary,*,true,true,2,50,BE:50|FR:50|NL:50|LU:50|DE:50,2.5,false,2.8,2.5,highway_secondary_road,STRATUM_0_DISCRETE_POLE,INTERSECTION_NODE_RES11,road_magnets_res12,core/logic_build_road_magnets_res12.py
+tertiary,*,true,true,3,30,BE:30|FR:50|NL:50|LU:50|DE:50,2.5,false,2.8,2.0,NONE,STRATUM_0_NON_ROUTED,NONE,road_magnets_res12,core/logic_build_road_magnets_res12.py
+residential,*,true,true,4,30,BE:30|FR:30|NL:30|LU:30|DE:30,2.5,true,1.5,1.2,NONE,STRATUM_0_NON_ROUTED,NONE,road_magnets_res12,core/logic_build_road_magnets_res12.py
+living_street,*,true,true,5,20,BE:20|FR:20|NL:15|LU:20|DE:10,2.5,true,1.0,1.0,NONE,STRATUM_0_NON_ROUTED,NONE,road_magnets_res12,core/logic_build_road_magnets_res12.py
+pedestrian,*,true,true,6,6,NONE,2.5,true,1.0,1.0,NONE,STRATUM_0_NON_ROUTED,NONE,road_magnets_res12,core/logic_build_road_magnets_res12.py
+unclassified,*,true,true,7,30,BE:30|FR:50|NL:60|LU:50|DE:50,2.5,false,2.0,2.0,NONE,STRATUM_0_NON_ROUTED,NONE,road_magnets_res12,core/logic_build_road_magnets_res12.py
+service,*,false,false,99,15,NONE,0.0,false,2.0,2.0,NONE,STRATUM_0_NON_ROUTED,NONE,NONE,core/logic_build_road_magnets_res12.py

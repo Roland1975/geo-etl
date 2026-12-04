@@ -1,12 +1,11 @@
 # tools/export_validate.py
-# VERSION ID: 04
 
 import argparse
 from pathlib import Path
 import sys
 from typing import Any, Dict, Optional
 
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import load_config
 from tools.base_tool import BaseCLITool
 from tools.mixins.export_validate import (
@@ -30,10 +29,17 @@ class ExportValidateTool(
         incl_str: str = "",
         runs_base_dir: Path = Path("data/runs"),
         out_dir: Path = Path("tmp"),
+        dag_name: Optional[str] = None,
     ) -> Path:
         max_sub_lines = int(self.config["global.export_validation_max_lines_subreports"])
-        run_dir = self.resolve_validation_run_dir(run_override, runs_base_dir=runs_base_dir)
-        files = self.collect_validation_files(run_dir, self.config, incl_str=incl_str)
+        if max_sub_lines < 0:
+            raise ValueError(
+                f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] global.export_validation_max_lines_subreports must be >= 0, got {max_sub_lines}."
+            )
+        run_dir = self.resolve_validation_run_dir(
+            run_override, runs_base_dir=runs_base_dir, dag_name=dag_name, config=self.config
+        )
+        files = self.collect_validation_files(run_dir, self.config, incl_str=incl_str, dag_name=dag_name)
         out_dir.mkdir(parents=True, exist_ok=True)
         out_file = out_dir / f"validation_{run_dir.name}.txt"
         flt_label = (
@@ -69,10 +75,15 @@ def export_validate(
     runs_base_dir: Path = Path("data/runs"),
     out_dir: Path = Path("tmp"),
     config: Optional[Dict[str, Any]] = None,
+    dag_name: Optional[str] = None,
 ) -> Path:
-    active_cfg = config if config is not None else load_config()
+    active_cfg = config if config is not None else load_config(dag_name=dag_name)
     return ExportValidateTool(config=active_cfg).execute(
-        run_override=run_override, incl_str=incl_str, runs_base_dir=runs_base_dir, out_dir=out_dir
+        run_override=run_override,
+        incl_str=incl_str,
+        runs_base_dir=runs_base_dir,
+        out_dir=out_dir,
+        dag_name=dag_name,
     )
 
 
@@ -90,6 +101,7 @@ __all__ = [
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Export run validation artifacts into tmp/validation_<run_id>.txt")
     parser.add_argument("--run", type=str, default=None)
+    parser.add_argument("--dag", type=str, default=None)
     parser.add_argument("--incl", type=str, default="")
     args = parser.parse_args()
-    export_validate(run_override=args.run, incl_str=args.incl)
+    export_validate(run_override=args.run, incl_str=args.incl, dag_name=args.dag)

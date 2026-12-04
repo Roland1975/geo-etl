@@ -1,18 +1,21 @@
 # core/utils/dag/dag_dep_resolver.py
-# VERSION ID: 01
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
+from core.utils.dag.dag_registry import list_registered_dags
+from core.utils.dag.dag_run_paths import infer_run_dag, resolve_run_dir
 from core.utils.dag.dag_stage_paths import get_stage_run_dir
 
 logger = logging.getLogger(__name__)
 
 
-def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> Dict[str, Path]:
+def resolve_dependencies(
+    config: Dict[str, Any], run_dir: Path, dag_id: str, dag_name: Optional[str] = None
+) -> Dict[str, Path]:
     """
-    [REG-GEN-SRC-01] Resolves DAG input directories per primary key 'dag_id'[cite: 1].
+    [REG-GEN-SRC-01] & [GLOBAL-ARC-52] Resolves DAG input directories per primary key 'dag_id'.
     """
     inputs_dict: Dict[str, Path] = {}
     depends_on_key = f"{dag_id}.depends_on"
@@ -31,7 +34,7 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
             raise KeyError(f"[GLOBAL-ARC-25] Missing routing strategy key: {routing_key}") from e
 
         if use_current:
-            inputs_dict[dep] = get_stage_run_dir(config, run_dir, dep)
+            inputs_dict[dep] = get_stage_run_dir(config, run_dir, dep, dag_name=dag_name)
         else:
             local_run_id_key = f"{dag_id}.fallback_{dep}_run_id"
             local_fallback_key = f"{dag_id}.fallback_{dep}_dir"
@@ -43,19 +46,38 @@ def resolve_dependencies(config: Dict[str, Any], run_dir: Path, dag_id: str) -> 
                 if raw_path.exists():
                     fallback_dir = raw_path
                 else:
-                    base_runs_dir = (
-                        Path(str(config["global.output_base_dir"]))
-                        if "global.output_base_dir" in config
-                        else run_dir.parent
-                    )
-                    cand_prefixed = get_stage_run_dir(config, base_runs_dir / raw_run_id, dep)
-                    fallback_dir = (
-                        cand_prefixed if cand_prefixed.exists() else (base_runs_dir / raw_run_id / dep)
-                    )
-            elif local_fallback_key in config:
-                fallback_dir = Path(str(config[local_fallback_key]))
-            elif upstream_fallback_key in config:
-                fallback_dir = Path(str(config[upstream_fallback_key]))
+                    base_runs_dir = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
+                    resolved_run = base_runs_dir / raw_run_id
+                    if "dags.registry" in config:
+                        try:
+                            resolved_run = resolve_run_dir(
+                                config,
+                                run_override=raw_run_id,
+                                runs_base_dir=base_runs_dir,
+                                dag_name=dag_name,
+                            )
+                        except FileNotFoundError:
+                            pass
+                    cand_prefixed = get_stage_run_dir(config, resolved_run, dep, dag_name=dag_name)
+                    fallback_dir = cand_prefixed if cand_prefixed.exists() else (resolved_run / dep)
+            elif local_fallback_key in config or upstream_fallback_key in config:
+                fb_key = local_fallback_key if local_fallback_key in config else upstream_fallback_key
+                fallback_dir = Path(str(config[fb_key]).strip().strip('"').strip("'"))
+                if not fallback_dir.exists() and "dags.registry" in config:
+                    inferred_dag = infer_run_dag(config, fallback_dir.parent.name)
+                    if inferred_dag is not None:
+                        try:
+                            migrated_run = resolve_run_dir(
+                                config,
+                                run_override=fallback_dir.parent.name,
+                                runs_base_dir=fallback_dir.parent.parent,
+                                dag_name=inferred_dag,
+                            )
+                            cand_migrated = migrated_run / fallback_dir.name
+                            if cand_migrated.exists():
+                                fallback_dir = cand_migrated
+                        except FileNotFoundError:
+                            pass
             else:
                 raise KeyError(f"[GLOBAL-ARC-25] Missing fallback directory key: {upstream_fallback_key}")
 
@@ -69,7 +91,7 @@ def trigger_continuous_audits(
     config: Dict[str, Any], run_dir: Path, dag_id: str, exported_files: List[Path]
 ) -> None:
     """
-    [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit[cite: 1].
+    [GLOBAL-ARC-34] & [TOOL-AUDIT-00] Continuous Ultra-Light TXT Audit.
     """
     if not exported_files:
         return
@@ -77,16 +99,24 @@ def trigger_continuous_audits(
     from core.audit.utils_audit_txt import generate_txt_audit_step
     from core.engine import get_duckdb_connection
 
-    base_dir = (
-        run_dir.parents[2]
-        if (
-            run_dir.is_absolute()
-            and len(run_dir.parents) >= 3
-            and run_dir.parent.name == "runs"
-            and run_dir.parent.parent.name == "data"
+    is_partitioned = (
+        run_dir.is_absolute()
+        and len(run_dir.parents) >= 4
+        and run_dir.parents[1].name == "runs"
+        and run_dir.parents[2].name == "data"
+        and (
+            run_dir.parent.name in list_registered_dags(config)
+            if "dags.registry" in config
+            else bool(run_dir.parent.name)
         )
-        else Path(".")
     )
+    is_flat = (
+        run_dir.is_absolute()
+        and len(run_dir.parents) >= 3
+        and run_dir.parent.name == "runs"
+        and run_dir.parent.parent.name == "data"
+    )
+    base_dir = run_dir.parents[3] if is_partitioned else (run_dir.parents[2] if is_flat else Path("."))
 
     conn_audit = get_duckdb_connection(config, context_id=f"audit_{dag_id}")
     try:

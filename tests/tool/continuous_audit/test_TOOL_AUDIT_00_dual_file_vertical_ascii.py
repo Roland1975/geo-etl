@@ -1,13 +1,16 @@
 # tests/tool/continuous_audit/test_TOOL_AUDIT_00_dual_file_vertical_ascii.py
-# VERSION ID: 02
 
+import pytest
+
+from config.settings import StrictConfig
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 
 
 class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
-    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit (795 tuples)."""
 
     def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(self) -> None:
         run_name = "test_audit_run"
@@ -18,7 +21,7 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
         contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
         poly_expr = "ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')"
         rows = [
-            {"id": "'uuid_1'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[123, 456, 789, 101]::BIGINT[]", "misc": "{'cat': 'c1', 'conf': 0.95}"},
+            {"id": "'uuid_1'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[123, 456, 795, 101]::BIGINT[]", "misc": "{'cat': 'c1', 'conf': 0.95}"},
             {"id": "'uuid_2'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[223]::BIGINT[]", "misc": "{'cat': 'c2', 'conf': 0.85}"},
             {"id": "'uuid_3'", "geometry": poly_expr, "theme": "'places'", "type": "'place'", "version": "1", "h3_res8": "[323]::BIGINT[]", "misc": "{'cat': 'c3', 'conf': 0.75}"},
         ]
@@ -50,3 +53,65 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
         assert "misc.cat" in samples_content and "c3" in samples_content
         assert "(4 items)" in samples_content and "<geom>" in samples_content
         assert "POLYGON" not in samples_content and "\\xAA" not in samples_content
+
+        self.config["global.audit_fast_summarize_max_rows"] = 1
+        meta_schema_path = generate_txt_audit_step(
+            run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=self.config
+        )
+        assert "TOTAL ROWS: 3" in meta_schema_path.read_text(encoding="utf-8")
+
+        with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\]"):
+            generate_txt_audit_step(
+                run_name,
+                self.tmp_path,
+                self.db,
+                [run_dir / "missing_nonexistent.parquet"],
+                dag_id="build_entity_store",
+                config=self.config,
+            )
+
+        fb_run_dir = self.tmp_path / "data" / "runs" / "ISO_20261001T000000_fb" / get_stage_dir_name(self.config, "ingest_overture_transit")
+        fb_run_dir.mkdir(parents=True, exist_ok=True)
+        cfg_fb = StrictConfig(dict(self.config))
+        cfg_fb["build_entity_store.depends_on"] = ["ingest_overture_transit"]
+        cfg_fb["build_entity_store.load_ingest_overture_transit_current_run"] = False
+        cfg_fb["build_entity_store.fallback_ingest_overture_transit_run_id"] = fb_run_dir.as_posix()
+        fb_schema = generate_txt_audit_step(
+            run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_fb
+        )
+        fb_txt = fb_schema.read_text(encoding="utf-8")
+        assert "--- UPSTREAM DAG ROUTING ---" in fb_txt
+        assert f"-> ingest_overture_transit: FALLBACK ({fb_run_dir.as_posix()})" in fb_txt
+
+        for k in (
+            "build_entity_store.fallback_ingest_overture_transit_run_id",
+            "build_entity_store.fallback_ingest_overture_transit_dir",
+            "ingest_overture_transit.fallback_dir",
+        ):
+            cfg_fb.pop(k, None)
+        with pytest.raises(KeyError, match=r"\[REG-GEN-SRC-01\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_fb
+            )
+
+        raw_dict_cfg = dict(self.config)
+        raw_dict_cfg["build_entity_store.depends_on"] = ["ingest_overture_transit"]
+        raw_dict_cfg.pop("build_entity_store.load_ingest_overture_transit_current_run", None)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=raw_dict_cfg
+            )
+
+        cfg_bad_items = StrictConfig(dict(self.config))
+        cfg_bad_items["global.audit_struct_array_max_items"] = 0
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_bad_items
+            )
+
+        cfg_bad_rows = StrictConfig(dict(self.config))
+        cfg_bad_rows["global.audit_fast_summarize_max_rows"] = -1
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\]"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_bad_rows
+            )

@@ -1,0 +1,195 @@
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py
+
+from pathlib import Path
+import pytest
+
+from config.settings import load_config
+from core.utils.utils_dag_routing import get_all_dag_stage_ids
+from core.utils.utils_logging_cli import get_latest_doc_version
+from tests.base_test import BaseGeoETLTest
+from tools.export_codebase import (
+    ExportCodebaseTool,
+    build_active_exclusions,
+    export_codebase,
+    is_dynamically_excluded,
+    is_dynamically_included,
+)
+from tools.mixins.export_codebase import ExportAstSummarizerMixin, ExportStructuredSummarizerMixin
+from tools.sync_headers import VERSION_LINE_RE, validate_file_header
+
+
+class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
+    """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates Lean, YAML, Full, --tree-only, and --incl / --excl modes of export_codebase.py."""
+
+    def test_TOOL_DEVEX_04_export_codebase_modes_and_header_validation(self) -> None:
+        lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
+        assert is_dynamically_excluded("tools/templates/pipeline.html.j2", lean_excl) is True
+        assert is_dynamically_excluded("README.md", lean_excl) is True
+        assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", lean_excl) is True
+        assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", lean_excl) is True
+        assert is_dynamically_excluded("config/contracts/contract_build_daas_index_res12.yaml", lean_excl) is True
+        assert is_dynamically_excluded("core/engine.py", lean_excl) is False
+
+        yaml_excl = build_active_exclusions("", include_yaml=True, include_all=False)
+        assert is_dynamically_excluded("tools/templates/pipeline.html.j2", yaml_excl) is True
+        assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", yaml_excl) is False
+
+        all_excl = build_active_exclusions("", include_yaml=False, include_all=True)
+        assert is_dynamically_excluded("tools/templates/pipeline.html.j2", all_excl) is False
+        assert is_dynamically_excluded("README.md", all_excl) is False
+
+        inc_pats = ["core/engine.py", "tests/reg/*"]
+        assert is_dynamically_included("core/engine.py", inc_pats) is True
+        assert is_dynamically_included("tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py", inc_pats) is True
+        assert is_dynamically_included("executors/base_executor.py", inc_pats) is False
+
+        with pytest.raises(ValueError, match="Fail-Fast Header Violation"):
+            validate_file_header("core/dummy.py", "import os\nprint('missing header')\n")
+
+        validate_file_header("core/dummy.py", "# core/dummy.py\nx = 1\n")
+
+        with pytest.raises(ValueError, match="Obsolete VERSION ID Header Violation"):
+            validate_file_header("core/dummy.py", "# core/dummy.py\n# VERSION ID: 01\nx = 1\n")
+
+        with pytest.raises(ValueError, match="Obsolete VERSION ID Header Violation"):
+            validate_file_header("core/dummy.py", "# core/dummy.py\nx = 1\n# VERSION ID: 02\n")
+
+        ver = get_latest_doc_version()
+        default_export_path = self.tmp_path / f"export_geo-etl_full_{ver}.txt"
+        export_codebase(ver, inc_str="core/engine.py", out_path=str(default_export_path))
+        export_txt = default_export_path.read_text(encoding="utf-8")
+        assert f"{'=' * 40}\nFILE :" not in export_txt
+        assert "# core/engine.py\n" in export_txt
+        assert "# core/engine.py\n# VERSION ID:" not in export_txt
+        assert not any(VERSION_LINE_RE.match(ln.strip()) for ln in export_txt.splitlines())
+
+        tree_out = self.tmp_path / "repo_tree_all.txt"
+        export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
+        tree_txt = tree_out.read_text(encoding="utf-8")
+        assert "GEO ETL REPOSITORY TREE EXPORT — BUILD: " in tree_txt
+        assert "— VERSION:" not in tree_txt
+        assert "[PROJECT DIRECTORY TREE]" in tree_txt
+        assert "FORMAT: <filepath> [NL / MAXL]" in tree_txt
+        assert f"docs/{ver}/yaml/" in tree_txt
+        assert "config/contracts/" in tree_txt
+        assert "config/csv/" in tree_txt
+        assert "core/engine.py [" in tree_txt
+        assert "class ExportCodebaseTool(" in tree_txt and "def execute(" in tree_txt
+        assert "creates=[" in tree_txt and "params=[" in tree_txt
+        assert "spec_id=" in tree_txt and "contracts=[" in tree_txt and "stage_id=" in tree_txt
+        assert "sections=[" in tree_txt and "rows=" in tree_txt and "cols(" in tree_txt
+        assert "tests/" in tree_txt and "def test_" in tree_txt and "targets=[" in tree_txt
+        assert "config/ini/iso_compute_tt_matrix_res12.ini [" in tree_txt
+        ini_dep_lines = [ln for ln in tree_txt.splitlines() if ln.startswith("config/ini/") and "depends_on=[" in ln]
+        expected_stage_inis = len(get_all_dag_stage_ids(load_config(apply_override=False)))
+        assert len(ini_dep_lines) == expected_stage_inis, (
+            f"Expected {expected_stage_inis} stage INIs across registered DAGs with depends_on=, got {len(ini_dep_lines)}"
+        )
+        rt_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/routing_tuples_cfg.csv "))
+        pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
+        assert "cols(24)=[" in rt_line and ",+18]" in rt_line
+        assert "cols(24)=[" in pyr_line and ",+18]" in pyr_line
+        s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
+        assert "addr_street_nl_expr" in s19_line and ",+34]" in s19_line
+        t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
+        assert len(t_lines) <= 1200, f"tmp/repo_tree.txt exceeded 1200 lines: {len(t_lines)} L"
+        for st in range(0, len(t_lines), 200):
+            slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
+            assert slice_bytes < 34000, f"Slice L{st + 1}..{st + 200} exceeded 34000 B: {slice_bytes} B"
+        assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__
+        assert ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
+        t_plain = tree_txt.splitlines()
+        pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
+        assert "× get_*_contract()" in pcv_line and len(pcv_line) < 500
+        tel_idx = next(i for i, ln in enumerate(t_plain) if ln.startswith("core/telemetry_docker.py "))
+        assert ";+7 defs" in t_plain[tel_idx + 1]
+        uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))
+        usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))
+        assert "exports(" in uex_line and ",+" in uex_line
+        assert "exports(" in usp_line and ",+" in usp_line
+        tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
+        assert ",+12]" in tt_ini_line and "sections=[" not in tt_ini_line
+        sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
+        spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
+        assert ",+7]" in sp07_line and ",+7]" in spv11_line
+        assert "core/mixins/build_entity_store/__init__.py [" not in tree_txt
+        assert "tools/mixins/generate_docs/__init__.py [" not in tree_txt
+        assert "core/mixins/build_wide_feature_table_res12/__init__.py [" in tree_txt
+        assert "creates=[]" not in tree_txt and "params=[]" not in tree_txt
+        t_exact = next(ln for ln in t_plain if ln.startswith("tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py "))
+        t_ext = next(ln for ln in t_plain if ln.startswith("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py "))
+        assert " - " not in t_exact and "- +and_header_validation" in t_ext
+        assert "def execute(7)" in tree_txt and "def get_duckdb_connection(2)" in tree_txt
+        nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
+        macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))
+        eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
+        assert "creates=[{out_nuisances_table}]" in nuis_sql_line and "creates=[]" not in nuis_sql_line
+        assert "creates=[{out_macro_edges_table},{out_probes_table}]" in macro_sql_line and "creates=[]" not in macro_sql_line
+        assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line
+        m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_audit_agy_forensics_et_guardrails.md "))
+        m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_fix_hygiene_dette_technique_et_fractales.md "))
+        m06_line = next(ln for ln in t_plain if ln.startswith("docs/missions/006_fix_surface_cli_makefile_et_contrat_cqrs.md "))
+        assert "[READ_ONLY_PLAN]" in m07_line and "[READ_ONLY_PLAN]" in m01_line and "[WRITE_COMMIT]" in m06_line
+        assert not any("— docs/missions/" in ln for ln in t_plain if ln.startswith("docs/missions/"))
+        mk_line = next(ln for ln in t_plain if ln.startswith("Makefile "))
+        sh_line = next(ln for ln in t_plain if ln.startswith("tools/release.sh "))
+        dc_line = next(ln for ln in t_plain if ln.startswith("docker-compose.yml "))
+        mp_line = next(ln for ln in t_plain if ln.startswith("mypy.ini "))
+        rq_line = next(ln for ln in t_plain if ln.startswith("requirements.txt "))
+        ce_line = next(ln for ln in t_plain if ln.startswith("config/contracts/contract_build_entity_store.yaml "))
+        assert "includes=[" in mk_line and "targets=[]" not in tree_txt
+        assert "vars=[" in sh_line and "vars=[]" not in tree_txt
+        assert "services=[" in dc_line and "sections=[" in mp_line and "pkgs=" in rq_line
+        assert "exec_filter_entity_store:ALL_ACTIVE_THEMES(+1c)" in ce_line
+        ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
+        (self.tmp_path / "tools").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "core/sql/dummy").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "tools/dummy_near.py").write_text("# tools/dummy_near.py\n" + "x = 1\n" * 212, encoding="utf-8")
+        (self.tmp_path / "tools/dummy_ok.py").write_text("# tools/dummy_ok.py\n" + "x = 1\n" * 211, encoding="utf-8")
+        (self.tmp_path / "core/sql/dummy/01_near.sql").write_text("-- core/sql/dummy/01_near.sql\n" + "SELECT 1;\n" * 101, encoding="utf-8")
+        near_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_near.py", ceilings, root_dir=self.tmp_path)[0]
+        ok_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_ok.py", ceilings, root_dir=self.tmp_path)[0]
+        near_sql = ExportCodebaseTool.summarize_repo_file_ast("core/sql/dummy/01_near.sql", ceilings, root_dir=self.tmp_path)[0]
+        assert "[213/250L!NEAR | def=0/-]" in near_py
+        assert "[212/250L | def=0/-]" in ok_py and "!NEAR" not in ok_py
+        assert "[102/120L!NEAR]" in near_sql
+        assert "core/__init__.py [" not in tree_txt
+        assert "tools/mixins/export_codebase/__init__.py [" in tree_txt
+        tpl_path = Path(f"docs/{ver}/prompt_initio.txt")
+        tpl_raw = tpl_path.read_text(encoding="utf-8")
+        assert len(tpl_raw.splitlines()) <= 35 and len(tpl_raw.encode("utf-8")) < 3500
+        assert "# core/engine.py\n" not in tree_txt
+        assert "VERSION ID:" not in tree_txt
+
+        flt_out = self.tmp_path / "repo_tree_flt.txt"
+        export_codebase(ver, inc_str="core/sql,config/csv", tree_only=True, out_path=str(flt_out))
+        flt_txt = flt_out.read_text(encoding="utf-8")
+        assert "core/sql/" in flt_txt and "config/csv/" in flt_txt
+        assert "core/engine.py" not in flt_txt
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+            export_codebase(ver, inc_str="nonexistent_dir_xyz/*", tree_only=True, out_path=str(flt_out))
+
+        bid_out = self.tmp_path / "export_build_id.txt"
+        ssot_out = self.tmp_path / "export_ssot.txt"
+        export_codebase("b212-lot144.2", inc_str="core/engine.py", out_path=str(bid_out))
+        export_codebase("ssot", inc_str="core/engine.py", out_path=str(ssot_out))
+        assert "# core/engine.py\n" in bid_out.read_text(encoding="utf-8")
+        assert "# core/engine.py\n" in ssot_out.read_text(encoding="utf-8")
+        for bad_ver in ("1.62", "bad_ver"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
+                export_codebase(bad_ver, inc_str="core/engine.py", out_path=str(bid_out))
+        (self.tmp_path / "docs/ssot/yaml/specs/tool").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "docs/ssot/yaml/pipeline").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml").write_text(
+            "# docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"DEVEX\"]\n    test_binding: \"test_mock.py\"\n",
+            encoding="utf-8",
+        )
+        (self.tmp_path / "docs/ssot/yaml/pipeline/mock_stage.yaml").write_text(
+            "# docs/ssot/yaml/pipeline/mock_stage.yaml\nsteps:\n  - id: \"mock_stage\"\n    qa_role: \"mock\"\n    ini_keys: []\n",
+            encoding="utf-8",
+        )
+        ssot_sp = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml", ceilings, root_dir=self.tmp_path)[0]
+        ssot_pl = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/pipeline/mock_stage.yaml", ceilings, root_dir=self.tmp_path)[0]
+        assert "[5/45L]" in ssot_sp and "spec_id=TOOL-MOCK-01" in ssot_sp
+        assert "stage_id=mock_stage" in ssot_pl

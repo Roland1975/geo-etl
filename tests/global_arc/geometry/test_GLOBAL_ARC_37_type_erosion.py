@@ -1,5 +1,4 @@
 # tests/global_arc/geometry/test_GLOBAL_ARC_37_type_erosion.py
-# VERSION ID: 12
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -22,11 +21,13 @@ class TestGlobalArc37TypeErosion(GeometrySuiteMixin, BaseGeoETLTest):
         }]
         self.given_table("mock_ingest", contract, rows)
 
-        processor = SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.83], [8])
+        processor = SpatialIndexingProcessor(
+            self.db, [4.34, 50.80, 4.37, 50.83], [8], config=self.config
+        )
         processor.process_feature("mock_ingest", "out_entity_store", "places", "place")
 
         schema = {row[0]: row[1] for row in self.db.execute("DESCRIBE out_entity_store").fetchall()}
-        assert schema["geometry"] == "GEOMETRY('EPSG:3812')", (
-            f"[GLOBAL-ARC-37] Type Erosion: Expected GEOMETRY('EPSG:3812'), got {schema['geometry']}."
+        assert schema["geometry"] == "GEOMETRY('EPSG:3035')", (
+            f"[GLOBAL-ARC-37] Type Erosion: Expected GEOMETRY('EPSG:3035'), got {schema['geometry']}."
         )
         assert schema["misc"].startswith("STRUCT"), "[GLOBAL-ARC-37] Type Erosion: STRUCT bypassed."

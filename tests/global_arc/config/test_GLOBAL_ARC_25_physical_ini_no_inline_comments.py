@@ -1,5 +1,4 @@
 # tests/global_arc/config/test_GLOBAL_ARC_25_physical_ini_no_inline_comments.py
-# VERSION ID: 01
 
 from pathlib import Path
 import pytest
@@ -13,6 +12,8 @@ class TestGlobalArc25PhysicalIniNoInlineComments(ConfigSuiteMixin, BaseGeoETLTes
 
     def test_GLOBAL_ARC_25_physical_ini_no_inline_comments(self) -> None:
         ini_files = sorted(Path("config/ini").glob("*.ini"))
+        if Path("override").exists():
+            ini_files.extend(sorted(Path("override").glob("*.ini")))
         assert len(ini_files) > 0, "No INI files found in config/ini/."
 
         violations = []

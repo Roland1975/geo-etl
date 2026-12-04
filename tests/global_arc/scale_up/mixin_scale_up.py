@@ -1,5 +1,4 @@
 # tests/global_arc/scale_up/mixin_scale_up.py
-# VERSION ID: 02
 
 from pathlib import Path
 from typing import List
@@ -10,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class ScaleUpSuiteMixin(BaseGeoETLTest):
-    """[GLOBAL-ARC-40..50] Shared helper resolving stage perimeters from SSOT YAML specifications."""
+    """[GLOBAL-ARC-30], [GLOBAL-ARC-40], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-46] & [GLOBAL-ARC-48] Shared helper resolving stage perimeters from SSOT YAML specifications."""
 
     @staticmethod
     def get_spec_perimeters(spec_id: str) -> List[str]:

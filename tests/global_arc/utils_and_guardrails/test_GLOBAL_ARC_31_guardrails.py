@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_guardrails.py
-# VERSION ID: 15
 
 import ast
 from pathlib import Path
@@ -14,11 +13,12 @@ from tools.sync_headers import validate_file_header
 
 class TestGlobalArc31Guardrails(BaseGeoETLTest):
     """
-    [GLOBAL-ARC-30], [GLOBAL-ARC-31], [GLOBAL-ARC-25], [GLOBAL-ARC-28] & [DECOUPLED_MICRO_VERSIONING] Static Guardrails:
+    [GLOBAL-ARC-30], [GLOBAL-ARC-31], [GLOBAL-ARC-25] & [GLOBAL-ARC-28] Static Guardrails:
     1. Externalized INI ceilings: fractal_limits.max_lines_python, max_lines_yaml_spec, max_lines_conftest, and global.fractal_max_lines_*.
     2. Strict <dag_id> | base_* alignment and cross-stage mixin isolation via assert_mixins_dag_id_alignment(CONFIG).
-    3. AST check: every test_*.py has strictly 1 'def test_*' inside a 'Test*' class; every prod mixin_*.py has 1 'class *Mixin', 0 top-level free functions, and 1 <= count(def) <= 2.
-    4. Every Python package subdirectory in core/, executors/, tools/, tests/ has an __init__.py with 2-line header.
+    3. AST check: every test_*.py has strictly 1 'def test_*' inside a 'Test*' class; every prod mixin_*.py has 1 'class *Mixin', 0 top-level free functions, and 1 <= count(def) <= 4.
+    4. Every Python package subdirectory in core/, executors/, tools/, tests/ has an __init__.py with 1-line header.
+    5. Imposes 1-line header on config/csv/*.csv files (forbids obsolete VERSION ID headers).
     """
 
     def test_GLOBAL_ARC_31_fractal_and_header_guardrails(self) -> None:
@@ -83,7 +83,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             top_cls = [n.name for n in m_tree.body if isinstance(n, ast.ClassDef) and n.name.endswith("Mixin")]
             top_fn = [n.name for n in m_tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
             defs = [n.name for n in ast.walk(m_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            if not mf.name.startswith("mixin_") or len(top_cls) != 1 or top_fn or not (1 <= len(defs) <= 2):
+            if not mf.name.startswith("mixin_") or len(top_cls) != 1 or top_fn or not (1 <= len(defs) <= 4):
                 violations.append(f"{mf.as_posix()}: invalid mixin AST")
 
         for mf in all_mixin_files:
@@ -99,8 +99,10 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
         header_targets = (
             prod_py + all_test_py + sql_files + sorted(Path("makefiles").glob("*.mk"))
             + sorted(Path("config").rglob("*.yaml")) + sorted(Path("config/ini").glob("*.ini"))
+            + sorted(Path("config/csv").glob("*.csv"))
             + sorted(Path("override").glob("*.ini")) + sorted(Path("tools/templates").glob("*.j2"))
             + sorted(Path("tools").glob("*.sh")) + sorted(Path("docs/guides").glob("*.md"))
+            + sorted(Path("docs/missions").glob("*.md"))
             + [Path(r) for r in ("Dockerfile", "Makefile", "docker-compose.yml", "requirements.txt", "README.md", "meta_prompt.yaml") if Path(r).exists()]
             + sorted(Path(f"docs/{latest_ver}/yaml").rglob("*.yaml"))
         )

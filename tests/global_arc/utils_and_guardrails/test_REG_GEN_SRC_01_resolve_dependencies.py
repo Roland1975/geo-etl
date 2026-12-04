@@ -1,5 +1,4 @@
 # tests/global_arc/utils_and_guardrails/test_REG_GEN_SRC_01_resolve_dependencies.py
-# VERSION ID: 02
 
 from config.settings import StrictConfig
 from core.utils.utils_execution import (
@@ -21,15 +20,15 @@ class TestRegGenSrc01ResolveDependencies(BaseGeoETLTest):
             {"idx": 10, "id": "build_entity_store"},
             {"idx": 11, "id": "build_entity_clipped_store"},
             {"idx": 12, "id": "filter_entity_store"},
-            {"idx": 40, "id": "compute_metrics"},
+            {"idx": 52, "id": "build_wide_feature_table_res12"},
         ]
         config["filter_entity_store.depends_on"] = ["build_entity_clipped_store", "historic_stage"]
         config["filter_entity_store.load_build_entity_clipped_store_current_run"] = True
         config["filter_entity_store.load_historic_stage_current_run"] = False
         config["historic_stage.fallback_dir"] = "data/in/historic"
 
-        assert get_stage_dir_name(config, "compute_metrics") == "40_compute_metrics"
-        assert get_stage_run_dir(config, run_dir, "compute_metrics") == run_dir / "40_compute_metrics"
+        assert get_stage_dir_name(config, "build_wide_feature_table_res12") == "52_build_wide_feature_table_res12"
+        assert get_stage_run_dir(config, run_dir, "build_wide_feature_table_res12") == run_dir / "52_build_wide_feature_table_res12"
         assert get_stage_dir_name(config, "unlisted_stage") == "unlisted_stage"
 
         inputs_dict = resolve_dependencies(config, run_dir, "filter_entity_store")

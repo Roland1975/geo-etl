@@ -1,5 +1,4 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_36_missing_column.py
-# VERSION ID: 01
 
 import pytest
 

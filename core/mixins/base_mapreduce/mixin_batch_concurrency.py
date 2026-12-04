@@ -1,5 +1,4 @@
 # core/mixins/base_mapreduce/mixin_batch_concurrency.py
-# VERSION ID: 02
 
 import concurrent.futures
 import logging
@@ -12,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 class BatchConcurrencyMixin:
     """
-    [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-41] & [GLOBAL-ARC-48]
+    [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [GLOBAL-ARC-48]
     Disjoint batching and Spawn ProcessPoolExecutor orchestration mixin.
     """
     config: Dict[str, Any]
@@ -22,12 +21,18 @@ class BatchConcurrencyMixin:
         items: List[Any],
         is_io_bound: bool = False,
         use_batch_limit: bool = True,
+        micro_batch_size: Optional[int] = None,
     ) -> Tuple[List[List[Any]], int]:
         try:
             workers_key = (
                 "global.io_max_workers" if is_io_bound else "global.cpu_max_workers"
             )
             max_workers = int(self.config[workers_key])
+            if not items:
+                return [], max_workers
+            if micro_batch_size is not None and micro_batch_size > 0:
+                num_batches = max(1, min(len(items), max_workers * int(micro_batch_size)))
+                return [items[b::num_batches] for b in range(num_batches)], max_workers
             if use_batch_limit:
                 limit_key = (
                     "global.spatial_batch_size_io"
@@ -63,9 +68,11 @@ class BatchConcurrencyMixin:
             else int(self.config["global.cpu_max_workers"])
         )
         mp_ctx = multiprocessing.get_context("spawn")
-        with concurrent.futures.ProcessPoolExecutor(
+        executor = concurrent.futures.ProcessPoolExecutor(
             max_workers=workers, mp_context=mp_ctx
-        ) as executor:
+        )
+        aborted = False
+        try:
             futures_map = {
                 executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
                 for chunk_id, batch in enumerate(batches)
@@ -76,6 +83,7 @@ class BatchConcurrencyMixin:
                     if on_chunk_done is not None:
                         on_chunk_done(res)
                 except Exception as e:
+                    aborted = True
                     logger.error(
                         f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
                     )
@@ -88,3 +96,6 @@ class BatchConcurrencyMixin:
                     raise RuntimeError(
                         f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
                     ) from e
+        finally:
+            if not aborted:
+                executor.shutdown(wait=True)

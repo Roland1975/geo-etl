@@ -1,0 +1,16 @@
+# config/csv/gtfs_prune_polygons_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — GTFS Spatial Pruning Polygons
+# ==============================================================================
+# 1. prune_polygon_scope:
+#    - Unique uppercase identifier (^[A-Z0-9_]+$) referenced by gtfs_profiles_cfg.prune_polygon_scope [REG-GEN-DAT-01]
+# 2. country_iso2:
+#    - Multi-country scope ('*' or uppercase ISO-3166-1 alpha-2) filtered by global.active_countries [GLOBAL-ARC-25]
+# 3. polygon_wkt:
+#    - Valid WGS84 (OGC:CRS84) WKT POLYGON((...)) enclosed in double quotes for CSV RFC 4180 compliance [REG-GEN-DAT-01]
+# 4. enabled:
+#    - Strict lowercase boolean ('true' | 'false') enabling polygon selection
+# ==============================================================================
+prune_polygon_scope,country_iso2,polygon_wkt,description,enabled,contract_ref,code_entrypoint
+BE_NATIONAL,BE,"POLYGON((2.40 51.15, 2.50 50.70, 2.90 50.60, 3.30 50.30, 3.90 49.90, 4.40 49.80, 4.80 49.70, 5.30 49.40, 5.90 49.40, 6.10 49.90, 6.30 50.10, 6.55 50.35, 6.30 50.85, 5.95 51.20, 5.10 51.55, 4.80 51.55, 4.40 51.50, 3.30 51.45, 2.40 51.15))",Belgium national 19-vertex GTFS pruning polygon (strict parity with legacy INI WKT),true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py
+BE_CROSSBORDER_HALO,*,"POLYGON((1.80 51.25, 2.10 50.25, 3.00 49.60, 4.50 49.30, 6.45 49.35, 6.95 50.25, 6.75 51.25, 5.85 51.75, 4.50 51.80, 3.10 51.65, 1.80 51.25))",Belgium cross-border catchment halo covering FR/NL/LU/DE border corridors (Step 5 ready),true,config/contracts/contract_valhalla_isochrones_res9.yaml,core/utils/execution/exec_gtfs_profiles.py

@@ -1,5 +1,4 @@
 # tests/tool/overture_fetch/test_TOOL_DEVEX_03_audit_raw_datalake.py
-# VERSION ID: 01
 
 import pytest
 
@@ -59,6 +58,8 @@ class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
             "global.overture_base_dir": overture_base.as_posix(),
             "ingest_overture_transit.overture_release": release_ver,
             "global.audit_samples_limit": 2,
+            "global.audit_fast_summarize_max_rows": 50000,
+            "global.audit_struct_array_max_items": 5,
         })
 
         results = audit_overture(config_override=config)
@@ -75,3 +76,17 @@ class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
 
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
             audit_overture(dataset_override="missing_dataset", config_override=config)
+
+        config["global.audit_fast_summarize_max_rows"] = 1
+        config["global.audit_struct_array_max_items"] = 2
+        fast_res = audit_overture(config_override=config)
+        assert "TOTAL ROWS: 2" in fast_res[0][0].read_text(encoding="utf-8")
+
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-27\]"):
+            audit_overture(release_override="1999-01-01.0", config_override=config)
+
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
+            audit_overture(config_override=StrictConfig({"engine.mode": "memory"}))
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\]"):
+            audit_overture(samples_override=0, config_override=config)

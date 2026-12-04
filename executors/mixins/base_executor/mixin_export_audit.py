@@ -1,23 +1,54 @@
 # executors/mixins/base_executor/mixin_export_audit.py
-# VERSION ID: 01
 
+import logging
+import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 import duckdb
+import pyarrow.parquet as pq
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import trigger_continuous_audits
 
+logger = logging.getLogger(__name__)
+
 
 class ExportAndAuditMixin:
     """
-    [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43] & [TOOL-AUDIT-00]
-    Throttled Parquet export, Zero-Trust contract validation, and continuous TXT audit mixin.
+    [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
+    Throttled Parquet export, O(1) RAM ParquetWriter streaming merge, Zero-Trust contract validation, and TXT audit mixin.
     """
     config: Dict[str, Any]
     run_dir: Path
-    alias_name: str
+    dag_id: str
     out_dir: Path
+
+    def _stream_merge_presorted_chunks(self, chunk_files: List[Path], out_parquet: Path, rg_size: int) -> int:
+        """[GLOBAL-ARC-43] [GLOBAL-ARC-50] Merges presorted ZSTD Parquet chunks row-group by row-group in O(1) RAM."""
+        total_rows = sum(int(pq.read_metadata(cf).num_rows) for cf in chunk_files)
+        base_schema = pq.read_schema(chunk_files[0])
+        tmp_out = out_parquet.with_suffix(".tmp.parquet")
+        try:
+            with pq.ParquetWriter(tmp_out.as_posix(), base_schema, compression="ZSTD") as writer:
+                if total_rows == 0:
+                    writer.write_table(base_schema.empty_table())
+                else:
+                    for cf in chunk_files:
+                        pf = pq.ParquetFile(cf)
+                        for rg_idx in range(pf.num_row_groups):
+                            tbl = pf.read_row_group(rg_idx)
+                            if tbl.num_rows > 0:
+                                if not tbl.schema.equals(base_schema):
+                                    tbl = tbl.cast(base_schema)
+                                writer.write_table(tbl, row_group_size=rg_size)
+            os.replace(tmp_out, out_parquet)
+        except Exception as e:
+            tmp_out.unlink(missing_ok=True)
+            logger.error(f"[GLOBAL-ARC-43] [GLOBAL-ARC-27] Failed ParquetWriter streaming merge to {out_parquet}: {e}")
+            raise RuntimeError(
+                f"[GLOBAL-ARC-43] [GLOBAL-ARC-27] Failed ParquetWriter streaming merge to {out_parquet}: {e}"
+            ) from e
+        return total_rows
 
     def export_and_validate(
         self,
@@ -28,26 +59,44 @@ class ExportAndAuditMixin:
         rule_tag: str = "[GLOBAL-ARC-36]",
         require_misc: bool = False,
         order_by: Optional[str] = None,
-        strict_row_group: bool = False,
+        strict_row_group: bool = True,
+        presorted_chunks_dir: Optional[Path] = None,
     ) -> int:
+        if presorted_chunks_dir is not None:
+            chunk_files = sorted(presorted_chunks_dir.glob("*.parquet"))
+            if chunk_files:
+                if bool(self.config["global.export_parquet"]):
+                    try:
+                        rg_size = int(self.config["global.parquet_row_group_size"])
+                    except KeyError as e:
+                        raise KeyError("[GLOBAL-ARC-25] [GLOBAL-ARC-43] Missing 'global.parquet_row_group_size' in config.") from e
+                    _ = strict_row_group
+                    count = self._stream_merge_presorted_chunks(chunk_files, out_parquet, rg_size)
+                    metric_crs = str(self.config["global.metric_crs"])
+                    ParquetContractValidator.validate_file(
+                        conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag, metric_crs=metric_crs
+                    )
+                    return count
+                return sum(int(pq.read_metadata(cf).num_rows) for cf in chunk_files)
         res = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
         raw_cnt = res[0] if res else 0
         count = int(raw_cnt) if isinstance(raw_cnt, (int, float)) else 0
         if bool(self.config["global.export_parquet"]):
-            if strict_row_group or "global.parquet_row_group_size" in self.config:
-                try:
-                    rg_size = int(self.config["global.parquet_row_group_size"])
-                except KeyError as e:
-                    raise KeyError("[GLOBAL-ARC-25] Missing 'global.parquet_row_group_size' in config.") from e
-                rg_clause = f", ROW_GROUP_SIZE {rg_size}"
-            else:
-                rg_clause = ""
+            try:
+                rg_size = int(self.config["global.parquet_row_group_size"])
+            except KeyError as e:
+                raise KeyError("[GLOBAL-ARC-25] [GLOBAL-ARC-43] Missing 'global.parquet_row_group_size' in config.") from e
+            _ = strict_row_group
+            rg_clause = f", ROW_GROUP_SIZE {rg_size}"
             order_clause = f" ORDER BY {order_by}" if order_by else ""
             conn.execute(
                 f"COPY (SELECT * FROM {table_name}{order_clause}) "
                 f"TO '{out_parquet.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD'{rg_clause})"
             )
-            ParquetContractValidator.validate_file(conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag)
+            metric_crs = str(self.config["global.metric_crs"])
+            ParquetContractValidator.validate_file(
+                conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag, metric_crs=metric_crs
+            )
         return count
 
     def finalize_audits(
@@ -58,4 +107,4 @@ class ExportAndAuditMixin:
     ) -> None:
         exported_files = files if files is not None else sorted(self.out_dir.glob(glob_pattern))
         target_fn = audit_fn if audit_fn is not None else trigger_continuous_audits
-        target_fn(self.config, self.run_dir, self.alias_name, exported_files)
+        target_fn(self.config, self.run_dir, self.dag_id, exported_files)

@@ -1,5 +1,4 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py
-# VERSION ID: 01
 
 from pathlib import Path
 import pytest

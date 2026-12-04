@@ -1,0 +1,28 @@
+# config/contracts/contract_route_valhalla_sparse_res11.yaml
+document:
+  title: "GeoParquet Data Contracts - Sparse H3 Res 11 Valhalla Matrix Routing & d=0 Short-Circuit (Stage 35)"
+  description: "Contrat SSOT de l'étape route_valhalla_sparse_res11 : sparse_edges_res11 (graphe creux des temps de parcours et distances réseau H3 Résolution 11 filtré selon les plafonds walk_s_m, bike_s_m, tc_s_m, auto_s_m et knn_quota de routing_tuples_cfg.csv avec court-circuit mathématique d=0 lorsque origin_res11 == target_res11) [REG-VAL-05] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+
+contracts:
+  - contract_id: "sparse_edges_res11"
+    executor: "exec_route_valhalla_sparse_res11"
+    theme: "routing"
+    type: "sparse_edges_res11"
+    file_pattern: "35_route_valhalla_sparse_res11/sparse_edges_res11.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular 100% Flat H3 Res 11 Sparse Travel-Time Graph)"
+      cardinality: "1:M per (origin_res11, target_res11, mode)"
+    columns:
+      - name: "origin_res11"
+        type: "BIGINT"
+      - name: "target_res11"
+        type: "BIGINT"
+      - name: "mode"
+        type: "VARCHAR"
+      - name: "travel_time_sec"
+        type: "SMALLINT"
+      - name: "network_dist_m"
+        type: "INTEGER"
+      - name: "is_short_circuit_d0"
+        type: "BOOLEAN"

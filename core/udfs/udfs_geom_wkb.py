@@ -1,5 +1,4 @@
 # core/udfs/udfs_geom_wkb.py
-# VERSION ID: 04
 
 import logging
 import struct
@@ -101,6 +100,35 @@ def _dump_points_udf(geom_blob: Optional[bytes]) -> List[bytes]:
 
 def _dump_points_arrow_udf(geom_col: pa.Array) -> pa.Array:
     return pa.array([_dump_points_udf(w) for w in geom_col.to_pylist()], type=pa.list_(pa.binary()))
+
+
+def _segmentize_dump_points_udf(geom_blob: Optional[bytes], step: float) -> List[bytes]:
+    if geom_blob is None:
+        return []
+    try:
+        geom = shapely.wkb.loads(geom_blob)
+        if geom is None or geom.is_empty:
+            return []
+        dens = geom.segmentize(step)
+        return [] if dens.is_empty else [
+            _PACK_WKB_POINT(1, 1, float(c[0]), float(c[1]))
+            for g in _iter_atomic_geoms(dens) if g.geom_type in ("LineString", "LinearRing") for c in g.coords
+        ]
+    except Exception as e:
+        logger.error(f"[GLOBAL-ARC-27] Error in _segmentize_dump_points_udf: {e}")
+        raise RuntimeError(f"[GLOBAL-ARC-27] Error in _segmentize_dump_points_udf: {e}") from e
+
+
+def _segmentize_dump_points_arrow_udf(geom_col: pa.Array, step_col: pa.Array) -> pa.Array:
+    wkbs, steps = geom_col.to_pylist(), step_col.to_pylist()
+    if not wkbs:
+        return pa.array([], type=pa.list_(pa.binary()))
+    s_step = float(steps[0]) if len(steps) == 1 and steps[0] is not None else None
+    return pa.array([
+        [] if (w is None or (s_step is None and steps[i] is None))
+        else _segmentize_dump_points_udf(w, s_step if s_step is not None else float(steps[i]))
+        for i, w in enumerate(wkbs)
+    ], type=pa.list_(pa.binary()))
 
 
 def _lateral_offset_points_udf(geom_blob: Optional[bytes], dist: float, step: float) -> List[bytes]:

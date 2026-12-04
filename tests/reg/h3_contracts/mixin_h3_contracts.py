@@ -1,5 +1,4 @@
 # tests/reg/h3_contracts/mixin_h3_contracts.py
-# VERSION ID: 01
 
 from typing import Tuple
 import h3
@@ -10,7 +9,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class H3ContractsSuiteMixin(BaseGeoETLTest):
-    """[REG-H3-OVL-01], [REG-H3-SCH-01..03] & [GLOBAL-ARC-28] Shared helpers for H3 polyfill and contract tests[cite: 1]."""
+    """[REG-H3-OVL-01], [REG-H3-SCH-01], [REG-H3-SCH-03] & [GLOBAL-ARC-28] Shared helpers for H3 polyfill and contract tests."""
 
     @staticmethod
     def make_thin_border_polygon_wkb(ref_lat: float = 50.8, ref_lng: float = 4.3, res: int = 9) -> Tuple[int, bytes]:

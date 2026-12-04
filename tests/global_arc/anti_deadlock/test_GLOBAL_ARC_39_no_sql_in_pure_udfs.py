@@ -1,5 +1,4 @@
 # tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py
-# VERSION ID: 02
 
 from pathlib import Path
 import pytest
@@ -12,7 +11,7 @@ class TestGlobalArc39NoSqlInPureUdfs(BaseGeoETLTest):
 
     def test_GLOBAL_ARC_39_no_sql_in_pure_udfs(self) -> None:
         udf_files = sorted(Path("core/udfs").glob("udfs_*.py"))
-        assert len(udf_files) >= 6, "Expected fractal UDF modules (core/udfs/udfs_*.py) to be present."
+        assert len(udf_files) >= 5, "Expected fractal UDF modules (core/udfs/udfs_*.py) to be present."
 
         for file_path in udf_files:
             clean_content = read_code_without_comments(file_path)

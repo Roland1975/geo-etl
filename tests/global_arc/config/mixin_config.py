@@ -1,5 +1,4 @@
 # tests/global_arc/config/mixin_config.py
-# VERSION ID: 01
 
 from pathlib import Path
 from typing import Tuple

@@ -1,5 +1,4 @@
 # tests/reg/filtering/test_REG_FLT_SEM_01_land_use_bilevel.py
-# VERSION ID: 01
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from tests.base_test import BaseGeoETLTest
@@ -27,7 +26,7 @@ class TestRegFltSem01LandUseBilevel(BaseGeoETLTest):
         ]
         self.given_master_table("mock_lu", rows=rows, resolutions=[10], include_siblings=False)
 
-        SemanticFilteringProcessor(self.db).process_feature(
+        SemanticFilteringProcessor(self.db, config=self.config).process_feature(
             "mock_lu", "out_lu", "base", "land_use",
             categories_filter=["developed", "residential"], confidence_threshold=0.70,
         )

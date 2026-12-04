@@ -1,5 +1,4 @@
 # docker-compose.yml
-# VERSION ID: 05
 services:
   geo-etl:
     build:
@@ -69,21 +68,50 @@ services:
     ports:
       - "8002:8002"
     user: "1000:1000"
+    mem_limit: ${VALHALLA_MEM_LIMIT:-16g}
+    entrypoint: ["bash", "-c", "jq --argjson clear $${VALHALLA_THOR_CLEAR_MEM:-true} --argjson mcs $${VALHALLA_MAX_CACHE_SIZE:-2147483648} '.thor.clear_reserved_memory = $$clear | .mjolnir.max_cache_size = $$mcs' /custom_files/valhalla.json > /tmp/valhalla_runtime.json && exec valhalla_service /tmp/valhalla_runtime.json $${VALHALLA_CONCURRENCY:-12}"]
     ulimits:
       nofile:
         soft: 1048576
         hard: 1048576
     volumes:
-      # Persistent directory for the generated routing tiles
-      - ./data/valhalla_tiles:/custom_files
-      # Read-only mount of the OSM extract to automatically trigger Valhalla's auto-build script
-      - ./data/in/osm/2026-09-09:/osm:ro
-      # [REG-GTFS-01] Mount des archives multi-GTFS pour permettre la compilation du graphe de transport
-      - ./data/in/gtfs/20261002:/gtfs_feeds:ro
+      # [REG-VAL-10] [REG-VAL-11] Read-only mount of active infra_v2 Valhalla tiles snapshot
+      - ./data/infra/valhalla_tiles/active:/custom_files:ro
     environment:
-      # [PHASE 2] Server Mode Only - Build is handled manually by make build-valhalla
+      # [PHASE 2] Server Mode Only - Build is handled by the INFRA DAG (make infra)
       - serve_tiles=True
       - build_elevation=False
       - build_admins=False
       - build_timezones=False
       - build_transit=False
+      - MALLOC_ARENA_MAX=${VALHALLA_MALLOC_ARENA_MAX:-4}
+      - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
+      - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
+      - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}
+      - VALHALLA_MAX_CACHE_SIZE=${VALHALLA_MAX_CACHE_SIZE:-2147483648}
+
+  valhalla-2:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: valhalla-2
+    ports:
+      - "8003:8002"
+    user: "1000:1000"
+    mem_limit: ${VALHALLA_MEM_LIMIT:-16g}
+    entrypoint: ["bash", "-c", "jq --argjson clear $${VALHALLA_THOR_CLEAR_MEM:-true} --argjson mcs $${VALHALLA_MAX_CACHE_SIZE:-2147483648} '.thor.clear_reserved_memory = $$clear | .mjolnir.max_cache_size = $$mcs' /custom_files/valhalla.json > /tmp/valhalla_runtime.json && exec valhalla_service /tmp/valhalla_runtime.json $${VALHALLA_CONCURRENCY:-12}"]
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+    volumes:
+      - ./data/infra/valhalla_tiles/active:/custom_files:ro
+    environment:
+      - serve_tiles=True
+      - build_elevation=False
+      - build_admins=False
+      - build_timezones=False
+      - build_transit=False
+      - MALLOC_ARENA_MAX=${VALHALLA_MALLOC_ARENA_MAX:-4}
+      - GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
+      - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
+      - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}
+      - VALHALLA_MAX_CACHE_SIZE=${VALHALLA_MAX_CACHE_SIZE:-2147483648}

@@ -1,0 +1,29 @@
+# config/csv/local_nuisances_cfg.csv
+# ==============================================================================
+# [BUSINESS RULES & ENUMS DICTIONARY] — Stage 20: Compute Local Nuisances Res 12
+# ==============================================================================
+# 1. filter_sql_rule_enum:
+#    - ROAD_CLASS_IN       : Filters transportation_segment on misc.class IN (filter_values_pipe) [REG-SUPER-01]
+#    - ROUTE_TYPE_IN       : Filters transit_route on misc.route_type IN (filter_values_pipe)
+#    - SUBTYPE_OR_CLASS_IN : Filters polygonal entities (buildings_building, base_land_use) on subtype OR class IN (filter_values_pipe)
+#    - POI_CATEGORY_IN     : Filters snapped POI features (super_magnet_features / places_place) on category IN (filter_values_pipe)
+# 2. geom_measurement_rule_enum:
+#    - LINE_TRACE_DISTANCE_M    : Euclidean 1D_TRACE distance ST_Distance(m.pt_0d_3812, ST_Union_Agg(line_geom_3812)) on h3_res8 halo (k=3)
+#    - POLY_BOUNDARY_DISTANCE_M : 2D_POLY_BOUNDARY distance (0.0m if ST_Within polygon footprint, else ST_Distance to ST_Boundary) on h3_res8 halo (k=3)
+#    - POINT_CLUSTER_DISTANCE_M : Euclidean 0D point cluster distance ST_Distance(m.pt_0d_3812, ST_Union_Agg(poi_pt_3812)) on h3_res8 halo (k=3)
+# 3. nuisance_or_amenity_kind:
+#    - Categorizes each distance metric for Parquet-First audit reporting and DaaS feature grouping
+# 4. extra_poly_classes_pipe:
+#    - Pipe-separated polygon misc.class values whose ST_Boundary is merged into a line-trace layer (NONE when not applicable)
+# ==============================================================================
+dist_col_name,enabled,source_stage,source_table_or_schema,filter_sql_rule_enum,filter_values_pipe,geom_measurement_rule_enum,h3_res8_halo_ring_k,fallback_max_dist_m,nuisance_or_amenity_kind,extra_poly_classes_pipe,contract_ref,code_entrypoint
+dist_motorway_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,motorway|trunk,LINE_TRACE_DISTANCE_M,3,2500.0,NUISANCE_TRAFFIC,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,primary,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRAFFIC,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_rail_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,2|route_rail|rail,LINE_TRACE_DISTANCE_M,3,2000.0,NUISANCE_TRANSIT,railway,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_tram_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,0|route_tram|tram,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRANSIT,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_bus_route_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,3|route_bus|bus,LINE_TRACE_DISTANCE_M,3,1000.0,NUISANCE_TRANSIT,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_industrial_m,true,build_entity_store,buildings_building|base_land_use,SUBTYPE_OR_CLASS_IN,industrial,POLY_BOUNDARY_DISTANCE_M,3,2000.0,NUISANCE_INDUSTRIAL,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_nightlife_m,true,snap_facade_entities_res12,super_magnet_features,POI_CATEGORY_IN,bar|pub|nightclub|fast_food_restaurant,POINT_CLUSTER_DISTANCE_M,3,1500.0,NUISANCE_NIGHTLIFE,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_park_perim_m,true,filter_entity_store,base_land_use,SUBTYPE_OR_CLASS_IN,park|recreation|nature_reserve|protected|forest,POLY_BOUNDARY_DISTANCE_M,3,1500.0,AMENITY_GREEN_PERIM,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_campus_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,university|college|college_university|hospital,POLY_BOUNDARY_DISTANCE_M,3,2500.0,AMENITY_CAMPUS_PERIM,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_aerodrome_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,aerodrome|airport|railway,POLY_BOUNDARY_DISTANCE_M,3,5000.0,NUISANCE_AERODROME_RAIL_PERIM,NONE,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py

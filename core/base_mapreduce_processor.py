@@ -1,5 +1,4 @@
 # core/base_mapreduce_processor.py
-# VERSION ID: 05
 
 import logging
 from typing import Any, Dict, Tuple
@@ -15,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class BaseMapReduceProcessor(ConcurrencyPoolMixin, BaseProcessor):
     """
-    [GLOBAL-ARC-41], [GLOBAL-ARC-42] & [GLOBAL-ARC-48] Base OOP Map-Reduce Processor
+    [GLOBAL-ARC-42] & [GLOBAL-ARC-48] Base OOP Map-Reduce Processor
     inheriting ConcurrencyPoolMixin and BaseProcessor.
     """
     @staticmethod

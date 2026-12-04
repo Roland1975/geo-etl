@@ -1,5 +1,4 @@
 # tools/mixins/audit_overture/mixin_overture_reporter.py
-# VERSION ID: 03
 
 import logging
 from pathlib import Path
@@ -13,6 +12,7 @@ from core.audit.utils_audit_txt import (
     format_ascii_table,
 )
 from core.engine import get_duckdb_connection
+from core.utils.utils_execution import resolve_active_overture_release
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,12 @@ class OvertureReporterMixin:
 
     @staticmethod
     def audit_dataset_dir(
-        conn: duckdb.DuckDBPyConnection, dataset_dir: Path, release_version: str, samples_limit: int
+        conn: duckdb.DuckDBPyConnection,
+        dataset_dir: Path,
+        release_version: str,
+        samples_limit: int,
+        max_summarize_rows: Optional[int] = None,
+        max_struct_items: Optional[int] = None,
     ) -> Tuple[Path, Path]:
         dataset_name = dataset_dir.name
         parquet_files = sorted(dataset_dir.glob("*.parquet"))
@@ -49,12 +54,20 @@ class OvertureReporterMixin:
                 banner = "=" * 100 + f"\nFILE: {filepath.as_posix()}\n" + "=" * 100
                 try:
                     str_path = filepath.as_posix()
-                    total_rows, schema_rows = _build_fast_schema_rows(conn, str_path)
+                    sum_kwargs = (
+                        {"max_summarize_rows": max_summarize_rows}
+                        if max_summarize_rows is not None
+                        else {}
+                    )
+                    total_rows, schema_rows = _build_fast_schema_rows(conn, str_path, **sum_kwargs)
                     schema_table = format_ascii_table(("Column Name", "Column Type", "Null %"), schema_rows)
                     schema_f.write(f"\n{banner}\nTOTAL ROWS: {total_rows:,}\n\n--- SCHEMA & NULL STATS ---\n{schema_table}\n\n")
                     schema_f.flush()
 
-                    samples_table = _build_vertical_samples_table(conn, str_path, samples_limit=samples_limit)
+                    smp_kwargs: Dict[str, Any] = {"samples_limit": samples_limit}
+                    if max_struct_items is not None:
+                        smp_kwargs["max_struct_items"] = max_struct_items
+                    samples_table = _build_vertical_samples_table(conn, str_path, **smp_kwargs)
                     samples_f.write(f"\n{banner}\n\n--- VERTICAL DATA PREVIEW (Up to {samples_limit} Records) ---\n{samples_table}\n\n")
                     samples_f.flush()
                 except Exception as e:
@@ -79,18 +92,38 @@ class OvertureReporterMixin:
             overture_base_dir = Path(str(config["global.overture_base_dir"]))
             release_version = (
                 release_override.strip() if release_override and release_override.strip()
-                else str(config["ingest_overture_transit.overture_release"])
+                else str(config["ingest_overture_transit.overture_release"]).strip()
             )
-            samples_limit = max(1, int(samples_override)) if samples_override is not None else max(1, int(config["global.audit_samples_limit"]))
+            if release_version.lower() == "active":
+                release_version = resolve_active_overture_release(config)
+            if samples_override is not None:
+                if int(samples_override) <= 0:
+                    raise ValueError(
+                        f"[TOOL-DEVEX-03] [GLOBAL-ARC-27] --samples must be >= 1, got {samples_override}."
+                    )
+                samples_limit = int(samples_override)
+            else:
+                samples_limit = max(1, int(config["global.audit_samples_limit"]))
+            max_sum_rows = int(config["global.audit_fast_summarize_max_rows"])
+            max_struct_items = int(config["global.audit_struct_array_max_items"])
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}")
             raise KeyError(
                 f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}"
             ) from e
-
         target_datasets = cls._resolve_target_datasets(overture_base_dir / release_version, dataset_override)
         conn = get_duckdb_connection(config, context_id="audit_overture")
         try:
-            return [cls.audit_dataset_dir(conn, ds_dir, release_version, samples_limit) for ds_dir in target_datasets]
+            return [
+                cls.audit_dataset_dir(
+                    conn,
+                    ds_dir,
+                    release_version,
+                    samples_limit,
+                    max_summarize_rows=max_sum_rows,
+                    max_struct_items=max_struct_items,
+                )
+                for ds_dir in target_datasets
+            ]
         finally:
             conn.close()

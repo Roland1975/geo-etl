@@ -1,5 +1,4 @@
 # tests/reg/super_entity/test_REG_SUPER_01_bilingual_ingest.py
-# VERSION ID: 03
 
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
