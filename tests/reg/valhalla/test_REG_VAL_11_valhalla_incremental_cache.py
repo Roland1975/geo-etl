@@ -14,7 +14,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.utils_execution import (
     compute_valhalla_graph_fingerprint, list_h3_res6_partitions,
-    prune_valhalla_cache, resolve_valhalla_cache_paths,
+    prune_valhalla_cache, resolve_active_gtfs_profile, resolve_valhalla_cache_paths,
 )
 from tests.base_test import BaseValhallaTest
 
@@ -28,7 +28,7 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         assert prod_cfg["probe_regional_macro_routes.use_valhalla_cache"] is True
         assert any("prune-valhalla-cache:" in p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
 
-        pbf_dir = self.tmp_path / "datalake" / "2026-11-26"
+        pbf_dir = self.tmp_path / "datalake" / str(self.config["global.active_infra_drop"]).strip().strip('"').strip("'")
         pbf_dir.mkdir(parents=True, exist_ok=True)
         osm_pbf = pbf_dir / "benelux_fr_de__osm.osm.pbf"
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V1" * 100)
@@ -44,8 +44,8 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         fp1_repeat, _ = compute_valhalla_graph_fingerprint(cfg)
         assert len(fp1) == 16 and fp1 == fp1_repeat
 
-        p_alt = self.tmp_path / "gtfs_profiles_alt.csv"
-        p_alt.write_text(Path(str(cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace(",2026-12-03,", ",2026-12-10,"), encoding="utf-8")
+        p_alt, ref_d = self.tmp_path / "gtfs_profiles_alt.csv", str(resolve_active_gtfs_profile(cfg)["transit_reference_date"])
+        p_alt.write_text(Path(str(cfg["global.gtfs_profiles_cfg_csv"]).strip('"')).read_text(encoding="utf-8").replace(f",{ref_d},", f",{'2027-01-15' if ref_d == '2026-12-31' else '2026-12-31'},"), encoding="utf-8")
         assert compute_valhalla_graph_fingerprint({**cfg, "global.gtfs_profiles_cfg_csv": p_alt.as_posix()})[0] != fp1
 
         osm_pbf.write_bytes(b"OSM_PBF_PAYLOAD_V2_UPDATED" * 120)

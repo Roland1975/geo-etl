@@ -178,8 +178,8 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
         (p_dir / "profile_cache_manifest.json").write_text(
             json.dumps({
                 "schema_version": "infra_v3", "cache_layout": c_layout, "profile_id": "benelux_fr_de__gtfs_peak",
-                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": "2026-12-03",
-                "transit_reference_time": "08:00", "tables": {"valhalla_isochrones_res9": {"tiles": tiles_idx}},
+                "tiles_hash": t_hash, "gtfs_bundle_hash": b_hash, "transit_reference_date": str(ci_halo["transit_reference_date"]),
+                "transit_reference_time": str(ci_halo["transit_reference_time"]), "tables": {"valhalla_isochrones_res9": {"tiles": tiles_idx}},
             }),
             encoding="utf-8",
         )
@@ -188,7 +188,7 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
             json.dumps({
                 "schema_version": "infra_v3", "cache_layout": c_layout, "active_gtfs_profile": "benelux_fr_de__gtfs_peak",
                 "osm_bundle_id": "benelux_fr_de__osm", "gtfs_bundle_hash": b_hash, "tiles_hash": t_hash, "graph_hash": t_hash, "osm_release": str(cfg_halo["global.osm_release"]).strip('"'),
-                "transit_reference_date": "2026-12-03", "transit_reference_time": "08:00",
+                "transit_reference_date": str(ci_halo["transit_reference_date"]), "transit_reference_time": str(ci_halo["transit_reference_time"]),
                 "active_artifacts": {"valhalla_cache": c_dir.as_posix(), "valhalla_profile_cache": p_dir.as_posix()},
             }),
             encoding="utf-8",

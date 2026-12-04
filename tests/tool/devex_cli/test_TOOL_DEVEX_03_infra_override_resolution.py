@@ -2,11 +2,13 @@
 
 import logging
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from unittest.mock import patch
 import pytest
 
+from config.settings import load_config
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.mixins.build_transit_baseline.mixin_gtfs_pruner import GtfsPrunerMixin
@@ -34,7 +36,9 @@ class TestToolDevex03InfraOverrideResolution(BaseGeoETLTest):
         tool_base = TransitBaselineTool(root_dir=sb)
         assert tool_base.config["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
         assert tool_base.config["global.active_osm_bundle"] == "benelux_fr_de__osm"
-        assert tool_base.config["global.osm_release"] == "2026-11-26"
+        expected_osm_release = str(load_config(ini_dir_name="ini", apply_override=False)["global.osm_release"])
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", expected_osm_release)
+        assert tool_base.config["global.osm_release"] == expected_osm_release
         assert any(
             "[GLOBAL-ARC-52]" in r.message and "[REG-VAL-06]" in r.message and "override=BASE_INI_ONLY" in r.message
             for r in caplog.records

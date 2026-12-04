@@ -1,5 +1,7 @@
 # tests/reg/ingest_and_divisions/test_GLOBAL_CFG_01_gtfs_dict_parsing.py
 
+import re
+
 from config.settings import load_config
 from core.utils.utils_execution import load_valhalla_routing_profiles_csv, resolve_active_gtfs_profile
 from tests.base_test import BaseGeoETLTest
@@ -21,9 +23,14 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         assert {r["operator_name"] for r in enabled_sources} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE"}
         assert {r["country_iso2"] for r in enabled_sources} == {"BE", "LU", "DE", "NL", "FR"}
         assert {r["operator_name"]: r["folder_name"] for r in enabled_sources}["STIB"] == "stib"
+        active_drop = str(prod_cfg["global.active_infra_drop"]).strip().strip('"')
+        active_profile = resolve_active_gtfs_profile(prod_cfg)
+        ref_date = str(active_profile["transit_reference_date"])
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", active_drop)
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", ref_date)
         assert all(
-            r["operator_release_tag"] == "2026-11-26" and r["fallback_release_tag"] == "NONE"
-            and r["valid_from"] <= "2026-12-03" <= r["valid_to"] and r["prune_polygon_scope"] == "INHERIT"
+            r["operator_release_tag"] == active_drop and r["fallback_release_tag"] == "NONE"
+            and r["valid_from"] <= ref_date <= r["valid_to"] and r["prune_polygon_scope"] == "INHERIT"
             for r in enabled_sources
         )
 
@@ -48,4 +55,4 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
             "global.gtfs_calendar_patch_end_date", "global.gtfs_base_dir",
         ):
             assert purged_k not in prod_cfg
-        assert resolve_active_gtfs_profile(prod_cfg)["gtfs_min_stops_per_trip"] == 2
+        assert active_profile["gtfs_min_stops_per_trip"] == 2

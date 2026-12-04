@@ -1,5 +1,6 @@
 # tests/reg/ingest_and_divisions/test_REG_GEN_DAT_01_gtfs_profiles_and_polygons.py
 
+import re
 from unittest.mock import patch
 import pytest
 
@@ -42,10 +43,14 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         expected_sha = "5f8be33aff03c6dbb6bef280e145c5de9d5d017ecea8d25b0bd5f05503910197"
         assert polygons["BE_NATIONAL"]["polygon_wkt_sha256"] == expected_sha
 
+        peak_ref_date = str(profiles["benelux_fr_de__gtfs_peak"]["transit_reference_date"])
+        offpeak_ref_date = str(profiles["benelux_fr_de__gtfs_offpeak"]["transit_reference_date"])
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", peak_ref_date) and peak_ref_date == offpeak_ref_date
+
         # 2) Active profile resolution & transit_reference_datetime enrichment
         active = resolve_active_gtfs_profile(self.config)
         assert active["profile_id"] == "benelux_fr_de__gtfs_peak"
-        assert active["transit_reference_datetime"] == "2026-12-03T08:00"
+        assert active["transit_reference_datetime"] == f"{peak_ref_date}T08:00"
         assert active["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
         assert active["polygon_wkt_sha256"] == polygons["BE_CROSSBORDER_HALO"]["polygon_wkt_sha256"]
         with pytest.raises(ValueError, match="REG-GEN-DAT-01"):
@@ -55,7 +60,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         h_peak, m_peak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="benelux_fr_de__gtfs_peak")
         h_offpeak, m_offpeak = compute_gtfs_bundle_fingerprint(self.config, profile_id_override="benelux_fr_de__gtfs_offpeak")
         assert h_peak == h_offpeak and m_peak == m_offpeak
-        assert "transit_reference_time" not in m_peak and m_peak["transit_reference_date"] == "2026-12-03"
+        assert "transit_reference_time" not in m_peak and m_peak["transit_reference_date"] == peak_ref_date
 
         # 3b) Traced WARNING [REG-GTFS-01] on operator resolution fallback to gtfs_release
         empty_gtfs = self.tmp_path / "empty_gtfs_root"
@@ -69,7 +74,7 @@ class TestRegGenDat01GtfsProfilesAndPolygons(BaseGeoETLTest):
         # 4) Active Silver offpeak profile & Fail-Fast rejections on unknown/disabled/out-of-country profiles
         off_prof = resolve_active_gtfs_profile(self.config, profile_id_override="benelux_fr_de__gtfs_offpeak")
         assert off_prof["profile_id"] == "benelux_fr_de__gtfs_offpeak"
-        assert off_prof["transit_reference_date"] == "2026-12-03"
+        assert off_prof["transit_reference_date"] == peak_ref_date
         assert off_prof["prune_polygon_scope"] == "BE_CROSSBORDER_HALO"
         assert off_prof["enabled"] is True
         assert profiles["weekday_peak_0800"]["enabled"] is False
