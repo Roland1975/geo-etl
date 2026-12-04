@@ -3,7 +3,7 @@
 
 from pathlib import Path
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import pyarrow.parquet as pq
 import yaml
 
@@ -12,7 +12,7 @@ from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 
 
 class BatchGitCommitMixin:
-    """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Formats b<RANK>-lot<N>.<M>: <slug> commits, commits parent plans, and syncs queue SHA."""
+    """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Formats b<RANK>-lot<N>.<M>: <slug> commits, commits .gitignore-compliant parent plans, and syncs queue SHA."""
 
     def resolve_lot_build_id(self: Any, batch_dir: Path) -> str:
         bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
@@ -94,11 +94,27 @@ class BatchGitCommitMixin:
             raise RuntimeError(
                 f"[TOOL-DEVEX-07] Fail-Fast: Refusing parent plan commit with unrelated staged files: {', '.join(unrelated)}"
             )
+        bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
+        ign_res = subprocess.run(
+            ["git", "check-ignore", "--no-index", "--stdin", "-z"],
+            cwd=str(root_res),
+            input="\0".join(rel_paths) + "\0",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ign_res.returncode not in (0, 1):
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to evaluate .gitignore for missions: {ign_res.stderr.strip()}")
+        ignored_paths: Set[str] = {p for p in ign_res.stdout.split("\0") if p} if ign_res.returncode == 0 else set()
+        trackable_paths = [p for p in rel_paths if p not in ignored_paths]
+        if not trackable_paths:
+            self.sync_queue_commit_sha(bdir.name, bdir)
+            return ""
         add_res = subprocess.run(
-            ["git", "add", "-f", "--", *rel_paths], cwd=str(root_res), capture_output=True, text=True, check=False
+            ["git", "add", "--", *trackable_paths], cwd=str(root_res), capture_output=True, text=True, check=False
         )
         if add_res.returncode != 0:
-            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: git add -f failed on missions: {add_res.stderr.strip()}")
+            raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: git add failed on missions: {add_res.stderr.strip()}")
         post_idx = subprocess.run(
             ["git", "diff", "--cached", "--name-only"], cwd=str(root_res), capture_output=True, text=True, check=False
         )
@@ -106,6 +122,7 @@ class BatchGitCommitMixin:
             raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to verify Git index: {post_idx.stderr.strip()}")
         staged = [p.strip() for p in post_idx.stdout.splitlines() if p.strip()]
         if not staged:
+            self.sync_queue_commit_sha(bdir.name, bdir)
             return ""
         bad_staged = [p for p in staged if not (p.startswith("docs/missions/") and p.endswith(".md"))]
         if bad_staged:
@@ -113,7 +130,6 @@ class BatchGitCommitMixin:
             raise RuntimeError(
                 f"[TOOL-DEVEX-07] Fail-Fast: Aborted parent plan commit with non-mission staged files: {', '.join(bad_staged)}"
             )
-        bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
         slug = str(parent_slug or "").strip()
         if not slug and (plan_p := bdir / "batch_plan.yaml").is_file():
             loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))

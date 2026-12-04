@@ -200,3 +200,8 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         untracked_sub = sim_root / "data/batches/ISO_20261127_120000_lot12.1"
         untracked_sub.mkdir(parents=True)
         assert tool.archive_batches("12.1", dry_run=False)["lot_labels_archived"] == ["lot12.1"]
+        ign_probe = subprocess.run(
+            ["git", "check-ignore", "--no-index", "--", "docs/missions/001_generic_probe.md", "docs/missions/049_generic_probe.md", "docs/missions/050_oneshot_probe.md", "docs/missions/094_oneshot_probe.md", "docs/missions/278_oneshot_probe.md"],
+            cwd=str(repo_root), capture_output=True, text=True, check=False,
+        )
+        assert ign_probe.returncode == 0 and sorted(ign_probe.stdout.splitlines()) == ["docs/missions/050_oneshot_probe.md", "docs/missions/094_oneshot_probe.md", "docs/missions/278_oneshot_probe.md"]
