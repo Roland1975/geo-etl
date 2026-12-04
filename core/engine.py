@@ -129,7 +129,7 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
                 pt_gb = _parse_memory_gb(raw_pt)
                 w_cnt = max(1, int(config["global.cpu_max_workers"]))
                 eff_gb = min(pt_gb, g_gb / w_cnt)
-                mem_limit = f"{int(eff_gb)}GB" if eff_gb >= 1.0 else f"{max(256, int(eff_gb * 1024))}MB"
+                mem_limit = f"{max(256, int(eff_gb * 1024))}MB"
                 threads_limit = 1
             else:
                 mem_limit = str(config["engine.max_memory_global"])

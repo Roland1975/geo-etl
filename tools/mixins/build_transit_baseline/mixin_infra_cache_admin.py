@@ -13,6 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path, valhalla_cache_write_lock
+from core.utils.utils_config import resolve_toi_ring_spec
 from core.utils.utils_execution import compute_toi_required_h3_res6, list_h3_res6_partitions, resolve_valhalla_cache_paths
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -32,11 +33,10 @@ class InfraCacheAdminMixin:
         ci = resolve_valhalla_cache_paths(eff_cfg)
         th, bh, pid = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
         eff_toi = (toi_name or str(eff_cfg["global.active_toi"])).strip().strip('"').strip("'")
-        toi_key = f"global.toi_{eff_toi}"
-        if toi_key not in eff_cfg:
-            logger.error(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key})."); raise KeyError(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key}).")
-        ab, cache_dir, pm_p, pm_doc = [float(x) for x in eff_cfg[toi_key]], Path(ci["cache_dir"]), Path(ci["profile_manifest_path"]), {}
-        req_tiles = compute_toi_required_h3_res6(eff_cfg, toi_slug=eff_toi)
+        toi_key = f"global.toi_{eff_toi}"; ring_spec = None if toi_key in eff_cfg else resolve_toi_ring_spec(eff_cfg, eff_toi, require_enabled=False, profile_id_override=norm_prof)
+        raw_bbox = eff_cfg[toi_key] if toi_key in eff_cfg else (ring_spec["bbox"] if ring_spec is not None else None)
+        if raw_bbox is None: logger.error(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key})."); raise KeyError(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key}).")
+        ab, cache_dir, pm_p, pm_doc, req_tiles = [float(x) for x in raw_bbox], Path(ci["cache_dir"]), Path(ci["profile_manifest_path"]), {}, (list(ring_spec["h3_res6_tiles"]) if ring_spec is not None else compute_toi_required_h3_res6(eff_cfg, toi_slug=eff_toi))
         if pm_p.is_file():
             try:
                 loaded_pm = json.loads(pm_p.read_text(encoding="utf-8"))

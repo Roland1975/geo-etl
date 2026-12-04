@@ -75,11 +75,12 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
         if violations:
             pytest.fail("[GLOBAL-ARC-43] Parquet Writer Throttling violation:\n  - " + "\n  - ".join(violations))
 
-        # 1. Prod config checks: [GLOBAL-ARC-42] 48GB/2GB co-resident cap & Stage 35 h3_res6_wave_size=64
+        # 1. Prod config checks: [GLOBAL-ARC-42] 72GB/3GB co-resident cap & Stage 35 h3_res6_wave_size=128
         prod_cfg = load_config("ini", override_dir_name=None)
         va_prof = json.loads(prod_cfg["engine.profiles.very_aggressive"]) if isinstance(prod_cfg["engine.profiles.very_aggressive"], str) else prod_cfg["engine.profiles.very_aggressive"]
-        assert va_prof["max_memory_global"] == "48GB" and va_prof["max_memory_per_thread"] == "2GB"
-        assert int(prod_cfg["route_valhalla_sparse_res11.h3_res6_wave_size"]) == 64
+        assert va_prof["max_memory_global"] == "72GB" and va_prof["max_memory_per_thread"] == "3GB"
+        assert int(va_prof["io_max_workers"]) == 128 and int(va_prof["spatial_batch_size_io"]) == 500
+        assert int(prod_cfg["route_valhalla_sparse_res11.h3_res6_wave_size"]) == 128
 
         # 2. Functional test: ExportAndAuditMixin.export_and_validate(..., presorted_chunks_dir=...)
         sparse_contract = ParquetContractValidator.get_sparse_edges_res11_contract()
@@ -103,7 +104,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             ex.export_and_validate(self.db, "unused_tbl", self.tmp_path / "merged_bad.parquet", sparse_contract, order_by="origin_res11, target_res11, mode", presorted_chunks_dir=bad_dir)
 
-        # 3. Functional test: Stage 35 Wave Streaming parity (h3_res6_wave_size=1 vs 64) + atomic cache upsert
+        # 3. Functional test: Stage 35 Wave Streaming parity (h3_res6_wave_size=1 vs 128) + atomic cache upsert
         o1, o2 = int(h3.latlng_to_cell(50.8503, 4.3517, 11), 16), int(h3.latlng_to_cell(50.9500, 4.5500, 11), 16)
         t1, t2 = int(h3.latlng_to_cell(50.8515, 4.3530, 11), 16), int(h3.latlng_to_cell(50.9512, 4.5515, 11), 16)
         assert h3.cell_to_parent(f"{o1:x}", 6) != h3.cell_to_parent(f"{o2:x}", 6)
@@ -120,7 +121,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
 
         results: Dict[int, Any] = {}
         eff_rows: Dict[int, List[Any]] = {}
-        for w_sz in (1, 64):
+        for w_sz in (1, 128):
             self.db.execute("DROP VIEW IF EXISTS tmp_empty_35_t0d; DROP VIEW IF EXISTS tmp_empty_35_t1d; DROP VIEW IF EXISTS tmp_empty_35_t2d_s1; DROP VIEW IF EXISTS tmp_empty_35_t2d_sn")
             cfg = dict(self.config)
             cfg["route_valhalla_sparse_res11.h3_res6_wave_size"] = w_sz
@@ -149,5 +150,5 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
             eff_rows[w_sz] = self.db.execute(
                 f"SELECT * FROM read_parquet('{(rep_dir / 'reports' / 'audit_valhalla_sparse_efficiency.parquet').as_posix()}') ORDER BY mode ASC"
             ).fetchall()
-        assert len(results[1]) > 0 and results[1] == results[64]
-        assert eff_rows[1] == eff_rows[64]
+        assert len(results[1]) > 0 and results[1] == results[128]
+        assert eff_rows[1] == eff_rows[128]

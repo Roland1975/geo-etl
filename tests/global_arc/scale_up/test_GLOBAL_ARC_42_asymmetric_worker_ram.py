@@ -33,10 +33,14 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
         threads_w = conn_worker.execute("SELECT current_setting('threads')").fetchone()
         mem_w = conn_worker.execute("SELECT current_setting('memory_limit')").fetchone()
         assert threads_w is not None and int(threads_w[0]) == 1
-        assert mem_w is not None and any(tok in str(mem_w[0]) for tok in ("1.8", "1.9", "2.0", "1907", "2000", "2048"))
+        assert mem_w is not None and any(tok in str(mem_w[0]) for tok in ("2.1 GiB", "2.2 GiB", "2340"))
 
         conn_worker.close()
         assert not worker_spill_dir.exists()
+        va_cfg = dict(self.config, **{"global.cpu_max_workers": 30, "engine.max_memory_per_thread": "3GB", "engine.max_memory_global": "72GB"})
+        with get_duckdb_connection(va_cfg, context_id="very_agg_worker_0") as conn_va:
+            mem_va = conn_va.execute("SELECT current_setting('memory_limit')").fetchone()
+            assert mem_va is not None and any(tok in str(mem_va[0]) for tok in ("2.2 GiB", "2.3 GiB", "2457"))
 
         conn_master = get_duckdb_connection(self.config, context_id="exec_polyfill_master")
         threads_m = conn_master.execute("SELECT current_setting('threads')").fetchone()
@@ -94,6 +98,8 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert "VALHALLA_CONCURRENCY:-12" in ep_str
             assert any("VALHALLA_CONCURRENCY" in str(e) and "12" in str(e) for e in svc["environment"])
             assert any("MALLOC_ARENA_MAX" in str(e) and "4" in str(e) for e in svc["environment"])
+            assert "VALHALLA_MAX_CACHE_SIZE:-2147483648" in ep_str
+            assert any("VALHALLA_MAX_CACHE_SIZE" in str(e) and "2147483648" in str(e) for e in svc["environment"])
             assert any(str(v).endswith(":/custom_files:ro") for v in svc["volumes"])
 
         s1 = get_thread_valhalla_session(pool_size=4)

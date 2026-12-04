@@ -30,7 +30,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
 
     def test_REG_VAL_12_offline_isochrones_res9_pipeline_and_contract(self) -> None:
         prod_cfg = load_config(apply_override=False)
-        assert int(prod_cfg["global.valhalla_isochrone_tile_pipeline"]) == 4
+        assert int(prod_cfg["global.valhalla_isochrone_tile_pipeline"]) == 6
         profs = load_valhalla_routing_profiles_csv(prod_cfg)
         assert [p["mode"] for p in profs] == ["pedestrian", "bicycle", "transit", "auto"]
         for p in profs:

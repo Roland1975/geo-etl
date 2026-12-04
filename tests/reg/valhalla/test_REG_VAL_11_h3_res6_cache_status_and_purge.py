@@ -101,6 +101,8 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
         assert set(st_peak_u["profiles"]) == {"benelux_fr_de__gtfs_offpeak", "benelux_fr_de__gtfs_peak"}
         st_off_bxl = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_offpeak", toi_name="brussels")
         assert st_off_bxl["covered_tiles_count"] == 0 and len(st_off_bxl["missing_tiles"]) == len(req_bxl)
+        st_ring2 = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="brussels_ring2_res6")
+        assert st_ring2["toi"] == "brussels_ring2_res6" and st_ring2["required_tiles_count"] > len(req_bxl) and st_ring2["covered_tiles_count"] == 1 and len(st_ring2["missing_tiles"]) == st_ring2["required_tiles_count"] - 1
         with pytest.raises(KeyError, match=r"REG-VAL-11.*Unknown TOI"):
             TransitBaselineTool.render_infra_cache_status(cfg, toi_name="unknown_toi_xyz")
 
