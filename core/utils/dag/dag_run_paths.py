@@ -44,10 +44,11 @@ def get_dag_run_dir(
         )
     if runs_base_dir is not None:
         base = Path(runs_base_dir)
-    elif "global.output_base_dir" in config and str(config["global.output_base_dir"]).strip().strip('"').strip("'"):
-        base = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
     else:
-        base = Path("data/runs")
+        raw_out = str(config["global.output_base_dir"]).strip().strip('"').strip("'")
+        if not raw_out:
+            raise ValueError("[GLOBAL-ARC-25] [GLOBAL-ARC-52] Empty 'global.output_base_dir' in config.")
+        base = Path(raw_out)
     return base / str(spec["name"]) / clean_id
 
 
@@ -66,10 +67,11 @@ def iter_dag_run_dirs(
     )
     if runs_base_dir is not None:
         raw_base = Path(runs_base_dir)
-    elif "global.output_base_dir" in config and str(config["global.output_base_dir"]).strip().strip('"').strip("'"):
-        raw_base = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
     else:
-        raw_base = Path("data/runs")
+        raw_out = str(config["global.output_base_dir"]).strip().strip('"').strip("'")
+        if not raw_out:
+            raise ValueError("[GLOBAL-ARC-25] [GLOBAL-ARC-52] Empty 'global.output_base_dir' in config.")
+        raw_base = Path(raw_out)
     base = raw_base if (raw_base.is_absolute() or root_dir is None) else (Path(root_dir) / raw_base)
     if not base.is_dir():
         return []
@@ -125,10 +127,11 @@ def resolve_run_dir(
     clean_dag = str(get_dag_spec(config, dag_name)["name"]) if (dag_name is not None and str(dag_name).strip()) else None
     if runs_base_dir is not None:
         raw_base = Path(runs_base_dir)
-    elif "global.output_base_dir" in config and str(config["global.output_base_dir"]).strip().strip('"').strip("'"):
-        raw_base = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
     else:
-        raw_base = Path("data/runs")
+        raw_out = str(config["global.output_base_dir"]).strip().strip('"').strip("'")
+        if not raw_out:
+            raise ValueError("[GLOBAL-ARC-25] [GLOBAL-ARC-52] Empty 'global.output_base_dir' in config.")
+        raw_base = Path(raw_out)
     base = raw_base if (raw_base.is_absolute() or root_dir is None) else (Path(root_dir) / raw_base)
     pfx_tag = f"{error_tag.strip()} " if (error_tag and error_tag.strip()) else ""
 

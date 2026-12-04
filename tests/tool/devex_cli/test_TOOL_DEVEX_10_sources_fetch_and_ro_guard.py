@@ -115,13 +115,14 @@ class TestToolDevex10SourcesFetchAndRoGuard(BaseGeoETLTest):
         assert not (tgt_dir / "osm" / "fr_npdc__npdc-261202.osm.pbf").exists() and not list((tgt_dir / "osm").glob("*.tmp.*"))
         bad_sha_src = {**manifest_payload["gtfs_sources"][0], "remote_md5": None, "remote_sha256": "0" * 64}
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-10\].*SHA-256 mismatch"):
-            tool._transfer_source_atomic(bad_sha_src, tgt_dir / "gtfs" / "be" / "be_gtfs__be-gtfs.zip", None, "DOWNLOADED", http_get=lambda _u, _t: SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [be_gtfs_bytes], close=lambda: None))
+            tool._transfer_source_atomic(bad_sha_src, tgt_dir / "gtfs" / "be" / "be_gtfs__be-gtfs.zip", None, "DOWNLOADED", timeout_sec=30.0, user_agent="geo-etl-test-ua", http_get=lambda _u, _t: SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [be_gtfs_bytes], close=lambda: None))
         assert not (tgt_dir / "gtfs" / "be" / "be_gtfs__be-gtfs.zip").exists()
 
         # 6. Full atomic fetch: UNCHANGED local copy, 2x503->200 retry, requests.get User-Agent check, checksums.md5 & checklist
         fr_attempts = {"n": 0}
         captured_ua: List[str] = []
         catalog_ua = str(tool.load_sources_catalog(cfg, root_dir=repo_root)["http"]["user_agent"])
+        assert "1.62" not in catalog_ua and catalog_ua.startswith("geo-etl-sources-discovery/ssot")
 
         def _fake_requests_get(url: str, **kwargs: Any) -> Any:
             captured_ua.append(str(kwargs["headers"]["User-Agent"]))

@@ -8,8 +8,6 @@ import shapely.geometry
 import shapely.wkt
 
 _TOI_RING_SLUG_RE = re.compile(r"^([a-z0-9_]+)_ring(\d+)_res6$")
-_DEFAULT_RING_KS: Tuple[int, ...] = (1, 2, 3)
-_DEFAULT_RING_SUFFIX_PATTERN = "{base}_ring{k}_res6"
 _TYPOLOGY_PREFIX = "perimeters_toi.typologies."
 _REQUIRED_TYPOLOGY_KEYS: Tuple[str, ...] = (
     "typology",
@@ -45,24 +43,20 @@ def parse_toi_ring_slug(
         raise ValueError(
             f"[GLOBAL-DEF-TOI] Nested ring TOI slug is forbidden: '{clean_slug}'."
         )
-    allowed_raw = (
-        config["perimeters_toi.ring_ks"]
-        if (config is not None and "perimeters_toi.ring_ks" in config)
-        else _DEFAULT_RING_KS
-    )
-    allowed_ks = tuple(int(v) for v in allowed_raw)
-    if k_val not in allowed_ks:
+    if config is not None:
+        allowed_ks = tuple(int(v) for v in config["perimeters_toi.ring_ks"])
+        if k_val not in allowed_ks:
+            raise ValueError(
+                f"[GLOBAL-DEF-TOI] Ring order k={k_val} in '{clean_slug}' is outside allowed ring_ks={list(allowed_ks)}."
+            )
+        pattern = str(config["perimeters_toi.ring_suffix_pattern"]).strip().strip('"').strip("'")
+        if pattern.format(base=base_slug, k=k_val) != clean_slug:
+            raise ValueError(
+                f"[GLOBAL-DEF-TOI] Ring TOI slug '{clean_slug}' does not match ring_suffix_pattern '{pattern}'."
+            )
+    elif k_val <= 0:
         raise ValueError(
-            f"[GLOBAL-DEF-TOI] Ring order k={k_val} in '{clean_slug}' is outside allowed ring_ks={list(allowed_ks)}."
-        )
-    pattern = (
-        str(config["perimeters_toi.ring_suffix_pattern"]).strip().strip('"').strip("'")
-        if (config is not None and "perimeters_toi.ring_suffix_pattern" in config)
-        else _DEFAULT_RING_SUFFIX_PATTERN
-    )
-    if pattern.format(base=base_slug, k=k_val) != clean_slug:
-        raise ValueError(
-            f"[GLOBAL-DEF-TOI] Ring TOI slug '{clean_slug}' does not match ring_suffix_pattern '{pattern}'."
+            f"[GLOBAL-DEF-TOI] Ring order k={k_val} in '{clean_slug}' must be >= 1."
         )
     return base_slug, k_val
 
@@ -74,12 +68,7 @@ def compute_ring_res6_tiles_and_bbox(
     profile_id_override: Optional[str] = None,
 ) -> Tuple[List[str], List[float]]:
     """[GLOBAL-DEF-TOI] [REG-VAL-11] Computes H3 Res 6 k-ring tile set S_k and its exact enclosing WGS84 BBOX."""
-    allowed_raw = (
-        config["perimeters_toi.ring_ks"]
-        if "perimeters_toi.ring_ks" in config
-        else _DEFAULT_RING_KS
-    )
-    allowed_ks = tuple(int(v) for v in allowed_raw)
+    allowed_ks = tuple(int(v) for v in config["perimeters_toi.ring_ks"])
     k_int = int(ring_k)
     if k_int not in allowed_ks:
         raise ValueError(
@@ -100,11 +89,7 @@ def compute_ring_res6_tiles_and_bbox(
     )
     from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 
-    clip_to_profile = (
-        bool(config["perimeters_toi.ring_clip_to_profile"])
-        if "perimeters_toi.ring_clip_to_profile" in config
-        else True
-    )
+    clip_to_profile = bool(config["perimeters_toi.ring_clip_to_profile"])
     has_profile_cfg = (
         "global.gtfs_profiles_cfg_csv" in config
         and (profile_id_override is not None or "global.active_gtfs_profile" in config)

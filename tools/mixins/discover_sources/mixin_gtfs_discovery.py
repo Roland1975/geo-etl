@@ -30,14 +30,16 @@ class GtfsDiscoveryMixin:
         data = yaml.safe_load(cat_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError(f"[TOOL-DEVEX-10] Invalid sources catalog YAML root in '{cat_path.as_posix()}'.")
-        for req_section in ("gtfs_sources", "osm_geofabrik", "overture"):
+        for req_section in ("http", "gtfs_sources", "osm_geofabrik", "overture"):
             if req_section not in data:
                 raise ValueError(f"[TOOL-DEVEX-10] Missing required section '{req_section}' in '{cat_path.as_posix()}'.")
+        if not isinstance(data["http"], dict) or "timeout_sec" not in data["http"] or "user_agent" not in data["http"]:
+            raise ValueError(f"[TOOL-DEVEX-10] [GLOBAL-ARC-25] Invalid or incomplete 'http' section in '{cat_path.as_posix()}'.")
         return data
 
     @staticmethod
     def _probe_http_head(
-        url: str, timeout_sec: float = 15.0, user_agent: str = "geo-etl-sources-discovery/1.62", http_head: Optional[Any] = None,
+        url: str, timeout_sec: float, user_agent: str, http_head: Optional[Any] = None,
     ) -> Dict[str, Any]:
         try:
             resp = http_head(url, timeout_sec) if http_head is not None else requests.head(url, timeout=timeout_sec, allow_redirects=True, headers={"User-Agent": user_agent})
@@ -60,7 +62,7 @@ class GtfsDiscoveryMixin:
 
     @classmethod
     def resolve_gtfs_portal_entry(
-        cls: Any, entry: Mapping[str, Any], timeout_sec: float = 15.0, user_agent: str = "geo-etl-sources-discovery/1.62",
+        cls: Any, entry: Mapping[str, Any], timeout_sec: float, user_agent: str,
         http_get: Optional[Any] = None, http_head: Optional[Any] = None, api_cache: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         source_key, country = str(entry["source_key"]).strip(), str(entry["country_iso2"]).strip().upper()
@@ -188,9 +190,9 @@ class GtfsDiscoveryMixin:
         offline: bool = False, http_get: Optional[Any] = None, http_head: Optional[Any] = None,
     ) -> List[Dict[str, Any]]:
         country_set = {str(c).strip().upper() for c in active_countries if str(c).strip() and str(c).strip() != "*"}
-        http_block = catalog["http"] if "http" in catalog else {}
-        timeout_sec = float(http_block["timeout_sec"]) if "timeout_sec" in http_block else 15.0
-        user_agent = str(http_block["user_agent"]) if "user_agent" in http_block else "geo-etl-sources-discovery/1.62"
+        timeout_sec, user_agent = float(catalog["http"]["timeout_sec"]), str(catalog["http"]["user_agent"]).strip()
+        if timeout_sec <= 0 or not user_agent:
+            raise ValueError("[TOOL-DEVEX-10] [GLOBAL-ARC-25] Invalid catalog['http'] timeout_sec or user_agent.")
         api_cache: Dict[str, Any] = {}
         results: List[Dict[str, Any]] = []
         for entry in catalog["gtfs_sources"]:

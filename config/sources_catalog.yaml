@@ -5,7 +5,7 @@ document:
 
 http:
   timeout_sec: 15.0
-  user_agent: "geo-etl-sources-discovery/1.62 (+https://github.com/geo-etl)"
+  user_agent: "geo-etl-sources-discovery/ssot (+https://github.com/geo-etl)"
 
 gtfs_sources:
   - source_key: "be_gtfs"

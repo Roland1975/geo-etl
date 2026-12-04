@@ -37,7 +37,7 @@ class SourcesFetchMixin:
     @staticmethod
     def _transfer_source_atomic(
         source: Mapping[str, Any], target_path: Path, ref_path: Optional[Path], action_kind: str,
-        timeout_sec: float = 60.0, user_agent: str = "geo-etl-sources-discovery/1.62",
+        timeout_sec: float, user_agent: str,
         http_get: Optional[Any] = None, max_retries: int = 3,
     ) -> Dict[str, Any]:
         src_key = str(source["source_key"])
@@ -165,7 +165,7 @@ class SourcesFetchMixin:
         if keys_filter is not None and (keys_filter - {str(r["source_key"]) for r in (*osm_sources, *gtfs_sources)}):
             raise ValueError(f"[TOOL-DEVEX-10] Unknown --keys not in discovery manifest: {', '.join(sorted(keys_filter - {str(r['source_key']) for r in (*osm_sources, *gtfs_sources)}))}.")
         http_block = cls.load_sources_catalog(config, root_dir=root_dir)["http"]
-        user_agent, timeout_sec, ref_drop_id = str(http_block["user_agent"]), max(float(http_block["timeout_sec"]), 30.0), str(payload["reference_drop_id"] or "").strip()
+        user_agent, timeout_sec, ref_drop_id = str(http_block["user_agent"]).strip(), max(float(http_block["timeout_sec"]), 30.0), str(payload["reference_drop_id"] or "").strip()
         selected: List[Tuple[str, Dict[str, Any]]] = [(k, r) for k, items in (("osm", osm_sources), ("gtfs", gtfs_sources)) if only_norm in (None, k) for r in items if keys_filter is None or str(r["source_key"]) in keys_filter]
         results: List[Dict[str, Any]] = []
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

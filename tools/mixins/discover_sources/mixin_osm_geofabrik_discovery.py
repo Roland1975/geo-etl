@@ -83,8 +83,8 @@ class OsmGeofabrikDiscoveryMixin:
     @staticmethod
     def fetch_geofabrik_md5_sidecar(
         md5_url: str,
-        timeout_sec: float = 15.0,
-        user_agent: str = "geo-etl-sources-discovery/1.62",
+        timeout_sec: float,
+        user_agent: str,
         http_get: Optional[Any] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         try:
@@ -116,9 +116,10 @@ class OsmGeofabrikDiscoveryMixin:
         active_countries: Optional[Sequence[str]] = None,
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         osm_section = catalog["osm_geofabrik"]
-        http_block = catalog["http"] if "http" in catalog else {}
-        timeout_sec = float(http_block["timeout_sec"]) if "timeout_sec" in http_block else 15.0
-        user_agent = str(http_block["user_agent"]) if "user_agent" in http_block else "geo-etl-sources-discovery/1.62"
+        http_block = catalog["http"]
+        timeout_sec, user_agent = float(http_block["timeout_sec"]), str(http_block["user_agent"]).strip()
+        if timeout_sec <= 0 or not user_agent:
+            raise ValueError("[TOOL-DEVEX-10] [GLOBAL-ARC-25] Invalid catalog['http'] timeout_sec or user_agent.")
         unitary, split_parents = osm_section["unitary_regions"], osm_section["split_parent_regions"]
         country_to_parent = {str(c).strip().upper(): str(p).strip() for p, c in split_parents.items()}
         nominal_entries: List[Tuple[str, str, str, str]] = []

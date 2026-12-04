@@ -28,7 +28,7 @@ class CategoryPathsMixin:
                 )
         except (OSError, ValueError, KeyError) as e:
             logger.warning(
-                f"Failed to retrieve category path from SSOT for {theme}_{feature_type}: {e}"
+                f"[GLOBAL-ARC-15] Failed to retrieve category path from SSOT for {theme}_{feature_type}: {e}"
             )
         return None
 

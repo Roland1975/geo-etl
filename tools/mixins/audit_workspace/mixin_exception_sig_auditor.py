@@ -32,6 +32,10 @@ FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("core/utils/geometry/toi_country_clip.py", "build_effective_toi_polygon_wkt"): ("halo_buffer_km", "metric_crs"),
     ("tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py", "_prune_and_patch_gtfs"): ("config",),
     ("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py", "verify_multimodal_gtfs_coverage"): ("min_ratio",),
+    ("tools/mixins/discover_sources/mixin_gtfs_discovery.py", "_probe_http_head"): ("timeout_sec", "user_agent"),
+    ("tools/mixins/discover_sources/mixin_gtfs_discovery.py", "resolve_gtfs_portal_entry"): ("timeout_sec", "user_agent"),
+    ("tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py", "fetch_geofabrik_md5_sidecar"): ("timeout_sec", "user_agent"),
+    ("tools/mixins/discover_sources/mixin_sources_fetch.py", "_transfer_source_atomic"): ("timeout_sec", "user_agent"),
 }
 
 

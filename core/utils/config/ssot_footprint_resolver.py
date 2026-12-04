@@ -270,11 +270,11 @@ def resolve_toi_active_operators(
         countries = {str(c).strip() for c in spec["active_countries"]} if spec is not None else set()
     else:
         countries = {str(c).strip() for c in config["global.active_countries"]}
-    if "global.gtfs_sources_cfg_csv" not in config:
-        return set()
     csv_path = Path(str(config["global.gtfs_sources_cfg_csv"]).strip().strip('"').strip("'"))
     if not csv_path.is_file():
-        return set()
+        raise FileNotFoundError(
+            f"[GLOBAL-ARC-25] [REG-GTFS-01] Configured gtfs_sources_cfg_csv not found: '{csv_path.as_posix()}'."
+        )
     lines = [ln for ln in csv_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     return {
         r["operator_name"].strip()
