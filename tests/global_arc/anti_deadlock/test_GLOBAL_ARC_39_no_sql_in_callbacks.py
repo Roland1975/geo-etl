@@ -27,6 +27,10 @@ class TestGlobalArc39NoSqlInCallbacks(BaseGeoETLTest):
                 Path("core/logic_probe_regional_macro_routes.py"),
                 {"_call_valhalla_macro_batch", "_probe_single_parent_route"},
             ),
+            (
+                Path("tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py"),
+                {"_fetch_single_origin_wkb", "fetch_isochrone_wkb_chunk"},
+            ),
         ]
         for py_path, fn_names in callback_specs:
             assert py_path.exists(), f"Missing {py_path.as_posix()}"

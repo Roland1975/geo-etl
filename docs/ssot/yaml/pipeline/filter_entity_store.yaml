@@ -32,7 +32,7 @@ steps:
       write: "Filtered and deduplicated GeoParquets (preserving id, entity_id, h3_cell), written in data/runs/ISO_XXXXXX/12_filter_entity_store/."
     tasks:
       - id: "1"
-        name: "Safe Introspection & Bi-Level C++ Semantic Filtering [GLOBAL-ARC-15] [GLOBAL-ARC-42] [REG-FLT-SEM-01]"
+        name: "Safe Introspection & Bi-Level C++ Semantic Filtering [GLOBAL-ARC-15] [REG-FLT-SEM-01]"
         details:
           - "Strictly resolve routing source encapsulated within the stage via the DAG inputs_dict [REG-GEN-SRC-01]."
           - "Probe strict structural paths wrapping the SQL evaluation in a try...except BinderException to inject WHERE 1=0 bypasses dynamically [GLOBAL-ARC-15]."

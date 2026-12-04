@@ -68,6 +68,48 @@ def _verify_z_order_sorting(
         conn.execute(f"PRAGMA preserve_insertion_order={'true' if prev_preserve else 'false'}")
 
 
+def is_flat_1nf_contract(expected_contract: Dict[str, str], include_lookup: bool = True) -> bool:
+    """[GLOBAL-ARC-45] Returns True if the contract defines a strictly flat scalar 1NF Parquet table."""
+    ec = expected_contract
+    is_flat_h3 = "isochrone_h3_cell" in ec or "origin_res12" in ec
+    is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(ec))
+    is_wide_res11 = "h3_res11" in ec and "h3_res12" not in ec
+    is_div_bridge = "h3_cell" in ec and "hierarchy_level" in ec
+    is_div_lookup = include_lookup and "div_hash_id" in ec and "h3_res12" not in ec
+    is_tt_matrix = "h3_res12" in ec and "dist_to_parent_anchor_m" in ec
+    is_metrics_registry = (
+        ("run_id" in ec and "ts_utc" in ec and "dag_name" in ec)
+        or ("run_id" in ec and "stage_id" in ec and "cost_bucket" in ec)
+        or ("cell_id" in ec and "palier" in ec and "axe" in ec)
+    )
+    is_territory_profile = any(
+        k in ec for k in ("has_unit_3d_signal", "normalized_pattern", "med_floor_height_m", "brand_key", "conf_p50")
+    )
+    is_prep_flat = any(
+        k in ec
+        for k in (
+            "origin_res11",
+            "origin_h3",
+            "target_res11",
+            "target_node_id",
+            "parent_res9",
+            "score_n1_retail_loco",
+            "elected_cell_h3",
+        )
+    )
+    return (
+        is_flat_h3
+        or is_wide_res11
+        or is_wide_res12
+        or is_div_bridge
+        or is_div_lookup
+        or is_tt_matrix
+        or is_prep_flat
+        or is_metrics_registry
+        or is_territory_profile
+    )
+
+
 def validate_parquet_file_contract(
     conn: duckdb.DuckDBPyConnection,
     file_path: Path,
@@ -83,32 +125,10 @@ def validate_parquet_file_contract(
         desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{str_path}')").fetchall()
         actual_cols = {r[0]: r[1] for r in desc_rows}
         ec = expected_contract
-        is_flat_h3 = "isochrone_h3_cell" in ec or "origin_res12" in ec
         is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(ec))
         is_wide_res11 = "h3_res11" in ec and "h3_res12" not in ec
         is_magnet_features = "h3_res12" in ec and "entity_role" in ec and "entity_id" in ec
         is_div_bridge = "h3_cell" in ec and "hierarchy_level" in ec
-        is_div_lookup = "div_hash_id" in ec and "h3_res12" not in ec
-        is_metrics_registry = (
-            ("run_id" in ec and "ts_utc" in ec and "dag_name" in ec)
-            or ("run_id" in ec and "stage_id" in ec and "cost_bucket" in ec)
-            or ("cell_id" in ec and "palier" in ec and "axe" in ec)
-        )
-        is_territory_profile = any(
-            k in ec for k in ("has_unit_3d_signal", "normalized_pattern", "med_floor_height_m", "brand_key", "conf_p50")
-        )
-        is_prep_flat = any(
-            k in ec
-            for k in (
-                "origin_res11",
-                "origin_h3",
-                "target_res11",
-                "target_node_id",
-                "parent_res9",
-                "score_n1_retail_loco",
-                "elected_cell_h3",
-            )
-        )
         z_key: Tuple[str, ...] = ()
         if "isochrone_h3_cell" in ec:
             z_key = ("origin_h3_cell", "isochrone_h3_cell")
@@ -172,7 +192,7 @@ def validate_parquet_file_contract(
             z_key = ("run_id", "stage_id")
         elif "cell_id" in ec and "palier" in ec and "axe" in ec:
             z_key = ("palier", "axe")
-        if is_flat_h3 or is_wide_res11 or is_wide_res12 or is_div_bridge or is_div_lookup or is_prep_flat or is_metrics_registry or is_territory_profile:
+        if is_flat_1nf_contract(ec):
             for act_col, act_type in actual_cols.items():
                 if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
                     _raise_contract_error(

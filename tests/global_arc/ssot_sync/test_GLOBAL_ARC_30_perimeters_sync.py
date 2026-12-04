@@ -7,18 +7,20 @@ from typing import List, Set
 import pytest
 
 from config.settings import load_config
+from core.audit.utils_contract_validator import is_flat_1nf_contract
 from core.audit.utils_parquet_contracts import (
     load_ssot_contracts_yaml,
     normalize_executor_id,
     resolve_contract_columns,
 )
+from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 
 
 class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-20], [GLOBAL-ARC-30], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-48] & [GLOBAL-ARC-49] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
+    """[GLOBAL-ARC-20], [GLOBAL-ARC-30], [GLOBAL-ARC-36], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-48], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
         cfg = load_config(apply_override=False)
@@ -31,6 +33,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         code_22: Set[str] = set()
         code_36: Set[str] = set()
         code_37: Set[str] = set()
+        code_42: Set[str] = set()
         code_43: Set[str] = set()
         code_44: Set[str] = set()
         code_45: Set[str] = set()
@@ -51,6 +54,8 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             r"create_chunks_view\s*\(|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet\([^;]*\*\.parquet",
             re.IGNORECASE | re.DOTALL,
         )
+        iso_exp_p = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
+        iso_exp_ordered = iso_exp_p.exists() and "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in read_code_without_comments(iso_exp_p)
 
         for stage_id in dag_ids:
             exec_p, logic_p = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")
@@ -82,20 +87,23 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_36.add(stage_id)
             if re.search(r"::GEOMETRY\('(?:EPSG:3035|\{[^}]*metric_crs[^}]*\})'\)", lm_sql):
                 code_37.add(stage_id)
+            if logic_p.exists():
+                logic_tree = ast.parse(logic_p.read_text(encoding="utf-8"))
+                if any(
+                    isinstance(n, ast.ClassDef)
+                    and any(isinstance(b, ast.Name) and b.id == "BaseMapReduceProcessor" for b in n.bases)
+                    for n in ast.walk(logic_tree)
+                ):
+                    code_42.add(stage_id)
             if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c or "ValhallaIsochronesTool" in logic_c:
                 code_43.add(stage_id)
             if view_re.search(logic_c):
                 code_44.add(stage_id)
-            if "GLOBAL-ARC-45" in (
-                (exec_p.read_text(encoding="utf-8") if exec_p.exists() else "")
-                + (logic_p.read_text(encoding="utf-8") if logic_p.exists() else "")
-            ) or "ValhallaIsochronesTool" in logic_c:
-                code_45.add(stage_id)
             if "run_spawn_process_pool(" in logic_c:
                 code_48.add(stage_id)
             if udf_re.search(all_c):
                 code_49.add(stage_id)
-            if "order_by=" in exec_c:
+            if "order_by=" in exec_c or ("ValhallaIsochronesTool" in logic_c and iso_exp_ordered):
                 code_50.add(stage_id)
             if "finalize_audits(" in exec_c:
                 code_audit_00.add(stage_id)
@@ -125,6 +133,14 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 cols = resolve_contract_columns(contracts_data, str(ctr.get("executor", "")), ctr.get("theme"), ctr.get("type"))
                 if any(str(t).upper().startswith("GEOMETRY") for t in cols.values()):
                     code_38.add(stg)
+                if is_flat_1nf_contract(cols, include_lookup=False):
+                    code_45.add(stg)
+
+        tt_c = ParquetContractValidator.get_tt_matrix_res12_contract()
+        assert is_flat_1nf_contract(tt_c), "[GLOBAL-ARC-45] res12_tt_matrix must be recognized as flat 1NF contract"
+        p_tt_bad = self.given_parquet("tt_bad_1nf", {**tt_c, "bad_arr": "VARCHAR[]"}, [{"h3_res12": 100, "bad_arr": "['x']"}], filename="tt_bad_1nf.parquet")
+        with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-45\]"):
+            ParquetContractValidator.validate_file(self.db, p_tt_bad, tt_c, require_misc=False)
 
         violations: List[str] = list(sql_param_errors)
         valid_perims = dag_set | {"GLOBAL", "CONFIG", "TESTS", "DEVEX", "INFRA"}
@@ -141,6 +157,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             ("GLOBAL-ARC-36", code_36),
             ("GLOBAL-ARC-37", code_37),
             ("GLOBAL-ARC-38", code_38),
+            ("GLOBAL-ARC-42", code_42),
             ("GLOBAL-ARC-43", code_43),
             ("GLOBAL-ARC-44", code_44),
             ("GLOBAL-ARC-45", code_45),

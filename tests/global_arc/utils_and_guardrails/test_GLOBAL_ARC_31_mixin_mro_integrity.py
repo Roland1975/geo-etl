@@ -1,67 +1,18 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py
 
 import ast
+import importlib
+import inspect
 from pathlib import Path
-from typing import Dict, Set
+from typing import Dict, List, Set, Type
 import pytest
 
-from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
-from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
-from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
-from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
-from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
-from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
-from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
-from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
-from core.logic_filter_entity_store import SemanticFilteringProcessor
-from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
-from core.logic_infra_build_transit_baseline import InfraBuildTransitBaselineProcessor
-from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
-from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
-from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
-from core.logic_ingest_overture_transit import SemanticMappingProcessor
-from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
-from core.logic_overture_diff_and_audit import OvertureDiffAndAuditLogic
-from core.logic_overture_fetch_raw import OvertureFetchRawLogic
-from core.logic_overture_profile_territory_rules import OvertureTerritoryProfilerProcessor
-from core.logic_overture_validate_contracts import OvertureValidateContractsLogic
-from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
-from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
-from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
-from core.logic_prep_targets_2d_multi_street import PrepTargets2dMultiStreetProcessor
-from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetProcessor
-from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
-from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Processor
-from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
-from core.logic_wide_query import WideTableQueryEngine
+from core.base_processor import BaseProcessor
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.utils.utils_dag_routing import resolve_overture_derived_divisions_dir
 from tests.base_test import BaseGeoETLTest
-from tools.audit_fractal import AuditFractalTool
-from tools.audit_overture import AuditOvertureTool
 from tools.audit_workspace import AuditWorkspaceTool, run_workspace_audit
 from tools.base_tool import BaseCLITool
-from tools.batch_scheduler import BatchSchedulerTool
-from tools.batch_spawn_plan import BatchSpawnPlanTool
-from tools.build_transit_baseline import TransitBaselineTool
-from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.check_qa import CheckQaTool
-from tools.export_codebase import ExportCodebaseTool
-from tools.export_validate import ExportValidateTool
-from tools.fetch_overture import FetchOvertureTool
-from tools.generate_docs import GenerateDocsTool
-from tools.impact_graph import ImpactGraphTool
-from tools.inspect_capsule import InspectCapsuleTool
-from tools.migrate_infra_layout import MigrateInfraLayoutTool
-from tools.overture_admin import OvertureAdminTool
-from tools.prepare_infra_sources import PrepareInfraSourcesTool
-from tools.qa_viewer import QaViewerTool
-from tools.schema_probe import SchemaProbeTool
-from tools.sql_probe import SqlProbeTool
-from tools.sync_headers import SyncHeadersTool
-from tools.toggle_aliases import ToggleAliasesTool
-from tools.toi_country_selector import ToiCountrySelectorTool
 
 
 class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
@@ -153,32 +104,38 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         ov_div_dir.mkdir(parents=True, exist_ok=True)
         assert resolve_overture_derived_divisions_dir(ov_cfg, self.tmp_path) == ov_div_dir
 
-        for proc_cls in (
-            SemanticMappingProcessor, SemanticFilteringProcessor, WideTableQueryEngine,
-            SpatialIndexingProcessor, EntityClippedStoreProcessor,
-            RoadMagnetsRes12Processor, SnapFacadeEntitiesRes12Processor,
-            ComputeLocalNuisancesRes12Processor, BuildDaasIndexRes12Processor,
-            PrepOriginsRes11Processor, BuildPyramidPolesNmsProcessor, PrepTargets0dPointProcessor, PrepTargets1dLineProcessor,
-            PrepTargets2dSingleStreetProcessor, PrepTargets2dMultiStreetProcessor,
-            RouteValhallaSparseRes11Processor, ProbeRegionalMacroRoutesProcessor,
-            BackpropTtEdgesRes12Processor,
-            ComputeTtMatrixRes12Processor, WideFeatureTableRes12Processor,
-            InfraPrepGtfsProcessor, InfraBuildTransitBaselineProcessor,
-            InfraBuildValhallaGraphProcessor, InfraSwapAndHealthcheckProcessor,
-            InfraBuildIsochronesRes9Processor, OvertureFetchRawLogic, OvertureValidateContractsLogic,
-            OvertureDiffAndAuditLogic, OvertureDivisionStoreProcessor, OvertureTerritoryProfilerProcessor,
-        ):
+        proc_classes: List[Type[BaseProcessor]] = []
+        for lf in sorted(Path("core").glob("logic_*.py")):
+            mod = importlib.import_module(f"core.{lf.stem}")
+            for _, obj in inspect.getmembers(mod, inspect.isclass):
+                if obj.__module__ == mod.__name__ and issubclass(obj, BaseProcessor) and obj is not BaseProcessor:
+                    proc_classes.append(obj)
+        assert len(proc_classes) >= 31, f"[GLOBAL-ARC-31] Expected >= 31 processors, discovered {len(proc_classes)}"
+        assert "InfraAuditDropProcessor" in {c.__name__ for c in proc_classes}
+        for proc_cls in proc_classes:
             assert proc_cls.get_relation_columns is SchemaIntrospectionMixin.get_relation_columns
             assert proc_cls.resolve_entity_id_expr is SchemaIntrospectionMixin.resolve_entity_id_expr
             assert proc_cls.create_empty_contract_relation is SchemaIntrospectionMixin.create_empty_contract_relation
 
-        for tool_cls in (
-            AuditFractalTool, AuditOvertureTool, AuditWorkspaceTool, BatchSchedulerTool, BatchSpawnPlanTool, PrepareInfraSourcesTool,
-            TransitBaselineTool, ValhallaIsochronesTool, CheckQaTool, ExportCodebaseTool, ExportValidateTool,
-            FetchOvertureTool, GenerateDocsTool, ImpactGraphTool, InspectCapsuleTool, MigrateInfraLayoutTool,
-            OvertureAdminTool, QaViewerTool, SchemaProbeTool, SqlProbeTool, SyncHeadersTool, ToggleAliasesTool,
-            ToiCountrySelectorTool,
-        ):
+        tool_classes: List[Type[BaseCLITool]] = []
+        for tf in sorted(Path("tools").glob("*.py")):
+            if tf.name in ("__init__.py", "base_tool.py"):
+                continue
+            mod = importlib.import_module(f"tools.{tf.stem}")
+            for _, obj in inspect.getmembers(mod, inspect.isclass):
+                if obj.__module__ == mod.__name__ and issubclass(obj, BaseCLITool) and obj is not BaseCLITool:
+                    tool_classes.append(obj)
+        assert len(tool_classes) >= 30, f"[GLOBAL-ARC-31] Expected >= 30 CLI tools, discovered {len(tool_classes)}"
+        assert {
+            "CapsuleAuditTool",
+            "CapsuleWidgetTool",
+            "DiscoverSourcesTool",
+            "ExportInfraMapsTool",
+            "MakeHelpTool",
+            "MetricsForecastTool",
+            "MigrateRunsLayoutTool",
+        }.issubset({c.__name__ for c in tool_classes})
+        for tool_cls in tool_classes:
             assert issubclass(tool_cls, BaseCLITool) and len(tool_cls.__mro__) >= 3
 
         mypy_ini = Path("mypy.ini")

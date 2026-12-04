@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class FilterEntityStoreExecutor(BaseExecutor):
     """
-    [REG-GEN-SRC-01], [GLOBAL-ARC-31], [GLOBAL-ARC-42] & [REG-FLT-SEM-01]
+    [REG-GEN-SRC-01], [GLOBAL-ARC-31] & [REG-FLT-SEM-01]
     Bi-Level Semantic Pruning, Quality Filtering & Vectorized Anti-Stacking Deduplication on Clipped Entities.
     """
     def execute(self) -> None:
