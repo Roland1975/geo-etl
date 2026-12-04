@@ -85,14 +85,18 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
                 macro_edges_expr=mac_expr,
                 probes_expr=prb_expr,
                 tt_edges_expr=edges_expr,
-                reports_out_dir=self.out_dir,
+                reports_out_dir=None,
                 pyramid_scores_expr=pscores_expr,
                 elected_poles_expr=epoles_expr,
             )
             count_mat = self.export_and_validate(
                 conn=conn, table_name=out_table, out_parquet=out_parquet, contract=mat_contract,
                 rule_tag="[REG-VAL-05]", require_misc=False, order_by="h3_res12", strict_row_group=True,
+                presorted_chunks_dir=proc.presorted_chunks_dir,
             )
+            if count_mat > 0 and bool(self.config["compute_tt_matrix_res12.export_ascii_reports"]):
+                audit_src = f"read_parquet('{out_parquet.as_posix()}')" if out_parquet.is_file() else out_table
+                proc.generate_tt_matrix_kpis_audit_report(self.out_dir, audit_src)
             logger.info(
                 f"Successfully computed H3 Res 12 Centrality KPIs Matrix -> \033[1;92m{count_mat}\033[0m magnets "
                 f"({out_parquet.name}, 75 cols)."

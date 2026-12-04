@@ -1,8 +1,9 @@
 # core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
+import pyarrow.parquet as pq
 
 from core.mixins.base_processor import SchemaIntrospectionMixin
 
@@ -24,12 +25,74 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
     """
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
+    presorted_chunks_dir: Optional[Path]
 
     def get_wide_daas_kpis_cfg(self: Any) -> Dict[str, Dict[str, str]]:
         """1. Loads wide_daas_kpis_cfg.csv into tmp_cfg_wide_daas_kpis_38 and caches row dicts."""
         return self.load_cfg_csv_to_temp_table(
             "compute_tt_matrix_res12.wide_daas_kpis_cfg_csv", "tmp_cfg_wide_daas_kpis_38"
         )
+
+    def _stream_windowed_pivot_disk(
+        self: Any,
+        s2_base: str,
+        pivot_stmt: str,
+        drop_ranked_stmt: str,
+        final_stmts: List[str],
+        win_bounds: List[Tuple[int, int]],
+    ) -> int:
+        """1. Streams presorted Z-Order pivot chunks to disk in O(1) RAM [GLOBAL-ARC-43] [GLOBAL-ARC-50]."""
+        _, chunks_dir = self.create_temp_workspace("tt_mat_r12_chunks")
+        rg_size = int(self.config["global.parquet_row_group_size"])
+        enclave_perim_max_m = float(self.config["compute_tt_matrix_res12.barrier_enclave_perim_max_m"])
+        enclave_tt_min_s = int(self.config["compute_tt_matrix_res12.barrier_enclave_tt_min_s"])
+        final_select_tmpl = final_stmts[0].split(" AS\n", 1)[1]
+        self.conn.execute(
+            "CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_top5_acc ("
+            "h3_res12 BIGINT, nearest_park_label VARCHAR, d1_park_walk_m INTEGER)"
+        )
+        total_rows = 0
+        try:
+            for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
+                self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
+                self.conn.execute(pivot_stmt)
+                self.conn.execute(drop_ranked_stmt)
+                win_select_sql = self.render_sql(final_select_tmpl, r12_lo=r12_lo, r12_hi=r12_hi)
+                chunk_pq = chunks_dir / f"chunk_{w_idx:05d}.parquet"
+                self.conn.execute(
+                    f"COPY ({win_select_sql}) TO '{chunk_pq.as_posix()}' "
+                    f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})"
+                )
+                w_rows = int(pq.read_metadata(chunk_pq).num_rows)
+                if w_rows > 0:
+                    total_rows += w_rows
+                    self.conn.execute(
+                        f"INSERT INTO tmp_tt_pivot_top5_acc "
+                        f"SELECT t.h3_res12::BIGINT, p.nearest_park_label::VARCHAR, p.d1_park_walk_m::INTEGER "
+                        f"FROM read_parquet('{chunk_pq.as_posix()}') t "
+                        f"LEFT JOIN tmp_tt_road_magnets m ON t.h3_res12 = m.h3_res12 "
+                        f"LEFT JOIN tmp_tt_pivot_aux p ON t.h3_res12 = p.h3_res12 "
+                        f"ORDER BY CASE WHEN COALESCE(m.dist_park_perim_m, 9999.0) <= {enclave_perim_max_m} "
+                        f"AND COALESCE(t.tt1_park_walk_s, 0) >= {enclave_tt_min_s} THEN 0 ELSE 1 END ASC, "
+                        f"t.barrier_ratio_park_walk DESC, COALESCE(t.tt1_park_walk_s, 0) DESC, t.h3_res12 ASC LIMIT 5"
+                    )
+                else:
+                    chunk_pq.unlink(missing_ok=True)
+                self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity")
+        finally:
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords; "
+                "DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity; "
+                "DROP TABLE IF EXISTS tmp_tt_probes_dedup"
+            )
+            for stmt in final_stmts[1:]:
+                self.conn.execute(stmt)
+        if total_rows == 0:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_top5_acc")
+            return 0
+        self.conn.execute("ALTER TABLE tmp_tt_pivot_top5_acc RENAME TO tmp_tt_pivot_aux")
+        self.presorted_chunks_dir = chunks_dir
+        return total_rows
 
     def _run_windowed_tt_matrix_pivot(
         self: Any,
@@ -38,6 +101,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         output_table_name: str,
     ) -> int:
         """1. Executes 02_tt_matrix_and_edges.sql + pivot over disjoint Z-Order H3 Res 12 windows [GLOBAL-ARC-50]."""
+        self.presorted_chunks_dir = None
         s3_stmts = [st.strip() for st in s3_rendered.split(";") if st.strip()]
         pivot_stmt, drop_ranked_stmt, final_stmts = s3_stmts[0], s3_stmts[1], s3_stmts[2:]
         win_size = max(1, int(self.config["compute_tt_matrix_res12.z_order_window_size"]))
@@ -53,7 +117,13 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
             ).fetchall()
         ]
         if not win_bounds:
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords; "
+                "DROP TABLE IF EXISTS tmp_tt_probes_dedup"
+            )
             return 0
+        if str(self.config["engine.mode"]).strip().lower() == "disk":
+            return self._stream_windowed_pivot_disk(s2_base, pivot_stmt, drop_ranked_stmt, final_stmts, win_bounds)
         try:
             for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
                 self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
@@ -71,14 +141,19 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
 
         n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gc_acc").fetchone()
         if not n_edges or int(n_edges[0]) == 0:
-            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_acc; DROP TABLE IF EXISTS tmp_tt_gc_acc")
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_tt_pivot_acc; DROP TABLE IF EXISTS tmp_tt_gc_acc; "
+                "DROP TABLE IF EXISTS tmp_tt_probes_dedup"
+            )
             return 0
         self.conn.execute(
             "ALTER TABLE tmp_tt_pivot_acc RENAME TO tmp_tt_pivot_aux; "
             "ALTER TABLE tmp_tt_gc_acc RENAME TO tmp_tt_gravity_circuity"
         )
-        for stmt in final_stmts:
+        self.conn.execute(self.render_sql(final_stmts[0], r12_lo=0, r12_hi=9223372036854775807))
+        for stmt in final_stmts[1:]:
             self.conn.execute(stmt)
+        self.conn.execute("DROP TABLE IF EXISTS tmp_tt_probes_dedup")
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
         return int(res_cnt[0]) if res_cnt else 0
 
@@ -88,7 +163,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         output_table_name: str,
     ) -> Tuple[Path, Path]:
         """
-        1. Computes distribution metrics across all active numeric KPIs in wide_daas_kpis_cfg.csv.
+        1. Computes 1-column sequential distribution metrics across all active numeric KPIs in wide_daas_kpis_cfg.csv.
         2. Materializes audit_tt_matrix_kpis.parquet and writes 01_report_centrality_kpis_and_barrier_anomalies.txt.
         """
         reports_dir = out_dir / "reports"
@@ -97,7 +172,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         report_txt = reports_dir / "01_report_centrality_kpis_and_barrier_anomalies.txt"
 
         cfg_rows = self.get_wide_daas_kpis_cfg()
-        union_selects: List[str] = []
+        kpi_stats_rows: List[Tuple[Any, ...]] = []
         for idx, (col_name, row_cfg) in enumerate(cfg_rows.items()):
             if str(row_cfg["enabled"]).strip().lower() != "true":
                 continue
@@ -115,32 +190,44 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
                 uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {f_cap}"
             else:
                 uncap_cond = f"{col_name} IS NOT NULL"
-            union_selects.append(
-                f"SELECT {idx}::INTEGER AS ord_idx, '{col_name}'::VARCHAR AS kpi_col_name, "
-                f"'{lvl_id}'::VARCHAR AS level_id, '{stratum}'::VARCHAR AS routing_stratum, "
-                f"'{rule_enum}'::VARCHAR AS calc_rule_enum, '{r_mode}'::VARCHAR AS routing_mode, "
-                f"ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS null_pct, "
+            q_col = (
+                f"WITH agg AS ("
+                f"SELECT ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS null_pct, "
                 f"ROUND(COUNT(*) FILTER (WHERE {uncap_cond}) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS uncapped_pct, "
                 f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS min_val, "
-                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.10), 0.0), 2)::DOUBLE AS p10_val, "
-                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.25), 0.0), 2)::DOUBLE AS p25_val, "
-                f"ROUND(COALESCE(MEDIAN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS median_val, "
-                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.75), 0.0), 2)::DOUBLE AS p75_val, "
-                f"ROUND(COALESCE(QUANTILE_CONT(CAST({col_name} AS DOUBLE), 0.90), 0.0), 2)::DOUBLE AS p90_val, "
+                f"QUANTILE_CONT(CAST({col_name} AS DOUBLE), [0.10, 0.25, 0.50, 0.75, 0.90]) AS qs, "
                 f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val, "
                 f"ROUND(COALESCE(AVG(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mean_val "
                 f"FROM {output_table_name}"
+                f") SELECT null_pct, uncapped_pct, min_val, "
+                f"ROUND(COALESCE(qs[1], 0.0), 2)::DOUBLE, ROUND(COALESCE(qs[2], 0.0), 2)::DOUBLE, "
+                f"ROUND(COALESCE(qs[3], 0.0), 2)::DOUBLE, ROUND(COALESCE(qs[4], 0.0), 2)::DOUBLE, "
+                f"ROUND(COALESCE(qs[5], 0.0), 2)::DOUBLE, max_val, mean_val FROM agg"
             )
-
-        q_stats = (
-            f"SELECT kpi_col_name, level_id, routing_stratum, calc_rule_enum, routing_mode, "
-            f"null_pct, uncapped_pct, min_val, p10_val, p25_val, median_val, p75_val, p90_val, max_val, mean_val "
-            f"FROM ({' UNION ALL '.join(union_selects)}) ORDER BY ord_idx ASC"
-        )
-        stats_rows = self.export_audit_parquet(q_stats, audit_pq)
+            m_row = self.conn.execute(q_col).fetchone()
+            if m_row is not None:
+                kpi_stats_rows.append((idx, col_name, lvl_id, stratum, rule_enum, r_mode, *m_row))
 
         s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
         try:
+            self.conn.execute(
+                "CREATE OR REPLACE TEMP TABLE tmp_tt_kpi_stats_rows ("
+                "ord_idx INTEGER, kpi_col_name VARCHAR, level_id VARCHAR, routing_stratum VARCHAR, "
+                "calc_rule_enum VARCHAR, routing_mode VARCHAR, null_pct DOUBLE, uncapped_pct DOUBLE, "
+                "min_val DOUBLE, p10_val DOUBLE, p25_val DOUBLE, median_val DOUBLE, "
+                "p75_val DOUBLE, p90_val DOUBLE, max_val DOUBLE, mean_val DOUBLE)"
+            )
+            if kpi_stats_rows:
+                self.conn.executemany(
+                    "INSERT INTO tmp_tt_kpi_stats_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    kpi_stats_rows,
+                )
+            q_stats = (
+                "SELECT kpi_col_name, level_id, routing_stratum, calc_rule_enum, routing_mode, "
+                "null_pct, uncapped_pct, min_val, p10_val, p25_val, median_val, p75_val, p90_val, max_val, mean_val "
+                "FROM tmp_tt_kpi_stats_rows ORDER BY ord_idx ASC"
+            )
+            stats_rows = self.export_audit_parquet(q_stats, audit_pq)
             self.conn.execute(
                 self.render_sql(
                     s4,
@@ -154,6 +241,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
             top5_rows = self.conn.execute("SELECT * FROM tmp_tt_barrier_enclave_top5").fetchall()
         finally:
             self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_tt_kpi_stats_rows; "
                 "DROP TABLE IF EXISTS tmp_tt_pivot_aux; "
                 "DROP TABLE IF EXISTS tmp_tt_road_magnets; "
                 "DROP TABLE IF EXISTS tmp_tt_order_violations; "

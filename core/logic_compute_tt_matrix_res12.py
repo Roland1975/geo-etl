@@ -27,7 +27,7 @@ class ComputeTtMatrixRes12Processor(
 ):
     """
     [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
-    [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
+    [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-49] & [GLOBAL-ARC-50]
     Zero-HTTP 100% SQL Vectorized DaaS Centrality & Accessibility KPIs Processor (75 columns).
     """
 
@@ -36,10 +36,12 @@ class ComputeTtMatrixRes12Processor(
     ) -> None:
         super().__init__(conn, config=config, load_spatial=True)
         self._present_target_cat_keys: Optional[Set[str]] = None
+        self.presorted_chunks_dir: Optional[Path] = None
 
     def _create_empty_outputs(self, output_table_name: str) -> None:
         """1. Creates a 0-row SSOT-typed res12_tt_matrix table [GLOBAL-ARC-14]."""
-        self.conn.execute(f"DROP TABLE IF EXISTS {output_table_name}")
+        self.presorted_chunks_dir = None
+        self.conn.execute(f"DROP VIEW IF EXISTS {output_table_name}; DROP TABLE IF EXISTS {output_table_name}")
         self.create_empty_contract_relation(
             output_table_name, ParquetContractValidator.get_tt_matrix_res12_contract(), is_view=False
         )
@@ -203,11 +205,16 @@ class ComputeTtMatrixRes12Processor(
             hansen_beta=hansen_beta,
             max_food_tt_s=max_food_tt_s,
         )
+        self.presorted_chunks_dir = None
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE tmp_tt_probes_dedup AS "
+            f"SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {prb_s} GROUP BY 1"
+        )
         s3 = (_TT_SQL_DIR / "03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
         s3_rendered = self.render_sql(
             s3,
             output_table_name=output_table_name,
-            probes_expr=prb_s,
+            probes_expr="tmp_tt_probes_dedup",
             origin_map_expr=omap_s,
             barrier_floor_m=barrier_floor_m,
             default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
@@ -224,7 +231,11 @@ class ComputeTtMatrixRes12Processor(
             fb_modal_num=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_num_s"]),
             fb_modal_den=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_den_s"]),
         )
-        return self._run_windowed_tt_matrix_pivot(s2_base, s3_rendered, output_table_name)
+        n_rows = self._run_windowed_tt_matrix_pivot(s2_base, s3_rendered, output_table_name)
+        if n_rows > 0 and self.presorted_chunks_dir is not None:
+            self.conn.execute(f"DROP VIEW IF EXISTS {output_table_name}; DROP TABLE IF EXISTS {output_table_name}")
+            self.create_chunks_view(output_table_name, self.presorted_chunks_dir)
+        return n_rows
 
     def process_tt_matrix(
         self,
