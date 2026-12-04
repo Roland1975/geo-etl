@@ -44,6 +44,29 @@ def log_perf(
     return time.time()
 
 
+def _heartbeat_loop(
+    stop_evt: threading.Event,
+    interval_sec: float,
+    context_id: str,
+    stage: str,
+    tracker: Optional[ProgressTracker],
+    t0: float,
+    run_dir: Optional[Path],
+) -> None:
+    """[GLOBAL-ARC-46] Background daemon loop flushing periodic heartbeats for the active sub-step."""
+    while not stop_evt.wait(interval_sec):
+        with _STATS_LOCK:
+            cur_ctx, cur_stage, cur_tracker, cur_t0 = (
+                _ACTIVE_SUBSTEP_STACK[-1]
+                if _ACTIVE_SUBSTEP_STACK
+                else (context_id, stage, tracker, t0)
+            )
+        elapsed = round(time.time() - cur_t0, 2)
+        record_heartbeat_parquet(
+            cur_ctx, cur_ctx, cur_stage, elapsed, tracker=cur_tracker, run_dir=run_dir
+        )
+
+
 @contextmanager
 def heartbeat_monitor(
     stage: str,
@@ -63,21 +86,13 @@ def heartbeat_monitor(
     record_heartbeat_parquet(context_id, context_id, stage, 0.0, tracker=tracker, run_dir=run_dir)
     hb_thread: Optional[threading.Thread] = None
 
-    def _beat() -> None:
-        while not stop_evt.wait(interval_sec):
-            with _STATS_LOCK:
-                cur_ctx, cur_stage, cur_tracker, cur_t0 = (
-                    _ACTIVE_SUBSTEP_STACK[-1]
-                    if _ACTIVE_SUBSTEP_STACK
-                    else (context_id, stage, tracker, t0)
-                )
-            elapsed = round(time.time() - cur_t0, 2)
-            record_heartbeat_parquet(
-                cur_ctx, cur_ctx, cur_stage, elapsed, tracker=cur_tracker, run_dir=run_dir
-            )
-
     if is_root:
-        hb_thread = threading.Thread(target=_beat, name=f"hb_{context_id}", daemon=True)
+        hb_thread = threading.Thread(
+            target=_heartbeat_loop,
+            args=(stop_evt, interval_sec, context_id, stage, tracker, t0, run_dir),
+            name=f"hb_{context_id}",
+            daemon=True,
+        )
         hb_thread.start()
     try:
         yield

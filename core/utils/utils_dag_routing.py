@@ -19,6 +19,7 @@ from core.utils.dag.dag_run_paths import (
 from core.utils.dag.dag_stage_paths import (
     get_stage_dir_name,
     get_stage_run_dir,
+    resolve_overture_derived_divisions_dir,
     resolve_stage_ini_path,
 )
 from core.utils.dag.infra_country_guard import (
@@ -46,6 +47,7 @@ __all__ = [
     "resolve_compiled_artifact_operators",
     "resolve_dependencies",
     "resolve_expected_gtfs_operators",
+    "resolve_overture_derived_divisions_dir",
     "resolve_run_dir",
     "resolve_stage_dag",
     "resolve_stage_ini_path",

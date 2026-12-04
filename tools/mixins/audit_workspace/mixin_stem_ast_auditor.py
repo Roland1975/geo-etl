@@ -47,6 +47,9 @@ class StemAstAuditorMixin:
         defs = [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         if not (1 <= len(defs) <= 4):
             errs.append(f"{rel_m}: expected 1 <= count(def) <= 4, found {len(defs)} ({defs})")
+        nested = sorted({(c.lineno, c.name) for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))})
+        if nested:
+            errs.append(f"{rel_m}: forbidden nested def/async def ({[f'{n}:{ln}' for ln, n in nested]})")
         return errs
 
     @classmethod
@@ -96,8 +99,12 @@ class StemAstAuditorMixin:
                 if uf.parent == utils_root:
                     if u_defs:
                         ast_errors.append(f"{rel_u}: facade must have 0 def, found {u_defs}")
-                elif not (1 <= len(u_defs) <= 4):
-                    ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+                else:
+                    if not (1 <= len(u_defs) <= 4):
+                        ast_errors.append(f"{rel_u}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+                    u_nested = sorted({(c.lineno, c.name) for fn in ast.walk(u_tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))})
+                    if u_nested:
+                        ast_errors.append(f"{rel_u}: forbidden nested def/async def ({[f'{n}:{ln}' for ln, n in u_nested]})")
         sql_root = root_dir / "core/sql"
         if sql_root.exists():
             valid_dag_ids = get_all_dag_stage_ids(local_cfg)

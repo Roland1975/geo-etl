@@ -6,8 +6,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_dag_routing import get_stage_dir_name
-from core.utils.utils_execution import resolve_active_overture_release, trigger_continuous_audits
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir
+from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -31,25 +31,16 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         div_lookup_expr = f"read_parquet('{div_lookup_p.as_posix()}')" if div_lookup_p.is_file() else None
         div_bridge_expr: Optional[str] = None
         div_contours_expr: Optional[str] = None
-        if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
-            ov_base_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
-            ov_base_cand = self.resolve_workspace_root() / ov_base_raw
-            ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
-            ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-            try:
-                rel_name = resolve_active_overture_release(self.config)
-            except (FileNotFoundError, KeyError, ValueError):
-                rel_name = ""
-            derived_div_dir = ov_base / rel_name / ds_name / "derived" / "divisions" if rel_name else None
-            if derived_div_dir is not None and derived_div_dir.is_dir():
-                br_p = derived_div_dir / "division_h3_res9_bridge.parquet"
-                if br_p.is_file():
-                    div_bridge_expr = f"read_parquet('{br_p.as_posix()}')"
-                for cname in ("division_L4_locality.parquet", "country_envelopes.parquet"):
-                    c_p = derived_div_dir / cname
-                    if c_p.is_file():
-                        div_contours_expr = f"read_parquet('{c_p.as_posix()}')"
-                        break
+        derived_div_dir = resolve_overture_derived_divisions_dir(self.config, self.resolve_workspace_root())
+        if derived_div_dir is not None:
+            br_p = derived_div_dir / "division_h3_res9_bridge.parquet"
+            if br_p.is_file():
+                div_bridge_expr = f"read_parquet('{br_p.as_posix()}')"
+            for cname in ("division_L4_locality.parquet", "country_envelopes.parquet"):
+                c_p = derived_div_dir / cname
+                if c_p.is_file():
+                    div_contours_expr = f"read_parquet('{c_p.as_posix()}')"
+                    break
         return (
             self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
             self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),

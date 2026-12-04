@@ -8,8 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
-from core.utils.utils_dag_routing import get_stage_dir_name
-from core.utils.utils_execution import resolve_active_overture_release
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
@@ -55,25 +54,16 @@ class CapsuleAuditTool(BaseCLITool):
 
         div_bridge_expr: Optional[str] = None
         div_contours_expr: Optional[str] = None
-        if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
-            ov_base_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
-            ov_base_cand = self.root_dir / ov_base_raw
-            ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
-            ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-            try:
-                rel_name = resolve_active_overture_release(self.config)
-            except (FileNotFoundError, KeyError, ValueError):
-                rel_name = ""
-            derived_dir = ov_base / rel_name / ds_name / "derived" / "divisions" if rel_name else None
-            if derived_dir is not None and derived_dir.is_dir():
-                br_p = derived_dir / "division_h3_res9_bridge.parquet"
-                if br_p.is_file():
-                    div_bridge_expr = f"read_parquet('{br_p.as_posix()}')"
-                for cname in ("division_L4_locality.parquet", "country_envelopes.parquet"):
-                    c_p = derived_dir / cname
-                    if c_p.is_file():
-                        div_contours_expr = f"read_parquet('{c_p.as_posix()}')"
-                        break
+        derived_dir = resolve_overture_derived_divisions_dir(self.config, self.root_dir)
+        if derived_dir is not None:
+            br_p = derived_dir / "division_h3_res9_bridge.parquet"
+            if br_p.is_file():
+                div_bridge_expr = f"read_parquet('{br_p.as_posix()}')"
+            for cname in ("division_L4_locality.parquet", "country_envelopes.parquet"):
+                c_p = derived_dir / cname
+                if c_p.is_file():
+                    div_contours_expr = f"read_parquet('{c_p.as_posix()}')"
+                    break
         inputs["div_bridge_expr"] = div_bridge_expr
         inputs["div_contours_expr"] = div_contours_expr
         return inputs

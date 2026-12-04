@@ -6,7 +6,8 @@ from typing import Any, Dict, List
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_execution import resolve_active_overture_release, trigger_continuous_audits
+from core.utils.utils_dag_routing import resolve_overture_derived_divisions_dir
+from core.utils.utils_execution import trigger_continuous_audits
 from core.utils.utils_geometry import build_effective_toi_polygon_wkt
 from executors.base_executor import BaseExecutor
 
@@ -33,20 +34,9 @@ class BuildEntityStoreExecutor(BaseExecutor):
         contract = ParquetContractValidator.get_master_schema_contract(
             h3_resolutions, include_siblings=False, metric_crs=metric_crs
         )
-        area_file = None
-        if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
-            ov_base_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
-            ov_base_cand = self.resolve_workspace_root() / ov_base_raw
-            ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
-            ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-            if ov_base.is_dir():
-                try:
-                    rel_name = resolve_active_overture_release(self.config)
-                    env_cand = ov_base / rel_name / ds_name / "derived" / "divisions" / "country_envelopes.parquet"
-                    if env_cand.is_file():
-                        area_file = env_cand
-                except (FileNotFoundError, KeyError, ValueError):
-                    area_file = None
+        derived_div_dir = resolve_overture_derived_divisions_dir(self.config, self.resolve_workspace_root())
+        env_cand = (derived_div_dir / "country_envelopes.parquet") if derived_div_dir is not None else None
+        area_file = env_cand if (env_cand is not None and env_cand.is_file()) else None
         if area_file is None:
             area_file = self.find_upstream_file("divisions_division_area.parquet")
         clip_poly_wkt: Any = None

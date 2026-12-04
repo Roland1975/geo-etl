@@ -36,10 +36,11 @@ from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Proce
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.logic_wide_query import WideTableQueryEngine
 from core.mixins.base_processor import SchemaIntrospectionMixin
+from core.utils.utils_dag_routing import resolve_overture_derived_divisions_dir
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import AuditFractalTool
 from tools.audit_overture import AuditOvertureTool
-from tools.audit_workspace import AuditWorkspaceTool
+from tools.audit_workspace import AuditWorkspaceTool, run_workspace_audit
 from tools.base_tool import BaseCLITool
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.batch_spawn_plan import BatchSpawnPlanTool
@@ -115,6 +116,42 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         assert any("forbidden sibling mixin inheritance" in e for e in neg_errs)
         assert any("tools micro-mixin must have 0 base classes" in e for e in neg_errs)
         assert any("forbidden ': Callable' attribute" in e for e in neg_errs)
+
+        bad_nested_mixin = self.tmp_path / "mixin_nested.py"
+        bad_nested_mixin.write_text(
+            "class NestedMixin:\n    def outer(self) -> int:\n        def _inner() -> int: return 1\n"
+            "        async def _async_inner() -> int: return 2\n        return _inner()\n",
+            encoding="utf-8",
+        )
+        nested_mixin_errs = AuditWorkspaceTool._audit_single_mixin_ast(
+            bad_nested_mixin, "tools/mixins/dummy/mixin_nested.py", {"NestedMixin"}
+        )
+        assert any("forbidden nested def/async def" in e and "_inner:" in e and "_async_inner:" in e for e in nested_mixin_errs)
+
+        sim_root = self.tmp_path / "nested_util_sim"
+        bad_util = sim_root / "core/utils/sample_pkg/bad_nested_util.py"
+        bad_util.parent.mkdir(parents=True, exist_ok=True)
+        bad_util.write_text(
+            "# core/utils/sample_pkg/bad_nested_util.py\ndef outer() -> int:\n"
+            "    def _inner() -> int: return 1\n    async def _async_inner() -> int: return 2\n    return _inner()\n",
+            encoding="utf-8",
+        )
+        _, _, _, _, util_ast_errs = AuditWorkspaceTool.collect_stem_and_mixin_ast_issues(sim_root, [bad_util])
+        assert any("forbidden nested def/async def" in e and "_inner:" in e and "_async_inner:" in e for e in util_ast_errs)
+        assert run_workspace_audit(root_dir=sim_root, files_filter=["core/utils/sample_pkg/bad_nested_util.py"]) == 1
+
+        perf_tree = ast.parse(Path("core/utils/execution/exec_perf_logger.py").read_text(encoding="utf-8"))
+        perf_defs = [n.name for n in ast.walk(perf_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        perf_nested = [c.name for fn in ast.walk(perf_tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        assert len(perf_defs) == 4 and not perf_nested and "_heartbeat_loop" in perf_defs
+
+        assert resolve_overture_derived_divisions_dir(None, self.tmp_path) is None
+        assert resolve_overture_derived_divisions_dir({"global.overture_base_dir": "ov"}, self.tmp_path) is None
+        ov_div_dir = self.tmp_path / "ov_lake" / "2026-10-21.0" / "brussels" / "derived" / "divisions"
+        ov_cfg = {"global.overture_base_dir": "ov_lake", "ingest_overture_transit.overture_release": "2026-10-21.0", "ingest_overture_transit.overture_source_dataset": "brussels"}
+        assert resolve_overture_derived_divisions_dir(ov_cfg, self.tmp_path) is None
+        ov_div_dir.mkdir(parents=True, exist_ok=True)
+        assert resolve_overture_derived_divisions_dir(ov_cfg, self.tmp_path) == ov_div_dir
 
         for proc_cls in (
             SemanticMappingProcessor, SemanticFilteringProcessor, WideTableQueryEngine,

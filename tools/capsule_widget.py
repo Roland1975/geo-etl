@@ -10,8 +10,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
 from core.udfs.udfs_h3_indexing import _CELL_TO_PARENT, _GRID_DISK
 from core.udfs.udfs_spatial import register_core_spatial_udfs
-from core.utils.utils_dag_routing import get_stage_dir_name
-from core.utils.utils_execution import resolve_active_overture_release
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
@@ -112,24 +111,16 @@ class CapsuleWidgetTool(
             inputs[f"stage12_{theme}"] = f"read_parquet('{p12.as_posix()}')" if p12.is_file() else None
 
         inputs["div_l4_expr"], inputs["div_l5_expr"], inputs["country_env_expr"] = None, None, None
-        if "global.overture_base_dir" in self.config and "ingest_overture_transit.overture_source_dataset" in self.config:
-            ov_raw = str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")
-            ov_base = (self.root_dir / ov_raw) if (self.root_dir / ov_raw).is_dir() else Path(ov_raw)
-            ds_name = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-            try:
-                rel_name = resolve_active_overture_release(self.config)
-            except (FileNotFoundError, KeyError, ValueError):
-                rel_name = ""
-            derived_dir = ov_base / rel_name / ds_name / "derived" / "divisions" if rel_name else None
-            if derived_dir is not None and derived_dir.is_dir():
-                for key, cname in (
-                    ("div_l4_expr", "division_L4_locality.parquet"),
-                    ("div_l5_expr", "division_L5_neighborhood.parquet"),
-                    ("country_env_expr", "country_envelopes.parquet"),
-                ):
-                    cp = derived_dir / cname
-                    if cp.is_file():
-                        inputs[key] = f"read_parquet('{cp.as_posix()}')"
+        derived_dir = resolve_overture_derived_divisions_dir(self.config, self.root_dir)
+        if derived_dir is not None:
+            for key, cname in (
+                ("div_l4_expr", "division_L4_locality.parquet"),
+                ("div_l5_expr", "division_L5_neighborhood.parquet"),
+                ("country_env_expr", "country_envelopes.parquet"),
+            ):
+                cp = derived_dir / cname
+                if cp.is_file():
+                    inputs[key] = f"read_parquet('{cp.as_posix()}')"
         return inputs
 
     def execute(

@@ -116,7 +116,7 @@ known_pitfalls:
   - id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF"
     tags: ["GLOBAL-ARC-31"]
     file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py"
-    rule: "Chaque mixin_*.py et micro-module core/utils/<pkg>/*.py doit avoir 1 <= count(def) <= 4 sur ast.walk(tree) (zéro def imbriqué !) ; chaque mixin_*.py a 1 classe *Mixin, 0 fonction libre top-level, et dans tools/mixins/ : 0 classe de base et zéro attribut ': Callable' (utiliser cls: Any)."
+    rule: "Chaque mixin_*.py et micro-module core/utils/<pkg>/*.py doit avoir 1 <= count(def) <= 4 sur ast.walk(tree) et zéro def/async def imbriqué (rejet AST Fail-Fast actif en mode complet via StemAstAuditorMixin et ciblé --dirty/--files via AuditWorkspaceTool._execute_targeted ; extraire les helpers au niveau top-level comme _heartbeat_loop) ; chaque mixin_*.py a 1 classe *Mixin, 0 fonction libre top-level, et dans tools/mixins/ : 0 classe de base et zéro attribut ': Callable' (utiliser cls: Any). Résolution Overture derived/divisions factorisée via resolve_overture_derived_divisions_dir(config, root_dir) (core/utils/dag/dag_stage_paths.py)."
   - id: "INLINE_SQL_UNDER_20_LINES"
     tags: ["GLOBAL-ARC-31"]
     file: "tools/mixins/audit_workspace/mixin_exception_sig_auditor.py"

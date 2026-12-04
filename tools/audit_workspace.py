@@ -67,8 +67,12 @@ class AuditWorkspaceTool(
                 if p.parent == utils_root:
                     if u_defs:
                         ast_err.append(f"{rel}: facade must have 0 def, found {u_defs}")
-                elif not (1 <= len(u_defs) <= 4):
-                    ast_err.append(f"{rel}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+                else:
+                    if not (1 <= len(u_defs) <= 4):
+                        ast_err.append(f"{rel}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+                    u_nested = sorted({(c.lineno, c.name) for fn in ast.walk(u_tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))})
+                    if u_nested:
+                        ast_err.append(f"{rel}: forbidden nested def/async def ({[f'{n}:{ln}' for ln, n in u_nested]})")
             elif p.suffix == ".sql" and p.parent == sql_root:
                 ast_err.append(f"{rel}: flat SQL in core/sql/ forbidden")
             elif p.suffix in (".yaml", ".yml"):
