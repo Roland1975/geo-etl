@@ -33,8 +33,10 @@ class GtfsDiscoveryMixin:
         for req_section in ("http", "gtfs_sources", "osm_geofabrik", "overture"):
             if req_section not in data:
                 raise ValueError(f"[TOOL-DEVEX-10] Missing required section '{req_section}' in '{cat_path.as_posix()}'.")
-        if not isinstance(data["http"], dict) or "timeout_sec" not in data["http"] or "user_agent" not in data["http"]:
+        if not isinstance((http_blk := data["http"]), dict) or "timeout_sec" not in http_blk or "user_agent" not in http_blk:
             raise ValueError(f"[TOOL-DEVEX-10] [GLOBAL-ARC-25] Invalid or incomplete 'http' section in '{cat_path.as_posix()}'.")
+        if isinstance(http_blk["timeout_sec"], bool) or not isinstance(http_blk["timeout_sec"], (int, float)) or not (float(http_blk["timeout_sec"]) > 0.0) or not isinstance(http_blk["user_agent"], str) or not http_blk["user_agent"].strip():
+            raise ValueError(f"[TOOL-DEVEX-10] [GLOBAL-ARC-25] Invalid 'http' timeout_sec (>0) or user_agent (non-empty) in '{cat_path.as_posix()}'.")
         return data
 
     @staticmethod

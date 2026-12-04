@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List
 from unittest.mock import patch
 
-import pytest
+import pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
 from tools.discover_sources import DiscoverSourcesTool
@@ -175,3 +175,19 @@ class TestToolDevex10SourcesFetchAndRoGuard(BaseGeoETLTest):
         assert "--force" not in out_f0 and "--dry-run" not in out_f0
         out_f1 = mk("force=1", "dry_run=1", "only=osm", "keys=be_national")
         assert all(tok in out_f1 for tok in ("--force", "--dry-run", r'--only \"osm\"', r'--keys \"be_national\"'))
+
+        # 8. Fail-Fast http.timeout_sec (>0 non-bool) & http.user_agent (non-empty str) in load_sources_catalog & fetch
+        base_cat: Dict[str, Any] = {"gtfs_sources": [], "osm_geofabrik": {}, "overture": {}}
+        for idx_bad, bad_http in enumerate((
+            {"timeout_sec": 0, "user_agent": "ua"}, {"timeout_sec": -5.0, "user_agent": "ua"},
+            {"timeout_sec": True, "user_agent": "ua"}, {"timeout_sec": None, "user_agent": "ua"},
+            {"timeout_sec": 10.0, "user_agent": "   "}, {"timeout_sec": 10.0, "user_agent": None},
+        )):
+            bad_cat_p = self.tmp_path / f"bad_cat_{idx_bad}.yaml"
+            bad_cat_p.write_text(yaml.safe_dump({**base_cat, "http": bad_http}), encoding="utf-8")
+            bad_cfg = {**cfg, "global.sources_catalog_yaml": bad_cat_p.as_posix()}
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-10\].*\[GLOBAL-ARC-25\]"):
+                DiscoverSourcesTool.load_sources_catalog(bad_cfg, root_dir=repo_root)
+            if idx_bad == 0:
+                with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-10\].*\[GLOBAL-ARC-25\]"):
+                    tool.fetch_sources_from_manifest(bad_cfg, repo_root, target_drop="2026-12-02", dry_run=True)

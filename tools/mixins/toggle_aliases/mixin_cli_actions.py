@@ -113,7 +113,9 @@ class ToggleCliActionsMixin:
         release_override, gtfs_profile_override = pin_res["release_override"], pin_res["gtfs_profile_override"]
         extra_global_lines.extend(pin_res["extra_global_lines"])
 
-        resolved_toi = cls._resolve_override_param(toi_override, "global.active_toi", base_config, "uccle_churchill")
+        resolved_toi = cls._resolve_override_param(toi_override.strip() if toi_override else None, "global.active_toi", base_config, "").strip().strip('"').strip("'")
+        if not resolved_toi:
+            raise KeyError("[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key 'global.active_toi'.")
         if toi_override is not None and str(toi_override).strip():
             toi_k_chk = f"global.toi_{resolved_toi}"
             if toi_k_chk not in base_config and toi_k_chk not in CONFIG and parse_toi_ring_slug(resolved_toi, base_config) is None:

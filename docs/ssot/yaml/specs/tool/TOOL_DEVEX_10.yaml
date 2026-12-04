@@ -6,9 +6,10 @@ specifications:
     description: >-
       Catalogue déclaratif SSOT (config/sources_catalog.yaml via global.sources_catalog_yaml dans config/ini/global_crossborder_perimeters.ini)
       et CLI OOP DiscoverSourcesTool (tools/discover_sources.py, make sources-discover / sources-fetch / overture-schema-check, routés dans
-      meta_prompt.yaml cli_investigation_routing). Section http: obligatoire (timeout_sec, user_agent SSOT sans version figée
-      'geo-etl-sources-discovery/ssot (+https://github.com/geo-etl)') validée en Fail-Fast par load_sources_catalog() et catalog['http']
-      (zéro défaut HTTP verrouillé par FORBIDDEN_DEFAULT_SIGNATURES sur les 4 méthodes discover_sources).
+      meta_prompt.yaml cli_investigation_routing). Section http: obligatoire (timeout_sec > 0 numérique non booléen, user_agent chaîne non vide
+      SSOT sans version figée 'geo-etl-sources-discovery/ssot (+https://github.com/geo-etl)') validée en Fail-Fast (ValueError [TOOL-DEVEX-10]
+      [GLOBAL-ARC-25]) par GtfsDiscoveryMixin.load_sources_catalog() empêchant tout masquage aval dans SourcesFetchMixin (zéro défaut HTTP
+      verrouillé par FORBIDDEN_DEFAULT_SIGNATURES sur les 4 méthodes discover_sources).
       1) GTFS (GtfsDiscoveryMixin, 10 flux alignés 1:1 sur raw_source_key de gtfs_sources_cfg.csv) : 4 adaptateurs déterministes
       (html_index + .md5/.sha256, udata_api, html_link_regex, transport_data_gouv_api GET /api/datasets en cache 1x/run, dataset_slug,
       filtre strict format=GTFS hors SIRI/GTFS-RT, priorité original_url .zip sur proxy /resources/<id>/download à Content-Length: 0)

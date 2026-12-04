@@ -12,16 +12,18 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 
 try:
-    import h3
+    import h3 as _h3_mod
 except ImportError:
-    print("❌ Error: 'h3' package is required for QA Viewer.")
-    sys.exit(1)
+    _h3_mod = None
+h3: Any = _h3_mod
 
 
 def h3_to_geojson(h3_id: str) -> Dict[str, Any]:
     """
     [TOOL-DEVEX-02] & [GLOBAL-ARC-27] Translates an H3 identifier (BIGINT or HEX string) into a valid GeoJSON FeatureCollection.
     """
+    if h3 is None:
+        raise ImportError("[TOOL-DEVEX-02] [GLOBAL-ARC-27] 'h3' package is required for QA Viewer.")
     if not h3_id or not h3_id.strip():
         raise ValueError("[TOOL-DEVEX-02] [GLOBAL-ARC-27] Empty H3 index provided.")
     clean_id = h3_id.strip()
@@ -107,7 +109,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         QaViewerTool().execute(h3_id=args.h3, raw_geojson=args.geojson, open_browser=True)
-    except ValueError as e:
+    except (ValueError, ImportError) as e:
         print(f"❌ {e}")
         return 1
     return 0

@@ -46,7 +46,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
         hb_path, ev_path = run_dir / "logs" / "telemetry_heartbeats.parquet", run_dir / "logs" / "telemetry_events.parquet"
         if not hb_path.is_file():
             return [], [], [f"[WARN-NO-TELEMETRY-PARQUET] Missing {hb_path.as_posix()}"], []
-        hb_str = hb_path.as_posix()
+        hb_str, hb_esc = hb_path.as_posix(), hb_path.as_posix().replace("'", "''")
         conn = get_duckdb_connection(self.config, context_id="inspect_capsule_telemetry")
         try:
             w_stg = "WHERE stage_id = ?" if stage_filter else ""
@@ -58,7 +58,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
                 "ROUND(MAX(etl_ram_mb), 1) AS peak_etl_ram_mb, ROUND(AVG(valhalla1_cpu_pct), 1) AS v1_cpu_avg, ROUND(AVG(valhalla2_cpu_pct), 1) AS v2_cpu_avg, "
                 "ROUND(ABS(AVG(valhalla1_cpu_pct) - AVG(valhalla2_cpu_pct)) / GREATEST(1.0, AVG(valhalla1_cpu_pct) + AVG(valhalla2_cpu_pct)), 3) AS valhalla_imbalance_ratio, "
                 "MAX(progress_done) AS done, MAX(progress_total) AS total, ROUND(AVG(rate_req_s), 2) AS avg_req_s, ROUND(MAX(rate_req_s), 2) AS peak_req_s "
-                f"FROM read_parquet('{hb_str}') {w_r2} GROUP BY stage_id, sub_step ORDER BY MIN(id) ASC"
+                f"FROM read_parquet('{hb_esc}') {w_r2} GROUP BY stage_id, sub_step ORDER BY MIN(id) ASC"
             )
             r2_rows = conn.execute(q_r2, params).fetchall()
             anomalies: List[str] = []
@@ -67,7 +67,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
                 v_sum = float(v1_avg or 0.0) + float(v2_avg or 0.0)
                 if (str(sub).startswith(("35.2", "36.2")) or "valhalla" in str(stg) or "macro_routes" in str(stg)) and v_sum >= 10.0 and float(imb or 0.0) > 0.25:
                     anomalies.append(f"[WARN-VALHALLA-ASYMMETRY] {stg} / {sub}: valhalla_imbalance_ratio={imb} (v1={v1_avg}%, v2={v2_avg}%)")
-            q_leak = f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2) FROM read_parquet('{hb_str}') WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0" + (" AND stage_id = ?" if stage_filter else "")
+            q_leak = f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2) FROM read_parquet('{hb_esc}') WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0" + (" AND stage_id = ?" if stage_filter else "")
             for stg, sp_f, sp_mb in conn.execute(q_leak, params).fetchall():
                 anomalies.append(f"[FAIL-TEMP-SPILL-LEAK] [GLOBAL-ARC-23] {stg}: temp_spill_files={sp_f} ({sp_mb} MB) on STAGE_END")
             if q_tmp_growth:
@@ -76,7 +76,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
 
             event_rows: List[Tuple[Any, ...]] = []
             if ev_path.is_file():
-                ev_str = ev_path.as_posix()
+                ev_str = ev_path.as_posix().replace("'", "''")
                 q_ev_warn = f"SELECT level, stage_id, logger_name, message FROM read_parquet('{ev_str}') WHERE level IN ('WARNING', 'ERROR', 'CRITICAL')" + (" AND stage_id = ?" if stage_filter else "") + " ORDER BY id ASC"
                 for lvl, stg, l_name, msg in conn.execute(q_ev_warn, params).fetchall():
                     anomalies.append(f"[EVENT-{lvl}] {stg} ({l_name}): {_MULTI_WS_RE.sub(' ', str(msg).strip())}")
@@ -95,7 +95,7 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
                 pq_files = sorted(s_dir.glob("*.parquet"))
                 if not pq_files:
                     continue
-                paths_sql = ", ".join(f"'{p.as_posix()}'" for p in pq_files)
+                paths_sql = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in pq_files)
                 q_meta = (
                     "SELECT COUNT(DISTINCT file_name), COALESCE(SUM(rg_rows), 0), COUNT(*), ROUND(COALESCE(SUM(rg_bytes), 0) / 1048576.0, 3) FROM ("
                     f"SELECT file_name, row_group_id, MAX(row_group_num_rows) AS rg_rows, SUM(total_compressed_size) AS rg_bytes FROM parquet_metadata([{paths_sql}]) GROUP BY 1, 2)"
@@ -130,6 +130,8 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
         include_logs: bool = False, dag_name: Optional[str] = None, full: bool = False,
         sample_size: int = 100, strict_lineage: bool = False,
     ) -> Dict[str, Any]:
+        if int(sample_size) < 0:
+            raise ValueError(f"[TOOL-DEVEX-06] [GLOBAL-ARC-27] Invalid sample_size={sample_size} (must be >= 0).")
         if dag_name and dag_name.strip():
             get_dag_spec(self.config, dag_name)
         run_dir = self.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)

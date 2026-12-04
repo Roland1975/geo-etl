@@ -24,6 +24,7 @@ class ValidationRunResolverMixin:
             run_override=run_override,
             runs_base_dir=runs_base_dir,
             dag_name=dag_name,
+            error_tag="[TOOL-DEVEX-01]",
         )
 
     @staticmethod

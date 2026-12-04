@@ -1,15 +1,8 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py
 
-import contextlib
-import io
-import logging
+import contextlib, io, logging, shutil, subprocess, sys
 from pathlib import Path
-import subprocess
-import sys
-import pyarrow as pa
-import pyarrow.parquet as pq
-import pytest
-import yaml
+import pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
 
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_parquet
@@ -205,3 +198,10 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         with contextlib.redirect_stdout(io.StringIO()):
             res_ws = tool.execute(run_override=run_new.name, stage_filter="  prep_origins_res11  ", runs_base_dir=runs_root)
         assert len(res_ws["r1_stages"]) == 1
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\].*\[GLOBAL-ARC-27\]"):
+            tool.execute(run_override=run_new.name, runs_base_dir=runs_root, sample_size=-1)
+        q_root = self.tmp_path / "runs_o'reilly"
+        shutil.copytree(run_ref, q_root / run_ref.name)
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_q = tool.execute(run_override=run_ref.name, runs_base_dir=q_root, include_logs=True)
+        assert res_q["exit_code"] == 0 and len(res_q["r1_stages"]) == 1 and res_q["r4_parquets"][0][2] == "2" and len(res_q["events"]) >= 1

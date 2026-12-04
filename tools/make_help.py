@@ -99,7 +99,7 @@ class MakeHelpTool(BaseCLITool):
                     issues.append(f"[TOOL-DEVEX-01] French typography/lexicon in {rel}:{lineno}")
         rendered = self.render_help(show_examples=False)
         issues.extend(f"[TOOL-DEVEX-01] Target missing from rendered help: {t}" for t in phony_targets if f"make {t}" not in rendered)
-        issues.extend(f"[TOOL-DEVEX-01] Excluded alias/deprecated target leaked in help output: {e}" for e in (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "etl-activate") if e in rendered)
+        issues.extend(f"[TOOL-DEVEX-01] Excluded alias/deprecated target leaked in help output: {e}" for e in EXCLUDED_DEPRECATED_AND_ALIASES if re.search(rf"^\s+make\s+{re.escape(e)}\s+:", rendered, re.MULTILINE))
         return issues
 
     def render_help(self, show_examples: bool = False) -> str:

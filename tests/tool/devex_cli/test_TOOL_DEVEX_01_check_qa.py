@@ -3,14 +3,19 @@
 import contextlib, io, json, os, subprocess, sys, time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.base_tool import BaseCLITool
 from tools.check_qa import QA_STAMP_REL_PATH, CheckQaTool, main as check_qa_main
-import tools.mixins.sync_headers as sync_headers_pkg
-import tools.sync_headers as sync_headers_mod
+from tools.make_help import MakeHelpTool
+from tools.mixins.export_validate.mixin_run_resolver import ValidationRunResolverMixin
+import tools.mixins.sync_headers as sync_headers_pkg, tools.sync_headers as sync_headers_mod
+from tools.qa_viewer import h3_to_geojson, main as qa_viewer_main
 from tools.sync_headers import SyncHeadersTool, main as sync_headers_main
+from tools.toggle_aliases import ToggleAliasesTool
 
 
 class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
@@ -26,29 +31,22 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         tool = CheckQaTool(root_dir=ws)
         ok_res = [mk(0, "OK\n"), mk(0, "Zero files exceed fractal ceilings.\n"), mk(0, "Success: no issues found\n"), mk(0, "100 passed in 2.00s\n")]
         buf_ok = io.StringIO()
-        with patch("tools.check_qa.subprocess.run", side_effect=ok_res) as m_ok, contextlib.redirect_stdout(buf_ok):
-            assert tool.execute() == 0
+        with patch("tools.check_qa.subprocess.run", side_effect=ok_res) as m_ok, contextlib.redirect_stdout(buf_ok): assert tool.execute() == 0
         assert not (ws / "tmp/last_error_report.txt").exists() and not (ws / QA_STAMP_REL_PATH).exists()
         assert m_ok.call_args_list[1].args[0][-2:] == ["tools/audit_fractal.py", "--dirty"] and "2. FRACTAL   : OK\n" in buf_ok.getvalue()
-
         near_res = [mk(0, "OK\n"), mk(0, "Displayed: 2 files | Total OVER: 0 | NEAR >= 85%: 2\n"), mk(0, "Success: no issues found\n"), mk(0, "100 passed in 2.00s\n")]
         buf_near = io.StringIO()
-        with patch("tools.check_qa.subprocess.run", side_effect=near_res), contextlib.redirect_stdout(buf_near):
-            assert tool.execute() == 0
+        with patch("tools.check_qa.subprocess.run", side_effect=near_res), contextlib.redirect_stdout(buf_near): assert tool.execute() == 0
         assert "2. FRACTAL   : OK (NEAR: 2)" in buf_near.getvalue()
-
         fail_res = [mk(0, "OK\n"), mk(1, "Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n"), mk(1, "core/sample_mod.py:3: error: Incompatible types\n"), mk(0, "100 passed in 2.00s\n")]
-        with patch("tools.check_qa.subprocess.run", side_effect=fail_res):
-            assert tool.execute() == 1
+        with patch("tools.check_qa.subprocess.run", side_effect=fail_res): assert tool.execute() == 1
         rep = ws / "tmp/last_error_report.txt"
         assert rep.is_file()
         rep_txt = rep.read_text(encoding="utf-8")
         assert "--- FAILED CHECK: 2. FRACTAL ---" in rep_txt and "--- FAILED CHECK: 3. MYPY ---" in rep_txt
         assert "[SOURCE CONTEXT] core/sample_mod.py:3" in rep_txt and ">> 0003 | x: int = 'bad'" in rep_txt
-
         custom_rep = self.tmp_path / "custom_err.txt"
-        with patch("tools.check_qa.CheckQaTool", return_value=tool), patch("tools.check_qa.subprocess.run", side_effect=fail_res):
-            assert check_qa_main(["--report-path", custom_rep.as_posix()]) == 1
+        with patch("tools.check_qa.CheckQaTool", return_value=tool), patch("tools.check_qa.subprocess.run", side_effect=fail_res): assert check_qa_main(["--report-path", custom_rep.as_posix()]) == 1
         assert custom_rep.is_file()
 
         # 1. --fast nominal 5-step path with --no-tree, explicit --files, --k and NEAR visibility
@@ -79,18 +77,15 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
 
         # 2. --fast auto-detection via git status --porcelain & strict Fail-Fast on FRACTAL / WORKSPACE
         git_auto = [mk(0, " M core/sample_mod.py\n"), mk(0, "OK\n"), mk(0, "Total OVER: 0\n"), mk(0, "TARGETED WORKSPACE AUDIT OK\n"), mk(0, "Success: no issues found\n"), mk(0, "1 passed in 0.20s\n")]
-        with patch("tools.check_qa.subprocess.run", side_effect=git_auto) as m_git:
-            assert tool.execute(fast=True) == 0
+        with patch("tools.check_qa.subprocess.run", side_effect=git_auto) as m_git: assert tool.execute(fast=True) == 0
         git_cmds = [c.args[0] for c in m_git.call_args_list]
         assert git_cmds[0] == ["git", "status", "--porcelain"] and git_cmds[3][-2:] == ["tools/audit_workspace.py", "--dirty"]
         assert git_cmds[4][-2:] == ["mypy", "core/sample_mod.py"] and "tests/unit/test_sample_mod.py" in git_cmds[5]
         rep.unlink(missing_ok=True)
-        with patch("tools.check_qa.subprocess.run", side_effect=[mk(0, "OK\n"), mk(1, "Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n")]) as m_ff:
-            assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
+        with patch("tools.check_qa.subprocess.run", side_effect=[mk(0, "OK\n"), mk(1, "Total OVER: 1\ncore/sample_mod.py [400/350L] OVER\n")]) as m_ff: assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
         assert m_ff.call_count == 2 and rep.is_file() and "--- FAILED CHECK: 2. FRACTAL ---" in rep.read_text(encoding="utf-8")
         rep.unlink(missing_ok=True)
-        with patch("tools.check_qa.subprocess.run", side_effect=[mk(0, "OK\n"), mk(0, "Total OVER: 0\n"), mk(1, "[UNUSED IMPORT] core/sample_mod.py:1: unused import 'os'\n")]) as m_wsf:
-            assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
+        with patch("tools.check_qa.subprocess.run", side_effect=[mk(0, "OK\n"), mk(0, "Total OVER: 0\n"), mk(1, "[UNUSED IMPORT] core/sample_mod.py:1: unused import 'os'\n")]) as m_wsf: assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
         assert m_wsf.call_count == 3 and rep.is_file() and "--- FAILED CHECK: 3. WORKSPACE ---" in rep.read_text(encoding="utf-8")
 
         # 3. Full tmp/.check_qa_stamp.json lifecycle on a real git init repository
@@ -199,3 +194,18 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         assert "--tree-only" in exp_dry and "--out \"tmp/repo_tree.txt\"" in exp_dry and "--include-yaml" not in exp_dry and "--all" not in exp_dry
         frac_res = real_run([sys.executable, "tools/audit_fractal.py", "--files", "tools/check_qa.py tools/sql_probe.py", "--tool", "10"], cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True)
         assert frac_res.returncode == 1 and "tools/check_qa.py" in frac_res.stdout and "tools/sql_probe.py" in frac_res.stdout
+
+        # 7. DevEx CLI guards: anchored make_help, BaseCLITool doc, qa_viewer h3, export_validate tag & active_toi Fail-Fast
+        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "[TOOL-DEVEX-09]" in (BaseCLITool.__doc__ or "") and "[TOOL-DEVEX-10]" in (BaseCLITool.__doc__ or "")
+        fk_mk = self.tmp_path / "fake_mk"; (fk_mk / "makefiles").mkdir(parents=True)
+        for rel_mk in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk"): (fk_mk / "makefiles" / rel_mk).write_text("", encoding="utf-8")
+        (fk_mk / "makefiles/03_dag_iso.mk").write_text(".PHONY: activate\n# Purpose: Legacy\n# Examples:\n#   make activate\n#   make activate stages=0\nactivate:\n\t@true\n", encoding="utf-8")
+        assert any("Excluded alias/deprecated target leaked in help output: activate" in i for i in MakeHelpTool(root_dir=fk_mk).validate_makefile_docs())
+        with patch("tools.qa_viewer.h3", None):
+            with pytest.raises(ImportError, match=r"\[TOOL-DEVEX-02\].*\[GLOBAL-ARC-27\]"): h3_to_geojson("88184a56a3fffff")
+            assert qa_viewer_main(["--h3", "88184a56a3fffff"]) == 1
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-01\]"): ValidationRunResolverMixin.resolve_validation_run_dir("ISO_MISSING", runs_base_dir=self.tmp_path / "missing_runs")
+        ini_dir, runs_dir, _, _ = self.setup_mock_ini_environment()
+        (ini_dir / "00_global.ini").write_text("[global]\ntoi_uccle_commune = [4.31, 50.76, 4.40, 50.83]\nhalo_buffer_km = 0.0\noutput_base_dir = data/runs\n", encoding="utf-8")
+        with patch("tools.mixins.toggle_aliases.mixin_stage_resolver.CONFIG", {}), pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*\[GLOBAL-CFG-2\]"):
+            ToggleAliasesTool.generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov", runs_base_dir=runs_dir)
