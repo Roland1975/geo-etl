@@ -105,9 +105,11 @@ def generate_txt_audit_step(
     """[TOOL-AUDIT-00] Streams audit_schema_<dag_id>.txt and audit_samples_<dag_id>.txt to disk."""
     from config.settings import CONFIG
     active_cfg = config if config is not None else CONFIG
-    samples_limit = max(1, int(active_cfg["global.audit_samples_limit"]))
+    samples_limit = int(active_cfg["global.audit_samples_limit"])
     max_sum_rows = int(active_cfg["global.audit_fast_summarize_max_rows"])
     max_struct_items = int(active_cfg["global.audit_struct_array_max_items"])
+    if samples_limit < 1:
+        raise ValueError(f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_samples_limit must be >= 1, got {samples_limit}.")
     if max_sum_rows < 0:
         raise ValueError(f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_fast_summarize_max_rows must be >= 0, got {max_sum_rows}.")
     if max_struct_items < 1:

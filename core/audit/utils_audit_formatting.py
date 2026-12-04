@@ -46,6 +46,10 @@ def _build_fast_schema_rows(
         if max_summarize_rows is not None
         else int(CONFIG["global.audit_fast_summarize_max_rows"])
     )
+    if resolved_max_rows < 0:
+        raise ValueError(
+            f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_fast_summarize_max_rows must be >= 0, got {resolved_max_rows}."
+        )
     esc_path = str_path.replace("'", "''")
     res_cnt = conn.execute(f"SELECT COUNT(*) FROM read_parquet('{esc_path}')").fetchone()
     total_rows = int(res_cnt[0]) if res_cnt and res_cnt[0] is not None else 0
@@ -68,7 +72,11 @@ def _build_fast_schema_rows(
 
 
 def _flatten_value(prefix: str, val: Any, col_type: str = "", max_items: Optional[int] = None) -> Dict[str, str]:
-    limit_items = max(1, int(max_items) if max_items is not None else int(CONFIG["global.audit_struct_array_max_items"]))
+    limit_items = int(max_items) if max_items is not None else int(CONFIG["global.audit_struct_array_max_items"])
+    if limit_items < 1:
+        raise ValueError(
+            f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_struct_array_max_items must be >= 1, got {limit_items}."
+        )
     c_type, u_type = col_type.strip(), col_type.strip().upper()
     if u_type.startswith("STRUCT(") and c_type.endswith("[]"):
         el_t = c_type[:-2].strip()
@@ -155,6 +163,19 @@ def _build_vertical_samples_table(
     resolved_limit = (
         int(samples_limit) if samples_limit is not None else int(CONFIG["global.audit_samples_limit"])
     )
+    if resolved_limit < 1:
+        raise ValueError(
+            f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_samples_limit must be >= 1, got {resolved_limit}."
+        )
+    resolved_max_items = (
+        int(max_struct_items)
+        if max_struct_items is not None
+        else int(CONFIG["global.audit_struct_array_max_items"])
+    )
+    if resolved_max_items < 1:
+        raise ValueError(
+            f"[TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_struct_array_max_items must be >= 1, got {resolved_max_items}."
+        )
     esc_path = str_path.replace("'", "''")
     desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{esc_path}')").fetchall()
     if not desc_rows:
@@ -170,7 +191,7 @@ def _build_vertical_samples_table(
     headers = ("Field Path", *[f"Record #{i}" for i in range(1, len(matrix) + 1)])
     rows_out: List[Tuple[str, ...]] = []
     for col_idx, (col_name, col_type, *_) in enumerate(desc_rows):
-        flats = [_flatten_value(str(col_name), rec[col_idx], str(col_type), max_items=max_struct_items) for rec in matrix]
+        flats = [_flatten_value(str(col_name), rec[col_idx], str(col_type), max_items=resolved_max_items) for rec in matrix]
         for k in dict.fromkeys(k for fl in flats for k in fl.keys()):
             rows_out.append((k, *[fl.get(k, "-") for fl in flats]))
     return format_ascii_table(headers, rows_out)

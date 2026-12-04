@@ -5,7 +5,7 @@ import pytest
 from config.settings import StrictConfig
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest
-from tools.audit_overture import audit_overture
+from tools.audit_overture import audit_dataset_dir, audit_overture
 
 
 class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
@@ -90,3 +90,27 @@ class TestToolDevex03AuditRawDatalake(BaseGeoETLTest):
 
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\]"):
             audit_overture(samples_override=0, config_override=config)
+
+        cfg_bad_samples = StrictConfig(dict(config))
+        cfg_bad_samples["global.audit_samples_limit"] = 0
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\] \[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\]"):
+            audit_overture(config_override=cfg_bad_samples)
+
+        cfg_bad_rows = StrictConfig(dict(config))
+        cfg_bad_rows["global.audit_fast_summarize_max_rows"] = -1
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\] \[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\]"):
+            audit_overture(config_override=cfg_bad_rows)
+
+        cfg_bad_items = StrictConfig(dict(config))
+        cfg_bad_items["global.audit_struct_array_max_items"] = 0
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\] \[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\]"):
+            audit_overture(config_override=cfg_bad_items)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\] \[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\]"):
+            audit_dataset_dir(self.db, ds_dir, release_ver, samples_limit=0)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\] \[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\]"):
+            audit_dataset_dir(self.db, ds_dir, release_ver, samples_limit=1, max_summarize_rows=-1)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-03\] \[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\]"):
+            audit_dataset_dir(self.db, ds_dir, release_ver, samples_limit=1, max_struct_items=0)

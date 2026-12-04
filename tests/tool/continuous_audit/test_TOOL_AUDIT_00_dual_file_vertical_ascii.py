@@ -3,6 +3,11 @@
 import pytest
 
 from config.settings import StrictConfig
+from core.audit.utils_audit_formatting import (
+    _build_fast_schema_rows,
+    _build_vertical_samples_table,
+    _flatten_value,
+)
 from core.audit.utils_audit_txt import generate_txt_audit_step
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
@@ -10,7 +15,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
-    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit (795 tuples)."""
+    """[TOOL-AUDIT-00] & [GLOBAL-ARC-25] Continuous Dual-File Pure-ASCII Vertical TXT Audit."""
 
     def test_TOOL_AUDIT_00_dual_file_vertical_ascii_audit(self) -> None:
         run_name = "test_audit_run"
@@ -115,3 +120,22 @@ class TestToolAudit00DualFileVerticalAscii(BaseGeoETLTest):
             generate_txt_audit_step(
                 run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_bad_rows
             )
+
+        cfg_bad_samples = StrictConfig(dict(self.config))
+        cfg_bad_samples["global.audit_samples_limit"] = 0
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\].*global\.audit_samples_limit"):
+            generate_txt_audit_step(
+                run_name, self.tmp_path, self.db, [pq_path], dag_id="build_entity_store", config=cfg_bad_samples
+            )
+
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\].*global\.audit_fast_summarize_max_rows"):
+            _build_fast_schema_rows(self.db, pq_path.as_posix(), max_summarize_rows=-1)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\].*global\.audit_struct_array_max_items"):
+            _flatten_value("misc.hierarchy", [{"a": 1}], "STRUCT(a INT)[]", max_items=0)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\].*global\.audit_samples_limit"):
+            _build_vertical_samples_table(self.db, pq_path.as_posix(), samples_limit=0)
+
+        with pytest.raises(ValueError, match=r"\[TOOL-AUDIT-00\] \[GLOBAL-ARC-25\].*global\.audit_struct_array_max_items"):
+            _build_vertical_samples_table(self.db, pq_path.as_posix(), samples_limit=1, max_struct_items=0)

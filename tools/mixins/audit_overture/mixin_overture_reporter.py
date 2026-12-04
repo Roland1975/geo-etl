@@ -29,6 +29,18 @@ class OvertureReporterMixin:
         max_summarize_rows: Optional[int] = None,
         max_struct_items: Optional[int] = None,
     ) -> Tuple[Path, Path]:
+        if int(samples_limit) < 1:
+            raise ValueError(
+                f"[TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_samples_limit must be >= 1, got {samples_limit}."
+            )
+        if max_summarize_rows is not None and int(max_summarize_rows) < 0:
+            raise ValueError(
+                f"[TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_fast_summarize_max_rows must be >= 0, got {max_summarize_rows}."
+            )
+        if max_struct_items is not None and int(max_struct_items) < 1:
+            raise ValueError(
+                f"[TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_struct_array_max_items must be >= 1, got {max_struct_items}."
+            )
         dataset_name = dataset_dir.name
         parquet_files = sorted(dataset_dir.glob("*.parquet"))
         if not parquet_files:
@@ -103,9 +115,21 @@ class OvertureReporterMixin:
                     )
                 samples_limit = int(samples_override)
             else:
-                samples_limit = max(1, int(config["global.audit_samples_limit"]))
+                samples_limit = int(config["global.audit_samples_limit"])
+                if samples_limit < 1:
+                    raise ValueError(
+                        f"[TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_samples_limit must be >= 1, got {samples_limit}."
+                    )
             max_sum_rows = int(config["global.audit_fast_summarize_max_rows"])
             max_struct_items = int(config["global.audit_struct_array_max_items"])
+            if max_sum_rows < 0:
+                raise ValueError(
+                    f"[TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_fast_summarize_max_rows must be >= 0, got {max_sum_rows}."
+                )
+            if max_struct_items < 1:
+                raise ValueError(
+                    f"[TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25] global.audit_struct_array_max_items must be >= 1, got {max_struct_items}."
+                )
         except KeyError as e:
             logger.error(f"[GLOBAL-ARC-25] Missing required configuration key for Overture Audit: {e}")
             raise KeyError(
