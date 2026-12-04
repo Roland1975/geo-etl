@@ -44,7 +44,7 @@ class GtfsDiscoveryMixin:
         url: str, timeout_sec: float, user_agent: str, http_head: Optional[Any] = None,
     ) -> Dict[str, Any]:
         try:
-            resp = http_head(url, timeout_sec) if http_head is not None else requests.head(url, timeout=timeout_sec, allow_redirects=True, headers={"User-Agent": user_agent})
+            resp = http_head(url, timeout_sec) if http_head is not None else requests.head(url, timeout=(min(timeout_sec, 15.0), min(timeout_sec, 45.0)), allow_redirects=True, headers={"User-Agent": user_agent})
             status_code, final_url = int(getattr(resp, "status_code", 200)), str(getattr(resp, "url", url) or url)
             headers = {str(k).lower(): str(v) for k, v in (getattr(resp, "headers", {}) or {}).items()}
             if status_code >= 400:
@@ -87,7 +87,7 @@ class GtfsDiscoveryMixin:
                 if api_cache is not None and fetch_url in api_cache:
                     raw_payload = api_cache[fetch_url]
                 else:
-                    resp = http_get(fetch_url, timeout_sec) if http_get is not None else requests.get(fetch_url, timeout=timeout_sec, allow_redirects=True, headers={"User-Agent": user_agent})
+                    resp = http_get(fetch_url, timeout_sec) if http_get is not None else requests.get(fetch_url, timeout=(min(timeout_sec, 15.0), min(timeout_sec, 45.0)), allow_redirects=True, headers={"User-Agent": user_agent})
                     if int(getattr(resp, "status_code", 200)) >= 400:
                         raise RuntimeError(f"[TOOL-DEVEX-10] HTTP {getattr(resp, 'status_code', '?')} fetching GTFS portal '{fetch_url}'.")
                     raw_payload = resp.json()
@@ -118,7 +118,7 @@ class GtfsDiscoveryMixin:
                 r_sha256, r_md5 = (raw_hash if len(raw_hash) == 64 else None), (raw_hash if len(raw_hash) == 32 else None)
                 r_fname = Path(unquote(urlparse(upstream_url).path)).name
             else:
-                resp = http_get(portal_url, timeout_sec) if http_get is not None else requests.get(portal_url, timeout=timeout_sec, allow_redirects=True, headers={"User-Agent": user_agent})
+                resp = http_get(portal_url, timeout_sec) if http_get is not None else requests.get(portal_url, timeout=(min(timeout_sec, 15.0), min(timeout_sec, 45.0)), allow_redirects=True, headers={"User-Agent": user_agent})
                 if int(getattr(resp, "status_code", 200)) >= 400:
                     raise RuntimeError(f"[TOOL-DEVEX-10] HTTP {getattr(resp, 'status_code', '?')} fetching GTFS portal '{portal_url}'.")
                 if adapter == "html_index":
@@ -132,7 +132,7 @@ class GtfsDiscoveryMixin:
                     sidecar_href = next((h for h in hrefs if Path(urlparse(h).path).name in sidecars), None)
                     if sidecar_href:
                         sc_url = urljoin(portal_url, sidecar_href)
-                        sc_resp = http_get(sc_url, timeout_sec) if http_get is not None else requests.get(sc_url, timeout=timeout_sec, headers={"User-Agent": user_agent})
+                        sc_resp = http_get(sc_url, timeout_sec) if http_get is not None else requests.get(sc_url, timeout=(min(timeout_sec, 15.0), min(timeout_sec, 45.0)), headers={"User-Agent": user_agent})
                         if int(getattr(sc_resp, "status_code", 200)) < 400:
                             sc_lines = str(getattr(sc_resp, "text", "")).splitlines()
                             for ln in sc_lines:

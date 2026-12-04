@@ -26,10 +26,13 @@ specifications:
       (flatten_arrow_schema_paths), dry-probe DuckDB LIMIT 0 via get_duckdb_connection() (v_remote_probe + v_remote_probe_geo si geometry=BLOB
       + repli names.common -> WARN), support dataset in ('datalake', 'regional_datalake'), rapport atomique overture_preflight_schema_report.json,
       EXIT 0 (COMPATIBLE/WARN_SCHEMA_DRIFT) / EXIT 2 (BREAKING_SCHEMA_CHANGE) et couplage bloquant make overture-activate (opt-out skip_schema_check=1).
-      5) Téléchargement atomique & garde :ro (SourcesFetchMixin, make sources-fetch) : assert_drops_dir_writable() en tête de discover_sources()
-      et fetch_sources_from_manifest(dry_run=False) (PermissionError [TOOL-DEVEX-10] sur :ro), résolution dernier drop YYYY-MM-DD
-      (resolve_latest_raw_drop_id), copie locale 4 MiB (UNCHANGED) ou streaming HTTP 1 MiB + User-Agent SSOT + retries 429/5xx / Fail-Fast
-      400/403/404 + contrôle taille/MD5/SHA-256 avant os.replace, idempotence ALREADY_FETCHED (--only, --keys, --force, --dry-run) et MAJ
-      atomique osm/checksums.md5 + manifeste/checklist (zéro prune).
+      5) Téléchargement atomique, anti-gel & garde :ro (SourcesFetchMixin, make sources-fetch) : assert_drops_dir_writable() en tête de
+      discover_sources() et fetch_sources_from_manifest(dry_run=False) (PermissionError [TOOL-DEVEX-10] sur :ro), résolution dernier drop
+      YYYY-MM-DD (resolve_latest_raw_drop_id), copie locale 4 MiB (UNCHANGED) ou streaming HTTP 1 MiB + User-Agent SSOT + timeout strict
+      (connect<=15s, read<=45s) par chunk, settimeout défensif, garde-fou d'inactivité inter-chunks et sidecars + retries 3x backoff
+      exponentiel (429/5xx, TimeoutError/socket.timeout, ConnectionError, HTTPException, RequestException) / Fail-Fast 400/403/404 +
+      purge atomique des orphelins .<target>.tmp.* avant écriture et .tmp.<pid> en try/finally + log de progression (50 MB ou 20s) +
+      contrôle taille/MD5/SHA-256 avant os.replace, idempotence ALREADY_FETCHED (--only, --keys, --force, --dry-run) et MAJ atomique
+      osm/checksums.md5 + manifeste/checklist (zéro prune).
     implementation: "config/sources_catalog.yaml, config/ini/global_crossborder_perimeters.ini, tools/discover_sources.py, tools/mixins/discover_sources/mixin_gtfs_discovery.py, tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py, tools/mixins/discover_sources/mixin_drop_diff_manifest.py, tools/mixins/discover_sources/mixin_overture_preflight_schema.py, tools/mixins/discover_sources/mixin_sources_fetch.py, tools/mixins/prepare_infra_sources/mixin_infra_sources_status.py, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
-    test_binding: "test_TOOL_DEVEX_10_sources_discovery_gtfs_osm.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py, test_TOOL_DEVEX_10_sources_fetch_and_ro_guard.py"
+    test_binding: "test_TOOL_DEVEX_10_sources_discovery_gtfs_osm.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py, test_TOOL_DEVEX_10_sources_fetch_and_ro_guard.py, test_TOOL_DEVEX_10_sources_fetch_stall_timeout.py"

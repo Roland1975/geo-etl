@@ -91,7 +91,7 @@ class OsmGeofabrikDiscoveryMixin:
             resp = (
                 http_get(md5_url, timeout_sec)
                 if http_get is not None
-                else requests.get(md5_url, timeout=timeout_sec, allow_redirects=True, headers={"User-Agent": user_agent})
+                else requests.get(md5_url, timeout=(min(timeout_sec, 15.0), min(timeout_sec, 45.0)), allow_redirects=True, headers={"User-Agent": user_agent})
             )
             status_code = int(getattr(resp, "status_code", 200))
             if status_code >= 400:
@@ -145,7 +145,7 @@ class OsmGeofabrikDiscoveryMixin:
             } for k, c, gid, rel in nominal_entries], []
         index_url = str(osm_section["index_url"]).strip()
         try:
-            idx_resp = http_get(index_url, timeout_sec) if http_get is not None else requests.get(index_url, timeout=timeout_sec, allow_redirects=True, headers={"User-Agent": user_agent})
+            idx_resp = http_get(index_url, timeout_sec) if http_get is not None else requests.get(index_url, timeout=(min(timeout_sec, 15.0), min(timeout_sec, 45.0)), allow_redirects=True, headers={"User-Agent": user_agent})
             if int(getattr(idx_resp, "status_code", 200)) >= 400:
                 raise RuntimeError(f"[TOOL-DEVEX-10] HTTP {getattr(idx_resp, 'status_code', '?')} fetching Geofabrik index '{index_url}'.")
             index_geojson = idx_resp.json()
