@@ -61,7 +61,7 @@ SELECT origin_res12 AS h3_res12,
 FROM tmp_tt_entity_ranked GROUP BY 1;
 DROP TABLE IF EXISTS tmp_tt_entity_ranked;
 CREATE OR REPLACE TABLE {output_table_name} AS
-WITH active_magnets AS (SELECT m.* FROM tmp_tt_road_magnets m WHERE m.h3_res12 IN (SELECT origin_res12 FROM tmp_tt_gravity_circuity)),
+WITH active_magnets AS (SELECT m.* FROM tmp_tt_road_magnets m WHERE m.h3_res12 IN (SELECT h3_res12 FROM {origin_map_expr} WHERE h3_res12 IS NOT NULL AND h3_res12 > 0)),
 probes_dedup AS (SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {probes_expr} GROUP BY 1)
 SELECT m.h3_res12::BIGINT AS h3_res12, m.h3_res9::BIGINT AS h3_res9, m.street_fr::VARCHAR AS street_fr, m.road_class::VARCHAR AS road_class, m.dist_to_parent_anchor_m::DOUBLE AS dist_to_parent_anchor_m,
     p.pk_tt1::SMALLINT AS tt1_park_walk_s, COALESCE(p.pk_tt2, p.pk_tt1)::SMALLINT AS tt2_park_walk_s, GREATEST(0, COALESCE(p.pk_tt3 - p.pk_tt1, p.pk_tt2 - p.pk_tt1, 0))::SMALLINT AS delta_tt3_tt1_park_walk_s, LEAST(p.pk_tt1, COALESCE(p.pk_tc1, p.pk_tt1))::SMALLINT AS tt1_park_transit_s,

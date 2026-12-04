@@ -2,9 +2,10 @@
 
 from typing import Any
 from unittest.mock import MagicMock, patch
-import h3
+import h3.api.basic_int as h3_int
 import pytest
 
+from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
@@ -34,22 +35,9 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         for d in (rm_dir, snap_dir, nuis_dir, daas_dir, orig_dir, pyr_dir):
             d.mkdir(parents=True, exist_ok=True)
 
-        lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
-        parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
-        raw_a = lat_fn(50.8120, 4.3550, 12)
-        raw_b = lat_fn(50.8135, 4.3580, 12)
-        c12_a = raw_a if isinstance(raw_a, int) else int(raw_a, 16)
-        c12_b = raw_b if isinstance(raw_b, int) else int(raw_b, 16)
-        if c12_a > c12_b:
-            c12_a, c12_b = c12_b, c12_a
-        raw_11_a = parent_fn(hex(c12_a)[2:], 11)
-        raw_11_b = parent_fn(hex(c12_b)[2:], 11)
-        c11_a = raw_11_a if isinstance(raw_11_a, int) else int(raw_11_a, 16)
-        c11_b = raw_11_b if isinstance(raw_11_b, int) else int(raw_11_b, 16)
-        raw_c9 = parent_fn(hex(c12_a)[2:], 9)
-        c9 = raw_c9 if isinstance(raw_c9, int) else int(raw_c9, 16)
-        raw_c8 = parent_fn(hex(c12_a)[2:], 8)
-        c8 = raw_c8 if isinstance(raw_c8, int) else int(raw_c8, 16)
+        c12_a, c12_b = sorted((int(h3_int.latlng_to_cell(50.8120, 4.3550, 12)), int(h3_int.latlng_to_cell(50.8135, 4.3580, 12))))
+        c11_a, c11_b = int(h3_int.cell_to_parent(c12_a, 11)), int(h3_int.cell_to_parent(c12_b, 11))
+        c9, c8 = int(h3_int.cell_to_parent(c12_a, 9)), int(h3_int.cell_to_parent(c12_a, 8))
 
         self.given_table(
             "mock_v06_orig",
@@ -202,3 +190,18 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         mock_post.side_effect = [r_avail_ok, MagicMock(status_code=400, text="unconnected")]
         with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*\[GLOBAL-ARC-27\]"):
             check_valhalla_multimodal_health(self.config, osm_pbf_path=mock_pbf)
+
+        self.config["global.valhalla_max_stored_tt_sec"] = 1000
+        def _clamp_side_effect(url: str, json: Any = None, timeout: int = 30) -> MagicMock:
+            resp = MagicMock(status_code=200)
+            if url.endswith("/sources_to_targets") and isinstance(json, dict):
+                resp.json.return_value = {"sources_to_targets": [[{"to_index": ti, "time": 240, "distance": 0.32} for ti in range(len(json.get("targets", [])))] for _ in range(len(json.get("sources", [])))]}
+            else:
+                t_s = 50000 if isinstance(json, dict) and json.get("costing") == "multimodal" else 200
+                resp.json.return_value = {"trip": {"summary": {"time": t_s, "length": 2.0}}}
+            return resp
+        mock_post.side_effect = _clamp_side_effect
+        ProbeRegionalMacroRoutesProcessor(self.db, config=self.config).process_regional_macro_routes(
+            "mock_v06_orig", f"read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')", None, None, None, "out_v06_mac_clamp", "out_v06_prb_clamp"
+        )
+        assert self.db.execute("SELECT tt_transit_hub_s, tt_auto_hub_s, tc_vs_car_ratio FROM out_v06_prb_clamp").fetchone() == (1000, 200, 5.0)

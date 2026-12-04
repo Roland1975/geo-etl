@@ -181,9 +181,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp")
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
-        for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp", "rur_38_tt"):
+        for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp"):
             self.assert_count(t, 0)
         self.assert_count("rur_20_nuis", 1)
+        self.assert_count("rur_38_tt", 1)
         assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75
         self.assert_count("rur_52_bool", 1)
         self.assert_count("rur_52_cnt", 1)

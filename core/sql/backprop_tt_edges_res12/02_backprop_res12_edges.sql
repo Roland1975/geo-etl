@@ -49,9 +49,9 @@ transit_synth AS (
             e.travel_time_sec + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER),
             COALESCE(LEAST(
                 sa.min_tram_rail_walk_s + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER)
-                + {transit_wait_penalty_sec} + CAST(ROUND((e.network_dist_m + COALESCE(om.d_orig_offset_m, 0.0)) / {transit_tram_rail_speed_mps}) AS INTEGER),
+                + {transit_wait_penalty_sec} + CAST(ROUND(e.network_dist_m / {transit_tram_rail_speed_mps}) AS INTEGER),
                 sa.min_bus_walk_s + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER)
-                + {transit_wait_penalty_sec} + CAST(ROUND((e.network_dist_m + COALESCE(om.d_orig_offset_m, 0.0)) / {transit_bus_speed_mps}) AS INTEGER)
+                + {transit_wait_penalty_sec} + CAST(ROUND(e.network_dist_m / {transit_bus_speed_mps}) AS INTEGER)
             ), e.travel_time_sec + CAST(ROUND((COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) / {offset_walk_mps}) AS INTEGER))
         )))::SMALLINT AS travel_time_sec,
         GREATEST(0, e.network_dist_m + CAST(ROUND(COALESCE(om.d_orig_offset_m, 0.0) + t.min_tgt_offset_m) AS INTEGER))::INTEGER AS network_dist_m
@@ -69,7 +69,7 @@ raw_res12 AS (
 all_res12 AS MATERIALIZED (
     SELECT origin_res12, target_res12, mode,
         MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m
-    FROM raw_res12 WHERE travel_time_sec <= {max_edge_tt_sec}
+    FROM raw_res12
     GROUP BY 1, 2, 3
 ),
 ranked_res12 AS (
@@ -82,7 +82,7 @@ ranked_res12 AS (
     WHERE (CASE a.mode WHEN 'pedestrian' THEN q.walk_max_s WHEN 'bicycle' THEN q.bike_max_s WHEN 'transit' THEN q.tc_max_s ELSE q.auto_max_s END) > 0
 ),
 accepted_keys AS (
-    SELECT origin_res12, target_res12, mode FROM ranked_res12 WHERE travel_time_sec <= tuple_mode_max_s OR slug_rk <= tuple_knn_quota
+    SELECT origin_res12, target_res12, mode FROM ranked_res12 WHERE travel_time_sec <= LEAST(tuple_mode_max_s, {max_edge_tt_sec}) OR slug_rk <= tuple_knn_quota
 )
 SELECT
     a.origin_res12::BIGINT AS origin_res12, a.target_res12::BIGINT AS target_res12, a.mode::VARCHAR AS mode,

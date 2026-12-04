@@ -14,11 +14,15 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
     def test_REG_VAL_05_toi_tightness_and_absent_kpis(self) -> None:
         c12_toi = int(h3_int.latlng_to_cell(49.6830, 5.8160, 12))
         c12_halo = int(h3_int.latlng_to_cell(49.6832, 5.8162, 12))
+        c12_iso = int(h3_int.latlng_to_cell(49.7000, 5.8500, 12))
         c12_tgt = int(h3_int.latlng_to_cell(49.6860, 5.8200, 12))
+        c12_park = int(h3_int.latlng_to_cell(49.6880, 5.8220, 12))
         c11_toi, c10_toi, c9_shared, c8_shared = (int(h3_int.cell_to_parent(c12_toi, r)) for r in (11, 10, 9, 8))
         c11_halo, c10_halo, c9_halo = (int(h3_int.cell_to_parent(c12_halo, r)) for r in (11, 10, 9))
+        c11_iso, c10_iso, c9_iso, c8_iso = (int(h3_int.cell_to_parent(c12_iso, r)) for r in (11, 10, 9, 8))
         c11_tgt = int(h3_int.cell_to_parent(c12_tgt, 11))
-        assert c9_shared == c9_halo and c12_toi != c12_halo
+        c11_park = int(h3_int.cell_to_parent(c12_park, 11))
+        assert c9_shared == c9_halo and c9_iso != c9_shared and c12_toi != c12_halo
 
         self.given_table(
             "mock_38t_idx",
@@ -38,6 +42,13 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
                     "div_hash_id": "2::BIGINT", "segment_id": "'s2'", "road_class": "'residential'", "road_subclass": "'street'",
                     "geometry": "ST_Multi(ST_GeomFromText('POINT(4019050 2961050)'))::GEOMETRY('EPSG:3035')",
                 },
+                {
+                    "magnet_id": f"'{hex(c12_iso)[2:]}'", "h3_res12": f"{c12_iso}::BIGINT", "h3_res11": f"{c11_iso}::BIGINT",
+                    "h3_res10": f"{c10_iso}::BIGINT", "h3_res9": f"{c9_iso}::BIGINT", "h3_res8": f"{c8_iso}::BIGINT",
+                    "anchor_res11_h3_res12": f"{c12_iso}::BIGINT", "anchor_res9_h3_res12": f"{c12_iso}::BIGINT",
+                    "div_hash_id": "3::BIGINT", "segment_id": "'s3'", "road_class": "'residential'", "road_subclass": "'street'",
+                    "geometry": "ST_Multi(ST_GeomFromText('POINT(4021000 2963000)'))::GEOMETRY('EPSG:3035')",
+                },
             ],
         )
         self.given_table(
@@ -46,17 +57,29 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
             [
                 {"origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019000.0", "y_3812": "2961000.0", "lon": "5.8160", "lat": "49.6830"},
                 {"origin_res11": f"{c11_tgt}::BIGINT", "anchor_res12": f"{c12_tgt}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'primary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019500.0", "y_3812": "2961500.0", "lon": "5.8200", "lat": "49.6860"},
+                {"origin_res11": f"{c11_park}::BIGINT", "anchor_res12": f"{c12_park}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019700.0", "y_3812": "2961700.0", "lon": "5.8220", "lat": "49.6880"},
             ],
         )
         self.given_table(
             "mock_38t_omap",
             ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
-            [{"h3_res12": f"{c12_toi}::BIGINT", "origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"}],
+            [
+                {"h3_res12": f"{c12_toi}::BIGINT", "origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
+                {"h3_res12": f"{c12_iso}::BIGINT", "origin_res11": f"{c11_iso}::BIGINT", "anchor_res12": f"{c12_iso}::BIGINT", "h3_res9": f"{c9_iso}::BIGINT", "h3_res8": f"{c8_iso}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
+            ],
         )
         self.given_table(
             "mock_38t_t0d",
             ParquetContractValidator.get_targets_0d_point_res11_contract(),
-            [{"entity_id": "'stop_lu_rail_1'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "target_res11": f"{c11_tgt}::BIGINT", "target_res9": f"{c9_shared}::BIGINT", "target_res8": f"{c8_shared}::BIGINT", "x_3812": "4019500.0", "y_3812": "2961500.0", "lon": "5.8200", "lat": "49.6860"}],
+            [
+                {"entity_id": "'stop_lu_rail_1'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "target_res11": f"{c11_tgt}::BIGINT", "target_res9": f"{c9_shared}::BIGINT", "target_res8": f"{c8_shared}::BIGINT", "x_3812": "4019500.0", "y_3812": "2961500.0", "lon": "5.8200", "lat": "49.6860"},
+                {"entity_id": "'park_far_1'", "entity_role": "'LAND_USE'", "tuple_slug": "'lu_park__park'", "target_res11": f"{c11_park}::BIGINT", "target_res9": f"{c9_shared}::BIGINT", "target_res8": f"{c8_shared}::BIGINT", "x_3812": "4019700.0", "y_3812": "2961700.0", "lon": "5.8220", "lat": "49.6880"},
+            ],
+        )
+        self.given_table(
+            "mock_38t_edges",
+            ParquetContractValidator.get_tt_edges_res12_contract(),
+            [{"origin_res12": f"{c12_toi}::BIGINT", "target_res12": f"{c12_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "2400::SMALLINT", "network_dist_m": "3000"}],
         )
         self.given_table(
             "mock_38t_macro",
@@ -82,10 +105,13 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
             targets_0d_expr="mock_38t_t0d",
             macro_edges_expr="mock_38t_macro",
             probes_expr="mock_38t_probes",
+            tt_edges_expr="mock_38t_edges",
         )
-        assert n_rows == 1
-        surviving = [int(r[0]) for r in self.db.execute("SELECT h3_res12 FROM out_tt_toi_tight").fetchall()]
-        assert surviving == [c12_toi] and c12_halo not in surviving
+        assert n_rows == 2
+        surviving = [int(r[0]) for r in self.db.execute("SELECT h3_res12 FROM out_tt_toi_tight ORDER BY h3_res12 ASC").fetchall()]
+        assert surviving == sorted([c12_toi, c12_iso]) and c12_halo not in surviving
+        assert self.db.execute(f"SELECT tt1_park_walk_s FROM out_tt_toi_tight WHERE h3_res12 = {c12_toi}").fetchone() == (2400,)
+        assert self.db.execute(f"SELECT circuity_walk, gravity_food_walk, tt1_sncb_rail_auto_s FROM out_tt_toi_tight WHERE h3_res12 = {c12_iso}").fetchone() == (1.25, 0.0, None)
         assert proc._present_target_cat_keys is not None and "sncb_rail" in proc._present_target_cat_keys
 
         kpi_map: Dict[str, str] = {

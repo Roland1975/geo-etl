@@ -208,6 +208,7 @@ class ComputeTtMatrixRes12Processor(
             s3,
             output_table_name=output_table_name,
             probes_expr=prb_s,
+            origin_map_expr=omap_s,
             barrier_floor_m=barrier_floor_m,
             default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
             fl_quiet_mw=float(cfg_rows["quiet_motorway_access_ratio"]["floor_or_cap_val"]),

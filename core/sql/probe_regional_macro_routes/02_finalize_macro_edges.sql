@@ -59,8 +59,13 @@ synthesized AS (
         END AS tt_tc_s,
         CASE WHEN COALESCE(tc.tt_auto_hub_s, 0) > 0 THEN tc.tt_auto_hub_s ELSE {probe_fallback_tt_sec} END AS tt_au_s
     FROM tmp_macro_sampled_parents p LEFT JOIN v_macro_tc_probes tc ON p.parent_res9 = tc.parent_res9 LEFT JOIN stop_access s ON p.parent_res9 = s.parent_res9
+),
+clamped AS (
+    SELECT parent_res9::BIGINT AS parent_res9, origin_res11::BIGINT AS origin_res11,
+        LEAST({max_stored_tt_sec}, GREATEST(1, tt_tc_s))::SMALLINT AS tt_transit_hub_s,
+        LEAST({max_stored_tt_sec}, GREATEST(1, tt_au_s))::SMALLINT AS tt_auto_hub_s
+    FROM synthesized
 )
-SELECT parent_res9::BIGINT AS parent_res9, origin_res11::BIGINT AS origin_res11,
-    LEAST({max_stored_tt_sec}, GREATEST(1, tt_tc_s))::SMALLINT AS tt_transit_hub_s, LEAST({max_stored_tt_sec}, GREATEST(1, tt_au_s))::SMALLINT AS tt_auto_hub_s,
-    ROUND(tt_tc_s::DOUBLE / GREATEST(1.0, tt_au_s::DOUBLE), 2)::DOUBLE AS tc_vs_car_ratio
-FROM synthesized ORDER BY parent_res9 ASC;
+SELECT parent_res9, origin_res11, tt_transit_hub_s, tt_auto_hub_s,
+    ROUND(tt_transit_hub_s::DOUBLE / GREATEST(1.0, tt_auto_hub_s::DOUBLE), 2)::DOUBLE AS tc_vs_car_ratio
+FROM clamped ORDER BY parent_res9 ASC;

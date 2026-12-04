@@ -35,7 +35,7 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             assert k not in self.config
 
         self.config["global.export_parquet"] = True
-        self.config["backprop_tt_edges_res12.max_edge_tt_sec"] = 3600
+        self.config["backprop_tt_edges_res12.max_edge_tt_sec"] = 1800
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL07_TEST"
         orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
@@ -47,17 +47,21 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
 
         c12_orig = int(h3_int.latlng_to_cell(50.8000, 4.3500, 12))
         c11_orig, c9, c8 = (int(h3_int.cell_to_parent(c12_orig, r)) for r in (11, 9, 8))
+        c12_child = next(c for c in sorted(int(x) for x in h3_int.cell_to_children(c11_orig, 12)) if c != c12_orig)
 
         self.given_table(
             "mock_v07_orig",
             ParquetContractValidator.get_origins_res11_contract(),
-            [{"origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "0.0", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8000"}],
+            [{"origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "max_orig_offset_m": "133.0", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8000"}],
         )
         self.db.execute(f"COPY mock_v07_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
             "mock_v07_map",
             ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
-            [{"h3_res12": f"{c12_orig}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"}],
+            [
+                {"h3_res12": f"{c12_orig}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
+                {"h3_res12": f"{c12_child}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "133.0", "oneway_penalty_factor": "1.0"},
+            ],
         )
         self.db.execute(f"COPY mock_v07_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
 
@@ -92,12 +96,20 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         coloc_cells = [int(h3_int.latlng_to_cell(lat, 4.3700, 11)) for lat in coloc_lats]
         coloc_r12_cells = [int(h3_int.latlng_to_cell(lat, 4.3700, 12)) for lat in coloc_lats]
 
-        t0d_rows: List[Dict[str, Any]] = [{
-            "entity_id": "'bar_10m'", "entity_role": "'POI'", "tuple_slug": "'poi_bar__bar'",
-            "target_res11": f"{c11_bar}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-            "x_3812": "649010.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8015",
-            "walk_s_m": "'900:1200'", "bike_s_m": "'600:2500'", "tc_s_m": "'0:0'", "auto_s_m": "'0:0'",
-        }]
+        t0d_rows: List[Dict[str, Any]] = [
+            {
+                "entity_id": "'bar_10m'", "entity_role": "'POI'", "tuple_slug": "'poi_bar__bar'",
+                "target_res11": f"{c11_bar}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
+                "x_3812": "649010.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8015",
+                "walk_s_m": "'900:1200'", "bike_s_m": "'600:2500'", "tc_s_m": "'0:0'", "auto_s_m": "'0:0'",
+            },
+            {
+                "entity_id": "'tram_stop_0'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_stib__stop_tram'",
+                "target_res11": f"{c11_orig}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
+                "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8000",
+                "walk_s_m": "'900:1200'", "bike_s_m": "'600:2500'", "tc_s_m": "'0:0'", "auto_s_m": "'0:0'",
+            },
+        ]
         for i, hc in enumerate(hosp_near_cells):
             t0d_rows.append({
                 "entity_id": f"'hosp_near_{i + 1}'", "entity_role": "'POI'", "tuple_slug": "'poi_hospital__hospital'",
@@ -154,5 +166,11 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
 
         mac_th_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res11 FROM read_parquet('{(mac_dir / 'macro_edges_res9.parquet').as_posix()}') WHERE tuple_slug = 'poi_government_office__town_hall'").fetchall()}
         assert coloc_cells[0] in mac_th_targets
-        bp_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res12 FROM read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')").fetchall()}
-        assert set(coloc_r12_cells[:2]).issubset(bp_targets)
+        bp_pq = (bp_dir / "res12_tt_edges.parquet").as_posix()
+        bp_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res12 FROM read_parquet('{bp_pq}')").fetchall()}
+        assert set(coloc_r12_cells[:2]).issubset(bp_targets) and coloc_r12_cells[2] not in bp_targets
+        hosp_r12_0 = int(h3_int.latlng_to_cell(50.8150, 4.3600, 12))
+        tc_row = self.db.execute(
+            f"SELECT travel_time_sec FROM read_parquet('{bp_pq}') WHERE origin_res12 = {c12_child} AND target_res12 = {hosp_r12_0} AND mode = 'transit'"
+        ).fetchone()
+        assert tc_row == (round(133.0 / 1.33) + 180 + round(2500.0 / 6.5),)
