@@ -24,7 +24,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             assert tok in readme_txt, f"Missing expected README.md token: {tok}"
         assert "| `15` | `build_division_store`" not in readme_txt
         guide_files = sorted((root / "docs/guides").glob("*.md"))
-        assert len(guide_files) == 26 and all(f"docs/guides/{g.name}" in readme_txt for g in guide_files)
+        assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in readme_txt for g in guide_files)
 
         # 1) Orphan CSV column must be caught even if referenced inside tools/mixins/audit_workspace/
         sim1 = self.tmp_path / "sim_orphan"

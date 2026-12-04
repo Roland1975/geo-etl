@@ -61,15 +61,16 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "ingest_overture_transit.override.transit_route" in audit_txt
 
         guide_files = sorted(Path("docs/guides").glob("*.md"))
-        assert 7 <= len(guide_files) <= 26, f"Expected between 7 and 26 guides, found {len(guide_files)}"
-        assert [int(g.name[:2]) for g in guide_files] == list(range(1, len(guide_files) + 1))
+        assert 7 <= len(guide_files) <= 27, f"Expected between 7 and 27 guides, found {len(guide_files)}"
+        numbered_guides = [g for g in guide_files if g.name[:2].isdigit()]
+        assert [int(g.name[:2]) for g in numbered_guides] == list(range(1, len(numbered_guides) + 1))
 
         assert not (run_dir / "html").exists()
         assert list(run_dir.rglob("*.html")) == []
         for expected_md in self.EXPECTED_MD_FILES:
             assert (run_dir / "md" / expected_md).is_file(), f"Missing {expected_md} in Time Capsule md/"
         for g in guide_files:
-            assert re.match(r"^(0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+\.md$", g.name), f"Invalid guide name: {g.name}"
+            assert re.match(r"^(?:(?:0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+|[A-Z][A-Z0-9_]+)\.md$", g.name), f"Invalid guide name: {g.name}"
             assert (run_dir / "md" / g.name).is_file(), f"Missing frozen Markdown for {g.name}"
         assert "01_bare_metal_and_dood.md" in (run_dir / "md" / "README.md").read_text(encoding="utf-8")
 
@@ -157,4 +158,4 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
         assert "`30` Stages" in frozen_readme
-        assert len(guide_files) == 26 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)
+        assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)
