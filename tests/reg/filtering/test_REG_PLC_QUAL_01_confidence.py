@@ -52,6 +52,10 @@ class TestRegPlcQual01Confidence(BaseGeoETLTest):
                 {"h3_cell": "101::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_nl'", "country_iso2": "'NL'"},
                 {"h3_cell": "102::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_fr'", "country_iso2": "'FR'"},
                 {"h3_cell": "103::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_lu'", "country_iso2": "'LU'"},
+                {"h3_cell": "104::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_z_lu'", "country_iso2": "'LU'"},
+                {"h3_cell": "104::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_a_nl'", "country_iso2": "'NL'"},
+                {"h3_cell": "105::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_z_nl'", "country_iso2": "'NL'"},
+                {"h3_cell": "105::BIGINT", "hierarchy_level": "4::INTEGER", "division_id": "'d_a_lu'", "country_iso2": "'LU'"},
             ],
             filename="ov_qual/2026-10-21.0/test_ds/derived/divisions/division_h3_res9_bridge.parquet",
         )
@@ -68,13 +72,15 @@ class TestRegPlcQual01Confidence(BaseGeoETLTest):
                 {"id": "'lu_075'", "h3_cell": "103::BIGINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649040 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop', 'operating_status': NULL, 'confidence': 0.75}"},
                 {"id": "'lu_null_085'", "h3_cell": "103::BIGINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649050 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop', 'operating_status': NULL, 'confidence': 0.85}"},
                 {"id": "'nl_closed_095'", "h3_cell": "101::BIGINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649060 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop', 'operating_status': 'permanently_closed', 'confidence': 0.95}"},
+                {"id": "'border_104_nl_065'", "h3_cell": "104::BIGINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649070 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop', 'operating_status': 'open', 'confidence': 0.65}"},
+                {"id": "'border_105_lu_065'", "h3_cell": "105::BIGINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(649080 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': 'cafe', 'category': 'coffee_shop', 'operating_status': 'open', 'confidence': 0.65}"},
             ],
         )
         cfg_cal = {**self.config, "global.overture_base_dir": ov_root.as_posix(), "ingest_overture_transit.overture_release": "2026-10-21.0", "ingest_overture_transit.overture_source_dataset": "test_ds"}
         SemanticFilteringProcessor(self.db, config=cfg_cal).process_feature("mock_cal", "out_cal", "places", "place")
-        for keep_id in ("nl_062", "fr_075", "lu_null_085"):
+        for keep_id in ("nl_062", "fr_075", "lu_null_085", "border_104_nl_065"):
             self.assert_survives("out_cal", keep_id)
-        for drop_id in ("fr_062", "lu_062", "lu_075", "nl_closed_095"):
+        for drop_id in ("fr_062", "lu_062", "lu_075", "nl_closed_095", "border_105_lu_065"):
             self.assert_eliminated("out_cal", drop_id)
 
         # 3. Stage 00 brand.wikidata extraction in 04_places_place.yaml
@@ -104,3 +110,27 @@ class TestRegPlcQual01Confidence(BaseGeoETLTest):
         SemanticMappingProcessor(self.db, config=self.config).process_raw_download(raw_pq, out_pq, places_contract)
         wd_row = self.db.execute(f"SELECT misc.brand, misc.brand_wikidata FROM read_parquet('{out_pq.as_posix()}') WHERE id = 'p_wd_1'").fetchone()
         assert wd_row == ("Delhaize", "Q483551")
+
+        # 4. [REG-FLT-SEM-01] UTF-8 word boundary class (ß / œ) preventing false brand rescue
+        rescue_contract = dict(ParquetContractValidator.get_master_schema_contract([8], include_siblings=False))
+        rescue_contract["misc"] = "STRUCT(basic_category VARCHAR, category VARCHAR, brand VARCHAR, name VARCHAR, confidence DOUBLE)"
+        self.given_table(
+            "mock_utf8_rescue",
+            rescue_contract,
+            rows=[
+                {"id": "'poi_sz_false'", "h3_cell": "201::BIGINT", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649100 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': NULL, 'category': NULL, 'brand': NULL, 'name': 'Großing Haus', 'confidence': 0.90}"},
+                {"id": "'poi_oe_false'", "h3_cell": "202::BIGINT", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649110 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': NULL, 'category': NULL, 'brand': NULL, 'name': 'Bœing Café', 'confidence': 0.90}"},
+                {"id": "'poi_ing_true'", "h3_cell": "203::BIGINT", "has_name": "TRUE", "geometry": "ST_Multi(ST_GeomFromText('POINT(649120 665000)'))", "theme": "'places'", "type": "'place'", "misc": "{'basic_category': NULL, 'category': NULL, 'brand': NULL, 'name': 'ING Bruxelles', 'confidence': 0.90}"},
+            ],
+        )
+        processor.process_feature("mock_utf8_rescue", "out_utf8_rescue", "places", "place")
+        self.assert_eliminated("out_utf8_rescue", "poi_sz_false")
+        self.assert_eliminated("out_utf8_rescue", "poi_oe_false")
+        self.assert_survives("out_utf8_rescue", "poi_ing_true")
+
+        # 5. [REG-SUPER-02] Pre-prefix/suffix TRIM() in norm_lex & norm_lex_by_lang
+        processor.register_street_lexical_macro(self.db, self.config, "build_road_magnets_res12")
+        lex_res = self.db.execute(
+            "SELECT norm_lex('  (Rue) de la Loi - '), norm_lex('L''Avenue Louise'), norm_lex_by_lang('  (Rue) de la Loi - ', 'FR')"
+        ).fetchone()
+        assert lex_res == ("loi", "louise", "loi")

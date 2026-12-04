@@ -33,7 +33,7 @@ keyed_brand AS (
 )
 SELECT
     brand_key::VARCHAR AS brand_key,
-    FIRST(key_source)::VARCHAR AS key_source,
+    FIRST(key_source ORDER BY key_source ASC)::VARCHAR AS key_source,
     MAX(wd)::VARCHAR AS brand_wikidata,
     COALESCE(MAX(bp_raw), MODE(nm_raw))::VARCHAR AS brand_name_primary,
     COALESCE(MAX(bp_norm), MAX(nm_norm))::VARCHAR AS norm_name,

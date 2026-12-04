@@ -32,7 +32,7 @@ WITH raw_occurrences AS (
     UNION ALL SELECT entity_role::VARCHAR, tuple_slug::VARCHAR, entity_id::VARCHAR, target_res9::BIGINT, FALSE::BOOLEAN FROM {targets_2d_sn_expr}
 ),
 tuple_stats AS (
-    SELECT FIRST(entity_role) AS entity_role, tuple_slug, COUNT(DISTINCT entity_id)::BIGINT AS entity_cnt,
+    SELECT FIRST(entity_role ORDER BY entity_role ASC) AS entity_role, tuple_slug, COUNT(DISTINCT entity_id)::BIGINT AS entity_cnt,
         COUNT(DISTINCT entity_id) FILTER (WHERE is_local_occ)::BIGINT AS local_cnt, COUNT(DISTINCT h3_res9)::BIGINT AS res9_cells_cnt,
         ROUND(COUNT(DISTINCT h3_res9) * 100.0 / NULLIF({tot_res9}, 0), 2)::DOUBLE AS footprint_pct
     FROM raw_occurrences WHERE tuple_slug IS NOT NULL AND tuple_slug != '' GROUP BY tuple_slug

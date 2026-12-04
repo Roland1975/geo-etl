@@ -17,7 +17,9 @@ specifications:
       directement sur derived/divisions/country_envelopes.parquet en Stage 10, préservant l'identité rectangulaire
       exacte sans dérive flottante sur brussels). En Stage 18 (build_road_magnets_res12), consomme directement
       derived/divisions/{division_h3_res9_bridge,division_L1..L5}.parquet par semi-join H3 Res 9 et clipping BBOX
-      +/-500m sur tmp_road_magnets (zéro polygone hors-TOI, saut défensif des contours 0-ligne typés BLOB [GLOBAL-ARC-38]) et produit division_lookup (38 colonnes, 5 codes
+      +/-500m sur tmp_road_magnets (zéro polygone hors-TOI, saut défensif des contours 0-ligne typés BLOB [GLOBAL-ARC-38],
+      appartenance frontalière 0D via ST_Covers sur L1..L5 et agrégation déterministe FIRST(... ORDER BY pt_key ASC) dans
+      02_divisions_and_hw_targets.sql) et produit division_lookup (38 colonnes, 5 codes
       language_zone, name_de/name_lb/name_local et suffixes L1..L5, div_hash_id inchangé). Restreint les origines
       routées au TOI strict en Stage 30 lorsque halo_buffer_km > 0.0, préserve les rails standard_gauge et résout
       central_hub_lat/lon depuis perimeters_toi_cfg.csv.

@@ -6,5 +6,5 @@ specifications:
       - "filter_entity_store"
     title: "Geometric Pruning (Building Minimum Area)"
     description: "Rejette dès build_entity_store (avant le découpage H3 de build_entity_clipped_store) les bâtiments dont la surface totale au sol n'atteint pas le seuil configuré. Préséance exacte : config/csv/build_entity_store_cfg.csv:min_polygon_area_m2 constitue le SSOT par schéma appliqué en production, tandis que build_entity_store.building_min_area_m2 (défaut INI 20.0 m²) sert de surcharge explicite constructeur (et est forcée à 0.0 en Stage 12 sur fragments découpés)."
-    implementation: "ST_Area(geometry) >= building_min_area_m2"
+    implementation: "config/csv/build_entity_store_cfg.csv, core/logic_build_entity_store.py & core/logic_filter_entity_store.py (ST_Area(geometry) >= eff_area)"
     test_binding: "test_REG_FLT_GEO_01_building_area.py"

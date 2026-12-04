@@ -7,5 +7,5 @@ specifications:
       - "filter_entity_store"
     title: "GeoParquet Master & Clipped Schema"
     description: "Contrat de données validant dynamiquement la structure standardisée de toutes les thématiques géospatiales (Master Schema et Clipped Schema) via lecture du SSOT YAML à l'exécution."
-    implementation: "ParquetContractValidator"
+    implementation: "core/parquet_contracts.py::ParquetContractValidator, core/audit/utils_contract_validator.py, config/contracts/contract_build_entity_store.yaml & config/contracts/contract_build_entity_clipped_store.yaml"
     test_binding: "test_REG_H3_SCH_01_master_schema_compliance.py, test_REG_H3_SCH_01_master_and_clipped_conformity.py"

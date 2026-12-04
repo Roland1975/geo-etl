@@ -5,5 +5,5 @@ specifications:
       - "build_entity_store"
     title: "Strict BBOX Pre-Filtering"
     description: "Filtre brutalement les entités situées hors de la zone d'intérêt globale (TOI) en se basant sur la Bounding Box native, prévenant les engorgements mémoire."
-    implementation: "WHERE ST_XMax(geometry) >= ..."
+    implementation: "core/logic_build_entity_store.py::SpatialIndexingProcessor.process_feature (WHERE ST_XMax/ST_XMin/ST_YMax/ST_YMin)"
     test_binding: "test_REG_GEN_GEO_01_bbox.py"

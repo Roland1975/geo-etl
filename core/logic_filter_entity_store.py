@@ -108,7 +108,7 @@ class SemanticFilteringProcessor(
                 ]
                 misc_struct_sql = "{" + ", ".join(struct_fields) + "} AS misc"
                 root_sel_sql = ", ".join(misc_struct_sql if c == "misc" else f's."{c}"' for c in cols)
-                wb_re_sql = r"'(^|[^a-z0-9à-ÿ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])'"
+                wb_re_sql = r"'(^|[^a-z0-9ßà-ÿœ])' || regexp_replace(b.pat, '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9ßà-ÿœ])'"
                 q_rescue = (
                     f"CREATE OR REPLACE TEMP TABLE tmp_src_rescued_places AS "
                     f"WITH active_b AS (SELECT LOWER(TRIM(brand_pattern)) AS pat, CAST(TRIM(affluence_score) AS DOUBLE) AS score, "
@@ -117,8 +117,8 @@ class SemanticFilteringProcessor(
                     f"WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*' AND TRIM(fallback_basic_category) NOT IN ('', 'NONE')), "
                     f"null_pois AS (SELECT s.id, {clean_lbl_sql} AS clean_label, {has_br_sql} AS has_explicit_brand FROM {source_expression} s "
                     f"WHERE (s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND {has_nm_cond}), "
-                    f"matched_b AS (SELECT p.id, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.score DESC) AS fb_bc, "
-                    f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.score DESC) AS fb_cat FROM null_pois p JOIN active_b b "
+                    f"matched_b AS (SELECT p.id, FIRST(b.fb_bc ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS fb_bc, "
+                    f"FIRST(b.fb_cat ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS fb_cat FROM null_pois p JOIN active_b b "
                     f"ON p.clean_label != '' AND contains(p.clean_label, b.pat) AND regexp_matches(p.clean_label, {wb_re_sql}) "
                     f"AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat) GROUP BY 1) "
                     f"SELECT {root_sel_sql} FROM {source_expression} s LEFT JOIN matched_b m ON s.id = m.id"
@@ -190,7 +190,7 @@ class SemanticFilteringProcessor(
                         f"WITH c_med AS (SELECT UPPER(TRIM(country_iso2)) AS c_iso, ROUND(GREATEST({low_min_conf}, LEAST(0.85, SUM(conf_p50 * n_places) / NULLIF(SUM(n_places), 0))), 3)::DOUBLE AS min_conf "
                         f"FROM read_parquet('{qual_pq.as_posix()}') WHERE conf_p50 IS NOT NULL AND n_places > 0 GROUP BY 1), "
                         f"c_br AS (SELECT h3_cell::BIGINT AS cell_r9, UPPER(TRIM(country_iso2)) AS c_iso FROM read_parquet('{div_pq.as_posix()}') WHERE h3_cell > 0 AND country_iso2 IS NOT NULL "
-                        f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC) = 1) "
+                        f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC, division_id ASC) = 1) "
                         f"SELECT b.cell_r9, m.min_conf FROM c_br b JOIN c_med m ON b.c_iso = m.c_iso"
                     )
                     eff_conf_expr = f"COALESCE((SELECT c.min_conf FROM tmp_places_cell_min_conf c WHERE c.cell_r9 = {h3_cell_expr} LIMIT 1), {resolved_conf})"

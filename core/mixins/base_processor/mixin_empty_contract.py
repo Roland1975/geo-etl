@@ -109,8 +109,8 @@ class EmptyContractMixin:
         suff_re = "\\s*(" + "|".join(sorted(suffixes, key=len, reverse=True)) + ")\\b$" if suffixes else "^$"
         stop_re = "\\b(" + "|".join(sorted(stopwords, key=len, reverse=True)) + ")\\b" if stopwords else "^$"
         target_conn.execute(
-            f"CREATE OR REPLACE MACRO norm_lex(s) AS (TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace("
-            f"{base_s}, '{stop_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g'), '{pref_re}', ''), '{suff_re}', '')));"
+            f"CREATE OR REPLACE MACRO norm_lex(s) AS (TRIM(regexp_replace(regexp_replace(TRIM(regexp_replace(regexp_replace("
+            f"{base_s}, '{stop_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g')), '{pref_re}', ''), '{suff_re}', '')));"
         )
         lang_match = {"FR": {"*", "FR"}, "NL": {"*", "NL"}, "DE": {"*", "DE"}, "FR_NL": {"*", "FR", "NL", "FR_NL"}, "FR_DE_LB": {"*", "FR", "DE", "FR_DE_LB"}}
         lang_whens: List[str] = []
@@ -121,7 +121,7 @@ class EmptyContractMixin:
             zp_re = "^(" + "|".join(sorted(zp, key=len, reverse=True)) + ")\\b\\s*" if zp else "^$"
             zs_re = "\\s*(" + "|".join(sorted(zs, key=len, reverse=True)) + ")\\b$" if zs else "^$"
             zw_re = "\\b(" + "|".join(sorted(zw, key=len, reverse=True)) + ")\\b" if zw else "^$"
-            lang_whens.append(f"WHEN '{z_key}' THEN TRIM(regexp_replace(regexp_replace(regexp_replace(regexp_replace({base_s}, '{zw_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g'), '{zp_re}', ''), '{zs_re}', ''))")
+            lang_whens.append(f"WHEN '{z_key}' THEN TRIM(regexp_replace(regexp_replace(TRIM(regexp_replace(regexp_replace({base_s}, '{zw_re}', ' ', 'g'), '[^a-z0-9]+', ' ', 'g')), '{zp_re}', ''), '{zs_re}', ''))")
         target_conn.execute(f"CREATE OR REPLACE MACRO norm_lex_by_lang(s, language_zone) AS (CASE UPPER(TRIM(COALESCE(language_zone, ''))) {' '.join(lang_whens)} ELSE norm_lex(s) END);")
         lex_meta: Dict[str, str] = {}
         for kind, out_k in (("POSTCODE_CLEAN_RE", "postcode_clean_re"), ("HOUSE_NUM_STRIP_RE", "house_num_strip_re"), ("HOUSE_NUM_EXTRACT_RE", "house_num_extract_re"), ("BILINGUAL_SPLIT_SEP", "bilingual_split_sep")):
@@ -167,9 +167,9 @@ class EmptyContractMixin:
             nm_e = "COALESCE(NULLIF(TRIM(CAST(misc.name_fr AS VARCHAR)), ''), NULLIF(TRIM(CAST(misc.name AS VARCHAR)), ''))" if "name_fr" in m_keys else ("NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in m_keys else "NULL::VARCHAR")
             geom_unions.append(
                 f"SELECT {id_e}::VARCHAR AS entity_id, '{role_lbl}'::VARCHAR AS entity_role, "
-                f"FIRST({sub_e}) AS raw_pcat, FIRST({cls_e}) AS raw_scat, "
-                f"LOWER(REGEXP_REPLACE('{pfx}' || FIRST({sub_e}) || '__' || FIRST({cls_e}), '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS raw_slug, "
-                f"FIRST({nm_e}) AS raw_label, ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('{self.metric_crs}') AS poly_geom "
+                f"FIRST({sub_e} ORDER BY id ASC) AS raw_pcat, FIRST({cls_e} ORDER BY id ASC) AS raw_scat, "
+                f"LOWER(REGEXP_REPLACE('{pfx}' || FIRST({sub_e} ORDER BY id ASC) || '__' || FIRST({cls_e} ORDER BY id ASC), '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS raw_slug, "
+                f"FIRST({nm_e} ORDER BY id ASC) AS raw_label, ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('{self.metric_crs}') AS poly_geom "
                 f"FROM {src_expr} WHERE geometry IS NOT NULL GROUP BY 1"
             )
         if not geom_unions:
@@ -178,9 +178,9 @@ class EmptyContractMixin:
 
         has_feat = bool(magnet_features_expr and self.get_relation_columns(magnet_features_expr))
         feat_cte = (
-            f"SELECT entity_id, FIRST(entity_role) AS entity_role, FIRST(primary_cat) AS primary_cat, "
-            f"FIRST(secondary_cat) AS secondary_cat, FIRST(tuple_slug) AS tuple_slug, "
-            f"FIRST(COALESCE(NULLIF(TRIM(name_fr), ''), NULLIF(TRIM(name_nl), ''))) AS feat_label "
+            f"SELECT entity_id, FIRST(entity_role ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS entity_role, FIRST(primary_cat ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS primary_cat, "
+            f"FIRST(secondary_cat ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS secondary_cat, FIRST(tuple_slug ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS tuple_slug, "
+            f"FIRST(COALESCE(NULLIF(TRIM(name_fr), ''), NULLIF(TRIM(name_nl), '')) ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS feat_label "
             f"FROM {magnet_features_expr} WHERE entity_role IN ('BUILDING', 'LAND_USE') GROUP BY 1"
             if has_feat
             else "SELECT ''::VARCHAR AS entity_id, ''::VARCHAR AS entity_role, ''::VARCHAR AS primary_cat, ''::VARCHAR AS secondary_cat, ''::VARCHAR AS tuple_slug, NULL::VARCHAR AS feat_label WHERE 1=0"

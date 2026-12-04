@@ -74,7 +74,7 @@ def _h3_polygon_wkb_to_cells_udf(geom_blob: Optional[bytes], res: int) -> List[i
                 _add([(g.x, g.y)])
         if not cells and not geom.centroid.is_empty:
             _add([(geom.centroid.x, geom.centroid.y)])
-        return list(cells)
+        return sorted(cells)
     except Exception as e:
         logger.error(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}")
         raise RuntimeError(f"[GLOBAL-ARC-27] Error in _h3_polygon_wkb_to_cells_udf: {e}") from e

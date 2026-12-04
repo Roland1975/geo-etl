@@ -66,7 +66,7 @@ class SpatialIndexingProcessor(EntityStoreAuditMixin, BatchSpillMapReduceMixin, 
             t_res = act_res if act_res in h3_resolutions else h3_resolutions[0]
             if strategy == "line":
                 tpl = _LINE_H3_SQL.read_text(encoding="utf-8").strip().rstrip(";")
-                h3_a = ", ".join([f"list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {r})) AS h3_res{r}" for r in h3_resolutions])
+                h3_a = ", ".join([f"list_sort(list(DISTINCT h3_latlng_to_cell_udf(ST_Y(pt_wgs84), ST_X(pt_wgs84), {r}))) AS h3_res{r}" for r in h3_resolutions])
                 sel = BaseMapReduceProcessor.render_sql(tpl, prepped_expr=prepped_expr, batch_ids_str=b_str, segmentize_step_m=step_m, h3_agg_cols=h3_a, h3_select_cols=", ".join([f"h.h3_res{r}" for r in h3_resolutions]), metric_crs=crs)
             else:
                 h3_c = ", ".join([

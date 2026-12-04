@@ -124,9 +124,9 @@ class WideRes12BlindSpotsMixin:
         has_dl = bool(division_lookup_expr and self.get_relation_columns(division_lookup_expr))
         has_br = bool(div_bridge_expr and self.get_relation_columns(div_bridge_expr))
         dl_join = f"LEFT JOIN {division_lookup_expr} dl ON b.div_hash_id = dl.div_hash_id" if has_dl else ""
-        br_join = f"LEFT JOIN (SELECT h3_cell, FIRST(country_iso2 ORDER BY hierarchy_level DESC) AS country_iso2, FIRST(language_zone ORDER BY hierarchy_level DESC) AS language_zone FROM {div_bridge_expr} GROUP BY 1) br ON b.h3_res9 = br.h3_cell" if has_br else ""
+        br_join = f"LEFT JOIN (SELECT h3_cell, FIRST(NULLIF(NULLIF(TRIM(country_iso2), ''), '*') ORDER BY hierarchy_level DESC, division_id ASC) FILTER (WHERE NULLIF(NULLIF(TRIM(country_iso2), ''), '*') IS NOT NULL) AS country_iso2, FIRST(NULLIF(NULLIF(TRIM(language_zone), ''), '*') ORDER BY hierarchy_level DESC, division_id ASC) FILTER (WHERE NULLIF(NULLIF(TRIM(language_zone), ''), '*') IS NOT NULL) AS language_zone FROM {div_bridge_expr} GROUP BY 1) br ON b.h3_res9 = br.h3_cell" if has_br else ""
         c_iso = "COALESCE(NULLIF(TRIM(dl.country_iso2), ''), NULLIF(TRIM(br.country_iso2), ''), 'UNKNOWN')" if (has_dl and has_br) else ("COALESCE(NULLIF(TRIM(dl.country_iso2), ''), 'UNKNOWN')" if has_dl else ("COALESCE(NULLIF(TRIM(br.country_iso2), ''), 'UNKNOWN')" if has_br else "'UNKNOWN'"))
-        l_zone = "COALESCE(NULLIF(TRIM(dl.language_zone), ''), NULLIF(TRIM(br.language_zone), ''), 'UNKNOWN')" if (has_dl and has_br) else ("COALESCE(NULLIF(TRIM(dl.language_zone), ''), 'UNKNOWN')" if has_dl else ("COALESCE(NULLIF(TRIM(br.language_zone), ''), 'UNKNOWN')" if has_br else "'UNKNOWN'"))
+        l_zone = "COALESCE(NULLIF(NULLIF(TRIM(dl.language_zone), ''), '*'), NULLIF(NULLIF(TRIM(br.language_zone), ''), '*'), 'UNKNOWN')" if (has_dl and has_br) else ("COALESCE(NULLIF(NULLIF(TRIM(dl.language_zone), ''), '*'), 'UNKNOWN')" if has_dl else ("COALESCE(NULLIF(NULLIF(TRIM(br.language_zone), ''), '*'), 'UNKNOWN')" if has_br else "'UNKNOWN'"))
         self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_terr AS SELECT b.h3_res12::BIGINT AS h3_res12, {c_iso}::VARCHAR AS country_iso2, {l_zone}::VARCHAR AS language_zone FROM {bool_expr} b {dl_join} {br_join}")
 
         col_to_fam: Dict[str, str] = {}
