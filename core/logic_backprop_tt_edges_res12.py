@@ -247,7 +247,9 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         reports: List[Path] = []
         try:
             if reports_out_dir is not None and bool(self.config["backprop_tt_edges_res12.export_ascii_reports"]):
-                _, rep_txt = self.generate_backprop_res12_audit_report(reports_out_dir, out_edges_table)
+                _, rep_txt = self.generate_backprop_res12_audit_report(
+                    reports_out_dir, out_edges_table, origin_map_expr=origin_map_expr
+                )
                 reports.append(rep_txt)
         finally:
             self.conn.execute("DROP TABLE IF EXISTS tmp_bp_res11_edges; DROP TABLE IF EXISTS tmp_bp_r11_mode_counts")

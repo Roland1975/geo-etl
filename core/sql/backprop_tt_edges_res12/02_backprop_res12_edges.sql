@@ -14,6 +14,7 @@ combined_r11 AS (
     SELECT s.origin_res11::BIGINT AS origin_res11, s.target_res11::BIGINT AS target_res11,
         s.mode::VARCHAR AS mode, s.travel_time_sec::SMALLINT AS travel_time_sec, s.network_dist_m::INTEGER AS network_dist_m
     FROM {sparse_edges_expr} s
+    SEMI JOIN r11_parents rp ON s.origin_res11 = rp.origin_res11
     WHERE s.origin_res11 BETWEEN {o11_lo} AND {o11_hi}
     UNION ALL
     SELECT rp.origin_res11::BIGINT AS origin_res11, m.target_res11::BIGINT AS target_res11,

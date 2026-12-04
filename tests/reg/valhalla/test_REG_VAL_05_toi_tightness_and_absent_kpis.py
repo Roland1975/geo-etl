@@ -3,13 +3,14 @@
 from typing import Any, Dict, Tuple
 import h3.api.basic_int as h3_int
 
+from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseValhallaTest
 
 
 class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
-    """[REG-VAL-05] Verifies Stage 38 TOI tightness against halo magnets and WARN vs FAIL qualification in PROBE_TT_ORDER_VIOLATION."""
+    """[REG-VAL-05] Verifies Stage 37/38 TOI tightness, sparse SEMI JOIN r11_parents, O(1) coverage probe and WARN vs FAIL qualification."""
 
     def test_REG_VAL_05_toi_tightness_and_absent_kpis(self) -> None:
         c12_toi = int(h3_int.latlng_to_cell(49.6830, 5.8160, 12))
@@ -139,3 +140,58 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
         row_neg: Tuple[Any, ...] = ("tt1_bus_stop_walk_s", "LEVEL_0_DISCRETE", "STRATUM_0_DISCRETE_POLE", "KTH_NEAREST_TT_S", "pedestrian", 0.0, 100.0, -1.0, 90.0, 120.0, 180.0, 240.0, 300.0, 420.0, 190.0)
         rep_neg = proc.format_tt_kpis_ascii_report([row_neg], 0, 200, [], present_cat_keys=present, kpi_target_map=kpi_map)
         assert "| FAIL" in rep_neg and "neg_min_kpis=1" in rep_neg
+
+        assert c11_halo != c11_toi and c11_halo != c11_iso
+        self.given_table(
+            "mock_37t_sparse",
+            ParquetContractValidator.get_sparse_edges_res11_contract(),
+            [
+                {"origin_res11": f"{c11_toi}::BIGINT", "target_res11": f"{c11_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "2400::SMALLINT", "network_dist_m": "3000"},
+                {"origin_res11": f"{c11_iso}::BIGINT", "target_res11": f"{c11_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "600::SMALLINT", "network_dist_m": "750"},
+                {"origin_res11": f"{c11_toi}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "100::SMALLINT", "network_dist_m": "600"},
+                {"origin_res11": f"{c11_halo}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "90::SMALLINT", "network_dist_m": "500"},
+            ],
+        )
+        bp_dir_ok = self.tmp_path / "bp_audit_ok"
+        bp_proc = BackpropTtEdgesRes12Processor(self.db, config=self.config)
+        bp_reports = bp_proc.process_backprop_edges_res12(
+            origins_res11_expr="mock_38t_orig",
+            origin_map_expr="mock_38t_omap",
+            targets_0d_expr="mock_38t_t0d",
+            targets_1d_expr=None,
+            targets_2d_s1_expr=None,
+            targets_2d_sn_expr=None,
+            sparse_edges_expr="mock_37t_sparse",
+            macro_edges_expr="mock_38t_macro",
+            out_edges_table="out_bp_toi_tight",
+            reports_out_dir=bp_dir_ok,
+        )
+        assert len(bp_reports) == 1
+        bp_origs = {int(r[0]) for r in self.db.execute("SELECT DISTINCT origin_res12 FROM out_bp_toi_tight").fetchall()}
+        assert bp_origs == {c12_toi, c12_iso} and c12_halo not in bp_origs
+        assert self.db.execute(
+            f"SELECT travel_time_sec FROM out_bp_toi_tight WHERE origin_res12 = {c12_toi} AND target_res12 = {c12_park} AND mode = 'pedestrian'"
+        ).fetchone() == (2400,)
+        bp_auto_r11 = self.db.execute(
+            f"SELECT edges_res11, uniq_origins_res12 FROM read_parquet('{(bp_dir_ok / 'reports' / 'audit_backprop_res12.parquet').as_posix()}') WHERE mode = 'auto'"
+        ).fetchone()
+        assert bp_auto_r11 == (1, 1)
+        rep_bp_ok = bp_reports[0].read_text(encoding="utf-8")
+        assert "canonical_origins_res12=2" in rep_bp_ok and "out_of_map_origins_by_mode=(none)" in rep_bp_ok
+        assert "missing_origins_by_mode=(auto:1)" in rep_bp_ok and "auto=-1" not in rep_bp_ok and "| OK" in rep_bp_ok
+
+        self.given_table(
+            "mock_37t_overflow",
+            ParquetContractValidator.get_tt_edges_res12_contract(),
+            [
+                {"origin_res12": f"{c12_toi}::BIGINT", "target_res12": f"{c12_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "100::SMALLINT", "network_dist_m": "600"},
+                {"origin_res12": f"{c12_halo}::BIGINT", "target_res12": f"{c12_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "110::SMALLINT", "network_dist_m": "650"},
+            ],
+        )
+        bp_proc.presorted_chunks_dir = None
+        _, rep_bp_fail_path = bp_proc.generate_backprop_res12_audit_report(
+            self.tmp_path / "bp_audit_fail", "mock_37t_overflow", origin_map_expr="mock_38t_omap"
+        )
+        rep_bp_fail = rep_bp_fail_path.read_text(encoding="utf-8")
+        assert "out_of_map_origins_by_mode=(auto:+1)" in rep_bp_fail and "| FAIL" in rep_bp_fail
+        bp_proc.cleanup()

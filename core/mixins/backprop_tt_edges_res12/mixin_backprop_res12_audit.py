@@ -58,6 +58,7 @@ class BackpropRes12AuditMixin:
         self: Any,
         out_dir: Path,
         out_edges_table: str,
+        origin_map_expr: Optional[str] = None,
     ) -> Tuple[Path, Path]:
         """3. Materializes audit_backprop_res12.parquet and writes 01_report_backprop_res12_and_modes.txt in O(1) RAM."""
         reports_dir = out_dir / "reports"
@@ -78,10 +79,14 @@ class BackpropRes12AuditMixin:
             if tt_i < 0:
                 neg_cnt += c_i
 
-        r11_map: Dict[str, int] = {
-            str(r[0]): int(r[1])
-            for r in self.conn.execute("SELECT mode::VARCHAR, edges_res11::BIGINT FROM tmp_bp_r11_mode_counts").fetchall()
-        }
+        r11_map: Dict[str, int] = (
+            {
+                str(r[0]): int(r[1])
+                for r in self.conn.execute("SELECT mode::VARCHAR, edges_res11::BIGINT FROM tmp_bp_r11_mode_counts").fetchall()
+            }
+            if self.get_relation_columns("tmp_bp_r11_mode_counts")
+            else {}
+        )
         ped_r11: Optional[int] = r11_map["pedestrian"] if "pedestrian" in r11_map else None
         uniq_tgt_map: Dict[str, int] = {
             str(r[0]): int(r[1])
@@ -89,17 +94,53 @@ class BackpropRes12AuditMixin:
                 f"SELECT mode::VARCHAR, COUNT(DISTINCT target_res12)::BIGINT FROM {out_edges_table} GROUP BY 1"
             ).fetchall()
         }
+        canonical_orig: Optional[int] = None
+        if origin_map_expr:
+            c_row = self.conn.execute(
+                f"SELECT COUNT(DISTINCT h3_res12)::BIGINT FROM {origin_map_expr} "
+                f"WHERE h3_res12 IS NOT NULL AND h3_res12 > 0"
+            ).fetchone()
+            canonical_orig = int(c_row[0]) if c_row else 0
         uniq_orig_map: Dict[str, int] = {}
+        oom_orig_map: Dict[str, int] = {}
         chunks_dir: Optional[Path] = getattr(self, "presorted_chunks_dir", None)
         chunk_files = sorted(chunks_dir.glob("*.parquet")) if chunks_dir is not None else []
         if chunk_files:
             for cf in chunk_files:
-                for m_raw, c_raw in self.conn.execute(
-                    f"SELECT mode::VARCHAR, COUNT(DISTINCT origin_res12)::BIGINT "
-                    f"FROM read_parquet('{cf.as_posix()}') GROUP BY 1"
-                ).fetchall():
-                    ms = str(m_raw)
-                    uniq_orig_map[ms] = (uniq_orig_map[ms] if ms in uniq_orig_map else 0) + int(c_raw)
+                if origin_map_expr:
+                    q_chunk = (
+                        f"WITH chunk_om AS (SELECT DISTINCT origin_res12::BIGINT AS origin_res12, mode::VARCHAR AS mode "
+                        f"FROM read_parquet('{cf.as_posix()}')), canon AS ("
+                        f"SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM {origin_map_expr} "
+                        f"WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 "
+                        f"AND h3_res12 BETWEEN (SELECT MIN(origin_res12) FROM chunk_om) AND (SELECT MAX(origin_res12) FROM chunk_om)) "
+                        f"SELECT c.mode, COUNT(*)::BIGINT, COUNT(*) FILTER (WHERE k.h3_res12 IS NULL)::BIGINT "
+                        f"FROM chunk_om c LEFT JOIN canon k ON c.origin_res12 = k.h3_res12 GROUP BY 1"
+                    )
+                    for m_raw, c_raw, oom_raw in self.conn.execute(q_chunk).fetchall():
+                        ms = str(m_raw)
+                        uniq_orig_map[ms] = (uniq_orig_map[ms] if ms in uniq_orig_map else 0) + int(c_raw)
+                        oom_orig_map[ms] = (oom_orig_map[ms] if ms in oom_orig_map else 0) + int(oom_raw)
+                else:
+                    for m_raw, c_raw in self.conn.execute(
+                        f"SELECT mode::VARCHAR, COUNT(DISTINCT origin_res12)::BIGINT "
+                        f"FROM read_parquet('{cf.as_posix()}') GROUP BY 1"
+                    ).fetchall():
+                        ms = str(m_raw)
+                        uniq_orig_map[ms] = (uniq_orig_map[ms] if ms in uniq_orig_map else 0) + int(c_raw)
+        elif origin_map_expr:
+            q_mem = (
+                f"WITH chunk_om AS (SELECT DISTINCT origin_res12::BIGINT AS origin_res12, mode::VARCHAR AS mode "
+                f"FROM {out_edges_table}), canon AS ("
+                f"SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM {origin_map_expr} "
+                f"WHERE h3_res12 IS NOT NULL AND h3_res12 > 0) "
+                f"SELECT c.mode, COUNT(*)::BIGINT, COUNT(*) FILTER (WHERE k.h3_res12 IS NULL)::BIGINT "
+                f"FROM chunk_om c LEFT JOIN canon k ON c.origin_res12 = k.h3_res12 GROUP BY 1"
+            )
+            for m_raw, c_raw, oom_raw in self.conn.execute(q_mem).fetchall():
+                ms = str(m_raw)
+                uniq_orig_map[ms] = int(c_raw)
+                oom_orig_map[ms] = int(oom_raw)
         else:
             for m_raw, c_raw in self.conn.execute(
                 f"SELECT mode::VARCHAR, COUNT(DISTINCT origin_res12)::BIGINT FROM {out_edges_table} GROUP BY 1"
@@ -166,10 +207,21 @@ class BackpropRes12AuditMixin:
             if not (0.0 <= float(r[6]) <= float(r[7]) <= float(r[8]) <= float(r[9]) <= float(r[10]) <= float(r[11]) <= float(r[12]))
         )
         max_orig = max((int(r[4]) for r in pq_rows), default=0)
-        miss_by_mode = {str(r[0]): max_orig - int(r[4]) for r in pq_rows}
+        ref_orig = canonical_orig if canonical_orig is not None else max_orig
+        miss_by_mode = {str(r[0]): max(0, ref_orig - int(r[4])) for r in pq_rows}
+        oom_by_mode = {
+            str(r[0]): max(oom_orig_map[str(r[0])] if str(r[0]) in oom_orig_map else 0, max(0, int(r[4]) - ref_orig))
+            for r in pq_rows
+        }
         max_miss = max(miss_by_mode.values(), default=0)
-        miss_str = ", ".join(f"{m}=-{d}" for m, d in miss_by_mode.items() if d > 0) or "none"
-        cov_status = "FAIL" if (neg_cnt > 0 or mono_viol > 0) else ("WARN" if (max_orig > 100 and max_miss > 0) else "OK")
+        total_oom = sum(oom_by_mode.values())
+        miss_str = ", ".join(f"{m}:{d}" for m, d in miss_by_mode.items() if d > 0) or "none"
+        oom_str = ", ".join(f"{m}:+{d}" for m, d in oom_by_mode.items() if d > 0) or "none"
+        cov_status = (
+            "FAIL"
+            if (neg_cnt > 0 or mono_viol > 0 or total_oom > 0)
+            else ("WARN" if (ref_orig > 100 and max_miss > 0) else "OK")
+        )
         t2_rows: List[Tuple[str, ...]] = [
             (
                 "PROBE_DUPLICATE_RES12_EDGES",
@@ -178,7 +230,7 @@ class BackpropRes12AuditMixin:
             ),
             (
                 "PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER",
-                f"neg_tt_cnt={neg_cnt} | quantile_order_violations={mono_viol} (0 <= min <= p10 <= p25 <= p50 <= p75 <= p90 <= max) | max_origins_res12={max_orig:,} | missing_origins_by_mode=({miss_str})",
+                f"neg_tt_cnt={neg_cnt} | quantile_order_violations={mono_viol} (0 <= min <= p10 <= p25 <= p50 <= p75 <= p90 <= max) | canonical_origins_res12={ref_orig:,} | max_origins_res12={max_orig:,} | out_of_map_origins_by_mode=({oom_str}) | missing_origins_by_mode=({miss_str})",
                 cov_status,
             ),
         ]
