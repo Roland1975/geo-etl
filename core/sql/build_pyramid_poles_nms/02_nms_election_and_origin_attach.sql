@@ -5,9 +5,7 @@ CREATE OR REPLACE TEMP TABLE tmp_pyramid_ring3_scores AS
 SELECT m.pole_stratum_slug::VARCHAR AS pole_stratum_slug, m.h3_res::SMALLINT AS h3_res, r.center_cell::BIGINT AS cell_h3, h3_to_parent_macro(r.center_cell, 8)::BIGINT AS h3_res8,
     COALESCE(MAX(m.entity_cnt) FILTER (WHERE r.ring_dist = 0), 0)::INTEGER AS local_entity_cnt, SUM(m.entity_cnt)::INTEGER AS entity_count_in_ring3,
     ROUND(COALESCE(MAX(m.local_raw) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_raw, ROUND(COALESCE(MAX(m.local_aff) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_aff, ROUND(COALESCE(MAX(m.local_loco) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_loco,
-    ROUND(SUM(m.local_raw * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_raw,
-    ROUND(SUM(m.local_aff * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_aff,
-    ROUND(SUM(m.local_loco * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_loco
+    ROUND(SUM(m.local_raw * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_raw, ROUND(SUM(m.local_aff * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_aff, ROUND(SUM(m.local_loco * CAST(SPLIT_PART(TRIM(cfg.ring_weights_pipe), '|', r.ring_dist + 1) AS DOUBLE)), 4)::DOUBLE AS r3_score_loco
 FROM tmp_ring3_expansion_pairs r JOIN tmp_pyramid_cell_masses m ON r.neighbor_cell = m.cell_h3 JOIN tmp_cfg_pyramid_strata_25 cfg ON m.pole_stratum_slug = TRIM(cfg.pole_stratum_slug) GROUP BY 1, 2, 3, 4;
 
 CREATE OR REPLACE TABLE {out_pyramid_scores_table} AS
@@ -15,14 +13,12 @@ WITH r11_piv AS (
     SELECT cell_h3, COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_raw, COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_aff,
         COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n1_retail_daily'), 0.0) AS n1_ret_loco, COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n1_transit_hub_surface'), 0.0) AS n1_trn_loco
     FROM tmp_pyramid_ring3_scores WHERE h3_res = 11 GROUP BY 1
-),
-r10_piv AS (
+), r10_piv AS (
     SELECT cell_h3, COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_raw, COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_aff,
         COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_quarter_commercial'), 0.0) AS n2_com_loco, COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_health_care_local'), 0.0) AS n2_hlt_loco,
         COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n2_leisure_green_culture'), 0.0) AS n2_lei_loco
     FROM tmp_pyramid_ring3_scores WHERE h3_res = 10 GROUP BY 1
-),
-r9_piv AS (
+), r9_piv AS (
     SELECT cell_h3, COALESCE(MAX(r3_score_raw) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_raw, COALESCE(MAX(r3_score_aff) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_aff, COALESCE(MAX(r3_score_loco) FILTER (WHERE pole_stratum_slug = 'nms_n3_urban_core_hub'), 0.0) AS n3_cor_loco
     FROM tmp_pyramid_ring3_scores WHERE h3_res = 9 GROUP BY 1
 )
@@ -39,8 +35,7 @@ WITH orig_r8 AS (
     SELECT COALESCE(NULLIF(h3_res8, 0), h3_to_parent_macro(origin_res11, 8))::BIGINT AS h3_res8, COUNT(DISTINCT origin_res11) AS n_orig_r11,
         COUNT(DISTINCT h3_to_parent_macro(origin_res11, 10)) AS n_orig_r10, COUNT(DISTINCT COALESCE(NULLIF(h3_res9, 0), h3_to_parent_macro(origin_res11, 9))) AS n_orig_r9
     FROM {origins_res11_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0 GROUP BY 1
-),
-nbr_cmp AS (
+), nbr_cmp AS (
     SELECT s.pole_stratum_slug, s.cell_h3,
         COALESCE(BOOL_OR(n.r3_score_raw > s.r3_score_raw OR (n.r3_score_raw = s.r3_score_raw AND n.local_raw > s.local_raw) OR (n.r3_score_raw = s.r3_score_raw AND n.local_raw = s.local_raw AND n.cell_h3 < s.cell_h3)), FALSE) AS dom_raw,
         COALESCE(BOOL_OR(n.r3_score_aff > s.r3_score_aff OR (n.r3_score_aff = s.r3_score_aff AND n.local_aff > s.local_aff) OR (n.r3_score_aff = s.r3_score_aff AND n.local_aff = s.local_aff AND n.cell_h3 < s.cell_h3)), FALSE) AS dom_aff,
@@ -67,34 +62,24 @@ WITH elected AS (
         ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(cell_h3), h3_cell_to_lat_udf(cell_h3)), 'OGC:CRS84', '{metric_crs}', true)) AS cy_3812
     FROM tmp_pyramid_nms_evaluated
     WHERE is_max_loco AND r3_score_loco >= tau_abs_floor AND (r3_score_loco >= tau_med_urban OR (is_rural_block AND (r3_score_loco / GREATEST(rel_res8_mean_floor, mean_loco_res8)) >= rel_res8_ratio))
-),
-anchors AS (
-    SELECT origin_res11, h3_res9, h3_res8, n_child_res12, is_true_intersection, x_3812, y_3812, lon, lat, 1 AS is_toi_origin
-    FROM {origins_res11_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0
+), anchors AS (
+    SELECT origin_res11, h3_res9, h3_res8, n_child_res12, is_true_intersection, x_3812, y_3812, lon, lat, 1 AS is_toi_origin FROM {origins_res11_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0
     UNION ALL
     SELECT m.h3_res11 AS origin_res11, FIRST(m.h3_res9) AS h3_res9, FIRST(m.h3_res8) AS h3_res8, COUNT(*)::INTEGER AS n_child_res12, FALSE AS is_true_intersection,
-        ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(m.h3_res11), h3_cell_to_lat_udf(m.h3_res11)), 'OGC:CRS84', '{metric_crs}', true)) AS x_3812,
-        ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(m.h3_res11), h3_cell_to_lat_udf(m.h3_res11)), 'OGC:CRS84', '{metric_crs}', true)) AS y_3812,
+        ST_X(ST_Transform(ST_Point(h3_cell_to_lng_udf(m.h3_res11), h3_cell_to_lat_udf(m.h3_res11)), 'OGC:CRS84', '{metric_crs}', true)) AS x_3812, ST_Y(ST_Transform(ST_Point(h3_cell_to_lng_udf(m.h3_res11), h3_cell_to_lat_udf(m.h3_res11)), 'OGC:CRS84', '{metric_crs}', true)) AS y_3812,
         h3_cell_to_lng_udf(m.h3_res11) AS lon, h3_cell_to_lat_udf(m.h3_res11) AS lat, 0 AS is_toi_origin
-    FROM tmp_pyramid_active_magnets m LEFT JOIN {origins_res11_expr} ex ON m.h3_res11 = ex.origin_res11
-    WHERE m.h3_res11 > 0 AND ex.origin_res11 IS NULL GROUP BY 1
+    FROM tmp_pyramid_active_magnets m LEFT JOIN {origins_res11_expr} ex ON m.h3_res11 = ex.origin_res11 WHERE m.h3_res11 > 0 AND ex.origin_res11 IS NULL GROUP BY 1
 )
-SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS pole_id,
-    e.pole_stratum_slug::VARCHAR AS pole_stratum_slug, e.routing_stratum::VARCHAR AS routing_stratum, e.level_id::VARCHAR AS level_id,
-    e.cell_h3::BIGINT AS elected_cell_h3, e.h3_res::SMALLINT AS elected_h3_res, e.selection_regime::VARCHAR AS selection_regime,
-    e.r3_score_raw::DOUBLE AS r3_score_raw, e.r3_score_aff::DOUBLE AS r3_score_aff, e.r3_score_loco::DOUBLE AS r3_score_loco,
+SELECT (e.pole_stratum_slug || '__' || printf('%015x', e.cell_h3))::VARCHAR AS pole_id, e.pole_stratum_slug::VARCHAR AS pole_stratum_slug, e.routing_stratum::VARCHAR AS routing_stratum, e.level_id::VARCHAR AS level_id,
+    e.cell_h3::BIGINT AS elected_cell_h3, e.h3_res::SMALLINT AS elected_h3_res, e.selection_regime::VARCHAR AS selection_regime, e.r3_score_raw::DOUBLE AS r3_score_raw, e.r3_score_aff::DOUBLE AS r3_score_aff, e.r3_score_loco::DOUBLE AS r3_score_loco,
     e.entity_count_in_ring3::INTEGER AS entity_count_in_ring3, COALESCE(o.origin_res11, 0)::BIGINT AS target_res11,
     COALESCE(NULLIF(o.h3_res9, 0), CASE WHEN o.origin_res11 > 0 THEN h3_to_parent_macro(o.origin_res11, 9) ELSE 0 END)::BIGINT AS target_res9,
     COALESCE(NULLIF(o.h3_res8, 0), CASE WHEN o.origin_res11 > 0 THEN h3_to_parent_macro(o.origin_res11, 8) ELSE 0 END)::BIGINT AS target_res8,
     ROUND(COALESCE(SQRT((e.cx_3812 - o.x_3812)*(e.cx_3812 - o.x_3812) + (e.cy_3812 - o.y_3812)*(e.cy_3812 - o.y_3812)), 0.0), 2)::DOUBLE AS d_tgt_offset_m,
-    COALESCE(o.x_3812, e.cx_3812)::DOUBLE AS x_3812, COALESCE(o.y_3812, e.cy_3812)::DOUBLE AS y_3812,
-    COALESCE(o.lon, h3_cell_to_lng_udf(e.cell_h3))::DOUBLE AS lon, COALESCE(o.lat, h3_cell_to_lat_udf(e.cell_h3))::DOUBLE AS lat,
-    e.walk_s_m::VARCHAR AS walk_s_m, e.bike_s_m::VARCHAR AS bike_s_m, e.tc_s_m::VARCHAR AS tc_s_m, e.auto_s_m::VARCHAR AS auto_s_m,
-    e.knn_quota::SMALLINT AS knn_quota, e.knn_safety_margin::SMALLINT AS knn_safety_margin
+    COALESCE(o.x_3812, e.cx_3812)::DOUBLE AS x_3812, COALESCE(o.y_3812, e.cy_3812)::DOUBLE AS y_3812, COALESCE(o.lon, h3_cell_to_lng_udf(e.cell_h3))::DOUBLE AS lon, COALESCE(o.lat, h3_cell_to_lat_udf(e.cell_h3))::DOUBLE AS lat,
+    e.walk_s_m::VARCHAR AS walk_s_m, e.bike_s_m::VARCHAR AS bike_s_m, e.tc_s_m::VARCHAR AS tc_s_m, e.auto_s_m::VARCHAR AS auto_s_m, e.knn_quota::SMALLINT AS knn_quota, e.knn_safety_margin::SMALLINT AS knn_safety_margin
 FROM elected e LEFT JOIN anchors o ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)
-QUALIFY row_number() OVER (PARTITION BY e.pole_stratum_slug, e.cell_h3 ORDER BY COALESCE(o.is_toi_origin, 0) DESC,
-    (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) DESC,
+QUALIFY row_number() OVER (PARTITION BY e.pole_stratum_slug, e.cell_h3 ORDER BY COALESCE(o.is_toi_origin, 0) DESC, (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) DESC,
     CASE WHEN (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) THEN COALESCE(o.n_child_res12, 1) ELSE 0 END DESC,
-    CASE WHEN (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) THEN COALESCE(o.is_true_intersection, FALSE) ELSE FALSE END DESC,
-    d_tgt_offset_m ASC, o.origin_res11 ASC) = 1
+    CASE WHEN (CASE WHEN e.h3_res = 11 THEN o.origin_res11 WHEN e.h3_res = 10 THEN h3_to_parent_macro(o.origin_res11, 10) ELSE h3_to_parent_macro(o.origin_res11, 9) END = e.cell_h3) THEN COALESCE(o.is_true_intersection, FALSE) ELSE FALSE END DESC, d_tgt_offset_m ASC, o.origin_res11 ASC) = 1
 ORDER BY target_res11 ASC, pole_stratum_slug ASC, pole_id ASC;
