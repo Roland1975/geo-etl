@@ -143,6 +143,9 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             {"entity_id": "'stop_sncf_off'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'SNCF_OpenData'", "secondary_cat": "'stop_rail'", "tuple_slug": "'stop_sncf_opendata__stop_rail'", "name_fr": "'Gare SNCF Differee'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'poi_s1_cafe'", "entity_role": "'POI'", "primary_cat": "'cafe'", "secondary_cat": "'cafe'", "tuple_slug": "'poi_cafe__cafe'", "name_fr": "'Delhaize Cafe'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
             {"entity_id": "'poi_s2_bank'", "entity_role": "'POI'", "primary_cat": "'bank_or_credit_union'", "secondary_cat": "'bank'", "tuple_slug": "'poi_bank_or_credit_union__bank'", "name_fr": "'BNP'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
+            {"entity_id": "'bld_hosp_corrob'", "entity_role": "'BUILDING'", "primary_cat": "'medical'", "secondary_cat": "'hospital'", "tuple_slug": "'bld_medical__hospital'", "has_name": "TRUE", "name_fr": "'CHU'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
+            {"entity_id": "'poi_hosp_ok'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Site Medical'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"},
+            {"entity_id": "'poi_hosp_uncorrob'", "entity_role": "'POI'", "primary_cat": "'hospital'", "secondary_cat": "'hospital'", "tuple_slug": "'poi_hospital__hospital'", "name_fr": "'Cabinet X'", "magnet_id": f"'{mag_r}'", "magnet_ids": f"['{mag_r}']::VARCHAR[]", "h3_res12": f"{c12_r}::BIGINT", "h3_res11": f"{c11_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT"},
             *(
                 {"entity_id": f"'poi_u_ret_{idx}'", "entity_role": "'POI'", "primary_cat": "'casual_eatery'", "secondary_cat": "'bakery'", "tuple_slug": "'poi_casual_eatery__bakery'", "name_fr": "'Delhaize Proxy'", "magnet_id": f"'{mag_u}'", "magnet_ids": f"['{mag_u}']::VARCHAR[]", "h3_res12": f"{c12_u}::BIGINT", "h3_res11": f"{c11_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT"}
                 for idx in range(8)
@@ -170,8 +173,10 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         self.config["global.active_countries"] = ["*", "BE", "LU"]
         run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir})
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
-        t0d_slugs = {str(r[0]) for r in self.db.execute(f"SELECT DISTINCT tuple_slug FROM read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')").fetchall()}
-        assert {"poi_pharmacy_and_drug_store__pharmacy", "nms_n1_retail_daily", "stop_mobiliteit_lu__stop_rail"}.issubset(t0d_slugs)
+        t0d_rows = self.db.execute(f"SELECT entity_id, tuple_slug FROM read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')").fetchall()
+        t0d_ids, t0d_slugs = {str(r[0]) for r in t0d_rows}, {str(r[1]) for r in t0d_rows}
+        assert {"poi_pharmacy_and_drug_store__pharmacy", "nms_n1_retail_daily", "stop_mobiliteit_lu__stop_rail", "poi_hospital__hospital"}.issubset(t0d_slugs)
+        assert "poi_hosp_ok" in t0d_ids and "poi_hosp_uncorrob" not in t0d_ids and "to_json(" not in Path("core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql").read_text(encoding="utf-8")
         assert "stop_sncf_opendata__stop_rail" not in t0d_slugs and "poi_cafe__cafe" not in t0d_slugs and "poi_bank_or_credit_union__bank" not in t0d_slugs
         assert "CROSS_MATRIX_LEVEL_STRATUM_FUNCTIONAL_GROUPS" in (t0d_dir / "reports" / "01_report_targets_0d_colocation_and_hygiene.txt").read_text(encoding="utf-8")
 
@@ -196,3 +201,8 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         assert "poi_cafe__cafe_5m_pedestrian_count" not in cnt_cols and "poi_bank_or_credit_union__bank_5m_pedestrian_count" not in cnt_cols
         nms_val = self.db.execute(f"SELECT MAX(nms_n1_retail_daily_5m_pedestrian_count) FROM read_parquet('{pq_cnt.as_posix()}')").fetchone()
         assert nms_val is not None and int(nms_val[0]) >= 10
+        proc_52 = WideFeatureTableRes12Processor(self.db, config=self.config)
+        proc_52._prepare_tuples_and_spine("mock_v08_idx", "mock_v08_feat", origins_res11_expr="mock_v08_orig", origin_map_expr="mock_v08_map")
+        self.db.execute(proc_52.render_sql(Path("core/sql/build_wide_feature_table_res12/04_prepare_res9_targets.sql").read_text(encoding="utf-8"), magnet_features_expr="mock_v08_feat", targets_0d_expr="tmp_empty_52_t0d", targets_1d_expr="tmp_empty_52_t1d", targets_2d_s1_expr="tmp_empty_52_t2d_s1", targets_2d_sn_expr="tmp_empty_52_t2d_sn", elected_poles_expr="tmp_empty_52_epoles"))
+        hosp_r9 = self.db.execute("SELECT COUNT(*) FROM tmp_wide12_res9_single_agg s JOIN tmp_wide12_selected_tuples t ON s.slug_idx = t.slug_idx WHERE t.tuple_slug = 'poi_hospital__hospital'").fetchone()
+        assert hosp_r9 == (0,)

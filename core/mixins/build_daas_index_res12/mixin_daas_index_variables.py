@@ -78,7 +78,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_ov_div_h3_res9 AS SELECT h3_cell::BIGINT AS h3_res9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2, TRIM(region_scope)::VARCHAR AS region_scope "
                 f"FROM read_parquet('{div_pq.as_posix()}') WHERE h3_cell > 0 AND country_iso2 IS NOT NULL "
-                f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC) = 1"
+                f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC, division_id ASC) = 1"
             )
         else:
             self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_ov_div_h3_res9 AS SELECT 0::BIGINT AS h3_res9, ''::VARCHAR AS country_iso2, ''::VARCHAR AS region_scope WHERE 1=0")
@@ -97,7 +97,7 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         p_keys = set(get_top_level_struct_keys(str(res_p[1]))) if res_p else set()
         if p_cols and "brand_wikidata" in p_keys:
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
-            self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_poi_wikidata AS SELECT {p_id_e}::VARCHAR AS entity_id, FIRST(NULLIF(TRIM(CAST(misc.brand_wikidata AS VARCHAR)), ''))::VARCHAR AS brand_wikidata FROM {poi_src} GROUP BY 1")
+            self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_poi_wikidata AS SELECT {p_id_e}::VARCHAR AS entity_id, FIRST(NULLIF(TRIM(CAST(misc.brand_wikidata AS VARCHAR)), '') ORDER BY NULLIF(TRIM(CAST(misc.brand_wikidata AS VARCHAR)), '') ASC NULLS LAST)::VARCHAR AS brand_wikidata FROM {poi_src} GROUP BY 1")
         else:
             self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_poi_wikidata AS SELECT ''::VARCHAR AS entity_id, NULL::VARCHAR AS brand_wikidata WHERE 1=0")
         flt_cfg = self.load_cfg_csv_to_temp_table(

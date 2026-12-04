@@ -13,13 +13,13 @@ WITH raw_magnets AS (
         h3_to_parent_macro(h3_res12, 8)::BIGINT AS h3_res8
     FROM {magnet_features_expr} WHERE h3_res12 IS NOT NULL AND h3_res12 > 0
 )
-SELECT h3_res12, FIRST(h3_res11) AS h3_res11, FIRST(h3_res10) AS h3_res10, FIRST(h3_res9) AS h3_res9, FIRST(h3_res8) AS h3_res8
+SELECT h3_res12, FIRST(h3_res11 ORDER BY h3_res11 ASC) AS h3_res11, FIRST(h3_res10 ORDER BY h3_res10 ASC) AS h3_res10, FIRST(h3_res9 ORDER BY h3_res9 ASC) AS h3_res9, FIRST(h3_res8 ORDER BY h3_res8 ASC) AS h3_res8
 FROM raw_magnets GROUP BY 1;
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_weighted_entities AS
 WITH active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat,
-        '(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])' AS rx,
+        '(^|[^a-z0-9ßà-ÿœ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9ßà-ÿœ])' AS rx,
         CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
         TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact
     FROM tmp_cfg_brands_affluence_25 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'
@@ -31,8 +31,8 @@ distinct_labels AS (
 ),
 matched_labels AS (
     SELECT l.clean_label, l.primary_cat,
-        FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC) AS matched_score,
-        FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC) AS matched_gw
+        FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_score,
+        FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_gw
     FROM distinct_labels l JOIN active_brands b ON l.clean_label != ''
       AND contains(l.clean_label, b.pat) AND regexp_matches(l.clean_label, b.rx)
       AND (NOT b.req_exact OR l.has_explicit_brand OR l.clean_label = b.pat OR l.primary_cat = b.fb_bc)
@@ -56,10 +56,23 @@ SELECT d.entity_id, d.entity_role, d.tuple_slug, d.routing_stratum, d.quota_grou
 FROM dedup_entities d LEFT JOIN matched_labels m ON d.clean_label = m.clean_label AND d.primary_cat = m.primary_cat;
 
 CREATE OR REPLACE TEMP TABLE tmp_pyramid_cell_masses AS
-SELECT TRIM(ps.pole_stratum_slug)::VARCHAR AS pole_stratum_slug, CAST(TRIM(ps.h3_res) AS SMALLINT) AS h3_res,
-    (CASE CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END)::BIGINT AS cell_h3,
+WITH RECURSIVE ps_split(pole_stratum_slug, h3_res, qg, rest) AS (
+    SELECT TRIM(pole_stratum_slug)::VARCHAR, CAST(TRIM(h3_res) AS SMALLINT), TRIM(split_part(TRIM(input_quota_groups_pipe), '|', 1)),
+        CASE WHEN contains(TRIM(input_quota_groups_pipe), '|') THEN substr(TRIM(input_quota_groups_pipe), strpos(TRIM(input_quota_groups_pipe), '|') + 1) ELSE '' END
+    FROM tmp_cfg_pyramid_strata_25 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(input_quota_groups_pipe) != '*'
+    UNION ALL
+    SELECT pole_stratum_slug, h3_res, TRIM(split_part(rest, '|', 1)), CASE WHEN contains(rest, '|') THEN substr(rest, strpos(rest, '|') + 1) ELSE '' END
+    FROM ps_split WHERE rest != ''
+),
+ps_wild AS (
+    SELECT DISTINCT TRIM(ps.pole_stratum_slug)::VARCHAR AS pole_stratum_slug, CAST(TRIM(ps.h3_res) AS SMALLINT) AS h3_res, dq.quota_group_slug
+    FROM (SELECT DISTINCT quota_group_slug, 1 AS _k FROM tmp_pyramid_weighted_entities) dq
+    JOIN (SELECT pole_stratum_slug, h3_res, 1 AS _k FROM tmp_cfg_pyramid_strata_25 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(input_quota_groups_pipe) = '*') ps ON dq._k = ps._k
+),
+ps_map AS (SELECT DISTINCT pole_stratum_slug, h3_res, qg AS quota_group_slug FROM ps_split WHERE qg != '' UNION SELECT * FROM ps_wild)
+SELECT ps.pole_stratum_slug, ps.h3_res,
+    (CASE ps.h3_res WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END)::BIGINT AS cell_h3,
     COUNT(*)::INTEGER AS entity_cnt, ROUND(SUM(w.w_raw), 4)::DOUBLE AS local_raw,
     ROUND(SUM(w.w_aff), 4)::DOUBLE AS local_aff, ROUND(SUM(w.w_loco), 4)::DOUBLE AS local_loco
-FROM tmp_pyramid_weighted_entities w JOIN tmp_cfg_pyramid_strata_25 ps ON LOWER(TRIM(ps.enabled)) = 'true'
-  AND (TRIM(ps.input_quota_groups_pipe) = '*' OR list_contains(string_split(TRIM(ps.input_quota_groups_pipe), '|'), w.quota_group_slug))
-WHERE (CASE CAST(TRIM(ps.h3_res) AS INTEGER) WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END) > 0 GROUP BY 1, 2, 3;
+FROM tmp_pyramid_weighted_entities w JOIN ps_map ps ON w.quota_group_slug = ps.quota_group_slug
+WHERE (CASE ps.h3_res WHEN 11 THEN w.h3_res11 WHEN 10 THEN w.h3_res10 ELSE w.h3_res9 END) > 0 GROUP BY 1, 2, 3;

@@ -2,18 +2,21 @@
 -- [REG-VAL-05], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-45] & [GLOBAL-ARC-49] 1NF 0D point routing targets, sovereign hygiene filter, NMS poles & origin_res11 colocation.
 
 CREATE OR REPLACE TEMP TABLE tmp_corrob_bld_lu_r11 AS
-WITH hyg_corrob AS (
-    SELECT TRIM(h.tuple_slug) AS tuple_slug,
-        string_agg(DISTINCT TRIM(h.corrob_roles_pipe), '|') AS corrob_roles_pipe,
-        string_agg(DISTINCT TRIM(h.corrob_sec_cats_pipe), '|') AS corrob_sec_cats_pipe
-    FROM tmp_cfg_targets_0d_hygiene h
-    WHERE LOWER(TRIM(h.enabled)) = 'true' AND TRIM(h.corrob_roles_pipe) != 'NONE' AND TRIM(h.corrob_sec_cats_pipe) != 'NONE'
-    GROUP BY 1
-)
+WITH RECURSIVE hyg_src AS (
+    SELECT TRIM(h.tuple_slug)::VARCHAR AS tuple_slug, TRIM(h.corrob_roles_pipe)::VARCHAR AS roles_pipe, TRIM(h.corrob_sec_cats_pipe)::VARCHAR AS cats_pipe
+    FROM tmp_cfg_targets_0d_hygiene h WHERE LOWER(TRIM(h.enabled)) = 'true' AND TRIM(h.corrob_roles_pipe) != 'NONE' AND TRIM(h.corrob_sec_cats_pipe) != 'NONE'
+),
+hyg_roles(tuple_slug, corrob_role, rest) AS (
+    SELECT tuple_slug, TRIM(split_part(roles_pipe, '|', 1)), CASE WHEN contains(roles_pipe, '|') THEN substr(roles_pipe, strpos(roles_pipe, '|') + 1) ELSE '' END FROM hyg_src
+    UNION ALL SELECT tuple_slug, TRIM(split_part(rest, '|', 1)), CASE WHEN contains(rest, '|') THEN substr(rest, strpos(rest, '|') + 1) ELSE '' END FROM hyg_roles WHERE rest != ''
+),
+hyg_cats(tuple_slug, corrob_sec_cat, rest) AS (
+    SELECT tuple_slug, LOWER(TRIM(split_part(cats_pipe, '|', 1))), CASE WHEN contains(cats_pipe, '|') THEN substr(cats_pipe, strpos(cats_pipe, '|') + 1) ELSE '' END FROM hyg_src
+    UNION ALL SELECT tuple_slug, LOWER(TRIM(split_part(rest, '|', 1))), CASE WHEN contains(rest, '|') THEN substr(rest, strpos(rest, '|') + 1) ELSE '' END FROM hyg_cats WHERE rest != ''
+),
+hyg_pairs AS (SELECT DISTINCT r.tuple_slug, r.corrob_role, c.corrob_sec_cat FROM hyg_roles r JOIN hyg_cats c ON r.tuple_slug = c.tuple_slug WHERE r.corrob_role != '' AND c.corrob_sec_cat != '')
 SELECT DISTINCT COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11))::BIGINT AS h3_res11, hc.tuple_slug::VARCHAR AS tuple_slug
-FROM {magnet_features_expr} f JOIN hyg_corrob hc
-  ON list_contains(string_split(hc.corrob_roles_pipe, '|'), f.entity_role)
- AND list_contains(string_split(hc.corrob_sec_cats_pipe, '|'), LOWER(COALESCE(f.secondary_cat, '')))
+FROM {magnet_features_expr} f JOIN hyg_pairs hc ON f.entity_role = hc.corrob_role AND LOWER(COALESCE(f.secondary_cat, '')) = hc.corrob_sec_cat
 WHERE COALESCE(f.has_name, FALSE) AND COALESCE(NULLIF(f.h3_res11, 0), h3_to_parent_macro(f.h3_res12, 11)) > 0;
 
 CREATE OR REPLACE TEMP TABLE tmp_0d_candidates AS
@@ -22,8 +25,8 @@ WITH raw_0d AS (
         COALESCE(f.primary_cat, TRIM(cfg.primary_cat))::VARCHAR AS primary_cat,
         COALESCE(f.secondary_cat, TRIM(cfg.secondary_cat))::VARCHAR AS secondary_cat,
         f.tuple_slug::VARCHAR AS tuple_slug,
-        COALESCE(NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), NULLIF(TRIM(json_extract_string(to_json(f), '$.name_de')), ''), NULLIF(TRIM(json_extract_string(to_json(f), '$.name_lb')), ''), NULLIF(TRIM(json_extract_string(to_json(f), '$.name_local')), ''), f.tuple_slug)::VARCHAR AS label,
-        REPLACE(LOWER(CONCAT_WS(' ', NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), NULLIF(TRIM(json_extract_string(to_json(f), '$.name_de')), ''), NULLIF(TRIM(json_extract_string(to_json(f), '$.name_lb')), ''), NULLIF(TRIM(json_extract_string(to_json(f), '$.name_local')), ''))), 'ß', 'ss') AS low_name,
+        COALESCE(NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), f.tuple_slug)::VARCHAR AS label,
+        REPLACE(LOWER(CONCAT_WS(' ', NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''))), 'ß', 'ss') AS low_name,
         COALESCE(f.has_explicit_brand, FALSE)::BOOLEAN AS has_explicit_brand,
         COALESCE(NULLIF(TRIM(f.street_fr), ''), NULLIF(TRIM(f.street_nl), ''), '-')::VARCHAR AS street_lbl,
         COALESCE(NULLIF(TRIM(f.house_number), ''), '')::VARCHAR AS house_number,

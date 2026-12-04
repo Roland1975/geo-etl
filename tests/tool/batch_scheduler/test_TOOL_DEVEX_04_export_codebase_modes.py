@@ -90,7 +90,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "cols(24)=[" in rt_line and ",+18]" in rt_line
         assert "cols(24)=[" in pyr_line and ",+18]" in pyr_line
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
-        assert "addr_street_nl_expr" in s19_line and ",+34]" in s19_line
+        assert "addr_country_expr" in s19_line and ",+36]" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         assert len(t_lines) <= 1200, f"tmp/repo_tree.txt exceeded 1200 lines: {len(t_lines)} L"
         for st in range(0, len(t_lines), 200):

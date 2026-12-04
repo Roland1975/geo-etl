@@ -113,6 +113,8 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
         am_keys: Set[str] = set(get_top_level_struct_keys(str(res_am[1]))) if res_am else set()
         a_fr = "COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_fr" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
         a_nl = "COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))" if "street_nl" in am_keys else ("CAST(misc.street AS VARCHAR)" if "street" in am_keys else "NULL::VARCHAR")
+        a_ctry = "COALESCE(NULLIF(UPPER(TRIM(CAST(misc.country AS VARCHAR))), ''), '')" if "country" in am_keys else "''::VARCHAR"
+        a_reg = "COALESCE(UPPER(TRIM(CAST(misc.region AS VARCHAR))), '')" if "region" in am_keys else "''::VARCHAR"
 
         empty_poi = self.render_sql("(SELECT ''::VARCHAR AS id, ''::VARCHAR AS entity_id, 0::BIGINT AS h3_cell, TRUE AS has_name, NULL::GEOMETRY('{metric_crs}') AS geometry, {'basic_category': NULL, 'category': NULL, 'name': NULL, 'name_fr': NULL, 'name_nl': NULL, 'brand': NULL, 'street': NULL, 'street_fr': NULL, 'street_nl': NULL, 'postcode': NULL} AS misc WHERE 1=0)")
         flt_poi = flt_tables["places_place"] if "places_place" in flt_tables else empty_poi
@@ -139,7 +141,7 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
             "b_ht": "TRY_CAST(b.misc.height AS DOUBLE)" if "height" in bm_keys else "NULL::DOUBLE",
             "b_fl": "TRY_CAST(b.misc.num_floors AS INTEGER)" if "num_floors" in bm_keys else "NULL::INTEGER",
             "flt_addr": flt_addr, "addr_id": self.resolve_entity_id_expr(flt_addr) if "addresses_address" in flt_tables else "id",
-            "a_fr": a_fr, "a_nl": a_nl,
+            "a_fr": a_fr, "a_nl": a_nl, "a_ctry": a_ctry, "a_reg": a_reg,
             "flt_poi": flt_poi, "poi_id": self.resolve_entity_id_expr(flt_poi) if "places_place" in flt_tables else "id",
             "p_fr": p_fr, "p_nl": p_nl, "ps_fr": ps_fr, "ps_nl": ps_nl,
             "brand_e": "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in pm_keys else "NULL::VARCHAR",
@@ -265,19 +267,16 @@ class FacadeSnappingLinksMixin(SchemaIntrospectionMixin):
                 addr_id_expr=meta["addr_id"],
                 flt_addr_expr=meta["flt_addr"],
                 addr_enabled_sql="TRUE" if addr_cfg["enabled"].lower() == "true" else "FALSE",
-                addr_street_fr_expr=meta["a_fr"],
-                addr_street_nl_expr=meta["a_nl"],
+                addr_street_fr_expr=meta["a_fr"], addr_street_nl_expr=meta["a_nl"],
+                addr_country_expr=meta["a_ctry"], addr_region_expr=meta["a_reg"],
                 addr_to_bld_max_dist_m=float(addr_cfg["to_building_max_dist_m"]),
                 addr_via_bld_max_dist_m=float(addr_cfg["active_facade_max_dist_m"]),
                 addr_snap_max_dist_m=float(addr_cfg["snap_max_dist_m"]),
-                poi_id_expr=meta["poi_id"],
-                flt_poi_expr=meta["flt_poi"],
+                poi_id_expr=meta["poi_id"], flt_poi_expr=meta["flt_poi"],
                 poi_enabled_sql="TRUE" if poi_cfg["enabled"].lower() == "true" else "FALSE",
                 poi_brand_expr=meta["brand_e"],
-                poi_name_fr_expr=meta["p_fr"],
-                poi_name_nl_expr=meta["p_nl"],
-                poi_street_fr_expr=meta["ps_fr"],
-                poi_street_nl_expr=meta["ps_nl"],
+                poi_name_fr_expr=meta["p_fr"], poi_name_nl_expr=meta["p_nl"],
+                poi_street_fr_expr=meta["ps_fr"], poi_street_nl_expr=meta["ps_nl"],
                 poi_to_bld_max_dist_m=float(poi_cfg["to_building_max_dist_m"]),
                 poi_snap_max_dist_m=float(poi_cfg["snap_max_dist_m"]),
                 postcode_clean_re=meta["postcode_clean_re"],

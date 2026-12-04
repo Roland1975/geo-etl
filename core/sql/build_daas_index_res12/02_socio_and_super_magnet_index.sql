@@ -5,21 +5,21 @@ CREATE OR REPLACE TEMP TABLE tmp_poi_brands_classified AS
 WITH pois_norm AS (
     SELECT p.*, w.brand_wikidata,
         CASE WHEN w.brand_wikidata IS NOT NULL THEN 'wd:' || w.brand_wikidata ELSE NULL END AS wd_key,
-        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
-             THEN 'bp:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS bp_key,
-        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
-             THEN 'nm:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS nm_key
+        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
+             THEN 'bp:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS bp_key,
+        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
+             THEN 'nm:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS nm_key
     FROM tmp_daas_pois p LEFT JOIN tmp_poi_wikidata w ON p.entity_id = w.entity_id
 ),
 poi_chains AS (SELECT clean_label, COUNT(*) AS occ_cnt FROM tmp_daas_pois WHERE clean_label != '' GROUP BY 1),
 active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier, CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
         TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
-        '(^|[^a-z0-9à-ÿ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9à-ÿ])' AS rx
+        '(^|[^a-z0-9ßà-ÿœ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9ßà-ÿœ])' AS rx
     FROM tmp_cfg_brands_affluence WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'
 ),
 matched AS (
-    SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC) AS matched_score, FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC) AS matched_gw
+    SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_score, FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_gw
     FROM tmp_daas_pois p JOIN active_brands b ON p.clean_label != ''
       AND contains(p.clean_label, b.pat) AND regexp_matches(p.clean_label, b.rx)
       AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat OR p.primary_cat = b.fb_bc)

@@ -67,10 +67,11 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds AS SELECT ''::VARCHAR AS road_class, ''::VARCHAR AS country_iso2, 0::SMALLINT AS speed_kmh WHERE 1=0")
         b_cols_pre = self.get_relation_columns(div_bridge_expr) if div_bridge_expr else []
         if div_bridge_expr and "country_iso2" in b_cols_pre:
+            div_tb = ", division_id ASC" if "division_id" in b_cols_pre else ""
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT h3_cell::BIGINT AS cell_r9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2 "
                 f"FROM {div_bridge_expr} WHERE h3_cell > 0 AND country_iso2 IS NOT NULL "
-                f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC) = 1"
+                f"QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC{div_tb}) = 1"
             )
         else:
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT 0::BIGINT AS cell_r9, ''::VARCHAR AS country_iso2 WHERE 1=0")
@@ -100,9 +101,13 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
         )
         def_c = str(self.config["global.default_country_iso2"]).strip().upper().replace("'", "''")
         h3_r9_e = "h3_cell::BIGINT" if "h3_cell" in r_cols else "0::BIGINT"
+        axis_cls = [rc.strip().lower().replace("'", "''") for rc, r in rm_cfg.items() if r["enabled"].strip().lower() == "true" and r["highway_entry_rule_enum"].strip() == "AXIS_SAMPLE_RES11"]
+        axis_in = ", ".join(f"'{v}'" for v in axis_cls) if axis_cls else "'__NONE__'"
+        sub_cls_e = "LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), ''))" if "subclass" in m_keys else "''::VARCHAR"
+        eff_rc_e = f"(CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({axis_in}) AND {sub_cls_e} = 'link' THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END)"
         speed_e = (
             f"COALESCE({raw_spd_e}, (SELECT cs.speed_kmh FROM tmp_road_country_speeds cs "
-            f"WHERE cs.road_class = LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) "
+            f"WHERE cs.road_class = {eff_rc_e} "
             f"AND cs.country_iso2 = COALESCE((SELECT cc.country_iso2 FROM tmp_road_cell_country cc WHERE cc.cell_r9 = {h3_r9_e} LIMIT 1), '{def_c}') LIMIT 1))"
         )
         cobble_e = f'COALESCE(LOWER(CAST(misc.road_surface[1]."value" AS VARCHAR)) IN ({cobble_in}), FALSE)' if "road_surface" in m_keys else "FALSE"
@@ -206,7 +211,7 @@ class RoadMagnetsRes12Processor(RoadMagnetsAuditMixin, BaseProcessor):
                 self.conn.execute("DROP VIEW IF EXISTS tmp_road_magnets")
                 self.conn.execute("ALTER TABLE tmp_road_magnets_all RENAME TO tmp_road_magnets")
             meta_cols = [c for c in self.get_relation_columns("tmp_div_lookup_parts") if c not in ("div_hash_id", "magnets_and_cells_cnt")]
-            first_exprs = ", ".join(f"FIRST({c}) AS {c}" for c in meta_cols)
+            first_exprs = ", ".join(f"FIRST({c} ORDER BY {c} ASC NULLS LAST) AS {c}" for c in meta_cols)
             self.conn.execute(
                 f"CREATE OR REPLACE TABLE {out_div_lookup_table} AS "
                 f"SELECT div_hash_id::BIGINT AS div_hash_id, {first_exprs}, SUM(magnets_and_cells_cnt)::INTEGER AS magnets_and_cells_cnt "
