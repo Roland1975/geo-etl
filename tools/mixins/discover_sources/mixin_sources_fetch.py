@@ -90,12 +90,12 @@ class SourcesFetchMixin:
             exp_size = source["remote_size_bytes"] if ("remote_size_bytes" in source and source["remote_size_bytes"] is not None) else (source["local_ref_size_bytes"] if (action_kind == "COPIED_LOCAL" and "local_ref_size_bytes" in source) else None)
             if exp_size is not None and int(exp_size) > 0 and total_bytes != int(exp_size):
                 raise ValueError(f"[TOOL-DEVEX-10] Size mismatch for '{src_key}': got {total_bytes} B, expected {int(exp_size)} B.")
-            exp_md5 = source["remote_md5"] if ("remote_md5" in source and source["remote_md5"]) else None
-            if exp_md5 and got_md5 != str(exp_md5).strip().lower():
-                raise ValueError(f"[TOOL-DEVEX-10] MD5 mismatch for '{src_key}': got {got_md5}, expected {str(exp_md5).strip().lower()}.")
-            exp_sha = source["remote_sha256"] if ("remote_sha256" in source and source["remote_sha256"]) else None
-            if exp_sha and got_sha256 != str(exp_sha).strip().lower():
-                raise ValueError(f"[TOOL-DEVEX-10] SHA-256 mismatch for '{src_key}': got {got_sha256}, expected {str(exp_sha).strip().lower()}.")
+            exp_md5 = str(source["remote_md5"]).strip().lower() if ("remote_md5" in source and source["remote_md5"]) else None
+            if exp_md5 and re.fullmatch(r"[0-9a-f]{32}", exp_md5) and got_md5 != exp_md5:
+                raise ValueError(f"[TOOL-DEVEX-10] MD5 mismatch for '{src_key}': got {got_md5}, expected {exp_md5}.")
+            exp_sha = str(source["remote_sha256"]).strip().lower() if ("remote_sha256" in source and source["remote_sha256"]) else None
+            if exp_sha and re.fullmatch(r"[0-9a-f]{64}", exp_sha) and got_sha256 != exp_sha:
+                raise ValueError(f"[TOOL-DEVEX-10] SHA-256 mismatch for '{src_key}': got {got_sha256}, expected {exp_sha}.")
             os.replace(tmp_path, target_path); promoted = True
             return {"size_bytes": total_bytes, "md5": got_md5, "sha256": got_sha256, "action": action_kind}
         finally:
@@ -186,8 +186,8 @@ class SourcesFetchMixin:
                         for chunk in iter(lambda: fh.read(_COPY_CHUNK_BYTES), b""):
                             hm.update(chunk); hs.update(chunk)
                     f_md5, f_sha256 = hm.hexdigest().lower(), hs.hexdigest().lower()
-                    r_md5, r_sha = (rec["remote_md5"] if ("remote_md5" in rec and rec["remote_md5"]) else None), (rec["remote_sha256"] if ("remote_sha256" in rec and rec["remote_sha256"]) else None)
-                    already_ok = (not r_md5 or f_md5 == str(r_md5).strip().lower()) and (not r_sha or f_sha256 == str(r_sha).strip().lower())
+                    r_md5, r_sha = (str(rec["remote_md5"]).strip().lower() if ("remote_md5" in rec and rec["remote_md5"]) else None), (str(rec["remote_sha256"]).strip().lower() if ("remote_sha256" in rec and rec["remote_sha256"]) else None)
+                    already_ok = (not (r_md5 and re.fullmatch(r"[0-9a-f]{32}", r_md5)) or f_md5 == r_md5) and (not (r_sha and re.fullmatch(r"[0-9a-f]{64}", r_sha)) or f_sha256 == r_sha)
             if already_ok:
                 action, new_status = "ALREADY_FETCHED", "ALREADY_FETCHED"
             else:

@@ -153,7 +153,7 @@ class GtfsDiscoveryMixin:
                     r_lmod = str(best["last_modified"]) if ("last_modified" in best and best["last_modified"]) else None
                     chk = best["checksum"] if ("checksum" in best and isinstance(best["checksum"], dict)) else {}
                     ctype, cval = (str(chk["type"]).lower() if "type" in chk else ""), (str(chk["value"]).lower() if "value" in chk else "")
-                    r_md5, r_sha256 = (cval if ctype == "md5" and cval else None), (cval if ctype == "sha256" and cval else None)
+                    r_md5, r_sha256 = (cval if ctype == "md5" and re.fullmatch(r"[0-9a-f]{32}", cval) else None), (cval if ctype == "sha256" and re.fullmatch(r"[0-9a-f]{64}", cval) else None)
                 elif adapter == "html_link_regex":
                     pat = re.compile(str(entry["link_regex"]), re.IGNORECASE)
                     matches = [h for h in _HREF_RE.findall(str(getattr(resp, "text", ""))) if pat.search(h)]

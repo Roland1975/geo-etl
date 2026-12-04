@@ -17,8 +17,8 @@ specifications:
       (global.infra_date_election_alpha=0.70, global.infra_date_election_horizon_days=35, global.infra_raw_drops_dir,
       global.infra_prepared_dir, global.active_infra_drop dans global_crossborder_perimeters.ini) hors congés/jours fériés
       config/csv/school_holidays_cfg.csv (2 créneaux 08:00 / 14:00) ; (5) résolveur dual core/utils/config/infra_prepared_resolver.py
-      découplant le PBF préparé unique (country_iso2='*') des k pays GTFS ; (6) nomenclature unifiée <zone>__<role> sur le drop 2026-11-26
-      (benelux_fr_de__osm, profils benelux_fr_de__gtfs_peak / benelux_fr_de__gtfs_offpeak sur 2026-12-03, repli casse
+      découplant le PBF préparé unique (country_iso2='*') des k pays GTFS ; (6) nomenclature unifiée <zone>__<role> sur le drop 2026-12-04
+      (benelux_fr_de__osm, profils benelux_fr_de__gtfs_peak / benelux_fr_de__gtfs_offpeak sur 2026-12-10, repli casse
       gtfs_normalized/<folder.lower()> dans mixin_gtfs_pruner.py pour Mobiliteit_LU, options explicites read_csv_auto dans
       mixin_gtfs_catalog/pruner/queries) ; (7) audit pré-vol READ_ONLY infra_audit_drop / make infra-audit (--audit, --profile) sans aucune
       mutation dans data/infra/ ; (8) découverte & pré-vol amont (tools/discover_sources.py, make sources-discover, make overture-schema-check)
