@@ -150,9 +150,9 @@ known_pitfalls:
     file: "tests/base_test.py"
     rule: "1) Ne jamais déballer deux listes vides sans annotation 'a, b = [], []' (échoue sous mypy [var-annotated] ; déclarer 'a: List[str] = []'). 2) Dans BaseGeoETLTest, utiliser exclusivement self.memory_db (jamais self.conn). 3) Utiliser get_stage_dir_name(self.config, '<stage_id>') et jamais de littéral préfixé par un index ('10_build_entity_store')."
   - id: "VALHALLA_DUAL_COLD_WARM_TUNING"
-    tags: ["GLOBAL-ARC-46", "REG-VAL-09", "REG-VAL-10", "REG-VAL-12", "TOOL-DEVEX-06"]
+    tags: ["GLOBAL-ARC-42", "GLOBAL-ARC-46", "REG-VAL-09", "REG-VAL-10", "REG-VAL-12", "TOOL-DEVEX-06"]
     file: "docker-compose.yml"
-    rule: "Conserver 2 conteneurs Valhalla (2x12 workers, MALLOC_ARENA_MAX=4, thor.clear_reserved_memory=true, mem_limit=16g) + eff_src_step<=80 (timeout=45s, S35/S36) + valhalla_isochrone_tile_pipeline=4 (S40 INFRA). En audit R1, V1_CPU/V2_CPU sont des AVG incluant les ticks DuckDB à 0% (isoler 35.2/36.2 ou S40 sur telemetry_heartbeats.parquet 29c) et distinguer warm-cache (0 req HTTP, V1_Anon/V2_Anon ~1.15 Go post-cold) vs cold-cache (S35 V1+V2 ~20.6c, V1_Anon ~5.1 Go ; S40 V1+V2 AVG 11.7c / P90 20.5c, V1_Anon ~1.05 Go)."
+    rule: "Conserver 2 conteneurs Valhalla (2x12 workers, MALLOC_ARENA_MAX=4, thor.clear_reserved_memory=true, VALHALLA_MAX_CACHE_SIZE=2 GiB, mem_limit=16g) + very_aggressive (72GB/3GB -> 2457MB exact/worker) + eff_src_step<=80 (timeout=45s, S35/S36) + h3_res6_wave_size=128 (S35/S37) + valhalla_isochrone_tile_pipeline=6 (S40 INFRA). En audit R1, V1_CPU/V2_CPU sont des AVG incluant les ticks DuckDB à 0% (isoler 35.2/36.2 ou S40 sur telemetry_heartbeats.parquet 29c) et distinguer warm-cache (brussels 137.8s, 0 req HTTP, V1_Anon/V2_Anon 1.13/1.16 Go, 3C_RAM 15.2 Go ; brussels_ring2_res6 82t 571.6s, 86.9% hits, 3C_RAM 29.4 Go) vs cold-cache (S40 107.4s, V1+V2 AVG 12.3c/P90 21.4c, V1_Anon 0.96 Go ; S35 35.2 V1+V2 20.3c, V1_Anon 4.80 Go ; S36 36.2 23.8 req/s)."
 
 auto_spawn_read_only_contract:
   spec_id: "TOOL-DEVEX-07"

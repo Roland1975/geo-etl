@@ -29,7 +29,7 @@ specifications:
       GTFS -> skip propre (None, {}) ; si chevauchement partiel -> cov_tile_filter restreint min_coverage_ratio aux
       origines dans req_tiles (origines hors polygone protégées par ANTI JOIN tmp_sparse_iso_cov_o en Stage 35) ; si
       couverture < min_coverage_ratio dans req_tiles -> RuntimeError Fail-Fast [GLOBAL-ARC-14] [REG-VAL-12]. Pipelining
-      inter-tuiles 3-étages (global.valhalla_isochrone_tile_pipeline = 4, IsoFetcherMixin.run_pipelined_isochrone_tiles) :
+      inter-tuiles 3-étages (global.valhalla_isochrone_tile_pipeline = 6, IsoFetcherMixin.run_pipelined_isochrone_tiles, S40 brussels 107.4s / V1+V2 P90 21.4c) :
       pool HTTP unique partagé (http_pool + chunk_pool), polyfill Spawn borné max_inflight [GLOBAL-ARC-48], reducer
       DuckDB sérialisé (reduce_pool max_workers=1), Fail-Fast non-bloquant [GLOBAL-ARC-27] et close_all.
     implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, core/utils/execution/exec_valhalla_h3_coverage.py, core/utils/execution/exec_valhalla_isochrone_mask.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
