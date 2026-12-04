@@ -2,41 +2,35 @@
 
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-_ISO_DEFAULT_RUN_ID_FIELDS: List[str] = [
-    "ingest_overture_transit.overture_release",
-    "ingest_overture_transit.overture_source_dataset",
-    "global.active_toi",
-]
-
 
 def list_registered_dags(config: Mapping[str, Any]) -> List[str]:
     """[GLOBAL-ARC-52] Returns the ordered list of registered DAG names from [dags].registry."""
-    if "dags.registry" in config:
-        raw = config["dags.registry"]
-        if not isinstance(raw, list) or not raw or not all(isinstance(d, str) and d.strip() for d in raw):
-            raise ValueError(
-                "[GLOBAL-ARC-52] 'dags.registry' must be a non-empty list of non-empty DAG names."
-            )
-        dags = [d.strip() for d in raw]
-        if len(dags) != len(set(dags)):
-            raise ValueError(f"[GLOBAL-ARC-52] Duplicate DAG names in 'dags.registry': {dags}.")
-        return dags
-    if "dag.execution_order" in config:
-        return ["iso"]
-    raise KeyError(
-        "[GLOBAL-ARC-52] [GLOBAL-ARC-25] Missing 'dags.registry' (and legacy 'dag.execution_order') in configuration."
-    )
+    if "dags.registry" not in config:
+        raise KeyError(
+            "[GLOBAL-ARC-52] [GLOBAL-ARC-25] Missing 'dags.registry' in configuration."
+        )
+    raw = config["dags.registry"]
+    if not isinstance(raw, list) or not raw or not all(isinstance(d, str) and d.strip() for d in raw):
+        raise ValueError(
+            "[GLOBAL-ARC-52] 'dags.registry' must be a non-empty list of non-empty DAG names."
+        )
+    dags = [d.strip() for d in raw]
+    if len(dags) != len(set(dags)):
+        raise ValueError(f"[GLOBAL-ARC-52] Duplicate DAG names in 'dags.registry': {dags}.")
+    return dags
 
 
 def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> Dict[str, Any]:
-    """[GLOBAL-ARC-52] Resolves a DAG's prefix, order_key, execution_order, and run_id_fields."""
+    """[GLOBAL-ARC-52] Resolves a DAG's prefix, order_key, execution_order, run_id_fields, and preflight flags."""
     registered = list_registered_dags(config)
     if dag_name is not None and str(dag_name).strip():
         target = str(dag_name).strip()
     elif "dags.default_dag" in config and str(config["dags.default_dag"]).strip():
         target = str(config["dags.default_dag"]).strip()
     else:
-        target = "iso"
+        raise KeyError(
+            "[GLOBAL-ARC-52] [GLOBAL-ARC-25] Missing 'dags.default_dag' in configuration (no implicit 'iso' fallback)."
+        )
 
     if target not in registered:
         raise KeyError(
@@ -46,22 +40,11 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
     prefix_k = f"dags.{target}.prefix"
     order_k = f"dags.{target}.order_key"
     fields_k = f"dags.{target}.run_id_fields"
+    pf_k = f"dags.{target}.requires_infra_preflight"
+    ov_pf_k = f"dags.{target}.requires_overture_preflight"
+    fp_pf_k = f"dags.{target}.requires_footprint_preflight"
 
-    if target == "iso" and prefix_k not in config and order_k not in config and fields_k not in config:
-        if "dag.execution_order" not in config:
-            raise KeyError("[GLOBAL-ARC-52] [GLOBAL-ARC-25] Missing 'dag.execution_order' for DAG 'iso'.")
-        return {
-            "name": "iso",
-            "prefix": "ISO",
-            "order_key": "dag.execution_order",
-            "execution_order": config["dag.execution_order"],
-            "run_id_fields": list(_ISO_DEFAULT_RUN_ID_FIELDS),
-            "requires_infra_preflight": True,
-            "requires_overture_preflight": True,
-            "requires_footprint_preflight": True,
-        }
-
-    for req_k in (prefix_k, order_k, fields_k):
+    for req_k in (prefix_k, order_k, fields_k, pf_k, ov_pf_k, fp_pf_k):
         if req_k not in config:
             raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Missing required DAG key '{req_k}'.")
 
@@ -79,21 +62,18 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
     execution_order = config[order_key]
     if not isinstance(execution_order, list):
         raise ValueError(f"[GLOBAL-ARC-52] '{order_key}' for DAG '{target}' must be a list.")
-    pf_k = f"dags.{target}.requires_infra_preflight"
-    requires_infra_preflight = bool(config[pf_k]) if pf_k in config else False
-    ov_pf_k = f"dags.{target}.requires_overture_preflight"
-    requires_overture_preflight = bool(config[ov_pf_k]) if ov_pf_k in config else False
-    fp_pf_k = f"dags.{target}.requires_footprint_preflight"
-    requires_footprint_preflight = bool(config[fp_pf_k]) if fp_pf_k in config else False
+    for b_k in (pf_k, ov_pf_k, fp_pf_k):
+        if not isinstance(config[b_k], bool):
+            raise ValueError(f"[GLOBAL-ARC-52] '{b_k}' must be a boolean, got {config[b_k]!r}.")
     return {
         "name": target,
         "prefix": prefix,
         "order_key": order_key,
         "execution_order": execution_order,
         "run_id_fields": [str(f).strip() for f in run_id_fields],
-        "requires_infra_preflight": requires_infra_preflight,
-        "requires_overture_preflight": requires_overture_preflight,
-        "requires_footprint_preflight": requires_footprint_preflight,
+        "requires_infra_preflight": config[pf_k],
+        "requires_overture_preflight": config[ov_pf_k],
+        "requires_footprint_preflight": config[fp_pf_k],
     }
 
 

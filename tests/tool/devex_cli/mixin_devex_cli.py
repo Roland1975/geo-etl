@@ -26,6 +26,21 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
         runs_dir = self.tmp_path / "runs"
         runs_dir.mkdir(parents=True, exist_ok=True)
 
+        (ini_dir / "00_dags.ini").write_text(
+            "[dag]\n"
+            'execution_order = [{"idx": 0, "id": "ingest_overture_transit"}, {"idx": 12, "id": "filter_entity_store"}]\n'
+            "[dags]\n"
+            'registry = ["iso"]\n'
+            "default_dag = iso\n"
+            "[dags.iso]\n"
+            "prefix = ISO\n"
+            "order_key = dag.execution_order\n"
+            'run_id_fields = ["ingest_overture_transit.overture_release", "ingest_overture_transit.overture_source_dataset", "global.active_toi"]\n'
+            "requires_infra_preflight = true\n"
+            "requires_overture_preflight = true\n"
+            "requires_footprint_preflight = true\n",
+            encoding="utf-8",
+        )
         (ini_dir / "00_global.ini").write_text(
             "[global]\n"
             "active_toi = uccle_commune\n"

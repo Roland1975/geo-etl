@@ -130,7 +130,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         (sim_root / "Makefile").write_text("# Makefile\n", encoding="utf-8")
         (sim_root / "config/ini/00_global.ini").write_text(
             "; config/ini/00_global.ini\n[dags]\nregistry = [\"iso\"]\ndefault_dag = iso\n"
-            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\n"
             "[dag]\nexecution_order = []\n",
             encoding="utf-8",
         )
@@ -165,7 +165,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         (ssot_sim / "Makefile").write_text("# Makefile\n", encoding="utf-8")
         (ssot_sim / "config/ini/global_dags.ini").write_text(
             "; config/ini/global_dags.ini\n; [GLOBAL-ARC-52]\n[dags]\nregistry = [\"iso\"]\ndefault_dag = iso\n"
-            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\n"
             "[dag]\nexecution_order = []\n",
             encoding="utf-8",
         )

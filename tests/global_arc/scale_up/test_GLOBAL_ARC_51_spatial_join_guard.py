@@ -1,5 +1,7 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_51_spatial_join_guard.py
 
+import contextlib
+import io
 from pathlib import Path
 import h3
 
@@ -105,6 +107,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             "build_entity_clipped_store",
             "filter_entity_store",
             "overture_build_division_store",
+            "overture_profile_territory_rules",
             "build_road_magnets_res12",
             "snap_facade_entities_res12",
             "compute_local_nuisances_res12",
@@ -119,6 +122,18 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             "build_wide_feature_table_res12",
         ):
             summaries, viol = probe.probe_sql_explain(stg, run_override=str(synth_run), sample_blocks=2)
-            assert len(summaries) >= 1 and viol == []
+            min_stmts = 5 if stg == "overture_profile_territory_rules" else 1
+            assert len(summaries) >= min_stmts and viol == []
 
-        assert probe.execute(stage_override="prep_origins_res11", run_override=str(synth_run), sample_blocks=2) == 0
+        buf_all = io.StringIO()
+        with contextlib.redirect_stdout(buf_all):
+            assert probe.execute(stage_override="all", run_override=str(synth_run), sample_blocks=2) == 0
+        out_all = buf_all.getvalue()
+        for expected_plan in (
+            "01_origins_and_res12_map.sql#1",
+            "01_nodes_and_links.sql#1",
+            "01_address_and_residuals.sql#1",
+            "02_building_3d_and_part_calibration.sql#1",
+            "03_poi_chains_and_quality.sql#1",
+        ):
+            assert expected_plan in out_all, f"Missing Multi-DAG plan '{expected_plan}' in stage=all output."

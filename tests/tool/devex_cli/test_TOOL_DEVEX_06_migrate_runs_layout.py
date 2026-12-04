@@ -29,6 +29,7 @@ class TestToolDevex06MigrateRunsLayout(BaseGeoETLTest):
         cfg_n_dag["dags.custom.run_id_fields"] = ["timestamp"]
         cfg_n_dag["dags.custom.requires_infra_preflight"] = False
         cfg_n_dag["dags.custom.requires_overture_preflight"] = False
+        cfg_n_dag["dags.custom.requires_footprint_preflight"] = False
         cfg_n_dag["custom_dag.execution_order"] = []
 
         flat_runs = {
