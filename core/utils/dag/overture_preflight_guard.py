@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.dag.overture_v3_guard import verify_overture_v3_preflight_artifacts
 from core.utils.execution.exec_overture_locks import (
     overture_swap_lock,
     resolve_active_overture_release,
@@ -19,6 +20,7 @@ from core.utils.execution.exec_overture_locks import (
 
 logger = logging.getLogger(__name__)
 _ACCEPTED_BRONZE_CODECS = ("SNAPPY", "NONE", "ZSTD")
+_VALID_PREFLIGHT_SCHEMAS = ("overture_v2", "overture_v3")
 _REQ_DIV_KEYS = ("L1_country", "L2_region", "L3_admin", "L4_locality", "L5_neighborhood", "division_h3_res9_bridge", "country_envelopes")
 _REQ_PROF_KEYS = ("address_profile_by_cell", "address_unmatched_residuals", "building_3d_calibration", "poi_brand_chains", "places_quality_calibration")
 _DERIVED_SPECS = (
@@ -148,12 +150,12 @@ def _verify_overture_manifest_and_dataset(
     if not isinstance(manifest, dict) or not str(manifest.get("active_release", "")).strip():
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed overture_v2 manifest at {manifest_path.as_posix()}.")
         raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed overture_v2 manifest at {manifest_path.as_posix()}.")
-    if manifest.get("schema_version") != "overture_v2":
+    if manifest.get("schema_version") not in _VALID_PREFLIGHT_SCHEMAS:
         sv = manifest.get("schema_version")
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported Overture manifest schema_version={sv!r} (strictly requires 'overture_v2').")
+        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported Overture manifest schema_version={sv!r} (strictly requires 'overture_v2' or 'overture_v3').")
         raise ValueError(
             f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported Overture manifest schema_version={sv!r} "
-            f"at {manifest_path.as_posix()} (strictly requires 'overture_v2')."
+            f"at {manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."
         )
     active_rel = str(manifest["active_release"]).strip()
     ds_entry: Optional[Mapping[str, Any]] = None
@@ -183,12 +185,12 @@ def _verify_overture_manifest_and_dataset(
     except (OSError, ValueError) as exc:
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in dataset manifest {ds_manifest_path.as_posix()}: {exc}")
         raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in dataset manifest {ds_manifest_path.as_posix()}: {exc}") from exc
-    if not isinstance(ds_doc, dict) or ds_doc.get("schema_version") != "overture_v2":
+    if not isinstance(ds_doc, dict) or ds_doc.get("schema_version") not in _VALID_PREFLIGHT_SCHEMAS:
         d_sv = ds_doc.get("schema_version") if isinstance(ds_doc, dict) else None
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2').")
+        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3').")
         raise ValueError(
             f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} "
-            f"at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2')."
+            f"at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."
         )
     if ds_doc.get("contract_compatible") is False or str(ds_doc.get("diff_severity", "INFO")).upper() == "BREAKING":
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Dataset manifest {ds_manifest_path.as_posix()} blocks '{resolved_release}/{dataset}'.")
@@ -200,6 +202,7 @@ def _verify_overture_manifest_and_dataset(
         files_meta.update(ds_doc["files"])
 
     derived_counts = _verify_overture_derived_artifacts(dataset_dir, ds_entry, ds_doc)
+    v3_res = verify_overture_v3_preflight_artifacts(dataset_dir, resolved_release, dataset, ds_entry, ds_doc, config=config)
 
     for schema in active_schemas:
         pq_path = dataset_dir / f"raw_{schema}_{dataset}.parquet"
@@ -237,10 +240,14 @@ def _verify_overture_manifest_and_dataset(
         "checked": True,
         "release": resolved_release,
         "dataset": dataset,
-        "schema_version": "overture_v2",
+        "schema_version": str(ds_doc["schema_version"]),
         "schemas_checked": list(active_schemas),
         "derived_divisions_checked": derived_counts["derived_divisions"],
         "derived_profiles_checked": derived_counts["derived_profiles"],
+        "derived_morphology_checked": v3_res["derived_morphology_checked"],
+        "derived_routing_checked": v3_res["derived_routing_checked"],
+        "overture_origins_hash": v3_res["overture_origins_hash"],
+        "overture_targets_hash": v3_res["overture_targets_hash"],
         "manifest_verified": True,
     }
 
@@ -277,8 +284,10 @@ def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence
 
     summary = _verify_overture_manifest_and_dataset(config, resolved_release, dataset, active_schemas, raw_rel)
     logger.info(
-        f"[GLOBAL-ARC-14] [REG-DL-03] OVERTURE->ISO pre-flight verified (overture_v2, "
+        f"[GLOBAL-ARC-14] [REG-DL-03] OVERTURE->ISO pre-flight verified ({summary['schema_version']}, "
         f"release={resolved_release}, dataset={dataset}, raw_schemas={len(active_schemas)}, "
-        f"derived_div={summary['derived_divisions_checked']}, derived_prof={summary['derived_profiles_checked']})."
+        f"derived_div={summary['derived_divisions_checked']}, derived_prof={summary['derived_profiles_checked']}, "
+        f"derived_morph={summary['derived_morphology_checked']}, derived_rout={summary['derived_routing_checked']}, "
+        f"origins_hash={summary['overture_origins_hash']}, targets_hash={summary['overture_targets_hash']})."
     )
     return summary

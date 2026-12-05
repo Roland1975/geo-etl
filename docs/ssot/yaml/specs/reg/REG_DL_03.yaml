@@ -2,10 +2,10 @@
 specifications:
   - id: "REG-DL-03"
     perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "ingest_overture_transit"]
-    title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Stages 30-60, overture_v2 Promote & Strict Pre-Flight"
+    title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Stages 30-60, overture_v2/v3 Promote & Strict Pre-Flight"
     description: >
       Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 7 étapes 00..60) sous contrat strict
-      overture_v2 (overture_manifest.json + dataset_manifest.json), verrou POSIX fcntl.flock (overture_swap_lock),
+      overture_v2/overture_v3 (overture_manifest.json + dataset_manifest.json), verrou POSIX fcntl.flock (overture_swap_lock),
       résolution dynamique 'active' et activation découplée.
       Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow, déplacement atomique, dataset_manifest.json.
       Étape 10 overture_validate_contracts : audit O(1) 8 actifs/7 passifs, BBOX, dry-probe SQL LIMIT 0, fail_on_contract_break.
@@ -23,11 +23,13 @@ specifications:
       Étape 60 overture_build_routing_targets : origines habitables (masque strict 7 classes + H3 Res 10/9/8/7/6), cibles 0D/1D/2D Overture-only
       (WKB QGIS < 5 MB sur ov_targets_2d_*), 4 strates NMS pures Overture et masses N3 Res 9 (overture_n3_cell_masses_res9 7c) sous
       derived/routing/ (8 Parquets ZSTD Z-Order 1NF + routing_manifest.json overture_routing_v1 SHA-256 incluant road_magnets/brands_affluence).
-      Promotion atomique overture_v2 (tools/overture_admin.py) : vérifie derived/{divisions,profiles}/ + SHA-256 et publie dataset_manifest.json
-      et overture_manifest.json en overture_v2 ; garde pré-vol overture_preflight_guard.py sur Stages ISO {00, 10, 18}.
+      Promotion atomique overture_v2/overture_v3 (tools/overture_admin.py, core/utils/dag/overture_v3_guard.py) : vérifie
+      derived/{divisions,profiles[,morphology,routing]}/ (SHA-256, double garde WKB QGIS O(1), empreintes 16-hex overture_{origins,targets}_hash,
+      Fail-Fast sur V3 partiel, rétro-compatibilité overture_v2 multi-datasets, SANS sync_ini=1) et publie dataset_manifest.json &
+      overture_manifest.json ; garde pré-vol O(1) overture_preflight_guard.py + overture_v3_guard.py sur Stages ISO {00, 10, 18}.
       Pré-vol distant make overture-schema-check (mixin_overture_preflight_schema.py) : STAC + footer Parquet S3 anonyme + diff Arrow + dry-probe
       DuckDB LIMIT 0 (EXIT 0/2, support dataset datalake/regional_datalake, couplé bloquant sur make overture-activate, opt-out skip_schema_check=1).
-      Bascule overture_v2 2026-11-18.0 (brussels 1.83M + benelux_border_corridor 43.93M, 15/15 COMPATIBLE/INFO, rétention 2026-10-21.0) :
-      exécuter make overture-diff STRICTEMENT AVANT make overture-promote et promouvoir SANS sync_ini=1 ni dataset=.
-    implementation: "config/ini/global_dags.ini, config/ini/overture_dag.ini, config/ini/overture_profile_territory_rules.ini, config/ini/overture_build_morphology_store.ini, config/ini/overture_build_routing_targets.ini, config/contracts/contract_overture_*.yaml, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/logic_overture_*.py, core/mixins/overture_*/mixin_*.py, core/sql/overture_*/*.sql, executors/exec_overture_*.py, main.py, makefiles/01_dag_overture.mk, tools/overture_admin.py, tools/mixins/overture_admin/*.py & tools/mixins/discover_sources/mixin_overture_preflight_schema.py"
-    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py, test_REG_DL_03_overture_stage40_and_v2_manifest.py, test_REG_DL_03_overture_v3_morphology_wkb.py, test_REG_DL_03_overture_v3_origins_targets_nms.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py"
+      Bascule overture_v2/v3 2026-11-18.0 : exécuter make overture-diff STRICTEMENT AVANT make overture-promote et re-promouvoir SANS sync_ini=1
+      après tout make overture (Stage 20 réécrivant dataset_manifest.json en overture_v1).
+    implementation: "config/ini/global_dags.ini, config/ini/overture_dag.ini, config/ini/overture_profile_territory_rules.ini, config/ini/overture_build_morphology_store.ini, config/ini/overture_build_routing_targets.ini, config/contracts/contract_overture_*.yaml, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/utils/dag/overture_v3_guard.py, core/logic_overture_*.py, core/mixins/overture_*/mixin_*.py, core/sql/overture_*/*.sql, executors/exec_overture_*.py, main.py, makefiles/01_dag_overture.mk, tools/overture_admin.py, tools/mixins/overture_admin/*.py & tools/mixins/discover_sources/mixin_overture_preflight_schema.py"
+    test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_GLOBAL_ARC_14_overture_v3_guard.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py, test_REG_DL_03_overture_stage40_and_v2_manifest.py, test_REG_DL_03_overture_v3_morphology_wkb.py, test_REG_DL_03_overture_v3_origins_targets_nms.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py"

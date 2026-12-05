@@ -31,9 +31,17 @@ from core.utils.dag.infra_country_guard import (
 from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
 from core.utils.dag.lineage_pinning_guard import verify_lineage_pinning
 from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
+from core.utils.dag.overture_v3_guard import (
+    compute_csv_content_sha256,
+    compute_overture_v3_hashes,
+    inspect_and_collect_overture_derived,
+    verify_overture_v3_preflight_artifacts,
+)
 
 __all__ = [
     "check_toi_profile_geometry_inclusion",
+    "compute_csv_content_sha256",
+    "compute_overture_v3_hashes",
     "get_all_dag_stage_ids",
     "get_dag_run_dir",
     "get_dag_spec",
@@ -41,6 +49,7 @@ __all__ = [
     "get_stage_run_dir",
     "infer_run_dag",
     "infra_read_lock",
+    "inspect_and_collect_overture_derived",
     "iter_dag_run_dirs",
     "list_registered_dags",
     "overture_read_lock",
@@ -55,5 +64,6 @@ __all__ = [
     "verify_infra_preflight",
     "verify_lineage_pinning",
     "verify_overture_preflight",
+    "verify_overture_v3_preflight_artifacts",
     "verify_toi_infra_coverage",
 ]

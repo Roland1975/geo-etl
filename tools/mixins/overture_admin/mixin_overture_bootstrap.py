@@ -13,11 +13,8 @@ from config.settings import resolve_ini_file_path
 from core.engine import get_duckdb_connection
 from core.logic_overture_diff_and_audit import OvertureDiffAndAuditLogic
 from core.mixins.overture_fetch_raw.mixin_overture_downloader import OvertureDownloaderMixin
-from core.utils.execution.exec_overture_locks import (
-    overture_swap_lock,
-    resolve_active_overture_release,
-    resolve_overture_manifest_path,
-)
+from core.utils.dag.overture_v3_guard import inspect_and_collect_overture_derived
+from core.utils.execution.exec_overture_locks import overture_swap_lock, resolve_active_overture_release, resolve_overture_manifest_path
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
@@ -126,21 +123,28 @@ class OvertureBootstrapMixin:
                 meta = OvertureDownloaderMixin.inspect_parquet_artifact(pq_file)
                 files_map[schema_name] = dict(meta, action="BOOTSTRAPPED", filename=pq_file.name)
                 total_rows += int(meta["rows"])
+            has_base_derived = (ds_dir / "derived" / "divisions" / "divisions_manifest.json").is_file() and (ds_dir / "derived" / "profiles" / "profiles_manifest.json").is_file()
+            ds_sv, ds_extra = "overture_v1", {}
+            if has_base_derived:
+                d_res = inspect_and_collect_overture_derived(ds_dir, release, ds_name, config=config)
+                ds_sv = str(d_res["schema_version"])
+                ds_extra = {**d_res["sections"], **{k: d_res[k] for k in ("overture_origins_hash", "overture_targets_hash", "road_magnets_cfg_sha256", "brands_cfg_sha256") if k in d_res}}
             datasets_manifests[ds_name] = {
-                "schema_version": "overture_v1", "release": release, "dataset": ds_name,
+                "schema_version": ds_sv, "release": release, "dataset": ds_name,
                 "producer_run_id": "BOOTSTRAP", "contract_compatible": True, "diff_severity": "INFO",
                 "promotion_eligible": True, "schemas_present": sorted(files_map.keys()),
-                "files": files_map, "bootstrapped_at_utc": now_iso,
+                "files": files_map, "bootstrapped_at_utc": now_iso, **ds_extra,
             }
             datasets_summary[ds_name] = {
-                "contract_compatible": True, "diff_severity": "INFO", "schemas_count": len(files_map),
-                "total_rows": total_rows, "dataset_manifest": (ds_dir / "dataset_manifest.json").as_posix(),
+                "schema_version": ds_sv, "contract_compatible": True, "diff_severity": "INFO", "schemas_count": len(files_map),
+                "total_rows": total_rows, "dataset_manifest": (ds_dir / "dataset_manifest.json").as_posix(), **ds_extra,
             }
             ascii_rows.append((ds_name, str(len(files_map)), f"{total_rows:,}", "OK", "DRY_RUN" if dry_run else "WRITE"))
 
-        print(f"=== 🌍 OVERTURE BOOTSTRAP ({release}) [{'DRY-RUN' if dry_run else 'LIVE'}] ===\n" + format_ascii_table(("Dataset", "Schemas", "Total_Rows", "Stage00_8", "Mode"), ascii_rows))
+        top_sv = "overture_v3" if any(m.get("schema_version") == "overture_v3" for m in datasets_manifests.values()) else ("overture_v2" if any(m.get("schema_version") == "overture_v2" for m in datasets_manifests.values()) else "overture_v1")
+        print(f"=== 🌍 OVERTURE BOOTSTRAP ({release}, {top_sv}) [{'DRY-RUN' if dry_run else 'LIVE'}] ===\n" + format_ascii_table(("Dataset", "Schemas", "Total_Rows", "Stage00_8", "Mode"), ascii_rows))
         if dry_run:
-            return {"action": "bootstrap", "dry_run": True, "release": release, "datasets": sorted(datasets_summary.keys())}
+            return {"action": "bootstrap", "dry_run": True, "schema_version": top_sv, "release": release, "datasets": sorted(datasets_summary.keys())}
 
         manifests_dir = manifest_path.parent
         rev_dir, rel_dir = manifests_dir / "revisions", manifests_dir / "releases"
@@ -149,21 +153,18 @@ class OvertureBootstrapMixin:
             prev_rev: Optional[str] = prev_doc["revision_id"].strip() if isinstance(prev_doc, dict) and isinstance(prev_doc.get("revision_id"), str) and prev_doc["revision_id"].strip() else None
             for ds_name, ds_man in datasets_manifests.items():
                 cls._atomic_write_json_and_symlink(ds_man, [release_dir / ds_name / "dataset_manifest.json"])
-            base_rev = f"OVERTURE_REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{release}"
-            rev_id, seq = base_rev, 1
+            base_rev, seq = f"OVERTURE_REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{release}", 1
+            rev_id = base_rev
             while (rev_dir / f"{rev_id}.json").exists():
                 rev_id, seq = f"{base_rev}_{seq}", seq + 1
             global_payload: Dict[str, Any] = {
-                "schema_version": "overture_v1", "active_release": release, "revision_id": rev_id,
+                "schema_version": top_sv, "active_release": release, "revision_id": rev_id,
                 "previous_revision_id": prev_rev, "producer_run_id": "BOOTSTRAP",
                 "updated_at_utc": now_iso, "datasets": datasets_summary,
             }
-            cls._atomic_write_json_and_symlink(
-                global_payload, [rev_dir / f"{rev_id}.json", rel_dir / f"{release}.json", manifest_path],
-                active_link=base_dir / "active", target_rel=release,
-            )
+            cls._atomic_write_json_and_symlink(global_payload, [rev_dir / f"{rev_id}.json", rel_dir / f"{release}.json", manifest_path], active_link=base_dir / "active", target_rel=release)
         return {
-            "action": "bootstrap", "dry_run": False, "release": release, "revision_id": rev_id,
+            "action": "bootstrap", "dry_run": False, "schema_version": top_sv, "release": release, "revision_id": rev_id,
             "previous_revision_id": prev_rev, "datasets": sorted(datasets_summary.keys()), "manifest_path": manifest_path.as_posix(),
         }
 

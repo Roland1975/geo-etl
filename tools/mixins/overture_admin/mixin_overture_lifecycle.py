@@ -2,7 +2,6 @@
 
 import csv
 from datetime import datetime, timezone
-import hashlib
 import json
 import logging
 import os
@@ -11,19 +10,18 @@ from typing import Any, Dict, List, Optional, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.dag.overture_v3_guard import inspect_and_collect_overture_derived, verify_overture_v3_preflight_artifacts
 from core.utils.execution.exec_overture_locks import overture_swap_lock, resolve_active_overture_release, resolve_overture_manifest_path
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
 _ACCEPTED_BRONZE_CODECS = ("SNAPPY", "NONE", "ZSTD")
-_VALID_SCHEMA_VERSIONS = ("overture_v1", "overture_v2")
-_REQ_DIV_KEYS = ("L1_country", "L2_region", "L3_admin", "L4_locality", "L5_neighborhood", "division_h3_res9_bridge", "country_envelopes")
-_REQ_PROF_KEYS = ("address_profile_by_cell", "address_unmatched_residuals", "building_3d_calibration", "poi_brand_chains", "places_quality_calibration")
-_DERIVED_SPECS = (("derived_divisions", "divisions", "divisions_manifest.json", _REQ_DIV_KEYS), ("derived_profiles", "profiles", "profiles_manifest.json", _REQ_PROF_KEYS))
+_VALID_SCHEMA_VERSIONS = ("overture_v1", "overture_v2", "overture_v3")
+_DERIVED_SPECS = (("derived_divisions", "divisions", "divisions_manifest.json"), ("derived_profiles", "profiles", "profiles_manifest.json"))
 
 
 class OvertureLifecycleMixin:
-    """[REG-DL-03] & [GLOBAL-ARC-52] Overture overture_v2 status, Fail-Fast check, atomic promote (SHA-256 derived) & O(1) rollback mixin."""
+    """[REG-DL-03] & [GLOBAL-ARC-52] Overture overture_v2/v3 status, Fail-Fast check, atomic promote (SHA-256 derived & hashes) & O(1) rollback mixin."""
 
     @classmethod
     def render_overture_status(cls: Any, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -42,11 +40,15 @@ class OvertureLifecycleMixin:
         ]
         ds_map: Dict[str, Any] = mdoc["datasets"] if isinstance(mdoc.get("datasets"), dict) else {}
         ds_rows: List[Tuple[str, ...]] = [
-            (ds_name, str(di.get("contract_compatible", "UNKNOWN")), str(di.get("diff_severity", "UNKNOWN")), str(di.get("schemas_count", "N/A")), f"{int(di.get('total_rows', 0)):,}")
+            (
+                ds_name, str(di.get("contract_compatible", "UNKNOWN")), str(di.get("diff_severity", "UNKNOWN")),
+                str(di.get("schemas_count", "N/A")), f"{int(di.get('total_rows', 0)):,}",
+                str(di.get("overture_origins_hash") or "-"), str(di.get("overture_targets_hash") or "-"),
+            )
             for ds_name, di in sorted(ds_map.items()) if isinstance(di, dict)
         ]
         print(f"=== 🌍 GEO-ETL OVERTURE STATUS ({sv}) ===\n" + format_ascii_table(("Component", "State"), summary_rows))
-        if ds_rows: print("\n--- Active Release Datasets ---\n" + format_ascii_table(("Dataset", "Contract_OK", "Diff_Severity", "Schemas", "Total_Rows"), ds_rows))
+        if ds_rows: print("\n--- Active Release Datasets ---\n" + format_ascii_table(("Dataset", "Contract_OK", "Diff_Severity", "Schemas", "Total_Rows", "Origins_Hash", "Targets_Hash"), ds_rows))
         return {"manifest_status": manifest_status, "schema_version": sv, "active_release": active_rel, "revision_id": rev_id, "previous_revision_id": prev_rev_id, "active_target": active_target, "local_releases": local_releases, "datasets": sorted(ds_map.keys())}
 
     @classmethod
@@ -90,8 +92,13 @@ class OvertureLifecycleMixin:
                         if ds_doc.get("contract_compatible") is False or str(ds_doc.get("diff_severity", "INFO")).upper() == "BREAKING":
                             errs.append(f"{ds_name}: contract_compatible={ds_doc.get('contract_compatible')}/diff_severity={ds_doc.get('diff_severity')}")
                         if ds_doc.get("schema_version") == "overture_v2":
-                            for sec_k, sub_d, m_fn, _ in _DERIVED_SPECS:
+                            for sec_k, sub_d, m_fn in _DERIVED_SPECS:
                                 if sec_k in ds_doc and not (ds_dir / "derived" / sub_d / m_fn).is_file(): errs.append(f"{ds_name}: missing {m_fn}")
+                        elif ds_doc.get("schema_version") == "overture_v3":
+                            dm = mdoc.get("datasets")
+                            ds_ent = dm.get(ds_name) if isinstance(dm, dict) and str(mdoc.get("active_release", "")).strip() == target_rel and isinstance(dm.get(ds_name), dict) else None
+                            try: verify_overture_v3_preflight_artifacts(ds_dir, target_rel, ds_name, ds_ent, ds_doc, config=config, require_v3=True)
+                            except (FileNotFoundError, ValueError) as exc: errs.append(f"{ds_name}: {exc}")
                     except (OSError, ValueError) as exc: errs.append(f"{ds_name}: invalid dataset_manifest.json ({exc})")
                 for sk in active_schemas:
                     pq_p = ds_dir / f"raw_{sk}_{ds_name}.parquet"
@@ -135,35 +142,25 @@ class OvertureLifecycleMixin:
                     codec = "NONE" if int(meta.num_row_groups) == 0 or int(meta.num_columns) == 0 else str(meta.row_group(0).column(0).compression).upper()
                     if ("NONE" if codec == "UNCOMPRESSED" else codec) not in _ACCEPTED_BRONZE_CODECS: logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Unsupported codec '{codec}' on {pq_p.as_posix()}."); raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-14] Unsupported codec '{codec}' on {pq_p.as_posix()}.")
                     total_rows += int(meta.num_rows)
-                derived_secs: Dict[str, Dict[str, Any]] = {}
-                for sec_k, sub_d, m_fn, req_keys in _DERIVED_SPECS:
-                    sec_dir, sec_man = ds_dir / "derived" / sub_d, ds_dir / "derived" / sub_d / m_fn
-                    if not sec_man.is_file(): logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Missing {sec_k} manifest: {sec_man.as_posix()}"); raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Missing {sec_k} manifest: {sec_man.as_posix()}")
-                    sdoc = json.loads(sec_man.read_text(encoding="utf-8"))
-                    arts = sdoc.get("artifacts") if isinstance(sdoc, dict) else None
-                    if not isinstance(arts, dict) or any(k not in arts for k in req_keys): logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Incomplete {sec_k} artifacts in {sec_man.as_posix()}"); raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-14] Incomplete {sec_k} artifacts in {sec_man.as_posix()}")
-                    for k in req_keys:
-                        ap, exp_sha = sec_dir / str(arts[k].get("filename", "")).strip(), str(arts[k].get("sha256", "")).strip().lower()
-                        if not ap.is_file() or int(ap.stat().st_size) <= 0: logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Missing/empty {sec_k} Parquet: {ap.as_posix()}"); raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Missing/empty {sec_k} Parquet: {ap.as_posix()}")
-                        with ap.open("rb") as fh: act_sha = hashlib.file_digest(fh, "sha256").hexdigest().lower()
-                        if not exp_sha or act_sha != exp_sha: logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] SHA-256 mismatch on {ap.as_posix()}."); raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-14] SHA-256 mismatch on {ap.as_posix()} (expected={exp_sha}, actual={act_sha}).")
-                    with sec_man.open("rb") as fh: man_sha = hashlib.file_digest(fh, "sha256").hexdigest()
-                    derived_secs[sec_k] = {"manifest": sec_man.as_posix(), "manifest_sha256": man_sha, "artifacts": {k: arts[k] for k in req_keys}}
-                cls._atomic_write_json_and_symlink(dict(ds_doc, schema_version="overture_v2", derived_divisions=derived_secs["derived_divisions"], derived_profiles=derived_secs["derived_profiles"]), [ds_man_p])
-                datasets_summary[ds_name] = {"contract_compatible": True, "diff_severity": sev, "schemas_count": len(ds_doc.get("schemas_present", active_schemas)), "total_rows": total_rows, "dataset_manifest": ds_man_p.as_posix(), "derived_divisions": derived_secs["derived_divisions"], "derived_profiles": derived_secs["derived_profiles"]}
+                derived_res = inspect_and_collect_overture_derived(ds_dir, rel, ds_name, config=config)
+                ds_sv = str(derived_res["schema_version"])
+                v3_extra: Dict[str, Any] = {k: derived_res[k] for k in ("overture_origins_hash", "overture_targets_hash", "road_magnets_cfg_sha256", "brands_cfg_sha256") if k in derived_res}
+                cls._atomic_write_json_and_symlink(dict(ds_doc, schema_version=ds_sv, **derived_res["sections"], **v3_extra), [ds_man_p])
+                datasets_summary[ds_name] = {"schema_version": ds_sv, "contract_compatible": True, "diff_severity": sev, "schemas_count": len(ds_doc.get("schemas_present", active_schemas)), "total_rows": total_rows, "dataset_manifest": ds_man_p.as_posix(), **derived_res["sections"], **v3_extra}
             cdoc = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
             if dataset_filter and dataset_filter.strip() and isinstance(cdoc, dict) and str(cdoc.get("active_release") or "").strip() == rel and isinstance(cdoc.get("datasets"), dict):
                 merged_ds = dict(cdoc["datasets"]); merged_ds.update(datasets_summary); datasets_summary = merged_ds
+            top_sv = "overture_v3" if any(isinstance(v, dict) and "derived_routing" in v for v in datasets_summary.values()) else "overture_v2"
             prev_rev: Optional[str] = cdoc["revision_id"].strip() if isinstance(cdoc, dict) and isinstance(cdoc.get("revision_id"), str) and cdoc["revision_id"].strip() else None
             now_utc = datetime.now(timezone.utc)
             base_rev, seq = f"OVERTURE_REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{rel}", 1
             new_rev = base_rev
             while (rev_dir / f"{new_rev}.json").exists(): new_rev, seq = f"{base_rev}_{seq}", seq + 1
-            ndoc: Dict[str, Any] = {"schema_version": "overture_v2", "active_release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "promoted_with_force_warn": bool(force_warn), "updated_at_utc": now_utc.isoformat(), "datasets": datasets_summary}
+            ndoc: Dict[str, Any] = {"schema_version": top_sv, "active_release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "promoted_with_force_warn": bool(force_warn), "updated_at_utc": now_utc.isoformat(), "datasets": datasets_summary}
             cls._atomic_write_json_and_symlink(ndoc, [rev_dir / f"{new_rev}.json", rel_man_dir / f"{rel}.json", manifest_path], active_link=base_dir / "active", target_rel=rel)
             if sync_ini: cls._sync_ingest_ini_release_atomic(rel, ini_path=ini_path)
-        logger.info(f"[REG-DL-03] [GLOBAL-ARC-52] Promoted Overture release={rel} rev={new_rev} schema=overture_v2 (sync_ini={sync_ini}).")
-        return {"action": "promote", "schema_version": "overture_v2", "release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "datasets": sorted(datasets_summary.keys()), "ini_synced": bool(sync_ini)}
+        logger.info(f"[REG-DL-03] [GLOBAL-ARC-52] Promoted Overture release={rel} rev={new_rev} schema={top_sv} (sync_ini={sync_ini}).")
+        return {"action": "promote", "schema_version": top_sv, "release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "datasets": sorted(datasets_summary.keys()), "ini_synced": bool(sync_ini)}
 
     @classmethod
     def rollback_overture_revision(cls: Any, config: Dict[str, Any], revision_id: Optional[str] = None, sync_ini: bool = False, ini_path: Optional[Path] = None) -> Dict[str, Any]:
