@@ -10,6 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.utils.dag.infra_country_guard import verify_toi_infra_coverage
+from core.utils.dag.infra_pillars_guard import verify_infra_v3_pillars_preflight
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
@@ -275,19 +276,19 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
                         logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] Manifest mismatch on {pq_path.name} (rows/size_bytes drift).")
                         raise ValueError(f"[GLOBAL-ARC-14] [REG-GTFS-01] Manifest mismatch on {pq_path.name} (rows/size_bytes drift).")
                 transit_checked.append(schema)
+    pillars_res = verify_infra_v3_pillars_preflight(config, manifest, active_stages)
+    v3_ok = bool(pillars_res["v3_pillars_verified"])
     need_iso = (
         ("route_valhalla_sparse_res11" in active_set and bool(config["route_valhalla_sparse_res11.use_isochrones_prefilter"]))
         or ("build_wide_feature_table_res12" in active_set and bool(config["build_wide_feature_table_res12.use_isochrones_res9_mask"]))
     )
-    if need_iso:
-        _verify_toi_isochrone_coverage(config, manifest, cache_info)
-    need_valhalla_http = bool(active_set & {"route_valhalla_sparse_res11", "probe_regional_macro_routes"})
+    if need_iso and not v3_ok: _verify_toi_isochrone_coverage(config, manifest, cache_info)
+    need_valhalla_http = False if v3_ok else bool(active_set & {"route_valhalla_sparse_res11", "probe_regional_macro_routes"})
     if need_valhalla_http:
         from tools.build_transit_baseline import TransitBaselineTool
         TransitBaselineTool.check_valhalla_multimodal_health(config, check_http=True)
-    logger.info(f"[GLOBAL-ARC-14] [GLOBAL-ARC-52] INFRA->ISO pre-flight verified (tiles_hash={live_tiles_hash}, profile={live_profile}, bundle={live_bundle_hash}, transit={transit_checked}, iso={need_iso}, valhalla_http={need_valhalla_http}).")
-    return {
-        "graph_hash": live_tiles_hash, "tiles_hash": live_tiles_hash, "gtfs_bundle_hash": live_bundle_hash,
-        "active_gtfs_profile": live_profile, "transit_checked": transit_checked,
-        "isochrones_checked": need_iso, "valhalla_http_checked": need_valhalla_http,
-    }
+    iso_checked = bool(need_iso or v3_ok)
+    logger.info(f"[GLOBAL-ARC-14] [GLOBAL-ARC-52] INFRA->ISO pre-flight verified (tiles_hash={live_tiles_hash}, profile={live_profile}, bundle={live_bundle_hash}, transit={transit_checked}, iso={iso_checked}, valhalla_http={need_valhalla_http}, v3_pillars={v3_ok}).")
+    result: Dict[str, Any] = {"graph_hash": live_tiles_hash, "tiles_hash": live_tiles_hash, "gtfs_bundle_hash": live_bundle_hash, "active_gtfs_profile": live_profile, "transit_checked": transit_checked, "isochrones_checked": iso_checked, "valhalla_http_checked": need_valhalla_http}
+    if v3_ok: result.update({k: pillars_res[k] for k in ("v3_pillars_verified", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash")})
+    return result

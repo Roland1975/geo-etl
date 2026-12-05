@@ -28,6 +28,12 @@ from core.utils.dag.infra_country_guard import (
     resolve_expected_gtfs_operators,
     verify_toi_infra_coverage,
 )
+from core.utils.dag.infra_pillars_guard import (
+    compute_infra_routing_cfg_hash,
+    resolve_infra_v3_table_expr,
+    resolve_overture_v3_routing_path,
+    verify_infra_v3_pillars_preflight,
+)
 from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
 from core.utils.dag.lineage_pinning_guard import verify_lineage_pinning
 from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
@@ -41,6 +47,7 @@ from core.utils.dag.overture_v3_guard import (
 __all__ = [
     "check_toi_profile_geometry_inclusion",
     "compute_csv_content_sha256",
+    "compute_infra_routing_cfg_hash",
     "compute_overture_v3_hashes",
     "get_all_dag_stage_ids",
     "get_dag_run_dir",
@@ -56,12 +63,15 @@ __all__ = [
     "resolve_compiled_artifact_operators",
     "resolve_dependencies",
     "resolve_expected_gtfs_operators",
+    "resolve_infra_v3_table_expr",
     "resolve_overture_derived_divisions_dir",
+    "resolve_overture_v3_routing_path",
     "resolve_run_dir",
     "resolve_stage_dag",
     "resolve_stage_ini_path",
     "trigger_continuous_audits",
     "verify_infra_preflight",
+    "verify_infra_v3_pillars_preflight",
     "verify_lineage_pinning",
     "verify_overture_preflight",
     "verify_overture_v3_preflight_artifacts",

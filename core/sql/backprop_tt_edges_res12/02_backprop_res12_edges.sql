@@ -3,24 +3,30 @@
 
 CREATE OR REPLACE TEMP TABLE tmp_bp_res11_edges AS
 WITH r11_parents AS (
-    SELECT DISTINCT
-        origin_res11::BIGINT AS origin_res11,
+    SELECT DISTINCT origin_res11::BIGINT AS origin_res11,
         COALESCE(NULLIF(h3_res9, 0), h3_to_parent_macro(origin_res11, 9))::BIGINT AS parent_res9
-    FROM {origin_map_expr}
-    WHERE origin_res11 IS NOT NULL AND origin_res11 > 0
-      AND origin_res11 BETWEEN {o11_lo} AND {o11_hi}
+    FROM {origin_map_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0 AND origin_res11 BETWEEN {o11_lo} AND {o11_hi}
+),
+d0_targets AS (
+    SELECT target_res11, MAX(GREATEST(walk_max_s, tc_max_s)) > 0 AS e_walk, MAX(bike_max_s) > 0 AS e_bike, MAX(auto_max_s) > 0 AS e_auto
+    FROM tmp_bp_target_nodes GROUP BY 1
 ),
 combined_r11 AS (
     SELECT s.origin_res11::BIGINT AS origin_res11, s.target_res11::BIGINT AS target_res11,
         s.mode::VARCHAR AS mode, s.travel_time_sec::SMALLINT AS travel_time_sec, s.network_dist_m::INTEGER AS network_dist_m
-    FROM {sparse_edges_expr} s
-    SEMI JOIN r11_parents rp ON s.origin_res11 = rp.origin_res11
-    WHERE s.origin_res11 BETWEEN {o11_lo} AND {o11_hi}
+    FROM {sparse_edges_expr} s SEMI JOIN r11_parents rp ON s.origin_res11 = rp.origin_res11
+    WHERE s.origin_res11 BETWEEN {o11_lo} AND {o11_hi} AND s.travel_time_sec >= 0
     UNION ALL
     SELECT rp.origin_res11::BIGINT AS origin_res11, m.target_res11::BIGINT AS target_res11,
         m.mode::VARCHAR AS mode, m.travel_time_sec::SMALLINT AS travel_time_sec, m.network_dist_m::INTEGER AS network_dist_m
-    FROM {macro_edges_expr} m
-    JOIN r11_parents rp ON m.parent_res9 = rp.parent_res9
+    FROM {macro_edges_expr} m JOIN r11_parents rp ON m.parent_res9 = rp.parent_res9
+    WHERE m.travel_time_sec >= 0
+    UNION ALL
+    SELECT rp.origin_res11, dt.target_res11, 'pedestrian'::VARCHAR, 0::SMALLINT, 0::INTEGER FROM r11_parents rp JOIN d0_targets dt ON rp.origin_res11 = dt.target_res11 WHERE dt.e_walk
+    UNION ALL
+    SELECT rp.origin_res11, dt.target_res11, 'bicycle'::VARCHAR, 0::SMALLINT, 0::INTEGER FROM r11_parents rp JOIN d0_targets dt ON rp.origin_res11 = dt.target_res11 WHERE dt.e_bike
+    UNION ALL
+    SELECT rp.origin_res11, dt.target_res11, 'auto'::VARCHAR, 0::SMALLINT, 0::INTEGER FROM r11_parents rp JOIN d0_targets dt ON rp.origin_res11 = dt.target_res11 WHERE dt.e_auto
 )
 SELECT origin_res11, target_res11, mode,
     MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m
