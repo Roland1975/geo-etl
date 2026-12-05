@@ -31,28 +31,31 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv et profiles/<profile_id>__<gtfs_bundle_hash>/profile_cache_manifest.json (index tiles)."
-      write: "data/infra/valhalla_cache/<osm_bundle_id>__<tiles_hash>/profiles/<profile_id>__<gtfs_bundle_hash>/{valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet,profile_cache_manifest.json}, cache_manifest.json (infra_v3, cache_layout='h3_res6_v2') et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
+      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv (legacy_v2 + 11 paliers pyramide v3), optionnellement ov_origins_res11.parquet (masque habitable Overture v3) et manifestes cache_manifest.json / profile_cache_manifest.json."
+      write: "Layout h3_res6_v2 (profiles/<profile_id>__<gtfs_bundle_hash>/valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet) ou pyramide h3_res6_v3 découplée (shared_isochrones/<15-hex>__isochrones_shared__<osm_hash8>.parquet + profiles/<profile_id>__<gtfs_bundle_hash>/transit_isochrones/<15-hex>__isochrones_transit__<gtfs_hash8>.parquet, sentinelles ZSTD 0-ligne Complete = N/N), cache_manifest.json, profile_cache_manifest.json et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
     tasks:
       - id: "1"
-        name: "Set-Based Incremental H3 Res 6 Isochrones Build & Multi-Partition Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
+        name: "Set-Based Incremental H3 Res 6 Isochrones Build (Res 9 & Pyramid v3) & Multi-Partition Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
         details:
-          - "Evaluate set-based coverage over compute_toi_required_h3_res6() (TOI+halo clipped to profile polygon from gtfs_prune_polygons_cfg.csv) against profile_cache_manifest.json tiles index (status='complete' or status='partial' with covered_tois/BBOX inclusion), removing the monolithic toi lock."
-          - "Skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP), or delegate only missing tiles (or full req_tiles under force_rebuild) to ValhallaIsochronesTool with 3-stage inter-tile pipelining (global.valhalla_isochrone_tile_pipeline = 6, shared HTTP pool, bounded spawn polyfill, serialized DuckDB reduce max_workers=1), canonical 49 Res 8 + 343 Res 9 origins and lossless partial->complete UNION ALL + MIN(contour_min) promotion."
-          - "Validate every required <15-hex>__isochrones_res9__<gtfs_hash8>.parquet partition against contract_valhalla_isochrones_res9.yaml (hive_partitioning=false), tolerating offshore 0-row/0-row-group partitions (Valhalla HTTP 400 error_code=171) only when explicitly declared status='complete' and rows=0 in profile_cache_manifest.json with global total_rows > 0, and emit bounded continuous TXT audits."
+          - "Evaluate set-based coverage over compute_toi_required_h3_res6() (TOI+halo clipped to profile polygon from gtfs_prune_polygons_cfg.csv) against profile_cache_manifest.json (legacy_v2) or both cache_manifest.json (shared_isochrones) and profile_cache_manifest.json (transit_isochrones) in h3_res6_v3 pyramid mode."
+          - "Skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP), or delegate only missing tiles to ValhallaIsochronesTool (IsoPyramidMixin in h3_res6_v3) with 3-way polyfill branching (origin_res ==/< /> target_res, parent_res=min(8, target_res)), 3-stage inter-tile pipelining (tile_pipeline=6, shared HTTP pool, bounded spawn polyfill, serialized DuckDB reduce max_workers=1) and optional Overture v3 habitable mask (ov_origins_res11.parquet)."
+          - "Write zero-origin or offshore tiles as valid 0-row ZSTD sentinel Parquet partitions (0 HTTP, status='complete', sentinel=True) so Complete = N/N (is_complete_n_of_n=True) holds deterministically, validate every partition against valhalla_isochrones_res9 or valhalla_isochrones_pyramid (Z-Order, 0 WKB), guarantee 0 HTTP on shared_isochrones/ across peak<->offpeak switches, and emit bounded continuous TXT audits."
       - id: "2"
         name: "Atomic Infra Manifest Publication, Append-Only Revisions & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
           - "Publish append-only revisions/REV_<TS>_<profile_id>_<tiles_hash>[_<n>].json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format (revision_id, previous_revision_id, active_gtfs_profile, gtfs_bundle_hash, tiles_hash/graph_hash, drop_date, osm_pbf_hash, valhalla_graph_hash, cache_res6_hash, compiled_h3_res6_tiles, active_artifacts.valhalla_profile_cache) under exclusive infra_swap_lock while preserving legacy_fingerprint and merging isochrones_coverage_tois only when both tiles_hash and active_gtfs_profile match."
     business_logic: >
-      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en maintenant le répertoire partitionné à plat
-      auto-descriptif `valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet` (`cache_layout='h3_res6_v2'`,
-      `hive_partitioning=false`) isolé sous `data/infra/valhalla_cache/<osm_bundle_id>__<tiles_hash>/profiles/<profile_id>__<gtfs_bundle_hash>/`
-      et indexé par tuile dans `profile_cache_manifest.json` (`infra_v3`) [REG-VAL-12] [GLOBAL-ARC-36]. L'idempotence est évaluée ensemblistement
-      sur `compute_toi_required_h3_res6()` (TOI+halo clippé au polygone profil `gtfs_prune_polygons_cfg.csv`, jusqu'à la couverture complète
-      `2,682/2,682` 100 % `BE_CROSSBORDER_HALO`, exécutable par sous-vagues atomiques de `100` tuiles avant finalisation Stage 40) sans verrou `toi`,
-      permettant l'expansion incrémentale d'un TOI à un autre, la promotion sans perte `partial -> complete` et la tolérance stricte des partitions
-      offshore `rows=0` (`HTTP 400 error_code=171`) explicitement déclarées `status="complete", rows=0` (avec `total_rows > 0`).
-      `ValhallaIsochronesTool` orchestre un pipelining inter-tuiles en 3 étages (`global.valhalla_isochrone_tile_pipeline = 6` via `IsoFetcherMixin.run_pipelined_isochrone_tiles`) réutilisant un pool HTTP unique sur tous les tiles/modes/chunks (zéro fuite de sockets `_ACTIVE_SESSIONS`), un pool polyfill Spawn borné (`max_inflight`) et un reducer DuckDB strictement sérialisé (`max_workers=1`), avec arrêt Fail-Fast non-bloquant des pools [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-48]. L'étape valide chaque partition requise puis publie atomiquement
-      `revisions/REV_*.json`, `profiles/<profile_id>.json` et `data/infra/manifests/infra_manifest.json` enrichis des
-      5 clés de lignage (`drop_date`, `osm_pbf_hash`, `valhalla_graph_hash`, `cache_res6_hash`, `compiled_h3_res6_tiles`) [REG-VAL-11] [GLOBAL-ARC-52].
+      L'étape `infra_build_isochrones_res9` scelle la fin du DAG `INFRA` en supportant la cohabitation stricte du layout
+      `h3_res6_v2` (`valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet`, 5 colonnes) et du moteur
+      pyramide multi-résolution `h3_res6_v3` (`IsoPyramidMixin`, 6 colonnes scalaires `valhalla_isochrones_pyramid`, Z-Order
+      `mode, origin_res, origin_h3, target_h3`) qui sépare physiquement les 9 paliers OSM dans `shared_isochrones/` et les
+      2 paliers GTFS dans `profiles/<profile_id>__<gtfs_bundle_hash>/transit_isochrones/` (0 HTTP sur `shared_isochrones/`
+      lors d'une bascule `peak <-> offpeak`) [REG-VAL-11] [REG-VAL-12] [GLOBAL-ARC-36] [GLOBAL-ARC-50]. Le worker Spawn
+      `_polyfill_isochrone_chunk_worker` applique un branchement 3-voies (`origin_res == target_res` -> `(oi,)`,
+      `origin_res < target_res` -> `cell_to_children(oi, target_res)`, `origin_res > target_res` -> `cell_to_parent(oi, target_res)`,
+      `parent_res=min(8, target_res)`) qui élimine définitivement `H3ResDomainError`. En mode pyramide `h3_res6_v3`, le masque
+      habitable Overture v3 (`ov_origins_res11.parquet`) pré-détecte les tuiles sans origine habitable (maritimes/vides) pour
+      émettre atomiquement une partition sentinelle Parquet ZSTD 0-ligne valide (`0` appel HTTP, `status="complete"`,
+      `sentinel=True`) garantissant l'invariant `Complete = N/N` (`is_complete_n_of_n=True`) dans `cache_manifest.json` et
+      `profile_cache_manifest.json`. `ValhallaIsochronesTool` orchestre un pipelining inter-tuiles en 3 étages (`tile_pipeline=6`),
+      puis publie atomiquement `revisions/REV_*.json`, `profiles/<profile_id>.json` et `infra_manifest.json` [GLOBAL-ARC-52].

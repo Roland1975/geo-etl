@@ -36,26 +36,41 @@ class IsoOriginsMixin:
 
     @staticmethod
     def resolve_active_isochrone_profiles(
-        config: Dict[str, Any], modes_override: Optional[str] = None
+        config: Dict[str, Any], modes_override: Optional[str] = None, scope: str = "legacy_v2",
     ) -> List[Dict[str, Any]]:
         iso_profiles = [
-            p for p in load_valhalla_routing_profiles_csv(config) if p["is_isochrone_enabled"]
+            p for p in load_valhalla_routing_profiles_csv(config, scope=scope) if p["is_isochrone_enabled"]
         ]
         if not iso_profiles:
-            tagged_msg = "[REG-VAL-12] [GLOBAL-ARC-25] No isochrone-enabled profiles in valhalla_routing_profiles_cfg.csv."
+            tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-25] No isochrone-enabled profiles for scope '{scope}' in valhalla_routing_profiles_cfg.csv."
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
-        by_mode: Dict[str, Dict[str, Any]] = {str(p["mode"]): p for p in iso_profiles}
-        ordered_modes: List[str] = [str(p["mode"]) for p in iso_profiles]
+        by_mode: Dict[str, List[Dict[str, Any]]] = {}
+        by_tier: Dict[str, Dict[str, Any]] = {}
+        for prof in iso_profiles:
+            by_mode.setdefault(str(prof["mode"]), []).append(prof)
+            by_tier[str(prof["tier_id"]).lower()] = prof
         if modes_override and str(modes_override).strip():
-            req_modes = [m.strip().lower() for m in str(modes_override).split(",") if m.strip()]
-            unknown = [m for m in req_modes if m not in by_mode]
+            req_tokens = [m.strip().lower() for m in str(modes_override).split(",") if m.strip()]
+            unknown = [tok for tok in req_tokens if tok not in by_mode and tok not in by_tier]
             if unknown:
-                tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Unknown --modes value(s): {unknown}. Valid: {ordered_modes}."
+                tagged_msg = (
+                    f"[REG-VAL-12] [GLOBAL-ARC-27] Unknown --modes value(s): {unknown}. "
+                    f"Valid modes={list(by_mode.keys())}, tiers={list(by_tier.keys())}."
+                )
                 logger.error(tagged_msg)
                 raise ValueError(tagged_msg)
-            return [by_mode[m] for m in req_modes]
-        return [by_mode[m] for m in ordered_modes]
+            selected: List[Dict[str, Any]] = []
+            seen_tiers: Set[str] = set()
+            for tok in req_tokens:
+                batch = by_mode[tok] if tok in by_mode else [by_tier[tok]]
+                for prof in batch:
+                    tid = str(prof["tier_id"])
+                    if tid not in seen_tiers:
+                        seen_tiers.add(tid)
+                        selected.append(prof)
+            return selected
+        return list(iso_profiles)
 
     @staticmethod
     def build_origin_cells(
@@ -118,30 +133,62 @@ class IsoOriginsMixin:
         tile_path: Optional[Path] = None,
         force_rebuild: bool = False,
         replace_modes: bool = False,
+        habitable_origins_parquet: Optional[Path] = None,
+        key_by_tier: bool = False,
     ) -> Dict[str, List[Tuple[int, float, float]]]:
-        """[REG-VAL-11] & [REG-VAL-12] Computes canonical H3 Res 8/9 origins missing from an H3 Res 6 tile partition."""
-        canonical = build_h3_res6_tile_origins(tile_hex)
+        """[REG-VAL-11] & [REG-VAL-12] Computes canonical or habitable H3 origins missing from an H3 Res 6 tile partition."""
+        req_res = tuple(sorted({int(p["origin_res"]) for p in profiles}))
+        canonical = (
+            build_h3_res6_tile_origins(tile_hex)
+            if habitable_origins_parquet is None and set(req_res).issubset({8, 9})
+            else build_h3_res6_tile_origins(tile_hex, resolutions=req_res, habitable_origins_parquet=habitable_origins_parquet)
+        )
         existing_pairs: Set[Tuple[str, int]] = set()
+        existing_pyr: Dict[Tuple[str, int, int, int], int] = {}
+        is_pyr_file = False
         if not force_rebuild and not replace_modes and tile_path is not None and tile_path.is_file():
             try:
-                tbl = pq.read_table(tile_path.as_posix(), columns=["mode", "origin_h3"])
-                for m_val, o_val in zip(tbl.column("mode").to_pylist(), tbl.column("origin_h3").to_pylist()):
-                    if m_val is not None and o_val is not None:
-                        existing_pairs.add((str(m_val), int(o_val)))
+                s_names = set(pq.read_schema(tile_path.as_posix()).names)
+                if "target_res" in s_names:
+                    is_pyr_file = True
+                    tbl = pq.read_table(tile_path.as_posix(), columns=["mode", "origin_res", "target_res", "origin_h3", "min_contour_min"])
+                    for m_v, or_v, tr_v, o_v, c_v in zip(
+                        tbl.column("mode").to_pylist(), tbl.column("origin_res").to_pylist(),
+                        tbl.column("target_res").to_pylist(), tbl.column("origin_h3").to_pylist(),
+                        tbl.column("min_contour_min").to_pylist(),
+                    ):
+                        if m_v is not None and or_v is not None and tr_v is not None and o_v is not None and c_v is not None:
+                            k4 = (str(m_v), int(or_v), int(tr_v), int(o_v))
+                            existing_pyr[k4] = max(existing_pyr.get(k4, -1), int(c_v))
+                else:
+                    tbl = pq.read_table(tile_path.as_posix(), columns=["mode", "origin_h3"])
+                    for m_val, o_val in zip(tbl.column("mode").to_pylist(), tbl.column("origin_h3").to_pylist()):
+                        if m_val is not None and o_val is not None:
+                            existing_pairs.add((str(m_val), int(o_val)))
             except Exception as exc:
-                tagged_msg = (
-                    f"[REG-VAL-12] [GLOBAL-ARC-27] Failed reading existing tile partition {tile_path}: {exc}"
-                )
+                tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Failed reading existing tile partition {tile_path}: {exc}"
                 logger.error(tagged_msg)
                 raise RuntimeError(tagged_msg) from exc
 
+        triple_counts: Dict[Tuple[str, int, int], int] = {}
+        for prof in profiles:
+            tk = (str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"]))
+            triple_counts[tk] = triple_counts.get(tk, 0) + 1
         missing: Dict[str, List[Tuple[int, float, float]]] = {}
         for prof in profiles:
-            mode, o_res = str(prof["mode"]), int(prof["origin_res"])
+            mode, o_res, t_res = str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"])
+            out_key = str(prof["tier_id"]) if key_by_tier else mode
             all_items = canonical[o_res]
-            missing[mode] = (
-                [item for item in all_items if (mode, item[0]) not in existing_pairs]
-                if existing_pairs
-                else list(all_items)
-            )
+            if is_pyr_file and existing_pyr:
+                min_c = min(int(c) for c in prof["contours"])
+                multi_batch = triple_counts[(mode, o_res, t_res)] > 1
+                missing[out_key] = [
+                    item for item in all_items
+                    if (mode, o_res, t_res, item[0]) not in existing_pyr
+                    or (multi_batch and existing_pyr[(mode, o_res, t_res, item[0])] < min_c)
+                ]
+            elif existing_pairs:
+                missing[out_key] = [item for item in all_items if (mode, item[0]) not in existing_pairs]
+            else:
+                missing[out_key] = list(all_items)
         return missing

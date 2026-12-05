@@ -186,11 +186,14 @@ class IsoExporterMixin:
 
         profile_id = str(cache_info["profile_id"]) if "profile_id" in cache_info else "unknown"
         gtfs_bundle_hash = str(cache_info["gtfs_bundle_hash"]) if "gtfs_bundle_hash" in cache_info else ""
+        comp_c = sum(1 for v in merged_tiles.values() if isinstance(v, dict) and v.get("status") == "complete")
+        tot_c = len(merged_tiles)
         write_valhalla_cache_manifest(
             cache_info,
             {"valhalla_isochrones_res9": {
                 "dir": out_dir.name, "profile_id": profile_id, "gtfs_bundle_hash": gtfs_bundle_hash,
                 "total_rows": total_rows, "size_mb": size_mb, "elapsed_s": round(elapsed_s, 2),
+                "complete_tiles_count": comp_c, "total_tiles_count": tot_c, "is_complete_n_of_n": tot_c > 0 and comp_c == tot_c,
                 "transit_vs_pedestrian_ratio": ratio, "modes": mode_stats, "tiles": merged_tiles,
             }},
         )
