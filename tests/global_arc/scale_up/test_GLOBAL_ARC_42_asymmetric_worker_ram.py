@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from core.engine import get_duckdb_connection
-from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
+from core.mixins.infra_build_routing_pillars import InfraProbesAndManifestMixin
 from core.utils.utils_execution import call_valhalla_matrix_batch, get_thread_valhalla_session
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
@@ -144,11 +144,11 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
         bad_probe_resp = MagicMock(status_code=200)
         bad_probe_resp.json.side_effect = ValueError("bad probe json")
         with patch("requests.Session.post", return_value=bad_probe_resp), \
-                patch("core.logic_probe_regional_macro_routes.logger.warning") as mock_warn:
-            probe_res = ProbeRegionalMacroRoutesProcessor._probe_single_parent_route(
+                patch("core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest.logger.warning") as mock_warn:
+            probe_res = InfraProbesAndManifestMixin._probe_single_route_http(
                 [" http://v1:8002/ ", "http://v2:8002/"], "2026-05-12T08:00",
-                (9001, 4.35, 50.81), 50.84, 4.36, 10, 8.0, 500,
+                (9001, 4.35, 50.81), (9002, 4.36, 50.84), True, True, 10, 8.0, 500, 0,
             )
         get_thread_valhalla_session(close_all=True)
-        assert probe_res is None
+        assert probe_res == (9001, 9002, 0, 0, 0)
         assert any("exhausted all 2 instance(s)" in str(c.args[0]) for c in mock_warn.call_args_list)

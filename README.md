@@ -6,11 +6,11 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`33` Stages: `19` `iso` + `7` `infra` + `7` `overture`)
+## 1. N-DAG Architecture (`31` Stages: `17` `iso` + `7` `infra` + `7` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
-### 1.1. Analytical DAG `iso` (`19` stages)
+### 1.1. Analytical DAG `iso` (`17` stages)
 
 | `idx` | Primary Key (`id`) | `qa_role` | Stage Responsibility |
 | :---: | :--- | :--- | :--- |
@@ -28,9 +28,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `32` | `prep_targets_1d_line` | `prep_targets_1d_line` | 1D highway on-ramp & arterial intersection routing targets. |
 | `33` | `prep_targets_2d_single_street` | `prep_targets_2d_single_street` | Single-street 2D polygon targets driven by `s1_facade_tiers` (`routing_tuples_cfg.csv`). |
 | `34` | `prep_targets_2d_multi_street` | `prep_targets_2d_multi_street` | Multi-street 2D polygon targets driven by `sn_perim_tiers` (`routing_tuples_cfg.csv`). |
-| `35` | `route_valhalla_sparse_res11` | `route_valhalla_sparse_res11` | Res 7 coalesced sparse Res 11 Valhalla matrix routing with incremental cache & Res 9 isochrone pre-filter. |
-| `36` | `probe_regional_macro_routes` | `probe_regional_macro_routes` | Res 9 auto-routable anchor election (`road_magnets_cfg.csv`), macro K-NN matrix & multimodal `/route` probes. |
-| `37` | `backprop_tt_edges_res12` | `backprop_tt_edges_res12` | Vectorized `Res 11 / Res 9 -> Res 12` edge backpropagation, `ONEWAY` auto penalty & transit synthesis. |
+| `37` | `backprop_tt_edges_res12` | `backprop_tt_edges_res12` | Zero-HTTP direct INFRA v3 read & vectorized `Res 11 / Res 9 -> Res 12` edge backpropagation, `ONEWAY` auto penalty & transit synthesis. |
 | `38` | `compute_tt_matrix_res12` | `tt_matrix_res12` | Zero-HTTP 75-column DaaS centrality matrix & 4 ratio families (`wide_daas_kpis_cfg.csv`). |
 | `52` | `build_wide_feature_table_res12` | `wide_feature_table_res12` | Dual wide Res 12 boolean/count isochrone tables (`wide_isochrone_tuples_cfg.csv`). |
 

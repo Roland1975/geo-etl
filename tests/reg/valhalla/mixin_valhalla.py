@@ -4,6 +4,10 @@ from pathlib import Path
 import h3
 
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution.exec_valhalla_v3_layout import (
+    format_h3_res6_v3_partition_filename,
+    resolve_valhalla_v3_cache_paths,
+)
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
 from executors.exec_prep_origins_res11 import run as run_prep_origins_res11
@@ -14,12 +18,6 @@ from executors.exec_prep_targets_2d_multi_street import (
 )
 from executors.exec_prep_targets_2d_single_street import (
     run as run_prep_targets_2d_single_street,
-)
-from executors.exec_probe_regional_macro_routes import (
-    run as run_probe_regional_macro_routes,
-)
-from executors.exec_route_valhalla_sparse_res11 import (
-    run as run_route_valhalla_sparse_res11,
 )
 from tests.base_test import BaseValhallaTest
 
@@ -148,40 +146,34 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         assert len(p2_rows) == 2 and all(r == ("lu_park_2", 2, False) for r in p2_rows)
 
     def verify_routing_stages_35_to_37(self, run_dir: Path) -> None:
-        """[REG-VAL-05] Validates DAG stages 35 -> 36 -> 37 and their GeoParquets + ASCII reports."""
-        p30 = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
-        p31 = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
-        p32 = get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line")
-        p33 = get_stage_run_dir(self.config, run_dir, "prep_targets_2d_single_street")
-        p34 = get_stage_run_dir(self.config, run_dir, "prep_targets_2d_multi_street")
-        p35 = get_stage_run_dir(self.config, run_dir, "route_valhalla_sparse_res11")
-        p36 = get_stage_run_dir(self.config, run_dir, "probe_regional_macro_routes")
-        p37 = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
-        deps_30_34 = {
-            "prep_origins_res11": p30,
-            "prep_targets_0d_point": p31,
-            "prep_targets_1d_line": p32,
-            "prep_targets_2d_single_street": p33,
-            "prep_targets_2d_multi_street": p34,
-        }
-        run_route_valhalla_sparse_res11(self.config, run_dir, "route_valhalla_sparse_res11", deps_30_34)
-        run_probe_regional_macro_routes(self.config, run_dir, "probe_regional_macro_routes", deps_30_34)
-        deps_37 = {**deps_30_34, "route_valhalla_sparse_res11": p35, "probe_regional_macro_routes": p36}
-        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", deps_37)
-
-        pq_35 = p35 / "sparse_edges_res11.parquet"
-        pq_36_mac = p36 / "macro_edges_res9.parquet"
-        pq_36_prb = p36 / "transit_hub_probes_res9.parquet"
+        """[REG-VAL-05] Materializes INFRA v3 H3 Res 6 pillars and runs Zero-HTTP Stage 37 backpropagation."""
+        p30, p31, p32, p33, p34, p37 = (
+            get_stage_run_dir(self.config, run_dir, s)
+            for s in ("prep_origins_res11", "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "backprop_tt_edges_res12")
+        )
+        deps_30_34 = {"prep_origins_res11": p30, "prep_targets_0d_point": p31, "prep_targets_1d_line": p32, "prep_targets_2d_single_street": p33, "prep_targets_2d_multi_street": p34}
+        orig_rows = self.db.execute(f"SELECT DISTINCT origin_res11::BIGINT, h3_res9::BIGINT FROM read_parquet('{(p30 / 'origins_res11.parquet').as_posix()}')").fetchall()
+        tgt_r11 = {int(r[0]) for pq_p, col in ((p31 / "targets_0d_point_res11.parquet", "target_res11"), (p32 / "targets_1d_line_res11.parquet", "target_res11"), (p33 / "targets_2d_single_street.parquet", "target_node_id"), (p34 / "targets_2d_multi_street.parquet", "target_node_id")) if pq_p.exists() for r in self.db.execute(f"SELECT DISTINCT {col}::BIGINT FROM read_parquet('{pq_p.as_posix()}')").fetchall()}
+        parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
+        tiles = sorted({str(parent_fn(f"{int(o):x}", 6)) for o, _ in orig_rows})
+        self.config["global.pinned_res6_scope"] = ",".join(tiles)
+        v3p = resolve_valhalla_v3_cache_paths(self.config)
+        for dk in ("edges_res11_dir", "macro_edges_res9_dir", "transit_probes_res9_dir"):
+            Path(v3p[dk]).mkdir(parents=True, exist_ok=True)
+        for idx_t, tile_hex in enumerate(tiles):
+            tile_origs = [(int(o), int(r9)) for o, r9 in orig_rows if str(parent_fn(f"{int(o):x}", 6)) == tile_hex]
+            sp_rows = [{"origin_res11": o, "target_res11": t, "mode": f"'{m}'", "travel_time_sec": 120, "network_dist_m": 150} for o, _ in sorted(set(tile_origs)) for t in sorted(tgt_r11) for m in ("auto", "bicycle", "pedestrian") if o != t]
+            mc_rows = [{"parent_res9": r9, "target_res11": t, "mode": f"'{m}'", "travel_time_sec": 150, "network_dist_m": 200} for r9 in sorted({r9 for _, r9 in tile_origs}) for t in sorted(tgt_r11) for m in ("auto", "bicycle", "pedestrian")]
+            pr_rows = [{"parent_res9": r9, "hub_res11": o, "tt_transit_hub_s": 600, "tt_auto_hub_s": 600, "tc_vs_car_ratio": 1.0, "d_auto_m": 5000} for r9, o in sorted({r9: o for o, r9 in tile_origs}.items())]
+            p_sp = self.given_parquet(f"v3_m_sp_{idx_t}", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), sp_rows, filename=f"v3_m_sp_{idx_t}.parquet")
+            p_mc = self.given_parquet(f"v3_m_mc_{idx_t}", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), mc_rows, filename=f"v3_m_mc_{idx_t}.parquet")
+            p_pr = self.given_parquet(f"v3_m_pr_{idx_t}", ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), pr_rows, filename=f"v3_m_pr_{idx_t}.parquet")
+            (Path(v3p["edges_res11_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "edges_res11", str(v3p["osm_graph_hash"]))).write_bytes(p_sp.read_bytes())
+            (Path(v3p["macro_edges_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "macro_edges_res9", str(v3p["osm_graph_hash"]))).write_bytes(p_mc.read_bytes())
+            (Path(v3p["transit_probes_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "transit_probes_res9", str(v3p["gtfs_bundle_hash"]))).write_bytes(p_pr.read_bytes())
+        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", deps_30_34)
         pq_37 = p37 / "res12_tt_edges.parquet"
-        assert pq_35.exists() and pq_36_mac.exists() and pq_36_prb.exists() and pq_37.exists()
-        assert (p35 / "reports/01_report_valhalla_sparse_and_shortcircuits.txt").exists()
-        assert (p36 / "reports/01_report_macro_routes_and_transit_probes.txt").exists()
-        assert (p37 / "reports/01_report_backprop_res12_and_modes.txt").exists()
-        assert ParquetContractValidator.validate_file(self.db, pq_35, ParquetContractValidator.get_sparse_edges_res11_contract(), require_misc=False)
-        assert ParquetContractValidator.validate_file(self.db, pq_36_mac, ParquetContractValidator.get_macro_edges_res9_contract(), require_misc=False)
-        assert ParquetContractValidator.validate_file(self.db, pq_36_prb, ParquetContractValidator.get_transit_hub_probes_res9_contract(), require_misc=False)
+        assert pq_37.exists() and (p37 / "reports/01_report_backprop_res12_and_modes.txt").exists()
         assert ParquetContractValidator.validate_file(self.db, pq_37, ParquetContractValidator.get_tt_edges_res12_contract(), require_misc=False)
-        r35 = self.db.execute(f"SELECT COUNT(*), BOOL_OR(is_short_circuit_d0) FROM read_parquet('{pq_35.as_posix()}')").fetchone()
-        assert r35 is not None and int(r35[0]) > 0 and bool(r35[1]) is True
         modes_37 = {r[0] for r in self.db.execute(f"SELECT DISTINCT mode FROM read_parquet('{pq_37.as_posix()}')").fetchall()}
         assert {"pedestrian", "transit", "auto"}.issubset(modes_37)

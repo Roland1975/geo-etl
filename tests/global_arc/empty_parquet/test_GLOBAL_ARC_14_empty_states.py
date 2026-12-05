@@ -21,8 +21,6 @@ from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
 from core.logic_prep_targets_2d_multi_street import PrepTargets2dMultiStreetProcessor
 from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetProcessor
-from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
-from core.logic_route_valhalla_sparse_res11 import RouteValhallaSparseRes11Processor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_logging_cli import get_latest_doc_version
@@ -93,12 +91,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(
             None, {}, None, None, None, "out_empty_34_2d_sn"
         )
-        RouteValhallaSparseRes11Processor(self.db, config=self.config).process_sparse_valhalla_res11(
-            None, None, None, None, None, "out_empty_35_sparse"
-        )
-        ProbeRegionalMacroRoutesProcessor(self.db, config=self.config).process_regional_macro_routes(
-            None, None, None, None, None, "out_empty_36_macro", "out_empty_36_probes"
-        )
         BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12(
             None, None, None, None, None, None, None, None, "out_empty_37_bp"
         )
@@ -134,7 +126,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         )
         self.assert_count("out_empty_30_map", 0)
         self.assert_count("out_empty_25_poles", 0)
-        self.assert_count("out_empty_36_probes", 0)
 
         tested_stage_tables = {
             "build_entity_store": "out_empty_10",
@@ -150,8 +141,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "prep_targets_1d_line": "out_empty_32_1d",
             "prep_targets_2d_single_street": "out_empty_33_2d_s1",
             "prep_targets_2d_multi_street": "out_empty_34_2d_sn",
-            "route_valhalla_sparse_res11": "out_empty_35_sparse",
-            "probe_regional_macro_routes": "out_empty_36_macro",
             "backprop_tt_edges_res12": "out_empty_37_bp",
             "compute_tt_matrix_res12": "out_empty_38",
             "build_wide_feature_table_res12": "out_empty_52_bool",
@@ -176,12 +165,10 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         PrepTargets1dLineProcessor(self.db, config=self.config).process_targets_1d_line("rur_topo", "rur_hw", "rur_orig", "rur_32_1d")
         PrepTargets2dSingleStreetProcessor(self.db, config=self.config).process_targets_2d_single_street(None, {}, "rur_topo", "rur_feat", "rur_orig", "rur_33_s1")
         PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(None, {}, "rur_topo", "rur_feat", "rur_orig", "rur_34_sn")
-        RouteValhallaSparseRes11Processor(self.db, config=self.config).process_sparse_valhalla_res11("rur_orig", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp")
-        ProbeRegionalMacroRoutesProcessor(self.db, config=self.config).process_regional_macro_routes("rur_orig", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_36_mac", "rur_36_prb")
-        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp")
+        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", None, None, "rur_37_bp")
         ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
-        for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_35_sp", "rur_36_mac", "rur_37_bp"):
+        for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_37_bp"):
             self.assert_count(t, 0)
         self.assert_count("rur_20_nuis", 1)
         self.assert_count("rur_38_tt", 1)

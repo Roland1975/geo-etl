@@ -68,7 +68,7 @@ class ComputeTtMatrixRes12Processor(
         """1. Executes 01_targets_and_parents.sql, 02_tt_matrix_and_edges.sql, and 03_tt_matrix_pivot.sql."""
         cfg_rows = self.get_wide_daas_kpis_cfg()
         self.load_cfg_csv_to_temp_table(
-            "route_valhalla_sparse_res11.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_38"
+            "backprop_tt_edges_res12.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_38"
         )
         self.load_cfg_csv_to_temp_table(
             "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv", "tmp_cfg_wide_iso_38"
@@ -118,10 +118,10 @@ class ComputeTtMatrixRes12Processor(
             targets_2d_sn_expr, "tmp_empty_38_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
         )
         mac_s = self.ensure_relation_or_empty(
-            macro_edges_expr, "tmp_empty_38_macro", ParquetContractValidator.get_macro_edges_res9_contract()
+            macro_edges_expr, "tmp_empty_38_macro", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
         )
         prb_s = self.ensure_relation_or_empty(
-            probes_expr, "tmp_empty_38_probes", ParquetContractValidator.get_transit_hub_probes_res9_contract()
+            probes_expr, "tmp_empty_38_probes", ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract()
         )
         edges_s = self.ensure_relation_or_empty(
             tt_edges_expr, "tmp_empty_38_edges", ParquetContractValidator.get_tt_edges_res12_contract()

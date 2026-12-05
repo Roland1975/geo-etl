@@ -38,20 +38,16 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
         t1d_expr = self._resolve_pq("prep_targets_1d_line", "targets_1d_line_res11.parquet")
         t2d_s1_expr = self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet")
         t2d_sn_expr = self._resolve_pq("prep_targets_2d_multi_street", "targets_2d_multi_street.parquet")
-        mac_expr = self._resolve_pq("probe_regional_macro_routes", "macro_edges_res9.parquet")
-        prb_expr = self._resolve_pq("probe_regional_macro_routes", "transit_hub_probes_res9.parquet")
         edges_expr = self._resolve_pq("backprop_tt_edges_res12", "res12_tt_edges.parquet")
         pscores_expr = self._resolve_pq("build_pyramid_poles_nms", "magnet_pyramid_scores_res12.parquet")
         epoles_expr = self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet")
 
-        if mac_expr is None:
-            mac_expr, mc_parts = resolve_infra_v3_table_expr(self.config, "macro_edges_res9_cache")
-            if mac_expr is not None:
-                logger.info(f"[REG-VAL-05] Stage 38 direct INFRA v3 read: macro_edges_res9_cache ({len(mc_parts)} H3 Res 6 partitions, hive_partitioning=false).")
-        if prb_expr is None:
-            prb_expr, prb_parts = resolve_infra_v3_table_expr(self.config, "transit_probes_res9_cache")
-            if prb_expr is not None:
-                logger.info(f"[REG-VAL-05] Stage 38 direct INFRA v3 read: transit_probes_res9_cache ({len(prb_parts)} H3 Res 6 partitions, hive_partitioning=false).")
+        mac_expr, mc_parts = resolve_infra_v3_table_expr(self.config, "macro_edges_res9_cache")
+        if mac_expr is not None:
+            logger.info(f"[REG-VAL-05] Stage 38 direct INFRA v3 read: macro_edges_res9_cache ({len(mc_parts)} H3 Res 6 partitions, hive_partitioning=false).")
+        prb_expr, prb_parts = resolve_infra_v3_table_expr(self.config, "transit_probes_res9_cache")
+        if prb_expr is not None:
+            logger.info(f"[REG-VAL-05] Stage 38 direct INFRA v3 read: transit_probes_res9_cache ({len(prb_parts)} H3 Res 6 partitions, hive_partitioning=false).")
 
         if orig_expr is None and omap_expr is None:
             ov_orig = resolve_overture_v3_routing_path(self.config, "ov_origins_res11.parquet")

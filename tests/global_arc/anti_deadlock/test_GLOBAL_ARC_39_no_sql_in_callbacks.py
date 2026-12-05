@@ -22,10 +22,9 @@ class TestGlobalArc39NoSqlInCallbacks(BaseGeoETLTest):
 
         callback_specs = [
             (Path("core/utils/execution/exec_batch_runner.py"), {"call_valhalla_matrix_batch"}),
-            (Path("core/logic_route_valhalla_sparse_res11.py"), {"_call_valhalla_sparse_batch"}),
             (
-                Path("core/logic_probe_regional_macro_routes.py"),
-                {"_call_valhalla_macro_batch", "_probe_single_parent_route"},
+                Path("core/mixins/infra_build_routing_pillars/mixin_infra_probes_and_manifest.py"),
+                {"_probe_single_route_http"},
             ),
             (
                 Path("tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py"),

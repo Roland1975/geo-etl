@@ -121,10 +121,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert " - " not in t_exact and "- +and_header_validation" in t_ext
         assert "def execute(7)" in tree_txt and "def get_duckdb_connection(2)" in tree_txt
         nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
-        macro_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql "))
+        bp_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
         assert "creates=[{out_nuisances_table}]" in nuis_sql_line and "creates=[]" not in nuis_sql_line
-        assert "creates=[{out_macro_edges_table},{out_probes_table}]" in macro_sql_line and "creates=[]" not in macro_sql_line
+        assert "creates=[tmp_bp_res11_edges,{out_edges_table}]" in bp_sql_line and "creates=[]" not in bp_sql_line
         assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line
         m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_audit_agy_forensics_et_guardrails.md "))
         m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_fix_hygiene_dette_technique_et_fractales.md "))

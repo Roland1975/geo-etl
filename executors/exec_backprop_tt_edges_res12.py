@@ -32,17 +32,13 @@ class BackpropTtEdgesRes12Executor(BaseExecutor):
         t1d = self._resolve_pq("prep_targets_1d_line", "targets_1d_line_res11.parquet")
         t2d_s1 = self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet")
         t2d_sn = self._resolve_pq("prep_targets_2d_multi_street", "targets_2d_multi_street.parquet")
-        sparse_e = self._resolve_pq("route_valhalla_sparse_res11", "sparse_edges_res11.parquet")
-        macro_e = self._resolve_pq("probe_regional_macro_routes", "macro_edges_res9.parquet")
 
-        if sparse_e is None:
-            sparse_e, sp_parts = resolve_infra_v3_table_expr(self.config, "edges_res11_cache")
-            if sparse_e is not None:
-                logger.info(f"[REG-VAL-05] Stage 37 direct INFRA v3 read: edges_res11_cache ({len(sp_parts)} H3 Res 6 partitions, hive_partitioning=false).")
-        if macro_e is None:
-            macro_e, mc_parts = resolve_infra_v3_table_expr(self.config, "macro_edges_res9_cache")
-            if macro_e is not None:
-                logger.info(f"[REG-VAL-05] Stage 37 direct INFRA v3 read: macro_edges_res9_cache ({len(mc_parts)} H3 Res 6 partitions, hive_partitioning=false).")
+        sparse_e, sp_parts = resolve_infra_v3_table_expr(self.config, "edges_res11_cache")
+        if sparse_e is not None:
+            logger.info(f"[REG-VAL-05] Stage 37 direct INFRA v3 read: edges_res11_cache ({len(sp_parts)} H3 Res 6 partitions, hive_partitioning=false).")
+        macro_e, mc_parts = resolve_infra_v3_table_expr(self.config, "macro_edges_res9_cache")
+        if macro_e is not None:
+            logger.info(f"[REG-VAL-05] Stage 37 direct INFRA v3 read: macro_edges_res9_cache ({len(mc_parts)} H3 Res 6 partitions, hive_partitioning=false).")
 
         if orig_r11 is None and orig_map is None:
             ov_orig = resolve_overture_v3_routing_path(self.config, "ov_origins_res11.parquet")

@@ -74,10 +74,10 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
             targets_2d_sn_expr, "tmp_empty_37_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
         )
         sp_s = self.ensure_relation_or_empty(
-            sparse_edges_expr, "tmp_empty_37_sparse", ParquetContractValidator.get_sparse_edges_res11_contract()
+            sparse_edges_expr, "tmp_empty_37_sparse", ParquetContractValidator.get_valhalla_edges_res11_cache_contract()
         )
         mac_s = self.ensure_relation_or_empty(
-            macro_edges_expr, "tmp_empty_37_macro", ParquetContractValidator.get_macro_edges_res9_contract()
+            macro_edges_expr, "tmp_empty_37_macro", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
         )
 
         walk_mps = float(self.config["backprop_tt_edges_res12.offset_walk_speed_mps"])
@@ -111,7 +111,7 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
             return 0
 
         self.presorted_chunks_dir = None
-        sw_size = int(self.config["route_valhalla_sparse_res11.h3_res6_wave_size"])
+        sw_size = int(self.config["backprop_tt_edges_res12.h3_res6_wave_size"])
         if sw_size < 1:
             raise ValueError(f"[GLOBAL-ARC-25] [REG-VAL-05] h3_res6_wave_size must be >= 1, got {sw_size}.")
         win_size = int(self.config["backprop_tt_edges_res12.z_order_window_size"])

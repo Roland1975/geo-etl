@@ -2,8 +2,6 @@
 specifications:
   - id: "REG-VAL-11"
     perimeters:
-      - "route_valhalla_sparse_res11"
-      - "probe_regional_macro_routes"
       - "infra_build_valhalla_graph"
       - "infra_swap_and_healthcheck"
       - "infra_build_isochrones_res9"

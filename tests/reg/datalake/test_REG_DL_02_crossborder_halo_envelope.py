@@ -2,7 +2,6 @@
 
 import csv
 from pathlib import Path
-from unittest.mock import patch
 import h3
 
 from core.logic_build_entity_store import SpatialIndexingProcessor
@@ -10,9 +9,8 @@ from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
-from core.logic_probe_regional_macro_routes import ProbeRegionalMacroRoutesProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_geometry import build_effective_toi_polygon_wkt, compute_halo_bbox
+from core.utils.utils_geometry import build_effective_toi_polygon_wkt, compute_halo_bbox, load_perimeter_spec
 from tests.base_test import BaseGeoETLTest
 
 
@@ -122,21 +120,10 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         PrepOriginsRes11Processor(self.db, config=cfg_zero).process_origins_res11(None, "in_mags_halo", "out_orig_zero", "out_map_zero")
         assert self.db.execute("SELECT COUNT(*) FROM out_orig_zero").fetchone() == (2,)
 
-        # 3. Dynamic central_hub_lat/lon in Stage 36 (arlon_luxembourg vs unknown active_toi INI fallback)
-        for toi_slug, exp_lat, exp_lon in (("arlon_luxembourg", 49.6116, 6.1319), ("custom_unknown_toi", 50.8456, 4.3571)):
-            for v in ("tmp_empty_36_t0d", "tmp_empty_36_t1d", "tmp_empty_36_t2d_s1", "tmp_empty_36_t2d_sn", "v_macro_valhalla_raw"):
-                self.db.execute(f"DROP VIEW IF EXISTS {v}")
-            cfg_m = dict(cfg_halo)
-            cfg_m["global.active_toi"] = toi_slug
-            cfg_m["probe_regional_macro_routes.use_valhalla_cache"] = False
-            cfg_m["probe_regional_macro_routes.export_ascii_reports"] = False
-            with patch.object(ProbeRegionalMacroRoutesProcessor, "_call_valhalla_macro_batch", return_value=[]), \
-                 patch.object(ProbeRegionalMacroRoutesProcessor, "_probe_single_parent_route", return_value=None) as mock_probe:
-                ProbeRegionalMacroRoutesProcessor(self.db, config=cfg_m).process_regional_macro_routes(
-                    "out_orig_halo", None, None, None, None, "out_macro_e", "out_macro_p"
-                )
-            assert mock_probe.call_count == 1
-            assert (mock_probe.call_args.args[3], mock_probe.call_args.args[4]) == (exp_lat, exp_lon)
+        # 3. Dynamic central_hub_lat/lon resolution via perimeters_toi_cfg.csv SSOT
+        for toi_slug, exp_lat, exp_lon in (("arlon_luxembourg", 49.6116, 6.1319), ("brussels", 50.8456, 4.3571)):
+            spec = load_perimeter_spec(self.config, toi_slug)
+            assert spec is not None and (float(spec["central_hub_lat"]), float(spec["central_hub_lon"])) == (exp_lat, exp_lon)
 
         # 4. Neutralization of 08_transit_route.yaml (SNCB bus vs CFL 104/108 rail) & facade_snapping_cfg.csv (UNKNOWN)
         route_ctr = ingest_contracts["transit_route"]

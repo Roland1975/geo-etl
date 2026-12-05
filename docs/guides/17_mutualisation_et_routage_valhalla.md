@@ -6,7 +6,7 @@ Ce guide détaille l'architecture de routage matriciel haute performance du mote
 
 ---
 
-## 1. Unification `1NF` des Cibles `31..34` & Court-Circuit Mathématique $d = 0$ (`core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql`)
+## 1. Unification `1NF` des Cibles & Court-Circuit Mathématique $d = 0$ (`core/sql/infra_build_routing_pillars/01_nms_fusion_and_sparse_p3.sql`)
 
 ### 1.1. Table Unifiée `tmp_unified_entity_targets` (`56` Tuples Actifs sur `26` Groupes Fonctionnels)
 La table `tmp_unified_entity_targets` (`01_unify_targets_and_blocks.sql`) consolide par `UNION ALL` les quatre tables de cibles préparées aux étapes `31` à `34` (`targets_0d_point_res11`, `targets_1d_line_res11`, `targets_2d_single_street`, `targets_2d_multi_street`) sur les trois strates routées localement :
@@ -18,7 +18,7 @@ Chaque cible unifiée porte ses plafonds cinématiques extraits de `routing_tupl
 
 ### 1.2. Court-Circuit Mathématique $d = 0$ (`tmp_shortcircuit_d0_edges_res11`) & Préparation Piétonne pour la Synthèse TC
 Lorsqu'une origine `origin_res11` coïncide exactement avec l'hexagone `target_res11` d'une cible (`o.origin_res11 = u.target_res11`), la distance réseau à parcourir entre l'ancre d'origine et l'ancre de cible est mathématiquement nulle ($d = 0$, seul subsistant le décalage interne `Res 12 -> Res 11` ajouté à l'étape `37`).
-- La table **`tmp_shortcircuit_d0_edges_res11`** génère directement en SQL les arêtes `travel_time_sec = 0`, `network_dist_m = 0`, `is_short_circuit_d0 = TRUE` pour chaque mode éligible (`pedestrian`, `bicycle`, `auto`), tandis que `_call_valhalla_sparse_batch()` (`core/logic_route_valhalla_sparse_res11.py`) court-circuite `if orig_id == tgt_id` sans émettre d'appel HTTP ;
+- Les arêtes `travel_time_sec = 0`, `network_dist_m = 0` sont injectées directement en SQL dans ISO Stage `37` (`core/logic_backprop_tt_edges_res12.py`), tandis que `core/logic_infra_build_routing_pillars.py` court-circuite `if orig_id == tgt_id` sans émettre d'appel HTTP ;
 - **Couplage Piéton $\to$ Transport en Commun (`walk_max_s > 0 OR tc_max_s > 0`)** : une cible routée en mode `transit` (`tc_max_s > 0`, ex. école secondaire ou université) est systématiquement marquée éligible au routage `pedestrian` (`elig_walk = MAX(CASE WHEN walk_max_s > 0 OR tc_max_s > 0 THEN 1 ELSE 0 END)`) afin que l'étape `35` calcule la distance réseau $d_{\text{net}, 11}$ nécessaire à la synthèse vectorisée du mode `transit` en étape `37`.
 
 ---
@@ -83,7 +83,7 @@ GROUP BY block_res8, target_res11;
 
 ## 3. Mutualisation par Super-Blocs `(h3_res7, mode)`, Dual-Valhalla Round-Robin & Zero-RAM Virtual View (`[REG-VAL-09]`, `[REG-VAL-10]`)
 
-1. **Mutualisation `(h3_res7, mode)`, Pas Dynamique `eff_src_step` & Filtrage `allowed_tgts` (`core/logic_route_valhalla_sparse_res11.py`)** :
+1. **Mutualisation `(h3_res7, mode)`, Pas Dynamique `eff_src_step` & Filtrage `allowed_tgts` (`core/logic_infra_build_routing_pillars.py`)** :
    - Les blocs `h3_res8` frères partageant un même parent `h3_res7` sont regroupés par `(h3_res7, mode)` afin de saturer le budget matriciel par requête HTTP et réduire le surcoût réseau ;
    - Le pool HTTP exécute **`valhalla_io_workers = 24`** workers concurrents distribués en Round-Robin sur **`valhalla_api_urls = ["http://valhalla:8002", "http://valhalla-2:8002"]`**, avec des tuiles nominales **`valhalla_matrix_src_chunk = 40`** $\times$ **`valhalla_matrix_tgt_chunk = 60`** (`2 400` paires/requête), un pas dynamique **`eff_src_step`** qui élargit le lot d'origines lorsque le nombre de cibles d'un super-bloc est inférieur à `60`, et un filtrage post-réponse **`allowed_tgts`** qui ne retient que les cibles légitimes de chaque bloc `h3_res8` ;
    - **Invariant Valhalla `3.5.1` (`[REG-VAL-10]`)** : `/sources_to_targets` est strictement restreint à `pedestrian`, `bicycle` et `auto` (`service_limits.multimodal.max_matrix_location_pairs = 0`), et la stabilité du mode `bicycle` près des gares est garantie par le nettoyage post-compilation du bit `kBicycleAccess` (`0x4004`) sur les tuiles Niveau `3` ;
@@ -104,7 +104,7 @@ Pour les équipements rares à rayonnement régional ou métropolitain (`is_macr
 2. **Sélection K-NN régionale sur les `7` catégories macro** : croise les `4,904` parents `Res 9` avec les **`7` `macro_cat` régionaux** (`hospital`, `motorway_onramp`, `nms_n3_urban_core_hub`, `primary_road`, `secondary_road`, `sncb_rail`, `town_hall`), avec élagage euclidien doux en `walk`/`bike` (`max_walk_euclid_m = 5000`, `max_bike_euclid_m = 6000`), mutualisation `(h3_res7, mode)` et flush `chunk_flush_min_rows = 100000` pour matérialiser **`macro_edges_res9.parquet`** (**`205,699` arêtes régionales** post-`OM-C3`, **`210,603` lignes totales** sur l'étape `36` incluant les `4,904` sondes, durée totale Stage `36` chaud : **`1.36 s`** avec `0` requête HTTP vs **`25.22 s`** / `210,685` arêtes en run froid Lot 12, accélération **`18.5x`**).
 
 ### 4.2. Sondes Multimodales GTFS Réelles `/route` vers le Cœur Urbain `N3` (`[REG-VAL-06]`, `[REG-VAL-10]`)
-En parallèle des matrices `/sources_to_targets`, `_probe_single_parent_route()` (`core/logic_probe_regional_macro_routes.py`) exécute pour chaque parent `Res 9` (dédupliqué régionalement par `block_res8`) une sonde point-à-point `POST /route` en mode `auto` et en mode **`multimodal`** (horaires GTFS Niveau `3` à `2026-10-13T08:00`) vers le pôle `nms_n3_urban_core_hub` (ou `sncb_rail`) distant d'au moins $500\text{ m}$ ($d^2 > 250\,000\text{ m}^2$).
+En parallèle des matrices `/sources_to_targets`, `_probe_single_route_http()` (`core/mixins/infra_build_routing_pillars/mixin_infra_probes_and_manifest.py`) exécute pour chaque représentant `block_res8` une sonde point-à-point `POST /route` en mode `auto` et en mode **`multimodal`** (horaires GTFS Niveau `3`, court-circuitée hors `iso_transit(60m)`) vers le pôle `nms_n3_urban_core_hub` (ou `sncb_rail`) distant d'au moins $500\text{ m}$ ($d^2 > 250\,000\text{ m}^2$).
 
 En cas de `HTTP 400` ponctuel (arrêt isolé hors couverture horaire), `02_finalize_macro_edges.sql` conserve un repli SQL de secours sur `tt_transit_hub_s` :
 

@@ -7,15 +7,17 @@ from unittest.mock import MagicMock, patch
 import h3.api.basic_int as h3_int
 
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.execution.exec_valhalla_v3_layout import (
+    format_h3_res6_v3_partition_filename,
+    resolve_valhalla_v3_cache_paths,
+)
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
-from executors.exec_probe_regional_macro_routes import run as run_probe_regional_macro_routes
-from executors.exec_route_valhalla_sparse_res11 import run as run_route_valhalla_sparse_res11
 from tests.base_test import BaseValhallaTest
 
 
 class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
-    """[REG-VAL-07] Validates CSV/INI 813-tuple contract, Variant B 2D polygon quotas, and intra-cell/co-located deduplication."""
+    """[REG-VAL-07] Validates CSV/INI 813-tuple contract, INFRA Stage 50 anti-shadowing & Zero-HTTP Stage 37 K-NN preservation."""
 
     @patch("requests.Session.post")
     def test_REG_VAL_07_knn_tuple_selection_and_no_shadowing(self, mock_post: MagicMock) -> None:
@@ -30,9 +32,14 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         grp_quotas = {r["quota_group_slug"]: (int(r["knn_quota"]), int(r["knn_safety_margin"])) for r in s0_active}
         assert len(grp_quotas) == 21 and sum(q for q, _ in grp_quotas.values()) == 35 and sum(q + m for q, m in grp_quotas.values()) == 46
         assert grp_quotas["supermarket_anchor"] == (2, 1) and grp_quotas["edu_kindergarten_primary"] == (2, 1)
-        assert int(self.config["route_valhalla_sparse_res11.valhalla_fetch_margin_cap"]) == 2
+        assert int(self.config["infra_build_routing_pillars.valhalla_fetch_margin_cap"]) == 2
         for k in ("route_valhalla_sparse_res11.max_local_targets", "probe_regional_macro_routes.max_macro_targets", "probe_regional_macro_routes.macro_max_per_cat"):
             assert k not in self.config
+
+        sql_s50 = Path("core/sql/infra_build_routing_pillars/01_nms_fusion_and_sparse_p3.sql").read_text(encoding="utf-8")
+        assert "PARTITION BY bc.block_res8, u.quota_group_slug, u.entity_id" in sql_s50
+        assert "PARTITION BY block_res8, quota_group_slug, target_res11" in sql_s50
+        assert "rk_topo <= knn_quota" in sql_s50 and "{valhalla_fetch_margin_cap}" in sql_s50
 
         self.config["global.export_parquet"] = True
         self.config["backprop_tt_edges_res12.max_edge_tt_sec"] = 1800
@@ -46,18 +53,18 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
             d.mkdir(parents=True, exist_ok=True)
 
         c12_orig = int(h3_int.latlng_to_cell(50.8000, 4.3500, 12))
-        c11_orig, c9, c8 = (int(h3_int.cell_to_parent(c12_orig, r)) for r in (11, 9, 8))
+        c11_orig, c9, c8, c6 = (int(h3_int.cell_to_parent(c12_orig, r)) for r in (11, 9, 8, 6))
         c12_child = next(c for c in sorted(int(x) for x in h3_int.cell_to_children(c11_orig, 12)) if c != c12_orig)
+        tile_hex = f"{c6:x}"
+        self.config["global.pinned_res6_scope"] = tile_hex
 
         self.given_table(
-            "mock_v07_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
+            "mock_v07_orig", ParquetContractValidator.get_origins_res11_contract(),
             [{"origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "max_orig_offset_m": "133.0", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8000"}],
         )
         self.db.execute(f"COPY mock_v07_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
-            "mock_v07_map",
-            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            "mock_v07_map", ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
             [
                 {"h3_res12": f"{c12_orig}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
                 {"h3_res12": f"{c12_child}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "133.0", "oneway_penalty_factor": "1.0"},
@@ -65,44 +72,12 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_v07_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        c11_bar = int(h3_int.latlng_to_cell(50.8015, 4.3500, 11))
-        park_coords = [
-            ("park_1", 50.8030, 4.3500, 649100.0), ("park_1", 50.8045, 4.3500, 649110.0), ("park_1", 50.8060, 4.3500, 649120.0),
-            ("park_2", 50.8075, 4.3500, 649200.0), ("park_3", 50.8090, 4.3500, 649300.0), ("park_4", 50.8105, 4.3500, 649400.0), ("park_5", 50.8120, 4.3500, 649500.0),
-        ]
-        park_cells = [int(h3_int.latlng_to_cell(lat, lon, 11)) for _, lat, lon, _ in park_coords]
-        sn_rows: List[Dict[str, Any]] = [
-            {
-                "target_node_id": f"{idx + 1}::BIGINT", "entity_id": f"'{pid}'", "entity_role": "'LAND_USE'", "tuple_slug": "'lu_park__park'",
-                "entry_strategy": "'PATH_CROSSING_OR_FACADE'", "tier_rule": "'R2_3_AT_RES11'", "target_h3_res": "11::SMALLINT",
-                "target_h3_cell": f"{park_cells[idx]}::BIGINT", "anchor_res11": f"{park_cells[idx]}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-                "x_3812": f"{xv}", "y_3812": "665000.0", "lon": f"{lon}", "lat": f"{lat}",
-                "walk_s_m": "'900:1200'", "bike_s_m": "'600:2500'", "tc_s_m": "'1200:4500'", "auto_s_m": "'600:4500'",
-            }
-            for idx, (pid, lat, lon, xv) in enumerate(park_coords)
-        ]
-        hosp_near_cells = [int(h3_int.latlng_to_cell(50.8150 + i * 0.0020, 4.3600, 11)) for i in range(6)]
-        sn_rows.append({
-            "target_node_id": "99::BIGINT", "entity_id": "'hosp_bld_near_1'", "entity_role": "'BUILDING'", "tuple_slug": "'bld_medical__hospital'",
-            "entry_strategy": "'ADDR_OR_FACADE'", "tier_rule": "'R1_1_AT_RES11'", "target_h3_res": "11::SMALLINT",
-            "target_h3_cell": f"{hosp_near_cells[0]}::BIGINT", "anchor_res11": f"{hosp_near_cells[0]}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-            "x_3812": "649600.0", "y_3812": "665000.0", "lon": "4.3600", "lat": "50.8150",
-            "walk_s_m": "'900:1200'", "bike_s_m": "'900:4000'", "tc_s_m": "'1800:8000'", "auto_s_m": "'900:8000'",
-        })
-        self.given_table("mock_v07_sn", ParquetContractValidator.get_targets_2d_multi_street_contract(), sn_rows)
-        self.db.execute(f"COPY mock_v07_sn TO '{(t2d_sn_dir / 'targets_2d_multi_street.parquet').as_posix()}' (FORMAT PARQUET)")
-
+        hosp_near_cells = [int(h3_int.latlng_to_cell(50.8150 + i * 0.0020, 4.3600, 11)) for i in range(2)]
         coloc_lats = [50.8300 + i * 0.0020 for i in range(3)]
         coloc_cells = [int(h3_int.latlng_to_cell(lat, 4.3700, 11)) for lat in coloc_lats]
         coloc_r12_cells = [int(h3_int.latlng_to_cell(lat, 4.3700, 12)) for lat in coloc_lats]
 
         t0d_rows: List[Dict[str, Any]] = [
-            {
-                "entity_id": "'bar_10m'", "entity_role": "'POI'", "tuple_slug": "'poi_bar__bar'",
-                "target_res11": f"{c11_bar}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
-                "x_3812": "649010.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8015",
-                "walk_s_m": "'900:1200'", "bike_s_m": "'600:2500'", "tc_s_m": "'0:0'", "auto_s_m": "'0:0'",
-            },
             {
                 "entity_id": "'tram_stop_0'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_stib__stop_tram'",
                 "target_res11": f"{c11_orig}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT",
@@ -132,41 +107,25 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         self.given_table("mock_v07_0d", ParquetContractValidator.get_targets_0d_point_res11_contract(), t0d_rows)
         self.db.execute(f"COPY mock_v07_0d TO '{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        def _valhalla_side_effect(url: str, json: Any = None, timeout: int = 30) -> MagicMock:
-            resp = MagicMock(status_code=200)
-            if url.endswith("/sources_to_targets") and isinstance(json, dict):
-                srcs, tgts = json.get("sources", []), json.get("targets", [])
-                mat = [
-                    [
-                        {"to_index": ti, "time": (300 if float(t_pt["lat"]) < 50.8140 else (2000 if float(t_pt["lat"]) < 50.8280 else 2400)), "distance": (0.4 if float(t_pt["lat"]) < 50.8140 else (2.5 if float(t_pt["lat"]) < 50.8280 else 3.0))}
-                        for ti, t_pt in enumerate(tgts)
-                    ]
-                    for _ in srcs
-                ]
-                resp.json.return_value = {"sources_to_targets": mat}
-            else:
-                resp.json.return_value = {"trip": {"summary": {"time": 600, "length": 5.0}}}
-            return resp
+        v3p = resolve_valhalla_v3_cache_paths(self.config)
+        for dk in ("edges_res11_dir", "macro_edges_res9_dir"):
+            Path(v3p[dk]).mkdir(parents=True, exist_ok=True)
+        sp_rows = [
+            {"origin_res11": c11_orig, "target_res11": tc, "mode": f"'{m}'", "travel_time_sec": tt, "network_dist_m": dist}
+            for tc, tt, dist in ([(hc, 2000, 2500) for hc in hosp_near_cells] + [(cc, 2400, 3000) for cc in coloc_cells[:2]])
+            for m in ("auto", "bicycle", "pedestrian")
+        ]
+        mc_rows = [{"parent_res9": c9, "target_res11": coloc_cells[0], "mode": "'auto'", "travel_time_sec": 2400, "network_dist_m": 3000}]
+        p_sp = self.given_parquet("v07_sp_v3", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), sp_rows, filename="v07_sp_v3.parquet")
+        p_mc = self.given_parquet("v07_mc_v3", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), mc_rows, filename="v07_mc_v3.parquet")
+        (Path(v3p["edges_res11_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "edges_res11", str(v3p["osm_graph_hash"]))).write_bytes(p_sp.read_bytes())
+        (Path(v3p["macro_edges_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "macro_edges_res9", str(v3p["osm_graph_hash"]))).write_bytes(p_mc.read_bytes())
 
-        mock_post.side_effect = _valhalla_side_effect
+        mock_post.side_effect = AssertionError("0 HTTP allowed in ISO Stage 37")
         deps = {"prep_origins_res11": orig_dir, "prep_targets_0d_point": t0d_dir, "prep_targets_1d_line": t1d_dir, "prep_targets_2d_single_street": t2d_s1_dir, "prep_targets_2d_multi_street": t2d_sn_dir}
-        run_route_valhalla_sparse_res11(self.config, run_dir, "route_valhalla_sparse_res11", deps)
-        run_probe_regional_macro_routes(self.config, run_dir, "probe_regional_macro_routes", deps)
-        sp_dir = get_stage_run_dir(self.config, run_dir, "route_valhalla_sparse_res11")
-        mac_dir = get_stage_run_dir(self.config, run_dir, "probe_regional_macro_routes")
-        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", {**deps, "route_valhalla_sparse_res11": sp_dir, "probe_regional_macro_routes": mac_dir})
-        bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
-
-        sp_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res11 FROM read_parquet('{(sp_dir / 'sparse_edges_res11.parquet').as_posix()}')").fetchall()}
-        assert c11_bar not in sp_targets and park_cells[0] in sp_targets and park_cells[1] not in sp_targets and park_cells[2] not in sp_targets
-        assert set(park_cells[3:6]).issubset(sp_targets) and park_cells[6] not in sp_targets
-        assert set(hosp_near_cells[:2]).issubset(sp_targets) and set(coloc_cells[:2]).issubset(sp_targets)
-        rep_35 = (sp_dir / "reports" / "01_report_valhalla_sparse_and_shortcircuits.txt").read_text(encoding="utf-8")
-        assert "CROSS_MATRIX_LEVEL_STRATUM_FUNCTIONAL_GROUPS" in rep_35 and "VALHALLA_TARGETS_IMPACT_PER_BLOCK_RES8" in rep_35
-
-        mac_th_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res11 FROM read_parquet('{(mac_dir / 'macro_edges_res9.parquet').as_posix()}') WHERE tuple_slug = 'poi_government_office__town_hall'").fetchall()}
-        assert coloc_cells[0] in mac_th_targets
-        bp_pq = (bp_dir / "res12_tt_edges.parquet").as_posix()
+        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", deps)
+        assert mock_post.call_count == 0
+        bp_pq = (get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12") / "res12_tt_edges.parquet").as_posix()
         bp_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res12 FROM read_parquet('{bp_pq}')").fetchall()}
         assert set(coloc_r12_cells[:2]).issubset(bp_targets) and coloc_r12_cells[2] not in bp_targets
         hosp_r12_0 = int(h3_int.latlng_to_cell(50.8150, 4.3600, 12))

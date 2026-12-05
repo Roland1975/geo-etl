@@ -200,7 +200,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         iso_ids = [s["id"] for s in prod_cfg[iso_sp["order_key"]]]
         inf_ids = [s["id"] for s in prod_cfg[inf_sp["order_key"]]]
         ov_ids = [s["id"] for s in prod_cfg[ov_sp["order_key"]]]
-        assert len(iso_ids) == 19 and "build_division_store" not in iso_ids and len(inf_ids) == 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
+        assert len(iso_ids) == 17 and "build_division_store" not in iso_ids and "route_valhalla_sparse_res11" not in iso_ids and "probe_regional_macro_routes" not in iso_ids and len(inf_ids) == 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
         assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
         assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True
         assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False

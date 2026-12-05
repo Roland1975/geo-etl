@@ -141,7 +141,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             sql_probe.probe_sql_explain(stage_id="prep_origins_res11", run_override="ISO_DOES_NOT_EXIST")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
             sql_probe.probe_sql_explain(stage_id="prep_origins_res11", sample_blocks=-1)
-        for stg in ("route_valhalla_sparse_res11", "prep_origins_res11"):
+        for stg in ("backprop_tt_edges_res12", "prep_origins_res11"):
             summaries, plan_violations = sql_probe.probe_sql_explain(
                 stage_id=stg, run_override=str(run_new), sample_blocks=2
             )

@@ -91,16 +91,6 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             pq_tmp = self.given_parquet(f"tbl_synth_{stg_key}", contract, rows, filename=f"synth_{pq_name}")
             (s_dir / pq_name).write_bytes(pq_tmp.read_bytes())
 
-        sum_35, viol_35 = probe.probe_sql_explain(
-            "route_valhalla_sparse_res11", run_override=str(synth_run), sample_blocks=2
-        )
-        assert len(sum_35) >= 7 and viol_35 == []
-
-        sum_36, viol_36 = probe.probe_sql_explain(
-            "probe_regional_macro_routes", run_override=str(synth_run), sample_blocks=2
-        )
-        assert len(sum_36) >= 5 and viol_36 == []
-
         for stg in (
             "ingest_overture_transit",
             "build_entity_store",

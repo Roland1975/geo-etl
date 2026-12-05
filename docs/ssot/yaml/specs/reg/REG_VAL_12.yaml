@@ -3,8 +3,8 @@ specifications:
   - id: "REG-VAL-12"
     perimeters:
       - "build_wide_feature_table_res12"
-      - "route_valhalla_sparse_res11"
       - "infra_build_isochrones_res9"
+      - "infra_build_routing_pillars"
     title: "Incremental H3 Res 6 Offline Valhalla Isochrones (Res 9 & Pyramid Opt. 2), Sentinels & Z-Order"
     description: >-
       Générateur offline incrémental d'isochrones Valhalla rattaché à l'étape INFRA 40 (exec_infra_build_isochrones_res9,

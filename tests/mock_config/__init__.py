@@ -40,14 +40,8 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "ingest_overture_transit": {
         "overture_source_dataset": "overture",
     },
-    "route_valhalla_sparse_res11": {
+    "infra_build_routing_pillars": {
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
-        "use_valhalla_cache": False,
-        "use_isochrones_prefilter": False,
-    },
-    "probe_regional_macro_routes": {
-        "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],
-        "use_valhalla_cache": False,
     },
     "build_wide_feature_table_res12": {
         "use_isochrones_res9_mask": False,

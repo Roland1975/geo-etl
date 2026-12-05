@@ -87,7 +87,7 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             ("tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py", ("50.8456", "50.8126")),
             ("core/utils/execution/exec_batch_runner.py", ("(171, 442)",)),
             ("core/utils/execution/exec_valhalla_cache.py", ("_SAMPLE_BYTES = 65536", '"cache_v1"')),
-            ("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql", ("/ 1.33", "/ 6.5", "/ 4.8")),
+            ("core/sql/infra_build_routing_pillars/03_transit_probes_iso60.sql", ("/ 1.33", "/ 6.5", "/ 4.8")),
         )
         for rel_p, tokens in banned_literals:
             txt = Path(rel_p).read_text(encoding="utf-8")

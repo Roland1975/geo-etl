@@ -1,7 +1,6 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
 
 from pathlib import Path
-from typing import Any
 from unittest.mock import MagicMock, patch
 import h3
 import pyarrow.parquet as pq
@@ -10,6 +9,7 @@ from core.base_processor import BaseProcessor
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.mixins.backprop_tt_edges_res12 import BackpropRes12AuditMixin
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.infra_pillars_guard import resolve_infra_v3_table_expr
 from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
@@ -63,26 +63,14 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir})
         pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
 
-        source_counts, called_hosts = [], set()
-        def _side_effect(url: str, json: Any = None, timeout: int = 30) -> MagicMock:
-            called_hosts.add(url.split("/")[2])
-            resp = MagicMock(status_code=200)
-            if url.endswith("/sources_to_targets") and isinstance(json, dict):
-                n_s, n_t = len(json.get("sources", [])), len(json.get("targets", []))
-                source_counts.append(n_s)
-                resp.json.return_value = {"sources_to_targets": [[{"to_index": ti, "time": 120 + si * 10 + ti * 5, "distance": 0.15} for ti in range(n_t)] for si in range(n_s)]}
-            else:
-                resp.json.return_value = {"trip": {"summary": {"time": 600}}}
-            return resp
-
-        mock_post.side_effect = _side_effect
+        mock_post.side_effect = AssertionError("0 HTTP allowed in ISO Stages 37-38")
         self.config["backprop_tt_edges_res12.z_order_window_size"] = 1
         self.config["compute_tt_matrix_res12.z_order_window_size"] = 1
         self.verify_routing_stages_35_to_37(run_dir)
         deps_38 = {
             "build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "compute_local_nuisances_res12": nuis_dir,
             "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir,
-            **{s: get_stage_run_dir(self.config, run_dir, s) for s in ("prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "probe_regional_macro_routes", "backprop_tt_edges_res12")},
+            **{s: get_stage_run_dir(self.config, run_dir, s) for s in ("prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "backprop_tt_edges_res12")},
         }
         run_compute_tt_matrix_res12(self.config, run_dir, "compute_tt_matrix_res12", deps_38)
         tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
@@ -91,7 +79,6 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         rep_content = rep_txt.read_text(encoding="utf-8")
         assert all(tok in rep_content for tok in ("SUMMARY_BY_LEVEL_STRATUM_AND_RATIO_FAMILY", "FULL_DAAS_KPIS_DISTRIBUTION_TABLE", "PROBE_TT_MONOTONICITY_AND_BARRIER_TOP5", "PROBE_TT_ORDER_VIOLATION", "PROBE_BARRIER_ENCLAVE_TOP5", "min <= p10 <= p25 <= p50 <= p75 <= p90 <= max"))
         assert {"p25_val", "p75_val"}.issubset({str(r[0]) for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall()})
-        assert "PROBE_MACRO_RES9_COVERAGE" in (deps_38["probe_regional_macro_routes"] / "reports/01_report_macro_routes_and_transit_probes.txt").read_text(encoding="utf-8")
         rep_37 = (deps_38["backprop_tt_edges_res12"] / "reports/01_report_backprop_res12_and_modes.txt").read_text(encoding="utf-8")
         assert "PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER" in rep_37 and "duplicate_edges=0" in rep_37
         bp_pq, bp_aud = (deps_38["backprop_tt_edges_res12"] / "res12_tt_edges.parquet").as_posix(), (deps_38["backprop_tt_edges_res12"] / "reports/audit_backprop_res12.parquet").as_posix()
@@ -101,7 +88,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert ParquetContractValidator.validate_file(self.db, tt_pq, ParquetContractValidator.get_tt_matrix_res12_contract(), require_misc=False)
         row = self.db.execute(f"SELECT COUNT(*), MIN(tt1_park_walk_s) <= MIN(tt2_park_walk_s), MIN(delta_tt3_tt1_park_walk_s) >= 0, MIN(tt1_park_transit_s) <= MIN(tt1_park_walk_s), MIN(tt1_tram_stop_walk_s) >= 0, MIN(disp_ratio_hospital_auto) >= 1.0, MIN(modal_tc_vs_auto_sncb_rail) > 0, MIN(barrier_ratio_park_walk) >= 1.0, MIN(barrier_ratio_campus_walk) >= 1.0, MIN(barrier_ratio_n1_retail_walk) >= 1.0, MIN(gravity_scale_ratio_n1_n2) >= 0.0, MAX(gravity_food_walk) > 0, MIN(tc_vs_car_ratio) FROM read_parquet('{tt_pq.as_posix()}')").fetchone()
         assert row == (2, True, True, True, True, True, True, True, True, True, True, True, 1.0)
-        assert source_counts and all(c >= 1 for c in source_counts) and {"mock", "mock-2"}.issubset(called_hosts)
+        assert mock_post.call_count == 0
 
         # Stage 38 disk streaming (presorted_chunks_dir) & bit-for-bit parity with memory mode
         disk_tmp, run_dir_disk = self.tmp_path / "disk_tmp_38", self.tmp_path / "data" / "runs" / "ISO_TT_RES12_DISK"
@@ -125,10 +112,6 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         sql_37 = Path("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql").read_text(encoding="utf-8")
         mixin_37 = Path("core/mixins/backprop_tt_edges_res12/mixin_backprop_res12_audit.py").read_text(encoding="utf-8")
         sql_25 = Path("core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql").read_text(encoding="utf-8")
-        sql_35 = Path("core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql").read_text(encoding="utf-8")
-        mixin_35 = Path("core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py").read_text(encoding="utf-8")
-        sql_36_1 = Path("core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql").read_text(encoding="utf-8")
-        sql_36_2 = Path("core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql").read_text(encoding="utf-8")
         sql_38_2 = Path("core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
         sql_38 = Path("core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
         assert "oneway_offset_penalty_factor" not in sql_30 and "e.mode IN ('auto', 'bicycle')" not in sql_37 and sql_37.count("WHEN e.mode = 'auto'") == 2
@@ -136,10 +119,6 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert "s.travel_time_sec >= 0" in sql_37_1 and "me.travel_time_sec >= 0" in sql_38_2
         assert "COUNT(DISTINCT (origin_res12" not in mixin_37 and "QUANTILE_CONT" not in mixin_37 and "LAG(origin_res12)" in mixin_37
         assert "h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)" in sql_25 and "rural_max_origins_res8" in sql_25 and "is_rural_block" in sql_25
-        assert "tmp_sparse_blk_knn_cands" in sql_35 and "SQRT({max_auto_d2})" in sql_35 and "u.gx = bc.gx AND u.gy = bc.gy" in sql_35 and "is_rare_grp" not in sql_35
-        assert "{max_walk_d2}" in sql_35 and "{max_bike_d2}" in sql_35 and "{max_auto_d2}" in sql_35 and "CROSS JOIN tmp_unified_entity_targets" not in mixin_35
-        assert "CROSS JOIN tmp_macro_entity_targets" not in sql_36_1 and "{b8_lo}" in sql_36_1 and "{b8_hi}" in sql_36_1 and "{max_walk_d2}" in sql_36_1 and "{max_bike_d2}" in sql_36_1
-        assert "LEFT JOIN {targets_0d_expr} t ON starts_with(t.tuple_slug, 'stop_')" not in sql_36_2 and "stops_grid" in sql_36_2 and "parents_grid" in sql_36_2
         assert sql_38.count("cat_key IN ('edu_higher_university', 'hospital') AND rk = 1") == 2 and sql_38.count("cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1") == 2
         assert "COALESCE(p.n3_uc_tc1, {fb_modal_num})" in sql_38 and "COALESCE(p.ho_tc1, {fb_modal_num})" in sql_38 and "{fb_mw_au1}" in sql_38 and "{fb_disp_num}" in sql_38 and "{fb_modal_den}" in sql_38
 
@@ -150,16 +129,17 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         proc_spill.cleanup()
         assert not ws_root.exists()
 
-        cfg_no_tc = {**self.config, "backprop_tt_edges_res12.enable_transit_synthesis": False, "route_valhalla_sparse_res11.h3_res6_wave_size": 1}
-        sp_pq = f"read_parquet('{(get_stage_run_dir(self.config, run_dir, 'route_valhalla_sparse_res11') / 'sparse_edges_res11.parquet').as_posix()}')"
-        bp_args = (f"read_parquet('{(orig_dir / 'origins_res11.parquet').as_posix()}')", f"read_parquet('{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}')", f"read_parquet('{(deps_38['prep_targets_0d_point'] / 'targets_0d_point_res11.parquet').as_posix()}')", None, None, None, sp_pq, f"read_parquet('{(deps_38['probe_regional_macro_routes'] / 'macro_edges_res9.parquet').as_posix()}')")
+        cfg_no_tc = {**self.config, "backprop_tt_edges_res12.enable_transit_synthesis": False, "backprop_tt_edges_res12.h3_res6_wave_size": 1}
+        sp_pq, _ = resolve_infra_v3_table_expr(self.config, "edges_res11_cache")
+        mc_pq, _ = resolve_infra_v3_table_expr(self.config, "macro_edges_res9_cache")
+        bp_args = (f"read_parquet('{(orig_dir / 'origins_res11.parquet').as_posix()}')", f"read_parquet('{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}')", f"read_parquet('{(deps_38['prep_targets_0d_point'] / 'targets_0d_point_res11.parquet').as_posix()}')", None, None, None, sp_pq, mc_pq)
         bp_proc = BackpropTtEdgesRes12Processor(self.db, config=cfg_no_tc)
         bp_proc.process_backprop_edges_res12(*bp_args, "tmp_bp_no_tc_test")
         assert bp_proc.presorted_chunks_dir is not None
         rows_w1 = self.db.execute("SELECT * FROM tmp_bp_no_tc_test ORDER BY 1, 2, 3").fetchall()
         bp_proc.cleanup()
         self.db.execute("DROP VIEW IF EXISTS tmp_empty_37_t1d; DROP VIEW IF EXISTS tmp_empty_37_t2d_s1; DROP VIEW IF EXISTS tmp_empty_37_t2d_sn")
-        bp_proc2 = BackpropTtEdgesRes12Processor(self.db, config={**cfg_no_tc, "route_valhalla_sparse_res11.h3_res6_wave_size": 64})
+        bp_proc2 = BackpropTtEdgesRes12Processor(self.db, config={**cfg_no_tc, "backprop_tt_edges_res12.h3_res6_wave_size": 64})
         bp_proc2.process_backprop_edges_res12(*bp_args, "tmp_bp_no_tc_test64")
         assert self.db.execute("SELECT * FROM tmp_bp_no_tc_test64 ORDER BY 1, 2, 3").fetchall() == rows_w1
         bp_proc2.cleanup()

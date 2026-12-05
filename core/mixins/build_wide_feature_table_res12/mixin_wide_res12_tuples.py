@@ -26,7 +26,7 @@ class WideRes12TuplesMixin:
             "tmp_cfg_wide_isochrone_tuples_52",
         )
         rt_cfg = self.load_cfg_csv_to_temp_table(
-            "route_valhalla_sparse_res11.routing_tuples_cfg_csv",
+            "backprop_tt_edges_res12.routing_tuples_cfg_csv",
             "tmp_cfg_routing_tuples_52",
         )
         self.load_cfg_csv_to_temp_table(

@@ -84,13 +84,13 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
         )
         self.given_table(
             "mock_38t_macro",
-            ParquetContractValidator.get_macro_edges_res9_contract(),
-            [{"parent_res9": f"{c9_shared}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "tuple_slug": "'stop_mobiliteit_lu__stop_rail'", "mode": "'auto'", "travel_time_sec": "120::SMALLINT", "network_dist_m": "700"}],
+            ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(),
+            [{"parent_res9": f"{c9_shared}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "120::INTEGER", "network_dist_m": "700"}],
         )
         self.given_table(
             "mock_38t_probes",
-            ParquetContractValidator.get_transit_hub_probes_res9_contract(),
-            [{"parent_res9": f"{c9_shared}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "tt_transit_hub_s": "900::SMALLINT", "tt_auto_hub_s": "600::SMALLINT", "dist_hub_m": "5000"}],
+            ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(),
+            [{"parent_res9": f"{c9_shared}::BIGINT", "hub_res11": f"{c11_toi}::BIGINT", "tt_transit_hub_s": "900::INTEGER", "tt_auto_hub_s": "600::INTEGER", "tc_vs_car_ratio": "1.5::DOUBLE", "d_auto_m": "5000"}],
         )
 
         self.config["global.metric_crs"] = "EPSG:3035"
@@ -144,12 +144,12 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
         assert c11_halo != c11_toi and c11_halo != c11_iso
         self.given_table(
             "mock_37t_sparse",
-            ParquetContractValidator.get_sparse_edges_res11_contract(),
+            ParquetContractValidator.get_valhalla_edges_res11_cache_contract(),
             [
-                {"origin_res11": f"{c11_toi}::BIGINT", "target_res11": f"{c11_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "2400::SMALLINT", "network_dist_m": "3000"},
-                {"origin_res11": f"{c11_iso}::BIGINT", "target_res11": f"{c11_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "600::SMALLINT", "network_dist_m": "750"},
-                {"origin_res11": f"{c11_toi}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "100::SMALLINT", "network_dist_m": "600"},
-                {"origin_res11": f"{c11_halo}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "90::SMALLINT", "network_dist_m": "500"},
+                {"origin_res11": f"{c11_toi}::BIGINT", "target_res11": f"{c11_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "2400::INTEGER", "network_dist_m": "3000"},
+                {"origin_res11": f"{c11_iso}::BIGINT", "target_res11": f"{c11_park}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "600::INTEGER", "network_dist_m": "750"},
+                {"origin_res11": f"{c11_toi}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "100::INTEGER", "network_dist_m": "600"},
+                {"origin_res11": f"{c11_halo}::BIGINT", "target_res11": f"{c11_tgt}::BIGINT", "mode": "'auto'", "travel_time_sec": "90::INTEGER", "network_dist_m": "500"},
             ],
         )
         bp_dir_ok = self.tmp_path / "bp_audit_ok"
