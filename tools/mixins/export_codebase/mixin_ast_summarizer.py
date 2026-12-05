@@ -12,7 +12,7 @@ _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
 _MAX_FREE_FUNCS = 8
 _MAX_EXPORTS_INLINE = 8
 _EXPORTS_HEAD = 5
-_MAX_INLINE_AST_LINE = 165
+_MAX_INLINE_AST_LINE = 168
 
 
 class ExportAstSummarizerMixin:

@@ -6,6 +6,7 @@ import re
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import h3.api.basic_int as h3_int
+import pyarrow.parquet as pq
 import shapely.geometry
 import shapely.wkt
 
@@ -15,8 +16,9 @@ logger = logging.getLogger(__name__)
 
 _H3_RES6_HEX_RE = re.compile(r"^[0-9a-f]{15}$")
 _H3_RES6_PART_RE = re.compile(
-    r"^(?:([0-9a-f]{15})__(?:edges_res11|macro_edges_res9|transit_probes_res9|isochrones_res9)__[0-9a-f]{8}|h3_res6=([0-9a-f]{15}))\.parquet$"
+    r"^(?:([0-9a-f]{15})__(?:edges_res11|macro_edges_res9|transit_probes_res9|isochrones_res9|isochrones_shared|isochrones_transit)__[0-9a-f]{8}|h3_res6=([0-9a-f]{15}))\.parquet$"
 )
+_ALLOWED_ORIGIN_RES = frozenset({7, 8, 9, 10})
 
 
 def compute_required_h3_res6(geom_or_bbox: Union[Sequence[float], str]) -> List[str]:
@@ -104,8 +106,12 @@ def resolve_partition_parquet_expr(
     return f"read_parquet([{paths_sql}], hive_partitioning=false)", matched
 
 
-def build_h3_res6_tile_origins(tile_hex: str) -> Dict[int, List[Tuple[int, float, float]]]:
-    """[REG-VAL-11] Enumerates canonical H3 Res 8 (49) and Res 9 (343) origin centroids for an H3 Res 6 tile."""
+def build_h3_res6_tile_origins(
+    tile_hex: str,
+    resolutions: Sequence[int] = (8, 9),
+    habitable_origins_parquet: Optional[Path] = None,
+) -> Dict[int, List[Tuple[int, float, float]]]:
+    """[REG-VAL-11] Enumerates H3 Res 7/8/9/10 origin centroids for an H3 Res 6 tile (canonical or OVERTURE v3 habitable-masked)."""
     if not isinstance(tile_hex, str):
         logger.error(f"[REG-VAL-11] Expected H3 Res 6 hex string, got {type(tile_hex).__name__}.")
         raise ValueError(f"[REG-VAL-11] Expected H3 Res 6 hex string, got {type(tile_hex).__name__}.")
@@ -117,13 +123,59 @@ def build_h3_res6_tile_origins(tile_hex: str) -> Dict[int, List[Tuple[int, float
     if not h3_int.is_valid_cell(tile_int) or h3_int.get_resolution(tile_int) != 6:
         logger.error(f"[REG-VAL-11] Invalid or non-Res-6 H3 cell: {tile_hex!r}")
         raise ValueError(f"[REG-VAL-11] Invalid or non-Res-6 H3 cell: {tile_hex!r}")
+    norm_res: List[int] = []
+    for r in resolutions:
+        if isinstance(r, bool) or not isinstance(r, int) or r not in _ALLOWED_ORIGIN_RES:
+            logger.error(f"[REG-VAL-11] Unsupported H3 origin resolution in build_h3_res6_tile_origins: {r!r}")
+            raise ValueError(f"[REG-VAL-11] Unsupported H3 origin resolution in build_h3_res6_tile_origins: {r!r}")
+        if r not in norm_res:
+            norm_res.append(r)
+    if not norm_res:
+        logger.error("[REG-VAL-11] Empty resolutions sequence provided to build_h3_res6_tile_origins.")
+        raise ValueError("[REG-VAL-11] Empty resolutions sequence provided to build_h3_res6_tile_origins.")
 
     origins: Dict[int, List[Tuple[int, float, float]]] = {}
-    for res in (8, 9):
-        children = sorted(int(c) for c in h3_int.cell_to_children(tile_int, res))
+    if habitable_origins_parquet is None:
+        for res in norm_res:
+            children = sorted(int(c) for c in h3_int.cell_to_children(tile_int, res))
+            origins[res] = [
+                (cell_int, float(lat), float(lon))
+                for cell_int in children
+                for lat, lon in (h3_int.cell_to_latlng(cell_int),)
+            ]
+        return origins
+
+    pq_path = Path(habitable_origins_parquet)
+    if not pq_path.is_file():
+        logger.error(f"[REG-VAL-11] Missing habitable origins Parquet: {pq_path}")
+        raise FileNotFoundError(f"[REG-VAL-11] Missing habitable origins Parquet: {pq_path}")
+    schema_cols = set(pq.read_schema(pq_path.as_posix()).names)
+    direct_cols = [f"h3_res{res}" for res in norm_res]
+    if "h3_res6" in schema_cols and all(c in schema_cols for c in direct_cols):
+        tbl = pq.read_table(pq_path.as_posix(), columns=direct_cols, filters=[("h3_res6", "=", tile_int)])
+        for res in norm_res:
+            cells = sorted({int(v) for v in tbl.column(f"h3_res{res}").to_pylist() if v is not None})
+            origins[res] = [
+                (cell_int, float(lat), float(lon))
+                for cell_int in cells
+                for lat, lon in (h3_int.cell_to_latlng(cell_int),)
+            ]
+        return origins
+
+    src_col = "origin_res11" if "origin_res11" in schema_cols else ("h3_res12" if "h3_res12" in schema_cols else "")
+    if not src_col:
+        logger.error(f"[REG-VAL-11] Habitable origins Parquet {pq_path} missing required H3 columns (found: {sorted(schema_cols)}).")
+        raise ValueError(f"[REG-VAL-11] Habitable origins Parquet {pq_path} missing required H3 columns (found: {sorted(schema_cols)}).")
+    tbl = pq.read_table(pq_path.as_posix(), columns=[src_col])
+    tile_cells = [
+        iv for v in tbl.column(src_col).to_pylist()
+        if v is not None and int(h3_int.cell_to_parent(iv := int(v), 6)) == tile_int
+    ]
+    for res in norm_res:
+        cells = sorted({int(h3_int.cell_to_parent(iv, res)) for iv in tile_cells})
         origins[res] = [
             (cell_int, float(lat), float(lon))
-            for cell_int in children
+            for cell_int in cells
             for lat, lon in (h3_int.cell_to_latlng(cell_int),)
         ]
     return origins

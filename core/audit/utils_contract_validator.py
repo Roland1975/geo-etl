@@ -139,6 +139,8 @@ def validate_parquet_file_contract(
             z_key = ("h3_cell", "hierarchy_level", "division_id")
         elif "origin_h3" in ec and "target_res9" in ec:
             z_key = ("mode", "origin_h3", "target_res9")
+        elif "origin_h3" in ec and "origin_res" in ec and "target_h3" in ec and "target_res" in ec:
+            z_key = ("mode", "origin_res", "origin_h3", "target_h3")
         elif "origin_res11" in ec and "target_res11" in ec and "mode" in ec:
             z_key = ("origin_res11", "target_res11", "mode")
         elif "parent_res9" in ec and "target_res11" in ec and "mode" in ec:

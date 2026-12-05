@@ -2,7 +2,7 @@
 
 import csv, json, logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import duckdb
 
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
@@ -13,51 +13,80 @@ from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partit
 
 logger = logging.getLogger(__name__)
 _PROFILE_COLS = (
-    "mode", "valhalla_costing", "enabled", "is_matrix_routable", "is_isochrone_enabled", "origin_res", "target_res",
-    "isochrone_contours_min_pipe", "denoise", "generalize", "costing_opt_key", "costing_opt_value", "date_time_type", "contract_ref", "code_entrypoint",
+    "tier_id", "mode", "valhalla_costing", "enabled", "is_matrix_routable", "is_isochrone_enabled", "origin_res", "target_res",
+    "isochrone_contours_min_pipe", "denoise", "generalize", "costing_opt_key", "costing_opt_value", "date_time_type",
+    "cache_scope", "contract_ref", "code_entrypoint",
 )
+_VALID_PROFILE_SCOPES = frozenset({"legacy_v2", "v3", "shared", "profile", "all"})
+_VALID_CACHE_SCOPES = frozenset({"legacy_v2", "shared", "profile"})
 
 
-def load_valhalla_routing_profiles_csv(config: Dict[str, Any]) -> List[Dict[str, Any]]:
+def load_valhalla_routing_profiles_csv(config: Dict[str, Any], scope: str = "legacy_v2") -> List[Dict[str, Any]]:
     """[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-25] Strictly loads and validates unified Valhalla profiles CSV."""
+    if scope not in _VALID_PROFILE_SCOPES:
+        logger.error(f"[REG-VAL-12] [GLOBAL-ARC-25] Unsupported Valhalla profiles scope: {scope!r}")
+        raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Unsupported Valhalla profiles scope: {scope!r}")
     csv_path = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]))
-    if not csv_path.is_file(): raise FileNotFoundError(f"[REG-VAL-12] [GLOBAL-ARC-25] Missing Valhalla profiles CSV: {csv_path}")
+    if not csv_path.is_file():
+        logger.error(f"[REG-VAL-12] [GLOBAL-ARC-25] Missing Valhalla profiles CSV: {csv_path}")
+        raise FileNotFoundError(f"[REG-VAL-12] [GLOBAL-ARC-25] Missing Valhalla profiles CSV: {csv_path}")
     max_contours = int(config["global.valhalla_isochrone_max_contours"])
     allowed_o_res = {int(r) for r in config["global.valhalla_isochrone_allowed_origin_res"]}
     exp_t_res = int(config["global.valhalla_isochrone_target_res"])
+    allowed_t_res = {int(r) for r in config["global.valhalla_isochrone_allowed_target_res"]}
     lines = [ln for ln in csv_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     reader = csv.DictReader(lines)
     if not reader.fieldnames or any(c not in reader.fieldnames for c in _PROFILE_COLS):
+        logger.error(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid columns in {csv_path}: {reader.fieldnames}")
         raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid columns in {csv_path}: {reader.fieldnames}")
     profiles: List[Dict[str, Any]] = []
+    seen_tiers: Set[str] = set()
     for idx, raw_row in enumerate(reader, start=1):
         for col in _PROFILE_COLS:
             val = raw_row[col]
             if val is None or not val.strip() or val.strip().upper() == "NULL":
                 raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Empty/NULL '{col}' at row {idx} of {csv_path}")
+        tier_id = raw_row["tier_id"].strip()
+        if not tier_id or tier_id in seen_tiers:
+            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Duplicate or empty tier_id '{tier_id}' at row {idx} of {csv_path}")
+        seen_tiers.add(tier_id)
+        c_scope = raw_row["cache_scope"].strip().lower()
+        if c_scope not in _VALID_CACHE_SCOPES:
+            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid cache_scope '{c_scope}' for tier '{tier_id}' at row {idx}")
         for bcol in ("enabled", "is_matrix_routable", "is_isochrone_enabled"):
             if raw_row[bcol].strip() not in ("true", "false"):
                 raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid {bcol}='{raw_row[bcol]}' at row {idx}")
         if raw_row["enabled"].strip() != "true": continue
         mode, costing = raw_row["mode"].strip().lower(), raw_row["valhalla_costing"].strip()
-        o_res, t_res = int(raw_row["origin_res"].strip()), int(raw_row["target_res"].strip())
-        if o_res not in allowed_o_res or t_res != exp_t_res:
-            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported H3 resolutions for '{mode}': origin_res={o_res}, target_res={t_res}.")
+        o_res, t_res, dt_type = int(raw_row["origin_res"].strip()), int(raw_row["target_res"].strip()), int(raw_row["date_time_type"].strip())
+        if o_res not in allowed_o_res:
+            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported origin_res={o_res} for tier '{tier_id}' (allowed={sorted(allowed_o_res)}).")
+        if c_scope == "legacy_v2":
+            if t_res != exp_t_res:
+                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported legacy_v2 target_res={t_res} for tier '{tier_id}' (expected={exp_t_res}).")
+        else:
+            if t_res not in allowed_t_res:
+                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported v3 target_res={t_res} for tier '{tier_id}' (allowed={sorted(allowed_t_res)}).")
+            if (c_scope == "profile") != (dt_type == 1):
+                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Inconsistent cache_scope='{c_scope}' vs date_time_type={dt_type} for tier '{tier_id}'.")
         contours = sorted({int(c.strip()) for c in raw_row["isochrone_contours_min_pipe"].split("|") if c.strip()})
         if not (1 <= len(contours) <= max_contours):
-            raise ValueError(f"[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-27] Profile '{mode}' has {len(contours)} contours (max={max_contours}).")
+            raise ValueError(f"[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-27] Profile '{tier_id}' has {len(contours)} contours (max={max_contours}).")
         opt_key = raw_row["costing_opt_key"].strip()
         if "." not in opt_key: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid costing_opt_key='{opt_key}' at row {idx}")
         sec, param = opt_key.split(".", 1)
         f_val = float(raw_row["costing_opt_value"].strip())
         opt_val: Any = int(f_val) if f_val.is_integer() else f_val
+        if scope == "v3" and c_scope not in ("shared", "profile"): continue
+        if scope not in ("all", "v3") and c_scope != scope: continue
         profiles.append({
+            "tier_id": tier_id, "cache_scope": c_scope, "contract_ref": raw_row["contract_ref"].strip(),
             "mode": mode, "valhalla_costing": costing, "costing": costing, "is_matrix_routable": raw_row["is_matrix_routable"].strip() == "true",
             "is_isochrone_enabled": raw_row["is_isochrone_enabled"].strip() == "true", "origin_res": o_res, "target_res": t_res, "contours": contours,
             "denoise": float(raw_row["denoise"].strip()), "generalize": float(raw_row["generalize"].strip()),
-            "costing_options": {sec: {param: opt_val}}, "date_time_type": int(raw_row["date_time_type"].strip()),
+            "costing_options": {sec: {param: opt_val}}, "date_time_type": dt_type,
         })
-    if not profiles: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] No enabled profiles in {csv_path}")
+    if not profiles: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] No enabled profiles for scope '{scope}' in {csv_path}")
     return profiles
 
 

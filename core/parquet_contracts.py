@@ -24,7 +24,7 @@ class ParquetContractValidator:
         "poi_brand_catalog_full", "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup",
         "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12",
         "ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11", "ov_targets_1d_line_res11",
-        "ov_targets_2d_single_street", "ov_targets_2d_multi_street", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9")
+        "ov_targets_2d_single_street", "ov_targets_2d_multi_street", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9", "valhalla_isochrones_pyramid")
 
     def __init__(self, metric_crs: str = "EPSG:3035") -> None:
         self.metric_crs: str = validate_metric_crs(metric_crs)

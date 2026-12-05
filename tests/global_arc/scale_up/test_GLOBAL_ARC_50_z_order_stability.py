@@ -36,6 +36,7 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
             ("filter_entity_store", V.get_master_schema_contract([9], include_siblings=True), [{"h3_cell": 10}, {"h3_cell": 20}], [{"h3_cell": 20}, {"h3_cell": 10}], "flt_ent"),
             ("div_bridge", V.get_division_bridge_contract(), [{"h3_cell": 10, "hierarchy_level": 1, "division_id": "'a'"}, {"h3_cell": 10, "hierarchy_level": 2, "division_id": "'a'"}], [{"h3_cell": 10, "hierarchy_level": 2, "division_id": "'a'"}, {"h3_cell": 10, "hierarchy_level": 1, "division_id": "'a'"}], "div_br"),
             ("iso_res9", V.get_valhalla_isochrones_res9_contract(), [{"mode": "'auto'", "origin_h3": 10, "target_res9": 100}, {"mode": "'auto'", "origin_h3": 10, "target_res9": 200}], [{"mode": "'auto'", "origin_h3": 10, "target_res9": 200}, {"mode": "'auto'", "origin_h3": 10, "target_res9": 100}], "iso_r9"),
+            ("iso_pyramid", V().get_contract("valhalla_isochrones_pyramid"), [{"mode": "'auto'", "origin_res": 8, "origin_h3": 10, "target_h3": 100, "target_res": 9}, {"mode": "'auto'", "origin_res": 9, "origin_h3": 10, "target_h3": 100, "target_res": 9}], [{"mode": "'auto'", "origin_res": 9, "origin_h3": 10, "target_h3": 100, "target_res": 9}, {"mode": "'auto'", "origin_res": 8, "origin_h3": 10, "target_h3": 100, "target_res": 9}], "iso_pyr"),
             ("country_envelopes", V.get_country_envelopes_contract(), [{"country_iso2": "'BE'"}, {"country_iso2": "'FR'"}], [{"country_iso2": "'FR'"}, {"country_iso2": "'BE'"}], "ctry_env"),
             ("addr_prof", V.get_address_profile_by_cell_contract(), [{"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "language_zone": "'FR_NL'", "source_dataset": "'brussels'"}, {"country_iso2": "'FR'", "region_scope": "'FR-HDF'", "language_zone": "'FR'", "source_dataset": "'brussels'"}], [{"country_iso2": "'FR'", "region_scope": "'FR-HDF'", "language_zone": "'FR'", "source_dataset": "'brussels'"}, {"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "language_zone": "'FR_NL'", "source_dataset": "'brussels'"}], "addr_prof"),
             ("addr_res", V.get_address_unmatched_residuals_contract(), [{"country_iso2": "'BE'", "language_zone": "'FR_NL'", "field_name": "'street'", "row_count": 10}, {"country_iso2": "'BE'", "language_zone": "'FR_NL'", "field_name": "'street'", "row_count": 20}], [{"country_iso2": "'BE'", "language_zone": "'FR_NL'", "field_name": "'street'", "row_count": 20}, {"country_iso2": "'BE'", "language_zone": "'FR_NL'", "field_name": "'street'", "row_count": 10}], "addr_res"),
@@ -93,7 +94,10 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 assert "ValhallaIsochronesTool" in logic_txt, "[GLOBAL-ARC-50] Missing ValhallaIsochronesTool delegation in logic_infra_build_isochrones_res9.py"
                 exp_path = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
                 exp_txt = exp_path.read_text(encoding="utf-8")
-                assert "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in exp_txt, f"[GLOBAL-ARC-50] Missing Z-Order clause in {exp_path}"
+                assert (
+                    "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in exp_txt
+                    or "ORDER BY mode ASC, origin_res ASC, origin_h3 ASC, target_h3 ASC" in exp_txt
+                ), f"[GLOBAL-ARC-50] Missing Z-Order clause in {exp_path}"
                 exp_val_calls = [n for n in ast.walk(ast.parse(exp_txt)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]
                 assert exp_val_calls, f"[GLOBAL-ARC-50] No validate_file() call in {exp_path}"
                 continue

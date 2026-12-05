@@ -1,5 +1,6 @@
 # core/utils/execution/exec_valhalla_cache.py
 
+import csv
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -68,10 +69,17 @@ def compute_valhalla_graph_fingerprint(config: Dict[str, Any]) -> Tuple[str, Dic
         osm_field_val = pbfs_meta
 
     val_prof_p = Path(str(config["global.valhalla_routing_profiles_cfg_csv"]).strip().strip('"').strip("'"))
-    val_prof_sha = (
-        hashlib.sha256("".join(ln for ln in val_prof_p.read_text(encoding="utf-8").splitlines(keepends=True) if ln.strip() and not ln.lstrip().startswith("#")).encode("utf-8")).hexdigest()
-        if val_prof_p.is_file() else "missing"
-    )
+    val_prof_sha = "missing"
+    if val_prof_p.is_file():
+        v_lines = [ln for ln in val_prof_p.read_text(encoding="utf-8").splitlines(keepends=True) if ln.strip() and not ln.lstrip().startswith("#")]
+        v_hdr = next(csv.reader([v_lines[0]])) if v_lines else []
+        if v_lines and "tier_id" in v_hdr and "cache_scope" in v_hdr:
+            sc_i, keep_i = v_hdr.index("cache_scope"), [i for i, c in enumerate(v_hdr) if c not in ("tier_id", "cache_scope")]
+            v_lines = [",".join(v_hdr[i] for i in keep_i) + "\n"] + [
+                ",".join(rc[i] for i in keep_i if i < len(rc)) + "\n"
+                for ln in v_lines[1:] if len(rc := next(csv.reader([ln]))) > sc_i and rc[sc_i].strip().lower() == "legacy_v2"
+            ]
+        val_prof_sha = hashlib.sha256("".join(v_lines).encode("utf-8")).hexdigest()
     mjolnir_cache = int(config["infra_build_valhalla_graph.mjolnir_max_cache_size"])
     manifest: Dict[str, Any] = {
         "hash_algorithm_version": "infra_v3",

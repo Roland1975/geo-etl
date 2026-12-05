@@ -84,6 +84,12 @@ from core.utils.execution.exec_valhalla_probe_cache import (
     split_probe_cache_delta,
     upsert_probe_cache_atomic,
 )
+from core.utils.execution.exec_valhalla_v3_layout import (
+    compute_osm_graph_fingerprint,
+    format_h3_res6_v3_partition_filename,
+    resolve_valhalla_v3_cache_paths,
+    write_valhalla_v3_manifests_atomic,
+)
 
 __all__ = [
     "_ensure_telemetry_daemon",
@@ -138,6 +144,10 @@ __all__ = [
     "finalize_valhalla_edge_cache_view",
     "split_probe_cache_delta",
     "upsert_probe_cache_atomic",
+    "compute_osm_graph_fingerprint",
+    "resolve_valhalla_v3_cache_paths",
+    "format_h3_res6_v3_partition_filename",
+    "write_valhalla_v3_manifests_atomic",
     "get_max_threads",
     "get_stage_dir_name",
     "get_stage_run_dir",

@@ -55,7 +55,11 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             re.IGNORECASE | re.DOTALL,
         )
         iso_exp_p = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
-        iso_exp_ordered = iso_exp_p.exists() and "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in read_code_without_comments(iso_exp_p)
+        iso_exp_code = read_code_without_comments(iso_exp_p) if iso_exp_p.exists() else ""
+        iso_exp_ordered = (
+            "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in iso_exp_code
+            or "ORDER BY mode ASC, origin_res ASC, origin_h3 ASC, target_h3 ASC" in iso_exp_code
+        )
 
         for stage_id in dag_ids:
             exec_p, logic_p = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")

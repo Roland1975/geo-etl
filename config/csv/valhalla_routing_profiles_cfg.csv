@@ -2,19 +2,34 @@
 # ==============================================================================
 # [BUSINESS RULES & ENUMS DICTIONARY] — Unified Valhalla Routing & Isochrone Profiles
 # ==============================================================================
-# 1. is_matrix_routable:
+# 1. tier_id:
+#    - Unique primary key (col 0) identifying each legacy_v2 or h3_res6_v3 pyramid tier [REG-VAL-12]
+# 2. is_matrix_routable:
 #    - Strict boolean ('true' | 'false'); must be 'false' for multimodal costing (Valhalla 3.5.1 max_matrix_location_pairs=0) [REG-VAL-10]
-# 2. is_isochrone_enabled:
-#    - Strict boolean ('true' | 'false') activating offline Res 9 /isochrone generation [REG-VAL-12]
-# 3. isochrone_contours_min_pipe:
+# 3. is_isochrone_enabled:
+#    - Strict boolean ('true' | 'false') activating offline /isochrone generation [REG-VAL-12]
+# 4. isochrone_contours_min_pipe:
 #    - Pipe-separated ascending minute contours (1 <= count <= valhalla_isochrone_max_contours)
-# 4. costing_opt_key / costing_opt_value:
+# 5. costing_opt_key / costing_opt_value:
 #    - Dotted '<section>.<param>' key and numeric value reconstructing Valhalla costing_options payload
-# 5. date_time_type:
+# 6. date_time_type:
 #    - 0 = no date_time injected; 1 = depart_at using transit_reference_date/time [REG-GEN-DAT-01]
+# 7. cache_scope:
+#    - 'legacy_v2' (cohabitation Res 9), 'shared' (h3_res6_v3 OSM-only pyramid), 'profile' (h3_res6_v3 GTFS profile) [REG-VAL-11] [REG-VAL-12]
 # ==============================================================================
-mode,valhalla_costing,enabled,is_matrix_routable,is_isochrone_enabled,origin_res,target_res,isochrone_contours_min_pipe,denoise,generalize,costing_opt_key,costing_opt_value,date_time_type,contract_ref,code_entrypoint
-pedestrian,pedestrian,true,true,true,9,9,5|10|15,0.05,5.0,pedestrian.walking_speed,4.8,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
-bicycle,bicycle,true,true,true,9,9,5|10|15|20,0.10,20.0,bicycle.cycling_speed,18.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
-transit,multimodal,true,false,true,9,9,15|30|45,0.25,50.0,pedestrian.walking_speed,4.8,1,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
-auto,auto,true,true,true,8,9,5|10|15,0.25,50.0,auto.top_speed,120.0,0,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+tier_id,mode,valhalla_costing,enabled,is_matrix_routable,is_isochrone_enabled,origin_res,target_res,isochrone_contours_min_pipe,denoise,generalize,costing_opt_key,costing_opt_value,date_time_type,cache_scope,contract_ref,code_entrypoint
+legacy_v2_pedestrian_r9,pedestrian,pedestrian,true,true,true,9,9,5|10|15,0.05,5.0,pedestrian.walking_speed,4.8,0,legacy_v2,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+legacy_v2_bicycle_r9,bicycle,bicycle,true,true,true,9,9,5|10|15|20,0.10,20.0,bicycle.cycling_speed,18.0,0,legacy_v2,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+legacy_v2_transit_r9,transit,multimodal,true,false,true,9,9,15|30|45,0.25,50.0,pedestrian.walking_speed,4.8,1,legacy_v2,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+legacy_v2_auto_r8,auto,auto,true,true,true,8,9,5|10|15,0.25,50.0,auto.top_speed,120.0,0,legacy_v2,valhalla_isochrones_res9,tools/build_valhalla_isochrones.py
+pedestrian_r10,pedestrian,pedestrian,true,true,true,10,10,2|4|6|8,0.05,5.0,pedestrian.walking_speed,4.8,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+pedestrian_r9,pedestrian,pedestrian,true,true,true,9,9,10|15|20|25,0.05,20.0,pedestrian.walking_speed,4.8,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+bicycle_r10,bicycle,bicycle,true,true,true,10,10,2|4|6,0.10,5.0,bicycle.cycling_speed,18.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+bicycle_r9,bicycle,bicycle,true,true,true,9,9,8|12|15|20,0.10,20.0,bicycle.cycling_speed,18.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+bicycle_r8_a,bicycle,bicycle,true,true,true,8,9,25|30|40|50,0.10,50.0,bicycle.cycling_speed,18.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+bicycle_r8_b,bicycle,bicycle,true,true,true,8,9,60,0.10,50.0,bicycle.cycling_speed,18.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+transit_r9_short,transit,multimodal,true,false,true,9,9,10|15|20|25,0.25,20.0,pedestrian.walking_speed,4.8,1,profile,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+transit_r9_long,transit,multimodal,true,false,true,9,9,30|40|50|60,0.25,50.0,pedestrian.walking_speed,4.8,1,profile,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+auto_r9,auto,auto,true,true,true,9,9,2|4|6|8,0.25,20.0,auto.top_speed,120.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+auto_r8,auto,auto,true,true,true,8,9,10|12|15|20,0.25,50.0,auto.top_speed,120.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
+auto_r7,auto,auto,true,true,true,7,8,30|40|50|60,0.25,100.0,auto.top_speed,120.0,0,shared,valhalla_isochrones_pyramid,tools/build_valhalla_isochrones.py
