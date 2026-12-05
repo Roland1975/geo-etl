@@ -20,7 +20,9 @@ __all__ = ["ParquetContractValidator", "_raise_contract_error"]
 class ParquetContractValidator:
     """[REG-H3-SCH-01], [REG-H3-SCH-03] & [GLOBAL-ARC-31] Validates GeoParquet schemas against SSOT contracts."""
     _yaml_cache: Dict[str, Any] = {}
-    _V3_CONTRACT_IDS: Tuple[str, ...] = ("poi_brand_catalog_full",)
+    _V3_CONTRACT_IDS: Tuple[str, ...] = (
+        "poi_brand_catalog_full", "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup",
+        "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12")
 
     def __init__(self, metric_crs: str = "EPSG:3035") -> None:
         self.metric_crs: str = validate_metric_crs(metric_crs)

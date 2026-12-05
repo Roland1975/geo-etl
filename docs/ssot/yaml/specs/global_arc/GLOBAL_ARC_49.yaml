@@ -23,6 +23,7 @@ specifications:
       - "build_wide_feature_table_res12"
       - "overture_build_division_store"
       - "overture_profile_territory_rules"
+      - "overture_build_morphology_store"
     title: "Vectorized PyArrow UDFs, C++ Bitwise H3 Macro & Zero-Copy IPC"
     description: "100 % des UDFs spatiales, H3 et xxHash enregistrées dans DuckDB utilisent le moteur vectoriel PyArrow (type='arrow'), les transferts tabulaires 1-N s'effectuent en Zero-Copy Arrow (to_arrow_table / register), et la résolution de parent H3 en SQL à partir d'un index H3 existant utilise la Macro C++ Bitwise h3_to_parent_macro(h, r). Contrainte géométrique aperture-7 : lors de l'indexation de coordonnées brutes (lat, lng) en Stage 10 (build_entity_store), chaque résolution cible r doit être calculée directement via h3_latlng_to_cell_udf(lat, lng, r) (sans dériver r via h3_to_parent_macro depuis max_res), les hexagones H3 n'étant pas strictement imbriqués aux frontières."
     implementation: "core/udfs/udfs_spatial.py::register_core_spatial_udfs & h3_to_parent_macro"

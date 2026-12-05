@@ -230,6 +230,12 @@ def validate_parquet_file_contract(
             validate_dynamic_wide_res12_columns(actual_cols, expected_contract, fname, rule_tag, _raise_contract_error)
         if require_misc and ("misc" not in actual_cols or not actual_cols["misc"].startswith("STRUCT")):
             _raise_contract_error(f"{rule_tag} Contract Violation: 'misc' missing in {fname}")
+        if not any(str(t).upper().startswith("GEOMETRY") for t in expected_contract.values()):
+            bad_wkb = sorted(c for c in actual_cols if c.lower() in ("geometry", "geom") or c.lower().startswith("wkb"))
+            if bad_wkb:
+                _raise_contract_error(
+                    f"[GLOBAL-ARC-36] Scalar WKB Violation in {fname}: forbidden geometry/WKB column(s) {bad_wkb} on scalar contract."
+                )
         if not is_empty:
             _verify_z_order_sorting(conn, str_path, fname, z_key=z_key, is_magnet_features=is_magnet_features)
         return True
