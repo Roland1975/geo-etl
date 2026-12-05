@@ -33,7 +33,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         assert "infra" in list_registered_dags(prod_cfg) and "iso" in list_registered_dags(prod_cfg)
         infra_spec = get_dag_spec(prod_cfg, "infra")
         infra_ids = [str(e["id"]) for e in infra_spec["execution_order"]]
-        assert infra_ids == ["infra_audit_drop", "infra_prep_gtfs", "infra_build_transit_baseline", "infra_build_valhalla_graph", "infra_swap_and_healthcheck", "infra_build_isochrones_res9"]
+        assert infra_ids == ["infra_audit_drop", "infra_prep_gtfs", "infra_build_transit_baseline", "infra_build_valhalla_graph", "infra_swap_and_healthcheck", "infra_build_isochrones_res9", "infra_build_routing_pillars"]
         for sid in infra_ids:
             assert resolve_stage_dag(prod_cfg, sid) == "infra"
 

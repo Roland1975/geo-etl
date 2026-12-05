@@ -256,7 +256,7 @@ def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence
     """[GLOBAL-ARC-14] [GLOBAL-ARC-52] [REG-DL-03] Orchestrates the Fail-Fast OVERTURE (overture_v2) -> ISO pre-flight controls."""
     active_set = set(active_stages)
     enabled_triggers = [
-        s for s in ("ingest_overture_transit", "build_entity_store", "build_road_magnets_res12")
+        s for s in ("ingest_overture_transit", "build_entity_store", "build_road_magnets_res12", "infra_build_routing_pillars")
         if s in active_set and bool(config[f"{s}.enabled"])
     ]
     if not enabled_triggers:

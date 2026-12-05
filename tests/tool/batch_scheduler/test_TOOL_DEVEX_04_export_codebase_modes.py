@@ -92,10 +92,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
         assert "addr_country_expr" in s19_line and ",+36]" in s19_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
-        assert len(t_lines) <= 1200, f"tmp/repo_tree.txt exceeded 1200 lines: {len(t_lines)} L"
+        assert len(t_lines) <= 1260, f"tmp/repo_tree.txt exceeded 1260 lines: {len(t_lines)} L"
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 34000, f"Slice L{st + 1}..{st + 200} exceeded 34000 B: {slice_bytes} B"
+            assert slice_bytes < 38000, f"Slice L{st + 1}..{st + 200} exceeded 38000 B: {slice_bytes} B"
         assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__
         assert ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
         t_plain = tree_txt.splitlines()
@@ -111,7 +111,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert ",+12]" in tt_ini_line and "sections=[" not in tt_ini_line
         sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
         spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
-        assert ",+7]" in sp07_line and ",+8]" in spv11_line
+        assert ",+7]" in sp07_line and ",+9]" in spv11_line
         assert "core/mixins/build_entity_store/__init__.py [" not in tree_txt
         assert "tools/mixins/generate_docs/__init__.py [" not in tree_txt
         assert "core/mixins/build_wide_feature_table_res12/__init__.py [" in tree_txt

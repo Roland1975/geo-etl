@@ -15,6 +15,7 @@ specifications:
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
       - "infra_build_isochrones_res9"
+      - "infra_build_routing_pillars"
       - "overture_build_division_store"
       - "overture_profile_territory_rules"
       - "overture_build_routing_targets"

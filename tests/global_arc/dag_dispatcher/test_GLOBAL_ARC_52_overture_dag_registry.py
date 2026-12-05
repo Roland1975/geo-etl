@@ -37,7 +37,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         assert ov_spec["requires_infra_preflight"] is False
         assert ov_spec["requires_overture_preflight"] is False
         assert get_dag_spec(ssot_cfg, "iso")["requires_overture_preflight"] is True
-        assert get_dag_spec(ssot_cfg, "infra")["requires_overture_preflight"] is False
+        assert get_dag_spec(ssot_cfg, "infra")["requires_overture_preflight"] is True
         assert resolve_overture_manifest_path(ssot_cfg).name == "overture_manifest.json"
         assert resolve_overture_swap_lock_path(ssot_cfg).name == ".overture_swap.lock"
 
@@ -198,9 +198,10 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         prod_cfg = load_config(apply_override=False)
         iso_sp, inf_sp, ov_sp = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra"), get_dag_spec(prod_cfg, "overture")
         iso_ids = [s["id"] for s in prod_cfg[iso_sp["order_key"]]]
+        inf_ids = [s["id"] for s in prod_cfg[inf_sp["order_key"]]]
         ov_ids = [s["id"] for s in prod_cfg[ov_sp["order_key"]]]
-        assert len(iso_ids) == 19 and "build_division_store" not in iso_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
+        assert len(iso_ids) == 19 and "build_division_store" not in iso_ids and len(inf_ids) == 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
         assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
-        assert inf_sp["requires_overture_preflight"] is False and inf_sp["requires_footprint_preflight"] is True
+        assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True
         assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False
         assert "active_dag in (" not in Path("main.py").read_text(encoding="utf-8")

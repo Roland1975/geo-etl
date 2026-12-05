@@ -11,7 +11,7 @@ steps:
     ini_keys:
       - key: "dag.execution_order"
         tag: "[GLOBAL-CFG-2]"
-        description: "Ordre canonique d'exécution des 19 étapes du DAG analytique iso (couples idx et id immuable ; 30 étapes Multi-DAG au total avec infra et overture)."
+        description: "Ordre canonique d'exécution des 19 étapes du DAG analytique iso (couples idx et id immuable ; 33 étapes Multi-DAG au total avec infra et overture)."
       - key: "dags.registry"
         tag: "[GLOBAL-ARC-52]"
         description: "Liste ordonnée des DAGs enregistrés dans le registre paramétrique N-DAG (['iso', 'infra', 'overture'])."
@@ -32,7 +32,7 @@ steps:
         description: "Drapeau booléen déclaratif activant le verrou partagé infra_read_lock() et verify_infra_preflight() dans main.py (true pour iso, false pour infra et overture)."
       - key: "dags.[name].requires_overture_preflight"
         tag: "[GLOBAL-ARC-52]"
-        description: "Drapeau booléen déclaratif pilotant le pré-vol Overture Bronze sur les DAGs consommateurs (true pour iso, false pour infra et overture)."
+        description: "Drapeau booléen déclaratif pilotant le pré-vol Overture Bronze sur les DAGs consommateurs (true pour iso et infra, false pour overture)."
       - key: "dags.[name].requires_footprint_preflight"
         tag: "[GLOBAL-ARC-52]"
         description: "Drapeau booléen déclaratif activant verify_active_footprint_preflight() dans main.py (true pour iso et infra, false pour overture)."

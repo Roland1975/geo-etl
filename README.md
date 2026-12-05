@@ -6,7 +6,7 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`32` Stages: `19` `iso` + `6` `infra` + `7` `overture`)
+## 1. N-DAG Architecture (`33` Stages: `19` `iso` + `7` `infra` + `7` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
@@ -34,7 +34,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `38` | `compute_tt_matrix_res12` | `tt_matrix_res12` | Zero-HTTP 75-column DaaS centrality matrix & 4 ratio families (`wide_daas_kpis_cfg.csv`). |
 | `52` | `build_wide_feature_table_res12` | `wide_feature_table_res12` | Dual wide Res 12 boolean/count isochrone tables (`wide_isochrone_tuples_cfg.csv`). |
 
-### 1.2. Infrastructure DAG `infra` (`6` stages)
+### 1.2. Infrastructure DAG `infra` (`7` stages)
 
 | `idx` | Primary Key (`id`) | Stage Responsibility |
 | :---: | :--- | :--- |
@@ -44,6 +44,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `20` | `infra_build_valhalla_graph` | Deterministic Valhalla 3.5.1 multimodal tile graph build (`tiles_hash`), mono-PBF or multi-PBF `osmium merge` (`osm_sources_cfg.csv`). |
 | `30` | `infra_swap_and_healthcheck` | Exclusive POSIX `LOCK_EX` atomic symlink swap, container recreate & multimodal healthcheck. |
 | `40` | `infra_build_isochrones_res9` | Offline Res 9 Valhalla isochrone mask generation (`h3_res6` partitioned on `TOI + halo`) & atomic `infra_v3` manifest publication. |
+| `50` | `infra_build_routing_pillars` | GTFS stop snapping (`targets_0d_transit_res11`), NMS fusion (`N1_transit` + `N3_core`) & shared H3 Res 6 routing pillars (`edges_res11_cache`, `macro_edges_res9_cache`, P3 + sentinels). |
 
 ### 1.3. Bronze Data Lake DAG `overture` (`7` stages)
 
