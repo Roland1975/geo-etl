@@ -6,7 +6,7 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`31` Stages: `19` `iso` + `6` `infra` + `6` `overture`)
+## 1. N-DAG Architecture (`32` Stages: `19` `iso` + `6` `infra` + `7` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
@@ -45,7 +45,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `30` | `infra_swap_and_healthcheck` | Exclusive POSIX `LOCK_EX` atomic symlink swap, container recreate & multimodal healthcheck. |
 | `40` | `infra_build_isochrones_res9` | Offline Res 9 Valhalla isochrone mask generation (`h3_res6` partitioned on `TOI + halo`) & atomic `infra_v3` manifest publication. |
 
-### 1.3. Bronze Data Lake DAG `overture` (`6` stages)
+### 1.3. Bronze Data Lake DAG `overture` (`7` stages)
 
 | `idx` | Primary Key (`id`) | Stage Responsibility |
 | :---: | :--- | :--- |
@@ -55,6 +55,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `30` | `overture_build_division_store` | Dataset-scoped multi-country 5-level administrative contours (`L1..L5` via `division_levels_cfg.csv`, 5-code `language_zone`), flat H3 Res 9 bridge & `country_envelopes.parquet`. |
 | `40` | `overture_profile_territory_rules` | Streaming (`<= 4GB` RAM) multi-country profiling of addresses/units, Top-K residuals, 3D + `building_part` calibration, POI brand chains & Places quality (`derived/profiles/`, `overture_v2`). |
 | `50` | `overture_build_morphology_store` | Dataset-scoped Overture-only (0 GTFS) morphology: 1:N road topology, 1:1 Res 12 magnets & BOSA 3D buildings (QGIS WKB `GEOMETRY`), 0D divisions, highway targets, 1-M facade snapping & 7 nuisances (`derived/morphology/`, `overture_morphology_v1`). |
+| `60` | `overture_build_routing_targets` | Dataset-scoped Overture-only (0 GTFS) habitable origins (7 classes + H3 Res `10..6`), 0D/1D/2D targets (WKB QGIS `< 5 MB` on 2D), 4 pure Overture NMS strata & pre-aggregated N3 Res 9 cell masses (`derived/routing/`, `overture_routing_v1`). |
 
 ### 1.4. Strict 26-CSV SSOT Governance (`config/csv/*_cfg.csv`)
 

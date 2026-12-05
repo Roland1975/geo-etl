@@ -152,10 +152,10 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         iso_steps = [s for s in steps if s.get("dag") == "iso"]
         infra_steps = [s for s in steps if s.get("dag") == "infra"]
         overture_steps = [s for s in steps if s.get("dag") == "overture"]
-        assert len(iso_steps) == 19 and len(infra_steps) == 6 and len(overture_steps) == 6
+        assert len(iso_steps) == 19 and len(infra_steps) == 6 and len(overture_steps) == 7
         for st in iso_steps + infra_steps + overture_steps:
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
-        assert "`31` Stages" in frozen_readme
+        assert "`32` Stages" in frozen_readme
         assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)

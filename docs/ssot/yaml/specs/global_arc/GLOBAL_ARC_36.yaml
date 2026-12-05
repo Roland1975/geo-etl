@@ -27,6 +27,7 @@ specifications:
       - "overture_build_division_store"
       - "overture_profile_territory_rules"
       - "overture_build_morphology_store"
+      - "overture_build_routing_targets"
     title: "Zero Trust Pre-Export Validation"
     description: "Chaque fichier GeoParquet exporté sur le disque par un exécuteur est systématiquement audité par ParquetContractValidator.validate_file() (noms, types, CRS métrique paramétrique {metric_crs} (EPSG:3035), absence de listes sur schémas plats, colonnes dynamiques regex et ordre de tri Z-Order) avant la clôture de l'étape."
     implementation: "BaseExecutor.export_and_validate() & ParquetContractValidator.validate_file()"

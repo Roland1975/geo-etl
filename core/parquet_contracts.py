@@ -22,7 +22,9 @@ class ParquetContractValidator:
     _yaml_cache: Dict[str, Any] = {}
     _V3_CONTRACT_IDS: Tuple[str, ...] = (
         "poi_brand_catalog_full", "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup",
-        "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12")
+        "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12",
+        "ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11", "ov_targets_1d_line_res11",
+        "ov_targets_2d_single_street", "ov_targets_2d_multi_street", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9")
 
     def __init__(self, metric_crs: str = "EPSG:3035") -> None:
         self.metric_crs: str = validate_metric_crs(metric_crs)
@@ -145,12 +147,9 @@ class ParquetContractValidator:
         return cls._get_contract("highway_access_targets")
 
     @classmethod
-    def get_origins_res11_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("origins_res11")
-
+    def get_origins_res11_contract(cls) -> Dict[str, str]: return cls._get_contract("origins_res11")
     @classmethod
-    def get_origin_res12_to_res11_map_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("origin_res12_to_res11_map")
+    def get_origin_res12_to_res11_map_contract(cls) -> Dict[str, str]: return cls._get_contract("origin_res12_to_res11_map")
 
     @classmethod
     def get_magnet_pyramid_scores_res12_contract(cls) -> Dict[str, str]:

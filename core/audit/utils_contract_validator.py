@@ -95,6 +95,7 @@ def is_flat_1nf_contract(expected_contract: Dict[str, str], include_lookup: bool
             "parent_res9",
             "score_n1_retail_loco",
             "elected_cell_h3",
+            "local_loco",
         )
     )
     return (
@@ -186,6 +187,8 @@ def validate_parquet_file_contract(
             z_key = ("target_node_id",)
         elif "target_res11" in ec and "target_node_id" not in ec:
             z_key = ("target_res11",)
+        elif "h3_res9" in ec and "local_loco" in ec:
+            z_key = ("h3_res9",)
         elif "ts_utc" in ec and "run_id" in ec and "dag_name" in ec:
             z_key = ("ts_utc", "run_id")
         elif "run_id" in ec and "stage_id" in ec and "cost_bucket" in ec:

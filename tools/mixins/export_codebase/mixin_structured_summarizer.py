@@ -9,6 +9,7 @@ _SQL_CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)
 _MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\b", re.MULTILINE)
 _J2_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)")
 _SH_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]+)=", re.MULTILINE)
+_MAX_SQL_CREATES = 3
 _MAX_SQL_PARAMS = 5
 _MAX_INI_KEYS = 6
 _MAX_CSV_COLS = 6
@@ -24,7 +25,8 @@ class ExportStructuredSummarizerMixin:
             clean_sql = re.sub(r"--[^\n]*", "", raw_txt)
             creates = list(dict.fromkeys(_SQL_CREATE_RE.findall(clean_sql)))
             params = sorted(set(re.findall(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}", clean_sql)))
-            creates_s = f" creates=[{','.join(creates)}]" if creates else ""
+            creates_inner = ",".join(creates[:_MAX_SQL_CREATES]) + (f",+{len(creates) - _MAX_SQL_CREATES}" if len(creates) > _MAX_SQL_CREATES else "")
+            creates_s = f" creates=[{creates_inner}]" if creates else ""
             params_inner = ",".join(params[:_MAX_SQL_PARAMS]) + (f",+{len(params) - _MAX_SQL_PARAMS}" if len(params) > _MAX_SQL_PARAMS else "")
             params_s = f" params=[{params_inner}]" if params else ""
             return [f"{head_prefix}{tags_s}{creates_s}{params_s}"]
