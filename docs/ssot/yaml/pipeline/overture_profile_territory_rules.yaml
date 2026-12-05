@@ -1,7 +1,7 @@
 # docs/ssot/yaml/pipeline/overture_profile_territory_rules.yaml
 document:
   title: "GEO ETL OVERTURE Pipeline - Territory Rules Profiler (Addresses, 3D + building_part, POI Chains & Places)"
-  description: "Profilage multi-pays en streaming (<= 4GB RAM) des adresses/unités, résidus non reconnus Top-K, calibration 3D incluant raw_buildings_building_part (Arbitrage 4A), chaînes POI et qualité Places sous derived/profiles/ avec profiles_manifest.json SHA-256 [REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
+  description: "Profilage multi-pays en streaming (<= 4GB RAM) des adresses/unités, résidus non reconnus Top-K, calibration 3D incluant raw_buildings_building_part (Arbitrage 4A), catalogue exhaustif poi_brand_catalog_full (0 HAVING), compat poi_brand_chains, qualité Places et 4 CSV dérivés sous derived/profiles/ avec profiles_manifest.json SHA-256 [REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
 
 steps:
   - id: "overture_profile_territory_rules"
@@ -46,20 +46,21 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire cible persistant derived/profiles pour toggle_aliases."
     data_flow:
-      read: "derived/divisions/division_h3_res9_bridge.parquet, raw_addresses_address_<ds>.parquet, raw_buildings_building_<ds>.parquet, raw_buildings_building_part_<ds>.parquet (optionnel Arbitrage 4A), raw_places_place_<ds>.parquet, building_3d_rules_cfg.csv & street_lexical_rules_cfg.csv."
-      write: "derived/profiles/{address_profile_by_cell,address_unmatched_residuals,building_3d_calibration,poi_brand_chains,places_quality_calibration}.parquet, profiles_manifest.json (SHA-256) + audit_overture_territory_profiles.parquet & 01_report_overture_territory_profiles.txt."
+      read: "derived/divisions/division_h3_res9_bridge.parquet, raw_addresses_address_<ds>.parquet, raw_buildings_building_<ds>.parquet, raw_buildings_building_part_<ds>.parquet (optionnel Arbitrage 4A), raw_places_place_<ds>.parquet, building_3d_rules_cfg.csv, street_lexical_rules_cfg.csv & brands_affluence_cfg.csv."
+      write: "derived/profiles/{address_profile_by_cell,address_unmatched_residuals,building_3d_calibration,poi_brand_catalog_full,poi_brand_chains,places_quality_calibration}.parquet, derived/profiles/{poi_brand_chains_review,address_unmatched_residuals,building_3d_calibration,places_quality_calibration}.csv, profiles_manifest.json (SHA-256 6 Parquets + 4 CSVs) + audit_overture_territory_profiles.parquet & 01_report_overture_territory_profiles.txt."
     tasks:
       - id: "1"
         name: "Streaming Address & Top-K Residuals Profiling [REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-49]"
         details:
           - "Attach Overture addresses to deduplicated H3 Res 9 territory cells via bbox midpoint (zero WKB decode), evaluate multi-country unit regexes from building_3d_rules_cfg.csv, compute eszett/bilingual rates and export Z-Ordered address_profile_by_cell and Top-K address_unmatched_residuals."
       - id: "2"
-        name: "Building 3D + building_part Calibration (Arbitrage 4A) & POI Chains/Places Quality [REG-DL-03] [GLOBAL-ARC-50]"
+        name: "Building 3D + building_part Calibration (Arbitrage 4A), Exhaustive POI Brand Catalog (0 HAVING) & 4 Derived CSVs [REG-DL-03] [GLOBAL-ARC-50]"
         details:
-          - "Inherit parent (subtype, class) onto raw_buildings_building_part via memory-bounded semi-join, aggregate 3D height/floor medians, build canonical poi_brand_chains (wd:/bp:/nm:) and places_quality_calibration quantiles, export 5 ZSTD Z-Ordered Parquets under overture_swap_lock(exclusive=True) with SHA-256 profiles_manifest.json."
+          - "Inherit parent (subtype, class) onto raw_buildings_building_part via memory-bounded semi-join, aggregate 3D height/floor medians, build exhaustive poi_brand_catalog_full (13c, 0 HAVING, inferred_brand_kind) and compat poi_brand_chains (9c) plus places_quality_calibration quantiles, export 6 ZSTD Z-Ordered Parquets and 4 UTF-8 derived CSVs (including poi_brand_chains_review.csv with is_in_brands_cfg) under overture_swap_lock(exclusive=True) with SHA-256 profiles_manifest.json."
     business_logic: >
       L'étape `overture_profile_territory_rules` profile en streaming (`<= 4GB` RAM) chaque dataset Overture Bronze
-      sans dépendance TOI : elle produit 5 tables 1NF Z-Order sous `derived/profiles/` (profils adresses/unités et
-      signal 3D, résidus Top-K, calibration 3D incluant `raw_buildings_building_part` selon l'Arbitrage `4A`, chaînes
-      POI canoniques et qualité Places) ainsi que `profiles_manifest.json` signé SHA-256 requis par la promotion
-      atomique `overture_v2`.
+      sans dépendance TOI : elle produit 6 tables 1NF Z-Order sous `derived/profiles/` (profils adresses/unités et
+      signal 3D, résidus Top-K, calibration 3D incluant `raw_buildings_building_part` selon l'Arbitrage `4A`, catalogue
+      exhaustif `poi_brand_catalog_full` sans `HAVING` destructif avec `inferred_brand_kind`, compat `poi_brand_chains`
+      et qualité Places), 4 CSV UTF-8 dérivés (`poi_brand_chains_review.csv` enrichi `is_in_brands_cfg`, résidus,
+      calibration 3D et qualité Places) ainsi que `profiles_manifest.json` signé SHA-256 requis par `overture_v2`.

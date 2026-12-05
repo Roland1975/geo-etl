@@ -38,6 +38,7 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
             "global.overture_base_dir",
             "global.active_h3_resolution",
             "global.export_parquet",
+            "build_daas_index_res12.brands_affluence_cfg_csv",
         )
         upstream_dir = (
             self.inputs_dict["overture_build_division_store"]
@@ -76,6 +77,7 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
         c_addr = ParquetContractValidator.get_address_profile_by_cell_contract()
         c_res = ParquetContractValidator.get_address_unmatched_residuals_contract()
         c_bld = ParquetContractValidator.get_building_3d_calibration_contract()
+        c_cat = ParquetContractValidator().get_contract("poi_brand_catalog_full")
         c_poi = ParquetContractValidator.get_poi_brand_chains_contract()
         c_plc = ParquetContractValidator.get_places_quality_calibration_contract()
         exported_files: List[Path] = []
@@ -98,6 +100,7 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
                     out_bld_cal_table="out_ov_building_3d_calibration",
                     out_poi_chains_table="out_ov_poi_brand_chains",
                     out_places_quality_table="out_ov_places_quality_calibration",
+                    out_poi_catalog_table="out_ov_poi_brand_catalog_full",
                 )
                 derived_dir.mkdir(parents=True, exist_ok=True)
                 p_addr = derived_dir / "address_profile_by_cell.parquet"
@@ -106,6 +109,8 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
                 n_res = self.export_and_validate(conn, "out_ov_address_unmatched_residuals", p_res, c_res, "[GLOBAL-ARC-45]", require_misc=False, order_by="country_iso2, language_zone, field_name, row_count", strict_row_group=True)
                 p_bld = derived_dir / "building_3d_calibration.parquet"
                 n_bld = self.export_and_validate(conn, "out_ov_building_3d_calibration", p_bld, c_bld, "[GLOBAL-ARC-45]", require_misc=False, order_by='country_iso2, region_scope, subtype, "class"', strict_row_group=True)
+                p_cat = derived_dir / "poi_brand_catalog_full.parquet"
+                n_cat = self.export_and_validate(conn, "out_ov_poi_brand_catalog_full", p_cat, c_cat, "[GLOBAL-ARC-45]", require_misc=False, order_by="brand_key", strict_row_group=True)
                 p_poi = derived_dir / "poi_brand_chains.parquet"
                 n_poi = self.export_and_validate(conn, "out_ov_poi_brand_chains", p_poi, c_poi, "[GLOBAL-ARC-45]", require_misc=False, order_by="brand_key", strict_row_group=True)
                 p_plc = derived_dir / "places_quality_calibration.parquet"
@@ -114,14 +119,22 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
                     ("address_profile_by_cell", p_addr, n_addr),
                     ("address_unmatched_residuals", p_res, n_res),
                     ("building_3d_calibration", p_bld, n_bld),
+                    ("poi_brand_catalog_full", p_cat, n_cat),
                     ("poi_brand_chains", p_poi, n_poi),
                     ("places_quality_calibration", p_plc, n_plc),
                 ]
                 if export_pq:
                     exported_files.extend(p for _, p, _ in files_meta)
 
+                csv_meta = processor.export_derived_profile_csvs(
+                    derived_dir=derived_dir,
+                    out_poi_catalog_table="out_ov_poi_brand_catalog_full",
+                    out_addr_residuals_table="out_ov_address_unmatched_residuals",
+                    out_bld_cal_table="out_ov_building_3d_calibration",
+                    out_places_quality_table="out_ov_places_quality_calibration",
+                )
                 manifest_path = processor.write_profiles_manifest_atomic(
-                    derived_dir=derived_dir, release=release, dataset=dataset, files_meta=files_meta
+                    derived_dir=derived_dir, release=release, dataset=dataset, files_meta=files_meta, csv_meta=csv_meta
                 )
                 if export_reports:
                     _, rep_txt = processor.generate_territory_profile_report(
@@ -132,7 +145,7 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
                 summary_str = ", ".join(f"{k}={c}" for k, _, c in files_meta)
                 logger.info(
                     f"[REG-DL-03] OVERTURE Stage 40 Territory Profiler built -> "
-                    f"{summary_str}, building_part={'YES' if bld_part_expr else 'NO'}, "
+                    f"{summary_str}, derived_csvs={len(csv_meta)}, building_part={'YES' if bld_part_expr else 'NO'}, "
                     f"manifest={manifest_path.as_posix()}."
                 )
         self.finalize_audits(files=exported_files, audit_fn=trigger_continuous_audits)

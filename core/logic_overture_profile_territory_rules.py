@@ -63,6 +63,7 @@ class OvertureTerritoryProfilerProcessor(TerritoryProfileReportMixin, BaseProces
         out_bld_cal_table: str,
         out_poi_chains_table: str,
         out_places_quality_table: str,
+        out_poi_catalog_table: str = "out_ov_poi_brand_catalog_full",
     ) -> Dict[str, int]:
         t0 = time.time()
         rules_sql = self.load_all_profile_rules_cfg()
@@ -131,17 +132,19 @@ class OvertureTerritoryProfilerProcessor(TerritoryProfileReportMixin, BaseProces
                 places_lon_expr=plc_lon,
                 active_res=self.active_h3_resolution,
                 min_chain_occurrences=min_chain_occ,
+                out_poi_catalog_table=out_poi_catalog_table,
                 out_poi_chains_table=out_poi_chains_table,
                 out_places_quality_table=out_places_quality_table,
             )
         )
-        log_perf("3. POI Brand Chains & Places Quality Calibration", t2, "overture_profile_territory_rules", conn=self.conn)
+        log_perf("3. POI Brand Catalog, Chains & Places Quality Calibration", t2, "overture_profile_territory_rules", conn=self.conn)
 
         counts: Dict[str, int] = {}
         for key, tbl in (
             ("address_profile_by_cell", out_addr_profile_table),
             ("address_unmatched_residuals", out_addr_residuals_table),
             ("building_3d_calibration", out_bld_cal_table),
+            ("poi_brand_catalog_full", out_poi_catalog_table),
             ("poi_brand_chains", out_poi_chains_table),
             ("places_quality_calibration", out_places_quality_table),
         ):

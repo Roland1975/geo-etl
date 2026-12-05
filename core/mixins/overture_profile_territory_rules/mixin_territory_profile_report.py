@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.utils.utils_stats import format_ascii_table
@@ -109,34 +109,79 @@ class TerritoryProfileReportMixin:
             "hundred_mod_max": str(h_m_max),
         }
 
+    def export_derived_profile_csvs(
+        self: Any,
+        derived_dir: Path,
+        out_poi_catalog_table: str,
+        out_addr_residuals_table: str,
+        out_bld_cal_table: str,
+        out_places_quality_table: str,
+    ) -> List[Tuple[str, Path, int]]:
+        """[REG-DL-03] [GLOBAL-ARC-25] Atomically exports the 4 derived UTF-8 review/calibration CSVs under derived/profiles/."""
+        derived_dir.mkdir(parents=True, exist_ok=True)
+        br_raw = str(self.config["build_daas_index_res12.brands_affluence_cfg_csv"]).strip()
+        br_path = Path(br_raw) if Path(br_raw).exists() else Path("config/csv") / Path(br_raw).name
+        if not br_path.exists():
+            raise FileNotFoundError(f"[GLOBAL-ARC-25] [REG-DL-03] Missing brands_affluence_cfg.csv: {br_path.as_posix()}.")
+        with br_path.open("r", encoding="utf-8", newline="") as fh:
+            br_lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+        pats = sorted({
+            row["brand_pattern"].strip().lower() for row in csv.DictReader(br_lines)
+            if row["enabled"].strip().lower() == "true" and row["brand_pattern"].strip() and row["brand_pattern"].strip() != "*"
+        })
+        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ov_active_brand_pats (pat VARCHAR)")
+        if pats:
+            self.conn.executemany("INSERT INTO tmp_ov_active_brand_pats VALUES (?)", [(p,) for p in pats])
+        review_sql = (
+            f"SELECT c.*, EXISTS (SELECT 1 FROM tmp_ov_active_brand_pats bp "
+            f"WHERE contains(LOWER(COALESCE(c.brand_name_primary, '') || ' ' || COALESCE(c.norm_name, '')), bp.pat))::BOOLEAN "
+            f"AS is_in_brands_cfg FROM {out_poi_catalog_table} AS c "
+            f"WHERE c.occurrence_count >= 2 OR c.has_explicit_brand ORDER BY c.occurrence_count DESC, c.brand_key ASC"
+        )
+        specs: List[Tuple[str, str, str]] = [
+            ("poi_brand_chains_review_csv", "poi_brand_chains_review.csv", review_sql),
+            ("address_unmatched_residuals_csv", "address_unmatched_residuals.csv", f"SELECT * FROM {out_addr_residuals_table} ORDER BY country_iso2 ASC, language_zone ASC, field_name ASC, row_count DESC, normalized_pattern ASC"),
+            ("building_3d_calibration_csv", "building_3d_calibration.csv", f'SELECT * FROM {out_bld_cal_table} ORDER BY country_iso2 ASC, region_scope ASC, subtype ASC, "class" ASC'),
+            ("places_quality_calibration_csv", "places_quality_calibration.csv", f"SELECT * FROM {out_places_quality_table} ORDER BY country_iso2 ASC, basic_category ASC"),
+        ]
+        csv_meta: List[Tuple[str, Path, int]] = []
+        for key, fname, query in specs:
+            target, tmp_csv = derived_dir / fname, derived_dir / f".{fname}.tmp"
+            cnt_row = self.conn.execute(f"SELECT COUNT(*) FROM ({query}) AS _q").fetchone()
+            n_rows = int(cnt_row[0]) if cnt_row else 0
+            esc_tmp = tmp_csv.as_posix().replace("'", "''")
+            self.conn.execute(f"COPY ({query}) TO '{esc_tmp}' (FORMAT CSV, HEADER true, DELIMITER ',')")
+            os.replace(tmp_csv, target)
+            csv_meta.append((key, target, n_rows))
+        return csv_meta
+
     @staticmethod
     def write_profiles_manifest_atomic(
         derived_dir: Path,
         release: str,
         dataset: str,
         files_meta: List[Tuple[str, Path, int]],
+        csv_meta: Optional[List[Tuple[str, Path, int]]] = None,
     ) -> Path:
         """[REG-DL-03] Computes SHA-256 digests via hashlib.file_digest and atomically writes profiles_manifest.json."""
         derived_dir.mkdir(parents=True, exist_ok=True)
         entries: Dict[str, Dict[str, Any]] = {}
-        for key, fpath, row_count in files_meta:
-            sha256, size_bytes = "", 0
-            if fpath.is_file():
-                with fpath.open("rb") as fh:
-                    sha256 = hashlib.file_digest(fh, "sha256").hexdigest()
-                size_bytes = fpath.stat().st_size
-            entries[key] = {
-                "filename": fpath.name,
-                "row_count": int(row_count),
-                "size_bytes": int(size_bytes),
-                "sha256": sha256,
-            }
+        csv_entries: Dict[str, Dict[str, Any]] = {}
+        for target_map, items in ((entries, files_meta), (csv_entries, csv_meta or [])):
+            for key, fpath, row_count in items:
+                sha256, size_bytes = "", 0
+                if fpath.is_file():
+                    with fpath.open("rb") as fh:
+                        sha256 = hashlib.file_digest(fh, "sha256").hexdigest()
+                    size_bytes = fpath.stat().st_size
+                target_map[key] = {"filename": fpath.name, "row_count": int(row_count), "size_bytes": int(size_bytes), "sha256": sha256}
         payload = {
             "manifest_schema": "overture_profiles_v1",
             "release": release,
             "dataset": dataset,
             "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "artifacts": entries,
+            "derived_csvs": csv_entries,
         }
         manifest_path = derived_dir / "profiles_manifest.json"
         tmp_path = derived_dir / ".profiles_manifest.json.tmp"
@@ -207,16 +252,20 @@ class TerritoryProfileReportMixin:
         ch_row = self.conn.execute(
             "SELECT COUNT(*), COUNT(*) FILTER (WHERE has_explicit_brand), COUNT(*) FILTER (WHERE is_chain) FROM out_ov_poi_brand_chains"
         ).fetchone() or (0, 0, 0)
+        has_cat = bool((self.conn.execute("SELECT COUNT(*) FROM duckdb_tables() WHERE table_name = 'out_ov_poi_brand_catalog_full'").fetchone() or (0,))[0])
+        cat_cnt = int((self.conn.execute("SELECT COUNT(*) FROM out_ov_poi_brand_catalog_full").fetchone() or (0,))[0]) if has_cat else 0
         lu_null = next((float(r[3] or 0.0) for r in plc_rows if str(r[0]) == "LU"), None)
         man_p = derived_dir / "profiles_manifest.json"
-        man_cnt = len(json.loads(man_p.read_text(encoding="utf-8")).get("artifacts", {})) if man_p.is_file() else 0
+        man_doc = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
+        man_cnt = len(man_doc.get("artifacts", {})) if isinstance(man_doc, dict) else 0
+        csv_cnt = len(man_doc.get("derived_csvs", {})) if isinstance(man_doc, dict) else 0
 
         t4_rows: List[Tuple[str, ...]] = [
             ("PROBE_UNIT_UNMATCHED_RATE", f"warn_cells={len(unm_warn_cells)} | max_unmatched={max_unm:.2f}% | thresh={warn_unmatched_pct:.2f}%", "WARN" if unm_warn_cells else "OK"),
             ("PROBE_BUILDING_PART_INCLUSION", f"n_buildings={tot_blds:,} | n_building_parts={tot_parts:,}", "OK"),
-            ("PROBE_POI_BRAND_CHAINS", f"total={int(ch_row[0]):,} | explicit={int(ch_row[1]):,} | chains={int(ch_row[2]):,}", "OK"),
+            ("PROBE_POI_BRAND_CHAINS", f"catalog_full={cat_cnt:,} | chains_tbl={int(ch_row[0]):,} | explicit={int(ch_row[1]):,} | chains={int(ch_row[2]):,}", "OK"),
             ("PROBE_LU_OPERATING_STATUS_NULL", f"lu_pct_status_null={f'{lu_null:.2f}%' if lu_null is not None else 'N/A'}", "OK"),
-            ("PROBE_PROFILES_MANIFEST", f"manifest={man_p.name} | artifacts={man_cnt}/5", "OK" if man_cnt == 5 else "WARN"),
+            ("PROBE_PROFILES_MANIFEST", f"manifest={man_p.name} | artifacts={man_cnt}/6 | derived_csvs={csv_cnt}/4", "OK" if man_cnt == 6 and csv_cnt == 4 else "WARN"),
         ]
         t1_s = format_ascii_table(("Country", "Region", "Lang", "Source", "N_Addr", "Pct_Unit", "Pct_Dec", "Pct_Excl", "Pct_Unm", "Pct_ß", "Pct_Dash", "Unit3D", "PC_Dom"), t1_rows or [("-",) * 13])
         t2_s = format_ascii_table(("Country", "Region", "N_Bld", "N_Part", "N_Total", "Pct_H", "Pct_Fl", "Med_FH"), t2_rows or [("-",) * 8])

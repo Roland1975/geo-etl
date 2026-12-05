@@ -83,7 +83,7 @@ def is_flat_1nf_contract(expected_contract: Dict[str, str], include_lookup: bool
         or ("cell_id" in ec and "palier" in ec and "axe" in ec)
     )
     is_territory_profile = any(
-        k in ec for k in ("has_unit_3d_signal", "normalized_pattern", "med_floor_height_m", "brand_key", "conf_p50")
+        k in ec for k in ("has_unit_3d_signal", "normalized_pattern", "med_floor_height_m", "brand_key", "inferred_brand_kind", "conf_p50")
     )
     is_prep_flat = any(
         k in ec
@@ -170,7 +170,7 @@ def validate_parquet_file_contract(
             z_key = ("country_iso2", "language_zone", "field_name", "row_count")
         elif "country_iso2" in ec and "region_scope" in ec and "med_floor_height_m" in ec:
             z_key = ("country_iso2", "region_scope", "subtype", "class")
-        elif "brand_key" in ec and "occurrence_count" in ec:
+        elif "brand_key" in ec and ("inferred_brand_kind" in ec or "occurrence_count" in ec):
             z_key = ("brand_key",)
         elif "country_iso2" in ec and "basic_category" in ec and "conf_p50" in ec:
             z_key = ("country_iso2", "basic_category")

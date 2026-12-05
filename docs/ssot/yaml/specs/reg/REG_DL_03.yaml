@@ -16,8 +16,9 @@ specifications:
       divisions_manifest.json SHA-256 atomique sous overture_swap_lock).
       Étape 40 overture_profile_territory_rules : profilage streaming <= 4GB RAM sous derived/profiles/ (address_profile_by_cell,
       address_unmatched_residuals Top-K, building_3d_calibration incluant raw_buildings_building_part Arbitrage 4A via semi-join
-      building_id, poi_brand_chains wd:/bp:/nm:, places_quality_calibration, profiles_manifest.json SHA-256 via hashlib.file_digest).
-      Promotion atomique overture_v2 (tools/overture_admin.py) : vérifie les 7 artefacts derived/divisions et 5 artefacts
+      building_id, poi_brand_catalog_full 13c sans HAVING destructif avec inferred_brand_kind, compat poi_brand_chains 9c,
+      places_quality_calibration, 4 CSV UTF-8 dérivés dont poi_brand_chains_review.csv + is_in_brands_cfg, profiles_manifest.json
+      SHA-256 6 Parquets + 4 CSVs). Promotion atomique overture_v2 (tools/overture_admin.py) : vérifie les 7 derived/divisions +
       derived/profiles + SHA-256 disque et met à jour dataset_manifest.json et overture_manifest.json en overture_v2.
       Garde Pré-Vol strict overture_preflight_guard.py : déclenché sur Stages ISO {00, 10, 18}, rejette Fail-Fast
       overture_v1 legacy et tout artefact derived/{divisions,profiles}/ manquant, vide, corrompu ou au SHA-256 altéré.

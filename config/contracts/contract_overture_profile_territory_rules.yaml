@@ -1,7 +1,7 @@
 # config/contracts/contract_overture_profile_territory_rules.yaml
 document:
   title: "GeoParquet Data Contracts - OVERTURE Stage 40 Territory Rules Profiler"
-  description: "Contrats stricts 1NF plats ZSTD Z-Order de l'étape OVERTURE 40 (overture_profile_territory_rules) : profilage adresses/unités par cellule territoriale, résidus non reconnus Top-K, calibration 3D incluant building_part (Arbitrage 4A), référentiel chaînes POI et qualité Places [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  description: "Contrats stricts 1NF plats ZSTD Z-Order de l'étape OVERTURE 40 (overture_profile_territory_rules) : profilage adresses/unités par cellule territoriale, résidus non reconnus Top-K, calibration 3D incluant building_part (Arbitrage 4A), catalogue exhaustif poi_brand_catalog_full (0 HAVING), référentiel compat poi_brand_chains et qualité Places [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - executor: "exec_overture_profile_territory_rules"
@@ -106,6 +106,43 @@ contracts:
         type: "DOUBLE"
       - name: "med_floor_height_m"
         type: "DOUBLE"
+
+  - executor: "exec_overture_profile_territory_rules"
+    contract_id: "poi_brand_catalog_full"
+    theme: "profiles"
+    type: "poi_brand_catalog_full"
+    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/poi_brand_catalog_full.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Tabular Flat Profile)"
+      note: "Catalogue exhaustif des enseignes et POI nommés sans HAVING destructif (0 HAVING, occ >= 1, classification inferred_brand_kind) trié Z-Order ASC sur brand_key [REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+    columns:
+      - name: "brand_key"
+        type: "VARCHAR"
+      - name: "key_source"
+        type: "VARCHAR"
+      - name: "brand_wikidata"
+        type: "VARCHAR"
+      - name: "brand_name_primary"
+        type: "VARCHAR"
+      - name: "norm_name"
+        type: "VARCHAR"
+      - name: "occurrence_count"
+        type: "BIGINT"
+      - name: "n_countries"
+        type: "INTEGER"
+      - name: "countries_pipe"
+        type: "VARCHAR"
+      - name: "primary_categories_pipe"
+        type: "VARCHAR"
+      - name: "dominant_basic_category"
+        type: "VARCHAR"
+      - name: "has_explicit_brand"
+        type: "BOOLEAN"
+      - name: "is_chain"
+        type: "BOOLEAN"
+      - name: "inferred_brand_kind"
+        type: "VARCHAR"
 
   - executor: "exec_overture_profile_territory_rules"
     contract_id: "poi_brand_chains"
