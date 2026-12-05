@@ -1,0 +1,178 @@
+# tests/tool/devex_cli/test_TOOL_DEVEX_11_v3_diagnostics.py
+
+import contextlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import get_stage_dir_name
+from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.audit_dead_refs import AuditDeadRefsTool
+from tools.audit_parquet_meta import AuditParquetMetaTool
+from tools.base_tool import BaseCLITool
+from tools.diff_brands_stratum import DiffBrandsStratumTool
+
+
+class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
+    """[TOOL-DEVEX-11] Validates AuditDeadRefsTool, AuditParquetMetaTool (double WKB guard) & DiffBrandsStratumTool."""
+
+    def test_TOOL_DEVEX_11_v3_diagnostics(self) -> None:
+        assert issubclass(AuditDeadRefsTool, BaseCLITool)
+        assert issubclass(AuditParquetMetaTool, BaseCLITool)
+        assert issubclass(DiffBrandsStratumTool, BaseCLITool)
+        repo_root = Path(__file__).resolve().parents[3]
+
+        # 1. AuditDeadRefsTool on isolated mini-repo (PY, INI, CSV, SQL, allowlist, bounds, EXIT 0/2)
+        mini = self.tmp_path / "mini_repo"
+        for sub in ("core/sql/mock_stage", "config/ini", "config/csv", "config/contracts", "tools", "tests"):
+            (mini / sub).mkdir(parents=True, exist_ok=True)
+        (mini / "core/logic_mock_stage.py").write_text(
+            "def used_helper():\n    return 1\n"
+            "def orphan_helper():\n    return orphan_helper()\n"
+            "def tests_only_helper():\n    return 2\n"
+            "def get_custom_contract():\n    return {}\n"
+            "def execute():\n    return used_helper()\n"
+            "def main():\n    return execute()\n",
+            encoding="utf-8",
+        )
+        (mini / "tests/test_mini.py").write_text("from core.logic_mock_stage import tests_only_helper\n", encoding="utf-8")
+        (mini / "config/ini/mock.ini").write_text(
+            "[mock_stage]\nenabled = true\nused_key = 1\norphan_ini_key = 99\n", encoding="utf-8"
+        )
+        (mini / "tools/consumer.py").write_text("K = 'used_key'\nC = 'valid_cfg.csv'\n", encoding="utf-8")
+        (mini / "config/contracts/contract_mock.yaml").write_text("contracts:\n  - contract_id: 'valid_c'\n", encoding="utf-8")
+        (mini / "config/csv/valid_cfg.csv").write_text(
+            "# header\npk,enabled,code_entrypoint,source_stage,contract_ref\n"
+            "r1,true,core/logic_mock_stage.py,prep_origins_res11,valid_c\n"
+            "r2,true,core/missing_ep.py,unknown_stg_xyz,bad_contract_xyz\n"
+            "r3,false,core/ignored_disabled.py,unknown_disabled,bad_disabled\n",
+            encoding="utf-8",
+        )
+        (mini / "config/csv/orphan_cfg.csv").write_text("pk,enabled\nx1,true\n", encoding="utf-8")
+        sql_kw = "CREA" + "TE TEMP TAB" + "LE"
+        (mini / "core/sql/mock_stage/01_step.sql").write_text(
+            f"{sql_kw} tmp_used AS SELECT 1;\n{sql_kw} tmp_dead_rel AS SELECT 2;\nSELECT * FROM tmp_used;\n",
+            encoding="utf-8",
+        )
+        dead_tool = AuditDeadRefsTool(root_dir=mini, config=self.config)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+            dead_tool.execute(max_bytes=128)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+            dead_tool.execute(scope="invalid_scope")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_d0 = dead_tool.execute(scope="all", fail_on_dead=False)
+            res_d2 = dead_tool.execute(scope="all", fail_on_dead=True)
+        assert res_d0["exit_code"] == 0 and res_d2["exit_code"] == 2 and res_d0["bytes"] <= 4096
+        assert any("orphan_helper" in x for x in res_d0["dead_py"])
+        assert any("tests_only_helper (tests-only)" in x for x in res_d0["dead_py"])
+        assert all(nm not in " ".join(res_d0["dead_py"]) for nm in ("used_helper", "execute", "main", "get_custom_contract"))
+        assert any("orphan_ini_key" in x for x in res_d0["dead_ini"]) and all("used_key" not in x for x in res_d0["dead_ini"])
+        assert any("missing_ep.py" in x for x in res_d0["dead_csv"]) and any("unknown_stg_xyz" in x for x in res_d0["dead_csv"])
+        assert any("bad_contract_xyz" in x for x in res_d0["dead_csv"]) and any("orphan_cfg.csv" in x for x in res_d0["dead_csv"])
+        assert all("ignored_disabled" not in x for x in res_d0["dead_csv"])
+        assert any("tmp_dead_rel" in x for x in res_d0["dead_sql"]) and all("tmp_used" not in x for x in res_d0["dead_sql"])
+
+        # 2. AuditParquetMetaTool (double WKB guard QGIS vs Scalar, ZSTD, Z-Order RG, WKB_MB, EXIT 0/2)
+        pq_ok_dir = self.tmp_path / "pq_ok"
+        pq_bad_dir = self.tmp_path / "pq_bad"
+        pq_ok_dir.mkdir(parents=True, exist_ok=True)
+        pq_bad_dir.mkdir(parents=True, exist_ok=True)
+        geo_meta = b'{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"]}}}'
+        geo_schema = pa.schema([("h3_res12", pa.int64()), ("geometry", pa.binary())], metadata={b"geo": geo_meta})
+        wkb_blob = bytes((i * 131 + 17) % 256 for i in range(2500))
+        pq.write_table(pa.table({"h3_res12": [10, 20], "geometry": [wkb_blob, wkb_blob[::-1]]}, schema=geo_schema), pq_ok_dir / "super_magnet_index.parquet", compression="zstd")
+        orig_pq = self.given_parquet(
+            "tbl_meta_origins", ParquetContractValidator.get_origins_res11_contract(),
+            [{"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039} for i in range(2)],
+            filename="origins_src.parquet",
+        )
+        (pq_ok_dir / "origins_res11.parquet").write_bytes(orig_pq.read_bytes())
+
+        pq.write_table(pa.table({"h3_res12": [10, 20]}), pq_bad_dir / "super_magnet_index.parquet", compression="zstd")
+        pq.write_table(pa.table({"origin_res11": [1, 2], "geometry": [b"\x01", b"\x02"], "bbox": [1.0, 2.0]}), pq_bad_dir / "origins_res11.parquet", compression="snappy")
+        z_schema = pa.schema([("h3_res12", pa.int64()), ("val", pa.int64())])
+        with pq.ParquetWriter(pq_bad_dir / "res12_tt_matrix.parquet", z_schema, compression="zstd") as writer:
+            writer.write_table(pa.table({"h3_res12": [100, 200], "val": [1, 2]}, schema=z_schema))
+            writer.write_table(pa.table({"h3_res12": [50, 150], "val": [3, 4]}, schema=z_schema))
+
+        meta_tool = AuditParquetMetaTool(root_dir=self.tmp_path, config=self.config)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+            meta_tool.execute(target_path=pq_ok_dir.as_posix(), max_bytes=128)
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_mok = meta_tool.execute(target_path=pq_ok_dir.as_posix(), fail_on_error=True)
+            res_mbad0 = meta_tool.execute(target_path=pq_bad_dir.as_posix(), fail_on_error=False)
+            res_mbad2 = meta_tool.execute(target_path=pq_bad_dir.as_posix(), fail_on_error=True)
+        assert res_mok["exit_code"] == 0 and not res_mok["violations"] and res_mok["total_wkb_mb"] > 0.0 and res_mok["bytes"] <= 4096
+        assert any(f["wkb_mb"] > 0.0 and f["class"] == "QGIS_WKB_REQUIRED" for f in res_mok["files"])
+        assert res_mbad0["exit_code"] == 0 and res_mbad2["exit_code"] == 2
+        bad_txt = "\n".join(res_mbad2["violations"])
+        for tag in ("WKB_MISSING_QGIS", "WKB_FORBIDDEN_SCALAR", "CODEC_NOT_ZSTD", "ZORDER_RG_VIOLATION"):
+            assert tag in bad_txt
+
+        # 3. DiffBrandsStratumTool (Overture 4 non-commercial families + ISO SMI/PYR/NMS drift > 2%)
+        br_a = self.tmp_path / "poi_brand_chains_a.parquet"
+        br_b = self.tmp_path / "poi_brand_catalog_full_b.parquet"
+        pq.write_table(pa.table({
+            "brand_key": ["bp:delhaize", "bp:old_shop"], "brand_name_primary": ["Delhaize", "Old Shop"],
+            "norm_name": ["delhaize", "old shop"], "occurrence_count": [20, 5], "is_chain": [True, True],
+        }), br_a, compression="zstd")
+        pq.write_table(pa.table({
+            "brand_key": ["bp:delhaize", "bp:carrefour", "bp:vinted", "bp:vianeo", "bp:photo", "bp:lotto"],
+            "brand_name_primary": ["Delhaize", "Carrefour", "Vinted Go Locker", "Engie Vianeo", "Photomaton", "Westlotto"],
+            "norm_name": ["delhaize", "carrefour", "vinted go locker", "engie vianeo", "photomaton", "westlotto"],
+            "occurrence_count": [22, 15, 12, 8, 6, 4], "is_chain": [True] * 6,
+            "inferred_brand_kind": [None, None, None, None, None, "BETTING_GAMBLING"],
+        }), br_b, compression="zstd")
+
+        runs_root = self.tmp_path / "iso_runs"
+        stg_daas = get_stage_dir_name(self.config, "build_daas_index_res12", dag_name="iso")
+        stg_pyr = get_stage_dir_name(self.config, "build_pyramid_poles_nms", dag_name="iso")
+        run_a, run_b = runs_root / "ISO_20261205T010000_ref", runs_root / "ISO_20261205T020000_cand"
+        for rdir, aff, ind, n1, n2, n3, nms_rows in (
+            (run_a, [50.0, 60.0], [0.4, 0.6], [1.0, 2.0], [2.0, 3.0], [3.0, 4.0], [("pole_n1", "URBAN_ABS")] * 10 + [("pole_n2", "RURAL_REL_RES8")] * 10),
+            (run_b, [55.0, 65.0], [0.5, 0.7], [1.5, 2.5], [2.5, 3.5], [3.5, 4.5], [("pole_n1", "URBAN_ABS")] * 12 + [("pole_n2", "RURAL_REL_RES8")] * 10),
+        ):
+            (rdir / stg_daas).mkdir(parents=True, exist_ok=True)
+            (rdir / stg_pyr).mkdir(parents=True, exist_ok=True)
+            pq.write_table(pa.table({"h3_res12": [1, 2], "affluence_brand_score": aff, "independent_poi_ratio": ind}), rdir / stg_daas / "super_magnet_index.parquet", compression="zstd")
+            pq.write_table(pa.table({"h3_res12": [1, 2], "score_n1_retail_loco": n1, "score_n2_commercial_loco": n2, "score_n3_core_loco": n3}), rdir / stg_pyr / "magnet_pyramid_scores_res12.parquet", compression="zstd")
+            pq.write_table(pa.table({"pole_stratum_slug": [x[0] for x in nms_rows], "selection_regime": [x[1] for x in nms_rows]}), rdir / stg_pyr / "elected_nms_poles_res11.parquet", compression="zstd")
+
+        diff_tool = DiffBrandsStratumTool(root_dir=repo_root, config=self.config)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+            diff_tool.execute()
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+            diff_tool.execute(rel_a=br_a.as_posix())
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+            diff_tool.execute(rel_a=br_a.as_posix(), rel_b=br_b.as_posix(), max_bytes=128)
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_df0 = diff_tool.execute(rel_a=br_a.as_posix(), rel_b=br_b.as_posix(), run_a=run_a.as_posix(), run_b=run_b.as_posix(), fail_on_drift=False)
+            res_df2 = diff_tool.execute(rel_a=br_a.as_posix(), rel_b=br_b.as_posix(), run_a=run_a.as_posix(), run_b=run_b.as_posix(), fail_on_drift=True)
+        assert res_df0["exit_code"] == 0 and res_df2["exit_code"] == 2 and res_df0["bytes"] <= 4096
+        nc_txt = "\n".join(res_df0["non_commercial_alerts"])
+        for fam in ("PARCEL_LOCKER", "EV_CHARGING", "ATM_KIOSK", "BETTING_GAMBLING"):
+            assert f"[NON_COMMERCIAL_NETWORK] {fam}" in nc_txt
+        assert any("pole_n1" in a and "URBAN_ABS" in a and "[STRATUM_DRIFT_ALERT]" in a for a in res_df0["drift_alerts"])
+        assert all("RURAL_REL_RES8" not in a for a in res_df0["drift_alerts"])
+
+        # 4. Makefile dry-runs, make help & CLI --help portability without PYTHONPATH
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        for tgt, script in (
+            ("audit-dead-refs", "tools/audit_dead_refs.py"),
+            ("audit-parquet-meta", "tools/audit_parquet_meta.py"),
+            ("diff-brands-stratum", "tools/diff_brands_stratum.py"),
+        ):
+            dry = subprocess.run(["make", "-n", tgt], cwd=str(repo_root), capture_output=True, text=True, check=True)
+            assert script in dry.stdout
+            cli_h = subprocess.run([sys.executable, script, "--help"], cwd=str(repo_root), env=clean_env, capture_output=True, text=True, check=True)
+            assert "TOOL-DEVEX-11" in cli_h.stdout
+        help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        for tgt in ("make audit-dead-refs", "make audit-parquet-meta", "make diff-brands-stratum"):
+            assert tgt in help_out.stdout

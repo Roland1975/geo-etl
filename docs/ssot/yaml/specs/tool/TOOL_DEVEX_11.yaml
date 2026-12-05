@@ -1,0 +1,34 @@
+# docs/ssot/yaml/specs/tool/TOOL_DEVEX_11.yaml
+specifications:
+  - id: "TOOL-DEVEX-11"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Read-Only V3 Diagnostic Probes: Dead Refs, O(1) Parquet Metadata Double-Guard WKB & Brands/Stratum Drift (<= 4096 B)"
+    description: >-
+      Fournit trois sondes CLI déterministes en lecture seule (héritant de BaseCLITool, routées dans meta_prompt.yaml
+      cli_investigation_routing et exposées via makefiles/00_helpers.mk) strictement plafonnées à <= 4096 octets UTF-8
+      (SsotImpactResolverMixin.format_bounded_impact_report, Fail-Fast ValueError si max_bytes < 256, 0 mutation disque,
+      get_duckdb_connection() fermé en try/finally, zéro .get() sur config/CSV) pour sécuriser la refonte séquentielle
+      OVERTURE/INFRA/ISO :
+      1) make audit-dead-refs (tools/audit_dead_refs.py, AuditDeadRefsTool) : détection statique des références mortes
+      en 4 axes (--scope all|py|ini|csv|sql, --fail-on-dead -> EXIT 2) : DEAD_PY_DEF (AST core/executors/tools avec
+      allowlist entrypoints dynamiques, __all__, get_*_contract, *_udf/*_arrow_udf, annotation tests-only), DEAD_INI_KEY
+      (config/ini/*.ini hors sections/clés structurelles), DEAD_CSV_ROW (config/csv/*_cfg.csv : code_entrypoint,
+      source_stage, contract_ref et CSV orphelins sans .get()), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
+      2) make audit-parquet-meta (tools/audit_parquet_meta.py, AuditParquetMetaTool) : audit strict O(1) [META-PARQUET-METADATA-ONLY]
+      via parquet_file_metadata(), parquet_metadata(), parquet_schema() et parquet_kv_metadata() (zéro SELECT */SUMMARIZE/read_parquet)
+      sur capsule (--run/--dag), dérivés Overture (--overture active|<rel> [--dataset]) ou --path. Applique la double garde
+      WKB rectifiée QGIS vs Scalaire : QGIS_WKB_REQUIRED (road_topology_res12, road_magnets_res12, building_3d_bosa_res12,
+      super_magnet_index, country_envelopes, overture_division_level_contour, division_L* -> geometry non-NULL + clé 'geo'
+      obligatoire -> WKB_MISSING_QGIS / WKB_NULL_QGIS) vs SCALAR_WKB_FORBIDDEN (tables scalaires/arêtes/pyramides/valhalla_*
+      -> 0 colonne geometry/geom/wkb*/bbox et 0 clé 'geo' -> WKB_FORBIDDEN_SCALAR), codec ZSTD 100% (CODEC_NOT_ZSTD),
+      max_rg_rows <= 250000 (RG_SIZE_EXCEEDED), monotonicité Z-Order inter-row-groups O(1) alignée utils_contract_validator.py
+      (ZORDER_RG_VIOLATION) et poids WKB_MB (--fail-on-error -> EXIT 2).
+      3) make diff-brands-stratum (tools/diff_brands_stratum.py, DiffBrandsStratumTool) : diff Overture (--rel-a/--rel-b
+      sur poi_brand_catalog_full.parquet puis repli poi_brand_chains.parquet, couverture brands_affluence_cfg.csv et
+      classification [NON_COMMERCIAL_NETWORK] en 4 familles PARCEL_LOCKER, EV_CHARGING, ATM_KIOSK, BETTING_GAMBLING)
+      et diff ISO (--run-a/--run-b sur super_magnet_index, magnet_pyramid_scores_res12 et elected_nms_poles_res11 par
+      pole_stratum_slug x selection_regime avec alerte [STRATUM_DRIFT_ALERT] si |drift| > 2.0%, --fail-on-drift -> EXIT 2).
+    implementation: "tools/audit_dead_refs.py, tools/audit_parquet_meta.py, tools/diff_brands_stratum.py, tools/base_tool.py & makefiles/00_helpers.mk"
+    test_binding: "test_TOOL_DEVEX_11_v3_diagnostics.py"

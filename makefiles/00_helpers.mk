@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe doc export tree export-validate release clean clean-overrides batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -200,6 +200,45 @@ schema-probe:
 	@$(EXEC_PY) tools/schema_probe.py --stage "$(stage)" \
 		$(if $(run),--run "$(run)",) \
 		$(if $(dag),--dag "$(dag)",) \
+		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
+
+# Purpose: Audit static dead references across Python AST, INI keys, CSV rows, and SQL temp relations
+# Examples:
+#   make audit-dead-refs
+#   make audit-dead-refs scope=sql fail_on_dead=1 max_bytes=4096
+audit-dead-refs:
+	@$(EXEC_PY) tools/audit_dead_refs.py \
+		$(if $(scope),--scope "$(scope)",) \
+		$(if $(filter 1 true TRUE yes,$(fail_on_dead)),--fail-on-dead,) \
+		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
+
+# Purpose: Audit O(1) Parquet metadata, QGIS vs scalar WKB double-guard, ZSTD codec, RG size, and Z-Order monotonicity
+# Examples:
+#   make audit-parquet-meta run=ISO_20261205T060658_2026-11-18.0_brussels_brussels
+#   make audit-parquet-meta overture=active dataset=brussels fail_on_error=1
+audit-parquet-meta:
+	@$(EXEC_PY) tools/audit_parquet_meta.py \
+		$(if $(run),--run "$(run)",) \
+		$(if $(dag),--dag "$(dag)",) \
+		$(if $(overture),--overture "$(overture)",) \
+		$(if $(dataset),--dataset "$(dataset)",) \
+		$(if $(path),--path "$(path)",) \
+		$(if $(filter 1 true TRUE yes,$(fail_on_error)),--fail-on-error,) \
+		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
+
+# Purpose: Diff Overture brand catalogs (non-commercial networks) and ISO pyramid/NMS stratum drift
+# Examples:
+#   make diff-brands-stratum rel_a=2026-10-21.0 rel_b=2026-11-18.0 dataset=brussels
+#   make diff-brands-stratum run_a=<ref_run_id> run_b=<new_run_id> fail_on_drift=1
+diff-brands-stratum:
+	@$(EXEC_PY) tools/diff_brands_stratum.py \
+		$(if $(rel_a),--rel-a "$(rel_a)",) \
+		$(if $(rel_b),--rel-b "$(rel_b)",) \
+		$(if $(dataset),--dataset "$(dataset)",) \
+		$(if $(run_a),--run-a "$(run_a)",) \
+		$(if $(run_b),--run-b "$(run_b)",) \
+		$(if $(threshold),--drift-threshold-pct "$(threshold)",) \
+		$(if $(filter 1 true TRUE yes,$(fail_on_drift)),--fail-on-drift,) \
 		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
 # Purpose: Run workspace audit, mypy static analysis, and pytest suite (optionally filtered by k)
