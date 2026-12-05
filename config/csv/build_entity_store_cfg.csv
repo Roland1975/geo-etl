@@ -11,11 +11,11 @@
 #    - Strict MULTI* topological invariant enforced by enforce_strict_multipart_geometry [GLOBAL-ARC-10]
 # ==============================================================================
 schema_key,theme,type,enabled,expected_multi_geom,h3_index_strategy,simplify_tol_m,min_polygon_area_m2,segmentize_step_m,contract_ref,code_entrypoint
-addresses_address,addresses,address,true,MULTIPOINT,POINT_CENTROID_0D,0.0,0.0,0.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-base_land_use,base,land_use,true,MULTIPOLYGON,POLYGON_WKB_POLYFILL,0.25,0.0,0.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-base_water,base,water,true,GEOMETRY,MIXED_TOPOLOGY,0.25,0.0,0.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-buildings_building,buildings,building,true,MULTIPOLYGON,POLYGON_WKB_POLYFILL,0.25,20.0,0.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-places_place,places,place,true,MULTIPOINT,POINT_CENTROID_0D,0.0,0.0,0.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-transportation_segment,transportation,segment,true,MULTILINESTRING,LINE_SEGMENTIZE_1N,0.25,0.0,5.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-transit_stop,transit,stop,true,MULTIPOINT,POINT_CENTROID_0D,0.0,0.0,0.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
-transit_route,transit,route,true,MULTILINESTRING,LINE_SEGMENTIZE_1N,0.25,0.0,5.0,config/contracts/contract_build_entity_store.yaml,core/logic_build_entity_store.py
+addresses_address,addresses,address,true,MULTIPOINT,POINT_CENTROID_0D,0.0,0.0,0.0,config/contracts/contract_overture_build_morphology_store.yaml,core/logic_overture_build_morphology_store.py
+base_land_use,base,land_use,true,MULTIPOLYGON,POLYGON_WKB_POLYFILL,0.25,0.0,0.0,config/contracts/contract_overture_build_morphology_store.yaml,core/logic_overture_build_morphology_store.py
+base_water,base,water,true,GEOMETRY,MIXED_TOPOLOGY,0.25,0.0,0.0,config/contracts/contract_overture_build_morphology_store.yaml,core/logic_overture_build_morphology_store.py
+buildings_building,buildings,building,true,MULTIPOLYGON,POLYGON_WKB_POLYFILL,0.25,20.0,0.0,config/contracts/contract_overture_build_morphology_store.yaml,core/logic_overture_build_morphology_store.py
+places_place,places,place,true,MULTIPOINT,POINT_CENTROID_0D,0.0,0.0,0.0,config/contracts/contract_overture_build_morphology_store.yaml,core/logic_overture_build_morphology_store.py
+transportation_segment,transportation,segment,true,MULTILINESTRING,LINE_SEGMENTIZE_1N,0.25,0.0,5.0,config/contracts/contract_overture_build_morphology_store.yaml,core/logic_overture_build_morphology_store.py
+transit_stop,transit,stop,true,MULTIPOINT,POINT_CENTROID_0D,0.0,0.0,0.0,config/contracts/contract_enrich_gtfs_layer_res12.yaml,core/logic_enrich_gtfs_layer_res12.py
+transit_route,transit,route,true,MULTILINESTRING,LINE_SEGMENTIZE_1N,0.25,0.0,5.0,config/contracts/contract_enrich_gtfs_layer_res12.yaml,core/logic_enrich_gtfs_layer_res12.py

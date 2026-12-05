@@ -26,37 +26,37 @@
 #    - Boolean flag ('true' or 'false') activating or deactivating the rule.
 # ==============================================================================
 rule_id,country_iso2,rule_family,rule_key,regex_or_cats_pipe,num_val_1,num_val_2,enabled,contract_ref,code_entrypoint
-B3D_BE_UNIT_EXCLUDE_BOX,BE,UNIT_EXCLUDE_RE,bosa_mailbox,^B(?:T|TE|OITE)?[\./\-_ ]*[0-9]+$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_BE_UNIT_HUNDRED_BLOCK,BE,UNIT_HUNDRED_RE,bosa_block_hundred,^[A-D][\./\-_]?([1-9][0-2][0-9])$,101,2529,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_BE_UNIT_PFX_PLUS,BE,UNIT_PREFIX_RE,bosa_rc_plus,(?:^|RC)\s*\+\s*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME|AV|AR|D|G)?$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_BE_UNIT_PFX_NUM,BE,UNIT_PREFIX_RE,bosa_num_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:[\./\-_][0-9A-Z]+|AV|AR|E|ER|EME|[A-H])$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_HUNDRED_INT,*,FLOOR_BOUNDS,hundred_unit_range,NONE,101,2529,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_HUNDRED_MOD,*,FLOOR_BOUNDS,hundred_mod_range,NONE,1,29,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_PFX_FLOOR,*,FLOOR_BOUNDS,pfx_floor_range,NONE,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_UNIT_DECODED,*,FLOOR_BOUNDS,unit_decoded_floors,NONE,2,25.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_DENSITY_UNITS,*,FLOOR_BOUNDS,density_units_floors,NONE,2.0,12.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_DENSITY_ADDRS,*,FLOOR_BOUNDS,density_addrs_floors,NONE,2.0,6.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_BOUNDS_DENSITY_MIN_CNT,*,FLOOR_BOUNDS,density_trigger_counts,NONE,2,3,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_DEF_FLOORS_NONRES,*,DEFAULT_FLOORS_BY_CAT,non_residential_default,commercial|education|medical|civic,3.0,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_DEF_FLOORS_RES,*,DEFAULT_FLOORS_BY_CAT,default_floors_residential,DEFAULT,2.0,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_CONF_RAW_MEASURED,*,CONFIDENCE_SCORE,conf_raw_measured,NONE,1.0,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_CONF_UNIT_DECODED,*,CONFIDENCE_SCORE,conf_unit_decoded,NONE,0.95,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_CONF_DENSITY_EST,*,CONFIDENCE_SCORE,conf_density_est,NONE,0.80,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_CONF_FALLBACK,*,CONFIDENCE_SCORE,conf_fallback,NONE,0.35,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_MORPHO_FLOOR_HEIGHT,*,MORPHOLOGY_PARAM,default_floor_height_m,NONE,3.1,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_STAR_MORPHO_MIN_UPF,*,MORPHOLOGY_PARAM,min_units_per_floor,NONE,1.5,0.0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_BE_UNIT_EXCLUDE_BOX,BE,UNIT_EXCLUDE_RE,bosa_mailbox,^B(?:T|TE|OITE)?[\./\-_ ]*[0-9]+$,0,0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_BE_UNIT_HUNDRED_BLOCK,BE,UNIT_HUNDRED_RE,bosa_block_hundred,^[A-D][\./\-_]?([1-9][0-2][0-9])$,101,2529,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_BE_UNIT_PFX_PLUS,BE,UNIT_PREFIX_RE,bosa_rc_plus,(?:^|RC)\s*\+\s*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME|AV|AR|D|G)?$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_BE_UNIT_PFX_NUM,BE,UNIT_PREFIX_RE,bosa_num_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:[\./\-_][0-9A-Z]+|AV|AR|E|ER|EME|[A-H])$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_HUNDRED_INT,*,FLOOR_BOUNDS,hundred_unit_range,NONE,101,2529,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_HUNDRED_MOD,*,FLOOR_BOUNDS,hundred_mod_range,NONE,1,29,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_PFX_FLOOR,*,FLOOR_BOUNDS,pfx_floor_range,NONE,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_UNIT_DECODED,*,FLOOR_BOUNDS,unit_decoded_floors,NONE,2,25.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_DENSITY_UNITS,*,FLOOR_BOUNDS,density_units_floors,NONE,2.0,12.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_DENSITY_ADDRS,*,FLOOR_BOUNDS,density_addrs_floors,NONE,2.0,6.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_BOUNDS_DENSITY_MIN_CNT,*,FLOOR_BOUNDS,density_trigger_counts,NONE,2,3,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_DEF_FLOORS_NONRES,*,DEFAULT_FLOORS_BY_CAT,non_residential_default,commercial|education|medical|civic,3.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_DEF_FLOORS_RES,*,DEFAULT_FLOORS_BY_CAT,default_floors_residential,DEFAULT,2.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_CONF_RAW_MEASURED,*,CONFIDENCE_SCORE,conf_raw_measured,NONE,1.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_CONF_UNIT_DECODED,*,CONFIDENCE_SCORE,conf_unit_decoded,NONE,0.95,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_CONF_DENSITY_EST,*,CONFIDENCE_SCORE,conf_density_est,NONE,0.80,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_CONF_FALLBACK,*,CONFIDENCE_SCORE,conf_fallback,NONE,0.35,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_MORPHO_FLOOR_HEIGHT,*,MORPHOLOGY_PARAM,default_floor_height_m,NONE,3.1,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_MORPHO_MIN_UPF,*,MORPHOLOGY_PARAM,min_units_per_floor,NONE,1.5,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
 B3D_STAR_MORPHO_MIXED_OFFSET,*,MORPHOLOGY_PARAM,mixed_ground_floor_offset,NONE,1.0,1.0,true,super_magnet_index,core/mixins/build_daas_index_res12/mixin_daas_index_variables.py
-B3D_FR_UNIT_EXCLUDE_BAL,FR,UNIT_EXCLUDE_RE,fr_mailbox_box,^(?:BAL|BP|CAVE|PKG|BOX)[\./\-_ ]*[0-9A-Z]+$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_FR_UNIT_HUNDRED_APP,FR,UNIT_HUNDRED_RE,fr_app_hundred,^(?:APP|APPT|APT|LOT)[\./\-_ ]*([1-9][0-2][0-9]|1[0-9][0-2][0-9]|2[0-5][0-2][0-9])$,101,2529,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_FR_UNIT_PFX_ETG,FR,UNIT_PREFIX_RE,fr_etg_prefix,^(?:ETG|ETAGE|RDC\s*\+|R\+)[\./\-_ ]*0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_FR_UNIT_PFX_ETG_SFX,FR,UNIT_PREFIX_RE,fr_etg_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?[\./\-_ ]*(?:ETG|ETAGE)$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_NL_UNIT_EXCLUDE_BOX,NL,UNIT_EXCLUDE_RE,nl_postbus_box,^(?:POSTBUS|BUS|BERGING|GARAGE)[\./\-_ ]*[0-9A-Z]+$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_NL_UNIT_EXCLUDE_HUISLETTER,NL,UNIT_EXCLUDE_RE,nl_huisletter_rdc,^(?:[A-Z](?:-[0-9]+)?|G[0-9]+)$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_NL_UNIT_PFX_HOOG,NL,UNIT_PREFIX_RE,nl_hoog_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:E|DE|STE)?[\./\-_ ]*(?:HOOG|HG|VERD|VERDIEPING|ETAGE)(?:[\./\-_ ]*(?:VOOR|ACHTER|LINKS|RECHTS|HS))?$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_NL_UNIT_PFX_HS_PLUS,NL,UNIT_PREFIX_RE,nl_hs_plus,^(?:HS|BG)\s*\+\s*0*([1-9]|1[0-9]|2[0-5])$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_LU_UNIT_EXCLUDE_BOX,LU,UNIT_EXCLUDE_RE,lu_mailbox_box,^(?:BP|BOITE|BTE|CAVE)[\./\-_ ]*[0-9A-Z]+$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_LU_UNIT_PFX_ET,LU,UNIT_PREFIX_RE,lu_et_prefix,^(?:ET|ETG|ETAGE|RDC\s*\+)[\./\-_ ]*0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_LU_UNIT_PFX_ET_SFX,LU,UNIT_PREFIX_RE,lu_et_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?[\./\-_ ]*(?:ET|ETG|ETAGE)$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_DE_UNIT_EXCLUDE_BOX,DE,UNIT_EXCLUDE_RE,de_postfach_box,^(?:POSTFACH|PF|KELLER|GARAGE)[\./\-_ ]*[0-9A-Z]+$,0,0,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_DE_UNIT_PFX_OG,DE,UNIT_PREFIX_RE,de_og_dg_suffix,^0*([1-9]|1[0-9]|2[0-5])\.?\s*(?:OG|OBERGESCHOSS|ST|STOCK|DG)(?:\s*(?:LINKS|RECHTS|MITTE|LI|RE))?$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
-B3D_DE_UNIT_PFX_EG_PLUS,DE,UNIT_PREFIX_RE,de_eg_plus,^(?:EG|OG)\s*\+?\s*0*([1-9]|1[0-9]|2[0-5])$,1,25,true,building_3d_bosa_res12,core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+B3D_FR_UNIT_EXCLUDE_BAL,FR,UNIT_EXCLUDE_RE,fr_mailbox_box,^(?:BAL|BP|CAVE|PKG|BOX)[\./\-_ ]*[0-9A-Z]+$,0,0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_FR_UNIT_HUNDRED_APP,FR,UNIT_HUNDRED_RE,fr_app_hundred,^(?:APP|APPT|APT|LOT)[\./\-_ ]*([1-9][0-2][0-9]|1[0-9][0-2][0-9]|2[0-5][0-2][0-9])$,101,2529,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_FR_UNIT_PFX_ETG,FR,UNIT_PREFIX_RE,fr_etg_prefix,^(?:ETG|ETAGE|RDC\s*\+|R\+)[\./\-_ ]*0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_FR_UNIT_PFX_ETG_SFX,FR,UNIT_PREFIX_RE,fr_etg_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?[\./\-_ ]*(?:ETG|ETAGE)$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_NL_UNIT_EXCLUDE_BOX,NL,UNIT_EXCLUDE_RE,nl_postbus_box,^(?:POSTBUS|BUS|BERGING|GARAGE)[\./\-_ ]*[0-9A-Z]+$,0,0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_NL_UNIT_EXCLUDE_HUISLETTER,NL,UNIT_EXCLUDE_RE,nl_huisletter_rdc,^(?:[A-Z](?:-[0-9]+)?|G[0-9]+)$,0,0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_NL_UNIT_PFX_HOOG,NL,UNIT_PREFIX_RE,nl_hoog_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:E|DE|STE)?[\./\-_ ]*(?:HOOG|HG|VERD|VERDIEPING|ETAGE)(?:[\./\-_ ]*(?:VOOR|ACHTER|LINKS|RECHTS|HS))?$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_NL_UNIT_PFX_HS_PLUS,NL,UNIT_PREFIX_RE,nl_hs_plus,^(?:HS|BG)\s*\+\s*0*([1-9]|1[0-9]|2[0-5])$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_LU_UNIT_EXCLUDE_BOX,LU,UNIT_EXCLUDE_RE,lu_mailbox_box,^(?:BP|BOITE|BTE|CAVE)[\./\-_ ]*[0-9A-Z]+$,0,0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_LU_UNIT_PFX_ET,LU,UNIT_PREFIX_RE,lu_et_prefix,^(?:ET|ETG|ETAGE|RDC\s*\+)[\./\-_ ]*0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_LU_UNIT_PFX_ET_SFX,LU,UNIT_PREFIX_RE,lu_et_suffix,^0*([1-9]|1[0-9]|2[0-5])(?:E|ER|EME)?[\./\-_ ]*(?:ET|ETG|ETAGE)$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_DE_UNIT_EXCLUDE_BOX,DE,UNIT_EXCLUDE_RE,de_postfach_box,^(?:POSTFACH|PF|KELLER|GARAGE)[\./\-_ ]*[0-9A-Z]+$,0,0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_DE_UNIT_PFX_OG,DE,UNIT_PREFIX_RE,de_og_dg_suffix,^0*([1-9]|1[0-9]|2[0-5])\.?\s*(?:OG|OBERGESCHOSS|ST|STOCK|DG)(?:\s*(?:LINKS|RECHTS|MITTE|LI|RE))?$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_DE_UNIT_PFX_EG_PLUS,DE,UNIT_PREFIX_RE,de_eg_plus,^(?:EG|OG)\s*\+?\s*0*([1-9]|1[0-9]|2[0-5])$,1,25,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
