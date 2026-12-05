@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path, valhalla_cache_write_lock
+from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
 from core.utils.utils_config import resolve_toi_ring_spec
 from core.utils.utils_execution import compute_toi_required_h3_res6, list_h3_res6_partitions, resolve_valhalla_cache_paths
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
@@ -23,41 +24,62 @@ class InfraCacheAdminMixin:
     def render_infra_cache_status(cls: Any, config: Dict[str, Any], profile_id: Optional[str] = None, toi_name: Optional[str] = None) -> Dict[str, Any]:
         norm_prof = profile_id.strip().strip('"').strip("'") if profile_id and profile_id.strip() else None
         eff_cfg = dict(config, **{"global.active_gtfs_profile": norm_prof}) if norm_prof else config
-        ci = resolve_valhalla_cache_paths(eff_cfg)
+        ci, v3 = resolve_valhalla_cache_paths(eff_cfg), resolve_valhalla_v3_cache_paths(eff_cfg)
         th, bh, pid = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
         eff_toi = (toi_name or str(eff_cfg["global.active_toi"])).strip().strip('"').strip("'")
         toi_key = f"global.toi_{eff_toi}"; ring_spec = None if toi_key in eff_cfg else resolve_toi_ring_spec(eff_cfg, eff_toi, require_enabled=False, profile_id_override=norm_prof)
         raw_bbox = eff_cfg[toi_key] if toi_key in eff_cfg else (ring_spec["bbox"] if ring_spec is not None else None)
         if raw_bbox is None: logger.error(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key})."); raise KeyError(f"[REG-VAL-11] [GLOBAL-CFG-2] Unknown TOI '{eff_toi}' (missing {toi_key}).")
-        ab, cache_dir, pm_p, pm_doc, req_tiles = [float(x) for x in raw_bbox], Path(ci["cache_dir"]), Path(ci["profile_manifest_path"]), {}, (list(ring_spec["h3_res6_tiles"]) if ring_spec is not None else compute_toi_required_h3_res6(eff_cfg, toi_slug=eff_toi))
-        if pm_p.is_file():
-            try: loaded_pm = json.loads(pm_p.read_text(encoding="utf-8")); pm_doc = loaded_pm if isinstance(loaded_pm, dict) else {}
-            except (OSError, ValueError) as exc: logger.warning(f"[REG-VAL-11] Ignoring unreadable profile manifest {pm_p}: {exc}")
-        raw_pm_t = pm_doc.get("tables"); pm_tables: Dict[str, Any] = raw_pm_t if isinstance(raw_pm_t, dict) else {}
-        raw_iso_e = pm_tables.get("valhalla_isochrones_res9"); raw_tm = raw_iso_e.get("tiles") if isinstance(raw_iso_e, dict) else None
-        tiles_meta: Dict[str, Any] = raw_tm if isinstance(raw_tm, dict) else {}
+        ab, req_tiles = [float(x) for x in raw_bbox], (list(ring_spec["h3_res6_tiles"]) if ring_spec is not None else compute_toi_required_h3_res6(eff_cfg, toi_slug=eff_toi))
+        v3_cm_p, v3_pm_p = Path(v3["manifest_path"]), Path(v3["profile_manifest_path"]); has_v3 = v3_cm_p.is_file() or any(bool(list_h3_res6_partitions(Path(v3[k]))) for k in ("shared_isochrones_dir", "edges_res11_dir", "macro_edges_res9_dir", "transit_isochrones_dir", "transit_probes_res9_dir"))
+        if has_v3:
+            cm_doc, pm_doc = (json.loads(v3_cm_p.read_text(encoding="utf-8")) if v3_cm_p.is_file() else {}), (json.loads(v3_pm_p.read_text(encoding="utf-8")) if v3_pm_p.is_file() else {})
+            cm_t: Dict[str, Any] = cm_doc["tables"] if isinstance(cm_doc, dict) and isinstance(cm_doc.get("tables"), dict) else {}; pm_t: Dict[str, Any] = pm_doc["tables"] if isinstance(pm_doc, dict) and isinstance(pm_doc.get("tables"), dict) else {}
+            v3_specs = (("shared_isochrones", "shared", Path(v3["shared_isochrones_dir"]), cm_t), ("transit_isochrones", "profile", Path(v3["transit_isochrones_dir"]), pm_t), ("edges_res11_cache", "shared", Path(v3["edges_res11_dir"]), cm_t), ("macro_edges_res9_cache", "shared", Path(v3["macro_edges_res9_dir"]), cm_t), ("transit_probes_res9_cache", "profile", Path(v3["transit_probes_res9_dir"]), pm_t))
+            tables_info: Dict[str, Dict[str, Any]] = {}; parts_map: Dict[str, Dict[str, Path]] = {}; tm_map: Dict[str, Dict[str, Any]] = {}
+            for tname, scope, tdir, src_m in v3_specs:
+                parts = list_h3_res6_partitions(tdir); parts_map[tname] = parts; t_e = src_m.get(tname) if isinstance(src_m, dict) else None
+                tm: Dict[str, Any] = t_e["tiles"] if isinstance(t_e, dict) and isinstance(t_e.get("tiles"), dict) else {}; tm_map[tname] = tm
+                files = list(parts.values()); p_cnt = len(parts); r_cnt, sz_mb = sum(int(pq.read_metadata(p.as_posix()).num_rows) for p in files), round(sum(p.stat().st_size for p in files) / (1024.0 * 1024.0), 3)
+                comp_c, part_c = sum(1 for t in parts if isinstance(tm.get(t), dict) and tm[t].get("status") == "complete"), sum(1 for t in parts if isinstance(tm.get(t), dict) and tm[t].get("status") == "partial")
+                sent_c, req_ok = sum(1 for t in parts if isinstance(tm.get(t), dict) and (bool(tm[t].get("sentinel")) or int(tm[t].get("rows", 0)) == 0)), sum(1 for t in req_tiles if t in parts and isinstance(tm.get(t), dict) and tm[t].get("status") == "complete")
+                tables_info[tname] = {"scope": scope, "layout": "h3_res6_v3" if parts else "empty", "partitions": p_cnt, "complete": comp_c, "partial": part_c, "sentinels": sent_c, "rows": r_cnt, "size_mb": sz_mb, "complete_n_of_n": bool(req_tiles) and req_ok == len(req_tiles)}
+            sh_p, tr_p, sh_tm, tr_tm = parts_map["shared_isochrones"], parts_map["transit_isochrones"], tm_map["shared_isochrones"], tm_map["transit_isochrones"]; u_pyr = sorted(set(sh_p) | set(tr_p))
+            pyr_ok_set = {t for t in u_pyr if t in sh_p and t in tr_p and isinstance(sh_tm.get(t), dict) and sh_tm[t].get("status") == "complete" and isinstance(tr_tm.get(t), dict) and tr_tm[t].get("status") == "complete"}
+            pyr_sent = sum(1 for t in u_pyr if (isinstance(sh_tm.get(t), dict) and (sh_tm[t].get("sentinel") or int(sh_tm[t].get("rows", 0)) == 0)) or (isinstance(tr_tm.get(t), dict) and (tr_tm[t].get("sentinel") or int(tr_tm[t].get("rows", 0)) == 0)))
+            missing_tiles = [t for t in req_tiles if t not in pyr_ok_set]; covered_cnt = len(req_tiles) - len(missing_tiles)
+            tables_info["valhalla_isochrones_pyramid"] = {"scope": "shared+profile", "layout": "h3_res6_v3" if u_pyr else "empty", "partitions": len(u_pyr), "complete": len(pyr_ok_set), "partial": len(u_pyr) - len(pyr_ok_set), "sentinels": pyr_sent, "rows": tables_info["shared_isochrones"]["rows"] + tables_info["transit_isochrones"]["rows"], "size_mb": round(tables_info["shared_isochrones"]["size_mb"] + tables_info["transit_isochrones"]["size_mb"], 3), "complete_n_of_n": bool(req_tiles) and not missing_tiles}
+            complete_4 = all(bool(tables_info[k]["complete_n_of_n"]) for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid"))
+            ascii_rows: List[Tuple[str, ...]] = [(k, str(tables_info[k]["scope"]), str(tables_info[k]["layout"]), str(tables_info[k]["partitions"]), f"{tables_info[k]['complete']}/{tables_info[k]['partitions']}", str(tables_info[k]["partial"]), f"{tables_info[k]['rows']:,}", f"{tables_info[k]['size_mb']:.3f}") for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid", "shared_isochrones", "transit_isochrones")]
+            v3_cdir = Path(v3["cache_dir"]); profiles = sorted({re.sub(r"__[0-9a-f]{8,}$", "", d.name) for d in (v3_cdir / "profiles").iterdir() if d.is_dir()}) if (v3_cdir / "profiles").is_dir() else []
+            print(f"=== 🗂️ VALHALLA CACHE STATUS (h3_res6_v3) ===\nosm_graph_hash={v3['osm_graph_hash']} | tiles_hash={th} | gtfs_bundle_hash={bh} | profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | Complete_4_Tables={'OK' if complete_4 else 'INCOMPLETE'} | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Rows", "Size_MB"), ascii_rows))
+            if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}")
+            return {"osm_graph_hash": str(v3["osm_graph_hash"]), "tiles_hash": th, "gtfs_bundle_hash": bh, "profile_id": pid, "cache_layout": "h3_res6_v3", "toi": eff_toi, "required_tiles_count": len(req_tiles), "covered_tiles_count": covered_cnt, "missing_tiles": missing_tiles, "complete_4_tables": complete_4, "tables": tables_info, "profiles": profiles}
+
+        cache_dir, cm_p, pm_p = Path(ci["cache_dir"]), Path(ci["cache_dir"]) / "cache_manifest.json", Path(ci["profile_manifest_path"])
+        cm_doc, pm_doc = (json.loads(cm_p.read_text(encoding="utf-8")) if cm_p.is_file() else {}), (json.loads(pm_p.read_text(encoding="utf-8")) if pm_p.is_file() else {})
+        cm_tables: Dict[str, Any] = cm_doc["tables"] if isinstance(cm_doc, dict) and isinstance(cm_doc.get("tables"), dict) else {}; pm_tables: Dict[str, Any] = pm_doc["tables"] if isinstance(pm_doc, dict) and isinstance(pm_doc.get("tables"), dict) else {}
+        raw_iso_e = pm_tables.get("valhalla_isochrones_res9"); tiles_meta: Dict[str, Any] = raw_iso_e["tiles"] if isinstance(raw_iso_e, dict) and isinstance(raw_iso_e.get("tiles"), dict) else {}
         table_specs = (("edges_res11_cache", "shared", Path(ci["edges_res11_dir"]), Path(ci["edges_res11_path"])), ("macro_edges_res9_cache", "shared", Path(ci["macro_edges_res9_dir"]), Path(ci["macro_edges_res9_path"])), ("transit_probes_res9_cache", "profile", Path(ci["transit_probes_res9_dir"]), Path(ci["transit_probes_res9_path"])), ("valhalla_isochrones_res9", "profile", Path(ci["isochrones_res9_dir"]), Path(ci["isochrones_res9_path"])))
-        tables_info: Dict[str, Dict[str, Any]] = {}; ascii_rows: List[Tuple[str, ...]] = []
+        tables_info, ascii_rows = {}, []
         for tname, scope, tdir, legacy_p in table_specs:
             parts = list_h3_res6_partitions(tdir)
             layout, files, p_cnt = (("h3_res6_v2" if any(not p.name.startswith("h3_res6=") for p in parts.values()) else "h3_res6_v1"), list(parts.values()), len(parts)) if parts else (("monolithic", [legacy_p], 1) if legacy_p.is_file() else ("empty", [], 0))
             rows_cnt, size_mb = sum(int(pq.read_metadata(p.as_posix()).num_rows) for p in files), round(sum(p.stat().st_size for p in files) / (1024.0 * 1024.0), 3)
-            comp_cnt = sum(1 for t in parts if isinstance(tiles_meta.get(t), dict) and tiles_meta[t].get("status") == "complete") if tname == "valhalla_isochrones_res9" and layout in ("h3_res6_v1", "h3_res6_v2") else 0
-            part_cnt = sum(1 for t in parts if isinstance(tiles_meta.get(t), dict) and tiles_meta[t].get("status") == "partial") if tname == "valhalla_isochrones_res9" and layout in ("h3_res6_v1", "h3_res6_v2") else 0
+            src_e = (cm_tables if scope == "shared" else pm_tables).get(tname); t_tm: Dict[str, Any] = src_e["tiles"] if isinstance(src_e, dict) and isinstance(src_e.get("tiles"), dict) else {}
+            comp_cnt = sum(1 for t in parts if isinstance(t_tm.get(t), dict) and t_tm[t].get("status") == "complete") if layout in ("h3_res6_v1", "h3_res6_v2") else 0; part_cnt = sum(1 for t in parts if isinstance(t_tm.get(t), dict) and t_tm[t].get("status") == "partial") if layout in ("h3_res6_v1", "h3_res6_v2") else 0
             tables_info[tname] = {"scope": scope, "layout": layout, "partitions": p_cnt, "complete": comp_cnt, "partial": part_cnt, "rows": rows_cnt, "size_mb": size_mb}
             ascii_rows.append((tname, scope, layout, str(p_cnt), str(comp_cnt), str(part_cnt), f"{rows_cnt:,}", f"{size_mb:.3f}"))
         iso_layout, iso_parts, missing_tiles = tables_info["valhalla_isochrones_res9"]["layout"], list_h3_res6_partitions(Path(ci["isochrones_res9_dir"])), []
         if iso_layout in ("h3_res6_v1", "h3_res6_v2"):
             for t_hex in req_tiles:
-                tm = tiles_meta.get(t_hex) if t_hex in iso_parts else None
-                t_st, raw_ct = (str(tm.get("status", "")).strip(), tm.get("covered_tois")) if isinstance(tm, dict) else ("", None)
+                tm_i: Any = tiles_meta.get(t_hex) if t_hex in iso_parts else None
+                t_st, raw_ct = (str(tm_i.get("status", "")).strip(), tm_i.get("covered_tois")) if isinstance(tm_i, dict) else ("", None)
                 t_cov = [str(x).strip() for x in (raw_ct if isinstance(raw_ct, list) else []) if isinstance(x, str) and x.strip()]
-                if not (t_st == "complete" or (t_st == "partial" and (eff_toi in t_cov or any(f"global.toi_{ct}" in eff_cfg and len(eff_cfg[f"global.toi_{ct}"]) == 4 and float(eff_cfg[f"global.toi_{ct}"][0]) <= ab[0] and float(eff_cfg[f"global.toi_{ct}"][1]) <= ab[1] and float(eff_cfg[f"global.toi_{ct}"][2]) >= ab[2] and float(eff_cfg[f"global.toi_{ct}"][3]) >= ab[3] for ct in t_cov)))):
-                    missing_tiles.append(t_hex)
+                if not (t_st == "complete" or (t_st == "partial" and (eff_toi in t_cov or any(f"global.toi_{ct}" in eff_cfg and len(eff_cfg[f"global.toi_{ct}"]) == 4 and float(eff_cfg[f"global.toi_{ct}"][0]) <= ab[0] and float(eff_cfg[f"global.toi_{ct}"][1]) <= ab[1] and float(eff_cfg[f"global.toi_{ct}"][2]) >= ab[2] and float(eff_cfg[f"global.toi_{ct}"][3]) >= ab[3] for ct in t_cov)))): missing_tiles.append(t_hex)
             covered_cnt = len(req_tiles) - len(missing_tiles)
         elif iso_layout == "monolithic":
-            im_p = Path(str(eff_cfg["global.infra_manifest_path"]).strip().strip('"').strip("'"))
-            im_doc: Dict[str, Any] = json.loads(im_p.read_text(encoding="utf-8")) if im_p.is_file() else {}
+            im_p = Path(str(eff_cfg["global.infra_manifest_path"]).strip().strip('"').strip("'")); im_doc: Dict[str, Any] = json.loads(im_p.read_text(encoding="utf-8")) if im_p.is_file() else {}
             raw_im_cov = im_doc.get("isochrones_coverage_tois"); cov_tois = [str(x).strip() for x in (raw_im_cov if isinstance(raw_im_cov, list) else []) if isinstance(x, str) and x.strip()]
             mono_ok = eff_toi in cov_tois or any(f"global.toi_{ct}" in eff_cfg and len(eff_cfg[f"global.toi_{ct}"]) == 4 and float(eff_cfg[f"global.toi_{ct}"][0]) <= ab[0] and float(eff_cfg[f"global.toi_{ct}"][1]) <= ab[1] and float(eff_cfg[f"global.toi_{ct}"][2]) >= ab[2] and float(eff_cfg[f"global.toi_{ct}"][3]) >= ab[3] for ct in cov_tois)
             covered_cnt, missing_tiles = (len(req_tiles), []) if mono_ok else (0, list(req_tiles))

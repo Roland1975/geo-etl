@@ -23,7 +23,7 @@ _INFRA_NMS_STRATA = frozenset({"nms_n1_transit_hub_surface", "nms_n3_urban_core_
 
 class InfraPillarsRoutingMixin:
     """
-    [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-25], [GLOBAL-ARC-27],
+    [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-25], [GLOBAL-ARC-27],
     [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
     INFRA Stage 50 config/source loader, pyramid isochrone hydrator, atomic h3_res6_v3 tile upserter & ASCII reporter.
     """
@@ -200,13 +200,17 @@ class InfraPillarsRoutingMixin:
             audit_pq,
         )
         t1_rows: List[Tuple[str, ...]] = [(str(r[0]), str(r[1]), f"{int(r[2]):,}") for r in audit_rows] or [("-", "-", "0")]
-        sp, mc = summary["sparse"], summary["macro"]
+        sp, mc, pr = summary["sparse"], summary["macro"], summary["probes"]
         t2_rows: List[Tuple[str, ...]] = [
             ("edges_res11_cache", f"{sp['complete_tiles']}/{sp['required_tiles']}", f"{sp['sentinels']:,}", f"{sp['skipped_tiles']:,}", f"{sp['hits']:,}", f"{sp['delta']:,}", f"{sp['http_reqs']:,}", f"{sp['total_rows']:,}"),
             ("macro_edges_res9_cache", f"{mc['complete_tiles']}/{mc['required_tiles']}", f"{mc['sentinels']:,}", f"{mc['skipped_tiles']:,}", f"{mc['hits']:,}", f"{mc['delta']:,}", f"{mc['http_reqs']:,}", f"{mc['total_rows']:,}"),
+            ("transit_probes_res9_cache", f"{pr['complete_tiles']}/{pr['required_tiles']}", f"{pr['sentinels']:,}", f"{pr['skipped_tiles']:,}", f"{pr['macro_auto_reused']:,}", f"{pr['iso60_shortcircuited']:,}", f"{pr['http_reqs']:,}", f"{pr['total_rows']:,}"),
         ]
+        all_comp = sp["complete_tiles"] == sp["required_tiles"] and mc["complete_tiles"] == mc["required_tiles"] and pr["complete_tiles"] == pr["required_tiles"]
+        pr_ok = float(pr["max_tt_transit_s"]) <= 7200.0 and int(pr["extreme_ratio_cnt"]) == 0
         probes: List[Tuple[str, ...]] = [
-            ("PROBE_COMPLETE_N_OF_N", f"sparse={sp['complete_tiles']}/{sp['required_tiles']} | macro={mc['complete_tiles']}/{mc['required_tiles']}", "OK" if (sp["complete_tiles"] == sp["required_tiles"] and mc["complete_tiles"] == mc["required_tiles"]) else "WARN"),
+            ("PROBE_COMPLETE_N_OF_N", f"sparse={sp['complete_tiles']}/{sp['required_tiles']} | macro={mc['complete_tiles']}/{mc['required_tiles']} | probes={pr['complete_tiles']}/{pr['required_tiles']}", "OK" if all_comp else "WARN"),
+            ("PROBE_TRANSIT_VS_AUTO_HUB_RATIO", f"max_tt_transit_s={pr['max_tt_transit_s']:.1f}s | extreme_ratio_cnt(>50x)={pr['extreme_ratio_cnt']} | macro_auto_reused={pr['macro_auto_reused']} | iso60_shortcircuited={pr['iso60_shortcircuited']}", "OK" if pr_ok else "WARN"),
             ("PROBE_LINEAGE_HASHES", f"osm={summary['osm_graph_hash']} | orig={summary['overture_origins_hash']} | tgt={summary['overture_targets_hash']} | rcfg={summary['routing_cfg_hash']}", "OK"),
             ("PROBE_MEMORY_CAP", f"pillars_memory_limit_gb={summary['memory_limit_gb']}GB | elapsed={summary['elapsed_s']:.2f}s", "OK"),
         ]

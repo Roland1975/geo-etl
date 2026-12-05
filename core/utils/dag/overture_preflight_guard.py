@@ -265,6 +265,9 @@ def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence
     raw_rel = str(config["ingest_overture_transit.overture_release"]).strip().strip('"').strip("'")
     resolved_release = resolve_active_overture_release(config)
     dataset = str(config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+    if enabled_triggers == ["infra_build_routing_pillars"]:
+        ov_base, active_toi = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")), str(config["global.active_toi"]).strip().strip('"').strip("'")
+        if not (ov_base / resolved_release / dataset).is_dir() and (ov_base / resolved_release / active_toi).is_dir(): dataset = active_toi
 
     active_schemas: List[str] = []
     if "ingest_overture_transit" in enabled_triggers:

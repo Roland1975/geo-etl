@@ -156,6 +156,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
     def process_build_isochrones_res9(
         self, run_dir: Path, out_dir: Path, skip_health_check: bool = True,
         cache_layout: str = "legacy_v2", habitable_origins_parquet: Optional[Path] = None,
+        publish_manifest: bool = True,
     ) -> Dict[str, Any]:
         if str(cache_layout).strip().lower() in ("h3_res6_v3", "pyramid"):
             v3_paths = resolve_valhalla_v3_cache_paths(self.config)
@@ -175,10 +176,14 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
                 v3_ratio, computed_t = res_iso["transit_vs_pedestrian_ratio"], list(res_iso["computed_tiles"])
                 sentinel_t, skipped_t, complete_n = sorted(set(sentinel_t) | set(res_iso["sentinel_tiles"])), [t for t in req_tiles if t not in set(computed_t)], bool(res_iso["complete_n_of_n"])
                 status = "rebuilt" if (force_rebuild or len(computed_t) == len(req_tiles)) else "rebuilt_incremental"
-            infra_mp = self.publish_infra_manifest_atomic(config=self.config, graph_hash=str(v3_paths["tiles_hash"]), toi_name=toi_name, run_id=run_dir.name)
-            maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
-            maps_s = export_infra_maps(self.config) if (maps_raw and not (infra_mp.is_absolute() and not Path(maps_raw).is_absolute())) else None
-            pruned_r = prune_valhalla_cache(self.config, prune_all=False) if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]) else None
+            if publish_manifest:
+                infra_mp = self.publish_infra_manifest_atomic(config=self.config, graph_hash=str(v3_paths["tiles_hash"]), toi_name=toi_name, run_id=run_dir.name)
+                maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
+                maps_s = export_infra_maps(self.config) if (maps_raw and not (infra_mp.is_absolute() and not Path(maps_raw).is_absolute())) else None
+                pruned_r = prune_valhalla_cache(self.config, prune_all=False) if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]) else None
+                mp_str, maps_str, pruned_v = infra_mp.as_posix(), (maps_s["maps_dir"].as_posix() if maps_s is not None else "skipped"), (pruned_r if pruned_r is not None else "skipped")
+            else:
+                mp_str, maps_str, pruned_v = "deferred_to_stage50", "deferred_to_stage50", "deferred_to_stage50"
             sh_dir, tr_dir = Path(v3_paths["shared_isochrones_dir"]), Path(v3_paths["transit_isochrones_dir"])
             sh_parts, tr_parts = list_h3_res6_partitions(sh_dir), list_h3_res6_partitions(tr_dir)
             val_parts = [sh_parts.get(t, sh_dir / format_h3_res6_v3_partition_filename(t, "isochrones_shared", str(v3_paths["osm_graph_hash"]))) for t in req_tiles] + [tr_parts.get(t, tr_dir / format_h3_res6_v3_partition_filename(t, "isochrones_transit", str(v3_paths["gtfs_bundle_hash"]))) for t in req_tiles]
@@ -189,8 +194,7 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
                 "required_tiles": req_tiles, "computed_tiles": computed_t, "skipped_tiles": skipped_t, "sentinel_tiles": sentinel_t,
                 "complete_n_of_n": complete_n, "validated_partitions": val_parts, "manifest_path": Path(v3_paths["manifest_path"]).as_posix(),
                 "profile_manifest_path": Path(v3_paths["profile_manifest_path"]).as_posix(), "transit_vs_pedestrian_ratio": v3_ratio,
-                "infra_manifest_path": infra_mp.as_posix(), "infra_maps_dir": maps_s["maps_dir"].as_posix() if maps_s is not None else "skipped",
-                "pruned_cache": pruned_r if pruned_r is not None else "skipped",
+                "infra_manifest_path": mp_str, "infra_maps_dir": maps_str, "pruned_cache": pruned_v,
             }
             if bool(self.config["infra_build_isochrones_res9.export_ascii_reports"]): self.generate_infra_isochrones_report(out_dir, v3_summary)
             return v3_summary
@@ -240,47 +244,24 @@ class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcess
             skipped_tiles = [t for t in req_tiles if t not in computed_set]
             status = "rebuilt" if (force_rebuild or len(computed_tiles) == len(req_tiles)) else "rebuilt_incremental"
 
-        infra_manifest_path = self.publish_infra_manifest_atomic(
-            config=self.config,
-            graph_hash=tiles_hash,
-            toi_name=toi_name,
-            run_id=run_dir.name,
-        )
-        maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
-        maps_summary: Optional[Dict[str, Any]] = None
-        if maps_raw and not (infra_manifest_path.is_absolute() and not Path(maps_raw).is_absolute()):
-            maps_summary = export_infra_maps(self.config)
-        pruned_res: Optional[Dict[str, Any]] = None
-        if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]):
-            pruned_res = prune_valhalla_cache(self.config, prune_all=False)
+        if publish_manifest:
+            infra_manifest_path = self.publish_infra_manifest_atomic(config=self.config, graph_hash=tiles_hash, toi_name=toi_name, run_id=run_dir.name)
+            maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
+            maps_summary = export_infra_maps(self.config) if (maps_raw and not (infra_manifest_path.is_absolute() and not Path(maps_raw).is_absolute())) else None
+            pruned_res = prune_valhalla_cache(self.config, prune_all=False) if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]) else None
+            mp_s, maps_s2, pr_s = infra_manifest_path.as_posix(), (maps_summary["maps_dir"].as_posix() if maps_summary is not None else "skipped"), (pruned_res if pruned_res is not None else "skipped")
+        else:
+            mp_s, maps_s2, pr_s = "deferred_to_stage50", "deferred_to_stage50", "deferred_to_stage50"
 
         final_parts = list_h3_res6_partitions(iso_dir)
-        is_v2 = str(cache_info["cache_layout"]) == "h3_res6_v2"
-        gtfs_hash = str(cache_info["gtfs_bundle_hash"])
+        is_v2, gtfs_hash = str(cache_info["cache_layout"]) == "h3_res6_v2", str(cache_info["gtfs_bundle_hash"])
         summary: Dict[str, Any] = {
-            "status": status,
-            "toi": toi_name,
-            "tiles_hash": tiles_hash,
-            "graph_hash": tiles_hash,
-            "profile_id": profile_id,
-            "output_path": iso_dir,
-            "output_dir": iso_dir,
-            "required_tiles": req_tiles,
-            "computed_tiles": computed_tiles,
-            "skipped_tiles": skipped_tiles,
-            "validated_partitions": [
-                final_parts[t] if t in final_parts else (iso_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet"))
-                for t in req_tiles
-            ],
-            "computed_partitions": [
-                final_parts[t] if t in final_parts else (iso_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet"))
-                for t in computed_tiles
-            ],
-            "profile_manifest_path": profile_manifest_path.as_posix(),
-            "transit_vs_pedestrian_ratio": ratio,
-            "infra_manifest_path": infra_manifest_path.as_posix(),
-            "infra_maps_dir": maps_summary["maps_dir"].as_posix() if maps_summary is not None else "skipped",
-            "pruned_cache": pruned_res if pruned_res is not None else "skipped",
+            "status": status, "toi": toi_name, "tiles_hash": tiles_hash, "graph_hash": tiles_hash, "profile_id": profile_id,
+            "output_path": iso_dir, "output_dir": iso_dir, "required_tiles": req_tiles, "computed_tiles": computed_tiles, "skipped_tiles": skipped_tiles,
+            "validated_partitions": [final_parts[t] if t in final_parts else (iso_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet")) for t in req_tiles],
+            "computed_partitions": [final_parts[t] if t in final_parts else (iso_dir / (format_h3_res6_partition_filename(t, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t}.parquet")) for t in computed_tiles],
+            "profile_manifest_path": profile_manifest_path.as_posix(), "transit_vs_pedestrian_ratio": ratio,
+            "infra_manifest_path": mp_s, "infra_maps_dir": maps_s2, "pruned_cache": pr_s,
         }
         if bool(self.config["infra_build_isochrones_res9.export_ascii_reports"]):
             self.generate_infra_isochrones_report(out_dir, summary)

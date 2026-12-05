@@ -58,4 +58,6 @@ steps:
       émettre atomiquement une partition sentinelle Parquet ZSTD 0-ligne valide (`0` appel HTTP, `status="complete"`,
       `sentinel=True`) garantissant l'invariant `Complete = N/N` (`is_complete_n_of_n=True`) dans `cache_manifest.json` et
       `profile_cache_manifest.json`. `ValhallaIsochronesTool` orchestre un pipelining inter-tuiles en 3 étages (`tile_pipeline=6`),
-      puis publie atomiquement `revisions/REV_*.json`, `profiles/<profile_id>.json` et `infra_manifest.json` [GLOBAL-ARC-52].
+      puis publie atomiquement `revisions/REV_*.json`, `profiles/<profile_id>.json` et `infra_manifest.json`
+      (déléguée à Stage 50 `infra_build_routing_pillars` via `publish_manifest=False` lorsque `infra_build_routing_pillars.enabled = True`,
+      tout en compilant la pyramide `h3_res6_v3` si `ov_origins_res11.parquet` est présent) [GLOBAL-ARC-52].

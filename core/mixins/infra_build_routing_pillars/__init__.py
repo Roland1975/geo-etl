@@ -3,5 +3,8 @@
 from core.mixins.infra_build_routing_pillars.mixin_infra_pillars_routing import (
     InfraPillarsRoutingMixin,
 )
+from core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest import (
+    InfraProbesAndManifestMixin,
+)
 
-__all__ = ["InfraPillarsRoutingMixin"]
+__all__ = ["InfraPillarsRoutingMixin", "InfraProbesAndManifestMixin"]

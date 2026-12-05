@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.base_processor import BaseProcessor
-from core.mixins.infra_build_routing_pillars import InfraPillarsRoutingMixin
+from core.mixins.infra_build_routing_pillars import InfraPillarsRoutingMixin, InfraProbesAndManifestMixin
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
@@ -28,12 +28,12 @@ _NMS_MARKER, _SPARSE_MARKER, _MACRO_MARKER = "-- [NMS_ELECT_START]", "-- [SPARSE
 __all__ = ["InfraBuildRoutingPillarsProcessor"]
 
 
-class InfraBuildRoutingPillarsProcessor(InfraPillarsRoutingMixin, BaseProcessor):
+class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillarsRoutingMixin, BaseProcessor):
     """
-    [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-20], [GLOBAL-ARC-25],
+    [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-20], [GLOBAL-ARC-25],
     [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49],
     [GLOBAL-ARC-50], [GLOBAL-ARC-51], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
-    INFRA Stage 50: GTFS stop snapping, NMS (N1_transit + N3_core) fusion & H3 Res 6 wave routing pillars.
+    INFRA Stage 50: GTFS snapping, NMS fusion, shared pillars, intrinsic iso_transit(60m) probes & infra_manifest publish.
     """
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
@@ -232,16 +232,15 @@ class InfraBuildRoutingPillarsProcessor(InfraPillarsRoutingMixin, BaseProcessor)
         orig_expr = ov_routing_exprs["ov_origins_res11"]
         if int((self.conn.execute(f"SELECT COUNT(*) FROM {orig_expr}").fetchone() or (0,))[0]) == 0:
             self.load_stage50_cfgs_and_sources(out_tables=out_tables, materialize_empty=True)
-            sp_upd: Dict[str, Dict[str, Any]] = {}
-            mc_upd: Dict[str, Dict[str, Any]] = {}
-            val_paths: List[Path] = []
+            sp_upd: Dict[str, Dict[str, Any]] = {}; mc_upd: Dict[str, Dict[str, Any]] = {}; val_paths: List[Path] = []
             for t_hex in req_tiles:
                 sm, sp_p = self.upsert_v3_pillar_tile_atomic(v3_paths, "edges_res11", t_hex, "origin_res11", None, eff_hashes, is_sentinel=True)
                 mm, mc_p = self.upsert_v3_pillar_tile_atomic(v3_paths, "macro_edges_res9", t_hex, "parent_res9", None, eff_hashes, is_sentinel=True)
                 sp_upd[t_hex], mc_upd[t_hex] = sm, mm; val_paths.extend([sp_p, mc_p])
             write_valhalla_v3_manifests_atomic(v3_paths, table_updates={"edges_res11_cache": {"dir": "shared_routing/edges_res11_cache", "tiles": sp_upd}, "macro_edges_res9_cache": {"dir": "shared_routing/macro_edges_res9_cache", "tiles": mc_upd}}, lineage_hashes=eff_hashes)
+            pr_stats, _, pr_paths = self.compile_transit_probes_waves(v3_paths, req_tiles, eff_hashes, out_tables["targets_0d_transit_res11"], empty_mode=True)
             empty_st = {"required_tiles": len(req_tiles), "complete_tiles": len(req_tiles), "sentinels": len(req_tiles), "skipped_tiles": 0, "computed_tiles": 0, "hits": 0, "delta": 0, "http_reqs": 0, "total_rows": 0}
-            return {"v3_paths": v3_paths, "lineage_hashes": eff_hashes, "sparse": empty_st, "macro": empty_st, "validated_partitions": val_paths, "osm_graph_hash": v3_paths["osm_graph_hash"], **eff_hashes, "memory_limit_gb": self.pillars_memory_limit_gb, "elapsed_s": round(time.time() - t0, 2)}
+            return {"v3_paths": v3_paths, "lineage_hashes": eff_hashes, "sparse": empty_st, "macro": empty_st, "probes": pr_stats, "validated_partitions": val_paths + pr_paths, "osm_graph_hash": v3_paths["osm_graph_hash"], **eff_hashes, "memory_limit_gb": self.pillars_memory_limit_gb, "elapsed_s": round(time.time() - t0, 2)}
 
         self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_n3_ov_masses AS SELECT * FROM {ov_routing_exprs['overture_n3_cell_masses_res9']}")
         self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_all_origins AS SELECT origin_res11::BIGINT AS origin_res11, COALESCE(NULLIF(h3_res9, 0), h3_to_parent_macro(origin_res11, 9))::BIGINT AS h3_res9, COALESCE(NULLIF(h3_res8, 0), h3_to_parent_macro(origin_res11, 8))::BIGINT AS block_res8, h3_to_parent_macro(origin_res11, 6)::BIGINT AS h3_res6, road_class::VARCHAR AS road_class, flow_direction::VARCHAR AS flow_direction, is_true_intersection::BOOLEAN AS is_true_intersection, n_child_res12::SMALLINT AS n_child_res12, x_3812::DOUBLE AS x_3812, y_3812::DOUBLE AS y_3812, lon::DOUBLE AS lon, lat::DOUBLE AS lat FROM {orig_expr} WHERE origin_res11 IS NOT NULL AND origin_res11 > 0")
@@ -278,18 +277,13 @@ class InfraBuildRoutingPillarsProcessor(InfraPillarsRoutingMixin, BaseProcessor)
         s2_prep, s2_wave = sql_02.split(_MACRO_MARKER, 1)
         self.conn.execute(s2_prep)
         mc_stats, mc_upd, mc_paths = self._compile_pillar_waves("macro_edges_res9", v3_paths, req_tiles, eff_hashes, s2_wave, int(c[f"{_STAGE_ID}.macro_dense_halo_ring_k"]), fallback_ring_k=int(c[f"{_STAGE_ID}.macro_dense_fallback_ring_k"]))
-        log_perf("50.3 Macro edges_res9 Hybrid Pillar Waves (15->30->45km + k=4/8 + P3)", t2, _STAGE_ID, conn=self.conn)
-        write_valhalla_v3_manifests_atomic(
-            v3_paths,
-            table_updates={
-                "edges_res11_cache": {"dir": "shared_routing/edges_res11_cache", "tiles": sp_upd, "hits": sp_stats["hits"], "delta": sp_stats["delta"], "http_reqs": sp_stats["http_reqs"]},
-                "macro_edges_res9_cache": {"dir": "shared_routing/macro_edges_res9_cache", "tiles": mc_upd, "hits": mc_stats["hits"], "delta": mc_stats["delta"], "http_reqs": mc_stats["http_reqs"]},
-            },
-            lineage_hashes=eff_hashes,
-        )
+        t3 = log_perf("50.3 Macro edges_res9 Hybrid Pillar Waves (15->30->45km + k=4/8 + P3)", t2, _STAGE_ID, conn=self.conn)
+        write_valhalla_v3_manifests_atomic(v3_paths, table_updates={"edges_res11_cache": {"dir": "shared_routing/edges_res11_cache", "tiles": sp_upd, "hits": sp_stats["hits"], "delta": sp_stats["delta"], "http_reqs": sp_stats["http_reqs"]}, "macro_edges_res9_cache": {"dir": "shared_routing/macro_edges_res9_cache", "tiles": mc_upd, "hits": mc_stats["hits"], "delta": mc_stats["delta"], "http_reqs": mc_stats["http_reqs"]}}, lineage_hashes=eff_hashes)
+        pr_stats, _, pr_paths = self.compile_transit_probes_waves(v3_paths, req_tiles, eff_hashes, out_tables["targets_0d_transit_res11"])
+        log_perf("50.4 Intrinsic Transit Probes iso_transit(60m) Waves", t3, _STAGE_ID, conn=self.conn)
         summary: Dict[str, Any] = {
-            "v3_paths": v3_paths, "lineage_hashes": eff_hashes, "osm_graph_hash": v3_paths["osm_graph_hash"],
-            **eff_hashes, "sparse": sp_stats, "macro": mc_stats, "validated_partitions": sp_paths + mc_paths,
+            "v3_paths": v3_paths, "lineage_hashes": eff_hashes, "osm_graph_hash": v3_paths["osm_graph_hash"], **eff_hashes,
+            "sparse": sp_stats, "macro": mc_stats, "probes": pr_stats, "validated_partitions": sp_paths + mc_paths + pr_paths,
             "memory_limit_gb": self.pillars_memory_limit_gb, "elapsed_s": round(time.time() - t0, 2),
         }
         if reports_out_dir is not None and bool(c[f"{_STAGE_ID}.export_ascii_reports"]):

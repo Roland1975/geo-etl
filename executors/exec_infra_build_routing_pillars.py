@@ -34,9 +34,9 @@ _OV_ROUTING_KEYS = (
 
 class InfraBuildRoutingPillarsExecutor(BaseExecutor):
     """
-    [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25],
+    [REG-VAL-06], [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25],
     [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-50], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
-    INFRA Stage 50 executor: GTFS transit 0D snapping, NMS fusion (N1_transit + N3_core) & shared Valhalla routing pillars.
+    INFRA Stage 50 executor: GTFS snapping, NMS fusion, shared pillars, intrinsic iso_transit(60m) probes & manifest publish.
     """
 
     def execute(self) -> None:
@@ -49,7 +49,9 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             "valhalla_fetch_margin_cap", "valhalla_iso_covered_margin_cap", "isochrone_prefilter_ring_k",
             "h3_res6_wave_size", "pillars_memory_limit_gb", "force_rebuild_pillars", "export_ascii_reports",
             "persistent_fallback_dir", "global.active_toi", "global.valhalla_cache_dir", "global.metric_crs",
-            "global.overture_base_dir", "global.transit_baseline_dir", "ingest_overture_transit.overture_source_dataset",
+            "global.overture_base_dir", "global.transit_baseline_dir", "global.gtfs_route_types_cfg_csv",
+            "global.infra_manifest_path", "global.infra_maps_dir", "infra_build_isochrones_res9.prune_obsolete_cache",
+            "ingest_overture_transit.overture_source_dataset",
         )
         upstream_tb = self.inputs_dict["infra_build_transit_baseline"]
         upstream_swap = self.inputs_dict["infra_swap_and_healthcheck"]
@@ -67,10 +69,17 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             logger.error(f"[REG-VAL-11] Missing transit_stop_baseline.parquet at {stop_pq.as_posix()}.")
             raise FileNotFoundError(f"[REG-VAL-11] Missing transit_stop_baseline.parquet at {stop_pq.as_posix()}.")
 
+        ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         ov_release = resolve_active_overture_release(self.config)
         ov_dataset = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-        ov_routing_dir = Path(str(self.config["global.overture_base_dir"]).strip()) / ov_release / ov_dataset / "derived" / "routing"
+        ov_routing_dir = ov_base / ov_release / ov_dataset / "derived" / "routing"
         ov_man_p = ov_routing_dir / "routing_manifest.json"
+        if not ov_man_p.is_file():
+            active_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
+            alt_dir = ov_base / ov_release / active_toi / "derived" / "routing"
+            if (alt_dir / "routing_manifest.json").is_file():
+                logger.info(f"[REG-VAL-11] Stage 50 Overture dataset fallback '{ov_dataset}' -> active_toi='{active_toi}'.")
+                ov_dataset, ov_routing_dir, ov_man_p = active_toi, alt_dir, alt_dir / "routing_manifest.json"
         if not ov_man_p.is_file():
             logger.error(f"[REG-VAL-11] Missing OVERTURE v3 routing_manifest.json at {ov_man_p.as_posix()}.")
             raise FileNotFoundError(f"[REG-VAL-11] Missing OVERTURE v3 routing_manifest.json at {ov_man_p.as_posix()}.")
@@ -125,13 +134,20 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             )
             c_sp = ParquetContractValidator.get_valhalla_edges_res11_cache_contract()
             c_mc = ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
+            c_pr = ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract()
             for part_p in list(res["validated_partitions"]):
-                ctr = c_sp if "__edges_res11__" in part_p.name else c_mc
+                ctr = c_sp if "__edges_res11__" in part_p.name else (c_pr if "__transit_probes_res9__" in part_p.name else c_mc)
                 ParquetContractValidator.validate_file(conn, part_p, ctr, require_misc=False, rule_tag="[REG-VAL-11]")
+            pub_res = proc.publish_stage50_infra_manifest(
+                v3_paths=v3_paths, lineage_hashes=res["lineage_hashes"],
+                run_id=self.run_dir.name, overture_release=ov_release, overture_dataset=ov_dataset,
+            )
             logger.info(
-                f"[REG-VAL-11] INFRA Stage 50 complete: targets_0d_transit={c_t0d:,}, elected_nms_poles_infra={c_nms:,}, "
+                f"[REG-VAL-11] [GLOBAL-ARC-52] INFRA Stage 50 complete: targets_0d_transit={c_t0d:,}, elected_nms_poles_infra={c_nms:,}, "
                 f"edges_res11={res['sparse']['complete_tiles']}/{res['sparse']['required_tiles']}, "
-                f"macro_edges_res9={res['macro']['complete_tiles']}/{res['macro']['required_tiles']}."
+                f"macro_edges_res9={res['macro']['complete_tiles']}/{res['macro']['required_tiles']}, "
+                f"transit_probes_res9={res['probes']['complete_tiles']}/{res['probes']['required_tiles']}, "
+                f"infra_manifest={pub_res['infra_manifest_path']}."
             )
         self.finalize_audits(files=exported_files, audit_fn=trigger_continuous_audits)
 

@@ -23,6 +23,8 @@ specifications:
       propagation effective_drop vers --status après --build, tout en préservant le pinning global.active_infra_drop en Stage 00),
       unifie la résolution d'override INFRA dans TransitBaselineTool.load_infra_config() (tools/build_transit_baseline.py)
       avec la cible make clean-overrides (makefiles/00_helpers.mk, préservant override/.gitkeep) et le flag drop= sur
-      make infra-activate, et découple formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
-    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
+      make infra-activate, expose le suivi Complete = N/N sur les 4 tables (h3_res6_v3 et h3_res6_v2, sentinelles 0-ligne
+      incluses, lecture cm_tables + pm_tables sans hardcodage 0) dans make infra-cache-status
+      (tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py), et découple formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
     test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py"

@@ -27,22 +27,17 @@ class InfraManifestPublisherMixin:
 
     @staticmethod
     def publish_infra_manifest_atomic(
-        config: Dict[str, Any],
-        graph_hash: str,
-        toi_name: str,
-        run_id: str,
+        config: Dict[str, Any], graph_hash: str, toi_name: str, run_id: str,
+        overture_lineage: Optional[Dict[str, Any]] = None, v3_paths: Optional[Dict[str, Any]] = None,
     ) -> Path:
         manifest_path = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         tiles_hash = str(graph_hash).strip()
         active_profile = resolve_active_gtfs_profile(config)
-        profile_id = str(active_profile["profile_id"])
-        osm_bundle_id = str(active_profile["osm_bundle_id"])
-        ref_date = str(active_profile["transit_reference_date"])
-        ref_time = str(active_profile["transit_reference_time"])
+        profile_id, osm_bundle_id = str(active_profile["profile_id"]), str(active_profile["osm_bundle_id"])
+        ref_date, ref_time = str(active_profile["transit_reference_date"]), str(active_profile["transit_reference_time"])
         gtfs_bundle_hash, _ = compute_gtfs_bundle_fingerprint(config)
-        osm_rel = str(config["global.osm_release"]).strip().strip('"').strip("'")
-        gtfs_rel = str(config["global.gtfs_release"]).strip().strip('"').strip("'")
+        osm_rel, gtfs_rel = str(config["global.osm_release"]).strip().strip('"').strip("'"), str(config["global.gtfs_release"]).strip().strip('"').strip("'")
         gtfs_patched_base = Path(str(config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
         transit_base = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
         tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
@@ -52,36 +47,24 @@ class InfraManifestPublisherMixin:
 
         lock_path = resolve_infra_swap_lock_path(config)
         with infra_swap_lock(lock_path, exclusive=True):
-            legacy_fp: Optional[str] = None
-            previous_revision_id: Optional[str] = None
-            tois_set = {toi_name}
+            legacy_fp: Optional[str] = None; previous_revision_id: Optional[str] = None; tois_set = {toi_name}
             if manifest_path.is_file():
                 existing = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if isinstance(existing, dict):
                     prev_rev = existing.get("revision_id")
-                    if isinstance(prev_rev, str) and prev_rev.strip():
-                        previous_revision_id = prev_rev.strip()
+                    if isinstance(prev_rev, str) and prev_rev.strip(): previous_revision_id = prev_rev.strip()
                     same_tiles = existing.get("tiles_hash") == tiles_hash or existing.get("graph_hash") == tiles_hash
-                    if same_tiles and isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]:
-                        legacy_fp = existing["legacy_fingerprint"]
-                    if same_tiles and existing.get("active_gtfs_profile") == profile_id:
-                        prev_tois = existing.get("isochrones_coverage_tois")
-                        if isinstance(prev_tois, list):
-                            for t in prev_tois:
-                                if isinstance(t, str) and t.strip():
-                                    tois_set.add(t.strip())
+                    if same_tiles and isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]: legacy_fp = existing["legacy_fingerprint"]
+                    if same_tiles and existing.get("active_gtfs_profile") == profile_id and isinstance(existing.get("isochrones_coverage_tois"), list):
+                        tois_set.update(t.strip() for t in existing["isochrones_coverage_tois"] if isinstance(t, str) and t.strip())
 
             now_utc = datetime.now(timezone.utc)
-            revisions_dir = manifest_path.parent / "revisions"
-            profiles_dir = manifest_path.parent / "profiles"
-            revisions_dir.mkdir(parents=True, exist_ok=True)
-            profiles_dir.mkdir(parents=True, exist_ok=True)
+            revisions_dir, profiles_dir = manifest_path.parent / "revisions", manifest_path.parent / "profiles"
+            revisions_dir.mkdir(parents=True, exist_ok=True); profiles_dir.mkdir(parents=True, exist_ok=True)
             base_rev = f"REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{profile_id}_{tiles_hash}"
-            revision_id = base_rev
-            rev_seq = 1
+            revision_id, rev_seq = base_rev, 1
             while (revisions_dir / f"{revision_id}.json").exists():
-                revision_id = f"{base_rev}_{rev_seq}"
-                rev_seq += 1
+                revision_id = f"{base_rev}_{rev_seq}"; rev_seq += 1
 
             prof_cache_dir = cache_dir / "profiles" / profile_dir_name
             prof_manifest_p = prof_cache_dir / "profile_cache_manifest.json"
@@ -246,6 +229,24 @@ class InfraManifestPublisherMixin:
             }
             if legacy_fp is not None:
                 doc["legacy_fingerprint"] = legacy_fp
+            if isinstance(overture_lineage, dict):
+                for lk in ("overture_release", "overture_dataset", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
+                    if lk in overture_lineage:
+                        doc[lk] = str(overture_lineage[lk])
+            if isinstance(v3_paths, dict):
+                doc["osm_graph_hash"] = str(v3_paths["osm_graph_hash"])
+                doc["v3_cache_layout"] = "h3_res6_v3"
+                doc["active_artifacts"]["valhalla_v3_cache"] = Path(v3_paths["cache_dir"]).as_posix()
+                doc["active_artifacts"]["valhalla_v3_profile_cache"] = Path(v3_paths["profile_cache_dir"]).as_posix()
+                v3_cm = json.loads(Path(v3_paths["manifest_path"]).read_text(encoding="utf-8")) if Path(v3_paths["manifest_path"]).is_file() else {}
+                v3_pm = json.loads(Path(v3_paths["profile_manifest_path"]).read_text(encoding="utf-8")) if Path(v3_paths["profile_manifest_path"]).is_file() else {}
+                v3_ct = v3_cm.get("tables") if isinstance(v3_cm, dict) and isinstance(v3_cm.get("tables"), dict) else {}
+                v3_pt = v3_pm.get("tables") if isinstance(v3_pm, dict) and isinstance(v3_pm.get("tables"), dict) else {}
+                v3_comp: Dict[str, Any] = {}
+                for tk, src_t in (("shared_isochrones", v3_ct), ("transit_isochrones", v3_pt), ("edges_res11_cache", v3_ct), ("macro_edges_res9_cache", v3_ct), ("transit_probes_res9_cache", v3_pt)):
+                    te = src_t.get(tk) if isinstance(src_t, dict) else None
+                    v3_comp[tk] = {"complete": int(te.get("complete_tiles_count", 0)), "total": int(te.get("total_tiles_count", 0)), "is_complete_n_of_n": bool(te.get("is_complete_n_of_n", False))} if isinstance(te, dict) else {"complete": 0, "total": 0, "is_complete_n_of_n": False}
+                doc["v3_tables_complete"] = v3_comp
 
             payload = json.dumps(doc, indent=2, sort_keys=True) + "\n"
             targets = (
