@@ -1,0 +1,49 @@
+# docs/ssot/yaml/pipeline/enrich_gtfs_layer_res12.yaml
+document:
+  title: "GEO ETL Pipeline - Lean GTFS Layer Enrichment Res 12"
+  description: "Étape ISO légère (Stage 15, 0 Overture raw, depends_on = []) rattachant la baseline GTFS INFRA (transit_{stop,route}_baseline.parquet) sur les aimants routiers OVERTURE v3 (derived/morphology/ov_road_magnets_res12.parquet filtrés au TOI actif en H3 Res 6) pour produire 2 tables 100 % scalaires (0 WKB, ZSTD, Z-Order strict) : gtfs_magnet_features (26 colonnes en parité stricte avec super_magnet_features / ov_super_magnet_features) et gtfs_magnet_nuisances_res12 (11 colonnes 1:1 par aimant portant n_stops, n_routes, has_tram, has_bus et les 3 distances euclidiennes rail/tram/bus sur halo h3_res8 k=3) [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-14] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-49] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "enrich_gtfs_layer_res12"
+    dag: "iso"
+    title: "Lean GTFS Layer Enrichment Res 12: Direct INFRA GTFS Snapping & 3 Transit Nuisances"
+    qa_role: "enrich_gtfs_layer_res12"
+    ini_keys:
+      - key: "enrich_gtfs_layer_res12.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape légère d'enrichissement GTFS H3 Res 12."
+      - key: "enrich_gtfs_layer_res12.depends_on"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Liste vide [] (aucune dépendance intra-ISO ni cross-DAG ; lecture directe O(1) OVERTURE v3 et INFRA GTFS)."
+      - key: "enrich_gtfs_layer_res12.facade_snapping_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Référentiel CSV des règles de snapping TRANSIT_ROUTE (corridor 14 m) et TRANSIT_STOP (45 m, fallback opérateur)."
+      - key: "enrich_gtfs_layer_res12.gtfs_route_types_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Taxonomie CSV des codes GTFS route_type (0, 1, 2, 3, 100..109) compilée en CASE SQL."
+      - key: "enrich_gtfs_layer_res12.local_nuisances_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Référentiel CSV des 3 nuisances linéaires transit (dist_rail_track_m, dist_tram_track_m, dist_bus_route_m) et caps fallback."
+      - key: "enrich_gtfs_layer_res12.h3_res8_halo_ring_k"
+        tag: "[REG-SUPER-01]"
+        description: "Rayon du halo H3 Résolution 8 (k = 3) pour l'agrégation locale des tracés GTFS de nuisances."
+      - key: "enrich_gtfs_layer_res12.route_segmentize_step_m"
+        tag: "[REG-SUPER-01]"
+        description: "Pas de densification métrique (50.0 m) appliqué aux lignes GTFS multi-cellules avant indexation H3 Res 9/8."
+      - key: "enrich_gtfs_layer_res12.export_ascii_reports"
+        tag: "[REG-SUPER-01]"
+        description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
+    data_flow:
+      read: "Aimants routiers OVERTURE v3 (derived/morphology/ov_road_magnets_res12.parquet filtrés sur le TOI H3 Res 6 actif) et baseline GTFS INFRA (data/infra/transit_baseline/<gtfs_bundle_hash>/transit_{stop,route}_baseline.parquet)."
+      write: "gtfs_magnet_features.parquet (26c, 0 WKB), gtfs_magnet_nuisances_res12.parquet (11c, 0 WKB), reports/audit_enrich_gtfs_layer.parquet et reports/01_report_enrich_gtfs_layer.txt."
+    tasks:
+      - id: "1"
+        name: "TOI H3 Res 6 Filtering, WGS84 BBOX Pruning & Multi-Cell Route Densification [REG-SUPER-01] [GLOBAL-ARC-10] [GLOBAL-ARC-49]"
+        details:
+          - "Filter ov_road_magnets_res12 by active TOI H3 Res 6 tiles (intersected with pinned_res6_scope), pre-filter GTFS stops/routes via WGS84 BBOX before ST_Transform(always_xy=true), densify route lines via ST_SegmentizeDumpPoints_UDF and clip geometries per H3 Res 8 halo cell."
+      - id: "2"
+        name: "GTFS Stop/Corridor Snapping, 3 Transit Nuisances & Z-Order Scalar Export [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-50]"
+        details:
+          - "Snap TRANSIT_STOP (<= 45m), match TRANSIT_ROUTE tram/bus corridors (<= 14m), compute BBOX-pruned h3_res8 halo k=3 distances for rail/tram/bus, export both scalar ZSTD Parquets in strict Z-Order and emit Parquet-First + ASCII probes."
+    business_logic: >
+      L'étape légère `enrich_gtfs_layer_res12` découple entièrement l'enrichissement GTFS de l'ingestion Overture brute (`depends_on = []`) : elle lit directement `ov_road_magnets_res12.parquet` (filtré au TOI H3 Res 6 actif) et `transit_{stop,route}_baseline.parquet`, densifie chaque ligne GTFS multi-cellules en `{metric_crs}` (`ST_SegmentizeDumpPoints_UDF`, 50 m) et la découpe par cellule `h3_res8` du halo `k = 3`, puis produit deux tables 100 % scalaires (`0` WKB) prêtes pour la fusion `UNION ALL` / `JOIN` en Vagues 3.2d/3.2e : `gtfs_magnet_features` (`26` colonnes, Z-Order `COALESCE(h3_res12, 0), entity_role, entity_id`) et `gtfs_magnet_nuisances_res12` (`11` colonnes, Z-Order `h3_res12`) [REG-SUPER-01] [GLOBAL-ARC-50].

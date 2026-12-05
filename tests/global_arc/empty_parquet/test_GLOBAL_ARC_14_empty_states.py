@@ -14,6 +14,7 @@ from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
+from core.logic_enrich_gtfs_layer_res12 import EnrichGtfsLayerRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
@@ -58,6 +59,9 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "out_empty_10", "out_empty_11", "places", "place", stream_view=True
         )
         SemanticFilteringProcessor(self.db, config=self.config).process_feature("out_empty_11", "out_empty_12", "places", "place")
+        EnrichGtfsLayerRes12Processor(self.db, config=self.config).process_enrich_gtfs_layer(
+            None, None, None, "out_empty_15_feat", "out_empty_15_nuis",
+        )
 
         RoadMagnetsRes12Processor(self.db, config=self.config).process_road_magnets_res12(
             None, None, {},
@@ -102,6 +106,8 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         )
 
         desc_10 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_10").fetchall()}
+        desc_15_f = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_15_feat").fetchall()}
+        desc_15_n = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_15_nuis").fetchall()}
         desc_18_rm = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_mag").fetchall()}
         desc_19_b3d = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_19_bld3d").fetchall()}
         desc_20_nuis = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_20_nuis").fetchall()}
@@ -110,6 +116,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         desc_33 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_33_2d_s1").fetchall()}
         desc_38 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_38").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3035')" and desc_10["has_name"] == "BOOLEAN"
+        assert len(desc_15_f) == 26 and desc_15_f["entity_role"] == "VARCHAR" and len(desc_15_n) == 11 and desc_15_n["dist_rail_track_m"] == "DOUBLE"
         assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3035')" and desc_18_rm["flow_direction"] == "VARCHAR"
         assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3035')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
         assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
@@ -131,6 +138,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "build_entity_store": "out_empty_10",
             "build_entity_clipped_store": "out_empty_11",
             "filter_entity_store": "out_empty_12",
+            "enrich_gtfs_layer_res12": "out_empty_15_nuis",
             "build_road_magnets_res12": "out_empty_18_mag",
             "snap_facade_entities_res12": "out_empty_19_bld3d",
             "compute_local_nuisances_res12": "out_empty_20_nuis",
@@ -159,6 +167,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         self.given_table("rur_hw", ParquetContractValidator.get_highway_access_targets_contract(), [])
         self.given_table("rur_topo", ParquetContractValidator.get_road_topology_res12_contract(), [])
         self.given_table("rur_mag", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c12, "h3_res9": c9, "h3_res8": c8}])
+        EnrichGtfsLayerRes12Processor(self.db, config=self.config).process_enrich_gtfs_layer("rur_mag", None, None, "rur_15_feat", "rur_15_nuis")
         ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12("rur_mag", None, None, {}, None, "rur_20_nuis")
         BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms("rur_feat", "rur_idx", "rur_orig", "rur_25_sc", "rur_25_pl")
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point("rur_feat", "rur_orig", "rur_omap", "rur_31_0d", elected_poles_expr="rur_25_pl")
@@ -170,6 +179,9 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
         for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_37_bp"):
             self.assert_count(t, 0)
+        self.assert_count("rur_15_feat", 0)
+        self.assert_count("rur_15_nuis", 1)
+        assert self.db.execute("SELECT dist_rail_track_m, dist_tram_track_m, dist_bus_route_m FROM rur_15_nuis").fetchone() == (2000.0, 1500.0, 1000.0)
         self.assert_count("rur_20_nuis", 1)
         self.assert_count("rur_38_tt", 1)
         assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75

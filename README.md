@@ -6,11 +6,11 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`31` Stages: `17` `iso` + `7` `infra` + `7` `overture`)
+## 1. N-DAG Architecture (`32` Stages: `18` `iso` + `7` `infra` + `7` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
-### 1.1. Analytical DAG `iso` (`17` stages)
+### 1.1. Analytical DAG `iso` (`18` stages)
 
 | `idx` | Primary Key (`id`) | `qa_role` | Stage Responsibility |
 | :---: | :--- | :--- | :--- |
@@ -18,6 +18,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `10` | `build_entity_store` | `spatial_indexing` | Master C++ BBOX clip (`TOI + halo`), `metric_crs` (`EPSG:3035`) reprojection, simplification & `spawn` WKB H3 indexing (`[8, 9, 10]`). |
 | `11` | `build_entity_clipped_store` | `spatial_clipping` | `spawn` C++ physical H3 cell geometry clipping (`ST_Intersection` + `ST_ExtractMultiParts_UDF`). |
 | `12` | `filter_entity_store` | `semantic_filtering` | Bi-level semantic pruning, brand lexical rescue & H3 Res 15 anti-stacking deduplication. |
+| `15` | `enrich_gtfs_layer_res12` | `enrich_gtfs_layer_res12` | Lean GTFS Res 12 enrichment (0 Overture raw): snaps INFRA GTFS stops/routes onto OVERTURE v3 magnets (`gtfs_magnet_features` 26c) & computes 3 transit nuisances (`gtfs_magnet_nuisances_res12` 11c, 0 WKB). |
 | `18` | `build_road_magnets_res12` | `road_magnets_res12` | 1:N road topology, 1:1 H3 Res 12 road magnets, 0D division lookup & highway access targets. |
 | `19` | `snap_facade_entities_res12` | `snap_facade_entities_res12` | `spawn` Res 8 facade snapping of transit, land use, buildings, BOSA addresses & POIs onto Res 12 magnets. |
 | `20` | `compute_local_nuisances_res12` | `compute_local_nuisances_res12` | H3 Res 8 halo metric distances to 10 nuisance/amenity families (`magnet_nuisances_res12`). |
