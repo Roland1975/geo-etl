@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 R1_HEADERS: Tuple[str, ...] = (
     "ID", "Stage_ID", "Ticks", "Dur_s", "CPU_Min", "CPU_Max", "CPU_Avg",
@@ -91,3 +91,86 @@ def build_heartbeat_r1_query(
             "WHERE (end_mb - start_mb) > 5.0 OR (end_f - start_f) > 0 ORDER BY first_id ASC"
         )
     return q_r1, params, q_tmp_growth
+
+
+def sample_valhalla_cgroup_rss(
+    services: Sequence[str] = ("valhalla", "valhalla-2"),
+    before: Optional[Mapping[str, Any]] = None,
+    stats_fetcher: Optional[Callable[[str], Mapping[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """[TOOL-DEVEX-06] [GLOBAL-ARC-46] [REG-VAL-10] One-shot cgroup v2/v1 RSS (anon & cache) snapshot or before/after delta for Valhalla services."""
+    svc_list = [str(s).strip() for s in services if str(s).strip()]
+    fetcher: Optional[Callable[[str], Mapping[str, Any]]] = stats_fetcher
+    if fetcher is None:
+        from core.telemetry_docker import _DOCKER_SOCK, _fetch_raw_container_stats
+
+        if _DOCKER_SOCK.exists():
+            fetcher = _fetch_raw_container_stats
+    current: Dict[str, Dict[str, Any]] = {}
+    for svc in svc_list:
+        if fetcher is not None:
+            try:
+                metrics = extract_cgroup_container_metrics(fetcher(svc))
+                current[svc] = {
+                    "ram_mb": float(metrics["ram_mb"]),
+                    "ram_anon_mb": float(metrics["ram_anon_mb"]),
+                    "ram_cache_mb": float(metrics["ram_cache_mb"]),
+                    "pids": float(metrics["pids"]),
+                    "available": True,
+                }
+                continue
+            except (OSError, ValueError):
+                pass
+        current[svc] = {"ram_mb": 0.0, "ram_anon_mb": 0.0, "ram_cache_mb": 0.0, "pids": 0.0, "available": False}
+
+    parts: List[str] = []
+    if before is None:
+        for idx, svc in enumerate(svc_list, start=1):
+            cur = current[svc]
+            if cur["available"]:
+                parts.append(f"V{idx}_Anon={cur['ram_anon_mb']:.1f}MB V{idx}_Cache={cur['ram_cache_mb']:.1f}MB")
+            else:
+                parts.append(f"V{idx}_Anon=n/a V{idx}_Cache=n/a")
+        return {"containers": current, "summary": " | ".join(parts)}
+
+    raw_before = before["containers"] if ("containers" in before and isinstance(before["containers"], Mapping)) else before
+    before_norm: Dict[str, Dict[str, Any]] = {}
+    deltas: Dict[str, Dict[str, Any]] = {}
+    tot_anon_b, tot_anon_a, tot_cache_b, tot_cache_a = 0.0, 0.0, 0.0, 0.0
+    for idx, svc in enumerate(svc_list, start=1):
+        b_raw = raw_before.get(svc) if isinstance(raw_before, Mapping) else None
+        b_map = b_raw if isinstance(b_raw, Mapping) else {}
+        b_avail = bool(b_map.get("available", bool(b_map)))
+        b_ram = float(b_map.get("ram_mb", 0.0) or 0.0)
+        b_anon = float(b_map.get("ram_anon_mb", 0.0) or 0.0)
+        b_cache = float(b_map.get("ram_cache_mb", 0.0) or 0.0)
+        b_pids = float(b_map.get("pids", 0.0) or 0.0)
+        before_norm[svc] = {"ram_mb": b_ram, "ram_anon_mb": b_anon, "ram_cache_mb": b_cache, "pids": b_pids, "available": b_avail}
+        cur = current[svc]
+        a_avail = bool(cur["available"])
+        a_ram, a_anon, a_cache, a_pids = float(cur["ram_mb"]), float(cur["ram_anon_mb"]), float(cur["ram_cache_mb"]), float(cur["pids"])
+        d_ram, d_anon, d_cache = round(a_ram - b_ram, 1), round(a_anon - b_anon, 1), round(a_cache - b_cache, 1)
+        deltas[svc] = {"delta_ram_mb": d_ram, "delta_anon_mb": d_anon, "delta_cache_mb": d_cache, "delta_pids": int(round(a_pids - b_pids))}
+        if b_avail and a_avail:
+            tot_anon_b += b_anon
+            tot_anon_a += a_anon
+            tot_cache_b += b_cache
+            tot_cache_a += a_cache
+            parts.append(
+                f"V{idx}_Anon={b_anon:.1f}->{a_anon:.1f}MB ({d_anon:+.1f}MB) "
+                f"V{idx}_Cache={b_cache:.1f}->{a_cache:.1f}MB ({d_cache:+.1f}MB)"
+            )
+        else:
+            parts.append(f"V{idx}_Anon=n/a V{idx}_Cache=n/a")
+    return {
+        "before": before_norm,
+        "after": current,
+        "deltas": deltas,
+        "total_anon_before_mb": round(tot_anon_b, 1),
+        "total_anon_after_mb": round(tot_anon_a, 1),
+        "total_anon_delta_mb": round(tot_anon_a - tot_anon_b, 1),
+        "total_cache_before_mb": round(tot_cache_b, 1),
+        "total_cache_after_mb": round(tot_cache_a, 1),
+        "total_cache_delta_mb": round(tot_cache_a - tot_cache_b, 1),
+        "summary": " | ".join(parts),
+    }
