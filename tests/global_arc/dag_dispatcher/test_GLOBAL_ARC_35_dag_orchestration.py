@@ -24,6 +24,7 @@ class TestGlobalArc35DagOrchestration(DagDispatcherSuiteMixin, BaseGeoETLTest):
 
             mock_freeze.assert_called_once()
             frozen_run_dir = mock_freeze.call_args[0][0]
-            assert re.match(r"^ISO_\d{8}T\d{6}_2026-10-21\.0_overture_test_toi$", frozen_run_dir.name)
+            expected_rel = re.escape(str(config["overture_fetch_raw.candidate_release"]))
+            assert re.match(rf"^ISO_\d{{8}}T\d{{6}}_{expected_rel}_overture_test_toi$", frozen_run_dir.name)
             mock_clean.assert_called_once()
             assert mock_exec_module.run.call_count == len(config["dag.execution_order"])

@@ -28,5 +28,10 @@ specifications:
       'regional_datalake') via global.overture_datalake_bbox et couplage bloquant par défaut en tête de make overture-activate
       (makefiles/01_dag_overture.mk, || exit $$? bloquant toggle_aliases.py sur EXIT 2 ; opt-out strict skip_schema_check=1,
       skip_schema_check=0 maintenant le contrôle).
+      Bascule overture_v2 2026-11-18.0 (rev OVERTURE_REV_20261205T033250_2026-11-18.0, 15/15 schémas COMPATIBLE/INFO) :
+      brussels (1,827,047 lignes, +0.91%) + benelux_border_corridor (43,932,092 lignes, +1.02%) promus atomiquement avec
+      rétention de 2026-10-21.0 pour rollback O(1). Garde-fous opérationnels : exécuter make overture-diff STRICTEMENT AVANT
+      make overture-promote (car persist_diff_artifacts_and_report() écrit schema_version='overture_v1'), et promouvoir SANS
+      sync_ini=1 (préserve overture_release = active, zéro .bak) ni dataset= (publication atomique multi-datasets).
     implementation: "config/ini/global_dags.ini, config/ini/overture_dag.ini, config/ini/overture_profile_territory_rules.ini, config/contracts/contract_overture_profile_territory_rules.yaml, core/utils/execution/exec_overture_locks.py, core/utils/dag/dag_registry.py, core/utils/dag/overture_preflight_guard.py, core/logic_overture_*.py, core/mixins/overture_*/mixin_*.py, core/sql/overture_profile_territory_rules/*.sql, executors/exec_overture_*.py, main.py, makefiles/01_dag_overture.mk, tools/overture_admin.py, tools/mixins/overture_admin/mixin_overture_lifecycle.py, tools/mixins/overture_admin/mixin_overture_bootstrap.py & tools/mixins/discover_sources/mixin_overture_preflight_schema.py"
     test_binding: "test_GLOBAL_ARC_52_overture_dag_registry.py, test_REG_DL_03_overture_fetch_raw_staging.py, test_REG_DL_03_overture_validate_contracts.py, test_REG_DL_03_overture_diff_and_severity.py, test_REG_DL_03_overture_promote_and_rollback.py, test_REG_DL_03_overture_stage40_and_v2_manifest.py, test_TOOL_DEVEX_10_overture_remote_schema_check.py"
