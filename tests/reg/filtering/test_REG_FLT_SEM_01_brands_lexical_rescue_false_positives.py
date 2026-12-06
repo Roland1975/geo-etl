@@ -20,7 +20,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
         br_rows = list(csv.DictReader(raw_lines))
-        assert len(br_rows) == 225
+        assert len(br_rows) == 269
         assert all(
             len(r) == 12
             and r["country_iso2"] in ("*", "BE", "FR", "NL", "LU", "DE")
@@ -29,6 +29,7 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
             for r in br_rows
         )
         br_map = {r["brand_pattern"]: r for r in br_rows}
+        assert len(br_map) == 269
         for ev_pat in ("allego", "fastned", "charging station"):
             assert (br_map[ev_pat]["brand_kind"], float(br_map[ev_pat]["gravity_weight"])) == ("EV_CHARGING", 0.20)
         for bet_pat in ("ladbrokes", "circus"):
@@ -50,6 +51,10 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
         assert all(br_map[g]["country_iso2"] == "*" for g in ("auchan", "monoprix", "spar", "globus"))
         assert all(br_map[g]["fallback_category"] == "grocery_store" for g in ("alima", "alnatura"))
         assert all(br_map[g]["requires_brand_or_exact"] == "true" for g in ("obi", "tedi", "spar", "globus"))
+        new_homonyms = ("c a", "orange", "plus", "müller", "mueller", "toom", "douglas", "cora", "match")
+        assert all(br_map[h]["requires_brand_or_exact"] == "true" for h in new_homonyms)
+        assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 29
+        assert all(p in br_map for p in ("basic fit", "domino s", "c a", "eat happy", "hans anders", "hunkemöller", "hunkemoller", "tchibo", "gamm vert", "coolblue", "media markt", "mediamarkt", "maxi zoo"))
 
         register_core_spatial_udfs(self.db)
         self.config["global.metric_crs"] = "EPSG:3035"
@@ -63,12 +68,25 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
             rows=[
                 {"id": "'fp_domino'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Domino Dagcentrum'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'community_services'", "taxonomy": "{'primary': 'community_center'}"},
                 {"id": "'fp_gamma_gt'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Gamma GT'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'restaurant'", "taxonomy": "{'primary': 'restaurant'}"},
+                {"id": "'fp_orange'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Hotel Orange'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'hotel'", "taxonomy": "{'primary': 'hotel'}"},
+                {"id": "'fp_plus'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Café Plus'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'restaurant'", "taxonomy": "{'primary': 'restaurant'}"},
+                {"id": "'fp_match'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Club Match'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'bar'", "taxonomy": "{'primary': 'bar'}"},
+                {"id": "'fp_douglas'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Villa Douglas'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'hotel'", "taxonomy": "{'primary': 'hotel'}"},
+                {"id": "'fp_ca'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'C A Conseils'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'financial_service'", "taxonomy": "{'primary': 'financial_service'}"},
                 {"id": "'tp_dominos'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Domino''s Pizza'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'restaurant'", "taxonomy": "{'primary': 'pizza_restaurant'}"},
+                {"id": "'tp_domino_s'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Domino s Pizza'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'restaurant'", "taxonomy": "{'primary': 'pizza_restaurant'}"},
+                {"id": "'tp_basic_fit'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Basic Fit'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'gym'", "taxonomy": "{'primary': 'gym'}"},
+                {"id": "'tp_orange_shop'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Orange Shop'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Orange'}}", "basic_category": "'electronics_store'", "taxonomy": "{'primary': 'electronics_store'}"},
+                {"id": "'tp_orange_cat'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Orange Shop'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'electronics_store'", "taxonomy": "{'primary': 'electronics_store'}"},
                 {"id": "'tp_gamma_hw'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'GAMMA Anderlecht'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'hardware_home_and_garden_store'", "taxonomy": "{'primary': 'hardware_store'}"},
                 {"id": "'tp_ladbrokes'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Ladbrokes.be'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Ladbrokes.be'}}", "basic_category": "'bar'", "taxonomy": "{'primary': 'bar'}"},
             ],
         )
         BuildDaasIndexRes12Processor(self.db, config=self.config).process_daas_index_res12("mags_br", None, None, None, None, None, None, {"places_place": "pois_br"}, "out_br_idx")
-        tiers = {str(r[0]): (str(r[1]), bool(r[2])) for r in self.db.execute("SELECT entity_id, affluence_tier, is_chain FROM tmp_poi_brands_classified").fetchall()}
-        assert tiers["fp_domino"] == ("neutral", False) and tiers["fp_gamma_gt"] == ("neutral", False)
-        assert tiers["tp_dominos"] == ("discount", True) and tiers["tp_gamma_hw"] == ("discount", True) and tiers["tp_ladbrokes"] == ("discount", True)
+        rows_cls = {str(r[0]): (str(r[1]), bool(r[2]), str(r[3]), float(r[4])) for r in self.db.execute("SELECT entity_id, affluence_tier, is_chain, brand_kind, gravity_weight FROM tmp_poi_brands_classified").fetchall()}
+        for fp_id in ("fp_domino", "fp_gamma_gt", "fp_orange", "fp_plus", "fp_match", "fp_douglas", "fp_ca"):
+            assert rows_cls[fp_id][:2] == ("neutral", False) and rows_cls[fp_id][3] == 1.0
+        assert rows_cls["tp_dominos"][:2] == ("discount", True) and rows_cls["tp_domino_s"][:2] == ("discount", True)
+        assert rows_cls["tp_basic_fit"][:2] == ("premium", True) and rows_cls["tp_gamma_hw"][:2] == ("discount", True) and rows_cls["tp_ladbrokes"][:2] == ("discount", True)
+        assert rows_cls["tp_orange_shop"] == ("neutral", True, "RETAIL_LOCOMOTIVE", 1.40)
+        assert rows_cls["tp_orange_cat"][2:] == ("RETAIL_LOCOMOTIVE", 1.40)

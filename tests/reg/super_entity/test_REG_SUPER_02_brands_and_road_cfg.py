@@ -42,6 +42,15 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
             ("p_ladbrokes", 3924032, 3093010, "Ladbrokes.be", "bar", "bar", "Ladbrokes.be"),
             ("p_grosscos", 3924034, 3093010, "Großcos", "department_store", "gift_shop", ""),
             ("p_boeing", 3924036, 3093010, "Bœing", "department_store", "gift_shop", ""),
+            ("p_fotofix", 3924016, 3093012, "Fotofix", "department_store", "gift_shop", ""),
+            ("p_ups_ap", 3924019, 3093012, "UPS Access Point", "post_office", "post_office", ""),
+            ("p_hermes_ps", 3924022, 3093012, "Hermes PaketShop", "post_office", "post_office", ""),
+            ("p_hermes_lux", 3924025, 3093012, "Hermès Boutique", "fashion_and_apparel_store", "clothing_store", ""),
+            ("p_thermes", 3924028, 3093012, "Domaine des Thermes", "restaurant", "restaurant", ""),
+            ("p_relay", 3924031, 3093012, "Relay Gare", "convenience_store", "convenience_store", ""),
+            ("p_basic_fit", 3924034, 3093012, "Basic Fit", "gym", "gym", ""),
+            ("p_domino_s", 3924036, 3093012, "Domino s", "fast_food_restaurant", "fast_food_restaurant", ""),
+            ("p_bras_plus", 3924038, 3093012, "Brasserie Plus", "restaurant", "restaurant", ""),
         ]
         self.given_table(
             "raw_poi_02",
@@ -101,10 +110,14 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
             {"places_place": "raw_poi_02", "base_land_use": "raw_lu_02"}, "out_super_magnet_idx_02", reports_out_dir=daas_dir,
         )
         brand_tiers = {str(r[0]): (str(r[1]), float(r[2]), float(r[3]), bool(r[4])) for r in self.db.execute("SELECT brand_label, affluence_tier, brand_score, gravity_weight, is_chain FROM tmp_poi_brands_classified").fetchall()}
-        for false_pos in ("Animo Studios", "Médi Vanderkindere", "La Casa Pasta", "Gamma GT", "Großcos", "Bœing"):
+        for false_pos in ("Animo Studios", "Médi Vanderkindere", "La Casa Pasta", "Gamma GT", "Großcos", "Bœing", "Brasserie Plus"):
             assert brand_tiers[false_pos] == ("neutral", 50.0, 1.0, False)
-        assert brand_tiers["Proxiparking"] == ("neutral", 50.0, 0.2, False)
+        for util_rx in ("Proxiparking", "Fotofix", "UPS Access Point", "Hermes PaketShop"):
+            assert brand_tiers[util_rx] == ("neutral", 50.0, 0.2, False)
+        for safe_keep in ("Hermès Boutique", "Domaine des Thermes", "Relay Gare"):
+            assert brand_tiers[safe_keep][2] >= 1.0
         assert brand_tiers["Action"] == ("discount", 20.0, 1.4, True) and brand_tiers["Domino's Pizza"] == ("discount", 20.0, 1.0, True) and brand_tiers["GAMMA Anderlecht"] == ("discount", 20.0, 1.4, True)
+        assert brand_tiers["Basic Fit"] == ("premium", 85.0, 1.7, True) and brand_tiers["Domino s"] == ("discount", 20.0, 1.0, True)
         assert brand_tiers["Ladbrokes.be"] == ("discount", 20.0, 0.2, True) and brand_tiers["ING Longchamp"] == ("premium", 85.0, 1.7, True) and brand_tiers["Färm Uccle"] == ("premium", 85.0, 1.7, True)
         assert proc_21.get_daas_variables_cfg()["affluence_brand_score"]["aggregation_scope"] == "H3_RES10_RING3"
         assert self.db.execute("SELECT MAX(cobblestone_ratio), MAX(true_canopy_ratio) < 0.06 FROM out_super_magnet_idx_02").fetchone() == (0.0, True)

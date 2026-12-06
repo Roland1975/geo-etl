@@ -100,10 +100,10 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
 
         # Multi-country SSOT CSVs + CASE country_iso2 unit routing + has_unit_3d_signal profile guard
         assert len(proc50.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_hyg_be")) == 6
-        assert len(proc50.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_be")) == 162
+        assert len(proc50.load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_be")) == 184
         cfg_all = {**self.config, "global.active_countries": ["*", "BE", "FR", "NL", "LU", "DE"]}
         all_br = OvertureMorphologyStoreProcessor(self.db, config=cfg_all).load_cfg_csv_to_temp_table("build_daas_index_res12.brands_affluence_cfg_csv", "tmp_br_all")
-        assert len(all_br) == 225 and all(b in all_br for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"))
+        assert len(all_br) == 269 and all(b in all_br for b in ("e.leclerc", "monoprix", "boulanger", "albert heijn", "jumbo", "etos", "cactus", "pall center", "fischer", "rewe", "edeka", "dm", "rossmann"))
 
         mc_specs = [
             ("b_fr_etg", "FR", 3924000, [("ETG 3", 1)], (4.0, 0.95, 1, 1)),

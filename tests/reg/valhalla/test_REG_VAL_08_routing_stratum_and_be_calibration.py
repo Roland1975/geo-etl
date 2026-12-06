@@ -64,7 +64,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         assert {r["operator_name"] for r in gtfs_rows if r["enabled"] == "true"} == {"STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE"}
         assert sum(1 for r in gtfs_rows if r["enabled"] == "false") == 0
         br_rows = list(csv.DictReader([ln for ln in Path("config/csv/brands_affluence_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]))
-        assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 20
+        assert sum(1 for r in br_rows if r["requires_brand_or_exact"] == "true") == 29
 
         bad_ps = self.tmp_path / "bad_pyramid_strata_nms_cfg.csv"
         bad_ps.write_text(ps_text.replace(",2.0,0.5,60,", ",2.0,0.0,60,", 1), encoding="utf-8")

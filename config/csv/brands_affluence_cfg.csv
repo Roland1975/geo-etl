@@ -19,7 +19,7 @@
 #    - Canonical Overture category pair assigned when a named POI (has_name=true) has misc.basic_category IS NULL
 #      and matches brand_pattern with UTF-8 word boundaries (NONE for '*' neutral default and scoring-only patterns like ladbrokes) [REG-FLT-SEM-01]
 # 5. requires_brand_or_exact (BOOLEAN):
-#    - True for the 20 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto, boulanger, dirk, praxis, fischer, penny, dm, obi, tedi, spar, globus) requiring either
+#    - True for the 29 short homonym patterns (di, paul, casa, action, boss, levi, gamma, circus, kik, netto, boulanger, dirk, praxis, fischer, penny, dm, obi, tedi, spar, globus, c a, orange, plus, müller, mueller, toom, douglas, cora, match) requiring either
 #      an explicit Overture brand tag (has_explicit_brand), an exact label match, or matching primary_cat = fallback_basic_category
 # 6. country_iso2 (VARCHAR):
 #    - Multi-country scope ('*' for universal/pan-European/generic lexical patterns, 'BE', 'FR', 'NL', 'LU', 'DE' for country-specific chains) filtered by global.active_countries [REG-SUPER-02]
@@ -250,3 +250,47 @@ post luxembourg,LU,neutral,50.0,1.00,SERVICE_UTILITY,shipping_or_delivery_servic
 alima,LU,premium,85.0,1.70,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
 spar,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
 globus,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+basic fit,*,premium,85.0,1.70,HOSPITALITY_CHAIN,gym,gym,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+domino s,*,discount,20.0,1.00,HOSPITALITY_CHAIN,fast_food_restaurant,fast_food_restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+c a,*,discount,20.0,1.40,RETAIL_LOCOMOTIVE,fashion_and_apparel_store,clothing_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+eat happy,*,neutral,50.0,1.00,HOSPITALITY_CHAIN,restaurant,restaurant,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hans anders,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,fashion_and_apparel_store,clothing_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+orange,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,electronics_store,electronics_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hunkemöller,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,fashion_and_apparel_store,clothing_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hunkemoller,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,fashion_and_apparel_store,clothing_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+tchibo,DE,neutral,50.0,1.40,HOSPITALITY_CHAIN,coffee_shop,coffee_shop,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+gamm vert,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+plus,NL,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hoogvliet,NL,discount,20.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+trekpleister,NL,discount,20.0,1.40,RETAIL_LOCOMOTIVE,pharmacy_and_drug_store,pharmacy,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+karwei,NL,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+intratuin,NL,premium,85.0,1.70,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+coolblue,*,premium,85.0,1.70,RETAIL_LOCOMOTIVE,electronics_store,electronics_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+müller,DE,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,pharmacy_and_drug_store,pharmacy,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+mueller,DE,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,pharmacy_and_drug_store,pharmacy,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+deichmann,*,discount,20.0,1.40,RETAIL_LOCOMOTIVE,fashion_and_apparel_store,clothing_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+takko,*,discount,20.0,1.40,RETAIL_LOCOMOTIVE,fashion_and_apparel_store,clothing_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+saturn,DE,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,electronics_store,electronics_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+toom,DE,discount,20.0,1.40,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+fressnapf,DE,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+kamps,DE,neutral,50.0,1.00,HOSPITALITY_CHAIN,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+backwerk,DE,discount,20.0,1.00,HOSPITALITY_CHAIN,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+douglas,*,premium,85.0,1.70,RETAIL_LOCOMOTIVE,personal_care_and_beauty_store,cosmetics_and_fragrance_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+carrefour city,FR,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+u express,FR,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+hyper u,FR,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+castorama,FR,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bricomarché,FR,discount,20.0,1.40,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+bricomarche,FR,discount,20.0,1.40,RETAIL_LOCOMOTIVE,hardware_home_and_garden_store,hardware_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+grand frais,*,premium,85.0,1.70,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+marie blachère,*,discount,20.0,1.00,HOSPITALITY_CHAIN,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+marie blachere,*,discount,20.0,1.00,HOSPITALITY_CHAIN,casual_eatery,bakery,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+gifi,FR,discount,20.0,1.40,RETAIL_LOCOMOTIVE,discount_store,discount_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+yves rocher,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,personal_care_and_beauty_store,cosmetics_and_fragrance_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+nocibé,FR,premium,85.0,1.70,RETAIL_LOCOMOTIVE,personal_care_and_beauty_store,cosmetics_and_fragrance_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+nocibe,FR,premium,85.0,1.70,RETAIL_LOCOMOTIVE,personal_care_and_beauty_store,cosmetics_and_fragrance_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+media markt,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,electronics_store,electronics_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+mediamarkt,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,electronics_store,electronics_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+maxi zoo,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,false,true,super_magnet_index,core/logic_build_daas_index_res12.py
+cora,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py
+match,*,neutral,50.0,1.40,RETAIL_LOCOMOTIVE,food_and_beverage_store,grocery_store,true,true,super_magnet_index,core/logic_build_daas_index_res12.py

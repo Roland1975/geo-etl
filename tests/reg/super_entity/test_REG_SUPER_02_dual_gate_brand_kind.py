@@ -44,6 +44,13 @@ class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
             {"brand_key": "'bp:ionity'", "key_source": "'brand_primary'", "norm_name": "'ionity'", "occurrence_count": "90::BIGINT", "n_countries": "4::INTEGER", "dominant_basic_category": "'ev_charging_station'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'EV_CHARGING'"},
             {"brand_key": "'nm:batopin cash'", "key_source": "'name_primary'", "norm_name": "'batopin cash'", "occurrence_count": "70::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'atm'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'ATM_KIOSK'"},
             {"brand_key": "'nm:bingo club'", "key_source": "'name_primary'", "norm_name": "'bingo club'", "occurrence_count": "30::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'betting_agency'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'BETTING_GAMBLING'"},
+            {"brand_key": "'nm:fotofix'", "key_source": "'name_primary'", "norm_name": "'fotofix'", "occurrence_count": "211::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'retail'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'SERVICE_UTILITY'"},
+            {"brand_key": "'nm:ups access point'", "key_source": "'name_primary'", "norm_name": "'ups access point'", "occurrence_count": "168::BIGINT", "n_countries": "3::INTEGER", "dominant_basic_category": "'shipping_or_delivery_service'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'SERVICE_UTILITY'"},
+            {"brand_key": "'nm:hermes paketshop'", "key_source": "'name_primary'", "norm_name": "'hermes paketshop'", "occurrence_count": "1522::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'shipping_or_delivery_service'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'SERVICE_UTILITY'"},
+            {"brand_key": "'nm:hermes depot'", "key_source": "'name_primary'", "norm_name": "'hermes depot'", "occurrence_count": "6::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'shipping_or_delivery_service'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'SERVICE_UTILITY'"},
+            {"brand_key": "'bp:hermes'", "key_source": "'brand_primary'", "norm_name": "'hermes'", "occurrence_count": "8::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'fashion_and_apparel_store'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'RETAIL_LOCOMOTIVE'"},
+            {"brand_key": "'nm:les thermes'", "key_source": "'name_primary'", "norm_name": "'les thermes'", "occurrence_count": "5::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'restaurant'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'HOSPITALITY_CHAIN'"},
+            {"brand_key": "'bp:relay'", "key_source": "'brand_primary'", "norm_name": "'relay'", "occurrence_count": "40::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'convenience_store'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'RETAIL_LOCOMOTIVE'"},
         ]
         self.given_parquet(
             "ov_cat_dg",
@@ -70,6 +77,9 @@ class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
             {"id": "'p_immo'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Immo Big'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Immo Big'}}", "basic_category": "'real_estate_agency'", "taxonomy": "{'primary': 'real_estate_agency'}"},
             {"id": "'p_indep'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Boulangerie Du Coin'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'casual_eatery'", "taxonomy": "{'primary': 'bakery'}"},
             {"id": "'p_bpost'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'bpost'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'bpost'}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'post_office'}"},
+            {"id": "'p_hermes_lux'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Hermès'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Hermès'}}", "basic_category": "'fashion_and_apparel_store'", "taxonomy": "{'primary': 'clothing_store'}"},
+            {"id": "'p_thermes'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Les Thermes'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'restaurant'", "taxonomy": "{'primary': 'restaurant'}"},
+            {"id": "'p_relay'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Relay'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Relay'}}", "basic_category": "'convenience_store'", "taxonomy": "{'primary': 'convenience_store'}"},
         ]
         non_comm_rows = [
             {"id": "'p_locker'", "geometry": "ST_GeomFromText('POINT(4.440 50.865)')", "names": "{'primary': 'Vinted Go Locker'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'shipping_or_delivery_service'}"},
@@ -80,6 +90,10 @@ class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
             {"id": "'p_lock_a'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'DHL Parcel Locker'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'shipping_or_delivery_service'}"},
             {"id": "'p_atm_a'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Batopin Cash'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'atm'", "taxonomy": "{'primary': 'atm'}"},
             {"id": "'p_ladb_a'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Ladbrokes'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Ladbrokes'}}", "basic_category": "'bar'", "taxonomy": "{'primary': 'bar'}"},
+            {"id": "'p_fotofix'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Fotofix'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'retail'", "taxonomy": "{'primary': 'retail'}"},
+            {"id": "'p_ups_ap'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'UPS Access Point'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'shipping_or_delivery_service'}"},
+            {"id": "'p_hermes_ps'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Hermes PaketShop'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'shipping_or_delivery_service'}"},
+            {"id": "'p_hermes_dp'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Hermes Depot'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'shipping_or_delivery_service'}"},
         ]
         self.given_table("pois_dg_clean", poi_schema, clean_rows)
         self.given_table("pois_dg", poi_schema, clean_rows + non_comm_rows)
@@ -100,9 +114,11 @@ class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
         assert s21["p_small"] == ("HOSPITALITY_CHAIN", 50.0, 1.0, True, False)
         assert s21["p_immo"] == ("RETAIL_LOCOMOTIVE", 50.0, 1.0, True, False)
         assert s21["p_bpost"] == ("SERVICE_UTILITY", 20.0, 1.0, True, False)
+        for keep_id in ("p_hermes_lux", "p_thermes", "p_relay"):
+            assert s21[keep_id][2] >= 1.0 and s21[keep_id][4] is False
         assert s21["p_indep"][4] is False and s21["p_lock_a"][2] == 0.20 and s21["p_lock_a"][4] is True
         assert s21["p_ladb_a"] == ("BETTING_GAMBLING", 20.0, 0.20, True, True)
-        for nc_id in ("p_bet", "p_ev_a", "p_lock_a", "p_atm_a", "p_ladb_a", "p_locker", "p_ev", "p_atm"):
+        for nc_id in ("p_bet", "p_ev_a", "p_lock_a", "p_atm_a", "p_ladb_a", "p_locker", "p_ev", "p_atm", "p_fotofix", "p_ups_ap", "p_hermes_ps", "p_hermes_dp"):
             assert s21[nc_id][2] <= 0.20 and s21[nc_id][4] is True
         socio_cols = "affluence_brand_score, poi_shannon_entropy, independent_poi_ratio, day_vs_night_ratio, conf_socio_poi"
         assert self.db.execute(f"SELECT {socio_cols} FROM out_smi_dg WHERE magnet_id = 'ma'").fetchone() == self.db.execute(f"SELECT {socio_cols} FROM out_smi_clean WHERE magnet_id = 'ma'").fetchone()
@@ -118,12 +134,19 @@ class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
                 {"entity_id": "'f_adopt'", "entity_role": "'POI'", "primary_cat": "'personal_care_and_beauty_store'", "tuple_slug": "'poi_personal_care_and_beauty_store__cosmetics_and_fragrance_store'", "name_fr": "'Adopt'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
                 {"entity_id": "'f_small'", "entity_role": "'POI'", "primary_cat": "'coffee_shop'", "tuple_slug": "'poi_coffee_shop__coffee_shop'", "name_fr": "'Small Cafe'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
                 {"entity_id": "'f_immo'", "entity_role": "'POI'", "primary_cat": "'real_estate_service'", "tuple_slug": "'poi_real_estate_service__real_estate_agent'", "name_fr": "'Immo Big'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_hermes_lux'", "entity_role": "'POI'", "primary_cat": "'fashion_and_apparel_store'", "tuple_slug": "'poi_fashion_and_apparel_store__clothing_store'", "name_fr": "'Hermès'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_thermes'", "entity_role": "'POI'", "primary_cat": "'restaurant'", "tuple_slug": "'poi_restaurant__restaurant'", "name_fr": "'Les Thermes'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_relay'", "entity_role": "'POI'", "primary_cat": "'convenience_store'", "tuple_slug": "'poi_convenience_store__convenience_store'", "name_fr": "'Relay'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
                 {"entity_id": "'f_stop'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "tuple_slug": "'stop_stib__stop_bus'", "name_fr": "'Vinted Go Locker'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
                 {"entity_id": "'f_park'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Ionity'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
                 {"entity_id": "'f_lock'", "entity_role": "'POI'", "primary_cat": "'shipping_or_delivery_service'", "tuple_slug": "'poi_shipping_or_delivery_service__post_office'", "name_fr": "'Vinted Go Locker'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
                 {"entity_id": "'f_ev'", "entity_role": "'POI'", "primary_cat": "'ev_charging_station'", "tuple_slug": "'poi_financial_service__financial_service'", "name_fr": "'Ionity'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
                 {"entity_id": "'f_atm'", "entity_role": "'POI'", "primary_cat": "'atm'", "tuple_slug": "'poi_financial_service__financial_service'", "name_fr": "'Batopin Cash'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
                 {"entity_id": "'f_bet'", "entity_role": "'POI'", "primary_cat": "'betting_agency'", "tuple_slug": "'poi_bar__bar'", "name_fr": "'Bingo Club'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_fotofix'", "entity_role": "'POI'", "primary_cat": "'retail'", "tuple_slug": "'poi_discount_store__discount_store'", "name_fr": "'Fotofix'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_ups_ap'", "entity_role": "'POI'", "primary_cat": "'shipping_or_delivery_service'", "tuple_slug": "'poi_shipping_or_delivery_service__post_office'", "name_fr": "'UPS Access Point'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_hermes_ps'", "entity_role": "'POI'", "primary_cat": "'shipping_or_delivery_service'", "tuple_slug": "'poi_shipping_or_delivery_service__post_office'", "name_fr": "'Hermes PaketShop'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_hermes_dp'", "entity_role": "'POI'", "primary_cat": "'shipping_or_delivery_service'", "tuple_slug": "'poi_shipping_or_delivery_service__post_office'", "name_fr": "'Hermes Depot'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
             ],
         )
         self.given_table(
@@ -139,7 +162,9 @@ class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
         assert s25["f_delh"] == (1.7, 1.7) and s25["f_adopt"] == (1.0, 1.15)
         assert s25["f_small"] == (1.0, 1.0) and s25["f_immo"] == (1.0, 1.0)
         assert s25["f_stop"] == (1.0, 1.0) and s25["f_park"] == (1.0, 1.0)
-        for nc_id in ("f_lock", "f_ev", "f_atm", "f_bet"):
+        for keep_id in ("f_hermes_lux", "f_thermes", "f_relay"):
+            assert s25[keep_id][1] >= 1.0, f"Expected >= 1.0 for {keep_id}, got {s25[keep_id]}"
+        for nc_id in ("f_lock", "f_ev", "f_atm", "f_bet", "f_fotofix", "f_ups_ap", "f_hermes_ps", "f_hermes_dp"):
             assert s25[nc_id][1] <= 0.20, f"Expected <= 0.20 for {nc_id}, got {s25[nc_id]}"
         mb_scores = self.db.execute("SELECT score_n2_commercial_raw, score_n2_commercial_loco, score_n3_core_raw, score_n3_core_loco FROM out_pyr_dg WHERE h3_res12 = ?", [c12_b]).fetchone()
         assert mb_scores is not None and float(mb_scores[1]) <= float(mb_scores[0]) and float(mb_scores[3]) < float(mb_scores[2])

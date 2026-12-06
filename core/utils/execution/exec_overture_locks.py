@@ -18,7 +18,7 @@ ELIGIBLE_COMMERCIAL_LOCO_CATS = (
     "sporting_goods_store", "personal_care_and_beauty_store", "bookstore", "pharmacy",
     "pharmacy_and_drug_store", "coffee_shop", "casual_eatery", "restaurant", "movie_theater", "gym", "fitness_studio",
 )
-UTILITY_BRAND_EXCL_RX = r"locker|pakket|parcel|paketshop|pickup|mondial relay|vinted go|amazon|bpost|postnl|la poste|dhl|dpd|gls|charging|vianeo|allego|chargy|ionity|fastned|supercharger|photomaton|wash me|revolution laundry|lotto|betting|atm|cash|bancontact|versicherung|insurance|assurance|parking|bepark"
+UTILITY_BRAND_EXCL_RX = r"locker|pakket|parcel|paketshop|pickup|mondial relay|vinted go|amazon|bpost|postnl|la poste|dhl|dpd|gls|charging|vianeo|allego|chargy|ionity|fastned|supercharger|photomaton|wash me|revolution laundry|lotto|betting|atm|cash|bancontact|versicherung|insurance|assurance|parking|bepark|fotofix|ups access point|hermes paket|hermes shop|hermes parcel|hermes depot"
 
 
 def resolve_overture_swap_lock_path(config: Mapping[str, Any]) -> Path:

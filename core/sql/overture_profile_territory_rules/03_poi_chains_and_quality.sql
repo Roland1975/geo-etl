@@ -50,9 +50,9 @@ SELECT
     occurrence_count, n_countries, countries_pipe, primary_categories_pipe,
     dominant_basic_category, has_explicit_brand, is_chain,
     CASE
-        WHEN regexp_matches(probe_txt, 'locker|pakket|parcel|paketshop|pickup|mondial relay|vinted go|amazon|bpost|postnl|la poste|dhl|dpd|gls') THEN 'PARCEL_LOCKER'
+        WHEN regexp_matches(probe_txt, 'locker|pakket|parcel|paketshop|pickup|mondial relay|vinted go|amazon|bpost|postnl|la poste|dhl|dpd|gls|ups access point|hermes paket|hermes shop|hermes parcel|hermes depot') THEN 'PARCEL_LOCKER'
         WHEN dominant_basic_category = 'ev_charging_station' OR regexp_matches(probe_txt, 'charging|vianeo|allego|chargy|ionity|fastned|supercharger|evbox|shell recharge|totalenergies') THEN 'EV_CHARGING'
-        WHEN dominant_basic_category IN ('atm', 'photo_booth') OR regexp_matches(probe_txt, 'photomaton|wash me|revolution laundry|\batm\b|\bcash\b|bancontact|batopin|kiosk') THEN 'ATM_KIOSK'
+        WHEN dominant_basic_category IN ('atm', 'photo_booth') OR regexp_matches(probe_txt, 'photomaton|wash me|revolution laundry|\batm\b|\bcash\b|bancontact|batopin|kiosk|fotofix') THEN 'ATM_KIOSK'
         WHEN dominant_basic_category IN ('casino', 'betting_agency', 'gambling_and_betting') OR regexp_matches(probe_txt, 'lotto|loterie|betting|ladbrokes|circus|bingo|casino|pmu|fdj|westlotto|tipico') THEN 'BETTING_GAMBLING'
         WHEN dominant_basic_category IN ('food_and_beverage_store', 'supermarket', 'fashion_and_apparel_store', 'department_store', 'shopping_mall', 'discount_store', 'hardware_home_and_garden_store', 'electronics_store', 'sporting_goods_store', 'personal_care_and_beauty_store', 'bookstore', 'pharmacy', 'pharmacy_and_drug_store', 'grocery', 'grocery_store', 'retail') THEN 'RETAIL_LOCOMOTIVE'
         WHEN dominant_basic_category IN ('coffee_shop', 'casual_eatery', 'restaurant', 'cafe', 'bakery', 'bar', 'fast_food_restaurant', 'hotel', 'movie_theater', 'gym', 'fitness_studio') THEN 'HOSPITALITY_CHAIN'
