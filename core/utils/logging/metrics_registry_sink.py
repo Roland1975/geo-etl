@@ -31,9 +31,9 @@ _STAGE_METRICS_SCHEMA = pa.schema([
 _STAGE_COST_BUCKETS: Dict[str, str] = {
     "infra_prep_gtfs": "gtfs_compile", "infra_build_transit_baseline": "gtfs_compile",
     "infra_build_valhalla_graph": "valhalla_build", "infra_swap_and_healthcheck": "valhalla_build",
-    "infra_build_isochrones_res9": "cache_res6", "infra_audit_drop": "other",
-    "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture", "overture_build_division_store": "overture", "overture_profile_territory_rules": "overture",
-    **{sid: "iso" for sid in ("ingest_overture_transit", "build_division_store", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12")},
+    "infra_build_isochrones_res9": "cache_res6", "infra_build_routing_pillars": "cache_res6", "infra_audit_drop": "other",
+    "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture", "overture_build_division_store": "overture", "overture_profile_territory_rules": "overture", "overture_build_morphology_store": "overture", "overture_build_routing_targets": "overture",
+    **{sid: "iso" for sid in ("ingest_overture_transit", "build_division_store", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "enrich_gtfs_layer_res12", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12")},
 }
 
 
@@ -74,8 +74,8 @@ def extract_run_metrics_rows(
         ts_utc = datetime.strptime(m_ts.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc).isoformat() if m_ts else ""
     profile_id = m_get("profile") or i_get("global.active_gtfs_profile")
     active_toi = m_get("active_toi") or i_get("global.active_toi", "global.toi_name")
-    dataset = m_get("overture_dataset") or i_get("ingest_overture_transit.overture_source_dataset", "overture_fetch_raw.candidate_dataset")
-    overture_release = m_get("overture_release") or i_get("ingest_overture_transit.overture_release", "overture_fetch_raw.candidate_release")
+    dataset = m_get("overture_dataset") or i_get("global.overture_source_dataset", "ingest_overture_transit.overture_source_dataset", "overture_fetch_raw.candidate_dataset")
+    overture_release = m_get("overture_release") or i_get("global.overture_release", "ingest_overture_transit.overture_release", "overture_fetch_raw.candidate_release")
     drop_date = m_get("drop_date") or i_get("global.active_infra_drop")
 
     res6_tiles_count = len(manifest["res6_scope"]) if "res6_scope" in manifest and isinstance(manifest["res6_scope"], list) else 0

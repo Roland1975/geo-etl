@@ -96,8 +96,16 @@ class LineagePinningMixin:
             elif ini_parser.has_option("global", "toi_name"):
                 toi = str(ini_parser["global"]["toi_name"]).strip().strip('"').strip("'")
             profile = str(ini_parser["global"]["active_gtfs_profile"]).strip().strip('"').strip("'") if ini_parser.has_option("global", "active_gtfs_profile") else ""
-            release = str(ini_parser["ingest_overture_transit"]["overture_release"]).strip().strip('"').strip("'") if ini_parser.has_option("ingest_overture_transit", "overture_release") else ""
-            dataset = str(ini_parser["ingest_overture_transit"]["overture_source_dataset"]).strip().strip('"').strip("'") if ini_parser.has_option("ingest_overture_transit", "overture_source_dataset") else ""
+            release = (
+                str(ini_parser["global"]["overture_release"]).strip().strip('"').strip("'")
+                if ini_parser.has_option("global", "overture_release")
+                else (str(ini_parser["ingest_overture_transit"]["overture_release"]).strip().strip('"').strip("'") if ini_parser.has_option("ingest_overture_transit", "overture_release") else "")
+            )
+            dataset = (
+                str(ini_parser["global"]["overture_source_dataset"]).strip().strip('"').strip("'")
+                if ini_parser.has_option("global", "overture_source_dataset")
+                else (str(ini_parser["ingest_overture_transit"]["overture_source_dataset"]).strip().strip('"').strip("'") if ini_parser.has_option("ingest_overture_transit", "overture_source_dataset") else "")
+            )
             graph_hash = str(ini_parser["global"]["pinned_graph_hash"]).strip().strip('"').strip("'") if ini_parser.has_option("global", "pinned_graph_hash") else ""
             probe_cfg: Dict[str, Any] = dict(base_config)
             if profile:

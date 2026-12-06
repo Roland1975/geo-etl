@@ -15,14 +15,14 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 26
+        assert len(list((root / "config/csv").glob("*.csv"))) == 25
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         readme_txt = (root / "README.md").read_text(encoding="utf-8")
-        for tok in ("`28` Stages: `14` `iso` + `7` `infra` + `7` `overture`", "enrich_gtfs_layer_res12", "infra_audit_drop", "infra_build_routing_pillars", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
+        for tok in ("`21` Stages: `7` `iso` + `7` `infra` + `7` `overture`", "enrich_gtfs_layer_res12", "infra_audit_drop", "infra_build_routing_pillars", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
             assert tok in readme_txt, f"Missing expected README.md token: {tok}"
-        assert all(tok not in readme_txt for tok in ("| `15` | `build_division_store`", "| `30` | `prep_origins_res11`", "| `32` | `prep_targets_1d_line`", "| `33` | `prep_targets_2d_single_street`", "| `34` | `prep_targets_2d_multi_street`", "| `35` | `route_valhalla_sparse_res11`", "| `36` | `probe_regional_macro_routes`"))
+        assert all(tok not in readme_txt for tok in ("| `00` | `ingest_overture_transit`", "| `10` | `build_entity_store`", "| `11` | `build_entity_clipped_store`", "| `12` | `filter_entity_store`", "| `18` | `build_road_magnets_res12`", "| `19` | `snap_facade_entities_res12`", "| `20` | `compute_local_nuisances_res12`", "| `30` | `prep_origins_res11`", "| `35` | `route_valhalla_sparse_res11`"))
         guide_files = sorted((root / "docs/guides").glob("*.md"))
         assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in readme_txt for g in guide_files)
 
@@ -76,15 +76,14 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         # 4) Broken inter-CSV FK graph (ingest/build, pyramid -> routing_tuples, brands -> filter_entity_store & routing_tuples)
         sim4 = self.tmp_path / "sim_fk"
         (sim4 / "config/csv").mkdir(parents=True)
-        (sim4 / "config/csv/ingest_overture_transit_cfg.csv").write_text("schema_key,contract_ref,code_entrypoint\nplaces_place,NONE,NONE\n", encoding="utf-8")
-        (sim4 / "config/csv/build_entity_store_cfg.csv").write_text("schema_key,contract_ref,code_entrypoint\nghost_schema,NONE,NONE\n", encoding="utf-8")
-        (sim4 / "config/csv/filter_entity_store_cfg.csv").write_text("schema_key,allowed_dim1_pipe,contract_ref,code_entrypoint\nplaces_place,grocery_store|cafe|bank_or_credit_union|post_office|non_routed_bc,NONE,NONE\nbuildings_building,residential|commercial,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/ingest_overture_transit_cfg.csv").write_text("schema_key,contract_ref,code_entrypoint\nplaces_place,NONE,NONE\nbuildings_building,NONE,NONE\n", encoding="utf-8")
+        (sim4 / "config/csv/filter_entity_store_cfg.csv").write_text("schema_key,allowed_dim1_pipe,contract_ref,code_entrypoint\nplaces_place,grocery_store|cafe|bank_or_credit_union|post_office|non_routed_bc,NONE,NONE\nbuildings_building,residential|commercial,NONE,NONE\nghost_schema,*,NONE,NONE\n", encoding="utf-8")
         (sim4 / "config/csv/poi_to_building_cat_cfg.csv").write_text("rule_id,poi_primary_cat_pattern,match_mode,building_primary_cat,enabled,contract_ref,code_entrypoint\nR1,*,DEFAULT,ghost_bld_cat,true,NONE,NONE\n", encoding="utf-8")
         (sim4 / "config/csv/brands_affluence_cfg.csv").write_text("brand_pattern,fallback_basic_category,fallback_category,contract_ref,code_entrypoint\nbpost,shipping_or_delivery_service,post_office,NONE,NONE\nfoo,ghost_cat,ghost_cat,NONE,NONE\nbnp,bank_or_credit_union,bank_credit_union,NONE,NONE\nnr,non_routed_bc,non_routed_cat,NONE,NONE\nbadnone,NONE,cafe,NONE,NONE\n", encoding="utf-8")
         (sim4 / "config/csv/routing_tuples_cfg.csv").write_text("tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,quota_group_slug,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\nnms_x,POLE,nms_x,nms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,1,1,true,NONE,NONE\npoi_shipping_or_delivery_service__post_office,POI,shipping_or_delivery_service,post_office,STRATUM_2_QUARTER_R10,post,900:1200,600:2500,0:0,0:0,1,1,false,NONE,NONE\npoi_non_routed__x,POI,non_routed_bc,non_routed_cat,STRATUM_0_NON_ROUTED,nr,0:0,0:0,0:0,0:0,0,0,false,NONE,NONE\n", encoding="utf-8")
         (sim4 / "config/csv/pyramid_strata_nms_cfg.csv").write_text("pole_stratum_slug,routing_stratum,input_quota_groups_pipe,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\nnms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,9,1,true,NONE,NONE\n", encoding="utf-8")
         fk_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim4)
-        assert any("FK violation build_entity_store_cfg.schema_key" in e for e in fk_errs) and any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs)
+        assert any("FK violation filter_entity_store_cfg.schema_key" in e for e in fk_errs) and any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs)
         assert any("FK violation pyramid_strata_nms_cfg 'nms_x'" in e for e in fk_errs) and any("FK violation poi_to_building_cat_cfg.building_primary_cat" in e for e in fk_errs)
         assert any("FK violation brands_affluence_cfg -> routing_tuples_cfg" in e and "bank_credit_union" in e and "non_routed_cat" in e and "post_office" not in e for e in fk_errs)
         assert not any("FK violation brands_affluence_cfg.fallback_basic_category" in e and "shipping_or_delivery_service" in e for e in fk_errs)
@@ -149,7 +148,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             proc.load_cfg_csv_to_temp_table("test.bad_c_csv", "tmp_test_bad_c")
 
         lex_rows = proc.load_cfg_csv_to_temp_table(
-            "build_road_magnets_res12.street_lexical_rules_cfg_csv", "tmp_test_lex_rules"
+            "overture_build_morphology_store.street_lexical_rules_cfg_csv", "tmp_test_lex_rules"
         )
         assert "PFX_STAR_RUE" in lex_rows and "SEP_BE_BILINGUAL_SPLIT" in lex_rows
         assert "PFX_FR_IMP" not in lex_rows and "SFX_DE_STRASSE" not in lex_rows
@@ -200,8 +199,8 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert any("division_levels_cfg.csv: invalid enabled boolean" in e for e in lex_errs) and any("brands_affluence_cfg.csv: forbidden <DEFAULT_NEUTRAL>" in e for e in lex_errs)
         assert any("FK violation gtfs_sources_cfg.operator_name" in e and "GHOST_OP" in e and "OFF_OP" not in e for e in lex_errs)
 
-        poi_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.poi_to_building_cat_cfg_csv", "tmp_test_poi_bld")
-        b3d_rows = proc.load_cfg_csv_to_temp_table("snap_facade_entities_res12.building_3d_rules_cfg_csv", "tmp_test_b3d_rules")
+        poi_rows = proc.load_cfg_csv_to_temp_table("overture_build_morphology_store.poi_to_building_cat_cfg_csv", "tmp_test_poi_bld")
+        b3d_rows = proc.load_cfg_csv_to_temp_table("overture_build_morphology_store.building_3d_rules_cfg_csv", "tmp_test_b3d_rules")
         hyg_rows = proc.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_test_hyg_0d")
         mg_rows = proc.load_cfg_csv_to_temp_table("build_wide_feature_table_res12.macro_feature_groups_cfg_csv", "tmp_test_mg_52")
         assert len(poi_rows) == 55 and "P2B_STAR_DEFAULT" in poi_rows and "P2B_STAR_SFX_PLACE_OF_WORSHIP" in poi_rows

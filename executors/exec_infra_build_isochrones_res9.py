@@ -38,11 +38,13 @@ class InfraBuildIsochronesRes9Executor(BaseExecutor):
         ov_orig_p: Optional[Path] = None
         if stage50_enabled:
             ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-            ov_rel_raw = str(self.config["ingest_overture_transit.overture_release"]).strip().strip('"').strip("'")
+            rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"
+            ov_rel_raw = str(self.config[rel_k]).strip().strip('"').strip("'")
             can_resolve = ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink()
             ov_rel = resolve_active_overture_release(self.config) if can_resolve else ""
             if ov_rel:
-                ov_ds = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+                ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
+                ov_ds = str(self.config[ds_k]).strip().strip('"').strip("'")
                 act_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
                 for cand_ds in (ov_ds, act_toi):
                     cand_p = ov_base / ov_rel / cand_ds / "derived" / "routing" / "ov_origins_res11.parquet"

@@ -148,11 +148,11 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
             GenerateDocsTool(root_dir=sim_root).execute("ISO_99990101T000000_missing", latest_ver, refresh_yaml=False)
 
         # 5d. StageFallbackResolverMixin on partitioned Parquet
-        stg_dir = iso_part / get_stage_dir_name(cfg, "ingest_overture_transit")
+        stg_dir = iso_part / get_stage_dir_name(cfg, "enrich_gtfs_layer_res12")
         stg_dir.mkdir(parents=True, exist_ok=True)
-        (stg_dir / "places_place.parquet").write_bytes(b"PAR1")
+        (stg_dir / "gtfs_magnet_features.parquet").write_bytes(b"PAR1")
         fb_dir = StageFallbackResolverMixin._resolve_stage_fallback(
-            "ingest_overture_transit", cfg, runs_base, "ISO_*_2026-10-21.0_brussels_brussels", {},
+            "enrich_gtfs_layer_res12", cfg, runs_base, "ISO_*_2026-10-21.0_brussels_brussels", {},
         )
         assert fb_dir == stg_dir
 
@@ -189,11 +189,11 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
         assert len(list((w_base / "iso").glob("ISO_*"))) == 1 and list(w_base.glob("ISO_*")) == []
         assert len(list((w_base / "infra").glob("INFRA_*"))) == 1 and list(w_base.glob("INFRA_*")) == []
 
-        dep_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix(), "build_entity_store.enabled": True, "build_entity_store.load_ingest_overture_transit_current_run": False, "build_entity_store.fallback_ingest_overture_transit_run_id": iso_part.name}
-        assert resolve_dependencies(dep_cfg, iso_part, "build_entity_store")["ingest_overture_transit"] == stg_dir
+        dep_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix(), "build_daas_index_res12.enabled": True, "build_daas_index_res12.load_enrich_gtfs_layer_res12_current_run": False, "build_daas_index_res12.fallback_enrich_gtfs_layer_res12_run_id": iso_part.name}
+        assert resolve_dependencies(dep_cfg, iso_part, "build_daas_index_res12")["enrich_gtfs_layer_res12"] == stg_dir
         assert any("[✅ OK]" in ln and stg_dir.as_posix() in ln for ln in format_dag_routing_lines(dep_cfg))
-        mig_cfg = {**dep_cfg, "build_entity_store.fallback_ingest_overture_transit_run_id": "", "build_entity_store.fallback_ingest_overture_transit_dir": (runs_base / iso_part.name / stg_dir.name).as_posix()}
-        assert resolve_dependencies(mig_cfg, iso_part, "build_entity_store")["ingest_overture_transit"] == stg_dir
+        mig_cfg = {**dep_cfg, "build_daas_index_res12.fallback_enrich_gtfs_layer_res12_run_id": "", "build_daas_index_res12.fallback_enrich_gtfs_layer_res12_dir": (runs_base / iso_part.name / stg_dir.name).as_posix()}
+        assert resolve_dependencies(mig_cfg, iso_part, "build_daas_index_res12")["enrich_gtfs_layer_res12"] == stg_dir
         assert any("[✅ OK]" in ln and stg_dir.as_posix() in ln for ln in format_dag_routing_lines(mig_cfg))
 
         pin_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix()}
@@ -205,8 +205,8 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
         record_run_metrics(iso_part, {**cfg, "global.metrics_dir": m_dir.as_posix()}, status="SUCCESS")
         rec_cells = reconcile_crescendo_matrix_from_runs(m_dir, runs_base, config=cfg)
         assert next(c for c in rec_cells if c["cell_id"] == "P1_A1")["tiles_hash"] == "a1b2c3d4e5f6"
-        assert BaseExecutor(cfg, iso_part, "ingest_overture_transit", {}).resolve_workspace_root() == sim_root
-        assert BaseExecutor(cfg, iso_flat, "ingest_overture_transit", {}).resolve_workspace_root() == sim_root
+        assert BaseExecutor(cfg, iso_part, "enrich_gtfs_layer_res12", {}).resolve_workspace_root() == sim_root
+        assert BaseExecutor(cfg, iso_flat, "enrich_gtfs_layer_res12", {}).resolve_workspace_root() == sim_root
         rel_exec = object.__new__(BaseExecutor)
         rel_exec.run_dir = Path(f"data/runs/iso/{iso_part.name}")
         assert rel_exec.resolve_workspace_root() == Path(".")

@@ -22,7 +22,7 @@ class TestGlobalArc36TypeMismatch(BaseGeoETLTest):
                 r"Type mismatch for 'tt1_park_walk_s'. Expected SMALLINT, got VARCHAR",
             ),
             (
-                ParquetContractValidator.get_super_magnet_features_contract,
+                lambda: ParquetContractValidator().get_contract("ov_super_magnet_features"),
                 "mock_complex",
                 "entity_id",
                 "BIGINT",

@@ -4,9 +4,6 @@ specifications:
     perimeters:
       - "overture_fetch_raw"
       - "overture_build_division_store"
-      - "ingest_overture_transit"
-      - "build_entity_store"
-      - "build_road_magnets_res12"
     title: "Double Enveloppe TOI + Halo (overture_fetch_raw & Stages 00-18), Country Envelopes O(1) & Direct TOI Clip"
     description: >
       Applique la double enveloppe spatiale compute_halo_bbox(toi_bbox, halo_buffer_km) dès overture_fetch_raw
@@ -22,5 +19,5 @@ specifications:
       language_zone, name_de/name_lb/name_local et suffixes L1..L5, div_hash_id inchangé). Restreint les origines
       routées OVERTURE v3 au TOI strict via filtrage H3 Res 6 (resolve_overture_v3_expr), préserve les rails standard_gauge et résout
       central_hub_lat/lon depuis perimeters_toi_cfg.csv.
-    implementation: "core/logic_overture_fetch_raw.py, core/logic_ingest_overture_transit.py, core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py, core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py, core/utils/geometry/toi_country_clip.py, executors/exec_build_entity_store.py, core/logic_build_entity_store.py, executors/exec_build_road_magnets_res12.py, core/logic_build_road_magnets_res12.py, core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql, core/logic_overture_build_routing_targets.py, core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql, config/contracts/ingest_overture_transit/08_transit_route.yaml & config/csv/facade_snapping_cfg.csv"
+    implementation: "core/logic_overture_fetch_raw.py, core/logic_overture_validate_contracts.py, core/mixins/enrich_gtfs_layer_res12/mixin_enrich_gtfs_audit.py, core/mixins/overture_build_division_store/mixin_overture_division_audit.py, core/utils/geometry/toi_country_clip.py, executors/exec_overture_build_morphology_store.py, core/logic_overture_build_morphology_store.py, executors/exec_overture_build_morphology_store.py, core/logic_overture_build_morphology_store.py, core/sql/overture_build_morphology_store/01_ov_roads_and_magnets.sql, core/logic_overture_build_routing_targets.py, core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql, config/contracts/ingest_overture_transit/08_transit_route.yaml & config/csv/facade_snapping_cfg.csv"
     test_binding: "test_REG_DL_02_rail_halo_and_l5_clip.py, test_REG_DL_02_crossborder_halo_envelope.py"

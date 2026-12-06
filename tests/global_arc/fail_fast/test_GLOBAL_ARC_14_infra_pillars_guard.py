@@ -46,8 +46,8 @@ class TestGlobalArc14InfraPillarsGuard(BaseValhallaTest):
             "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(),
             "global.overture_base_dir": ov_root.as_posix(),
             "global.overture_manifest_path": (ov_root / "overture_manifest.json").as_posix(),
-            "ingest_overture_transit.overture_release": ov_rel,
-            "ingest_overture_transit.overture_source_dataset": "brussels",
+            "global.overture_release": ov_rel,
+            "global.overture_source_dataset": "brussels",
             "route_valhalla_sparse_res11.use_isochrones_prefilter": True,
             "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
         })

@@ -79,5 +79,5 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             src_txt = read_code_without_comments(src_p, strip_sql_comments=(src_p.suffix == ".sql"))
             assert "h3_to_parent_udf(" not in src_txt, f"[GLOBAL-ARC-49] Forbidden h3_to_parent_udf() in {src_p.as_posix()}"
 
-        ent_store_code = read_code_without_comments(Path("core/logic_build_entity_store.py"))
-        assert "h3_latlng_to_cell_udf(" in ent_store_code and "h3_to_parent_macro(" not in ent_store_code
+        daas_code = read_code_without_comments(Path("core/logic_build_daas_index_res12.py"))
+        assert "h3_latlng_to_cell_udf(" in daas_code and "h3_to_parent_udf(" not in daas_code

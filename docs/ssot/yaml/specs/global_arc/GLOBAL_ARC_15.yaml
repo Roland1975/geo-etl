@@ -2,7 +2,7 @@
 specifications:
   - id: "GLOBAL-ARC-15"
     perimeters:
-      - "filter_entity_store"
+      - "GLOBAL"
     title: "Safe Semantic Introspection"
     description: "Sonde les clés de la structure dynamique 'misc' via un bloc try...except interceptant les BinderException, injectant un contournement (WHERE 1=0) pour éviter les plantages sur les schémas altérés."
     implementation: "try...except BinderException"

@@ -2,11 +2,7 @@
 specifications:
   - id: "GLOBAL-ARC-50"
     perimeters:
-      - "filter_entity_store"
       - "enrich_gtfs_layer_res12"
-      - "build_road_magnets_res12"
-      - "snap_facade_entities_res12"
-      - "compute_local_nuisances_res12"
       - "build_daas_index_res12"
       - "build_pyramid_poles_nms"
       - "prep_targets_0d_point"

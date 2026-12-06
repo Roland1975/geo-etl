@@ -253,37 +253,34 @@ def _verify_overture_manifest_and_dataset(
 
 
 def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence[str]) -> Dict[str, Any]:
-    """[GLOBAL-ARC-14] [GLOBAL-ARC-52] [REG-DL-03] Orchestrates the Fail-Fast OVERTURE (overture_v2) -> ISO pre-flight controls."""
+    """[GLOBAL-ARC-14] [GLOBAL-ARC-52] [REG-DL-03] Orchestrates the Fail-Fast OVERTURE (overture_v2/v3) -> ISO pre-flight controls."""
     active_set = set(active_stages)
-    enabled_triggers = [
-        s for s in ("ingest_overture_transit", "build_entity_store", "build_road_magnets_res12", "infra_build_routing_pillars")
-        if s in active_set and bool(config[f"{s}.enabled"])
-    ]
+    triggers = ("enrich_gtfs_layer_res12", "build_daas_index_res12", "build_pyramid_poles_nms", "prep_targets_0d_point", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12", "infra_build_routing_pillars", "ingest_overture_transit", "build_entity_store", "build_road_magnets_res12")
+    enabled_triggers = [s for s in triggers if s in active_set and f"{s}.enabled" in config and bool(config[f"{s}.enabled"])]
     if not enabled_triggers:
         return {"checked": False, "release": None, "dataset": None, "schemas_checked": []}
 
-    raw_rel = str(config["ingest_overture_transit.overture_release"]).strip().strip('"').strip("'")
-    resolved_release = resolve_active_overture_release(config)
-    dataset = str(config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+    rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
+    ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
+    raw_rel, resolved_release, dataset = str(config[rel_k]).strip().strip('"').strip("'"), resolve_active_overture_release(config), str(config[ds_k]).strip().strip('"').strip("'")
     if enabled_triggers == ["infra_build_routing_pillars"]:
         ov_base, active_toi = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")), str(config["global.active_toi"]).strip().strip('"').strip("'")
         if not (ov_base / resolved_release / dataset).is_dir() and (ov_base / resolved_release / active_toi).is_dir(): dataset = active_toi
 
     active_schemas: List[str] = []
-    if "ingest_overture_transit" in enabled_triggers:
-        cfg_csv_path = Path(str(config["ingest_overture_transit.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'"))
+    if ("ingest_overture_transit" in enabled_triggers or "build_daas_index_res12" in enabled_triggers) and ("global.ingest_overture_transit_cfg_csv" in config or "ingest_overture_transit.ingest_overture_transit_cfg_csv" in config):
+        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
+        cfg_csv_path = Path(str(config[csv_k]).strip().strip('"').strip("'"))
         if not cfg_csv_path.is_file():
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Stage 00 schemas CSV at {cfg_csv_path.as_posix()}.")
-            raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Stage 00 schemas CSV at {cfg_csv_path.as_posix()}.")
+            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture schemas CSV at {cfg_csv_path.as_posix()}.")
+            raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture schemas CSV at {cfg_csv_path.as_posix()}.")
         with cfg_csv_path.open("r", encoding="utf-8") as fh:
             data_lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
         for row in csv.DictReader(data_lines):
             sk = str(row["schema_key"]).strip()
-            if str(row["source_kind"]).strip().upper() != "OVERTURE_RAW" or str(row["enabled"]).strip().lower() != "true":
-                continue
+            if str(row["source_kind"]).strip().upper() != "OVERTURE_RAW" or str(row["enabled"]).strip().lower() != "true": continue
             stage_k, global_k = f"ingest_overture_transit.{sk}", f"global.{sk}"
-            if bool(config[stage_k]) if stage_k in config else (bool(config[global_k]) if global_k in config else False):
-                active_schemas.append(sk)
+            if bool(config[stage_k]) if stage_k in config else (bool(config[global_k]) if global_k in config else False): active_schemas.append(sk)
 
     summary = _verify_overture_manifest_and_dataset(config, resolved_release, dataset, active_schemas, raw_rel)
     logger.info(

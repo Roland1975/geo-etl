@@ -51,8 +51,8 @@ class WideTablesSuiteMixin(BaseGeoETLTest):
         """Configures isolated OVERTURE v3 derived/{morphology,routing} directories inside tmp_path."""
         ov_base = self.tmp_path / sub_name
         rel = resolve_active_overture_release(self.config)
-        self.config["ingest_overture_transit.overture_release"] = rel
-        ds = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+        self.config["global.overture_release"] = rel
+        ds = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
         self.config["global.overture_base_dir"] = ov_base.as_posix()
         morph_dir = ov_base / rel / ds / "derived" / "morphology"
         rout_dir = ov_base / rel / ds / "derived" / "routing"

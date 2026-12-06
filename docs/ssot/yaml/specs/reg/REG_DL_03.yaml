@@ -1,7 +1,7 @@
 # docs/ssot/yaml/specs/reg/REG_DL_03.yaml
 specifications:
   - id: "REG-DL-03"
-    perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "ingest_overture_transit"]
+    perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets"]
     title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Stages 30-60, overture_v2/v3 Promote & Strict Pre-Flight"
     description: >
       Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 7 étapes 00..60) sous contrat strict

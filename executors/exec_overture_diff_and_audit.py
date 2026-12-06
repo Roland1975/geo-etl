@@ -28,7 +28,7 @@ class OvertureDiffAndAuditExecutor(BaseExecutor):
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
             "global.overture_manifest_path",
-            "ingest_overture_transit.ingest_overture_transit_cfg_csv",
+            "global.ingest_overture_transit_cfg_csv",
         )
         upstream_dir = (
             self.inputs_dict["overture_validate_contracts"]

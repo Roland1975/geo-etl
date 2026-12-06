@@ -199,11 +199,11 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
 
         sim_ini = self.tmp_path / "sim_ini"
         sim_ini.mkdir()
-        for fn, txt in (("global_dags.ini", "[probe]\nk1 = 'g'\nk2 = 'g'\nk3 = 'g'\n"), ("infra_dag.ini", "[probe]\nk1 = 'd'\nk2 = 'd'\n"), ("common_shared.ini", "[probe]\nk2 = 'c'\nk3 = 'c'\n"), ("iso_build_entity_store.ini", "[probe]\nk3 = 's'\n"), ("infra_prep_gtfs.ini", "[infra_prep_gtfs]\nenabled = True\n"), ("legacy_stage.ini", "[legacy_stage]\nenabled = True\n")):
+        for fn, txt in (("global_dags.ini", "[probe]\nk1 = 'g'\nk2 = 'g'\nk3 = 'g'\n"), ("infra_dag.ini", "[probe]\nk1 = 'd'\nk2 = 'd'\n"), ("common_shared.ini", "[probe]\nk2 = 'c'\nk3 = 'c'\n"), ("iso_build_daas_index_res12.ini", "[probe]\nk3 = 's'\n"), ("infra_prep_gtfs.ini", "[infra_prep_gtfs]\nenabled = True\n"), ("legacy_stage.ini", "[legacy_stage]\nenabled = True\n")):
             (sim_ini / fn).write_text(txt, encoding="utf-8")
         sim_cfg = load_config(ini_dir_name=sim_ini.as_posix(), apply_override=False)
         assert (sim_cfg["probe.k1"], sim_cfg["probe.k2"], sim_cfg["probe.k3"]) == ("d", "c", "s")
-        assert resolve_stage_ini_path(cfg, "build_entity_store", sim_ini).name == "iso_build_entity_store.ini"
+        assert resolve_stage_ini_path(cfg, "build_daas_index_res12", sim_ini).name == "iso_build_daas_index_res12.ini"
         assert resolve_stage_ini_path(cfg, "infra_prep_gtfs", sim_ini).name == "infra_prep_gtfs.ini"
         assert resolve_ini_file_path(sim_ini, "shared", dag_name="iso").name == "common_shared.ini"
         assert resolve_ini_file_path(sim_ini, "legacy_stage", dag_name="iso").name == "legacy_stage.ini"

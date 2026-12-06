@@ -69,10 +69,11 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         if not f_cols and not i_cols:
             return 0
 
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         feat_src = self.ensure_relation_or_empty(
             magnet_features_expr if "entity_id" in f_cols else None,
             "tmp_empty_25_feat",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            v.get_contract("ov_super_magnet_features"),
         )
         idx_src = self.ensure_relation_or_empty(
             magnet_index_expr if "h3_res12" in i_cols else None,
@@ -82,7 +83,7 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         orig_src = self.ensure_relation_or_empty(
             origins_res11_expr,
             "tmp_empty_25_orig",
-            ParquetContractValidator(metric_crs=self.metric_crs).get_contract("ov_origins_res11"),
+            v.get_contract("ov_origins_res11"),
         )
 
         n_row = self.conn.execute(

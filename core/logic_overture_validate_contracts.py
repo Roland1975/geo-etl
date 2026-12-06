@@ -21,8 +21,9 @@ class OvertureValidateContractsLogic(OvertureContractProbeMixin, BaseProcessor):
         super().__init__(conn, config=config, load_spatial=True)
 
     def _load_active_overture_contracts(self) -> Tuple[List[str], List[str], Dict[str, Dict[str, Any]]]:
+        csv_key = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in self.config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
         cfg_rows = self.load_cfg_csv_to_temp_table(
-            "ingest_overture_transit.ingest_overture_transit_cfg_csv",
+            csv_key,
             "tmp_cfg_ov_val_schemas",
         )
         active_schemas = [

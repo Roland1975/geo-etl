@@ -12,10 +12,7 @@ from core.audit.utils_parquet_contracts import (
     validate_metric_crs,
 )
 from core.base_processor import BaseProcessor
-from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
-from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
-from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -33,12 +30,12 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
                 validate_metric_crs(bad_crs)
 
         contracts_data = load_ssot_contracts_yaml()
-        assert resolve_contract_columns(contracts_data, "exec_build_entity_store")["geometry"] == "GEOMETRY('EPSG:3035')"
+        assert resolve_contract_columns(contracts_data, "ov_road_magnets_res12")["geometry"] == "GEOMETRY('EPSG:3035')"
         assert ParquetContractValidator().get_contract("overture_division_level_contour")["geometry"] == "GEOMETRY('EPSG:3035')"
         assert resolve_contract_target_crs({"metadata": {"target_crs": "{metric_crs}"}}) == "EPSG:3035"
         for bad_crs in ("EPSG:3812", "EPSG:4326"):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-                resolve_contract_columns(contracts_data, "exec_build_entity_store", metric_crs=bad_crs)
+                resolve_contract_columns(contracts_data, "ov_road_magnets_res12", metric_crs=bad_crs)
         for bad_crs in ("EPSG:3812", "EPSG:32631"):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
                 ParquetContractValidator(metric_crs=bad_crs)
@@ -56,7 +53,7 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
             *sorted(Path("core/mixins").rglob("*.py")),
             *sorted(Path("executors").glob("exec_*.py")),
         ]
-        assert len(static_scan_files) >= 120, f"[GLOBAL-ARC-10] Dynamic scan too narrow: {len(static_scan_files)}"
+        assert len(static_scan_files) >= 100, f"[GLOBAL-ARC-10] Dynamic scan too narrow: {len(static_scan_files)}"
         for fpath in static_scan_files:
             txt = (
                 read_code_without_comments(fpath, strip_sql_comments=(fpath.suffix == ".sql"))
@@ -80,39 +77,8 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
             proc.render_sql(tpl, metric_crs="EPSG:3812", val="ok")
 
-        ing_contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit", "places", "place")
-        self.given_table(
-            "raw_places_3035", ing_contract,
-            [{
-                "id": "'poi_1'", "geometry": "ST_Multi(ST_GeomFromText('POINT(4.3517 50.8466)'))",
-                "theme": "'places'", "type": "'place'", "version": "1", "has_name": "TRUE",
-                "misc": "{'basic_category': 'grocery_store', 'category': 'supermarket', 'confidence': 0.95, 'name': 'Delhaize'}",
-            }],
-        )
-        idx_proc = SpatialIndexingProcessor(
-            self.db, toi_bbox=[4.30, 50.80, 4.40, 50.90], h3_resolutions=[8, 9, 10], config=cfg
-        )
-        idx_proc.process_feature("raw_places_3035", "out_idx_3035", "places", "place")
-        clip_proc = EntityClippedStoreProcessor(self.db, h3_resolutions=[8, 9, 10], active_h3_resolution=9, config=cfg)
-        clip_proc.process_feature("out_idx_3035", "out_clip_3035", "places", "place")
-        flt_proc = SemanticFilteringProcessor(self.db, config=cfg)
-        flt_proc.process_feature("out_clip_3035", "out_flt_3035", "places", "place", dedup_h3_resolution=11)
-
         out_dir = self.tmp_path / "crs_3035"
         out_dir.mkdir(parents=True, exist_ok=True)
-        for tbl_name, contract_3035 in (
-            ("out_idx_3035", ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=False)),
-            ("out_clip_3035", ParquetContractValidator.get_clipped_schema_contract([8, 9, 10])),
-            ("out_flt_3035", ParquetContractValidator.get_master_schema_contract([8, 9, 10], include_siblings=True)),
-        ):
-            pq_path = out_dir / f"{tbl_name}.parquet"
-            self.db.table(tbl_name).write_parquet(pq_path.as_posix())
-            assert ParquetContractValidator.validate_file(self.db, pq_path, contract_3035)
-            with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-36\]"):
-                ParquetContractValidator.validate_file(self.db, pq_path, dict(contract_3035, geometry="GEOMETRY('OGC:CRS84')"))
-            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-                ParquetContractValidator.validate_file(self.db, pq_path, contract_3035, metric_crs="EPSG:3812")
-
         ov_div_contract = {
             "id": "VARCHAR", "subtype": "VARCHAR", "country": "VARCHAR", "region": "VARCHAR",
             "class": "VARCHAR", "admin_level": "INTEGER", "parent_division_id": "VARCHAR",
@@ -160,11 +126,10 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
         empty_run_dir = self.tmp_path / "empty_run_3035"
         empty_run_dir.mkdir(parents=True, exist_ok=True)
         probe = SqlProbeTool(root_dir=Path("."), config=cfg)
-        for stg in ("snap_facade_entities_res12", "build_road_magnets_res12"):
+        for stg in ("backprop_tt_edges_res12", "build_daas_index_res12"):
             summaries, violations = probe.probe_sql_explain(stage_id=stg, run_override=str(empty_run_dir))
             assert summaries and not violations, f"EPSG:3035 sql-probe failed on {stg}: {violations}"
-        rm_proc = RoadMagnetsRes12Processor(self.db, config=cfg)
-        rm_proc._create_all_empty_outputs("empty_rtopo_3035", "empty_rmag_3035", "empty_divl_3035", "empty_hw_3035")
-        for tbl in ("empty_rtopo_3035", "empty_rmag_3035"):
-            g_types = {r[0]: r[1] for r in self.db.execute(f"DESCRIBE {tbl}").fetchall()}
-            assert g_types["geometry"] == "GEOMETRY('EPSG:3035')"
+        daas_proc = BuildDaasIndexRes12Processor(self.db, config=cfg)
+        daas_proc.process_daas_index_res12(None, None, None, None, None, None, None, {}, "empty_idx_3035")
+        g_types = {r[0]: r[1] for r in self.db.execute("DESCRIBE empty_idx_3035").fetchall()}
+        assert g_types["geometry"] == "GEOMETRY('EPSG:3035')"

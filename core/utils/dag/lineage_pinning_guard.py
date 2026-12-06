@@ -102,9 +102,13 @@ def _load_baseline_lineage_context(config: Mapping[str, Any], baseline_ref: str)
             else ""
         )
         overture_release = (
-            str(ini_parser["ingest_overture_transit"]["overture_release"]).strip().strip('"').strip("'")
-            if ini_parser.has_option("ingest_overture_transit", "overture_release")
-            else ""
+            str(ini_parser["global"]["overture_release"]).strip().strip('"').strip("'")
+            if ini_parser.has_option("global", "overture_release")
+            else (
+                str(ini_parser["ingest_overture_transit"]["overture_release"]).strip().strip('"').strip("'")
+                if ini_parser.has_option("ingest_overture_transit", "overture_release")
+                else ""
+            )
         )
         return {
             "tiles_hash": "",
@@ -147,7 +151,7 @@ def _resolve_live_lineage_context(config: Mapping[str, Any]) -> Dict[str, Any]:
 
     overture_release = (
         resolve_active_overture_release(config)
-        if "ingest_overture_transit.overture_release" in config
+        if ("global.overture_release" in config or "ingest_overture_transit.overture_release" in config)
         else ""
     )
     return {

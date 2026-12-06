@@ -7,18 +7,11 @@ import yaml
 
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
-from core.logic_build_entity_clipped_store import EntityClippedStoreProcessor
-from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
-from core.logic_build_road_magnets_res12 import RoadMagnetsRes12Processor
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
-from core.logic_compute_local_nuisances_res12 import ComputeLocalNuisancesRes12Processor
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_enrich_gtfs_layer_res12 import EnrichGtfsLayerRes12Processor
-from core.logic_filter_entity_store import SemanticFilteringProcessor
-from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
-from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
@@ -29,46 +22,17 @@ def _get_arc_14_perimeters() -> List[str]:
     for yf in sorted(specs_dir.rglob("*.yaml")) if specs_dir.exists() else []:
         for spec in (yaml.safe_load(yf.read_text(encoding="utf-8")) or {}).get("specifications", []):
             if spec.get("id") == "GLOBAL-ARC-14":
-                return [str(p) for p in spec.get("perimeters", []) if str(p) not in ("GLOBAL", "ingest_overture_transit")]
+                return [str(p) for p in spec.get("perimeters", []) if str(p) not in ("GLOBAL",)]
     return []
 
 
 class TestGlobalArc14EmptyStates(BaseGeoETLTest):
-    """[GLOBAL-ARC-14] & [GLOBAL-ARC-37] Empty State Resilience across all declared DAG stages."""
+    """[GLOBAL-ARC-14] & [GLOBAL-ARC-37] Empty State Resilience across all 7 lean ISO v3 DAG stages."""
 
     def test_GLOBAL_ARC_14_empty_state_resilience(self) -> None:
-        raw_empty_pq = self.given_parquet(
-            "raw_empty_places",
-            {"id": "VARCHAR", "version": "INTEGER", "geometry": "GEOMETRY", "names": "STRUCT(primary VARCHAR)", "categories": "STRUCT(primary VARCHAR, alternate VARCHAR[])", "confidence": "DOUBLE", "brand": "STRUCT(names STRUCT(primary VARCHAR))", "addresses": "STRUCT(freeform VARCHAR, postcode VARCHAR, locality VARCHAR)[]"},
-            [],
-            filename="raw_empty_places.parquet",
-        )
-        places_contract = yaml.safe_load(Path("config/contracts/ingest_overture_transit/04_places_place.yaml").read_text(encoding="utf-8"))["contracts"][0]
-        out_00_pq = self.tmp_path / "out_empty_00.parquet"
-        assert SemanticMappingProcessor(self.db, config=self.config).process_raw_download(raw_empty_pq, out_00_pq, places_contract) == 0
-        assert out_00_pq.is_file()
-        self.given_table("mock_empty_0", ParquetContractValidator._get_contract("exec_ingest_overture_transit"), rows=[])
-        SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10], config=self.config).process_feature(
-            "mock_empty_0", "out_empty_10", "places", "place"
-        )
-        EntityClippedStoreProcessor(self.db, [10], 10, config=self.config).process_feature(
-            "out_empty_10", "out_empty_11", "places", "place", stream_view=True
-        )
-        SemanticFilteringProcessor(self.db, config=self.config).process_feature("out_empty_11", "out_empty_12", "places", "place")
+        v3 = ParquetContractValidator()
         EnrichGtfsLayerRes12Processor(self.db, config=self.config).process_enrich_gtfs_layer(
             None, None, None, "out_empty_15_feat", "out_empty_15_nuis",
-        )
-
-        RoadMagnetsRes12Processor(self.db, config=self.config).process_road_magnets_res12(
-            None, None, {},
-            "out_empty_18_topo", "out_empty_18_mag", "out_empty_18_rm_div", "out_empty_18_rm_hw",
-        )
-        SnapFacadeEntitiesRes12Processor(self.db, config=self.config).process_snap_facade_entities_res12(
-            {}, None, None, None,
-            "out_empty_19_feat", "out_empty_19_stats", "out_empty_19_bld3d",
-        )
-        ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12(
-            None, None, None, {}, None, "out_empty_20_nuis",
         )
         BuildDaasIndexRes12Processor(self.db, config=self.config).process_daas_index_res12(
             None, None, None, None, None, None, None, {}, "out_empty_21_idx",
@@ -89,19 +53,11 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             None, None, None, "out_empty_52_bool", "out_empty_52_cnt"
         )
 
-        desc_10 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_10").fetchall()}
         desc_15_f = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_15_feat").fetchall()}
         desc_15_n = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_15_nuis").fetchall()}
-        desc_18_rm = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_18_mag").fetchall()}
-        desc_19_b3d = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_19_bld3d").fetchall()}
-        desc_20_nuis = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_20_nuis").fetchall()}
         desc_21 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_21_idx").fetchall()}
         desc_38 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_38").fetchall()}
-        assert desc_10["geometry"] == "GEOMETRY('EPSG:3035')" and desc_10["has_name"] == "BOOLEAN"
         assert len(desc_15_f) == 26 and desc_15_f["entity_role"] == "VARCHAR" and len(desc_15_n) == 11 and desc_15_n["dist_rail_track_m"] == "DOUBLE"
-        assert desc_18_rm["geometry"] == "GEOMETRY('EPSG:3035')" and desc_18_rm["flow_direction"] == "VARCHAR"
-        assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3035')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
-        assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
         assert desc_21["geometry"] == "GEOMETRY('EPSG:3035')" and desc_21["daas_confidence_score"] == "DOUBLE"
         assert (
             len(desc_38) == 75
@@ -115,13 +71,7 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         self.assert_count("out_empty_25_poles", 0)
 
         tested_stage_tables = {
-            "build_entity_store": "out_empty_10",
-            "build_entity_clipped_store": "out_empty_11",
-            "filter_entity_store": "out_empty_12",
             "enrich_gtfs_layer_res12": "out_empty_15_nuis",
-            "build_road_magnets_res12": "out_empty_18_mag",
-            "snap_facade_entities_res12": "out_empty_19_bld3d",
-            "compute_local_nuisances_res12": "out_empty_20_nuis",
             "build_daas_index_res12": "out_empty_21_idx",
             "build_pyramid_poles_nms": "out_empty_25_scores",
             "prep_targets_0d_point": "out_empty_31_0d",
@@ -136,15 +86,13 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
 
         # Partially empty rural/border territory: 1 road magnet & origin, 0 transit/highway/POI/NMS poles
         c12, c11, c9, c8 = 631195506436276223, 626691906808905727, 617684707554164735, 613181107926794239
-        v3 = ParquetContractValidator()
         self.given_table("rur_idx", ParquetContractValidator.get_super_magnet_index_contract(), [{"h3_res12": c12, "h3_res11": c11, "h3_res9": c9, "h3_res8": c8}])
         self.given_table("rur_orig", v3.get_contract("ov_origins_res11"), [{"origin_res11": c11, "h3_res9": c9, "h3_res8": c8, "x_3812": 150000.0, "y_3812": 165000.0, "lon": 4.35, "lat": 50.81}])
         self.given_table("rur_omap", v3.get_contract("ov_origin_res12_to_res11_map"), [{"h3_res12": c12, "origin_res11": c11, "h3_res9": c9, "h3_res8": c8}])
-        self.given_table("rur_feat", ParquetContractValidator.get_super_magnet_features_contract(), [])
-        self.given_table("rur_hw", ParquetContractValidator.get_highway_access_targets_contract(), [])
-        self.given_table("rur_mag", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c12, "h3_res9": c9, "h3_res8": c8}])
+        self.given_table("rur_feat", v3.get_contract("ov_super_magnet_features"), [])
+        self.given_table("rur_hw", v3.get_contract("ov_highway_access_targets"), [])
+        self.given_table("rur_mag", v3.get_contract("ov_road_magnets_res12"), [{"h3_res12": c12, "h3_res9": c9, "h3_res8": c8}])
         EnrichGtfsLayerRes12Processor(self.db, config=self.config).process_enrich_gtfs_layer("rur_mag", None, None, "rur_15_feat", "rur_15_nuis")
-        ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12("rur_mag", None, None, {}, None, "rur_20_nuis")
         BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms("rur_feat", "rur_idx", "rur_orig", "rur_25_sc", "rur_25_pl")
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point("rur_feat", "rur_orig", "rur_omap", "rur_31_0d", elected_poles_expr="rur_25_pl")
         BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", None, None, None, None, None, "rur_37_bp")
@@ -155,13 +103,12 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         self.assert_count("rur_15_feat", 0)
         self.assert_count("rur_15_nuis", 1)
         assert self.db.execute("SELECT dist_rail_track_m, dist_tram_track_m, dist_bus_route_m FROM rur_15_nuis").fetchone() == (2000.0, 1500.0, 1000.0)
-        self.assert_count("rur_20_nuis", 1)
         self.assert_count("rur_38_tt", 1)
         assert len(self.db.execute("DESCRIBE rur_38_tt").fetchall()) == 75
         self.assert_count("rur_52_bool", 1)
         self.assert_count("rur_52_cnt", 1)
         crs_cfg = dict(self.config, **{"global.metric_crs": "EPSG:3812"})
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
-            SpatialIndexingProcessor(self.db, [4.34, 50.80, 4.37, 50.82], [10], config=crs_cfg)
-        empty_geom_pq = self.given_parquet("rur_empty_geom", ParquetContractValidator.get_road_magnets_res12_contract(), [], filename="empty_road_magnets.parquet")
-        assert ParquetContractValidator.validate_file(self.db, empty_geom_pq, ParquetContractValidator.get_road_magnets_res12_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-38]")
+            BuildDaasIndexRes12Processor(self.db, config=crs_cfg)
+        empty_geom_pq = self.given_parquet("rur_empty_geom", v3.get_contract("ov_road_magnets_res12"), [], filename="empty_road_magnets.parquet")
+        assert ParquetContractValidator.validate_file(self.db, empty_geom_pq, v3.get_contract("ov_road_magnets_res12"), require_misc=False, rule_tag="[GLOBAL-ARC-38]")

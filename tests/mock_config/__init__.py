@@ -34,11 +34,9 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         "output_base_dir": f"{_TEST_TMP_ROOT}/runs",
         "active_toi": "test_toi",
         "toi_test_toi": [4.34, 50.80, 4.37, 50.82],
+        "overture_source_dataset": "overture",
         "transit_baseline_dir": "data/baselines/transit",
         "valhalla_cache_dir": f"{_TEST_TMP_ROOT}/valhalla_cache",
-    },
-    "ingest_overture_transit": {
-        "overture_source_dataset": "overture",
     },
     "infra_build_routing_pillars": {
         "valhalla_api_urls": ["http://localhost:8002", "http://localhost:8003"],

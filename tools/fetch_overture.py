@@ -28,6 +28,8 @@ class FetchOvertureTool(BaseCLITool):
         eff_cfg = StrictConfig(self.config)
         if dataset_override is not None and str(dataset_override).strip():
             candidate_dataset = str(dataset_override).strip()
+        elif "global.overture_source_dataset" in eff_cfg:
+            candidate_dataset = str(eff_cfg["global.overture_source_dataset"]).strip()
         elif "ingest_overture_transit.overture_source_dataset" in eff_cfg:
             candidate_dataset = str(eff_cfg["ingest_overture_transit.overture_source_dataset"]).strip()
         else:
@@ -37,7 +39,7 @@ class FetchOvertureTool(BaseCLITool):
             candidate_release = str(release_override).strip()
             if candidate_release.lower() == "active":
                 candidate_release = resolve_active_overture_release(eff_cfg)
-        elif "ingest_overture_transit.overture_release" in eff_cfg:
+        elif "global.overture_release" in eff_cfg or "ingest_overture_transit.overture_release" in eff_cfg:
             candidate_release = resolve_active_overture_release(eff_cfg)
         else:
             candidate_release = str(eff_cfg["overture_fetch_raw.candidate_release"]).strip()

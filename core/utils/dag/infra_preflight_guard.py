@@ -236,7 +236,7 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
     active_set = set(active_stages)
     artifacts = manifest["active_artifacts"]
     transit_checked: List[str] = []
-    if "ingest_overture_transit" in active_set and bool(config["ingest_overture_transit.enabled"]):
+    if any(s in active_set and f"{s}.enabled" in config and bool(config[f"{s}.enabled"]) for s in ("enrich_gtfs_layer_res12", "ingest_overture_transit")):
         need_transit = [s for s in ("transit_stop", "transit_route") if bool(config[f"global.{s}"])]
         if need_transit:
             tb_dir = Path(str(artifacts["transit_baseline"]))

@@ -3,6 +3,7 @@ contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "divisions"
     type: "division_area"
+    filter_in: "misc.subtype"
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
@@ -48,4 +49,4 @@ contracts:
         region: { path: "region", source_type: "VARCHAR" }
         is_land: { path: "is_land", source_type: "BOOLEAN" }
         is_territorial: { path: "is_territorial", source_type: "BOOLEAN" }
-    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }
+    csv_cfg_ref: { file_key: "global.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

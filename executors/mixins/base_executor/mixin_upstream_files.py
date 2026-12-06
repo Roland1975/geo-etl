@@ -1,8 +1,9 @@
 # executors/mixins/base_executor/mixin_upstream_files.py
 
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 import h3.api.basic_int as h3_int
+import pyarrow.parquet as pq
 
 from core.utils.config.toi_ring_resolver import parse_toi_ring_slug
 from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
@@ -49,7 +50,7 @@ class UpstreamFilesMixin:
         pq_paths: List[Path] = []
         if (
             "global.overture_base_dir" in self.config
-            and "ingest_overture_transit.overture_source_dataset" in self.config
+            and ("global.overture_source_dataset" in self.config or "ingest_overture_transit.overture_source_dataset" in self.config)
             and "global.active_toi" in self.config
         ):
             ov_p = resolve_overture_v3_routing_path(self.config, artifact_filename, subdir=subdir)
@@ -81,13 +82,35 @@ class UpstreamFilesMixin:
                 if pin_hex:
                     toi_hex = toi_hex & set(pin_hex)
                 if toi_hex:
+                    cols_set: Set[str] = set()
+                    try:
+                        cols_set = set(pq.read_schema(pq_paths[0].as_posix()).names)
+                    except OSError:
+                        cols_set = set()
                     if scope == "halo":
                         halo_ints = sorted({int(n) for h in toi_hex for n in h3_int.grid_disk(int(h, 16), 1)})
                         in_csv = ",".join(str(v) for v in halo_ints)
-                        return f"(SELECT * FROM {base_expr} WHERE COALESCE(h3_res9, 0) = 0 OR h3_to_parent_macro(h3_res9, 6) IN ({in_csv}))"
+                        if "h3_res6" in cols_set:
+                            return f"(SELECT * FROM {base_expr} WHERE COALESCE(h3_res6, 0) = 0 OR h3_res6 IN ({in_csv}))"
+                        if "h3_res9" in cols_set or not cols_set:
+                            return f"(SELECT * FROM {base_expr} WHERE COALESCE(h3_res9, 0) = 0 OR h3_to_parent_macro(h3_res9, 6) IN ({in_csv}))"
+                        if "h3_res8" in cols_set:
+                            return f"(SELECT * FROM {base_expr} WHERE COALESCE(h3_res8, 0) = 0 OR h3_to_parent_macro(h3_res8, 6) IN ({in_csv}))"
+                        if "origin_res11" in cols_set:
+                            return f"(SELECT * FROM {base_expr} WHERE COALESCE(origin_res11, 0) = 0 OR h3_to_parent_macro(origin_res11, 6) IN ({in_csv}))"
+                        return base_expr
                     toi_ints = sorted(int(h, 16) for h in toi_hex)
                     in_csv = ",".join(str(v) for v in toi_ints)
-                    return f"(SELECT * FROM {base_expr} WHERE (CASE WHEN COALESCE(h3_res6, 0) > 1000 THEN h3_res6 ELSE h3_to_parent_macro(origin_res11, 6) END) IN ({in_csv}))"
+                    if "h3_res6" in cols_set and "origin_res11" in cols_set:
+                        return f"(SELECT * FROM {base_expr} WHERE (CASE WHEN COALESCE(h3_res6, 0) > 1000 THEN h3_res6 ELSE h3_to_parent_macro(origin_res11, 6) END) IN ({in_csv}))"
+                    if "h3_res6" in cols_set:
+                        return f"(SELECT * FROM {base_expr} WHERE h3_res6 IN ({in_csv}))"
+                    if "h3_res9" in cols_set:
+                        return f"(SELECT * FROM {base_expr} WHERE h3_to_parent_macro(h3_res9, 6) IN ({in_csv}))"
+                    if "h3_res8" in cols_set:
+                        return f"(SELECT * FROM {base_expr} WHERE h3_to_parent_macro(h3_res8, 6) IN ({in_csv}))"
+                    if "origin_res11" in cols_set or not cols_set:
+                        return f"(SELECT * FROM {base_expr} WHERE h3_to_parent_macro(origin_res11, 6) IN ({in_csv}))"
         return base_expr
 
     def discover_upstream_schema_exprs(

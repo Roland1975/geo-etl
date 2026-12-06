@@ -74,7 +74,7 @@ class ComputeTtMatrixRes12Processor(
             "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv", "tmp_cfg_wide_iso_38"
         )
         nuis_cfg = self.load_cfg_csv_to_temp_table(
-            "compute_local_nuisances_res12.local_nuisances_cfg_csv", "tmp_cfg_local_nuisances_38"
+            "enrich_gtfs_layer_res12.local_nuisances_cfg_csv", "tmp_cfg_local_nuisances_38"
         )
         self.load_cfg_csv_to_temp_table(
             "compute_tt_matrix_res12.targets_0d_hygiene_cfg_csv", "tmp_cfg_targets_0d_hygiene_38"
@@ -90,16 +90,15 @@ class ComputeTtMatrixRes12Processor(
         if not magnet_index_expr or not self.get_relation_columns(magnet_index_expr):
             return 0
 
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         feat_s = self.ensure_relation_or_empty(
-            magnet_features_expr, "tmp_empty_38_feat", ParquetContractValidator.get_super_magnet_features_contract()
+            magnet_features_expr, "tmp_empty_38_feat", v.get_contract("ov_super_magnet_features")
         )
         hw_s = self.ensure_relation_or_empty(
-            hw_targets_expr, "tmp_empty_38_hw", ParquetContractValidator.get_highway_access_targets_contract()
+            hw_targets_expr, "tmp_empty_38_hw", v.get_contract("ov_highway_access_targets")
         )
-        nuis_s = self.ensure_relation_or_empty(
-            nuisances_expr, "tmp_empty_38_nuis", ParquetContractValidator.get_magnet_nuisances_res12_contract()
-        )
-        v = ParquetContractValidator(metric_crs=self.metric_crs)
+        nuis_ctr = {**v.get_contract("ov_magnet_nuisances_res12"), "dist_rail_track_m": "DOUBLE", "dist_tram_track_m": "DOUBLE", "dist_bus_route_m": "DOUBLE"}
+        nuis_s = self.ensure_relation_or_empty(nuisances_expr, "tmp_empty_38_nuis", nuis_ctr)
         orig_s = self.ensure_relation_or_empty(origins_res11_expr, "tmp_empty_38_orig", v.get_contract("ov_origins_res11"))
         omap_s = self.ensure_relation_or_empty(origin_map_expr, "tmp_empty_38_omap", v.get_contract("ov_origin_res12_to_res11_map"))
         t0d_s = self.ensure_relation_or_empty(

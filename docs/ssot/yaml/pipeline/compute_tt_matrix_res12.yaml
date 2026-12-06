@@ -20,7 +20,7 @@ steps:
         description: "Chemin vers config/csv/targets_0d_hygiene_cfg.csv pilotant l'exclusion des slugs gardés (guard_in_tt_matrix=true) sur le repli magnet_features."
       - key: "compute_tt_matrix_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (build_road_magnets_res12, snap_facade_entities_res12, compute_local_nuisances_res12, build_daas_index_res12, build_pyramid_poles_nms, prep_targets_0d_point, backprop_tt_edges_res12)."
+        description: "Dépendances amont du DAG iso v3 léger (enrich_gtfs_layer_res12, build_daas_index_res12, build_pyramid_poles_nms, prep_targets_0d_point, backprop_tt_edges_res12)."
       - key: "compute_tt_matrix_res12.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
@@ -64,7 +64,7 @@ steps:
         tag: "[TOOL-AUDIT-00]"
         description: "Active la génération de audit_tt_matrix_kpis.parquet et 01_report_centrality_kpis_and_barrier_anomalies.txt."
     data_flow:
-      read: "res12_tt_edges.parquet (37), lecture directe INFRA v3 H3 Res 6 macro_edges_res9_cache & transit_probes_res9_cache (hive_partitioning=false), targets_0d_point_res11.parquet (31), lecture directe OVERTURE v3 derived/routing/ (ov_origins_res11, ov_origin_res12_to_res11_map scopés TOI, ov_targets_1d_line_res11, ov_targets_2d_*), magnet_pyramid_scores_res12.parquet & elected_nms_poles_res11.parquet (25), super_magnet_index.parquet (21), magnet_nuisances_res12.parquet (20), super_magnet_features.parquet (19), highway_access_targets.parquet (18)."
+      read: "res12_tt_edges.parquet (37), lecture directe INFRA v3 H3 Res 6 macro_edges_res9_cache & transit_probes_res9_cache (hive_partitioning=false), targets_0d_point_res11.parquet (31), lecture directe OVERTURE v3 derived/routing/ (ov_origins_res11, ov_origin_res12_to_res11_map scopés TOI, ov_targets_1d_line_res11, ov_targets_2d_*), magnet_pyramid_scores_res12.parquet & elected_nms_poles_res11.parquet (25), super_magnet_index.parquet (21), union OVERTURE v3 derived/morphology/ (ov_magnet_nuisances_res12, ov_super_magnet_features, ov_highway_access_targets) + Stage 15 enrich_gtfs_layer_res12 (gtfs_magnet_nuisances_res12, gtfs_magnet_features)."
       write: "res12_tt_matrix.parquet (75 colonnes triées par h3_res12) et reports/01_report_centrality_kpis_and_barrier_anomalies.txt dans data/runs/ISO_XXXXXX/38_compute_tt_matrix_res12/."
     tasks:
       - id: "1"

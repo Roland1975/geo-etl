@@ -28,12 +28,8 @@ class OvertureDownloaderMixin:
             return non_transit
         selected: List[str] = []
         for schema in non_transit:
-            stage_key = f"ingest_overture_transit.{schema}"
             global_key = f"global.{schema}"
-            if stage_key in config:
-                if bool(config[stage_key]):
-                    selected.append(schema)
-            elif global_key in config and bool(config[global_key]):
+            if global_key in config and bool(config[global_key]):
                 selected.append(schema)
         return selected
 

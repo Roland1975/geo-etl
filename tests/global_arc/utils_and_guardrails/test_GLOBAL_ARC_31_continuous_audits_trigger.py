@@ -27,11 +27,11 @@ class TestGlobalArc31ContinuousAuditsTrigger(BaseGeoETLTest):
             run_dir = self.tmp_path / "runs" / "test_run"
             exported_files = [Path("file1.parquet")]
 
-            trigger_continuous_audits(config, run_dir, "build_entity_store", exported_files)
+            trigger_continuous_audits(config, run_dir, "build_daas_index_res12", exported_files)
 
-            mock_get_conn.assert_called_once_with(config, context_id="audit_build_entity_store")
+            mock_get_conn.assert_called_once_with(config, context_id="audit_build_daas_index_res12")
             mock_txt_audit.assert_called_once_with(
-                "test_run", Path("."), mock_conn, exported_files, dag_id="build_entity_store", config=config
+                "test_run", Path("."), mock_conn, exported_files, dag_id="build_daas_index_res12", config=config
             )
             mock_conn.close.assert_called_once()
 
@@ -48,17 +48,17 @@ class TestGlobalArc31ContinuousAuditsTrigger(BaseGeoETLTest):
                 mock_conn = MagicMock()
                 mock_get_conn.return_value = mock_conn
                 mock_txt_audit.return_value = Path("dummy.txt")
-                trigger_continuous_audits(cfg, rel_run, "build_entity_store", [Path("sample.parquet")])
+                trigger_continuous_audits(cfg, rel_run, "build_daas_index_res12", [Path("sample.parquet")])
                 mock_txt_audit.assert_called_once_with(
-                    rel_run.name, expected_base, mock_conn, [Path("sample.parquet")], dag_id="build_entity_store", config=cfg
+                    rel_run.name, expected_base, mock_conn, [Path("sample.parquet")], dag_id="build_daas_index_res12", config=cfg
                 )
                 mock_conn.close.assert_called_once()
 
         # 3. Real generate_txt_audit_step on partitioned run, legacy flat run, and unprefixed test run
         runs_root = self.tmp_path / "data" / "runs"
         cfg["global.output_base_dir"] = runs_root.as_posix()
-        ingest_dir_name = get_stage_dir_name(cfg, "ingest_overture_transit")
-        entity_dir_name = get_stage_dir_name(cfg, "build_entity_store")
+        gtfs_dir_name = get_stage_dir_name(cfg, "enrich_gtfs_layer_res12")
+        daas_dir_name = get_stage_dir_name(cfg, "build_daas_index_res12")
 
         pq_file = self.given_parquet(
             "places_place",
@@ -71,42 +71,42 @@ class TestGlobalArc31ContinuousAuditsTrigger(BaseGeoETLTest):
         part_name = "ISO_20261203T110000_2026-10-21.0_brussels_brussels"
         part_run = runs_root / "iso" / part_name
         part_run.mkdir(parents=True, exist_ok=True)
-        cfg_cur = {**cfg, "build_entity_store.load_ingest_overture_transit_current_run": True}
+        cfg_cur = {**cfg, "build_daas_index_res12.load_enrich_gtfs_layer_res12_current_run": True}
         schema_part = generate_txt_audit_step(
-            part_name, self.tmp_path, self.db, [pq_file], dag_id="build_entity_store", config=cfg_cur
+            part_name, self.tmp_path, self.db, [pq_file], dag_id="build_daas_index_res12", config=cfg_cur
         )
-        assert schema_part == part_run / entity_dir_name / "audit_schema_build_entity_store.txt"
+        assert schema_part == part_run / daas_dir_name / "audit_schema_build_daas_index_res12.txt"
         assert schema_part.is_file()
         assert not (runs_root / part_name).exists()
         txt_cur = schema_part.read_text(encoding="utf-8")
-        assert f"-> ingest_overture_transit: CURRENT RUN (data/runs/iso/{part_name}/{ingest_dir_name})" in txt_cur
+        assert f"-> enrich_gtfs_layer_res12: CURRENT RUN (data/runs/iso/{part_name}/{gtfs_dir_name})" in txt_cur
 
         # Fallback routing on partitioned upstream run
         up_name = "ISO_20261202T090000_2026-10-21.0_brussels_brussels"
-        up_stg = runs_root / "iso" / up_name / ingest_dir_name
+        up_stg = runs_root / "iso" / up_name / gtfs_dir_name
         up_stg.mkdir(parents=True, exist_ok=True)
         cfg_fb = {
             **cfg,
-            "build_entity_store.load_ingest_overture_transit_current_run": False,
-            "build_entity_store.fallback_ingest_overture_transit_run_id": up_name,
+            "build_daas_index_res12.load_enrich_gtfs_layer_res12_current_run": False,
+            "build_daas_index_res12.fallback_enrich_gtfs_layer_res12_run_id": up_name,
         }
         schema_fb = generate_txt_audit_step(
-            part_name, self.tmp_path, self.db, [pq_file], dag_id="build_entity_store", config=cfg_fb
+            part_name, self.tmp_path, self.db, [pq_file], dag_id="build_daas_index_res12", config=cfg_fb
         )
-        assert f"-> ingest_overture_transit: FALLBACK ({up_stg.as_posix()})" in schema_fb.read_text(encoding="utf-8")
+        assert f"-> enrich_gtfs_layer_res12: FALLBACK ({up_stg.as_posix()})" in schema_fb.read_text(encoding="utf-8")
 
         # 3b. Existing legacy flat ISO run: writes in existing flat dir without creating partitioned duplicate
         flat_name = "ISO_20261201T070000_2026-10-21.0_brussels_brussels"
         flat_run = runs_root / flat_name
         flat_run.mkdir(parents=True, exist_ok=True)
         schema_flat = generate_txt_audit_step(
-            flat_name, self.tmp_path, self.db, [pq_file], dag_id="build_entity_store", config=cfg_cur
+            flat_name, self.tmp_path, self.db, [pq_file], dag_id="build_daas_index_res12", config=cfg_cur
         )
-        assert schema_flat == flat_run / entity_dir_name / "audit_schema_build_entity_store.txt"
+        assert schema_flat == flat_run / daas_dir_name / "audit_schema_build_daas_index_res12.txt"
         assert not (runs_root / "iso" / flat_name).exists()
 
         # 3c. Unprefixed test run name: flat fallback data/runs/test_unprefixed_run/<stage_dir>
         schema_unpfx = generate_txt_audit_step(
-            "test_unprefixed_run", self.tmp_path, self.db, [pq_file], dag_id="build_entity_store", config=cfg_cur
+            "test_unprefixed_run", self.tmp_path, self.db, [pq_file], dag_id="build_daas_index_res12", config=cfg_cur
         )
-        assert schema_unpfx == runs_root / "test_unprefixed_run" / entity_dir_name / "audit_schema_build_entity_store.txt"
+        assert schema_unpfx == runs_root / "test_unprefixed_run" / daas_dir_name / "audit_schema_build_daas_index_res12.txt"

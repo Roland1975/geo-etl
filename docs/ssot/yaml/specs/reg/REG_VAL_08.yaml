@@ -2,7 +2,6 @@
 specifications:
   - id: "REG-VAL-08"
     perimeters:
-      - "build_road_magnets_res12"
       - "build_pyramid_poles_nms"
       - "prep_targets_0d_point"
       - "backprop_tt_edges_res12"

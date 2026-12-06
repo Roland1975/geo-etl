@@ -3,6 +3,7 @@ contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transit"
     type: "stop"
+    filter_in: "misc.operator"
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native GTFS"
@@ -39,4 +40,4 @@ contracts:
         stop_code: { path: "misc.stop_code", source_type: "VARCHAR" }
         route_type: { path: "misc.route_type", source_type: "VARCHAR" }
         route_types: { path: "misc.route_types", source_type: "VARCHAR[]" }
-    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }
+    csv_cfg_ref: { file_key: "global.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

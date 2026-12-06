@@ -27,11 +27,30 @@ class ComputeTtMatrixRes12Executor(BaseExecutor):
         Optional[str], Optional[str], Optional[str], Optional[str],
         Optional[str], Optional[str], Optional[str]
     ]:
-        """1. Resolves upstream GeoParquets (run stages, direct INFRA v3 pillars & OVERTURE v3 derived/routing/)."""
+        """1. Resolves upstream GeoParquets (run stages, direct INFRA v3 pillars & OVERTURE v3 derived/{morphology,routing}/)."""
         idx_expr = self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet")
-        feat_expr = self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet")
-        hw_expr = self._resolve_pq("build_road_magnets_res12", "highway_access_targets.parquet")
-        nuis_expr = self._resolve_pq("compute_local_nuisances_res12", "magnet_nuisances_res12.parquet")
+        gtfs_feat = self._resolve_pq("enrich_gtfs_layer_res12", "gtfs_magnet_features.parquet")
+        gtfs_nuis = self._resolve_pq("enrich_gtfs_layer_res12", "gtfs_magnet_nuisances_res12.parquet")
+        feat_expr = self.resolve_overture_v3_expr(
+            "ov_super_magnet_features.parquet", subdir="morphology", scope="halo", extra_expr=gtfs_feat
+        )
+        hw_expr = self.resolve_overture_v3_expr("ov_highway_access_targets.parquet", subdir="morphology")
+        ov_nuis = self.resolve_overture_v3_expr("ov_magnet_nuisances_res12.parquet", subdir="morphology", scope="toi")
+        if ov_nuis and gtfs_nuis:
+            nuis_expr: Optional[str] = (
+                f"(SELECT o.magnet_id, o.h3_res12, o.h3_res9, o.h3_res8, o.dist_motorway_track_m, o.dist_primary_track_m, "
+                f"g.dist_rail_track_m, g.dist_tram_track_m, g.dist_bus_route_m, o.dist_industrial_m, o.dist_nightlife_m, "
+                f"o.dist_park_perim_m, o.dist_campus_perim_m, o.dist_aerodrome_perim_m "
+                f"FROM {ov_nuis} o LEFT JOIN {gtfs_nuis} g ON o.h3_res12 = g.h3_res12)"
+            )
+        elif ov_nuis:
+            nuis_expr = (
+                f"(SELECT o.magnet_id, o.h3_res12, o.h3_res9, o.h3_res8, o.dist_motorway_track_m, o.dist_primary_track_m, "
+                f"NULL::DOUBLE AS dist_rail_track_m, NULL::DOUBLE AS dist_tram_track_m, NULL::DOUBLE AS dist_bus_route_m, "
+                f"o.dist_industrial_m, o.dist_nightlife_m, o.dist_park_perim_m, o.dist_campus_perim_m, o.dist_aerodrome_perim_m FROM {ov_nuis} o)"
+            )
+        else:
+            nuis_expr = None
         t0d_expr = self._resolve_pq("prep_targets_0d_point", "targets_0d_point_res11.parquet")
         edges_expr = self._resolve_pq("backprop_tt_edges_res12", "res12_tt_edges.parquet")
         pscores_expr = self._resolve_pq("build_pyramid_poles_nms", "magnet_pyramid_scores_res12.parquet")

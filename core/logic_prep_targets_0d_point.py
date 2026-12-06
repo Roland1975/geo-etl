@@ -56,17 +56,17 @@ class PrepTargets0dPointProcessor(PrepTargets0dAuditMixin, BaseProcessor):
         if not has_feat and not has_poles:
             return 0
 
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         feat_src = self.ensure_relation_or_empty(
             magnet_features_expr if has_feat else None,
             "tmp_empty_31_mag_feat",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            v.get_contract("ov_super_magnet_features"),
         )
         poles_src = self.ensure_relation_or_empty(
             elected_poles_expr if has_poles else None,
             "tmp_empty_31_nms_poles",
             ParquetContractValidator.get_elected_nms_poles_res11_contract(),
         )
-        v = ParquetContractValidator(metric_crs=self.metric_crs)
         orig_src = self.ensure_relation_or_empty(
             origins_res11_expr, "tmp_empty_origins_r11", v.get_contract("ov_origins_res11")
         )

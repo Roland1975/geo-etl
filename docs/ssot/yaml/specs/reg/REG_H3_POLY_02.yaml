@@ -2,10 +2,6 @@
 specifications:
   - id: "REG-H3-POLY-02"
     perimeters:
-      - "build_entity_store"
-      - "build_road_magnets_res12"
-      - "snap_facade_entities_res12"
-      - "compute_local_nuisances_res12"
       - "build_daas_index_res12"
     title: "Metric Densification & Vectorized Vertex Extraction (Global Scope)"
     description: "Défini globalement (global.segmentize_step_m) et par étape (build_road_magnets_res12.road_densify_step_m). Les réseaux linéaires sont densifiés en projetant des sommets intermédiaires en {metric_crs} (EPSG:3035) via les UDFs PyArrow vectorisées (type='arrow') ST_Segmentize_UDF et ST_DumpPoints_UDF."

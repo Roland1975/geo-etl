@@ -167,6 +167,6 @@ class TestRegVal11InfraStage50NmsAndPillars(BaseValhallaTest):
 
         # (h) Overture preflight trigger for infra_build_routing_pillars vs bypass on stages 00..40
         assert verify_overture_preflight(cfg, ["infra_build_isochrones_res9"])["checked"] is False
-        cfg_pf = dict(cfg, **{"global.overture_base_dir": (sb / "missing_ov").as_posix(), "ingest_overture_transit.overture_release": "2026-11-18.0", "ingest_overture_transit.overture_source_dataset": "brussels"})
+        cfg_pf = dict(cfg, **{"global.overture_base_dir": (sb / "missing_ov").as_posix(), "global.overture_release": "2026-11-18.0", "global.overture_source_dataset": "brussels"})
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\]"):
             verify_overture_preflight(cfg_pf, ["infra_build_routing_pillars"])

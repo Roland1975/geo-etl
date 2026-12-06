@@ -62,7 +62,7 @@ class TestRegWide01UncoveredOriginsTtFallback(WideTablesSuiteMixin, BaseGeoETLTe
         self.write_contract_parquet("mock_ooh_idx", idx_contract, [idx_in_row, idx_out_row], daas_dir / "super_magnet_index.parquet")
         self.write_contract_parquet(
             "mock_ooh_feat",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            ParquetContractValidator().get_contract("ov_super_magnet_features"),
             [
                 {"entity_id": "'poi_in'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_in_hex}'", "magnet_ids": f"['{mag_in_hex}']::VARCHAR[]", "h3_res12": f"{c12_in}::BIGINT", "h3_res11": f"{c11_in}::BIGINT", "h3_res9": f"{c9_in}::BIGINT"},
                 {"entity_id": "'poi_out_nbr'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_out_nbr_hex}'", "magnet_ids": f"['{mag_out_nbr_hex}']::VARCHAR[]", "h3_res12": f"{c12_out_nbr}::BIGINT", "h3_res11": f"{c11_out_nbr}::BIGINT", "h3_res9": f"{c9_out_nbr}::BIGINT"},

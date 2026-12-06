@@ -2,7 +2,6 @@
 specifications:
   - id: "REG-DL-01"
     perimeters:
-      - "ingest_overture_transit"
       - "overture_build_division_store"
     title: "Data-Driven Semantic Mapping, Standard-Gauge Rail Hygiene & OVERTURE Stage 30 Administrative Divisions"
     description: >
@@ -20,5 +19,5 @@ specifications:
       Ostbelgien DE via match_names_pipe, L4_LU=county + L5_LU=locality, name_de/name_lb/name_local/local_type,
       zéro split ' - ' hors FR_NL, country_envelopes.parquet EPSG:3035, agrégation déterministe FIRST(... ORDER BY id ASC)
       sur tmp_div_areas dans core/logic_overture_build_division_store.py) consommée directement par ISO Stages 10 et 18.
-    implementation: "core/logic_ingest_overture_transit.py, executors/exec_overture_build_division_store.py & core/logic_overture_build_division_store.py"
+    implementation: "core/logic_overture_validate_contracts.py, executors/exec_overture_build_division_store.py & core/logic_overture_build_division_store.py"
     test_binding: "test_REG_DL_01_semantic_mapping.py, test_REG_DL_01_division_store_and_cube.py, test_REG_DL_01_overture_stage30_divisions.py"

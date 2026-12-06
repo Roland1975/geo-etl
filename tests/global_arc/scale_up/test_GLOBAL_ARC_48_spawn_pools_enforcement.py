@@ -2,11 +2,8 @@
 
 import ast
 from pathlib import Path
-from unittest.mock import patch
 
 from core.base_mapreduce_processor import BaseMapReduceProcessor
-from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.parquet_contracts import ParquetContractValidator
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 
@@ -44,15 +41,6 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
                 )
                 assert any(c in combined for c in ("run_spawn_process_pool(", "run_thread_pool("))
 
-        arc_48_stages = self.get_spec_perimeters("GLOBAL-ARC-48")
-        assert len(arc_48_stages) >= 2
-        for stage_id in arc_48_stages:
-            clean_content = read_code_without_comments(Path(f"core/logic_{stage_id}.py"))
-            assert "BaseMapReduceProcessor" in clean_content
-            assert "self.run_spawn_process_pool(" in clean_content
-            assert "init_worker_connection(" in clean_content
-            assert "def _process_chunk" in clean_content and "self._process_chunk" in clean_content
-
         mr_proc = BaseMapReduceProcessor(self.db, config=self.config, load_spatial=False)
         items = list(range(5000))
         batches, max_w = mr_proc.compute_batches(
@@ -61,40 +49,6 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert len(batches) == max_w * 4
         assert batches[0][0] == 0 and batches[1][0] == 1
         assert sum(len(b) for b in batches) == 5000
-
-        cfg_cap = dict(self.config)
-        cfg_cap["global.cpu_max_workers"] = 2
-        cfg_cap["build_entity_store.lpt_waves_per_worker"] = 4
-        self.given_table(
-            "mock_arc48_blds",
-            ParquetContractValidator.get_master_schema_contract([9, 10]),
-            [{"id": "'b1'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.355 50.815, 4.356 50.815, 4.356 50.816, 4.355 50.816, 4.355 50.815)))')", "theme": "'buildings'", "type": "'building'"}],
-        )
-        idx_proc = SpatialIndexingProcessor(self.db, toi_bbox=[4.34, 50.80, 4.37, 50.83], h3_resolutions=[9, 10], config=cfg_cap)
-        captured_mw = []
-        fake_chunks = self.tmp_path / "arc48_chunks"
-        fake_chunks.mkdir(parents=True, exist_ok=True)
-        fake_pq = self.tmp_path / "arc48_prepped.parquet"
-        fake_pq.write_bytes(b"")
-        with (
-            patch.object(idx_proc, "prepare_batch_spill_parquet", return_value=(fake_pq, fake_chunks, "mock_arc48_blds", [[i] for i in range(8)], 8)),
-            patch.object(idx_proc, "run_spawn_process_pool", side_effect=lambda *a, **kw: captured_mw.append(kw.get("max_workers"))),
-            patch.object(idx_proc, "create_chunks_view", side_effect=lambda v, *_a, **_kw: self.given_table(v, ParquetContractValidator.get_master_schema_contract([9, 10]), [{"id": "'b1'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((149000 165000, 149020 165000, 149020 165020, 149000 165020, 149000 165000)))')", "theme": "'buildings'", "type": "'building'"}])),
-        ):
-            idx_proc.process_feature("mock_arc48_blds", "out_arc48_blds", "buildings", "building", stream_view=True)
-        assert captured_mw == [2], f"[GLOBAL-ARC-48] Expected max_workers bounded to cpu_max_workers=2, got {captured_mw}"
-
-        self.given_table(
-            "mock_arc48_places",
-            ParquetContractValidator.get_master_schema_contract([9, 10]),
-            [{"id": "'p1'", "geometry": "ST_GeomFromText('MULTIPOINT((4.355 50.815))')", "theme": "'places'", "type": "'place'"}],
-        )
-        with (
-            patch.object(idx_proc, "prepare_batch_spill_parquet", side_effect=AssertionError("POINT fast-path must not spill")),
-            patch.object(idx_proc, "run_spawn_process_pool", side_effect=AssertionError("POINT fast-path must not spawn")),
-        ):
-            idx_proc.process_feature("mock_arc48_places", "out_arc48_places", "places", "place", stream_view=False)
-        self.assert_count("out_arc48_places", 1)
 
         pool_targets = [Path("main.py")]
         for folder in (Path("config"), Path("core"), Path("executors"), Path("tools")):

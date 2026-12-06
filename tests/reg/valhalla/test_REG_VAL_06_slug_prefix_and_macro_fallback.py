@@ -28,14 +28,13 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         self.config["global.metric_crs"] = "EPSG:3035"
         ov_root = self.tmp_path / "ov_v06"
         self.config["global.overture_base_dir"] = ov_root.as_posix()
-        self.config["ingest_overture_transit.overture_release"] = "2026-11-18.0"
-        self.config["ingest_overture_transit.overture_source_dataset"] = "brussels"
+        self.config["global.overture_release"] = "2026-11-18.0"
+        self.config["global.overture_source_dataset"] = "brussels"
         ov_morph = ov_root / "2026-11-18.0" / "brussels" / "derived" / "morphology"
         ov_rt = ov_root / "2026-11-18.0" / "brussels" / "derived" / "routing"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL06_TEST"
-        rm_dir, snap_dir, nuis_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12")]
         daas_dir, gtfs_dir, pyr_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_daas_index_res12", "enrich_gtfs_layer_res12", "build_pyramid_poles_nms")]
-        for d in (ov_morph, ov_rt, rm_dir, snap_dir, nuis_dir, daas_dir, gtfs_dir, pyr_dir):
+        for d in (ov_morph, ov_rt, daas_dir, gtfs_dir, pyr_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         c12_a, c12_b = sorted((int(h3_int.latlng_to_cell(50.8120, 4.3550, 12)), int(h3_int.latlng_to_cell(50.8135, 4.3580, 12))))
@@ -63,7 +62,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
 
         self.given_table(
             "mock_v06_feat",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            ParquetContractValidator().get_contract("ov_super_magnet_features"),
             [
                 {"entity_id": "'proxi_1'", "entity_role": "'POI'", "primary_cat": "'parking'", "secondary_cat": "'parking'", "tuple_slug": "'poi_parking__parking'", "name_fr": "'Proxiparking'", "magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'real_park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc de Wolvendael'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
@@ -71,7 +70,6 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
                 {"entity_id": "'tram_stop_2'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_tram'", "tuple_slug": "'stop_stib__stop_tram'", "name_fr": "'Wolvendael'", "magnet_id": f"'{hex(c12_b)[2:]}'", "magnet_ids": f"['{hex(c12_b)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_b}::BIGINT", "h3_res11": f"{c11_b}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
         )
-        self.db.execute(f"COPY mock_v06_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
         self.db.execute(f"COPY mock_v06_feat TO '{(ov_morph / 'ov_super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
             "mock_v06_poles",
@@ -137,7 +135,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
 
         run_compute_tt_matrix_res12(
             self.config, run_dir, "compute_tt_matrix_res12",
-            {**deps_routing, "build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "compute_local_nuisances_res12": nuis_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
+            {**deps_routing, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir},
         )
         tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
         tt_row = self.db.execute(f"SELECT tt1_park_walk_s FROM read_parquet('{(tt_dir / 'res12_tt_matrix.parquet').as_posix()}') WHERE h3_res12 = {c12_a}").fetchone()

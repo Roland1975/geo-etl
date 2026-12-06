@@ -23,10 +23,10 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         c12_c, c11_c, c9_c, c8_c, hex_c = self.resolve_h3_hierarchy(50.850, 4.410)
         assert len({c12_a, c12_b, c12_c}) == 3 and len({c11_a, c11_b, c11_c}) == 3
 
-        _, rout_dir = self.init_overture_v3_dirs("ov_bs")
+        morph_dir, rout_dir = self.init_overture_v3_dirs("ov_bs")
         run_dir, dirs = self.create_wide_stage_dirs(
             "ISO_20261129T120000_SYNTH_BLINDSPOTS",
-            ("build_road_magnets_res12", "build_daas_index_res12", "prep_targets_0d_point", "backprop_tt_edges_res12", "build_wide_feature_table_res12"),
+            ("build_daas_index_res12", "prep_targets_0d_point", "backprop_tt_edges_res12", "build_wide_feature_table_res12"),
         )
         w52_dir = dirs["build_wide_feature_table_res12"]
         assert w52_dir.name == get_stage_dir_name(self.config, "build_wide_feature_table_res12")
@@ -45,13 +45,13 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
             dirs["build_daas_index_res12"] / "super_magnet_index.parquet",
         )
         self.write_contract_parquet(
-            "mock_bs_div", ParquetContractValidator.get_division_lookup_contract(),
+            "mock_bs_div", ParquetContractValidator().get_contract("ov_division_lookup"),
             [
                 {"div_hash_id": "101::BIGINT", "country_iso2": "'BE'", "language_zone": "'FR'"},
                 {"div_hash_id": "202::BIGINT", "country_iso2": "'BE'", "language_zone": "'NL'"},
                 {"div_hash_id": "303::BIGINT", "country_iso2": "'DE'", "language_zone": "'FR_DE_LB'"},
             ],
-            dirs["build_road_magnets_res12"] / "division_lookup.parquet",
+            morph_dir / "ov_division_lookup.parquet",
         )
         self.write_contract_parquet(
             "mock_bs_orig", v3.get_contract("ov_origins_res11"),
@@ -163,7 +163,7 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
 
         # Calibration 3: 5-country 9 evaluated zones (median ref OK) + UNKNOWN <1% & >=1% WARN + SVG [:16]/[:200]
         zones_9 = [(401, "BE", "FR_NL", 100), (402, "BE", "FR", 60), (403, "BE", "NL", 62), (404, "BE", "DE", 61), (405, "DE", "DE", 63), (406, "FR", "FR", 60), (407, "LU", "FR_DE_LB", 61), (408, "NL", "NL", 62), (409, "NL", "FR", 61)]
-        self.write_contract_parquet("mock_bs_div9", ParquetContractValidator.get_division_lookup_contract(), [{"div_hash_id": f"{d}::BIGINT", "country_iso2": f"'{c}'", "language_zone": f"'{l}'"} for d, c, l, _ in zones_9], dirs["build_road_magnets_res12"] / "division_lookup.parquet")
+        self.write_contract_parquet("mock_bs_div9", ParquetContractValidator().get_contract("ov_division_lookup"), [{"div_hash_id": f"{d}::BIGINT", "country_iso2": f"'{c}'", "language_zone": f"'{l}'"} for d, c, l, _ in zones_9], morph_dir / "ov_division_lookup.parquet")
         b9 = [{"h3_res12": f"{d * 1000 + i}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": f"{d}::BIGINT", "has_route_tram": "TRUE" if i < p else "FALSE", "has_route_bus": "TRUE" if i < p else "FALSE", "has_macro_cat_healthcare": "TRUE" if i < p else "FALSE", "is_macro_cat_healthcare_5m_pedestrian": "TRUE" if i < p else "FALSE", "is_macro_cat_healthcare_10m_pedestrian": "TRUE" if i < p else "FALSE", "is_macro_cat_healthcare_15m_transit": "TRUE" if i < p else "FALSE", "is_macro_cat_healthcare_30m_transit": "TRUE" if i < p else "FALSE"} for d, _, _, p in zones_9 for i in range(100)]
         b_unk2 = [{"h3_res12": f"{999000 + i}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": "0::BIGINT", "has_route_tram": "FALSE", "has_route_bus": "FALSE", "has_macro_cat_healthcare": "FALSE", "is_macro_cat_healthcare_5m_pedestrian": "FALSE", "is_macro_cat_healthcare_10m_pedestrian": "FALSE", "is_macro_cat_healthcare_15m_transit": "FALSE", "is_macro_cat_healthcare_30m_transit": "FALSE"} for i in range(2)]
         c9_rows = [{"h3_res12": r["h3_res12"], "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "div_hash_id": r["div_hash_id"], "total_local_buildings_count": "0", "total_local_house_numbers_count": "0", "total_local_bosa_units_count": "0", "total_local_addresses_count": "0", "total_local_pois_count": "0", "macro_cat_healthcare_local_count": "0", "macro_cat_healthcare_5m_pedestrian_count": "0", "macro_cat_healthcare_10m_pedestrian_count": "0", "macro_cat_healthcare_15m_transit_count": "0", "macro_cat_healthcare_30m_transit_count": "0"} for r in b9 + b_unk2]

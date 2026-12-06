@@ -2,12 +2,6 @@
 specifications:
   - id: "GLOBAL-ARC-38"
     perimeters:
-      - "ingest_overture_transit"
-      - "build_entity_store"
-      - "build_entity_clipped_store"
-      - "filter_entity_store"
-      - "build_road_magnets_res12"
-      - "snap_facade_entities_res12"
       - "build_daas_index_res12"
       - "infra_build_transit_baseline"
       - "overture_build_division_store"

@@ -122,8 +122,8 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
                 feat_tbl, hw_tbl, edges_tbl = f"mock_det_feat_{p_idx}", f"mock_det_hw_{p_idx}", f"mock_det_edges_{p_idx}"
                 self.given_table(t0d_tbl, ParquetContractValidator.get_targets_0d_point_res11_contract(), p_t0d)
                 self.given_table(t2d_tbl, ParquetContractValidator().get_contract("ov_targets_2d_single_street"), p_t2d)
-                self.given_table(feat_tbl, ParquetContractValidator.get_super_magnet_features_contract(), p_feat)
-                self.given_table(hw_tbl, ParquetContractValidator.get_highway_access_targets_contract(), p_hw)
+                self.given_table(feat_tbl, ParquetContractValidator().get_contract("ov_super_magnet_features"), p_feat)
+                self.given_table(hw_tbl, ParquetContractValidator().get_contract("ov_highway_access_targets"), p_hw)
                 self.given_table(edges_tbl, ParquetContractValidator.get_tt_edges_res12_contract(), p_edges)
 
                 out_tbl = f"out_tt_det_{p_idx}"

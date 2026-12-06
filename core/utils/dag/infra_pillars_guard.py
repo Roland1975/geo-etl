@@ -105,7 +105,8 @@ def resolve_overture_v3_routing_path(
         return None
     ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
     resolved_rel = resolve_active_overture_release(config)
-    dataset = str(config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+    ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
+    dataset = str(config[ds_k]).strip().strip('"').strip("'")
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
     if not (ov_base / resolved_rel / dataset).is_dir() and (ov_base / resolved_rel / active_toi).is_dir():
         dataset = active_toi
@@ -179,8 +180,10 @@ def verify_infra_v3_pillars_preflight(
 
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
     ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-    ov_ds = str(config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
-    raw_rel = str(config["ingest_overture_transit.overture_release"]).strip().strip('"').strip("'")
+    ov_ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
+    ov_rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
+    ov_ds = str(config[ov_ds_k]).strip().strip('"').strip("'")
+    raw_rel = str(config[ov_rel_k]).strip().strip('"').strip("'")
     ov_man_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'"))
     ov_rel = raw_rel if raw_rel.lower() != "active" else (resolve_active_overture_release(config) if (ov_man_p.is_file() or (ov_base / "active").is_symlink()) else "")
     if ov_rel:

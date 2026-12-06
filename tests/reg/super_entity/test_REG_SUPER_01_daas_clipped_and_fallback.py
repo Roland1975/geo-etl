@@ -41,33 +41,24 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
 
         self.given_table(
             "mock_road_magnets",
-            ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035"),
+            ParquetContractValidator(metric_crs="EPSG:3035").get_contract("ov_road_magnets_res12"),
             rows=[
-                {
-                    "magnet_id": "'mag_lo'",
-                    "h3_res12": str(c12_lo),
-                    "h3_res10": str(c10_lo),
-                    "h3_res9": str(c9_lo),
-                    "h3_res8": "1001",
-                    "road_class": "'residential'",
-                    "geometry": f"ST_Multi(ST_Point({x_lo}, 3093000))",
-                },
-                {
-                    "magnet_id": "'mag_hi'",
-                    "h3_res12": str(c12_hi),
-                    "h3_res10": str(c10_hi),
-                    "h3_res9": str(c9_hi),
-                    "h3_res8": "1001",
-                    "road_class": "'residential'",
-                    "geometry": f"ST_Multi(ST_Point({x_hi}, 3093000))",
-                },
+                {"magnet_id": "'mag_lo'", "h3_res12": str(c12_lo), "h3_res10": str(c10_lo), "h3_res9": str(c9_lo), "h3_res8": "1001", "road_class": "'residential'", "geometry": f"ST_Multi(ST_Point({x_lo}, 3093000))"},
+                {"magnet_id": "'mag_hi'", "h3_res12": str(c12_hi), "h3_res10": str(c10_hi), "h3_res9": str(c9_hi), "h3_res8": "1001", "road_class": "'residential'", "geometry": f"ST_Multi(ST_Point({x_hi}, 3093000))"},
             ],
         )
 
-        clip_contract_9 = ParquetContractValidator.get_clipped_schema_contract(resolutions=[9], metric_crs="EPSG:3035")
+        clip_contract_9 = {
+            "id": "VARCHAR", "entity_id": "VARCHAR", "h3_cell": "BIGINT", "has_name": "BOOLEAN",
+            "geometry": "GEOMETRY('EPSG:3035')", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER",
+            "h3_res9": "BIGINT[]", "misc": "STRUCT(subtype VARCHAR, class VARCHAR)",
+        }
         clip_contract_9_road = dict(clip_contract_9)
         clip_contract_9_road["misc"] = 'STRUCT(class VARCHAR, subclass VARCHAR, connectors STRUCT(connector_id VARCHAR, "at" DOUBLE)[])'
-        clip_contract_9_10 = ParquetContractValidator.get_clipped_schema_contract(resolutions=[9, 10], metric_crs="EPSG:3035")
+        clip_contract_9_10 = {
+            **clip_contract_9, "h3_res10": "BIGINT[]",
+            "misc": "STRUCT(brand VARCHAR, name VARCHAR, basic_category VARCHAR, category VARCHAR)",
+        }
 
         # 1) Multi-cell road segment split into 2 clipped fragments sharing canonical entity_id='seg_dead_end'.
         self.given_table(
@@ -100,36 +91,9 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
             "mock_flt_lu",
             clip_contract_9,
             rows=[
-                {
-                    "id": "'lu_split_p1'",
-                    "entity_id": "'lu_green_split'",
-                    "h3_cell": str(c9_lo),
-                    "has_name": "FALSE",
-                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo} 3093000, {x_lo + 20} 3093000, {x_lo + 20} 3093030, {x_lo} 3093030, {x_lo} 3093000))'))",
-                    "theme": "'base'",
-                    "type": "'land_use'",
-                    "misc": "{'subtype': 'park', 'class': 'park'}",
-                },
-                {
-                    "id": "'lu_split_p2'",
-                    "entity_id": "'lu_green_split'",
-                    "h3_cell": str(c9_hi),
-                    "has_name": "FALSE",
-                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_hi} 3093000, {x_hi + 20} 3093000, {x_hi + 20} 3093030, {x_hi} 3093030, {x_hi} 3093000))'))",
-                    "theme": "'base'",
-                    "type": "'land_use'",
-                    "misc": "{'subtype': 'park', 'class': 'park'}",
-                },
-                {
-                    "id": "'lu_tiny_p1'",
-                    "entity_id": "'lu_green_tiny'",
-                    "h3_cell": str(c9_lo),
-                    "has_name": "FALSE",
-                    "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo + 50} 3093000, {x_lo + 70} 3093000, {x_lo + 70} 3093020, {x_lo + 50} 3093020, {x_lo + 50} 3093000))'))",
-                    "theme": "'base'",
-                    "type": "'land_use'",
-                    "misc": "{'subtype': 'park', 'class': 'park'}",
-                },
+                {"id": "'lu_split_p1'", "entity_id": "'lu_green_split'", "h3_cell": str(c9_lo), "has_name": "FALSE", "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo} 3093000, {x_lo + 20} 3093000, {x_lo + 20} 3093030, {x_lo} 3093030, {x_lo} 3093000))'))", "theme": "'base'", "type": "'land_use'", "misc": "{'subtype': 'park', 'class': 'park'}"},
+                {"id": "'lu_split_p2'", "entity_id": "'lu_green_split'", "h3_cell": str(c9_hi), "has_name": "FALSE", "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_hi} 3093000, {x_hi + 20} 3093000, {x_hi + 20} 3093030, {x_hi} 3093030, {x_hi} 3093000))'))", "theme": "'base'", "type": "'land_use'", "misc": "{'subtype': 'park', 'class': 'park'}"},
+                {"id": "'lu_tiny_p1'", "entity_id": "'lu_green_tiny'", "h3_cell": str(c9_lo), "has_name": "FALSE", "geometry": f"ST_Multi(ST_GeomFromText('POLYGON(({x_lo + 50} 3093000, {x_lo + 70} 3093000, {x_lo + 70} 3093020, {x_lo + 50} 3093020, {x_lo + 50} 3093000))'))", "theme": "'base'", "type": "'land_use'", "misc": "{'subtype': 'park', 'class': 'park'}"},
             ],
         )
 

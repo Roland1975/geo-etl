@@ -9,7 +9,6 @@ from core.audit.utils_assertions import (
     verify_row_count,
     verify_survival,
 )
-from core.parquet_contracts import ParquetContractValidator
 from tests.utils_mock import ContractMockBuilder
 
 
@@ -38,15 +37,16 @@ class GeoETLAssertionsMixin:
         metric_crs: Optional[str] = None,
     ) -> str:
         active_res = resolutions if resolutions is not None else [9]
-        contract = (
-            ParquetContractValidator.get_master_schema_contract(
-                active_res, include_siblings=include_siblings, metric_crs=metric_crs
-            )
-            if metric_crs is not None
-            else ParquetContractValidator.get_master_schema_contract(
-                active_res, include_siblings=include_siblings
-            )
-        )
+        crs = metric_crs if metric_crs is not None else "EPSG:3035"
+        contract: Dict[str, str] = {
+            "id": "VARCHAR", "h3_cell": "BIGINT", "geometry": f"GEOMETRY('{crs}')",
+            "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER", "has_name": "BOOLEAN", "misc": "JSON",
+        }
+        for r in active_res:
+            contract[f"h3_res{r}"] = "BIGINT[]"
+        if include_siblings:
+            contract["entity_id"] = "VARCHAR"
+            contract["siblings_ids"] = "VARCHAR[]"
         ContractMockBuilder.create_table(self.db, table_name, contract, rows)
         return table_name
 

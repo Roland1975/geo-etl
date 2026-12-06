@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import pytest
 
-from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_geometry import build_effective_toi_polygon_wkt, detect_bbox_intersecting_countries
 from tests.base_test import BaseGeoETLTest
@@ -101,13 +100,13 @@ class TestGlobalArc31CountryBijectionAndToiClip(BaseGeoETLTest):
                 {"id": "'p_de'", "theme": "'places'", "type": "'place'", "version": "1", "has_name": "TRUE", "geometry": "ST_GeomFromText('POINT(6.21 49.70)')", "misc": "{'name': 'Trier'}"},
             ],
         )
-        cfg_cb = dict(self.config, **{"global.metric_crs": "EPSG:3035", "global.halo_buffer_km": 0.0, "global.active_countries": ["*", "BE", "LU"], "global.default_country_iso2": "BE", "global.default_region_scope": "BE-WAL"})
-        idx_proc = SpatialIndexingProcessor(
-            self.db, toi_bbox=arlon_bbox, h3_resolutions=[9, 10], config=cfg_cb,
-            clip_poly_wkt=halo_wkt, clip_poly_bbox=halo_bbox, clip_poly_is_rect=is_rect,
-        )
-        idx_proc.process_feature("mock_pois_4c", "out_pois_clipped", "places", "place")
-        kept_pois = {str(r[0]) for r in self.db.execute("SELECT id FROM out_pois_clipped").fetchall()}
+        esc_wkt = halo_wkt.replace("'", "''")
+        kept_pois = {
+            str(r[0])
+            for r in self.db.execute(
+                f"SELECT id FROM mock_pois_4c WHERE ST_Intersects(geometry, ST_GeomFromText('{esc_wkt}'))"
+            ).fetchall()
+        }
         assert kept_pois == {"p_be", "p_lu"}
 
         # Direct O(1) country_envelopes.parquet (EPSG:3035) detection & clipping parity

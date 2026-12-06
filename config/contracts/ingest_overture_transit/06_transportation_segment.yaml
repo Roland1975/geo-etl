@@ -3,6 +3,7 @@ contracts:
   - executor: "exec_ingest_overture_transit"
     theme: "transportation"
     type: "segment"
+    filter_in: "misc.class"
     metadata:
       target_crs: "OGC:CRS84"
       geometry: "Native Overture"
@@ -48,4 +49,4 @@ contracts:
         access_restrictions: { path: "access_restrictions", source_type: "STRUCT(...)[]" }
         speed_limits: { path: "speed_limits", source_type: "STRUCT(...)[]" }
         confidence: { path: "sources[1].confidence", source_type: "STRUCT(..., confidence DOUBLE, ...)[]" }
-    csv_cfg_ref: { file_key: "ingest_overture_transit.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }
+    csv_cfg_ref: { file_key: "global.ingest_overture_transit_cfg_csv", lookup_key: "schema_key", filter_in_dim1_col: "filter_in_dim1", filter_in_dim2_col: "filter_in_dim2" }

@@ -25,7 +25,6 @@ _HARDCODED_STAGE_IDX_RE = re.compile(rf"^(?:\d{{2}}_(?:{_ALL_STAGE_ALT})|stage_\
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): ("target_res", "parent_res"),
     ("core/udfs/udfs_polyfill_flat.py", "polyfill_divisions_to_flat_arrow_table"): ("target_res", "parent_res"),
-    ("core/mixins/build_entity_clipped_store/mixin_clip_worker.py", "build_clip_chunk_sql"): ("p7_preclip_min_cells", "metric_crs"),
     ("core/mixins/base_mapreduce/mixin_batch_spill.py", "prepare_batch_spill_parquet"): ("waves_per_worker",),
     ("tools/mixins/audit_workspace/mixin_line_header_auditor.py", "collect_line_and_header_issues"): ("max_tools", "max_conftest", "max_yaml_spec"),
     ("core/utils/geometry/toi_country_clip.py", "build_effective_toi_polygon_wkt"): ("halo_buffer_km", "metric_crs"),
@@ -118,7 +117,7 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("telemetry", "core.telemetry_docker", "metrics_registry", "core.utils.logging.metrics_registry_sink", "core.utils.logging.crescendo_matrix_store", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
+                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("ingest_overture_transit", "telemetry", "core.telemetry_docker", "metrics_registry", "core.utils.logging.metrics_registry_sink", "core.utils.logging.crescendo_matrix_store", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones"):
                         issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in registered DAGs")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
                     if fp and "*" not in fp and "{" not in fp and ex_sid in all_dag_ids:

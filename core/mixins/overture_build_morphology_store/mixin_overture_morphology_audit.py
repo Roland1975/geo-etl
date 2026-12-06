@@ -53,7 +53,7 @@ class OvertureMorphologyAuditMixin:
         cobble_vals = [v.strip().replace(sq, sq * 2) for v in daas_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip()]
         if not cobble_vals:
             raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty cobblestone_ratio param_1 in daas_variables_cfg.csv.")
-        flt_cfg = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.filter_entity_store_cfg_csv", "tmp_cfg_filter_entity_store_50")
+        flt_cfg = {r["schema_key"].strip(): r for r in self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.filter_entity_store_cfg_csv", "tmp_cfg_filter_entity_store_50").values()}
         excl_sub_in = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"])
         lex_meta = self.register_street_lexical_macro(self.conn, self.config, _STAGE_ID)
 
@@ -62,6 +62,8 @@ class OvertureMorphologyAuditMixin:
         bld_country_rows: List[Tuple[str, int, int]] = []
         for _, r_sn in sorted(snap_raw.items(), key=lambda kv: (kv[1]["country_iso2"] != "*", kv[1]["rule_id"])):
             role = r_sn["entity_role"].strip()
+            if not r_sn["source_schema"].strip():
+                raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Missing source_schema for role '{role}' in facade_snapping_cfg.csv.")
             if role in ("TRANSIT_ROUTE", "TRANSIT_STOP"):
                 continue
             if role not in snap_by_role:

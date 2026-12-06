@@ -10,7 +10,7 @@ class TestGlobalArc36MissingColumn(BaseGeoETLTest):
     """[GLOBAL-ARC-36] Validates that ParquetContractValidator raises ValueError when a mandatory column is missing."""
 
     def test_GLOBAL_ARC_36_zero_trust_missing_column(self) -> None:
-        contract = ParquetContractValidator.get_master_schema_contract([10], include_siblings=True)
+        contract = ParquetContractValidator._get_contract("exec_ingest_overture_transit")
         self.given_table("mock_missing", contract, rows=[])
         self.db.execute("ALTER TABLE mock_missing DROP COLUMN misc")
 

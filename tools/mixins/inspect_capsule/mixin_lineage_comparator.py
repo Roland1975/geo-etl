@@ -56,9 +56,13 @@ class LineageComparatorMixin:
                     f"[TOOL-DEVEX-06] [GLOBAL-ARC-4] Unreadable settings.ini at {ini_path.as_posix()}: {exc}"
                 ) from exc
             ov_rel = (
-                cp["ingest_overture_transit"]["overture_release"]
-                if cp.has_option("ingest_overture_transit", "overture_release")
-                else (cp["overture_fetch_raw"]["candidate_release"] if cp.has_option("overture_fetch_raw", "candidate_release") else "")
+                cp["global"]["overture_release"]
+                if cp.has_option("global", "overture_release")
+                else (
+                    cp["ingest_overture_transit"]["overture_release"]
+                    if cp.has_option("ingest_overture_transit", "overture_release")
+                    else (cp["overture_fetch_raw"]["candidate_release"] if cp.has_option("overture_fetch_raw", "candidate_release") else "")
+                )
             )
             drop_val = (
                 cp["global"]["active_infra_drop"]

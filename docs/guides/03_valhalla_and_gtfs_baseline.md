@@ -94,7 +94,7 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/i
 6. **`40` — `infra_build_isochrones_res9` (`core/logic_infra_build_isochrones_res9.py`)**: builds or reuses `profiles/<profile_id>__<gtfs_bundle_hash>/valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet` (`[REG-VAL-12]`, `cache_layout="h3_res6_v2"`) under `valhalla_cache_write_lock` and atomically publishes `revisions/REV_*.json`, `profiles/<profile_id>.json`, and `infra_manifest.json` (`InfraManifestPublisherMixin`).
 
 ### Physical Overture `standard_gauge` Rail Replacement (`[REG-DL-01]`, `[REG-DL-02]`)
-In DAG `ISO` Stage `00` (`ingest_overture_transit`), `hygiene_rule_enum = GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`core/sql/ingest_overture_transit/01_standard_gauge_rail_fallback.sql`) purges coarse GTFS rail chords for operators with `rail_fallback_mode = OVERTURE_STANDARD_GAUGE` and injects physical Overture `transportation_segment` tracks (`subtype = 'rail'`, `class = 'standard_gauge'`) within a BBOX halo around the active TOI.
+In DAG `ISO` Stage `00` (`ingest_overture_transit`), `hygiene_rule_enum = GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql`) purges coarse GTFS rail chords for operators with `rail_fallback_mode = OVERTURE_STANDARD_GAUGE` and injects physical Overture `transportation_segment` tracks (`subtype = 'rail'`, `class = 'standard_gauge'`) within a BBOX halo around the active TOI.
 
 ---
 

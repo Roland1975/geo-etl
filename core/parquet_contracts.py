@@ -1,6 +1,5 @@
 # core/parquet_contracts.py
 
-import csv
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
@@ -62,25 +61,6 @@ class ParquetContractValidator:
         return expand_h3_contract_columns(base_contract, resolutions)
 
     @classmethod
-    def get_clipped_schema_contract(cls, resolutions: List[int], metric_crs: str = "EPSG:3035") -> Dict[str, str]:
-        return cls._expand_h3_contract(
-            cls._get_contract("exec_build_entity_clipped_store", metric_crs=metric_crs), resolutions
-        )
-
-    @classmethod
-    def get_master_schema_contract(
-        cls, resolutions: List[int], include_siblings: bool = False, metric_crs: str = "EPSG:3035"
-    ) -> Dict[str, str]:
-        base = cls._get_contract(
-            "exec_filter_entity_store" if include_siblings else "exec_build_entity_store", metric_crs=metric_crs
-        )
-        contract = cls._expand_h3_contract(base, resolutions)
-        if not include_siblings:
-            for k in ("siblings_ids", "entity_id"):
-                contract.pop(k, None)
-        return contract
-
-    @classmethod
     def get_division_contour_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("overture_division_level_contour", metric_crs=metric_crs)
 
@@ -112,40 +92,8 @@ class ParquetContractValidator:
     def get_places_quality_calibration_contract(cls) -> Dict[str, str]: return cls._get_contract("places_quality_calibration")
 
     @classmethod
-    def get_road_topology_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
-        return cls._get_contract("road_topology_res12", metric_crs=metric_crs)
-
-    @classmethod
-    def get_road_magnets_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
-        return cls._get_contract("road_magnets_res12", metric_crs=metric_crs)
-
-    @classmethod
-    def get_division_lookup_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("division_lookup")
-
-    @classmethod
     def get_super_magnet_index_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
         return cls._get_contract("super_magnet_index", metric_crs=metric_crs)
-
-    @classmethod
-    def get_super_magnet_features_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("super_magnet_features")
-
-    @classmethod
-    def get_magnet_bosa_stats_res12_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("magnet_bosa_stats_res12")
-
-    @classmethod
-    def get_building_3d_bosa_res12_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:
-        return cls._get_contract("building_3d_bosa_res12", metric_crs=metric_crs)
-
-    @classmethod
-    def get_magnet_nuisances_res12_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("magnet_nuisances_res12")
-
-    @classmethod
-    def get_highway_access_targets_contract(cls) -> Dict[str, str]:
-        return cls._get_contract("highway_access_targets")
 
     @classmethod
     def get_magnet_pyramid_scores_res12_contract(cls) -> Dict[str, str]:
@@ -219,28 +167,7 @@ class ParquetContractValidator:
         return cls._get_contract("infra_audit_drop_report")
 
     @classmethod
-    def get_semantic_dim_pairs(cls) -> Dict[str, Tuple[str, str]]:
-        csv_path = Path("config/csv/ingest_overture_transit_cfg.csv")
-        if not csv_path.exists():
-            return {}
-        data_lines = [
-            ln for ln in csv_path.read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.lstrip().startswith("#")
-        ]
-        pairs: Dict[str, Tuple[str, str]] = {}
-        for row in csv.DictReader(data_lines):
-            sk = str(row["schema_key"]).strip()
-            d1 = str(row["filter_in_dim1"]).strip()
-            d2 = str(row["filter_in_dim2"]).strip()
-            if sk and d1:
-                pairs[sk] = (d1, d2)
-        return pairs
-
-    @classmethod
     def get_semantic_filter_mappings(cls) -> Dict[str, str]:
-        pairs = cls.get_semantic_dim_pairs()
-        if pairs:
-            return {sk: d1.removeprefix("misc.") for sk, (d1, _) in pairs.items() if d1}
         return {
             f"{c['theme']}_{c['type']}": str(c["filter_in"]).strip().removeprefix("misc.")
             for c in cls._load_yaml().get("contracts", [])

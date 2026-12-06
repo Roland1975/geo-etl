@@ -27,8 +27,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
     def test_REG_VAL_05_hierarchical_res12_tt_matrix_computation(self, mock_post: MagicMock) -> None:
         self.config["global.export_parquet"], self.config["global.metric_crs"] = True, "EPSG:3035"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_TT_RES12_TEST"
-        rm_dir, snap_dir, nuis_dir, daas_dir = (get_stage_run_dir(self.config, run_dir, s) for s in ("build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_daas_index_res12"))
-        for d in (rm_dir, snap_dir, nuis_dir, daas_dir): d.mkdir(parents=True, exist_ok=True)
+        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
+        daas_dir.mkdir(parents=True, exist_ok=True)
 
         lat_fn = h3.latlng_to_cell if hasattr(h3, "latlng_to_cell") else getattr(h3, "geo_to_h3")
         parent_fn = h3.cell_to_parent if hasattr(h3, "cell_to_parent") else getattr(h3, "h3_to_parent")
@@ -51,7 +51,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
 
         h3_common = {"magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"}
         self.given_table(
-            "mock_mag_feat", ParquetContractValidator.get_super_magnet_features_contract(),
+            "mock_mag_feat", ParquetContractValidator().get_contract("ov_super_magnet_features"),
             [
                 {**h3_common, "entity_id": "'park_1'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'"},
                 {**h3_common, "entity_id": "'groc_1'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'grocery_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "name_fr": "'Delhaize Proxy'"},
@@ -62,7 +62,6 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         )
         gtfs_dir = get_stage_run_dir(self.config, run_dir, "enrich_gtfs_layer_res12")
         gtfs_dir.mkdir(parents=True, exist_ok=True)
-        self.db.execute(f"COPY mock_mag_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
         self.db.execute(f"COPY mock_mag_feat TO '{(ov_morph / 'ov_super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
         run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"enrich_gtfs_layer_res12": gtfs_dir, "build_daas_index_res12": daas_dir})
         pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
@@ -72,7 +71,6 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         self.config["compute_tt_matrix_res12.z_order_window_size"] = 1
         self.verify_routing_stages_35_to_37(run_dir)
         deps_38 = {
-            "build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "compute_local_nuisances_res12": nuis_dir,
             "build_daas_index_res12": daas_dir, "build_pyramid_poles_nms": pyr_dir,
             **{s: get_stage_run_dir(self.config, run_dir, s) for s in ("prep_targets_0d_point", "backprop_tt_edges_res12")},
         }
@@ -153,7 +151,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         # E2E V3 direct-read in Stages 37-38 (0 HTTP, INFRA v3 H3 Res 6 partitions with -1 negative cache + no d=0 + OVERTURE v3 derived/routing/)
         tile_hex, ov_rel = f"{c6:x}", "2026-11-18.0"
         v3_cache_root, ov_root = self.tmp_path / "v3_cache", self.tmp_path / "v3_overture"
-        cfg_v3 = {**self.config, "global.valhalla_cache_dir": v3_cache_root.as_posix(), "global.overture_base_dir": ov_root.as_posix(), "ingest_overture_transit.overture_release": ov_rel, "ingest_overture_transit.overture_source_dataset": "brussels", "global.active_toi": "uccle_churchill", "global.pinned_res6_scope": tile_hex}
+        cfg_v3 = {**self.config, "global.valhalla_cache_dir": v3_cache_root.as_posix(), "global.overture_base_dir": ov_root.as_posix(), "global.overture_release": ov_rel, "global.overture_source_dataset": "brussels", "global.active_toi": "uccle_churchill", "global.pinned_res6_scope": tile_hex}
         v3p = resolve_valhalla_v3_cache_paths(cfg_v3)
         for dk in ("edges_res11_dir", "macro_edges_res9_dir", "transit_probes_res9_dir"): Path(v3p[dk]).mkdir(parents=True, exist_ok=True)
         p_sp_v3 = self.given_parquet("v3_e2e_sp", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), [{"origin_res11": c11_a, "target_res11": c11_a, "mode": "'pedestrian'", "travel_time_sec": -1, "network_dist_m": -1}, {"origin_res11": c11_a, "target_res11": c11_a, "mode": "'auto'", "travel_time_sec": -1, "network_dist_m": -1}], filename="v3_e2e_sp.parquet")
@@ -179,7 +177,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert ParquetContractValidator.validate_file(self.db, bp_v3_pq, ParquetContractValidator.get_tt_edges_res12_contract(), require_misc=False)
         bp_v3_stats = self.db.execute(f"SELECT COUNT(*), MIN(travel_time_sec), COUNT(*) FILTER (WHERE origin_res12 = {c12_a} AND target_res12 = {c12_a} AND travel_time_sec = 0) FROM read_parquet('{bp_v3_pq.as_posix()}')").fetchone()
         assert bp_v3_stats is not None and bp_v3_stats[0] > 0 and bp_v3_stats[1] == 0 and bp_v3_stats[2] >= 1
-        run_compute_tt_matrix_res12(cfg_v3, run_v3, "compute_tt_matrix_res12", {"build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "compute_local_nuisances_res12": nuis_dir, "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_v3_dir})
+        run_compute_tt_matrix_res12(cfg_v3, run_v3, "compute_tt_matrix_res12", {"build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_v3_dir})
         tt_v3_pq = get_stage_run_dir(cfg_v3, run_v3, "compute_tt_matrix_res12") / "res12_tt_matrix.parquet"
         assert ParquetContractValidator.validate_file(self.db, tt_v3_pq, ParquetContractValidator.get_tt_matrix_res12_contract(), require_misc=False)
         assert len(self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{tt_v3_pq.as_posix()}')").fetchall()) == 75

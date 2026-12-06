@@ -8,7 +8,7 @@ Ce guide constitue le runbook opérationnel complet du **3e DAG `OVERTURE`** (`c
 
 ## 1. Architecture `overture_v1` Hors Git & Résolution Dynamique `overture_release = active`
 
-Contrairement aux versions antérieures où la release Overture était épinglée en dur dans `config/ini/iso_ingest_overture_transit.ini`, le pipeline active par défaut **`overture_release = active`** (`[GLOBAL-CFG-1]`, `[REG-DL-03]`). À l'exécution, `resolve_active_overture_release(config)` (`core/utils/execution/exec_overture_locks.py`) résout dynamiquement ce mot-clé depuis `data/in/overture/manifests/overture_manifest.json` (et vérifie la cohérence avec le symlink relatif `data/in/overture/active -> <release>`). Le `run_id` des capsules `ISO_*` reçoit toujours la release concrète résolue (ex. `ISO_<TS>_2026-10-21.0_brussels_brussels`, jamais le littéral `"active"`).
+Contrairement aux versions antérieures où la release Overture était épinglée en dur dans `config/ini/global_routing_cube.ini`, le pipeline active par défaut **`overture_release = active`** (`[GLOBAL-CFG-1]`, `[REG-DL-03]`). À l'exécution, `resolve_active_overture_release(config)` (`core/utils/execution/exec_overture_locks.py`) résout dynamiquement ce mot-clé depuis `data/in/overture/manifests/overture_manifest.json` (et vérifie la cohérence avec le symlink relatif `data/in/overture/active -> <release>`). Le `run_id` des capsules `ISO_*` reçoit toujours la release concrète résolue (ex. `ISO_<TS>_2026-10-21.0_brussels_brussels`, jamais le littéral `"active"`).
 
 ### 1.1. Arborescence Disque `data/in/overture/` (`overture_v1`)
 
@@ -88,7 +88,7 @@ Les seuils de décision sont externalisés dans `config/ini/overture_diff_and_au
    - Aucun processus ne prend jamais `overture_swap_lock` avant `infra_swap_lock`, éliminant structurellement tout risque de deadlock circulaire.
 2. **Garde Pré-Vol Fail-Fast (`core/utils/dag/overture_preflight_guard.py`)** :
    - `verify_overture_preflight(config, active_stages)` valide : la présence et le contrat `schema_version = "overture_v1"` de `overture_manifest.json`, la cohérence du symlink `data/in/overture/active`, la présence des `8` Parquets actifs Stage 00 du `overture_source_dataset`, et leur intégrité physique $O(1)$ (`SNAPPY` | `NONE` | `ZSTD`).
-   - En cas d'anomalie, le pipeline s'interrompt immédiatement avant toute ouverture DuckDB avec une exception taguée `[GLOBAL-ARC-14] [REG-DL-03]`. En Stage 00 (`executors/exec_ingest_overture_transit.py`), tout Parquet actif manquant lève également un `FileNotFoundError` Fail-Fast (zéro contournement silencieux).
+   - En cas d'anomalie, le pipeline s'interrompt immédiatement avant toute ouverture DuckDB avec une exception taguée `[GLOBAL-ARC-14] [REG-DL-03]`. En Stage 00 (`executors/exec_enrich_gtfs_layer_res12.py`), tout Parquet actif manquant lève également un `FileNotFoundError` Fail-Fast (zéro contournement silencieux).
 
 ---
 

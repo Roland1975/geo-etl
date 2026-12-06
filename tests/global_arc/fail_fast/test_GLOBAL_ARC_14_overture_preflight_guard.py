@@ -4,17 +4,14 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 from typing import Any, Dict, Iterator, List
 from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.utils.dag.overture_preflight_guard import overture_read_lock, verify_overture_preflight
 from core.utils.execution.exec_overture_locks import overture_swap_lock
-from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 import main as main_mod
 from tests.base_test import BaseGeoETLTest
 
@@ -88,22 +85,21 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
             "global.overture_base_dir": ov_root.as_posix(),
             "global.overture_manifest_path": man_path.as_posix(),
             "global.valhalla_tiles_base_dir": (self.tmp_path / "valhalla_tiles").as_posix(),
-            "ingest_overture_transit.enabled": True,
-            "build_entity_store.enabled": True,
-            "build_road_magnets_res12.enabled": True,
-            "ingest_overture_transit.overture_release": rel,
-            "ingest_overture_transit.overture_source_dataset": ds,
+            "enrich_gtfs_layer_res12.enabled": True,
+            "build_daas_index_res12.enabled": True,
+            "global.overture_release": rel,
+            "global.overture_source_dataset": ds,
         })
         for sk in _ACTIVE_6:
             cfg[f"global.{sk}"] = True
 
-        # 1. Bypass when no Overture-consuming stage (00/10/18) is active
-        bypass = verify_overture_preflight(cfg, ["prep_targets_0d_point"])
+        # 1. Bypass when no Overture-consuming stage is active
+        bypass = verify_overture_preflight(cfg, ["infra_prep_gtfs"])
         assert bypass == {"checked": False, "release": None, "dataset": None, "schemas_checked": []}
 
         # 2. Strict overture_v2: missing overture_manifest.json rejected even in explicit release mode
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])
 
         # 3. Reject legacy overture_v1 in overture_manifest.json and in dataset_manifest.json
         os.symlink(rel, ov_root / "active")
@@ -119,53 +115,53 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
         }
         ds_man_p.write_text(json.dumps(ds_man_v2), encoding="utf-8")
         man_path.write_text(json.dumps(dict(ov_man_v2, schema_version="overture_v1")), encoding="utf-8")
-        cfg_active = dict(cfg, **{"ingest_overture_transit.overture_release": "active"})
+        cfg_active = dict(cfg, **{"global.overture_release": "active"})
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\].*overture_v2"):
-            verify_overture_preflight(cfg_active, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
 
         man_path.write_text(json.dumps(ov_man_v2), encoding="utf-8")
         ds_man_p.write_text(json.dumps(dict(ds_man_v2, schema_version="overture_v1")), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\].*overture_v2"):
-            verify_overture_preflight(cfg_active, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
         ds_man_p.write_text(json.dumps(ds_man_v2), encoding="utf-8")
 
-        # 4. Valid overture_v2 passes for Stage 00 (6 raw schemas) and Stage 18 (derived only, 0 raw schemas)
-        act_res = verify_overture_preflight(cfg_active, ["ingest_overture_transit"])
+        # 4. Valid overture_v2 passes for Stage 21 (6 raw schemas) and Stage 15 (derived only, 0 raw schemas)
+        act_res = verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
         assert act_res["checked"] is True and act_res["schema_version"] == "overture_v2"
         assert len(act_res["schemas_checked"]) == 6 and act_res["derived_divisions_checked"] == 7 and act_res["derived_profiles_checked"] == 5
-        s18_res = verify_overture_preflight(cfg_active, ["build_road_magnets_res12"])
-        assert s18_res["checked"] is True and s18_res["schemas_checked"] == [] and s18_res["derived_divisions_checked"] == 7
+        s15_res = verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
+        assert s15_res["checked"] is True and s15_res["schemas_checked"] == [] and s15_res["derived_divisions_checked"] == 7
 
         # 5. Derived Fail-Fast: missing, empty, corrupted, SHA-256 tampered, incomplete manifest
         env_pq = div_dir / "country_envelopes.parquet"
         saved_env = env_pq.read_bytes()
         env_pq.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg_active, ["build_entity_store"])
+            verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
         env_pq.write_bytes(b"")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg_active, ["build_entity_store"])
+            verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
         env_pq.write_bytes(b"corrupt_derived")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg_active, ["build_entity_store"])
+            verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
         pq.write_table(pa.table({"id": ["e1", "e9"]}), env_pq, compression="ZSTD")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg_active, ["build_entity_store"])
+            verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
         env_pq.write_bytes(saved_env)
 
         saved_prof_man = prof_man_p.read_text(encoding="utf-8")
         incomplete_prof = {"manifest_schema": "overture_profiles_v1", "artifacts": {k: v for k, v in prof_arts.items() if k != "poi_brand_chains"}}
         prof_man_p.write_text(json.dumps(incomplete_prof), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg_active, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
         prof_man_p.write_text(saved_prof_man, encoding="utf-8")
 
-        # 6. Raw Parquet & symlink Fail-Fast + lock ordering infra -> overture + Stage 00 Fail-Fast
+        # 6. Raw Parquet & symlink Fail-Fast + lock ordering infra -> overture
         target_pq = ds_dir / f"raw_places_place_{ds}.parquet"
         saved_raw = target_pq.read_bytes()
         pq.write_table(tbl, target_pq, compression="GZIP")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            verify_overture_preflight(cfg_active, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
         target_pq.write_bytes(saved_raw)
 
         with overture_read_lock(cfg_active):
@@ -195,17 +191,6 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
             self.reset_telemetry_singletons()
         assert lock_order == ["enter:infra", "enter:overture", "exit:overture", "exit:infra"]
 
-        run_s00 = self.tmp_path / "data" / "runs" / "ISO_S00_OV_FAIL"
-        run_s00.mkdir(parents=True, exist_ok=True)
-        cfg_s00 = dict(cfg_active, **{"global.transit_stop": False, "global.transit_route": False})
-        for sk in _ACTIVE_6:
-            cfg_s00[f"global.{sk}"] = sk == "places_place"
         target_pq.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
-            IngestOvertureTransitExecutor(cfg_s00, run_s00, "ingest_overture_transit", {}).execute()
-
-        (ds_dir / f"raw_transportation_segment_{ds}.parquet").unlink()
-        proc = SemanticMappingProcessor(self.db, cfg_active)
-        with patch("core.mixins.ingest_overture_transit.mixin_ingest_rail_fallback.resolve_active_overture_release", return_value=rel) as m_rel:
-            proc._inject_overture_rail_fallback_if_missing(Path(run_s00 / "transit_route_baseline.parquet"))
-            assert m_rel.call_count == 1
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])

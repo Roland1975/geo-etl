@@ -36,7 +36,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         }], daas_dir / "super_magnet_index.parquet")
         self.write_contract_parquet(
             "mock_w12_feat",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            ParquetContractValidator().get_contract("ov_super_magnet_features"),
             [
                 {"entity_id": "'bld_1'", "entity_role": "'BUILDING'", "primary_cat": "'residential'", "secondary_cat": "'house'", "tuple_slug": "'bld_residential__house'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'poi_1'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
@@ -112,7 +112,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
         c11_nbr = int(h3_int.cell_to_parent(c12_nbr, 11))
         self.given_table(
             "mock_w12_feat_r9",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            ParquetContractValidator().get_contract("ov_super_magnet_features"),
             [
                 {"entity_id": "'bld_1'", "entity_role": "'BUILDING'", "primary_cat": "'residential'", "secondary_cat": "'house'", "tuple_slug": "'bld_residential__house'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'poi_1'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
@@ -168,7 +168,7 @@ class TestRegWide01WideRes12AndQuery(WideTablesSuiteMixin, BaseGeoETLTest):
             {"magnet_id": f"'{mag_hex}'", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res11_h3_res12": f"{c12}::BIGINT", "anchor_res9_h3_res12": f"{c12}::BIGINT", "div_hash_id": "42::BIGINT", "segment_id": "'seg_1'", "road_class": "'secondary'", "road_subclass": "'street'", "has_tram": "TRUE", "has_bus": "TRUE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "2::SMALLINT", "n_addresses": "2::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"},
             {"magnet_id": f"'{mag_h_hex}'", "h3_res12": f"{c12_h}::BIGINT", "h3_res11": f"{c11_h}::BIGINT", "h3_res9": f"{c9_h}::BIGINT", "h3_res8": f"{c8_h}::BIGINT", "anchor_res11_h3_res12": f"{c12_h}::BIGINT", "anchor_res9_h3_res12": f"{c12_h}::BIGINT", "div_hash_id": "43::BIGINT", "segment_id": "'seg_h'", "road_class": "'tertiary'", "road_subclass": "'street'", "has_tram": "FALSE", "has_bus": "FALSE", "n_buildings": "1::SMALLINT", "n_house_numbers": "1::SMALLINT", "n_bosa_units": "1::SMALLINT", "n_addresses": "1::SMALLINT", "n_pois": "1::SMALLINT", "geometry": "ST_Multi(ST_GeomFromText('POINT(3928000 3097000)'))::GEOMETRY('EPSG:3035')"},
         ], ht_dirs["build_daas_index_res12"] / "super_magnet_index.parquet")
-        self.write_contract_parquet("mock_ht_feat", ParquetContractValidator.get_super_magnet_features_contract(), [
+        self.write_contract_parquet("mock_ht_feat", ParquetContractValidator().get_contract("ov_super_magnet_features"), [
             {"entity_id": "'poi_toi'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_hex}'", "magnet_ids": f"['{mag_hex}']::VARCHAR[]", "h3_res12": f"{c12}::BIGINT", "h3_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             {"entity_id": "'poi_halo_only'", "entity_role": "'POI'", "primary_cat": "'cinema'", "secondary_cat": "'cinema'", "tuple_slug": "'poi_cinema__cinema'", "magnet_id": f"'{mag_h_hex}'", "magnet_ids": f"['{mag_h_hex}']::VARCHAR[]", "h3_res12": f"{c12_h}::BIGINT", "h3_res11": f"{c11_h}::BIGINT", "h3_res9": f"{c9_h}::BIGINT"},
         ], ht_morph / "ov_super_magnet_features.parquet")

@@ -45,8 +45,8 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         self.config["backprop_tt_edges_res12.max_edge_tt_sec"] = 1800
         ov_root = self.tmp_path / "ov_v07"
         self.config["global.overture_base_dir"] = ov_root.as_posix()
-        self.config["ingest_overture_transit.overture_release"] = "2026-11-18.0"
-        self.config["ingest_overture_transit.overture_source_dataset"] = "brussels"
+        self.config["global.overture_release"] = "2026-11-18.0"
+        self.config["global.overture_source_dataset"] = "brussels"
         ov_rt = ov_root / "2026-11-18.0" / "brussels" / "derived" / "routing"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL07_TEST"
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")

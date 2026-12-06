@@ -148,7 +148,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             probe.execute(stage_id="unknown_stage_xyz", runs_base_dir=runs_root)
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
-            probe.execute(stage_id="build_entity_store", run_override=iso_run.name, runs_base_dir=runs_root)
+            probe.execute(stage_id="build_daas_index_res12", run_override=iso_run.name, runs_base_dir=runs_root)
 
         buf_iso = io.StringIO()
         with contextlib.redirect_stdout(buf_iso):

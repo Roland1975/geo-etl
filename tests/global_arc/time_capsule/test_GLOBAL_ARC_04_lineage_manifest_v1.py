@@ -89,8 +89,8 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
         cfg["global.valhalla_tiles_base_dir"] = (self.tmp_path / "valhalla_tiles").as_posix()
         cfg["global.gtfs_patched_base_dir"] = (self.tmp_path / "gtfs_patched").as_posix()
         cfg["global.transit_baseline_dir"] = (self.tmp_path / "transit_baseline").as_posix()
-        cfg["ingest_overture_transit.overture_release"] = "2026-10-21.0"
-        cfg["ingest_overture_transit.overture_source_dataset"] = "uccle_churchill"
+        cfg["global.overture_release"] = "2026-10-21.0"
+        cfg["global.overture_source_dataset"] = "uccle_churchill"
         cfg["overture_fetch_raw.candidate_release"] = "2026-11-18.0"
         cfg["overture_fetch_raw.candidate_dataset"] = "uccle_churchill"
 

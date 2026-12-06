@@ -61,7 +61,7 @@ class OvertureBootstrapMixin:
         target_release: str,
         ini_path: Optional[Path] = None,
     ) -> Path:
-        target_ini = ini_path if ini_path is not None else resolve_ini_file_path(Path("config/ini"), "ingest_overture_transit", dag_name="iso")
+        target_ini = ini_path if ini_path is not None else (Path("config/ini/global_routing_cube.ini") if Path("config/ini/global_routing_cube.ini").is_file() else resolve_ini_file_path(Path("config/ini"), "ingest_overture_transit", dag_name="iso"))
         if not target_ini.is_file():
             logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
             raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
@@ -91,14 +91,16 @@ class OvertureBootstrapMixin:
     ) -> Dict[str, Any]:
         base_dir = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         manifest_path = resolve_overture_manifest_path(config)
-        raw_rel = release_override.strip() if release_override and release_override.strip() else str(config["ingest_overture_transit.overture_release"]).strip().strip('"').strip("'")
+        rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
+        raw_rel = release_override.strip() if release_override and release_override.strip() else str(config[rel_k]).strip().strip('"').strip("'")
         release = resolve_active_overture_release(config) if raw_rel.lower() == "active" else raw_rel
         release_dir = base_dir / release
         if not release_dir.is_dir():
             logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
             raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
 
-        csv_lines = [ln for ln in Path(str(config["ingest_overture_transit.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
+        csv_lines = [ln for ln in Path(str(config[csv_k]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
         ds_dirs = sorted(p for p in release_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
         if not ds_dirs:

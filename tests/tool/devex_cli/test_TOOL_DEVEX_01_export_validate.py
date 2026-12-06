@@ -27,8 +27,8 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
         (latest_run / f"execution_{latest_run.name}.txt").write_text("EXECUTION SUMMARY TXT HEADER\n", encoding="utf-8")
 
         for s_name, label in (
-            ("18_build_road_magnets_res12", "STAGE 18"),
-            ("35_compute_tt_matrix_res12", "STAGE 35"),
+            ("21_build_daas_index_res12", "STAGE 21"),
+            ("38_compute_tt_matrix_res12", "STAGE 38"),
             ("52_build_wide_feature_table_res12", "STAGE 52"),
         ):
             s_dir = latest_run / s_name
@@ -37,7 +37,7 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
             (s_dir / f"audit_schema_{stg_id}.txt").write_text(f"SCHEMA {label}\n", encoding="utf-8")
             (s_dir / f"audit_samples_{stg_id}.txt").write_text(f"SAMPLES {label}\n", encoding="utf-8")
 
-        rep_dir = latest_run / "18_build_road_magnets_res12" / "reports"
+        rep_dir = latest_run / "21_build_daas_index_res12" / "reports"
         sub_2d_dir = rep_dir / "2d"
         sub_2d_dir.mkdir(parents=True)
         (rep_dir / "01_report_tuples_subtype_class.txt").write_text("REPORT 01 TUPLES\n", encoding="utf-8")
@@ -48,7 +48,7 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
         bundle_default = export_validate(None, "", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config)
         default_txt = bundle_default.read_text(encoding="utf-8")
         assert "DAG ROUTING AUDIT HEADER" in default_txt and "EXECUTION SUMMARY TXT HEADER" in default_txt
-        assert "SCHEMA STAGE 18" in default_txt and "SCHEMA STAGE 35" in default_txt and "SCHEMA STAGE 52" in default_txt
+        assert "SCHEMA STAGE 21" in default_txt and "SCHEMA STAGE 38" in default_txt and "SCHEMA STAGE 52" in default_txt
         assert "REPORT 01 TUPLES" in default_txt and "REPORT 02 DIST" in default_txt
         assert "reports/2d/sub_2d_matrix.txt" in default_txt and "TRUNCATED AT 2 LINES" in default_txt and "L5" not in default_txt
 
@@ -56,10 +56,10 @@ class TestToolDevex01ExportValidate(DevexCliSuiteMixin, BaseGeoETLTest):
         assert "LEGACY EXECUTION LOG HEADER" in bundle_legacy.read_text(encoding="utf-8")
 
         bundle_filtered = export_validate(
-            latest_run.name, "18,compute_tt_matrix_res12", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config
+            latest_run.name, "21,compute_tt_matrix_res12", runs_base_dir=runs_dir, out_dir=out_dir, config=self.config
         )
         filtered_txt = bundle_filtered.read_text(encoding="utf-8")
-        assert "SCHEMA STAGE 18" in filtered_txt and "SCHEMA STAGE 35" in filtered_txt
+        assert "SCHEMA STAGE 21" in filtered_txt and "SCHEMA STAGE 38" in filtered_txt
         assert "REPORT 01 TUPLES" in filtered_txt and "TRUNCATED AT 2 LINES" in filtered_txt
         assert "SCHEMA STAGE 52" not in filtered_txt
 

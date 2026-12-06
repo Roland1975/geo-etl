@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir
+from core.utils.utils_dag_routing import resolve_overture_derived_divisions_dir
 from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
@@ -27,12 +27,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         Optional[str], Optional[str], Optional[str],
     ]:
         """1. Discovers Stage 52 dependencies plus optional division lookup, bridge, and contours for blind-spot audits."""
-        div_lookup_p = self.run_dir / get_stage_dir_name(self.config, "build_road_magnets_res12") / "division_lookup.parquet"
-        div_lookup_expr = (
-            f"read_parquet('{div_lookup_p.as_posix()}')"
-            if div_lookup_p.is_file()
-            else self.resolve_overture_v3_expr("ov_division_lookup.parquet", subdir="morphology")
-        )
+        div_lookup_expr = self.resolve_overture_v3_expr("ov_division_lookup.parquet", subdir="morphology")
         div_bridge_expr: Optional[str] = None
         div_contours_expr: Optional[str] = None
         derived_div_dir = resolve_overture_derived_divisions_dir(self.config, self.resolve_workspace_root())

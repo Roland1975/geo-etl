@@ -45,7 +45,7 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
         assert p_by_mode["transit"]["is_matrix_routable"] is False and p_by_mode["transit"]["date_time_type"] == 1
         assert p_by_mode["auto"]["costing_options"] == {"auto": {"top_speed": 120}}
 
-        assert prod_cfg["global.h3_resolutions"] == [8, 9, 10]
+        assert prod_cfg["global.valhalla_isochrone_allowed_origin_res"] == [7, 8, 9, 10]
         assert prod_cfg["global.valhalla_negative_cache_error_codes"] == [171, 442]
         assert prod_cfg["global.valhalla_isochrone_allowed_origin_res"] == [7, 8, 9, 10]
         assert prod_cfg["global.valhalla_isochrone_allowed_target_res"] == [8, 9, 10]

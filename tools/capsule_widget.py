@@ -86,10 +86,6 @@ class CapsuleWidgetTool(
             )
         inputs: Dict[str, Any] = {"magnet_index_expr": f"read_parquet('{pq_idx.as_posix()}')"}
         opt_specs = (
-            ("road_topo_expr", "build_road_magnets_res12", "road_topology_res12.parquet"),
-            ("division_lookup_expr", "build_road_magnets_res12", "division_lookup.parquet"),
-            ("building_3d_expr", "snap_facade_entities_res12", "building_3d_bosa_res12.parquet"),
-            ("magnet_features_expr", "snap_facade_entities_res12", "super_magnet_features.parquet"),
             ("poles_expr", "build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
             ("targets_0d_expr", "prep_targets_0d_point", "targets_0d_point_res11.parquet"),
             ("tt_edges_expr", "backprop_tt_edges_res12", "res12_tt_edges.parquet"),
@@ -100,21 +96,23 @@ class CapsuleWidgetTool(
         for key, stage_id, fname in opt_specs:
             p = run_dir / get_stage_dir_name(self.config, stage_id) / fname
             inputs[key] = f"read_parquet('{p.as_posix()}')" if p.is_file() else None
-        for key, leg_glob, ov_fname in (
-            ("targets_1d_expr", "*_prep_targets_1d_line/targets_1d_line_res11.parquet", "ov_targets_1d_line_res11.parquet"),
-            ("targets_2d_s1_expr", "*_prep_targets_2d_single_street/targets_2d_single_street.parquet", "ov_targets_2d_single_street.parquet"),
-            ("targets_2d_sn_expr", "*_prep_targets_2d_multi_street/targets_2d_multi_street.parquet", "ov_targets_2d_multi_street.parquet"),
+        for key, leg_glob, ov_fname, ov_sub in (
+            ("road_topo_expr", "*build_road_magnets_res12/road_topology_res12.parquet", "ov_road_topology_res12.parquet", "morphology"),
+            ("division_lookup_expr", "*build_road_magnets_res12/division_lookup.parquet", "ov_division_lookup.parquet", "morphology"),
+            ("building_3d_expr", "*snap_facade_entities_res12/building_3d_bosa_res12.parquet", "ov_building_3d_bosa_res12.parquet", "morphology"),
+            ("magnet_features_expr", "*snap_facade_entities_res12/super_magnet_features.parquet", "ov_super_magnet_features.parquet", "morphology"),
+            ("targets_1d_expr", "*prep_targets_1d_line/targets_1d_line_res11.parquet", "ov_targets_1d_line_res11.parquet", "routing"),
+            ("targets_2d_s1_expr", "*prep_targets_2d_single_street/targets_2d_single_street.parquet", "ov_targets_2d_single_street.parquet", "routing"),
+            ("targets_2d_sn_expr", "*prep_targets_2d_multi_street/targets_2d_multi_street.parquet", "ov_targets_2d_multi_street.parquet", "routing"),
         ):
             leg_m = sorted(run_dir.glob(leg_glob))
-            p_cand = leg_m[0] if leg_m else resolve_overture_v3_routing_path(self.config, ov_fname)
+            p_cand = leg_m[0] if leg_m else resolve_overture_v3_routing_path(self.config, ov_fname, subdir=ov_sub)
             inputs[key] = f"read_parquet('{p_cand.as_posix()}')" if (p_cand and p_cand.is_file()) else None
 
-        s10_dir = run_dir / get_stage_dir_name(self.config, "build_entity_store")
-        s12_dir = run_dir / get_stage_dir_name(self.config, "filter_entity_store")
         for theme in ("places_place", "buildings_building", "addresses_address", "base_land_use"):
-            p10, p12 = s10_dir / f"{theme}.parquet", s12_dir / f"{theme}.parquet"
-            inputs[f"stage10_{theme}"] = f"read_parquet('{p10.as_posix()}')" if p10.is_file() else None
-            inputs[f"stage12_{theme}"] = f"read_parquet('{p12.as_posix()}')" if p12.is_file() else None
+            m10, m12 = sorted(run_dir.glob(f"*build_entity_store/{theme}.parquet")), sorted(run_dir.glob(f"*filter_entity_store/{theme}.parquet"))
+            inputs[f"stage10_{theme}"] = f"read_parquet('{m10[0].as_posix()}')" if m10 else None
+            inputs[f"stage12_{theme}"] = f"read_parquet('{m12[0].as_posix()}')" if m12 else None
 
         inputs["div_l4_expr"], inputs["div_l5_expr"], inputs["country_env_expr"] = None, None, None
         derived_dir = resolve_overture_derived_divisions_dir(self.config, self.root_dir)

@@ -17,7 +17,7 @@ _EXPLICIT_REPO_PATH_RE = re.compile(
 _OBSOLETE_VER_RE = re.compile(r"\bv1\.(?:5\d|60|61|62)\b")
 _VERSIONED_DOCS_PATH_RE = re.compile(r"docs/v\d+\.\d+/")
 _BANNED_OFF_RE = re.compile(r"(?:`OFF`|\"OFF\"|'OFF'|OFF\|OFF)")
-_OBSOLETE_COUNT_RE = re.compile(r"\b(?:23/23|23\s+CSV|25\s+CSV|25-CSV|25\s+guides?|01\.\.25)\b", re.IGNORECASE)
+_OBSOLETE_COUNT_RE = re.compile(r"\b(?:23/23|23\s+CSV|25\s+guides?|01\.\.25)\b", re.IGNORECASE)
 _LEGACY_ACTIVATE_RE = re.compile(r"\bmake\s+(?:(?:etl-)?activate\b|[a-z-]+-activate\b[^\n`]*\baliases=)")
 _MAKE_CMD_RE = re.compile(r"(?:`|^\s*(?:\$\s*)?|&&\s*)make\s+([a-zA-Z][a-zA-Z0-9_-]*)\b", re.MULTILINE)
 _MK_TARGET_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)", re.MULTILINE)

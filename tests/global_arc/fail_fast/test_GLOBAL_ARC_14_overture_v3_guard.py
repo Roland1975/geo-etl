@@ -88,8 +88,8 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
         cfg: Dict[str, Any] = dict(self.config)
         cfg.update({
             "global.overture_base_dir": ov_root.as_posix(), "global.overture_manifest_path": man_path.as_posix(),
-            "ingest_overture_transit.enabled": True, "ingest_overture_transit.overture_release": "active",
-            "ingest_overture_transit.overture_source_dataset": ds,
+            "global.overture_release": "active", "global.overture_source_dataset": ds,
+            "enrich_gtfs_layer_res12.enabled": True,
             "overture_build_routing_targets.road_magnets_cfg_csv": road_csv.as_posix(),
             "overture_build_routing_targets.brands_affluence_cfg_csv": brands_csv.as_posix(),
             **{f"global.{sk}": True for sk in _ACTIVE_6},
@@ -116,7 +116,7 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
         ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8")
         man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
 
-        pf_ok = verify_overture_preflight(cfg, ["ingest_overture_transit"])
+        pf_ok = verify_overture_preflight(cfg, ["build_daas_index_res12"])
         assert pf_ok["schema_version"] == "overture_v3" and pf_ok["derived_morphology_checked"] == 8 and pf_ok["derived_routing_checked"] == 8
         assert pf_ok["overture_origins_hash"] == h_orig and pf_ok["overture_targets_hash"] == h_targ
 
@@ -129,12 +129,12 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
         saved_road, saved_brands = road_csv.read_text(encoding="utf-8"), brands_csv.read_text(encoding="utf-8")
         road_csv.write_text(saved_road + "tertiary,true\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*overture_origins_hash"):
-            verify_overture_preflight(cfg, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])
         road_csv.write_text(saved_road, encoding="utf-8")
 
         brands_csv.write_text(saved_brands + "delhaize,0.9\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*overture_targets_hash"):
-            verify_overture_preflight(cfg, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])
         brands_csv.write_text(saved_brands, encoding="utf-8")
 
         mag_p, mm_p = ds_dir / "derived" / "morphology" / "ov_road_magnets_res12.parquet", ds_dir / "derived" / "morphology" / "morphology_manifest.json"
@@ -152,7 +152,7 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
             ds_man_v3["derived_morphology"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_morphology"]["manifest_sha256"] = m_sha
             ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*QGIS WKB"):
-                verify_overture_preflight(cfg, ["ingest_overture_transit"])
+                verify_overture_preflight(cfg, ["build_daas_index_res12"])
         mag_p.write_bytes(saved_mag); mm_p.write_text(saved_mm, encoding="utf-8")
         m_sha = hashlib.sha256(mm_p.read_bytes()).hexdigest()
         ds_man_v3["derived_morphology"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_morphology"]["manifest_sha256"] = m_sha
@@ -169,12 +169,12 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
             ds_man_v3["derived_routing"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_routing"]["manifest_sha256"] = r_sha
             ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
             with pytest.raises(ValueError, match=err_re):
-                verify_overture_preflight(cfg, ["ingest_overture_transit"])
+                verify_overture_preflight(cfg, ["build_daas_index_res12"])
 
         orig_p.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*ov_origins_res11"):
-            verify_overture_preflight(cfg, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])
         orig_p.write_bytes(saved_orig); rm_p.write_text(saved_rm, encoding="utf-8")
         mm_p.write_text(saved_mm + " ", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*manifest_sha256"):
-            verify_overture_preflight(cfg, ["ingest_overture_transit"])
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])

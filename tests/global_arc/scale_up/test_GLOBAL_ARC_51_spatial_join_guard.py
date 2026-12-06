@@ -84,24 +84,19 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         for stg_key, pq_name, contract, rows in (
             ("overture_build_routing_targets", "ov_origins_res11.parquet", v3.get_contract("ov_origins_res11"), [{"origin_res11": c, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r11_cells]),
             ("prep_targets_0d_point", "targets_0d_point_res11.parquet", ParquetContractValidator.get_targets_0d_point_res11_contract(), [{"target_res11": c, "target_res12": r12_cells[i], "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "tuple_slug": "'poi_bakery'", "entity_id": f"'e{i}'"} for i, c in enumerate(r11_cells)]),
-            ("build_road_magnets_res12", "road_magnets_res12.parquet", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r12_cells]),
-            ("snap_facade_entities_res12", "super_magnet_features.parquet", ParquetContractValidator.get_super_magnet_features_contract(), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "entity_role": "'poi'", "entity_id": f"'p{i}'"} for i, c in enumerate(r12_cells)]),
+            ("overture_build_morphology_store", "ov_road_magnets_res12.parquet", v3.get_contract("ov_road_magnets_res12"), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r12_cells]),
+            ("overture_build_morphology_store", "ov_super_magnet_features.parquet", v3.get_contract("ov_super_magnet_features"), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "entity_role": "'poi'", "entity_id": f"'p{i}'"} for i, c in enumerate(r12_cells)]),
         ):
             s_dir = synth_run / get_stage_dir_name(self.config, stg_key)
             s_dir.mkdir(parents=True, exist_ok=True)
-            pq_tmp = self.given_parquet(f"tbl_synth_{stg_key}", contract, rows, filename=f"synth_{pq_name}")
+            pq_tmp = self.given_parquet(f"tbl_synth_{pq_name.replace('.', '_')}", contract, rows, filename=f"synth_{pq_name}")
             (s_dir / pq_name).write_bytes(pq_tmp.read_bytes())
 
         for stg in (
-            "ingest_overture_transit",
-            "build_entity_store",
-            "build_entity_clipped_store",
-            "filter_entity_store",
             "overture_build_division_store",
             "overture_profile_territory_rules",
-            "build_road_magnets_res12",
-            "snap_facade_entities_res12",
-            "compute_local_nuisances_res12",
+            "overture_build_morphology_store",
+            "overture_build_routing_targets",
             "build_daas_index_res12",
             "build_pyramid_poles_nms",
             "prep_targets_0d_point",

@@ -10,7 +10,7 @@ class TestGlobalArc38RejectBlobPopulated(BaseGeoETLTest):
     """[GLOBAL-ARC-38] Ensures that BLOB geometry is strictly rejected when the Parquet file has >= 1 row."""
 
     def test_GLOBAL_ARC_38_reject_blob_on_populated_tables(self) -> None:
-        contract = ParquetContractValidator.get_master_schema_contract([8], include_siblings=False)
+        contract = ParquetContractValidator.get_super_magnet_index_contract()
         self.given_table("mock_ruined", contract, rows=[{}])
         self.db.execute("ALTER TABLE mock_ruined ALTER geometry TYPE BLOB")
 

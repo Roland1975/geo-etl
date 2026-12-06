@@ -1,32 +1,21 @@
 # config/csv/ingest_overture_transit_cfg.csv
 # ==============================================================================
-# [BUSINESS RULES & ENUMS DICTIONARY] — Stage 00: ingest_overture_transit
+# [BUSINESS RULES & ENUMS DICTIONARY] — Bronze Overture & GTFS Schema Registry
 # ==============================================================================
 # 1. source_kind:
 #    - OVERTURE_RAW   : Raw GeoParquet in <overture_base_dir>/<release>/<dataset>/raw_<schema_key>_<dataset>.parquet
 #    - GTFS_BASELINE  : Pre-compiled transit baseline in <transit_baseline_dir>/<schema_key>_baseline.parquet
-# 2. geom_norm_rule:
-#    - FORCE_MULTI_CRS84 : Enforces ST_Multi(geometry)::GEOMETRY('OGC:CRS84') at ingestion [GLOBAL-ARC-10]
-# 3. bbox_clip_rule:
-#    - CLIP_AND_INTERSECTS_TOI : Filters by global.toi BBOX + ST_Intersects(geometry, toi_env) and computes
-#                                h3_cell on ST_Centroid(ST_Intersection(geometry, toi_env)) [GLOBAL-DEF-TOI]
-#    - KEEP_ALL_GLOBAL_NODES   : Bypasses BBOX filtering on divisions_division to preserve 100% of parent
-#                                administrative hierarchy nodes whose centroid lies outside the TOI BBOX [REG-DL-01]
-# 4. hygiene_rule_enum:
-#    - NONE                   : No post-mapping filter
-#    - DIV_NODE_NON_MARITIME  : Enforces COALESCE(LOWER(CAST(misc."class" AS VARCHAR)), '') != 'maritime' (disabled in ISO Stage 00; authoritative in OVERTURE Stage 30)
-#    - DIV_AREA_LAND_ONLY     : Enforces COALESCE(misc.is_land, TRUE) = TRUE AND LOWER(misc."class") != 'maritime' (disabled in ISO Stage 00; authoritative in OVERTURE Stage 30)
-#    - GTFS_STANDARD_GAUGE_RAIL_REPLACE : Purges coarse GTFS rail chords and injects physical Overture
-#                               standard_gauge rail segments via 01_standard_gauge_rail_fallback.sql [REG-DL-01]
+# 2. enabled:
+#    - Strict lowercase boolean ('true' | 'false') controlling active schema validation [REG-DL-01]
 # ==============================================================================
-schema_key,theme,type,source_kind,enabled,cardinality,geom_norm_rule,bbox_clip_rule,hygiene_rule_enum,filter_in_dim1,filter_in_dim2,contract_ref,code_entrypoint
-addresses_address,addresses,address,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.postcode,misc.street_fr,config/contracts/ingest_overture_transit/01_addresses_address.yaml,core/logic_overture_validate_contracts.py
-base_land_use,base,land_use,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.subtype,misc.class,config/contracts/ingest_overture_transit/02_base_land_use.yaml,core/logic_overture_validate_contracts.py
-base_water,base,water,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.class,misc.subtype,config/contracts/ingest_overture_transit/03_base_water.yaml,core/logic_overture_validate_contracts.py
-buildings_building,buildings,building,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.subtype,misc.class,config/contracts/ingest_overture_transit/05_buildings_building.yaml,core/logic_overture_validate_contracts.py
-places_place,places,place,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.basic_category,misc.category,config/contracts/ingest_overture_transit/04_places_place.yaml,core/logic_overture_validate_contracts.py
-transportation_segment,transportation,segment,OVERTURE_RAW,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.class,misc.subclass,config/contracts/ingest_overture_transit/06_transportation_segment.yaml,core/logic_overture_validate_contracts.py
-transit_stop,transit,stop,GTFS_BASELINE,true,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE,misc.operator,misc.route_type,config/contracts/ingest_overture_transit/07_transit_stop.yaml,core/logic_enrich_gtfs_layer_res12.py
-transit_route,transit,route,GTFS_BASELINE,true,1:N_RAIL_SEG,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,GTFS_STANDARD_GAUGE_RAIL_REPLACE,misc.operator,misc.route_type,config/contracts/ingest_overture_transit/08_transit_route.yaml,core/logic_enrich_gtfs_layer_res12.py
-divisions_division,divisions,division,OVERTURE_RAW,false,1:1_ENTITY,FORCE_MULTI_CRS84,KEEP_ALL_GLOBAL_NODES,DIV_NODE_NON_MARITIME,misc.subtype,misc.region,config/contracts/ingest_overture_transit/09_divisions_division.yaml,core/logic_overture_build_division_store.py
-divisions_division_area,divisions,division_area,OVERTURE_RAW,false,1:1_ENTITY,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,DIV_AREA_LAND_ONLY,misc.subtype,misc.region,config/contracts/ingest_overture_transit/10_divisions_division_area.yaml,core/logic_overture_build_division_store.py
+schema_key,theme,type,source_kind,enabled,contract_ref,code_entrypoint
+addresses_address,addresses,address,OVERTURE_RAW,true,config/contracts/ingest_overture_transit/01_addresses_address.yaml,core/logic_overture_validate_contracts.py
+base_land_use,base,land_use,OVERTURE_RAW,true,config/contracts/ingest_overture_transit/02_base_land_use.yaml,core/logic_overture_validate_contracts.py
+base_water,base,water,OVERTURE_RAW,true,config/contracts/ingest_overture_transit/03_base_water.yaml,core/logic_overture_validate_contracts.py
+buildings_building,buildings,building,OVERTURE_RAW,true,config/contracts/ingest_overture_transit/05_buildings_building.yaml,core/logic_overture_validate_contracts.py
+places_place,places,place,OVERTURE_RAW,true,config/contracts/ingest_overture_transit/04_places_place.yaml,core/logic_overture_validate_contracts.py
+transportation_segment,transportation,segment,OVERTURE_RAW,true,config/contracts/ingest_overture_transit/06_transportation_segment.yaml,core/logic_overture_validate_contracts.py
+transit_stop,transit,stop,GTFS_BASELINE,true,config/contracts/ingest_overture_transit/07_transit_stop.yaml,core/logic_enrich_gtfs_layer_res12.py
+transit_route,transit,route,GTFS_BASELINE,true,config/contracts/ingest_overture_transit/08_transit_route.yaml,core/logic_enrich_gtfs_layer_res12.py
+divisions_division,divisions,division,OVERTURE_RAW,false,config/contracts/ingest_overture_transit/09_divisions_division.yaml,core/logic_overture_build_division_store.py
+divisions_division_area,divisions,division_area,OVERTURE_RAW,false,config/contracts/ingest_overture_transit/10_divisions_division_area.yaml,core/logic_overture_build_division_store.py

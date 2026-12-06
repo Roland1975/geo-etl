@@ -60,13 +60,13 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         assert len(ov_targets) == 1 and ov_targets[0]["release"] == "2026-10-21.0" and ov_targets[0]["toi"] == "brussels"
         assert bs_tool.resolve_target_runs()[0]["run_id"] == "OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels"
         all_ids = get_all_dag_stage_ids(cfg2)
-        assert "ingest_overture_transit" in all_ids and "infra_prep_osm" in all_ids and "infra_build_tiles" in all_ids
+        assert "enrich_gtfs_layer_res12" in all_ids and "infra_prep_osm" in all_ids and "infra_build_tiles" in all_ids
         assert resolve_stage_dag(cfg2, "infra_build_tiles") == "infra"
-        assert resolve_stage_dag(cfg2, "ingest_overture_transit") == "iso"
+        assert resolve_stage_dag(cfg2, "enrich_gtfs_layer_res12") == "iso"
 
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"): get_dag_spec(cfg2, "nonexistent_dag")
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"): resolve_stage_dag(cfg2, "ghost_stage_id")
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-52\].*collision"): get_all_dag_stage_ids({**cfg2, "infra_dag.execution_order": [{"idx": 1, "id": "ingest_overture_transit"}]})
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-52\].*collision"): get_all_dag_stage_ids({**cfg2, "infra_dag.execution_order": [{"idx": 1, "id": "enrich_gtfs_layer_res12"}]})
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): list_registered_dags({"dag.execution_order": []})
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): get_dag_spec({k: v for k, v in cfg2.items() if k != "dags.default_dag"})
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): get_dag_spec({k: v for k, v in cfg2.items() if not k.startswith("dags.iso.")}, "iso")

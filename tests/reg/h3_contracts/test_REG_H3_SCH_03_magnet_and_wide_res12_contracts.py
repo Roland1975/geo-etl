@@ -20,12 +20,12 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         h_val = self.db.execute("SELECT xxh64_int64_udf('BE|BRU|BXL|Uccle|Churchill')").fetchone()
         assert h_val is not None and isinstance(h_val[0], int) and h_val[0] == _xxh64_int64_udf("BE|BRU|BXL|Uccle|Churchill")
 
-        c_div = ParquetContractValidator.get_division_lookup_contract()
+        c_div = ParquetContractValidator().get_contract("ov_division_lookup")
         pq_div = self.given_parquet("mock_div_lu", c_div, [{"div_hash_id": f"{h_val[0]}::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_div, c_div, require_misc=False)
 
         pt_3035 = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
-        c_topo = ParquetContractValidator.get_road_topology_res12_contract(metric_crs="EPSG:3035")
+        c_topo = ParquetContractValidator(metric_crs="EPSG:3035").get_contract("ov_road_topology_res12")
         pq_topo = self.given_parquet(
             "mock_road_topo", c_topo,
             [
@@ -35,7 +35,7 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         )
         assert ParquetContractValidator.validate_file(self.db, pq_topo, c_topo, require_misc=False)
 
-        c_rmag = ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035")
+        c_rmag = ParquetContractValidator(metric_crs="EPSG:3035").get_contract("ov_road_magnets_res12")
         pq_rmag = self.given_parquet(
             "mock_road_mag", c_rmag,
             [
@@ -45,7 +45,7 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         )
         assert ParquetContractValidator.validate_file(self.db, pq_rmag, c_rmag, require_misc=False)
 
-        c_nuis = ParquetContractValidator.get_magnet_nuisances_res12_contract()
+        c_nuis = {**ParquetContractValidator().get_contract("ov_magnet_nuisances_res12"), "dist_rail_track_m": "DOUBLE", "dist_tram_track_m": "DOUBLE", "dist_bus_route_m": "DOUBLE"}
         assert len(c_nuis) == 14 and "dist_park_perim_m" in c_nuis and "dist_aerodrome_perim_m" in c_nuis
         pq_nuis = self.given_parquet(
             "mock_mag_nuis", c_nuis,
@@ -77,25 +77,25 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\] Z-Order Sorting Violation"):
             ParquetContractValidator.validate_file(self.db, pq_idx_unsorted, c_idx, require_misc=False)
 
-        c_feat = ParquetContractValidator.get_super_magnet_features_contract()
+        c_feat = ParquetContractValidator().get_contract("ov_super_magnet_features")
         pq_feat = self.given_parquet("mock_mag_feat", c_feat, [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT"}])
         assert ParquetContractValidator.validate_file(self.db, pq_feat, c_feat, require_misc=False)
 
-        c_mstats = ParquetContractValidator.get_magnet_bosa_stats_res12_contract()
+        c_mstats = {**ParquetContractValidator().get_contract("ov_magnet_bosa_stats_res12"), "has_surface_tram_line": "BOOLEAN", "has_surface_bus_line": "BOOLEAN", "n_transit_stops": "INTEGER"}
         pq_mstats = self.given_parquet(
             "mock_mag_stats", c_mstats,
             [{"magnet_id": "'8c1fa44f41301ff'", "h3_res12": "100::BIGINT", "n_bosa_units": "2::SMALLINT"}],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_mstats, c_mstats, require_misc=False)
 
-        c_bld3d = ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs="EPSG:3035")
+        c_bld3d = ParquetContractValidator(metric_crs="EPSG:3035").get_contract("ov_building_3d_bosa_res12")
         pq_bld3d = self.given_parquet(
             "mock_bld_3d", c_bld3d,
             [{"entity_id": "'bld_1'", "h3_res12": "100::BIGINT", "is_residential_locked": "TRUE", "geometry": pt_3035}],
         )
         assert ParquetContractValidator.validate_file(self.db, pq_bld3d, c_bld3d, require_misc=False)
 
-        c_hw = ParquetContractValidator.get_highway_access_targets_contract()
+        c_hw = ParquetContractValidator().get_contract("ov_highway_access_targets")
         pq_hw = self.given_parquet("mock_hw_tgt", c_hw, [{"target_res12": "100::BIGINT", "target_slug": "'road_motorway'"}])
         assert ParquetContractValidator.validate_file(self.db, pq_hw, c_hw, require_misc=False)
 

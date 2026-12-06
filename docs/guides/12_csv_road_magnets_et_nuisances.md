@@ -13,18 +13,18 @@ Ce guide documente le couple de référentiels SSOT **`config/csv/road_magnets_c
 #### A. `config/csv/road_magnets_cfg.csv`
 - **Dimensions physiques** : `30` lignes physiques = `1` ligne d'en-tête (`# config/csv/road_magnets_cfg.csv`) + `16` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`12` lignes de données** $\times$ **`15` colonnes** (`col[0]` à `col[14]`).
 - **Clé primaire (`col[0]`)** : `road_class` (`12` classes routières : `motorway`, `motorway_link`, `trunk`, `trunk_link`, `primary`, `secondary`, `tertiary`, `residential`, `living_street`, `pedestrian`, `unclassified`, `service`).
-- **Clé `.ini` associée** : `build_road_magnets_res12.road_magnets_cfg_csv` dans `config/ini/iso_build_road_magnets_res12.ini` (accompagnée de `road_densify_step_m = 2.5`, `true_intersection_max_dist_m = 3.0`, `street_prefixes_fr_nl` et `street_suffixes_nl`).
+- **Clé `.ini` associée** : `build_road_magnets_res12.road_magnets_cfg_csv` dans `config/ini/overture_build_morphology_store.ini` (accompagnée de `road_densify_step_m = 2.5`, `true_intersection_max_dist_m = 3.0`, `street_prefixes_fr_nl` et `street_suffixes_nl`).
 - **Étapes DAG consommatrices (`3` étapes)** :
-  1. Étape `18` (`build_road_magnets_res12` — `BuildRoadMagnetsRes12Executor`, `RoadMagnetsRes12Processor`, `RoadMagnetsAuditMixin`, et les 2 micro-SQL `01_road_topo_and_magnets.sql` & `02_divisions_and_hw_targets.sql`) : génère les 4 GeoParquet de fondation `road_topology_res12.parquet` (`18` cols), `road_magnets_res12.parquet` (`22` cols), `division_lookup.parquet` (`17` cols) et `highway_access_targets.parquet` (`9` cols) validés par `config/contracts/contract_build_road_magnets_res12.yaml` ;
+  1. Étape `18` (`build_road_magnets_res12` — `BuildRoadMagnetsRes12Executor`, `RoadMagnetsRes12Processor`, `RoadMagnetsAuditMixin`, et les 2 micro-SQL `01_road_topo_and_magnets.sql` & `02_divisions_and_hw_targets.sql`) : génère les 4 GeoParquet de fondation `road_topology_res12.parquet` (`18` cols), `road_magnets_res12.parquet` (`22` cols), `division_lookup.parquet` (`17` cols) et `highway_access_targets.parquet` (`9` cols) validés par `config/contracts/contract_overture_build_morphology_store.yaml` ;
   2. Étape `21` (`build_daas_index_res12` — `DaasIndexVariablesMixin._build_morpho_and_road_canopy()` et `core/sql/build_daas_index_res12/01_morpho_and_road_canopy.sql:35-65`) : utilise `default_speed_kmh`, `is_calm_class`, `stress_weight_base` et `stress_weight_30kmh` pour calculer `calm_street_ratio` et `traffic_stress_index` au grain `H3_RES9` dans `super_magnet_index.parquet` ;
   3. OVERTURE Stage `60` (`overture_build_routing_targets` — `OvertureRoutingTargetsProcessor` et `core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql`) : transforme `ov_highway_access_targets.parquet` et `ov_road_topology_res12.parquet` en cibles routables `ov_targets_1d_line_res11.parquet` (`17` cols).
 
 #### B. `config/csv/local_nuisances_cfg.csv`
 - **Dimensions physiques** : `27` lignes physiques = `1` ligne d'en-tête (`# config/csv/local_nuisances_cfg.csv`) + `15` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`10` lignes de données** $\times$ **`12` colonnes** (`col[0]` à `col[11]`).
 - **Clé primaire (`col[0]`)** : `dist_col_name` (`10` métriques de distance euclidienne en mètres `dist_*_m` en bijection `1:1` avec les `10` colonnes de distance de `magnet_nuisances_res12.parquet` et les `10` variables `var_family = 'NUISANCE_PERIM'` de `config/csv/daas_variables_cfg.csv`).
-- **Clé `.ini` associée** : `compute_local_nuisances_res12.local_nuisances_cfg_csv` dans `config/ini/iso_compute_local_nuisances_res12.ini` (accompagnée de `h3_res8_halo_ring_k = 3`).
+- **Clé `.ini` associée** : `compute_local_nuisances_res12.local_nuisances_cfg_csv` dans `config/ini/iso_enrich_gtfs_layer_res12.ini` (accompagnée de `h3_res8_halo_ring_k = 3`).
 - **Étapes DAG consommatrices (`3` étapes)** :
-  1. Étape `20` (`compute_local_nuisances_res12` — `ComputeLocalNuisancesRes12Executor`, `ComputeLocalNuisancesRes12Processor`, `LocalNuisancesAuditMixin`, et `core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql`) : génère `magnet_nuisances_res12.parquet` (`14` cols : `magnet_id`, `h3_res12`, `h3_res9`, `h3_res8` + `10` distances `DOUBLE`) validé par `config/contracts/contract_compute_local_nuisances_res12.yaml` ;
+  1. Étape `20` (`compute_local_nuisances_res12` — `ComputeLocalNuisancesRes12Executor`, `ComputeLocalNuisancesRes12Processor`, `LocalNuisancesAuditMixin`, et `core/sql/overture_build_morphology_store/02_ov_snapping_3d_and_nuisances.sql`) : génère `magnet_nuisances_res12.parquet` (`14` cols : `magnet_id`, `h3_res12`, `h3_res9`, `h3_res8` + `10` distances `DOUBLE`) validé par `config/contracts/contract_enrich_gtfs_layer_res12.yaml` ;
   2. Étape `21` (`build_daas_index_res12` — `02_socio_and_super_magnet_index.sql:102-103, 112`) : joint les `10` colonnes de distances `1:1` dans `super_magnet_index.parquet` (`63` cols) ;
   3. Étape `38` (`compute_tt_matrix_res12` — `01_targets_and_parents.sql:23-28, 37` et `03_tt_matrix_pivot.sql:94-98, 108-109`) : alimente les `4` colonnes `STAGE20_NUISANCE_DIST`, les `3` ratios `QUIET_ACCESS_RATIO` et les `2` ratios d'enclavement `BARRIER_ENCLAVE_RATIO` dans `res12_tt_matrix.parquet`.
 
@@ -71,7 +71,7 @@ $$\text{calm\_street\_ratio}(r_9) = \text{ROUND}\!\left(\frac{\sum_{s \in r_9,\;
 $$\text{traffic\_stress\_index}(r_9) = \text{ROUND}\!\left(\frac{\sum_{s \in r_9} \text{len\_m}(s) \cdot \begin{cases} \texttt{stress\_weight\_30kmh}(s) & \text{si } \text{eff\_spd}(s) \le 30 \\ \texttt{stress\_weight\_base}(s) & \text{sinon} \end{cases}}{\sum_{s \in r_9} \text{len\_m}(s)},\; 4\right) \in [1.0, 4.0]$$
 
 ### 1.5. Moteur Vectorisé de Distances d'Exposition sur Halo `h3_res8` (`ring_k = 3`, $37$ Hexagones) en Étape `20`
-1. **Préparation des sources et filtre SQL piloté par `local_nuisances_cfg.csv` (`core/logic_compute_local_nuisances_res12.py:66-176`)** :
+1. **Préparation des sources et filtre SQL piloté par `local_nuisances_cfg.csv` (`core/logic_enrich_gtfs_layer_res12.py:66-176`)** :
    - Le processeur `ComputeLocalNuisancesRes12Processor` charge `local_nuisances_cfg.csv` dans `tmp_cfg_local_nuisances`, convertit chaque `filter_values_pipe` (`col[5]`) en liste SQL `IN (...)` via `_pipe_to_sql_in_list()`, et extrait les `3` tables maîtresses projetées en `EPSG:3035` (`always_xy = true`) et indexées sur leur bloc `r8 = h3_to_parent_macro(..., 8)` :
      - `tmp_nuis_roads` (depuis `build_entity_clipped_store/transportation_segment` pour `ROAD_CLASS_IN`) ;
      - `tmp_nuis_routes` (depuis `filter_entity_store/transit_route` pour `ROUTE_TYPE_IN`) ;
@@ -109,7 +109,7 @@ $$\text{traffic\_stress\_index}(r_9) = \text{ROUND}\!\left(\frac{\sum_{s \in r_9
 | `col[11]` | `highway_target_slug` | `VARCHAR` | `5` | `NONE` (`6`), `highway_motorway_axis` (`2` : `motorway`, `trunk`), `highway_motorway_onramp` (`2` : `motorway_link`, `trunk_link`), `highway_primary_road` (`1` : `primary`), `highway_secondary_road` (`1` : `secondary`). | `tuple_slug` émis dans `highway_access_targets.parquet` (synchronisé avec `routing_tuples_cfg.csv`). |
 | `col[12]` | `routing_stratum` | `VARCHAR` | `2` | `STRATUM_0_DISCRETE_POLE` (`6` : `motorway`, `motorway_link`, `trunk`, `trunk_link`, `primary`, `secondary`), `STRATUM_0_NON_ROUTED` (`6` : `tertiary`, `residential`, `living_street`, `pedestrian`, `unclassified`, `service`). | Pont de stratification inter-CSV (`[REG-VAL-08]`) vérifié par `_validate_routing_stratum_csv()`. |
 | `col[13]` | `highway_entry_rule_enum` | `VARCHAR` | `4` | `NONE` (`6`), `AXIS_SAMPLE_RES11` (`2` : `motorway`, `trunk`), `ONRAMP_LINK_CENTROID` (`2` : `motorway_link`, `trunk_link`), `INTERSECTION_NODE_RES11` (`2` : `primary`, `secondary`). | Règle géométrique d'extraction des cibles `1D` dans `02_divisions_and_hw_targets.sql:92, 101`. |
-| `col[14]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_build_road_magnets_res12.py` (`12`). | Module Python souverain de l'étape `18`. |
+| `col[14]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_overture_build_morphology_store.py` (`12`). | Module Python souverain de l'étape `18`. |
 
 ### 2.2. Dictionnaire des `12` Colonnes (`col[0]..col[11]`) et Intégralité des `10` Lignes de `local_nuisances_cfg.csv`
 
@@ -125,8 +125,8 @@ $$\text{traffic\_stress\_index}(r_9) = \text{ROUND}\!\left(\frac{\sum_{s \in r_9
 | `col[7]` | `h3_res8_halo_ring_k` | `TINYINT` | `1` | `3` (`10`). | Rayon en anneaux `h3_res8` du halo de recherche ($1 + 6 + 12 + 18 = 37$ cellules `Res 8`). |
 | `col[8]` | `fallback_max_dist_m` | `DOUBLE` | `5` | `1500.0` (`4` : `primary`, `tram`, `nightlife`, `park`), `2500.0` (`2` : `motorway`, `campus`), `2000.0` (`2` : `rail`, `industrial`), `1000.0` (`1` : `bus`), `5000.0` (`1` : `aerodrome`). | Plafond de distance et valeur de repli en mètres (`LEAST(fb_*, ST_Distance(...))`) si aucune source n'est présente dans le halo $k=3$. |
 | `col[9]` | `nuisance_or_amenity_kind` | `VARCHAR` | `7` | `NUISANCE_TRANSIT` (`3` : `rail`, `tram`, `bus`), `NUISANCE_TRAFFIC` (`2` : `motorway`, `primary`), `NUISANCE_INDUSTRIAL` (`1`), `NUISANCE_NIGHTLIFE` (`1`), `AMENITY_GREEN_PERIM` (`1`), `AMENITY_CAMPUS_PERIM` (`1`), `NUISANCE_AERODROME_RAIL_PERIM` (`1`). | Taxonomie métier distinguant les `8` sources de nuisances (où une grande distance est favorable) des `2` périmètres d'aménités (`AMENITY_GREEN_PERIM`, `AMENITY_CAMPUS_PERIM`, où une faible distance est favorable). |
-| `col[10]` | `contract_ref` | `VARCHAR` | `1` | `magnet_nuisances_res12` (`10`). | Contrat YAML de référence dans `config/contracts/contract_compute_local_nuisances_res12.yaml`. |
-| `col[11]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_compute_local_nuisances_res12.py` (`10`). | Module Python souverain de l'étape `20`. |
+| `col[10]` | `contract_ref` | `VARCHAR` | `1` | `magnet_nuisances_res12` (`10`). | Contrat YAML de référence dans `config/contracts/contract_enrich_gtfs_layer_res12.yaml`. |
+| `col[11]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_enrich_gtfs_layer_res12.py` (`10`). | Module Python souverain de l'étape `20`. |
 
 ---
 
@@ -152,8 +152,8 @@ $$\text{traffic\_stress\_index}(r_9) = \text{ROUND}\!\left(\frac{\sum_{s \in r_9
 ### 4.1. Cas Nominal 1 — Artère Urbaine Principale Duale : Aimant Habitable `class_prio = 1` + Cible `1D` `INTERSECTION_NODE_RES11` + Source de Nuisance `LINE_TRACE_DISTANCE_M` (`primary`, ligne 24 de `road_magnets_cfg.csv`, & `dist_primary_track_m`, ligne 20 de `local_nuisances_cfg.csv`)
 
 ```csv
-primary,true,1:N_CELL_SEG,1:1_RES12,true,1,50,2.5,false,3.5,3.0,highway_primary_road,STRATUM_0_DISCRETE_POLE,INTERSECTION_NODE_RES11,core/logic_build_road_magnets_res12.py
-dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,primary,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRAFFIC,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+primary,true,1:N_CELL_SEG,1:1_RES12,true,1,50,2.5,false,3.5,3.0,highway_primary_road,STRATUM_0_DISCRETE_POLE,INTERSECTION_NODE_RES11,core/logic_overture_build_morphology_store.py
+dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD_CLASS_IN,primary,LINE_TRACE_DISTANCE_M,3,1500.0,NUISANCE_TRAFFIC,magnet_nuisances_res12,core/logic_enrich_gtfs_layer_res12.py
 ```
 
 #### A. Décodage Colonne par Colonne de `primary` (`road_magnets_cfg.csv`, `15` colonnes)
@@ -166,7 +166,7 @@ dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD
 | `col[6..7]` | `default_speed_kmh`, `densify_step_m` | `50, 2.5` | Vitesse par défaut de $50\text{ km/h}$ ; densification des sommets tous les $2{,}5\text{ m}$. |
 | `col[8..10]` | `is_calm_class`, `stress_weight_base`, `stress_weight_30kmh` | `false, 3.5, 3.0` | Rue non apaisée par défaut (`stress = 3.5` à $50\text{ km/h}$), mais si un tronçon est abaissé à $\le 30\text{ km/h}$, son stress descend à `3.0` et sa longueur compte dans `calm_street_ratio`. |
 | `col[11..13]` | `highway_target_slug`, `routing_stratum`, `highway_entry_rule_enum` | `highway_primary_road, STRATUM_0_DISCRETE_POLE, INTERSECTION_NODE_RES11` | Émet en parallèle une cible d'accès routier `1D` (`highway_primary_road`) par cellule `h3_res11` en sélectionnant prioritairement les carrefours réels (`is_true_intersection DESC`). |
-| `col[14]` | `code_entrypoint` | `core/logic_build_road_magnets_res12.py` | Exécuté par `RoadMagnetsRes12Processor`. |
+| `col[14]` | `code_entrypoint` | `core/logic_overture_build_morphology_store.py` | Exécuté par `RoadMagnetsRes12Processor`. |
 
 #### B. Décodage Colonne par Colonne de `dist_primary_track_m` (`local_nuisances_cfg.csv`, `12` colonnes)
 
@@ -176,7 +176,7 @@ dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD
 | `col[2..3]` | `source_stage`, `source_table_or_schema` | `build_entity_clipped_store, transportation_segment` | Lit les géométries linéaires découpées de l'étape `11` (`transportation_segment.parquet`). |
 | `col[4..5]` | `filter_sql_rule_enum`, `filter_values_pipe` | `ROAD_CLASS_IN, primary` | Filtre `WHERE road_class IN ('primary')` dans la CTE `pr_r8` (`01_local_nuisances_and_perimeters.sql:14-17`). |
 | `col[6..8]` | `geom_measurement_rule_enum`, `h3_res8_halo_ring_k`, `fallback_max_dist_m` | `LINE_TRACE_DISTANCE_M, 3, 1500.0` | `LEAST(1500.0, ST_Distance(m.pt_0d_3812, u.g_pr))` sur le halo de $37$ cellules `Res 8` (`01_local_nuisances_and_perimeters.sql:87`). |
-| `col[9..11]` | `nuisance_or_amenity_kind`, `contract_ref`, `code_entrypoint` | `NUISANCE_TRAFFIC, magnet_nuisances_res12, core/logic_compute_local_nuisances_res12.py` | Classée comme nuisance de trafic routier dans `magnet_nuisances_res12.parquet`. |
+| `col[9..11]` | `nuisance_or_amenity_kind`, `contract_ref`, `code_entrypoint` | `NUISANCE_TRAFFIC, magnet_nuisances_res12, core/logic_enrich_gtfs_layer_res12.py` | Classée comme nuisance de trafic routier dans `magnet_nuisances_res12.parquet`. |
 
 - **Trace conjointe dans les tables SQL et GeoParquet (Étapes `18 -> 20 -> 21 -> 32 -> 38`)** :
   - Un aimant situé directement sur une chaussée `primary` possède `road_class = 'primary'` dans `road_magnets_res12.parquet` et `dist_primary_track_m = 0.0` m dans `magnet_nuisances_res12.parquet`.
@@ -185,8 +185,8 @@ dist_primary_track_m,true,build_entity_clipped_store,transportation_segment,ROAD
 ### 4.2. Cas Nominal 2 — Rue Résidentielle Calme `is_calm_class = true` & Frontière d'Espace Vert `POLY_BOUNDARY_DISTANCE_M` (`residential`, ligne 27 de `road_magnets_cfg.csv`, & `dist_park_perim_m`, ligne 26 de `local_nuisances_cfg.csv`)
 
 ```csv
-residential,true,1:N_CELL_SEG,1:1_RES12,true,4,30,2.5,true,1.5,1.2,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_build_road_magnets_res12.py
-dist_park_perim_m,true,filter_entity_store,base_land_use,SUBTYPE_OR_CLASS_IN,park|recreation|nature_reserve|protected|forest,POLY_BOUNDARY_DISTANCE_M,3,1500.0,AMENITY_GREEN_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+residential,true,1:N_CELL_SEG,1:1_RES12,true,4,30,2.5,true,1.5,1.2,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_overture_build_morphology_store.py
+dist_park_perim_m,true,filter_entity_store,base_land_use,SUBTYPE_OR_CLASS_IN,park|recreation|nature_reserve|protected|forest,POLY_BOUNDARY_DISTANCE_M,3,1500.0,AMENITY_GREEN_PERIM,magnet_nuisances_res12,core/logic_enrich_gtfs_layer_res12.py
 ```
 
 - **Décodage et trace de bout en bout** :
@@ -206,8 +206,8 @@ dist_park_perim_m,true,filter_entity_store,base_land_use,SUBTYPE_OR_CLASS_IN,par
 ### 5.1. Cas Limite 1 — Bretelle Rapide Non-Habitable `1:N_SEG` Synthétisée depuis `subclass = 'link'` et Promue Cible `ONRAMP_LINK_CENTROID` (`motorway_link`, ligne 21) vs Voirie de Service Privée Totalement Éteinte (`service`, ligne 31)
 
 ```csv
-motorway_link,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_onramp,STRATUM_0_DISCRETE_POLE,ONRAMP_LINK_CENTROID,core/logic_build_road_magnets_res12.py
-service,false,NONE,NONE,false,99,15,0.0,false,2.0,2.0,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_build_road_magnets_res12.py
+motorway_link,true,1:N_SEG,NONE,false,99,70,0.0,false,4.0,4.0,highway_motorway_onramp,STRATUM_0_DISCRETE_POLE,ONRAMP_LINK_CENTROID,core/logic_overture_build_morphology_store.py
+service,false,NONE,NONE,false,99,15,0.0,false,2.0,2.0,NONE,STRATUM_0_NON_ROUTED,NONE,core/logic_overture_build_morphology_store.py
 ```
 
 - **Justification architecturale de l'opposition `motorway_link` vs `service`** :
@@ -223,8 +223,8 @@ service,false,NONE,NONE,false,99,15,0.0,false,2.0,2.0,NONE,STRATUM_0_NON_ROUTED,
 ### 5.2. Cas Limite 2 — Union Géométrique Hybride `1D_TRACE` + `2D_POLY_BOUNDARY` Ferroviaire (`dist_rail_track_m`, ligne 21) & Plafond Régional `5000.0` m des Emprises Aéroportuaires/Ferroviaires (`dist_aerodrome_perim_m`, ligne 28)
 
 ```csv
-dist_rail_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,2|route_rail|rail,LINE_TRACE_DISTANCE_M,3,2000.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
-dist_aerodrome_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,aerodrome|airport|railway,POLY_BOUNDARY_DISTANCE_M,3,5000.0,NUISANCE_AERODROME_RAIL_PERIM,magnet_nuisances_res12,core/logic_compute_local_nuisances_res12.py
+dist_rail_track_m,true,filter_entity_store,transit_route,ROUTE_TYPE_IN,2|route_rail|rail,LINE_TRACE_DISTANCE_M,3,2000.0,NUISANCE_TRANSIT,magnet_nuisances_res12,core/logic_enrich_gtfs_layer_res12.py
+dist_aerodrome_perim_m,true,filter_entity_store,base_land_use|buildings_building,SUBTYPE_OR_CLASS_IN,aerodrome|airport|railway,POLY_BOUNDARY_DISTANCE_M,3,5000.0,NUISANCE_AERODROME_RAIL_PERIM,magnet_nuisances_res12,core/logic_enrich_gtfs_layer_res12.py
 ```
 
 - **Justification architecturale de ces deux métriques ferroviaires et aéroportuaires (`[REG-SUPER-02]`, `[REG-DL-01]`)** :

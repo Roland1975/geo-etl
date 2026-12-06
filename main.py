@@ -93,7 +93,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
                 if "global.active_toi" in active_cfg
                 else str(active_cfg["global.toi_name"])
             )
-        elif fkey == "ingest_overture_transit.overture_release":
+        elif fkey in ("global.overture_release", "ingest_overture_transit.overture_release"):
             val = resolve_active_overture_release(active_cfg)
         else:
             val = str(active_cfg[fkey])

@@ -96,12 +96,13 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         iso_cfg.update({
             "global.overture_base_dir": ov_base.as_posix(),
             "global.overture_manifest_path": man_path.as_posix(),
-            "ingest_overture_transit.overture_release": "active",
-            "ingest_overture_transit.overture_source_dataset": "brussels",
+            "global.overture_release": "active",
+            "global.overture_source_dataset": "brussels",
             "global.active_toi": "brussels",
-            "dag.execution_order": [{"idx": 0, "id": "ingest_overture_transit"}],
-            "ingest_overture_transit.enabled": True,
-            "ingest_overture_transit.depends_on": [],
+            "dags.iso.run_id_fields": ["global.overture_release", "global.overture_source_dataset", "global.active_toi"],
+            "dag.execution_order": [{"idx": 15, "id": "enrich_gtfs_layer_res12"}],
+            "enrich_gtfs_layer_res12.enabled": True,
+            "enrich_gtfs_layer_res12.depends_on": [],
         })
         mock_exec = MagicMock()
         with (
@@ -200,7 +201,9 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         iso_ids = [s["id"] for s in prod_cfg[iso_sp["order_key"]]]
         inf_ids = [s["id"] for s in prod_cfg[inf_sp["order_key"]]]
         ov_ids = [s["id"] for s in prod_cfg[ov_sp["order_key"]]]
-        assert len(iso_ids) == 14 and "enrich_gtfs_layer_res12" in iso_ids and not ({"build_division_store", "prep_origins_res11", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes"} & set(iso_ids)) and len(inf_ids) == 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
+        retired_iso = {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_division_store", "prep_origins_res11", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes"}
+        assert len(iso_ids) == 7 and "enrich_gtfs_layer_res12" in iso_ids and not (retired_iso & set(iso_ids)) and len(inf_ids) == 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
+        assert iso_sp["run_id_fields"] == ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]
         assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
         assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True
         assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False

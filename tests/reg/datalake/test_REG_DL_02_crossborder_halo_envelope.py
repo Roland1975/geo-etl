@@ -4,8 +4,6 @@ import csv
 from pathlib import Path
 import h3
 
-from core.logic_build_entity_store import SpatialIndexingProcessor
-from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -14,7 +12,7 @@ from tests.base_test import BaseGeoETLTest
 
 
 class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
-    """[REG-DL-02] Validates TOI + halo_buffer_km double envelope (fetch & Stages 00-31), dynamic central_hub, and SNCB/STIB neutralization."""
+    """[REG-DL-02] Validates TOI + halo_buffer_km double envelope (fetch & Stage 31), dynamic central_hub, and facade_snapping neutralization."""
 
     def test_REG_DL_02_crossborder_halo_envelope(self) -> None:
         # 1. overture_fetch_raw BBOX resolution: halo expansion (+15 km), exact 0 km, and wider dataset preservation
@@ -39,10 +37,10 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         p_wide = OvertureFetchRawLogic(self.db, config=cfg_wide)._resolve_fetch_params()
         assert p_wide["bbox"] == [float(v) for v in cfg_wide["global.toi_belgium"]]
 
-        # 2. Double envelope TOI + 10.0 km across Stages 00, 10, 15, 30 & 31
+        # 2. Double envelope TOI + 10.0 km across country_envelopes & Stage 31
         toi_strict = [5.75, 49.60, 5.90, 49.72]
         lon_in, lat_in = 5.82, 49.66
-        lon_halo, lat_halo = 5.97, 49.66  # ~5 km east of TOI strict, inside +10 km halo
+        lon_halo, lat_halo = 5.97, 49.66
         cfg_halo = dict(self.config)
         cfg_halo["global.toi"] = toi_strict
         cfg_halo["global.halo_buffer_km"] = 10.0
@@ -52,31 +50,6 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         cfg_halo["global.active_countries"] = ["*", "BE", "LU"]
 
         validator = ParquetContractValidator(metric_crs="EPSG:3035")
-        ingest_contracts = {
-            f"{c['theme']}_{c['type']}": c
-            for c in ParquetContractValidator._load_yaml()["contracts"]
-            if c.get("executor") == "exec_ingest_overture_transit"
-        }
-        place_ctr = ingest_contracts["places_place"]
-        raw_places = self.given_parquet(
-            "raw_places_halo",
-            {"id": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER",
-             "names": "STRUCT(primary VARCHAR)", "categories": "STRUCT(primary VARCHAR, alternate VARCHAR[])", "confidence": "DOUBLE"},
-            [
-                {"id": "'p_in'", "geometry": f"ST_Point({lon_in}, {lat_in})::GEOMETRY('OGC:CRS84')", "theme": "'places'", "type": "'place'", "version": 1,
-                 "names": "{'primary': 'Shop In'}", "categories": "{'primary': 'bakery', 'alternate': []::VARCHAR[]}", "confidence": 0.9},
-                {"id": "'p_halo'", "geometry": f"ST_Point({lon_halo}, {lat_halo})::GEOMETRY('OGC:CRS84')", "theme": "'places'", "type": "'place'", "version": 1,
-                 "names": "{'primary': 'Shop Halo'}", "categories": "{'primary': 'bakery', 'alternate': []::VARCHAR[]}", "confidence": 0.9},
-            ],
-        )
-        out_places_00 = self.tmp_path / "places_00.parquet"
-        cnt_00 = SemanticMappingProcessor(self.db, config=cfg_halo).process_raw_download(raw_places, out_places_00, place_ctr)
-        assert cnt_00 == 2
-
-        proc_10 = SpatialIndexingProcessor(self.db, toi_bbox=toi_strict, config=cfg_halo)
-        proc_10.process_feature(f"read_parquet('{out_places_00.as_posix()}')", "out_places_10", "places", "place")
-        assert self.db.execute("SELECT COUNT(*) FROM out_places_10 WHERE id IN ('p_in', 'p_halo')").fetchone() == (2,)
-
         env_pq = self.given_parquet(
             "in_country_env_halo", validator.get_country_envelopes_contract(),
             [{
@@ -93,16 +66,13 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         c11_in = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 11))
         c12_halo = h3.str_to_int(h3.latlng_to_cell(lat_halo, lon_halo, 12))
         c11_halo = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_halo), 11))
-        v3 = ParquetContractValidator(metric_crs="EPSG:3035")
-        self.given_table("out_orig_halo", v3.get_contract("ov_origins_res11"), [
+        self.given_table("out_orig_halo", validator.get_contract("ov_origins_res11"), [
             {"origin_res11": c11_in, "anchor_res12": c12_in, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 8)), "h3_res6": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 6)), "lon": lon_in, "lat": lat_in},
         ])
-        self.given_table("out_map_halo", v3.get_contract("ov_origin_res12_to_res11_map"), [
+        self.given_table("out_map_halo", validator.get_contract("ov_origin_res12_to_res11_map"), [
             {"h3_res12": c12_in, "origin_res11": c11_in, "anchor_res12": c12_in, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 8)), "h3_res6": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 6))},
         ])
-
-        feat_ctr = ParquetContractValidator.get_super_magnet_features_contract()
-        self.given_table("in_feat_halo", feat_ctr, [
+        self.given_table("in_feat_halo", validator.get_contract("ov_super_magnet_features"), [
             {"entity_id": "'poi_in'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_sncb__stop_rail'", "primary_cat": "'SNCB'", "secondary_cat": "'stop_rail'", "h3_res12": c12_in, "h3_res11": c11_in, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 9)), "dist_facade_m": 2.0, "name_fr": "'Gare In'", "name_nl": "'Station In'"},
             {"entity_id": "'poi_halo'", "entity_role": "'TRANSIT_STOP'", "tuple_slug": "'stop_sncb__stop_rail'", "primary_cat": "'SNCB'", "secondary_cat": "'stop_rail'", "h3_res12": c12_halo, "h3_res11": c11_halo, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_halo), 9)), "dist_facade_m": 2.0, "name_fr": "'Gare Halo'", "name_nl": "'Station Halo'"},
         ])
@@ -114,26 +84,6 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         for toi_slug, exp_lat, exp_lon in (("arlon_luxembourg", 49.6116, 6.1319), ("brussels", 50.8456, 4.3571)):
             spec = load_perimeter_spec(self.config, toi_slug)
             assert spec is not None and (float(spec["central_hub_lat"]), float(spec["central_hub_lon"])) == (exp_lat, exp_lon)
-
-        # 4. Neutralization of 08_transit_route.yaml (SNCB bus vs CFL 104/108 rail) & facade_snapping_cfg.csv (UNKNOWN)
-        route_ctr = ingest_contracts["transit_route"]
-        raw_routes = self.given_parquet(
-            "raw_routes_neutral",
-            {"id": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')", "theme": "VARCHAR", "type": "VARCHAR", "version": "INTEGER",
-             "misc": "STRUCT(operator VARCHAR, route_short_name VARCHAR, route_long_name VARCHAR, route_type VARCHAR)"},
-            [
-                {"id": "'r_sncb_bus'", "geometry": f"ST_GeomFromText('LINESTRING({lon_in} {lat_in}, {lon_in + 0.005} {lat_in})')::GEOMETRY('OGC:CRS84')",
-                 "theme": "'transit'", "type": "'route'", "version": 1, "misc": "{'operator': 'SNCB', 'route_short_name': 'B1', 'route_long_name': 'Replacement Bus', 'route_type': '3'}"},
-                {"id": "'r_cfl_104'", "geometry": f"ST_GeomFromText('LINESTRING({lon_in} {lat_in}, {lon_in + 0.005} {lat_in})')::GEOMETRY('OGC:CRS84')",
-                 "theme": "'transit'", "type": "'route'", "version": 1, "misc": "{'operator': 'CFL', 'route_short_name': 'RE10', 'route_long_name': 'Luxembourg Rail', 'route_type': '104'}"},
-                {"id": "'r_cfl_108'", "geometry": f"ST_GeomFromText('LINESTRING({lon_in} {lat_in}, {lon_in + 0.005} {lat_in})')::GEOMETRY('OGC:CRS84')",
-                 "theme": "'transit'", "type": "'route'", "version": 1, "misc": "{'operator': 'CFL', 'route_short_name': 'RB', 'route_long_name': 'Rail Shuttle', 'route_type': '108'}"},
-            ],
-        )
-        out_routes_00 = self.tmp_path / "routes_00.parquet"
-        SemanticMappingProcessor(self.db, config=cfg_halo).process_raw_download(raw_routes, out_routes_00, route_ctr)
-        rt_map = dict(self.db.execute(f"SELECT id, misc.route_type FROM read_parquet('{out_routes_00.as_posix()}')").fetchall())
-        assert rt_map == {"r_sncb_bus": "route_bus", "r_cfl_104": "route_rail", "r_cfl_108": "route_rail"}
 
         csv_lines = [ln for ln in Path("config/csv/facade_snapping_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         stop_rows = [r for r in csv.DictReader(csv_lines) if r["entity_role"] == "TRANSIT_STOP" and r["country_iso2"] == "*"]

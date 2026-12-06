@@ -144,28 +144,26 @@ class ToggleCliActionsMixin:
             extra_global_lines.append(f'active_gtfs_profile = "{clean_prof}"')
 
         stage_headers: Dict[str, str] = {}
-        rel_cfg = base_config if "ingest_overture_transit.overture_release" in base_config else CONFIG
-        if "ingest_overture_transit.overture_source_dataset" in run_id_fields:
+        rel_cfg = base_config if ("global.overture_release" in base_config or "ingest_overture_transit.overture_release" in base_config) else CONFIG
+        if "global.overture_source_dataset" in run_id_fields or "ingest_overture_transit.overture_source_dataset" in run_id_fields:
+            use_glob_ov = "global.overture_source_dataset" in run_id_fields
             resolved_dataset = cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)
-            rel_k = "ingest_overture_transit.overture_release"
+            rel_k = "global.overture_release" if (use_glob_ov and "global.overture_release" in base_config) else ("ingest_overture_transit.overture_release" if "ingest_overture_transit.overture_release" in base_config else "global.overture_release")
             resolved_release = cls._resolve_override_param(release_override, rel_k, base_config, "").strip().strip('"').strip("'")
-            if not resolved_release:
-                raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key '{rel_k}'.")
+            if not resolved_release: raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key '{rel_k}'.")
             glob_rel = resolve_active_overture_release(rel_cfg) if resolved_release.lower() == "active" else resolved_release
             triplet_glob = f"{prefix}_*_{glob_rel}_{resolved_dataset}_{resolved_toi}"
-            ingest_header = f"overture_release = {resolved_release}\noverture_source_dataset = {resolved_dataset}"
+            if use_glob_ov: extra_global_lines.extend([f"overture_release = {resolved_release}", f"overture_source_dataset = {resolved_dataset}"]); ingest_header = ""
+            else: ingest_header = f"overture_release = {resolved_release}\noverture_source_dataset = {resolved_dataset}"
         elif "overture_fetch_raw.candidate_release" in run_id_fields:
             ds_k, cr_k = "overture_fetch_raw.candidate_dataset", "overture_fetch_raw.candidate_release"
             resolved_cand_ds = cls._resolve_override_param(dataset_override, ds_k, base_config, resolved_toi).strip().strip('"').strip("'")
             is_cand_dl = resolved_cand_ds in ("datalake", "regional_datalake")
             cand_toi_k = "global.overture_datalake_bbox" if (is_cand_dl and ("global.overture_datalake_bbox" in base_config or "global.overture_datalake_bbox" in CONFIG)) else f"global.toi_{resolved_cand_ds}"
-            if cand_toi_k not in base_config and cand_toi_k not in CONFIG:
-                raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{cand_toi_k}'.")
+            if cand_toi_k not in base_config and cand_toi_k not in CONFIG: raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{cand_toi_k}'.")
             resolved_cand_rel = cls._resolve_override_param(release_override, cr_k, base_config, "").strip().strip('"').strip("'")
-            if not resolved_cand_rel or resolved_cand_rel.lower() == "active":
-                resolved_cand_rel = resolve_active_overture_release(rel_cfg)
-            base_config[cr_k], base_config[ds_k] = resolved_cand_rel, resolved_cand_ds
-            ingest_header = ""
+            if not resolved_cand_rel or resolved_cand_rel.lower() == "active": resolved_cand_rel = resolve_active_overture_release(rel_cfg)
+            base_config[cr_k], base_config[ds_k], ingest_header = resolved_cand_rel, resolved_cand_ds, ""
             stage_headers = {"overture_fetch_raw": f"candidate_release = {resolved_cand_rel}\ncandidate_dataset = {resolved_cand_ds}\nlean_mode = {bool(lean_mode)}"}
             triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:

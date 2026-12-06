@@ -17,10 +17,10 @@
 #    Median topological detour LEAST(cap, GREATEST(1.0, d_net / d_euclid)) over local targets reached within
 #    Euclidean radius [param_1, param_2] ([25m, 600m], floor_or_cap_val = 4.0, fallback 1.25).
 # 6. STAGE20_NUISANCE_DIST:
-#    Euclidean distance (in meters) to nearest nuisance track from stage compute_local_nuisances_res12.
+#    Euclidean distance (in meters) to nearest nuisance track from overture_build_morphology_store & enrich_gtfs_layer_res12.
 # 7. QUIET_ACCESS_RATIO:
 #    Ratio ROUND(d_nuisance_m / GREATEST(floor_s, tt1), 2) crossing Euclidean distance to nuisance track
-#    (dist_motorway_track_m, dist_primary_track_m, dist_tram_track_m from compute_local_nuisances_res12)
+#    (dist_motorway_track_m, dist_primary_track_m, dist_tram_track_m from ov_magnet_nuisances_res12 & gtfs_magnet_nuisances_res12)
 #    and access time tt1 to entry point (highway_motorway_onramp, highway_primary_road, stop_tram_any).
 # 8. DISPERSION_RATIO_TT2_TT1 (Ratio Family 1 — Level 0 Discrete Poles):
 #    Ratio ROUND(GREATEST(1.0, tt2 / GREATEST(30.0, tt1)), 2) measuring spatial monopoly / redundancy gap

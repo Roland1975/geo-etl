@@ -16,7 +16,7 @@ Ce guide documente le référentiel commercial et lexical bilingue FR/NL **`conf
   1. `build_daas_index_res12.brands_affluence_cfg_csv` dans `config/ini/iso_build_daas_index_res12.ini` (accompagnée de `min_chain_occurrences = 3`, utilisée également par repli en étape `12`) ;
   2. `build_pyramid_poles_nms.brands_affluence_cfg_csv` dans `config/ini/iso_build_pyramid_poles_nms.ini`.
 - **Étapes DAG consommatrices (`3` étapes structurantes)** :
-  1. **Étape `12` (`filter_entity_store`)** — `SemanticFilteringProcessor.process_feature()` (`core/logic_filter_entity_store.py:86-123`) et `FilterEntityStoreAuditMixin._build_rescue_and_brands_sections()` (`core/mixins/filter_entity_store/mixin_filter_2d_audit.py`) : sauvetage sémantique des POIs nommés (`has_name = true`) ayant `misc.basic_category IS NULL` lorsque `rescue_null_dim1_via_brands = true` dans `filter_entity_store_cfg.csv` ;
+  1. **Étape `12` (`filter_entity_store`)** — `SemanticFilteringProcessor.process_feature()` (`core/logic_overture_build_morphology_store.py:86-123`) et `FilterEntityStoreAuditMixin._build_rescue_and_brands_sections()` (`core/mixins/overture_build_morphology_store/mixin_overture_morphology_audit.py`) : sauvetage sémantique des POIs nommés (`has_name = true`) ayant `misc.basic_category IS NULL` lorsque `rescue_null_dim1_via_brands = true` dans `filter_entity_store_cfg.csv` ;
   2. **Étape `21` (`build_daas_index_res12`)** — `DaasIndexVariablesMixin.get_brands_affluence_cfg()` (`core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`) et `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql:5-85` : classification `tmp_poi_brands_classified` (`is_chain`, `affluence_tier`, `brand_score`, `gravity_weight`), calcul de `independent_poi_ratio` et `affluence_brand_score` sur disque `H3_RES10_RING3` ($37$ hexagones `Res 10`) et du gradient spatial `local_gradient_k3` sur disque `H3_RES9_RING3` ($37$ hexagones `Res 9`) dans `super_magnet_index.parquet` ;
   3. **Étape `25` (`build_pyramid_poles_nms`)** — `BuildPyramidPolesNmsProcessor._build_pyramid_poles_nms()` (`core/logic_build_pyramid_poles_nms.py:91-105`) et `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql:29-93` : calcul des poids élémentaires $w_{\text{aff}} = \text{brand\_score} / 50.0$ et $w_{\text{loco}} = \text{gravity\_weight}$ de chaque entité non-adresse pour les scores `Ring-3` (`magnet_pyramid_scores_res12.parquet`) et l'élection NMS des `6` strates pyramidales (`elected_nms_poles_res11.parquet`).
 
@@ -41,7 +41,7 @@ Un modèle géomarketing naïf qui utiliserait un score unique pour mesurer simu
 | **5. Socle `neutral` & Radicaux Lexicaux FR/NL** | `neutral` | `50.0` ($1.00$) | **`1.00`** | **`36`** | **Sentinelle (`1`)** : `*`. **Alimentaire générique & Presse (`7`)** : `collect&go`, `carrefour`, `supermarché`, `supermarche`, `supermarkt`, `press shop`, `relay`. **Carburant & Recharge EV (`8`)** : `totalenergies`, `q8`, `texaco`, `lukoil`, `dats 24`, `allego`, `charging station`, `fastned`. **Radicaux lexicaux bilingues FR/NL (`20`)** : `pharmacie`, `apotheek`, `boulangerie`, `bakkerij`, `boucherie`, `slagerij`, `crèche`, `creche`, `kinderopvang`, `garderie`, `dentiste`, `tandarts`, `cabinet dentaire`, `kinésithérapeute`, `kinesitherapeute`, `kinesist`, `docteur`, `médecin`, `medecin`, `huisarts`. |
 
 ### 1.3. Mécanisme de Sauvetage Sémantique FR/NL des POIs à Catégorie Nulle en Étape `12` (`[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`)
-Dans `SemanticFilteringProcessor.process_feature()` (`core/logic_filter_entity_store.py:86-123`), lorsque `rescue_null_dim1_via_brands = true` (activé sur `places_place` dans `filter_entity_store_cfg.csv`), la requête `q_rescue` exécute avant tout filtrage catégoriel un sauvetage en 4 étapes :
+Dans `SemanticFilteringProcessor.process_feature()` (`core/logic_overture_build_morphology_store.py:86-123`), lorsque `rescue_null_dim1_via_brands = true` (activé sur `places_place` dans `filter_entity_store_cfg.csv`), la requête `q_rescue` exécute avant tout filtrage catégoriel un sauvetage en 4 étapes :
 1. **Ciblage des POIs orphelins nommés (`null_pois`)** : sélectionne uniquement les entités où `(s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND COALESCE(s.has_name, FALSE)` ;
 2. **Normalisation du libellé (`clean_label`)** : `LOWER(COALESCE(NULLIF(TRIM(s.misc.brand), ''), NULLIF(TRIM(s.misc.name_fr), ''), NULLIF(TRIM(s.misc.name_nl), ''), NULLIF(TRIM(s.misc.name), ''), ''))` ;
 3. **Appariement RegExp UTF-8 à frontières de mots et résolution du motif le plus spécifique (`matched_b`)** :
@@ -79,12 +79,12 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
 | `col[6]` | `requires_brand_or_exact` | `BOOLEAN` | `2` | `false` (`148`), `true` (`10` : `di`, `boss`, `levi`, `action`, `kik`, `netto`, `casa`, `gamma`, `paul`, `circus`). | Active le verrou anti-homonymes courts exigeant `has_explicit_brand OR clean_label = pat OR primary_cat = fb_bc`. |
 | `col[7]` | `enabled` | `BOOLEAN` | `2` | `true` (`157`), `false` (`1` : `farm`). | Active le motif dans les requêtes SQL des étapes `12`, `21` et `25`. |
 | `col[8]` | `contract_ref` | `VARCHAR` | `1` | `super_magnet_index` (`158`). | Contrat YAML principal (`config/contracts/contract_build_daas_index_res12.yaml`). |
-| `col[9]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_build_daas_index_res12.py` (`158`). | Point d'entrée principal (partagé avec `core/logic_filter_entity_store.py` et `core/logic_build_pyramid_poles_nms.py`). |
+| `col[9]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_build_daas_index_res12.py` (`158`). | Point d'entrée principal (partagé avec `core/logic_overture_build_morphology_store.py` et `core/logic_build_pyramid_poles_nms.py`). |
 
 ### 2.2. Inventaire Anatomique Complet des `6` Référentiels CSV Auxiliaires du Dépôt (`Guides 07..13` = `13/13` CSV Couverts)
 
 #### 1. `config/csv/ingest_overture_transit_cfg.csv` (`32` lignes physiques = **`10` lignes de données** $\times$ **`13` colonnes**, Étape `00` `ingest_overture_transit`)
-- **Clé primaire & `.ini`** : `col[0] = schema_key` (`10` schémas : `addresses_address`, `base_land_use`, `base_water`, `buildings_building`, `places_place`, `transportation_segment`, `transit_stop`, `transit_route`, `divisions_division`, `divisions_division_area`) ; clé `ingest_overture_transit.ingest_overture_transit_cfg_csv` (`core/logic_ingest_overture_transit.py`).
+- **Clé primaire & `.ini`** : `col[0] = schema_key` (`10` schémas : `addresses_address`, `base_land_use`, `base_water`, `buildings_building`, `places_place`, `transportation_segment`, `transit_stop`, `transit_route`, `divisions_division`, `divisions_division_area`) ; clé `ingest_overture_transit.ingest_overture_transit_cfg_csv` (`core/logic_overture_validate_contracts.py`).
 - **Énumérations exactes des `13` colonnes** :
   - `source_kind` (`col[3]`) : `OVERTURE_RAW` (`8`), `GTFS_BASELINE` (`2` : `transit_stop`, `transit_route`) ;
   - `enabled` (`col[4]`) : `true` (`10`) ; `cardinality` (`col[5]`) : `1:1_ENTITY` (`9`), `1:N_RAIL_SEG` (`1` : `transit_route`) ;
@@ -93,8 +93,8 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
   - `hygiene_rule_enum` (`col[8]`) : `NONE` (`7`), `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`1` sur `transit_route`, remplaçant les cordes GTFS rail par les rails Overture `standard_gauge` via `01_standard_gauge_rail_fallback.sql`), `DIV_NODE_NON_MARITIME` (`1` sur `divisions_division`), `DIV_AREA_LAND_ONLY` (`1` sur `divisions_division_area`) ;
   - `filter_in_dim1` / `filter_in_dim2` (`col[9..10]`) : paires de dimensions d'audit Top-5 (`misc.postcode`/`misc.street_fr`, `misc.subtype`/`misc.class`, `misc.class`/`misc.subtype`, `misc.basic_category`/`misc.category`, `misc.class`/`misc.subclass`, `misc.operator`/`misc.route_type`, `misc.subtype`/`misc.region`).
 
-#### 2. `config/csv/build_entity_store_cfg.csv` (`21` lignes physiques = **`8` lignes de données** $\times$ **`13` colonnes**, Étapes `10` `build_entity_store` & `11` `build_entity_clipped_store`)
-- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas physiques hors `divisions_*`) ; clés `build_entity_store.build_entity_store_cfg_csv` (`core/logic_build_entity_store.py`) et `build_entity_clipped_store.build_entity_store_cfg_csv` (`core/logic_build_entity_clipped_store.py`).
+#### 2. `config/csv/filter_entity_store_cfg.csv` (`21` lignes physiques = **`8` lignes de données** $\times$ **`13` colonnes**, Étapes `10` `build_entity_store` & `11` `build_entity_clipped_store`)
+- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas physiques hors `divisions_*`) ; clés `build_entity_store.build_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`) et `build_entity_clipped_store.build_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`).
 - **Énumérations exactes des `13` colonnes** :
   - `cardinality_stage10` (`col[4]`) : `1:1_ENTITY` (`8`) ; `cardinality_stage11` (`col[5]`) : `1:N_CELL_FRAG` (`5` schémas linéaires/polygonaux/mixtes) vs `1:1_CELL_PT` (`3` schémas ponctuels `addresses_address`, `places_place`, `transit_stop`) ;
   - `expected_multi_geom` (`col[6]`) : `MULTIPOINT` (`3`), `MULTIPOLYGON` (`2` : `base_land_use`, `buildings_building`), `MULTILINESTRING` (`2` : `transportation_segment`, `transit_route`), `GEOMETRY` (`1` : `base_water`) ;
@@ -102,7 +102,7 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
   - `simplify_tol_m` (`col[8]`) : `0.25` m (`5`), `0.0` m (`3`) ; `min_polygon_area_m2` (`col[9]`) : `20.0` $\text{m}^2$ (`1` sur `buildings_building` `[REG-FLT-GEO-01]`), `0.0` (`7`) ; `segmentize_step_m` (`col[10]`) : `5.0` m (`2`), `0.0` (`6`).
 
 #### 3. `config/csv/filter_entity_store_cfg.csv` (`29` lignes physiques = **`8` lignes de données** $\times$ **`17` colonnes**, Étape `12` `filter_entity_store`)
-- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas) ; clé `filter_entity_store.filter_entity_store_cfg_csv` (`core/logic_filter_entity_store.py`).
+- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas) ; clé `filter_entity_store.filter_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`).
 - **Énumérations exactes des `17` colonnes** :
   - `cardinality` (`col[4]`) : `1:N_CELL_FRAG` (`5`), `1:1_DEDUP_PT` (`3` : `addresses_address`, `places_place`, `transit_stop`) ;
   - `allow_null_dim1` (`col[7]`) : `false` (`7`), `true` (`1` sur `buildings_building`, conservant les bâtiments résidentiels à `misc.subtype IS NULL`) ;
@@ -121,7 +121,7 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
   - `point_fallback_buffer_m` (`col[9]`) & `is_extra_provincial_fallback` (`col[11]`) : `25.0` m (`8` : `L1..L4`), `120.0` m (`1` : `L5_BRU`), `250.0` m (`1` : `L5_WAL`), `200.0` m (`1` : `L5_VLG`) ; `is_extra_provincial_fallback = true` sur `L3_BRU` (`false` sur les `10` autres règles).
 
 #### 5. `config/csv/facade_snapping_cfg.csv` (`30` lignes physiques = **`6` lignes de données** $\times$ **`15` colonnes**, Étape `19` `snap_facade_entities_res12`)
-- **Clé primaire & `.ini`** : `col[0] = entity_role` (`6` rôles : `TRANSIT_ROUTE`, `TRANSIT_STOP`, `LAND_USE`, `BUILDING`, `ADDRESS`, `POI`) ; clé `snap_facade_entities_res12.facade_snapping_cfg_csv` (`core/logic_snap_facade_entities_res12.py`).
+- **Clé primaire & `.ini`** : `col[0] = entity_role` (`6` rôles : `TRANSIT_ROUTE`, `TRANSIT_STOP`, `LAND_USE`, `BUILDING`, `ADDRESS`, `POI`) ; clé `snap_facade_entities_res12.facade_snapping_cfg_csv` (`core/logic_overture_build_morphology_store.py`).
 - **Énumérations exactes des `15` colonnes** :
   - `cardinality` (`col[3]`) & `snapping_rule_enum` (`col[11]`) :
     1. `TRANSIT_ROUTE` (`1:M_MAGNET`, `SURFACE_CORRIDOR_DWITHIN`, `snap_max_dist_m = 14.0` m, `export_rows_mode = SUMMARY_ONLY` vers `magnet_bosa_stats_res12`) ;
@@ -195,7 +195,7 @@ apotheek,neutral,50.0,1.00,pharmacy_and_drug_store,pharmacy,false,true,super_mag
 | `col[6..9]` | `requires_brand_or_exact` .. `code_entrypoint` | `false, true, super_magnet_index, core/logic_build_daas_index_res12.py` | Radical de $8$ lettres sans homonyme parasite, actif en étapes `12`, `21` et `25`. |
 
 - **Trace SQL et GeoParquet d'un POI Overture nommé « *Apotheek Peeters* » ayant `misc.basic_category IS NULL`** :
-  1. **Étape `12` (`core/logic_filter_entity_store.py:107-122`)** : sans `brands_affluence_cfg.csv`, ce POI à catégorie nulle serait détruit par le filtre `allowed_dim1_pipe` (`allow_null_dim1 = false` sur `places_place`). Grâce à `q_rescue`, `clean_label = 'apotheek peeters'` matche `apotheek`, réhydrate `misc.basic_category = 'pharmacy_and_drug_store'` et `misc.category = 'pharmacy'`, et survit dans `filter_entity_store/places_place.parquet` (tout en étant comptabilisé dans `audit_filter_brand_rescue.parquet`).
+  1. **Étape `12` (`core/logic_overture_build_morphology_store.py:107-122`)** : sans `brands_affluence_cfg.csv`, ce POI à catégorie nulle serait détruit par le filtre `allowed_dim1_pipe` (`allow_null_dim1 = false` sur `places_place`). Grâce à `q_rescue`, `clean_label = 'apotheek peeters'` matche `apotheek`, réhydrate `misc.basic_category = 'pharmacy_and_drug_store'` et `misc.category = 'pharmacy'`, et survit dans `filter_entity_store/places_place.parquet` (tout en étant comptabilisé dans `audit_filter_brand_rescue.parquet`).
   2. **Étape `19` (`super_magnet_features.parquet`)** : le POI est snappé sur son aimant de façade `h3_res12` avec `tuple_slug = 'poi_pharmacy_and_drug_store__pharmacy'`.
   3. **Étape `21` (`super_magnet_index.parquet`)** : `matched_tier = 'neutral'` (`brand_score = 50.0`). Comme `'neutral' NOT IN ('premium', 'discount')` (`02_socio_and_super_magnet_index.sql:35`), « *Apotheek Peeters* » conserve `is_chain = FALSE` (augmentant `independent_poi_ratio`) et compte positivement dans `day_vs_night_ratio` et au dénominateur de `med_specialist_ratio`.
   4. **Étapes `25 -> 31 -> 35 -> 37 -> 38 -> 52`** : son `quota_group_slug = 'pharmacy'` (`STRATUM_0_DISCRETE_POLE`) alimente à la fois les masses pyramidales de `nms_n1_retail_daily` et `nms_n2_health_care_local` (étape `25`), le routage individuel K-NN (`tt1_pharmacy_walk_s`, `tt2_pharmacy_walk_s`, `delta_tt3_tt1_pharmacy_walk_s` en étape `38`) et les colonnes d'isochrones `poi_pharmacy_and_drug_store__pharmacy_*` + `macro_cat_healthcare` en étape `52`.
@@ -217,7 +217,7 @@ di,premium,85.0,1.70,personal_care_and_beauty_store,cosmetics_and_fragrance_stor
      - L'enseigne néerlandaise de bazar hard-discount **`Action`** (`6` lettres) homonymise le substantif français *action* présent dans d'innombrables associations, services publics et cabinets paramédicaux (« *Centre d'Action Sociale* », « *Action Kiné* », « *Action Logement* »).
      - Comme *di* et *action* y figurent sous forme de **mots entiers entourés d'espaces**, l'expression régulière à frontières de mots `(^|[^a-z0-9à-ÿ])(di|action)($|[^a-z0-9à-ÿ])` les matche à $100\%$ !
   2. **Comment la disjonction SQL à 3 branches élimine 100 % des faux positifs sans perdre les vrais magasins** :
-     - En étape `12` (sur POIs à catégorie nulle, `core/logic_filter_entity_store.py:118`) :
+     - En étape `12` (sur POIs à catégorie nulle, `core/logic_overture_build_morphology_store.py:118`) :
        ```sql
        AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat)
        ```

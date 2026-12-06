@@ -6,28 +6,21 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`28` Stages: `14` `iso` + `7` `infra` + `7` `overture`)
+## 1. N-DAG Architecture (`21` Stages: `7` `iso` + `7` `infra` + `7` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
-### 1.1. Analytical DAG `iso` (`14` stages)
+### 1.1. Analytical DAG `iso` (`7` stages)
 
 | `idx` | Primary Key (`id`) | `qa_role` | Stage Responsibility |
 | :---: | :--- | :--- | :--- |
-| `00` | `ingest_overture_transit` | `semantic_mapping` | Data-driven WGS84 ingestion (`overture_release = active` / `overture_v2`, FR/NL/DE/LU labels, divisions & GTFS baseline). |
-| `10` | `build_entity_store` | `spatial_indexing` | Master C++ BBOX clip (`TOI + halo`), `metric_crs` (`EPSG:3035`) reprojection, simplification & `spawn` WKB H3 indexing (`[8, 9, 10]`). |
-| `11` | `build_entity_clipped_store` | `spatial_clipping` | `spawn` C++ physical H3 cell geometry clipping (`ST_Intersection` + `ST_ExtractMultiParts_UDF`). |
-| `12` | `filter_entity_store` | `semantic_filtering` | Bi-level semantic pruning, brand lexical rescue & H3 Res 15 anti-stacking deduplication. |
 | `15` | `enrich_gtfs_layer_res12` | `enrich_gtfs_layer_res12` | Lean GTFS Res 12 enrichment (0 Overture raw): snaps INFRA GTFS stops/routes onto OVERTURE v3 magnets (`gtfs_magnet_features` 26c) & computes 3 transit nuisances (`gtfs_magnet_nuisances_res12` 11c, 0 WKB). |
-| `18` | `build_road_magnets_res12` | `road_magnets_res12` | 1:N road topology, 1:1 H3 Res 12 road magnets, 0D division lookup & highway access targets. |
-| `19` | `snap_facade_entities_res12` | `snap_facade_entities_res12` | `spawn` Res 8 facade snapping of transit, land use, buildings, BOSA addresses & POIs onto Res 12 magnets. |
-| `20` | `compute_local_nuisances_res12` | `compute_local_nuisances_res12` | H3 Res 8 halo metric distances to 10 nuisance/amenity families (`magnet_nuisances_res12`). |
-| `21` | `build_daas_index_res12` | `build_daas_index_res12` | 63-column DaaS morphological, road-canopy & socio-economic index (`super_magnet_index`). |
+| `21` | `build_daas_index_res12` | `build_daas_index_res12` | 63-column DaaS morphological, road-canopy & socio-economic index (`super_magnet_index` with WKB `GEOMETRY('EPSG:3035')` intact for QGIS, direct OVERTURE v3 + Stage 15 GTFS). |
 | `25` | `build_pyramid_poles_nms` | `build_pyramid_poles_nms` | Multi-scale Ring-3 ($k=3$) gravity scoring & NMS pole election across Res 11/10/9 (direct OVERTURE v3 + GTFS Stage 15). |
 | `31` | `prep_targets_0d_point` | `prep_targets_0d_point` | 0D point routing targets, sovereign lexical hygiene filter & NMS pole integration (direct OVERTURE v3 + GTFS Stage 15). |
 | `37` | `backprop_tt_edges_res12` | `backprop_tt_edges_res12` | Zero-HTTP direct INFRA v3 + OVERTURE v3 read & vectorized `Res 11 / Res 9 -> Res 12` edge backpropagation, `ONEWAY` auto penalty & transit synthesis. |
-| `38` | `compute_tt_matrix_res12` | `tt_matrix_res12` | Zero-HTTP 75-column DaaS centrality matrix & 4 ratio families (`wide_daas_kpis_cfg.csv`). |
-| `52` | `build_wide_feature_table_res12` | `wide_feature_table_res12` | Dual wide Res 12 boolean/count isochrone tables (`wide_isochrone_tuples_cfg.csv`). |
+| `38` | `compute_tt_matrix_res12` | `tt_matrix_res12` | Zero-HTTP 75-column DaaS centrality matrix & 4 ratio families (`wide_daas_kpis_cfg.csv`, direct OVERTURE v3 + GTFS Stage 15). |
+| `52` | `build_wide_feature_table_res12` | `wide_feature_table_res12` | Dual wide Res 12 boolean/count isochrone tables (`wide_isochrone_tuples_cfg.csv`, direct OVERTURE v3 `ov_division_lookup`). |
 
 ### 1.2. Infrastructure DAG `infra` (`7` stages)
 
@@ -53,9 +46,9 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `50` | `overture_build_morphology_store` | Dataset-scoped Overture-only (0 GTFS) morphology: 1:N road topology, 1:1 Res 12 magnets & BOSA 3D buildings (QGIS WKB `GEOMETRY`), 0D divisions, highway targets, 1-M facade snapping & 7 nuisances (`derived/morphology/`, `overture_morphology_v1`). |
 | `60` | `overture_build_routing_targets` | Dataset-scoped Overture-only (0 GTFS) habitable origins (7 classes + H3 Res `10..6`), 0D/1D/2D targets (WKB QGIS `< 5 MB` on 2D), 4 pure Overture NMS strata & pre-aggregated N3 Res 9 cell masses (`derived/routing/`, `overture_routing_v1`). |
 
-### 1.4. Strict 26-CSV SSOT Governance (`config/csv/*_cfg.csv`)
+### 1.4. Strict 25-CSV SSOT Governance (`config/csv/*_cfg.csv`)
 
-All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers, KPIs, road priorities, brand affluence weights, GTFS profiles, and division hierarchies are externalized across **26 SSOT CSV tables** (`config/csv/*_cfg.csv`) verified by `tools/audit_workspace.py` (`[GLOBAL-ARC-30]`).
+All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers, KPIs, road priorities, brand affluence weights, GTFS profiles, and division hierarchies are externalized across **25 SSOT CSV tables** (`config/csv/*_cfg.csv`) verified by `tools/audit_workspace.py` (`[GLOBAL-ARC-30]`).
 
 ---
 
@@ -77,7 +70,7 @@ make tree && make budget && make check-q
 # 4. Forensic telemetry, dry SQL plan benchmarking, AST impact, metrics, upstream discovery & layout migration
 make capsule-inspect run=<run_id> [dag=iso|infra|overture] [compare=<ref_run_id>]
 make capsule-audit run=<run_id>
-make sql-probe stage=probe_regional_macro_routes sample_blocks=5
+make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5
 make impact target=GLOBAL-ARC-30
 make schema-probe stage=build_wide_feature_table_res12
 make metrics-summary [backfill=1] && make metrics-forecast toi=brussels

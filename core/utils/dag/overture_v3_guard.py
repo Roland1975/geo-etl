@@ -44,7 +44,7 @@ def compute_overture_v3_hashes(
     """[GLOBAL-ARC-14] [REG-DL-03] Computes deterministic 16-hex overture_origins_hash and overture_targets_hash."""
     csv_paths: Dict[str, Path] = {}
     for t_name, cfg_keys, def_rel in (
-        ("road_csv", ("overture_build_routing_targets.road_magnets_cfg_csv", "build_road_magnets_res12.road_magnets_cfg_csv"), "config/csv/road_magnets_cfg.csv"),
+        ("road_csv", ("overture_build_routing_targets.road_magnets_cfg_csv", "build_daas_index_res12.road_magnets_cfg_csv"), "config/csv/road_magnets_cfg.csv"),
         ("brands_csv", ("overture_build_routing_targets.brands_affluence_cfg_csv", "build_daas_index_res12.brands_affluence_cfg_csv"), "config/csv/brands_affluence_cfg.csv"),
     ):
         raw_val = def_rel

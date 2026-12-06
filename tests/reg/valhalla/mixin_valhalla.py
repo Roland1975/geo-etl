@@ -39,13 +39,12 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         ov_root = self.tmp_path / "ov_v3_mixin"
         ov_rel = "2026-11-18.0"
         self.config["global.overture_base_dir"] = ov_root.as_posix()
-        self.config["ingest_overture_transit.overture_release"] = ov_rel
-        self.config["ingest_overture_transit.overture_source_dataset"] = "brussels"
+        self.config["global.overture_release"] = ov_rel
+        self.config["global.overture_source_dataset"] = "brussels"
         ov_morph = ov_root / ov_rel / "brussels" / "derived" / "morphology"
         ov_rt = ov_root / ov_rel / "brussels" / "derived" / "routing"
-        rm_dir = get_stage_run_dir(self.config, run_dir, "build_road_magnets_res12")
         daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
-        for d in (ov_morph, ov_rt, rm_dir, daas_dir):
+        for d in (ov_morph, ov_rt, daas_dir):
             d.mkdir(parents=True, exist_ok=True)
         self.db.execute(f"COPY mock_mag_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
 
@@ -67,13 +66,13 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_ov_omap TO '{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
-            "mock_p32_hw", ParquetContractValidator.get_highway_access_targets_contract(),
+            "mock_p32_hw", ParquetContractValidator().get_contract("ov_highway_access_targets"),
             [
                 {"target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_onramp'", "entity_id": "'onramp_1'", "x_3812": "3924005.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
                 {"target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "target_slug": "'highway_motorway_axis'", "entity_id": "'axis_ok'", "x_3812": "3924010.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
             ],
         )
-        self.db.execute(f"COPY mock_p32_hw TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_p32_hw TO '{(ov_morph / 'ov_highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
             "mock_ov_t1d", v3.get_contract("ov_targets_1d_line_res11"),
             [

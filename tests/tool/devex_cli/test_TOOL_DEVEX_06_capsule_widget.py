@@ -68,25 +68,25 @@ class TestToolDevex06CapsuleWidget(WideTablesSuiteMixin, BaseGeoETLTest):
             dirs["build_daas_index_res12"] / "super_magnet_index.parquet",
         )
         self.write_contract_parquet(
-            "w_div", ParquetContractValidator.get_division_lookup_contract(),
+            "w_div", ParquetContractValidator().get_contract("ov_division_lookup"),
             [{"div_hash_id": "101::BIGINT", "country_iso2": "'BE'", "language_zone": "'FR'"}, {"div_hash_id": "202::BIGINT", "country_iso2": "'BE'", "language_zone": "'NL'"}],
             dirs["build_road_magnets_res12"] / "division_lookup.parquet",
         )
         self.write_contract_parquet(
             "w_road",
-            ParquetContractValidator.get_road_topology_res12_contract(metric_crs="EPSG:3035"),
+            ParquetContractValidator(metric_crs="EPSG:3035").get_contract("ov_road_topology_res12"),
             [{"h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT", "h3_res8": f"{c8_a}::BIGINT", "segment_id": "'seg_1'", "road_class": "'primary'", "geometry": ln_a}],
             dirs["build_road_magnets_res12"] / "road_topology_res12.parquet",
         )
         self.write_contract_parquet(
             "w_bld3d",
-            ParquetContractValidator.get_building_3d_bosa_res12_contract(),
+            ParquetContractValidator().get_contract("ov_building_3d_bosa_res12"),
             [{"entity_id": "'bld_1'", "primary_cat": "'residential'", "secondary_cat": "'apartments'", "is_residential_locked": "true", "n_addrs": "3::SMALLINT", "n_units": "12::SMALLINT", "area_2d_m2": "240.0", "raw_height_m": "14.5", "raw_floors": "4::SMALLINT", "est_floors": "4.0", "bld_3d_conf": "0.92", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT"}],
             dirs["snap_facade_entities_res12"] / "building_3d_bosa_res12.parquet",
         )
         self.write_contract_parquet(
             "w_feat",
-            ParquetContractValidator.get_super_magnet_features_contract(),
+            ParquetContractValidator().get_contract("ov_super_magnet_features"),
             [
                 {"entity_id": "'bld_1'", "entity_role": "'BUILDING'", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT"},
                 {"entity_id": "'poi_1'", "entity_role": "'POI'", "h3_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9_a}::BIGINT"},

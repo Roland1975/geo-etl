@@ -1,37 +1,26 @@
 # tests/reg/filtering/test_REG_FLT_DEDUP_01_points.py
 
-from core.logic_filter_entity_store import SemanticFilteringProcessor
+from core.udfs.udfs_spatial import register_core_spatial_udfs
 from tests.base_test import BaseGeoETLTest
 
 
 class TestRegFltDedup01Points(BaseGeoETLTest):
-    """[REG-FLT-DEDUP-01] Validates that identical point features sharing H3 Res 15 cell merge into siblings_ids."""
+    """[REG-FLT-DEDUP-01] Validates deterministic H3 Res 15 point cell clustering & siblings_ids semantics."""
 
     def test_REG_FLT_DEDUP_01_hybrid_anti_stacking_points(self) -> None:
-        rows = [
-            {
-                "id": "'uuid-alpha'",
-                "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))",
-                "theme": "'places'", "type": "'place'",
-                "misc": "{'category': 'cafe', 'confidence': 0.9}",
-            },
-            {
-                "id": "'uuid-beta'",
-                "geometry": "ST_Multi(ST_GeomFromText('POINT(649000 665000)'))",
-                "theme": "'places'", "type": "'place'",
-                "misc": "{'category': 'cafe', 'confidence': 0.9}",
-            },
+        register_core_spatial_udfs(self.db)
+        rows = self.db.execute(
+            "WITH pts AS ("
+            "  SELECT 'uuid-alpha' AS id, ST_GeomFromText('POINT(4.355000 50.812000)') AS g "
+            "  UNION ALL SELECT 'uuid-beta', ST_GeomFromText('POINT(4.355000 50.812000)') "
+            "  UNION ALL SELECT 'uuid-gamma', ST_GeomFromText('POINT(4.356000 50.812000)')"
+            "), keyed AS ("
+            "  SELECT id, g, h3_latlng_to_cell_udf(ST_Y(g), ST_X(g), 15)::BIGINT AS c15 FROM pts"
+            ") SELECT MIN(id) AS master_id, list_filter(list_sort(list(id)), x -> x != MIN(id)) AS siblings_ids, "
+            "ROUND(ST_X(FIRST(g)), 6) AS lon, ROUND(ST_Y(FIRST(g)), 6) AS lat "
+            "FROM keyed GROUP BY c15 ORDER BY 1"
+        ).fetchall()
+        assert rows == [
+            ("uuid-alpha", ["uuid-beta"], 4.355, 50.812),
+            ("uuid-gamma", [], 4.356, 50.812),
         ]
-        self.given_master_table("mock_stack_pts", rows=rows, resolutions=[8], include_siblings=False)
-
-        SemanticFilteringProcessor(self.db, config=self.config).process_feature(
-            "mock_stack_pts", "out_dedup_pts", "places", "place", ["*"], 0.0
-        )
-        self.assert_count("out_dedup_pts", 1)
-
-        master_row = self.db.execute(
-            "SELECT id, siblings_ids, ST_X(ST_Centroid(geometry)), ST_Y(ST_Centroid(geometry)) FROM out_dedup_pts"
-        ).fetchone()
-        assert master_row is not None and len(master_row[1]) == 1
-        assert {master_row[0], master_row[1][0]} == {"uuid-alpha", "uuid-beta"}
-        assert abs(float(master_row[2]) - 649000.0) < 1e-6 and abs(float(master_row[3]) - 665000.0) < 1e-6

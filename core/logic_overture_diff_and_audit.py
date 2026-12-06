@@ -115,7 +115,8 @@ class OvertureDiffAndAuditLogic(OvertureSchemaDiffMixin, OvertureStatsDiffMixin,
             "warn_bbox_shrink_deg": float(self.config["overture_diff_and_audit.warn_bbox_shrink_deg"]),
         }
 
-        cfg_rows = self.load_cfg_csv_to_temp_table("ingest_overture_transit.ingest_overture_transit_cfg_csv", "tmp_cfg_ov_diff_schemas")
+        csv_key = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in self.config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
+        cfg_rows = self.load_cfg_csv_to_temp_table(csv_key, "tmp_cfg_ov_diff_schemas")
         active_schemas = [
             str(r["schema_key"]).strip()
             for r in cfg_rows.values()

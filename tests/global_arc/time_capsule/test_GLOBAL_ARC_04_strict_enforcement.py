@@ -32,7 +32,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         original_ssot_text = ssot_csv.read_text(encoding="utf-8")
 
         self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
-        self.config["ingest_overture_transit.override.transit_route"] = {"hygiene_rule_enum": "NONE"}
+        self.config["ingest_overture_transit.override.transit_route"] = {"enabled": False}
         self.config["ingest_overture_transit.override.divisions_division"] = {"enabled": False}
         self.config["global.pct_format_sample"] = "%Y-%m-%d %H:%M"
 
@@ -52,7 +52,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
 
         frozen_text = frozen_csv.read_text(encoding="utf-8")
         assert "# [BUSINESS RULES & ENUMS DICTIONARY]" in frozen_text
-        assert "transit_route,transit,route,GTFS_BASELINE,true,1:N_RAIL_SEG,FORCE_MULTI_CRS84,CLIP_AND_INTERSECTS_TOI,NONE," in frozen_text
+        assert "transit_route,transit,route,GTFS_BASELINE,false," in frozen_text
         assert "divisions_division,divisions,division,OVERTURE_RAW,false," in frozen_text
         assert ssot_csv.read_text(encoding="utf-8") == original_ssot_text
 
@@ -152,10 +152,10 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         iso_steps = [s for s in steps if s.get("dag") == "iso"]
         infra_steps = [s for s in steps if s.get("dag") == "infra"]
         overture_steps = [s for s in steps if s.get("dag") == "overture"]
-        assert len(iso_steps) == 14 and len(infra_steps) == 7 and len(overture_steps) == 7
+        assert len(iso_steps) == 7 and len(infra_steps) == 7 and len(overture_steps) == 7
         for st in iso_steps + infra_steps + overture_steps:
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
-        assert "`28` Stages" in frozen_readme
+        assert "`21` Stages" in frozen_readme
         assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)

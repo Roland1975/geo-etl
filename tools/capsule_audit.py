@@ -43,19 +43,19 @@ class CapsuleAuditTool(BaseCLITool):
             ("magnet_index_expr", "build_daas_index_res12", "super_magnet_index.parquet"),
             ("targets_0d_expr", "prep_targets_0d_point", "targets_0d_point_res11.parquet"),
             ("tt_edges_expr", "backprop_tt_edges_res12", "res12_tt_edges.parquet"),
-            ("division_lookup_expr", "build_road_magnets_res12", "division_lookup.parquet"),
         )
         for key, stage_id, fname in opt_specs:
             p = run_dir / get_stage_dir_name(self.config, stage_id) / fname
             inputs[key] = f"read_parquet('{p.as_posix()}')" if p.is_file() else None
-        for key, leg_glob, ov_fname in (
-            ("origins_res11_expr", "*_prep_origins_res11/origins_res11.parquet", "ov_origins_res11.parquet"),
-            ("targets_1d_expr", "*_prep_targets_1d_line/targets_1d_line_res11.parquet", "ov_targets_1d_line_res11.parquet"),
-            ("targets_2d_s1_expr", "*_prep_targets_2d_single_street/targets_2d_single_street.parquet", "ov_targets_2d_single_street.parquet"),
-            ("targets_2d_sn_expr", "*_prep_targets_2d_multi_street/targets_2d_multi_street.parquet", "ov_targets_2d_multi_street.parquet"),
+        for key, leg_glob, ov_fname, ov_sub in (
+            ("division_lookup_expr", "*build_road_magnets_res12/division_lookup.parquet", "ov_division_lookup.parquet", "morphology"),
+            ("origins_res11_expr", "*prep_origins_res11/origins_res11.parquet", "ov_origins_res11.parquet", "routing"),
+            ("targets_1d_expr", "*prep_targets_1d_line/targets_1d_line_res11.parquet", "ov_targets_1d_line_res11.parquet", "routing"),
+            ("targets_2d_s1_expr", "*prep_targets_2d_single_street/targets_2d_single_street.parquet", "ov_targets_2d_single_street.parquet", "routing"),
+            ("targets_2d_sn_expr", "*prep_targets_2d_multi_street/targets_2d_multi_street.parquet", "ov_targets_2d_multi_street.parquet", "routing"),
         ):
             leg_m = sorted(run_dir.glob(leg_glob))
-            p_cand = leg_m[0] if leg_m else resolve_overture_v3_routing_path(self.config, ov_fname)
+            p_cand = leg_m[0] if leg_m else resolve_overture_v3_routing_path(self.config, ov_fname, subdir=ov_sub)
             inputs[key] = f"read_parquet('{p_cand.as_posix()}')" if (p_cand and p_cand.is_file()) else None
 
         div_bridge_expr: Optional[str] = None

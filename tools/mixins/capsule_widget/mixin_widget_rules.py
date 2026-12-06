@@ -2,8 +2,9 @@
 
 import csv
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
 from core.utils.utils_dag_routing import get_stage_dir_name
 
 _WIDGET_CFG_CSVS: Tuple[str, ...] = (
@@ -40,18 +41,25 @@ class WidgetRulesExplorerMixin:
     def load_capsule_audit_counters(self: Any, conn: Any, run_dir: Path) -> Dict[str, List[Dict[str, Any]]]:
         """2. Reads pre-aggregated reports/audit_*.parquet tables authorized by [META-PARQUET-METADATA-ONLY]."""
         audit_specs: Tuple[Tuple[str, str, str], ...] = (
-            ("road_topo", "build_road_magnets_res12", "reports/audit_road_magnets_topo.parquet"),
-            ("division_lookup", "build_road_magnets_res12", "division_lookup.parquet"),
             ("poi_brands", "build_daas_index_res12", "reports/audit_poi_brands_inventory.parquet"),
             ("bosa_3d", "build_daas_index_res12", "reports/audit_bosa_3d_cascade.parquet"),
-            ("filter_rescue", "filter_entity_store", "reports/audit_filter_low_conf_and_brands_rescue.parquet"),
             ("targets_0d", "prep_targets_0d_point", "reports/audit_targets_0d_point.parquet"),
-            ("stage19_tuples", "snap_facade_entities_res12", "reports/audit_tuples_inventory_stage19.parquet"),
+            ("gtfs_layer", "enrich_gtfs_layer_res12", "reports/audit_gtfs_layer_res12.parquet"),
         )
+        legacy_globs: Tuple[Tuple[str, str, Optional[str]], ...] = (
+            ("road_topo", "*build_road_magnets_res12/reports/audit_road_magnets_topo.parquet", None),
+            ("division_lookup", "*build_road_magnets_res12/division_lookup.parquet", "ov_division_lookup.parquet"),
+            ("filter_rescue", "*filter_entity_store/reports/audit_filter_low_conf_and_brands_rescue.parquet", None),
+            ("stage19_tuples", "*snap_facade_entities_res12/reports/audit_tuples_inventory_stage19.parquet", None),
+        )
+        cfg: Any = self.config
         audits: Dict[str, List[Dict[str, Any]]] = {}
-        for key, stage_id, rel_sub in audit_specs:
-            p = run_dir / get_stage_dir_name(self.config, stage_id) / rel_sub
-            if not p.is_file():
+        resolved: List[Tuple[str, Optional[Path]]] = [(k, run_dir / get_stage_dir_name(cfg, sid) / rel) for k, sid, rel in audit_specs]
+        for k, pat, ov_f in legacy_globs:
+            m = sorted(run_dir.glob(pat))
+            resolved.append((k, m[0] if m else (resolve_overture_v3_routing_path(cfg, ov_f, subdir="morphology") if ov_f else None)))
+        for key, p in resolved:
+            if p is None or not p.is_file():
                 audits[key] = []
                 continue
             cur = conn.execute(f"SELECT * FROM read_parquet('{p.as_posix()}') LIMIT 1000")

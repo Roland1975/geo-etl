@@ -65,12 +65,12 @@ class BuildDaasIndexRes12Processor(
         if n_mags == 0:
             return 0
 
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         if magnet_bosa_stats_expr and self.get_relation_columns(magnet_bosa_stats_expr):
             self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_magnet_bosa_stats AS SELECT * FROM {magnet_bosa_stats_expr}")
         else:
-            self.create_empty_contract_relation(
-                "tmp_magnet_bosa_stats", ParquetContractValidator.get_magnet_bosa_stats_res12_contract(), is_view=True
-            )
+            bosa_ctr = {**v.get_contract("ov_magnet_bosa_stats_res12"), "n_stops": "SMALLINT", "n_routes": "SMALLINT", "has_tram": "BOOLEAN", "has_bus": "BOOLEAN"}
+            self.create_empty_contract_relation("tmp_magnet_bosa_stats", bosa_ctr, is_view=True)
 
         if building_3d_expr and self.get_relation_columns(building_3d_expr):
             self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_bld_3d_enriched AS SELECT * FROM {building_3d_expr}")
@@ -110,7 +110,7 @@ class BuildDaasIndexRes12Processor(
                 )
             else:
                 self.create_empty_contract_relation(
-                    "tmp_bld_3d_enriched", ParquetContractValidator.get_building_3d_bosa_res12_contract(metric_crs=self.metric_crs), is_view=True
+                    "tmp_bld_3d_enriched", v.get_contract("ov_building_3d_bosa_res12"), is_view=True
                 )
 
         poi_src = flt_tables["places_place"] if "places_place" in flt_tables else ""
@@ -119,16 +119,24 @@ class BuildDaasIndexRes12Processor(
         p_keys = set(get_top_level_struct_keys(str(res_p[1]))) if res_p else set()
         if p_cols:
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
-            br_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in p_keys else "NULL::VARCHAR"
-            nm_e = "NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in p_keys else "NULL::VARCHAR"
-            r10_e = (
-                "COALESCE(h3_res10[1], 0)::BIGINT" if "h3_res10" in p_cols
-                else (
-                    f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, '{self.metric_crs}', 'OGC:CRS84', true))), "
-                    f"ST_X(ST_Centroid(ST_Transform(geometry, '{self.metric_crs}', 'OGC:CRS84', true))), 10), 0)::BIGINT"
-                    if "geometry" in p_cols else "0::BIGINT"
+            if "misc" in p_cols:
+                br_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in p_keys else "NULL::VARCHAR"
+                nm_e = "NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in p_keys else "NULL::VARCHAR"
+                r10_e = (
+                    "COALESCE(h3_res10[1], 0)::BIGINT" if "h3_res10" in p_cols
+                    else (
+                        f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(ST_Transform(geometry, '{self.metric_crs}', 'OGC:CRS84', true))), "
+                        f"ST_X(ST_Centroid(ST_Transform(geometry, '{self.metric_crs}', 'OGC:CRS84', true))), 10), 0)::BIGINT"
+                        if "geometry" in p_cols else "0::BIGINT"
+                    )
                 )
-            )
+            else:
+                g_row = self.conn.execute(f"DESCRIBE SELECT geometry FROM {poi_src}").fetchone() if "geometry" in p_cols else None
+                b_row = self.conn.execute(f"DESCRIBE SELECT brand FROM {poi_src}").fetchone() if "brand" in p_cols else None
+                g_wgs = "ST_GeomFromWKB(geometry)" if (g_row is not None and str(g_row[1]).upper() == "BLOB") else "geometry"
+                br_e = "NULLIF(TRIM(CAST(brand.names.primary AS VARCHAR)), '')" if (b_row is not None and "names" in str(b_row[1]).lower()) else "NULL::VARCHAR"
+                nm_e = "NULLIF(TRIM(CAST(names.primary AS VARCHAR)), '')" if "names" in p_cols else "NULL::VARCHAR"
+                r10_e = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid({g_wgs})), ST_X(ST_Centroid({g_wgs})), 10), 0)::BIGINT" if "geometry" in p_cols else "0::BIGINT"
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_raw_poi_brands AS "
                 f"SELECT {p_id_e}::VARCHAR AS entity_id, FIRST({br_e}) AS raw_brand, FIRST({nm_e}) AS raw_name, "
@@ -157,15 +165,14 @@ class BuildDaasIndexRes12Processor(
             )
         elif p_cols:
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
-            c1_e = "COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_keys else "'unclassified'::VARCHAR"
-            c2_e = "COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified')" if "category" in p_keys else "'unclassified'::VARCHAR"
-            br_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in p_keys else "NULL::VARCHAR"
-            nm_e = "NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in p_keys else "NULL::VARCHAR"
+            c1_e = "COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_keys else ("COALESCE(NULLIF(TRIM(CAST(basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_cols else "'unclassified'::VARCHAR")
+            c2_e = "COALESCE(NULLIF(TRIM(CAST(misc.category AS VARCHAR)), ''), 'unclassified')" if "category" in p_keys else ("COALESCE(NULLIF(TRIM(CAST(taxonomy.primary AS VARCHAR)), ''), 'unclassified')" if "taxonomy" in p_cols else "'unclassified'::VARCHAR")
+            h9_e = "h3_cell::BIGINT" if "h3_cell" in p_cols else f"h3_to_parent_macro({r10_e}, 9)::BIGINT"
             self.conn.execute(
                 f"CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
-                f"SELECT {p_id_e}::VARCHAR AS entity_id, h3_cell::BIGINT AS h3_res9, {r10_e} AS h3_res10, {c1_e} AS primary_cat, {c2_e} AS secondary_cat, "
+                f"SELECT {p_id_e}::VARCHAR AS entity_id, {h9_e} AS h3_res9, {r10_e} AS h3_res10, {c1_e} AS primary_cat, {c2_e} AS secondary_cat, "
                 f"COALESCE({br_e}, {nm_e}, '')::VARCHAR AS brand_label, LOWER(COALESCE({br_e}, {nm_e}, ''))::VARCHAR AS clean_label, "
-                f"({br_e} IS NOT NULL)::BOOLEAN AS has_explicit_brand FROM {poi_src} WHERE h3_cell > 0"
+                f"({br_e} IS NOT NULL)::BOOLEAN AS has_explicit_brand FROM {poi_src} WHERE {h9_e} > 0"
             )
         else:
             self.conn.execute(
@@ -177,9 +184,8 @@ class BuildDaasIndexRes12Processor(
         if magnet_nuisances_expr and self.get_relation_columns(magnet_nuisances_expr):
             self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_magnet_nuisances AS SELECT * FROM {magnet_nuisances_expr}")
         else:
-            self.create_empty_contract_relation(
-                "tmp_magnet_nuisances", ParquetContractValidator.get_magnet_nuisances_res12_contract(), is_view=True
-            )
+            nuis_ctr = {**v.get_contract("ov_magnet_nuisances_res12"), "dist_rail_track_m": "DOUBLE", "dist_tram_track_m": "DOUBLE", "dist_bus_route_m": "DOUBLE"}
+            self.create_empty_contract_relation("tmp_magnet_nuisances", nuis_ctr, is_view=True)
         return n_mags
 
     def process_daas_index_res12(

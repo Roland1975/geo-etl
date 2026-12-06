@@ -51,7 +51,7 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             "persistent_fallback_dir", "global.active_toi", "global.valhalla_cache_dir", "global.metric_crs",
             "global.overture_base_dir", "global.transit_baseline_dir", "global.gtfs_route_types_cfg_csv",
             "global.infra_manifest_path", "global.infra_maps_dir", "infra_build_isochrones_res9.prune_obsolete_cache",
-            "ingest_overture_transit.overture_source_dataset",
+            "global.overture_source_dataset",
         )
         upstream_tb = self.inputs_dict["infra_build_transit_baseline"]
         upstream_swap = self.inputs_dict["infra_swap_and_healthcheck"]
@@ -71,7 +71,8 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
 
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         ov_release = resolve_active_overture_release(self.config)
-        ov_dataset = str(self.config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
+        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
+        ov_dataset = str(self.config[ds_k]).strip().strip('"').strip("'")
         ov_routing_dir = ov_base / ov_release / ov_dataset / "derived" / "routing"
         ov_man_p = ov_routing_dir / "routing_manifest.json"
         if not ov_man_p.is_file():

@@ -14,7 +14,6 @@ from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_p
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
-from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 import main as main_mod
 from tests.base_test import BaseValhallaTest
 
@@ -35,7 +34,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             "global.valhalla_cache_dir": (infra_root / "valhalla_cache").as_posix(),
             "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(), "global.overture_base_dir": (self.tmp_path / "ov").as_posix(),
             "global.active_toi": "brussels",
-            "ingest_overture_transit.enabled": True,
+            "enrich_gtfs_layer_res12.enabled": True,
             "route_valhalla_sparse_res11.enabled": True,
             "route_valhalla_sparse_res11.use_isochrones_prefilter": True,
             "build_wide_feature_table_res12.enabled": True,
@@ -87,7 +86,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         manifest_p.parent.mkdir(parents=True, exist_ok=True)
         manifest_p.write_text(json.dumps(manifest_doc), encoding="utf-8")
 
-        all_active = ["ingest_overture_transit", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "build_wide_feature_table_res12"]
+        all_active = ["enrich_gtfs_layer_res12", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "build_wide_feature_table_res12"]
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", return_value={"ok": True}) as mock_hp:
             res = verify_infra_preflight(cfg, all_active)
             assert res == {"graph_hash": live_hash, "tiles_hash": live_hash, "gtfs_bundle_hash": live_bundle, "active_gtfs_profile": live_prof, "transit_checked": ["transit_stop", "transit_route"], "isochrones_checked": True, "valhalla_http_checked": True}
@@ -149,7 +148,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
                 verify_infra_preflight(cfg, all_active)
             cm_p.write_text(cm_ok, encoding="utf-8")
 
-            # Rupture #3: missing/corrupted/SNAPPY transit baseline & zero unversioned fallback in Stage 00
+            # Rupture #3: missing/corrupted/SNAPPY transit baseline & zero unversioned fallback
             tb_man_p = tb_dir / "transit_baseline_manifest.json"
             tb_man_bak = tb_man_p.read_text(encoding="utf-8")
             tb_man_p.unlink()
@@ -159,14 +158,6 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             tb_stop.unlink()
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
                 verify_infra_preflight(cfg, all_active)
-            root_unver = infra_root / "transit_baseline" / "transit_stop_baseline.parquet"
-            root_unver.write_bytes(stop_pq.read_bytes())
-            run_s00 = self.tmp_path / "data" / "runs" / "ISO_S00_FAIL"
-            run_s00.mkdir(parents=True, exist_ok=True)
-            cfg_s00 = dict(cfg, **{"global.transit_stop": True, "global.transit_route": False, "global.places_place": False, "global.buildings_building": False, "global.addresses_address": False, "global.transportation_segment": False, "global.base_land_use": False, "global.base_water": False, "ingest_overture_transit.divisions_division": False, "ingest_overture_transit.divisions_division_area": False})
-            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
-                IngestOvertureTransitExecutor(cfg_s00, run_s00, "ingest_overture_transit", {}).execute()
-            root_unver.unlink()
             snappy_pq = self.given_parquet("mock_pf_snappy", ParquetContractValidator.get_transit_stop_baseline_contract(), [{"id": "'STIB_1'", "geometry": "ST_GeomFromText('POINT(4.35 50.81)')"}], filename="pf_snappy.parquet", compression="SNAPPY")
             tb_stop.write_bytes(snappy_pq.read_bytes())
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[GLOBAL-ARC-43\].*\[REG-GTFS-01\]"):
@@ -199,4 +190,4 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] down")):
             with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\]"):
                 verify_infra_preflight(cfg, ["route_valhalla_sparse_res11"])
-            assert verify_infra_preflight(cfg, ["ingest_overture_transit"])["valhalla_http_checked"] is False
+            assert verify_infra_preflight(cfg, ["enrich_gtfs_layer_res12"])["valhalla_http_checked"] is False

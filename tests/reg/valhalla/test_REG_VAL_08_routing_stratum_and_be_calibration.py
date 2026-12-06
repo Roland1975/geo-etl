@@ -95,7 +95,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
 
         self.config["global.export_parquet"], self.config["global.metric_crs"] = True, "EPSG:3035"
         ov_root = self.tmp_path / "ov_v08"
-        self.config.update({"global.overture_base_dir": ov_root.as_posix(), "ingest_overture_transit.overture_release": "2026-11-18.0", "ingest_overture_transit.overture_source_dataset": "brussels", "global.active_toi": "test_val08"})
+        self.config.update({"global.overture_base_dir": ov_root.as_posix(), "global.overture_release": "2026-11-18.0", "global.overture_source_dataset": "brussels", "global.active_toi": "test_val08"})
         ov_morph, ov_rt = ov_root / "2026-11-18.0" / "brussels" / "derived" / "morphology", ov_root / "2026-11-18.0" / "brussels" / "derived" / "routing"
         c12_u, c12_r = int(h3_int.latlng_to_cell(50.812, 4.355, 12)), int(h3_int.latlng_to_cell(50.650, 4.100, 12))
         c11_u, c10_u, c9_u, c8_u = (int(h3_int.cell_to_parent(c12_u, r)) for r in (11, 10, 9, 8))
@@ -153,7 +153,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
                 for idx in range(4)
             ),
         ]
-        self.given_table("mock_v08_feat", ParquetContractValidator.get_super_magnet_features_contract(), feat_rows)
+        self.given_table("mock_v08_feat", ParquetContractValidator().get_contract("ov_super_magnet_features"), feat_rows)
         self.db.execute(f"COPY mock_v08_feat TO '{(ov_morph / 'ov_super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
         run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"enrich_gtfs_layer_res12": gtfs_dir, "build_daas_index_res12": daas_dir})

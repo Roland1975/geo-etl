@@ -89,8 +89,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
         assert "cols(24)=[" in rt_line and ",+18]" in rt_line
         assert "cols(24)=[" in pyr_line and ",+18]" in pyr_line
-        s19_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql "))
-        assert "addr_country_expr" in s19_line and ",+36]" in s19_line
+        s50_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/overture_build_morphology_store/02_ov_snapping_3d_and_nuisances.sql "))
+        assert "params=[" in s50_line and "creates=[" in s50_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         assert len(t_lines) <= 1260, f"tmp/repo_tree.txt exceeded 1260 lines: {len(t_lines)} L"
         for st in range(0, len(t_lines), 200):
@@ -108,11 +108,11 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "exports(" in uex_line and ",+" in uex_line
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
-        assert ",+12]" in tt_ini_line and "sections=[" not in tt_ini_line
+        assert "depends_on=[" in tt_ini_line and "sections=[" not in tt_ini_line
         sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
         spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
         assert ",+7]" in sp07_line and ",+10]" in spv11_line
-        assert "core/mixins/build_entity_store/__init__.py [" not in tree_txt
+        assert "core/mixins/enrich_gtfs_layer_res12/__init__.py [" not in tree_txt
         assert "tools/mixins/generate_docs/__init__.py [" not in tree_txt
         assert "core/mixins/build_wide_feature_table_res12/__init__.py [" in tree_txt
         assert "creates=[]" not in tree_txt and "params=[]" not in tree_txt
@@ -120,10 +120,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         t_ext = next(ln for ln in t_plain if ln.startswith("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py "))
         assert " - " not in t_exact and "- +and_header_validation" in t_ext
         assert "def execute(7)" in tree_txt and "def get_duckdb_connection(2)" in tree_txt
-        nuis_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql "))
+        gtfs_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql "))
         bp_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
-        assert "creates=[{out_nuisances_table}]" in nuis_sql_line and "creates=[]" not in nuis_sql_line
+        assert "creates=[" in gtfs_sql_line and "creates=[]" not in gtfs_sql_line
         assert "creates=[tmp_bp_res11_edges,{out_edges_table}]" in bp_sql_line and "creates=[]" not in bp_sql_line
         assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line
         m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_audit_agy_forensics_et_guardrails.md "))
@@ -136,11 +136,11 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         dc_line = next(ln for ln in t_plain if ln.startswith("docker-compose.yml "))
         mp_line = next(ln for ln in t_plain if ln.startswith("mypy.ini "))
         rq_line = next(ln for ln in t_plain if ln.startswith("requirements.txt "))
-        ce_line = next(ln for ln in t_plain if ln.startswith("config/contracts/contract_build_entity_store.yaml "))
+        ce_line = next(ln for ln in t_plain if ln.startswith("config/contracts/contract_overture_build_morphology_store.yaml "))
         assert "includes=[" in mk_line and "targets=[]" not in tree_txt
         assert "vars=[" in sh_line and "vars=[]" not in tree_txt
         assert "services=[" in dc_line and "sections=[" in mp_line and "pkgs=" in rq_line
-        assert "exec_filter_entity_store:ALL_ACTIVE_THEMES(+1c)" in ce_line
+        assert "contracts=[" in ce_line
         ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
         (self.tmp_path / "tools").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "core/sql/dummy").mkdir(parents=True, exist_ok=True)

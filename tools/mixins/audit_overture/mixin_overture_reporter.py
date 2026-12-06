@@ -102,9 +102,10 @@ class OvertureReporterMixin:
         config: Dict[str, Any] = config_override if config_override is not None else load_config()
         try:
             overture_base_dir = Path(str(config["global.overture_base_dir"]))
+            rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
             release_version = (
                 release_override.strip() if release_override and release_override.strip()
-                else str(config["ingest_overture_transit.overture_release"]).strip()
+                else str(config[rel_k]).strip()
             )
             if release_version.lower() == "active":
                 release_version = resolve_active_overture_release(config)

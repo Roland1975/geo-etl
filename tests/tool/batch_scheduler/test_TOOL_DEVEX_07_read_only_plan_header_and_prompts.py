@@ -192,7 +192,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         runs_src = (repo_root / "tools/mixins/batch_scheduler/mixin_batch_runs.py").read_text(encoding="utf-8")
         assert "uccle_churchill" not in runs_src and "data/runs/ISO_*" not in runs_src
         (sim_root / "config/ini").mkdir(parents=True, exist_ok=True)
-        (sim_root / "config/ini/global_routing_cube.ini").write_text("[global]\nactive_toi = brussels\n", encoding="utf-8")
+        (sim_root / "config/ini/global_routing_cube.ini").write_text("[global]\nactive_toi = brussels\noverture_source_dataset = brussels\n", encoding="utf-8")
         (sim_root / "config/ini/iso_ingest_overture_transit.ini").write_text("[ingest_overture_transit]\noverture_source_dataset = brussels\n", encoding="utf-8")
         assert tool.extract_run_triplet(sim_root / "ISO_no_triplet", sim_root)[1:] == ("brussels", "brussels")
         for md_case in (wc_md, "# No mode header\n"):

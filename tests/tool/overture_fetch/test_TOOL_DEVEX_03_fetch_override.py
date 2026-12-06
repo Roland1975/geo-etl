@@ -34,9 +34,9 @@ class TestToolDevex03FetchOverride(BaseGeoETLTest):
         config["global.active_toi"] = "uccle_churchill"
         config["global.toi_uccle_churchill"] = [4.34, 50.80, 4.37, 50.81]
         config["global.toi_colfontaine_commune"] = [3.81, 50.38, 3.88, 50.42]
-        config["ingest_overture_transit.overture_release"] = "2026-10-21.0"
-        config["ingest_overture_transit.places_place"] = True
-        config["ingest_overture_transit.overture_source_dataset"] = "uccle_churchill"
+        config["global.overture_release"] = "2026-10-21.0"
+        config["global.places_place"] = True
+        config["global.overture_source_dataset"] = "uccle_churchill"
         config["overture_fetch_raw.candidate_release"] = "2026-10-21.0"
         config["overture_fetch_raw.candidate_dataset"] = "uccle_churchill"
         config["overture_fetch_raw.lean_mode"] = False

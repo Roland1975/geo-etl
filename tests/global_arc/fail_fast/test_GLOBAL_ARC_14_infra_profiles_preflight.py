@@ -15,7 +15,6 @@ from core.utils.dag.infra_country_guard import check_toi_profile_geometry_inclus
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
-from executors.exec_ingest_overture_transit import IngestOvertureTransitExecutor
 from tests.base_test import BaseValhallaTest
 
 
@@ -45,7 +44,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             "global.gtfs_patched_base_dir": (infra_root / "gtfs_patched").as_posix(),
             "global.active_toi": "brussels",
             "global.active_gtfs_profile": "benelux_fr_de__gtfs_peak",
-            "ingest_overture_transit.enabled": True,
+            "enrich_gtfs_layer_res12.enabled": True,
             "route_valhalla_sparse_res11.use_isochrones_prefilter": True,
             "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
         })
@@ -84,7 +83,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
         assert im_doc["tiles_hash"] == tiles_hash and im_doc["gtfs_bundle_hash"] == bundle_hash
         assert Path(im_doc["active_artifacts"]["valhalla_profile_cache"]).resolve() == ci_peak["profile_cache_dir"].resolve()
 
-        active_stages = ["ingest_overture_transit", "build_wide_feature_table_res12"]
+        active_stages = ["enrich_gtfs_layer_res12", "build_wide_feature_table_res12"]
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", return_value={"ok": True}):
             res_ok = verify_infra_preflight(cfg, active_stages)
             assert res_ok["active_gtfs_profile"] == "benelux_fr_de__gtfs_peak" and res_ok["gtfs_bundle_hash"] == bundle_hash
@@ -129,19 +128,17 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg_off, **{"global.active_toi": "uccle_churchill"}), active_stages)
 
-        # 7) Stage 00 standalone fallback via infra_manifest.json rejects gtfs_bundle_hash drift Fail-Fast
-        st_base = self.tmp_path / "stage00_drift_sb"
+        # 7) Standalone infra_manifest.json rejects gtfs_bundle_hash drift Fail-Fast
+        st_base = self.tmp_path / "stage15_drift_sb"
         st_tb_root = st_base / "data" / "infra" / "transit_baseline"
         drift_dir = st_tb_root / "0000000000000000"
         drift_dir.mkdir(parents=True, exist_ok=True)
         drift_im = st_base / "data" / "infra" / "manifests" / "infra_manifest.json"
         drift_im.parent.mkdir(parents=True, exist_ok=True)
-        drift_im.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": "0000000000000000", "active_artifacts": {"transit_baseline": drift_dir.as_posix()}}), encoding="utf-8")
-        st_run = st_base / "data" / "runs" / "ISO_DRIFT_TEST"
-        st_run.mkdir(parents=True, exist_ok=True)
-        cfg_st = dict(cfg, **{"global.transit_baseline_dir": "data/infra/transit_baseline", "global.infra_manifest_path": drift_im.as_posix()})
-        with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
-            IngestOvertureTransitExecutor(cfg_st, st_run, "ingest_overture_transit", {}).execute()
+        drift_im.write_text(json.dumps({**im_doc, "gtfs_bundle_hash": "0000000000000000", "active_artifacts": {**im_doc["active_artifacts"], "transit_baseline": drift_dir.as_posix()}}), encoding="utf-8")
+        cfg_st = dict(cfg, **{"global.transit_baseline_dir": st_tb_root.as_posix(), "global.infra_manifest_path": drift_im.as_posix()})
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-GTFS-01\]"):
+            verify_infra_preflight(cfg_st, active_stages)
 
         # 8) Geometric TOI inclusion & 100% enabled GTFS operator exhaustiveness (country-agnostic)
         expected_13 = {"De Lijn", "Mobiliteit_LU", "SNCB", "STIB", "TEC", "SNCF_OpenData", "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE"}

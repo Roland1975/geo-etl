@@ -36,7 +36,7 @@ class TestGlobalArc14LineagePinningGuard(BaseValhallaTest):
             "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(),
             "global.gtfs_patched_base_dir": (infra_root / "gtfs_patched").as_posix(),
             "global.active_toi": "uccle_churchill",
-            "ingest_overture_transit.overture_release": "2026-10-21.0",
+            "global.overture_release": "2026-10-21.0",
             "global.pinned_baseline_run": "",
             "global.pinned_graph_hash": "",
             "global.pinned_res6_scope": "",
