@@ -33,7 +33,15 @@ class InfraAtomicSwapMixin:
         return prev_target
 
     @staticmethod
-    def run_docker_compose_recreate(compose_file: str, services: List[str]) -> None:
+    def run_docker_compose_recreate(compose_file: str, services: List[str], action: str = "recreate") -> None:
+        action_cmds: Dict[str, Tuple[str, List[str]]] = {
+            "recreate": ("Recreating", ["up", "-d", "--no-deps", "--force-recreate"]),
+            "start": ("Starting", ["up", "-d", "--no-deps"]),
+            "stop": ("Stopping", ["stop"]),
+        }
+        if action not in action_cmds:
+            logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Unsupported docker compose action={action!r} (expected 'recreate', 'start', 'stop').")
+            raise ValueError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Unsupported docker compose action={action!r} (expected 'recreate', 'start', 'stop').")
         compose_path = Path(compose_file)
         if not compose_path.is_absolute():
             compose_path = Path.cwd().resolve() / compose_path
@@ -41,8 +49,9 @@ class InfraAtomicSwapMixin:
         cmd: List[str] = ["docker", "compose"]
         if host_pwd:
             cmd.extend(["--project-directory", host_pwd])
-        cmd.extend(["-f", compose_path.as_posix(), "up", "-d", "--no-deps", "--force-recreate", *services])
-        logger.info(f"[GLOBAL-ARC-52] Recreating Valhalla services: {' '.join(services)}...")
+        verb, sub_cmd = action_cmds[action]
+        cmd.extend(["-f", compose_path.as_posix(), *sub_cmd, *services])
+        logger.info(f"[GLOBAL-ARC-52] {verb} Valhalla services: {' '.join(services)}...")
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         for stream in (res.stdout, res.stderr):
             for ln in stream.splitlines():
@@ -50,9 +59,9 @@ class InfraAtomicSwapMixin:
                     logger.info(f"[docker-compose] {ln.strip()}")
         if res.returncode != 0:
             err_msg = (res.stderr or res.stdout or "").strip()
-            logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] docker compose recreate failed (rc={res.returncode}): {err_msg}")
+            logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] docker compose {action} failed (rc={res.returncode}): {err_msg}")
             raise RuntimeError(
-                f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] docker compose recreate failed (rc={res.returncode}): {err_msg}"
+                f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] docker compose {action} failed (rc={res.returncode}): {err_msg}"
             )
 
     @staticmethod

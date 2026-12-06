@@ -1,6 +1,6 @@
 # makefiles/02_dag_infra.mk
 
-.PHONY: sources-discover sources-fetch infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart
+.PHONY: sources-discover sources-fetch infra-prepare infra-sources-status infra-audit infra-activate infra infra-status infra-check infra-promote infra-rollback infra-migrate infra-cache-status infra-cache-purge infra-map valhalla-restart valhalla-stop valhalla-start
 
 # Purpose: Discover upstream GTFS and OSM Geofabrik sources and write drop diff manifest and checklist
 # Examples:
@@ -175,6 +175,28 @@ valhalla-restart:
 	@echo "=================================================="
 	@$(EXEC_PY) tools/build_transit_baseline.py --valhalla-restart
 	@echo "✅ Dual-Valhalla services restarted and multimodal probes OK."
+
+# Purpose: Stop Dual-Valhalla containers under infra_swap_lock and log cgroup v2 RSS delta
+# Examples:
+#   make valhalla-stop
+#   make valhalla-stop && make infra-status
+valhalla-stop:
+	@echo "=================================================="
+	@echo "🛑 STOPPING DUAL-VALHALLA SERVICES [REG-VAL-10] [TOOL-DEVEX-06]..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/build_transit_baseline.py --valhalla-stop
+	@echo "✅ Dual-Valhalla services stopped."
+
+# Purpose: Start Dual-Valhalla containers under infra_swap_lock and verify multimodal health
+# Examples:
+#   make valhalla-start
+#   make valhalla-start && make infra-status
+valhalla-start:
+	@echo "=================================================="
+	@echo "▶️  STARTING DUAL-VALHALLA SERVICES & CHECKING MULTIMODAL HEALTH [REG-VAL-10] [REG-VAL-06]..."
+	@echo "=================================================="
+	@$(EXEC_PY) tools/build_transit_baseline.py --valhalla-start
+	@echo "✅ Dual-Valhalla services started and multimodal probes OK."
 
 prune-valhalla-cache:
 	@echo "=================================================="
