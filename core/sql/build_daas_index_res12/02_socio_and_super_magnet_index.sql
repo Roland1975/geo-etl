@@ -43,18 +43,20 @@ SELECT entity_id, h3_res9, CASE WHEN h3_res10 > 0 THEN h3_res10 WHEN h3_res9 > 0
      OR CASE WHEN {has_ov_chains_sql} THEN cat_is_chain ELSE COALESCE(occ_cnt, 1) >= {min_chain_occurrences} END)::BOOLEAN AS is_chain,
     COALESCE(matched_tier, 'neutral')::VARCHAR AS affluence_tier, COALESCE(matched_score, {score_neutral})::DOUBLE AS brand_score,
     CASE WHEN matched_gw IS NOT NULL THEN CASE WHEN matched_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING') THEN LEAST(matched_gw, 0.20) ELSE matched_gw END
-         WHEN eff_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING') OR primary_cat IN ('ev_charging_station', 'atm', 'photo_booth', 'casino', 'betting_agency', 'gambling_and_betting') OR regexp_matches(eff_norm_name, '{util_excl_rx}') THEN 0.20
+         WHEN eff_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING') OR primary_cat IN ('ev_charging_station', 'atm', 'photo_booth', 'casino', 'betting_agency', 'gambling_and_betting') OR regexp_matches(COALESCE(NULLIF(eff_norm_name, ''), LOWER(clean_label), ''), '{util_excl_rx}') THEN 0.20
          WHEN cat_is_chain AND cat_occ >= 20 AND cat_n_countries >= 1 AND eff_kind IN ('RETAIL_LOCOMOTIVE', 'HOSPITALITY_CHAIN') AND primary_cat IN ({eligible_loco_cats_in}) THEN 1.15
-         ELSE 1.0 END::DOUBLE AS gravity_weight
+         ELSE 1.0 END::DOUBLE AS gravity_weight,
+    COALESCE((matched_kind IS NOT NULL AND matched_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING'))
+         OR (matched_kind IS NULL AND (eff_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING') OR primary_cat IN ('ev_charging_station', 'atm', 'photo_booth', 'casino', 'betting_agency', 'gambling_and_betting') OR regexp_matches(COALESCE(NULLIF(eff_norm_name, ''), LOWER(clean_label), ''), '{util_excl_rx}'))), FALSE)::BOOLEAN AS is_non_commercial
 FROM joined;
 
 CREATE OR REPLACE TEMP TABLE tmp_daas_socio_res9 AS
 WITH active_c10 AS (SELECT DISTINCT h3_res10 FROM tmp_road_magnets WHERE h3_res10 > 0),
-ring3_r10_pois AS (SELECT r.h3_res10 AS center_res10, p.* FROM (SELECT h3_res10, unnest(h3_grid_disk_udf(h3_res10, {socio_ring_k}))::BIGINT AS r10_nbr FROM active_c10) r JOIN tmp_poi_brands_classified p ON r.r10_nbr = p.h3_res10),
+ring3_r10_pois AS (SELECT r.h3_res10 AS center_res10, p.* FROM (SELECT h3_res10, unnest(h3_grid_disk_udf(h3_res10, {socio_ring_k}))::BIGINT AS r10_nbr FROM active_c10) r JOIN tmp_poi_brands_classified p ON r.r10_nbr = p.h3_res10 WHERE NOT p.is_non_commercial),
 cat_probs AS (SELECT center_res10, primary_cat, COUNT(*)::DOUBLE / SUM(COUNT(*)) OVER (PARTITION BY center_res10) AS p_cat FROM ring3_r10_pois GROUP BY 1, 2),
 entropy_r10 AS (SELECT center_res10 AS h3_res10, ROUND(-SUM(p_cat * LN(GREATEST(p_cat, {entropy_eps}))), 4) AS poi_shannon_entropy FROM cat_probs GROUP BY 1),
 agg_r10 AS (
-    SELECT center_res10 AS h3_res10, ROUND(COALESCE(COUNT(*) FILTER (WHERE NOT is_chain AND brand_kind NOT IN ('EV_CHARGING', 'PARCEL_LOCKER', 'ATM_KIOSK'))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE brand_kind NOT IN ('EV_CHARGING', 'PARCEL_LOCKER', 'ATM_KIOSK')), 0), 0.0), 4) AS independent_poi_ratio,
+    SELECT center_res10 AS h3_res10, ROUND(COALESCE(COUNT(*) FILTER (WHERE NOT is_chain)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS independent_poi_ratio,
         ROUND(COALESCE(AVG(brand_score), {score_neutral}), 2) AS affluence_brand_score,
         ROUND(COALESCE(COUNT(*) FILTER (WHERE primary_cat IN ({day_cats_in}))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE primary_cat IN ({day_night_cats_in})), 0), {fb_day_night}), 4) AS day_vs_night_ratio,
         ROUND(COALESCE(COUNT(*) FILTER (WHERE primary_cat IN ({med_spec_cats_in}) OR secondary_cat IN ({med_spec_cats_in}))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE primary_cat IN ({med_all_cats_in}) OR secondary_cat IN ({med_all_cats_in})), 0), 0.0), 4) AS med_specialist_ratio,

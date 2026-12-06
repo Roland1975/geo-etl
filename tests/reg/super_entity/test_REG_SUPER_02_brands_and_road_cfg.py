@@ -101,8 +101,9 @@ class TestRegSuper02BrandsAndRoadCfg(SuperEntitySuiteMixin, BaseGeoETLTest):
             {"places_place": "raw_poi_02", "base_land_use": "raw_lu_02"}, "out_super_magnet_idx_02", reports_out_dir=daas_dir,
         )
         brand_tiers = {str(r[0]): (str(r[1]), float(r[2]), float(r[3]), bool(r[4])) for r in self.db.execute("SELECT brand_label, affluence_tier, brand_score, gravity_weight, is_chain FROM tmp_poi_brands_classified").fetchall()}
-        for false_pos in ("Animo Studios", "Médi Vanderkindere", "Proxiparking", "La Casa Pasta", "Gamma GT", "Großcos", "Bœing"):
+        for false_pos in ("Animo Studios", "Médi Vanderkindere", "La Casa Pasta", "Gamma GT", "Großcos", "Bœing"):
             assert brand_tiers[false_pos] == ("neutral", 50.0, 1.0, False)
+        assert brand_tiers["Proxiparking"] == ("neutral", 50.0, 0.2, False)
         assert brand_tiers["Action"] == ("discount", 20.0, 1.4, True) and brand_tiers["Domino's Pizza"] == ("discount", 20.0, 1.0, True) and brand_tiers["GAMMA Anderlecht"] == ("discount", 20.0, 1.4, True)
         assert brand_tiers["Ladbrokes.be"] == ("discount", 20.0, 0.2, True) and brand_tiers["ING Longchamp"] == ("premium", 85.0, 1.7, True) and brand_tiers["Färm Uccle"] == ("premium", 85.0, 1.7, True)
         assert proc_21.get_daas_variables_cfg()["affluence_brand_score"]["aggregation_scope"] == "H3_RES10_RING3"
