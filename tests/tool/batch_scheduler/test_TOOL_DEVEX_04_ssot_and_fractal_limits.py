@@ -32,14 +32,17 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
         assert len(meta_raw.splitlines()) <= 220
         meta_doc = yaml.safe_load(meta_raw)
-        assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls"))
-        assert len(meta_doc["known_pitfalls"]) >= 10
+        assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls")) and len(meta_doc["known_pitfalls"]) >= 10
+        meth_map = {e["id"]: e["rule"] for e in meta_doc["ai_directives"]["methodology_and_memory_limits"]}
+        assert all(t in meth_map["OPS_TIMEOUT_GUARD"] for t in ("[OPS-TIMEOUT-GUARD]", "metrics-forecast", "43200", "25920", "+35%", "60%")) and all(t in meth_map["OPS_VALHALLA_MEM"] for t in ("[OPS-VALHALLA-MEM]", "make valhalla-restart", "make valhalla-stop", "make valhalla-start"))
+        assert all(t in meth_map["OPS_CONCURRENCY_GUARD"] for t in ("[OPS-CONCURRENCY-GUARD]", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "DROP TABLE", "pillars_memory_limit_gb=32")) and all(t in str(meta_doc["cli_investigation_routing"]) for t in ("valhalla-restart", "valhalla-stop", "valhalla-start"))
         batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
         assert len(batch_mixins) == 16
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
-        assert Path("docs/prompts/inv.txt").is_file() and Path("docs/prompts/run.txt").is_file()
-        assert len(Path("docs/prompts/inv.txt").read_bytes()) < 3500 and len(Path("docs/prompts/run.txt").read_bytes()) < 5500
+        inv_s, run_s = Path("docs/prompts/inv.txt").read_text(encoding="utf-8"), Path("docs/prompts/run.txt").read_text(encoding="utf-8")
+        assert len(inv_s.encode()) < 3500 and len(run_s.encode()) < 5500 and all(t in inv_s for t in ("[OPS-TIMEOUT-GUARD]", "make metrics-forecast", "batch.max_timeout_sec", "25920")) and all(t in run_s for t in ("[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]", "make valhalla-restart", "make valhalla-stop", "make valhalla-start", "pillars_memory_limit_gb=32"))
+        assert all(len((t := Path(p).read_text(encoding="utf-8")).splitlines()) <= 45 and all(g in t for g in ("[OPS-TIMEOUT-GUARD]", "[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]")) for p in ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_04.yaml", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml"))
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
         root_mk = Path("Makefile").read_text(encoding="utf-8")
         assert all(t not in mk_all for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop"))
