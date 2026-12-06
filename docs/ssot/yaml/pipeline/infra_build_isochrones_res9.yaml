@@ -38,7 +38,7 @@ steps:
         name: "Set-Based Incremental H3 Res 6 Isochrones Build (Res 9 & Pyramid v3) & Multi-Partition Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
         details:
           - "Evaluate set-based coverage over compute_toi_required_h3_res6() (TOI+halo clipped to profile polygon from gtfs_prune_polygons_cfg.csv) against profile_cache_manifest.json (legacy_v2) or both cache_manifest.json (shared_isochrones) and profile_cache_manifest.json (transit_isochrones) in h3_res6_v3 pyramid mode."
-          - "Skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP), or delegate only missing tiles to ValhallaIsochronesTool (IsoPyramidMixin in h3_res6_v3) with 3-way polyfill branching (origin_res ==/< /> target_res, parent_res=min(8, target_res)), 3-stage inter-tile pipelining (tile_pipeline=6, shared HTTP pool, bounded spawn polyfill, serialized DuckDB reduce max_workers=1) and optional Overture v3 habitable mask (ov_origins_res11.parquet)."
+          - "Skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP), or delegate only missing tiles to ValhallaIsochronesTool (IsoPyramidMixin in h3_res6_v3) with O(1) single-read pre-indexation of ov_origins_res11.parquet via preload_habitable_origins_by_res6() before scope_targets (propagated via habitable_origins_index), 3-way polyfill branching (origin_res ==/< /> target_res, parent_res=min(8, target_res)), 3-stage inter-tile pipelining (tile_pipeline=6, shared HTTP pool, bounded spawn polyfill wrapped in spawn_thread_cap_env() with initializer=init_polyfill_worker_threads, serialized DuckDB reduce max_workers=1) and optional Overture v3 habitable mask (ov_origins_res11.parquet)."
           - "Write zero-origin or offshore tiles as valid 0-row ZSTD sentinel Parquet partitions (0 HTTP, status='complete', sentinel=True) so Complete = N/N (is_complete_n_of_n=True) holds deterministically, validate every partition against valhalla_isochrones_res9 or valhalla_isochrones_pyramid (Z-Order, 0 WKB), guarantee 0 HTTP on shared_isochrones/ across peak<->offpeak switches, and emit bounded continuous TXT audits."
       - id: "2"
         name: "Atomic Infra Manifest Publication, Append-Only Revisions & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
@@ -54,10 +54,13 @@ steps:
       `_polyfill_isochrone_chunk_worker` applique un branchement 3-voies (`origin_res == target_res` -> `(oi,)`,
       `origin_res < target_res` -> `cell_to_children(oi, target_res)`, `origin_res > target_res` -> `cell_to_parent(oi, target_res)`,
       `parent_res=min(8, target_res)`) qui élimine définitivement `H3ResDomainError`. En mode pyramide `h3_res6_v3`, le masque
-      habitable Overture v3 (`ov_origins_res11.parquet`) pré-détecte les tuiles sans origine habitable (maritimes/vides) pour
-      émettre atomiquement une partition sentinelle Parquet ZSTD 0-ligne valide (`0` appel HTTP, `status="complete"`,
-      `sentinel=True`) garantissant l'invariant `Complete = N/N` (`is_complete_n_of_n=True`) dans `cache_manifest.json` et
-      `profile_cache_manifest.json`. `ValhallaIsochronesTool` orchestre un pipelining inter-tuiles en 3 étages (`tile_pipeline=6`),
+      habitable Overture v3 (`ov_origins_res11.parquet`) est pré-indexé une seule fois en O(1) avant `scope_targets` via
+      `preload_habitable_origins_by_res6()` (propagé via `habitable_origins_index`) afin de pré-détecter les tuiles sans
+      origine habitable (maritimes/vides) et d'émettre atomiquement une partition sentinelle Parquet ZSTD 0-ligne valide (`0`
+      appel HTTP, `status="complete"`, `sentinel=True`) garantissant l'invariant `Complete = N/N` (`is_complete_n_of_n=True`)
+      dans `cache_manifest.json` et `profile_cache_manifest.json`. `ValhallaIsochronesTool` orchestre un pipelining
+      inter-tuiles en 3 étages (`tile_pipeline=6`) en encadrant `polyfill_pool` par `spawn_thread_cap_env()`
+      (`OPENBLAS/OMP/MKL/NUMEXPR/VECLIB=1`) et `initializer=init_polyfill_worker_threads` (PyArrow CPU/IO=1),
       puis publie atomiquement `revisions/REV_*.json`, `profiles/<profile_id>.json` et `infra_manifest.json`
       (déléguée à Stage 50 `infra_build_routing_pillars` via `publish_manifest=False` lorsque `infra_build_routing_pillars.enabled = True`,
       tout en compilant la pyramide `h3_res6_v3` si `ov_origins_res11.parquet` est présent) [GLOBAL-ARC-52].

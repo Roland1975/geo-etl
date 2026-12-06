@@ -9,7 +9,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tu
 import requests, shapely.geometry
 
 from core.utils.execution.exec_batch_runner import get_thread_valhalla_session
-from core.utils.utils_execution import format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename
+from core.utils.utils_execution import format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename, init_polyfill_worker_threads, spawn_thread_cap_env
 
 logger = logging.getLogger(__name__)
 
@@ -135,75 +135,76 @@ class IsoFetcherMixin:
         layout = str(cache_info["cache_layout"])
         is_v2, is_v3, gtfs_hash = layout == "h3_res6_v2", layout == "h3_res6_v3", str(cache_info["gtfs_bundle_hash"])
         key_field = "tier_id" if is_v3 else "mode"
-        hab_pq = cache_info["habitable_origins_parquet"] if "habitable_origins_parquet" in cache_info else None
+        hab_pq, hab_idx = (cache_info["habitable_origins_parquet"] if "habitable_origins_parquet" in cache_info else None), (cache_info["habitable_origins_index"] if "habitable_origins_index" in cache_info else None)
         max_inflight, tile_idx, chunk_idx, aborted = max(2, polyfill_workers * 2), 0, 0, False
-        http_pool, chunk_pool = ThreadPoolExecutor(max_workers=max(1, http_workers)), ThreadPoolExecutor(max_workers=tile_pipeline)
-        polyfill_pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"))
-        reduce_pool = ThreadPoolExecutor(max_workers=1)
-        active_tiles: Dict[str, Dict[str, Any]] = {}
-        ready_poly: Deque[Tuple[str, str, int, int, int, List[Tuple[int, str, int, bytes]], List[int]]] = deque()
-        fetch_futs: Dict[Future[Any], Tuple[str, str, int, int, int]] = {}
-        poly_futs: Dict[Future[int], str] = {}
-        reduce_futs: Dict[Future[Dict[str, Any]], str] = {}
-        try:
-            while tile_idx < len(tiles_to_build) or active_tiles:
-                while tile_idx < len(tiles_to_build) and len(active_tiles) < tile_pipeline:
-                    t_hex, cur_idx = tiles_to_build[tile_idx], tile_idx; tile_idx += 1
-                    t_path = out_dir / (format_h3_res6_v3_partition_filename(t_hex, str(cache_info["active_partition_kind"]), str(cache_info["active_partition_hash"])) if is_v3 else (format_h3_res6_partition_filename(t_hex, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t_hex}.parquet"))
-                    t_dir = tmp_chunks_dir / t_hex; t_dir.mkdir(parents=True, exist_ok=True)
-                    orig_by_key = ({str(p[key_field]): pq_origins_by_tile.get(t_hex, {}).get(int(p["origin_res"]), []) for p in profiles} if origins_parquet is not None else self.build_tile_missing_origins(t_hex, profiles, tile_path=t_path, force_rebuild=force_rebuild, replace_modes=bool(modes_override), habitable_origins_parquet=hab_pq, key_by_tier=is_v3))
-                    rem_chunks: Deque[Tuple[Dict[str, Any], int, List[Tuple[int, float, float]]]] = deque(
-                        (prof, start + cur_idx, orig_items[start : start + chunk_size])
-                        for prof in profiles for orig_items in (orig_by_key.get(str(prof[key_field]), []),) for start in range(0, len(orig_items), chunk_size)
-                    )
-                    active_tiles[t_hex] = {"tile_path": t_path, "chunks_dir": t_dir, "rem_chunks": rem_chunks, "fetch_inflight": False, "ready_poly_cnt": 0, "poly_inflight": 0, "reducing": False}
-                for t_hex, st in active_tiles.items():
-                    if not st["fetch_inflight"] and st["rem_chunks"] and (len(poly_futs) + len(ready_poly) < max_inflight):
-                        prof, base_idx, items = st["rem_chunks"].popleft(); st["fetch_inflight"] = True
-                        fetch_futs[chunk_pool.submit(self.fetch_isochrone_wkb_chunk, api_urls, items, prof, transit_dt, timeout_sec, http_workers, base_idx, http_pool=http_pool)] = (t_hex, str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"]), min(int(c) for c in prof["contours"]))
-                while ready_poly and len(poly_futs) < max_inflight:
-                    t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs = ready_poly.popleft()
-                    st = active_tiles[t_hex]
-                    st["ready_poly_cnt"], st["poly_inflight"] = st["ready_poly_cnt"] - 1, st["poly_inflight"] + 1
-                    c_path = st["chunks_dir"] / f"chunk_{mode}_{chunk_idx:05d}.parquet"; chunk_idx += 1
-                    poly_futs[polyfill_pool.submit(polyfill_worker_fn, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size, *((True,) if is_v3 else ()))] = t_hex
-                for t_hex, st in active_tiles.items():
-                    if not st["reducing"] and not st["rem_chunks"] and not st["fetch_inflight"] and st["ready_poly_cnt"] == 0 and st["poly_inflight"] == 0:
-                        st["reducing"] = True
-                        merge_ex = (not force_rebuild) and st["tile_path"].is_file()
-                        tier_keys = [(str(p["mode"]), int(p["origin_res"]), int(p["target_res"])) for p in profiles]
-                        reduce_futs[reduce_pool.submit(self.reduce_and_export_pyramid_atomic, active_cfg, st["chunks_dir"], st["tile_path"], tier_keys, merge_existing=merge_ex, merge_same_tiers=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"]) if is_v3 else reduce_pool.submit(self.reduce_and_export_isochrones_atomic, active_cfg, st["chunks_dir"], st["tile_path"], selected_modes, merge_existing=merge_ex, merge_same_modes=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"])] = t_hex
-                all_futs: Set[Future[Any]] = set(fetch_futs) | set(poly_futs) | set(reduce_futs)
-                done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
-                for fut in done:
-                    if fut in fetch_futs:
-                        t_hex, mode, o_res, t_res, min_c = fetch_futs.pop(fut)
-                        active_tiles[t_hex]["fetch_inflight"] = False
-                        wkb_rows, ok_origs, sk_400 = fut.result()
-                        skipped_by_mode[mode] += sk_400
-                        if wkb_rows or ok_origs:
-                            ready_poly.append((t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs)); active_tiles[t_hex]["ready_poly_cnt"] += 1
-                    elif fut in poly_futs:
-                        t_hex = poly_futs.pop(fut); fut.result(); active_tiles[t_hex]["poly_inflight"] -= 1
-                    else:
-                        t_hex = reduce_futs.pop(fut)
-                        part_res, st = fut.result(), active_tiles.pop(t_hex)
-                        shutil.rmtree(st["chunks_dir"], ignore_errors=True)
-                        prev_st = tiles_meta.get(t_hex, {}).get("status") if isinstance(tiles_meta.get(t_hex), dict) else None
-                        base_m: Dict[str, Any] = {"status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial", "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"], "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat()}
-                        updated_tiles[t_hex] = ({**base_m, "origins_r7": part_res["origins_r7"], "origins_r10": part_res["origins_r10"], "sentinel": part_res["rows"] == 0} if is_v3 else base_m)
-        except Exception as exc:
-            aborted = True
-            for pf in list(fetch_futs) + list(poly_futs) + list(reduce_futs):
-                pf.cancel()
-            for p_obj in (reduce_pool, polyfill_pool, chunk_pool, http_pool):
-                p_obj.shutdown(wait=False, cancel_futures=True)
-            tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
-            logger.error(tagged_msg)
-            raise RuntimeError(tagged_msg) from exc
-        finally:
-            if not aborted:
+        with spawn_thread_cap_env():
+            http_pool, chunk_pool = ThreadPoolExecutor(max_workers=max(1, http_workers)), ThreadPoolExecutor(max_workers=tile_pipeline)
+            polyfill_pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"), initializer=init_polyfill_worker_threads)
+            reduce_pool = ThreadPoolExecutor(max_workers=1)
+            active_tiles: Dict[str, Dict[str, Any]] = {}
+            ready_poly: Deque[Tuple[str, str, int, int, int, List[Tuple[int, str, int, bytes]], List[int]]] = deque()
+            fetch_futs: Dict[Future[Any], Tuple[str, str, int, int, int]] = {}
+            poly_futs: Dict[Future[int], str] = {}
+            reduce_futs: Dict[Future[Dict[str, Any]], str] = {}
+            try:
+                while tile_idx < len(tiles_to_build) or active_tiles:
+                    while tile_idx < len(tiles_to_build) and len(active_tiles) < tile_pipeline:
+                        t_hex, cur_idx = tiles_to_build[tile_idx], tile_idx; tile_idx += 1
+                        t_path = out_dir / (format_h3_res6_v3_partition_filename(t_hex, str(cache_info["active_partition_kind"]), str(cache_info["active_partition_hash"])) if is_v3 else (format_h3_res6_partition_filename(t_hex, "isochrones_res9", gtfs_hash) if is_v2 else f"h3_res6={t_hex}.parquet"))
+                        t_dir = tmp_chunks_dir / t_hex; t_dir.mkdir(parents=True, exist_ok=True)
+                        orig_by_key = ({str(p[key_field]): pq_origins_by_tile.get(t_hex, {}).get(int(p["origin_res"]), []) for p in profiles} if origins_parquet is not None else self.build_tile_missing_origins(t_hex, profiles, tile_path=t_path, force_rebuild=force_rebuild, replace_modes=bool(modes_override), habitable_origins_parquet=hab_pq, key_by_tier=is_v3, habitable_origins_index=hab_idx))
+                        rem_chunks: Deque[Tuple[Dict[str, Any], int, List[Tuple[int, float, float]]]] = deque(
+                            (prof, start + cur_idx, orig_items[start : start + chunk_size])
+                            for prof in profiles for orig_items in (orig_by_key.get(str(prof[key_field]), []),) for start in range(0, len(orig_items), chunk_size)
+                        )
+                        active_tiles[t_hex] = {"tile_path": t_path, "chunks_dir": t_dir, "rem_chunks": rem_chunks, "fetch_inflight": False, "ready_poly_cnt": 0, "poly_inflight": 0, "reducing": False}
+                    for t_hex, st in active_tiles.items():
+                        if not st["fetch_inflight"] and st["rem_chunks"] and (len(poly_futs) + len(ready_poly) < max_inflight):
+                            prof, base_idx, items = st["rem_chunks"].popleft(); st["fetch_inflight"] = True
+                            fetch_futs[chunk_pool.submit(self.fetch_isochrone_wkb_chunk, api_urls, items, prof, transit_dt, timeout_sec, http_workers, base_idx, http_pool=http_pool)] = (t_hex, str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"]), min(int(c) for c in prof["contours"]))
+                    while ready_poly and len(poly_futs) < max_inflight:
+                        t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs = ready_poly.popleft()
+                        st = active_tiles[t_hex]
+                        st["ready_poly_cnt"], st["poly_inflight"] = st["ready_poly_cnt"] - 1, st["poly_inflight"] + 1
+                        c_path = st["chunks_dir"] / f"chunk_{mode}_{chunk_idx:05d}.parquet"; chunk_idx += 1
+                        poly_futs[polyfill_pool.submit(polyfill_worker_fn, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size, *((True,) if is_v3 else ()))] = t_hex
+                    for t_hex, st in active_tiles.items():
+                        if not st["reducing"] and not st["rem_chunks"] and not st["fetch_inflight"] and st["ready_poly_cnt"] == 0 and st["poly_inflight"] == 0:
+                            st["reducing"] = True
+                            merge_ex = (not force_rebuild) and st["tile_path"].is_file()
+                            tier_keys = [(str(p["mode"]), int(p["origin_res"]), int(p["target_res"])) for p in profiles]
+                            reduce_futs[reduce_pool.submit(self.reduce_and_export_pyramid_atomic, active_cfg, st["chunks_dir"], st["tile_path"], tier_keys, merge_existing=merge_ex, merge_same_tiers=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"]) if is_v3 else reduce_pool.submit(self.reduce_and_export_isochrones_atomic, active_cfg, st["chunks_dir"], st["tile_path"], selected_modes, merge_existing=merge_ex, merge_same_modes=merge_ex and (not bool(modes_override)), lock_dir=cache_info["cache_dir"])] = t_hex
+                    all_futs: Set[Future[Any]] = set(fetch_futs) | set(poly_futs) | set(reduce_futs)
+                    done, _ = wait(all_futs, return_when=FIRST_COMPLETED)
+                    for fut in done:
+                        if fut in fetch_futs:
+                            t_hex, mode, o_res, t_res, min_c = fetch_futs.pop(fut)
+                            active_tiles[t_hex]["fetch_inflight"] = False
+                            wkb_rows, ok_origs, sk_400 = fut.result()
+                            skipped_by_mode[mode] += sk_400
+                            if wkb_rows or ok_origs:
+                                ready_poly.append((t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs)); active_tiles[t_hex]["ready_poly_cnt"] += 1
+                        elif fut in poly_futs:
+                            t_hex = poly_futs.pop(fut); fut.result(); active_tiles[t_hex]["poly_inflight"] -= 1
+                        else:
+                            t_hex = reduce_futs.pop(fut)
+                            part_res, st = fut.result(), active_tiles.pop(t_hex)
+                            shutil.rmtree(st["chunks_dir"], ignore_errors=True)
+                            prev_st = tiles_meta.get(t_hex, {}).get("status") if isinstance(tiles_meta.get(t_hex), dict) else None
+                            base_m: Dict[str, Any] = {"status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial", "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"], "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat()}
+                            updated_tiles[t_hex] = ({**base_m, "origins_r7": part_res["origins_r7"], "origins_r10": part_res["origins_r10"], "sentinel": part_res["rows"] == 0} if is_v3 else base_m)
+            except Exception as exc:
+                aborted = True
+                for pf in list(fetch_futs) + list(poly_futs) + list(reduce_futs):
+                    pf.cancel()
                 for p_obj in (reduce_pool, polyfill_pool, chunk_pool, http_pool):
-                    p_obj.shutdown(wait=True)
-            get_thread_valhalla_session(close_all=True)
+                    p_obj.shutdown(wait=False, cancel_futures=True)
+                tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"
+                logger.error(tagged_msg)
+                raise RuntimeError(tagged_msg) from exc
+            finally:
+                if not aborted:
+                    for p_obj in (reduce_pool, polyfill_pool, chunk_pool, http_pool):
+                        p_obj.shutdown(wait=True)
+                get_thread_valhalla_session(close_all=True)
         return skipped_by_mode, updated_tiles

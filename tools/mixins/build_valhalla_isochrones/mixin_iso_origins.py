@@ -135,14 +135,17 @@ class IsoOriginsMixin:
         replace_modes: bool = False,
         habitable_origins_parquet: Optional[Path] = None,
         key_by_tier: bool = False,
+        habitable_origins_index: Optional[Dict[str, Dict[int, List[Tuple[int, float, float]]]]] = None,
     ) -> Dict[str, List[Tuple[int, float, float]]]:
         """[REG-VAL-11] & [REG-VAL-12] Computes canonical or habitable H3 origins missing from an H3 Res 6 tile partition."""
         req_res = tuple(sorted({int(p["origin_res"]) for p in profiles}))
-        canonical = (
-            build_h3_res6_tile_origins(tile_hex)
-            if habitable_origins_parquet is None and set(req_res).issubset({8, 9})
-            else build_h3_res6_tile_origins(tile_hex, resolutions=req_res, habitable_origins_parquet=habitable_origins_parquet)
-        )
+        if habitable_origins_index is not None:
+            tile_map = habitable_origins_index.get(tile_hex.strip().lower(), {})
+            canonical = {r: list(tile_map.get(r, [])) for r in req_res}
+        elif habitable_origins_parquet is None and set(req_res).issubset({8, 9}):
+            canonical = build_h3_res6_tile_origins(tile_hex)
+        else:
+            canonical = build_h3_res6_tile_origins(tile_hex, resolutions=req_res, habitable_origins_parquet=habitable_origins_parquet)
         existing_pairs: Set[Tuple[str, int]] = set()
         existing_pyr: Dict[Tuple[str, int, int, int], int] = {}
         is_pyr_file = False

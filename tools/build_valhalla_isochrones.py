@@ -8,7 +8,7 @@ import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import CONFIG
 from core.udfs.udfs_polyfill_flat import polyfill_wkb_to_flat_arrow_table
-from core.utils.utils_execution import compute_toi_required_h3_res6, format_h3_res6_partition_filename, list_h3_res6_partitions, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
+from core.utils.utils_execution import compute_toi_required_h3_res6, format_h3_res6_partition_filename, init_polyfill_worker_threads, list_h3_res6_partitions, resolve_active_gtfs_profile, resolve_valhalla_cache_paths
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.mixins.build_valhalla_isochrones import IsoExporterMixin, IsoFetcherMixin, IsoOriginsMixin, IsoPyramidMixin
@@ -22,8 +22,7 @@ def _polyfill_isochrone_chunk_worker(
     pyramid_schema: bool = False,
 ) -> int:
     """[REG-VAL-12], [GLOBAL-ARC-45] & [GLOBAL-ARC-48] Spawn-safe H3 multi-resolution polyfill worker."""
-    pa.set_cpu_count(1)
-    pa.set_io_thread_count(1)
+    init_polyfill_worker_threads()
     o_res, t_res = int(origin_res), int(target_res)
     min_by_pair: Dict[Tuple[int, int], int] = {}
     if wkb_rows:

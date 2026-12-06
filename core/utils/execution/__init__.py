@@ -59,6 +59,11 @@ from core.utils.execution.exec_valhalla_h3_partitions import (
     list_h3_res6_partitions,
     resolve_partition_parquet_expr,
 )
+from core.utils.execution.exec_valhalla_habitable_index import (
+    init_polyfill_worker_threads,
+    preload_habitable_origins_by_res6,
+    spawn_thread_cap_env,
+)
 from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
@@ -122,6 +127,9 @@ __all__ = [
     "compute_required_h3_res6",
     "list_h3_res6_partitions",
     "resolve_partition_parquet_expr",
+    "preload_habitable_origins_by_res6",
+    "spawn_thread_cap_env",
+    "init_polyfill_worker_threads",
     "load_valhalla_routing_profiles_csv",
     "resolve_isochrones_res9_mask_info",
     "apply_sparse_isochrone_prefilter",

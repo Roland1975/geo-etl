@@ -8,9 +8,8 @@ import h3.api.basic_int as h3_int
 
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
-from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins, list_h3_res6_partitions, resolve_partition_parquet_expr
-from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths, write_valhalla_v3_manifests_atomic
+from core.utils.utils_execution import format_h3_res6_v3_partition_filename, list_h3_res6_partitions, preload_habitable_origins_by_res6, resolve_partition_parquet_expr
+from core.utils.utils_execution import resolve_valhalla_v3_cache_paths, valhalla_cache_write_lock, write_valhalla_v3_manifests_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -140,11 +139,10 @@ class IsoPyramidMixin:
             for o_res in sorted({int(p["origin_res"]) for p in profiles}):
                 for item in self.build_origin_cells(bbox, o_res, origins_parquet=origins_parquet):
                     pq_by_tile.setdefault(f"{h3_int.cell_to_parent(item[0], 6):x}", {}).setdefault(o_res, []).append(item)
-        skipped_400: Dict[str, int] = {}
-        comp_by_sc: Dict[str, List[str]] = {}
-        skip_by_sc: Dict[str, List[str]] = {}
-        sent_tiles: List[str] = []
-        table_updates: Dict[str, Any] = {}
+        skipped_400: Dict[str, int] = {}; sent_tiles: List[str] = []; table_updates: Dict[str, Any] = {}
+        comp_by_sc: Dict[str, List[str]] = {}; skip_by_sc: Dict[str, List[str]] = {}
+        all_res = tuple(sorted({int(p["origin_res"]) for p in profiles}))
+        hab_idx = preload_habitable_origins_by_res6(habitable_origins_parquet, resolutions=all_res, required_tiles=req_tiles) if (origins_parquet is None and habitable_origins_parquet is not None and req_tiles) else None
         for st in scope_targets:
             sc, tbl, kind, out_dir, h_tok = str(st["scope"]), str(st["table"]), str(st["table_kind"]), Path(st["out_dir"]), str(st["hash_token"])
             sc_profs, t_meta = st["profiles"], st["tiles_meta"]
@@ -158,16 +156,16 @@ class IsoPyramidMixin:
             http_tiles: List[str] = []
             sc_res = tuple(sorted({int(p["origin_res"]) for p in sc_profs}))
             for t_hex in sc_build:
-                if origins_parquet is None and habitable_origins_parquet is not None:
-                    hab = build_h3_res6_tile_origins(t_hex, resolutions=sc_res, habitable_origins_parquet=habitable_origins_parquet)
-                    if all(not hab[r] for r in sc_res):
+                if hab_idx is not None:
+                    hab = hab_idx.get(t_hex, {})
+                    if all(not hab.get(r) for r in sc_res):
                         sc_upd[t_hex] = self.write_sentinel_tile_atomic(active_cfg, out_dir / format_h3_res6_v3_partition_filename(t_hex, kind, h_tok), lock_dir=v3_paths["cache_dir"], pyramid_schema=True)
                         sent_tiles.append(t_hex); continue
                 http_tiles.append(t_hex)
             if http_tiles:
                 tmp_dir = Path(v3_paths["cache_dir"]) / f".iso_chunks_{sc}_{os.getpid()}"
                 shutil.rmtree(tmp_dir, ignore_errors=True); tmp_dir.mkdir(parents=True, exist_ok=True)
-                sc_ci = dict(v3_paths, active_partition_kind=kind, active_partition_hash=h_tok, habitable_origins_parquet=habitable_origins_parquet)
+                sc_ci = dict(v3_paths, active_partition_kind=kind, active_partition_hash=h_tok, habitable_origins_parquet=habitable_origins_parquet, habitable_origins_index=hab_idx)
                 try:
                     sk400, h_upd = self.run_pipelined_isochrone_tiles(
                         active_cfg, sc_ci, out_dir, tmp_dir, http_tiles, sc_profs, sorted({str(p["mode"]) for p in sc_profs}),
