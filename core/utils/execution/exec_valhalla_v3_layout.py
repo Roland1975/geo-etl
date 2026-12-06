@@ -217,9 +217,10 @@ def write_valhalla_v3_manifests_atomic(
                     if isinstance(inc_tiles, dict):
                         for t_hex, t_meta in inc_tiles.items():
                             m_e = dict(t_meta) if isinstance(t_meta, dict) else {}
-                            if "overture_origins_hash" not in m_e: m_e["overture_origins_hash"] = eff_orig
-                            if "overture_targets_hash" not in m_e: m_e["overture_targets_hash"] = eff_tgt
-                            if "routing_cfg_hash" not in m_e: m_e["routing_cfg_hash"] = eff_rcfg
+                            if t_name not in ("shared_isochrones", "transit_isochrones"):
+                                if "overture_origins_hash" not in m_e: m_e["overture_origins_hash"] = eff_orig
+                                if "overture_targets_hash" not in m_e: m_e["overture_targets_hash"] = eff_tgt
+                                if "routing_cfg_hash" not in m_e: m_e["routing_cfg_hash"] = eff_rcfg
                             if "updated_at_utc" not in m_e: m_e["updated_at_utc"] = now_iso
                             prev_tiles[str(t_hex).strip().lower()] = m_e
                     comp_c = sum(1 for v in prev_tiles.values() if isinstance(v, dict) and "status" in v and v["status"] == "complete")

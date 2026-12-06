@@ -1,5 +1,6 @@
 # executors/exec_overture_build_morphology_store.py
 
+from functools import partial
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -30,6 +31,23 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
     [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-50], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
     DAG OVERTURE Stage 50: Overture-only morphology, 0D divisions, 1-M facade snapping, BOSA 3D & 7 nuisances (0 GTFS).
     """
+
+    def _export_phase1_and_drop(
+        self, conn: Any, derived_dir: Path, validator: ParquetContractValidator,
+        out_tables: Dict[str, str], phase1_meta: Dict[str, Tuple[Path, int]],
+    ) -> None:
+        """[REG-DL-03] [GLOBAL-ARC-50] Flushes Phase-1 morphology tables to Parquet and drops them before Phase-2."""
+        derived_dir.mkdir(parents=True, exist_ok=True)
+        p_topo = derived_dir / "ov_road_topology_res12.parquet"
+        p_mag = derived_dir / "ov_road_magnets_res12.parquet"
+        p_div = derived_dir / "ov_division_lookup.parquet"
+        p_hw = derived_dir / "ov_highway_access_targets.parquet"
+        phase1_meta["ov_road_topology_res12"] = (p_topo, self.export_and_validate(conn, out_tables["ov_road_topology_res12"], p_topo, validator.get_contract("ov_road_topology_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12, class_prio, segment_id", strict_row_group=True))
+        phase1_meta["ov_road_magnets_res12"] = (p_mag, self.export_and_validate(conn, out_tables["ov_road_magnets_res12"], p_mag, validator.get_contract("ov_road_magnets_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True))
+        phase1_meta["ov_division_lookup"] = (p_div, self.export_and_validate(conn, out_tables["ov_division_lookup"], p_div, validator.get_contract("ov_division_lookup"), "[REG-DL-03]", require_misc=False, order_by="div_hash_id", strict_row_group=True))
+        phase1_meta["ov_highway_access_targets"] = (p_hw, self.export_and_validate(conn, out_tables["ov_highway_access_targets"], p_hw, validator.get_contract("ov_highway_access_targets"), "[REG-DL-03]", require_misc=False, order_by="target_slug, target_res12", strict_row_group=True))
+        for cid in ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_division_lookup", "ov_highway_access_targets"):
+            conn.execute(f"DROP TABLE IF EXISTS {out_tables[cid]};")
 
     def execute(self) -> None:
         logger.info(f"Starting Executor: OVERTURE Stage 50 Morphology Store under stage '{self.dag_id}'.")
@@ -105,12 +123,14 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
             morphology_memory_limit_gb=mem_gb,
         ) as (conn, processor):
             with overture_swap_lock(self.config, exclusive=True):
+                phase1_meta: Dict[str, Tuple[Path, int]] = {}
                 processor.process_overture_morphology(
                     raw_exprs=raw_exprs,
                     div_bridge_expr=f"read_parquet('{div_bridge_pq.as_posix()}')",
                     div_contour_exprs=div_contours,
                     addr_profile_expr=addr_prof_expr,
                     out_tables=out_tables,
+                    on_phase1_complete=partial(self._export_phase1_and_drop, conn, derived_dir, validator, out_tables, phase1_meta),
                 )
                 derived_dir.mkdir(parents=True, exist_ok=True)
                 p_topo = derived_dir / "ov_road_topology_res12.parquet"
@@ -121,12 +141,14 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
                 p_feat = derived_dir / "ov_super_magnet_features.parquet"
                 p_stats = derived_dir / "ov_magnet_bosa_stats_res12.parquet"
                 p_nuis = derived_dir / "ov_magnet_nuisances_res12.parquet"
+                if not phase1_meta:
+                    self._export_phase1_and_drop(conn, derived_dir, validator, out_tables, phase1_meta)
                 files_meta: List[Tuple[str, Path, int]] = [
-                    ("ov_road_topology_res12", p_topo, self.export_and_validate(conn, out_tables["ov_road_topology_res12"], p_topo, validator.get_contract("ov_road_topology_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12, class_prio, segment_id", strict_row_group=True)),
-                    ("ov_road_magnets_res12", p_mag, self.export_and_validate(conn, out_tables["ov_road_magnets_res12"], p_mag, validator.get_contract("ov_road_magnets_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
+                    ("ov_road_topology_res12", p_topo, phase1_meta["ov_road_topology_res12"][1]),
+                    ("ov_road_magnets_res12", p_mag, phase1_meta["ov_road_magnets_res12"][1]),
                     ("ov_building_3d_bosa_res12", p_b3d, self.export_and_validate(conn, out_tables["ov_building_3d_bosa_res12"], p_b3d, validator.get_contract("ov_building_3d_bosa_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12, h3_res9, entity_id", strict_row_group=True)),
-                    ("ov_division_lookup", p_div, self.export_and_validate(conn, out_tables["ov_division_lookup"], p_div, validator.get_contract("ov_division_lookup"), "[REG-DL-03]", require_misc=False, order_by="div_hash_id", strict_row_group=True)),
-                    ("ov_highway_access_targets", p_hw, self.export_and_validate(conn, out_tables["ov_highway_access_targets"], p_hw, validator.get_contract("ov_highway_access_targets"), "[REG-DL-03]", require_misc=False, order_by="target_slug, target_res12", strict_row_group=True)),
+                    ("ov_division_lookup", p_div, phase1_meta["ov_division_lookup"][1]),
+                    ("ov_highway_access_targets", p_hw, phase1_meta["ov_highway_access_targets"][1]),
                     ("ov_super_magnet_features", p_feat, self.export_and_validate(conn, out_tables["ov_super_magnet_features"], p_feat, validator.get_contract("ov_super_magnet_features"), "[REG-DL-03]", require_misc=False, order_by="COALESCE(h3_res12, 0), entity_role, entity_id", strict_row_group=True)),
                     ("ov_magnet_bosa_stats_res12", p_stats, self.export_and_validate(conn, out_tables["ov_magnet_bosa_stats_res12"], p_stats, validator.get_contract("ov_magnet_bosa_stats_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
                     ("ov_magnet_nuisances_res12", p_nuis, self.export_and_validate(conn, out_tables["ov_magnet_nuisances_res12"], p_nuis, validator.get_contract("ov_magnet_nuisances_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
@@ -138,7 +160,11 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
                     derived_dir=derived_dir, release=release, dataset=dataset, files_meta=files_meta,
                 )
                 if export_reports:
-                    _, rep_txt = processor.generate_morphology_audit_report(self.out_dir, derived_dir, out_tables)
+                    audit_exprs = {
+                        cid: (f"read_parquet('{phase1_meta[cid][0].as_posix()}')" if cid in phase1_meta else tbl)
+                        for cid, tbl in out_tables.items()
+                    }
+                    _, rep_txt = processor.generate_morphology_audit_report(self.out_dir, derived_dir, audit_exprs)
                     logger.info(f"   📋 Generated OVERTURE Stage 50 Morphology Report: {rep_txt.as_posix()}")
 
                 summary_str = ", ".join(f"{k}={c}" for k, _, c in files_meta)

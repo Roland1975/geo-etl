@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
+from core.mixins.build_daas_index_res12.mixin_daas_index_variables import VALID_BRAND_KINDS
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 from tests.base_test import BaseGeoETLTest
@@ -20,8 +21,18 @@ class TestRegFltSem01BrandsLexicalRescueFalsePositives(BaseGeoETLTest):
         ]
         br_rows = list(csv.DictReader(raw_lines))
         assert len(br_rows) == 225
-        assert all(len(r) == 11 and r["country_iso2"] in ("*", "BE", "FR", "NL", "LU", "DE") and all(str(v or "").strip() != "" for v in r.values()) for r in br_rows)
+        assert all(
+            len(r) == 12
+            and r["country_iso2"] in ("*", "BE", "FR", "NL", "LU", "DE")
+            and r["brand_kind"] in VALID_BRAND_KINDS
+            and all(str(v or "").strip() != "" for v in r.values())
+            for r in br_rows
+        )
         br_map = {r["brand_pattern"]: r for r in br_rows}
+        for ev_pat in ("allego", "fastned", "charging station"):
+            assert (br_map[ev_pat]["brand_kind"], float(br_map[ev_pat]["gravity_weight"])) == ("EV_CHARGING", 0.20)
+        for bet_pat in ("ladbrokes", "circus"):
+            assert (br_map[bet_pat]["brand_kind"], float(br_map[bet_pat]["gravity_weight"])) == ("BETTING_GAMBLING", 0.20)
         assert "domino" not in br_map and "domino's" in br_map
         assert br_map["domino's"]["requires_brand_or_exact"] == "false"
         assert br_map["gamma"]["requires_brand_or_exact"] == "true"

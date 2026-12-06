@@ -240,11 +240,12 @@ def verify_infra_v3_pillars_preflight(
             if not isinstance(t_meta, Mapping) or t_status != "complete":
                 tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Incomplete INFRA v3 tile {tbl_name}/{tile_hex} (status={t_status!r}); run '{remedy}'."
                 logger.error(tagged_msg); raise ValueError(tagged_msg)
-            for hk, exp_h in tile_expected_hashes:
-                th_val = str(t_meta.get(hk) or "").strip().lower()
-                if (strict_tile_hashes and th_val != exp_h) or (not strict_tile_hashes and th_val and th_val != exp_h):
-                    tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 tile {tbl_name}/{tile_hex} {hk} drift: {th_val!r} != {exp_h!r}; run '{remedy}'."
-                    logger.error(tagged_msg); raise ValueError(tagged_msg)
+            if strict_tile_hashes:
+                for hk, exp_h in tile_expected_hashes:
+                    th_val = str(t_meta.get(hk) or "").strip().lower()
+                    if th_val != exp_h:
+                        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 tile {tbl_name}/{tile_hex} {hk} drift: {th_val!r} != {exp_h!r}; run '{remedy}'."
+                        logger.error(tagged_msg); raise ValueError(tagged_msg)
             try:
                 meta = pq.read_metadata(tile_p.as_posix())
             except (OSError, pa.ArrowException, ValueError) as exc:

@@ -14,27 +14,39 @@ WITH pois_norm AS (
 poi_chains AS (SELECT clean_label, COUNT(*) AS occ_cnt FROM tmp_daas_pois WHERE clean_label != '' GROUP BY 1),
 active_brands AS (
     SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier, CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
-        TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
+        UPPER(TRIM(brand_kind)) AS bkind, TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
         '(^|[^a-z0-9ßà-ÿœ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9ßà-ÿœ])' AS rx
     FROM tmp_cfg_brands_affluence WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'
 ),
 matched AS (
-    SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_score, FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_gw
+    SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_score,
+        FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_gw, FIRST(b.bkind ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_kind
     FROM tmp_daas_pois p JOIN active_brands b ON p.clean_label != ''
       AND contains(p.clean_label, b.pat) AND regexp_matches(p.clean_label, b.rx)
       AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat OR p.primary_cat = b.fb_bc)
     GROUP BY 1
+),
+joined AS (
+    SELECT p.*, c.occ_cnt, m.matched_tier, m.matched_score, m.matched_gw, m.matched_kind,
+        COALESCE(cw.is_chain, cb.is_chain, cn.is_chain, FALSE) AS cat_is_chain,
+        COALESCE(cw.occurrence_count, cb.occurrence_count, cn.occurrence_count, 0) AS cat_occ,
+        COALESCE(cw.n_countries, cb.n_countries, cn.n_countries, 0) AS cat_n_countries,
+        LOWER(COALESCE(cw.norm_name, cb.norm_name, cn.norm_name, '')) AS eff_norm_name,
+        COALESCE(m.matched_kind, cw.inferred_brand_kind, cb.inferred_brand_kind, cn.inferred_brand_kind, 'SERVICE_UTILITY')::VARCHAR AS eff_kind
+    FROM pois_norm p LEFT JOIN poi_chains c ON p.clean_label = c.clean_label LEFT JOIN matched m ON p.entity_id = m.entity_id
+    LEFT JOIN tmp_ov_poi_brand_catalog cw ON p.wd_key = cw.brand_key LEFT JOIN tmp_ov_poi_brand_catalog cb ON p.bp_key = cb.brand_key LEFT JOIN tmp_ov_poi_brand_catalog cn ON p.nm_key = cn.brand_key
+    WHERE p.h3_res9 > 0
 )
-SELECT p.entity_id, p.h3_res9, CASE WHEN p.h3_res10 > 0 THEN p.h3_res10 WHEN p.h3_res9 > 0 THEN h3_to_children_udf(p.h3_res9, 10)[1]::BIGINT ELSE 0::BIGINT END AS h3_res10,
-    p.primary_cat, p.secondary_cat, p.brand_label, p.clean_label,
-    (COALESCE(p.has_explicit_brand, FALSE) OR p.brand_wikidata IS NOT NULL OR COALESCE(m.matched_tier, 'neutral') IN ('premium', 'discount')
-     OR CASE WHEN {has_ov_chains_sql} THEN COALESCE(cw.is_chain, cb.is_chain, cn.is_chain, FALSE) ELSE COALESCE(c.occ_cnt, 1) >= {min_chain_occurrences} END)::BOOLEAN AS is_chain,
-    COALESCE(m.matched_tier, 'neutral')::VARCHAR AS affluence_tier, COALESCE(m.matched_score, {score_neutral})::DOUBLE AS brand_score, COALESCE(m.matched_gw, 1.0)::DOUBLE AS gravity_weight
-FROM pois_norm p LEFT JOIN poi_chains c ON p.clean_label = c.clean_label LEFT JOIN matched m ON p.entity_id = m.entity_id
-LEFT JOIN tmp_ov_poi_brand_chains cw ON p.wd_key = cw.brand_key
-LEFT JOIN tmp_ov_poi_brand_chains cb ON p.bp_key = cb.brand_key
-LEFT JOIN tmp_ov_poi_brand_chains cn ON p.nm_key = cn.brand_key
-WHERE p.h3_res9 > 0;
+SELECT entity_id, h3_res9, CASE WHEN h3_res10 > 0 THEN h3_res10 WHEN h3_res9 > 0 THEN h3_to_children_udf(h3_res9, 10)[1]::BIGINT ELSE 0::BIGINT END AS h3_res10,
+    primary_cat, secondary_cat, brand_label, clean_label, eff_kind AS brand_kind,
+    (COALESCE(has_explicit_brand, FALSE) OR brand_wikidata IS NOT NULL OR COALESCE(matched_tier, 'neutral') IN ('premium', 'discount')
+     OR CASE WHEN {has_ov_chains_sql} THEN cat_is_chain ELSE COALESCE(occ_cnt, 1) >= {min_chain_occurrences} END)::BOOLEAN AS is_chain,
+    COALESCE(matched_tier, 'neutral')::VARCHAR AS affluence_tier, COALESCE(matched_score, {score_neutral})::DOUBLE AS brand_score,
+    CASE WHEN matched_gw IS NOT NULL THEN CASE WHEN matched_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING') THEN LEAST(matched_gw, 0.20) ELSE matched_gw END
+         WHEN eff_kind IN ('PARCEL_LOCKER', 'EV_CHARGING', 'ATM_KIOSK', 'BETTING_GAMBLING') OR primary_cat IN ('ev_charging_station', 'atm', 'photo_booth', 'casino', 'betting_agency', 'gambling_and_betting') OR regexp_matches(eff_norm_name, '{util_excl_rx}') THEN 0.20
+         WHEN cat_is_chain AND cat_occ >= 20 AND cat_n_countries >= 1 AND eff_kind IN ('RETAIL_LOCOMOTIVE', 'HOSPITALITY_CHAIN') AND primary_cat IN ({eligible_loco_cats_in}) THEN 1.15
+         ELSE 1.0 END::DOUBLE AS gravity_weight
+FROM joined;
 
 CREATE OR REPLACE TEMP TABLE tmp_daas_socio_res9 AS
 WITH active_c10 AS (SELECT DISTINCT h3_res10 FROM tmp_road_magnets WHERE h3_res10 > 0),
@@ -42,7 +54,7 @@ ring3_r10_pois AS (SELECT r.h3_res10 AS center_res10, p.* FROM (SELECT h3_res10,
 cat_probs AS (SELECT center_res10, primary_cat, COUNT(*)::DOUBLE / SUM(COUNT(*)) OVER (PARTITION BY center_res10) AS p_cat FROM ring3_r10_pois GROUP BY 1, 2),
 entropy_r10 AS (SELECT center_res10 AS h3_res10, ROUND(-SUM(p_cat * LN(GREATEST(p_cat, {entropy_eps}))), 4) AS poi_shannon_entropy FROM cat_probs GROUP BY 1),
 agg_r10 AS (
-    SELECT center_res10 AS h3_res10, ROUND(COUNT(*) FILTER (WHERE NOT is_chain) * 1.0 / NULLIF(COUNT(*), 0), 4) AS independent_poi_ratio,
+    SELECT center_res10 AS h3_res10, ROUND(COALESCE(COUNT(*) FILTER (WHERE NOT is_chain AND brand_kind NOT IN ('EV_CHARGING', 'PARCEL_LOCKER', 'ATM_KIOSK'))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE brand_kind NOT IN ('EV_CHARGING', 'PARCEL_LOCKER', 'ATM_KIOSK')), 0), 0.0), 4) AS independent_poi_ratio,
         ROUND(COALESCE(AVG(brand_score), {score_neutral}), 2) AS affluence_brand_score,
         ROUND(COALESCE(COUNT(*) FILTER (WHERE primary_cat IN ({day_cats_in}))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE primary_cat IN ({day_night_cats_in})), 0), {fb_day_night}), 4) AS day_vs_night_ratio,
         ROUND(COALESCE(COUNT(*) FILTER (WHERE primary_cat IN ({med_spec_cats_in}) OR secondary_cat IN ({med_spec_cats_in}))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE primary_cat IN ({med_all_cats_in}) OR secondary_cat IN ({med_all_cats_in})), 0), 0.0), 4) AS med_specialist_ratio,

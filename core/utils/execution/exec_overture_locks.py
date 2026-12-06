@@ -10,6 +10,15 @@ import time
 from typing import Any, Iterator, Mapping, Union
 
 logger = logging.getLogger(__name__)
+VALID_BRAND_KINDS = frozenset({"RETAIL_LOCOMOTIVE", "HOSPITALITY_CHAIN", "SERVICE_UTILITY", "PARCEL_LOCKER", "EV_CHARGING", "BETTING_GAMBLING", "ATM_KIOSK"})
+NON_COMMERCIAL_BRAND_KINDS = frozenset({"PARCEL_LOCKER", "EV_CHARGING", "ATM_KIOSK", "BETTING_GAMBLING"})
+ELIGIBLE_COMMERCIAL_LOCO_CATS = (
+    "food_and_beverage_store", "supermarket", "fashion_and_apparel_store", "department_store",
+    "shopping_mall", "discount_store", "hardware_home_and_garden_store", "electronics_store",
+    "sporting_goods_store", "personal_care_and_beauty_store", "bookstore", "pharmacy",
+    "pharmacy_and_drug_store", "coffee_shop", "casual_eatery", "restaurant", "movie_theater", "gym", "fitness_studio",
+)
+UTILITY_BRAND_EXCL_RX = r"locker|pakket|parcel|paketshop|pickup|mondial relay|vinted go|amazon|bpost|postnl|la poste|dhl|dpd|gls|charging|vianeo|allego|chargy|ionity|fastned|supercharger|photomaton|wash me|revolution laundry|lotto|betting|atm|cash|bancontact|versicherung|insurance|assurance|parking|bepark"
 
 
 def resolve_overture_swap_lock_path(config: Mapping[str, Any]) -> Path:

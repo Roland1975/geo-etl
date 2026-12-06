@@ -10,6 +10,13 @@ from core.base_processor import BaseProcessor
 from core.mixins.build_pyramid_poles_nms import PyramidNmsAuditMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
+from core.utils.execution.exec_overture_locks import (
+    ELIGIBLE_COMMERCIAL_LOCO_CATS,
+    UTILITY_BRAND_EXCL_RX,
+    VALID_BRAND_KINDS,
+    resolve_active_overture_release,
+    resolve_overture_manifest_path,
+)
 from core.utils.utils_execution import heartbeat_monitor, log_perf
 
 logger = logging.getLogger(__name__)
@@ -86,6 +93,14 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
             v.get_contract("ov_origins_res11"),
         )
 
+        bad_kinds = [
+            (str(r[0]), str(r[1]))
+            for r in self.conn.execute("SELECT brand_pattern, brand_kind FROM tmp_cfg_brands_affluence_25").fetchall()
+            if r[1] is None or str(r[1]).strip().upper() not in VALID_BRAND_KINDS
+        ]
+        if bad_kinds:
+            raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Invalid brand_kind in brands_affluence_cfg.csv: {bad_kinds[:5]}.")
+
         n_row = self.conn.execute(
             "SELECT CAST(TRIM(affluence_score) AS DOUBLE) "
             "FROM tmp_cfg_brands_affluence_25 WHERE TRIM(brand_pattern) = '*' LIMIT 1"
@@ -94,6 +109,32 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
             raise ValueError("[REG-SUPER-02] [GLOBAL-ARC-25] Missing '*' row in brands_affluence_cfg.csv.")
         score_neutral = float(n_row[0])
 
+        ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
+        rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"
+        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
+        ov_rel_raw = str(self.config[rel_k]).strip()
+        prof_dir: Optional[Path] = None
+        if ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink():
+            prof_dir = ov_base / resolve_active_overture_release(self.config) / str(self.config[ds_k]).strip() / "derived" / "profiles"
+        cat_pq = (prof_dir / "poi_brand_catalog_full.parquet") if prof_dir is not None else None
+        ch_pq = (prof_dir / "poi_brand_chains.parquet") if prof_dir is not None else None
+        if cat_pq is not None and cat_pq.is_file():
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_catalog_25 AS SELECT brand_key::VARCHAR AS brand_key, "
+                f"COALESCE(is_chain, FALSE)::BOOLEAN AS is_chain, COALESCE(occurrence_count, 0)::BIGINT AS occurrence_count, "
+                f"COALESCE(n_countries, 0)::INTEGER AS n_countries, COALESCE(norm_name, '')::VARCHAR AS norm_name, "
+                f"COALESCE(UPPER(TRIM(inferred_brand_kind)), 'SERVICE_UTILITY')::VARCHAR AS inferred_brand_kind FROM read_parquet('{cat_pq.as_posix()}')"
+            )
+        elif ch_pq is not None and ch_pq.is_file():
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_catalog_25 AS SELECT brand_key::VARCHAR AS brand_key, "
+                f"COALESCE(is_chain, FALSE)::BOOLEAN AS is_chain, COALESCE(occurrence_count, 0)::BIGINT AS occurrence_count, "
+                f"COALESCE(n_countries, 0)::INTEGER AS n_countries, COALESCE(norm_name, '')::VARCHAR AS norm_name, "
+                f"'SERVICE_UTILITY'::VARCHAR AS inferred_brand_kind FROM read_parquet('{ch_pq.as_posix()}')"
+            )
+        else:
+            self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_catalog_25 AS SELECT ''::VARCHAR AS brand_key, FALSE::BOOLEAN AS is_chain, 0::BIGINT AS occurrence_count, 0::INTEGER AS n_countries, ''::VARCHAR AS norm_name, 'SERVICE_UTILITY'::VARCHAR AS inferred_brand_kind WHERE 1=0")
+
         s1 = (_PYRAMID_NMS_SQL_DIR / "01_local_masses_and_ring3_scores.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
@@ -101,6 +142,8 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
                 magnet_features_expr=feat_src,
                 magnet_index_expr=idx_src,
                 score_neutral=score_neutral,
+                eligible_loco_cats_in=", ".join(f"'{c}'" for c in ELIGIBLE_COMMERCIAL_LOCO_CATS),
+                util_excl_rx=UTILITY_BRAND_EXCL_RX.replace("'", "''"),
             )
         )
         mag_cnt_row = self.conn.execute("SELECT COUNT(*) FROM tmp_pyramid_active_magnets").fetchone()

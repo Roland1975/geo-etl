@@ -16,8 +16,8 @@ FORECAST_SCENARIOS: Tuple[str, ...] = (
 )
 VALID_SCENARIO_FILTERS: Tuple[str, ...] = ("all", *FORECAST_SCENARIOS)
 TILES_HASH_GTFS_COUPLING_NOTE = (
-    "[REG-VAL-11] tiles_hash embeds gtfs_bundle_hash (exec_valhalla_cache.py:L80): "
-    "gtfs_only rebuilds valhalla_tiles.tar + Res 6 cache + ISO (Overture preserved)."
+    "[REG-VAL-11] h3_res6_v3 (osm_graph_hash decouples shared from profile): "
+    "gtfs_only rebuilds transit+5% delta (~15% CacheRes6), overture_only runs ~12% ANTI JOIN delta, ISO=0 HTTP."
 )
 
 
@@ -100,23 +100,23 @@ class MetricsForecasterMixin:
         if scenario == "full_rebuild":
             comps = {"gtfs_s": gtfs_s, "valhalla_s": val_s, "cache_res6_s": cache_s, "overture_s": overture_s, "iso_s": iso_s}
             disk_mb = iso_disk_mb + infra_disk_mb
-            invalidated = "GTFS+Valhalla.tar+CacheRes6+Overture+ISO"
+            invalidated = "GTFS+Valhalla.tar+CacheRes6(v3)+Overture(v3)+ISO(v3)"
             preserved = "NONE"
         elif scenario == "gtfs_only":
-            comps = {"gtfs_s": gtfs_s, "valhalla_s": val_s, "cache_res6_s": cache_s, "overture_s": 0.0, "iso_s": iso_s}
-            disk_mb = iso_disk_mb + infra_disk_mb
-            invalidated = "GTFS+Valhalla.tar+CacheRes6+ISO"
-            preserved = "Overture"
+            comps = {"gtfs_s": gtfs_s, "valhalla_s": val_s, "cache_res6_s": cache_s * 0.15, "overture_s": 0.0, "iso_s": iso_s}
+            disk_mb = iso_disk_mb + (infra_disk_mb * 0.15)
+            invalidated = "GTFS+Valhalla.tar+ProfileCache(15%)+ISO(v3)"
+            preserved = "Overture+SharedCache(85%)"
         elif scenario == "osm_pbf_only":
             comps = {"gtfs_s": 0.0, "valhalla_s": val_s, "cache_res6_s": cache_s, "overture_s": 0.0, "iso_s": iso_s}
             disk_mb = iso_disk_mb + infra_disk_mb
-            invalidated = "Valhalla.tar+CacheRes6+ISO"
-            preserved = "GTFS+Overture"
+            invalidated = "Valhalla.tar+CacheRes6(v3)+ISO(v3)"
+            preserved = "GTFS+Overture(v3)"
         else:
-            comps = {"gtfs_s": 0.0, "valhalla_s": 0.0, "cache_res6_s": 0.0, "overture_s": overture_s, "iso_s": iso_s}
-            disk_mb = iso_disk_mb
-            invalidated = "Overture+ISO"
-            preserved = "GTFS+Valhalla.tar+CacheRes6"
+            comps = {"gtfs_s": 0.0, "valhalla_s": 0.0, "cache_res6_s": cache_s * 0.12, "overture_s": overture_s, "iso_s": iso_s}
+            disk_mb = iso_disk_mb + (infra_disk_mb * 0.12)
+            invalidated = "Overture(v3)+CacheDelta(12%)+ISO(v3)"
+            preserved = "GTFS+Valhalla.tar+Cache(88%)"
 
         total_s = sum(comps.values())
         return {

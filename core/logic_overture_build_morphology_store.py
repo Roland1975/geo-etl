@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
@@ -50,26 +50,77 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         return desc, geom_wgs, geom_m, h3_r9
 
     def _normalize_raw_inputs(
-        self, raw_exprs: Dict[str, str], div_bridge_expr: str, div_contour_exprs: Dict[int, str], cfg: Dict[str, Any]
+        self, raw_exprs: Dict[str, str], div_bridge_expr: str, div_contour_exprs: Dict[int, str], cfg: Dict[str, Any], phase: int = 1
     ) -> Optional[Dict[str, str]]:
         flt_cfg = cfg["flt_cfg"]
-        rd_desc, _, rd_gm, rd_h9 = self._describe_raw(raw_exprs["transportation_segment"])
-        r_np, r_nf, r_nn, r_hn = self._name_exprs(rd_desc)
-        r_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
-        r_sub = "LOWER(TRIM(CAST(subclass AS VARCHAR)))" if "subclass" in rd_desc else "NULL::VARCHAR"
-        r_allow = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["allowed_dim1_pipe"], lowercase=True)
-        r_misc = [f"'name': {r_np}", f"'name_fr': {r_nf}", f"'name_nl': {r_nn}", f"'class': {r_cls}", f"'subclass': {r_sub}"] + [f"'{k}': {k}" for k in ("connectors", "road_surface", "access_restrictions", "speed_limits") if k in rd_desc]
-        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ov_raw_roads AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, {rd_h9} AS h3_cell, {r_hn}::BOOLEAN AS has_name, ST_Multi({rd_gm})::GEOMETRY('{self.metric_crs}') AS geometry, {{ {', '.join(r_misc)} }} AS misc FROM {raw_exprs['transportation_segment']} WHERE geometry IS NOT NULL AND {r_cls} IN ({r_allow})")
-        if int((self.conn.execute("SELECT COUNT(*) FROM tmp_ov_raw_roads").fetchone() or (0,))[0]) == 0:
-            return None
+        if phase == 1:
+            rd_desc, _, rd_gm, rd_h9 = self._describe_raw(raw_exprs["transportation_segment"])
+            r_np, r_nf, r_nn, r_hn = self._name_exprs(rd_desc)
+            r_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
+            r_sub = "LOWER(TRIM(CAST(subclass AS VARCHAR)))" if "subclass" in rd_desc else "NULL::VARCHAR"
+            r_allow = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["allowed_dim1_pipe"], lowercase=True)
+            r_misc = [f"'name': {r_np}", f"'name_fr': {r_nf}", f"'name_nl': {r_nn}", f"'class': {r_cls}", f"'subclass': {r_sub}"] + [f"'{k}': {k}" for k in ("connectors", "road_surface", "access_restrictions", "speed_limits") if k in rd_desc]
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ov_raw_roads AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, {rd_h9} AS h3_cell, {r_hn}::BOOLEAN AS has_name, ST_Multi({rd_gm})::GEOMETRY('{self.metric_crs}') AS geometry, {{ {', '.join(r_misc)} }} AS misc FROM {raw_exprs['transportation_segment']} WHERE geometry IS NOT NULL AND {r_cls} IN ({r_allow})")
+            if int((self.conn.execute("SELECT COUNT(*) FROM tmp_ov_raw_roads").fetchone() or (0,))[0]) == 0:
+                return None
+
+            b_cols = self.get_relation_columns(div_bridge_expr)
+            if b_cols and "country_iso2" in b_cols:
+                div_tb = ", division_id ASC" if "division_id" in b_cols else ""
+                self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT h3_cell::BIGINT AS cell_r9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2 FROM {div_bridge_expr} WHERE h3_cell > 0 AND country_iso2 IS NOT NULL QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC{div_tb}) = 1")
+                b_sel = ", ".join(c if c in b_cols else f"NULL::VARCHAR AS {c}" for c in ("country_iso2", "region_scope", "language_zone"))
+                b_nm = ", ".join(c if c in b_cols else f"NULL::VARCHAR AS {c}" for c in ("name_de", "name_lb", "name_local"))
+                self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_toi_div_bridge AS SELECT h3_cell, hierarchy_level, division_id, {b_sel}, name, name_fr, name_nl, {b_nm} FROM {div_bridge_expr}")
+            else:
+                self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT 0::BIGINT AS cell_r9, ''::VARCHAR AS country_iso2 WHERE 1=0")
+                self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_toi_div_bridge AS SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, NULL::VARCHAR AS country_iso2, NULL::VARCHAR AS region_scope, NULL::VARCHAR AS language_zone, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::VARCHAR AS name_de, NULL::VARCHAR AS name_lb, NULL::VARCHAR AS name_local WHERE 1=0")
+
+            c_unions: List[str] = []
+            for lvl, c_expr in div_contour_exprs.items():
+                c_cols = self.get_relation_columns(c_expr)
+                if not c_cols or "geometry" not in c_cols:
+                    continue
+                g_row = self.conn.execute(f"DESCRIBE SELECT geometry FROM {c_expr}").fetchone()
+                if not g_row or not str(g_row[1]).startswith("GEOMETRY"):
+                    continue
+                c_iso = "country AS country_iso2" if "country" in c_cols else ("country_iso2" if "country_iso2" in c_cols else "NULL::VARCHAR AS country_iso2")
+                c_reg = "region AS region_scope" if "region" in c_cols else ("region_scope" if "region_scope" in c_cols else "NULL::VARCHAR AS region_scope")
+                c_lz = "language_zone" if "language_zone" in c_cols else "NULL::VARCHAR AS language_zone"
+                c_opt = ", ".join(c if c in c_cols else f"NULL::VARCHAR AS {c}" for c in ("name_de", "name_lb", "name_local"))
+                c_unions.append(f"SELECT {lvl}::INTEGER AS hierarchy_level, division_id, {c_iso}, {c_reg}, {c_lz}, name, name_fr, name_nl, {c_opt}, geometry FROM {c_expr} WHERE geometry IS NOT NULL")
+            c_sql = " UNION ALL ".join(c_unions) if c_unions else f"SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, NULL::VARCHAR AS country_iso2, NULL::VARCHAR AS region_scope, NULL::VARCHAR AS language_zone, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::VARCHAR AS name_de, NULL::VARCHAR AS name_lb, NULL::VARCHAR AS name_local, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_div_contours_all AS {c_sql}")
+
+            def_c = str(self.config["global.default_country_iso2"]).strip().upper().replace("'", "''")
+            has_spd_unit = "speed_limits" in rd_desc and "unit" in rd_desc["speed_limits"].lower()
+            raw_spd = ('CASE WHEN LOWER(TRIM(COALESCE(CAST(misc.speed_limits[1].max_speed.unit AS VARCHAR), \'\'))) = \'mph\' THEN CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE) * 1.60934) AS SMALLINT) ELSE CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE)) AS SMALLINT) END' if has_spd_unit else ('CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE)) AS SMALLINT)' if "speed_limits" in rd_desc else "NULL::SMALLINT"))
+            eff_rc = f"(CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['axis_in']}) AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link' THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END)"
+            speed_e = f"COALESCE({raw_spd}, (SELECT cs.speed_kmh FROM tmp_road_country_speeds cs WHERE cs.road_class = {eff_rc} AND cs.country_iso2 = COALESCE((SELECT cc.country_iso2 FROM tmp_road_cell_country cc WHERE cc.cell_r9 = h3_cell::BIGINT LIMIT 1), '{def_c}') LIMIT 1))"
+            cobble_e = f"COALESCE(LOWER(CAST(misc.road_surface[1].\"value\" AS VARCHAR)) IN ({cfg['cobble_in']}), FALSE)" if "road_surface" in rd_desc else "FALSE"
+            flow_e = (
+                "CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) = 'pedestrian' THEN 'PEDESTRIAN_ONLY' "
+                "WHEN len(list_filter(COALESCE(misc.access_restrictions, []), lambda x: LOWER(COALESCE(x.access_type, '')) = 'denied' AND LOWER(COALESCE(x.\"when\".heading, '')) = 'forward')) > 0 THEN 'ONEWAY_REV' "
+                "WHEN len(list_filter(COALESCE(misc.access_restrictions, []), lambda x: LOWER(COALESCE(x.access_type, '')) = 'denied' AND LOWER(COALESCE(x.\"when\".heading, '')) = 'backward')) > 0 THEN 'ONEWAY_FWD' ELSE 'TWOWAY' END"
+                if "access_restrictions" in rd_desc else "CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) = 'pedestrian' THEN 'PEDESTRIAN_ONLY' ELSE 'TWOWAY' END"
+            )
+            conn_e = "list_transform(COALESCE(misc.connectors, []), lambda x: CAST(x.connector_id AS VARCHAR))" if "connectors" in rd_desc else "[]::VARCHAR[]"
+            return {"flow_dir_expr": flow_e, "conn_ids_expr": conn_e, "speed_expr": speed_e, "cobble_expr": cobble_e}
+
+        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_nuis_roads AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS road_class, geometry FROM tmp_ov_raw_roads WHERE h3_cell > 0 AND geometry IS NOT NULL AND LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['road_in_sql']})")
+        self.conn.execute("DROP TABLE IF EXISTS tmp_ov_raw_roads; DROP TABLE IF EXISTS tmp_div_contours_all; DROP TABLE IF EXISTS tmp_toi_div_bridge; DROP TABLE IF EXISTS tmp_road_cell_country;")
 
         lu_desc, lu_gw, lu_gm, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
         l_np, l_nf, l_nn, l_hn = self._name_exprs(lu_desc)
         l_sub = "LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in lu_desc else "NULL::VARCHAR"
         l_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in lu_desc else "NULL::VARCHAR"
         l_allow = self.parse_pipe_to_sql_in_list(flt_cfg["base_land_use"]["allowed_dim1_pipe"], lowercase=True)
-        l_cells = f"CASE WHEN len(h3_polygon_wkb_to_cells_udf(ST_AsWKB({lu_gw}), 9)) > 0 THEN h3_polygon_wkb_to_cells_udf(ST_AsWKB({lu_gw}), 9) ELSE [{lu_h9}] END"
-        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ov_flt_lu AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, {lu_h9} AS h3_cell, {l_cells} AS h3_res9, {l_hn}::BOOLEAN AS has_name, ST_Multi({lu_gm})::GEOMETRY('{self.metric_crs}') AS geometry, {{ 'name': {l_np}, 'name_fr': {l_nf}, 'name_nl': {l_nn}, 'subtype': {l_sub}, 'class': {l_cls} }} AS misc FROM {raw_exprs['base_land_use']} WHERE geometry IS NOT NULL AND {l_sub} IN ({l_allow})")
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE tmp_ov_flt_lu AS SELECT * EXCLUDE (_c9), CASE WHEN len(_c9) > 0 THEN _c9 ELSE [h3_cell] END AS h3_res9 FROM ("
+            f"SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, {lu_h9} AS h3_cell, h3_polygon_wkb_to_cells_udf(ST_AsWKB({lu_gw}), 9) AS _c9, "
+            f"{l_hn}::BOOLEAN AS has_name, ST_Multi({lu_gm})::GEOMETRY('{self.metric_crs}') AS geometry, "
+            f"{{ 'name': {l_np}, 'name_fr': {l_nf}, 'name_nl': {l_nn}, 'subtype': {l_sub}, 'class': {l_cls} }} AS misc "
+            f"FROM {raw_exprs['base_land_use']} WHERE geometry IS NOT NULL AND {l_sub} IN ({l_allow}))"
+        )
 
         bl_desc, _, bl_gm, bl_h9 = self._describe_raw(raw_exprs["buildings_building"])
         b_np, b_nf, b_nn, b_hn = self._name_exprs(bl_desc)
@@ -107,59 +158,22 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         p_op_sql = "(operating_status IS NULL OR LOWER(TRIM(CAST(operating_status AS VARCHAR))) = 'open')" if "operating_status" in pl_desc else "TRUE"
         self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ov_flt_poi AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, {pl_h9} AS h3_cell, {p_hn}::BOOLEAN AS has_name, ST_Multi({pl_gm})::GEOMETRY('{self.metric_crs}') AS geometry, {{ 'name': {p_np}, 'name_fr': {p_nf}, 'name_nl': {p_nn}, 'brand': {p_br}, 'basic_category': {p_bc}, 'category': {p_cat}, 'street': {p_ff}, 'street_fr': {p_sfr}, 'street_nl': {p_snl}, 'postcode': {p_pc} }} AS misc FROM {raw_exprs['places_place']} WHERE geometry IS NOT NULL AND {p_bc} IN ({p_allow}) AND {p_conf_sql} AND {p_op_sql}")
 
-        b_cols = self.get_relation_columns(div_bridge_expr)
-        if b_cols and "country_iso2" in b_cols:
-            div_tb = ", division_id ASC" if "division_id" in b_cols else ""
-            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT h3_cell::BIGINT AS cell_r9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2 FROM {div_bridge_expr} WHERE h3_cell > 0 AND country_iso2 IS NOT NULL QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC{div_tb}) = 1")
-            b_sel = ", ".join(c if c in b_cols else f"NULL::VARCHAR AS {c}" for c in ("country_iso2", "region_scope", "language_zone"))
-            b_nm = ", ".join(c if c in b_cols else f"NULL::VARCHAR AS {c}" for c in ("name_de", "name_lb", "name_local"))
-            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_toi_div_bridge AS SELECT h3_cell, hierarchy_level, division_id, {b_sel}, name, name_fr, name_nl, {b_nm} FROM {div_bridge_expr}")
-        else:
-            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_road_cell_country AS SELECT 0::BIGINT AS cell_r9, ''::VARCHAR AS country_iso2 WHERE 1=0")
-            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_toi_div_bridge AS SELECT 0::BIGINT AS h3_cell, 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, NULL::VARCHAR AS country_iso2, NULL::VARCHAR AS region_scope, NULL::VARCHAR AS language_zone, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::VARCHAR AS name_de, NULL::VARCHAR AS name_lb, NULL::VARCHAR AS name_local WHERE 1=0")
-
-        c_unions: List[str] = []
-        for lvl, c_expr in div_contour_exprs.items():
-            c_cols = self.get_relation_columns(c_expr)
-            if not c_cols or "geometry" not in c_cols:
-                continue
-            g_row = self.conn.execute(f"DESCRIBE SELECT geometry FROM {c_expr}").fetchone()
-            if not g_row or not str(g_row[1]).startswith("GEOMETRY"):
-                continue
-            c_iso = "country AS country_iso2" if "country" in c_cols else ("country_iso2" if "country_iso2" in c_cols else "NULL::VARCHAR AS country_iso2")
-            c_reg = "region AS region_scope" if "region" in c_cols else ("region_scope" if "region_scope" in c_cols else "NULL::VARCHAR AS region_scope")
-            c_lz = "language_zone" if "language_zone" in c_cols else "NULL::VARCHAR AS language_zone"
-            c_opt = ", ".join(c if c in c_cols else f"NULL::VARCHAR AS {c}" for c in ("name_de", "name_lb", "name_local"))
-            c_unions.append(f"SELECT {lvl}::INTEGER AS hierarchy_level, division_id, {c_iso}, {c_reg}, {c_lz}, name, name_fr, name_nl, {c_opt}, geometry FROM {c_expr} WHERE geometry IS NOT NULL")
-        c_sql = " UNION ALL ".join(c_unions) if c_unions else f"SELECT 0::INTEGER AS hierarchy_level, ''::VARCHAR AS division_id, NULL::VARCHAR AS country_iso2, NULL::VARCHAR AS region_scope, NULL::VARCHAR AS language_zone, ''::VARCHAR AS name, ''::VARCHAR AS name_fr, ''::VARCHAR AS name_nl, NULL::VARCHAR AS name_de, NULL::VARCHAR AS name_lb, NULL::VARCHAR AS name_local, NULL::GEOMETRY('{self.metric_crs}') AS geometry WHERE 1=0"
-        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_div_contours_all AS {c_sql}")
-
-        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_nuis_roads AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS road_class, geometry FROM tmp_ov_raw_roads WHERE h3_cell > 0 AND geometry IS NOT NULL AND LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['road_in_sql']})")
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_nuis_polys AS "
             f"SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, 'buildings_building'::VARCHAR AS src_kind, LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) AS sub_cls, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS cls_val, geometry FROM tmp_ov_flt_bld WHERE h3_cell > 0 AND geometry IS NOT NULL AND (LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) IN ({cfg['poly_in_sql']}) OR LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['poly_in_sql']})) "
-            f"UNION ALL SELECT unnest(list_distinct(list_transform(h3_res9, lambda x: h3_to_parent_macro(x, 8))))::BIGINT AS r8, 'base_land_use'::VARCHAR AS src_kind, LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) AS sub_cls, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS cls_val, geometry FROM tmp_ov_flt_lu WHERE h3_cell > 0 AND geometry IS NOT NULL AND (LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) IN ({cfg['poly_in_sql']}) OR LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['poly_in_sql']}))"
+            f"UNION ALL SELECT r8, 'base_land_use'::VARCHAR AS src_kind, sub_cls, cls_val, "
+            f"CASE WHEN n_r8 <= 1 THEN geom_s ELSE ST_Intersection(ST_MakeValid(geom_s), ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(r8)), 'OGC:CRS84', '{self.metric_crs}', true)) END AS geometry "
+            f"FROM (SELECT unnest(r8s)::BIGINT AS r8, len(r8s) AS n_r8, sub_cls, cls_val, geom_s FROM ("
+            f"SELECT list_distinct(list_transform(h3_res9, lambda x: h3_to_parent_macro(x, 8))) AS r8s, LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) AS sub_cls, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS cls_val, ST_SimplifyPreserveTopology(geometry, 2.0) AS geom_s "
+            f"FROM tmp_ov_flt_lu WHERE h3_cell > 0 AND geometry IS NOT NULL AND (LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) IN ({cfg['poly_in_sql']}) OR LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['poly_in_sql']}))))"
         )
-        self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_nuis_pois AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, LOWER(COALESCE(CAST(misc.category AS VARCHAR), '')) AS cat_1, LOWER(COALESCE(CAST(misc.basic_category AS VARCHAR), '')) AS cat_2, ST_Centroid(geometry) AS pt_3812 FROM tmp_ov_flt_poi WHERE h3_cell > 0 AND geometry IS NOT NULL")
-
-        def_c = str(self.config["global.default_country_iso2"]).strip().upper().replace("'", "''")
-        has_spd_unit = "speed_limits" in rd_desc and "unit" in rd_desc["speed_limits"].lower()
-        raw_spd = ('CASE WHEN LOWER(TRIM(COALESCE(CAST(misc.speed_limits[1].max_speed.unit AS VARCHAR), \'\'))) = \'mph\' THEN CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE) * 1.60934) AS SMALLINT) ELSE CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE)) AS SMALLINT) END' if has_spd_unit else ('CAST(ROUND(TRY_CAST(misc.speed_limits[1].max_speed."value" AS DOUBLE)) AS SMALLINT)' if "speed_limits" in rd_desc else "NULL::SMALLINT"))
-        eff_rc = f"(CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['axis_in']}) AND LOWER(COALESCE(CAST(misc.subclass AS VARCHAR), '')) = 'link' THEN LOWER(CAST(misc.class AS VARCHAR)) || '_link' ELSE LOWER(COALESCE(CAST(misc.class AS VARCHAR), 'unclassified')) END)"
-        speed_e = f"COALESCE({raw_spd}, (SELECT cs.speed_kmh FROM tmp_road_country_speeds cs WHERE cs.road_class = {eff_rc} AND cs.country_iso2 = COALESCE((SELECT cc.country_iso2 FROM tmp_road_cell_country cc WHERE cc.cell_r9 = h3_cell::BIGINT LIMIT 1), '{def_c}') LIMIT 1))"
-        cobble_e = f"COALESCE(LOWER(CAST(misc.road_surface[1].\"value\" AS VARCHAR)) IN ({cfg['cobble_in']}), FALSE)" if "road_surface" in rd_desc else "FALSE"
-        flow_e = (
-            "CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) = 'pedestrian' THEN 'PEDESTRIAN_ONLY' "
-            "WHEN len(list_filter(COALESCE(misc.access_restrictions, []), lambda x: LOWER(COALESCE(x.access_type, '')) = 'denied' AND LOWER(COALESCE(x.\"when\".heading, '')) = 'forward')) > 0 THEN 'ONEWAY_REV' "
-            "WHEN len(list_filter(COALESCE(misc.access_restrictions, []), lambda x: LOWER(COALESCE(x.access_type, '')) = 'denied' AND LOWER(COALESCE(x.\"when\".heading, '')) = 'backward')) > 0 THEN 'ONEWAY_FWD' ELSE 'TWOWAY' END"
-            if "access_restrictions" in rd_desc else "CASE WHEN LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) = 'pedestrian' THEN 'PEDESTRIAN_ONLY' ELSE 'TWOWAY' END"
-        )
-        conn_e = "list_transform(COALESCE(misc.connectors, []), lambda x: CAST(x.connector_id AS VARCHAR))" if "connectors" in rd_desc else "[]::VARCHAR[]"
-        return {"flow_dir_expr": flow_e, "conn_ids_expr": conn_e, "speed_expr": speed_e, "cobble_expr": cobble_e}
+        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_nuis_pois AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, LOWER(COALESCE(CAST(misc.category AS VARCHAR), '')) AS cat_1, LOWER(COALESCE(CAST(misc.basic_category AS VARCHAR), '')) AS cat_2, ST_Centroid(geometry) AS pt_3812 FROM tmp_ov_flt_poi WHERE h3_cell > 0 AND geometry IS NOT NULL")
+        return None
 
     def process_overture_morphology(
         self, raw_exprs: Dict[str, str], div_bridge_expr: str, div_contour_exprs: Dict[int, str],
         addr_profile_expr: Optional[str], out_tables: Dict[str, str],
+        on_phase1_complete: Optional[Callable[[], None]] = None,
     ) -> Dict[str, int]:
         """[REG-DL-03] [REG-SUPER-01] Builds the 8 Overture-only morphology GeoParquet tables (0 GTFS, 3 QGIS WKB)."""
         t0 = time.time()
@@ -184,9 +198,14 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             self.conn.execute("DROP TABLE IF EXISTS tmp_road_magnets;")
             self.materialize_zero_row_outputs(out_tables)
             return {cid: 0 for cid in out_tables}
+        for qgis_cid in ("ov_road_topology_res12", "ov_road_magnets_res12"):
+            enforce_strict_multipart_geometry(self.conn, out_tables[qgis_cid], "geometry", "MULTIPOINT")
         log_perf("50.1 Overture Roads, 1:1 Magnets, 0D Divisions & Highway Targets", t0, _STAGE_ID, conn=self.conn)
+        if on_phase1_complete is not None:
+            on_phase1_complete()
 
         t1 = time.time()
+        self._normalize_raw_inputs(raw_exprs, div_bridge_expr, div_contour_exprs, cfg, phase=2)
         sql_02 = (_OV_MORPH_SQL_DIR / "02_ov_snapping_3d_and_nuisances.sql").read_text(encoding="utf-8")
         self.conn.execute(self.render_sql(
             sql_02, lu_id_expr="entity_id", lu_name_fr_expr="COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))",
@@ -225,7 +244,8 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             fb_nl=cfg["fb_nl"], nl_vals=cfg["nl_vals"], fb_pk=cfg["fb_pk"], pk_vals=cfg["pk_vals"], fb_cp=cfg["fb_cp"], cp_vals=cfg["cp_vals"],
             fb_ae=cfg["fb_ae"], ae_vals=cfg["ae_vals"],
         ))
-        for qgis_cid in ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12"):
-            enforce_strict_multipart_geometry(self.conn, out_tables[qgis_cid], "geometry", "MULTIPOINT")
+        enforce_strict_multipart_geometry(self.conn, out_tables["ov_building_3d_bosa_res12"], "geometry", "MULTIPOINT")
         log_perf("50.2 Overture Facade Snapping (0 GTFS), BOSA 3D & 7 Nuisances", t1, _STAGE_ID, conn=self.conn)
+        if on_phase1_complete is not None:
+            return {cid: int((self.conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone() or (0,))[0]) for cid, tbl in out_tables.items() if cid not in ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_division_lookup", "ov_highway_access_targets")}
         return {cid: int((self.conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone() or (0,))[0]) for cid, tbl in out_tables.items()}

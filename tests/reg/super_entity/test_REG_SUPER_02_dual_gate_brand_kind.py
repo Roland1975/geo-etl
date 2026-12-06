@@ -1,0 +1,145 @@
+# tests/reg/super_entity/test_REG_SUPER_02_dual_gate_brand_kind.py
+
+from pathlib import Path
+import h3.api.basic_int as h3_int
+import pytest
+
+from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
+from core.logic_build_pyramid_poles_nms import BuildPyramidPolesNmsProcessor
+from core.parquet_contracts import ParquetContractValidator
+from core.udfs.udfs_spatial import register_core_spatial_udfs
+from core.utils.utils_execution import get_stage_run_dir
+from tests.base_test import BaseGeoETLTest
+
+
+class TestRegSuper02DualGateBrandKind(BaseGeoETLTest):
+    """[REG-SUPER-02] Dual-gate brand_kind x commercial allowlist anti-pollution stratum (Stages 21 & 25)."""
+
+    def test_REG_SUPER_02_dual_gate_brand_kind(self) -> None:
+        register_core_spatial_udfs(self.db)
+        self.config["global.metric_crs"] = "EPSG:3035"
+        ov_root = self.tmp_path / "ov_dg"
+        cfg = {
+            **self.config,
+            "global.overture_base_dir": ov_root.as_posix(),
+            "global.overture_release": "2026-11-18.0",
+            "global.overture_source_dataset": "brussels",
+            "global.active_countries": ["*", "BE", "FR", "NL", "LU", "DE"],
+        }
+        v = ParquetContractValidator(metric_crs="EPSG:3035")
+
+        c12_a = int(h3_int.latlng_to_cell(50.812, 4.355, 12))
+        c11_a, c10_a, c9_a, c8_a = (int(h3_int.cell_to_parent(c12_a, r)) for r in (11, 10, 9, 8))
+        c12_b = int(h3_int.latlng_to_cell(50.865, 4.440, 12))
+        c11_b, c10_b, c9_b, c8_b = (int(h3_int.cell_to_parent(c12_b, r)) for r in (11, 10, 9, 8))
+
+        # 1. Mock Overture poi_brand_catalog_full.parquet (conflicting CSV kind, eligible loco, low-occ, non-allowlist, 4 non-commercial)
+        cat_rows = [
+            {"brand_key": "'bp:delhaize'", "key_source": "'brand_primary'", "norm_name": "'delhaize'", "occurrence_count": "80::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'convenience_store'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'PARCEL_LOCKER'"},
+            {"brand_key": "'bp:action'", "key_source": "'brand_primary'", "norm_name": "'action'", "occurrence_count": "60::BIGINT", "n_countries": "3::INTEGER", "dominant_basic_category": "'discount_store'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'SERVICE_UTILITY'"},
+            {"brand_key": "'bp:adopt'", "key_source": "'brand_primary'", "norm_name": "'adopt'", "occurrence_count": "35::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'personal_care_and_beauty_store'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'RETAIL_LOCOMOTIVE'"},
+            {"brand_key": "'bp:small cafe'", "key_source": "'brand_primary'", "norm_name": "'small cafe'", "occurrence_count": "12::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'coffee_shop'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'HOSPITALITY_CHAIN'"},
+            {"brand_key": "'bp:immo big'", "key_source": "'brand_primary'", "norm_name": "'immo big'", "occurrence_count": "45::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'real_estate_agency'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'RETAIL_LOCOMOTIVE'"},
+            {"brand_key": "'nm:vinted go locker'", "key_source": "'name_primary'", "norm_name": "'vinted go locker'", "occurrence_count": "180::BIGINT", "n_countries": "2::INTEGER", "dominant_basic_category": "'shipping_or_delivery_service'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'PARCEL_LOCKER'"},
+            {"brand_key": "'bp:ionity'", "key_source": "'brand_primary'", "norm_name": "'ionity'", "occurrence_count": "90::BIGINT", "n_countries": "4::INTEGER", "dominant_basic_category": "'ev_charging_station'", "has_explicit_brand": "TRUE", "is_chain": "TRUE", "inferred_brand_kind": "'EV_CHARGING'"},
+            {"brand_key": "'nm:batopin cash'", "key_source": "'name_primary'", "norm_name": "'batopin cash'", "occurrence_count": "70::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'atm'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'ATM_KIOSK'"},
+            {"brand_key": "'nm:bingo club'", "key_source": "'name_primary'", "norm_name": "'bingo club'", "occurrence_count": "30::BIGINT", "n_countries": "1::INTEGER", "dominant_basic_category": "'betting_agency'", "has_explicit_brand": "FALSE", "is_chain": "TRUE", "inferred_brand_kind": "'BETTING_GAMBLING'"},
+        ]
+        self.given_parquet(
+            "ov_cat_dg",
+            v.get_contract("poi_brand_catalog_full"),
+            rows=cat_rows,
+            filename="ov_dg/2026-11-18.0/brussels/derived/profiles/poi_brand_catalog_full.parquet",
+        )
+
+        # 2. Stage 21 (build_daas_index_res12): CSV sovereignty, 1.15 bonus, 1.0 guards, <=0.20 cap & independent_poi_ratio
+        self.given_table(
+            "mags_dg",
+            v.get_contract("ov_road_magnets_res12"),
+            [
+                {"magnet_id": "'ma'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res10": str(c10_a), "h3_res9": str(c9_a), "h3_res8": str(c8_a), "road_class": "'residential'", "geometry": "ST_Multi(ST_Point(3924000, 3093000))"},
+                {"magnet_id": "'mb'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res10": str(c10_b), "h3_res9": str(c9_b), "h3_res8": str(c8_b), "road_class": "'residential'", "geometry": "ST_Multi(ST_Point(3930000, 3099000))"},
+            ],
+        )
+        poi_schema = {"id": "VARCHAR", "geometry": "GEOMETRY", "names": "STRUCT(primary VARCHAR)", "brand": "STRUCT(wikidata VARCHAR, names STRUCT(primary VARCHAR))", "basic_category": "VARCHAR", "taxonomy": "STRUCT(primary VARCHAR)"}
+        self.given_table(
+            "pois_dg",
+            poi_schema,
+            [
+                {"id": "'p_delhaize'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Delhaize'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Delhaize'}}", "basic_category": "'food_and_beverage_store'", "taxonomy": "{'primary': 'grocery_store'}"},
+                {"id": "'p_action'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Action'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Action'}}", "basic_category": "'discount_store'", "taxonomy": "{'primary': 'discount_store'}"},
+                {"id": "'p_adopt'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Adopt'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Adopt'}}", "basic_category": "'personal_care_and_beauty_store'", "taxonomy": "{'primary': 'cosmetics_and_fragrance_store'}"},
+                {"id": "'p_small'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Small Cafe'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Small Cafe'}}", "basic_category": "'coffee_shop'", "taxonomy": "{'primary': 'coffee_shop'}"},
+                {"id": "'p_immo'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Immo Big'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Immo Big'}}", "basic_category": "'real_estate_agency'", "taxonomy": "{'primary': 'real_estate_agency'}"},
+                {"id": "'p_indep'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Boulangerie Du Coin'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'casual_eatery'", "taxonomy": "{'primary': 'bakery'}"},
+                {"id": "'p_locker'", "geometry": "ST_GeomFromText('POINT(4.440 50.865)')", "names": "{'primary': 'Vinted Go Locker'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'shipping_or_delivery_service'", "taxonomy": "{'primary': 'shipping_or_delivery_service'}"},
+                {"id": "'p_ev'", "geometry": "ST_GeomFromText('POINT(4.440 50.865)')", "names": "{'primary': 'Ionity'}", "brand": "{'wikidata': NULL, 'names': {'primary': 'Ionity'}}", "basic_category": "'ev_charging_station'", "taxonomy": "{'primary': 'ev_charging_station'}"},
+                {"id": "'p_atm'", "geometry": "ST_GeomFromText('POINT(4.440 50.865)')", "names": "{'primary': 'Batopin Cash'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'atm'", "taxonomy": "{'primary': 'atm'}"},
+                {"id": "'p_bet'", "geometry": "ST_GeomFromText('POINT(4.355 50.812)')", "names": "{'primary': 'Bingo Club'}", "brand": "{'wikidata': NULL, 'names': {'primary': NULL}}", "basic_category": "'betting_agency'", "taxonomy": "{'primary': 'betting_agency'}"},
+            ],
+        )
+        daas_rep = get_stage_run_dir(cfg, self.tmp_path / "run_dg", "build_daas_index_res12")
+        daas_rep.mkdir(parents=True, exist_ok=True)
+        BuildDaasIndexRes12Processor(self.db, config=cfg).process_daas_index_res12(
+            "mags_dg", None, None, None, None, None, None, {"places_place": "pois_dg"}, "out_smi_dg", reports_out_dir=daas_rep
+        )
+        s21 = {str(r[0]): (str(r[1]), float(r[2]), float(r[3]), bool(r[4])) for r in self.db.execute("SELECT entity_id, brand_kind, brand_score, gravity_weight, is_chain FROM tmp_poi_brands_classified").fetchall()}
+        assert s21["p_delhaize"] == ("RETAIL_LOCOMOTIVE", 85.0, 1.70, True)
+        assert s21["p_action"] == ("RETAIL_LOCOMOTIVE", 20.0, 1.40, True)
+        assert s21["p_adopt"] == ("RETAIL_LOCOMOTIVE", 50.0, 1.15, True)
+        assert s21["p_small"] == ("HOSPITALITY_CHAIN", 50.0, 1.0, True)
+        assert s21["p_immo"] == ("RETAIL_LOCOMOTIVE", 50.0, 1.0, True)
+        assert s21["p_locker"][0] == "PARCEL_LOCKER" and s21["p_locker"][2] <= 0.20
+        assert s21["p_ev"][0] == "EV_CHARGING" and s21["p_ev"][2] <= 0.20
+        assert s21["p_atm"][0] == "ATM_KIOSK" and s21["p_atm"][2] <= 0.20
+        assert s21["p_bet"][0] == "BETTING_GAMBLING" and s21["p_bet"][2] <= 0.20
+        indep_map = {str(r[0]): float(r[1]) for r in self.db.execute("SELECT magnet_id, independent_poi_ratio FROM out_smi_dg").fetchall()}
+        assert indep_map["mb"] == 0.0 and self.db.execute("SELECT COUNT(*) FROM out_smi_dg WHERE independent_poi_ratio IS NULL").fetchone() == (0,)
+        assert self.db.execute(f"SELECT null_cnt FROM read_parquet('{(daas_rep / 'reports/audit_daas_variables_health.parquet').as_posix()}') WHERE var_name = 'independent_poi_ratio'").fetchone() == (0,)
+
+        # 3. Stage 25 (build_pyramid_poles_nms): dual-gate w_loco, no stratum pollution, TRANSIT_STOP/LAND_USE untouched
+        self.given_table(
+            "feat_dg",
+            v.get_contract("ov_super_magnet_features"),
+            [
+                {"entity_id": "'f_delh'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "tuple_slug": "'poi_food_and_beverage_store__grocery_store'", "name_fr": "'Delhaize'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_adopt'", "entity_role": "'POI'", "primary_cat": "'personal_care_and_beauty_store'", "tuple_slug": "'poi_personal_care_and_beauty_store__cosmetics_and_fragrance_store'", "name_fr": "'Adopt'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_small'", "entity_role": "'POI'", "primary_cat": "'coffee_shop'", "tuple_slug": "'poi_coffee_shop__coffee_shop'", "name_fr": "'Small Cafe'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_immo'", "entity_role": "'POI'", "primary_cat": "'real_estate_service'", "tuple_slug": "'poi_real_estate_service__real_estate_agent'", "name_fr": "'Immo Big'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_stop'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "tuple_slug": "'stop_stib__stop_bus'", "name_fr": "'Vinted Go Locker'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_park'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Ionity'", "h3_res12": str(c12_a), "h3_res11": str(c11_a), "h3_res9": str(c9_a)},
+                {"entity_id": "'f_lock'", "entity_role": "'POI'", "primary_cat": "'shipping_or_delivery_service'", "tuple_slug": "'poi_shipping_or_delivery_service__post_office'", "name_fr": "'Vinted Go Locker'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_ev'", "entity_role": "'POI'", "primary_cat": "'ev_charging_station'", "tuple_slug": "'poi_financial_service__financial_service'", "name_fr": "'Ionity'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_atm'", "entity_role": "'POI'", "primary_cat": "'atm'", "tuple_slug": "'poi_financial_service__financial_service'", "name_fr": "'Batopin Cash'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+                {"entity_id": "'f_bet'", "entity_role": "'POI'", "primary_cat": "'betting_agency'", "tuple_slug": "'poi_bar__bar'", "name_fr": "'Bingo Club'", "h3_res12": str(c12_b), "h3_res11": str(c11_b), "h3_res9": str(c9_b)},
+            ],
+        )
+        self.given_table(
+            "orig_dg",
+            v.get_contract("ov_origins_res11"),
+            [
+                {"origin_res11": str(c11_a), "anchor_res12": str(c12_a), "h3_res9": str(c9_a), "h3_res8": str(c8_a), "road_class": "'residential'", "flow_direction": "'TWOWAY'", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
+                {"origin_res11": str(c11_b), "anchor_res12": str(c12_b), "h3_res9": str(c9_b), "h3_res8": str(c8_b), "road_class": "'residential'", "flow_direction": "'TWOWAY'", "x_3812": "3930000.0", "y_3812": "3099000.0", "lon": "4.440", "lat": "50.865"},
+            ],
+        )
+        BuildPyramidPolesNmsProcessor(self.db, config=cfg).process_pyramid_poles_nms("feat_dg", "out_smi_dg", "orig_dg", "out_pyr_dg", "out_poles_dg")
+        s25 = {str(r[0]): (float(r[1]), float(r[2])) for r in self.db.execute("SELECT entity_id, w_aff, w_loco FROM tmp_pyramid_weighted_entities").fetchall()}
+        assert s25["f_delh"] == (1.7, 1.7) and s25["f_adopt"] == (1.0, 1.15)
+        assert s25["f_small"] == (1.0, 1.0) and s25["f_immo"] == (1.0, 1.0)
+        assert s25["f_stop"] == (1.0, 1.0) and s25["f_park"] == (1.0, 1.0)
+        for nc_id in ("f_lock", "f_ev", "f_atm", "f_bet"):
+            assert s25[nc_id][1] <= 0.20, f"Expected <= 0.20 for {nc_id}, got {s25[nc_id]}"
+        mb_scores = self.db.execute("SELECT score_n2_commercial_raw, score_n2_commercial_loco, score_n3_core_raw, score_n3_core_loco FROM out_pyr_dg WHERE h3_res12 = ?", [c12_b]).fetchone()
+        assert mb_scores is not None and float(mb_scores[1]) <= float(mb_scores[0]) and float(mb_scores[3]) < float(mb_scores[2])
+
+        # 4. Fail-Fast [REG-SUPER-02] [GLOBAL-ARC-25] on invalid brand_kind in Stages 21 & 25
+        bad_csv = self.tmp_path / "bad_brands.csv"
+        bad_csv.write_text(
+            Path("config/csv/brands_affluence_cfg.csv").read_text(encoding="utf-8").replace(",EV_CHARGING,", ",BOGUS_KIND,", 1),
+            encoding="utf-8",
+        )
+        bad_cfg = {**cfg, "build_daas_index_res12.brands_affluence_cfg_csv": bad_csv.as_posix(), "build_pyramid_poles_nms.brands_affluence_cfg_csv": bad_csv.as_posix()}
+        with pytest.raises(ValueError, match=r"\[REG-SUPER-02\].*\[GLOBAL-ARC-25\]"):
+            BuildDaasIndexRes12Processor(self.db, config=bad_cfg).get_brands_affluence_cfg()
+        with pytest.raises(ValueError, match=r"\[REG-SUPER-02\].*\[GLOBAL-ARC-25\]"):
+            BuildPyramidPolesNmsProcessor(self.db, config=bad_cfg).process_pyramid_poles_nms("feat_dg", "out_smi_dg", "orig_dg", "out_pyr_bad", "out_poles_bad")

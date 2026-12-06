@@ -120,14 +120,16 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
         assert tuple(by_sc.keys()) == FORECAST_SCENARIOS
         assert by_sc["full_rebuild"]["delta_vs_full_s"] == 0.0
         assert by_sc["gtfs_only"]["components"]["valhalla_s"] == pytest.approx(200.0)
-        assert by_sc["gtfs_only"]["components"]["cache_res6_s"] == pytest.approx(6.5 * 1524)
+        assert by_sc["gtfs_only"]["components"]["cache_res6_s"] == pytest.approx(6.5 * 1524 * 0.15)
         assert by_sc["gtfs_only"]["components"]["overture_s"] == 0.0
+        assert by_sc["gtfs_only"]["preserved"] == "Overture+SharedCache(85%)"
         assert by_sc["osm_pbf_only"]["components"]["gtfs_s"] == 0.0
         assert by_sc["overture_only"]["components"]["valhalla_s"] == 0.0
-        assert by_sc["overture_only"]["components"]["cache_res6_s"] == 0.0
+        assert by_sc["overture_only"]["components"]["cache_res6_s"] == pytest.approx(6.5 * 1524 * 0.12)
+        assert by_sc["overture_only"]["preserved"] == "GTFS+Valhalla.tar+Cache(88%)"
         assert by_sc["overture_only"]["total_s"] < by_sc["full_rebuild"]["total_s"]
         assert by_sc["overture_only"]["delta_vs_full_pct"] < 0.0
-        assert "[REG-VAL-11]" in fc_tiles["report"] and "Delta_vs_Full_Rebuild" in fc_tiles["report"]
+        assert "[REG-VAL-11]" in fc_tiles["report"] and "h3_res6_v3" in fc_tiles["report"] and "Delta_vs_Full_Rebuild" in fc_tiles["report"]
 
         fc_ov = tool.execute(mode="forecast", tiles_override=100, scenario="overture_only")
         assert len(fc_ov["matrix"]) == 1 and fc_ov["matrix"][0]["scenario"] == "overture_only"

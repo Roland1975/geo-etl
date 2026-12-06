@@ -168,6 +168,10 @@ class ToggleCliActionsMixin:
             triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:
             ingest_header = ""
+            if dataset_override is not None and str(dataset_override).strip():
+                extra_global_lines.append(f"overture_source_dataset = {cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)}")
+            if release_override is not None and str(release_override).strip():
+                extra_global_lines.append(f"overture_release = {str(release_override).strip()}")
             field_vals = [resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*") for fk in run_id_fields]
             triplet_glob = f"{prefix}_*_{'_'.join(field_vals)}" if field_vals else f"{prefix}_*"
 

@@ -8,11 +8,16 @@ from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.utils.execution.exec_overture_locks import (
+    ELIGIBLE_COMMERCIAL_LOCO_CATS,
+    NON_COMMERCIAL_BRAND_KINDS,
+    UTILITY_BRAND_EXCL_RX,
+    VALID_BRAND_KINDS,
     resolve_active_overture_release,
     resolve_overture_manifest_path,
 )
 
 _DAAS_SQL_DIR = Path("core/sql/build_daas_index_res12")
+__all__ = ["DaasIndexVariablesMixin", "VALID_BRAND_KINDS", "NON_COMMERCIAL_BRAND_KINDS", "ELIGIBLE_COMMERCIAL_LOCO_CATS", "UTILITY_BRAND_EXCL_RX"]
 
 
 class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
@@ -40,10 +45,15 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         return rows
 
     def get_brands_affluence_cfg(self: Any) -> Dict[str, Dict[str, str]]:
-        """1. Loads brands_affluence_cfg.csv into tmp_cfg_brands_affluence and caches row dicts."""
-        return self.load_cfg_csv_to_temp_table(
+        """1. Loads brands_affluence_cfg.csv into tmp_cfg_brands_affluence and validates brand_kind enum."""
+        rows = self.load_cfg_csv_to_temp_table(
             "build_daas_index_res12.brands_affluence_cfg_csv", "tmp_cfg_brands_affluence"
         )
+        for pat, r in rows.items():
+            bk = str(r["brand_kind"]).strip().upper()
+            if not bk or bk not in VALID_BRAND_KINDS:
+                raise ValueError(f"[REG-SUPER-02] [GLOBAL-ARC-25] Invalid brand_kind='{r['brand_kind']}' for '{pat}'.")
+        return rows
 
     def _build_morpho_and_road_canopy(
         self: Any, road_src_expr: str, flt_tables: Dict[str, str], magnet_features_expr: Optional[str]
@@ -233,20 +243,38 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"
         ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
         ov_rel_raw = str(self.config[rel_k]).strip()
-        ch_pq: Optional[Path] = None
+        prof_dir: Optional[Path] = None
         if ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink():
-            ch_pq = ov_base / resolve_active_overture_release(self.config) / str(self.config[ds_k]).strip() / "derived" / "profiles" / "poi_brand_chains.parquet"
+            prof_dir = ov_base / resolve_active_overture_release(self.config) / str(self.config[ds_k]).strip() / "derived" / "profiles"
+        cat_pq = (prof_dir / "poi_brand_catalog_full.parquet") if prof_dir is not None else None
+        ch_pq = (prof_dir / "poi_brand_chains.parquet") if prof_dir is not None else None
         has_ov_chains_sql = "FALSE"
-        if ch_pq is not None and ch_pq.is_file():
-            self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_chains AS SELECT brand_key::VARCHAR AS brand_key, COALESCE(is_chain, FALSE)::BOOLEAN AS is_chain FROM read_parquet('{ch_pq.as_posix()}')")
-            cnt_ch = self.conn.execute("SELECT COUNT(*) FROM tmp_ov_poi_brand_chains").fetchone()
+        if cat_pq is not None and cat_pq.is_file():
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_catalog AS SELECT brand_key::VARCHAR AS brand_key, "
+                f"COALESCE(is_chain, FALSE)::BOOLEAN AS is_chain, COALESCE(occurrence_count, 0)::BIGINT AS occurrence_count, "
+                f"COALESCE(n_countries, 0)::INTEGER AS n_countries, COALESCE(norm_name, '')::VARCHAR AS norm_name, "
+                f"COALESCE(UPPER(TRIM(inferred_brand_kind)), 'SERVICE_UTILITY')::VARCHAR AS inferred_brand_kind FROM read_parquet('{cat_pq.as_posix()}')"
+            )
+            cnt_ch = self.conn.execute("SELECT COUNT(*) FROM tmp_ov_poi_brand_catalog").fetchone()
+            has_ov_chains_sql = "TRUE" if (cnt_ch and int(cnt_ch[0]) > 0) else "FALSE"
+        elif ch_pq is not None and ch_pq.is_file():
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_catalog AS SELECT brand_key::VARCHAR AS brand_key, "
+                f"COALESCE(is_chain, FALSE)::BOOLEAN AS is_chain, COALESCE(occurrence_count, 0)::BIGINT AS occurrence_count, "
+                f"COALESCE(n_countries, 0)::INTEGER AS n_countries, COALESCE(norm_name, '')::VARCHAR AS norm_name, "
+                f"'SERVICE_UTILITY'::VARCHAR AS inferred_brand_kind FROM read_parquet('{ch_pq.as_posix()}')"
+            )
+            cnt_ch = self.conn.execute("SELECT COUNT(*) FROM tmp_ov_poi_brand_catalog").fetchone()
             has_ov_chains_sql = "TRUE" if (cnt_ch and int(cnt_ch[0]) > 0) else "FALSE"
         else:
-            self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_chains AS SELECT ''::VARCHAR AS brand_key, FALSE::BOOLEAN AS is_chain WHERE 1=0")
+            self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_ov_poi_brand_catalog AS SELECT ''::VARCHAR AS brand_key, FALSE::BOOLEAN AS is_chain, 0::BIGINT AS occurrence_count, 0::INTEGER AS n_countries, ''::VARCHAR AS norm_name, 'SERVICE_UTILITY'::VARCHAR AS inferred_brand_kind WHERE 1=0")
 
         s2 = (_DAAS_SQL_DIR / "02_socio_and_super_magnet_index.sql").read_text(encoding="utf-8")
         self.conn.execute(self.render_sql(
             s2, has_ov_chains_sql=has_ov_chains_sql, min_chain_occurrences=min_occ, score_neutral=neutral_score,
+            eligible_loco_cats_in=", ".join(f"'{c}'" for c in ELIGIBLE_COMMERCIAL_LOCO_CATS),
+            util_excl_rx=UTILITY_BRAND_EXCL_RX.replace("'", "''"),
             out_magnet_index_table=out_magnet_index_table, socio_ring_k=int(float(var_cfg["poi_shannon_entropy"]["param_1"])),
             entropy_eps=float(var_cfg["poi_shannon_entropy"]["param_2"]), day_cats_in=", ".join(f"'{v}'" for v in day_list),
             day_night_cats_in=", ".join(f"'{v}'" for v in day_list + night_list), med_spec_cats_in=", ".join(f"'{v}'" for v in med_spec_list),
