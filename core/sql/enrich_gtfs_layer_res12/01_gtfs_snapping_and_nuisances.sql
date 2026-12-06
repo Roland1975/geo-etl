@@ -2,7 +2,7 @@
 -- [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] GTFS corridor/stop snapping and 3 transit linear nuisances on h3_res8 halo.
 
 CREATE OR REPLACE TEMP TABLE tmp_gtfs_mag_ring9 AS
-WITH mag_base AS MATERIALIZED (SELECT magnet_id, h3_res12, h3_res11, h3_res9, h3_res8, div_hash_id, segment_id, street_fr, street_nl, pt_0d_3812, x_3812, y_3812 FROM tmp_road_magnets),
+WITH mag_base AS MATERIALIZED (SELECT magnet_id, h3_res12, h3_res11, h3_res9, h3_res8, div_hash_id, segment_id, street_fr, street_nl, pt_0d_3812, x_3812, y_3812, is_in_toi FROM tmp_road_magnets),
 r9_rings AS (SELECT h3_res9, unnest(h3_grid_disk_udf(h3_res9, 1))::BIGINT AS ring_r9 FROM (SELECT DISTINCT h3_res9 FROM mag_base WHERE h3_res9 > 0))
 SELECT m.*, r.ring_r9 FROM mag_base m JOIN r9_rings r ON m.h3_res9 = r.h3_res9;
 
@@ -16,7 +16,7 @@ SELECT m.h3_res12, COUNT(DISTINCT r.route_id)::SMALLINT AS n_routes,
     COALESCE(BOOL_OR(r.r_mode = 'route_tram'), FALSE)::BOOLEAN AS has_tram,
     COALESCE(BOOL_OR(r.r_mode = 'route_bus'), FALSE)::BOOLEAN AS has_bus
 FROM tmp_gtfs_mag_ring9 m JOIN route_segs r ON m.ring_r9 = r.h3_r9
-WHERE r.r_mode IN ('route_tram', 'route_bus')
+WHERE m.is_in_toi AND r.r_mode IN ('route_tram', 'route_bus')
   AND m.x_3812 BETWEEN r.xmin - {route_bbox_pad_m} AND r.xmax + {route_bbox_pad_m}
   AND m.y_3812 BETWEEN r.ymin - {route_bbox_pad_m} AND r.ymax + {route_bbox_pad_m}
   AND ST_DWithin(m.pt_0d_3812, r.geometry, {route_snap_max_dist_m})
@@ -58,7 +58,7 @@ FROM tmp_gtfs_stop_links u LEFT JOIN tmp_road_magnets m ON u.h3_res12 = m.h3_res
 ORDER BY COALESCE(u.h3_res12, 0) ASC, entity_role ASC, u.entity_id ASC;
 
 CREATE OR REPLACE TABLE {out_nuisances_table} AS
-WITH r8_grid AS (SELECT DISTINCT h3_res8, unnest(h3_grid_disk_udf(h3_res8, {halo_ring_k}))::BIGINT AS nbr_r8 FROM tmp_road_magnets WHERE h3_res8 > 0),
+WITH r8_grid AS (SELECT DISTINCT h3_res8, unnest(h3_grid_disk_udf(h3_res8, {halo_ring_k}))::BIGINT AS nbr_r8 FROM tmp_road_magnets WHERE is_in_toi AND h3_res8 > 0),
 layer_raw AS (
     SELECT 1::SMALLINT AS lid, r8, {fb_rl}::DOUBLE AS fb, geometry AS g FROM tmp_nuis_routes WHERE route_type IN ({rl_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 2::SMALLINT, r8, {fb_tr}::DOUBLE, geometry FROM tmp_nuis_routes WHERE route_type IN ({tr_vals}) AND geometry IS NOT NULL
@@ -68,12 +68,12 @@ layer_r8 AS (
     SELECT lid, r8, fb, g, ST_XMin(g) AS xmin, ST_XMax(g) AS xmax, ST_YMin(g) AS ymin, ST_YMax(g) AS ymax
     FROM (SELECT lid, r8, fb, ST_Union_Agg(g) AS g FROM layer_raw GROUP BY 1, 2, 3) WHERE g IS NOT NULL AND NOT ST_IsEmpty(g)
 ),
-k0 AS (SELECT m.h3_res12, l.lid, LEAST(l.fb, ST_Distance(m.pt_0d_3812, l.g)) AS d0 FROM tmp_road_magnets m JOIN layer_r8 l ON m.h3_res8 = l.r8),
+k0 AS (SELECT m.h3_res12, l.lid, LEAST(l.fb, ST_Distance(m.pt_0d_3812, l.g)) AS d0 FROM tmp_road_magnets m JOIN layer_r8 l ON m.h3_res8 = l.r8 WHERE m.is_in_toi),
 halo_d AS (
     SELECT m.h3_res12, l.lid, MIN(ST_Distance(m.pt_0d_3812, l.g)) AS dh
     FROM tmp_road_magnets m JOIN r8_grid g ON m.h3_res8 = g.h3_res8 AND g.nbr_r8 != m.h3_res8 JOIN layer_r8 l ON g.nbr_r8 = l.r8
     LEFT JOIN k0 ON m.h3_res12 = k0.h3_res12 AND l.lid = k0.lid
-    WHERE SQRT(GREATEST(0.0, l.xmin - m.x_3812, m.x_3812 - l.xmax) * GREATEST(0.0, l.xmin - m.x_3812, m.x_3812 - l.xmax) + GREATEST(0.0, l.ymin - m.y_3812, m.y_3812 - l.ymax) * GREATEST(0.0, l.ymin - m.y_3812, m.y_3812 - l.ymax)) < COALESCE(k0.d0, l.fb)
+    WHERE m.is_in_toi AND SQRT(GREATEST(0.0, l.xmin - m.x_3812, m.x_3812 - l.xmax) * GREATEST(0.0, l.xmin - m.x_3812, m.x_3812 - l.xmax) + GREATEST(0.0, l.ymin - m.y_3812, m.y_3812 - l.ymax) * GREATEST(0.0, l.ymin - m.y_3812, m.y_3812 - l.ymax)) < COALESCE(k0.d0, l.fb)
     GROUP BY 1, 2
 ),
 pivoted AS (SELECT h3_res12, MIN(d) FILTER (WHERE lid = 1) AS d1, MIN(d) FILTER (WHERE lid = 2) AS d2, MIN(d) FILTER (WHERE lid = 3) AS d3 FROM (SELECT h3_res12, lid, d0 AS d FROM k0 UNION ALL SELECT h3_res12, lid, dh AS d FROM halo_d) GROUP BY 1),
@@ -86,4 +86,4 @@ SELECT m.magnet_id::VARCHAR AS magnet_id, m.h3_res12::BIGINT AS h3_res12, m.h3_r
     ROUND(LEAST({fb_tr}, COALESCE(p.d2, {fb_tr})), 1)::DOUBLE AS dist_tram_track_m,
     ROUND(LEAST({fb_bu}, COALESCE(p.d3, {fb_bu})), 1)::DOUBLE AS dist_bus_route_m
 FROM tmp_road_magnets m LEFT JOIN stop_agg s ON m.magnet_id = s.magnet_id LEFT JOIN rt_agg rt ON m.h3_res12 = rt.h3_res12 LEFT JOIN pivoted p ON m.h3_res12 = p.h3_res12
-ORDER BY m.h3_res12 ASC;
+WHERE m.is_in_toi ORDER BY m.h3_res12 ASC;

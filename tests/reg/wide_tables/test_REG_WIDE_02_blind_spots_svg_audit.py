@@ -21,6 +21,7 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         c12_a, c11_a, c9_a, c8_a, hex_a = self.resolve_h3_hierarchy(50.812, 4.355)
         c12_b, c11_b, c9_b, c8_b, hex_b = self.resolve_h3_hierarchy(50.816, 4.362)
         c12_c, c11_c, c9_c, c8_c, hex_c = self.resolve_h3_hierarchy(50.850, 4.410)
+        _, c11_ant, c9_ant, c8_ant, _ = self.resolve_h3_hierarchy(51.2194, 4.4025)
         assert len({c12_a, c12_b, c12_c}) == 3 and len({c11_a, c11_b, c11_c}) == 3
 
         morph_dir, rout_dir = self.init_overture_v3_dirs("ov_bs")
@@ -67,7 +68,8 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         t1d_sec = {"entity_id": "'e_sec'", "entity_role": "'ROAD_NODE'", "tuple_slug": "'highway_secondary_road'", "target_res11": f"{c11_a}::BIGINT", "target_res9": f"{c9_c}::BIGINT", "target_res8": f"{c8_c}::BIGINT", "x_3812": "3928050.0", "y_3812": "3098050.0", "lon": "4.410", "lat": "50.850", "walk_s_m": "'0:0'", "tc_s_m": "'0:0'", "is_colocated_origin_res11": "TRUE"}
         t1d_mw_routed = [{"entity_id": f"'mw_ok_{i}'", "entity_role": "'ROAD_NODE'", "tuple_slug": "'highway_motorway_onramp'", "target_res11": f"{900001 + i}::BIGINT", "target_res9": f"{c9_a}::BIGINT", "target_res8": f"{c8_a}::BIGINT", "x_3812": "3924120.0", "y_3812": "3093120.0", "lon": "4.355", "lat": "50.812", "walk_s_m": "'0:0'", "tc_s_m": "'0:0'", "is_colocated_origin_res11": "TRUE"} for i in range(20)]
         t1d_mw_dead_nc = {"entity_id": "'mw_dead_nc'", "entity_role": "'ROAD_NODE'", "tuple_slug": "'highway_motorway_onramp'", "target_res11": f"{c11_b}::BIGINT", "target_res9": f"{c9_b}::BIGINT", "target_res8": f"{c8_b}::BIGINT", "x_3812": "3924270.0", "y_3812": "3093220.0", "lon": "4.362", "lat": "50.816", "walk_s_m": "'0:0'", "tc_s_m": "'0:0'", "is_colocated_origin_res11": "FALSE"}
-        self.write_contract_parquet("mock_bs_t1d", v3.get_contract("ov_targets_1d_line_res11"), [t1d_sec, t1d_mw_dead_nc] + t1d_mw_routed, rout_dir / "ov_targets_1d_line_res11.parquet")
+        t1d_ant_out = {"entity_id": "'e_ant_out'", "entity_role": "'ROAD_NODE'", "tuple_slug": "'highway_primary_road'", "target_res11": f"{c11_ant}::BIGINT", "target_res9": f"{c9_ant}::BIGINT", "target_res8": f"{c8_ant}::BIGINT", "x_3812": "3930000.0", "y_3812": "3135000.0", "lon": "4.4025", "lat": "51.2194", "walk_s_m": "'0:0'", "tc_s_m": "'0:0'", "is_colocated_origin_res11": "TRUE"}
+        self.write_contract_parquet("mock_bs_t1d", v3.get_contract("ov_targets_1d_line_res11"), [t1d_sec, t1d_mw_dead_nc, t1d_ant_out] + t1d_mw_routed, rout_dir / "ov_targets_1d_line_res11.parquet")
         self.write_contract_parquet(
             "mock_bs_edges", ParquetContractValidator.get_tt_edges_res12_contract(),
             [{"origin_res12": f"{c12_a}::BIGINT", "target_res12": f"{c12_a}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "60::SMALLINT", "network_dist_m": "80"}]
@@ -131,6 +133,8 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         assert all("DE/FR_DE_LB" not in (a["min_zone"], a["max_zone"]) for a in res["payload"]["probes"]["territory_starvation"]["alerts"])
         # Calibration 1: c12_c near auto-only highway_secondary_road must NOT be counted as transit/pedestrian orphan
         assert res["payload"]["probes"]["spatial_orphans"]["transit_orphans"] == 1 and res["payload"]["probes"]["spatial_orphans"]["pedestrian_orphans"] == 1
+        dt_nom = res["payload"]["probes"]["dead_targets"]
+        assert dt_nom["actionable_dead_total"] == 1 and all(d["tuple_slug"] != "highway_primary_road" for d in dt_nom["by_slug"])
 
         html_txt = report_html.read_text(encoding="utf-8")
         assert html_txt.startswith("<!DOCTYPE html>") and html_txt.count("<svg") == 3
@@ -138,19 +142,19 @@ class TestRegWide02BlindSpotsSvgAudit(WideTablesSuiteMixin, BaseGeoETLTest):
         assert "wide_isochrone_tuples_cfg.csv" in html_txt and "routing_tuples_cfg.csv" in html_txt
         assert "badge-lown" in html_txt and "LOW_N" in html_txt and "http://" not in html_txt and "https://" not in html_txt
 
-        # Calibration 2: PROBE_DEAD_TARGETS actionable vs structural motorway (<5% OK, >=5% WARN, colocated WARN)
+        # Calibration 2: PROBE_DEAD_TARGETS actionable vs structural motorway (<5% OK, >=5% WARN, colocated WARN) + out-of-halo exclusion
         self.write_contract_parquet("mock_bs_t0d_ok", ParquetContractValidator.get_targets_0d_point_res11_contract(), [t0d_routed], dirs["prep_targets_0d_point"] / "targets_0d_point_res11.parquet")
         res_mw_ok = tool.execute(run_override=run_dir.name, out_override=str(out_override), runs_base_dir=self.tmp_path / "data" / "runs")
         dt_ok = res_mw_ok["payload"]["probes"]["dead_targets"]
         assert dt_ok["status"] == "OK" and dt_ok["metric_value"] == 0.0 and dt_ok["actionable_dead_total"] == 0 and dt_ok["structural_motorway_dead"] == 1
         assert "structural_mw=1/21" in next(r["detail"] for r in res_mw_ok["payload"]["summary_rows"] if r["probe_id"] == "PROBE_DEAD_TARGETS")
 
-        self.write_contract_parquet("mock_bs_t1d_hi", v3.get_contract("ov_targets_1d_line_res11"), [t1d_mw_dead_nc] + t1d_mw_routed[:9], rout_dir / "ov_targets_1d_line_res11.parquet")
+        self.write_contract_parquet("mock_bs_t1d_hi", v3.get_contract("ov_targets_1d_line_res11"), [t1d_mw_dead_nc, t1d_ant_out] + t1d_mw_routed[:9], rout_dir / "ov_targets_1d_line_res11.parquet")
         dt_hi = tool.execute(run_override=run_dir.name, out_override=str(out_override), runs_base_dir=self.tmp_path / "data" / "runs")["payload"]["probes"]["dead_targets"]
         assert dt_hi["status"] == "WARN" and dt_hi["structural_motorway_pct"] >= 5.0 and dt_hi["metric_value"] > 0.0
 
         t1d_mw_dead_coloc = dict(t1d_mw_dead_nc, entity_id="'mw_dead_coloc'", is_colocated_origin_res11="TRUE")
-        self.write_contract_parquet("mock_bs_t1d_col", v3.get_contract("ov_targets_1d_line_res11"), [t1d_mw_dead_coloc] + t1d_mw_routed, rout_dir / "ov_targets_1d_line_res11.parquet")
+        self.write_contract_parquet("mock_bs_t1d_col", v3.get_contract("ov_targets_1d_line_res11"), [t1d_mw_dead_coloc, t1d_ant_out] + t1d_mw_routed, rout_dir / "ov_targets_1d_line_res11.parquet")
         dt_col = tool.execute(run_override=run_dir.name, out_override=str(out_override), runs_base_dir=self.tmp_path / "data" / "runs")["payload"]["probes"]["dead_targets"]
         assert dt_col["status"] == "WARN" and dt_col["actionable_dead_total"] >= 1
 

@@ -47,23 +47,31 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         transit_route_expr: Optional[str],
         cfgs: Dict[str, Any],
         toi_res6_ints: Optional[Sequence[int]] = None,
+        halo_res6_ints: Optional[Sequence[int]] = None,
     ) -> int:
-        """2. Filters magnets by TOI Res 6, pre-filters GTFS by WGS84 BBOX, reprojects always_xy=true, and densifies/clips routes."""
+        """2. Filters magnets by halo k=1 Res 6 (marking is_in_toi), pre-filters GTFS by WGS84 BBOX, reprojects always_xy=true, and densifies/clips TOI routes."""
         if not self.get_relation_columns(road_magnets_expr):
             return 0
-        toi_where = ""
-        if toi_res6_ints is not None:
-            r6_sorted = sorted(set(int(v) for v in toi_res6_ints if int(v) > 0))
-            if not r6_sorted:
-                return 0
-            toi_where = f" WHERE h3_to_parent_macro(h3_res8, 6) IN ({', '.join(str(v) for v in r6_sorted)})"
+        toi_sorted = sorted({int(v) for v in toi_res6_ints if int(v) > 0}) if toi_res6_ints is not None else None
+        eff_halo_src = halo_res6_ints if halo_res6_ints is not None else toi_res6_ints
+        halo_sorted = sorted({int(v) for v in eff_halo_src if int(v) > 0}) if eff_halo_src is not None else None
+        if toi_sorted is not None and halo_sorted is not None:
+            halo_sorted = sorted(set(halo_sorted) | set(toi_sorted))
+        if (toi_sorted is not None and not toi_sorted) or (halo_sorted is not None and not halo_sorted):
+            return 0
+        halo_where = f" WHERE h3_to_parent_macro(h3_res8, 6) IN ({', '.join(str(v) for v in halo_sorted)})" if halo_sorted is not None else ""
+        in_toi_expr = (
+            f"(h3_to_parent_macro(h3_res8, 6) IN ({', '.join(str(v) for v in toi_sorted)}))::BOOLEAN AS is_in_toi"
+            if toi_sorted is not None
+            else "TRUE::BOOLEAN AS is_in_toi"
+        )
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
             f"SELECT magnet_id::VARCHAR AS magnet_id, h3_res12::BIGINT AS h3_res12, h3_res11::BIGINT AS h3_res11, "
             f"h3_res9::BIGINT AS h3_res9, h3_res8::BIGINT AS h3_res8, COALESCE(div_hash_id, 0)::BIGINT AS div_hash_id, "
             f"segment_id::VARCHAR AS segment_id, street_fr::VARCHAR AS street_fr, street_nl::VARCHAR AS street_nl, "
             f"ST_Centroid(geometry) AS pt_0d_3812, ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, "
-            f"ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 FROM {road_magnets_expr}{toi_where}"
+            f"ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812, {in_toi_expr} FROM {road_magnets_expr}{halo_where}"
         )
         res_m = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()
         n_mags = int(res_m[0]) if res_m else 0
@@ -72,36 +80,47 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
 
         env_row = self.conn.execute(
             self.render_sql(
-                "SELECT ST_XMin(env), ST_YMin(env), ST_XMax(env), ST_YMax(env) FROM ("
+                "SELECT ST_XMin(eh), ST_YMin(eh), ST_XMax(eh), ST_YMax(eh), "
+                "ST_XMin(et), ST_YMin(et), ST_XMax(et), ST_YMax(et) FROM ("
                 "SELECT ST_Transform(ST_MakeEnvelope(MIN(x_3812), MIN(y_3812), MAX(x_3812), MAX(y_3812)), "
-                "'{metric_crs}', 'OGC:CRS84', true) AS env FROM tmp_road_magnets)"
+                "'{metric_crs}', 'OGC:CRS84', true) AS eh, "
+                "ST_Transform(ST_MakeEnvelope(COALESCE(MIN(x_3812) FILTER (WHERE is_in_toi), MIN(x_3812)), "
+                "COALESCE(MIN(y_3812) FILTER (WHERE is_in_toi), MIN(y_3812)), "
+                "COALESCE(MAX(x_3812) FILTER (WHERE is_in_toi), MAX(x_3812)), "
+                "COALESCE(MAX(y_3812) FILTER (WHERE is_in_toi), MAX(y_3812))), "
+                "'{metric_crs}', 'OGC:CRS84', true) AS et FROM tmp_road_magnets)"
             )
         ).fetchone()
         halo_k = int(cfgs["halo_ring_k"])
         pad_deg = max(0.05, 0.02 * float(halo_k))
-        min_lon = float(env_row[0]) - pad_deg if env_row and env_row[0] is not None else -180.0
-        min_lat = float(env_row[1]) - pad_deg if env_row and env_row[1] is not None else -90.0
-        max_lon = float(env_row[2]) + pad_deg if env_row and env_row[2] is not None else 180.0
-        max_lat = float(env_row[3]) + pad_deg if env_row and env_row[3] is not None else 90.0
-        env_wkt = f"ST_MakeEnvelope({min_lon}, {min_lat}, {max_lon}, {max_lat})"
+        min_lon_h = float(env_row[0]) - pad_deg if env_row and env_row[0] is not None else -180.0
+        min_lat_h = float(env_row[1]) - pad_deg if env_row and env_row[1] is not None else -90.0
+        max_lon_h = float(env_row[2]) + pad_deg if env_row and env_row[2] is not None else 180.0
+        max_lat_h = float(env_row[3]) + pad_deg if env_row and env_row[3] is not None else 90.0
+        env_wkt_h = f"ST_MakeEnvelope({min_lon_h}, {min_lat_h}, {max_lon_h}, {max_lat_h})"
+        min_lon_t = float(env_row[4]) - pad_deg if env_row and env_row[4] is not None else min_lon_h
+        min_lat_t = float(env_row[5]) - pad_deg if env_row and env_row[5] is not None else min_lat_h
+        max_lon_t = float(env_row[6]) + pad_deg if env_row and env_row[6] is not None else max_lon_h
+        max_lat_t = float(env_row[7]) + pad_deg if env_row and env_row[7] is not None else max_lat_h
+        env_wkt_t = f"ST_MakeEnvelope({min_lon_t}, {min_lat_t}, {max_lon_t}, {max_lat_t})"
 
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_gtfs_halo_r8 AS "
             f"SELECT DISTINCT unnest(h3_grid_disk_udf(h3_res8, {halo_k}))::BIGINT AS r8 "
-            f"FROM tmp_road_magnets WHERE h3_res8 > 0"
+            f"FROM tmp_road_magnets WHERE is_in_toi AND h3_res8 > 0"
         )
 
         stop_cols = self.get_relation_columns(transit_stop_expr) if transit_stop_expr else []
         if transit_stop_expr and stop_cols:
             s_bbox = (
-                f"(bbox.xmin IS NULL OR (bbox.xmax >= {min_lon} AND bbox.xmin <= {max_lon} "
-                f"AND bbox.ymax >= {min_lat} AND bbox.ymin <= {max_lat}))"
+                f"(bbox.xmin IS NULL OR (bbox.xmax >= {min_lon_h} AND bbox.xmin <= {max_lon_h} "
+                f"AND bbox.ymax >= {min_lat_h} AND bbox.ymin <= {max_lat_h}))"
                 if "bbox" in stop_cols
-                else f"ST_Intersects(geometry, {env_wkt})"
+                else f"ST_Intersects(geometry, {env_wkt_h})"
             )
-            stop_toi_flt = (
-                f" WHERE h3_to_parent_macro(h3_cell, 6) IN ({', '.join(str(v) for v in sorted(set(int(x) for x in toi_res6_ints if int(x) > 0)))})"
-                if toi_res6_ints is not None
+            stop_halo_flt = (
+                f" WHERE h3_to_parent_macro(h3_cell, 6) IN ({', '.join(str(v) for v in halo_sorted)})"
+                if halo_sorted is not None
                 else ""
             )
             self.conn.execute(
@@ -111,7 +130,7 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
                     "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9), 0)::BIGINT AS h3_cell, "
                     "(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '') IS NOT NULL)::BOOLEAN AS has_name, "
                     "ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true) AS geometry, misc "
-                    f"FROM {transit_stop_expr} WHERE geometry IS NOT NULL AND {s_bbox}){stop_toi_flt}"
+                    f"FROM {transit_stop_expr} WHERE geometry IS NOT NULL AND {s_bbox}){stop_halo_flt}"
                 )
             )
         else:
@@ -128,10 +147,10 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
             raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] route_segmentize_step_m must be > 0, got {step_m}.")
         if transit_route_expr and rt_cols:
             r_bbox = (
-                f"(bbox.xmin IS NULL OR (bbox.xmax >= {min_lon} AND bbox.xmin <= {max_lon} "
-                f"AND bbox.ymax >= {min_lat} AND bbox.ymin <= {max_lat}))"
+                f"(bbox.xmin IS NULL OR (bbox.xmax >= {min_lon_t} AND bbox.xmin <= {max_lon_t} "
+                f"AND bbox.ymax >= {min_lat_t} AND bbox.ymin <= {max_lat_t}))"
                 if "bbox" in rt_cols
-                else f"ST_Intersects(geometry, {env_wkt})"
+                else f"ST_Intersects(geometry, {env_wkt_t})"
             )
             self.conn.execute(
                 self.render_sql(
@@ -193,13 +212,15 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         out_nuisances_table: str,
         toi_res6_ints: Optional[Sequence[int]] = None,
         reports_out_dir: Optional[Path] = None,
+        halo_res6_ints: Optional[Sequence[int]] = None,
     ) -> List[Path]:
         """3. Executes GTFS snapping + 3 transit linear nuisances and optional Parquet-First ASCII audit report."""
         t0 = time.time()
         with heartbeat_monitor("15.1 Lean GTFS Snapping & Transit Nuisances Res 12", "enrich_gtfs_layer_res12"):
             cfgs = self.load_enrich_gtfs_cfgs()
             if not road_magnets_expr or self._prepare_gtfs_inputs(
-                road_magnets_expr, transit_stop_expr, transit_route_expr, cfgs, toi_res6_ints=toi_res6_ints
+                road_magnets_expr, transit_stop_expr, transit_route_expr, cfgs,
+                toi_res6_ints=toi_res6_ints, halo_res6_ints=halo_res6_ints,
             ) == 0:
                 logger.warning("[GLOBAL-ARC-14] Empty state detected in enrich_gtfs_layer_res12.")
                 self._create_all_empty_outputs(out_features_table, out_nuisances_table)

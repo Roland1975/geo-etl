@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
+import h3.api.basic_int as h3_int
 import pyarrow as pa
 
 _ISO_CNT_RE = re.compile(r"^(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)_count$")
@@ -41,9 +42,9 @@ class WideRes12BlindSpotsMixin:
             t_expr = targets_exprs[t_key] if t_key in targets_exprs else None
             t_cols = set(self.get_relation_columns(t_expr)) if t_expr else set()
             if t_expr and t_cols:
-                coloc_e = "COALESCE(is_colocated_origin_res11, TRUE)::BOOLEAN" if "is_colocated_origin_res11" in t_cols else "TRUE::BOOLEAN"
+                coloc_e, r9_e = ("COALESCE(is_colocated_origin_res11, TRUE)::BOOLEAN" if "is_colocated_origin_res11" in t_cols else "TRUE::BOOLEAN"), ("COALESCE(target_res9, 0)::BIGINT" if "target_res9" in t_cols else "0::BIGINT")
                 w_e, tc_e = ("walk_s_m::VARCHAR" if "walk_s_m" in t_cols else "'0:0'::VARCHAR"), ("tc_s_m::VARCHAR" if "tc_s_m" in t_cols else "'0:0'::VARCHAR")
-                tgt_parts.append(f"SELECT tuple_slug::VARCHAR AS tuple_slug, {anchor_col}::BIGINT AS anchor_res11, x_3812::DOUBLE AS tx, y_3812::DOUBLE AS ty, lat::DOUBLE AS lat, lon::DOUBLE AS lon, {coloc_e} AS is_colocated, {w_e} AS walk_s_m, {tc_e} AS tc_s_m FROM {t_expr} WHERE x_3812 IS NOT NULL AND y_3812 IS NOT NULL")
+                tgt_parts.append(f"SELECT tuple_slug::VARCHAR AS tuple_slug, {anchor_col}::BIGINT AS anchor_res11, {r9_e} AS target_res9, x_3812::DOUBLE AS tx, y_3812::DOUBLE AS ty, lat::DOUBLE AS lat, lon::DOUBLE AS lon, {coloc_e} AS is_colocated, {w_e} AS walk_s_m, {tc_e} AS tc_s_m FROM {t_expr} WHERE x_3812 IS NOT NULL AND y_3812 IS NOT NULL")
         has_tgts = bool(tgt_parts)
         if has_tgts:
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bs_targets AS " + " UNION ALL ".join(tgt_parts))
@@ -67,10 +68,7 @@ class WideRes12BlindSpotsMixin:
                     if not active:
                         continue
                     q_orph = (
-                        f"WITH o AS (SELECT h3_res12, n_bld, n_bosa, ox, oy, FLOOR(ox / 1000.0)::BIGINT AS gx, FLOOR(oy / 1000.0)::BIGINT AS gy FROM tmp_bs_pop WHERE NOT {flag_col}), "
-                        f"m AS (SELECT o.h3_res12, o.ox, o.oy, o.n_bld, o.n_bosa, MIN(SQRT((o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty))) AS min_d, "
-                        f"ARG_MIN(t.tuple_slug, (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty)) AS slug FROM o JOIN tmp_bs_tgrid t ON o.gx = t.gx AND o.gy = t.gy AND t.{elig_col} "
-                        f"WHERE (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty) < 1000000.0 GROUP BY 1, 2, 3, 4, 5) "
+                        f"WITH o AS (SELECT h3_res12, n_bld, n_bosa, ox, oy, FLOOR(ox / 1000.0)::BIGINT AS gx, FLOOR(oy / 1000.0)::BIGINT AS gy FROM tmp_bs_pop WHERE NOT {flag_col}), m AS (SELECT o.h3_res12, o.ox, o.oy, o.n_bld, o.n_bosa, MIN(SQRT((o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty))) AS min_d, ARG_MIN(t.tuple_slug, (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty)) AS slug FROM o JOIN tmp_bs_tgrid t ON o.gx = t.gx AND o.gy = t.gy AND t.{elig_col} WHERE (o.ox - t.tx)*(o.ox - t.tx) + (o.oy - t.ty)*(o.oy - t.ty) < 1000000.0 GROUP BY 1, 2, 3, 4, 5) "
                         f"SELECT COUNT(*) OVER() AS tot, h3_res12, ox, oy, n_bld, n_bosa, ROUND(min_d, 1), slug FROM m ORDER BY n_bosa DESC, n_bld DESC, min_d ASC LIMIT 80"
                     )
                     rows = self.conn.execute(q_orph).fetchall()
@@ -85,12 +83,21 @@ class WideRes12BlindSpotsMixin:
         dead_samples: List[Dict[str, Any]] = []
         if has_tgts and tt_edges_expr and self.get_relation_columns(tt_edges_expr):
             has_orig = bool(origins_res11_expr and self.get_relation_columns(origins_res11_expr))
+            r6_src = magnet_index_expr if (has_mag and magnet_index_expr is not None) else (bool_expr if "h3_res8" in bool_cols else (origins_res11_expr if has_orig else None))
+            halo_r6 = sorted({int(n) for (r6,) in (self.conn.execute(f"SELECT DISTINCT h3_to_parent_macro(h3_res8, 6)::BIGINT FROM {r6_src} WHERE h3_res8 > 0").fetchall() if r6_src else []) if r6 and int(r6) > 0 for n in h3_int.grid_disk(int(r6), 1)})
+            scope_f = ""
+            if halo_r6:
+                self.conn.register("v_bs_scope_r6", pa.table({"r6": pa.array(halo_r6, type=pa.int64())}))
+                try:
+                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bs_scope_r6 AS SELECT r6 FROM v_bs_scope_r6")
+                finally:
+                    self.conn.unregister("v_bs_scope_r6")
+                r9_k = "COALESCE(NULLIF(u.target_res9, 0), NULLIF(o.h3_res9, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 9))" if (has_orig and origins_res11_expr is not None) else "COALESCE(NULLIF(u.target_res9, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 9))"
+                scope_f = f" AND h3_to_parent_macro({r9_k}, 6) IN (SELECT r6 FROM tmp_bs_scope_r6)"
             proj_sql = (
-                f"SELECT u.tuple_slug, COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty, BOOL_OR(u.is_colocated)::BOOLEAN AS is_colocated "
-                f"FROM tmp_bs_targets u LEFT JOIN {origins_res11_expr} o ON u.anchor_res11 = o.origin_res11 WHERE u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0 GROUP BY 1, 2"
+                f"SELECT u.tuple_slug, COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty, BOOL_OR(u.is_colocated)::BOOLEAN AS is_colocated FROM tmp_bs_targets u LEFT JOIN {origins_res11_expr} o ON u.anchor_res11 = o.origin_res11 WHERE u.anchor_res11 IS NOT NULL AND u.anchor_res11 > 0{scope_f} GROUP BY 1, 2"
             ) if (has_orig and origins_res11_expr is not None) else (
-                "SELECT u.tuple_slug, h3_latlng_to_cell_udf(u.lat, u.lon, 12)::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty, BOOL_OR(u.is_colocated)::BOOLEAN AS is_colocated "
-                "FROM tmp_bs_targets u WHERE u.lat IS NOT NULL AND u.lon IS NOT NULL GROUP BY 1, 2"
+                f"SELECT u.tuple_slug, h3_latlng_to_cell_udf(u.lat, u.lon, 12)::BIGINT AS target_res12, FIRST(u.tx) AS tx, FIRST(u.ty) AS ty, BOOL_OR(u.is_colocated)::BOOLEAN AS is_colocated FROM tmp_bs_targets u WHERE u.lat IS NOT NULL AND u.lon IS NOT NULL{scope_f} GROUP BY 1, 2"
             )
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_proj_tgts AS {proj_sql}")
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_dead_tgts AS SELECT t.tuple_slug, t.target_res12, t.tx, t.ty, t.is_colocated FROM tmp_bs_proj_tgts t LEFT JOIN (SELECT DISTINCT target_res12 FROM {tt_edges_expr}) e ON t.target_res12 = e.target_res12 WHERE t.target_res12 > 0 AND e.target_res12 IS NULL")
@@ -107,12 +114,8 @@ class WideRes12BlindSpotsMixin:
         structural_mw_pct = round(structural_mw_dead * 100.0 / max(1, mw_total), 2) if mw_total > 0 else 0.0
         dead_status = "WARN" if (actionable_dead > 0 or structural_mw_pct >= _STRUCTURAL_MW_WARN_PCT) else "OK"
         dead_metric = float(actionable_dead if actionable_dead > 0 else (structural_mw_dead if structural_mw_pct >= _STRUCTURAL_MW_WARN_PCT else 0))
-        self.conn.execute("DROP TABLE IF EXISTS tmp_bs_targets; DROP TABLE IF EXISTS tmp_bs_pop; DROP TABLE IF EXISTS tmp_bs_tgrid; DROP TABLE IF EXISTS tmp_bs_proj_tgts; DROP TABLE IF EXISTS tmp_bs_dead_tgts;")
-        return {
-            "spatial_orphans": {"status": "WARN" if (transit_orphans + ped_orphans) > 0 else "OK", "transit_orphans": transit_orphans, "pedestrian_orphans": ped_orphans, "populated_cells": pop_cnt, "samples": orphan_samples},
-            "dead_targets": {"status": dead_status, "dead_total": dead_total, "total_targets": total_targets, "dead_pct": round(dead_total * 100.0 / max(1, total_targets), 2) if total_targets > 0 else 0.0, "actionable_dead_total": actionable_dead, "structural_motorway_dead": structural_mw_dead, "motorway_targets_total": mw_total, "structural_motorway_pct": structural_mw_pct, "metric_value": dead_metric, "by_slug": dead_by_slug[:30], "samples": dead_samples},
-            "bbox_3035": bbox_3035,
-        }
+        self.conn.execute("DROP TABLE IF EXISTS tmp_bs_targets; DROP TABLE IF EXISTS tmp_bs_pop; DROP TABLE IF EXISTS tmp_bs_tgrid; DROP TABLE IF EXISTS tmp_bs_scope_r6; DROP TABLE IF EXISTS tmp_bs_proj_tgts; DROP TABLE IF EXISTS tmp_bs_dead_tgts;")
+        return {"spatial_orphans": {"status": "WARN" if (transit_orphans + ped_orphans) > 0 else "OK", "transit_orphans": transit_orphans, "pedestrian_orphans": ped_orphans, "populated_cells": pop_cnt, "samples": orphan_samples}, "dead_targets": {"status": dead_status, "dead_total": dead_total, "total_targets": total_targets, "dead_pct": round(dead_total * 100.0 / max(1, total_targets), 2) if total_targets > 0 else 0.0, "actionable_dead_total": actionable_dead, "structural_motorway_dead": structural_mw_dead, "motorway_targets_total": mw_total, "structural_motorway_pct": structural_mw_pct, "metric_value": dead_metric, "by_slug": dead_by_slug[:30], "samples": dead_samples}, "bbox_3035": bbox_3035}
 
     def _run_territory_starvation_and_contours(self: Any, bool_expr: str, count_expr: str, division_lookup_expr: Optional[str], div_bridge_expr: Optional[str]) -> Dict[str, Any]:
         """2. Runs PROBE_TERRITORY_STARVATION, PROBE_MONOTONICITY_AND_BOOL_COUNT & PROBE_DEAD_HORIZON_PLATEAUS."""

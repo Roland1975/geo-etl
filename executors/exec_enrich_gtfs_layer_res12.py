@@ -4,6 +4,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+import h3.api.basic_int as h3_int
 
 from core.logic_enrich_gtfs_layer_res12 import EnrichGtfsLayerRes12Processor
 from core.parquet_contracts import ParquetContractValidator
@@ -26,8 +27,8 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
     DAG Stage 15: Lean GTFS Layer Enrichment Res 12 (direct OVERTURE v3 magnets + INFRA GTFS baseline).
     """
 
-    def _resolve_inputs(self) -> Tuple[Path, Path, Path, List[int]]:
-        """1. Resolves OVERTURE v3 ov_road_magnets_res12, active TOI Res 6 tiles, and INFRA GTFS baseline Parquets."""
+    def _resolve_inputs(self) -> Tuple[Path, Path, Path, List[int], List[int]]:
+        """1. Resolves OVERTURE v3 ov_road_magnets_res12, active TOI & halo k=1 Res 6 tiles, and INFRA GTFS baseline Parquets."""
         base_dir = self.resolve_workspace_root()
         ov_base_raw = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         ov_base = ov_base_raw if ov_base_raw.is_absolute() else (base_dir / ov_base_raw)
@@ -51,6 +52,7 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
         if pinned_hex:
             toi_hex = toi_hex & set(pinned_hex)
         toi_res6_ints = sorted(int(h, 16) for h in toi_hex)
+        halo_res6_ints = sorted({int(n) for h in toi_hex for n in h3_int.grid_disk(int(h, 16), 1)})
 
         gtfs_hash, _ = compute_gtfs_bundle_fingerprint(self.config)
         tb_root_raw = Path(str(self.config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
@@ -86,7 +88,7 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
             if not req_pq.is_file():
                 logger.error(f"[GLOBAL-ARC-14] [REG-SUPER-01] Missing INFRA GTFS baseline artifact at {req_pq.as_posix()}.")
                 raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-SUPER-01] Missing INFRA GTFS baseline artifact at {req_pq.as_posix()}.")
-        return ov_mag_pq, stop_pq, route_pq, toi_res6_ints
+        return ov_mag_pq, stop_pq, route_pq, toi_res6_ints, halo_res6_ints
 
     def execute(self) -> None:
         """2. Runs EnrichGtfsLayerRes12Processor and exports/validates both scalar GeoParquet outputs."""
@@ -98,7 +100,7 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
             "global.transit_baseline_dir", "global.pinned_res6_scope",
             "global.overture_source_dataset",
         )
-        ov_mag_pq, stop_pq, route_pq, toi_res6_ints = self._resolve_inputs()
+        ov_mag_pq, stop_pq, route_pq, toi_res6_ints, halo_res6_ints = self._resolve_inputs()
         t_feat, t_nuis = "out_gtfs_magnet_features", "out_gtfs_magnet_nuisances_res12"
         pq_feat = self.out_dir / "gtfs_magnet_features.parquet"
         pq_nuis = self.out_dir / "gtfs_magnet_nuisances_res12.parquet"
@@ -114,6 +116,7 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
                 out_nuisances_table=t_nuis,
                 toi_res6_ints=toi_res6_ints,
                 reports_out_dir=self.out_dir,
+                halo_res6_ints=halo_res6_ints,
             )
             c_feat = self.export_and_validate(
                 conn, t_feat, pq_feat, validator.get_contract("gtfs_magnet_features"),
