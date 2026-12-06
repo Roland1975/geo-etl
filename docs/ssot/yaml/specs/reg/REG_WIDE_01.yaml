@@ -14,17 +14,19 @@ specifications:
       consommation directe de la pyramide valhalla_isochrones_pyramid (shared_isochrones + transit_isochrones, 11 paliers
       Res 10/9/8/7), interpolation continue encadrée [t_{k-1}, t_k] par 6 secteurs azimutaux hexagonaux (eps_lambda=0.01 si
       t_{k-1}>0 -> parité exacte du masque discret Valhalla à offset nul, self-cell réflexive garantie), décomposition 3-voies
-      cœur certain (t_hat_s <= c_sec - delta_max) / anneau frontière fenêtré Z-Order O(1) RAM / extérieur certain avec
-      correction radiale signée sans biais (-Delta_p . u_hat / v_eff, clamp r_res/1.5*r_res, oneway_detour_factor auto-only),
-      déduplication DISTINCT_ENTITY_ID cœur+frontière (0 double comptage) et enveloppe monotone inter-paliers np.maximum
-      (0 violation de monotonie aux coutures R10->R9->R8->R7). Repli rétro-compatible legacy_v2 (valhalla_isochrones_res9) si
-      0 partition v3 et fallback sélectif res12_tt_edges.parquet (opt-out use_isochrones_res9_mask=False ou origines non
-      couvertes). Contrôle DEAD_ZERO_COL=0, BOOL_SAT_100PCT, SATURATED_RADIUS_COL(>=99%) et WideTableQueryEngine.
+      cœur certain (t_hat_s <= c_sec - delta_max) / anneau frontière streamé par palier en Parquet ZSTD trié
+      origin_h3 ASC (exec_wide12_radial_borders.py, pushdown origin_h3 BETWEEN o_lo AND o_hi par fenêtre Z-Order O(1) RAM,
+      DROP tmp_wide12_tier_edges par palier, 0 table tmp_wide12_border_* en RAM) / extérieur certain avec correction radiale
+      signée bornée (Res >= radial_offset_min_origin_res=8, delta_max <= radial_offset_max_delta_sec=90.0 s, clamp symétrique
+      dt ∈ [-d_max, +d_max], -Delta_p . u_hat / v_eff, clamp r_res/1.5*r_res, oneway_detour_factor auto-only), déduplication
+      DISTINCT_ENTITY_ID cœur+frontière (0 double comptage) et enveloppe monotone inter-paliers np.maximum (0 violation de
+      monotonie aux coutures R10->R9->R8->R7). Repli legacy_v2 (valhalla_isochrones_res9) si 0 partition v3 et fallback
+      sélectif res12_tt_edges.parquet. Contrôle DEAD_ZERO_COL=0, BOOL_SAT_100PCT, SATURATED_RADIUS_COL(>=99%) et WideTableQueryEngine.
     implementation: >-
       config/csv/macro_feature_groups_cfg.csv, config/csv/wide_isochrone_tuples_cfg.csv,
       core/logic_build_wide_feature_table_res12.py, core/mixins/build_wide_feature_table_res12/,
       core/sql/build_wide_feature_table_res12/*.sql, core/utils/execution/exec_valhalla_isochrone_mask.py,
-      executors/exec_build_wide_feature_table_res12.py & core/logic_wide_query.py
+      core/utils/execution/exec_wide12_radial_borders.py, executors/exec_build_wide_feature_table_res12.py & core/logic_wide_query.py
     test_binding: >-
       test_REG_WIDE_01_wide_res12_and_query.py, test_REG_WIDE_01_uncovered_origins_tt_fallback.py,
-      test_REG_WIDE_01_radial_offset_and_pyramid.py
+      test_REG_WIDE_01_radial_offset_and_pyramid.py, test_REG_WIDE_01_radial_offset_bounds_and_streaming.py

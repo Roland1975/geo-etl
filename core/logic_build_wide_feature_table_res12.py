@@ -42,6 +42,7 @@ class WideFeatureTableRes12Processor(
         super().__init__(conn, config=config, load_spatial=True)
         self.bool_chunks_dir: Optional[Path] = None
         self.count_chunks_dir: Optional[Path] = None
+        self.borders_dir: Optional[Path] = None
         self.last_slug_meta_list: List[Dict[str, Any]] = []
         self.last_iso_col_specs: List[Tuple[str, str, int, str]] = []
 
@@ -51,6 +52,7 @@ class WideFeatureTableRes12Processor(
         """1. Creates 0-row SSOT-compliant wide_feature_bool_res12 and wide_feature_count_res12 tables."""
         self.bool_chunks_dir = None
         self.count_chunks_dir = None
+        self.borders_dir = None
         self.last_slug_meta_list = []
         self.last_iso_col_specs = []
         for tbl_name in (out_bool_table, out_count_table):
@@ -125,8 +127,6 @@ class WideFeatureTableRes12Processor(
             "DROP TABLE IF EXISTS tmp_wide12_tgt_multi_ent; "
             "DROP TABLE IF EXISTS tmp_wide12_cell_coords; "
             "DROP TABLE IF EXISTS tmp_wide12_tier_edges; "
-            "DROP TABLE IF EXISTS tmp_wide12_border_edges; "
-            "DROP TABLE IF EXISTS tmp_wide12_border_multi_ent; "
             "DROP TABLE IF EXISTS tmp_wide12_iso_origins; "
             "DROP TABLE IF EXISTS tmp_wide12_iso_uncovered_origins; "
             "DROP TABLE IF EXISTS tmp_wide12_selected_tuples; "

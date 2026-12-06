@@ -87,6 +87,11 @@ from core.utils.execution.exec_valhalla_v3_layout import (
     resolve_valhalla_v3_cache_paths,
     write_valhalla_v3_manifests_atomic,
 )
+from core.utils.execution.exec_wide12_radial_borders import (
+    compute_effective_radial_delta_max,
+    export_tier_border_parquets,
+    query_tier_border_window_deltas,
+)
 
 __all__ = [
     "ProgressTracker",
@@ -142,6 +147,9 @@ __all__ = [
     "resolve_valhalla_v3_cache_paths",
     "format_h3_res6_v3_partition_filename",
     "write_valhalla_v3_manifests_atomic",
+    "compute_effective_radial_delta_max",
+    "export_tier_border_parquets",
+    "query_tier_border_window_deltas",
     "init_telemetry_db",
     "record_heartbeat_parquet",
     "format_stage_initial_telemetry",

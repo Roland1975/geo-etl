@@ -9,7 +9,10 @@ import numpy as np
 import pyarrow as pa
 
 from core.utils.utils_execution import (
+    compute_effective_radial_delta_max,
+    export_tier_border_parquets,
     list_h3_res6_partitions,
+    query_tier_border_window_deltas,
     resolve_isochrones_res9_mask_info,
     resolve_valhalla_v3_cache_paths,
 )
@@ -31,6 +34,7 @@ class WideRes12RadialOffsetMixin:
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
     metric_crs: str
+    borders_dir: Optional[Path]
 
     def _resolve_pyramid_tiers_and_coords(
         self: Any, iso_modes: Tuple[str, ...]
@@ -83,7 +87,7 @@ class WideRes12RadialOffsetMixin:
         Dict[Tuple[str, int], np.ndarray],
         Dict[Tuple[str, int, int], Dict[str, Any]],
     ]:
-        """1. Assigns contours to finest pyramid tiers, computes certain cores, and populates border-band tables."""
+        """1. Assigns contours to finest pyramid tiers, computes certain cores, and streams sorted ZSTD border Parquets."""
         tier_map: Dict[Tuple[str, int], Tuple[int, int]] = pyramid_ctx["tier_map"]
         mode_tiers: Dict[str, List[Tuple[int, int, List[int]]]] = pyramid_ctx["mode_tiers"]
         u_by_res: Dict[int, np.ndarray] = {
@@ -94,14 +98,15 @@ class WideRes12RadialOffsetMixin:
         bike_mps = float(self.config["backprop_tt_edges_res12.offset_bike_speed_mps"])
         auto_mps = float(self.config["backprop_tt_edges_res12.offset_auto_speed_mps"])
         ow_factor = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"])
+        min_o_res = int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"])
+        max_d_sec = float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
+        rg_size = int(self.config["global.parquet_row_group_size"])
         v_eff_map: Dict[str, float] = {
             "pedestrian": walk_mps / _MODE_CIRCUITY["pedestrian"], "bicycle": bike_mps / _MODE_CIRCUITY["bicycle"],
             "transit": walk_mps / _MODE_CIRCUITY["transit"], "auto": auto_mps / _MODE_CIRCUITY["auto"],
         }
-        self.conn.execute(
-            "CREATE OR REPLACE TEMP TABLE tmp_wide12_border_edges (tier_idx SMALLINT, origin_h3 BIGINT, target_h3 BIGINT, t_hat_s DOUBLE, ux DOUBLE, uy DOUBLE); "
-            "CREATE OR REPLACE TEMP TABLE tmp_wide12_border_multi_ent (tier_idx SMALLINT, origin_h3 BIGINT, slug_idx SMALLINT, entity_idx INTEGER, entity_weight INTEGER, min_t_hat_s DOUBLE, t_hat_s DOUBLE, ux DOUBLE, uy DOUBLE);"
-        )
+        _, borders_dir = self.create_temp_workspace("wide12_borders")
+        self.borders_dir = borders_dir
         iso_tpl = _WIDE12_ISO_SQL.read_text(encoding="utf-8")
         iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}
         uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
@@ -130,7 +135,7 @@ class WideRes12RadialOffsetMixin:
             ow_delta = max(0.0, ow_factor - 1.0) if m_name == "auto" else 0.0
             for (o_res, t_res), c_mins in tier_req.items():
                 grid_c, r_res_m = tier_grid[(o_res, t_res)], _H3_CIRCUMRADIUS_M[o_res]
-                delta_max = (r_res_m / v_eff) * (ow_factor if m_name == "auto" else 1.0)
+                delta_max = compute_effective_radial_delta_max(o_res, r_res_m, v_eff, m_name, ow_factor, min_o_res, max_d_sec)
                 u_orig = u_by_res[o_res]
                 num_orig = len(u_orig)
                 orig_tbl = pa.table({"o_idx": pa.array(np.arange(num_orig, dtype=np.int32), type=pa.int32()), "origin_h3": pa.array(u_orig, type=pa.int64())})
@@ -167,94 +172,41 @@ class WideRes12RadialOffsetMixin:
                     m_name=m_name, origin_res=o_res, target_res=t_res, max_c_min=max_fetch_c, r_res_m=r_res_m,
                     prev_c_case_sql=prev_c_sql, single_cnt_proj=single_proj, multi_cnt_proj=multi_proj, sum_cnt_proj=sum_proj,
                 )
-                iso_res = self.conn.execute(q_iso).fetchnumpy()
-                o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
-                for c_min in c_mins:
-                    mat = np.zeros((num_orig, num_slugs), dtype=np.int32)
-                    if len(o_idx_arr) > 0:
-                        mat[o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
-                    iso_mats[(m_name, c_min)] = (mat, o_res)
-
-                band_e = " OR ".join(f"(e.t_hat_s > {c * 60.0 - delta_max} AND e.t_hat_s <= {c * 60.0 + delta_max})" for c in c_mins)
-                band_m = " OR ".join(f"(MIN(e.t_hat_s) > {c * 60.0 - delta_max} AND MIN(e.t_hat_s) <= {c * 60.0 + delta_max})" for c in c_mins)
-                self.conn.execute(
-                    f"INSERT INTO tmp_wide12_border_edges SELECT {tier_counter}::SMALLINT, e.origin_h3, e.target_h3, e.t_hat_s, e.ux, e.uy "
-                    f"FROM tmp_wide12_tier_edges e SEMI JOIN tmp_wide12_tgt_single_agg t ON t.target_res = {t_res} AND t.target_h3 = e.target_h3 "
-                    f"WHERE e.origin_h3 > 0 AND ({band_e})"
-                )
-                self.conn.execute(
-                    f"INSERT INTO tmp_wide12_border_multi_ent WITH m_min AS ("
-                    f"SELECT e.origin_h3, m.slug_idx, m.entity_idx, MAX(m.entity_weight)::INTEGER AS entity_weight, MIN(e.t_hat_s)::DOUBLE AS min_t_hat_s "
-                    f"FROM tmp_wide12_tier_edges e JOIN tmp_wide12_tgt_multi_ent m ON m.target_res = {t_res} AND e.target_h3 = m.target_h3 "
-                    f"WHERE e.origin_h3 > 0 GROUP BY 1, 2, 3 HAVING ({band_m})) "
-                    f"SELECT {tier_counter}::SMALLINT, mm.origin_h3, mm.slug_idx, mm.entity_idx, mm.entity_weight, mm.min_t_hat_s, e.t_hat_s, e.ux, e.uy "
-                    f"FROM m_min mm JOIN tmp_wide12_tgt_multi_ent m ON m.target_res = {t_res} AND m.slug_idx = mm.slug_idx AND m.entity_idx = mm.entity_idx "
-                    f"JOIN tmp_wide12_tier_edges e ON e.origin_h3 = mm.origin_h3 AND e.target_h3 = m.target_h3 WHERE ({band_e})"
-                )
-                c_s = self.conn.execute(f"SELECT EXISTS (SELECT 1 FROM tmp_wide12_border_edges WHERE tier_idx = {tier_counter})").fetchone()
-                c_m = self.conn.execute(f"SELECT EXISTS (SELECT 1 FROM tmp_wide12_border_multi_ent WHERE tier_idx = {tier_counter})").fetchone()
+                try:
+                    iso_res = self.conn.execute(q_iso).fetchnumpy()
+                    o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
+                    for c_min in c_mins:
+                        mat = np.zeros((num_orig, num_slugs), dtype=np.int32)
+                        if len(o_idx_arr) > 0:
+                            mat[o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
+                        iso_mats[(m_name, c_min)] = (mat, o_res)
+                    b_meta = export_tier_border_parquets(self.conn, borders_dir, tier_counter, t_res, c_mins, delta_max, rg_size)
+                finally:
+                    self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
                 border_tier_meta[(m_name, o_res, t_res)] = {
-                    "tier_idx": tier_counter, "c_mins": list(c_mins), "v_eff_mps": v_eff, "ow_delta": ow_delta,
-                    "r_res_m": r_res_m, "delta_max_s": delta_max, "has_border_single": bool(c_s and c_s[0]), "has_border_multi": bool(c_m and c_m[0]),
+                    **b_meta, "tier_idx": tier_counter, "c_mins": list(c_mins), "v_eff_mps": v_eff,
+                    "ow_delta": ow_delta, "r_res_m": r_res_m, "delta_max_s": delta_max,
                 }
                 tier_counter += 1
 
-        self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
         return iso_mats, u_by_res, uncov_by_tier, border_tier_meta
 
     def _apply_radial_offset_window_deltas(
         self: Any, start_idx: int, end_idx: int, num_slugs: int,
         border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]],
+        orig_vecs_by_res: Optional[Dict[int, np.ndarray]] = None,
     ) -> Dict[Tuple[str, int], np.ndarray]:
-        """1. Evaluates signed radial offset border deltas in O(1) RAM Z-Order windows across active tiers."""
+        """1. Streams signed radial offset border deltas in O(1) RAM Z-Order windows across active tiers."""
         chunk_len = max(0, end_idx - start_idx + 1)
         deltas: Dict[Tuple[str, int], np.ndarray] = {}
         if chunk_len == 0 or num_slugs == 0 or not border_tier_meta:
             return deltas
         win_size = int(self.config["build_wide_feature_table_res12.z_order_window_size"])
-
         for (m_name, o_res, t_res), meta in border_tier_meta.items():
-            has_s, has_m = bool(meta["has_border_single"]), bool(meta["has_border_multi"])
-            if not (has_s or has_m):
-                continue
-            tier_idx, c_mins = int(meta["tier_idx"]), list(meta["c_mins"])
-            v_eff, ow_delta, r_res, d_max = float(meta["v_eff_mps"]), float(meta["ow_delta"]), float(meta["r_res_m"]), float(meta["delta_max_s"])
-            for c_min in c_mins:
-                deltas[(m_name, c_min)] = np.zeros((chunk_len, num_slugs), dtype=np.int32)
-            sc_sql = f"(CASE WHEN dp_n > {r_res} AND dp_n <= {1.5 * r_res} THEN {r_res} / dp_n WHEN dp_n > {1.5 * r_res} THEN 0.0 ELSE 1.0 END)"
-            ow_sql = f"CASE WHEN w.is_oneway THEN {ow_delta} * w.dn_e / {v_eff} ELSE 0.0 END" if ow_delta > 0.0 else "0.0"
-            s_proj = ", ".join(f"COALESCE(SUM(t.cnt_weight) FILTER (WHERE e.t_hat_s > {c * 60.0 - d_max} AND e.t_hat_s <= {c * 60.0 + d_max} AND e.t_corr_s <= {c * 60.0}), 0)::INTEGER AS c_{c}" for c in c_mins)
-            m_proj = ", ".join(f"COALESCE(SUM(entity_weight) FILTER (WHERE min_t_hat_s > {c * 60.0 - d_max} AND min_t_hat_s <= {c * 60.0 + d_max} AND min_t_corr <= {c * 60.0}), 0)::INTEGER AS c_{c}" for c in c_mins)
-            for w_start in range(start_idx, end_idx + 1, win_size):
-                w_end = min(end_idx, w_start + win_size - 1)
-                win_cte = (
-                    f"WITH win_s AS (SELECT s.r12_idx, s.h3_res{o_res} AS origin_h3, s.is_oneway, "
-                    f"(s.x_3035 - oc.cx) AS dpx, (s.y_3035 - oc.cy) AS dpy, SQRT(POW(s.x_3035 - oc.cx, 2) + POW(s.y_3035 - oc.cy, 2)) AS dp_n "
-                    f"FROM tmp_wide12_spine s JOIN tmp_wide12_cell_coords oc ON s.h3_res{o_res} = oc.h3_cell WHERE s.r12_idx BETWEEN {w_start} AND {w_end}), "
-                    f"win_sc AS (SELECT r12_idx, origin_h3, is_oneway, dpx * {sc_sql} AS dx_e, dpy * {sc_sql} AS dy_e, dp_n * {sc_sql} AS dn_e FROM win_s) "
-                )
-                if has_s:
-                    res_s = self.conn.execute(
-                        f"{win_cte}SELECT (e.r12_idx - {start_idx})::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, {s_proj} "
-                        f"FROM (SELECT w.r12_idx, b.target_h3, b.t_hat_s, GREATEST(0.0, b.t_hat_s - ((w.dx_e * b.ux + w.dy_e * b.uy) / {v_eff}) + ({ow_sql})) AS t_corr_s "
-                        f"FROM win_sc w JOIN tmp_wide12_border_edges b ON b.tier_idx = {tier_idx} AND b.origin_h3 = w.origin_h3) e "
-                        f"JOIN tmp_wide12_tgt_single_agg t ON t.target_res = {t_res} AND t.target_h3 = e.target_h3 GROUP BY 1, 2"
-                    ).fetchnumpy()
-                    if len(res_s["r12_idx"]) > 0:
-                        r_i, s_i = res_s["r12_idx"], res_s["slug_idx"]
-                        for c_min in c_mins:
-                            deltas[(m_name, c_min)][r_i, s_i] += res_s[f"c_{c_min}"]
-                if has_m:
-                    res_m = self.conn.execute(
-                        f"{win_cte}SELECT (r12_idx - {start_idx})::INTEGER AS r12_idx, slug_idx::INTEGER AS slug_idx, {m_proj} "
-                        f"FROM (SELECT w.r12_idx, bm.slug_idx, bm.entity_idx, MAX(bm.entity_weight)::INTEGER AS entity_weight, MAX(bm.min_t_hat_s)::DOUBLE AS min_t_hat_s, "
-                        f"MIN(GREATEST(0.0, bm.t_hat_s - ((w.dx_e * bm.ux + w.dy_e * bm.uy) / {v_eff}) + ({ow_sql})))::DOUBLE AS min_t_corr "
-                        f"FROM win_sc w JOIN tmp_wide12_border_multi_ent bm ON bm.tier_idx = {tier_idx} AND bm.origin_h3 = w.origin_h3 GROUP BY 1, 2, 3) sub GROUP BY 1, 2"
-                    ).fetchnumpy()
-                    if len(res_m["r12_idx"]) > 0:
-                        r_i, s_i = res_m["r12_idx"], res_m["slug_idx"]
-                        for c_min in c_mins:
-                            deltas[(m_name, c_min)][r_i, s_i] += res_m[f"c_{c_min}"]
+            o_vec = orig_vecs_by_res[o_res] if (orig_vecs_by_res is not None and o_res in orig_vecs_by_res) else None
+            t_deltas = query_tier_border_window_deltas(self.conn, start_idx, end_idx, win_size, o_res, t_res, meta, num_slugs, orig_vec=o_vec)
+            for c_min, d_mat in t_deltas.items():
+                deltas[(m_name, c_min)] = d_mat
         return deltas
 
     @staticmethod
@@ -263,8 +215,9 @@ class WideRes12RadialOffsetMixin:
         dx_tgt: float, dy_tgt: float, dpx: float, dpy: float,
         mode: str, origin_res: int, v_eff_mps: float,
         is_oneway: bool = False, oneway_detour_factor: float = 1.35,
+        min_origin_res: int = 8, max_delta_sec: Optional[float] = 90.0,
     ) -> float:
-        """1. Pure analytical formula matching SQL bracket interpolation + signed radial projection + auto-only oneway detour."""
+        """1. Pure analytical formula matching SQL bracket interpolation + bounded symmetric radial projection + auto-only oneway detour."""
         r_res = _H3_CIRCUMRADIUS_M[origin_res]
         if min_c_min <= 0 or (r_m < r_res and prev_c_min == 0):
             return -1000000.0
@@ -277,4 +230,9 @@ class WideRes12RadialOffsetMixin:
         dx_e, dy_e, dn_e = dpx * sc, dpy * sc, dp_n * sc
         proj_dt = -((dx_e * ux + dy_e * uy) / v_eff_mps)
         ow_dt = (max(0.0, oneway_detour_factor - 1.0) * dn_e / v_eff_mps) if (mode == "auto" and is_oneway) else 0.0
-        return max(0.0, t_hat_s + proj_dt + ow_dt)
+        if max_delta_sec is not None:
+            eff_d_max = compute_effective_radial_delta_max(origin_res, r_res, v_eff_mps, mode, oneway_detour_factor, min_origin_res, max_delta_sec)
+            dt = 0.0 if eff_d_max <= 0.0 else min(eff_d_max, max(-eff_d_max, proj_dt + ow_dt))
+        else:
+            dt = 0.0 if origin_res < min_origin_res else (proj_dt + ow_dt)
+        return max(0.0, t_hat_s + dt)

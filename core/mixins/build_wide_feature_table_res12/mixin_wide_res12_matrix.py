@@ -150,14 +150,16 @@ class WideRes12MatrixMixin:
                 m_name=m_name, origin_res=o_res, target_res=9, max_c_min=max(c_mins), r_res_m=174.4,
                 prev_c_case_sql="0", single_cnt_proj=single_cnt_proj, multi_cnt_proj=multi_cnt_proj, sum_cnt_proj=sum_cnt_proj,
             )
-            iso_res = self.conn.execute(q_iso).fetchnumpy()
-            o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
-            for c_min in c_mins:
-                mat = np.zeros((num_orig, num_slugs), dtype=np.int32)
-                if len(o_idx_arr) > 0:
-                    mat[o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
-                iso_mats[(m_name, c_min)] = (mat, o_res)
-        self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
+            try:
+                iso_res = self.conn.execute(q_iso).fetchnumpy()
+                o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
+                for c_min in c_mins:
+                    mat = np.zeros((num_orig, num_slugs), dtype=np.int32)
+                    if len(o_idx_arr) > 0:
+                        mat[o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
+                    iso_mats[(m_name, c_min)] = (mat, o_res)
+            finally:
+                self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
         return iso_mats, u_r9, u_r8, uncov_origins_by_mode
 
     def _assemble_wide_res12_arrow_tables(
@@ -231,8 +233,12 @@ class WideRes12MatrixMixin:
             spine_chunk = self.conn.execute(f"SELECT * FROM tmp_wide12_spine WHERE r12_idx BETWEEN {start_idx} AND {end_idx} ORDER BY r12_idx ASC").to_arrow_table()
             h3_r12_vec = spine_chunk.column("h3_res12").to_numpy(zero_copy_only=False)
             local_mat = self._compute_local_tuple_matrix(start_idx, end_idx, int(h3_r12_vec[0]), int(h3_r12_vec[-1]), num_slugs)
-            inv_by_res: Dict[int, np.ndarray] = {res: np.searchsorted(u_arr, spine_chunk.column(f"h3_res{res}").to_numpy(zero_copy_only=False)) for res, u_arr in u_by_res.items() if iso_mats and len(u_arr) > 0}
-            border_deltas = self._apply_radial_offset_window_deltas(start_idx, end_idx, num_slugs, border_tier_meta) if border_tier_meta else {}
+            orig_vecs_by_res: Dict[int, np.ndarray] = {
+                res: spine_chunk.column(f"h3_res{res}").to_numpy(zero_copy_only=False)
+                for res, u_arr in u_by_res.items() if iso_mats and len(u_arr) > 0
+            }
+            inv_by_res: Dict[int, np.ndarray] = {res: np.searchsorted(u_by_res[res], o_vec) for res, o_vec in orig_vecs_by_res.items()}
+            border_deltas = self._apply_radial_offset_window_deltas(start_idx, end_idx, num_slugs, border_tier_meta, orig_vecs_by_res) if border_tier_meta else {}
             chunk_uncov: Dict[str, np.ndarray] = {}
             chunk_uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
             if has_edges and tt_edges_expr is not None and uncov_by_tier:
