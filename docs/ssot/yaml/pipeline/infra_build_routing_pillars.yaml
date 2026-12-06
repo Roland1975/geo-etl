@@ -86,10 +86,10 @@ steps:
         description: "Rayon de dilatation H3 Res 9 (Zero-UNNEST) appliqué au masque isochrone pyramide (k=1)."
       - key: "infra_build_routing_pillars.h3_res6_wave_size"
         tag: "[GLOBAL-ARC-43]"
-        description: "Nombre de tuiles H3 Res 6 traitées par vague en mémoire bornée (32)."
+        description: "Nombre de tuiles H3 Res 6 traitées par vague en mémoire bornée (64) avec purge explicite DuckDB inter-vagues (DROP VIEW/TABLE IF EXISTS)."
       - key: "infra_build_routing_pillars.pillars_memory_limit_gb"
         tag: "[GLOBAL-ARC-43]"
-        description: "Plafond mémoire DuckDB (GB) dédié à Stage 50 (4 GB)."
+        description: "Plafond mémoire DuckDB (GB) dédié à Stage 50 (32 GB)."
       - key: "infra_build_routing_pillars.force_rebuild_pillars"
         tag: "[REG-VAL-11]"
         description: "Force le recalcul des tuiles H3 Res 6 même lorsque les empreintes de lignage correspondent."
@@ -119,7 +119,9 @@ steps:
           - "Publish infra_manifest.json, revisions/REV_*.json and profiles/<profile_id>.json atomically with overture_{release,dataset,origins_hash,targets_hash}, routing_cfg_hash, osm_graph_hash and v3_tables_complete, and refresh export_infra_maps()."
     business_logic: >
       L'étape `infra_build_routing_pillars` (INFRA Stage 50) réconcilie le socle `OVERTURE v3` (`derived/routing/`) et la
-      baseline GTFS (`transit_stop_baseline.parquet`) sous plafond DuckDB `4 GB` : elle produit les cibles 0D transit
+      baseline GTFS (`transit_stop_baseline.parquet`) sous plafond DuckDB `32 GB` avec vagues `h3_res6_wave_size = 64`
+      et purge explicite `DROP VIEW/TABLE IF EXISTS` aux 4 frontières (post-50.1, `finally` inter-vagues 50.2/50.3,
+      `try/finally` inter-vagues 50.4 et post-50.4) : elle produit les cibles 0D transit
       (`targets_0d_transit_res11`, 17 colonnes scalaires) et réalise la fusion NMS `k=3` (`nms_n1_transit_hub_surface` +
       `nms_n3_urban_core_hub` en parité exacte avec `overture_n3_cell_masses_res9` -> `elected_nms_poles_infra_res11`,
       25 colonnes scalaires) [REG-VAL-08] [GLOBAL-ARC-45] [GLOBAL-ARC-50]. Elle compile ensuite par vagues `H3 Res 6` les

@@ -172,70 +172,78 @@ class InfraProbesAndManifestMixin:
             sql_phase_a, sql_phase_b = sql_rendered.split(_PROBES_FINALIZE_MARKER, 1)
             mc_dir, waves = Path(v3_paths["macro_edges_res9_dir"]), [to_compute[i : i + wave_size] for i in range(0, len(to_compute), wave_size)]
             for w_idx, w_tiles in enumerate(waves):
-                w_ints = [int(t, 16) for t in w_tiles]
-                self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_origins AS SELECT * FROM tmp_infra_all_origins WHERE h3_res6 IN ({', '.join(str(x) for x in w_ints)})")
-                self.hydrate_wave_transit_iso60(v3_paths, w_tiles, "tmp_infra_probe_iso_tc60")
-                mc_expr, _ = resolve_partition_parquet_expr(mc_dir, required_tiles=w_tiles) if mc_dir.is_dir() else (None, [])
-                self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_macro_auto AS SELECT parent_res9::BIGINT AS parent_res9, target_res11::BIGINT AS target_res11, travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m FROM {mc_expr} WHERE mode = 'auto' AND travel_time_sec > 0" if mc_expr else "CREATE OR REPLACE TEMP TABLE tmp_infra_wave_macro_auto (parent_res9 BIGINT, target_res11 BIGINT, travel_time_sec SMALLINT, network_dist_m INTEGER)")
-                self.conn.execute(sql_phase_a)
-                plan_rows = self.conn.execute("SELECT parent_res9, lon, lat, hub_res11, hub_lon, hub_lat, macro_tt_auto_s, hub_in_iso_tc60 FROM tmp_infra_probe_plan ORDER BY parent_res9 ASC").fetchall()
-                http_tasks: List[Tuple[Tuple[int, float, float], Tuple[int, float, float], bool, bool]] = []
-                for pr9, olon, olat, hr11, hlon, hlat, m_auto, in_iso in plan_rows:
-                    if int(hr11) <= 0: continue
-                    need_auto, need_tc = int(m_auto) <= 0, bool(in_iso)
-                    if not need_auto: tot_auto_reused += 1
-                    if not need_tc: tot_iso_short += 1
-                    if need_auto or need_tc:
-                        http_tasks.append(((int(pr9), float(olon), float(olat)), (int(hr11), float(hlon), float(hlat)), need_auto, need_tc))
-                        tot_reqs += (1 if need_auto else 0) + (1 if need_tc else 0)
-                http_res_rows: List[Tuple[int, int, int, int, int]] = []
-                if http_tasks:
-                    tracker = ProgressTracker(total=len(http_tasks), in_flight=min(io_workers, len(http_tasks)), unit="req")
-                    with heartbeat_monitor(f"50.4 Probes wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)", _STAGE_ID, tracker=tracker):
-                        pending: Set[Any] = set(); task_iter, max_inflight = iter(enumerate(http_tasks)), io_workers * inflight_mult
-                        pool, aborted = ThreadPoolExecutor(max_workers=io_workers), False
-                        try:
-                            while True:
-                                while len(pending) < max_inflight:
-                                    nxt = next(task_iter, None)
-                                    if nxt is None: break
-                                    idx, (orig_t, hub_t, n_au, n_tc) = nxt
-                                    pending.add(pool.submit(self._probe_single_route_http, api_urls, transit_dt, orig_t, hub_t, n_au, n_tc, timeout_s, _OFFSET_AUTO_MPS, _PROBE_FB_MIN_AUTO_M, idx))
-                                if not pending: break
-                                done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                                for fut in done: http_res_rows.append(fut.result()); tracker.step(1)
-                        except Exception as exc:
-                            aborted = True
-                            for pf in pending: pf.cancel()
-                            pool.shutdown(wait=False, cancel_futures=True)
-                            logger.error(f"[GLOBAL-ARC-27] [REG-VAL-06] Stage 50 probe worker failure: {exc}")
-                            raise RuntimeError(f"[GLOBAL-ARC-27] [REG-VAL-06] Stage 50 probe worker failure: {exc}") from exc
-                        finally:
+                try:
+                    w_ints = [int(t, 16) for t in w_tiles]
+                    self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_origins AS SELECT * FROM tmp_infra_all_origins WHERE h3_res6 IN ({', '.join(str(x) for x in w_ints)})")
+                    self.hydrate_wave_transit_iso60(v3_paths, w_tiles, "tmp_infra_probe_iso_tc60")
+                    mc_expr, _ = resolve_partition_parquet_expr(mc_dir, required_tiles=w_tiles) if mc_dir.is_dir() else (None, [])
+                    self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_macro_auto AS SELECT parent_res9::BIGINT AS parent_res9, target_res11::BIGINT AS target_res11, travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m FROM {mc_expr} WHERE mode = 'auto' AND travel_time_sec > 0" if mc_expr else "CREATE OR REPLACE TEMP TABLE tmp_infra_wave_macro_auto (parent_res9 BIGINT, target_res11 BIGINT, travel_time_sec SMALLINT, network_dist_m INTEGER)")
+                    self.conn.execute(sql_phase_a)
+                    plan_rows = self.conn.execute("SELECT parent_res9, lon, lat, hub_res11, hub_lon, hub_lat, macro_tt_auto_s, hub_in_iso_tc60 FROM tmp_infra_probe_plan ORDER BY parent_res9 ASC").fetchall()
+                    http_tasks: List[Tuple[Tuple[int, float, float], Tuple[int, float, float], bool, bool]] = []
+                    for pr9, olon, olat, hr11, hlon, hlat, m_auto, in_iso in plan_rows:
+                        if int(hr11) <= 0: continue
+                        need_auto, need_tc = int(m_auto) <= 0, bool(in_iso)
+                        if not need_auto: tot_auto_reused += 1
+                        if not need_tc: tot_iso_short += 1
+                        if need_auto or need_tc:
+                            http_tasks.append(((int(pr9), float(olon), float(olat)), (int(hr11), float(hlon), float(hlat)), need_auto, need_tc))
+                            tot_reqs += (1 if need_auto else 0) + (1 if need_tc else 0)
+                    http_res_rows: List[Tuple[int, int, int, int, int]] = []
+                    if http_tasks:
+                        tracker = ProgressTracker(total=len(http_tasks), in_flight=min(io_workers, len(http_tasks)), unit="req")
+                        with heartbeat_monitor(f"50.4 Probes wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)", _STAGE_ID, tracker=tracker):
+                            pending: Set[Any] = set(); task_iter, max_inflight = iter(enumerate(http_tasks)), io_workers * inflight_mult
+                            pool, aborted = ThreadPoolExecutor(max_workers=io_workers), False
                             try:
-                                if not aborted: pool.shutdown(wait=True)
-                            finally: get_thread_valhalla_session(close_all=True)
-                pa_http = pa.Table.from_pydict({"parent_res9": pa.array([r[0] for r in http_res_rows], type=pa.int64()), "hub_res11": pa.array([r[1] for r in http_res_rows], type=pa.int64()), "http_tc_s": pa.array([r[2] for r in http_res_rows], type=pa.int32()), "http_auto_s": pa.array([r[3] for r in http_res_rows], type=pa.int32()), "http_d_auto_m": pa.array([r[4] for r in http_res_rows], type=pa.int32())})
-                self.conn.register("v_stage50_probe_http", pa_http)
-                try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_probe_http_res AS SELECT * FROM v_stage50_probe_http")
-                finally: self.conn.unregister("v_stage50_probe_http")
-                self.conn.execute(sql_phase_b)
-                for t_hex in w_tiles:
-                    tp = out_dir / format_h3_res6_v3_partition_filename(t_hex, "transit_probes_res9", gtfs_hash)
-                    tmp_p = tp.parent / f".{tp.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-                    sel_tile = f"SELECT parent_res9, hub_res11, tt_transit_hub_s, tt_auto_hub_s, tc_vs_car_ratio, d_auto_m FROM tmp_infra_wave_probes_final WHERE h3_to_parent_macro(parent_res9, 6) = {int(t_hex, 16)} ORDER BY parent_res9 ASC, hub_res11 ASC"
-                    with valhalla_cache_write_lock(Path(v3_paths["cache_dir"])):
-                        try:
-                            self.conn.execute(f"COPY ({sel_tile}) TO '{tmp_p.as_posix().replace(chr(39), chr(39)*2)}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})")
-                            ParquetContractValidator.validate_file(self.conn, tmp_p, contract, require_misc=False, rule_tag="[REG-VAL-11]")
-                            os.replace(tmp_p, tp)
-                        except Exception as exc:
-                            tmp_p.unlink(missing_ok=True)
-                            logger.error(f"[REG-VAL-11] [GLOBAL-ARC-27] Atomic probe tile export failed for {tp.name}: {exc}")
-                            raise RuntimeError(f"[REG-VAL-11] [GLOBAL-ARC-27] Atomic probe tile export failed for {tp.name}: {exc}") from exc
-                    n_r = int(pq.read_metadata(tp.as_posix()).num_rows)
-                    if n_r == 0: sentinel_cnt += 1
-                    tiles_upd[t_hex] = {"status": "complete", "rows": n_r, "size_bytes": int(tp.stat().st_size), "sentinel": bool(n_r == 0), "filename": tp.name, **lineage_hashes, "updated_at_utc": datetime.now(timezone.utc).isoformat()}
-                    validated_paths.append(tp)
+                                while True:
+                                    while len(pending) < max_inflight:
+                                        nxt = next(task_iter, None)
+                                        if nxt is None: break
+                                        idx, (orig_t, hub_t, n_au, n_tc) = nxt
+                                        pending.add(pool.submit(self._probe_single_route_http, api_urls, transit_dt, orig_t, hub_t, n_au, n_tc, timeout_s, _OFFSET_AUTO_MPS, _PROBE_FB_MIN_AUTO_M, idx))
+                                    if not pending: break
+                                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                                    for fut in done: http_res_rows.append(fut.result()); tracker.step(1)
+                            except Exception as exc:
+                                aborted = True
+                                for pf in pending: pf.cancel()
+                                pool.shutdown(wait=False, cancel_futures=True)
+                                logger.error(f"[GLOBAL-ARC-27] [REG-VAL-06] Stage 50 probe worker failure: {exc}")
+                                raise RuntimeError(f"[GLOBAL-ARC-27] [REG-VAL-06] Stage 50 probe worker failure: {exc}") from exc
+                            finally:
+                                try:
+                                    if not aborted: pool.shutdown(wait=True)
+                                finally: get_thread_valhalla_session(close_all=True)
+                    pa_http = pa.Table.from_pydict({"parent_res9": pa.array([r[0] for r in http_res_rows], type=pa.int64()), "hub_res11": pa.array([r[1] for r in http_res_rows], type=pa.int64()), "http_tc_s": pa.array([r[2] for r in http_res_rows], type=pa.int32()), "http_auto_s": pa.array([r[3] for r in http_res_rows], type=pa.int32()), "http_d_auto_m": pa.array([r[4] for r in http_res_rows], type=pa.int32())})
+                    self.conn.register("v_stage50_probe_http", pa_http)
+                    try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_probe_http_res AS SELECT * FROM v_stage50_probe_http")
+                    finally: self.conn.unregister("v_stage50_probe_http")
+                    self.conn.execute(sql_phase_b)
+                    for t_hex in w_tiles:
+                        tp = out_dir / format_h3_res6_v3_partition_filename(t_hex, "transit_probes_res9", gtfs_hash)
+                        tmp_p = tp.parent / f".{tp.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
+                        sel_tile = f"SELECT parent_res9, hub_res11, tt_transit_hub_s, tt_auto_hub_s, tc_vs_car_ratio, d_auto_m FROM tmp_infra_wave_probes_final WHERE h3_to_parent_macro(parent_res9, 6) = {int(t_hex, 16)} ORDER BY parent_res9 ASC, hub_res11 ASC"
+                        with valhalla_cache_write_lock(Path(v3_paths["cache_dir"])):
+                            try:
+                                self.conn.execute(f"COPY ({sel_tile}) TO '{tmp_p.as_posix().replace(chr(39), chr(39)*2)}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size})")
+                                ParquetContractValidator.validate_file(self.conn, tmp_p, contract, require_misc=False, rule_tag="[REG-VAL-11]")
+                                os.replace(tmp_p, tp)
+                            except Exception as exc:
+                                tmp_p.unlink(missing_ok=True)
+                                logger.error(f"[REG-VAL-11] [GLOBAL-ARC-27] Atomic probe tile export failed for {tp.name}: {exc}")
+                                raise RuntimeError(f"[REG-VAL-11] [GLOBAL-ARC-27] Atomic probe tile export failed for {tp.name}: {exc}") from exc
+                        n_r = int(pq.read_metadata(tp.as_posix()).num_rows)
+                        if n_r == 0: sentinel_cnt += 1
+                        tiles_upd[t_hex] = {"status": "complete", "rows": n_r, "size_bytes": int(tp.stat().st_size), "sentinel": bool(n_r == 0), "filename": tp.name, **lineage_hashes, "updated_at_utc": datetime.now(timezone.utc).isoformat()}
+                        validated_paths.append(tp)
+                finally:
+                    self.conn.execute(
+                        "DROP TABLE IF EXISTS tmp_infra_wave_origins; DROP TABLE IF EXISTS tmp_infra_probe_iso_tc60; "
+                        "DROP TABLE IF EXISTS tmp_infra_wave_macro_auto; DROP TABLE IF EXISTS tmp_infra_probe_parents; "
+                        "DROP TABLE IF EXISTS tmp_infra_probe_reps; DROP TABLE IF EXISTS tmp_infra_probe_plan; "
+                        "DROP TABLE IF EXISTS tmp_infra_probe_http_res; DROP TABLE IF EXISTS tmp_infra_wave_probes_final"
+                    )
         write_valhalla_v3_manifests_atomic(v3_paths, table_updates={"transit_probes_res9_cache": {"dir": "transit_probes_res9_cache", "tiles": tiles_upd, "http_reqs": tot_reqs, "macro_auto_reused": tot_auto_reused, "iso60_shortcircuited": tot_iso_short}}, lineage_hashes=lineage_hashes)
         final_parts = list_h3_res6_partitions(out_dir)
         non_empty = [final_parts[t] for t in req_tiles if t in final_parts and int(pq.read_metadata(final_parts[t].as_posix()).num_rows) > 0]

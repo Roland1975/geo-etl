@@ -99,6 +99,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                 aborted = True
                 for pf in pending: pf.cancel()
                 pool.shutdown(wait=False, cancel_futures=True)
+                shutil.rmtree(wave_root, ignore_errors=True); (self._temp_dirs.remove(wave_root) if wave_root in self._temp_dirs else None)
                 logger.error(f"[GLOBAL-ARC-27] [REG-VAL-09] Stage 50 Valhalla worker failure ({wave_label}): {exc}")
                 raise RuntimeError(f"[GLOBAL-ARC-27] [REG-VAL-09] Stage 50 Valhalla worker failure ({wave_label}): {exc}") from exc
             finally:
@@ -156,46 +157,46 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
             to_compute.append(t_hex)
         waves = [to_compute[i : i + wave_size] for i in range(0, len(to_compute), wave_size)]
         for w_idx, w_tiles in enumerate(waves):
-            w_ints = [int(t, 16) for t in w_tiles]
-            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_origins AS SELECT * FROM tmp_infra_all_origins WHERE h3_res6 IN ({', '.join(str(x) for x in w_ints)})")
-            halo_cells = sorted({int(c_id) for t_int in w_ints for c_id in h3_int.grid_disk(t_int, halo_ring_k)})
-            self.conn.register("v_stage50_halo", pa.Table.from_pydict({"h3_res6": pa.array(halo_cells, type=pa.int64())}))
-            try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_halo_r6 AS SELECT h3_res6 FROM v_stage50_halo")
-            finally: self.conn.unregister("v_stage50_halo")
-            self.hydrate_wave_isochrone_reachability(v3_paths, w_tiles, iso_tbl, iso_ring_k, cand_t9_sql=None if is_sparse else "SELECT DISTINCT target_res9 FROM tmp_infra_macro_all_targets WHERE target_res9 > 0")
-            self.conn.execute(wave_sql)
-            if not is_sparse and fallback_ring_k > halo_ring_k:
-                has_dense = int((self.conn.execute("SELECT COUNT(*) FROM tmp_infra_macro_all_targets WHERE is_dense_grp").fetchone() or (0,))[0])
-                t_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {tgts_tbl}").fetchone() or (0,))[0])
-                b_cnt = int((self.conn.execute("SELECT COUNT(DISTINCT block_res8) FROM tmp_infra_macro_parents").fetchone() or (0,))[0])
-                if has_dense > 0 and t_cnt < b_cnt:
-                    fb_cells = sorted({int(c_id) for t_int in w_ints for c_id in h3_int.grid_disk(t_int, fallback_ring_k)})
-                    self.conn.register("v_stage50_halo_fb", pa.Table.from_pydict({"h3_res6": pa.array(fb_cells, type=pa.int64())}))
-                    try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_halo_r6 AS SELECT h3_res6 FROM v_stage50_halo_fb")
-                    finally: self.conn.unregister("v_stage50_halo_fb")
-                    self.conn.execute(wave_sql)
-            sc = f"AND s.{origin_col} != t.target_res11" if is_sparse else ""
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP VIEW v_stage50_cand AS "
-                f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'pedestrian'::VARCHAR AS mode FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_walk {sc} "
-                f"UNION ALL SELECT s.block_res8, s.{origin_col}, s.lon, s.lat, t.target_res11, t.lon, t.lat, 'bicycle'::VARCHAR FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_bike {sc} "
-                f"UNION ALL SELECT s.block_res8, s.{origin_col}, s.lon, s.lat, t.target_res11, t.lon, t.lat, 'auto'::VARCHAR FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_auto {sc}"
-            )
-            n_total = int((self.conn.execute("SELECT COUNT(*) FROM v_stage50_cand").fetchone() or (0,))[0])
-            existing_w = [disk_parts[t] for t in w_tiles if (not force_rebuild and t in disk_parts and disk_parts[t].is_file())]
-            if n_total > 0 and existing_w:
-                p_list = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in existing_w)
-                self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_stage50_delta AS SELECT c.* FROM v_stage50_cand c ANTI JOIN read_parquet([{p_list}], hive_partitioning=false) k ON c.{origin_col} = k.{origin_col} AND c.target_res11 = k.target_res11 AND c.mode = k.mode")
-                n_delta = int((self.conn.execute("SELECT COUNT(*) FROM tmp_stage50_delta").fetchone() or (0,))[0])
-                n_hits, delta_src = max(0, n_total - n_delta), "tmp_stage50_delta"
-            else:
-                n_hits, n_delta, delta_src = 0, n_total, "v_stage50_cand"
-            tot_hits += n_hits; tot_delta += n_delta
-            tasks_spec = coalesce_valhalla_r7_tasks(build_sparse_delta_items_from_view(self.conn, delta_src, origin_col), src_step, tgt_step, coalesce_res, max_eff_src) if n_delta > 0 else []
-            w_root, w_dir, w_reqs = self._dispatch_valhalla_matrix_tasks(tasks_spec, origin_col, is_sparse, f"{pillar_kind} wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)")
-            tot_reqs += w_reqs
-            delta_view: Optional[str] = None
+            w_root: Optional[Path] = None; delta_view: Optional[str] = None
             try:
+                w_ints = [int(t, 16) for t in w_tiles]
+                self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_origins AS SELECT * FROM tmp_infra_all_origins WHERE h3_res6 IN ({', '.join(str(x) for x in w_ints)})")
+                halo_cells = sorted({int(c_id) for t_int in w_ints for c_id in h3_int.grid_disk(t_int, halo_ring_k)})
+                self.conn.register("v_stage50_halo", pa.Table.from_pydict({"h3_res6": pa.array(halo_cells, type=pa.int64())}))
+                try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_halo_r6 AS SELECT h3_res6 FROM v_stage50_halo")
+                finally: self.conn.unregister("v_stage50_halo")
+                self.hydrate_wave_isochrone_reachability(v3_paths, w_tiles, iso_tbl, iso_ring_k, cand_t9_sql=None if is_sparse else "SELECT DISTINCT target_res9 FROM tmp_infra_macro_all_targets WHERE target_res9 > 0")
+                self.conn.execute(wave_sql)
+                if not is_sparse and fallback_ring_k > halo_ring_k:
+                    has_dense = int((self.conn.execute("SELECT COUNT(*) FROM tmp_infra_macro_all_targets WHERE is_dense_grp").fetchone() or (0,))[0])
+                    t_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {tgts_tbl}").fetchone() or (0,))[0])
+                    b_cnt = int((self.conn.execute("SELECT COUNT(DISTINCT block_res8) FROM tmp_infra_macro_parents").fetchone() or (0,))[0])
+                    if has_dense > 0 and t_cnt < b_cnt:
+                        fb_cells = sorted({int(c_id) for t_int in w_ints for c_id in h3_int.grid_disk(t_int, fallback_ring_k)})
+                        self.conn.register("v_stage50_halo_fb", pa.Table.from_pydict({"h3_res6": pa.array(fb_cells, type=pa.int64())}))
+                        try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_halo_r6 AS SELECT h3_res6 FROM v_stage50_halo_fb")
+                        finally: self.conn.unregister("v_stage50_halo_fb")
+                        self.conn.execute(wave_sql)
+                sc = f"AND s.{origin_col} != t.target_res11" if is_sparse else ""
+                self.conn.execute(
+                    f"CREATE OR REPLACE TEMP VIEW v_stage50_cand AS "
+                    f"SELECT s.block_res8, s.{origin_col}, s.lon AS s_lon, s.lat AS s_lat, t.target_res11, t.lon AS t_lon, t.lat AS t_lat, 'pedestrian'::VARCHAR AS mode FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_walk {sc} "
+                    f"UNION ALL SELECT s.block_res8, s.{origin_col}, s.lon, s.lat, t.target_res11, t.lon, t.lat, 'bicycle'::VARCHAR FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_bike {sc} "
+                    f"UNION ALL SELECT s.block_res8, s.{origin_col}, s.lon, s.lat, t.target_res11, t.lon, t.lat, 'auto'::VARCHAR FROM {srcs_tbl} s JOIN {tgts_tbl} t ON s.block_res8 = t.block_res8 WHERE t.elig_auto {sc}"
+                )
+                n_total = int((self.conn.execute("SELECT COUNT(*) FROM v_stage50_cand").fetchone() or (0,))[0])
+                existing_w = [disk_parts[t] for t in w_tiles if (not force_rebuild and t in disk_parts and disk_parts[t].is_file())]
+                if n_total > 0 and existing_w:
+                    p_list = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in existing_w)
+                    self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_stage50_delta AS SELECT c.* FROM v_stage50_cand c ANTI JOIN read_parquet([{p_list}], hive_partitioning=false) k ON c.{origin_col} = k.{origin_col} AND c.target_res11 = k.target_res11 AND c.mode = k.mode")
+                    n_delta = int((self.conn.execute("SELECT COUNT(*) FROM tmp_stage50_delta").fetchone() or (0,))[0])
+                    n_hits, delta_src = max(0, n_total - n_delta), "tmp_stage50_delta"
+                else:
+                    n_hits, n_delta, delta_src = 0, n_total, "v_stage50_cand"
+                tot_hits += n_hits; tot_delta += n_delta
+                tasks_spec = coalesce_valhalla_r7_tasks(build_sparse_delta_items_from_view(self.conn, delta_src, origin_col), src_step, tgt_step, coalesce_res, max_eff_src) if n_delta > 0 else []
+                w_root, w_dir, w_reqs = self._dispatch_valhalla_matrix_tasks(tasks_spec, origin_col, is_sparse, f"{pillar_kind} wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)")
+                tot_reqs += w_reqs
                 if w_dir is not None and any(w_dir.glob("*.parquet")):
                     g_esc = (w_dir / "*.parquet").as_posix().replace("'", "''")
                     self.conn.execute(f"CREATE OR REPLACE TEMP VIEW v_stage50_http_delta AS SELECT * FROM read_parquet('{g_esc}', hive_partitioning=false)")
@@ -205,7 +206,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                     tiles_upd[t_hex] = t_meta; validated_paths.append(t_path)
                     if bool(t_meta["sentinel"]): sentinel_cnt += 1
             finally:
-                self.conn.execute("DROP VIEW IF EXISTS v_stage50_http_delta; DROP VIEW IF EXISTS v_stage50_cand; DROP TABLE IF EXISTS tmp_stage50_delta")
+                self.conn.execute(f"DROP VIEW IF EXISTS v_stage50_http_delta; DROP VIEW IF EXISTS v_stage50_cand; DROP TABLE IF EXISTS tmp_stage50_delta; DROP TABLE IF EXISTS tmp_infra_wave_origins; DROP TABLE IF EXISTS tmp_infra_halo_r6; DROP TABLE IF EXISTS {iso_tbl}; DROP TABLE IF EXISTS {srcs_tbl}; DROP TABLE IF EXISTS {tgts_tbl}; DROP TABLE IF EXISTS tmp_infra_macro_parents")
                 if w_root is not None:
                     shutil.rmtree(w_root, ignore_errors=True)
                     if w_root in self._temp_dirs: self._temp_dirs.remove(w_root)
@@ -260,6 +261,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
         s1_a, s1_rest = sql_01.split(_NMS_MARKER, 1)
         s1_b, s1_sparse = s1_rest.split(_SPARSE_MARKER, 1)
         self.conn.execute(s1_a); self._expand_nms_rings(cfg["ring_k"], cfg["nms_k"]); self.conn.execute(s1_b)
+        self.conn.execute("DROP VIEW IF EXISTS tmp_nms_k3_pairs; DROP TABLE IF EXISTS tmp_ring3_expansion_pairs; DROP TABLE IF EXISTS tmp_infra_nms_cell_masses; DROP TABLE IF EXISTS tmp_infra_n3_ov_masses")
         t1 = log_perf("50.1 Transit Snapping & NMS Fusion (N1_transit + N3_core)", t0, _STAGE_ID, conn=self.conn)
         sp_stats, sp_upd, sp_paths = self._compile_pillar_waves("edges_res11", v3_paths, req_tiles, eff_hashes, s1_sparse, int(c[f"{_STAGE_ID}.sparse_halo_ring_k"]))
         t2 = log_perf("50.2 Sparse edges_res11 Pillar Waves (halo k=3 + P3)", t1, _STAGE_ID, conn=self.conn)
@@ -280,6 +282,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
         t3 = log_perf("50.3 Macro edges_res9 Hybrid Pillar Waves (15->30->45km + k=4/8 + P3)", t2, _STAGE_ID, conn=self.conn)
         write_valhalla_v3_manifests_atomic(v3_paths, table_updates={"edges_res11_cache": {"dir": "shared_routing/edges_res11_cache", "tiles": sp_upd, "hits": sp_stats["hits"], "delta": sp_stats["delta"], "http_reqs": sp_stats["http_reqs"]}, "macro_edges_res9_cache": {"dir": "shared_routing/macro_edges_res9_cache", "tiles": mc_upd, "hits": mc_stats["hits"], "delta": mc_stats["delta"], "http_reqs": mc_stats["http_reqs"]}}, lineage_hashes=eff_hashes)
         pr_stats, _, pr_paths = self.compile_transit_probes_waves(v3_paths, req_tiles, eff_hashes, out_tables["targets_0d_transit_res11"])
+        self.conn.execute("DROP TABLE IF EXISTS tmp_infra_macro_all_targets; DROP TABLE IF EXISTS tmp_infra_macro_radii; DROP TABLE IF EXISTS tmp_infra_all_origins; DROP TABLE IF EXISTS tmp_infra_wave_origins; DROP TABLE IF EXISTS tmp_infra_halo_r6; DROP TABLE IF EXISTS tmp_infra_iso_reach; DROP TABLE IF EXISTS tmp_infra_macro_iso_reach")
         log_perf("50.4 Intrinsic Transit Probes iso_transit(60m) Waves", t3, _STAGE_ID, conn=self.conn)
         summary: Dict[str, Any] = {
             "v3_paths": v3_paths, "lineage_hashes": eff_hashes, "osm_graph_hash": v3_paths["osm_graph_hash"], **eff_hashes,
