@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from core.utils.utils_execution import load_valhalla_routing_profiles_csv, resolve_isochrones_res9_mask_info
+from core.utils.utils_execution import load_valhalla_routing_profiles_csv
 
 logger = logging.getLogger(__name__)
 _WIDE12_WIN_SQL = Path("core/sql/build_wide_feature_table_res12/03_window_reachability.sql")
@@ -127,12 +127,12 @@ class WideRes12MatrixMixin:
                 self.conn.unregister("v_wide12_iso_orig_arr")
             del orig_tbl
             uncov_sql = (
-                f"SELECT DISTINCT o.o_idx::INTEGER AS o_idx, s.h3_res9::BIGINT AS target_res9 "
+                f"SELECT DISTINCT o.o_idx::INTEGER AS o_idx, s.h3_res9::BIGINT AS target_h3 "
                 f"FROM tmp_wide12_iso_origins o JOIN tmp_wide12_spine s ON o.origin_h3 = s.h3_res8 "
                 f"ANTI JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = 8) i "
                 f"ON o.origin_h3 = i.origin_h3 WHERE s.h3_res9 > 0"
                 if o_res == 8 else
-                f"SELECT o.o_idx::INTEGER AS o_idx, o.origin_h3::BIGINT AS target_res9 FROM tmp_wide12_iso_origins o "
+                f"SELECT o.o_idx::INTEGER AS o_idx, o.origin_h3::BIGINT AS target_h3 FROM tmp_wide12_iso_origins o "
                 f"ANTI JOIN (SELECT DISTINCT origin_h3 FROM {iso_expr} WHERE mode = '{m_name}' AND origin_res = 9) i "
                 f"ON o.origin_h3 = i.origin_h3 WHERE o.origin_h3 > 0"
             )
@@ -146,8 +146,9 @@ class WideRes12MatrixMixin:
             multi_cnt_proj = ", ".join(f"COALESCE(SUM(entity_weight) FILTER (WHERE min_c <= {c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins)
             sum_cnt_proj = ", ".join(f"COALESCE(SUM(c_{c_min}), 0)::INTEGER AS c_{c_min}" for c_min in c_mins)
             q_iso = self.render_sql(
-                iso_tpl, iso_res9_expr=iso_expr, m_name=m_name, origin_res=o_res, max_c_min=max(c_mins),
-                single_cnt_proj=single_cnt_proj, multi_cnt_proj=multi_cnt_proj, sum_cnt_proj=sum_cnt_proj,
+                iso_tpl, iso_res9_expr=iso_expr, iso_target_col="i.target_res9", iso_target_res_filter="",
+                m_name=m_name, origin_res=o_res, target_res=9, max_c_min=max(c_mins), r_res_m=174.4,
+                prev_c_case_sql="0", single_cnt_proj=single_cnt_proj, multi_cnt_proj=multi_cnt_proj, sum_cnt_proj=sum_cnt_proj,
             )
             iso_res = self.conn.execute(q_iso).fetchnumpy()
             o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
@@ -156,6 +157,7 @@ class WideRes12MatrixMixin:
                 if len(o_idx_arr) > 0:
                     mat[o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
                 iso_mats[(m_name, c_min)] = (mat, o_res)
+        self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
         return iso_mats, u_r9, u_r8, uncov_origins_by_mode
 
     def _assemble_wide_res12_arrow_tables(
@@ -167,48 +169,48 @@ class WideRes12MatrixMixin:
         2. Streams disjoint Z-Order slices to pre-sorted ZSTD Parquet chunks [GLOBAL-ARC-43] [GLOBAL-ARC-50].
         """
         base_bool_cols = ["h3_res12", "h3_res11", "h3_res9", "h3_res8", "div_hash_id", "has_route_tram", "has_route_bus"]
-        base_cnt_cols = [
-            "h3_res12", "h3_res11", "h3_res9", "h3_res8", "div_hash_id",
-            "total_local_buildings_count", "total_local_house_numbers_count",
-            "total_local_bosa_units_count", "total_local_addresses_count", "total_local_pois_count",
-        ]
-        num_slugs = len(slug_meta_list)
-        local_metas = [m for m in slug_meta_list if m["emit_local_col"]]
+        base_cnt_cols = ["h3_res12", "h3_res11", "h3_res9", "h3_res8", "div_hash_id", "total_local_buildings_count", "total_local_house_numbers_count", "total_local_bosa_units_count", "total_local_addresses_count", "total_local_pois_count"]
+        num_slugs, local_metas = len(slug_meta_list), [m for m in slug_meta_list if m["emit_local_col"]]
         iso_col_specs: List[Tuple[str, str, int, str]] = []
         iso_plan: List[Tuple[str, int, int, int, str, str]] = []
-
         has_edges = bool(tt_edges_expr and self.get_relation_columns(tt_edges_expr))
         use_iso_mask = bool(self.config["build_wide_feature_table_res12.use_isochrones_res9_mask"])
         profiles = load_valhalla_routing_profiles_csv(self.config)
         ordered_modes = tuple(str(p["mode"]) for p in profiles)
         iso_expr: Optional[str] = None
-        mode_res_map: Dict[str, int] = {}
+        iso_ctx: Dict[str, Any] = {}
+        is_pyramid_v3 = False
+        iso_modes_present: Set[str] = set()
         if num_slugs > 0 and use_iso_mask:
             iso_modes = tuple(str(p["mode"]) for p in profiles if p["is_isochrone_enabled"])
-            iso_expr, mode_res_map = resolve_isochrones_res9_mask_info(
-                self.conn, self.config, iso_modes, "tmp_wide12_spine", "h3_res9", "h3_res8"
-            )
-            if iso_expr is not None and mode_res_map:
-                logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 Res 9 isochrones mask active for modes={mode_res_map}.")
+            iso_expr, iso_ctx, is_pyramid_v3 = self._resolve_pyramid_tiers_and_coords(iso_modes)
+            if iso_expr is not None and is_pyramid_v3:
+                iso_modes_present = set(iso_ctx["mode_tiers"].keys())
+                logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 pyramid v3 + signed radial offset active (tiers={ {m: [(o, t) for o, t, _ in tl] for m, tl in iso_ctx['mode_tiers'].items()} }).")
+            elif iso_expr is not None and "mode_res_map" in iso_ctx and iso_ctx["mode_res_map"]:
+                iso_modes_present = set(iso_ctx["mode_res_map"].keys())
+                logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 Res 9 isochrones mask active for modes={iso_ctx['mode_res_map']}.")
 
         iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}
-        uncov_origins_by_mode: Dict[str, Tuple[np.ndarray, int]] = {}
-        u_r9, u_r8 = np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+        u_by_res: Dict[int, np.ndarray] = {}
+        uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
+        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
         fb_modes: List[str] = []
         edge_modes: Set[str] = set()
-        if num_slugs > 0 and (bool(mode_res_map) or (has_edges and tt_edges_expr is not None)):
+        if num_slugs > 0 and (bool(iso_modes_present) or (has_edges and tt_edges_expr is not None)):
             if has_edges and tt_edges_expr is not None:
                 edge_modes = {str(r[0]) for r in self.conn.execute(f"SELECT DISTINCT mode FROM {tt_edges_expr}").fetchall() if r[0]}
             prof_modes: Set[str] = {str(p["mode"]) for p in profiles if p["is_matrix_routable"]} if has_edges else set()
-            active_modes = [m for m in ordered_modes if m in (edge_modes | prof_modes | set(mode_res_map.keys()))]
-            if iso_expr is not None and mode_res_map:
-                iso_mats, u_r9, u_r8, uncov_origins_by_mode = self._compute_res9_isochrone_matrices(
-                    iso_expr, {m: mode_res_map[m] for m in active_modes if m in mode_res_map}, num_slugs, slug_meta_list
-                )
-                if uncov_origins_by_mode:
-                    uncov_cnts = {m: int(mk.sum()) for m, (mk, _) in uncov_origins_by_mode.items()}
-                    logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 uncovered iso origins={uncov_cnts} -> selective res12_tt_edges fallback (has_edges={has_edges}).")
-            fb_modes = [m for m in active_modes if m not in mode_res_map]
+            active_modes = [m for m in ordered_modes if m in (edge_modes | prof_modes | iso_modes_present)]
+            if iso_expr is not None and is_pyramid_v3:
+                iso_mats, u_by_res, uncov_by_tier, border_tier_meta = self._prepare_tier_core_and_borders(iso_expr, iso_ctx, num_slugs, slug_meta_list, active_modes)
+            elif iso_expr is not None and iso_modes_present:
+                m_res = {m: iso_ctx["mode_res_map"][m] for m in active_modes if m in iso_ctx["mode_res_map"]}
+                iso_mats, u_r9, u_r8, uncov_leg = self._compute_res9_isochrone_matrices(iso_expr, m_res, num_slugs, slug_meta_list)
+                u_by_res, uncov_by_tier = {9: u_r9, 8: u_r8}, {(m, o_r): mk for m, (mk, o_r) in uncov_leg.items()}
+            if uncov_by_tier:
+                logger.info(f"[REG-VAL-12] [REG-WIDE-01] Stage 52 uncovered iso origins={ {f'{m}_r{o_r}': int(mk.sum()) for (m, o_r), mk in uncov_by_tier.items()} } -> selective res12_tt_edges fallback (has_edges={has_edges}).")
+            fb_modes = [m for m in active_modes if m not in iso_modes_present]
             for m_name in active_modes:
                 col_key = _MODE_COL_KEY[m_name]
                 all_c_mins = sorted({c_min for meta in slug_meta_list if meta["emit_individual_iso_cols"] for c_min, _ in self._parse_contour_pairs(meta[col_key])})
@@ -223,56 +225,49 @@ class WideRes12MatrixMixin:
                                 iso_col_specs.append((slug, f_kind, c_min, m_name))
                                 break
 
-        rg_size = int(self.config["global.parquet_row_group_size"])
-        step = max(1, int(chunk_rows))
+        rg_size, step = int(self.config["global.parquet_row_group_size"]), max(1, int(chunk_rows))
         for chunk_idx, start_idx in enumerate(range(0, num_r12, step)):
             end_idx = min(num_r12 - 1, start_idx + step - 1)
-            spine_chunk = self.conn.execute(
-                f"SELECT * FROM tmp_wide12_spine WHERE r12_idx BETWEEN {start_idx} AND {end_idx} ORDER BY r12_idx ASC"
-            ).to_arrow_table()
+            spine_chunk = self.conn.execute(f"SELECT * FROM tmp_wide12_spine WHERE r12_idx BETWEEN {start_idx} AND {end_idx} ORDER BY r12_idx ASC").to_arrow_table()
             h3_r12_vec = spine_chunk.column("h3_res12").to_numpy(zero_copy_only=False)
-            r12_lo, r12_hi = int(h3_r12_vec[0]), int(h3_r12_vec[-1])
-            local_mat = self._compute_local_tuple_matrix(start_idx, end_idx, r12_lo, r12_hi, num_slugs)
-            inv_r9 = np.searchsorted(u_r9, spine_chunk.column("h3_res9").to_numpy(zero_copy_only=False)) if (iso_mats and len(u_r9) > 0) else np.empty(0, dtype=np.int64)
-            inv_r8 = np.searchsorted(u_r8, spine_chunk.column("h3_res8").to_numpy(zero_copy_only=False)) if (iso_mats and len(u_r8) > 0) else np.empty(0, dtype=np.int64)
+            local_mat = self._compute_local_tuple_matrix(start_idx, end_idx, int(h3_r12_vec[0]), int(h3_r12_vec[-1]), num_slugs)
+            inv_by_res: Dict[int, np.ndarray] = {res: np.searchsorted(u_arr, spine_chunk.column(f"h3_res{res}").to_numpy(zero_copy_only=False)) for res, u_arr in u_by_res.items() if iso_mats and len(u_arr) > 0}
+            border_deltas = self._apply_radial_offset_window_deltas(start_idx, end_idx, num_slugs, border_tier_meta) if border_tier_meta else {}
             chunk_uncov: Dict[str, np.ndarray] = {}
-            if has_edges and tt_edges_expr is not None and uncov_origins_by_mode:
-                for m_name, (u_mask, o_res) in uncov_origins_by_mode.items():
-                    if m_name in edge_modes:
-                        m_vec = u_mask[inv_r8 if o_res == 8 else inv_r9]
+            chunk_uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
+            if has_edges and tt_edges_expr is not None and uncov_by_tier:
+                for (m_name, o_res), u_mask in uncov_by_tier.items():
+                    if m_name in edge_modes and o_res in inv_by_res:
+                        m_vec = u_mask[inv_by_res[o_res]]
                         if m_vec.any():
-                            chunk_uncov[m_name] = m_vec
+                            chunk_uncov_by_tier[(m_name, o_res)] = m_vec
+                            chunk_uncov[m_name] = (chunk_uncov[m_name] | m_vec) if m_name in chunk_uncov else m_vec
             chunk_fb_modes = list(fb_modes) + [m for m in chunk_uncov if m not in fb_modes]
-            prof_mats = (
-                self._compute_mode_profile_matrices(
-                    tt_edges_expr, h3_r12_vec, start_idx, end_idx, num_slugs, slug_meta_list,
-                    chunk_fb_modes, uncov_masks=chunk_uncov or None,
-                )
-                if (chunk_fb_modes and has_edges and tt_edges_expr is not None) else {}
-            )
+            prof_mats = self._compute_mode_profile_matrices(tt_edges_expr, h3_r12_vec, start_idx, end_idx, num_slugs, slug_meta_list, chunk_fb_modes, uncov_masks=chunk_uncov or None) if (chunk_fb_modes and has_edges and tt_edges_expr is not None) else {}
             bool_names, bool_arrays = list(base_bool_cols), [spine_chunk.column(c) for c in base_bool_cols]
             cnt_names, cnt_arrays = list(base_cnt_cols), [spine_chunk.column(c) for c in base_cnt_cols]
             for meta in local_metas:
                 col_vec = local_mat[:, meta["slug_idx"]]
-                bool_arrays.append(pa.array(col_vec > 0, type=pa.bool_()))
-                bool_names.append(f"has_{meta['tuple_slug']}")
-                cnt_arrays.append(pa.array(col_vec, type=pa.int32()))
-                cnt_names.append(f"{meta['tuple_slug']}_local_count")
+                bool_arrays.append(pa.array(col_vec > 0, type=pa.bool_())); bool_names.append(f"has_{meta['tuple_slug']}")
+                cnt_arrays.append(pa.array(col_vec, type=pa.int32())); cnt_names.append(f"{meta['tuple_slug']}_local_count")
+            prev_by_ms: Dict[Tuple[str, int], np.ndarray] = {}
             for m_name, c_min, pair_dist, j, slug, _ in iso_plan:
                 if (m_name, c_min) in iso_mats:
                     o_mat, o_res = iso_mats[(m_name, c_min)]
-                    r12_vec = o_mat[inv_r8 if o_res == 8 else inv_r9, j]
-                    if m_name in chunk_uncov and (m_name, c_min, pair_dist) in prof_mats:
-                        r12_vec = np.where(chunk_uncov[m_name], np.maximum(r12_vec, prof_mats[(m_name, c_min, pair_dist)][:, j]), r12_vec)
+                    r12_vec = o_mat[inv_by_res[o_res], j] + (border_deltas[(m_name, c_min)][:, j] if (m_name, c_min) in border_deltas else 0)
+                    if (m_name, o_res) in chunk_uncov_by_tier and (m_name, c_min, pair_dist) in prof_mats:
+                        r12_vec = np.where(chunk_uncov_by_tier[(m_name, o_res)], np.maximum(r12_vec, prof_mats[(m_name, c_min, pair_dist)][:, j]), r12_vec)
                 else:
                     r12_vec = prof_mats[(m_name, c_min, pair_dist)][:, j]
-                bool_arrays.append(pa.array(r12_vec > 0, type=pa.bool_()))
-                bool_names.append(f"is_{slug}_{c_min}m_{m_name}")
-                cnt_arrays.append(pa.array(r12_vec, type=pa.int32()))
-                cnt_names.append(f"{slug}_{c_min}m_{m_name}_count")
+                if is_pyramid_v3:
+                    ms_key = (m_name, j)
+                    if ms_key in prev_by_ms:
+                        r12_vec = np.maximum(prev_by_ms[ms_key], r12_vec)
+                    prev_by_ms[ms_key] = r12_vec
+                bool_arrays.append(pa.array(r12_vec > 0, type=pa.bool_())); bool_names.append(f"is_{slug}_{c_min}m_{m_name}")
+                cnt_arrays.append(pa.array(r12_vec, type=pa.int32())); cnt_names.append(f"{slug}_{c_min}m_{m_name}_count")
             pq.write_table(pa.Table.from_arrays(bool_arrays, names=bool_names), (bool_chunks_dir / f"chunk_{chunk_idx:05d}.parquet").as_posix(), compression="ZSTD", row_group_size=rg_size)
             pq.write_table(pa.Table.from_arrays(cnt_arrays, names=cnt_names), (count_chunks_dir / f"chunk_{chunk_idx:05d}.parquet").as_posix(), compression="ZSTD", row_group_size=rg_size)
-            prof_mats.clear()
-            del bool_arrays, cnt_arrays, local_mat, spine_chunk
+            prof_mats.clear(); border_deltas.clear(); del bool_arrays, cnt_arrays, local_mat, spine_chunk
         iso_mats.clear()
         return iso_col_specs

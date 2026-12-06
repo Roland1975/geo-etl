@@ -3,14 +3,21 @@
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_spine AS
 SELECT (row_number() OVER (ORDER BY m.h3_res12 ASC) - 1)::INTEGER AS r12_idx,
-    m.h3_res12::BIGINT AS h3_res12, m.h3_res11::BIGINT AS h3_res11, m.h3_res9::BIGINT AS h3_res9, m.h3_res8::BIGINT AS h3_res8, m.div_hash_id::BIGINT AS div_hash_id,
+    m.h3_res12::BIGINT AS h3_res12, m.h3_res11::BIGINT AS h3_res11,
+    COALESCE(NULLIF(m.h3_res10, 0), h3_to_parent_macro(m.h3_res12, 10))::BIGINT AS h3_res10,
+    m.h3_res9::BIGINT AS h3_res9, m.h3_res8::BIGINT AS h3_res8,
+    h3_to_parent_macro(m.h3_res12, 7)::BIGINT AS h3_res7,
+    m.div_hash_id::BIGINT AS div_hash_id,
+    COALESCE(ST_XMin(m.geometry), 0.0)::DOUBLE AS x_3035, COALESCE(ST_YMin(m.geometry), 0.0)::DOUBLE AS y_3035,
+    COALESCE(om.flow_direction IN ('ONEWAY_FWD', 'ONEWAY_REV'), FALSE)::BOOLEAN AS is_oneway,
     COALESCE(m.has_tram, FALSE)::BOOLEAN AS has_route_tram, COALESCE(m.has_bus, FALSE)::BOOLEAN AS has_route_bus,
     COALESCE(m.n_buildings, 0)::INTEGER AS total_local_buildings_count, COALESCE(m.n_house_numbers, 0)::INTEGER AS total_local_house_numbers_count,
     COALESCE(m.n_bosa_units, 0)::INTEGER AS total_local_bosa_units_count, COALESCE(m.n_addresses, 0)::INTEGER AS total_local_addresses_count,
     COALESCE(m.n_pois, 0)::INTEGER AS total_local_pois_count
 FROM {magnet_index_expr} AS m
+LEFT JOIN {origin_map_expr} AS om ON m.h3_res12 = om.h3_res12
 WHERE m.h3_res12 IS NOT NULL AND m.h3_res12 > 0
-  AND (NOT EXISTS (SELECT 1 FROM {origin_map_expr}) OR m.h3_res12 IN (SELECT om.h3_res12 FROM {origin_map_expr} AS om))
+  AND (NOT EXISTS (SELECT 1 FROM {origin_map_expr}) OR om.h3_res12 IS NOT NULL)
 ORDER BY r12_idx ASC;
 
 CREATE OR REPLACE TEMP TABLE tmp_wide12_selected_tuples AS

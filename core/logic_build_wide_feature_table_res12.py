@@ -10,6 +10,7 @@ from core.base_processor import BaseProcessor
 from core.mixins.build_wide_feature_table_res12 import (
     WideRes12BlindSpotsMixin,
     WideRes12MatrixMixin,
+    WideRes12RadialOffsetMixin,
     WideRes12SvgReportMixin,
     WideRes12TuplesMixin,
 )
@@ -24,6 +25,7 @@ __all__ = ["WideFeatureTableRes12Processor"]
 class WideFeatureTableRes12Processor(
     WideRes12BlindSpotsMixin,
     WideRes12SvgReportMixin,
+    WideRes12RadialOffsetMixin,
     WideRes12MatrixMixin,
     WideRes12TuplesMixin,
     BaseProcessor,
@@ -114,11 +116,17 @@ class WideFeatureTableRes12Processor(
             num_r12, slug_meta_list, tt_edges_expr, bool_chunks_dir, count_chunks_dir, **extra_kw
         )
         self.conn.execute(
+            "DROP VIEW IF EXISTS tmp_wide12_res9_single_agg; "
+            "DROP VIEW IF EXISTS tmp_wide12_res9_multi_ent; "
             "DROP TABLE IF EXISTS tmp_wide12_local_entities; "
             "DROP TABLE IF EXISTS tmp_wide12_entity_res12_targets; "
             "DROP TABLE IF EXISTS tmp_wide12_res9_base; "
-            "DROP TABLE IF EXISTS tmp_wide12_res9_single_agg; "
-            "DROP TABLE IF EXISTS tmp_wide12_res9_multi_ent; "
+            "DROP TABLE IF EXISTS tmp_wide12_tgt_single_agg; "
+            "DROP TABLE IF EXISTS tmp_wide12_tgt_multi_ent; "
+            "DROP TABLE IF EXISTS tmp_wide12_cell_coords; "
+            "DROP TABLE IF EXISTS tmp_wide12_tier_edges; "
+            "DROP TABLE IF EXISTS tmp_wide12_border_edges; "
+            "DROP TABLE IF EXISTS tmp_wide12_border_multi_ent; "
             "DROP TABLE IF EXISTS tmp_wide12_iso_origins; "
             "DROP TABLE IF EXISTS tmp_wide12_iso_uncovered_origins; "
             "DROP TABLE IF EXISTS tmp_wide12_selected_tuples; "
