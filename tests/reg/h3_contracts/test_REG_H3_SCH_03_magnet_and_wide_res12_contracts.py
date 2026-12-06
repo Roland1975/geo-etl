@@ -99,17 +99,18 @@ class TestRegH3Sch03MagnetAndWideRes12Contracts(H3ContractsSuiteMixin, BaseGeoET
         pq_hw = self.given_parquet("mock_hw_tgt", c_hw, [{"target_res12": "100::BIGINT", "target_slug": "'road_motorway'"}])
         assert ParquetContractValidator.validate_file(self.db, pq_hw, c_hw, require_misc=False)
 
-        c_orig = ParquetContractValidator.get_origins_res11_contract()
-        c_omap = ParquetContractValidator.get_origin_res12_to_res11_map_contract()
+        v3 = ParquetContractValidator(metric_crs="EPSG:3035")
+        c_orig = v3.get_contract("ov_origins_res11")
+        c_omap = v3.get_contract("ov_origin_res12_to_res11_map")
         c_pscores = ParquetContractValidator.get_magnet_pyramid_scores_res12_contract()
         c_epoles = ParquetContractValidator.get_elected_nms_poles_res11_contract()
         c_t0d = ParquetContractValidator.get_targets_0d_point_res11_contract()
-        c_t1d = ParquetContractValidator.get_targets_1d_line_res11_contract()
-        c_t2d_s1 = ParquetContractValidator.get_targets_2d_single_street_contract()
-        c_t2d_sn = ParquetContractValidator.get_targets_2d_multi_street_contract()
-        assert len(c_orig) == 13 and len(c_omap) == 8 and len(c_pscores) == 19 and len(c_epoles) == 25
+        c_t1d = v3.get_contract("ov_targets_1d_line_res11")
+        c_t2d_s1 = v3.get_contract("ov_targets_2d_single_street")
+        c_t2d_sn = v3.get_contract("ov_targets_2d_multi_street")
+        assert len(c_orig) == 16 and len(c_omap) == 11 and len(c_pscores) == 19 and len(c_epoles) == 25
         assert len(c_t0d) == 17 and len(c_t1d) == 17
-        assert len(c_t2d_s1) == 27 and len(c_t2d_sn) == 27
+        assert len(c_t2d_s1) == 28 and len(c_t2d_sn) == 28
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_orig_r11", c_orig, [{"origin_res11": "10::BIGINT"}]), c_orig, require_misc=False)
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_omap_r11", c_omap, [{"h3_res12": "100::BIGINT", "origin_res11": "10::BIGINT"}]), c_omap, require_misc=False)
         assert ParquetContractValidator.validate_file(self.db, self.given_parquet("mock_pscores_r12", c_pscores, [{"h3_res12": "100::BIGINT"}, {"h3_res12": "200::BIGINT"}]), c_pscores, require_misc=False)

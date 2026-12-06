@@ -80,8 +80,9 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         synth_run = self.tmp_path / "ISO_SYNTH_PROBE"
         r11_cells = sorted(h3.str_to_int(c) for c in h3.grid_disk(h3.latlng_to_cell(50.81, 4.35, 11), 5))[:70]
         r12_cells = sorted(h3.str_to_int(c) for c in h3.grid_disk(h3.latlng_to_cell(50.81, 4.35, 12), 5))[:70]
+        v3 = ParquetContractValidator()
         for stg_key, pq_name, contract, rows in (
-            ("prep_origins_res11", "origins_res11.parquet", ParquetContractValidator.get_origins_res11_contract(), [{"origin_res11": c, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r11_cells]),
+            ("overture_build_routing_targets", "ov_origins_res11.parquet", v3.get_contract("ov_origins_res11"), [{"origin_res11": c, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r11_cells]),
             ("prep_targets_0d_point", "targets_0d_point_res11.parquet", ParquetContractValidator.get_targets_0d_point_res11_contract(), [{"target_res11": c, "target_res12": r12_cells[i], "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "tuple_slug": "'poi_bakery'", "entity_id": f"'e{i}'"} for i, c in enumerate(r11_cells)]),
             ("build_road_magnets_res12", "road_magnets_res12.parquet", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r12_cells]),
             ("snap_facade_entities_res12", "super_magnet_features.parquet", ParquetContractValidator.get_super_magnet_features_contract(), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "entity_role": "'poi'", "entity_id": f"'p{i}'"} for i, c in enumerate(r12_cells)]),
@@ -104,9 +105,6 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             "build_daas_index_res12",
             "build_pyramid_poles_nms",
             "prep_targets_0d_point",
-            "prep_targets_1d_line",
-            "prep_targets_2d_single_street",
-            "prep_targets_2d_multi_street",
             "backprop_tt_edges_res12",
             "compute_tt_matrix_res12",
             "build_wide_feature_table_res12",
@@ -120,7 +118,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert probe.execute(stage_override="all", run_override=str(synth_run), sample_blocks=2) == 0
         out_all = buf_all.getvalue()
         for expected_plan in (
-            "01_origins_and_res12_map.sql#1",
+            "01_targets_0d_and_hygiene.sql#1",
             "01_nodes_and_links.sql#1",
             "01_address_and_residuals.sql#1",
             "02_building_3d_and_part_calibration.sql#1",

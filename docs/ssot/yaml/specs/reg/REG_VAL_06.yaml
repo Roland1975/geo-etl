@@ -2,7 +2,6 @@
 specifications:
   - id: "REG-VAL-06"
     perimeters:
-      - "prep_targets_1d_line"
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
       - "infra_swap_and_healthcheck"

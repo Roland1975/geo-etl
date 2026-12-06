@@ -43,13 +43,14 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
 
         self.config["global.export_parquet"] = True
         self.config["backprop_tt_edges_res12.max_edge_tt_sec"] = 1800
+        ov_root = self.tmp_path / "ov_v07"
+        self.config["global.overture_base_dir"] = ov_root.as_posix()
+        self.config["ingest_overture_transit.overture_release"] = "2026-11-18.0"
+        self.config["ingest_overture_transit.overture_source_dataset"] = "brussels"
+        ov_rt = ov_root / "2026-11-18.0" / "brussels" / "derived" / "routing"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL07_TEST"
-        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
-        t1d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line")
-        t2d_s1_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_2d_single_street")
-        t2d_sn_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_2d_multi_street")
-        for d in (orig_dir, t0d_dir, t1d_dir, t2d_s1_dir, t2d_sn_dir):
+        for d in (ov_rt, t0d_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         c12_orig = int(h3_int.latlng_to_cell(50.8000, 4.3500, 12))
@@ -58,19 +59,20 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         tile_hex = f"{c6:x}"
         self.config["global.pinned_res6_scope"] = tile_hex
 
+        v3 = ParquetContractValidator(metric_crs="EPSG:3035")
         self.given_table(
-            "mock_v07_orig", ParquetContractValidator.get_origins_res11_contract(),
-            [{"origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "max_orig_offset_m": "133.0", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8000"}],
+            "mock_v07_orig", v3.get_contract("ov_origins_res11"),
+            [{"origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "x_3812": "649000.0", "y_3812": "665000.0", "lon": "4.3500", "lat": "50.8000"}],
         )
-        self.db.execute(f"COPY mock_v07_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_v07_orig TO '{(ov_rt / 'ov_origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
-            "mock_v07_map", ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            "mock_v07_map", v3.get_contract("ov_origin_res12_to_res11_map"),
             [
-                {"h3_res12": f"{c12_orig}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
-                {"h3_res12": f"{c12_child}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "133.0", "oneway_penalty_factor": "1.0"},
+                {"h3_res12": f"{c12_orig}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
+                {"h3_res12": f"{c12_child}::BIGINT", "origin_res11": f"{c11_orig}::BIGINT", "anchor_res12": f"{c12_orig}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "133.0"},
             ],
         )
-        self.db.execute(f"COPY mock_v07_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_v07_map TO '{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
 
         hosp_near_cells = [int(h3_int.latlng_to_cell(50.8150 + i * 0.0020, 4.3600, 11)) for i in range(2)]
         coloc_lats = [50.8300 + i * 0.0020 for i in range(3)]
@@ -122,8 +124,7 @@ class TestRegVal07KnnTupleSelectionAndNoShadowing(BaseValhallaTest):
         (Path(v3p["macro_edges_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "macro_edges_res9", str(v3p["osm_graph_hash"]))).write_bytes(p_mc.read_bytes())
 
         mock_post.side_effect = AssertionError("0 HTTP allowed in ISO Stage 37")
-        deps = {"prep_origins_res11": orig_dir, "prep_targets_0d_point": t0d_dir, "prep_targets_1d_line": t1d_dir, "prep_targets_2d_single_street": t2d_s1_dir, "prep_targets_2d_multi_street": t2d_sn_dir}
-        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", deps)
+        run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", {"prep_targets_0d_point": t0d_dir})
         assert mock_post.call_count == 0
         bp_pq = (get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12") / "res12_tt_edges.parquet").as_posix()
         bp_targets = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT target_res12 FROM read_parquet('{bp_pq}')").fetchall()}

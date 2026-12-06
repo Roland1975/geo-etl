@@ -188,7 +188,7 @@ class TestGlobalArc14LineagePinningGuard(BaseValhallaTest):
         )
         (iso_dir / format_h3_res6_partition_filename(tile_a, "isochrones_res9", bundle_hash)).write_bytes(iso_a_pq.read_bytes())
         (iso_dir / format_h3_res6_partition_filename(tile_b, "isochrones_res9", bundle_hash)).write_bytes(b"corrupted_iso_oob")
-        self.given_table("mock_iso_orig", ParquetContractValidator.get_origins_res11_contract(), [{"origin_res11": c11_a, "h3_res9": c9_a, "h3_res8": c8_a}])
+        self.given_table("mock_iso_orig", ParquetContractValidator().get_contract("ov_origins_res11"), [{"origin_res11": c11_a, "h3_res9": c9_a, "h3_res8": c8_a}])
         iso_expr, iso_modes = resolve_isochrones_res9_mask_info(self.db, dict(cfg, **{"global.pinned_res6_scope": tile_a}), ("pedestrian",), "mock_iso_orig", "h3_res9", "h3_res8")
         assert iso_expr is not None and tile_a in iso_expr and iso_modes == {"pedestrian": 9}
         with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):

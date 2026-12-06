@@ -82,7 +82,7 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         orig_src = self.ensure_relation_or_empty(
             origins_res11_expr,
             "tmp_empty_25_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
+            ParquetContractValidator(metric_crs=self.metric_crs).get_contract("ov_origins_res11"),
         )
 
         n_row = self.conn.execute(

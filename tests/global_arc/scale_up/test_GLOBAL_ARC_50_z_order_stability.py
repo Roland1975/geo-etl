@@ -15,15 +15,15 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_50_z_order_stability_and_composite_keys(self) -> None:
         self.db.execute("PRAGMA preserve_insertion_order=true")
-        V = ParquetContractValidator
+        V, v3 = ParquetContractValidator, ParquetContractValidator()
         cases: List[Tuple[str, Dict[str, str], List[Dict[str, Any]], List[Dict[str, Any]], str]] = [
             ("h3_res12", V.get_magnet_nuisances_res12_contract(), [{"h3_res12": 100}, {"h3_res12": 200}], [{"h3_res12": 200}, {"h3_res12": 100}], "nuis_r12"),
-            ("origin_res11", V.get_origins_res11_contract(), [{"origin_res11": 10}, {"origin_res11": 20}], [{"origin_res11": 20}, {"origin_res11": 10}], "orig_r11"),
+            ("origin_res11", v3.get_contract("ov_origins_res11"), [{"origin_res11": 10}, {"origin_res11": 20}], [{"origin_res11": 20}, {"origin_res11": 10}], "orig_r11"),
             ("target_res11_0d", V.get_targets_0d_point_res11_contract(), [{"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'"}, {"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'"}], [{"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'"}, {"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'"}], "tgt_0d"),
-            ("target_res11_1d", V.get_targets_1d_line_res11_contract(), [{"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'", "entry_strategy": "'S1'"}, {"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'", "entry_strategy": "'S1'"}], [{"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'", "entry_strategy": "'S1'"}, {"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'", "entry_strategy": "'S1'"}], "tgt_1d"),
+            ("target_res11_1d", v3.get_contract("ov_targets_1d_line_res11"), [{"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'", "entry_strategy": "'S1'"}, {"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'", "entry_strategy": "'S1'"}], [{"target_res11": 10, "tuple_slug": "'b'", "entity_id": "'e2'", "entry_strategy": "'S1'"}, {"target_res11": 10, "tuple_slug": "'a'", "entity_id": "'e1'", "entry_strategy": "'S1'"}], "tgt_1d"),
             ("super_magnet_features", V.get_super_magnet_features_contract(), [{"h3_res12": "NULL", "entity_role": "'building'", "entity_id": "'b1'"}, {"h3_res12": 100, "entity_role": "'address'", "entity_id": "'a1'"}, {"h3_res12": 100, "entity_role": "'poi'", "entity_id": "'p1'"}], [{"h3_res12": 100, "entity_role": "'poi'", "entity_id": "'p1'"}, {"h3_res12": 100, "entity_role": "'address'", "entity_id": "'a1'"}], "mag_feat"),
-            ("targets_2d_s1", V.get_targets_2d_single_street_contract(), [{"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}, {"target_node_id": 100, "tuple_slug": "'b'", "entity_id": "'e2'"}], [{"target_node_id": 100, "tuple_slug": "'b'", "entity_id": "'e2'"}, {"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}], "tgt_2d_s1"),
-            ("targets_2d_sn", V.get_targets_2d_multi_street_contract(), [{"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}, {"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e2'"}], [{"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e2'"}, {"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}], "tgt_2d_sn"),
+            ("targets_2d_s1", v3.get_contract("ov_targets_2d_single_street"), [{"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}, {"target_node_id": 100, "tuple_slug": "'b'", "entity_id": "'e2'"}], [{"target_node_id": 100, "tuple_slug": "'b'", "entity_id": "'e2'"}, {"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}], "tgt_2d_s1"),
+            ("targets_2d_sn", v3.get_contract("ov_targets_2d_multi_street"), [{"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}, {"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e2'"}], [{"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e2'"}, {"target_node_id": 100, "tuple_slug": "'a'", "entity_id": "'e1'"}], "tgt_2d_sn"),
             ("sparse_edges_r11", V.get_valhalla_edges_res11_cache_contract(), [{"origin_res11": 10, "target_res11": 20, "mode": "'auto'"}, {"origin_res11": 10, "target_res11": 20, "mode": "'walk'"}], [{"origin_res11": 10, "target_res11": 20, "mode": "'walk'"}, {"origin_res11": 10, "target_res11": 20, "mode": "'auto'"}], "sparse_r11"),
             ("macro_edges_r9", V.get_valhalla_macro_edges_res9_cache_contract(), [{"parent_res9": 100, "target_res11": 10, "mode": "'auto'"}, {"parent_res9": 100, "target_res11": 10, "mode": "'walk'"}], [{"parent_res9": 100, "target_res11": 10, "mode": "'walk'"}, {"parent_res9": 100, "target_res11": 10, "mode": "'auto'"}], "macro_r9"),
             ("road_topo_r12", V.get_road_topology_res12_contract(), [{"h3_res12": 10, "class_prio": 1, "segment_id": "'s1'"}, {"h3_res12": 10, "class_prio": 2, "segment_id": "'s0'"}], [{"h3_res12": 10, "class_prio": 2, "segment_id": "'s0'"}, {"h3_res12": 10, "class_prio": 1, "segment_id": "'s1'"}], "rtopo_r12"),
@@ -83,7 +83,7 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert restored is not None and str(restored[0]).lower() == "false"
 
         perims = self.get_spec_perimeters("GLOBAL-ARC-50")
-        assert len(perims) >= 19
+        assert len(perims) >= 17
         for stage_id in perims:
             exec_path = Path(f"executors/exec_{stage_id}.py")
             tree = ast.parse(exec_path.read_text(encoding="utf-8"))
@@ -108,7 +108,3 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 ob_kw = [kw for kw in call.keywords if kw.arg == "order_by" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str) and kw.value.value.strip()]
                 assert ob_kw, f"[GLOBAL-ARC-50] export_and_validate() without non-empty order_by= at {exec_path}:{call.lineno}"
                 order_vals.append(str(ob_kw[0].value.value))  # type: ignore[attr-defined]
-            if stage_id == "prep_targets_1d_line":
-                assert all(v.strip().startswith("target_res11") for v in order_vals), (
-                    f"[GLOBAL-ARC-50] exec_prep_targets_1d_line.py must order by target_res11 first, got {order_vals}"
-                )

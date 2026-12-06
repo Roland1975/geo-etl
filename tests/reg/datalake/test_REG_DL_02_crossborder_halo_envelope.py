@@ -7,7 +7,6 @@ import h3
 from core.logic_build_entity_store import SpatialIndexingProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
-from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_geometry import build_effective_toi_polygon_wkt, compute_halo_bbox, load_perimeter_spec
@@ -94,16 +93,13 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         c11_in = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 11))
         c12_halo = h3.str_to_int(h3.latlng_to_cell(lat_halo, lon_halo, 12))
         c11_halo = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_halo), 11))
-        mag_ctr = ParquetContractValidator.get_road_magnets_res12_contract(metric_crs="EPSG:3035")
-        self.given_table("in_mags_halo", mag_ctr, [
-            {"h3_res12": c12_in, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 8)),
-             "segment_id": "'seg_in'", "road_class": "'residential'", "geometry": f"ST_Transform(ST_Point({lon_in}, {lat_in}), 'OGC:CRS84', 'EPSG:3035', true)::GEOMETRY('EPSG:3035')"},
-            {"h3_res12": c12_halo, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_halo), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_halo), 8)),
-             "segment_id": "'seg_halo'", "road_class": "'residential'", "geometry": f"ST_Transform(ST_Point({lon_halo}, {lat_halo}), 'OGC:CRS84', 'EPSG:3035', true)::GEOMETRY('EPSG:3035')"},
+        v3 = ParquetContractValidator(metric_crs="EPSG:3035")
+        self.given_table("out_orig_halo", v3.get_contract("ov_origins_res11"), [
+            {"origin_res11": c11_in, "anchor_res12": c12_in, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 8)), "h3_res6": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 6)), "lon": lon_in, "lat": lat_in},
         ])
-        PrepOriginsRes11Processor(self.db, config=cfg_halo).process_origins_res11(None, "in_mags_halo", "out_orig_halo", "out_map_halo")
-        assert self.db.execute("SELECT list(origin_res11) FROM out_orig_halo").fetchone() == ([c11_in],)
-        assert self.db.execute("SELECT list(h3_res12) FROM out_map_halo").fetchone() == ([c12_in],)
+        self.given_table("out_map_halo", v3.get_contract("ov_origin_res12_to_res11_map"), [
+            {"h3_res12": c12_in, "origin_res11": c11_in, "anchor_res12": c12_in, "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 8)), "h3_res6": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c12_in), 6))},
+        ])
 
         feat_ctr = ParquetContractValidator.get_super_magnet_features_contract()
         self.given_table("in_feat_halo", feat_ctr, [
@@ -113,12 +109,6 @@ class TestRegDl02CrossborderHaloEnvelope(BaseGeoETLTest):
         PrepTargets0dPointProcessor(self.db, config=cfg_halo).process_targets_0d_point("in_feat_halo", "out_orig_halo", "out_map_halo", "out_t0d_halo")
         t0d_rows = dict(self.db.execute("SELECT entity_id, is_colocated_origin_res11 FROM out_t0d_halo").fetchall())
         assert t0d_rows == {"poi_in": True, "poi_halo": False}
-
-        cfg_zero = dict(cfg_halo)
-        cfg_zero["global.halo_buffer_km"] = 0.0
-        self.db.execute("DROP VIEW IF EXISTS tmp_empty_road_topo")
-        PrepOriginsRes11Processor(self.db, config=cfg_zero).process_origins_res11(None, "in_mags_halo", "out_orig_zero", "out_map_zero")
-        assert self.db.execute("SELECT COUNT(*) FROM out_orig_zero").fetchone() == (2,)
 
         # 3. Dynamic central_hub_lat/lon resolution via perimeters_toi_cfg.csv SSOT
         for toi_slug, exp_lat, exp_lon in (("arlon_luxembourg", 49.6116, 6.1319), ("brussels", 50.8456, 4.3571)):

@@ -78,7 +78,7 @@ class TestRegVal12IsochroneMaskProfilePolygonFilter(BaseValhallaTest):
         part_name = format_h3_res6_partition_filename(c6_in, "isochrones_res9", str(ci["gtfs_bundle_hash"]))
         (iso_dir / part_name).write_bytes(iso_src.read_bytes())
 
-        orig_contract = ParquetContractValidator.get_origins_res11_contract()
+        orig_contract = ParquetContractValidator().get_contract("ov_origins_res11")
 
         # Branch 1: 0 wave tiles inside GTFS profile polygon -> clean skip (None, {})
         self.given_table(

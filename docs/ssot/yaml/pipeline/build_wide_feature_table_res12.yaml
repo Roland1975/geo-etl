@@ -23,7 +23,7 @@ steps:
         description: "Chemin vers config/csv/targets_0d_hygiene_cfg.csv pilotant le filtre d'hygiène (guard_in_wide_res12=true) sur les occurrences locales et cibles 0D."
       - key: "build_wide_feature_table_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (snap_facade_entities_res12, build_daas_index_res12, prep_origins_res11, build_pyramid_poles_nms, prep_targets_0d..2d, backprop_tt_edges_res12)."
+        description: "Dépendances amont (enrich_gtfs_layer_res12, build_daas_index_res12, build_pyramid_poles_nms, prep_targets_0d_point, backprop_tt_edges_res12)."
       - key: "build_wide_feature_table_res12.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
@@ -40,7 +40,7 @@ steps:
         tag: "[TOOL-AUDIT-00]"
         description: "Active la génération de audit_wide_features_coverage.parquet, 01_report_wide_res12_monotonicity_and_coverage.txt, audit_wide_blind_spots.parquet et 02_report_wide_feature_blind_spots.html."
     data_flow:
-      read: "super_magnet_index.parquet (21), super_magnet_features.parquet (19), origins_res11.parquet et origin_res12_to_res11_map.parquet (30), elected_nms_poles_res11.parquet (25), targets (31..34), masque offline partitionné H3 Res 6 valhalla_isochrones_res9/h3_res6=<hex>.parquet (repli monolithe pré-OM 83), res12_tt_edges.parquet (37, repli) et divisions optionnelles (division_lookup.parquet, division_h3_res9_bridge.parquet, division_L4_locality.parquet)."
+      read: "super_magnet_index.parquet (21), union OVERTURE v3 derived/morphology/ov_super_magnet_features.parquet (halo Res 6) + gtfs_magnet_features.parquet (15), lecture directe OVERTURE v3 derived/routing/ (ov_origins_res11, ov_origin_res12_to_res11_map scopés TOI, ov_targets_1d_line_res11, ov_targets_2d_*), elected_nms_poles_res11.parquet (25), targets_0d_point_res11.parquet (31), masque offline partitionné H3 Res 6 valhalla_isochrones_res9/h3_res6=<hex>.parquet (repli monolithe pré-OM 83), res12_tt_edges.parquet (37, repli) et divisions optionnelles (division_lookup.parquet ou ov_division_lookup.parquet, division_h3_res9_bridge.parquet, division_L4_locality.parquet)."
       write: "wide_feature_bool_res12.parquet, wide_feature_count_res12.parquet, reports/01_report_wide_res12_monotonicity_and_coverage.txt, reports/audit_wide_blind_spots.parquet et reports/02_report_wide_feature_blind_spots.html dans data/runs/ISO_XXXXXX/52_build_wide_feature_table_res12/."
     tasks:
       - id: "1"

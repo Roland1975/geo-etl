@@ -20,7 +20,7 @@ steps:
         description: "Chemin vers le référentiel CSV multi-pays d'hygiène régalienne 0D (config/csv/targets_0d_hygiene_cfg.csv) filtré par global.active_countries."
       - key: "prep_targets_0d_point.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (snap_facade_entities_res12, prep_origins_res11, build_pyramid_poles_nms)."
+        description: "Dépendances amont (enrich_gtfs_layer_res12, build_pyramid_poles_nms)."
       - key: "prep_targets_0d_point.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
@@ -31,7 +31,7 @@ steps:
         tag: "[REG-VAL-05]"
         description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
     data_flow:
-      read: "Entités rattachées aux façades (super_magnet_features.parquet), origines H3 Res 11 (origins_res11.parquet, origin_res12_to_res11_map.parquet), centroïdes NMS élus (elected_nms_poles_res11.parquet) et référentiel routing_tuples_cfg.csv."
+      read: "Union OVERTURE v3 derived/morphology/ov_super_magnet_features.parquet (halo Res 6) + gtfs_magnet_features.parquet (Stage 15), origines H3 Res 11 OVERTURE v3 (derived/routing/ov_origins_res11.parquet, ov_origin_res12_to_res11_map.parquet scopées TOI), centroïdes NMS élus (elected_nms_poles_res11.parquet) et référentiel routing_tuples_cfg.csv."
       write: "targets_0d_point_res11.parquet, reports/audit_targets_0d_point.parquet et reports/01_report_targets_0d_colocation_and_hygiene.txt."
     tasks:
       - id: "1"

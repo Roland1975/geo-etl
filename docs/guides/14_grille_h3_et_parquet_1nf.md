@@ -79,7 +79,7 @@ Pour calculer les convolutions radiales `Ring-3` ($k=3$), la suppression des non
 
 ## 3. Étape `30` (`prep_origins_res11`) — Compression Topologique `Res 12 -> Origin Res 11` & Pénalité Directionnelle `ONEWAY`
 
-### 3.1. Algorithme SQL en 3 Phases (`core/sql/prep_origins_res11/01_origins_and_res12_map.sql`)
+### 3.1. Algorithme SQL en 3 Phases (`core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql`)
 Calculer une matrice de temps de parcours directement depuis chacun des `266,702` aimants `h3_res12` de Bruxelles ($\sim 2{,}45\text{ M}$ en Belgique entière) multiplierait inutilement les requêtes HTTP Valhalla par un facteur $\sim 3\times$, alors que les $7$ sous-cellules `Res 12` d'un même hexagone routier `Res 11` ($\varnothing \approx 50\text{ m}$) partagent le même tronçon de rue à $\pm 15\text{ m}$ près. L'étape `30` (`prep_origins_res11`) compresse donc la grille des origines de `Res 12` vers `Res 11` tout en conservant la cinématique exacte de chaque aimant `Res 12` via une table de correspondance directionnelle :
 
 1. **Phase 1 — Fusion `1:1` / `1:N` et Reprojection Métrique ETRS89-LAEA (EPSG:3035) (`tmp_prep_r12_cells`, lignes 5-35)** :

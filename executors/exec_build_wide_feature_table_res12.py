@@ -28,7 +28,11 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
     ]:
         """1. Discovers Stage 52 dependencies plus optional division lookup, bridge, and contours for blind-spot audits."""
         div_lookup_p = self.run_dir / get_stage_dir_name(self.config, "build_road_magnets_res12") / "division_lookup.parquet"
-        div_lookup_expr = f"read_parquet('{div_lookup_p.as_posix()}')" if div_lookup_p.is_file() else None
+        div_lookup_expr = (
+            f"read_parquet('{div_lookup_p.as_posix()}')"
+            if div_lookup_p.is_file()
+            else self.resolve_overture_v3_expr("ov_division_lookup.parquet", subdir="morphology")
+        )
         div_bridge_expr: Optional[str] = None
         div_contours_expr: Optional[str] = None
         derived_div_dir = resolve_overture_derived_divisions_dir(self.config, self.resolve_workspace_root())
@@ -41,16 +45,20 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 if c_p.is_file():
                     div_contours_expr = f"read_parquet('{c_p.as_posix()}')"
                     break
+        gtfs_feat = self._resolve_pq("enrich_gtfs_layer_res12", "gtfs_magnet_features.parquet")
+        feat_expr = self.resolve_overture_v3_expr(
+            "ov_super_magnet_features.parquet", subdir="morphology", scope="halo", extra_expr=gtfs_feat
+        )
         return (
             self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
-            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
+            feat_expr,
             self._resolve_pq("backprop_tt_edges_res12", "res12_tt_edges.parquet"),
-            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
-            self._resolve_pq("prep_origins_res11", "origin_res12_to_res11_map.parquet"),
+            self.resolve_overture_v3_expr("ov_origins_res11.parquet", subdir="routing", scope="toi"),
+            self.resolve_overture_v3_expr("ov_origin_res12_to_res11_map.parquet", subdir="routing", scope="toi"),
             self._resolve_pq("prep_targets_0d_point", "targets_0d_point_res11.parquet"),
-            self._resolve_pq("prep_targets_1d_line", "targets_1d_line_res11.parquet"),
-            self._resolve_pq("prep_targets_2d_single_street", "targets_2d_single_street.parquet"),
-            self._resolve_pq("prep_targets_2d_multi_street", "targets_2d_multi_street.parquet"),
+            self.resolve_overture_v3_expr("ov_targets_1d_line_res11.parquet", subdir="routing"),
+            self.resolve_overture_v3_expr("ov_targets_2d_single_street.parquet", subdir="routing"),
+            self.resolve_overture_v3_expr("ov_targets_2d_multi_street.parquet", subdir="routing"),
             self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
             div_lookup_expr,
             div_bridge_expr,

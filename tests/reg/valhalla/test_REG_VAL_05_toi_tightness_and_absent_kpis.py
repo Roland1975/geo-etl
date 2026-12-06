@@ -54,7 +54,7 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
         )
         self.given_table(
             "mock_38t_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
+            ParquetContractValidator().get_contract("ov_origins_res11"),
             [
                 {"origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019000.0", "y_3812": "2961000.0", "lon": "5.8160", "lat": "49.6830"},
                 {"origin_res11": f"{c11_tgt}::BIGINT", "anchor_res12": f"{c12_tgt}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "road_class": "'primary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "4019500.0", "y_3812": "2961500.0", "lon": "5.8200", "lat": "49.6860"},
@@ -63,7 +63,7 @@ class TestRegVal05ToiTightnessAndAbsentKpis(BaseValhallaTest):
         )
         self.given_table(
             "mock_38t_omap",
-            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            ParquetContractValidator().get_contract("ov_origin_res12_to_res11_map"),
             [
                 {"h3_res12": f"{c12_toi}::BIGINT", "origin_res11": f"{c11_toi}::BIGINT", "anchor_res12": f"{c12_toi}::BIGINT", "h3_res9": f"{c9_shared}::BIGINT", "h3_res8": f"{c8_shared}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
                 {"h3_res12": f"{c12_iso}::BIGINT", "origin_res11": f"{c11_iso}::BIGINT", "anchor_res12": f"{c12_iso}::BIGINT", "h3_res9": f"{c9_iso}::BIGINT", "h3_res8": f"{c8_iso}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},

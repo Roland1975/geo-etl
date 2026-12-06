@@ -73,8 +73,8 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         env_row = self.conn.execute(
             self.render_sql(
                 "SELECT ST_XMin(env), ST_YMin(env), ST_XMax(env), ST_YMax(env) FROM ("
-                "SELECT ST_Transform(ST_Extent(pt_0d_3812)::GEOMETRY, '{metric_crs}', 'OGC:CRS84', true) AS env "
-                "FROM tmp_road_magnets)"
+                "SELECT ST_Transform(ST_MakeEnvelope(MIN(x_3812), MIN(y_3812), MAX(x_3812), MAX(y_3812)), "
+                "'{metric_crs}', 'OGC:CRS84', true) AS env FROM tmp_road_magnets)"
             )
         ).fetchone()
         halo_k = int(cfgs["halo_ring_k"])

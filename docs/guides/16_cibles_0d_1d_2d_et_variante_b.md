@@ -48,7 +48,7 @@ Le script `01_targets_0d_and_hygiene.sql` construit d'abord la table de corrobor
 
 ## 3. Étape `32` (`prep_targets_1d_line`) — Jonctions de Bretelles Autoroutières vs Carrefours Réels d'Artères & Anti-Fuite de Viaduc
 
-L'étape `32` (`core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql`) transforme les `14,748` cibles routières brutes de `highway_access_targets.parquet` et les segments de `road_topology_res12.parquet` en nœuds d'entrée `1D_ENTRY` selon deux stratégies distinctes (`config/csv/routing_tuples_cfg.csv`) :
+OVERTURE Stage `60` (`core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql`) transforme les `14,748` cibles routières brutes de `ov_highway_access_targets.parquet` et les segments de `ov_road_topology_res12.parquet` en nœuds d'entrée `1D_ENTRY` selon deux stratégies distinctes (`config/csv/routing_tuples_cfg.csv`) :
 
 ### 3.1. `ONRAMP_JUNCTION_RES11` (`highway_motorway_onramp` & `highway_motorway_axis`) et Garde-Fou Anti-Viaduc (`[REG-VAL-06]`)
 Un citoyen ne peut pas entrer en voiture sur une autoroute au milieu d'un viaduc, d'un pont ou d'une tranchée dépourvue de bretelle d'accès !

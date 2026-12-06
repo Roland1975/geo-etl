@@ -66,15 +66,12 @@ class PrepTargets0dPointProcessor(PrepTargets0dAuditMixin, BaseProcessor):
             "tmp_empty_31_nms_poles",
             ParquetContractValidator.get_elected_nms_poles_res11_contract(),
         )
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         orig_src = self.ensure_relation_or_empty(
-            origins_res11_expr,
-            "tmp_empty_origins_r11",
-            ParquetContractValidator.get_origins_res11_contract(),
+            origins_res11_expr, "tmp_empty_origins_r11", v.get_contract("ov_origins_res11")
         )
         map_src = self.ensure_relation_or_empty(
-            origin_map_expr,
-            "tmp_empty_origin_map",
-            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            origin_map_expr, "tmp_empty_origin_map", v.get_contract("ov_origin_res12_to_res11_map")
         )
 
         hygiene_on = bool(self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"])

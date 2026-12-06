@@ -17,11 +17,7 @@ from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.logic_enrich_gtfs_layer_res12 import EnrichGtfsLayerRes12Processor
 from core.logic_filter_entity_store import SemanticFilteringProcessor
 from core.logic_ingest_overture_transit import SemanticMappingProcessor
-from core.logic_prep_origins_res11 import PrepOriginsRes11Processor
 from core.logic_prep_targets_0d_point import PrepTargets0dPointProcessor
-from core.logic_prep_targets_1d_line import PrepTargets1dLineProcessor
-from core.logic_prep_targets_2d_multi_street import PrepTargets2dMultiStreetProcessor
-from core.logic_prep_targets_2d_single_street import PrepTargets2dSingleStreetProcessor
 from core.logic_snap_facade_entities_res12 import SnapFacadeEntitiesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_logging_cli import get_latest_doc_version
@@ -77,23 +73,11 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         BuildDaasIndexRes12Processor(self.db, config=self.config).process_daas_index_res12(
             None, None, None, None, None, None, None, {}, "out_empty_21_idx",
         )
-        PrepOriginsRes11Processor(self.db, config=self.config).process_origins_res11(
-            None, None, "out_empty_30_orig", "out_empty_30_map"
-        )
         BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms(
             None, None, None, "out_empty_25_scores", "out_empty_25_poles"
         )
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point(
             None, None, None, "out_empty_31_0d"
-        )
-        PrepTargets1dLineProcessor(self.db, config=self.config).process_targets_1d_line(
-            None, None, None, "out_empty_32_1d"
-        )
-        PrepTargets2dSingleStreetProcessor(self.db, config=self.config).process_targets_2d_single_street(
-            None, {}, None, None, None, "out_empty_33_2d_s1"
-        )
-        PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(
-            None, {}, None, None, None, "out_empty_34_2d_sn"
         )
         BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12(
             None, None, None, None, None, None, None, None, "out_empty_37_bp"
@@ -112,8 +96,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         desc_19_b3d = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_19_bld3d").fetchall()}
         desc_20_nuis = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_20_nuis").fetchall()}
         desc_21 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_21_idx").fetchall()}
-        desc_30 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_30_orig").fetchall()}
-        desc_33 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_33_2d_s1").fetchall()}
         desc_38 = {r[0]: r[1] for r in self.db.execute("DESCRIBE out_empty_38").fetchall()}
         assert desc_10["geometry"] == "GEOMETRY('EPSG:3035')" and desc_10["has_name"] == "BOOLEAN"
         assert len(desc_15_f) == 26 and desc_15_f["entity_role"] == "VARCHAR" and len(desc_15_n) == 11 and desc_15_n["dist_rail_track_m"] == "DOUBLE"
@@ -121,7 +103,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
         assert desc_19_b3d["geometry"] == "GEOMETRY('EPSG:3035')" and desc_19_b3d["is_residential_locked"] == "BOOLEAN"
         assert desc_20_nuis["dist_park_perim_m"] == "DOUBLE" and desc_20_nuis["dist_aerodrome_perim_m"] == "DOUBLE"
         assert desc_21["geometry"] == "GEOMETRY('EPSG:3035')" and desc_21["daas_confidence_score"] == "DOUBLE"
-        assert desc_30["origin_res11"] == "BIGINT" and desc_33["target_node_id"] == "BIGINT"
         assert (
             len(desc_38) == 75
             and desc_38["barrier_ratio_park_walk"] == "DOUBLE"
@@ -131,7 +112,6 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             and desc_38["barrier_ratio_n1_retail_walk"] == "DOUBLE"
             and desc_38["gravity_scale_ratio_n1_n2"] == "DOUBLE"
         )
-        self.assert_count("out_empty_30_map", 0)
         self.assert_count("out_empty_25_poles", 0)
 
         tested_stage_tables = {
@@ -143,12 +123,8 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
             "snap_facade_entities_res12": "out_empty_19_bld3d",
             "compute_local_nuisances_res12": "out_empty_20_nuis",
             "build_daas_index_res12": "out_empty_21_idx",
-            "prep_origins_res11": "out_empty_30_orig",
             "build_pyramid_poles_nms": "out_empty_25_scores",
             "prep_targets_0d_point": "out_empty_31_0d",
-            "prep_targets_1d_line": "out_empty_32_1d",
-            "prep_targets_2d_single_street": "out_empty_33_2d_s1",
-            "prep_targets_2d_multi_street": "out_empty_34_2d_sn",
             "backprop_tt_edges_res12": "out_empty_37_bp",
             "compute_tt_matrix_res12": "out_empty_38",
             "build_wide_feature_table_res12": "out_empty_52_bool",
@@ -160,24 +136,21 @@ class TestGlobalArc14EmptyStates(BaseGeoETLTest):
 
         # Partially empty rural/border territory: 1 road magnet & origin, 0 transit/highway/POI/NMS poles
         c12, c11, c9, c8 = 631195506436276223, 626691906808905727, 617684707554164735, 613181107926794239
+        v3 = ParquetContractValidator()
         self.given_table("rur_idx", ParquetContractValidator.get_super_magnet_index_contract(), [{"h3_res12": c12, "h3_res11": c11, "h3_res9": c9, "h3_res8": c8}])
-        self.given_table("rur_orig", ParquetContractValidator.get_origins_res11_contract(), [{"origin_res11": c11, "h3_res9": c9, "h3_res8": c8, "x_3812": 150000.0, "y_3812": 165000.0, "lon": 4.35, "lat": 50.81}])
-        self.given_table("rur_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), [{"h3_res12": c12, "origin_res11": c11, "h3_res9": c9, "h3_res8": c8}])
+        self.given_table("rur_orig", v3.get_contract("ov_origins_res11"), [{"origin_res11": c11, "h3_res9": c9, "h3_res8": c8, "x_3812": 150000.0, "y_3812": 165000.0, "lon": 4.35, "lat": 50.81}])
+        self.given_table("rur_omap", v3.get_contract("ov_origin_res12_to_res11_map"), [{"h3_res12": c12, "origin_res11": c11, "h3_res9": c9, "h3_res8": c8}])
         self.given_table("rur_feat", ParquetContractValidator.get_super_magnet_features_contract(), [])
         self.given_table("rur_hw", ParquetContractValidator.get_highway_access_targets_contract(), [])
-        self.given_table("rur_topo", ParquetContractValidator.get_road_topology_res12_contract(), [])
         self.given_table("rur_mag", ParquetContractValidator.get_road_magnets_res12_contract(), [{"h3_res12": c12, "h3_res9": c9, "h3_res8": c8}])
         EnrichGtfsLayerRes12Processor(self.db, config=self.config).process_enrich_gtfs_layer("rur_mag", None, None, "rur_15_feat", "rur_15_nuis")
         ComputeLocalNuisancesRes12Processor(self.db, config=self.config).process_local_nuisances_res12("rur_mag", None, None, {}, None, "rur_20_nuis")
         BuildPyramidPolesNmsProcessor(self.db, config=self.config).process_pyramid_poles_nms("rur_feat", "rur_idx", "rur_orig", "rur_25_sc", "rur_25_pl")
         PrepTargets0dPointProcessor(self.db, config=self.config).process_targets_0d_point("rur_feat", "rur_orig", "rur_omap", "rur_31_0d", elected_poles_expr="rur_25_pl")
-        PrepTargets1dLineProcessor(self.db, config=self.config).process_targets_1d_line("rur_topo", "rur_hw", "rur_orig", "rur_32_1d")
-        PrepTargets2dSingleStreetProcessor(self.db, config=self.config).process_targets_2d_single_street(None, {}, "rur_topo", "rur_feat", "rur_orig", "rur_33_s1")
-        PrepTargets2dMultiStreetProcessor(self.db, config=self.config).process_targets_2d_multi_street(None, {}, "rur_topo", "rur_feat", "rur_orig", "rur_34_sn")
-        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", None, None, "rur_37_bp")
-        ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
-        WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", targets_1d_expr="rur_32_1d", elected_poles_expr="rur_25_pl")
-        for t in ("rur_25_pl", "rur_31_0d", "rur_32_1d", "rur_33_s1", "rur_34_sn", "rur_37_bp"):
+        BackpropTtEdgesRes12Processor(self.db, config=self.config).process_backprop_edges_res12("rur_orig", "rur_omap", "rur_31_0d", None, None, None, None, None, "rur_37_bp")
+        ComputeTtMatrixRes12Processor(self.db, config=self.config).process_tt_matrix("rur_idx", "rur_feat", "rur_hw", "rur_38_tt", origins_res11_expr="rur_orig", origin_map_expr="rur_omap", targets_0d_expr="rur_31_0d", tt_edges_expr="rur_37_bp", pyramid_scores_expr="rur_25_sc", elected_poles_expr="rur_25_pl")
+        WideFeatureTableRes12Processor(self.db, config=self.config).process_wide_tables_res12("rur_idx", "rur_feat", "rur_37_bp", "rur_52_bool", "rur_52_cnt", origins_res11_expr="rur_orig", targets_0d_expr="rur_31_0d", elected_poles_expr="rur_25_pl")
+        for t in ("rur_25_pl", "rur_31_0d", "rur_37_bp"):
             self.assert_count(t, 0)
         self.assert_count("rur_15_feat", 0)
         self.assert_count("rur_15_nuis", 1)

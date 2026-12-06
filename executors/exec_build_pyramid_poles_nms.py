@@ -21,12 +21,14 @@ class BuildPyramidPolesNmsExecutor(BaseExecutor):
     def _discover_pyramid_poles_inputs(
         self,
     ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-        """1. Discovers super_magnet_features, super_magnet_index, and origins_res11."""
-        return (
-            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
-            self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet"),
-            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
+        """1. Discovers OVERTURE v3 + GTFS magnet features, super_magnet_index, and OVERTURE v3 ov_origins_res11."""
+        gtfs_feat = self._resolve_pq("enrich_gtfs_layer_res12", "gtfs_magnet_features.parquet")
+        mag_feats = self.resolve_overture_v3_expr(
+            "ov_super_magnet_features.parquet", subdir="morphology", scope="halo", extra_expr=gtfs_feat
         )
+        mag_idx = self._resolve_pq("build_daas_index_res12", "super_magnet_index.parquet")
+        ov_orig = self.resolve_overture_v3_expr("ov_origins_res11.parquet", subdir="routing", scope="toi")
+        return (mag_feats, mag_idx, ov_orig)
 
     def execute(self) -> None:
         """1. Runs BuildPyramidPolesNmsProcessor and exports/validates magnet_pyramid_scores_res12 and elected_nms_poles_res11."""

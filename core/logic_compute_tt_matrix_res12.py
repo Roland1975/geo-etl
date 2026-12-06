@@ -99,24 +99,15 @@ class ComputeTtMatrixRes12Processor(
         nuis_s = self.ensure_relation_or_empty(
             nuisances_expr, "tmp_empty_38_nuis", ParquetContractValidator.get_magnet_nuisances_res12_contract()
         )
-        orig_s = self.ensure_relation_or_empty(
-            origins_res11_expr, "tmp_empty_38_orig", ParquetContractValidator.get_origins_res11_contract()
-        )
-        omap_s = self.ensure_relation_or_empty(
-            origin_map_expr, "tmp_empty_38_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract()
-        )
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
+        orig_s = self.ensure_relation_or_empty(origins_res11_expr, "tmp_empty_38_orig", v.get_contract("ov_origins_res11"))
+        omap_s = self.ensure_relation_or_empty(origin_map_expr, "tmp_empty_38_omap", v.get_contract("ov_origin_res12_to_res11_map"))
         t0d_s = self.ensure_relation_or_empty(
             targets_0d_expr, "tmp_empty_38_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()
         )
-        t1d_s = self.ensure_relation_or_empty(
-            targets_1d_expr, "tmp_empty_38_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()
-        )
-        t2d_s1 = self.ensure_relation_or_empty(
-            targets_2d_s1_expr, "tmp_empty_38_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()
-        )
-        t2d_sn = self.ensure_relation_or_empty(
-            targets_2d_sn_expr, "tmp_empty_38_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
-        )
+        t1d_s = self.ensure_relation_or_empty(targets_1d_expr, "tmp_empty_38_t1d", v.get_contract("ov_targets_1d_line_res11"))
+        t2d_s1 = self.ensure_relation_or_empty(targets_2d_s1_expr, "tmp_empty_38_t2d_s1", v.get_contract("ov_targets_2d_single_street"))
+        t2d_sn = self.ensure_relation_or_empty(targets_2d_sn_expr, "tmp_empty_38_t2d_sn", v.get_contract("ov_targets_2d_multi_street"))
         mac_s = self.ensure_relation_or_empty(
             macro_edges_expr, "tmp_empty_38_macro", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
         )

@@ -20,9 +20,9 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         readme_txt = (root / "README.md").read_text(encoding="utf-8")
-        for tok in ("`32` Stages: `18` `iso` + `7` `infra` + `7` `overture`", "enrich_gtfs_layer_res12", "infra_audit_drop", "infra_build_routing_pillars", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
+        for tok in ("`28` Stages: `14` `iso` + `7` `infra` + `7` `overture`", "enrich_gtfs_layer_res12", "infra_audit_drop", "infra_build_routing_pillars", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
             assert tok in readme_txt, f"Missing expected README.md token: {tok}"
-        assert "| `15` | `build_division_store`" not in readme_txt and "| `35` | `route_valhalla_sparse_res11`" not in readme_txt and "| `36` | `probe_regional_macro_routes`" not in readme_txt
+        assert all(tok not in readme_txt for tok in ("| `15` | `build_division_store`", "| `30` | `prep_origins_res11`", "| `32` | `prep_targets_1d_line`", "| `33` | `prep_targets_2d_single_street`", "| `34` | `prep_targets_2d_multi_street`", "| `35` | `route_valhalla_sparse_res11`", "| `36` | `probe_regional_macro_routes`"))
         guide_files = sorted((root / "docs/guides").glob("*.md"))
         assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in readme_txt for g in guide_files)
 

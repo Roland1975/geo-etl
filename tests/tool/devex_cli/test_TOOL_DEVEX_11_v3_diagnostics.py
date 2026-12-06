@@ -50,7 +50,7 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         (mini / "config/contracts/contract_mock.yaml").write_text("contracts:\n  - contract_id: 'valid_c'\n", encoding="utf-8")
         (mini / "config/csv/valid_cfg.csv").write_text(
             "# header\npk,enabled,code_entrypoint,source_stage,contract_ref\n"
-            "r1,true,core/logic_mock_stage.py,prep_origins_res11,valid_c\n"
+            "r1,true,core/logic_mock_stage.py,prep_targets_0d_point,valid_c\n"
             "r2,true,core/missing_ep.py,unknown_stg_xyz,bad_contract_xyz\n"
             "r3,false,core/ignored_disabled.py,unknown_disabled,bad_disabled\n",
             encoding="utf-8",
@@ -89,14 +89,14 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         wkb_blob = bytes((i * 131 + 17) % 256 for i in range(2500))
         pq.write_table(pa.table({"h3_res12": [10, 20], "geometry": [wkb_blob, wkb_blob[::-1]]}, schema=geo_schema), pq_ok_dir / "super_magnet_index.parquet", compression="zstd")
         orig_pq = self.given_parquet(
-            "tbl_meta_origins", ParquetContractValidator.get_origins_res11_contract(),
+            "tbl_meta_origins", ParquetContractValidator().get_contract("ov_origins_res11"),
             [{"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039} for i in range(2)],
             filename="origins_src.parquet",
         )
-        (pq_ok_dir / "origins_res11.parquet").write_bytes(orig_pq.read_bytes())
+        (pq_ok_dir / "ov_origins_res11.parquet").write_bytes(orig_pq.read_bytes())
 
         pq.write_table(pa.table({"h3_res12": [10, 20]}), pq_bad_dir / "super_magnet_index.parquet", compression="zstd")
-        pq.write_table(pa.table({"origin_res11": [1, 2], "geometry": [b"\x01", b"\x02"], "bbox": [1.0, 2.0]}), pq_bad_dir / "origins_res11.parquet", compression="snappy")
+        pq.write_table(pa.table({"origin_res11": [1, 2], "geometry": [b"\x01", b"\x02"], "bbox": [1.0, 2.0]}), pq_bad_dir / "ov_origins_res11.parquet", compression="snappy")
         z_schema = pa.schema([("h3_res12", pa.int64()), ("val", pa.int64())])
         with pq.ParquetWriter(pq_bad_dir / "res12_tt_matrix.parquet", z_schema, compression="zstd") as writer:
             writer.write_table(pa.table({"h3_res12": [100, 200], "val": [1, 2]}, schema=z_schema))

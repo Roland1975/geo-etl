@@ -40,7 +40,7 @@ class TestGlobalArc23ConnectionTracker(BaseGeoETLTest):
             def __init__(self, conn_arg: Any, **kwargs: Any) -> None:
                 raise RuntimeError("[GLOBAL-ARC-23] simulated init crash")
 
-        executor = BaseExecutor(disk_cfg, self.tmp_path / "run_init_fail", "prep_origins_res11", {})
+        executor = BaseExecutor(disk_cfg, self.tmp_path / "run_init_fail", "prep_targets_0d_point", {})
         with pytest.raises(RuntimeError, match="simulated init crash"):
             with executor.managed_processor(_ExplodingProcessor, context_id="fail_ctx"):
                 pass

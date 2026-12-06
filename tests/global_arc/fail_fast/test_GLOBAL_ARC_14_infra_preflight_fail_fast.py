@@ -189,7 +189,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 verify_infra_preflight(dict(cfg, **{"global.active_toi": "namur"}), all_active)
             c9_far = int(h3_int.latlng_to_cell(50.466, 4.867, 9))
-            self.given_table("mock_pf_orig", ParquetContractValidator.get_origins_res11_contract(), [{"origin_res11": int(h3_int.cell_to_center_child(c9_far, 11)), "h3_res9": c9_far, "h3_res8": c8}])
+            self.given_table("mock_pf_orig", ParquetContractValidator().get_contract("ov_origins_res11"), [{"origin_res11": int(h3_int.cell_to_center_child(c9_far, 11)), "h3_res9": c9_far, "h3_res8": c8}])
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_pf_orig", "h3_res9", "h3_res8")
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):

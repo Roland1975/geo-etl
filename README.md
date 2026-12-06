@@ -6,11 +6,11 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`32` Stages: `18` `iso` + `7` `infra` + `7` `overture`)
+## 1. N-DAG Architecture (`28` Stages: `14` `iso` + `7` `infra` + `7` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
-### 1.1. Analytical DAG `iso` (`18` stages)
+### 1.1. Analytical DAG `iso` (`14` stages)
 
 | `idx` | Primary Key (`id`) | `qa_role` | Stage Responsibility |
 | :---: | :--- | :--- | :--- |
@@ -23,13 +23,9 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `19` | `snap_facade_entities_res12` | `snap_facade_entities_res12` | `spawn` Res 8 facade snapping of transit, land use, buildings, BOSA addresses & POIs onto Res 12 magnets. |
 | `20` | `compute_local_nuisances_res12` | `compute_local_nuisances_res12` | H3 Res 8 halo metric distances to 10 nuisance/amenity families (`magnet_nuisances_res12`). |
 | `21` | `build_daas_index_res12` | `build_daas_index_res12` | 63-column DaaS morphological, road-canopy & socio-economic index (`super_magnet_index`). |
-| `30` | `prep_origins_res11` | `prep_origins_res11` | Pure Euclidean `Res 12 -> Origin Res 11` routing anchor compression (`origins_res11`). |
-| `25` | `build_pyramid_poles_nms` | `build_pyramid_poles_nms` | Multi-scale Ring-3 ($k=3$) gravity scoring & NMS pole election across Res 11/10/9. |
-| `31` | `prep_targets_0d_point` | `prep_targets_0d_point` | 0D point routing targets, sovereign lexical hygiene filter & NMS pole integration. |
-| `32` | `prep_targets_1d_line` | `prep_targets_1d_line` | 1D highway on-ramp & arterial intersection routing targets. |
-| `33` | `prep_targets_2d_single_street` | `prep_targets_2d_single_street` | Single-street 2D polygon targets driven by `s1_facade_tiers` (`routing_tuples_cfg.csv`). |
-| `34` | `prep_targets_2d_multi_street` | `prep_targets_2d_multi_street` | Multi-street 2D polygon targets driven by `sn_perim_tiers` (`routing_tuples_cfg.csv`). |
-| `37` | `backprop_tt_edges_res12` | `backprop_tt_edges_res12` | Zero-HTTP direct INFRA v3 read & vectorized `Res 11 / Res 9 -> Res 12` edge backpropagation, `ONEWAY` auto penalty & transit synthesis. |
+| `25` | `build_pyramid_poles_nms` | `build_pyramid_poles_nms` | Multi-scale Ring-3 ($k=3$) gravity scoring & NMS pole election across Res 11/10/9 (direct OVERTURE v3 + GTFS Stage 15). |
+| `31` | `prep_targets_0d_point` | `prep_targets_0d_point` | 0D point routing targets, sovereign lexical hygiene filter & NMS pole integration (direct OVERTURE v3 + GTFS Stage 15). |
+| `37` | `backprop_tt_edges_res12` | `backprop_tt_edges_res12` | Zero-HTTP direct INFRA v3 + OVERTURE v3 read & vectorized `Res 11 / Res 9 -> Res 12` edge backpropagation, `ONEWAY` auto penalty & transit synthesis. |
 | `38` | `compute_tt_matrix_res12` | `tt_matrix_res12` | Zero-HTTP 75-column DaaS centrality matrix & 4 ratio families (`wide_daas_kpis_cfg.csv`). |
 | `52` | `build_wide_feature_table_res12` | `wide_feature_table_res12` | Dual wide Res 12 boolean/count isochrone tables (`wide_isochrone_tuples_cfg.csv`). |
 

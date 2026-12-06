@@ -37,20 +37,20 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         prev_root_level = logging.getLogger().level
         try:
             for r_dir, n_rows in ((run_ref, 2), (run_new, 3)):
-                stg_dir = r_dir / get_stage_dir_name(self.config, "prep_origins_res11")
+                stg_dir = r_dir / get_stage_dir_name(self.config, "prep_targets_0d_point")
                 rep_dir = stg_dir / "reports"
                 rep_dir.mkdir(parents=True, exist_ok=True)
                 setup_run_logger(r_dir)
                 logging.getLogger("test_capsule").info(f"▶ [{stg_dir.name}] START ({n_rows} rows)")
-                record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "STAGE_START", 0.0, run_dir=r_dir)
-                record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "30.1 Build Origins", 0.45, run_dir=r_dir)
-                record_heartbeat_parquet("prep_origins_res11", "prep_origins_res11", "STAGE_END", 0.50, run_dir=r_dir)
+                record_heartbeat_parquet("prep_targets_0d_point", "prep_targets_0d_point", "STAGE_START", 0.0, run_dir=r_dir)
+                record_heartbeat_parquet("prep_targets_0d_point", "prep_targets_0d_point", "31.1 Build Targets 0D", 0.45, run_dir=r_dir)
+                record_heartbeat_parquet("prep_targets_0d_point", "prep_targets_0d_point", "STAGE_END", 0.50, run_dir=r_dir)
 
-                rows = [{"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039} for i in range(n_rows)]
-                pq_tmp = self.given_parquet(f"tbl_orig_{n_rows}", ParquetContractValidator.get_origins_res11_contract(), rows, filename=f"origins_{n_rows}.parquet")
-                (stg_dir / "origins_res11.parquet").write_bytes(pq_tmp.read_bytes())
-                (rep_dir / "01_report_origins_res11.txt").write_text(f"=== STAGE 30 REPORT ===\n| [WARN] synthetic offset threshold alert{' ' * 260}| WARN   |\n", encoding="utf-8")
-                (stg_dir / "audit_samples_prep_origins_res11.txt").write_text("Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n", encoding="utf-8")
+                rows = [{"entity_id": f"'e_{i}'", "target_res11": 626625352842559487 + i, "target_res9": 617618153587777535, "target_res8": 613114553960407039} for i in range(n_rows)]
+                pq_tmp = self.given_parquet(f"tbl_t0d_{n_rows}", ParquetContractValidator.get_targets_0d_point_res11_contract(), rows, filename=f"t0d_{n_rows}.parquet")
+                (stg_dir / "targets_0d_point_res11.parquet").write_bytes(pq_tmp.read_bytes())
+                (rep_dir / "01_report_targets_0d_point.txt").write_text(f"=== STAGE 31 REPORT ===\n| [WARN] synthetic offset threshold alert{' ' * 260}| WARN   |\n", encoding="utf-8")
+                (stg_dir / "audit_samples_prep_targets_0d_point.txt").write_text("Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n", encoding="utf-8")
 
             tool = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config)
             with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
@@ -65,7 +65,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 res_ok = tool.execute(run_override=run_new.name, compare_override=run_ref.name, runs_base_dir=runs_root, include_logs=True)
             out_compact = buf_compact.getvalue()
             assert res_ok["exit_code"] == 0 and len(res_ok["r1_stages"]) == 1 and len(res_ok["r2_substeps"]) == 1
-            assert "R2_SubSteps: 1 rows omitted (use stage=<id> or full=1)" in out_compact and "30.1 Build Origins" not in out_compact
+            assert "R2_SubSteps: 1 rows omitted (use stage=<id> or full=1)" in out_compact and "31.1 Build Targets 0D" not in out_compact
             buf_def = io.StringIO()
             with contextlib.redirect_stdout(buf_def):
                 res_def = tool.execute(run_override=run_new.name, runs_base_dir=runs_root)
@@ -78,10 +78,10 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             with contextlib.redirect_stdout(buf_full):
                 tool.execute(run_override=run_new.name, runs_base_dir=runs_root, full=True)
             with contextlib.redirect_stdout(buf_stg):
-                tool.execute(run_override=run_new.name, stage_filter="prep_origins_res11", runs_base_dir=runs_root)
+                tool.execute(run_override=run_new.name, stage_filter="prep_targets_0d_point", runs_base_dir=runs_root)
             out_full, out_stg = buf_full.getvalue(), buf_stg.getvalue()
-            assert "30.1 Build Origins" in out_full and "rows omitted" not in out_full and all(k in out_full for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
-            assert "30.1 Build Origins" in out_stg and "rows omitted" not in out_stg and all(k in out_stg for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
+            assert "31.1 Build Targets 0D" in out_full and "rows omitted" not in out_full and all(k in out_full for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
+            assert "31.1 Build Targets 0D" in out_stg and "rows omitted" not in out_stg and all(k in out_stg for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
             dry_full = subprocess.run(["make", "-n", "capsule-inspect", "full=1"], cwd=str(Path(__file__).resolve().parents[3]), capture_output=True, text=True, check=True)
             assert "--full" in dry_full.stdout
             assert res_ok["r4_parquets"][0][2] == "3" and len(res_ok["events"]) >= 1
@@ -97,7 +97,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
             run_18c = runs_root / "ISO_20261119T140000_2026-10-21.0_uccle_churchill_uccle_churchill"
             (run_18c / "logs").mkdir(parents=True, exist_ok=True)
-            pq.write_table(pa.Table.from_pylist([{"id": 1, "ts_utc": "2026-11-19T14:00:00Z", "elapsed_s": 0.4, "stage_id": "prep_origins_res11", "stage_name": "prep_origins_res11", "sub_step": "STAGE_END", "etl_cpu_pct": 10.0, "etl_ram_mb": 100.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 1000.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": None, "progress_total": None, "rate_req_s": None}], schema=pa.schema(list(_HEARTBEAT_SCHEMA)[:18])), run_18c / "logs" / "telemetry_heartbeats.parquet")
+            pq.write_table(pa.Table.from_pylist([{"id": 1, "ts_utc": "2026-11-19T14:00:00Z", "elapsed_s": 0.4, "stage_id": "prep_targets_0d_point", "stage_name": "prep_targets_0d_point", "sub_step": "STAGE_END", "etl_cpu_pct": 10.0, "etl_ram_mb": 100.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 1000.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": None, "progress_total": None, "rate_req_s": None}], schema=pa.schema(list(_HEARTBEAT_SCHEMA)[:18])), run_18c / "logs" / "telemetry_heartbeats.parquet")
             with contextlib.redirect_stdout(io.StringIO()):
                 res_18c = tool.execute(run_override=run_new.name, compare_override=run_18c.name, runs_base_dir=runs_root)
             assert res_18c["exit_code"] == 0 and len(res_18c["r1_stages"][0]) == 26 and len(res_18c["comparison"]) >= 1
@@ -118,7 +118,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
             run_tmp = runs_root / "ISO_20261119T170000_2026-10-21.0_uccle_churchill_uccle_churchill"
             setup_run_logger(run_tmp)
-            _base_hb = {"ts_utc": "2026-11-19T17:00:00Z", "stage_id": "prep_origins_res11", "stage_name": "prep_origins_res11", "etl_cpu_pct": 10.0, "etl_ram_mb": 100.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 1000.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": None, "progress_total": None, "rate_req_s": None}
+            _base_hb = {"ts_utc": "2026-11-19T17:00:00Z", "stage_id": "prep_targets_0d_point", "stage_name": "prep_targets_0d_point", "etl_cpu_pct": 10.0, "etl_ram_mb": 100.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 1000.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 1000.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 1, "progress_done": None, "progress_total": None, "rate_req_s": None}
             append_heartbeat_row({**_base_hb, "elapsed_s": 0.0, "sub_step": "STAGE_START", "tmp_dir_files": 1, "tmp_dir_mb": 1.0}, run_dir=run_tmp, force_flush=True)
             append_heartbeat_row({**_base_hb, "elapsed_s": 1.0, "sub_step": "STAGE_END", "tmp_dir_files": 3, "tmp_dir_mb": 9.5}, run_dir=run_tmp, force_flush=True)
             with contextlib.redirect_stdout(io.StringIO()):
@@ -138,15 +138,15 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         bad_violations = sql_probe.audit_static_sql_joins([bad_sql])
         assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
-            sql_probe.probe_sql_explain(stage_id="prep_origins_res11", run_override="ISO_DOES_NOT_EXIST")
+            sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override="ISO_DOES_NOT_EXIST")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
-            sql_probe.probe_sql_explain(stage_id="prep_origins_res11", sample_blocks=-1)
-        for stg in ("backprop_tt_edges_res12", "prep_origins_res11"):
+            sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", sample_blocks=-1)
+        for stg in ("backprop_tt_edges_res12", "prep_targets_0d_point"):
             summaries, plan_violations = sql_probe.probe_sql_explain(
                 stage_id=stg, run_override=str(run_new), sample_blocks=2
             )
             assert len(summaries) >= 1 and plan_violations == []
-        an_sum, an_viol = sql_probe.probe_sql_explain(stage_id="prep_origins_res11", run_override=str(run_new), analyze=True)
+        an_sum, an_viol = sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override=str(run_new), analyze=True)
         assert len(an_sum) >= 1 and an_viol == [] and all("ops=[]" not in s for s in an_sum)
 
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
@@ -191,12 +191,12 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             dst_r.mkdir(parents=True, exist_ok=True)
         assert InspectCapsuleTool(root_dir=iso_probe_root, config=self.config).resolve_run_dir(None, dag_name="iso").name == run_new.name
         p_sum, p_viol = SqlProbeTool(root_dir=iso_probe_root, config=self.config).probe_sql_explain(
-            stage_id="prep_origins_res11",
-            sql_path=(repo_root / "core/sql/prep_origins_res11/01_origins_and_res12_map.sql").resolve(),
+            stage_id="prep_targets_0d_point",
+            sql_path=(repo_root / "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql").resolve(),
         )
         assert len(p_sum) >= 1 and p_viol == []
         with contextlib.redirect_stdout(io.StringIO()):
-            res_ws = tool.execute(run_override=run_new.name, stage_filter="  prep_origins_res11  ", runs_base_dir=runs_root)
+            res_ws = tool.execute(run_override=run_new.name, stage_filter="  prep_targets_0d_point  ", runs_base_dir=runs_root)
         assert len(res_ws["r1_stages"]) == 1
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\].*\[GLOBAL-ARC-27\]"):
             tool.execute(run_override=run_new.name, runs_base_dir=runs_root, sample_size=-1)

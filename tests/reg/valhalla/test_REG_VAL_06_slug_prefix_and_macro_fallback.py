@@ -15,22 +15,27 @@ from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_backprop_tt_edges_res12 import run as run_backprop_tt_edges_res12
 from executors.exec_compute_tt_matrix_res12 import run as run_compute_tt_matrix_res12
 from executors.exec_prep_targets_0d_point import run as run_prep_targets_0d_point
-from executors.exec_prep_targets_1d_line import run as run_prep_targets_1d_line
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import check_valhalla_multimodal_health
 
 
 class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
-    """[REG-VAL-06] Validates Stage 32 axis dedup, Zero-HTTP Stage 37-38 parking immunity, GTFS health guard & Stage 50 probe ratio clamping."""
+    """[REG-VAL-06] Validates Zero-HTTP Stage 37-38 parking immunity, GTFS health guard & Stage 50 probe ratio clamping."""
 
     @patch("requests.Session.post")
     def test_REG_VAL_06_axis_dedup_macro_400_fallback_and_parking_exclusion(self, mock_post: MagicMock) -> None:
         self.config["global.export_parquet"] = True
         self.config["global.metric_crs"] = "EPSG:3035"
+        ov_root = self.tmp_path / "ov_v06"
+        self.config["global.overture_base_dir"] = ov_root.as_posix()
+        self.config["ingest_overture_transit.overture_release"] = "2026-11-18.0"
+        self.config["ingest_overture_transit.overture_source_dataset"] = "brussels"
+        ov_morph = ov_root / "2026-11-18.0" / "brussels" / "derived" / "morphology"
+        ov_rt = ov_root / "2026-11-18.0" / "brussels" / "derived" / "routing"
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL06_TEST"
         rm_dir, snap_dir, nuis_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12")]
-        daas_dir, orig_dir, pyr_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms")]
-        for d in (rm_dir, snap_dir, nuis_dir, daas_dir, orig_dir, pyr_dir):
+        daas_dir, gtfs_dir, pyr_dir = [get_stage_run_dir(self.config, run_dir, s) for s in ("build_daas_index_res12", "enrich_gtfs_layer_res12", "build_pyramid_poles_nms")]
+        for d in (ov_morph, ov_rt, rm_dir, snap_dir, nuis_dir, daas_dir, gtfs_dir, pyr_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         c12_a, c12_b = sorted((int(h3_int.latlng_to_cell(50.8120, 4.3550, 12)), int(h3_int.latlng_to_cell(50.8135, 4.3580, 12))))
@@ -39,27 +44,22 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         tile_hex = f"{c6:x}"
         self.config["global.pinned_res6_scope"] = tile_hex
 
-        self.given_table("mock_v06_orig", ParquetContractValidator.get_origins_res11_contract(), [
-            {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.3550", "lat": "50.8120"},
-            {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "max_orig_offset_m": "5.0", "x_3812": "3924040.0", "y_3812": "3093030.0", "lon": "4.3580", "lat": "50.8135"},
+        v3 = ParquetContractValidator(metric_crs="EPSG:3035")
+        self.given_table("mock_v06_orig", v3.get_contract("ov_origins_res11"), [
+            {"origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.3550", "lat": "50.8120"},
+            {"origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "road_class": "'secondary'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "3924040.0", "y_3812": "3093030.0", "lon": "4.3580", "lat": "50.8135"},
         ])
-        self.db.execute(f"COPY mock_v06_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
-        self.given_table("mock_v06_map", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), [
-            {"h3_res12": f"{c12_a}::BIGINT", "origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
-            {"h3_res12": f"{c12_b}::BIGINT", "origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0", "oneway_penalty_factor": "1.0"},
+        self.db.execute(f"COPY mock_v06_orig TO '{(ov_rt / 'ov_origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.given_table("mock_v06_map", v3.get_contract("ov_origin_res12_to_res11_map"), [
+            {"h3_res12": f"{c12_a}::BIGINT", "origin_res11": f"{c11_a}::BIGINT", "anchor_res12": f"{c12_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
+            {"h3_res12": f"{c12_b}::BIGINT", "origin_res11": f"{c11_b}::BIGINT", "anchor_res12": f"{c12_b}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "h3_res6": f"{c6}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
         ])
-        self.db.execute(f"COPY mock_v06_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
-
-        self.given_table("mock_v06_hw", ParquetContractValidator.get_highway_access_targets_contract(), [
-            {"target_slug": "'highway_motorway_axis'", "entity_id": "'mw_axis_e19'", "road_class": "'motorway'", "target_res12": f"{c12_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "x_3812": "3924005.0", "y_3812": "3093005.0", "lon": "4.3551", "lat": "50.8121"},
+        self.db.execute(f"COPY mock_v06_map TO '{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.given_table("mock_v06_t1d", v3.get_contract("ov_targets_1d_line_res11"), [
+            {"entity_id": "'mw_axis_e19'", "tuple_slug": "'highway_motorway_axis'", "entry_strategy": "'TRUE_INTERSECTION_RES11'", "target_res11": f"{c11_a}::BIGINT", "target_res9": f"{c9}::BIGINT", "target_res8": f"{c8}::BIGINT", "x_3812": "3924005.0", "y_3812": "3093005.0", "lon": "4.3551", "lat": "50.8121", "walk_s_m": "'0:0'", "bike_s_m": "'0:0'", "tc_s_m": "'0:0'", "auto_s_m": "'900:8000'"},
         ])
-        self.db.execute(f"COPY mock_v06_hw TO '{(rm_dir / 'highway_access_targets.parquet').as_posix()}' (FORMAT PARQUET)")
-        run_prep_targets_1d_line(self.config, run_dir, "prep_targets_1d_line", {"build_road_magnets_res12": rm_dir, "prep_origins_res11": orig_dir})
-        t1d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_1d_line")
-        axis_cnt = self.db.execute(
-            f"SELECT COUNT(*) FROM read_parquet('{(t1d_dir / 'targets_1d_line_res11.parquet').as_posix()}') WHERE tuple_slug = 'highway_motorway_axis'"
-        ).fetchone()
-        assert axis_cnt == (1,)
+        self.db.execute(f"COPY mock_v06_t1d TO '{(ov_rt / 'ov_targets_1d_line_res11.parquet').as_posix()}' (FORMAT PARQUET)")
+        assert "QUALIFY row_number()" in Path("core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql").read_text(encoding="utf-8")
 
         self.given_table(
             "mock_v06_feat",
@@ -72,6 +72,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
             ],
         )
         self.db.execute(f"COPY mock_v06_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_v06_feat TO '{(ov_morph / 'ov_super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
             "mock_v06_poles",
             ParquetContractValidator.get_elected_nms_poles_res11_contract(),
@@ -87,7 +88,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         self.config["prep_targets_0d_point.enable_sovereign_hygiene_filter"] = False
         run_prep_targets_0d_point(
             self.config, run_dir, "prep_targets_0d_point",
-            {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir},
+            {"enrich_gtfs_layer_res12": gtfs_dir, "build_pyramid_poles_nms": pyr_dir},
         )
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
 
@@ -118,7 +119,7 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         (Path(v3p["transit_probes_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "transit_probes_res9", str(v3p["gtfs_bundle_hash"]))).write_bytes(p_pr.read_bytes())
 
         mock_post.side_effect = AssertionError("0 HTTP allowed in ISO Stages 37-38")
-        deps_routing = {"prep_origins_res11": orig_dir, "prep_targets_0d_point": t0d_dir, "prep_targets_1d_line": t1d_dir}
+        deps_routing = {"prep_targets_0d_point": t0d_dir}
         run_backprop_tt_edges_res12(self.config, run_dir, "backprop_tt_edges_res12", deps_routing)
         bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
 

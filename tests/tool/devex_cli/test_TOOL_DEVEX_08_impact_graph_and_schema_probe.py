@@ -99,26 +99,26 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         iso_run = runs_root / "ISO_20261123T120000_2026-10-21.0_uccle_churchill_uccle_churchill"
         infra_run = runs_root / "INFRA_20261123T115000_2026-09-09_20261002_uccle_churchill"
 
-        iso_stg_dir = iso_run / get_stage_dir_name(self.config, "prep_origins_res11", dag_name="iso")
+        iso_stg_dir = iso_run / get_stage_dir_name(self.config, "prep_targets_0d_point", dag_name="iso")
         iso_rep_dir = iso_stg_dir / "reports"
         iso_rep_dir.mkdir(parents=True, exist_ok=True)
         orig_rows = [
-            {"origin_res11": 626625352842559487 + i, "h3_res9": 617618153587777535, "h3_res8": 613114553960407039}
+            {"entity_id": f"'p_{i}'", "target_res11": 626625352842559487 + i, "target_res9": 617618153587777535, "target_res8": 613114553960407039}
             for i in range(3)
         ]
         pq_orig = self.given_parquet(
-            "tbl_probe_origins",
-            ParquetContractValidator.get_origins_res11_contract(),
+            "tbl_probe_t0d",
+            ParquetContractValidator.get_targets_0d_point_res11_contract(),
             orig_rows,
-            filename="origins_probe.parquet",
+            filename="t0d_probe.parquet",
         )
-        (iso_stg_dir / "origins_res11.parquet").write_bytes(pq_orig.read_bytes())
+        (iso_stg_dir / "targets_0d_point_res11.parquet").write_bytes(pq_orig.read_bytes())
         audit_tbl = pa.table({"metric": [f"m_{i}" for i in range(7)], "val": list(range(7))})
         pq.write_table(audit_tbl, iso_rep_dir / "audit_demo.parquet", compression="zstd")
-        (iso_rep_dir / "01_report_origins_res11.txt").write_text(
+        (iso_rep_dir / "01_report_targets_0d_point.txt").write_text(
             f"=== REPORT ===\n| [WARN] synthetic probe warning{' ' * 260}| WARN   |\n", encoding="utf-8"
         )
-        (iso_stg_dir / "audit_samples_prep_origins_res11.txt").write_text(
+        (iso_stg_dir / "audit_samples_prep_targets_0d_point.txt").write_text(
             "[ERROR] FAKE_SAMPLE root level must be ignored\n", encoding="utf-8"
         )
         (iso_rep_dir / "audit_samples_nested.txt").write_text(
@@ -142,9 +142,9 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             probe.execute(stage_id="   ", runs_base_dir=runs_root)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root, max_bytes=128)
+            probe.execute(stage_id="prep_targets_0d_point", runs_base_dir=runs_root, max_bytes=128)
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"):
-            probe.execute(stage_id="prep_origins_res11", dag_name="invalid_dag", runs_base_dir=runs_root)
+            probe.execute(stage_id="prep_targets_0d_point", dag_name="invalid_dag", runs_base_dir=runs_root)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             probe.execute(stage_id="unknown_stage_xyz", runs_base_dir=runs_root)
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
@@ -152,13 +152,13 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
 
         buf_iso = io.StringIO()
         with contextlib.redirect_stdout(buf_iso):
-            res_iso = probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root)
+            res_iso = probe.execute(stage_id="prep_targets_0d_point", runs_base_dir=runs_root)
         out_iso = buf_iso.getvalue()
         for hdr in ("[PROBE TARGET]", "[DATA PARQUETS]", "[AUDIT PARQUETS]", "[REPORT TXT ALERTS]"):
             assert hdr in out_iso
         assert res_iso["dag"] == "iso" and len(res_iso["data_parquets"]) == 1
         assert res_iso["data_parquets"][0]["rows"] == 3 and res_iso["data_parquets"][0]["row_groups"] >= 1
-        assert any(c[0] == "origin_res11" for c in res_iso["data_parquets"][0]["columns"])
+        assert any(c[0] == "target_res11" for c in res_iso["data_parquets"][0]["columns"])
         assert len(res_iso["audit_parquets"]) == 1 and res_iso["audit_parquets"][0]["rows"] == 7
         assert len(res_iso["audit_parquets"][0]["sample_rows"]) == 5
         assert len(res_iso["alerts"]) == 1 and "[WARN] synthetic probe warning | WARN |" in res_iso["alerts"][0]
@@ -167,7 +167,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
 
         buf_trunc = io.StringIO()
         with contextlib.redirect_stdout(buf_trunc):
-            res_trunc = probe.execute(stage_id="prep_origins_res11", runs_base_dir=runs_root, max_bytes=512)
+            res_trunc = probe.execute(stage_id="prep_targets_0d_point", runs_base_dir=runs_root, max_bytes=512)
         assert len(res_trunc["report"].encode("utf-8")) <= 512 and res_trunc["truncated"] is True
         assert "truncated)" in res_trunc["report"]
 

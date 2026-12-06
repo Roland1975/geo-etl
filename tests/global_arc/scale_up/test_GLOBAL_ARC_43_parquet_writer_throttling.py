@@ -124,8 +124,9 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
             {"origin_res11": o1, "target_res11": t1, "mode": "'pedestrian'", "travel_time_sec": 90, "network_dist_m": 200},
             {"origin_res11": o2, "target_res11": t2, "mode": "'pedestrian'", "travel_time_sec": 90, "network_dist_m": 200},
         ]
-        self.given_table("t37_orig", ParquetContractValidator.get_origins_res11_contract(), orig_rows)
-        self.given_table("t37_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract(), omap_rows)
+        v3 = ParquetContractValidator()
+        self.given_table("t37_orig", v3.get_contract("ov_origins_res11"), orig_rows)
+        self.given_table("t37_omap", v3.get_contract("ov_origin_res12_to_res11_map"), omap_rows)
         self.given_table("t37_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract(), tgt_rows)
         self.given_table("t37_sp", sparse_contract, sp_rows)
 

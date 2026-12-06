@@ -93,39 +93,37 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         with pytest.raises(ValueError, match=r"\[REG-VAL-08\]"):
             WideFeatureTableRes12Processor(self.db, config={**self.config, "build_wide_feature_table_res12.wide_isochrone_tuples_cfg_csv": bad_wi.as_posix()}).get_wide_isochrone_tuples_cfg()
 
-        self.config["global.export_parquet"] = True
-        self.config["global.metric_crs"] = "EPSG:3035"
+        self.config["global.export_parquet"], self.config["global.metric_crs"] = True, "EPSG:3035"
+        ov_root = self.tmp_path / "ov_v08"
+        self.config.update({"global.overture_base_dir": ov_root.as_posix(), "ingest_overture_transit.overture_release": "2026-11-18.0", "ingest_overture_transit.overture_source_dataset": "brussels", "global.active_toi": "test_val08"})
+        ov_morph, ov_rt = ov_root / "2026-11-18.0" / "brussels" / "derived" / "morphology", ov_root / "2026-11-18.0" / "brussels" / "derived" / "routing"
         c12_u, c12_r = int(h3_int.latlng_to_cell(50.812, 4.355, 12)), int(h3_int.latlng_to_cell(50.650, 4.100, 12))
         c11_u, c10_u, c9_u, c8_u = (int(h3_int.cell_to_parent(c12_u, r)) for r in (11, 10, 9, 8))
         c11_r, c10_r, c9_r, c8_r = (int(h3_int.cell_to_parent(c12_r, r)) for r in (11, 10, 9, 8))
         mag_u, mag_r = hex(c12_u)[2:], hex(c12_r)[2:]
 
         run_dir = self.tmp_path / "data" / "runs" / "ISO_VAL08_TEST"
-        snap_dir = get_stage_run_dir(self.config, run_dir, "snap_facade_entities_res12")
-        daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
-        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
-        bp_dir = get_stage_run_dir(self.config, run_dir, "backprop_tt_edges_res12")
-        for d in (snap_dir, daas_dir, orig_dir, bp_dir):
+        gtfs_dir, daas_dir, bp_dir = (get_stage_run_dir(self.config, run_dir, s) for s in ("enrich_gtfs_layer_res12", "build_daas_index_res12", "backprop_tt_edges_res12"))
+        for d in (ov_morph, ov_rt, gtfs_dir, daas_dir, bp_dir):
             d.mkdir(parents=True, exist_ok=True)
 
+        v3 = ParquetContractValidator(metric_crs="EPSG:3035")
         self.given_table(
-            "mock_v08_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
+            "mock_v08_orig", v3.get_contract("ov_origins_res11"),
             [
                 {"origin_res11": f"{c11_u}::BIGINT", "anchor_res12": f"{c12_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT", "h3_res8": f"{c8_u}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "2::SMALLINT", "x_3812": "3924000.0", "y_3812": "3093000.0", "lon": "4.355", "lat": "50.812"},
                 {"origin_res11": f"{c11_r}::BIGINT", "anchor_res12": f"{c12_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT", "h3_res8": f"{c8_r}::BIGINT", "road_class": "'residential'", "flow_direction": "'TWOWAY'", "is_true_intersection": "TRUE", "n_child_res12": "1::SMALLINT", "x_3812": "3904000.0", "y_3812": "3077000.0", "lon": "4.100", "lat": "50.650"},
             ],
         )
-        self.db.execute(f"COPY mock_v08_orig TO '{(orig_dir / 'origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_v08_orig TO '{(ov_rt / 'ov_origins_res11.parquet').as_posix()}' (FORMAT PARQUET)")
         self.given_table(
-            "mock_v08_map",
-            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            "mock_v08_map", v3.get_contract("ov_origin_res12_to_res11_map"),
             [
                 {"h3_res12": f"{c12_u}::BIGINT", "origin_res11": f"{c11_u}::BIGINT", "anchor_res12": f"{c12_u}::BIGINT", "h3_res9": f"{c9_u}::BIGINT", "h3_res8": f"{c8_u}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
                 {"h3_res12": f"{c12_r}::BIGINT", "origin_res11": f"{c11_r}::BIGINT", "anchor_res12": f"{c12_r}::BIGINT", "h3_res9": f"{c9_r}::BIGINT", "h3_res8": f"{c8_r}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
             ],
         )
-        self.db.execute(f"COPY mock_v08_map TO '{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_v08_map TO '{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}' (FORMAT PARQUET)")
 
         self.given_table(
             "mock_v08_idx",
@@ -156,9 +154,9 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
             ),
         ]
         self.given_table("mock_v08_feat", ParquetContractValidator.get_super_magnet_features_contract(), feat_rows)
-        self.db.execute(f"COPY mock_v08_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        self.db.execute(f"COPY mock_v08_feat TO '{(ov_morph / 'ov_super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
 
-        run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir})
+        run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"enrich_gtfs_layer_res12": gtfs_dir, "build_daas_index_res12": daas_dir})
         pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
         pq_scores, pq_poles, rep_pyr = pyr_dir / "magnet_pyramid_scores_res12.parquet", pyr_dir / "elected_nms_poles_res11.parquet", pyr_dir / "reports" / "01_report_pyramid_ring3_and_nms_poles.txt"
         assert pq_scores.exists() and pq_poles.exists() and rep_pyr.exists()
@@ -171,7 +169,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
         assert all(tag in rep_pyr_txt for tag in ("DISTRIBUTION_PYRAMID_RING3_SCORES", "BENCHMARK_NMS_K3_THRESHOLD_REGIMES", "AUDIT_ORIGIN_RES11_ANCHOR_ATTACHMENT"))
 
         self.config["global.active_countries"] = ["*", "BE", "LU"]
-        run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"snap_facade_entities_res12": snap_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir})
+        run_prep_targets_0d_point(self.config, run_dir, "prep_targets_0d_point", {"enrich_gtfs_layer_res12": gtfs_dir, "build_pyramid_poles_nms": pyr_dir})
         t0d_dir = get_stage_run_dir(self.config, run_dir, "prep_targets_0d_point")
         t0d_rows = self.db.execute(f"SELECT entity_id, tuple_slug FROM read_parquet('{(t0d_dir / 'targets_0d_point_res11.parquet').as_posix()}')").fetchall()
         t0d_ids, t0d_slugs = {str(r[0]) for r in t0d_rows}, {str(r[1]) for r in t0d_rows}
@@ -192,7 +190,7 @@ class TestRegVal08RoutingStratumAndBeCalibration(BaseValhallaTest):
 
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",
-            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir, "prep_targets_0d_point": t0d_dir, "backprop_tt_edges_res12": bp_dir},
+            {"enrich_gtfs_layer_res12": gtfs_dir, "build_daas_index_res12": daas_dir, "build_pyramid_poles_nms": pyr_dir, "prep_targets_0d_point": t0d_dir, "backprop_tt_edges_res12": bp_dir},
         )
         pq_cnt = get_stage_run_dir(self.config, run_dir, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
         cnt_cols = {str(r[0]) for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_cnt.as_posix()}')").fetchall()}

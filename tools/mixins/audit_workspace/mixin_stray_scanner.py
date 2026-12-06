@@ -94,6 +94,23 @@ LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
     "core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql",
     "docs/ssot/yaml/pipeline/route_valhalla_sparse_res11.yaml",
     "docs/ssot/yaml/pipeline/probe_regional_macro_routes.yaml",
+    "config/ini/iso_prep_origins_res11.ini", "config/ini/iso_prep_targets_1d_line.ini",
+    "config/ini/iso_prep_targets_2d_single_street.ini", "config/ini/iso_prep_targets_2d_multi_street.ini",
+    "config/contracts/contract_prep_origins_res11.yaml", "config/contracts/contract_prep_targets_1d_line.yaml",
+    "config/contracts/contract_prep_targets_2d_single_street.yaml", "config/contracts/contract_prep_targets_2d_multi_street.yaml",
+    "executors/exec_prep_origins_res11.py", "executors/exec_prep_targets_1d_line.py",
+    "executors/exec_prep_targets_2d_single_street.py", "executors/exec_prep_targets_2d_multi_street.py",
+    "core/logic_prep_origins_res11.py", "core/logic_prep_targets_1d_line.py",
+    "core/logic_prep_targets_2d_single_street.py", "core/logic_prep_targets_2d_multi_street.py",
+    "core/mixins/prep_origins_res11/__init__.py", "core/mixins/prep_origins_res11/mixin_prep_origins_audit.py",
+    "core/mixins/prep_targets_1d_line/__init__.py", "core/mixins/prep_targets_1d_line/mixin_prep_targets_1d_audit.py",
+    "core/mixins/prep_targets_2d_single_street/__init__.py", "core/mixins/prep_targets_2d_single_street/mixin_prep_targets_2d_single_audit.py",
+    "core/mixins/prep_targets_2d_multi_street/__init__.py", "core/mixins/prep_targets_2d_multi_street/mixin_prep_targets_2d_multi_audit.py",
+    "core/sql/prep_origins_res11/01_origins_and_res12_map.sql", "core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql",
+    "core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql", "core/sql/prep_targets_2d_single_street/02_single_street_tiers.sql",
+    "core/sql/prep_targets_2d_multi_street/01_poly_perimeter_candidates.sql", "core/sql/prep_targets_2d_multi_street/02_multi_street_tiers.sql",
+    "docs/ssot/yaml/pipeline/prep_origins_res11.yaml", "docs/ssot/yaml/pipeline/prep_targets_1d_line.yaml",
+    "docs/ssot/yaml/pipeline/prep_targets_2d_single_street.yaml", "docs/ssot/yaml/pipeline/prep_targets_2d_multi_street.yaml",
 )
 
 BASE_MIXIN_SUBDIRS: Tuple[str, ...] = (

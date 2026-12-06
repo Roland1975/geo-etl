@@ -26,7 +26,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
             include_all=False,
             files_filter=[
                 "core/base_processor.py",
-                "core/sql/prep_origins_res11/01_origins_and_res12_map.sql",
+                "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql",
             ],
         )
         assert len(sim_rows) > 0 and all(r[6] == "OVER" for r in sim_rows)

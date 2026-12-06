@@ -21,13 +21,15 @@ class PrepTargets0dPointExecutor(BaseExecutor):
     def _discover_targets_0d_inputs(
         self,
     ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
-        """1. Discovers Stage 19 super_magnet_features, Stage 30 origins_res11/map, and Stage 25 elected_nms_poles_res11."""
-        return (
-            self._resolve_pq("snap_facade_entities_res12", "super_magnet_features.parquet"),
-            self._resolve_pq("prep_origins_res11", "origins_res11.parquet"),
-            self._resolve_pq("prep_origins_res11", "origin_res12_to_res11_map.parquet"),
-            self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet"),
+        """1. Discovers OVERTURE v3 + GTFS magnet features, OVERTURE v3 origins/map, and Stage 25 elected_nms_poles_res11."""
+        gtfs_feat = self._resolve_pq("enrich_gtfs_layer_res12", "gtfs_magnet_features.parquet")
+        mag_feats = self.resolve_overture_v3_expr(
+            "ov_super_magnet_features.parquet", subdir="morphology", scope="halo", extra_expr=gtfs_feat
         )
+        orig_r11 = self.resolve_overture_v3_expr("ov_origins_res11.parquet", subdir="routing", scope="toi")
+        orig_map = self.resolve_overture_v3_expr("ov_origin_res12_to_res11_map.parquet", subdir="routing", scope="toi")
+        elected_poles = self._resolve_pq("build_pyramid_poles_nms", "elected_nms_poles_res11.parquet")
+        return (mag_feats, orig_r11, orig_map, elected_poles)
 
     def execute(self) -> None:
         """1. Runs PrepTargets0dPointProcessor and exports/validates targets_0d_point_res11.parquet."""

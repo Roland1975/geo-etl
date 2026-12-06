@@ -45,10 +45,11 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_mag_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
         self.verify_prep_stages_30_to_34(run_dir, c12_a, c12_b, c9, c8)
-        orig_dir = get_stage_run_dir(self.config, run_dir, "prep_origins_res11")
-        assert self.db.execute(f"SELECT flow_direction, d_orig_offset_m FROM read_parquet('{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}') WHERE h3_res12 = {c12_b}").fetchone() == ("ONEWAY_FWD", 10.0)
+        ov_base_dir = Path(str(self.config["global.overture_base_dir"])) / "2026-11-18.0" / "brussels" / "derived"
+        ov_rt, ov_morph = ov_base_dir / "routing", ov_base_dir / "morphology"
+        assert self.db.execute(f"SELECT flow_direction, d_orig_offset_m FROM read_parquet('{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}') WHERE h3_res12 = {c12_b}").fetchone() == ("ONEWAY_FWD", 10.0)
 
-        h3_common = {"magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT"}
+        h3_common = {"magnet_id": f"'{hex(c12_a)[2:]}'", "magnet_ids": f"['{hex(c12_a)[2:]}']::VARCHAR[]", "h3_res12": f"{c12_a}::BIGINT", "h3_res11": f"{c11_a}::BIGINT", "h3_res9": f"{c9}::BIGINT"}
         self.given_table(
             "mock_mag_feat", ParquetContractValidator.get_super_magnet_features_contract(),
             [
@@ -59,8 +60,11 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
                 {**h3_common, "entity_id": "'bus_1'", "entity_role": "'TRANSIT_STOP'", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'"},
             ],
         )
+        gtfs_dir = get_stage_run_dir(self.config, run_dir, "enrich_gtfs_layer_res12")
+        gtfs_dir.mkdir(parents=True, exist_ok=True)
         self.db.execute(f"COPY mock_mag_feat TO '{(snap_dir / 'super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
-        run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir})
+        self.db.execute(f"COPY mock_mag_feat TO '{(ov_morph / 'ov_super_magnet_features.parquet').as_posix()}' (FORMAT PARQUET)")
+        run_build_pyramid_poles_nms(self.config, run_dir, "build_pyramid_poles_nms", {"enrich_gtfs_layer_res12": gtfs_dir, "build_daas_index_res12": daas_dir})
         pyr_dir = get_stage_run_dir(self.config, run_dir, "build_pyramid_poles_nms")
 
         mock_post.side_effect = AssertionError("0 HTTP allowed in ISO Stages 37-38")
@@ -69,8 +73,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         self.verify_routing_stages_35_to_37(run_dir)
         deps_38 = {
             "build_road_magnets_res12": rm_dir, "snap_facade_entities_res12": snap_dir, "compute_local_nuisances_res12": nuis_dir,
-            "build_daas_index_res12": daas_dir, "prep_origins_res11": orig_dir, "build_pyramid_poles_nms": pyr_dir,
-            **{s: get_stage_run_dir(self.config, run_dir, s) for s in ("prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "backprop_tt_edges_res12")},
+            "build_daas_index_res12": daas_dir, "build_pyramid_poles_nms": pyr_dir,
+            **{s: get_stage_run_dir(self.config, run_dir, s) for s in ("prep_targets_0d_point", "backprop_tt_edges_res12")},
         }
         run_compute_tt_matrix_res12(self.config, run_dir, "compute_tt_matrix_res12", deps_38)
         tt_dir = get_stage_run_dir(self.config, run_dir, "compute_tt_matrix_res12")
@@ -107,7 +111,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             assert self.db.execute(f"SELECT COUNT(*) FROM (SELECT * FROM read_parquet('{pq_b.as_posix()}') EXCEPT SELECT * FROM read_parquet('{pq_a.as_posix()}'))").fetchone() == (0,)
         assert disk_rep.read_text(encoding="utf-8") == rep_content and list(disk_tmp.glob("tt_mat_r12_chunks*")) == []
 
-        sql_30 = Path("core/sql/prep_origins_res11/01_origins_and_res12_map.sql").read_text(encoding="utf-8")
+        sql_30 = Path("core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql").read_text(encoding="utf-8")
         sql_37_1 = Path("core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql").read_text(encoding="utf-8")
         sql_37 = Path("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql").read_text(encoding="utf-8")
         mixin_37 = Path("core/mixins/backprop_tt_edges_res12/mixin_backprop_res12_audit.py").read_text(encoding="utf-8")
@@ -132,7 +136,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         cfg_no_tc = {**self.config, "backprop_tt_edges_res12.enable_transit_synthesis": False, "backprop_tt_edges_res12.h3_res6_wave_size": 1}
         sp_pq, _ = resolve_infra_v3_table_expr(self.config, "edges_res11_cache")
         mc_pq, _ = resolve_infra_v3_table_expr(self.config, "macro_edges_res9_cache")
-        bp_args = (f"read_parquet('{(orig_dir / 'origins_res11.parquet').as_posix()}')", f"read_parquet('{(orig_dir / 'origin_res12_to_res11_map.parquet').as_posix()}')", f"read_parquet('{(deps_38['prep_targets_0d_point'] / 'targets_0d_point_res11.parquet').as_posix()}')", None, None, None, sp_pq, mc_pq)
+        bp_args = (f"read_parquet('{(ov_rt / 'ov_origins_res11.parquet').as_posix()}')", f"read_parquet('{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}')", f"read_parquet('{(deps_38['prep_targets_0d_point'] / 'targets_0d_point_res11.parquet').as_posix()}')", None, None, None, sp_pq, mc_pq)
         bp_proc = BackpropTtEdgesRes12Processor(self.db, config=cfg_no_tc)
         bp_proc.process_backprop_edges_res12(*bp_args, "tmp_bp_no_tc_test")
         assert bp_proc.presorted_chunks_dir is not None
@@ -161,9 +165,9 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         ov_rt_dir = ov_root / ov_rel / "brussels" / "derived" / "routing"
         ov_rt_dir.mkdir(parents=True, exist_ok=True)
         for src_p, dst_name in (
-            (orig_dir / "origins_res11.parquet", "ov_origins_res11.parquet"), (orig_dir / "origin_res12_to_res11_map.parquet", "ov_origin_res12_to_res11_map.parquet"),
-            (deps_38["prep_targets_0d_point"] / "targets_0d_point_res11.parquet", "targets_0d_overture_res11.parquet"), (deps_38["prep_targets_1d_line"] / "targets_1d_line_res11.parquet", "ov_targets_1d_line_res11.parquet"),
-            (deps_38["prep_targets_2d_single_street"] / "targets_2d_single_street.parquet", "ov_targets_2d_single_street.parquet"), (deps_38["prep_targets_2d_multi_street"] / "targets_2d_multi_street.parquet", "ov_targets_2d_multi_street.parquet"),
+            (ov_rt / "ov_origins_res11.parquet", "ov_origins_res11.parquet"), (ov_rt / "ov_origin_res12_to_res11_map.parquet", "ov_origin_res12_to_res11_map.parquet"),
+            (deps_38["prep_targets_0d_point"] / "targets_0d_point_res11.parquet", "targets_0d_overture_res11.parquet"), (ov_rt / "ov_targets_1d_line_res11.parquet", "ov_targets_1d_line_res11.parquet"),
+            (ov_rt / "ov_targets_2d_single_street.parquet", "ov_targets_2d_single_street.parquet"), (ov_rt / "ov_targets_2d_multi_street.parquet", "ov_targets_2d_multi_street.parquet"),
             (pyr_dir / "elected_nms_poles_res11.parquet", "ov_elected_nms_poles_res11.parquet"),
         ):
             (ov_rt_dir / dst_name).write_bytes(src_p.read_bytes())

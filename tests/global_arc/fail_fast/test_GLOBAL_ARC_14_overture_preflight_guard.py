@@ -98,7 +98,7 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
             cfg[f"global.{sk}"] = True
 
         # 1. Bypass when no Overture-consuming stage (00/10/18) is active
-        bypass = verify_overture_preflight(cfg, ["prep_origins_res11"])
+        bypass = verify_overture_preflight(cfg, ["prep_targets_0d_point"])
         assert bypass == {"checked": False, "release": None, "dataset": None, "schemas_checked": []}
 
         # 2. Strict overture_v2: missing overture_manifest.json rejected even in explicit release mode

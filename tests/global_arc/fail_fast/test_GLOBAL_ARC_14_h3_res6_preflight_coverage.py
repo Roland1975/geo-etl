@@ -166,7 +166,7 @@ class TestGlobalArc14H3Res6PreflightCoverage(BaseValhallaTest):
 
         # 6) Consumer pushdown (Stage 35 / Stage 52): hive_partitioning=false, scoped to touched_h3_res6 only, no legacy fallback when partitioned
         self.given_table(
-            "mock_h3p_orig", ParquetContractValidator.get_origins_res11_contract(),
+            "mock_h3p_orig", ParquetContractValidator().get_contract("ov_origins_res11"),
             [{"origin_res11": int(h3_int.cell_to_center_child(c9_bxl, 11)), "h3_res9": c9_bxl, "h3_res8": c8_bxl}],
         )
         iso_expr, mode_map = resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_h3p_orig", "h3_res9", "h3_res8")

@@ -73,7 +73,7 @@ class ValhallaMockFactory:
         infra_types: str = "['primary']::VARCHAR[]"
     ) -> str:
         from tests.utils_mock import ContractMockBuilder
-        contract = ParquetContractValidator.get_origins_res11_contract()
+        contract = ParquetContractValidator().get_contract("ov_origins_res11")
         rows = [{
             "origin_res11": f"{origin_cell}::BIGINT",
             "anchor_res12": f"{anchor_cell}::BIGINT",

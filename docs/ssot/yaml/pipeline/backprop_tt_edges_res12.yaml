@@ -20,7 +20,7 @@ steps:
         description: "Chemin vers config/csv/gtfs_route_types_cfg.csv pilotant la classification des arrêts heavy_* vs surface_bus dans 01_prepare_backprop_targets.sql."
       - key: "backprop_tt_edges_res12.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (prep_origins_res11, prep_targets_0d..2d)."
+        description: "Dépendance amont (prep_targets_0d_point) complétée en lecture directe par OVERTURE v3 derived/routing/ et INFRA v3."
       - key: "backprop_tt_edges_res12.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
@@ -61,7 +61,7 @@ steps:
         tag: "[REG-VAL-05]"
         description: "Active la génération du rapport d'audit Parquet-First et ASCII dans reports/."
     data_flow:
-      read: "origin_res12_to_res11_map.parquet (30), cibles 0D/1D/2D (31..34) ou OVERTURE v3 derived/routing/, lecture directe INFRA v3 H3 Res 6 edges_res11_cache & macro_edges_res9_cache (hive_partitioning=false), et routing_tuples_cfg.csv."
+      read: "targets_0d_point_res11.parquet (31), lecture directe OVERTURE v3 derived/routing/ (ov_origins_res11, ov_origin_res12_to_res11_map scopés TOI, ov_targets_1d_line_res11, ov_targets_2d_single_street, ov_targets_2d_multi_street), lecture directe INFRA v3 H3 Res 6 edges_res11_cache & macro_edges_res9_cache (hive_partitioning=false), et routing_tuples_cfg.csv."
       write: "res12_tt_edges.parquet trié par Z-Order (origin_res12, target_res12, mode), reports/audit_backprop_res12.parquet et reports/01_report_backprop_res12_and_modes.txt."
     tasks:
       - id: "1"

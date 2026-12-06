@@ -27,12 +27,13 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
         c12_b, c11_b, _, _, mag_b_hex = self.resolve_h3_hierarchy(50.814, 4.358)
         assert c11_b != c11
 
+        morph_dir, rout_dir = self.init_overture_v3_dirs("ov_w02")
         run_dir, dirs = self.create_wide_stage_dirs(
             "ISO_WIDE02_TEST",
-            ("snap_facade_entities_res12", "build_daas_index_res12", "backprop_tt_edges_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point"),
+            ("build_daas_index_res12", "backprop_tt_edges_res12", "build_pyramid_poles_nms", "prep_targets_0d_point"),
         )
-        snap_dir, daas_dir, bp_dir = dirs["snap_facade_entities_res12"], dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
-        orig_dir, pyr_dir, t0d_dir = dirs["prep_origins_res11"], dirs["build_pyramid_poles_nms"], dirs["prep_targets_0d_point"]
+        daas_dir, bp_dir = dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
+        pyr_dir, t0d_dir = dirs["build_pyramid_poles_nms"], dirs["prep_targets_0d_point"]
 
         pt_geom = "ST_Multi(ST_GeomFromText('POINT(3924000 3093000)'))::GEOMETRY('EPSG:3035')"
         self.write_contract_parquet(
@@ -75,13 +76,13 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
                 {"entity_id": "'unsnapped_kiosk'", "entity_role": "'BUILDING'", "primary_cat": "'commercial'", "secondary_cat": "'kiosk'", "tuple_slug": "'bld_commercial__kiosk'", "magnet_id": "NULL", "magnet_ids": "[]::VARCHAR[]", "h3_res12": "0::BIGINT", "h3_res11": "0::BIGINT", "h3_res9": f"{c9}::BIGINT"},
                 {"entity_id": "'unsnapped_brunch'", "entity_role": "'POI'", "primary_cat": "'restaurant'", "secondary_cat": "'breakfast_and_brunch_restaurant'", "tuple_slug": "'poi_restaurant__breakfast_and_brunch_restaurant'", "magnet_id": "NULL", "magnet_ids": "[]::VARCHAR[]", "h3_res12": "0::BIGINT", "h3_res11": "0::BIGINT", "h3_res9": f"{c9}::BIGINT"},
             ],
-            snap_dir / "super_magnet_features.parquet",
+            morph_dir / "ov_super_magnet_features.parquet",
         )
         self.write_contract_parquet(
             "mock_w02_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
+            ParquetContractValidator().get_contract("ov_origins_res11"),
             [{"origin_res11": f"{c11}::BIGINT", "h3_res9": f"{c9}::BIGINT", "h3_res8": f"{c8}::BIGINT", "anchor_res12": f"{c12}::BIGINT", "lon": "4.355", "lat": "50.812"}],
-            orig_dir / "origins_res11.parquet",
+            rout_dir / "ov_origins_res11.parquet",
         )
         self.write_contract_parquet(
             "mock_w02_poles",
@@ -121,8 +122,7 @@ class TestRegWide02UnsnappedZeroGuard(WideTablesSuiteMixin, BaseGeoETLTest):
         run_build_wide_feature_table_res12(
             self.config, run_dir, "build_wide_feature_table_res12",
             {
-                "snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir,
-                "backprop_tt_edges_res12": bp_dir, "prep_origins_res11": orig_dir,
+                "build_daas_index_res12": daas_dir, "backprop_tt_edges_res12": bp_dir,
                 "build_pyramid_poles_nms": pyr_dir, "prep_targets_0d_point": t0d_dir,
             },
         )

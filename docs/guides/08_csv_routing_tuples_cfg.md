@@ -15,9 +15,8 @@ Ce guide documente l'intégralité du contrat paramétrique **`config/csv/routin
 - **Clés `.ini` associées (`8` fichiers `.ini`)** :
   - `build_pyramid_poles_nms.routing_tuples_cfg_csv` (`config/ini/iso_build_pyramid_poles_nms.ini`)
   - `prep_targets_0d_point.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_0d_point.ini`)
-  - `prep_targets_1d_line.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_1d_line.ini`)
-  - `prep_targets_2d_single_street.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_2d_single_street.ini`)
-  - `prep_targets_2d_multi_street.routing_tuples_cfg_csv` (`config/ini/iso_prep_targets_2d_multi_street.ini`)
+  - `overture_build_routing_targets.routing_tuples_cfg_csv` (`config/ini/overture_build_routing_targets.ini`)
+  - `infra_build_routing_pillars.routing_tuples_cfg_csv` (`config/ini/infra_build_routing_pillars.ini`)
   - `infra_build_routing_pillars.routing_tuples_cfg_csv` (`config/ini/infra_build_routing_pillars.ini`)
   - `backprop_tt_edges_res12.routing_tuples_cfg_csv` (`config/ini/iso_backprop_tt_edges_res12.ini`)
 - **Étapes DAG consommatrices (`10` étapes sur `20`)** :
@@ -107,7 +106,7 @@ En INFRA Stage `50` (`infra_build_routing_pillars`, `core/sql/infra_build_routin
 | `col[19]` | `knn_safety_margin` | `INTEGER` | `2` | `0` (`769`), `1` (`26` : `21` tuples `STRATUM_0_DISCRETE_POLE` + `5` tuples `NMS_POLE` hors `nms_n1_transit_hub_surface`). | Marge additive pré-Valhalla plafonnée en étape `35` par `LEAST(knn_safety_margin, valhalla_fetch_margin_cap)` ($K = \texttt{knn\_quota} + \min(\texttt{knn\_safety\_margin}, \texttt{cap})$) absorbant les détours routiers (seuls les candidats de marge `rk > knn_quota` sont élagués par le pré-filtre isochrone Stage 35 ; exemption absolue `rk <= knn_quota`). |
 | `col[20]` | `is_macro_regional_target` | `BOOLEAN` | `2` | `false` (`782`), `true` (`13`). | Active le routage macro régional depuis les ancres parentes `Res 9` en étape `36` (si `knn_quota > 0`). |
 | `col[21]` | `enabled` | `BOOLEAN` | `2` | `false` (`601`), `true` (`194` : `51` `STRATUM_0_DISCRETE_POLE` + `33` `STRATUM_1` + `108` `STRATUM_2` + `2` `STRATUM_3`). | Active le tuple dans l'agrégation pyramidale (étape `25`) et dans l'extraction des cibles `31..34` (si `knn_quota > 0`). |
-| `col[22]` | `code_entrypoint` | `VARCHAR` | `5` | `core/logic_build_daas_index_res12.py` (`419`), `core/logic_prep_targets_0d_point.py` (`321`), `core/logic_prep_targets_2d_single_street.py` (`49`), `core/logic_prep_targets_1d_line.py` (`4`), `core/logic_compute_local_nuisances_res12.py` (`2`). | Point d'entrée Python souverain audité statiquement par `tools/audit_workspace.py`. |
+| `col[22]` | `code_entrypoint` | `VARCHAR` | `5` | `core/logic_build_daas_index_res12.py`, `core/logic_prep_targets_0d_point.py`, `core/logic_overture_build_routing_targets.py`, `core/logic_compute_local_nuisances_res12.py`. | Point d'entrée Python souverain audité statiquement par `tools/audit_workspace.py`. |
 
 ### Liste Exhaustive des `25` Tuples avec `compute_perim_dist = true` (`col[8]`)
 Les `25` tuples activant la mesure de distance euclidienne au périmètre/tracé se répartissent en :
@@ -177,7 +176,7 @@ stop_sncb__stop_rail,TRANSIT_STOP,SNCB,stop_rail,STRATUM_0_DISCRETE_POLE,sncb_ra
 ### 4.2. Cas Nominal 2 — Polygone `2D_POLY` à Paliers `R1/R2/R3` et Quota Maximal `3+1` (`lu_park__park`, ligne 47)
 
 ```csv
-lu_park__park,LAND_USE,park,park,STRATUM_0_DISCRETE_POLE,major_park,2D_POLY,PATH_CROSSING_OR_FACADE,true,11,1-3:1@11|4-10:2@11|11+:2@10,1-3:1@11|4-10:3@11|11+:ALL@10,10000,10,900:1200,600:2500,1200:4500,600:4500,3,1,false,true,core/logic_prep_targets_2d_single_street.py
+lu_park__park,LAND_USE,park,park,STRATUM_0_DISCRETE_POLE,major_park,2D_POLY,PATH_CROSSING_OR_FACADE,true,11,1-3:1@11|4-10:2@11|11+:2@10,1-3:1@11|4-10:3@11|11+:ALL@10,10000,10,900:1200,600:2500,1200:4500,600:4500,3,1,false,true,core/logic_overture_build_routing_targets.py
 ```
 
 | `col` | Colonne | Valeur | Décodage Technique & Métier |
@@ -192,7 +191,7 @@ lu_park__park,LAND_USE,park,park,STRATUM_0_DISCRETE_POLE,major_park,2D_POLY,PATH
 | `col[12..13]` | `area_overflow_m2`, `overflow_target_res` | `10000, 10` | Tout parc de surface $\ge 10\,000\text{ m}^2$ ($1\text{ ha}$) bascule automatiquement en régime `R3` sous-échantillonné au grain `h3_res = 10`. |
 | `col[14..17]` | `walk_s_m` .. `auto_s_m` | `900:1200, 600:2500, 1200:4500, 600:4500` | Ouverture complète des 4 modes ($15\text{ min}$ marche, $10\text{ min}$ vélo, $20\text{ min}$ TC, $10\text{ min}$ auto). |
 | `col[18..19]` | `knn_quota`, `knn_safety_margin` | `3, 1` | **L'unique tuple du dépôt doté de `knn_quota = 3`** (fenêtre pré-Valhalla $3+1=4$ ancres), indispensable pour alimenter `tt1_park_walk_s`, `tt2_park_walk_s` et l'écart `delta_tt3_tt1_park_walk_s` ($k=3$ vs $k=1$). |
-| `col[20..22]` | `is_macro_regional_target` .. `code_entrypoint` | `false, true, core/logic_prep_targets_2d_single_street.py` | Routage local sparse `Res 11` uniquement ; traité en tandem par les étapes `33` (single-street) et `34` (multi-street). |
+| `col[20..22]` | `is_macro_regional_target` .. `code_entrypoint` | `false, true, core/logic_overture_build_routing_targets.py` | Routage local sparse `Res 11` uniquement ; traité en OVERTURE Stage `60` (`ov_targets_2d_single_street` et `ov_targets_2d_multi_street`). |
 
 - **Trace SQL et GeoParquet de bout en bout** :
   1. **Étape `20` (`magnet_nuisances_res12.parquet`)** : calcule `dist_park_perim_m` par rapport à `ST_Boundary(geom)` du polygone.
@@ -208,21 +207,21 @@ lu_park__park,LAND_USE,park,park,STRATUM_0_DISCRETE_POLE,major_park,2D_POLY,PATH
 ### 5.1. Cas Limite 1 — Polygone Ferroviaire sous Stratégie Restrictive `TERMINAL_BLD_ONLY` (`lu_transportation__railway`, ligne 50 `[REG-SUPER-02]`)
 
 ```csv
-lu_transportation__railway,LAND_USE,transportation,railway,STRATUM_0_DISCRETE_POLE,sncb_rail,2D_POLY,TERMINAL_BLD_ONLY,true,11,1-3:1@11|4-10:2@11|11+:2@10,1-3:1@11|4-10:3@11|11+:ALL@10,10000,10,900:1200,900:3500,1800:8000,900:6000,2,1,true,true,core/logic_prep_targets_2d_single_street.py
+lu_transportation__railway,LAND_USE,transportation,railway,STRATUM_0_DISCRETE_POLE,sncb_rail,2D_POLY,TERMINAL_BLD_ONLY,true,11,1-3:1@11|4-10:2@11|11+:2@10,1-3:1@11|4-10:3@11|11+:ALL@10,10000,10,900:1200,900:3500,1800:8000,900:6000,2,1,true,true,core/logic_overture_build_routing_targets.py
 ```
 
 - **Anomalie apparente** : `lu_transportation__railway` est un polygone d'occupation du sol (`LAND_USE`, `2D_POLY`) mutualisé dans le même `quota_group_slug = sncb_rail` que les points d'arrêt `stop_sncb__stop_rail`, avec `compute_perim_dist = true`, `is_macro_regional_target = true` et la stratégie ultra-restrictive `entry_strategy = TERMINAL_BLD_ONLY` (partagée uniquement avec `bld_transportation__train_station`, qui est lui-même à `enabled = false`).
 - **Justification architecturale (`[REG-SUPER-02]`)** :
   1. Dans Overture Maps (`base_land_use`), les emprises `transportation / railway` ne représentent pas seulement le parvis des gares, mais d'immenses polygones continus de ballast, de faisceaux de voies et de gares de triage qui traversent les communes sur plusieurs kilomètres en longeant des dizaines de rues résidentielles fermées par des clôtures ou des talus.
   2. Si `lu_transportation__railway` utilisait `ADDR_OR_FACADE` ou `PATH_CROSSING_OR_FACADE`, **chaque rue longeant un talus de chemin de fer serait qualifiée comme une « entrée de gare SNCB »**, faussant dramatiquement `tt1_sncb_rail_walk_s` !
-  3. Dans `core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql:80-89` et `prep_targets_2d_multi_street/01_poly_perimeter_candidates.sql:65-73`, la branche `WHEN r.entry_strategy = 'TERMINAL_BLD_ONLY' THEN COALESCE(d.has_terminal_access, FALSE)` exige que la cellule `origin_res11` adjacente au polygone ferroviaire contienne physiquement soit un bâtiment de gare (`bld_transportation__train_station`), soit un arrêt `stop_sncb__stop_rail`, soit une porte BOSA à $\le 5\text{ m}$.
+  3. Dans `core/sql/overture_build_routing_targets/02_ov_targets_2d_and_nms_masses.sql`, la branche `WHEN r.entry_strategy = 'TERMINAL_BLD_ONLY' THEN COALESCE(d.has_terminal_access, FALSE)` exige que la cellule `origin_res11` adjacente au polygone ferroviaire contienne physiquement soit un bâtiment de gare (`bld_transportation__train_station`), soit un arrêt `stop_sncb__stop_rail`, soit une porte BOSA à $\le 5\text{ m}$.
   4. Inversement, `compute_perim_dist = true` conserve l'intégralité de la frontière géométrique du polygone ferroviaire en étape `20` pour mesurer l'exposition réelle des façades riveraines à la nuisance ferroviaire, dissociant ainsi parfaitement **l'accès voyageur (filtré par `TERMINAL_BLD_ONLY`)** de **la proximité au ballast (mesurée par `compute_perim_dist = true`)**.
 
 ### 5.2. Cas Limite 2 — Couplage entre Centroïde Pyramidal `NMS_POLE` sans Marche Directe (`nms_n3_urban_core_hub`, ligne 826) et Équipement Macro Diffus à `knn_quota = 0` (`lu_recreation__stadium`, ligne 71)
 
 ```csv
 nms_n3_urban_core_hub,NMS_POLE,pyramid_nms,urban_core_hub,STRATUM_3_CATCHMENT_R9,nms_n3_urban_core_hub,0D_POINT,SNAP_MAGNET_RES11,false,11,NONE,NONE,0,11,0:0,1200:5000,1800:10000,900:10000,1,1,true,true,core/logic_prep_targets_0d_point.py
-lu_recreation__stadium,LAND_USE,recreation,stadium,STRATUM_3_CATCHMENT_R9,nms_n3_urban_core_hub,2D_POLY,PATH_CROSSING_OR_FACADE,true,11,1-3:1@11|4-10:2@11|11+:2@10,1-3:1@11|4-10:3@11|11+:ALL@10,10000,10,900:1200,600:2500,1200:4500,600:4500,0,0,true,true,core/logic_prep_targets_2d_single_street.py
+lu_recreation__stadium,LAND_USE,recreation,stadium,STRATUM_3_CATCHMENT_R9,nms_n3_urban_core_hub,2D_POLY,PATH_CROSSING_OR_FACADE,true,11,1-3:1@11|4-10:2@11|11+:2@10,1-3:1@11|4-10:3@11|11+:ALL@10,10000,10,900:1200,600:2500,1200:4500,600:4500,0,0,true,true,core/logic_overture_build_routing_targets.py
 ```
 
 - **Justification architecturale du couple `(nms_n3_urban_core_hub, lu_recreation__stadium)` en `STRATUM_3_CATCHMENT_R9`** :

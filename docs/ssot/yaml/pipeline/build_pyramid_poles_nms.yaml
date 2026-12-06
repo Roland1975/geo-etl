@@ -26,7 +26,7 @@ steps:
         description: "Chemin vers le référentiel CSV SSOT des scores d'affluence et poids locomotives gravity_weight (config/csv/brands_affluence_cfg.csv)."
       - key: "build_pyramid_poles_nms.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont (snap_facade_entities_res12, build_daas_index_res12, prep_origins_res11)."
+        description: "Dépendances amont (enrich_gtfs_layer_res12, build_daas_index_res12)."
       - key: "build_pyramid_poles_nms.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
@@ -34,7 +34,7 @@ steps:
         tag: "[REG-VAL-08]"
         description: "Active la génération du rapport d'audit Parquet-First et des 3 tables ASCII dans reports/."
     data_flow:
-      read: "Entités rattachées aux façades (super_magnet_features.parquet), index des aimants H3 Res 12 (super_magnet_index.parquet), origines routières H3 Res 11 (origins_res11.parquet) et référentiels CSV SSOT (pyramid_strata_nms_cfg.csv, routing_tuples_cfg.csv, brands_affluence_cfg.csv)."
+      read: "Union OVERTURE v3 derived/morphology/ov_super_magnet_features.parquet (halo Res 6) + gtfs_magnet_features.parquet (Stage 15), index des aimants H3 Res 12 (super_magnet_index.parquet), origines routières OVERTURE v3 derived/routing/ov_origins_res11.parquet (scopées TOI) et référentiels CSV SSOT (pyramid_strata_nms_cfg.csv, routing_tuples_cfg.csv, brands_affluence_cfg.csv)."
       write: "magnet_pyramid_scores_res12.parquet, elected_nms_poles_res11.parquet, reports/audit_pyramid_ring3_and_nms_poles.parquet et reports/01_report_pyramid_ring3_and_nms_poles.txt."
     tasks:
       - id: "1"

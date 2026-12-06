@@ -95,10 +95,13 @@ def resolve_infra_v3_table_expr(
     return resolve_partition_parquet_expr(target_dir, required_tiles=req_tiles, pinned_scope=pin_scope or None)
 
 
-def resolve_overture_v3_routing_path(config: Mapping[str, Any], artifact_filename: str) -> Optional[Path]:
-    """[GLOBAL-ARC-14] [REG-DL-03] Resolves an OVERTURE v3 derived/routing/<artifact_filename> Parquet path if present."""
+def resolve_overture_v3_routing_path(
+    config: Mapping[str, Any], artifact_filename: str, subdir: str = "routing"
+) -> Optional[Path]:
+    """[GLOBAL-ARC-14] [REG-DL-03] Resolves an OVERTURE v3 derived/<subdir>/<artifact_filename> Parquet path if present."""
     fname = str(artifact_filename).strip()
-    if not fname:
+    sub = str(subdir).strip().strip("/")
+    if not fname or not sub:
         return None
     ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
     resolved_rel = resolve_active_overture_release(config)
@@ -106,7 +109,7 @@ def resolve_overture_v3_routing_path(config: Mapping[str, Any], artifact_filenam
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
     if not (ov_base / resolved_rel / dataset).is_dir() and (ov_base / resolved_rel / active_toi).is_dir():
         dataset = active_toi
-    cand = ov_base / resolved_rel / dataset / "derived" / "routing" / fname
+    cand = ov_base / resolved_rel / dataset / "derived" / sub / fname
     return cand if cand.is_file() else None
 
 

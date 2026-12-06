@@ -12,10 +12,8 @@ if TYPE_CHECKING:
 
 from core.audit.utils_parquet_contracts import validate_metric_crs
 from core.mixins.base_processor import SchemaIntrospectionMixin
-from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import _ensure_telemetry_daemon
 from core.udfs.udfs_spatial import register_core_spatial_udfs
-from core.utils.utils_stats import format_ascii_table
 
 logger = logging.getLogger(__name__)
 
@@ -121,93 +119,6 @@ class BaseProcessor(SchemaIntrospectionMixin):
             if v.strip() and (not skip_none or v.strip().upper() != "NONE")
         ]
         return ", ".join(f"'{v}'" for v in vals) if vals else "''"
-
-    def _execute_2d_polygon_target_sql(
-        self, ent_bld_expr: Optional[str], flt_tables: Dict[str, str], road_topo_expr: Optional[str],
-        magnet_features_expr: Optional[str], origins_res11_expr: Optional[str], cfg_table_name: str,
-        include_terminals: bool, empty_prefix: str, s1_template: str, s2_sql: str, out_targets_2d_table: str,
-    ) -> int:
-        """[REG-VAL-05] Shared 2D polygon target SQL pipeline runner for single-street and multi-street stages."""
-        t_cols = self.get_relation_columns(road_topo_expr) if road_topo_expr else []
-        o_cols = self.get_relation_columns(origins_res11_expr) if origins_res11_expr else []
-        if not t_cols and not o_cols:
-            return 0
-        if self.prepare_2d_polygon_target_sources(
-            ent_bld_expr, flt_tables, magnet_features_expr, cfg_table_name, include_terminals=include_terminals
-        ) == 0:
-            return 0
-        topo_src = self.ensure_relation_or_empty(
-            road_topo_expr if "geometry" in t_cols else None, f"{empty_prefix}_topo",
-            ParquetContractValidator.get_road_topology_res12_contract(metric_crs=self.metric_crs),
-        )
-        orig_src = self.ensure_relation_or_empty(
-            origins_res11_expr if "origin_res11" in o_cols else None, f"{empty_prefix}_orig",
-            ParquetContractValidator.get_origins_res11_contract(),
-        )
-        self.conn.execute(self.render_sql(s1_template, road_topo_expr=topo_src, origins_res11_expr=orig_src))
-        self.conn.execute(s2_sql)
-        res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {out_targets_2d_table}").fetchone()
-        return int(res_cnt[0]) if res_cnt else 0
-
-    def _emit_2d_polygon_target_audit_report(
-        self, out_dir: Path, out_targets_2d_table: str, audit_pq_name: str, report_txt_name: str,
-        street_cond: str, header_title: str, table1_title: str,
-    ) -> Tuple[Path, Path]:
-        """[REG-VAL-05] & [GLOBAL-ARC-43] Shared Parquet-First and ASCII audit emitter for 2D polygon target stages."""
-        reports_dir = out_dir / "reports"
-        reports_dir.mkdir(parents=True, exist_ok=True)
-        audit_pq, report_txt = reports_dir / audit_pq_name, reports_dir / report_txt_name
-        q_audit = (
-            f"WITH ent_agg AS (SELECT entity_id, FIRST(entity_role) AS entity_role, FIRST(primary_cat) AS dim_1, "
-            f"FIRST(secondary_cat) AS dim_2, FIRST(tuple_slug) AS tuple_slug, FIRST(tier_rule) AS tier_rule, "
-            f"MAX(raw_r11_cnt)::BIGINT AS raw_r11, MAX(area_m2)::DOUBLE AS area_m2, BOOL_OR(has_true_bosa_door) AS has_addr, "
-            f"BOOL_OR(has_path_crossing) AS has_cross, COUNT(*)::BIGINT AS retained_cnt FROM {out_targets_2d_table} GROUP BY 1) "
-            f"SELECT entity_role, dim_1, dim_2, tuple_slug, COUNT(*)::BIGINT AS ent_cnt, "
-            f"COUNT(*) FILTER (WHERE tier_rule LIKE 'R1%')::BIGINT AS kpi_r1, COUNT(*) FILTER (WHERE tier_rule LIKE 'R2%')::BIGINT AS kpi_r2, "
-            f"COUNT(*) FILTER (WHERE tier_rule LIKE 'R3%')::BIGINT AS kpi_r3, "
-            f"ROUND(COALESCE(COUNT(*) FILTER (WHERE has_addr) * 100.0 / NULLIF(COUNT(*), 0), 0.0), 1)::DOUBLE AS true_addr_pct, "
-            f"ROUND(COALESCE(COUNT(*) FILTER (WHERE has_cross) * 100.0 / NULLIF(COUNT(*), 0), 0.0), 1)::DOUBLE AS path_cross_pct, "
-            f"ROUND(COALESCE(QUANTILE_CONT(area_m2, 0.90), 0.0), 1)::DOUBLE AS p90_area_m2, SUM(raw_r11)::BIGINT AS raw_r11_sum, "
-            f"SUM(retained_cnt)::BIGINT AS retained_targets_sum, "
-            f"ROUND(COALESCE(SUM(raw_r11) * 1.0 / NULLIF(SUM(retained_cnt), 0), 1.0), 2)::DOUBLE AS compression_gain_x "
-            f"FROM ent_agg GROUP BY 1, 2, 3, 4 ORDER BY entity_role ASC, ent_cnt DESC, tuple_slug ASC"
-        )
-        pq_rows = self.export_audit_parquet(q_audit, audit_pq)
-        t1_rows: List[Tuple[str, ...]] = [
-            (str(r[0]), str(r[1]), str(r[2]), str(r[3]), f"{int(r[4]):,}", f"{int(r[5]):,}", f"{int(r[6]):,}", f"{int(r[7]):,}",
-             f"{float(r[8]):.1f}%", f"{float(r[9]):.1f}%", f"{float(r[10]):.1f}", f"{int(r[11]):,} -> {int(r[12]):,}", f"{float(r[13]):.2f}x")
-            for r in pq_rows
-        ]
-        q_blind = (
-            f"WITH qc_polys AS (SELECT entity_id, FIRST(tuple_slug) AS slug, FIRST(label) AS lbl, MAX(area_m2) AS area_m2 "
-            f"FROM tmp_poly_qualified_candidates WHERE {street_cond} AND primary_cat IN ('park', 'recreation', 'education', 'medical') "
-            f"AND area_m2 > 5000.0 GROUP BY 1), ent_chk AS (SELECT qc.entity_id, qc.slug, qc.lbl, ROUND(qc.area_m2, 1) AS area_m2, "
-            f"COUNT(t.anchor_res11) AS tgt_cnt, COALESCE(BOOL_OR(t.has_true_bosa_door OR t.has_path_crossing), FALSE) AS has_qual "
-            f"FROM qc_polys qc LEFT JOIN {out_targets_2d_table} t ON qc.entity_id = t.entity_id GROUP BY 1, 2, 3, 4), "
-            f"fac_top5 AS (SELECT lbl || ' (' || CAST(area_m2 AS VARCHAR) || 'm2) [' || slug || ']' AS entry "
-            f"FROM ent_chk WHERE tgt_cnt > 0 AND NOT has_qual ORDER BY area_m2 DESC LIMIT 5) "
-            f"SELECT COUNT(*) FILTER (WHERE tgt_cnt = 0)::BIGINT, COUNT(*) FILTER (WHERE tgt_cnt > 0 AND NOT has_qual)::BIGINT, "
-            f"COALESCE((SELECT string_agg(entry, '; ') FROM fac_top5), 'NONE') FROM ent_chk"
-        )
-        b_row = self.conn.execute(q_blind).fetchone() or (0, 0, "NONE")
-        zero_entry_cnt, fac_cnt, fac_top5 = int(b_row[0]), int(b_row[1]), str(b_row[2])
-        t2_rows: List[Tuple[str, ...]] = [(
-            "PROBE_LARGE_POLY_ZERO_ENTRY_OR_BLIND",
-            f"zero_entry_gt5000m2={zero_entry_cnt} | facade_fallback_gt5000m2={fac_cnt} (top5={fac_top5})",
-            "OK" if zero_entry_cnt == 0 else "WARN",
-        )]
-        t1_str = format_ascii_table(
-            ("Role", "Dim 1", "Dim 2", "Tuple_Slug", "Ent_Cnt", "KPI_R1(1-3@R11)", "KPI_R2(4-10@R11)",
-             "KPI_R3(R10)", "True_Addr% (<=5m)", "Path_Cross% (<=5m)", "P90_Area_m2", "Raw_R11 -> Retained_Targets", "Compression_Gain_x"),
-            t1_rows or [("-", "-", "-", "-", "0", "0", "0", "0", "0.0%", "0.0%", "0.0", "0 -> 0", "1.00x")],
-        )
-        t2_str = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
-        report_txt.write_text(
-            "\n".join(["=" * 135, header_title, "=" * 135, "", table1_title, t1_str, "",
-                       "--- TABLE 2: LARGE POLYGON (>5000M2) BLIND / ZERO-ENTRY DIAGNOSTIC PROBE ---", t2_str, ""]),
-            encoding="utf-8",
-        )
-        return audit_pq, report_txt
 
     def _build_stratum_level_cross_matrix(
         self, cfg_table: str, cfg_where: str, tmp_cfg_table: str, target_table: str,

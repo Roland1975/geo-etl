@@ -61,17 +61,18 @@ class BackpropTtEdgesRes12Processor(BackpropRes12AuditMixin, BaseProcessor):
         if not self.get_relation_columns(origins_res11_expr) or not self.get_relation_columns(origin_map_expr):
             return 0
 
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         t0d_s = self.ensure_relation_or_empty(
             targets_0d_expr, "tmp_empty_37_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()
         )
         t1d_s = self.ensure_relation_or_empty(
-            targets_1d_expr, "tmp_empty_37_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()
+            targets_1d_expr, "tmp_empty_37_t1d", v.get_contract("ov_targets_1d_line_res11")
         )
         t2d_s1 = self.ensure_relation_or_empty(
-            targets_2d_s1_expr, "tmp_empty_37_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()
+            targets_2d_s1_expr, "tmp_empty_37_t2d_s1", v.get_contract("ov_targets_2d_single_street")
         )
         t2d_sn = self.ensure_relation_or_empty(
-            targets_2d_sn_expr, "tmp_empty_37_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()
+            targets_2d_sn_expr, "tmp_empty_37_t2d_sn", v.get_contract("ov_targets_2d_multi_street")
         )
         sp_s = self.ensure_relation_or_empty(
             sparse_edges_expr, "tmp_empty_37_sparse", ParquetContractValidator.get_valhalla_edges_res11_cache_contract()

@@ -71,10 +71,10 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
         ]
         for idx, (c12_f, c11_f, _, _) in enumerate(food_cells):
             orig_rows.append({"origin_res11": f"{c11_f}::BIGINT", "anchor_res12": f"{c12_f}::BIGINT", "h3_res9": f"{c9_o}::BIGINT", "h3_res8": f"{c8_o}::BIGINT", "x_3812": f"{3924700.0 + idx * 10.0}", "y_3812": "3093000.0", "lon": f"{4.3575 + idx * 0.0004}", "lat": f"{50.8145 + idx * 0.0004}"})
-        self.given_table("mock_det_orig", ParquetContractValidator.get_origins_res11_contract(), orig_rows)
+        self.given_table("mock_det_orig", ParquetContractValidator().get_contract("ov_origins_res11"), orig_rows)
         self.given_table(
             "mock_det_omap",
-            ParquetContractValidator.get_origin_res12_to_res11_map_contract(),
+            ParquetContractValidator().get_contract("ov_origin_res12_to_res11_map"),
             [{"h3_res12": f"{c12_o}::BIGINT", "origin_res11": f"{c11_o}::BIGINT", "anchor_res12": f"{c12_o}::BIGINT", "h3_res9": f"{c9_o}::BIGINT", "h3_res8": f"{c8_o}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"}],
         )
 
@@ -121,7 +121,7 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
                 t0d_tbl, t2d_tbl = f"mock_det_t0d_{p_idx}", f"mock_det_t2d_{p_idx}"
                 feat_tbl, hw_tbl, edges_tbl = f"mock_det_feat_{p_idx}", f"mock_det_hw_{p_idx}", f"mock_det_edges_{p_idx}"
                 self.given_table(t0d_tbl, ParquetContractValidator.get_targets_0d_point_res11_contract(), p_t0d)
-                self.given_table(t2d_tbl, ParquetContractValidator.get_targets_2d_single_street_contract(), p_t2d)
+                self.given_table(t2d_tbl, ParquetContractValidator().get_contract("ov_targets_2d_single_street"), p_t2d)
                 self.given_table(feat_tbl, ParquetContractValidator.get_super_magnet_features_contract(), p_feat)
                 self.given_table(hw_tbl, ParquetContractValidator.get_highway_access_targets_contract(), p_hw)
                 self.given_table(edges_tbl, ParquetContractValidator.get_tt_edges_res12_contract(), p_edges)

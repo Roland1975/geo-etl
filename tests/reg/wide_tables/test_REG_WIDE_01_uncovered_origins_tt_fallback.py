@@ -21,9 +21,11 @@ class TestRegWide01UncoveredOriginsTtFallback(WideTablesSuiteMixin, BaseGeoETLTe
     def test_REG_WIDE_01_uncovered_origins_tt_fallback(self) -> None:
         self.config["global.export_parquet"] = True
         self.config["global.metric_crs"] = "EPSG:3035"
+        self.config["global.active_toi"] = "test_ooh"
         self.config["global.active_gtfs_profile"] = "benelux_fr_de__gtfs_peak"
         self.config["global.valhalla_cache_dir"] = (self.tmp_path / "w12_ooh_iso_cache").as_posix()
         self.config["build_wide_feature_table_res12.use_isochrones_res9_mask"] = True
+        morph_dir, _ = self.init_overture_v3_dirs("ov_ooh")
 
         # Intra-halo covered cell (Brussels) and out-of-halo uncovered cell (Groesbeek NE corner of P3_A1)
         c12_in, c11_in, c9_in, c8_in, mag_in_hex = self.resolve_h3_hierarchy(50.812, 4.355)
@@ -34,9 +36,9 @@ class TestRegWide01UncoveredOriginsTtFallback(WideTablesSuiteMixin, BaseGeoETLTe
         mag_out_nbr_hex = hex(c12_out_nbr)[2:]
 
         run_dir, dirs = self.create_wide_stage_dirs(
-            "ISO_WIDE_OOH_FALLBACK", ("snap_facade_entities_res12", "build_daas_index_res12", "backprop_tt_edges_res12")
+            "ISO_WIDE_OOH_FALLBACK", ("build_daas_index_res12", "backprop_tt_edges_res12")
         )
-        snap_dir, daas_dir, bp_dir = dirs["snap_facade_entities_res12"], dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
+        daas_dir, bp_dir = dirs["build_daas_index_res12"], dirs["backprop_tt_edges_res12"]
 
         idx_in_row = {
             "magnet_id": f"'{mag_in_hex}'", "h3_res12": f"{c12_in}::BIGINT", "h3_res11": f"{c11_in}::BIGINT",
@@ -66,7 +68,7 @@ class TestRegWide01UncoveredOriginsTtFallback(WideTablesSuiteMixin, BaseGeoETLTe
                 {"entity_id": "'poi_out_nbr'", "entity_role": "'POI'", "primary_cat": "'pharmacy_and_drug_store'", "secondary_cat": "'pharmacy'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "magnet_id": f"'{mag_out_nbr_hex}'", "magnet_ids": f"['{mag_out_nbr_hex}']::VARCHAR[]", "h3_res12": f"{c12_out_nbr}::BIGINT", "h3_res11": f"{c11_out_nbr}::BIGINT", "h3_res9": f"{c9_out_nbr}::BIGINT"},
                 {"entity_id": "'park_out_local'", "entity_role": "'LAND_USE'", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "magnet_id": f"'{mag_out_hex}'", "magnet_ids": f"['{mag_out_hex}']::VARCHAR[]", "h3_res12": f"{c12_out}::BIGINT", "h3_res11": f"{c11_out}::BIGINT", "h3_res9": f"{c9_out}::BIGINT"},
             ],
-            snap_dir / "super_magnet_features.parquet",
+            morph_dir / "ov_super_magnet_features.parquet",
         )
         self.write_contract_parquet(
             "mock_ooh_edges",
@@ -120,7 +122,7 @@ class TestRegWide01UncoveredOriginsTtFallback(WideTablesSuiteMixin, BaseGeoETLTe
 
         # 2. Per-chunk selectivity (chunk_rows=1 -> 1 call only on c_out) & zero overhead when uncov=0
         idx_e = f"read_parquet('{(daas_dir / 'super_magnet_index.parquet').as_posix()}')"
-        feat_e = f"read_parquet('{(snap_dir / 'super_magnet_features.parquet').as_posix()}')"
+        feat_e = f"read_parquet('{(morph_dir / 'ov_super_magnet_features.parquet').as_posix()}')"
         edge_e = f"read_parquet('{(bp_dir / 'res12_tt_edges.parquet').as_posix()}')"
         orig_fn = WideFeatureTableRes12Processor._compute_mode_profile_matrices
         proc = WideFeatureTableRes12Processor(self.db, config=self.config)
@@ -142,7 +144,7 @@ class TestRegWide01UncoveredOriginsTtFallback(WideTablesSuiteMixin, BaseGeoETLTe
         run_dir_no_e = self.tmp_path / "data" / "runs" / "ISO_WIDE_OOH_NO_EDGES"
         run_build_wide_feature_table_res12(
             self.config, run_dir_no_e, "build_wide_feature_table_res12",
-            {"snap_facade_entities_res12": snap_dir, "build_daas_index_res12": daas_dir},
+            {"build_daas_index_res12": daas_dir},
         )
         pq_cnt_no_e = get_stage_run_dir(self.config, run_dir_no_e, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet"
         no_e_row = self.db.execute(

@@ -30,7 +30,7 @@ class TestToolDevex06CapsuleComparator100Rows(BaseGeoETLTest):
 
         stg_tt = get_stage_dir_name(self.config, "compute_tt_matrix_res12")
         stg_bp = get_stage_dir_name(self.config, "backprop_tt_edges_res12")
-        stg_or = get_stage_dir_name(self.config, "prep_origins_res11")
+        stg_or = get_stage_dir_name(self.config, "prep_targets_0d_point")
 
         base_lineage: Dict[str, Any] = {
             "schema_version": "lineage_v1",
@@ -130,10 +130,10 @@ class TestToolDevex06CapsuleComparator100Rows(BaseGeoETLTest):
         pq.write_table(pa.table({"x": pa.array([1, 2, 3], type=pa.int64())}), (run_new / stg_or / "drift_tbl.parquet").as_posix())
         delta_rows, _ = tool.compare_stage_tables(run_new, run_ref)
         d_map = {r[0]: r for r in delta_rows}
-        assert d_map["prep_origins_res11/only_ref.parquet"][4] == "MISSING_IN_NEW" and d_map["prep_origins_res11/only_ref.parquet"][3] == "-2"
-        assert d_map["prep_origins_res11/only_new.parquet"][4] == "ADDED_IN_NEW" and d_map["prep_origins_res11/only_new.parquet"][3] == "+3"
-        assert d_map["prep_origins_res11/drift_tbl.parquet"][4] == "ROW_DRIFT" and d_map["prep_origins_res11/drift_tbl.parquet"][3] == "+2"
-        assert d_map["prep_origins_res11/empty_zero_rows.parquet"] == ("prep_origins_res11/empty_zero_rows.parquet", "0", "0", "+0", "MATCH")
+        assert d_map["prep_targets_0d_point/only_ref.parquet"][4] == "MISSING_IN_NEW" and d_map["prep_targets_0d_point/only_ref.parquet"][3] == "-2"
+        assert d_map["prep_targets_0d_point/only_new.parquet"][4] == "ADDED_IN_NEW" and d_map["prep_targets_0d_point/only_new.parquet"][3] == "+3"
+        assert d_map["prep_targets_0d_point/drift_tbl.parquet"][4] == "ROW_DRIFT" and d_map["prep_targets_0d_point/drift_tbl.parquet"][3] == "+2"
+        assert d_map["prep_targets_0d_point/empty_zero_rows.parquet"] == ("prep_targets_0d_point/empty_zero_rows.parquet", "0", "0", "+0", "MATCH")
 
         # Scenario 4: Perturb sampled cells (numeric delta, value->NULL, bool/string flip) + Fail-Fast sample_size=-1
         target_c0, target_c1, target_c2 = expected_100[0], expected_100[1], expected_100[2]

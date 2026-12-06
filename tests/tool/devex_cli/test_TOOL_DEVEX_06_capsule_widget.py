@@ -33,8 +33,7 @@ class TestToolDevex06CapsuleWidget(WideTablesSuiteMixin, BaseGeoETLTest):
         stages = (
             "build_entity_store", "filter_entity_store", "build_road_magnets_res12",
             "snap_facade_entities_res12", "build_daas_index_res12", "build_pyramid_poles_nms",
-            "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street",
-            "prep_targets_2d_multi_street", "backprop_tt_edges_res12", "compute_tt_matrix_res12",
+            "prep_targets_0d_point", "backprop_tt_edges_res12", "compute_tt_matrix_res12",
             "build_wide_feature_table_res12",
         )
         run_dir, dirs = self.create_wide_stage_dirs("ISO_20261129T130000_SYNTH_WIDGET", stages)

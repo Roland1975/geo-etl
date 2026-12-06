@@ -80,19 +80,19 @@ class WideRes12TuplesMixin:
         2. Builds the Z-Ordered H3 Res 12 spine table (strictly scoped to TOI origin_map_expr) and 1NF targets.
         """
         self.get_wide_isochrone_tuples_cfg()
+        v = ParquetContractValidator(metric_crs=self.metric_crs)
         orig_s, omap_s, t0d_s, t1d_s, t2d_s1, t2d_sn, epoles_s = [
             self.ensure_relation_or_empty(expr, empty_name, contract)
             for expr, empty_name, contract in (
-                (origins_res11_expr, "tmp_empty_52_orig", ParquetContractValidator.get_origins_res11_contract()),
-                (origin_map_expr, "tmp_empty_52_omap", ParquetContractValidator.get_origin_res12_to_res11_map_contract()),
+                (origins_res11_expr, "tmp_empty_52_orig", v.get_contract("ov_origins_res11")),
+                (origin_map_expr, "tmp_empty_52_omap", v.get_contract("ov_origin_res12_to_res11_map")),
                 (targets_0d_expr, "tmp_empty_52_t0d", ParquetContractValidator.get_targets_0d_point_res11_contract()),
-                (targets_1d_expr, "tmp_empty_52_t1d", ParquetContractValidator.get_targets_1d_line_res11_contract()),
-                (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", ParquetContractValidator.get_targets_2d_single_street_contract()),
-                (targets_2d_sn_expr, "tmp_empty_52_t2d_sn", ParquetContractValidator.get_targets_2d_multi_street_contract()),
+                (targets_1d_expr, "tmp_empty_52_t1d", v.get_contract("ov_targets_1d_line_res11")),
+                (targets_2d_s1_expr, "tmp_empty_52_t2d_s1", v.get_contract("ov_targets_2d_single_street")),
+                (targets_2d_sn_expr, "tmp_empty_52_t2d_sn", v.get_contract("ov_targets_2d_multi_street")),
                 (elected_poles_expr, "tmp_empty_52_epoles", ParquetContractValidator.get_elected_nms_poles_res11_contract()),
             )
         ]
-
         tot_r9_row = self.conn.execute(
             f"SELECT CASE WHEN EXISTS (SELECT 1 FROM {omap_s}) THEN (SELECT COUNT(DISTINCT h3_res9) FROM {omap_s} WHERE h3_res9 > 0) "
             f"ELSE (SELECT COUNT(DISTINCT h3_res9) FROM {magnet_index_expr} WHERE h3_res9 > 0) END"
