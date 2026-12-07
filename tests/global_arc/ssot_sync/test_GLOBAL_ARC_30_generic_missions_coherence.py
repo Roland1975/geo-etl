@@ -4,23 +4,29 @@ from pathlib import Path
 
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
+from tools.mixins.om_manager import OM_TEMPLATE_MARKER_RE
+from tools.om_manager import OmManagerTool
 
 
 class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
     """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
 
     def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
-        # 1) Real repository check: exactly 15 tracked generic missions (001..015) and zero coherence issues
+        # 1) Real repository check: exactly 15 tracked generic missions (001..015) and zero coherence/om-lint issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
         assert len(generic_missions) == 15, f"Expected 15 generic missions, found {len(generic_missions)}"
         assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 16)]
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
+        om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
+            m_lines = m_txt.splitlines()
             assert "docs/v${VERSION}/" not in m_txt and "docs/v1." not in m_txt, f"Legacy docs path in {mf.name}"
+            assert len(m_lines) >= 4 and OM_TEMPLATE_MARKER_RE.match(m_lines[3].strip()) is not None, f"Missing L4 OM_TEMPLATE in {mf.name}"
+            assert om_tool.lint_mission_file(mf, preflight=False) == [], f"Strict om-lint failed on {mf.name}"
 
-        # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT) without docs/v*/
+        # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT) with L4 OM_TEMPLATE, 6 canonical sections & TARGET_RUNS
         sim_ok = self.tmp_path / "sim_ok"
         (sim_ok / "docs/missions").mkdir(parents=True)
         (sim_ok / "core").mkdir(parents=True)
@@ -30,18 +36,32 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "# docs/missions/001_valid_plan.md\n"
             "# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
             "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- OM_TEMPLATE: om_plan -->\n\n"
+            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035` and `core/engine.py`.\n\n"
+            "## Faits & Mesures\n- Baseline checks verified.\n\n"
+            "## Rapports Sources\n- N/A\n\n"
+            "## Objectif & Invariants\n- Keep SSOT coherent.\n\n"
+            "## Pistes d'Exploration\n- Inspect `core/engine.py`.\n\n"
+            "## Validation\n- Run `make check-q`.\n\n"
+            "## Runs Cibles\n"
             "<!-- >>> [TARGET_RUNS_START] -->\n"
-            "<!-- <<< [TARGET_RUNS_END] -->\n"
-            "Use `docs/ssot/`, `overture_v2`, `EPSG:3035`, `make check-q` and `core/engine.py`.\n",
+            "<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
         (sim_ok / "docs/missions/006_valid_write.md").write_text(
             "# docs/missions/006_valid_write.md\n"
             "# Mission 006 [WRITE_COMMIT] — Valid Write Mission\n"
             "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
+            "<!-- OM_TEMPLATE: om_write -->\n\n"
+            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035` and `core/engine.py`.\n\n"
+            "## Faits & Mesures\n- Baseline write checks verified.\n\n"
+            "## Rapports Sources\n- N/A\n\n"
+            "## Objectif & Invariants\n- Keep CLI surface aligned.\n\n"
+            "## Pistes d'Exploration\n- Use `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n\n"
+            "## Validation\n- Run `make etl`.\n\n"
+            "## Runs Cibles\n"
             "<!-- >>> [TARGET_RUNS_START] -->\n"
-            "<!-- <<< [TARGET_RUNS_END] -->\n"
-            "Use `docs/ssot/`, `overture_v2`, `EPSG:3035`, `make etl`, `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n",
+            "<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_ok) == []
@@ -99,6 +119,25 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             'Legacy CLI: `make etl-activate stages="0-100"`.\n',
             encoding="utf-8",
         )
+        (sim_bad / "docs/missions/006_bad_sections_and_l4.md").write_text(
+            "# docs/missions/006_bad_sections_and_l4.md\n"
+            "# Mission 006 [READ_ONLY_PLAN] — Missing L4 And Sections\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "## Contexte\n- TODO complete missing sections.\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n"
+            "<!-- <<< [TARGET_RUNS_END] -->\n",
+            encoding="utf-8",
+        )
+        (sim_bad / "docs/missions/007_bad_tpl_mismatch.md").write_text(
+            "# docs/missions/007_bad_tpl_mismatch.md\n"
+            "# Mission 007 [READ_ONLY_PLAN] — Template Mismatch\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
+            "<!-- OM_TEMPLATE: om_write -->\n\n"
+            "## Contexte\n- Ctx.\n\n## Faits & Mesures\n- Facts.\n\n## Rapports Sources\n- N/A\n\n"
+            "## Objectif & Invariants\n- Obj.\n\n## Pistes d'Exploration\n- Explore.\n\n## Validation\n- Check.\n"
+            "<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
+            encoding="utf-8",
+        )
         errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_bad)
         expected_fragments = (
             "001_bad_l1_l2_l3.md: invalid L1 fractal header",
@@ -122,6 +161,10 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: unknown Makefile target 'make ghost-target'",
             "004_bad_content.md: dangling file path 'core/ghost_missing_module.py'",
             "005_bad_etl_activate.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
+            "006_bad_sections_and_l4.md: missing or invalid L4 OM_TEMPLATE marker",
+            "006_bad_sections_and_l4.md: missing required section(s):",
+            "006_bad_sections_and_l4.md: unresolved placeholder keyword(s): ['TODO']",
+            "007_bad_tpl_mismatch.md: inconsistent OM_TEMPLATE 'om_write' for mode 'READ_ONLY_PLAN'",
         )
         for frag in expected_fragments:
             assert any(frag in e for e in errs), f"Expected '{frag}' in {errs}"

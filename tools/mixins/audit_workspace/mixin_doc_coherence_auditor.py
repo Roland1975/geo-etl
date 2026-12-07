@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 from typing import List, Set
 
+from tools.mixins.om_manager import OM_TEMPLATE_MARKER_RE
+from tools.om_manager import OmManagerTool
+
 _FORBIDDEN_DOC_REFS = (
     "tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py",
     "config/nights_missions", "make night-audit", "export_table_to_parquet",
@@ -57,6 +60,7 @@ class DocCoherenceAuditorMixin:
         if not missions_dir.is_dir():
             return []
         issues: List[str] = []
+        om_linter = OmManagerTool(root_dir=root_dir)
         for mf in sorted(missions_dir.glob("0[0-4][0-9]_*.md")):
             if not mf.is_file():
                 continue
@@ -80,6 +84,9 @@ class DocCoherenceAuditorMixin:
                     issues.append(
                         f"{rel}: inconsistent header mode/mutations (L2={l2_mode}, L3={l3_mode}/{l3_mut}, expected {l3_mode}/{expected_mut})"
                     )
+            l4_line = lines[3].strip() if len(lines) >= 4 else ""
+            if OM_TEMPLATE_MARKER_RE.match(l4_line) is None:
+                issues.append(f"{rel}: missing or invalid L4 OM_TEMPLATE marker (expected '<!-- OM_TEMPLATE: om_<read|plan|write> -->')")
             start_pos, end_pos = txt.find(_TARGET_RUNS_START), txt.find(_TARGET_RUNS_END)
             if start_pos == -1 or end_pos == -1 or start_pos >= end_pos:
                 issues.append(f"{rel}: missing or malformed TARGET_RUNS markers")
@@ -95,6 +102,10 @@ class DocCoherenceAuditorMixin:
                         issues.append(f"{rel}: unknown Makefile target 'make {m_tgt}'")
             if check_disk:
                 issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())
+            for lint_msg in om_linter.lint_mission_text(rel, txt, preflight=False):
+                entry = f"{rel}: {lint_msg}"
+                if entry not in issues:
+                    issues.append(entry)
         return issues
 
     @classmethod

@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_STRICT_MIN_ID, OM_TEMPLATE_MARKER_RE
+from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_GENERIC_STRICT_MAX_ID, OM_STRICT_MIN_ID, OM_TEMPLATE_MARKER_RE
 
 _OM_FILE_ID_RE = re.compile(r"^(\d{3})_")
 _L2_MODE_RE = re.compile(r"\[(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\]")
@@ -62,7 +62,15 @@ class OmLinterMixin:
         if tpl_name is not None and eff_mode is not None and _TPL_TO_MODE[tpl_name] != eff_mode:
             issues.append(f"inconsistent OM_TEMPLATE '{tpl_name}' for mode '{eff_mode}' (expected '{_TPL_TO_MODE[tpl_name]}')")
 
-        run_strict = (not preflight) or (tpl_name is not None) or (int(spawn_depth) == 0 and mission_id is not None and mission_id >= OM_STRICT_MIN_ID)
+        run_strict = (
+            (not preflight)
+            or (tpl_name is not None)
+            or (
+                int(spawn_depth) == 0
+                and mission_id is not None
+                and (mission_id <= OM_GENERIC_STRICT_MAX_ID or mission_id >= OM_STRICT_MIN_ID)
+            )
+        )
         if not run_strict:
             return issues
 

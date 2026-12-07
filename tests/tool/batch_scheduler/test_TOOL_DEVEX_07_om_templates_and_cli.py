@@ -8,11 +8,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
-from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_TEMPLATE_MARKER_RE
+from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_GENERIC_STRICT_MAX_ID, OM_MODE_SPECS, OM_TEMPLATE_MARKER_RE
 from tools.om_manager import OmManagerTool
 
 
@@ -133,22 +133,24 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         mk_lint = subprocess.run(["make", "om-lint", "id=348"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
         assert mk_lint.returncode == 0 and "[OM-LINT OK]" in mk_lint.stdout
 
-        # 6. Pre-flight BatchSchedulerTool.plan_batch(): fail-fast (0 orphan dir) + full backward compatibility
+        # 6. Pre-flight BatchSchedulerTool.plan_batch(): fail-fast on 001..049 & >=344 (0 orphan dir) + 050..343/spawn_depth=1 compat
+        assert OM_GENERIC_STRICT_MAX_ID == 49
         (sim_root / "docs/missions/002_legacy_min.md").write_text("# docs/missions/002_legacy_min.md\n# Mission 002\n", encoding="utf-8")
+        (sim_root / "docs/missions/003_valid_generic.md").write_text(render_canonical_om("docs/missions/003_valid_generic.md", "003", mode="READ_ONLY_PLAN", title="Valid Generic"), encoding="utf-8")
         (sim_root / "docs/missions/010_generic_ro.md").write_text("# docs/missions/010_generic_ro.md\n# Mission 010 [READ_ONLY] — Audit\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
         (sim_root / "docs/missions/055_bad_mismatch.md").write_text("# docs/missions/055_bad_mismatch.md\n# Mission 055 [READ_ONLY] — Bad\n<!-- MODE: WRITE_COMMIT | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        (sim_root / "docs/missions/090_legacy_min.md").write_text("# docs/missions/090_legacy_min.md\n# Mission 090\n", encoding="utf-8")
         (sim_root / "docs/missions/350_incomplete_root.md").write_text("# docs/missions/350_incomplete_root.md\n# Mission 350 [WRITE_COMMIT] — Incomplete\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n## Contexte\nOnly one section.\n", encoding="utf-8")
         (sim_root / "docs/missions/351_spawned_child.md").write_text("# docs/missions/351_spawned_child.md\n# Mission 351 [WRITE_COMMIT] — Child\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n## Objectifs\n- Child task.\n", encoding="utf-8")
-
         sched = BatchSchedulerTool(root_dir=sim_root)
         before_dirs = {p.name for p in (sim_root / "data/batches").iterdir()}
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            for bad_id in ("055", "347", "350"):
+            for bad_id in ("002", "010", "055", "347", "350"):
                 with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*pre-flight lint failed"):
                     sched.plan_batch(bad_id, auto_start=False)
             assert {p.name for p in (sim_root / "data/batches").iterdir()} == before_dirs
-            b_leg = sched.plan_batch("002,010,348", lot_override=200, auto_start=False)
+            b_leg = sched.plan_batch("003,090,348", lot_override=200, auto_start=False)
             b_child = sched.plan_batch("351", lot_override=200, lot_minor_override=1, spawn_depth=1, parent_batch_id=b_leg.name, auto_start=False)
             assert b_leg.is_dir() and b_child.is_dir()
 

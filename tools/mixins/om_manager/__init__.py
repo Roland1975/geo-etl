@@ -19,12 +19,13 @@ OM_MODE_SPECS: Dict[str, Dict[str, str]] = {
 }
 OM_SLUG_RE = re.compile(r"^[a-z0-9_]+$")
 OM_TEMPLATE_MARKER_RE = re.compile(r"^<!--\s*OM_TEMPLATE:\s*(om_(?:read|plan|write))\s*-->$", re.MULTILINE)
+OM_GENERIC_STRICT_MAX_ID = 49
 OM_STRICT_MIN_ID = 344
 
 from tools.mixins.om_manager.mixin_om_linter import OmLinterMixin
 from tools.mixins.om_manager.mixin_om_scaffold import OmScaffoldMixin
 
 __all__ = [
-    "OM_CANONICAL_SECTIONS", "OM_MODE_SPECS", "OM_SLUG_RE", "OM_STRICT_MIN_ID", "OM_TEMPLATE_MARKER_RE",
-    "OmLinterMixin", "OmScaffoldMixin",
+    "OM_CANONICAL_SECTIONS", "OM_GENERIC_STRICT_MAX_ID", "OM_MODE_SPECS", "OM_SLUG_RE", "OM_STRICT_MIN_ID",
+    "OM_TEMPLATE_MARKER_RE", "OmLinterMixin", "OmScaffoldMixin",
 ]
