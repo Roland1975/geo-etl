@@ -1,0 +1,25 @@
+# docs/ssot/yaml/specs/tool/TOOL_DEVEX_12.yaml
+specifications:
+  - id: "TOOL-DEVEX-12"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Read-Only Datalake Cockpit Index Builder, O(1) V3 Store Scanner, Retroactive Lot/Build Indexer & 9-Key Triangle Coherence"
+    description: >-
+      Fournit le moteur d'indexation lecture seule DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool
+      et assemblant 3 micro-mixins orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS,
+      0 mutation disque, 0 pq.read_metadata() sur le scan nominal des socles, 0 .get() sur config) :
+      1) CockpitStoreScannerMixin : scan JSON O(1) du socle OVERTURE v3 (overture_manifest.json, symlink active,
+      OVERTURE_REV_*.json, dataset_manifest.json et 6 manifestes dérivés dont derived/routing/origins_manifest.json
+      classé ABSENT/LEGACY dès que routing_manifest.json est OK avec ov_origins_res11) et du socle INFRA v3 h3_res6_v3
+      (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json, REV_*.json, couverture
+      shared vs profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables).
+      2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et _archive/ sur iso/infra/overture enrichi
+      par run_metrics.parquet (37c) et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml,
+      final_report.md désambiguïsé par fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet,
+      puis unmapped).
+      3) CockpitCoherenceMixin : matrice des 9 clés canoniques de hachage (ALIGNED/DRIFTED/TRIANGLE_DRIFT) avec recalcul
+      O(1) mémoïsé de cache_res6_hash scopé au TOI (parité bit-à-bit avec capsule_lineage.compute_cache_res6_hash) et
+      graphe 1-N bidirectionnel (Overture <-> Infra <-> ISO <-> Batches/Lots).
+    implementation: "tools/datalake_cockpit.py, tools/mixins/datalake_cockpit/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py & tools/base_tool.py"
+    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py"

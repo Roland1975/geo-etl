@@ -5,12 +5,9 @@ import shutil
 from typing import Any, List, Mapping, Optional, Tuple
 
 LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...] = (
-    "core/filters.py",
-    "core/mixins/mixin_batch_spill.py",
-    "core/mixins/mixin_clip_worker.py",
-    "core/mixins/mixin_concurrency.py",
-    "core/mixins/mixin_context_res10.py",
-    "core/mixins/mixin_cube_mappers.py",
+    "core/filters.py", "core/mixins/mixin_batch_spill.py",
+    "core/mixins/mixin_clip_worker.py", "core/mixins/mixin_concurrency.py",
+    "core/mixins/mixin_context_res10.py", "core/mixins/mixin_cube_mappers.py",
     "core/mixins/mixin_cube_super_wide.py",
     "core/mixins/mixin_cube_thematic.py",
     "core/mixins/mixin_introspection.py",
@@ -145,6 +142,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/build_transit_baseline",
     "tools/mixins/build_valhalla_isochrones",
     "tools/mixins/capsule_widget",
+    "tools/mixins/datalake_cockpit",
     "tools/mixins/discover_sources",
     "tools/mixins/export_codebase",
     "tools/mixins/export_validate",
