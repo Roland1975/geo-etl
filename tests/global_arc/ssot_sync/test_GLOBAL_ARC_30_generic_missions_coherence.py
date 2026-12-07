@@ -10,11 +10,11 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
     """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
 
     def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
-        # 1) Real repository check: exactly 14 tracked generic missions (001..014) and zero coherence issues
+        # 1) Real repository check: exactly 15 tracked generic missions (001..015) and zero coherence issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
-        assert len(generic_missions) == 14, f"Expected 14 generic missions, found {len(generic_missions)}"
-        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 15)]
+        assert len(generic_missions) == 15, f"Expected 15 generic missions, found {len(generic_missions)}"
+        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 16)]
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
