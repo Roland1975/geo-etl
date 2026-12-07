@@ -13,9 +13,12 @@ from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcess
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
+from core.utils.execution.exec_valhalla_v3_layout import (
+    format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths, write_valhalla_v3_manifests_atomic,
+)
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags, resolve_stage_dag
 from core.utils.utils_execution import (
-    compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint, format_h3_res6_partition_filename,
+    compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint,
     infra_swap_lock, resolve_infra_swap_lock_path, resolve_valhalla_cache_paths, upsert_edge_cache_atomic,
     upsert_probe_cache_atomic, valhalla_cache_write_lock, write_valhalla_cache_manifest,
 )
@@ -151,26 +154,24 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
             g_res = graph_proc.process_build_valhalla_graph(run_dir, run_dir / "20_infra_build_valhalla_graph")
             assert g_res["status"] == "skipped_idempotent" and mock_docker.call_count == 0
 
-        iso_pq = self.given_parquet(
-            "t_iso_ok", ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
-            [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_res9": "617700169958293503::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}],
-            filename="valhalla_isochrones_res9.parquet",
-        )
+        v3_paths = resolve_valhalla_v3_cache_paths(cfg)
+        pyr_c = ParquetContractValidator().get_contract("valhalla_isochrones_pyramid")
+        sh_pq = self.given_parquet("t_iso_sh", pyr_c, [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_h3": "617700169958293503::BIGINT", "target_res": "9::SMALLINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}], filename="sh_iso.parquet")
+        tr_pq = self.given_parquet("t_iso_tr", pyr_c, [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_h3": "617700169958293503::BIGINT", "target_res": "9::SMALLINT", "mode": "'transit'", "min_contour_min": "5::SMALLINT"}, {"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_h3": "617700169958293504::BIGINT", "target_res": "9::SMALLINT", "mode": "'transit'", "min_contour_min": "10::SMALLINT"}], filename="tr_iso.parquet")
         req_tiles = compute_required_h3_res6(cfg["global.toi_brussels"])
-        iso_dir, iso_bytes = cache_info["isochrones_res9_dir"], iso_pq.read_bytes()
-        iso_dir.mkdir(parents=True, exist_ok=True)
+        sh_dir, tr_dir = Path(v3_paths["shared_isochrones_dir"]), Path(v3_paths["transit_isochrones_dir"])
+        sh_dir.mkdir(parents=True, exist_ok=True); tr_dir.mkdir(parents=True, exist_ok=True)
+        sh_b, tr_b = sh_pq.read_bytes(), tr_pq.read_bytes()
         for t_hex in req_tiles:
-            (iso_dir / format_h3_res6_partition_filename(t_hex, "isochrones_res9", str(cache_info["gtfs_bundle_hash"]))).write_bytes(iso_bytes)
-        tiles_idx = {t: {"status": "complete", "rows": 1, "size_bytes": len(iso_bytes), "origins_r8": 49, "origins_r9": 343} for t in req_tiles}
-        write_valhalla_cache_manifest(cache_info, {"valhalla_isochrones_res9": {"dir": iso_dir.name, "tiles": tiles_idx, "transit_vs_pedestrian_ratio": 12.5, "modes": {"pedestrian": {"origins": 1, "avg_targets_per_origin": 10.0}, "transit": {"origins": 1, "avg_targets_per_origin": 125.0}}}})
-        im_path = Path(cfg["global.infra_manifest_path"])
-        im_path.parent.mkdir(parents=True, exist_ok=True)
+            (sh_dir / format_h3_res6_v3_partition_filename(t_hex, "isochrones_shared", str(v3_paths["osm_graph_hash"]))).write_bytes(sh_b)
+            (tr_dir / format_h3_res6_v3_partition_filename(t_hex, "isochrones_transit", str(v3_paths["gtfs_bundle_hash"]))).write_bytes(tr_b)
+        write_valhalla_v3_manifests_atomic(v3_paths, {"shared_isochrones": {"tiles": {t: {"status": "complete", "rows": 1, "size_bytes": len(sh_b)} for t in req_tiles}}, "transit_isochrones": {"tiles": {t: {"status": "complete", "rows": 2, "size_bytes": len(tr_b)} for t in req_tiles}}})
+        im_path = Path(cfg["global.infra_manifest_path"]); im_path.parent.mkdir(parents=True, exist_ok=True)
         im_path.write_text(json.dumps({"graph_hash": "oldhash000000000", "legacy_fingerprint": "oldlegacy", "isochrones_coverage_tois": ["namur"]}), encoding="utf-8")
-        iso_proc = InfraBuildIsochronesRes9Processor(self.db, config=cfg)
-        iso_res = iso_proc.process_build_isochrones_res9(run_dir, run_dir / "40_infra_build_isochrones_res9")
-        assert iso_res["status"] == "skipped_idempotent" and cache_info["profile_manifest_path"].is_file()
+        iso_res = InfraBuildIsochronesRes9Processor(self.db, config=cfg).process_build_isochrones_res9(run_dir, run_dir / "40_infra_build_isochrones_res9")
+        assert iso_res["status"] == "skipped_idempotent" and iso_res["cache_layout"] == "h3_res6_v3" and Path(v3_paths["profile_manifest_path"]).is_file()
         im_doc = json.loads(im_path.read_text(encoding="utf-8"))
-        assert im_doc["schema_version"] == "infra_v3" and im_doc["active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
+        assert im_doc["schema_version"] == "infra_v3" and im_doc["cache_layout"] == "h3_res6_v3" and im_doc["active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
         assert im_doc["graph_hash"] == graph_hash and im_doc["isochrones_coverage_tois"] == ["brussels"] and "legacy_fingerprint" not in im_doc
 
         gtfs_rel, gtfs_bundle_hash = str(cfg["global.gtfs_release"]), compute_gtfs_bundle_fingerprint(cfg)[0]

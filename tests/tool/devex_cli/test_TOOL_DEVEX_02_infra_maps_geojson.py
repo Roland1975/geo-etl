@@ -164,7 +164,7 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
             t1_cfg["infra_build_isochrones_res9.export_ascii_reports"] = False
             proc = InfraBuildIsochronesRes9Processor(self.db, config=t1_cfg)
             with (
-                patch.object(proc, "_inspect_tile_coverage", return_value=([], [sample_tile], 2.5)),
+                patch.object(proc, "_inspect_pyramid_coverage", return_value=([], [sample_tile], [], 2.5, True)),
                 patch.object(proc, "publish_infra_manifest_atomic", return_value=abs_manifest),
                 patch("core.logic_infra_build_isochrones_res9.export_infra_maps", return_value={"maps_dir": maps_dir}) as m_exp,
             ):

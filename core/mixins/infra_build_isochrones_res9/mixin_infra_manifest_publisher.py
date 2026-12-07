@@ -84,6 +84,8 @@ class InfraManifestPublisherMixin:
         lock_path = resolve_infra_swap_lock_path(config)
         with infra_swap_lock(lock_path, exclusive=True):
             legacy_fp: Optional[str] = None; previous_revision_id: Optional[str] = None; tois_set = {toi_name}
+            preserved_ov: Dict[str, str] = {}
+            ov_keys = ("overture_release", "overture_dataset", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash")
             if manifest_path.is_file():
                 existing = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if isinstance(existing, dict):
@@ -91,8 +93,13 @@ class InfraManifestPublisherMixin:
                     if isinstance(prev_rev, str) and prev_rev.strip(): previous_revision_id = prev_rev.strip()
                     same_tiles = existing.get("tiles_hash") == tiles_hash or existing.get("graph_hash") == tiles_hash
                     if same_tiles and isinstance(existing.get("legacy_fingerprint"), str) and existing["legacy_fingerprint"]: legacy_fp = existing["legacy_fingerprint"]
-                    if same_tiles and existing.get("active_gtfs_profile") == profile_id and isinstance(existing.get("isochrones_coverage_tois"), list):
-                        tois_set.update(t.strip() for t in existing["isochrones_coverage_tois"] if isinstance(t, str) and t.strip())
+                    if same_tiles and existing.get("active_gtfs_profile") == profile_id:
+                        if isinstance(existing.get("isochrones_coverage_tois"), list):
+                            tois_set.update(t.strip() for t in existing["isochrones_coverage_tois"] if isinstance(t, str) and t.strip())
+                        if v3_info is None or existing.get("osm_graph_hash") in (None, "", str(v3_info["osm_graph_hash"])):
+                            for lk in ov_keys:
+                                ev = existing.get(lk)
+                                if isinstance(ev, str) and ev.strip(): preserved_ov[lk] = ev.strip()
 
             now_utc = datetime.now(timezone.utc)
             revisions_dir, profiles_dir = manifest_path.parent / "revisions", manifest_path.parent / "profiles"
@@ -220,9 +227,11 @@ class InfraManifestPublisherMixin:
                 },
             }
             if legacy_fp is not None: doc["legacy_fingerprint"] = legacy_fp
+            merged_ov: Dict[str, str] = dict(preserved_ov)
             if isinstance(overture_lineage, dict):
-                for lk in ("overture_release", "overture_dataset", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
-                    if lk in overture_lineage: doc[lk] = str(overture_lineage[lk])
+                for lk in ov_keys:
+                    if lk in overture_lineage: merged_ov[lk] = str(overture_lineage[lk])
+            for lk, lv in merged_ov.items(): doc[lk] = lv
             if has_v3 and v3_info is not None:
                 doc["osm_graph_hash"] = str(v3_info["osm_graph_hash"])
                 doc["v3_cache_layout"] = "h3_res6_v3"

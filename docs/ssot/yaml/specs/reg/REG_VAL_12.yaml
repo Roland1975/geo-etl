@@ -29,5 +29,9 @@ specifications:
       la boucle scope_targets (propagée via habitable_origins_index, 1 lecture Parquet au lieu de 4*N), et bridage
       pré-spawn via spawn_thread_cap_env() (OPENBLAS/OMP/MKL/NUMEXPR/VECLIB=1) + initializer=init_polyfill_worker_threads
       (PyArrow CPU/IO=1) autour de polyfill_pool pour éviter l'explosion de threads natifs (ETL_PIDs) [GLOBAL-ARC-48].
+      Décommissionnement Stage 40 legacy_v2 : InfraBuildIsochronesRes9Processor et InfraBuildIsochronesRes9Executor
+      exécutent exclusivement la pyramide h3_res6_v3 (rejet Fail-Fast ValueError("[REG-VAL-12]") si cache_layout
+      legacy_v2 demandé, exposition computed_partitions, transmission v3_paths à publish_infra_manifest_atomic() avec
+      préservation du lignage Overture Stage 50 à empreintes constantes ; legacy_v2 reste uniquement CLI).
     implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py, core/utils/execution/exec_valhalla_h3_coverage.py, core/utils/execution/exec_valhalla_habitable_index.py, core/utils/execution/exec_valhalla_isochrone_mask.py, core/utils/execution/exec_valhalla_v3_layout.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
     test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py, test_REG_VAL_12_h3_res6_incremental_isochrones.py, test_REG_VAL_12_isochrone_mask_profile_polygon_filter.py, test_REG_VAL_11_h3_res6_v3_layout_and_profiles.py, test_REG_VAL_12_pyramid_cell_children_and_sentinels.py, test_REG_VAL_12_habitable_index_and_spawn_threads.py"
