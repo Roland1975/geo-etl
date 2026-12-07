@@ -1,12 +1,11 @@
 # core/parquet_contracts.py
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 import duckdb
 
 from core.audit.utils_contract_validator import _raise_contract_error, validate_parquet_file_contract
 from core.audit.utils_parquet_contracts import (
-    expand_h3_contract_columns,
     load_ssot_contracts_yaml,
     normalize_executor_id,
     resolve_contract_columns,
@@ -55,10 +54,6 @@ class ParquetContractValidator:
         return resolve_contract_columns(
             cls._load_yaml(), executor_name, theme=theme, feature_type=feature_type, metric_crs=metric_crs
         )
-
-    @classmethod
-    def _expand_h3_contract(cls, base_contract: Dict[str, str], resolutions: List[int]) -> Dict[str, str]:
-        return expand_h3_contract_columns(base_contract, resolutions)
 
     @classmethod
     def get_division_contour_contract(cls, metric_crs: str = "EPSG:3035") -> Dict[str, str]:

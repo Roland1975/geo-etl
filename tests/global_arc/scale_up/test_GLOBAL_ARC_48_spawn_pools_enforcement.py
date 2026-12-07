@@ -24,7 +24,11 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert "concurrent.futures.ThreadPoolExecutor" in base_content
         assert "concurrent.futures.ProcessPoolExecutor" in base_content
         assert 'multiprocessing.get_context("spawn")' in base_content
-        assert "pa.set_cpu_count(1)" in base_content and "pa.set_io_thread_count(1)" in base_content
+        worker_init_content = read_code_without_comments(
+            Path("core/utils/execution/exec_valhalla_habitable_index.py")
+        )
+        assert "def init_polyfill_worker_threads" in worker_init_content
+        assert "pa.set_cpu_count(1)" in worker_init_content and "pa.set_io_thread_count(1)" in worker_init_content
 
         for logic_file in sorted(Path("core").glob("logic_*.py")):
             tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import re
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, Optional, Set
 import yaml
 
 from core.utils.utils_geometry import ALLOWED_METRIC_CRS
@@ -10,7 +10,6 @@ from core.utils.utils_geometry import ALLOWED_METRIC_CRS
 __all__ = [
     "ALLOWED_METRIC_CRS",
     "DYNAMIC_TUPLE_PLACEHOLDERS",
-    "expand_h3_contract_columns",
     "load_ssot_contracts_yaml",
     "normalize_executor_id",
     "resolve_contract_columns",
@@ -113,17 +112,6 @@ def resolve_contract_columns(
             if "name" in col and "type" in col:
                 columns[col["name"]] = str(col["type"]).replace("{metric_crs}", crs)
     return columns
-
-
-def expand_h3_contract_columns(base_contract: Dict[str, str], resolutions: List[int]) -> Dict[str, str]:
-    contract: Dict[str, str] = {}
-    for col_name, col_type in base_contract.items():
-        if col_name == "h3_resX":
-            for res in resolutions:
-                contract[f"h3_res{res}"] = col_type
-        elif not col_name.endswith("_str"):
-            contract[col_name] = col_type
-    return contract
 
 
 def validate_dynamic_wide_res12_columns(

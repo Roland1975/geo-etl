@@ -1,7 +1,6 @@
 # core/mixins/base_mapreduce/__init__.py
 
 from core.mixins.base_mapreduce.mixin_batch_concurrency import BatchConcurrencyMixin
-from core.mixins.base_mapreduce.mixin_batch_spill import BatchSpillMapReduceMixin
 from core.mixins.base_mapreduce.mixin_thread_concurrency import (
     ThreadPoolConcurrencyMixin,
 )
@@ -18,5 +17,4 @@ __all__ = [
     "BatchConcurrencyMixin",
     "ThreadPoolConcurrencyMixin",
     "ConcurrencyPoolMixin",
-    "BatchSpillMapReduceMixin",
 ]
