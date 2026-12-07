@@ -1,0 +1,14 @@
+[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`date '+%Y-%m-%d %H:%M:%S'`) et initialise la session d'investigation (`MODE: READ_ONLY`) :
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+
+Mode lecture seule stricte (`MODE: READ_ONLY | MUTATIONS: FORBIDDEN`) : 0 mutation hors `{PROMPT_FILE}` dans la capsule isolée et `tmp/repo_tree.txt` via `make tree` (interdiction absolue de modifier `docs/ssot/prompt_initio.txt`).
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (répertoire parent de `{PROMPT_FILE}`, anatomie `batch_capsule_anatomy` dans `meta_prompt.yaml`) pour récupérer `lot<major>.<minor>`, `spawn_depth`, `parent_batch_id` et `parent_report`.
+2. Exécute `make tree`, lis `meta_prompt.yaml` (règles absolues, garde-fous `[META-*]`, `cli_investigation_routing`, `git_forensics_routing`, `spec_routing_index`, `telemetry_parquet_contracts`, `known_pitfalls`), puis lis **intégralement en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF** la totalité de `tmp/repo_tree.txt` (`[NL/MAXL | def=N/MAX]`).
+3. Exploite les 6 sections canoniques du brouillon OM (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) : vérifie les `Rapports Sources` cités, ancre le diagnostic sur `Faits & Mesures` et `Objectif & Invariants`, parcours `Pistes d'Exploration` via `cli_investigation_routing` (`make capsule-inspect run=<ref_run_id>` en premier sur chaque `target_runs`, puis `make impact`, `make schema-probe`, etc. avant tout `grep` — `rg` absent — ou script `python3 -c`) et `git_forensics_routing` (`git status -sb`, `git log --oneline -n 20`, `git diff --stat`), puis inspecte uniquement les fichiers ciblés dans `/app` (en utilisant `docs/ssot/`).
+4. Rédige un Ordre de Mission diagnostique complet et exécutable dans la zone custom de `{PROMPT_FILE}` en conservant l'en-tête `<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->` : 0 mutation Git, 0 manifeste requis, 0 ETL ; précise les sondes exactes, les points d'audit et les critères de clôture alignés sur `Validation`.
+5. Exécute `make tree`.
+
+[TÉLÉMÉTRIE FIN] Relève l'heure de fin, calcule la durée écoulée et affiche le résumé des fichiers inspectés, constats préliminaires et métriques.
+
+Besoin / Brouillon :
+{DRAFT_CONTENT}

@@ -12,6 +12,7 @@ from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.om_manager import OmManagerTool
 from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchSpawnGuardsMixin, BatchWorkerMixin
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_PROMPT_SUFFIX, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
 
@@ -98,7 +99,11 @@ class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpaw
                     step_name, step_dir = f"{seq}__{src_id}_{slug}", batch_dir / f"{seq}__{src_id}_{slug}"; step_dir.mkdir(parents=True, exist_ok=True)
                     hydrated = self.hydrate_draft_target_runs(src_path.read_text(encoding="utf-8"), target_runs); (step_dir / "draft.md").write_text(hydrated, encoding="utf-8")
                     draft_sha = hashlib.sha256(hydrated.encode("utf-8")).hexdigest()
-                    for src_f, dst_n in ((self.root_dir / "docs/prompts/inv.txt", "inv.txt"), (self.root_dir / "docs/prompts/run.txt", "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")): shutil.copy2(src_f, step_dir / dst_n)
+                    m_mode = next((mn for rx, mn in ((_MODE_WRITE_RE, "WRITE_COMMIT"), (_MODE_RO_PLAN_RE, "READ_ONLY_PLAN"), (_MODE_RO_PURE_RE, "READ_ONLY")) if rx.search(hydrated)), "WRITE_COMMIT")
+                    m_sfx, p_root = _MODE_PROMPT_SUFFIX[m_mode], self.root_dir / "docs/prompts"
+                    inv_src = (p_root / f"inv_{m_sfx}.txt") if (p_root / f"inv_{m_sfx}.txt").is_file() else (p_root / "inv.txt")
+                    run_src = (p_root / f"run_{m_sfx}.txt") if (p_root / f"run_{m_sfx}.txt").is_file() else (p_root / "run.txt")
+                    for src_f, dst_n in ((inv_src, "inv.txt"), (run_src, "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")): shutil.copy2(src_f, step_dir / dst_n)
                     AgyPromptContractMixin.prepare_isolated_prompt_initio(self.resolve_ssot_dir() / "prompt_initio.txt", step_dir / "prompt_initio.txt")
                     for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
                     plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"{batch_path}/{step_name}/prompt_initio.txt", "report_file": f"{batch_path}/{step_name}/final_report.md", "draft_sha256": draft_sha})

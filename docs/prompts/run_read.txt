@@ -1,0 +1,13 @@
+[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`date '+%Y-%m-%d %H:%M:%S'`), exécute `make tree` et initialise la session d'audit (`MODE: READ_ONLY`) :
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+
+Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (répertoire parent de `{PROMPT_FILE}`, anatomie `batch_capsule_anatomy` dans `meta_prompt.yaml`).
+Lis `meta_prompt.yaml` (règles absolues, garde-fous `[META-*]`, `cli_investigation_routing`, `git_forensics_routing`, `spec_routing_index`, `telemetry_parquet_contracts`, `known_pitfalls`), lis **intégralement en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF** la totalité de `tmp/repo_tree.txt` (`[NL/MAXL | def=N/MAX]`), puis lis `{PROMPT_FILE}` (zone custom ; ne modifie jamais `docs/ssot/prompt_initio.txt`) et exécute l'audit en lecture seule dans `/app` en appliquant `cli_investigation_routing` et `git_forensics_routing` (`git status -sb`, `git log --oneline -n 20`, `git diff --stat`) avant tout `grep` (`rg` absent) ou script `python3 -c`.
+Contrat Single-Writer strict sur `{LOG_FILE}` : `tools/agy_run.py` est l'UNIQUE écrivain via PTY ; il est formellement interdit de créer, écrire, annexer ou rediriger (`>`, `>>`, `tee`) vers `{LOG_FILE}`.
+1. Discipline `MODE: READ_ONLY | MUTATIONS: FORBIDDEN` : 0 mutation Git, 0 édition de fichiers suivis, 0 `sync_headers.py`, 0 `make check-q`, 0 rejeu ETL, 0 manifeste requis (`COMMIT_SHA=READ_ONLY`).
+2. Exécution ancrée sur les 6 sections canoniques de l'OM (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) : vérifie chaque `Rapports Sources` cité, corrobore `Faits & Mesures` et `Objectif & Invariants` sur le disque, parcours intégralement `Pistes d'Exploration` et contrôle les critères de `Validation`.
+3. Rapport `{REPORT_FILE}` (en-tête `<!-- {REPORT_FILE} -->`) : restitue de façon structurée les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`), les constats factuels sourcés et les métriques relevées. Zéro manifeste requis.
+
+[TÉLÉMÉTRIE FIN] Exécute `make tree`, relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `{LOG_FILE}` par `tools/agy_run.py`) :
+- Horodatage début / fin et durée totale + table des fichiers consultés ou rapport produit (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
+- Confirmation `0 mutation Git` (`COMMIT_SHA=READ_ONLY`), synthèse des constats factuels et statut des critères `Validation`.

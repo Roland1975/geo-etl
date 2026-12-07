@@ -26,6 +26,7 @@ _MODE_RO_PURE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY\b", re.MUL
 _MODE_RO_ANY_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY(?:_PLAN)?\b", re.MULTILINE)
 _AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
 _AUTO_PLAN_END_MARKER = "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+_MODE_PROMPT_SUFFIX = {"READ_ONLY": "read", "READ_ONLY_PLAN": "plan", "WRITE_COMMIT": "write"}
 
 
 class AgyPromptContractMixin:
@@ -89,9 +90,6 @@ class AgyPromptContractMixin:
             raise ValueError(
                 f"[TOOL-DEVEX-04] Refusing to bind tmp/ report path '{eff_report_rel}'; use an isolated batch capsule path."
             )
-        tpl_path = prompts_dir / f"{mode}.txt"
-        if not tpl_path.is_file():
-            raise FileNotFoundError(f"[TOOL-DEVEX-04] Prompt template not found: {tpl_path.as_posix()}")
         draft_content = ""
         if mode == "inv":
             if draft_file is None:
@@ -109,20 +107,12 @@ class AgyPromptContractMixin:
             d_src = draft_file if (draft_file is not None and draft_file.is_file()) else (p_cand.parent / "draft.md")
             d_txt = d_src.read_text(encoding="utf-8", errors="replace") if d_src.is_file() else ""
             p_txt = p_cand.read_text(encoding="utf-8", errors="replace") if p_cand.is_file() else ""
-        if _MODE_WRITE_RE.search(d_txt):
-            mission_mode = "WRITE_COMMIT"
-        elif _MODE_RO_PLAN_RE.search(d_txt):
-            mission_mode = "READ_ONLY_PLAN"
-        elif _MODE_RO_PURE_RE.search(d_txt):
-            mission_mode = "READ_ONLY"
-        elif _MODE_WRITE_RE.search(p_txt):
-            mission_mode = "WRITE_COMMIT"
-        elif _MODE_RO_PLAN_RE.search(p_txt):
-            mission_mode = "READ_ONLY_PLAN"
-        elif _MODE_RO_PURE_RE.search(p_txt):
-            mission_mode = "READ_ONLY"
-        else:
-            mission_mode = "WRITE_COMMIT"
+        mode_rules = ((_MODE_WRITE_RE, "WRITE_COMMIT"), (_MODE_RO_PLAN_RE, "READ_ONLY_PLAN"), (_MODE_RO_PURE_RE, "READ_ONLY"))
+        mission_mode = next((m_name for txt in (d_txt, p_txt) for rx, m_name in mode_rules if rx.search(txt)), "WRITE_COMMIT")
+        spec_tpl = prompts_dir / f"{mode}_{_MODE_PROMPT_SUFFIX[mission_mode]}.txt"
+        tpl_path = spec_tpl if spec_tpl.is_file() else (prompts_dir / f"{mode}.txt")
+        if not tpl_path.is_file():
+            raise FileNotFoundError(f"[TOOL-DEVEX-04] Prompt template not found: {tpl_path.as_posix()}")
         auto_plan_block = ""
         if mission_mode == "READ_ONLY_PLAN":
             auto_cfg: Optional[Dict[str, Any]] = None
