@@ -4,11 +4,11 @@ specifications:
     perimeters:
       - "DEVEX"
       - "GLOBAL"
-    title: "Read-Only Datalake Cockpit Index Builder, O(1) V3 Store Scanner, Retroactive Lot/Build Indexer & 9-Key Triangle Coherence"
+    title: "Datalake Cockpit Index Builder, O(1) V3 Store Scanner, 9-Key Triangle Coherence & Offline Multi-Page HTML Renderer"
     description: >-
-      Fournit le moteur d'indexation lecture seule DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool
-      et assemblant 3 micro-mixins orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS,
-      0 mutation disque, 0 pq.read_metadata() sur le scan nominal des socles, 0 .get() sur config) :
+      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 6 micro-mixins
+      orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le
+      scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents) :
       1) CockpitStoreScannerMixin : scan JSON O(1) du socle OVERTURE v3 (overture_manifest.json, symlink active,
       OVERTURE_REV_*.json, dataset_manifest.json et 6 manifestes dérivés dont derived/routing/origins_manifest.json
       classé ABSENT/LEGACY dès que routing_manifest.json est OK avec ov_origins_res11) et du socle INFRA v3 h3_res6_v3
@@ -21,5 +21,11 @@ specifications:
       3) CockpitCoherenceMixin : matrice des 9 clés canoniques de hachage (ALIGNED/DRIFTED/TRIANGLE_DRIFT) avec recalcul
       O(1) mémoïsé de cache_res6_hash scopé au TOI (parité bit-à-bit avec capsule_lineage.compute_cache_res6_hash) et
       graphe 1-N bidirectionnel (Overture <-> Infra <-> ISO <-> Batches/Lots).
+      4) CockpitHtmlRenderer (CockpitLayoutAssetsMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu
+      statique multi-pages 100 % Vanilla HTML5/CSS/JS hors-ligne en anglais (0 CDN http/https sanitizé), thème
+      sombre/clair persisté en localStorage, filtres/tri client et case archives #toggle-archive, pages overview
+      (index, overture, infra, iso) et détails (details/{ov_ds,ov_run,infra_rev,infra_run,iso}_*.html) avec diff 9 clés,
+      couverture H3 Res 6, liens 1-N bidirectionnels sans lien brisé, liens directs file://, écriture atomique .tmp.<pid>
+      + os.replace(), et modes CLI --out (portail complet) et --snapshot-run (<run_dir>/reports/cockpit/index.html).
     implementation: "tools/datalake_cockpit.py, tools/mixins/datalake_cockpit/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py & tools/base_tool.py"
-    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py"
+    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py, test_TOOL_DEVEX_12_cockpit_html_portal.py"

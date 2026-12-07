@@ -17,7 +17,29 @@ OVERTURE_DERIVED_MANIFEST_SPECS: Tuple[Tuple[str, str, str], ...] = (
 )
 
 from tools.mixins.datalake_cockpit.mixin_cockpit_coherence import CockpitCoherenceMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_detail_pages import CockpitDetailPagesMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_layout_assets import CockpitLayoutAssetsMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_overview_pages import CockpitOverviewPagesMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_runs_indexer import CockpitRunsIndexerMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner import CockpitStoreScannerMixin
 
-__all__ = ["CANONICAL_9_HASH_KEYS", "OVERTURE_DERIVED_MANIFEST_SPECS", "CockpitStoreScannerMixin", "CockpitRunsIndexerMixin", "CockpitCoherenceMixin"]
+
+class CockpitHtmlRenderer(
+    CockpitDetailPagesMixin,
+    CockpitOverviewPagesMixin,
+    CockpitLayoutAssetsMixin,
+):
+    """[TOOL-DEVEX-12] & [GLOBAL-ARC-31] Composite static offline HTML5/CSS/JS renderer mixin."""
+
+
+__all__ = [
+    "CANONICAL_9_HASH_KEYS",
+    "OVERTURE_DERIVED_MANIFEST_SPECS",
+    "CockpitStoreScannerMixin",
+    "CockpitRunsIndexerMixin",
+    "CockpitCoherenceMixin",
+    "CockpitLayoutAssetsMixin",
+    "CockpitOverviewPagesMixin",
+    "CockpitDetailPagesMixin",
+    "CockpitHtmlRenderer",
+]

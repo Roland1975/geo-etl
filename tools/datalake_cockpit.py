@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
@@ -14,18 +14,20 @@ from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.datalake_cockpit import (
     CockpitCoherenceMixin,
+    CockpitHtmlRenderer,
     CockpitRunsIndexerMixin,
     CockpitStoreScannerMixin,
 )
 
 
 class DatalakeCockpitTool(
+    CockpitHtmlRenderer,
     CockpitCoherenceMixin,
     CockpitRunsIndexerMixin,
     CockpitStoreScannerMixin,
     BaseCLITool,
 ):
-    """[TOOL-DEVEX-12] Read-only Datalake Cockpit index builder, O(1) V3 store scanner and 9-key triangle coherence engine."""
+    """[TOOL-DEVEX-12] Datalake Cockpit O(1) V3 store scanner, 9-key triangle coherence engine & offline HTML portal renderer."""
 
     def build_index(self, include_archive: bool = True) -> Dict[str, Any]:
         t0 = time.perf_counter()
@@ -60,19 +62,67 @@ class DatalakeCockpitTool(
         }
         return {"summary": summary, "triangle": triangle, "overture": overture_store, "infra": infra_store, "runs": runs_list, "batches": runs_bundle["batches"], "relations": relations}
 
-    def execute(self, include_archive: bool = True, json_summary: bool = False) -> Dict[str, Any]:
+    def render_html_portal(self, index: Mapping[str, Any], out_dir: Path, snapshot_run: Optional[str] = None) -> Dict[str, Any]:
+        if snapshot_run is not None:
+            target_run = next((r for r in index["runs"] if str(r.get("run_id")) == snapshot_run), None)
+            if target_run is None:
+                raise ValueError(f"[TOOL-DEVEX-12] Snapshot run '{snapshot_run}' not found in indexed runs.")
+            self.write_cockpit_assets(out_dir)
+            idx_p = self.render_run_detail_page(target_run, index, out_dir / "index.html", self.root_dir, depth=0)
+            return {
+                "mode": "snapshot",
+                "run_id": snapshot_run,
+                "out_dir": out_dir.as_posix(),
+                "index_html": idx_p.as_posix(),
+                "pages_count": 1,
+            }
+        self.write_cockpit_assets(out_dir)
+        idx_p = self.render_index_page(index, out_dir, self.root_dir)
+        self.render_overture_page(index, out_dir, self.root_dir)
+        self.render_infra_page(index, out_dir, self.root_dir)
+        self.render_iso_page(index, out_dir, self.root_dir)
+        detail_counts = self.render_all_detail_pages(index, out_dir, self.root_dir)
+        return {
+            "mode": "portal",
+            "out_dir": out_dir.as_posix(),
+            "index_html": idx_p.as_posix(),
+            "overview_pages": 4,
+            "detail_counts": detail_counts,
+            "pages_count": 4 + int(detail_counts["total"]),
+        }
+
+    def execute(
+        self,
+        include_archive: bool = True,
+        json_summary: bool = False,
+        out_dir: Optional[Path] = None,
+        snapshot_run: Optional[str] = None,
+    ) -> Dict[str, Any]:
         index = self.build_index(include_archive=include_archive)
+        if out_dir is not None or snapshot_run is not None:
+            if out_dir is None and snapshot_run is not None:
+                target_run = next((r for r in index["runs"] if str(r.get("run_id")) == snapshot_run), None)
+                if target_run is None:
+                    raise ValueError(f"[TOOL-DEVEX-12] Snapshot run '{snapshot_run}' not found in indexed runs.")
+                target_out = self.root_dir / str(target_run["run_rel_path"]) / "reports/cockpit"
+            else:
+                p_out = Path(out_dir)  # type: ignore[arg-type]
+                target_out = p_out if p_out.is_absolute() else (self.root_dir / p_out)
+            index["rendered_portal"] = self.render_html_portal(index, target_out, snapshot_run=snapshot_run)
+
         if json_summary:
             ov_ds_summary = {
                 k: {"total_rows": v["total_rows"], "overture_origins_hash": v["overture_origins_hash"], "overture_targets_hash": v["overture_targets_hash"], "present_count": v["present_count"], "legacy_absent_count": v["legacy_absent_count"], "derived_statuses": {dk: dv["status"] for dk, dv in v["derived_manifests"].items()}}
                 for k, v in index["overture"]["datasets"].items()
             }
-            compact = {
+            compact: Dict[str, Any] = {
                 "summary": index["summary"], "triangle": index["triangle"],
                 "overture": {"active_release": index["overture"]["active_release"], "schema_version": index["overture"]["schema_version"], "revision_id": index["overture"]["revision_id"], "symlink_target": index["overture"]["symlink_target"], "datasets": ov_ds_summary},
                 "infra": {"schema_version": index["infra"]["schema_version"], "cache_layout": index["infra"]["cache_layout"], "revision_id": index["infra"]["revision_id"], "active_gtfs_profile": index["infra"]["active_gtfs_profile"], "compiled_tiles_count": index["infra"]["compiled_tiles_count"], "stale_hash_total": index["infra"]["stale_hash_total"], "complete_4_tables_status": index["infra"]["complete_4_tables_status"], "hashes": index["infra"]["hashes"], "tables": index["infra"]["tables"]},
                 "recent_runs": [{"run_id": r["run_id"], "dag_name": r["dag_name"], "coherence_status": r["coherence_status"], "build_id": r["build_id"], "lot_id": r["lot_id"], "batch_id": r["batch_id"], "traceability_source": r["traceability_source"], "expected_cache_res6_hash": r["coherence"]["expected_cache_res6_hash"]} for r in index["runs"][:10]],
             }
+            if "rendered_portal" in index:
+                compact["rendered_portal"] = index["rendered_portal"]
             print(json.dumps(compact, indent=2, sort_keys=True))
             return index
 
@@ -84,19 +134,30 @@ class DatalakeCockpitTool(
             ("Capsules", f"total={s['runs_total']} (active={s['runs_active']}, arch={s['runs_archived']})", f"dag={s['runs_by_dag']}"),
             ("Coherence 9-Key", f"ALIGNED={s['coherence_counts']['ALIGNED']} DRIFTED={s['coherence_counts']['DRIFTED']} TRI={s['coherence_counts']['TRIANGLE_DRIFT']}", f"memo={s['cache_memo_size']}, {s['elapsed_s']:.3f}s"),
         ]
+        if "rendered_portal" in index:
+            rp = index["rendered_portal"]
+            rows.append(("HTML Portal", f"mode={rp['mode']} | pages={rp['pages_count']}", str(rp["index_html"])))
         print(f"=== DATALAKE COCKPIT INDEX [TOOL-DEVEX-12] ===\n{format_ascii_table(('Domain', 'State', 'Details'), rows)}")
         return index
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-12] Read-only Datalake Cockpit index builder & 9-key triangle coherence engine.")
+    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-12] Datalake Cockpit O(1) index builder, 9-key triangle coherence & offline HTML portal renderer.")
     parser.add_argument("--root-dir", type=str, default=None, help="Optional workspace root directory.")
     parser.add_argument("--include-archive", dest="include_archive", action="store_true", default=True, help="Include _archive/ capsules (default: True).")
     parser.add_argument("--no-archive", dest="include_archive", action="store_false", help="Exclude _archive/ capsules.")
     parser.add_argument("--json-summary", action="store_true", help="Emit compact JSON summary to stdout.")
+    parser.add_argument("--out", type=str, default=None, help="Output directory for offline multi-page HTML portal (or snapshot target).")
+    parser.add_argument("--snapshot-run", type=str, default=None, help="Render standalone offline snapshot for a single run_id (defaults to <run_dir>/reports/cockpit).")
     args = parser.parse_args(argv)
     root = Path(args.root_dir) if args.root_dir else Path(__file__).resolve().parent.parent
-    DatalakeCockpitTool(root_dir=root).execute(include_archive=bool(args.include_archive), json_summary=bool(args.json_summary))
+    out_p = Path(args.out) if args.out else None
+    DatalakeCockpitTool(root_dir=root).execute(
+        include_archive=bool(args.include_archive),
+        json_summary=bool(args.json_summary),
+        out_dir=out_p,
+        snapshot_run=args.snapshot_run,
+    )
     return 0
 
 
