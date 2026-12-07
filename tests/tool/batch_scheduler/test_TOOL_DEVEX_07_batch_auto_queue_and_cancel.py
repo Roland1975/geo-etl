@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
 
 
@@ -25,8 +25,8 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
         m01 = sim_root / "docs/missions/001_first_mission.md"
         m02 = sim_root / "docs/missions/002_second_mission.md"
-        m01.write_text("# Mission 001 ORIGINAL\n", encoding="utf-8")
-        m02.write_text("# Mission 002 ORIGINAL\n", encoding="utf-8")
+        m01.write_text(render_canonical_om("docs/missions/001_first_mission.md", "001", title="First", note="ORIGINAL"), encoding="utf-8")
+        m02.write_text(render_canonical_om("docs/missions/002_second_mission.md", "002", title="Second", note="ORIGINAL"), encoding="utf-8")
 
         # 1. Bootstrap legacy (9-col) & modern (11-col) lots, dead PID -> ABORTED
         leg_dir = sim_root / "data/batches/ISO_20261118_090000_lot1"
@@ -54,7 +54,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             lot3_dir = tool.plan_batch("01", auto_start=True, bg=True)
             assert mock_spawn.call_count == 1
         orig_sha = yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"]
-        m01.write_text("# Mission 001 MUTATED AFTER PLAN\n", encoding="utf-8")
+        m01.write_text(render_canonical_om("docs/missions/001_first_mission.md", "001", title="First", note="MUTATED AFTER PLAN"), encoding="utf-8")
         assert "ORIGINAL" in (lot3_dir / "01__001_first_mission/draft.md").read_text(encoding="utf-8")
         assert yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"] == orig_sha
 

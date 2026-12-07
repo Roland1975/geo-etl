@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pyarrow.parquet as pq, pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchSchedulerTool
 from tools.batch_spawn_plan import BatchSpawnPlanTool
 from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, MAX_NON_DOC_TARGET_FILES, MAX_SPAWN_DEPTH, REQUIRED_VALIDATION_CMD_TOKENS
@@ -26,9 +26,9 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
         (sim_root / "docs/v1.62/prompt_initio.txt").write_text("# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
-        (sim_root / "docs/missions/007_audit_ro.md").write_text("# docs/missions/007_audit_ro.md\n# Mission 007 [READ_ONLY]\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
-        (sim_root / "docs/missions/008_write_parent.md").write_text("# docs/missions/008_write_parent.md\n# Mission 008 [WRITE_COMMIT]\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n", encoding="utf-8")
-        (sim_root / "docs/missions/009_audit_rop.md").write_text("# docs/missions/009_audit_rop.md\n# Mission 009 [READ_ONLY_PLAN]\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        (sim_root / "docs/missions/007_audit_ro.md").write_text(render_canonical_om("docs/missions/007_audit_ro.md", "007", mode="READ_ONLY", title="Audit RO"), encoding="utf-8")
+        (sim_root / "docs/missions/008_write_parent.md").write_text(render_canonical_om("docs/missions/008_write_parent.md", "008", mode="WRITE_COMMIT", title="Write Parent"), encoding="utf-8")
+        (sim_root / "docs/missions/009_audit_rop.md").write_text(render_canonical_om("docs/missions/009_audit_rop.md", "009", mode="READ_ONLY_PLAN", title="Audit ROP"), encoding="utf-8")
         run_ref = sim_root / "data/runs/ISO_20261126T235320_2026-10-21.0_brussels_brussels"
         run_ref.mkdir(parents=True, exist_ok=True)
 
@@ -196,14 +196,14 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         for sub in ("docs/v1.62", "docs/prompts", "docs/missions", "data/batches", "data/runs"): (git_root / sub).mkdir(parents=True, exist_ok=True)
         (git_root / ".gitignore").write_text("data/\ntmp/\ndocs/missions/0[5-9][0-9]_*\ndocs/missions/[1-9][0-9][0-9]_*\n", encoding="utf-8"); (git_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8"); (git_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
         (git_root / "docs/v1.62/prompt_initio.txt").write_text("# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
-        (git_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8"); (git_root / "docs/missions/009_audit_rop.md").write_text("# docs/missions/009_audit_rop.md\n# Mission 009 [READ_ONLY_PLAN]\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        (git_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8"); (git_root / "docs/missions/009_audit_rop.md").write_text(render_canonical_om("docs/missions/009_audit_rop.md", "009", mode="READ_ONLY_PLAN", title="Audit ROP"), encoding="utf-8")
         g_out: Any = lambda *a: subprocess.run(["git", *a], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip()
         for gcmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "."], ["commit", "-q", "-m", "init"]): g_out(*gcmd)
         gtool = BatchSchedulerTool(root_dir=git_root); gpar = gtool.plan_batch("009", lot_override=20, auto_start=False); gtool.update_step_state(gpar, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
         (gpar / "01__009_audit_rop/final_report.md").write_text(valid_manifest, encoding="utf-8"); gres = gtool.spawn_plan_from_report(gpar, "01", auto_start=False); g_bid = yaml.safe_load((gpar / "batch_plan.yaml").read_text(encoding="utf-8"))["build_id"]
         assert gres is not None and gres["parent_commit_sha"] == "" and g_out("status", "--porcelain") == "" and g_out("log", "-1", "--format=%s") == "init"
         assert g_out("ls-files", "docs/missions/050_fix_alpha_gap.md", "docs/missions/051_fix_beta_gap.md") == "" and pq.read_table(gpar / "batch_state.parquet").to_pylist()[0]["commit_sha"] == "READ_ONLY_PLAN" and next(r["commit_sha"] for r in gtool.read_queue_rows() if r["batch_id"] == gpar.name) == "READ_ONLY_PLAN"
-        (git_root / "docs/missions/009_audit_rop.md").write_text("# docs/missions/009_audit_rop.md\n# Mission 009 [READ_ONLY_PLAN]\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n<!-- updated -->\n", encoding="utf-8"); gen_sha = gtool.commit_parent_plan_missions(gpar, "01", [git_root / "docs/missions/009_audit_rop.md", git_root / "docs/missions/050_fix_alpha_gap.md"], parent_slug="audit_rop")
+        (git_root / "docs/missions/009_audit_rop.md").write_text(render_canonical_om("docs/missions/009_audit_rop.md", "009", mode="READ_ONLY_PLAN", title="Audit ROP", note="Updated"), encoding="utf-8"); gen_sha = gtool.commit_parent_plan_missions(gpar, "01", [git_root / "docs/missions/009_audit_rop.md", git_root / "docs/missions/050_fix_alpha_gap.md"], parent_slug="audit_rop")
         assert bool(gen_sha) and g_out("status", "--porcelain") == "" and g_out("log", "-1", "--format=%s") == f"{g_bid}: audit_rop" and g_out("show", "--pretty=", "--name-only", "HEAD").splitlines() == ["docs/missions/009_audit_rop.md"] and g_out("ls-files", "docs/missions/050_fix_alpha_gap.md") == ""
         assert pq.read_table(gpar / "batch_state.parquet").to_pylist()[0]["commit_sha"] == gen_sha and next(r["commit_sha"] for r in gtool.read_queue_rows() if r["batch_id"] == gpar.name) == gen_sha
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*outside docs/missions"): gtool.commit_parent_plan_missions(gpar, "01", [git_root / "meta_prompt.yaml"])

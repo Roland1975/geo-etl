@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
 
 
@@ -26,7 +27,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         )
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
         for mid, slug in (("001", "alpha"), ("002", "beta"), ("003", "gamma")):
-            (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(f"# Mission {mid}\n", encoding="utf-8")
+            (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(render_canonical_om(f"docs/missions/{mid}_{slug}.md", mid, title=slug), encoding="utf-8")
         r1 = sim_root / "data/runs/ISO_20261124T090000_2026-10-21.0_uccle_churchill_uccle_churchill"
         r2 = sim_root / "data/runs/ISO_20261124T100000_2026-10-21.0_brussels_brussels"
         r1.mkdir(); r2.mkdir()

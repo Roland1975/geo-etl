@@ -6,7 +6,7 @@ from typing import List
 from unittest.mock import MagicMock, patch
 import pyarrow.parquet as pq, pytest, yaml
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.agy_run import _is_mission_deliverable_ready, build_arg_parser, has_custom_mission_brief, prepare_isolated_prompt_initio, resolve_model_and_effort, run_pty_session
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import TARGET_RUNS_END_MARKER, TARGET_RUNS_START_MARKER
@@ -21,8 +21,8 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         (sim_root / "docs/prompts/run.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}", encoding="utf-8")
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndocument:\n  title: test\n", encoding="utf-8")
         m02, m11 = sim_root / "docs/missions/002_audit_performance_run_et_telemetrie.md", sim_root / "docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md"
-        m02.write_text("# docs/missions/002_audit_performance_run_et_telemetrie.md\n# Mission 002\n", encoding="utf-8")
-        m11.write_text("# docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md\n# Mission 011\n", encoding="utf-8")
+        m02.write_text(render_canonical_om("docs/missions/002_audit_performance_run_et_telemetrie.md", "002", title="Perf"), encoding="utf-8")
+        m11.write_text(render_canonical_om("docs/missions/011_audit_resilience_memoire_duckdb_et_concurrence.md", "011", title="Resilience"), encoding="utf-8")
         tool = BatchSchedulerTool(root_dir=sim_root)
         assert tool.detect_next_lot_number() == 8 and tool.detect_next_lot_number(lot_override=18) == 18
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"): tool.detect_next_lot_number(lot_override=0)

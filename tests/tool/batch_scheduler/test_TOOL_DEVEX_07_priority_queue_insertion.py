@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
 
@@ -29,18 +29,9 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
             encoding="utf-8",
         )
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
-        (sim_root / "docs/missions/001_alpha.md").write_text(
-            "# docs/missions/001_alpha.md\n# Mission 001 [WRITE_COMMIT] — Alpha\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n",
-            encoding="utf-8",
-        )
-        (sim_root / "docs/missions/002_beta.md").write_text(
-            "# docs/missions/002_beta.md\n# Mission 002 [READ_ONLY] — Beta\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n",
-            encoding="utf-8",
-        )
-        (sim_root / "docs/missions/003_gamma.md").write_text(
-            "# docs/missions/003_gamma.md\n# Mission 003 [WRITE_COMMIT] — Gamma\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n",
-            encoding="utf-8",
-        )
+        (sim_root / "docs/missions/001_alpha.md").write_text(render_canonical_om("docs/missions/001_alpha.md", "001", mode="WRITE_COMMIT", title="Alpha"), encoding="utf-8")
+        (sim_root / "docs/missions/002_beta.md").write_text(render_canonical_om("docs/missions/002_beta.md", "002", mode="READ_ONLY", title="Beta"), encoding="utf-8")
+        (sim_root / "docs/missions/003_gamma.md").write_text(render_canonical_om("docs/missions/003_gamma.md", "003", mode="WRITE_COMMIT", title="Gamma"), encoding="utf-8")
 
         tool = BatchSchedulerTool(root_dir=sim_root)
         batches_dir = sim_root / "data/batches"

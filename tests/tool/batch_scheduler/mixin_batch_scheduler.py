@@ -4,9 +4,14 @@
 import ast
 import os
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Optional, Set
+from typing import Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 LEAKED_MAKE_ENV_KEYS = ("lot", "ids", "id", "MAKEOVERRIDES", "MAKELEVEL", "MAKEFLAGS", "MFLAGS", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title")
+_CANONICAL_OM_MODES: Dict[str, Tuple[str, str]] = {
+    "READ_ONLY": ("FORBIDDEN", "om_read"),
+    "READ_ONLY_PLAN": ("FORBIDDEN", "om_plan"),
+    "WRITE_COMMIT": ("ALLOWED", "om_write"),
+}
 
 
 def _isolated_batch_env(sim_root: Path, ignore_live_worker: bool = True, base_env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
@@ -69,3 +74,30 @@ def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]
                     seen_lines.add(call.lineno)
                     violations.append(f"{fpath.as_posix()}:{call.lineno}: unisolated make batch-* subprocess.run call")
     return violations
+
+
+def render_canonical_om(
+    rel_path: str,
+    mid: str,
+    mode: str = "WRITE_COMMIT",
+    title: str = "Demo",
+    note: str = "Ok",
+) -> str:
+    """[TOOL-DEVEX-07] Render a minimal 6-section canonical OM passing strict OmLinterMixin validation."""
+    if mode not in _CANONICAL_OM_MODES:
+        raise ValueError(f"[TOOL-DEVEX-07] Unsupported canonical OM mode: {mode}")
+    mut, tpl = _CANONICAL_OM_MODES[mode]
+    mid_s = f"{int(mid):03d}" if str(mid).isdigit() else str(mid)
+    val_cmd = "git status --short && make budget" if mode != "WRITE_COMMIT" else "make check-q"
+    return (
+        f"# {rel_path}\n"
+        f"# Mission {mid_s} [{mode}] — {title}\n"
+        f"<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->\n"
+        f"<!-- OM_TEMPLATE: {tpl} -->\n\n"
+        f"## Contexte\n- {note}\n\n"
+        f"## Faits & Mesures\n- Baseline fixture {mid_s}.\n\n"
+        f"## Rapports Sources\n- N/A\n\n"
+        f"## Objectif & Invariants\n- Validate batch fixture {mid_s}.\n\n"
+        f"## Pistes d'Exploration\n- Inspect targeted fixture artifacts.\n\n"
+        f"## Validation\n- `{val_cmd}`\n"
+    )

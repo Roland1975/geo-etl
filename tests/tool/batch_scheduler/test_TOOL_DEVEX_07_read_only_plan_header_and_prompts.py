@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.agy_run import build_consolidated_prompt, detect_latest_version, has_custom_mission_brief
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.export_codebase import ExportCodebaseTool
@@ -26,16 +26,11 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         for p_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "meta_prompt.yaml"): (sim_root / p_rel).write_text((repo_root / p_rel).read_text(encoding="utf-8"), encoding="utf-8")
         (sim_root / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
         m_ro = sim_root / "docs/missions/010_audit_pure_ro.md"
-        m_ro.write_text("# docs/missions/010_audit_pure_ro.md\n# Mission 010 [READ_ONLY] — Pure Audit\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
+        m_ro.write_text(render_canonical_om("docs/missions/010_audit_pure_ro.md", "010", mode="READ_ONLY", title="Pure Audit"), encoding="utf-8")
         m_rop = sim_root / "docs/missions/011_audit_plan_ro.md"
-        m_rop.write_text("# docs/missions/011_audit_plan_ro.md\n# Mission 011 [READ_ONLY_PLAN] — Plan Audit\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
+        m_rop.write_text(render_canonical_om("docs/missions/011_audit_plan_ro.md", "011", mode="READ_ONLY_PLAN", title="Plan Audit"), encoding="utf-8")
         m_wc = sim_root / "docs/missions/012_write_with_prose.md"
-        m_wc.write_text(
-            "# docs/missions/012_write_with_prose.md\n# Mission 012 [WRITE_COMMIT] — Direct Fix\n"
-            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
-            "Prose mentioning <!-- MODE: READ_ONLY_PLAN --> and <!-- MODE: READ_ONLY -->.\n",
-            encoding="utf-8",
-        )
+        m_wc.write_text(render_canonical_om("docs/missions/012_write_with_prose.md", "012", mode="WRITE_COMMIT", title="Direct Fix", note="Prose mentioning <!-- MODE: READ_ONLY_PLAN --> and <!-- MODE: READ_ONLY -->."), encoding="utf-8")
 
         tool = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")

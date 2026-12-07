@@ -12,7 +12,7 @@ import yaml
 
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.agy_run import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_MAX_TIMEOUT,
@@ -83,7 +83,7 @@ class TestToolDevex04BatchTimeoutIniParam(BaseGeoETLTest):
         (sim_root / "docs/missions").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/v1.62").mkdir(parents=True, exist_ok=True)
-        (sim_root / "docs/missions/001_alpha_test.md").write_text("# docs/missions/001_alpha_test.md\n# Mission 001\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n", encoding="utf-8")
+        (sim_root / "docs/missions/001_alpha_test.md").write_text(render_canonical_om("docs/missions/001_alpha_test.md", "001", title="Alpha Test"), encoding="utf-8")
         (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}\n", encoding="utf-8")
         (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}\n", encoding="utf-8")
         (sim_root / "docs/v1.62/prompt_initio.txt").write_text("# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")

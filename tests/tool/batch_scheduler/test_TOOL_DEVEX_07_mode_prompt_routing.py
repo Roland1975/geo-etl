@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 from tools.agy_run import build_consolidated_prompt
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
@@ -108,18 +109,9 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
                 assert AUTO_PLAN_START_MARKER not in out_run
 
         # 3. BatchSchedulerTool.plan_batch() mode-specialized snapshot (before removing specialized prompts)
-        (sim_root / "docs/missions/010_snap_ro.md").write_text(
-            "# docs/missions/010_snap_ro.md\n# Mission 010 [READ_ONLY] — Snap RO\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n",
-            encoding="utf-8",
-        )
-        (sim_root / "docs/missions/011_snap_plan.md").write_text(
-            "# docs/missions/011_snap_plan.md\n# Mission 011 [READ_ONLY_PLAN] — Snap Plan\n<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n",
-            encoding="utf-8",
-        )
-        (sim_root / "docs/missions/012_snap_write.md").write_text(
-            "# docs/missions/012_snap_write.md\n# Mission 012 [WRITE_COMMIT] — Snap Write\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\nProse <!-- MODE: READ_ONLY_PLAN -->.\n",
-            encoding="utf-8",
-        )
+        (sim_root / "docs/missions/010_snap_ro.md").write_text(render_canonical_om("docs/missions/010_snap_ro.md", "010", mode="READ_ONLY", title="Snap RO"), encoding="utf-8")
+        (sim_root / "docs/missions/011_snap_plan.md").write_text(render_canonical_om("docs/missions/011_snap_plan.md", "011", mode="READ_ONLY_PLAN", title="Snap Plan"), encoding="utf-8")
+        (sim_root / "docs/missions/012_snap_write.md").write_text(render_canonical_om("docs/missions/012_snap_write.md", "012", mode="WRITE_COMMIT", title="Snap Write", note="Prose <!-- MODE: READ_ONLY_PLAN -->."), encoding="utf-8")
         sched = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):

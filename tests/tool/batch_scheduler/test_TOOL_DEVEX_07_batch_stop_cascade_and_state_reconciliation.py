@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BatchSchedulerTool, main as batch_main
 
 
@@ -25,7 +25,7 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
         (sim_root / "docs/v1.62/prompt_initio.txt").write_text("# prompt_initio\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
         for mid, slug in (("001", "mission_alpha"), ("002", "mission_beta")):
-            (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(f"# Mission {mid}\n", encoding="utf-8")
+            (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(render_canonical_om(f"docs/missions/{mid}_{slug}.md", mid, title=slug), encoding="utf-8")
         tool, clean_proc = BatchSchedulerTool(root_dir=sim_root), MagicMock(returncode=0, stdout="", stderr="")
         spawned_procs: List[subprocess.Popen[Any]] = []
         try:

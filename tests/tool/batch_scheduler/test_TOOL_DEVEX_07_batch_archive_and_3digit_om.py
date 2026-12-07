@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import (
     BATCH_QUEUE_SCHEMA,
     BATCH_STATE_SCHEMA,
@@ -46,7 +46,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
                 tool.parse_lot_selection(bad_q)
 
         # 2. 3-digit resolve_mission_queue accepting 1..999 CLI tokens ("1,94,100" -> 001, 094, 100)
-        expected_missions = {fn: f"# docs/missions/{fn}\n# Mission\n" for fn in ("001_alpha_one.md", "094_beta_ninetyfour.md", "100_gamma_hundred.md")}
+        expected_missions = {fn: render_canonical_om(f"docs/missions/{fn}", fn[:3], title=fn[4:-3]) for fn in ("001_alpha_one.md", "094_beta_ninetyfour.md", "100_gamma_hundred.md")}
         for fn, content in expected_missions.items():
             (sim_root / "docs/missions" / fn).write_text(content, encoding="utf-8")
         q3 = tool.resolve_mission_queue("1,94,100")
