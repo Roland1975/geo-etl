@@ -177,11 +177,9 @@ class ToggleCliActionsMixin:
 
         normalized_order = cls._normalize_execution_order(execution_order)
         if perim_spec is not None:
-            p_glob, p_stg = cls._build_perimeter_override_lines(perim_spec, include_macro_hub=("probe_regional_macro_routes" in {d for _, d in normalized_order}))
+            p_glob = cls._build_perimeter_override_lines(perim_spec)
             cli_keys = {ln.split("=", 1)[0].strip() for ln in extra_global_lines}
             extra_global_lines = [ln for ln in p_glob if ln.split("=", 1)[0].strip() not in cli_keys] + extra_global_lines
-            for sk, sv in p_stg.items():
-                stage_headers[sk] = f"{stage_headers[sk]}\n{sv}" if sk in stage_headers else sv
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
         sections_blocks = cls.build_override_sections(
             normalized_order=normalized_order, active_stages=active_stages, base_config=base_config,
