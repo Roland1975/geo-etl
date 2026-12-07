@@ -151,3 +151,41 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
             b_leg = sched.plan_batch("002,010,348", lot_override=200, auto_start=False)
             b_child = sched.plan_batch("351", lot_override=200, lot_minor_override=1, spawn_depth=1, parent_batch_id=b_leg.name, auto_start=False)
             assert b_leg.is_dir() and b_child.is_dir()
+
+        # 7. OmScaffoldMixin fixes (Date dedup, acronym auto-title, from_lot - N/A merge, Validation dedup) & 05_batch.mk / .active_session hygiene
+        r_act_rel = r_act.relative_to(sim_root).as_posix()
+        r_arc_rel = r_arc.relative_to(sim_root).as_posix()
+        body_dedup = self.tmp_path / "body_dedup.md"
+        body_dedup.write_text(
+            "## Contexte\n- **Date** : 2026-12-07 | **Branche** : `feat/demo` | **HEAD** : `deadbeef`\nAudit cible sans doublon.\n\n"
+            "## Faits & Mesures\nBaseline 75 cibles PHONY sur 5 makefiles.\n\n"
+            f"## Rapports Sources\n- N/A\n- `{r_act_rel}` (lot176.1)\n\n"
+            "## Objectif & Invariants\nPreserver acronymes, dedupliquer Date, Rapports Sources et Validation.\n\n"
+            "## Pistes d'Exploration\nVerifier tools/mixins/om_manager/mixin_om_scaffold.py.\n\n"
+            "## Validation\n- `python tools/sync_headers.py && make tree && make budget && make audit-dead-refs && make check-q`\n",
+            encoding="utf-8",
+        )
+        res_dedup = om_tool.assemble_mission_markdown(
+            "write", "plan_multidag_v3_dag_om_cli_ssot_sql_etl_h3_wkb_qgis",
+            body_path=body_dedup, from_lot="176.1,lot175.0", dryrun=True,
+        )
+        c_dedup = res_dedup["content"]
+        assert c_dedup.count("- **Date** :") == 1
+        assert "— Plan MultiDAG V3 DAG OM CLI SSOT SQL ETL H3 WKB QGIS\n" in c_dedup
+        rs_sec = c_dedup.split("## Rapports Sources\n", 1)[1].split("\n\n## ", 1)[0]
+        assert "- N/A" not in rs_sec and rs_sec.count(r_act_rel) == 1 and rs_sec.count(r_arc_rel) == 1
+        val_sec = c_dedup.split("## Validation\n", 1)[1]
+        assert val_sec.count("tools/sync_headers.py") == 1 and "python3 tools/sync_headers.py" not in val_sec
+
+        batch_mk = repo_root / "makefiles/05_batch.mk"
+        assert batch_mk.is_file()
+        batch_mk_txt = batch_mk.read_text(encoding="utf-8")
+        batch_phony = [t for ln in batch_mk_txt.splitlines() if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
+        assert batch_phony == [
+            "batch-plan", "batch-cancel", "batch-stop", "batch-update", "batch-delete",
+            "batch-archive", "batch-status", "batch-export-reports", "batch-tail",
+        ]
+        for scan_root in (repo_root / "tools", repo_root / "makefiles"):
+            for fp in scan_root.rglob("*"):
+                if fp.is_file() and fp.suffix in (".py", ".mk", ".sh"):
+                    assert ".active_session" not in fp.read_text(encoding="utf-8", errors="replace"), f"Residue .active_session in {fp}"

@@ -198,7 +198,7 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         # 7. DevEx CLI guards: anchored make_help, BaseCLITool doc, qa_viewer h3, export_validate tag & active_toi Fail-Fast
         assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "[TOOL-DEVEX-09]" in (BaseCLITool.__doc__ or "") and "[TOOL-DEVEX-10]" in (BaseCLITool.__doc__ or "")
         fk_mk = self.tmp_path / "fake_mk"; (fk_mk / "makefiles").mkdir(parents=True)
-        for rel_mk in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk"): (fk_mk / "makefiles" / rel_mk).write_text("", encoding="utf-8")
+        for rel_mk in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk", "05_batch.mk"): (fk_mk / "makefiles" / rel_mk).write_text("", encoding="utf-8")
         (fk_mk / "makefiles/03_dag_iso.mk").write_text(".PHONY: activate\n# Purpose: Legacy\n# Examples:\n#   make activate\n#   make activate stages=0\nactivate:\n\t@true\n", encoding="utf-8")
         assert any("Excluded alias/deprecated target leaked in help output: activate" in i for i in MakeHelpTool(root_dir=fk_mk).validate_makefile_docs())
         with patch("tools.qa_viewer.h3", None):

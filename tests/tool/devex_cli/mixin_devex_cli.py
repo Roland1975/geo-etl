@@ -71,10 +71,11 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
 
     def assert_makefiles_english_doc_contract(self, repo_root: Path) -> None:
         expected_counts = {
-            "makefiles/00_helpers.mk": 41,
+            "makefiles/00_helpers.mk": 32,
             "makefiles/01_dag_overture.mk": 10,
             "makefiles/02_dag_infra.mk": 18,
             "makefiles/03_dag_iso.mk": 6,
+            "makefiles/05_batch.mk": 9,
         }
         accent_re = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
         typo_re = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")

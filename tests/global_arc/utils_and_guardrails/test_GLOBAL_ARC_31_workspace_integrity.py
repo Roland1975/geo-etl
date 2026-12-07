@@ -45,7 +45,7 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
             if len(paths) > 1:
                 violations.append(f"Duplicate module stem '{stem}': {paths}")
 
-        for mk_file in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk", "03_dag_iso.mk"):
+        for mk_file in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk", "03_dag_iso.mk", "05_batch.mk"):
             if not (Path("makefiles") / mk_file).exists():
                 violations.append(f"Missing makefiles/{mk_file}")
 

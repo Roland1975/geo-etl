@@ -33,3 +33,4 @@ include makefiles/00_helpers.mk
 include makefiles/01_dag_overture.mk
 include makefiles/02_dag_infra.mk
 include makefiles/03_dag_iso.mk
+include makefiles/05_batch.mk

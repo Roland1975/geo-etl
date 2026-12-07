@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail om-read om-plan om-write om-lint
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -65,7 +65,7 @@ budget:
 # Purpose: Inspect Time Capsule telemetry Parquets, stage outputs, ASCII alerts, and inter-run diffs
 # Examples:
 #   make capsule-inspect
-#   make capsule-inspect run=ISO_20261127T113525_2026-10-21.0_brussels_brussels stage=35
+#   make capsule-inspect run=ISO_20261127T113525_2026-10-21.0_brussels_brussels stage=37
 #   make capsule-inspect run=<new_run_id> compare=<ref_run_id>
 #   make capsule-inspect run=<new_run_id> compare=<ref_run_id> sample_size=100 strict_lineage=1
 capsule-inspect:
@@ -174,7 +174,7 @@ metrics-matrix:
 # Purpose: Probe static SQL join guards and DuckDB EXPLAIN (FORMAT JSON) plans
 # Examples:
 #   make sql-probe stage=all
-#   make sql-probe stage=35 sample_blocks=5
+#   make sql-probe stage=37 sample_blocks=5
 sql-probe:
 	@$(EXEC_PY) tools/sql_probe.py \
 		$(if $(sql),--sql "$(sql)",) \
@@ -193,7 +193,7 @@ impact:
 
 # Purpose: Probe O(1) Parquet metadata/schema, audit Parquets, and report alerts for a stage
 # Examples:
-#   make schema-probe stage=prep_origins_res11
+#   make schema-probe stage=build_daas_index_res12
 #   make schema-probe dag=infra stage=infra_build_isochrones_res9 max_bytes=4096
 schema-probe:
 	@if [ -z "$(stage)" ]; then echo "❌ Usage: make schema-probe stage=<stage_id> [run=...] [dag=...] [max_bytes=4096]"; exit 1; fi
@@ -322,7 +322,7 @@ clean:
 	@echo "=================================================="
 	@echo "🧹 CLEANING CACHES AND ARTIFACTS..."
 	@echo "=================================================="
-	rm -rf .mypy_cache .pytest_cache tmp/.check_qa_stamp.json tmp/sessions tmp/agy_logs tmp/.active_session tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
+	rm -rf .mypy_cache .pytest_cache tmp/.check_qa_stamp.json tmp/sessions tmp/agy_logs tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 
@@ -334,144 +334,6 @@ clean-overrides:
 	@echo "🧹 [GLOBAL-ARC-52] Removing dynamic override/*_override.ini files (preserving override/.gitkeep)..."
 	rm -f override/*_override.ini
 	@echo "✅ Dynamic overrides purged."
-
-# ==============================================================================
-# UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07])
-# ==============================================================================
-# `make batch-plan` is the sole canonical entrypoint (including single-mission
-# runs such as `make batch-plan ids="95"`). `tools/agy_run.py` is an internal
-# PTY runner invoked exclusively by `run_batch.sh`; all session artifacts
-# (isolated `prompt_initio.txt`, logs, `final_report.md`) reside in the batch
-# capsule `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt`
-# via `make tree` is produced under `tmp/` during autonomous execution).
-# ==============================================================================
-
-# Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
-# Examples:
-#   make batch-plan ids="136"
-#   make batch-plan ids="136" timeout=43200 idle_timeout=1800
-#   make batch-plan ids="136" head=1
-#   make batch-plan ids="136" after=127.7
-#   make batch-plan ids="134,135,136" runs="ISO_20261127T113525_2026-10-21.0_brussels_brussels"
-#   make batch-plan resume=1 lot=94.1
-batch-plan:
-	@if [ -n "$(filter 1 true TRUE yes,$(if $(filter command line,$(origin resume)),$(resume),))" ]; then \
-		python3 tools/batch_scheduler.py resume \
-			$(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",)) \
-			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin reinv)),$(reinv),)),--reinv,) \
-			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
-			$(if $(filter command line,$(origin inv_model)),--inv-model "$(inv_model)",) \
-			$(if $(filter command line,$(origin run_model)),--run-model "$(run_model)",) \
-			$(if $(filter command line,$(origin model)),--model "$(model)",) \
-			$(if $(filter command line,$(origin effort)),--effort "$(effort)",) \
-			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
-			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
-	else \
-		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1] [timeout=<sec>] [idle_timeout=<sec>]"; exit 1; \
-		fi; \
-		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
-			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
-			$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
-			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin head)),$(head),)),--head,) \
-			$(if $(filter command line,$(origin after)),--after "$(after)",) \
-			$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
-			$(if $(filter command line,$(origin inv_model)),--inv-model "$(inv_model)",) \
-			$(if $(filter command line,$(origin run_model)),--run-model "$(run_model)",) \
-			$(if $(filter command line,$(origin model)),--model "$(model)",) \
-			$(if $(filter command line,$(origin effort)),--effort "$(effort)",) \
-			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
-			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
-	fi
-
-# Purpose: Cancel one or more QUEUED batch lots, remove their directories, and print their replay commands
-# Examples:
-#   make batch-cancel lot=94.1
-#   make batch-cancel lot=94.1,
-batch-cancel:
-	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-cancel lot=<batch_id|lotN[.M]|N[.M]|N[.M],> (or id=...)"; exit 1; \
-	fi; \
-	python3 tools/batch_scheduler.py cancel --id "$$TARGET"
-
-# Purpose: Stop the active batch worker or targeted lot family (cascade lot<N>.*) and reconcile batch_state.parquet to ABORTED
-# Examples:
-#   make batch-stop
-#   make batch-stop lot=106
-#   make batch-stop lot=106.0
-batch-stop:
-	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -n "$$TARGET" ]; then \
-		python3 tools/batch_scheduler.py stop --lot "$$TARGET"; \
-	else \
-		python3 tools/batch_scheduler.py stop; \
-	fi
-
-# Purpose: Update queue status of one or more non-active batch lots in batch_queue.parquet
-# Examples:
-#   make batch-update lot="94.1" status=DONE
-#   make batch-update lot="94.1-94.3" status=ARCHIVED
-batch-update:
-	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -z "$$TARGET" ] || [ -z "$(if $(filter command line,$(origin status)),$(status),)" ]; then \
-		echo "❌ Usage: make batch-update lot=\"<batch_id|lotN[.M]|N[.M]|94.1-94.3|N[.M],>\" status=<DONE|FAILED|CANCELLED|QUEUED|ABORTED|PENDING|ARCHIVED>"; exit 1; \
-	fi; \
-	python3 tools/batch_scheduler.py update --lot "$$TARGET" --status "$(if $(filter command line,$(origin status)),$(status),)"
-
-# Purpose: Atomically delete one or more non-active batch lots and print their replay command
-# Examples:
-#   make batch-delete lot="94.1"
-#   make batch-delete lot=94.1,
-batch-delete:
-	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-delete lot=\"<batch_id|lotN[.M]|N[.M]|94.1-94.3|N[.M],>\""; exit 1; \
-	fi; \
-	python3 tools/batch_scheduler.py delete --lot "$$TARGET"
-
-# Purpose: Archive non-RUNNING batch lots to data/batches/_archive/ without touching docs/missions/
-# Examples:
-#   make batch-archive lot="94.1-94.3" dry_run=1
-#   make batch-archive lot=94, dry_run=1
-batch-archive:
-	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -z "$$TARGET" ]; then \
-		echo "❌ Usage: make batch-archive lot=\"<X[.m]-Y[.n]|94.1,94.2|N[.M],>\" [dry_run=1] (or id=...)"; exit 1; \
-	fi; \
-	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
-
-# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M
-# Examples:
-#   make batch-status
-#   make batch-status lot=94.1
-#   make batch-status lot=94,
-batch-status:
-	@TARGET="$(if $(filter command line,$(origin lot)),$(lot),$(if $(filter command line,$(origin id)),$(id),))"; \
-	if [ -n "$$TARGET" ]; then \
-		python3 tools/batch_scheduler.py status --lot "$$TARGET"; \
-	else \
-		python3 tools/batch_scheduler.py status; \
-	fi
-
-# Purpose: Export batch status, step details, and final reports including DURATION_M
-# Examples:
-#   make batch-export-reports
-#   make batch-export-reports lot=94.1-94.3
-batch-export-reports:
-	@python3 tools/batch_scheduler.py export-reports \
-		$(if $(filter command line,$(origin lot)),--lot "$(lot)",$(if $(filter command line,$(origin id)),--lot "$(id)",)) \
-		$(if $(filter command line,$(origin out)),--output "$(out)",)
-
-# Purpose: Follow live batch_master.log output for the active or targeted batch lot
-# Examples:
-#   make batch-tail
-#   make batch-tail lot=94.1
-batch-tail:
-	@$(MAKE) --no-print-directory batch-status $(if $(filter command line,$(origin lot)),lot="$(lot)",$(if $(filter command line,$(origin id)),id="$(id)",))
-	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
-	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
-	tail -f "$$LATEST"
 
 # Purpose: Scaffold or assemble a READ_ONLY diagnostic mission file via tools/om_manager.py
 # Examples:

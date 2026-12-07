@@ -15,6 +15,13 @@ _FROM_LOT_TOKEN_RE = re.compile(r"^(?:_?lot)?(\d+)(?:\.(\d+))?$", re.IGNORECASE)
 _LOT_DIR_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 _H2_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 _NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
+_DATE_ANCHOR_RE = re.compile(r"^\s*[-*]\s*\*\*Date\*\*\s*:", re.MULTILINE)
+_TITLE_ACRONYMS: Dict[str, str] = {
+    "v2": "V2", "v3": "V3", "dag": "DAG", "multidag": "MultiDAG", "om": "OM", "cli": "CLI", "ssot": "SSOT", "sql": "SQL",
+    "etl": "ETL", "h3": "H3", "wkb": "WKB", "qgis": "QGIS", "devex": "DevEx", "qa": "QA", "ast": "AST", "ini": "INI",
+    "csv": "CSV", "yaml": "YAML", "iso": "ISO", "infra": "INFRA", "osm": "OSM", "gtfs": "GTFS", "toi": "TOI", "nms": "NMS",
+    "ram": "RAM", "pty": "PTY", "udf": "UDF", "crs": "CRS", "svg": "SVG", "html": "HTML",
+}
 
 
 class OmScaffoldMixin:
@@ -141,7 +148,7 @@ class OmScaffoldMixin:
             except OSError:
                 pass
         today_str = datetime.now().strftime("%Y-%m-%d")
-        eff_title = title.strip() if (title and title.strip()) else clean_slug.replace("_", " ").title()
+        eff_title = title.strip() if (title and title.strip()) else " ".join(_TITLE_ACRONYMS.get(tok.lower(), tok.title()) for tok in clean_slug.split("_") if tok)
         header_lines = [
             f"# {rel_path}",
             f"# Mission {om_id} [{spec['mode']}] — {eff_title}",
@@ -165,22 +172,23 @@ class OmScaffoldMixin:
 
         anchor_line = f"- **Date** : {today_str} | **Branche** : `{git_branch}` | **HEAD** : `{git_head}`"
         ctx_body = sections["Contexte"].strip()
-        sections["Contexte"] = f"{anchor_line}\n{ctx_body}" if ctx_body else anchor_line
+        sections["Contexte"] = ctx_body if (ctx_body and _DATE_ANCHOR_RE.search(ctx_body)) else (f"{anchor_line}\n{ctx_body}" if ctx_body else anchor_line)
 
         rs_body = sections["Rapports Sources"].strip()
         if reports:
             rep_lines = [f"- `{r['report_path']}` ({r['lot']}, `{r['batch_id']}`)" for r in reports]
-            if not rs_body or _NA_ONLY_RE.match(rs_body):
-                sections["Rapports Sources"] = "\n".join(rep_lines)
-            else:
-                extra = [ln for ln, r in zip(rep_lines, reports) if r["report_path"] not in rs_body]
-                sections["Rapports Sources"] = rs_body + (("\n" + "\n".join(extra)) if extra else "")
+            kept = [ln for ln in rs_body.splitlines() if not _NA_ONLY_RE.match(ln.strip())]
+            kept_txt = "\n".join(kept).strip()
+            extra = [ln for ln, r in zip(rep_lines, reports) if r["report_path"] not in kept_txt]
+            sections["Rapports Sources"] = "\n".join([p for p in (kept_txt, "\n".join(extra)) if p])
         elif not rs_body:
             sections["Rapports Sources"] = "- N/A"
 
         val_cmd = spec["default_validation"]
         val_body = sections["Validation"].strip()
-        if val_cmd not in val_body:
+        norm_v = re.sub(r"\bpython3\b", "python", val_body)
+        req_parts = [p.strip() for p in re.sub(r"\bpython3\b", "python", val_cmd).split("&&") if p.strip()]
+        if not all(part in norm_v for part in req_parts):
             sections["Validation"] = (f"{val_body}\n- `{val_cmd}`" if val_body else f"- `{val_cmd}`")
 
         blocks = ["\n".join(header_lines)] + [f"## {sec}\n{sections[sec].strip()}" for sec in OM_CANONICAL_SECTIONS]

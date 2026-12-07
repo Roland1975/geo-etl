@@ -16,6 +16,7 @@ MAKEFILE_SECTIONS: Tuple[Tuple[str, str], ...] = (
     ("makefiles/01_dag_overture.mk", "DAG: OVERTURE"),
     ("makefiles/02_dag_infra.mk", "DAG: INFRA"),
     ("makefiles/03_dag_iso.mk", "DAG: ISO"),
+    ("makefiles/05_batch.mk", "BATCH SCHEDULER"),
 )
 DEPRECATED_WRAPPERS: Tuple[str, ...] = (
     "fetch-overture", "prep-transit", "check-valhalla", "build-valhalla",
