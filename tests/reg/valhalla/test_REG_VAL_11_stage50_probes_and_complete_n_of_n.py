@@ -37,6 +37,7 @@ class TestRegVal11Stage50ProbesAndCompleteNOfN(BaseValhallaTest):
             "global.valhalla_cache_dir": (sb / "valhalla_cache").as_posix(),
             "global.infra_manifest_path": (sb / "manifests/infra_manifest.json").as_posix(),
             "global.infra_maps_dir": (sb / "maps").as_posix(),
+            "global.overture_base_dir": (sb / "overture").as_posix(),
             "global.active_toi": "uccle_churchill",
             "global.active_gtfs_profile": "benelux_fr_de__gtfs_peak",
             "infra_build_routing_pillars.h3_res6_wave_size": 4,
@@ -184,9 +185,9 @@ class TestRegVal11Stage50ProbesAndCompleteNOfN(BaseValhallaTest):
         # (d) make infra-cache-status (render_infra_cache_status) on h3_res6_v3 -> Complete = 2/2 across 4 tables
         with patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.compute_toi_required_h3_res6", return_value=[t_hex, sent_hex]):
             st_v3 = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill")
-        assert st_v3["cache_layout"] == "h3_res6_v3" and st_v3["complete_4_tables"] is True
+        assert st_v3["cache_layout"] == "h3_res6_v3" and st_v3["complete_4_tables"] is True and st_v3["stale_hash_total"] == 0
         for tk in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid", "shared_isochrones", "transit_isochrones"):
-            assert st_v3["tables"][tk]["complete"] == 2 and st_v3["tables"][tk]["complete_n_of_n"] is True
+            assert st_v3["tables"][tk]["complete"] == 2 and st_v3["tables"][tk]["complete_n_of_n"] is True and st_v3["tables"][tk]["stale_hash"] == 0
 
         # (e) Stage 50 atomic infra_manifest.json publication + Stage 40 publish_manifest=False deference
         pub = proc_pk.publish_stage50_infra_manifest(v3_peak, res1["lineage_hashes"], "INFRA_TEST_RUN_50", "2026-11-18.0", "brussels")
@@ -195,6 +196,7 @@ class TestRegVal11Stage50ProbesAndCompleteNOfN(BaseValhallaTest):
         for req_k in ("overture_release", "overture_dataset", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "osm_graph_hash", "v3_tables_complete"):
             assert req_k in im_doc
         assert im_doc["overture_release"] == "2026-11-18.0" and im_doc["overture_dataset"] == "brussels"
+        assert im_doc["cache_layout"] == "h3_res6_v3" and im_doc["compiled_h3_res6_tiles"] == sorted([t_hex, sent_hex])
         assert im_doc["v3_tables_complete"]["transit_probes_res9_cache"]["is_complete_n_of_n"] is True
         assert (im_p.parent / "profiles" / "benelux_fr_de__gtfs_peak.json").is_file()
         assert list((im_p.parent / "revisions").glob("REV_*.json"))

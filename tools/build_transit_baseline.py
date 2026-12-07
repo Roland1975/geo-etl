@@ -13,14 +13,16 @@ from core.utils.logging.docker_cgroup_stats import sample_valhalla_cgroup_rss
 from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_transit_baseline import (
-    GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin, InfraCacheAdminMixin, InfraLifecycleMixin,
+    GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin,
+    InfraCacheAdminMixin, InfraCachePurgeMixin, InfraLifecycleMixin,
 )
 
 logger = logging.getLogger(__name__)
 
 
 class TransitBaselineTool(
-    InfraCacheAdminMixin, InfraLifecycleMixin, GtfsCatalogMixin, GtfsExporterMixin, GtfsQueriesMixin, GtfsPrunerMixin, BaseCLITool,
+    InfraCachePurgeMixin, InfraCacheAdminMixin, InfraLifecycleMixin,
+    GtfsCatalogMixin, GtfsExporterMixin, GtfsQueriesMixin, GtfsPrunerMixin, BaseCLITool,
 ):
     """[REG-GEN-DAT-01], [REG-GTFS-01], [REG-VAL-06], [REG-VAL-11], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] GTFS Baseline Builder & Infra Lifecycle CLI."""
 

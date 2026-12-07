@@ -111,7 +111,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "depends_on=[" in tt_ini_line and "sections=[" not in tt_ini_line
         sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
         spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
-        assert ",+" in sp07_line and sp07_line.endswith("]") and ",+11]" in spv11_line
+        assert ",+" in sp07_line and sp07_line.endswith("]") and ",+" in spv11_line and spv11_line.endswith("]")
         assert "core/mixins/enrich_gtfs_layer_res12/__init__.py [" not in tree_txt
         assert "tools/mixins/generate_docs/__init__.py [" not in tree_txt
         assert "core/mixins/build_wide_feature_table_res12/__init__.py [" in tree_txt

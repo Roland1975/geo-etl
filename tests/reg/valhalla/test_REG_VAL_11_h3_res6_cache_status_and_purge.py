@@ -166,8 +166,8 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
             with valhalla_cache_write_lock(cd, timeout_sec=timeout_sec) as p:
                 yield p
 
-        with patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.infra_swap_lock", side_effect=_trace_swap), \
-             patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.valhalla_cache_write_lock", side_effect=_trace_cache):
+        with patch("tools.mixins.build_transit_baseline.mixin_infra_cache_purge.infra_swap_lock", side_effect=_trace_swap), \
+             patch("tools.mixins.build_transit_baseline.mixin_infra_cache_purge.valhalla_cache_write_lock", side_effect=_trace_cache):
             p_tile = TransitBaselineTool.purge_infra_cache_selective(cfg, h3_res6_list=[t0], profile_id="benelux_fr_de__gtfs_peak")
         assert lock_order == ["swap", "cache"] and p_tile["removed_count"] == 2
         peak_iso_parts = list_h3_res6_partitions(Path(ci_peak["isochrones_res9_dir"]))

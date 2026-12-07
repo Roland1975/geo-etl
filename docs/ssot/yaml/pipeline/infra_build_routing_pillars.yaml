@@ -116,7 +116,7 @@ steps:
         name: "Pass 4 Intrinsic Transit Probes iso_transit(60m) & Pass 5 Atomic Infra Manifest Publish [REG-VAL-06] [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
           - "Elect 1 intrinsic representative per block_res8 (0 active_toi, 0 cap 256), reuse macro_edges_res9_cache auto times, short-circuit multimodal /route outside iso_transit(60m), bound synthesis <= 7200s & 0 ratio > 50x, fan-out to parent_res9 and write profile-scoped transit_probes_res9_cache with 0-row ZSTD sentinels (Complete = N/N)."
-          - "Publish infra_manifest.json, revisions/REV_*.json and profiles/<profile_id>.json atomically with overture_{release,dataset,origins_hash,targets_hash}, routing_cfg_hash, osm_graph_hash and v3_tables_complete, and refresh export_infra_maps()."
+          - "Publish infra_manifest.json, revisions/REV_*.json and profiles/<profile_id>.json atomically with cache_layout='h3_res6_v3', 5-table v3 cache_res6_hash (parity with capsule_lineage.py), overture_{release,dataset,origins_hash,targets_hash}, routing_cfg_hash, osm_graph_hash and v3_tables_complete, and refresh export_infra_maps() (Stale_Hash observable via make infra-cache-status)."
     business_logic: >
       L'étape `infra_build_routing_pillars` (INFRA Stage 50) réconcilie le socle `OVERTURE v3` (`derived/routing/`) et la
       baseline GTFS (`transit_stop_baseline.parquet`) sous plafond DuckDB `32 GB` avec vagues `h3_res6_wave_size = 64`
@@ -132,6 +132,8 @@ steps:
       par profil GTFS : grain intrinsèque `1` représentant/`block_res8` sans `active_toi` ni seuil `256`, réutilisation
       auto depuis `macro_edges_res9_cache`, court-circuit multimodal hors `iso_transit(60m)`, borne stricte `<= 7200s` et
       `0` ratio `> 50x`, fan-out `block_res8 -> parent_res9` `[REG-VAL-06]`) avec sentinelles ZSTD `0` ligne
-      (`Complete = N/N` sur les 4 tables) et conclut par Pass 5 (publication atomique d'`infra_manifest.json` enrichi des
-      5 clés Overture/routing + `osm_graph_hash` + `v3_tables_complete` et rafraîchissement `export_infra_maps()`)
+      (`Complete = N/N` sur les 4 tables, observabilité `Stale_Hash` et `Complete_4_Tables=OK|STALE_HASH|INCOMPLETE` via
+      `make infra-cache-status`) et conclut par Pass 5 (publication atomique d'`infra_manifest.json` avec
+      `cache_layout='h3_res6_v3'`, `cache_res6_hash` calculé sur les 5 tables v3 en parité exacte avec `capsule_lineage.py`,
+      les 5 clés Overture/routing + `osm_graph_hash` + `v3_tables_complete` et rafraîchissement `export_infra_maps()`)
       `[REG-VAL-11] [GLOBAL-ARC-52]`.

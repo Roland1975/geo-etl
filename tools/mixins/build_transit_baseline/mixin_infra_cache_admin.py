@@ -1,24 +1,68 @@
 # tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py
 
-from datetime import datetime, timezone
-import json, logging, os, re, shutil
+import json
+import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-import h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
+import re
+from typing import Any, Dict, List, Optional, Tuple
+import pyarrow as pa
+import pyarrow.parquet as pq
 
-from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path, valhalla_cache_write_lock
+from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash
+from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
+from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from core.utils.utils_config import resolve_toi_ring_spec
 from core.utils.utils_execution import compute_toi_required_h3_res6, list_h3_res6_partitions, resolve_valhalla_cache_paths
-from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
-_SHARED_TABLES, _PROFILE_TABLES = ("edges_res11_cache", "macro_edges_res9_cache"), ("transit_probes_res9_cache", "valhalla_isochrones_res9")
-_ALL_CACHE_TABLES = frozenset(_SHARED_TABLES + _PROFILE_TABLES)
+_PILLAR_TABLES = frozenset({"edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache"})
 
 
 class InfraCacheAdminMixin:
-    """[REG-VAL-11] & [GLOBAL-ARC-52] H3 Res 6 Valhalla cache status, selective purge, artifact verification & revision inspection."""
+    """[REG-VAL-11] & [GLOBAL-ARC-52] H3 Res 6 Valhalla cache status, Stale_Hash observability, artifact verification & revisions."""
+
+    @staticmethod
+    def _resolve_active_v3_hashes(config: Dict[str, Any], eff_toi: str, cm_doc: Dict[str, Any], pm_doc: Dict[str, Any]) -> Dict[str, str]:
+        rcfg_h = ""
+        if "infra_build_routing_pillars.macro_rare_radii_m" in config:
+            try: rcfg_h = compute_infra_routing_cfg_hash(config)
+            except (FileNotFoundError, KeyError, ValueError): rcfg_h = ""
+        if not rcfg_h: rcfg_h = str(cm_doc.get("routing_cfg_hash") or pm_doc.get("routing_cfg_hash") or "")
+        orig_h, tgt_h = "", ""
+        ov_rel_k = "global.overture_release" if "global.overture_release" in config else ("ingest_overture_transit.overture_release" if "ingest_overture_transit.overture_release" in config else "")
+        ov_ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else ("ingest_overture_transit.overture_source_dataset" if "ingest_overture_transit.overture_source_dataset" in config else "")
+        if "global.overture_base_dir" in config and ov_rel_k and ov_ds_k:
+            ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
+            raw_rel, ov_ds = str(config[ov_rel_k]).strip().strip('"').strip("'"), str(config[ov_ds_k]).strip().strip('"').strip("'")
+            ov_man_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'")) if "global.overture_manifest_path" in config else Path("")
+            ov_rel = ""
+            if raw_rel.lower() != "active": ov_rel = raw_rel
+            elif (ov_man_p.is_file() or (ov_base / "active").is_symlink()):
+                try: ov_rel = resolve_active_overture_release(config)
+                except (FileNotFoundError, KeyError, ValueError): ov_rel = ""
+            if ov_rel:
+                if not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / eff_toi).is_dir(): ov_ds = eff_toi
+                ov_ds_man = ov_base / ov_rel / ov_ds / "dataset_manifest.json"
+                if ov_ds_man.is_file():
+                    try:
+                        ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
+                        if isinstance(ov_doc, dict):
+                            orig_h = str(ov_doc.get("overture_origins_hash") or "").strip().lower()
+                            tgt_h = str(ov_doc.get("overture_targets_hash") or "").strip().lower()
+                    except (OSError, ValueError): pass
+        if (not orig_h or not tgt_h) and "global.infra_manifest_path" in config:
+            im_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+            if im_p.is_file():
+                try:
+                    im_doc = json.loads(im_p.read_text(encoding="utf-8"))
+                    if isinstance(im_doc, dict):
+                        if not orig_h: orig_h = str(im_doc.get("overture_origins_hash") or "").strip().lower()
+                        if not tgt_h: tgt_h = str(im_doc.get("overture_targets_hash") or "").strip().lower()
+                except (OSError, ValueError): pass
+        if not orig_h: orig_h = str(cm_doc.get("overture_origins_hash") or pm_doc.get("overture_origins_hash") or "")
+        if not tgt_h: tgt_h = str(cm_doc.get("overture_targets_hash") or pm_doc.get("overture_targets_hash") or "")
+        return {"overture_origins_hash": orig_h.strip().lower(), "overture_targets_hash": tgt_h.strip().lower(), "routing_cfg_hash": rcfg_h.strip().lower()}
 
     @classmethod
     def render_infra_cache_status(cls: Any, config: Dict[str, Any], profile_id: Optional[str] = None, toi_name: Optional[str] = None) -> Dict[str, Any]:
@@ -35,26 +79,38 @@ class InfraCacheAdminMixin:
         if has_v3:
             cm_doc, pm_doc = (json.loads(v3_cm_p.read_text(encoding="utf-8")) if v3_cm_p.is_file() else {}), (json.loads(v3_pm_p.read_text(encoding="utf-8")) if v3_pm_p.is_file() else {})
             cm_t: Dict[str, Any] = cm_doc["tables"] if isinstance(cm_doc, dict) and isinstance(cm_doc.get("tables"), dict) else {}; pm_t: Dict[str, Any] = pm_doc["tables"] if isinstance(pm_doc, dict) and isinstance(pm_doc.get("tables"), dict) else {}
+            active_hashes = cls._resolve_active_v3_hashes(eff_cfg, eff_toi, cm_doc if isinstance(cm_doc, dict) else {}, pm_doc if isinstance(pm_doc, dict) else {})
+            check_pairs = [(hk, hv) for hk, hv in active_hashes.items() if hv]
             v3_specs = (("shared_isochrones", "shared", Path(v3["shared_isochrones_dir"]), cm_t), ("transit_isochrones", "profile", Path(v3["transit_isochrones_dir"]), pm_t), ("edges_res11_cache", "shared", Path(v3["edges_res11_dir"]), cm_t), ("macro_edges_res9_cache", "shared", Path(v3["macro_edges_res9_dir"]), cm_t), ("transit_probes_res9_cache", "profile", Path(v3["transit_probes_res9_dir"]), pm_t))
-            tables_info: Dict[str, Dict[str, Any]] = {}; parts_map: Dict[str, Dict[str, Path]] = {}; tm_map: Dict[str, Dict[str, Any]] = {}
+            tables_info: Dict[str, Dict[str, Any]] = {}; parts_map: Dict[str, Dict[str, Path]] = {}; tm_map: Dict[str, Dict[str, Any]] = {}; req_base_ok: Dict[str, bool] = {}
             for tname, scope, tdir, src_m in v3_specs:
                 parts = list_h3_res6_partitions(tdir); parts_map[tname] = parts; t_e = src_m.get(tname) if isinstance(src_m, dict) else None
                 tm: Dict[str, Any] = t_e["tiles"] if isinstance(t_e, dict) and isinstance(t_e.get("tiles"), dict) else {}; tm_map[tname] = tm
                 files = list(parts.values()); p_cnt = len(parts); r_cnt, sz_mb = sum(int(pq.read_metadata(p.as_posix()).num_rows) for p in files), round(sum(p.stat().st_size for p in files) / (1024.0 * 1024.0), 3)
                 comp_c, part_c = sum(1 for t in parts if isinstance(tm.get(t), dict) and tm[t].get("status") == "complete"), sum(1 for t in parts if isinstance(tm.get(t), dict) and tm[t].get("status") == "partial")
                 sent_c, req_ok = sum(1 for t in parts if isinstance(tm.get(t), dict) and (bool(tm[t].get("sentinel")) or int(tm[t].get("rows", 0)) == 0)), sum(1 for t in req_tiles if t in parts and isinstance(tm.get(t), dict) and tm[t].get("status") == "complete")
-                tables_info[tname] = {"scope": scope, "layout": "h3_res6_v3" if parts else "empty", "partitions": p_cnt, "complete": comp_c, "partial": part_c, "sentinels": sent_c, "rows": r_cnt, "size_mb": sz_mb, "complete_n_of_n": bool(req_tiles) and req_ok == len(req_tiles)}
+                if tname in _PILLAR_TABLES and check_pairs:
+                    stale_c = sum(1 for t in parts if isinstance(tm.get(t), dict) and tm[t].get("status") == "complete" and any(str(tm[t].get(hk) or "").strip().lower() != exp_v for hk, exp_v in check_pairs))
+                    req_stale_c = sum(1 for t in req_tiles if t in parts and isinstance(tm.get(t), dict) and tm[t].get("status") == "complete" and any(str(tm[t].get(hk) or "").strip().lower() != exp_v for hk, exp_v in check_pairs))
+                else:
+                    stale_c, req_stale_c = 0, 0
+                req_base_ok[tname] = bool(req_tiles) and req_ok == len(req_tiles)
+                tables_info[tname] = {"scope": scope, "layout": "h3_res6_v3" if parts else "empty", "partitions": p_cnt, "complete": comp_c, "partial": part_c, "stale_hash": stale_c, "sentinels": sent_c, "rows": r_cnt, "size_mb": sz_mb, "complete_n_of_n": bool(req_tiles) and req_ok == len(req_tiles) and req_stale_c == 0}
             sh_p, tr_p, sh_tm, tr_tm = parts_map["shared_isochrones"], parts_map["transit_isochrones"], tm_map["shared_isochrones"], tm_map["transit_isochrones"]; u_pyr = sorted(set(sh_p) | set(tr_p))
             pyr_ok_set = {t for t in u_pyr if t in sh_p and t in tr_p and isinstance(sh_tm.get(t), dict) and sh_tm[t].get("status") == "complete" and isinstance(tr_tm.get(t), dict) and tr_tm[t].get("status") == "complete"}
             pyr_sent = sum(1 for t in u_pyr if (isinstance(sh_tm.get(t), dict) and (sh_tm[t].get("sentinel") or int(sh_tm[t].get("rows", 0)) == 0)) or (isinstance(tr_tm.get(t), dict) and (tr_tm[t].get("sentinel") or int(tr_tm[t].get("rows", 0)) == 0)))
             missing_tiles = [t for t in req_tiles if t not in pyr_ok_set]; covered_cnt = len(req_tiles) - len(missing_tiles)
-            tables_info["valhalla_isochrones_pyramid"] = {"scope": "shared+profile", "layout": "h3_res6_v3" if u_pyr else "empty", "partitions": len(u_pyr), "complete": len(pyr_ok_set), "partial": len(u_pyr) - len(pyr_ok_set), "sentinels": pyr_sent, "rows": tables_info["shared_isochrones"]["rows"] + tables_info["transit_isochrones"]["rows"], "size_mb": round(tables_info["shared_isochrones"]["size_mb"] + tables_info["transit_isochrones"]["size_mb"], 3), "complete_n_of_n": bool(req_tiles) and not missing_tiles}
-            complete_4 = all(bool(tables_info[k]["complete_n_of_n"]) for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid"))
-            ascii_rows: List[Tuple[str, ...]] = [(k, str(tables_info[k]["scope"]), str(tables_info[k]["layout"]), str(tables_info[k]["partitions"]), f"{tables_info[k]['complete']}/{tables_info[k]['partitions']}", str(tables_info[k]["partial"]), f"{tables_info[k]['rows']:,}", f"{tables_info[k]['size_mb']:.3f}") for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid", "shared_isochrones", "transit_isochrones")]
+            req_base_ok["valhalla_isochrones_pyramid"] = bool(req_tiles) and not missing_tiles
+            tables_info["valhalla_isochrones_pyramid"] = {"scope": "shared+profile", "layout": "h3_res6_v3" if u_pyr else "empty", "partitions": len(u_pyr), "complete": len(pyr_ok_set), "partial": len(u_pyr) - len(pyr_ok_set), "stale_hash": 0, "sentinels": pyr_sent, "rows": tables_info["shared_isochrones"]["rows"] + tables_info["transit_isochrones"]["rows"], "size_mb": round(tables_info["shared_isochrones"]["size_mb"] + tables_info["transit_isochrones"]["size_mb"], 3), "complete_n_of_n": bool(req_tiles) and not missing_tiles}
+            stale_hash_total = sum(int(tables_info[k]["stale_hash"]) for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache"))
+            base_n_of_n = all(req_base_ok[k] for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid"))
+            complete_4 = bool(base_n_of_n and stale_hash_total == 0)
+            complete_4_label = "OK" if complete_4 else ("STALE_HASH" if (base_n_of_n and stale_hash_total > 0) else "INCOMPLETE")
+            ascii_rows: List[Tuple[str, ...]] = [(k, str(tables_info[k]["scope"]), str(tables_info[k]["layout"]), str(tables_info[k]["partitions"]), f"{tables_info[k]['complete']}/{tables_info[k]['partitions']}", str(tables_info[k]["partial"]), str(tables_info[k]["stale_hash"]), f"{tables_info[k]['rows']:,}", f"{tables_info[k]['size_mb']:.3f}") for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid", "shared_isochrones", "transit_isochrones")]
             v3_cdir = Path(v3["cache_dir"]); profiles = sorted({re.sub(r"__[0-9a-f]{8,}$", "", d.name) for d in (v3_cdir / "profiles").iterdir() if d.is_dir()}) if (v3_cdir / "profiles").is_dir() else []
-            print(f"=== 🗂️ VALHALLA CACHE STATUS (h3_res6_v3) ===\nosm_graph_hash={v3['osm_graph_hash']} | tiles_hash={th} | gtfs_bundle_hash={bh} | profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | Complete_4_Tables={'OK' if complete_4 else 'INCOMPLETE'} | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Rows", "Size_MB"), ascii_rows))
+            print(f"=== 🗂️ VALHALLA CACHE STATUS (h3_res6_v3) ===\nosm_graph_hash={v3['osm_graph_hash']} | tiles_hash={th} | gtfs_bundle_hash={bh} | profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | Complete_4_Tables={complete_4_label} | stale_hash_total={stale_hash_total} | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Stale_Hash", "Rows", "Size_MB"), ascii_rows))
             if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}")
-            return {"osm_graph_hash": str(v3["osm_graph_hash"]), "tiles_hash": th, "gtfs_bundle_hash": bh, "profile_id": pid, "cache_layout": "h3_res6_v3", "toi": eff_toi, "required_tiles_count": len(req_tiles), "covered_tiles_count": covered_cnt, "missing_tiles": missing_tiles, "complete_4_tables": complete_4, "tables": tables_info, "profiles": profiles}
+            return {"osm_graph_hash": str(v3["osm_graph_hash"]), "tiles_hash": th, "gtfs_bundle_hash": bh, "profile_id": pid, "cache_layout": "h3_res6_v3", "toi": eff_toi, "required_tiles_count": len(req_tiles), "covered_tiles_count": covered_cnt, "missing_tiles": missing_tiles, "complete_4_tables": complete_4, "complete_4_tables_status": complete_4_label, "stale_hash_total": stale_hash_total, "active_hashes": active_hashes, "tables": tables_info, "profiles": profiles}
 
         cache_dir, cm_p, pm_p = Path(ci["cache_dir"]), Path(ci["cache_dir"]) / "cache_manifest.json", Path(ci["profile_manifest_path"])
         cm_doc, pm_doc = (json.loads(cm_p.read_text(encoding="utf-8")) if cm_p.is_file() else {}), (json.loads(pm_p.read_text(encoding="utf-8")) if pm_p.is_file() else {})
@@ -90,81 +146,6 @@ class InfraCacheAdminMixin:
         if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}")
         return {"tiles_hash": th, "gtfs_bundle_hash": bh, "profile_id": pid, "cache_layout": cache_layout, "toi": eff_toi, "required_tiles_count": len(req_tiles), "covered_tiles_count": covered_cnt, "missing_tiles": missing_tiles, "tables": tables_info, "profiles": profiles}
 
-    @classmethod
-    def purge_infra_cache_selective(cls: Any, config: Dict[str, Any], h3_res6_list: Optional[Sequence[str]] = None, profile_id: Optional[str] = None, table_name: Optional[str] = None, all_cache: bool = False, dry_run: bool = False) -> Dict[str, Any]:
-        raw_items = [h3_res6_list] if isinstance(h3_res6_list, str) else list(h3_res6_list or [])
-        norm_tiles: List[str] = []
-        for tok in (s.strip().lower() for item in raw_items for s in str(item).split(",") if s.strip()):
-            try: c_int = h3_int.str_to_int(tok)
-            except ValueError as exc: logger.error(f"[REG-VAL-11] Invalid H3 Res 6 cell '{tok}': {exc}"); raise ValueError(f"[REG-VAL-11] Invalid H3 Res 6 cell '{tok}': {exc}") from exc
-            if not h3_int.is_valid_cell(c_int) or h3_int.get_resolution(c_int) != 6: logger.error(f"[REG-VAL-11] Invalid H3 Res 6 cell '{tok}' (expected resolution 6)."); raise ValueError(f"[REG-VAL-11] Invalid H3 Res 6 cell '{tok}' (expected resolution 6).")
-            if tok not in norm_tiles: norm_tiles.append(tok)
-        norm_profile = profile_id.strip().strip('"').strip("'") if profile_id and profile_id.strip() else None
-        norm_table = table_name.strip().strip('"').strip("'") if table_name and table_name.strip() else None
-        if norm_table is not None and norm_table not in _ALL_CACHE_TABLES: logger.error(f"[REG-VAL-11] Unknown cache table '{norm_table}'."); raise ValueError(f"[REG-VAL-11] Unknown cache table '{norm_table}'.")
-        if not all_cache and not norm_tiles and not norm_profile and not norm_table: logger.error("[REG-VAL-11] Selective cache purge requires at least one filter (h3_res6, profile, table) or explicit --all."); raise ValueError("[REG-VAL-11] Selective cache purge requires at least one filter (h3_res6, profile, table) or explicit --all.")
-        ci = resolve_valhalla_cache_paths(config)
-        cache_dir, tiles_hash, filters = Path(ci["cache_dir"]), str(ci["tiles_hash"]), {"h3_res6": norm_tiles, "profile": norm_profile, "table": norm_table, "all": bool(all_cache)}
-        with infra_swap_lock(resolve_infra_swap_lock_path(config), exclusive=True), valhalla_cache_write_lock(cache_dir):
-            profs_root = cache_dir / "profiles"
-            target_prof_entries: List[Tuple[str, Path]] = [(re.sub(r"__[0-9a-f]{8,}$", "", d.name), d) for d in sorted(profs_root.iterdir()) if d.is_dir() and (norm_profile is None or d.name == norm_profile or re.sub(r"__[0-9a-f]{8,}$", "", d.name) == norm_profile)] if profs_root.is_dir() else []
-            to_remove_map: Dict[str, Path] = {}; purge_prof_entries: List[Tuple[str, Path]] = []
-            scope_dirs: List[Tuple[Path, str]] = [(cache_dir, t) for t in _SHARED_TABLES if norm_profile is None and (norm_table is None or norm_table == t)]
-            if norm_profile is not None and not norm_tiles and norm_table is None:
-                for pid, pdir in target_prof_entries: purge_prof_entries.append((pid, pdir)); to_remove_map.update({p.as_posix(): p for p in sorted(f for f in pdir.rglob("*") if f.is_file())})
-            else: scope_dirs.extend((pdir, t) for _, pdir in target_prof_entries for t in _PROFILE_TABLES if norm_table is None or norm_table == t)
-            for base_d, t in scope_dirs:
-                disk_t = list_h3_res6_partitions(base_d / t); cands = [disk_t[h] for h in norm_tiles if h in disk_t] if norm_tiles else (list(disk_t.values()) + [base_d / f"{t}.parquet"])
-                to_remove_map.update({p.as_posix(): p for p in cands if p.is_file()})
-            to_remove = [to_remove_map[k] for k in sorted(to_remove_map)]
-            freed_mb, removed_files = round(sum(p.stat().st_size for p in to_remove) / (1024.0 * 1024.0), 3), [p.relative_to(cache_dir).as_posix() for p in to_remove]
-            if dry_run: return {"dry_run": True, "tiles_hash": tiles_hash, "filters": filters, "removed_files": removed_files, "removed_count": len(removed_files), "freed_mb": freed_mb, "manifests_updated": []}
-            for p in to_remove: p.unlink(missing_ok=True)
-            for _, pdir in purge_prof_entries: shutil.rmtree(pdir, ignore_errors=True)
-            now_iso, manifests_updated, cm_p = datetime.now(timezone.utc).isoformat(), [], cache_dir / "cache_manifest.json"
-            if cm_p.is_file():
-                cm_doc = json.loads(cm_p.read_text(encoding="utf-8"))
-                cm_tables: Dict[str, Any] = cm_doc["tables"] if isinstance(cm_doc.get("tables"), dict) else {}
-                for t in _SHARED_TABLES:
-                    if t in cm_tables or norm_table == t or all_cache:
-                        rem = list(list_h3_res6_partitions(cache_dir / t).values()) or ([cache_dir / f"{t}.parquet"] if (cache_dir / f"{t}.parquet").is_file() else [])
-                        r_cnt = sum(int(pq.read_metadata(f.as_posix()).num_rows) for f in rem)
-                        cm_tables[t] = {"partitions_count": len(rem), "rows": r_cnt, "total_rows": r_cnt, "size_mb": round(sum(f.stat().st_size for f in rem) / (1024.0 * 1024.0), 3)}
-                cm_doc["tables"], cm_doc["updated_at_utc"] = cm_tables, now_iso
-                if isinstance(cm_doc.get("profiles"), dict):
-                    for pid, _ in purge_prof_entries: cm_doc["profiles"].pop(pid, None)
-                tmp_cm = cm_p.parent / f".{cm_p.name}.tmp.{os.getpid()}"; tmp_cm.write_text(json.dumps(cm_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8"); os.replace(tmp_cm, cm_p); manifests_updated.append(cm_p.as_posix())
-            iso_stats_by_prof: Dict[str, Tuple[int, int, List[str]]] = {pid: (0, 0, []) for pid, _ in purge_prof_entries}
-            for pid, pdir in (x for x in target_prof_entries if x not in purge_prof_entries):
-                pm_p = pdir / "profile_cache_manifest.json"
-                if not pm_p.is_file(): continue
-                pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
-                pm_tables: Dict[str, Any] = pm_doc["tables"] if isinstance(pm_doc.get("tables"), dict) else {}
-                for t in _PROFILE_TABLES:
-                    if t not in pm_tables and norm_table != t and not all_cache: continue
-                    disk_p = list_h3_res6_partitions(pdir / t)
-                    rem = list(disk_p.values()) if disk_p else ([pdir / f"{t}.parquet"] if (pdir / f"{t}.parquet").is_file() else [])
-                    r_cnt, entry = sum(int(pq.read_metadata(f.as_posix()).num_rows) for f in rem), (dict(pm_tables[t]) if isinstance(pm_tables.get(t), dict) else {})
-                    entry.update({"partitions_count": len(rem), "rows": r_cnt, "total_rows": r_cnt, "size_mb": round(sum(f.stat().st_size for f in rem) / (1024.0 * 1024.0), 3)})
-                    if t == "valhalla_isochrones_res9" and isinstance(entry.get("tiles"), dict): entry["tiles"] = {k: v for k, v in entry["tiles"].items() if k in disk_p}
-                    pm_tables[t] = entry
-                pm_doc["tables"], pm_doc["updated_at_utc"] = pm_tables, now_iso
-                tmp_pm = pm_p.parent / f".{pm_p.name}.tmp.{os.getpid()}"; tmp_pm.write_text(json.dumps(pm_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8"); os.replace(tmp_pm, pm_p); manifests_updated.append(pm_p.as_posix())
-                raw_iso = pm_tables.get("valhalla_isochrones_res9"); raw_tm = raw_iso.get("tiles") if isinstance(raw_iso, dict) else None
-                t_meta: Dict[str, Any] = raw_tm if isinstance(raw_tm, dict) else {}
-                cand_tois = sorted({str(x).strip() for m in t_meta.values() if isinstance(m, dict) and isinstance(m.get("covered_tois"), list) for x in m["covered_tois"] if isinstance(x, str) and x.strip()})
-                cov_tois = [ct for ct in cand_tois if f"global.toi_{ct}" in config and all(isinstance(t_meta.get(h), dict) and (t_meta[h].get("status") == "complete" or ct in (t_meta[h].get("covered_tois") or [])) for h in compute_toi_required_h3_res6(config, toi_slug=ct, profile_id_override=pid))]
-                iso_stats_by_prof[pid] = (len(t_meta), sum(1 for m in t_meta.values() if isinstance(m, dict) and m.get("status") == "complete"), cov_tois)
-            im_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
-            if norm_table is None or norm_table == "valhalla_isochrones_res9":
-                for mp, forced_pid in [(im_p, None)] + [(im_p.parent / "profiles" / f"{pid}.json", pid) for pid, _ in target_prof_entries]:
-                    if not mp.is_file(): continue
-                    mdoc = json.loads(mp.read_text(encoding="utf-8")); mpid = forced_pid or str(mdoc.get("active_gtfs_profile", "")).strip()
-                    if mdoc.get("tiles_hash") == tiles_hash and mpid in iso_stats_by_prof:
-                        mdoc["isochrones_covered_h3_res6_count"], mdoc["isochrones_complete_h3_res6_count"], mdoc["isochrones_coverage_tois"], mdoc["updated_at_utc"] = *iso_stats_by_prof[mpid], now_iso
-                        tmp_mp = mp.parent / f".{mp.name}.tmp.{os.getpid()}"; tmp_mp.write_text(json.dumps(mdoc, indent=2, sort_keys=True) + "\n", encoding="utf-8"); os.replace(tmp_mp, mp); manifests_updated.append(mp.as_posix())
-        return {"dry_run": False, "tiles_hash": tiles_hash, "filters": filters, "removed_files": removed_files, "removed_count": len(removed_files), "freed_mb": freed_mb, "manifests_updated": manifests_updated}
-
     @staticmethod
     def verify_profile_cache_artifacts(cache_dir: Path, profile_id: str, expected_tiles_hash: Optional[str] = None, expected_bundle_hash: Optional[str] = None) -> Dict[str, Any]:
         profs_root = Path(cache_dir) / "profiles"
@@ -177,23 +158,40 @@ class InfraCacheAdminMixin:
         if not isinstance(pm_doc, dict) or pm_doc.get("profile_id") != profile_id or (expected_tiles_hash is not None and pm_doc.get("tiles_hash") != expected_tiles_hash) or (expected_bundle_hash is not None and pm_doc.get("gtfs_bundle_hash") != expected_bundle_hash):
             logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}"); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}")
         iso_dir, iso_mono = prof_dir / "valhalla_isochrones_res9", prof_dir / "valhalla_isochrones_res9.parquet"
-        parts = list_h3_res6_partitions(iso_dir)
-        layout = ("h3_res6_v2" if any(not p.name.startswith("h3_res6=") for p in parts.values()) else "h3_res6_v1") if parts else ("monolithic" if iso_mono.is_file() else "")
-        items: List[Any] = list(parts.items()) if parts else ([(None, iso_mono)] if iso_mono.is_file() else [])
-        if not items: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}")
-        raw_iso = pm_doc["tables"].get("valhalla_isochrones_res9") if isinstance(pm_doc.get("tables"), dict) else None
-        tiles_meta: Dict[str, Any] = raw_iso["tiles"] if isinstance(raw_iso, dict) and isinstance(raw_iso.get("tiles"), dict) else {}
+        tr_dir, v2_parts = prof_dir / "transit_isochrones", list_h3_res6_partitions(iso_dir)
+        tr_parts = list_h3_res6_partitions(tr_dir)
+        is_v3 = (pm_doc.get("cache_layout") == "h3_res6_v3") or (bool(tr_parts) and not v2_parts and not iso_mono.is_file())
+        sh_parts: Dict[str, Path] = {}
+        check_items: List[Tuple[Optional[str], Path, Dict[str, Any]]] = []
+        if is_v3:
+            if not tr_parts: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6_v3 partitions in {tr_dir}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6_v3 partitions in {tr_dir}")
+            layout = "h3_res6_v3"; sh_parts = list_h3_res6_partitions(Path(cache_dir) / "shared_isochrones")
+            raw_tr = pm_doc["tables"].get("transit_isochrones") if isinstance(pm_doc.get("tables"), dict) else None
+            tr_tm: Dict[str, Any] = raw_tr["tiles"] if isinstance(raw_tr, dict) and isinstance(raw_tr.get("tiles"), dict) else {}
+            cm_p = Path(cache_dir) / "cache_manifest.json"
+            cm_doc = json.loads(cm_p.read_text(encoding="utf-8")) if cm_p.is_file() else {}
+            raw_sh = cm_doc["tables"].get("shared_isochrones") if isinstance(cm_doc, dict) and isinstance(cm_doc.get("tables"), dict) else None
+            sh_tm: Dict[str, Any] = raw_sh["tiles"] if isinstance(raw_sh, dict) and isinstance(raw_sh.get("tiles"), dict) else {}
+            check_items = [(t, p, tr_tm) for t, p in tr_parts.items()] + [(t, p, sh_tm) for t, p in sh_parts.items()]
+        else:
+            layout = ("h3_res6_v2" if any(not p.name.startswith("h3_res6=") for p in v2_parts.values()) else "h3_res6_v1") if v2_parts else ("monolithic" if iso_mono.is_file() else "")
+            items: List[Tuple[Optional[str], Path]] = list(v2_parts.items()) if v2_parts else ([(None, iso_mono)] if iso_mono.is_file() else [])
+            if not items: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}")
+            raw_iso = pm_doc["tables"].get("valhalla_isochrones_res9") if isinstance(pm_doc.get("tables"), dict) else None
+            tiles_meta: Dict[str, Any] = raw_iso["tiles"] if isinstance(raw_iso, dict) and isinstance(raw_iso.get("tiles"), dict) else {}
+            check_items = [(t, p, tiles_meta) for t, p in items]
         total_rows = 0
-        for tile_hex, p in items:
+        for tile_hex, p, t_meta_map in check_items:
             try: meta = pq.read_metadata(p.as_posix())
             except (OSError, pa.ArrowInvalid) as exc: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Corrupted isochrones Parquet {p}: {exc}"); raise RuntimeError(f"[REG-VAL-11] [GLOBAL-ARC-52] Corrupted isochrones Parquet {p}: {exc}") from exc
-            nrows, t_m = int(meta.num_rows), (tiles_meta.get(tile_hex) if tile_hex is not None else None)
-            if tile_hex is not None and nrows == 0 and int(meta.num_row_groups) == 0 and int(meta.num_columns) > 0 and isinstance(t_m, dict) and t_m.get("status") == "complete" and "rows" in t_m and int(t_m["rows"]) == 0: continue
+            nrows, t_m = int(meta.num_rows), (t_meta_map.get(tile_hex) if tile_hex is not None else None)
+            if tile_hex is not None and nrows == 0 and int(meta.num_row_groups) == 0 and int(meta.num_columns) > 0 and isinstance(t_m, dict) and t_m.get("status") == "complete" and (bool(t_m.get("sentinel")) or ("rows" in t_m and int(t_m["rows"]) == 0)): continue
             codec = str(meta.row_group(0).column(0).compression).upper() if int(meta.num_row_groups) > 0 and int(meta.num_columns) > 0 else "UNKNOWN"
             if nrows <= 0 or codec != "ZSTD": logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] {'Empty isochrones' if nrows <= 0 else 'Non-ZSTD isochrones'} Parquet {p} (rows={nrows}, compression={codec})."); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] {'Empty isochrones' if nrows <= 0 else 'Non-ZSTD isochrones'} Parquet {p} (rows={nrows}, compression={codec}).")
             total_rows += nrows
         if total_rows <= 0: logger.error("[REG-VAL-11] [GLOBAL-ARC-52] Empty isochrones profile cache (total_rows=0)."); raise ValueError("[REG-VAL-11] [GLOBAL-ARC-52] Empty isochrones profile cache (total_rows=0).")
-        return {"layout": layout, "profile_id": profile_id, "partitions_count": len(items), "total_rows": total_rows, "manifest": pm_doc}
+        if is_v3: return {"layout": "h3_res6_v3", "profile_id": profile_id, "partitions_count": len(tr_parts), "shared_partitions_count": len(sh_parts), "total_rows": total_rows, "manifest": pm_doc}
+        return {"layout": layout, "profile_id": profile_id, "partitions_count": len(check_items), "total_rows": total_rows, "manifest": pm_doc}
 
     @classmethod
     def inspect_cache_revisions(cls: Any, config: Dict[str, Any], limit: int = 10) -> List[Dict[str, Any]]:
