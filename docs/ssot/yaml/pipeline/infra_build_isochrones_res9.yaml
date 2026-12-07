@@ -1,26 +1,26 @@
 # docs/ssot/yaml/pipeline/infra_build_isochrones_res9.yaml
 document:
-  title: "GEO ETL INFRA Pipeline - Build Isochrones Res 9 & Publish Infra Manifest"
-  description: "Calcul incrémental par tuile H3 Res 6 ou validation ensembliste des isochrones Valhalla H3 Res 9 hors-ligne sous verrou fcntl.flock, audit SSOT [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00] et publication atomique de data/infra/manifests/infra_manifest.json [GLOBAL-ARC-52]."
+  title: "GEO ETL INFRA Pipeline - Stage 40 OSM-Only Shared Isochrones (h3_res6_v3) & Publish Infra Manifest"
+  description: "Calcul incrémental par tuile H3 Res 6 des isochrones OSM partagées (scope_filter='shared', shared_isochrones/, 0 dépendance GTFS) sous verrou fcntl.flock, audit SSOT [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00] et publication atomique de data/infra/manifests/infra_manifest.json (déférée si Stage 45/50/55 actif) [GLOBAL-ARC-52]."
 
 steps:
   - id: "infra_build_isochrones_res9"
     dag: "infra"
-    title: "INFRA 40: Incremental H3 Res 6 Offline Valhalla Isochrones & Atomic Infra Manifest Publish"
+    title: "INFRA 40: OSM-Only Shared H3 Res 6 Pyramid Valhalla Isochrones & Atomic Infra Manifest Publish"
     qa_role: "infra_build_isochrones_res9"
     ini_keys:
       - key: "infra_build_isochrones_res9.enabled"
         tag: "[GLOBAL-CFG-2]"
-        description: "Active ou ignore la génération des isochrones H3 Res 9 et la publication du manifeste infra."
+        description: "Active ou ignore la génération des isochrones OSM partagées (shared_isochrones/) et la publication du manifeste infra."
       - key: "infra_build_isochrones_res9.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont dans le DAG INFRA (['infra_swap_and_healthcheck', 'infra_build_transit_baseline'])."
+        description: "Dépendances amont dans le DAG INFRA (['infra_swap_and_healthcheck'], 0 dépendance GTFS)."
       - key: "infra_build_isochrones_res9.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
       - key: "infra_build_isochrones_res9.force_rebuild_isochrones"
         tag: "[REG-VAL-12]"
-        description: "Force le recalcul complet de toutes les tuiles H3 Res 6 requises même si déjà complètes dans le manifeste."
+        description: "Force le recalcul complet de toutes les tuiles H3 Res 6 shared_isochrones/ requises même si déjà complètes dans le manifeste."
       - key: "infra_build_isochrones_res9.prune_obsolete_cache"
         tag: "[REG-VAL-11]"
         description: "Purge automatiquement les anciens dossiers fingerprinted dans data/infra/valhalla_cache/ après publication."
@@ -31,36 +31,27 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv (11 paliers pyramide h3_res6_v3), ov_origins_res11.parquet (masque habitable Overture v3 résolu indépendamment de stage50_enabled) et manifestes v3 cache_manifest.json / profile_cache_manifest.json."
-      write: "Pyramide h3_res6_v3 découplée uniquement (shared_isochrones/<15-hex>__isochrones_shared__<osm_hash8>.parquet + profiles/<profile_id>__<gtfs_bundle_hash>/transit_isochrones/<15-hex>__isochrones_transit__<gtfs_hash8>.parquet, sentinelles ZSTD 0-ligne Complete = N/N), cache_manifest.json, profile_cache_manifest.json et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
+      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), config/csv/valhalla_routing_profiles_cfg.csv (9 paliers OSM cache_scope='shared'), ov_origins_res11.parquet (masque habitable Overture v3) et manifeste OSM cache_manifest.json (0 lecture GTFS / profile_cache_manifest.json)."
+      write: "Partitions OSM partagées h3_res6_v3 uniquement (shared_isochrones/<15-hex>__isochrones_shared__<osm_hash8>.parquet, sentinelles ZSTD 0-ligne Complete = N/N), cache_manifest.json et (si Stages 45/50/55 inactifs) data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
     tasks:
       - id: "1"
-        name: "Set-Based Incremental H3 Res 6 Pyramid v3 Isochrones Build & Multi-Partition Audit [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
+        name: "Set-Based Incremental OSM-Only H3 Res 6 Pyramid v3 Shared Isochrones Build [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
         details:
-          - "Evaluate set-based coverage over compute_toi_required_h3_res6() (TOI+halo clipped to profile polygon from gtfs_prune_polygons_cfg.csv) exclusively against v3 pyramid manifests cache_manifest.json (shared_isochrones) and profile_cache_manifest.json (transit_isochrones), rejecting legacy_v2 in Fail-Fast ValueError('[REG-VAL-12]')."
-          - "Resolve optional Overture v3 habitable mask (ov_origins_res11.parquet) independently of stage50_enabled; skip rebuild when all required tiles are satisfied (skipped_idempotent, 0 HTTP, computed_partitions=[]), or delegate only missing tiles to ValhallaIsochronesTool (IsoPyramidMixin in h3_res6_v3) with O(1) single-read pre-indexation via preload_habitable_origins_by_res6() (habitable_origins_index), 3-way polyfill branching (origin_res ==/< /> target_res, parent_res=min(8, target_res)), and 3-stage inter-tile pipelining (tile_pipeline=6, shared HTTP pool, bounded spawn polyfill wrapped in spawn_thread_cap_env() with initializer=init_polyfill_worker_threads, serialized DuckDB reduce max_workers=1)."
-          - "Write zero-origin or offshore tiles as valid 0-row ZSTD sentinel Parquet partitions (0 HTTP, status='complete', sentinel=True) so Complete = N/N (is_complete_n_of_n=True) holds deterministically, validate every partition against valhalla_isochrones_pyramid (Z-Order, 0 WKB), guarantee 0 HTTP on shared_isochrones/ across peak<->offpeak switches, and emit bounded continuous TXT audits."
+          - "Evaluate set-based coverage over compute_toi_required_h3_res6() exclusively against cache_manifest.json (shared_isochrones, osm_graph_hash) with 0 scan of transit_isochrones/ or profile_cache_manifest.json and 0 call to verify_multimodal_gtfs_coverage(), rejecting legacy_v2 in Fail-Fast ValueError('[REG-VAL-12]')."
+          - "Resolve optional Overture v3 habitable mask (ov_origins_res11.parquet); skip rebuild when all required shared tiles are satisfied (skipped_idempotent, 0 HTTP, computed_partitions=[]), or delegate only missing tiles to ValhallaIsochronesTool(..., cache_layout='h3_res6_v3', scope_filter='shared') with O(1) preload_habitable_origins_by_res6(), 3-way polyfill branching and 3-stage inter-tile pipelining."
+          - "Write zero-origin or offshore tiles as valid 0-row ZSTD sentinel Parquet partitions (0 HTTP, status='complete', sentinel=True, Complete = N/N), validate every shared partition against valhalla_isochrones_pyramid (Z-Order, 0 WKB), and emit bounded continuous TXT audits."
       - id: "2"
-        name: "Atomic Infra Manifest Publication, Overture Lineage Preservation & Optional Cache Pruning [REG-VAL-11] [GLOBAL-ARC-52]"
+        name: "Atomic Infra Manifest Publication (Deferred to Stage 45/50/55 When Active) [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
-          - "Publish append-only revisions/REV_<TS>_<profile_id>_<tiles_hash>[_<n>].json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format with explicit v3_paths (cache_layout='h3_res6_v3', osm_graph_hash, v3_tables_complete, valhalla_graph_hash, cache_res6_hash) under exclusive infra_swap_lock while preserving legacy_fingerprint, merging isochrones_coverage_tois and preserving Stage 50 Overture/routing lineage keys (overture_release, overture_dataset, overture_origins_hash, overture_targets_hash, routing_cfg_hash) when tiles_hash, active_gtfs_profile and osm_graph_hash match."
+          - "Publish append-only revisions/REV_*.json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format when Stages 45, 50 and 55 are disabled; defer ('deferred_to_stage50') when infra_build_transit_isochrones, infra_build_routing_pillars or infra_build_transit_probes is enabled."
     business_logic: >
-      L'étape `infra_build_isochrones_res9` exécute exclusivement le moteur pyramide multi-résolution `h3_res6_v3`
+      L'étape `infra_build_isochrones_res9` (INFRA Stage 40) opère exclusivement en mode OSM pur (`scope_filter='shared'`,
+      `depends_on=['infra_swap_and_healthcheck']`, 0 dépendance GTFS) sur le moteur pyramide multi-résolution `h3_res6_v3`
       (`IsoPyramidMixin`, 6 colonnes scalaires `valhalla_isochrones_pyramid`, Z-Order `mode, origin_res, origin_h3, target_h3`)
-      qui sépare physiquement les 9 paliers OSM dans `shared_isochrones/` et les 2 paliers GTFS dans
-      `profiles/<profile_id>__<gtfs_bundle_hash>/transit_isochrones/` (0 HTTP sur `shared_isochrones/` lors d'une bascule
-      `peak <-> offpeak`, rejet Fail-Fast `ValueError("[REG-VAL-12]")` si `legacy_v2` demandé ; `legacy_v2` reste disponible
-      uniquement en CLI `tools/build_valhalla_isochrones.py`) [REG-VAL-11] [REG-VAL-12] [GLOBAL-ARC-36] [GLOBAL-ARC-50]. Le
-      worker Spawn `_polyfill_isochrone_chunk_worker` applique un branchement 3-voies (`origin_res == target_res` -> `(oi,)`,
-      `origin_res < target_res` -> `cell_to_children(oi, target_res)`, `origin_res > target_res` -> `cell_to_parent(oi, target_res)`,
-      `parent_res=min(8, target_res)`) qui élimine définitivement `H3ResDomainError`. Le masque habitable Overture v3
-      (`ov_origins_res11.parquet`) est résolu indépendamment de `infra_build_routing_pillars.enabled` et pré-indexé une seule
-      fois en O(1) avant `scope_targets` via `preload_habitable_origins_by_res6()` (propagé via `habitable_origins_index`) afin
-      de pré-détecter les tuiles sans origine habitable (maritimes/vides) et d'émettre atomiquement une partition sentinelle
-      Parquet ZSTD 0-ligne valide (`0` appel HTTP, `status="complete"`, `sentinel=True`) garantissant l'invariant `Complete = N/N`
-      (`is_complete_n_of_n=True`) dans `cache_manifest.json` et `profile_cache_manifest.json`. `ValhallaIsochronesTool` orchestre
-      un pipelining inter-tuiles en 3 étages (`tile_pipeline=6`) en encadrant `polyfill_pool` par `spawn_thread_cap_env()`
-      (`OPENBLAS/OMP/MKL/NUMEXPR/VECLIB=1`) et `initializer=init_polyfill_worker_threads` (PyArrow CPU/IO=1), puis publie
-      atomiquement `revisions/REV_*.json`, `profiles/<profile_id>.json` et `infra_manifest.json` avec `v3_paths` (déléguée à
-      Stage 50 via `publish_manifest=False` quand `infra_build_routing_pillars.enabled = True`, et préservant atomiquement le
-      lignage Overture/routing Stage 50 lors d'une exécution Stage 40 autonome à empreintes constantes) [GLOBAL-ARC-52].
+      pour produire les 9 paliers OSM (`auto`, `bicycle`, `pedestrian`) dans `shared_isochrones/` sans jamais scanner
+      `transit_isochrones/` ni `profile_cache_manifest.json` ni invoquer `verify_multimodal_gtfs_coverage()` (déportés en
+      Stage 45 `infra_build_transit_isochrones`) [REG-VAL-11] [REG-VAL-12] [GLOBAL-ARC-36] [GLOBAL-ARC-50]. Elle rejette
+      `legacy_v2` en Fail-Fast `ValueError("[REG-VAL-12]")`, pré-indexe `ov_origins_res11.parquet` en O(1) via
+      `preload_habitable_origins_by_res6()`, émet les sentinelles ZSTD 0-ligne (`Complete = N/N`), et défère la publication
+      d'`infra_manifest.json` (`publish_manifest=False`, `"deferred_to_stage50"`) dès qu'une étape aval 45, 50 ou 55 est
+      activée [GLOBAL-ARC-52].

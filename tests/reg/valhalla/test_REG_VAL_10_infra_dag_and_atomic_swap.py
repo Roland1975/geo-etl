@@ -31,12 +31,12 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
     """[REG-VAL-10] & [GLOBAL-ARC-52] End-to-end validation of INFRA DAG, transit_baseline contracts, flock locks, atomic swap & rollback."""
 
     def test_REG_VAL_10_infra_dag_contracts_locks_swap_rollback_and_fallback(self) -> None:
-        # 1) Real INI multi-DAG registration & 6 canonical INFRA stages
+        # 1) Real INI multi-DAG registration & 8 canonical INFRA stages
         prod_cfg = load_config(apply_override=False)
         assert "infra" in list_registered_dags(prod_cfg) and "iso" in list_registered_dags(prod_cfg)
         infra_spec = get_dag_spec(prod_cfg, "infra")
         infra_ids = [str(e["id"]) for e in infra_spec["execution_order"]]
-        assert infra_ids == ["infra_audit_drop", "infra_prep_gtfs", "infra_build_transit_baseline", "infra_build_valhalla_graph", "infra_swap_and_healthcheck", "infra_build_isochrones_res9", "infra_build_routing_pillars"]
+        assert infra_ids == ["infra_audit_drop", "infra_prep_gtfs", "infra_build_transit_baseline", "infra_build_valhalla_graph", "infra_swap_and_healthcheck", "infra_build_isochrones_res9", "infra_build_transit_isochrones", "infra_build_routing_pillars"]
         for sid in infra_ids:
             assert resolve_stage_dag(prod_cfg, sid) == "infra"
 
@@ -183,14 +183,14 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         ov_dir = sb / "override"
         with patch("tools.mixins.toggle_aliases.mixin_cli_actions.load_config", return_value=dict(cfg)):
             ov_p = generate_override_file(
-                parse_aliases("30,40", infra_spec["execution_order"]), infra_spec["execution_order"],
+                parse_aliases("30,40,45", infra_spec["execution_order"]), infra_spec["execution_order"],
                 override_dir=ov_dir, toi_override="brussels", runs_base_dir=sb / "prior_runs", dag_name="infra",
             )
         ov_txt = ov_p.read_text(encoding="utf-8")
         assert f"fallback_infra_build_valhalla_graph_dir = {(tiles_base / graph_hash).as_posix()}" in ov_txt
         assert f"fallback_infra_build_transit_baseline_dir = {(Path(cfg['global.transit_baseline_dir']) / gtfs_bundle_hash).as_posix()}" in ov_txt
         from tools.mixins.toggle_aliases.mixin_stage_resolver import StageFallbackResolverMixin
-        assert StageFallbackResolverMixin._resolve_persistent_fallback("infra_build_isochrones_res9", cfg) == cache_info["profile_cache_dir"]
+        assert StageFallbackResolverMixin._resolve_persistent_fallback("infra_build_isochrones_res9", cfg) == cache_info["profile_cache_dir"] and StageFallbackResolverMixin._resolve_persistent_fallback("infra_build_transit_isochrones", cfg) == cache_info["profile_cache_dir"]
 
         # 6) run_infra_check() validates cache_manifest.json & ZSTD compression on transit_baseline
         tb_dir = Path(cfg["global.transit_baseline_dir"]) / gtfs_bundle_hash

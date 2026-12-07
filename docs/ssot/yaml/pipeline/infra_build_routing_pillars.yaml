@@ -14,7 +14,7 @@ steps:
         description: "Active ou ignore la compilation INFRA Stage 50 (NMS transit/N3 et piliers edges_res11/macro_edges_res9)."
       - key: "infra_build_routing_pillars.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont INFRA (['infra_build_transit_baseline', 'infra_swap_and_healthcheck', 'infra_build_isochrones_res9'])."
+        description: "Dépendances amont INFRA (['infra_build_transit_baseline', 'infra_swap_and_healthcheck', 'infra_build_isochrones_res9', 'infra_build_transit_isochrones'])."
       - key: "infra_build_routing_pillars.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Contrôle la consommation depuis le run INFRA actif ou depuis le fallback persistant."
@@ -100,7 +100,7 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
     data_flow:
-      read: "OVERTURE v3 derived/routing/ (8 Parquets + routing_manifest.json), INFRA Stage 10 transit_stop_baseline.parquet, INFRA Stage 40 pyramide isochrones (shared_isochrones/ + transit_isochrones/ incluant iso_transit(60m)) et 5 CSVs SSOT (dont gtfs_route_types_cfg.csv)."
+      read: "OVERTURE v3 derived/routing/ (8 Parquets + routing_manifest.json), INFRA Stage 10 transit_stop_baseline.parquet, INFRA Stage 40 shared_isochrones/ + INFRA Stage 45 transit_isochrones/ (incluant iso_transit(60m)) et 5 CSVs SSOT (dont gtfs_route_types_cfg.csv)."
       write: "profiles/<profile_id>__<gtfs_bundle_hash>/infra_targets/{targets_0d_transit_res11.parquet,elected_nms_poles_infra_res11.parquet}, shared_routing/edges_res11_cache/<15-hex>__edges_res11__<osm_hash8>.parquet, shared_routing/macro_edges_res9_cache/<15-hex>__macro_edges_res9__<osm_hash8>.parquet, profiles/<profile_id>__<gtfs_bundle_hash>/transit_probes_res9_cache/<15-hex>__transit_probes_res9__<gtfs_hash8>.parquet, cache_manifest.json, profile_cache_manifest.json et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
     tasks:
       - id: "1"

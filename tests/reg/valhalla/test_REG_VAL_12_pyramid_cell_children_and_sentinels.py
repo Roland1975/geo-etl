@@ -11,6 +11,7 @@ import shapely.geometry
 
 from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
+from core.logic_infra_build_transit_isochrones import InfraBuildTransitIsochronesProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
@@ -87,6 +88,7 @@ class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):
             "global.active_gtfs_profile": "be_peak", "global.active_osm_bundle": "be_national", "global.active_toi": "uccle_churchill",
             "global.valhalla_isochrone_http_workers": 2, "global.valhalla_isochrone_polyfill_workers": 1, "global.valhalla_isochrone_chunk_size": 4,
             "infra_build_isochrones_res9.force_rebuild_isochrones": False, "infra_build_isochrones_res9.prune_obsolete_cache": False, "infra_build_isochrones_res9.export_ascii_reports": True,
+            "infra_build_transit_isochrones.force_rebuild_transit_isochrones": False, "infra_build_transit_isochrones.prune_obsolete_cache": False, "infra_build_transit_isochrones.export_ascii_reports": True,
         })
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
         http_calls: List[Tuple[str, float, float]] = []
@@ -135,39 +137,38 @@ class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):
         ped_res_set = {int(r[0]) for r in self.db.execute(f"SELECT DISTINCT origin_res FROM read_parquet('{sh_parts[hab_tile].as_posix()}') WHERE mode = 'pedestrian'").fetchall()}
         assert ped_res_set == {9, 10}
 
-        # Stage 40 processor on peak -> offpeak: Fail-Fast on legacy_v2, default h3_res6_v3, 0 HTTP on shared_isochrones/, lineage preserved
+        # Stage 40 (OSM-only 0 HTTP) -> Stage 45 (GTFS multimodal only) on peak -> offpeak, Fail-Fast legacy_v2 & lineage preserved
         cfg_off = dict(cfg, **{"global.active_gtfs_profile": "be_offpeak"})
         run_dir = sb / "runs/INFRA_20261205T200000_2026-11-18.0_uccle_churchill"
         out_stage = run_dir / get_stage_dir_name(cfg_off, "infra_build_isochrones_res9", dag_name="infra")
+        out_tr = run_dir / get_stage_dir_name(cfg_off, "infra_build_transit_isochrones", dag_name="infra")
         with pytest.raises(ValueError, match=r"\[REG-VAL-12\]"):
-            InfraBuildIsochronesRes9Processor(self.db, config=cfg_off).process_build_isochrones_res9(
-                run_dir, out_stage, skip_health_check=True, cache_layout="legacy_v2", habitable_origins_parquet=hab_pq,
-            )
+            InfraBuildIsochronesRes9Processor(self.db, config=cfg_off).process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True, cache_layout="legacy_v2", habitable_origins_parquet=hab_pq)
+        with pytest.raises(ValueError, match=r"\[REG-VAL-12\]"):
+            InfraBuildTransitIsochronesProcessor(self.db, config=cfg_off).process_build_transit_isochrones(run_dir, out_tr, skip_health_check=True, cache_layout="legacy_v2", habitable_origins_parquet=hab_pq)
         with patch("core.logic_infra_build_isochrones_res9.compute_toi_required_h3_res6", return_value=[hab_tile, sea_tile]), \
+                patch("core.logic_infra_build_transit_isochrones.compute_toi_required_h3_res6", return_value=[hab_tile, sea_tile]), \
                 patch("requests.Session.post", side_effect=_fake_post):
             http_calls.clear()
-            s40_off = InfraBuildIsochronesRes9Processor(self.db, config=cfg_off).process_build_isochrones_res9(
-                run_dir, out_stage, skip_health_check=True, habitable_origins_parquet=hab_pq,
-            )
-            assert s40_off["status"] == "rebuilt" and s40_off["cache_layout"] == "h3_res6_v3" and s40_off["complete_n_of_n"] is True
-            assert s40_off["sentinel_tiles"] == [sea_tile] and len(s40_off["validated_partitions"]) == 4 and len(s40_off["computed_partitions"]) == 4
-            assert [c[0] for c in http_calls] == ["multimodal", "multimodal"]
+            s40_off = InfraBuildIsochronesRes9Processor(self.db, config=cfg_off).process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True, habitable_origins_parquet=hab_pq, publish_manifest=False)
+            assert s40_off["status"] == "skipped_idempotent" and s40_off["scope_filter"] == "shared" and len(s40_off["validated_partitions"]) == 2 and s40_off["computed_partitions"] == [] and len(http_calls) == 0
+            s45_off = InfraBuildTransitIsochronesProcessor(self.db, config=cfg_off).process_build_transit_isochrones(run_dir, out_tr, skip_health_check=True, habitable_origins_parquet=hab_pq)
+            assert s45_off["status"] == "rebuilt" and s45_off["scope_filter"] == "profile" and s45_off["cache_layout"] == "h3_res6_v3" and s45_off["complete_n_of_n"] is True
+            assert s45_off["sentinel_tiles"] == [sea_tile] and len(s45_off["validated_partitions"]) == 2 and len(s45_off["computed_partitions"]) == 2 and [c[0] for c in http_calls] == ["multimodal", "multimodal"]
             im_p = Path(cfg_off["global.infra_manifest_path"])
             im_off = json.loads(im_p.read_text(encoding="utf-8"))
             assert im_off["cache_layout"] == "h3_res6_v3" and im_off["osm_graph_hash"] == vp_pk["osm_graph_hash"]
             assert im_off["v3_tables_complete"]["shared_isochrones"]["complete"] == 2 and im_off["v3_tables_complete"]["transit_isochrones"]["is_complete_n_of_n"] is True
 
-            # Stage 50 lineage keys must survive standalone Stage 40 republish at constant tiles_hash+profile_id+osm_graph_hash
+            # Stage 50 lineage keys must survive standalone Stage 45 republish at constant tiles_hash+profile_id+osm_graph_hash
             ov_lin = {"overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", **lin_h}
-            InfraBuildIsochronesRes9Processor.publish_infra_manifest_atomic(
+            InfraBuildTransitIsochronesProcessor.publish_infra_manifest_atomic(
                 config=cfg_off, graph_hash=str(vp_pk["tiles_hash"]), toi_name="uccle_churchill",
                 run_id=run_dir.name, overture_lineage=ov_lin, v3_paths=resolve_valhalla_v3_cache_paths(cfg_off),
             )
             http_calls.clear()
-            s40_skip = InfraBuildIsochronesRes9Processor(self.db, config=cfg_off).process_build_isochrones_res9(
-                run_dir, out_stage, skip_health_check=True, habitable_origins_parquet=hab_pq,
-            )
-            assert s40_skip["status"] == "skipped_idempotent" and s40_skip["computed_partitions"] == [] and s40_skip["complete_n_of_n"] is True and len(http_calls) == 0
+            s45_skip = InfraBuildTransitIsochronesProcessor(self.db, config=cfg_off).process_build_transit_isochrones(run_dir, out_tr, skip_health_check=True, habitable_origins_parquet=hab_pq)
+            assert s45_skip["status"] == "skipped_idempotent" and s45_skip["computed_partitions"] == [] and s45_skip["complete_n_of_n"] is True and len(http_calls) == 0
             im_after = json.loads(im_p.read_text(encoding="utf-8"))
             assert all(im_after[k] == v for k, v in ov_lin.items())
 

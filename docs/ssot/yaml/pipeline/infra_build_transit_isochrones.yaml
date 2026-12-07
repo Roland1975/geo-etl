@@ -1,0 +1,56 @@
+# docs/ssot/yaml/pipeline/infra_build_transit_isochrones.yaml
+document:
+  title: "GEO ETL INFRA Pipeline - Stage 45 Profile-Scoped GTFS Transit Isochrones & Publish Infra Manifest"
+  description: "Calcul incrémental par tuile H3 Res 6 des isochrones multimodales GTFS (scope_filter='profile', transit_isochrones/) sous verrou fcntl.flock, garde ratio GTFS/piéton [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00] et publication atomique de data/infra/manifests/infra_manifest.json [GLOBAL-ARC-52]."
+
+steps:
+  - id: "infra_build_transit_isochrones"
+    dag: "infra"
+    title: "INFRA 45: Profile-Scoped GTFS Transit Isochrones (h3_res6_v3) & Atomic Infra Manifest Publish"
+    qa_role: "infra_build_transit_isochrones"
+    ini_keys:
+      - key: "infra_build_transit_isochrones.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore la génération des isochrones GTFS profilées (transit_isochrones/) et la publication du manifeste infra."
+      - key: "infra_build_transit_isochrones.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont dans le DAG INFRA (['infra_swap_and_healthcheck', 'infra_build_transit_baseline', 'infra_build_isochrones_res9'])."
+      - key: "infra_build_transit_isochrones.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle si le moteur consomme les données issues du run actif ou pioche dans le fallback."
+      - key: "infra_build_transit_isochrones.force_rebuild_transit_isochrones"
+        tag: "[REG-VAL-12]"
+        description: "Force le recalcul complet de toutes les tuiles H3 Res 6 transit_isochrones/ requises même si déjà complètes."
+      - key: "infra_build_transit_isochrones.prune_obsolete_cache"
+        tag: "[REG-VAL-11]"
+        description: "Purge automatiquement les anciens dossiers fingerprinted dans data/infra/valhalla_cache/ après publication."
+      - key: "infra_build_transit_isochrones.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte le rapport ASCII 01_report_infra_build_transit_isochrones.txt dans la capsule INFRA."
+      - key: "infra_build_transit_isochrones.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
+    data_flow:
+      read: "Serveurs Valhalla vérifiés (active -> <tiles_hash>), INFRA Stage 10 transit_baseline, INFRA Stage 40 shared_isochrones/ (référence piéton Res 9 pour verify_multimodal_gtfs_coverage), config/csv/valhalla_routing_profiles_cfg.csv (2 paliers GTFS cache_scope='profile'), ov_origins_res11.parquet et profile_cache_manifest.json."
+      write: "Partitions profilées profiles/<profile_id>__<gtfs_bundle_hash>/transit_isochrones/<15-hex>__isochrones_transit__<gtfs_hash8>.parquet (sentinelles ZSTD 0-ligne Complete = N/N), profile_cache_manifest.json et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json} (déférée si Stage 50/55 actif)."
+    tasks:
+      - id: "1"
+        name: "Profile-Scoped GTFS Transit Isochrones Build & Multimodal Ratio Guard [REG-VAL-12] [GLOBAL-ARC-36] [TOOL-AUDIT-00]"
+        details:
+          - "Evaluate set-based coverage over compute_toi_required_h3_res6() exclusively against profile_cache_manifest.json (transit_isochrones) and validate partitions against valhalla_isochrones_pyramid, rejecting legacy_v2 in Fail-Fast ValueError('[REG-VAL-12]')."
+          - "Verify multimodal GTFS coverage against Stage 40 pedestrian Res 9 reference via IsoExporterMixin.verify_multimodal_gtfs_coverage(min_ratio=global.valhalla_isochrone_min_transit_vs_ped_ratio); delegate only missing tiles to ValhallaIsochronesTool(..., cache_layout='h3_res6_v3', scope_filter='profile')."
+          - "Write zero-origin or offshore tiles as valid 0-row ZSTD sentinel Parquet partitions (0 HTTP, status='complete', sentinel=True, Complete = N/N), guarantee 0 HTTP on shared_isochrones/, and emit bounded continuous TXT audits."
+      - id: "2"
+        name: "Atomic Infra Manifest Publication (Deferred to Stage 50/55 When Active) [REG-VAL-11] [GLOBAL-ARC-52]"
+        details:
+          - "Publish revisions/REV_*.json, profiles/<profile_id>.json and data/infra/manifests/infra_manifest.json atomically in infra_v3 format (preserving Stage 50 Overture lineage keys) when Stages 50 and 55 are disabled; defer ('deferred_to_stage50') when infra_build_routing_pillars or infra_build_transit_probes is enabled."
+    business_logic: >
+      L'étape `infra_build_transit_isochrones` (INFRA Stage 45) isole la compilation des 2 paliers GTFS multimodaux
+      (`transit_r9_short`, `transit_r9_long`, `cache_scope='profile'`) de la pyramide `h3_res6_v3` dans
+      `profiles/<profile_id>__<gtfs_bundle_hash>/transit_isochrones/` via `ValhallaIsochronesTool(..., scope_filter='profile')`,
+      laissant `shared_isochrones/` strictement intact (0 HTTP sur OSM lors d'un renouvellement GTFS ou d'une bascule
+      `peak <-> offpeak`) [REG-VAL-11] [REG-VAL-12] [GLOBAL-ARC-36] [GLOBAL-ARC-50]. Elle porte la garde ratio
+      `verify_multimodal_gtfs_coverage` contre la référence piéton Res 9 de Stage 40, écrit les sentinelles ZSTD 0-ligne
+      (`Complete = N/N`), publie atomiquement `infra_manifest.json` uniquement si les étapes aval 50/55 sont inactives
+      (sinon `"deferred_to_stage50"`), et préserve le lignage Overture Stage 50 lors des republications autonomes
+      [GLOBAL-ARC-52].

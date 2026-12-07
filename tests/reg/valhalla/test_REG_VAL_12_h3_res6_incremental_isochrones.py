@@ -15,6 +15,7 @@ from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_path
 from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins, compute_required_h3_res6, list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
 from executors.exec_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Executor
+from executors.exec_infra_build_transit_isochrones import InfraBuildTransitIsochronesExecutor
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
@@ -34,36 +35,29 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             "global.gtfs_root_dir": (sb / "in/gtfs").as_posix(), "global.gtfs_patched_base_dir": (sb / "infra/gtfs_patched").as_posix(),
             "global.transit_baseline_dir": (sb / "infra/transit_baseline").as_posix(), "global.valhalla_tiles_base_dir": (sb / "infra/valhalla_tiles").as_posix(),
             "global.valhalla_cache_dir": (sb / "infra/valhalla_cache").as_posix(), "global.infra_manifest_path": (sb / "infra/manifests/infra_manifest.json").as_posix(),
-            "global.overture_base_dir": (sb / "overture").as_posix(), "infra_build_routing_pillars.enabled": False,
+            "global.overture_base_dir": (sb / "overture").as_posix(), "infra_build_routing_pillars.enabled": False, "infra_build_transit_isochrones.enabled": False,
             "global.valhalla_isochrone_http_workers": 2, "global.valhalla_isochrone_polyfill_workers": 1, "global.valhalla_isochrone_chunk_size": 8,
             "infra_build_isochrones_res9.force_rebuild_isochrones": False, "infra_build_isochrones_res9.prune_obsolete_cache": False,
             "infra_build_isochrones_res9.export_ascii_reports": True, "infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run": True,
+            "infra_build_transit_isochrones.force_rebuild_transit_isochrones": False, "infra_build_transit_isochrones.prune_obsolete_cache": False, "infra_build_transit_isochrones.export_ascii_reports": True,
         })
         (sb / "in/gtfs").mkdir(parents=True, exist_ok=True)
 
         # (a) Canonical 49 Res 8 + 343 Res 9 origins & filtering of existing (mode, origin_h3) pairs
-        uccle_tiles = compute_required_h3_res6(cfg["global.toi_uccle_churchill"])
-        uccle_commune_tiles = compute_required_h3_res6(cfg["global.toi_uccle_commune"])
-        brussels_tiles = compute_required_h3_res6(cfg["global.toi_brussels"])
-        assert len(uccle_tiles) == 3 and len(uccle_commune_tiles) == 6 and len(brussels_tiles) == 28
-        assert set(uccle_tiles).issubset(set(uccle_commune_tiles)) and set(uccle_commune_tiles).issubset(set(brussels_tiles))
+        uccle_tiles, uccle_commune_tiles, brussels_tiles = compute_required_h3_res6(cfg["global.toi_uccle_churchill"]), compute_required_h3_res6(cfg["global.toi_uccle_commune"]), compute_required_h3_res6(cfg["global.toi_brussels"])
+        assert len(uccle_tiles) == 3 and len(uccle_commune_tiles) == 6 and len(brussels_tiles) == 28 and set(uccle_tiles).issubset(set(uccle_commune_tiles)) and set(uccle_commune_tiles).issubset(set(brussels_tiles))
         profs = IsoOriginsMixin.resolve_active_isochrone_profiles(cfg)
         full_missing = IsoOriginsMixin.build_tile_missing_origins(uccle_tiles[0], profs)
-        assert len(full_missing["auto"]) == 49
-        assert all(len(full_missing[m]) == 343 for m in ("pedestrian", "bicycle", "transit"))
-
+        assert len(full_missing["auto"]) == 49 and all(len(full_missing[m]) == 343 for m in ("pedestrian", "bicycle", "transit"))
         contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
-        seed_auto = full_missing["auto"][0][0]
-        seed_ped = full_missing["pedestrian"][0][0]
+        seed_auto, seed_ped = full_missing["auto"][0][0], full_missing["pedestrian"][0][0]
         seed_tile_p = self.given_parquet(
             "mock_seed_partial", contract,
             [{"origin_h3": seed_auto, "origin_res": 8, "target_res9": seed_ped, "mode": "'auto'", "min_contour_min": 5}, {"origin_h3": seed_ped, "origin_res": 9, "target_res9": seed_ped, "mode": "'pedestrian'", "min_contour_min": 5}],
             filename="seed_partial.parquet",
         )
         filtered = IsoOriginsMixin.build_tile_missing_origins(uccle_tiles[0], profs, tile_path=seed_tile_p)
-        assert len(filtered["auto"]) == 48 and all(x[0] != seed_auto for x in filtered["auto"])
-        assert len(filtered["pedestrian"]) == 342 and all(x[0] != seed_ped for x in filtered["pedestrian"])
-        assert len(filtered["bicycle"]) == 343 and len(filtered["transit"]) == 343
+        assert len(filtered["auto"]) == 48 and all(x[0] != seed_auto for x in filtered["auto"]) and len(filtered["pedestrian"]) == 342 and all(x[0] != seed_ped for x in filtered["pedestrian"]) and len(filtered["bicycle"]) == 343 and len(filtered["transit"]) == 343
 
         http_calls: List[Tuple[str, float, float]] = []
 
@@ -89,7 +83,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             with pytest.raises(ValueError, match=r"\[REG-VAL-12\]"):
                 proc.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True, cache_layout="legacy_v2")
             res_u1 = proc.process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
-            assert res_u1["cache_layout"] == "h3_res6_v3" and res_u1["status"] == "rebuilt" and len(res_u1["computed_tiles"]) == 3 and len(res_u1["computed_partitions"]) == 6 and len(http_calls) > 0
+            assert res_u1["cache_layout"] == "h3_res6_v3" and res_u1["scope_filter"] == "shared" and res_u1["status"] == "rebuilt" and len(res_u1["computed_tiles"]) == 3 and len(res_u1["computed_partitions"]) == 3 and len(http_calls) > 0 and "multimodal" not in {c[0] for c in http_calls}
             sh_dir: Path = res_u1["shared_isochrones_dir"]
             uccle_mtimes = {t: list_h3_res6_partitions(sh_dir)[t].stat().st_mtime_ns for t in uccle_tiles}
 
@@ -99,7 +93,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
 
             cfg["global.active_toi"] = "uccle_commune"
             res_b1 = InfraBuildIsochronesRes9Processor(self.db, config=cfg).process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True)
-            assert res_b1["status"] == "rebuilt_incremental" and len(res_b1["computed_tiles"]) == 3 and len(res_b1["skipped_tiles"]) == 3 and len(res_b1["computed_partitions"]) == 6
+            assert res_b1["status"] == "rebuilt_incremental" and len(res_b1["computed_tiles"]) == 3 and len(res_b1["skipped_tiles"]) == 3 and len(res_b1["computed_partitions"]) == 3
             parts_after_b1 = list_h3_res6_partitions(sh_dir)
             assert len(parts_after_b1) == 6 and all(parts_after_b1[t].stat().st_mtime_ns == uccle_mtimes[t] for t in uccle_tiles)
 
@@ -139,17 +133,25 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             t_entry = json.loads(cache_info["profile_manifest_path"].read_text(encoding="utf-8"))["tables"]["valhalla_isochrones_res9"]["tiles"][p_tile]
             assert t_entry["status"] == "complete" and "covered_tois" not in t_entry
 
-            # (d) force_rebuild=True & InfraBuildIsochronesRes9Executor single h3_res6_v3 pass
-            http_calls.clear()
-            cfg["infra_build_isochrones_res9.force_rebuild_isochrones"] = True
-            inputs_dict: Dict[str, Path] = {
-                "infra_swap_and_healthcheck": run_dir / get_stage_dir_name(cfg, "infra_swap_and_healthcheck", dag_name="infra"),
-                "infra_build_transit_baseline": run_dir / get_stage_dir_name(cfg, "infra_build_transit_baseline", dag_name="infra"),
-            }
-            InfraBuildIsochronesRes9Executor(cfg, run_dir, "infra_build_isochrones_res9", inputs_dict).execute()
-            assert len(http_calls) == 3 * 16
-            assert json.loads(Path(cfg["global.infra_manifest_path"]).read_text(encoding="utf-8"))["cache_layout"] == "h3_res6_v3"
+            # (d) Stage 40 OSM-only & Stage 45 GTFS executors + manifest defer (45/50/55)
+            http_calls.clear(); cfg["infra_build_isochrones_res9.force_rebuild_isochrones"] = True
+            swap_dir = run_dir / get_stage_dir_name(cfg, "infra_swap_and_healthcheck", dag_name="infra")
+            InfraBuildIsochronesRes9Executor(cfg, run_dir, "infra_build_isochrones_res9", {"infra_swap_and_healthcheck": swap_dir}).execute()
+            assert len(http_calls) == 3 * 12 and {c[0] for c in http_calls} == {"auto", "bicycle", "pedestrian"}
             assert (out_stage / "reports" / "01_report_infra_build_isochrones_res9.txt").is_file()
+            http_calls.clear(); cfg["infra_build_transit_isochrones.force_rebuild_transit_isochrones"] = True
+            tr_in = {"infra_swap_and_healthcheck": swap_dir, "infra_build_transit_baseline": run_dir / get_stage_dir_name(cfg, "infra_build_transit_baseline", dag_name="infra"), "infra_build_isochrones_res9": out_stage}
+            out_tr = run_dir / get_stage_dir_name(cfg, "infra_build_transit_isochrones", dag_name="infra")
+            InfraBuildTransitIsochronesExecutor(cfg, run_dir, "infra_build_transit_isochrones", tr_in).execute()
+            assert len(http_calls) == 3 * 4 and {c[0] for c in http_calls} == {"multimodal"} and (out_tr / "reports" / "01_report_infra_build_transit_isochrones.txt").is_file()
+            assert json.loads(Path(cfg["global.infra_manifest_path"]).read_text(encoding="utf-8"))["cache_layout"] == "h3_res6_v3"
+            c_def40 = dict(cfg, **{"infra_build_transit_isochrones.enabled": True, "infra_build_isochrones_res9.force_rebuild_isochrones": False, "global.infra_manifest_path": (sb / "infra/manifests/def40.json").as_posix()})
+            InfraBuildIsochronesRes9Executor(c_def40, run_dir, "infra_build_isochrones_res9", {"infra_swap_and_healthcheck": swap_dir}).execute()
+            assert not Path(c_def40["global.infra_manifest_path"]).exists()
+            for dk in ("infra_build_routing_pillars.enabled", "infra_build_transit_probes.enabled"):
+                c_def = dict(cfg, **{dk: True, "infra_build_transit_isochrones.force_rebuild_transit_isochrones": False, "global.infra_manifest_path": (sb / f"infra/manifests/def_{dk}.json").as_posix()})
+                InfraBuildTransitIsochronesExecutor(c_def, run_dir, "infra_build_transit_isochrones", tr_in).execute()
+                assert not Path(c_def["global.infra_manifest_path"]).exists()
             assert not list(Path("data/runs").glob("INFRA_20261125T150000_*")), "[REG-VAL-12] Leaked INFRA_20261125T150000_* into data/runs!"
 
         # (e) 3-stage inter-tile pipeline: DuckDB reducer serialization (max_workers=1), parity vs tile_pipeline=1 & Fail-Fast

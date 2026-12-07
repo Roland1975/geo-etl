@@ -24,17 +24,18 @@ class InfraBuildIsochronesRes9Executor(BaseExecutor):
             "global.active_toi",
             "global.valhalla_cache_dir",
             "global.infra_manifest_path",
-            "global.valhalla_isochrone_min_transit_vs_ped_ratio",
         )
         upstream_swap = self.inputs_dict["infra_swap_and_healthcheck"]
-        upstream_tb = self.inputs_dict["infra_build_transit_baseline"]
-        logger.info(
-            f"[REG-VAL-12] Upstreams resolved: swap={upstream_swap.as_posix()}, "
-            f"transit_baseline={upstream_tb.as_posix()}"
-        )
+        logger.info(f"[REG-VAL-12] Upstreams resolved: swap={upstream_swap.as_posix()}")
         skip_hc = bool(self.config["infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run"])
+        stage45_enabled = bool(self.config["infra_build_transit_isochrones.enabled"])
         stage50_enabled = bool(self.config["infra_build_routing_pillars.enabled"])
-        publish_manifest = not stage50_enabled
+        stage55_enabled = (
+            bool(self.config["infra_build_transit_probes.enabled"])
+            if "infra_build_transit_probes.enabled" in self.config
+            else False
+        )
+        publish_manifest = not (stage45_enabled or stage50_enabled or stage55_enabled)
         ov_orig_p: Optional[Path] = None
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"

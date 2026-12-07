@@ -4,34 +4,33 @@ specifications:
     perimeters:
       - "build_wide_feature_table_res12"
       - "infra_build_isochrones_res9"
+      - "infra_build_transit_isochrones"
       - "infra_build_routing_pillars"
     title: "Incremental H3 Res 6 Offline Valhalla Isochrones (Res 9 & Pyramid Opt. 2), Sentinels & Z-Order"
     description: >-
-      Générateur offline incrémental d'isochrones Valhalla (INFRA 40 exec_infra_build_isochrones_res9,
-      contract_valhalla_isochrones_res9.yaml) piloté par valhalla_routing_profiles_cfg.csv (PK tier_id + cache_scope
-      legacy_v2|shared|profile : 4 profils legacy_v2 Res 9 et 11 paliers pyramide Opt. 2 h3_res6_v3 = 9 shared OSM +
-      2 profile GTFS) + gardes INI (allowed_origin_res=[7,8,9,10], allowed_target_res=[8,9,10], target_res=9). Contrats
-      Parquet ZSTD 1NF 0 WKB : valhalla_isochrones_res9 (5c, ORDER BY mode, origin_h3, target_res9, h3_res6_v2) et
-      valhalla_isochrones_pyramid (6c scalaires origin_h3, origin_res, target_h3, target_res, mode, min_contour_min,
-      ORDER BY mode, origin_res, origin_h3, target_h3, h3_res6_v3 shared_isochrones/ vs transit_isochrones/ via
-      IsoPyramidMixin). Correctif 3-voies _polyfill_isochrone_chunk_worker (o_res==t_res -> (oi,), o_res<t_res ->
-      cell_to_children, o_res>t_res -> (cell_to_parent,), parent_res=min(8, target_res), 0 H3ResDomainError). Verrou
-      fcntl.flock (.cache_write.lock), promotion partial->complete, idempotence compute_toi_required_h3_res6(), polyfill
-      Spawn [GLOBAL-ARC-48], 0 UNNEST [GLOBAL-ARC-45], Z-Order [GLOBAL-ARC-50], ZSTD [GLOBAL-ARC-43], Fail-Fast
-      [GLOBAL-ARC-14]. Tuiles sans origine habitable (ov_origins_res11.parquet) ou maritimes HTTP 400 écrites en
-      sentinelles ZSTD 0-ligne (0 HTTP, status="complete", sentinel=True, Complete=N/N) ; bascule peak<->offpeak 0 HTTP
-      sur shared_isochrones/. Garde resolve_isochrones_res9_mask_info(scope="v3", return_tier_map=True) vérifiant la
-      couverture par (mode, origin_res) >= min_coverage_ratio. Pipelining 3-étages (tile_pipeline=6 : HTTP partagé,
-      polyfill Spawn borné, reducer DuckDB max_workers=1, Fail-Fast [GLOBAL-ARC-27]), pré-indexation O(1)
-      preload_habitable_origins_by_res6() (1 lecture Parquet) et bridage pré-spawn spawn_thread_cap_env() +
-      init_polyfill_worker_threads (PyArrow/BLAS/OMP=1). Décommissionnement Stage 40 legacy_v2 :
-      InfraBuildIsochronesRes9Processor/Executor opèrent exclusivement en h3_res6_v3 (rejet Fail-Fast ValueError
-      "[REG-VAL-12]" si legacy_v2, transmission v3_paths et lignage Overture Stage 50 préservé ; legacy_v2 reste CLI).
-      Filtrage de périmètre v3 scope_filter ('shared'|'profile'|None, CLI --scope-filter) dans
-      ValhallaIsochronesTool.execute() et IsoPyramidMixin (resolve_pyramid_scope_targets / execute_pyramid_build) :
-      rejet Fail-Fast ValueError("[REG-VAL-12]") si valeur invalide, legacy_v2 ou 0 profil actif ; sous 'shared',
-      découplage GTFS complet (v3_transit_dt="", 0 scan transit_isochrones/, 0 création profile_cache_manifest.json,
-      0 appel verify_multimodal_gtfs_coverage()) ; verify_multimodal_gtfs_coverage() n'est exécuté que lorsque
-      'profile' appartient aux scope_targets actifs.
-    implementation: "core/logic_infra_build_isochrones_res9.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py, core/utils/execution/exec_valhalla_h3_coverage.py, core/utils/execution/exec_valhalla_habitable_index.py, core/utils/execution/exec_valhalla_isochrone_mask.py, core/utils/execution/exec_valhalla_v3_layout.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
+      Générateur offline incrémental d'isochrones Valhalla (INFRA 40 OSM-only exec_infra_build_isochrones_res9 + INFRA 45 GTFS
+      exec_infra_build_transit_isochrones, contract_valhalla_isochrones_res9.yaml) piloté par valhalla_routing_profiles_cfg.csv
+      (PK tier_id + cache_scope legacy_v2|shared|profile : 4 profils legacy_v2 Res 9 et 11 paliers pyramide Opt. 2 h3_res6_v3 =
+      9 shared OSM + 2 profile GTFS) + gardes INI (allowed_origin_res=[7,8,9,10], allowed_target_res=[8,9,10], target_res=9).
+      Contrats Parquet ZSTD 1NF 0 WKB : valhalla_isochrones_res9 (5c, ORDER BY mode, origin_h3, target_res9, h3_res6_v2) et
+      valhalla_isochrones_pyramid (6c scalaires origin_h3, origin_res, target_h3, target_res, mode, min_contour_min, ORDER BY
+      mode, origin_res, origin_h3, target_h3, h3_res6_v3 shared_isochrones/ vs transit_isochrones/ via IsoPyramidMixin).
+      Correctif 3-voies _polyfill_isochrone_chunk_worker (o_res==t_res -> (oi,), o_res<t_res -> cell_to_children, o_res>t_res ->
+      (cell_to_parent,), parent_res=min(8, target_res), 0 H3ResDomainError). Verrou fcntl.flock (.cache_write.lock), promotion
+      partial->complete, idempotence compute_toi_required_h3_res6(), polyfill Spawn [GLOBAL-ARC-48], 0 UNNEST [GLOBAL-ARC-45],
+      Z-Order [GLOBAL-ARC-50], ZSTD [GLOBAL-ARC-43], Fail-Fast [GLOBAL-ARC-14]. Tuiles sans origine habitable
+      (ov_origins_res11.parquet) ou maritimes HTTP 400 écrites en sentinelles ZSTD 0-ligne (0 HTTP, status="complete",
+      sentinel=True, Complete=N/N) ; bascule peak<->offpeak 0 HTTP sur shared_isochrones/. Garde
+      resolve_isochrones_res9_mask_info(scope="v3", return_tier_map=True) vérifiant la couverture par (mode, origin_res) >=
+      min_coverage_ratio. Pipelining 3-étages (tile_pipeline=6 : HTTP partagé, polyfill Spawn borné, reducer DuckDB
+      max_workers=1, Fail-Fast [GLOBAL-ARC-27]), pré-indexation O(1) preload_habitable_origins_by_res6() et bridage pré-spawn
+      spawn_thread_cap_env() + init_polyfill_worker_threads (PyArrow/BLAS/OMP=1). Scission Stage 40 / Stage 45 (lot183.7) :
+      Stage 40 (InfraBuildIsochronesRes9Processor/Executor, scope_filter="shared", 0 dépendance GTFS, 0 scan transit/profile,
+      0 verify_multimodal_gtfs_coverage, defer si 45/50/55 actif) et Stage 45 (InfraBuildTransitIsochronesProcessor/Executor,
+      scope_filter="profile", 3 depends_on, garde verify_multimodal_gtfs_coverage, defer si 50/55 actif) opèrent exclusivement
+      en h3_res6_v3 (rejet Fail-Fast ValueError "[REG-VAL-12]" si legacy_v2 ; legacy_v2 reste CLI). Filtrage v3 scope_filter
+      ('shared'|'profile'|None, CLI --scope-filter) dans ValhallaIsochronesTool.execute() et IsoPyramidMixin : rejet Fail-Fast
+      ValueError("[REG-VAL-12]") si invalide/legacy_v2/0 profil ; sous 'shared', découplage GTFS complet (v3_transit_dt="",
+      0 scan transit_isochrones/, 0 profile_cache_manifest.json, 0 verify_multimodal_gtfs_coverage()).
+    implementation: "core/logic_infra_build_isochrones_res9.py, core/logic_infra_build_transit_isochrones.py, core/mixins/infra_build_isochrones_res9/mixin_infra_manifest_publisher.py, executors/exec_infra_build_isochrones_res9.py, executors/exec_infra_build_transit_isochrones.py, tools/build_valhalla_isochrones.py, tools/mixins/build_valhalla_isochrones/mixin_iso_origins.py, tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py, tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py, tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py, core/utils/execution/exec_valhalla_h3_coverage.py, core/utils/execution/exec_valhalla_habitable_index.py, core/utils/execution/exec_valhalla_isochrone_mask.py, core/utils/execution/exec_valhalla_v3_layout.py & config/contracts/contract_valhalla_isochrones_res9.yaml"
     test_binding: "test_REG_VAL_12_valhalla_isochrones_offline_res9.py, test_REG_VAL_12_h3_res6_incremental_isochrones.py, test_REG_VAL_12_isochrone_mask_profile_polygon_filter.py, test_REG_VAL_11_h3_res6_v3_layout_and_profiles.py, test_REG_VAL_12_pyramid_cell_children_and_sentinels.py, test_REG_VAL_12_habitable_index_and_spawn_threads.py"

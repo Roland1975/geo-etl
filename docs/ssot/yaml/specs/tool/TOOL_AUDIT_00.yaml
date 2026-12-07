@@ -12,6 +12,7 @@ specifications:
       - "infra_audit_drop"
       - "infra_build_transit_baseline"
       - "infra_build_isochrones_res9"
+      - "infra_build_transit_isochrones"
       - "infra_build_routing_pillars"
       - "overture_build_division_store"
       - "overture_profile_territory_rules"

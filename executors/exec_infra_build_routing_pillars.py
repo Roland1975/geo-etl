@@ -56,9 +56,11 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
         upstream_tb = self.inputs_dict["infra_build_transit_baseline"]
         upstream_swap = self.inputs_dict["infra_swap_and_healthcheck"]
         upstream_iso = self.inputs_dict["infra_build_isochrones_res9"]
+        upstream_tr_iso = self.inputs_dict["infra_build_transit_isochrones"]
         logger.info(
             f"[REG-VAL-11] Stage 50 upstreams: transit_baseline={upstream_tb.as_posix()}, "
-            f"swap={upstream_swap.as_posix()}, isochrones={upstream_iso.as_posix()}"
+            f"swap={upstream_swap.as_posix()}, isochrones={upstream_iso.as_posix()}, "
+            f"transit_isochrones={upstream_tr_iso.as_posix()}"
         )
 
         stop_pq = upstream_tb / "transit_stop_baseline.parquet"
