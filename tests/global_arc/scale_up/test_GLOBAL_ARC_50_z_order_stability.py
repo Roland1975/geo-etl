@@ -77,14 +77,22 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
 
         perims = self.get_spec_perimeters("GLOBAL-ARC-50")
         assert len(perims) >= 13
+        delegated_iso_stages: List[str] = []
         for stage_id in perims:
             exec_path = Path(f"executors/exec_{stage_id}.py")
             tree = ast.parse(exec_path.read_text(encoding="utf-8"))
-            if stage_id == "infra_build_isochrones_res9":
+            logic_path = Path(f"core/logic_{stage_id}.py")
+            logic_tree = ast.parse(logic_path.read_text(encoding="utf-8")) if logic_path.is_file() else None
+            delegates_iso_tool = logic_tree is not None and any(
+                isinstance(n, ast.Call) and (
+                    (isinstance(n.func, ast.Name) and n.func.id == "ValhallaIsochronesTool")
+                    or (isinstance(n.func, ast.Attribute) and n.func.attr == "ValhallaIsochronesTool")
+                )
+                for n in ast.walk(logic_tree)
+            )
+            if delegates_iso_tool:
                 val_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]
                 assert val_calls, f"[GLOBAL-ARC-50] No validate_file() call in {exec_path}"
-                logic_txt = Path("core/logic_infra_build_isochrones_res9.py").read_text(encoding="utf-8")
-                assert "ValhallaIsochronesTool" in logic_txt, "[GLOBAL-ARC-50] Missing ValhallaIsochronesTool delegation in logic_infra_build_isochrones_res9.py"
                 exp_path = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
                 exp_txt = exp_path.read_text(encoding="utf-8")
                 assert (
@@ -93,6 +101,12 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 ), f"[GLOBAL-ARC-50] Missing Z-Order clause in {exp_path}"
                 exp_val_calls = [n for n in ast.walk(ast.parse(exp_txt)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]
                 assert exp_val_calls, f"[GLOBAL-ARC-50] No validate_file() call in {exp_path}"
+                pyr_path = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py")
+                pyr_txt = pyr_path.read_text(encoding="utf-8")
+                assert "ORDER BY mode ASC, origin_res ASC, origin_h3 ASC, target_h3 ASC" in pyr_txt, f"[GLOBAL-ARC-50] Missing pyramid Z-Order clause in {pyr_path}"
+                pyr_val_calls = [n for n in ast.walk(ast.parse(pyr_txt)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]
+                assert pyr_val_calls, f"[GLOBAL-ARC-50] No validate_file() call in {pyr_path}"
+                delegated_iso_stages.append(stage_id)
                 continue
             export_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "export_and_validate"]
             assert export_calls, f"[GLOBAL-ARC-50] No export_and_validate() call in {exec_path}"
@@ -101,3 +115,4 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 ob_kw = [kw for kw in call.keywords if kw.arg == "order_by" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str) and kw.value.value.strip()]
                 assert ob_kw, f"[GLOBAL-ARC-50] export_and_validate() without non-empty order_by= at {exec_path}:{call.lineno}"
                 order_vals.append(str(ob_kw[0].value.value))  # type: ignore[attr-defined]
+        assert "infra_build_isochrones_res9" in delegated_iso_stages

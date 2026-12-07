@@ -57,10 +57,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         seed_ped = full_missing["pedestrian"][0][0]
         seed_tile_p = self.given_parquet(
             "mock_seed_partial", contract,
-            [
-                {"origin_h3": seed_auto, "origin_res": 8, "target_res9": seed_ped, "mode": "'auto'", "min_contour_min": 5},
-                {"origin_h3": seed_ped, "origin_res": 9, "target_res9": seed_ped, "mode": "'pedestrian'", "min_contour_min": 5},
-            ],
+            [{"origin_h3": seed_auto, "origin_res": 8, "target_res9": seed_ped, "mode": "'auto'", "min_contour_min": 5}, {"origin_h3": seed_ped, "origin_res": 9, "target_res9": seed_ped, "mode": "'pedestrian'", "min_contour_min": 5}],
             filename="seed_partial.parquet",
         )
         filtered = IsoOriginsMixin.build_tile_missing_origins(uccle_tiles[0], profs, tile_path=seed_tile_p)
@@ -71,19 +68,10 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         http_calls: List[Tuple[str, float, float]] = []
 
         def _fake_iso_post(url: str, json: Dict[str, Any], timeout: int = 30) -> MagicMock:  # noqa: A002
-            loc = json["locations"][0]
-            lon, lat = float(loc["lon"]), float(loc["lat"])
-            costing = str(json["costing"])
+            loc = json["locations"][0]; lon, lat, costing = float(loc["lon"]), float(loc["lat"]), str(json["costing"])
             http_calls.append((costing, lat, lon))
             scale = {"pedestrian": 0.0008, "bicycle": 0.0018, "multimodal": 0.0035, "auto": 0.0040}[costing]
-            feats = [
-                {
-                    "type": "Feature",
-                    "properties": {"contour": int(c_obj["time"])},
-                    "geometry": shapely.geometry.mapping(shapely.geometry.box(lon - scale * (i + 1), lat - scale * (i + 1), lon + scale * (i + 1), lat + scale * (i + 1))),
-                }
-                for i, c_obj in enumerate(json["contours"])
-            ]
+            feats = [{"type": "Feature", "properties": {"contour": int(c_obj["time"])}, "geometry": shapely.geometry.mapping(shapely.geometry.box(lon - scale * (i + 1), lat - scale * (i + 1), lon + scale * (i + 1), lat + scale * (i + 1)))} for i, c_obj in enumerate(json["contours"])]
             return MagicMock(status_code=200, json=lambda f=feats: {"type": "FeatureCollection", "features": f})
 
         def _mini_tile_origins(tile_hex: str, resolutions: Sequence[int] = (8, 9), habitable_origins_parquet: Any = None) -> Dict[int, List[Tuple[int, float, float]]]:
@@ -197,3 +185,26 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             with pytest.raises(RuntimeError, match=r"REG-VAL-12.*GLOBAL-ARC-27"):
                 ValhallaIsochronesTool(config=c_ff).execute(toi_override="uccle_churchill", skip_health_check=True, config_override=c_ff, force_rebuild=True)
         assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0 and not list(cache_info["cache_dir"].glob(".iso_chunks_*"))
+
+        # (f) scope_filter ('shared' vs 'profile') isolation, GTFS guard decoupling & Fail-Fast
+        c_sf = dict(cfg, **{"global.valhalla_cache_dir": (sb / "infra/valhalla_cache_sf").as_posix()})
+        t_sf = ValhallaIsochronesTool(config=c_sf)
+        bad_sf_cases: List[Dict[str, Any]] = [{"cache_layout": "h3_res6_v3", "scope_filter": "invalid"}, {"cache_layout": "legacy_v2", "scope_filter": "shared"}, {"cache_layout": "h3_res6_v3", "scope_filter": "shared", "modes_override": "transit"}]
+        for kw in bad_sf_cases:
+            with pytest.raises(ValueError, match=r"\[REG-VAL-12\]"):
+                t_sf.execute(toi_override="uccle_churchill", h3_res6_override=[uccle_tiles[0]], skip_health_check=True, config_override=c_sf, **kw)
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                patch("requests.Session.post", side_effect=_fake_iso_post), \
+                patch.object(ValhallaIsochronesTool, "verify_multimodal_gtfs_coverage", wraps=ValhallaIsochronesTool.verify_multimodal_gtfs_coverage) as spy_gtfs:
+            http_calls.clear()
+            r_sh = t_sf.execute(toi_override="uccle_churchill", h3_res6_override=[uccle_tiles[0]], skip_health_check=True, config_override=c_sf, cache_layout="h3_res6_v3", scope_filter="shared", force_rebuild=True)
+            assert {c[0] for c in http_calls} == {"auto", "bicycle", "pedestrian"} and spy_gtfs.call_count == 0 and r_sh["transit_vs_pedestrian_ratio"] is None and r_sh["scope_filter"] == "shared"
+            assert list(r_sh["computed_tiles_by_scope"].keys()) == ["shared"] and set(r_sh["mode_stats"].keys()) == {"auto", "bicycle", "pedestrian"}
+            assert not list_h3_res6_partitions(r_sh["transit_isochrones_dir"]) and not Path(r_sh["v3_paths"]["profile_manifest_path"]).exists()
+            sh_mtime = list_h3_res6_partitions(r_sh["shared_isochrones_dir"])[uccle_tiles[0]].stat().st_mtime_ns
+            http_calls.clear(); spy_gtfs.reset_mock()
+            r_pr = t_sf.execute(toi_override="uccle_churchill", h3_res6_override=[uccle_tiles[0]], skip_health_check=True, config_override=c_sf, cache_layout="h3_res6_v3", scope_filter="profile", force_rebuild=True)
+            assert {c[0] for c in http_calls} == {"multimodal"} and spy_gtfs.call_count == 1 and r_pr["transit_vs_pedestrian_ratio"] is not None and r_pr["scope_filter"] == "profile"
+            assert list(r_pr["computed_tiles_by_scope"].keys()) == ["profile"] and set(r_pr["mode_stats"].keys()) == {"transit"}
+            assert list_h3_res6_partitions(r_pr["shared_isochrones_dir"])[uccle_tiles[0]].stat().st_mtime_ns == sh_mtime
+            assert ParquetContractValidator.validate_file(self.db, list_h3_res6_partitions(r_pr["transit_isochrones_dir"])[uccle_tiles[0]], ParquetContractValidator().get_contract("valhalla_isochrones_pyramid"), require_misc=False, rule_tag="[REG-VAL-12]")

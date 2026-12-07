@@ -85,15 +85,25 @@ class ValhallaIsochronesTool(IsoPyramidMixin, IsoOriginsMixin, IsoFetcherMixin, 
         config_override: Optional[Dict[str, Any]] = None, h3_res6_override: Optional[Sequence[str]] = None,
         force_rebuild: bool = False, cache_layout: str = "legacy_v2",
         habitable_origins_parquet: Optional[Path] = None, lineage_hashes: Optional[Dict[str, str]] = None,
+        scope_filter: Optional[str] = None,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
         active_cfg = config_override if config_override is not None else self.config
+        norm_scope = str(scope_filter).strip().lower() if scope_filter is not None else None
+        if norm_scope is not None and norm_scope not in ("shared", "profile"):
+            tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Invalid scope_filter={scope_filter!r}; expected 'shared', 'profile' or None."
+            logger.error(tagged_msg); raise ValueError(tagged_msg)
         if not skip_health_check:
             TransitBaselineTool.check_valhalla_multimodal_health(active_cfg, check_http=True)
         toi_name, bbox = self.resolve_toi_bbox(active_cfg, toi_override=toi_override)
         if str(cache_layout).strip().lower() in ("h3_res6_v3", "pyramid"):
             all_v3 = self.resolve_active_isochrone_profiles(active_cfg, scope="v3")
             v3_profs = self.resolve_active_isochrone_profiles(active_cfg, modes_override=modes_override, scope="v3")
+            if norm_scope is not None:
+                v3_profs = [p for p in v3_profs if str(p["cache_scope"]) == norm_scope]
+                if not v3_profs:
+                    tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] No active v3 isochrone profiles match scope_filter={norm_scope!r} and modes_override={modes_override!r}."
+                    logger.error(tagged_msg); raise ValueError(tagged_msg)
             if h3_res6_override:
                 v3_req_tiles = sorted({str(t).strip().lower() for t in h3_res6_override if str(t).strip()})
             elif origins_parquet is not None:
@@ -104,12 +114,16 @@ class ValhallaIsochronesTool(IsoPyramidMixin, IsoOriginsMixin, IsoFetcherMixin, 
                 })
             else:
                 v3_req_tiles = compute_toi_required_h3_res6(active_cfg, toi_slug=toi_name)
-            v3_transit_dt = str(resolve_active_gtfs_profile(active_cfg)["transit_reference_datetime"])
+            v3_transit_dt = "" if norm_scope == "shared" else str(resolve_active_gtfs_profile(active_cfg)["transit_reference_datetime"])
             return self.execute_pyramid_build(
                 active_cfg, toi_name, v3_req_tiles, v3_profs, all_v3, v3_transit_dt, _polyfill_isochrone_chunk_worker,
                 habitable_origins_parquet=habitable_origins_parquet, origins_parquet=origins_parquet,
                 modes_override=modes_override, force_rebuild=force_rebuild, lineage_hashes=lineage_hashes,
+                scope_filter=norm_scope,
             )
+        if norm_scope is not None:
+            tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] scope_filter={norm_scope!r} is only supported with cache_layout='h3_res6_v3' (got {cache_layout!r})."
+            logger.error(tagged_msg); raise ValueError(tagged_msg)
         all_profiles = self.resolve_active_isochrone_profiles(active_cfg)
         profiles = self.resolve_active_isochrone_profiles(active_cfg, modes_override=modes_override)
         selected_modes = [str(p["mode"]) for p in profiles]
@@ -172,6 +186,7 @@ if __name__ == "__main__":
         parser.add_argument(flag, type=str, default=None, help=hlp)
     parser.add_argument("--origins-parquet", type=Path, default=None, help="Optional Parquet file supplying H3 origins.")
     parser.add_argument("--layout", type=str, default="legacy_v2", help="Cache layout ('legacy_v2' or 'h3_res6_v3').")
+    parser.add_argument("--scope-filter", type=str, choices=("shared", "profile"), default=None, help="Optional v3 pyramid scope filter ('shared' or 'profile').")
     parser.add_argument("--habitable-origins-parquet", type=Path, default=None, help="Optional Overture v3 ov_origins_res11.parquet habitable mask.")
     parser.add_argument("--force-rebuild", action="store_true", help="Force full rebuild of target H3 Res 6 tiles.")
     parser.add_argument("--skip-health-check", action="store_true", help="Skip live Valhalla multimodal health guard.")
@@ -181,4 +196,5 @@ if __name__ == "__main__":
         toi_override=cli_args.toi, modes_override=cli_args.modes, origins_parquet=cli_args.origins_parquet,
         skip_health_check=bool(cli_args.skip_health_check), h3_res6_override=h3_ov, force_rebuild=bool(cli_args.force_rebuild),
         cache_layout=str(cli_args.layout), habitable_origins_parquet=cli_args.habitable_origins_parquet,
+        scope_filter=cli_args.scope_filter,
     )
