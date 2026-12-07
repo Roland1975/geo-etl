@@ -159,7 +159,7 @@ class BatchRunsMixin:
         batch_pos = f"data/batches/{batch_id}"
         lines = [
             "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL lot ids timeout idle_timeout",
-            f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}" ; BUILD_ID="{build_id}" ; export GEO_ETL_BUILD_ID="${{BUILD_ID}}"',
+            f'ROOT_DIR="{root_pos}" ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}" ; BUILD_ID="{build_id}" ; export GEO_ETL_BUILD_ID="${{BUILD_ID}}" ; export GEO_ETL_BATCH_ID="${{BATCH_ID}}"',
             f'BATCH_INV_MODEL="${{BATCH_INV_MODEL:-${{BATCH_MODEL:-{c_inv_m}}}}}" ; BATCH_RUN_MODEL="${{BATCH_RUN_MODEL:-${{BATCH_MODEL:-{c_run_m}}}}}" ; BATCH_MODEL="${{BATCH_MODEL:-{c_inv_m}}}"',
             f'BATCH_INV_EFFORT="${{BATCH_INV_EFFORT-${{BATCH_EFFORT:-{def_inv_eff}}}}}" ; BATCH_RUN_EFFORT="${{BATCH_RUN_EFFORT-${{BATCH_EFFORT:-{def_run_eff}}}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{def_inv_eff}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
             f'BATCH_TIMEOUT="${{BATCH_TIMEOUT:-{def_to}}}" ; BATCH_IDLE_TIMEOUT="${{BATCH_IDLE_TIMEOUT:-{def_ito}}}"',

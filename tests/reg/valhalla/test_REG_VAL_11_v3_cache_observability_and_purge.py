@@ -147,8 +147,12 @@ class TestRegVal11V3CacheObservabilityAndPurge(BaseValhallaTest):
             assert infra_doc["cache_layout"] == "h3_res6_v3" and infra_doc["compiled_h3_res6_tiles"] == sorted(active_tiles)
             assert infra_doc["osm_graph_hash"] == osm_h and infra_doc["v3_tables_complete"]["edges_res11_cache"]["is_complete_n_of_n"] is True
             lin_doc = build_lineage_manifest(sb / "ISO_V3_PARITY", cfg, dag_name="iso")
-            assert len(lin_doc) == 20 and lin_doc["schema_version"] == "lineage_v1"
+            assert len(lin_doc) == 27 and lin_doc["schema_version"] == "lineage_v1"
             assert lin_doc["valhalla_graph_hash"] == infra_doc["valhalla_graph_hash"] and lin_doc["cache_res6_hash"] == infra_doc["cache_res6_hash"]
+            assert lin_doc["osm_graph_hash"] == osm_h and lin_doc["routing_cfg_hash"] == rcfg_h and lin_doc["overture_origins_hash"] == orig_h and lin_doc["overture_targets_hash"] == tgt_h
+            assert infra_doc["routing_cfg_hash"] == rcfg_h and infra_doc["overture_origins_hash"] == orig_h and infra_doc["overture_targets_hash"] == tgt_h
+            for tk in ("build_id", "lot_id", "batch_id", "git_commit"):
+                assert tk in infra_doc and tk in lin_doc
             e11_t0_p = Path(v3_pk["edges_res11_dir"]) / format_h3_res6_v3_partition_filename(t0, "edges_res11", osm_h)
             e11_t0_p.write_bytes(p_e11_v2.read_bytes())
             lin_mut = build_lineage_manifest(sb / "ISO_V3_PARITY_MUT", cfg, dag_name="iso")

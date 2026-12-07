@@ -18,7 +18,7 @@ from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_path
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
-from core.utils.logging.cli_doc_consolidator import resolve_current_build_id
+from core.utils.time_capsule.capsule_traceability import resolve_run_traceability, resolve_v3_lineage_hashes
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def compute_cache_res6_hash(
 def build_lineage_manifest(
     run_dir: Path, config: Mapping[str, Any], dag_name: Optional[str] = None, build_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-4] [REG-VAL-11] Builds the 20-key SSOT lineage_v1 manifest dictionary for a run capsule."""
+    """[GLOBAL-ARC-4] [REG-VAL-11] Builds the 27-key SSOT lineage_v1 manifest dictionary for a run capsule."""
     active_dag = str(get_dag_spec(dict(config), dag_name)["name"]) if "dags.registry" in config else str(dag_name or "iso").strip()
 
     overture_release = ""
@@ -137,8 +137,8 @@ def build_lineage_manifest(
 
     compiled_h3_res6_tiles: List[str] = []
     cache_hash_dirs: Dict[str, Path] = {}
+    v3_info: Optional[Dict[str, Any]] = None
     if cache_info is not None:
-        v3_info: Optional[Dict[str, Any]] = None
         try: v3_info = resolve_valhalla_v3_cache_paths(dict(config))
         except (FileNotFoundError, KeyError, ValueError): v3_info = None
         v3_dirs: Dict[str, Path] = (
@@ -209,13 +209,17 @@ def build_lineage_manifest(
             raw_pin_s = str(raw_pin).strip().strip('"').strip("'")
             if raw_pin_s: pinned_res6_scope = sorted({t.strip().lower() for t in raw_pin_s.split(",") if t.strip()})
 
-    resolved_build_id = str(build_id or "").strip() or resolve_current_build_id()
+    trace = resolve_run_traceability(build_id_override=build_id)
+    v3_hashes = resolve_v3_lineage_hashes(config, overture_release=overture_release, overture_dataset=overture_dataset, v3_info=v3_info)
     return {
-        "schema_version": "lineage_v1", "build_id": resolved_build_id, "run_id": Path(run_dir).name,
+        "schema_version": "lineage_v1", "build_id": trace["build_id"], "lot_id": trace["lot_id"],
+        "batch_id": trace["batch_id"], "git_commit": trace["git_commit"], "run_id": Path(run_dir).name,
         "dag_name": active_dag, "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "overture_release": overture_release, "overture_dataset": overture_dataset, "drop_date": drop_date,
         "osm_bundle_id": osm_bundle_id, "osm_pbf_hash": osm_pbf_hash, "gtfs_bundle_hash": gtfs_bundle_hash,
         "tiles_hash": tiles_hash, "valhalla_graph_hash": valhalla_graph_hash, "cache_res6_hash": cache_res6_hash,
+        "osm_graph_hash": v3_hashes["osm_graph_hash"], "overture_origins_hash": v3_hashes["overture_origins_hash"],
+        "overture_targets_hash": v3_hashes["overture_targets_hash"], "routing_cfg_hash": v3_hashes["routing_cfg_hash"],
         "profile": profile, "active_toi": active_toi, "res6_scope": res6_scope,
         "pinned_baseline_run": pinned_baseline_run, "pinned_graph_hash": pinned_graph_hash, "pinned_res6_scope": pinned_res6_scope,
     }

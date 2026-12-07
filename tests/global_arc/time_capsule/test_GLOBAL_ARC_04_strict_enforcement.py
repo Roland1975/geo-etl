@@ -1,9 +1,12 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_strict_enforcement.py
 
 import json
+import os
 from pathlib import Path
 import re
 from unittest.mock import patch
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import yaml
 
@@ -11,7 +14,9 @@ from core.utils.dag.dag_registry import resolve_stage_dag
 from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
+from tools.batch_scheduler import BatchSchedulerTool
 from tools.inspect_capsule import InspectCapsuleTool, _CAPSULE_REQUIRED_ARTIFACTS
+from tools.overture_admin import OvertureAdminTool
 
 
 class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
@@ -146,7 +151,28 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         build_id = str(real_pipe["document"]["build_id"])
         assert re.match(r"^b\d+-lot\d+\.\d+$", build_id), f"Invalid build_id format: {build_id}"
         lineage = json.loads((real_infra_dir / "lineage_manifest.json").read_text(encoding="utf-8"))
-        assert lineage["build_id"] == build_id and len(lineage) == 20
+        assert lineage["build_id"] == build_id and len(lineage) == 27
+        for tk in ("lot_id", "batch_id", "git_commit", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
+            assert tk in lineage
+        b_dir = self.tmp_path / "data/batches/ISO_20261207_222631_lot185.1"
+        b_dir.mkdir(parents=True, exist_ok=True)
+        run_sh = BatchSchedulerTool(root_dir=self.tmp_path).render_run_batch_script(b_dir, "v1.62", [])
+        assert 'export GEO_ETL_BATCH_ID="${BATCH_ID}"' in run_sh.read_text(encoding="utf-8")
+        ov_root = self.tmp_path / "ov_trace"
+        ov_ds = ov_root / "2026-11-18.0" / "brussels"
+        ov_ds.mkdir(parents=True, exist_ok=True)
+        ov_csv = self.tmp_path / "ov_min_cfg.csv"
+        ov_csv.write_text("schema_key,theme,type,source_kind,enabled,contract_ref,description\naddresses_address,addresses,address,OVERTURE_RAW,true,01,addr\n", encoding="utf-8")
+        pq.write_table(pa.table({"id": ["x1"]}), ov_ds / "raw_addresses_address_brussels.parquet", compression="SNAPPY")
+        (ov_ds / "dataset_manifest.json").write_text(json.dumps({"schema_version": "overture_v1", "contract_compatible": True, "diff_severity": "INFO"}), encoding="utf-8")
+        ov_cfg = dict(self.config, **{"global.overture_base_dir": ov_root.as_posix(), "global.overture_manifest_path": (ov_root / "manifests/overture_manifest.json").as_posix(), "global.ingest_overture_transit_cfg_csv": ov_csv.as_posix()})
+        mock_der = {"schema_version": "overture_v3", "sections": {"derived_routing": {}}, "overture_origins_hash": "1111222233334444", "overture_targets_hash": "5555666677778888"}
+        with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b334-lot185.1", "GEO_ETL_BATCH_ID": "ISO_20261207_222631_lot185.1"}), patch("tools.mixins.overture_admin.mixin_overture_lifecycle.inspect_and_collect_overture_derived", return_value=mock_der):
+            OvertureAdminTool.promote_overture_release(ov_cfg, "2026-11-18.0", dataset_filter="brussels")
+        ov_man = json.loads((ov_root / "manifests/overture_manifest.json").read_text(encoding="utf-8"))
+        ov_ds_doc = json.loads((ov_ds / "dataset_manifest.json").read_text(encoding="utf-8"))
+        for doc in (ov_man, ov_man["datasets"]["brussels"], ov_ds_doc):
+            assert doc["build_id"] == "b334-lot185.1" and doc["lot_id"] == "lot185.1" and doc["batch_id"] == "ISO_20261207_222631_lot185.1" and "git_commit" in doc
         steps = real_pipe["steps"]
         assert steps[0]["id"] == "pre_flight" and steps[0]["dag"] == "global"
         iso_steps = [s for s in steps if s.get("dag") == "iso"]

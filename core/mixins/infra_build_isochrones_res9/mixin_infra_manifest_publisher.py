@@ -19,6 +19,7 @@ from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cac
 from core.utils.geometry.halo_envelope import compute_halo_bbox, load_perimeter_spec
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from core.utils.time_capsule.capsule_lineage import compute_cache_res6_hash, compute_valhalla_graph_hash
+from core.utils.time_capsule.capsule_traceability import resolve_run_traceability, resolve_v3_lineage_hashes
 
 logger = logging.getLogger(__name__)
 
@@ -206,8 +207,10 @@ class InfraManifestPublisherMixin:
             valhalla_graph_hash = compute_valhalla_graph_hash(tiles_hash, osm_pbf_hash, gtfs_bundle_hash, compiled_h3_res6_tiles)
             cache_res6_hash = compute_cache_res6_hash(tiles_hash, gtfs_bundle_hash, profile_id, compiled_h3_res6_tiles, cache_hash_dirs)
 
+            trace = resolve_run_traceability()
             doc: Dict[str, Any] = {
                 "schema_version": "infra_v3", "revision_id": revision_id, "previous_revision_id": previous_revision_id,
+                **trace,
                 "active_gtfs_profile": profile_id, "osm_bundle_id": osm_bundle_id, "drop_date": drop_date,
                 "osm_pbf_hash": osm_pbf_hash, "gtfs_bundle_hash": gtfs_bundle_hash, "tiles_hash": tiles_hash,
                 "graph_hash": tiles_hash, "valhalla_graph_hash": valhalla_graph_hash, "cache_res6_hash": cache_res6_hash,
@@ -232,8 +235,11 @@ class InfraManifestPublisherMixin:
                 for lk in ov_keys:
                     if lk in overture_lineage: merged_ov[lk] = str(overture_lineage[lk])
             for lk, lv in merged_ov.items(): doc[lk] = lv
+            v3_hashes = resolve_v3_lineage_hashes(config, overture_release=merged_ov.get("overture_release", ""), overture_dataset=merged_ov.get("overture_dataset", ""), v3_info=v3_info)
+            doc["osm_graph_hash"] = str(v3_info["osm_graph_hash"]).strip() if (v3_info is not None and v3_info.get("osm_graph_hash")) else v3_hashes["osm_graph_hash"]
+            for hk in ("overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
+                doc[hk] = str(merged_ov.get(hk) or "").strip() or v3_hashes[hk]
             if has_v3 and v3_info is not None:
-                doc["osm_graph_hash"] = str(v3_info["osm_graph_hash"])
                 doc["v3_cache_layout"] = "h3_res6_v3"
                 doc["active_artifacts"]["valhalla_v3_cache"] = Path(v3_info["cache_dir"]).as_posix()
                 doc["active_artifacts"]["valhalla_v3_profile_cache"] = Path(v3_info["profile_cache_dir"]).as_posix()
