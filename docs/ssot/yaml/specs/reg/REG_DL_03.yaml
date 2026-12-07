@@ -1,10 +1,10 @@
 # docs/ssot/yaml/specs/reg/REG_DL_03.yaml
 specifications:
   - id: "REG-DL-03"
-    perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets"]
+    perimeters: ["GLOBAL", "CONFIG", "DEVEX", "overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_road_network", "overture_build_morphology_store", "overture_build_routing_targets"]
     title: "Overture Bronze DAG Registry, Atomic Fetch, Dry-Probe, Diff Severity, Stages 30-60, overture_v2/v3 Promote & Strict Pre-Flight"
     description: >
-      Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 7 étapes 00..60) sous contrat strict
+      Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 8 étapes 00..60) sous contrat strict
       overture_v2/overture_v3 (overture_manifest.json + dataset_manifest.json), verrou POSIX fcntl.flock (overture_swap_lock),
       résolution dynamique 'active' et activation découplée.
       Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow, déplacement atomique, dataset_manifest.json.
@@ -15,11 +15,13 @@ specifications:
       address_unmatched_residuals Top-K, building_3d_calibration incluant raw_buildings_building_part Arbitrage 4A, poi_brand_catalog_full
       13c sans HAVING destructif avec inferred_brand_kind aligné sur 03_poi_chains_and_quality.sql incluant fotofix/ups access point/hermes paket|shop|parcel|depot,
       compat poi_brand_chains 9c, places_quality_calibration, 4 CSV UTF-8 dérivés dont poi_brand_chains_review.csv + is_in_brands_cfg, profiles_manifest.json).
-      Étape 50 overture_build_morphology_store : socle morphologique Overture-only (0 GTFS) sous derived/morphology/ produisant 8 Parquets ZSTD
-      Z-Order — 3 couches WKB QGIS en GEOMETRY('{metric_crs}') (ov_road_topology_res12 18c, ov_road_magnets_res12 22c, ov_building_3d_bosa_res12
-      31c) et 5 tables scalaires sans WKB ni GTFS (ov_division_lookup 38c, ov_highway_access_targets 9c, ov_super_magnet_features 26c 4 rôles
-      BUILDING/LAND_USE/ADDRESS/POI sans TRANSIT_STOP, ov_magnet_bosa_stats_res12 22c sans colonnes transit, ov_magnet_nuisances_res12 11c 7
-      distances Overture sans rail/tram/bus) + morphology_manifest.json (overture_morphology_v1, SHA-256 atomique sous overture_swap_lock).
+      Étape 48 overture_build_road_network : phase réseau routier dédiée sous derived/morphology/ produisant 4 Parquets ZSTD Z-Order
+      (ov_road_topology_res12 18c WKB QGIS, ov_road_magnets_res12 22c WKB QGIS, ov_division_lookup 38c, ov_highway_access_targets 9c)
+      + road_network_manifest.json (overture_road_network_v1, SHA-256) avant libération DuckDB complète.
+      Étape 50 overture_build_morphology_store : connexion DuckDB fraîche consommant les 4 Parquets Stage 48 sous derived/morphology/,
+      produisant 4 Parquets Phase 2 Overture-only (0 GTFS) — ov_building_3d_bosa_res12 31c WKB QGIS et 3 scalaires sans WKB ni GTFS
+      (ov_super_magnet_features 26c 4 rôles BUILDING/LAND_USE/ADDRESS/POI, ov_magnet_bosa_stats_res12 22c, ov_magnet_nuisances_res12 11c
+      7 distances Overture) + publication unifiée 8/8 morphology_manifest.json (overture_morphology_v1, SHA-256 atomique sous overture_swap_lock).
       Étape 60 overture_build_routing_targets : origines habitables (masque strict 7 classes + H3 Res 10/9/8/7/6), cibles 0D/1D/2D Overture-only
       (WKB QGIS < 5 MB sur ov_targets_2d_*), 4 strates NMS pures Overture et masses N3 Res 9 (overture_n3_cell_masses_res9 7c) sous
       derived/routing/ (8 Parquets ZSTD Z-Order 1NF + routing_manifest.json SHA-256 ; cascade brands_affluence_cfg.csv -> overture_targets_hash : S60 -> overture-promote sans sync_ini=1 -> INFRA S50 delta).

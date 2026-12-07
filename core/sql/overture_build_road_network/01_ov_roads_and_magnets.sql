@@ -1,4 +1,4 @@
--- core/sql/overture_build_morphology_store/01_ov_roads_and_magnets.sql
+-- core/sql/overture_build_road_network/01_ov_roads_and_magnets.sql
 -- [REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Overture-only 1:N road topology (QGIS WKB), 1:1 magnets, 0D L1..L5 divisions & Res 11 highway targets.
 
 CREATE OR REPLACE TEMP TABLE mr AS

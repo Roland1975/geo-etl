@@ -5,6 +5,7 @@ specifications:
       - "build_daas_index_res12"
       - "infra_build_transit_baseline"
       - "overture_build_division_store"
+      - "overture_build_road_network"
       - "overture_build_morphology_store"
       - "overture_build_routing_targets"
     title: "GeoParquet Empty State Metadata Resilience"

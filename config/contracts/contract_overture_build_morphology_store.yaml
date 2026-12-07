@@ -1,11 +1,11 @@
 # config/contracts/contract_overture_build_morphology_store.yaml
 document:
-  title: "GeoParquet Data Contracts - OVERTURE Stage 50 Morphology & Facade Snapping Store (Overture-Only, 0 GTFS)"
-  description: "Contrats SSOT 8-Tables de l'étape OVERTURE Stage 50 overture_build_morphology_store sous derived/morphology/ : 3 couches WKB QGIS (ov_road_topology_res12 18c, ov_road_magnets_res12 22c, ov_building_3d_bosa_res12 31c en GEOMETRY('{metric_crs}')) et 5 tables scalaires sans WKB ni GTFS (ov_division_lookup 38c, ov_highway_access_targets 9c, ov_super_magnet_features 26c 4 rôles Overture, ov_magnet_bosa_stats_res12 22c sans transit, ov_magnet_nuisances_res12 11c 7 distances Overture) [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
+  title: "GeoParquet Data Contracts - OVERTURE Stages 48 & 50 Road Network, Morphology & Facade Snapping Store (Overture-Only, 0 GTFS)"
+  description: "Contrats SSOT 8-Tables des étapes OVERTURE Stage 48 overture_build_road_network (ov_road_topology_res12 18c WKB QGIS, ov_road_magnets_res12 22c WKB QGIS, ov_division_lookup 38c, ov_highway_access_targets 9c) et Stage 50 overture_build_morphology_store (ov_building_3d_bosa_res12 31c WKB QGIS, ov_super_magnet_features 26c 4 rôles Overture, ov_magnet_bosa_stats_res12 22c sans transit, ov_magnet_nuisances_res12 11c 7 distances Overture) sous derived/morphology/ [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "ov_road_topology_res12"
-    executor: "exec_overture_build_morphology_store"
+    executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_road_topology_res12"
     file_pattern: "derived/morphology/ov_road_topology_res12.parquet"
@@ -52,7 +52,7 @@ contracts:
         type: "GEOMETRY('{metric_crs}')"
 
   - contract_id: "ov_road_magnets_res12"
-    executor: "exec_overture_build_morphology_store"
+    executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_road_magnets_res12"
     file_pattern: "derived/morphology/ov_road_magnets_res12.parquet"
@@ -180,7 +180,7 @@ contracts:
         type: "GEOMETRY('{metric_crs}')"
 
   - contract_id: "ov_division_lookup"
-    executor: "exec_overture_build_morphology_store"
+    executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_division_lookup"
     file_pattern: "derived/morphology/ov_division_lookup.parquet"
@@ -267,7 +267,7 @@ contracts:
         type: "INTEGER"
 
   - contract_id: "ov_highway_access_targets"
-    executor: "exec_overture_build_morphology_store"
+    executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_highway_access_targets"
     file_pattern: "derived/morphology/ov_highway_access_targets.parquet"

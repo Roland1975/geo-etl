@@ -30,31 +30,9 @@ class OvertureMorphologyAuditMixin:
     metric_crs: str
 
     def load_overture_morphology_cfgs(self: Any, addr_profile_expr: Optional[str] = None) -> Dict[str, Any]:
-        """[REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-25] Loads all 8 Overture-only CSVs (0 GTFS) and compiles SQL parameters."""
+        """[REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-25] Loads all 6 Stage 50 Overture-only CSVs (0 GTFS) and compiles SQL parameters."""
         sq = "'"
-        rm_cfg = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.road_magnets_cfg_csv", "tmp_cfg_road_magnets")
-        spd_vals: List[str] = []
-        axis_cls: List[str] = []
-        for rc_key, r_row in rm_cfg.items():
-            if r_row["enabled"].strip().lower() == "true" and r_row["highway_entry_rule_enum"].strip() == "AXIS_SAMPLE_RES11":
-                axis_cls.append(rc_key.strip().lower().replace(sq, sq * 2))
-            raw_pipe = str(r_row["country_default_speeds_pipe"]).strip()
-            if not raw_pipe or raw_pipe.upper() == "NONE":
-                continue
-            for tok in raw_pipe.split("|"):
-                parts = tok.strip().split(":")
-                if len(parts) != 2 or len(parts[0].strip()) != 2 or not parts[1].strip().isdigit() or int(parts[1].strip()) <= 0:
-                    raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid country_default_speeds_pipe '{tok}' for '{rc_key}'.")
-                spd_vals.append(f"('{rc_key.strip().lower()}', '{parts[0].strip().upper()}', {int(parts[1].strip())}::SMALLINT)")
-        spd_sql = f"SELECT * FROM (VALUES {', '.join(spd_vals)}) AS t(road_class, country_iso2, speed_kmh)" if spd_vals else "SELECT ''::VARCHAR AS road_class, ''::VARCHAR AS country_iso2, 0::SMALLINT AS speed_kmh WHERE 1=0"
-        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds AS {spd_sql}")
-
-        daas_cfg = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.daas_variables_cfg_csv", "tmp_cfg_daas_variables_50")
-        cobble_vals = [v.strip().replace(sq, sq * 2) for v in daas_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip()]
-        if not cobble_vals:
-            raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Empty cobblestone_ratio param_1 in daas_variables_cfg.csv.")
         flt_cfg = {r["schema_key"].strip(): r for r in self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.filter_entity_store_cfg_csv", "tmp_cfg_filter_entity_store_50").values()}
-        excl_sub_in = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"])
         lex_meta = self.register_street_lexical_macro(self.conn, self.config, _STAGE_ID)
 
         snap_raw = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.facade_snapping_cfg_csv", "tmp_cfg_facade_snapping_50")
@@ -173,7 +151,7 @@ class OvertureMorphologyAuditMixin:
         poly_in_sql = self.parse_pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in ov_nuis.values() if r["filter_sql_rule_enum"].strip() == "SUBTYPE_OR_CLASS_IN"), lowercase=True)
 
         return {
-            "flt_cfg": flt_cfg, "axis_in": ", ".join(f"'{v}'" for v in axis_cls) if axis_cls else "'__NONE__'", "cobble_in": ", ".join(f"'{v}'" for v in cobble_vals), "exclude_road_subclasses_in": excl_sub_in,
+            "flt_cfg": flt_cfg,
             "lu_enabled_sql": "TRUE" if lu_cfg["enabled"].strip().lower() == "true" else "FALSE", "bld_enabled_sql": "TRUE" if bld_cfg["enabled"].strip().lower() == "true" else "FALSE",
             "addr_enabled_sql": "TRUE" if addr_cfg["enabled"].strip().lower() == "true" else "FALSE", "poi_enabled_sql": "TRUE" if poi_cfg["enabled"].strip().lower() == "true" else "FALSE",
             "lu_exclude_in": ", ".join(f"'{v}'" for v in lu_exc_vals) if lu_exc_vals else "'__NONE__'", "lu_green_in": ", ".join(f"'{v}'" for v in lu_grn_vals) if lu_grn_vals else "'__NONE__'",

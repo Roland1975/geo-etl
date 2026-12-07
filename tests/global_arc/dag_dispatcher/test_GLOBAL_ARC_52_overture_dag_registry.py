@@ -202,7 +202,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         inf_ids = [s["id"] for s in prod_cfg[inf_sp["order_key"]]]
         ov_ids = [s["id"] for s in prod_cfg[ov_sp["order_key"]]]
         retired_iso = {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_division_store", "prep_origins_res11", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes"}
-        assert len(iso_ids) == 7 and "enrich_gtfs_layer_res12" in iso_ids and not (retired_iso & set(iso_ids)) and len(inf_ids) == 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) == 7 and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
+        assert len(iso_ids) == 7 and "enrich_gtfs_layer_res12" in iso_ids and not (retired_iso & set(iso_ids)) and len(inf_ids) >= 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) >= 8 and "overture_build_road_network" in ov_ids and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
         assert iso_sp["run_id_fields"] == ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]
         assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
         assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True

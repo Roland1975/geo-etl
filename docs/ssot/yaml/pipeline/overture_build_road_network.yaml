@@ -1,0 +1,61 @@
+# docs/ssot/yaml/pipeline/overture_build_road_network.yaml
+document:
+  title: "GEO ETL OVERTURE Pipeline - Stage 48 Road Network, 1:1 Magnets, 0D Divisions & Highway Targets (Overture-Only)"
+  description: "Construit sous derived/morphology/ les 4 GeoParquet ZSTD Z-Order Phase 1 Overture-only : 2 couches WKB QGIS (ov_road_topology_res12 18c, ov_road_magnets_res12 22c en GEOMETRY('{metric_crs}')) et 2 tables scalaires sans WKB (ov_division_lookup 38c, ov_highway_access_targets 9c) avec road_network_manifest.json SHA-256 [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "overture_build_road_network"
+    dag: "overture"
+    title: "OVERTURE 48: Road Topology 1:N, Road Magnets 1:1, 0D Divisions & Highway Targets"
+    qa_role: "overture_build_road_network"
+    ini_keys:
+      - key: "overture_build_road_network.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape OVERTURE Stage 48 de construction du réseau routier et des aimants."
+      - key: "overture_build_road_network.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendance amont dans le DAG OVERTURE (overture_build_division_store)."
+      - key: "overture_build_road_network.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Interrupteur dynamique de routage courant vs persistant pour les dépendances amont OVERTURE."
+      - key: "overture_build_road_network.road_magnets_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers config/csv/road_magnets_cfg.csv (classes habitables, priorités, vitesses pays, accès autoroutiers)."
+      - key: "overture_build_road_network.street_lexical_rules_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers config/csv/street_lexical_rules_cfg.csv (normalisation odonymique multilingue)."
+      - key: "overture_build_road_network.daas_variables_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers config/csv/daas_variables_cfg.csv (surfaces pavées cobblestone_ratio)."
+      - key: "overture_build_road_network.filter_entity_store_cfg_csv"
+        tag: "[REG-SUPER-01]"
+        description: "Chemin vers config/csv/filter_entity_store_cfg.csv (filtrage sémantique et exclusions sous-classes routières)."
+      - key: "overture_build_road_network.road_densify_step_m"
+        tag: "[REG-SUPER-01]"
+        description: "Pas de densification métrique des tronçons routiers (m) pour la topologie H3 Res 12."
+      - key: "overture_build_road_network.true_intersection_max_dist_m"
+        tag: "[REG-SUPER-01]"
+        description: "Distance métrique maximale (m) pour qualifier un carrefour réel (is_true_intersection)."
+      - key: "overture_build_road_network.road_network_memory_limit_gb"
+        tag: "[GLOBAL-ARC-23]"
+        description: "Plafond mémoire DuckDB (GB) pour la matérialisation du réseau routier Stage 48."
+      - key: "overture_build_road_network.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte audit_overture_road_network.parquet et 01_report_overture_road_network.txt."
+      - key: "overture_build_road_network.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire cible persistant derived/morphology pour toggle_aliases."
+    data_flow:
+      read: "raw_transportation_segment_<ds>.parquet, derived/divisions/{division_h3_res9_bridge,division_L1..L5*}.parquet et 4 CSVs SSOT."
+      write: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet, road_network_manifest.json (SHA-256) + audit_overture_road_network.parquet & 01_report_overture_road_network.txt."
+    tasks:
+      - id: "1"
+        name: "Overture-Only Roads 1:N, Magnets 1:1, 0D Divisions & Highway Targets [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
+        details:
+          - "Project raw transportation segments into {metric_crs} (always_xy=true), build 1:N road topology (QGIS WKB), 1:1 H3 Res 12 road magnets (QGIS WKB), 0D L1..L5 division lookup (1NF) and Res 11 highway access targets, validate Z-Order & WKB double-guard, and publish road_network_manifest.json atomically under overture_swap_lock(exclusive=True)."
+    business_logic: >
+      L'étape `overture_build_road_network` (OVERTURE Stage 48) isole la phase réseau routier dans un processus DuckDB
+      dédié sous `derived/morphology/` : 2 couches géographiques QGIS WKB en `GEOMETRY('{metric_crs}')`
+      (`ov_road_topology_res12`, `ov_road_magnets_res12`) et 2 tables scalaires sans WKB (`ov_division_lookup`,
+      `ov_highway_access_targets`), signées atomiquement dans `road_network_manifest.json` (`overture_road_network_v1`)
+      avant la libération complète de la RAM DuckDB pour Stage 50 (`overture_build_morphology_store`).

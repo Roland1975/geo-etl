@@ -8,6 +8,7 @@ from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_daas_index_res12 import run as run_build_daas_index_res12
 from executors.exec_enrich_gtfs_layer_res12 import run as run_enrich_gtfs_layer_res12
 from executors.exec_overture_build_morphology_store import run as run_overture_build_morphology_store
+from executors.exec_overture_build_road_network import run as run_overture_build_road_network
 from tests.base_test import BaseGeoETLTest
 from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
 
@@ -24,8 +25,9 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         ds_dir = ctx["dataset_dir"]
         morph_dir = ds_dir / "derived" / "morphology"
 
-        # 1) OVERTURE Stage 50: 8 Overture-only morphology GeoParquets (0 GTFS)
+        # 1) OVERTURE Stages 48 -> 50: 8 Overture-only morphology GeoParquets (0 GTFS)
         ov_run = self.tmp_path / "data" / "runs" / "OVERTURE_SUPER_TEST"
+        run_overture_build_road_network(self.config, ov_run, "overture_build_road_network", {})
         run_overture_build_morphology_store(self.config, ov_run, "overture_build_morphology_store", {})
         v3 = ParquetContractValidator(metric_crs="EPSG:3035")
         for cid in (

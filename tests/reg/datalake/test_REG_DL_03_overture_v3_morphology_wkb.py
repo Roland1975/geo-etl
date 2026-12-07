@@ -7,11 +7,13 @@ import h3
 import pytest
 
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.utils_dag_routing import get_stage_run_dir
+from core.utils.utils_dag_routing import get_dag_spec, get_stage_run_dir
 from executors.exec_overture_build_morphology_store import run as run_ov_stage50
+from executors.exec_overture_build_road_network import run as run_ov_stage48
 from tests.base_test import BaseGeoETLTest
 from tools.audit_parquet_meta import AuditParquetMetaTool
 
+_PHASE1_4 = ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_division_lookup", "ov_highway_access_targets")
 _EXPECTED_8 = (
     "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12",
     "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features",
@@ -21,9 +23,13 @@ _QGIS_3 = {"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bo
 
 
 class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
-    """[REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] OVERTURE Stage 50 Overture-only morphology (0 GTFS, QGIS WKB double-guard)."""
+    """[REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] OVERTURE Stages 48 -> 50 road network + fresh-DuckDB morphology (0 GTFS, QGIS WKB double-guard)."""
 
     def test_REG_DL_03_overture_v3_morphology_wkb(self) -> None:
+        ov_spec = get_dag_spec(self.config, "overture")
+        ov_ids = [str(s["id"]) for s in self.config[ov_spec["order_key"]]]
+        assert len(ov_ids) == 8 and ov_ids.index("overture_build_road_network") < ov_ids.index("overture_build_morphology_store")
+
         rel, ds = "2026-11-18.0", "brussels_morph_mock"
         ov_root = self.tmp_path / "data" / "in" / "overture"
         ds_dir = ov_root / rel / ds
@@ -40,6 +46,9 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
             "global.overture_swap_lock_path": (ov_root / ".overture_swap.lock").as_posix(),
             "global.export_parquet": True, "global.metric_crs": "EPSG:3035",
             "overture_fetch_raw.candidate_release": rel, "overture_fetch_raw.candidate_dataset": ds,
+            "overture_build_road_network.road_network_memory_limit_gb": 4,
+            "overture_build_road_network.export_ascii_reports": True,
+            "overture_build_road_network.persistent_fallback_dir": (ds_dir / "derived" / "morphology").as_posix(),
             "overture_build_morphology_store.morphology_memory_limit_gb": 4,
             "overture_build_morphology_store.export_ascii_reports": True,
             "overture_build_morphology_store.persistent_fallback_dir": (ds_dir / "derived" / "morphology").as_posix(),
@@ -100,9 +109,21 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
             {"id": "'poi_bar_1'", "names": "{'primary': 'Le Bar'}", "basic_category": "'bar'", "taxonomy": "{'primary': 'bar'}", "brand": "{'names': {'primary': 'Delhaize'}}", "addresses": "[{'freeform': 'Rue Haute 10', 'postcode': '1000'}]", "confidence": "0.95", "operating_status": "'open'", "geometry": "ST_GeomFromText('POINT(4.3528 50.84656)')::GEOMETRY('OGC:CRS84')"},
         ], filename=f"data/in/overture/{rel}/{ds}/raw_places_place_{ds}.parquet")
 
-        # 3. Execute Stage 50 & validate 8 contracts + WKB double-guard + 0 GTFS + manifest + ASCII report
-        run_ov_stage50(cfg, run_dir, "overture_build_morphology_store", {"overture_build_division_store": div_dir, "overture_profile_territory_rules": prof_dir})
+        # 3. Fail-Fast Stage 50 without Stage 48 Phase-1 Parquets, then Stage 48 -> Stage 50 on fresh DuckDB
+        with pytest.raises(FileNotFoundError, match=r"\[REG-DL-03\]"):
+            run_ov_stage50(cfg, run_dir, "overture_build_morphology_store", {"overture_profile_territory_rules": prof_dir})
+
+        run_ov_stage48(cfg, run_dir, "overture_build_road_network", {"overture_build_division_store": div_dir})
         morph_dir = ds_dir / "derived" / "morphology"
+        rn_man = json.loads((morph_dir / "road_network_manifest.json").read_text(encoding="utf-8"))
+        assert rn_man["manifest_schema"] == "overture_road_network_v1" and set(rn_man["artifacts"]) == set(_PHASE1_4)
+        for cid, meta in rn_man["artifacts"].items():
+            with (morph_dir / f"{cid}.parquet").open("rb") as fh:
+                assert meta["sha256"] == hashlib.file_digest(fh, "sha256").hexdigest()
+        rn_rep = (get_stage_run_dir(cfg, run_dir, "overture_build_road_network") / "reports" / "01_report_overture_road_network.txt").read_text(encoding="utf-8")
+        assert "PROBE_QGIS_WKB_DOUBLE_GUARD" in rn_rep and "artifacts=4/4" in rn_rep
+
+        run_ov_stage50(cfg, run_dir, "overture_build_morphology_store", {"overture_profile_territory_rules": prof_dir, "overture_build_road_network": morph_dir})
         validator = ParquetContractValidator(metric_crs="EPSG:3035")
         for cid in _EXPECTED_8:
             pq_f = morph_dir / f"{cid}.parquet"
@@ -148,14 +169,16 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             validator.validate_file(self.db, bad_z, div_c, require_misc=False)
 
-        # 5. Empty-state resilience (0-row roads -> 8 typed 0-row Parquets)
+        # 5. Empty-state resilience (0-row roads Stage 48 -> Stage 50 -> 8 typed 0-row Parquets)
         ds_empty = "empty_morph_mock"
         e_dir = ov_root / rel / ds_empty
         (e_dir / "derived" / "divisions").mkdir(parents=True, exist_ok=True)
         for fn, ctr in ((f"raw_transportation_segment_{ds_empty}.parquet", road_c), (f"raw_addresses_address_{ds_empty}.parquet", addr_c), (f"raw_buildings_building_{ds_empty}.parquet", bld_c), (f"raw_base_land_use_{ds_empty}.parquet", lu_c), (f"raw_places_place_{ds_empty}.parquet", poi_c), ("derived/divisions/division_h3_res9_bridge.parquet", ParquetContractValidator.get_overture_division_bridge_contract())):
             self.given_parquet(f"mock_e_{fn.replace('/', '_').replace('.', '_')}", ctr, [], filename=f"data/in/overture/{rel}/{ds_empty}/{fn}")
         cfg_e = dict(cfg, **{"overture_fetch_raw.candidate_dataset": ds_empty})
-        run_ov_stage50(cfg_e, self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_EMPTY", "overture_build_morphology_store", {})
+        e_run = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_EMPTY"
+        run_ov_stage48(cfg_e, e_run, "overture_build_road_network", {})
+        run_ov_stage50(cfg_e, e_run, "overture_build_morphology_store", {})
         for cid in _EXPECTED_8:
             epq = e_dir / "derived" / "morphology" / f"{cid}.parquet"
             assert epq.is_file() and validator.validate_file(self.db, epq, validator.get_contract(cid), require_misc=False)

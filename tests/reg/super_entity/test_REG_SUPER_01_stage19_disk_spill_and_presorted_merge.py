@@ -8,6 +8,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_daas_index_res12 import run as run_build_daas_index_res12
 from executors.exec_overture_build_morphology_store import run as run_overture_build_morphology_store
+from executors.exec_overture_build_road_network import run as run_overture_build_road_network
 from executors.mixins.base_executor.mixin_export_audit import ExportAndAuditMixin
 from tests.base_test import BaseGeoETLTest
 from tests.reg.super_entity.mixin_super_entity import SuperEntitySuiteMixin
@@ -22,6 +23,7 @@ class TestRegSuper01Stage19DiskSpillAndPresortedMerge(SuperEntitySuiteMixin, Bas
     def test_REG_SUPER_01_stage19_disk_spill_and_presorted_merge(self) -> None:
         _, _ = self.setup_super_entity_run_inputs()
         ov_run = self.tmp_path / "data" / "runs" / "OVERTURE_SPILL_TEST"
+        run_overture_build_road_network(self.config, ov_run, "overture_build_road_network", {})
         run_overture_build_morphology_store(self.config, ov_run, "overture_build_morphology_store", {})
 
         # 1) O(1) streaming ParquetWriter merge of pre-sorted ZSTD chunks

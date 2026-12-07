@@ -39,5 +39,5 @@ class TestRegGeo04BuildingBoundaryTracing(TopologySuiteMixin, BaseGeoETLTest):
             "ST_Covers(ST_GeomFromText('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'), ST_GeomFromText('POINT(0 5)'))"
         ).fetchone()
         assert border_cmp == (False, True)
-        div_sql = Path("core/sql/overture_build_morphology_store/01_ov_roads_and_magnets.sql").read_text(encoding="utf-8")
+        div_sql = Path("core/sql/overture_build_road_network/01_ov_roads_and_magnets.sql").read_text(encoding="utf-8")
         assert "ST_Covers(" in div_sql
