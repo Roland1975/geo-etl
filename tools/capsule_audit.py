@@ -20,8 +20,9 @@ __all__ = ["CapsuleAuditTool", "main"]
 class CapsuleAuditTool(BaseCLITool):
     """
     [TOOL-DEVEX-06], [REG-WIDE-02], [GLOBAL-ARC-23], [GLOBAL-ARC-27] & [GLOBAL-ARC-35]
-    Standalone CLI running Stage 52 wide_feature 5 blind-spot probes on an existing ISO Time Capsule
-    and generating reports/audit_wide_blind_spots.parquet + 02_report_wide_feature_blind_spots.html.
+    Standalone CLI running Stage 52 unified wide_feature audits on an existing ISO Time Capsule:
+    1) Batched 50-col coverage & monotonicity (audit_wide_features_coverage.parquet + 01_report_wide_res12_monotonicity_and_coverage.txt).
+    2) 5 blind-spot probes (audit_wide_blind_spots.parquet + 02_report_wide_feature_blind_spots.html).
     """
 
     def _discover_run_audit_inputs(self, run_dir: Path) -> Dict[str, Optional[str]]:
@@ -80,7 +81,7 @@ class CapsuleAuditTool(BaseCLITool):
         out_override: Optional[str] = None,
         runs_base_dir: Path = Path("data/runs"),
     ) -> Dict[str, Any]:
-        """2. Runs the 5 blind-spot probes via WideFeatureTableRes12Processor and prints an ASCII summary."""
+        """2. Runs unified coverage/monotonicity + 5 blind-spot probes via WideFeatureTableRes12Processor."""
         inspector = InspectCapsuleTool(root_dir=self.root_dir, config=self.config)
         run_dir = inspector.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name="iso")
         inp = self._discover_run_audit_inputs(run_dir)
@@ -93,6 +94,10 @@ class CapsuleAuditTool(BaseCLITool):
         conn = get_duckdb_connection(self.config, context_id="capsule_audit")
         try:
             proc = WideFeatureTableRes12Processor(conn, config=self.config)
+            cov_pq, cov_txt = proc.generate_wide_res12_audit_report(
+                out_dir=out_dir,
+                out_count_table=str(inp["count_expr"]),
+            )
             audit_pq, report_html, payload = proc.generate_wide_res12_blind_spots_audit(
                 out_dir=out_dir,
                 bool_expr=str(inp["bool_expr"]),
@@ -117,12 +122,16 @@ class CapsuleAuditTool(BaseCLITool):
             (str(r["probe_id"]), str(r["status"]), str(r["metric_key"]), f"{float(r['metric_value']):g}", str(r["detail"]))
             for r in payload["summary_rows"]
         ]
-        print(f"=== STAGE 52 BLIND-SPOTS AUDIT — {run_dir.name} ===")
+        print(f"=== STAGE 52 UNIFIED AUDIT (COVERAGE + BLIND-SPOTS) — {run_dir.name} ===")
         print(format_ascii_table(("Probe_ID", "Status", "Metric", "Value", "Detail"), table_rows))
-        print(f"Audit Parquet : {audit_pq.as_posix()}")
-        print(f"HTML/SVG Report: {report_html.as_posix()}")
+        print(f"Coverage Parquet: {cov_pq.as_posix()}")
+        print(f"Coverage Report : {cov_txt.as_posix()}")
+        print(f"Audit Parquet   : {audit_pq.as_posix()}")
+        print(f"HTML/SVG Report : {report_html.as_posix()}")
         return {
             "run_dir": run_dir,
+            "coverage_parquet": cov_pq,
+            "coverage_report": cov_txt,
             "audit_parquet": audit_pq,
             "report_html": report_html,
             "payload": payload,
@@ -131,7 +140,7 @@ class CapsuleAuditTool(BaseCLITool):
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run Stage 52 wide_feature 5 blind-spot probes and generate standalone HTML/SVG audit report."
+        description="Run Stage 52 unified coverage/monotonicity (01) and 5 blind-spot probes (02 HTML/SVG) on an ISO capsule."
     )
     parser.add_argument("--run", default=None, help="ISO Time Capsule run ID or directory path (defaults to latest ISO_*).")
     parser.add_argument("--out", default=None, help="Optional output HTML path override.")

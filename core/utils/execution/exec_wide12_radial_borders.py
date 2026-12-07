@@ -124,6 +124,9 @@ def query_tier_border_window_deltas(
     orig_vec: Optional[np.ndarray] = None,
 ) -> Dict[int, np.ndarray]:
     """[REG-WIDE-01] Streams border-band Parquet deltas per Z-Order window with origin_h3 pushdown and symmetric [-d_max, +d_max] clamp."""
+    if int(win_size) < 1:
+        logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid border_window_size={win_size} (must be >= 1).")
+        raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid border_window_size={win_size} (must be >= 1).")
     chunk_len = max(0, end_idx - start_idx + 1)
     has_s, has_m = bool(meta["has_border_single"]), bool(meta["has_border_multi"])
     d_max, c_mins = float(meta["delta_max_s"]), list(meta["c_mins"])

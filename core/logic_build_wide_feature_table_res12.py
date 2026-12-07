@@ -43,6 +43,7 @@ class WideFeatureTableRes12Processor(
         self.bool_chunks_dir: Optional[Path] = None
         self.count_chunks_dir: Optional[Path] = None
         self.borders_dir: Optional[Path] = None
+        self._persist_borders_dir: Optional[Path] = None
         self.last_slug_meta_list: List[Dict[str, Any]] = []
         self.last_iso_col_specs: List[Tuple[str, str, int, str]] = []
 
@@ -53,6 +54,7 @@ class WideFeatureTableRes12Processor(
         self.bool_chunks_dir = None
         self.count_chunks_dir = None
         self.borders_dir = None
+        self._persist_borders_dir = None
         self.last_slug_meta_list = []
         self.last_iso_col_specs = []
         for tbl_name in (out_bool_table, out_count_table):
@@ -83,6 +85,7 @@ class WideFeatureTableRes12Processor(
         div_bridge_expr: Optional[str] = None,
         div_contours_expr: Optional[str] = None,
         chunk_rows: Optional[int] = None,
+        borders_out_dir: Optional[Path] = None,
     ) -> int:
         """
         1. Selects qualifying individual tuples + macro_feature_group rows and builds the H3 Res 12 spine.
@@ -111,6 +114,9 @@ class WideFeatureTableRes12Processor(
             self._create_empty_dual_wide_tables(out_bool_table, out_count_table)
             return 0
 
+        persist_borders = bool(self.config["build_wide_feature_table_res12.persist_intermediate_borders"])
+        persist_root = borders_out_dir if borders_out_dir is not None else reports_out_dir
+        self._persist_borders_dir = (persist_root / "debug_borders") if (persist_borders and persist_root is not None) else None
         _, bool_chunks_dir = self.create_temp_workspace("wide12_bool")
         _, count_chunks_dir = self.create_temp_workspace("wide12_cnt")
         extra_kw: Dict[str, Any] = {"chunk_rows": chunk_rows} if chunk_rows is not None else {}
@@ -150,19 +156,20 @@ class WideFeatureTableRes12Processor(
             self.generate_wide_res12_audit_report(
                 reports_out_dir, out_count_table, slug_meta_list, iso_col_specs
             )
-            self.generate_wide_res12_blind_spots_audit(
-                out_dir=reports_out_dir,
-                bool_expr=out_bool_table,
-                count_expr=out_count_table,
-                magnet_index_expr=magnet_index_expr,
-                origins_res11_expr=origins_res11_expr,
-                targets_0d_expr=targets_0d_expr,
-                targets_1d_expr=targets_1d_expr,
-                targets_2d_s1_expr=targets_2d_s1_expr,
-                targets_2d_sn_expr=targets_2d_sn_expr,
-                tt_edges_expr=tt_edges_expr,
-                division_lookup_expr=division_lookup_expr,
-                div_bridge_expr=div_bridge_expr,
-                div_contours_expr=div_contours_expr,
-            )
+            if bool(self.config["build_wide_feature_table_res12.run_blind_spots_inline"]):
+                self.generate_wide_res12_blind_spots_audit(
+                    out_dir=reports_out_dir,
+                    bool_expr=out_bool_table,
+                    count_expr=out_count_table,
+                    magnet_index_expr=magnet_index_expr,
+                    origins_res11_expr=origins_res11_expr,
+                    targets_0d_expr=targets_0d_expr,
+                    targets_1d_expr=targets_1d_expr,
+                    targets_2d_s1_expr=targets_2d_s1_expr,
+                    targets_2d_sn_expr=targets_2d_sn_expr,
+                    tt_edges_expr=tt_edges_expr,
+                    division_lookup_expr=division_lookup_expr,
+                    div_bridge_expr=div_bridge_expr,
+                    div_contours_expr=div_contours_expr,
+                )
         return len(slug_meta_list)

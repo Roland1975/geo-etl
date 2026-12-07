@@ -15,12 +15,14 @@ specifications:
       Res 10/9/8/7), interpolation continue encadrée [t_{k-1}, t_k] par 6 secteurs azimutaux hexagonaux (eps_lambda=0.01 si
       t_{k-1}>0 -> parité exacte du masque discret Valhalla à offset nul, self-cell réflexive garantie), décomposition 3-voies
       cœur certain (t_hat_s <= c_sec - delta_max) / anneau frontière streamé par palier en Parquet ZSTD trié
-      origin_h3 ASC (exec_wide12_radial_borders.py, pushdown origin_h3 BETWEEN o_lo AND o_hi par fenêtre Z-Order O(1) RAM,
-      DROP tmp_wide12_tier_edges par palier, 0 table tmp_wide12_border_* en RAM) / extérieur certain avec correction radiale
-      signée bornée (Res >= radial_offset_min_origin_res=8, delta_max <= radial_offset_max_delta_sec=90.0 s, clamp symétrique
-      dt ∈ [-d_max, +d_max], -Delta_p . u_hat / v_eff, clamp r_res/1.5*r_res, oneway_detour_factor auto-only), déduplication
-      DISTINCT_ENTITY_ID cœur+frontière (0 double comptage) et enveloppe monotone inter-paliers np.maximum (0 violation de
-      monotonie aux coutures R10->R9->R8->R7). Repli legacy_v2 (valhalla_isochrones_res9) si 0 partition v3 et fallback
+      origin_h3 ASC (exec_wide12_radial_borders.py, pushdown origin_h3 BETWEEN o_lo AND o_hi par fenêtre border_window_size=500000
+      distincte de z_order_window_size=25000 du repli tt_edges, garde Fail-Fast win_size >= 1, drapeau debug
+      persist_intermediate_borders=False -> debug_borders/, DROP tmp_wide12_tier_edges par palier, 0 table tmp_wide12_border_* en RAM) /
+      extérieur certain avec correction radiale signée bornée (Res >= radial_offset_min_origin_res=8, delta_max <=
+      radial_offset_max_delta_sec=90.0 s, clamp symétrique dt ∈ [-d_max, +d_max], -Delta_p . u_hat / v_eff, clamp r_res/1.5*r_res,
+      oneway_detour_factor auto-only), déduplication DISTINCT_ENTITY_ID cœur+frontière (0 double comptage) et enveloppe monotone
+      inter-paliers np.maximum (0 violation de monotonie aux coutures R10->R9->R8->R7). Audit audit_wide_features_coverage.parquet
+      batché par lots de 50 colonnes (zéro UNION ALL × N). Repli legacy_v2 (valhalla_isochrones_res9) si 0 partition v3 et fallback
       sélectif res12_tt_edges.parquet. Contrôle DEAD_ZERO_COL=0, BOOL_SAT_100PCT, SATURATED_RADIUS_COL(>=99%) et WideTableQueryEngine.
     implementation: >-
       config/csv/macro_feature_groups_cfg.csv, config/csv/wide_isochrone_tuples_cfg.csv,

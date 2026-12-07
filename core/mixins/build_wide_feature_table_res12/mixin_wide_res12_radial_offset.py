@@ -35,6 +35,7 @@ class WideRes12RadialOffsetMixin:
     config: Dict[str, Any]
     metric_crs: str
     borders_dir: Optional[Path]
+    _persist_borders_dir: Optional[Path]
 
     def _resolve_pyramid_tiers_and_coords(
         self: Any, iso_modes: Tuple[str, ...]
@@ -105,7 +106,11 @@ class WideRes12RadialOffsetMixin:
             "pedestrian": walk_mps / _MODE_CIRCUITY["pedestrian"], "bicycle": bike_mps / _MODE_CIRCUITY["bicycle"],
             "transit": walk_mps / _MODE_CIRCUITY["transit"], "auto": auto_mps / _MODE_CIRCUITY["auto"],
         }
-        _, borders_dir = self.create_temp_workspace("wide12_borders")
+        if self._persist_borders_dir is not None:
+            borders_dir = self._persist_borders_dir
+            borders_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            _, borders_dir = self.create_temp_workspace("wide12_borders")
         self.borders_dir = borders_dir
         iso_tpl = _WIDE12_ISO_SQL.read_text(encoding="utf-8")
         iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}
@@ -201,7 +206,7 @@ class WideRes12RadialOffsetMixin:
         deltas: Dict[Tuple[str, int], np.ndarray] = {}
         if chunk_len == 0 or num_slugs == 0 or not border_tier_meta:
             return deltas
-        win_size = int(self.config["build_wide_feature_table_res12.z_order_window_size"])
+        win_size = int(self.config["build_wide_feature_table_res12.border_window_size"])
         for (m_name, o_res, t_res), meta in border_tier_meta.items():
             o_vec = orig_vecs_by_res[o_res] if (orig_vecs_by_res is not None and o_res in orig_vecs_by_res) else None
             t_deltas = query_tier_border_window_deltas(self.conn, start_idx, end_idx, win_size, o_res, t_res, meta, num_slugs, orig_vec=o_vec)

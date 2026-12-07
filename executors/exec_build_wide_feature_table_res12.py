@@ -63,7 +63,11 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
     def execute(self) -> None:
         """1. Executes WideFeatureTableRes12Processor and exports/validates both Wide Res 12 Parquets."""
         logger.info(f"Starting Executor: Dual Wide Boolean & Count Feature Tables Res 12 under stage '{self.dag_id}'.")
-        self.require_config_keys("min_footprint_pct", "wide_isochrone_tuples_cfg_csv", "macro_feature_groups_cfg_csv", "targets_0d_hygiene_cfg_csv", "use_isochrones_res9_mask")
+        self.require_config_keys(
+            "min_footprint_pct", "wide_isochrone_tuples_cfg_csv", "macro_feature_groups_cfg_csv",
+            "targets_0d_hygiene_cfg_csv", "use_isochrones_res9_mask",
+            "border_window_size", "persist_intermediate_borders", "run_blind_spots_inline",
+        )
 
         (
             idx_expr, feat_expr, edges_expr, orig_expr, origin_map_expr,
@@ -90,6 +94,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 targets_2d_s1_expr=t2d_s1_expr,
                 targets_2d_sn_expr=t2d_sn_expr,
                 reports_out_dir=None,
+                borders_out_dir=self.out_dir,
                 elected_poles_expr=epoles_expr,
                 division_lookup_expr=div_lookup_expr,
                 div_bridge_expr=div_bridge_expr,
@@ -111,13 +116,14 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
                 proc.generate_wide_res12_audit_report(
                     self.out_dir, cnt_audit_expr, proc.last_slug_meta_list, proc.last_iso_col_specs
                 )
-                proc.generate_wide_res12_blind_spots_audit(
-                    out_dir=self.out_dir, bool_expr=bool_audit_expr, count_expr=cnt_audit_expr,
-                    magnet_index_expr=idx_expr, origins_res11_expr=orig_expr, targets_0d_expr=t0d_expr,
-                    targets_1d_expr=t1d_expr, targets_2d_s1_expr=t2d_s1_expr, targets_2d_sn_expr=t2d_sn_expr,
-                    tt_edges_expr=edges_expr, division_lookup_expr=div_lookup_expr,
-                    div_bridge_expr=div_bridge_expr, div_contours_expr=div_contours_expr,
-                )
+                if bool(self.config["build_wide_feature_table_res12.run_blind_spots_inline"]):
+                    proc.generate_wide_res12_blind_spots_audit(
+                        out_dir=self.out_dir, bool_expr=bool_audit_expr, count_expr=cnt_audit_expr,
+                        magnet_index_expr=idx_expr, origins_res11_expr=orig_expr, targets_0d_expr=t0d_expr,
+                        targets_1d_expr=t1d_expr, targets_2d_s1_expr=t2d_s1_expr, targets_2d_sn_expr=t2d_sn_expr,
+                        tt_edges_expr=edges_expr, division_lookup_expr=div_lookup_expr,
+                        div_bridge_expr=div_bridge_expr, div_contours_expr=div_contours_expr,
+                    )
             logger.info(
                 f"Successfully built Dual Wide Res 12 Tables ({n_tuples} tuples/groups) -> "
                 f"Bool: \033[1;92m{cnt_b}\033[0m | Count: \033[1;92m{cnt_c}\033[0m magnets saved."
