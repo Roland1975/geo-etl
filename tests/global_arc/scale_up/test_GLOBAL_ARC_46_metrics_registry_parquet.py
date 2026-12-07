@@ -12,12 +12,8 @@ import yaml
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_registry import get_all_dag_stage_ids
 from core.utils.logging.metrics_registry_sink import (
-    _RUN_METRICS_SCHEMA,
-    _STAGE_COST_BUCKETS,
-    _STAGE_METRICS_SCHEMA,
-    backfill_metrics_registry,
-    extract_run_metrics_rows,
-    record_run_metrics,
+    _RUN_METRICS_SCHEMA, _STAGE_COST_BUCKETS, _STAGE_METRICS_SCHEMA, _TRACEABILITY_COLS,
+    backfill_metrics_registry, extract_run_metrics_rows, record_run_metrics,
 )
 from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
 import main as main_mod
@@ -33,39 +29,28 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         yaml_data = yaml.safe_load(Path("config/contracts/contract_metrics_registry.yaml").read_text(encoding="utf-8"))
         by_cid = {c["contract_id"]: c for c in yaml_data["contracts"]}
         assert set(by_cid.keys()) == {"run_metrics", "stage_metrics", "crescendo_matrix"}
-        run_c = ParquetContractValidator.get_run_metrics_contract()
-        stg_c = ParquetContractValidator.get_stage_metrics_contract()
-        mat_c = ParquetContractValidator.get_crescendo_matrix_contract()
-        assert len(run_c) == 33 and len(stg_c) == 10 and len(mat_c) == 22
-        assert {c["name"]: c["type"] for c in by_cid["run_metrics"]["columns"]} == run_c
-        assert {c["name"]: c["type"] for c in by_cid["stage_metrics"]["columns"]} == stg_c
+        run_c, stg_c, mat_c = ParquetContractValidator.get_run_metrics_contract(), ParquetContractValidator.get_stage_metrics_contract(), ParquetContractValidator.get_crescendo_matrix_contract()
+        assert len(run_c) == 37 and len(stg_c) == 14 and len(mat_c) == 22
+        assert {c["name"]: c["type"] for c in by_cid["run_metrics"]["columns"]} == run_c and {c["name"]: c["type"] for c in by_cid["stage_metrics"]["columns"]} == stg_c
         type_map = {"VARCHAR": "string", "INTEGER": "int32", "BIGINT": "int64", "DOUBLE": "double"}
         assert {f.name: str(f.type) for f in _RUN_METRICS_SCHEMA} == {k: type_map[v] for k, v in run_c.items()}
         assert {f.name: str(f.type) for f in _STAGE_METRICS_SCHEMA} == {k: type_map[v] for k, v in stg_c.items()}
+        assert [f.name for f in _RUN_METRICS_SCHEMA] == list(run_c.keys()) and [f.name for f in _STAGE_METRICS_SCHEMA] == list(stg_c.keys())
 
-        # 2. Build 3 hermetic capsules (ISO_, INFRA_ legacy settings.ini, OVERTURE_)
+        # 2. Build 3 hermetic capsules (ISO_, INFRA_ legacy settings.ini + yaml/pipeline.yaml, OVERTURE_)
         runs_root = self.tmp_path / "runs"
         iso_dir = runs_root / "ISO_20261128T100000_2026-10-21.0_brussels_brussels"
         (iso_dir / "logs").mkdir(parents=True, exist_ok=True)
+        (iso_dir / "reports").mkdir(parents=True, exist_ok=True)
+        pq.write_table(pa.table({"x": [1]}), iso_dir / "reports" / "dummy.parquet", compression="zstd")
+        iso_trace = {"build_id": "b335-lot185.2", "lot_id": "lot185.2", "batch_id": "ISO_20261207_222631_lot185.2", "git_commit": "df6d6a50"}
         (iso_dir / "lineage_manifest.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": "lineage_v1",
-                    "run_id": iso_dir.name,
-                    "dag_name": "iso",
-                    "created_at_utc": "2026-11-28T10:00:00+00:00",
-                    "profile": "gtfs_peak_brussels",
-                    "active_toi": "brussels",
-                    "overture_dataset": "brussels",
-                    "overture_release": "2026-10-21.0",
-                    "drop_date": "2026-11-26",
-                    "osm_pbf_hash": "osm_h1",
-                    "gtfs_bundle_hash": "gtfs_h1",
-                    "valhalla_graph_hash": "val_h1",
-                    "cache_res6_hash": "cache_h1",
-                    "res6_scope": ["861fa4047ffffff", "861fa4057ffffff", "861fa4067ffffff", "861fa4077ffffff"],
-                }
-            ),
+            json.dumps({
+                "schema_version": "lineage_v1", "run_id": iso_dir.name, "dag_name": "iso", "created_at_utc": "2026-11-28T10:00:00+00:00",
+                "profile": "gtfs_peak_brussels", "active_toi": "brussels", "overture_dataset": "brussels", "overture_release": "2026-10-21.0",
+                "drop_date": "2026-11-26", "osm_pbf_hash": "osm_h1", "gtfs_bundle_hash": "gtfs_h1", "valhalla_graph_hash": "val_h1",
+                "cache_res6_hash": "cache_h1", "res6_scope": ["861fa4047ffffff", "861fa4057ffffff", "861fa4067ffffff", "861fa4077ffffff"], **iso_trace,
+            }),
             encoding="utf-8",
         )
         iso_hbs = [
@@ -76,17 +61,12 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         iso_evs = [{"id": 1, "ts_utc": "2026-11-28T10:00:20Z", "elapsed_s": 20.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "ETL DAG PIPELINE FINISHED"}]
         pq.write_table(pa.Table.from_pylist(iso_hbs, schema=_HEARTBEAT_SCHEMA), iso_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
         pq.write_table(pa.Table.from_pylist(iso_evs, schema=_EVENT_SCHEMA), iso_dir / "logs" / "telemetry_events.parquet", compression="zstd")
-        tt_dir = iso_dir / "38_compute_tt_matrix_res12"
-        tt_dir.mkdir(parents=True, exist_ok=True)
-        self.given_parquet(
-            "res12_tt_matrix",
-            ParquetContractValidator.get_tt_matrix_res12_contract(),
-            rows=[{"h3_res12": 631060208100000000 + i} for i in range(20)],
-            filename=f"runs/{iso_dir.name}/38_compute_tt_matrix_res12/res12_tt_matrix.parquet",
-        )
+        (iso_dir / "38_compute_tt_matrix_res12").mkdir(parents=True, exist_ok=True)
+        self.given_parquet("res12_tt_matrix", ParquetContractValidator.get_tt_matrix_res12_contract(), rows=[{"h3_res12": 631060208100000000 + i} for i in range(20)], filename=f"runs/{iso_dir.name}/38_compute_tt_matrix_res12/res12_tt_matrix.parquet")
 
         infra_dir = runs_root / "INFRA_20261127T180000_2026-11-26_benelux__gtfs_peak_brussels"
-        (infra_dir / "logs").mkdir(parents=True, exist_ok=True)
+        for sub_d in ("logs", "yaml"): (infra_dir / sub_d).mkdir(parents=True, exist_ok=True)
+        (infra_dir / "yaml" / "pipeline.yaml").write_text("build_id: b310-lot178\n", encoding="utf-8")
         (infra_dir / "settings.ini").write_text("[global]\nactive_gtfs_profile = gtfs_peak_brussels\nactive_infra_drop = 2026-11-26\n", encoding="utf-8")
         infra_hbs = [
             {"id": 1, "ts_utc": "2026-11-27T18:00:00Z", "elapsed_s": 3.0, "stage_id": "infra_prep_gtfs", "stage_name": "02", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
@@ -118,12 +98,16 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert iso_run["cost_iso_s_per_res6"] == pytest.approx(7.5) and iso_run["cpu_time_s"] == pytest.approx(20.0)
         assert iso_run["max_rss_mb"] == pytest.approx(4096.0) and iso_run["valhalla_max_rss_mb"] == pytest.approx(3072.0)
         assert {s["stage_id"]: s["cost_bucket"] for s in iso_stgs} == {"compute_tt_matrix_res12": "iso", "route_valhalla_sparse_res11": "iso"}
+        assert "reports" not in {s["stage_id"] for s in iso_stgs}
+        assert all(iso_run[k] == v for k, v in iso_trace.items()) and all(all(s[k] == v for k, v in iso_trace.items()) for s in iso_stgs)
 
         infra_run, infra_stgs = extract_run_metrics_rows(infra_dir, config=cfg)
         assert infra_run["dag_name"] == "infra" and infra_run["cost_gtfs_compile_s"] == pytest.approx(3.0)
         assert infra_run["cost_valhalla_build_s"] == pytest.approx(120.0) and infra_run["res6_tiles_computed"] == 8
         assert infra_run["cost_cache_res6_s_per_tile"] == pytest.approx(5.0)
         assert any(s["cost_bucket"] == "valhalla_build" for s in infra_stgs)
+        assert infra_run["build_id"] == "b310-lot178" and infra_run["lot_id"] == "lot178.0" and infra_run["batch_id"] == "" and infra_run["git_commit"] == ""
+        assert all(s["build_id"] == "b310-lot178" and s["lot_id"] == "lot178.0" for s in infra_stgs)
 
         # 3b. Exhaustive 25/25 Multi-DAG _STAGE_COST_BUCKETS + Stage 45/55 & 48/58 extraction
         all_dag_ids = set(get_all_dag_stage_ids(self.config))
@@ -189,21 +173,26 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-45\]"):
             ParquetContractValidator.validate_file(self.db, nested_p, stg_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
 
+        # 5b. Transparent migration from legacy 33c/10c Parquets -> 37c/14c (0 NULL, Z-Order OK)
+        mig_dir = self.tmp_path / "metrics_mig"
+        mig_dir.mkdir(parents=True, exist_ok=True)
+        leg_run_sch, leg_stg_sch = pa.schema([f for f in _RUN_METRICS_SCHEMA if f.name not in _TRACEABILITY_COLS]), pa.schema([f for f in _STAGE_METRICS_SCHEMA if f.name not in _TRACEABILITY_COLS])
+        pq.write_table(pa.Table.from_pylist([{k: v for k, v in ov_run.items() if k not in _TRACEABILITY_COLS}], schema=leg_run_sch), mig_dir / "run_metrics.parquet", compression="zstd")
+        pq.write_table(pa.Table.from_pylist([{k: v for k, v in ov_stgs[0].items() if k not in _TRACEABILITY_COLS}], schema=leg_stg_sch), mig_dir / "stage_metrics.parquet", compression="zstd")
+        m_run_p, m_stg_p = record_run_metrics(iso_dir, {**cfg, "global.metrics_dir": mig_dir.as_posix()})
+        m_runs, m_stgs = pq.read_table(m_run_p), pq.read_table(m_stg_p)
+        assert len(m_runs.schema) == 37 and m_runs.num_rows == 2 and len(m_stgs.schema) == 14
+        by_mrun = {r["run_id"]: r for r in m_runs.to_pylist()}
+        assert all(by_mrun[ov_dir.name][c] == "" for c in _TRACEABILITY_COLS) and all(by_mrun[iso_dir.name][c] == iso_trace[c] for c in _TRACEABILITY_COLS)
+        assert all(r[c] is not None for r in m_stgs.to_pylist() for c in _TRACEABILITY_COLS)
+        assert ParquetContractValidator.validate_file(self.db, m_run_p, run_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+        assert ParquetContractValidator.validate_file(self.db, m_stg_p, stg_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+
         # 6. Fail-Fast [GLOBAL-ARC-25] & main.py hermetic guard (absolute base_dir + relative metrics_dir)
         with pytest.raises(KeyError):
             record_run_metrics(iso_dir, {})
-        mock_cfg = dict(self.config)
-        mock_cfg["global.output_base_dir"] = (self.tmp_path / "abs_runs").as_posix()
-        mock_cfg["global.metrics_dir"] = "data/metrics"
-        for k in list(mock_cfg.keys()):
-            if k.endswith(".enabled"):
-                mock_cfg[k] = False
-        with patch.object(main_mod, "freeze_run_artifacts"), patch.object(main_mod, "verify_active_footprint_preflight"), patch.object(
-            main_mod, "verify_infra_preflight"
-        ), patch.object(main_mod, "verify_overture_preflight"), patch.object(main_mod, "verify_lineage_pinning"), patch.object(
-            main_mod, "execute_dag_stages"
-        ), patch.object(main_mod, "export_infra_maps"), patch.object(main_mod, "record_run_metrics") as mock_rec:
+        mock_cfg = {**self.config, "global.output_base_dir": (self.tmp_path / "abs_runs").as_posix(), "global.metrics_dir": "data/metrics", **{k: False for k in self.config if k.endswith(".enabled")}}
+        with patch.object(main_mod, "freeze_run_artifacts"), patch.object(main_mod, "verify_active_footprint_preflight"), patch.object(main_mod, "verify_infra_preflight"), patch.object(main_mod, "verify_overture_preflight"), patch.object(main_mod, "verify_lineage_pinning"), patch.object(main_mod, "execute_dag_stages"), patch.object(main_mod, "export_infra_maps"), patch.object(main_mod, "record_run_metrics") as mock_rec:
             main_mod.main(dag_name="iso", config=mock_cfg)
             mock_rec.assert_not_called()
-        assert len(list((self.tmp_path / "abs_runs" / "iso").glob("ISO_*"))) == 1
-        assert list((self.tmp_path / "abs_runs").glob("ISO_*")) == []
+        assert len(list((self.tmp_path / "abs_runs" / "iso").glob("ISO_*"))) == 1 and list((self.tmp_path / "abs_runs").glob("ISO_*")) == []

@@ -74,7 +74,7 @@ class TestToolDevex09CrescendoMatrixParquet(DevexCliSuiteMixin, BaseGeoETLTest):
                 "run_id": rid, "dag_name": "iso", "ts_utc": ts, "status": "SUCCESS",
                 "profile_id": "benelux_fr_de__gtfs_peak", "active_toi": toi, "dataset": "benelux_border_corridor",
                 "overture_release": ov, "drop_date": drp, "osm_pbf_hash": "o1", "gtfs_bundle_hash": "g1",
-                "valhalla_graph_hash": vgh, "cache_res6_hash": crh, "res6_tiles_count": r6,
+                "valhalla_graph_hash": vgh, "cache_res6_hash": crh, "build_id": "", "lot_id": "", "batch_id": "", "git_commit": "", "res6_tiles_count": r6,
                 "res6_tiles_computed": 0, "res12_cells_count": r12, "osm_pbf_size_mb": 100.0,
                 "wall_duration_s": wall_s, "cpu_time_s": wall_s * 2.0, "max_rss_mb": 4096.0,
                 "valhalla_max_rss_mb": 8192.0, "disk_output_mb": 500.0, "temp_spill_peak_mb": 10.0,

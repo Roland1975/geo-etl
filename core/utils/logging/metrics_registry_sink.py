@@ -16,10 +16,11 @@ from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 
-_NON_STAGE_DIRS = frozenset({"logs", "csv", "yaml", "html", "md"})
+_NON_STAGE_DIRS = frozenset({"logs", "csv", "yaml", "html", "md", "reports"})
+_TRACEABILITY_COLS = ("build_id", "lot_id", "batch_id", "git_commit")
 _RUN_TS_RE = re.compile(r"_(\d{8}T\d{6})")
 _RUN_METRICS_SCHEMA = pa.schema(
-    [(c, pa.string()) for c in ("run_id", "dag_name", "ts_utc", "status", "profile_id", "active_toi", "dataset", "overture_release", "drop_date", "osm_pbf_hash", "gtfs_bundle_hash", "valhalla_graph_hash", "cache_res6_hash")]
+    [(c, pa.string()) for c in ("run_id", "dag_name", "ts_utc", "status", "profile_id", "active_toi", "dataset", "overture_release", "drop_date", "osm_pbf_hash", "gtfs_bundle_hash", "valhalla_graph_hash", "cache_res6_hash", *_TRACEABILITY_COLS)]
     + [("res6_tiles_count", pa.int32()), ("res6_tiles_computed", pa.int32()), ("res12_cells_count", pa.int64())]
     + [(c, pa.float64()) for c in ("osm_pbf_size_mb", "wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "disk_output_mb", "temp_spill_peak_mb", "cost_gtfs_compile_s", "cost_valhalla_build_s", "cost_valhalla_build_s_per_gb_pbf", "cost_valhalla_build_s_per_res6", "cost_cache_res6_s", "cost_cache_res6_s_per_tile", "cost_overture_s", "cost_iso_s", "cost_iso_s_per_res6", "cost_iso_s_per_10k_res12")]
 )
@@ -27,6 +28,7 @@ _STAGE_METRICS_SCHEMA = pa.schema([
     ("run_id", pa.string()), ("stage_id", pa.string()), ("cost_bucket", pa.string()),
     ("wall_duration_s", pa.float64()), ("cpu_time_s", pa.float64()), ("max_rss_mb", pa.float64()),
     ("valhalla_max_rss_mb", pa.float64()), ("temp_spill_mb", pa.float64()), ("output_rows", pa.int64()), ("output_size_mb", pa.float64()),
+    *[(c, pa.string()) for c in _TRACEABILITY_COLS],
 ])
 _STAGE_COST_BUCKETS: Dict[str, str] = {
     "infra_prep_gtfs": "gtfs_compile", "infra_build_transit_baseline": "gtfs_compile",
@@ -63,7 +65,9 @@ def extract_run_metrics_rows(
             ini_vals = {}
 
     from core.utils.dag.dag_run_paths import infer_run_dag
+    from core.utils.time_capsule.capsule_traceability import extract_capsule_traceability_fields
 
+    trace = extract_capsule_traceability_fields(run_path, manifest=manifest)
     m_get = lambda k: str(manifest[k]).strip() if k in manifest and manifest[k] else ""
     i_get = lambda *ks: next((ini_vals[k] for k in ks if k in ini_vals and ini_vals[k]), "")
     inferred_dag = infer_run_dag(config, run_id) if (config is not None and "dags.registry" in config) else None
@@ -194,7 +198,7 @@ def extract_run_metrics_rows(
             "run_id": run_id, "stage_id": sid, "cost_bucket": _STAGE_COST_BUCKETS[sid] if sid in _STAGE_COST_BUCKETS else "other",
             "wall_duration_s": round(w_s, 4), "cpu_time_s": round(cpu_s, 4), "max_rss_mb": round(rss_mb, 2),
             "valhalla_max_rss_mb": round(val_mb, 2), "temp_spill_mb": round(spill_mb, 2),
-            "output_rows": int(o_rows), "output_size_mb": round(o_mb, 4),
+            "output_rows": int(o_rows), "output_size_mb": round(o_mb, 4), **trace,
         })
 
     c_gtfs = sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == "gtfs_compile")
@@ -206,7 +210,7 @@ def extract_run_metrics_rows(
     run_row: Dict[str, Any] = {
         "run_id": run_id, "dag_name": dag_name, "ts_utc": ts_utc, "status": status, "profile_id": profile_id, "active_toi": active_toi,
         "dataset": dataset, "overture_release": overture_release, "drop_date": drop_date, "osm_pbf_hash": m_get("osm_pbf_hash"),
-        "gtfs_bundle_hash": m_get("gtfs_bundle_hash"), "valhalla_graph_hash": m_get("valhalla_graph_hash"), "cache_res6_hash": m_get("cache_res6_hash"),
+        "gtfs_bundle_hash": m_get("gtfs_bundle_hash"), "valhalla_graph_hash": m_get("valhalla_graph_hash"), "cache_res6_hash": m_get("cache_res6_hash"), **trace,
         "res6_tiles_count": int(res6_tiles_count), "res6_tiles_computed": int(res6_tiles_computed), "res12_cells_count": int(res12_cells_count),
         "osm_pbf_size_mb": round(osm_pbf_size_mb, 4), "wall_duration_s": round(sum(r["wall_duration_s"] for r in stage_rows), 4),
         "cpu_time_s": round(sum(r["cpu_time_s"] for r in stage_rows), 4), "max_rss_mb": round(max((r["max_rss_mb"] for r in stage_rows), default=0.0), 2),
@@ -239,6 +243,10 @@ def upsert_metrics_registry_atomic(
             existing_stages: List[Dict[str, Any]] = pq.read_table(stage_path).to_pylist() if stage_path.is_file() else []
             merged_runs = sorted([r for r in existing_runs if str(r["run_id"]) != new_run_id] + [dict(run_row)], key=lambda r: (str(r["ts_utc"]), str(r["run_id"])))
             merged_stages = sorted([r for r in existing_stages if str(r["run_id"]) != new_run_id] + [dict(r) for r in stage_rows], key=lambda r: (str(r["run_id"]), str(r["stage_id"])))
+            for rows_grp in (merged_runs, merged_stages):
+                for rec in rows_grp:
+                    for col in _TRACEABILITY_COLS:
+                        if col not in rec or rec[col] is None: rec[col] = ""
             pq.write_table(pa.Table.from_pylist(merged_runs, schema=_RUN_METRICS_SCHEMA), tmp_run, compression="zstd", row_group_size=100000)
             pq.write_table(pa.Table.from_pylist(merged_stages, schema=_STAGE_METRICS_SCHEMA), tmp_stage, compression="zstd", row_group_size=100000)
             val_conn = get_duckdb_connection({"engine.mode": "memory"}, context_id="metrics_registry_validate")

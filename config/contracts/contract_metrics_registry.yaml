@@ -1,7 +1,7 @@
 # config/contracts/contract_metrics_registry.yaml
 document:
   title: "GeoParquet Data Contracts - Multi-DAG Analytical Metrics Registry (Parquet ZSTD)"
-  description: "Contrat SSOT du registre analytique persistant multi-DAG (ISO, INFRA, OVERTURE) dans data/metrics/ au format Parquet ZSTD strictement plat et trié Z-Order : run_metrics.parquet (33 colonnes, ORDER BY ts_utc, run_id), stage_metrics.parquet (10 colonnes, ORDER BY run_id, stage_id) et crescendo_matrix.parquet (22 colonnes, ORDER BY palier, axe) [GLOBAL-ARC-46] [GLOBAL-ARC-50] [GLOBAL-ARC-43] [GLOBAL-ARC-45]."
+  description: "Contrat SSOT du registre analytique persistant multi-DAG (ISO, INFRA, OVERTURE) dans data/metrics/ au format Parquet ZSTD strictement plat et trié Z-Order : run_metrics.parquet (37 colonnes incluant build_id, lot_id, batch_id, git_commit, ORDER BY ts_utc, run_id), stage_metrics.parquet (14 colonnes incluant build_id, lot_id, batch_id, git_commit, ORDER BY run_id, stage_id) et crescendo_matrix.parquet (22 colonnes, ORDER BY palier, axe) [GLOBAL-ARC-46] [GLOBAL-ARC-50] [GLOBAL-ARC-43] [GLOBAL-ARC-45]."
 
 contracts:
   - contract_id: "run_metrics"
@@ -41,6 +41,14 @@ contracts:
       - name: "valhalla_graph_hash"
         type: "VARCHAR"
       - name: "cache_res6_hash"
+        type: "VARCHAR"
+      - name: "build_id"
+        type: "VARCHAR"
+      - name: "lot_id"
+        type: "VARCHAR"
+      - name: "batch_id"
+        type: "VARCHAR"
+      - name: "git_commit"
         type: "VARCHAR"
       - name: "res6_tiles_count"
         type: "INTEGER"
@@ -115,6 +123,14 @@ contracts:
         type: "BIGINT"
       - name: "output_size_mb"
         type: "DOUBLE"
+      - name: "build_id"
+        type: "VARCHAR"
+      - name: "lot_id"
+        type: "VARCHAR"
+      - name: "batch_id"
+        type: "VARCHAR"
+      - name: "git_commit"
+        type: "VARCHAR"
 
   - contract_id: "crescendo_matrix"
     executor: "core.utils.logging.crescendo_matrix_store"
