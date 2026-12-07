@@ -10,8 +10,10 @@ import pytest
 import yaml
 
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_registry import get_all_dag_stage_ids
 from core.utils.logging.metrics_registry_sink import (
     _RUN_METRICS_SCHEMA,
+    _STAGE_COST_BUCKETS,
     _STAGE_METRICS_SCHEMA,
     backfill_metrics_registry,
     extract_run_metrics_rows,
@@ -96,7 +98,11 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         ov_dir = runs_root / "OVERTURE_20261126T120000_2026-10-21.0_benelux"
         (ov_dir / "logs").mkdir(parents=True, exist_ok=True)
         (ov_dir / "settings.ini").write_text("[overture_fetch_raw]\ncandidate_release = 2026-10-21.0\ncandidate_dataset = benelux\n", encoding="utf-8")
-        ov_hbs = [{"id": 1, "ts_utc": "2026-11-26T12:00:00Z", "elapsed_s": 50.0, "stage_id": "overture_fetch_raw", "stage_name": "01", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0}]
+        ov_hbs = [
+            {"id": 1, "ts_utc": "2026-11-26T12:00:00Z", "elapsed_s": 50.0, "stage_id": "overture_fetch_raw", "stage_name": "01", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 2, "ts_utc": "2026-11-26T12:01:00Z", "elapsed_s": 12.0, "stage_id": "overture_build_road_network", "stage_name": "48", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+            {"id": 3, "ts_utc": "2026-11-26T12:02:00Z", "elapsed_s": 8.0, "stage_id": "overture_build_habitable_origins", "stage_name": "58", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+        ]
         pq.write_table(pa.Table.from_pylist(ov_hbs, schema=_HEARTBEAT_SCHEMA), ov_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
 
         # 3. Verify multi-DAG extraction & unit costs
@@ -118,6 +124,24 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert infra_run["cost_valhalla_build_s"] == pytest.approx(120.0) and infra_run["res6_tiles_computed"] == 8
         assert infra_run["cost_cache_res6_s_per_tile"] == pytest.approx(5.0)
         assert any(s["cost_bucket"] == "valhalla_build" for s in infra_stgs)
+
+        # 3b. Exhaustive 25/25 Multi-DAG _STAGE_COST_BUCKETS + Stage 45/55 & 48/58 extraction
+        all_dag_ids = set(get_all_dag_stage_ids(self.config))
+        assert len(all_dag_ids) == 25 and all_dag_ids.issubset(_STAGE_COST_BUCKETS.keys())
+        assert _STAGE_COST_BUCKETS["overture_build_road_network"] == "overture" and _STAGE_COST_BUCKETS["overture_build_habitable_origins"] == "overture"
+        assert _STAGE_COST_BUCKETS["infra_build_transit_isochrones"] == "cache_res6" and _STAGE_COST_BUCKETS["infra_build_transit_probes"] == "cache_res6"
+        ov_run, ov_stgs = extract_run_metrics_rows(ov_dir, config=cfg)
+        assert ov_run["cost_overture_s"] == pytest.approx(70.0) and all(s["cost_bucket"] == "overture" for s in ov_stgs)
+        s45_dir = self.tmp_path / "INFRA_20261207T190000_2026-12-04_benelux_fr_de__gtfs_peak_brussels"
+        (s45_dir / "logs").mkdir(parents=True, exist_ok=True)
+        s45_hbs = [
+            {"id": 1, "ts_utc": "2026-12-07T19:00:00Z", "elapsed_s": 18.0, "stage_id": "infra_build_transit_isochrones", "stage_name": "45", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 6, "progress_total": 6, "rate_req_s": 0.0},
+            {"id": 2, "ts_utc": "2026-12-07T19:00:30Z", "elapsed_s": 12.0, "stage_id": "infra_build_transit_probes", "stage_name": "55", "sub_step": "STAGE_END", "etl_cpu_pct": 100.0, "etl_ram_mb": 512.0, "valhalla1_cpu_pct": 0.0, "valhalla1_ram_mb": 0.0, "valhalla2_cpu_pct": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_files": 0, "temp_spill_mb": 0.0, "stage_out_files": 0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0},
+        ]
+        pq.write_table(pa.Table.from_pylist(s45_hbs, schema=_HEARTBEAT_SCHEMA), s45_dir / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+        s45_run, s45_stgs = extract_run_metrics_rows(s45_dir, config=cfg)
+        assert s45_run["cost_cache_res6_s"] == pytest.approx(30.0) and s45_run["res6_tiles_computed"] == 6 and s45_run["cost_cache_res6_s_per_tile"] == pytest.approx(5.0)
+        assert {s["stage_id"]: s["cost_bucket"] for s in s45_stgs} == {"infra_build_transit_isochrones": "cache_res6", "infra_build_transit_probes": "cache_res6"}
 
         # 4. Atomic idempotent upsert + flock + ZSTD + backfill Z-Order
         run_p, stg_p = record_run_metrics(iso_dir, cfg)

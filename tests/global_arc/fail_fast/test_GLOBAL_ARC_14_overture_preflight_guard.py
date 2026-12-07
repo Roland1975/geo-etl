@@ -131,6 +131,8 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
         assert len(act_res["schemas_checked"]) == 6 and act_res["derived_divisions_checked"] == 7 and act_res["derived_profiles_checked"] == 5
         s15_res = verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
         assert s15_res["checked"] is True and s15_res["schemas_checked"] == [] and s15_res["derived_divisions_checked"] == 7
+        s55_res = verify_overture_preflight(dict(cfg_active, **{"infra_build_transit_probes.enabled": True}), ["infra_build_transit_probes"])
+        assert s55_res["checked"] is True and s55_res["schemas_checked"] == []
 
         # 5. Derived Fail-Fast: missing, empty, corrupted, SHA-256 tampered, incomplete manifest
         env_pq = div_dir / "country_envelopes.parquet"

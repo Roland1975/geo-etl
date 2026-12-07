@@ -31,8 +31,8 @@ _STAGE_METRICS_SCHEMA = pa.schema([
 _STAGE_COST_BUCKETS: Dict[str, str] = {
     "infra_prep_gtfs": "gtfs_compile", "infra_build_transit_baseline": "gtfs_compile",
     "infra_build_valhalla_graph": "valhalla_build", "infra_swap_and_healthcheck": "valhalla_build",
-    "infra_build_isochrones_res9": "cache_res6", "infra_build_routing_pillars": "cache_res6", "infra_audit_drop": "other",
-    "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture", "overture_build_division_store": "overture", "overture_profile_territory_rules": "overture", "overture_build_morphology_store": "overture", "overture_build_routing_targets": "overture",
+    "infra_build_isochrones_res9": "cache_res6", "infra_build_transit_isochrones": "cache_res6", "infra_build_routing_pillars": "cache_res6", "infra_build_transit_probes": "cache_res6", "infra_audit_drop": "other",
+    "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture", "overture_build_division_store": "overture", "overture_profile_territory_rules": "overture", "overture_build_road_network": "overture", "overture_build_morphology_store": "overture", "overture_build_habitable_origins": "overture", "overture_build_routing_targets": "overture",
     **{sid: "iso" for sid in ("ingest_overture_transit", "build_division_store", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "enrich_gtfs_layer_res12", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12")},
 }
 
@@ -121,7 +121,7 @@ def extract_run_metrics_rows(
                 f"GROUP BY stage_id, sub_step HAVING MAX(progress_total) > 0)"
             ).fetchone()
             http_delta_s = float(r_http[0]) if r_http and r_http[0] is not None else 0.0
-            r_r6 = conn.execute(f"SELECT COALESCE(MAX(progress_done), 0) FROM read_parquet('{hb_sql}') WHERE stage_id = 'infra_build_isochrones_res9'").fetchone()
+            r_r6 = conn.execute(f"SELECT COALESCE(MAX(progress_done), 0) FROM read_parquet('{hb_sql}') WHERE stage_id IN ('infra_build_isochrones_res9', 'infra_build_transit_isochrones')").fetchone()
             res6_tiles_computed = int(r_r6[0]) if r_r6 and r_r6[0] is not None else 0
 
         if not status:
@@ -168,7 +168,7 @@ def extract_run_metrics_rows(
         conn.close()
 
     ts_utc = ts_utc or datetime.fromtimestamp(run_path.stat().st_mtime, tz=timezone.utc).isoformat()
-    if res6_tiles_computed == 0 and "infra_build_isochrones_res9" in stage_tele and stage_tele["infra_build_isochrones_res9"][0] > 0.0:
+    if res6_tiles_computed == 0 and any(s in stage_tele and stage_tele[s][0] > 0.0 for s in ("infra_build_isochrones_res9", "infra_build_transit_isochrones")):
         res6_tiles_computed = res6_tiles_count
     res12_cells_count = next((res12_found[k] for k in ("res12_tt_matrix.parquet", "super_magnet_index.parquet", "wide_feature_bool_res12.parquet") if k in res12_found), 0)
 
