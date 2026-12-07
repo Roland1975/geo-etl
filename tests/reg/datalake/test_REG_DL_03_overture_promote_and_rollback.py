@@ -158,7 +158,7 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
                 assert token not in out, f"Unexpected '{token}' in make -n {make_args}: {out}"
 
         # 8. overture_v3 promote (4 derived dirs, SANS sync_ini), partial-v3 Fail-Fast, check/status/bootstrap & rollback v3->v2
-        morph_keys = ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12")
+        morph_keys = ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12", "ov_road_canopy_res9")
         rout_keys = ("ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11", "ov_targets_1d_line_res11", "ov_targets_2d_single_street", "ov_targets_2d_multi_street", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9")
         wkb_keys = {"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_targets_2d_single_street", "ov_targets_2d_multi_street"}
         tbl2_wkb = pa.table({"id": ["b1", "b2", "b3"], "geometry": pa.array([b"\x01", b"\x02", b"\x03"], type=pa.binary())}).replace_schema_metadata({b"geo": b'{"primary_column":"geometry"}'})

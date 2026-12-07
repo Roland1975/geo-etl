@@ -15,6 +15,7 @@ _REQ_PROF_KEYS = ("address_profile_by_cell", "address_unmatched_residuals", "bui
 _REQ_MORPH_KEYS = (
     "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup",
     "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12",
+    "ov_road_canopy_res9",
 )
 _REQ_ROUTING_KEYS = (
     "ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11", "ov_targets_1d_line_res11",
@@ -23,8 +24,8 @@ _REQ_ROUTING_KEYS = (
 _QGIS_WKB_MORPH_KEYS = frozenset({"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12"})
 _SCALAR_V3_KEYS = frozenset({
     "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12",
-    "ov_magnet_nuisances_res12", "ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11",
-    "ov_targets_1d_line_res11", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9",
+    "ov_magnet_nuisances_res12", "ov_road_canopy_res9", "ov_origins_res11", "ov_origin_res12_to_res11_map",
+    "targets_0d_overture_res11", "ov_targets_1d_line_res11", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9",
 })
 _OPT_WKB_ROUTING_KEYS = frozenset({"ov_targets_2d_single_street", "ov_targets_2d_multi_street"})
 

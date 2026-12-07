@@ -113,11 +113,14 @@ class BuildDaasIndexRes12Processor(
                     "tmp_bld_3d_enriched", v.get_contract("ov_building_3d_bosa_res12"), is_view=True
                 )
 
+        mf_cols = self.get_relation_columns(magnet_features_expr) if magnet_features_expr else []
         poi_src = flt_tables["places_place"] if "places_place" in flt_tables else ""
         p_cols = self.get_relation_columns(poi_src) if poi_src else []
-        res_p = self.conn.execute(f"DESCRIBE SELECT misc FROM {poi_src}").fetchone() if "misc" in p_cols else None
-        p_keys = set(get_top_level_struct_keys(str(res_p[1]))) if res_p else set()
+        p_keys: set[str] = set()
+        br_e, nm_e, r10_e = "NULL::VARCHAR", "NULL::VARCHAR", "0::BIGINT"
         if p_cols:
+            res_p = self.conn.execute(f"DESCRIBE SELECT misc FROM {poi_src}").fetchone() if "misc" in p_cols else None
+            p_keys = set(get_top_level_struct_keys(str(res_p[1]))) if res_p else set()
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
             if "misc" in p_cols:
                 br_e = "NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')" if "brand" in p_keys else "NULL::VARCHAR"
@@ -137,32 +140,41 @@ class BuildDaasIndexRes12Processor(
                 br_e = "NULLIF(TRIM(CAST(brand.names.primary AS VARCHAR)), '')" if (b_row is not None and "names" in str(b_row[1]).lower()) else "NULL::VARCHAR"
                 nm_e = "NULLIF(TRIM(CAST(names.primary AS VARCHAR)), '')" if "names" in p_cols else "NULL::VARCHAR"
                 r10_e = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid({g_wgs})), ST_X(ST_Centroid({g_wgs})), 10), 0)::BIGINT" if "geometry" in p_cols else "0::BIGINT"
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP VIEW tmp_raw_poi_brands AS "
-                f"SELECT {p_id_e}::VARCHAR AS entity_id, FIRST({br_e}) AS raw_brand, FIRST({nm_e}) AS raw_name, "
-                f"FIRST({r10_e}) AS raw_h3_res10 FROM {poi_src} GROUP BY 1"
-            )
-        else:
-            r10_e = "0::BIGINT"
-            self.conn.execute(
-                "CREATE OR REPLACE TEMP VIEW tmp_raw_poi_brands AS "
-                "SELECT ''::VARCHAR AS entity_id, NULL::VARCHAR AS raw_brand, NULL::VARCHAR AS raw_name, 0::BIGINT AS raw_h3_res10 WHERE 1=0"
-            )
+            if mf_cols:
+                self.conn.execute(
+                    f"CREATE OR REPLACE TEMP VIEW tmp_raw_poi_brands AS "
+                    f"SELECT {p_id_e}::VARCHAR AS entity_id, FIRST({br_e}) AS raw_brand, FIRST({nm_e}) AS raw_name, "
+                    f"FIRST({r10_e}) AS raw_h3_res10 FROM {poi_src} GROUP BY 1"
+                )
 
-        if magnet_features_expr and self.get_relation_columns(magnet_features_expr):
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
-                f"SELECT f.entity_id::VARCHAR AS entity_id, f.h3_res9::BIGINT AS h3_res9, "
-                f"CASE WHEN f.h3_res12 > 0 THEN h3_to_parent_macro(f.h3_res12, 10)::BIGINT "
-                f"     WHEN f.h3_res11 > 0 THEN h3_to_parent_macro(f.h3_res11, 10)::BIGINT "
-                f"     ELSE COALESCE(rb.raw_h3_res10, 0)::BIGINT END AS h3_res10, "
-                f"COALESCE(f.primary_cat, 'unclassified')::VARCHAR AS primary_cat, COALESCE(f.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat, "
-                f"COALESCE(rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, '')::VARCHAR AS brand_label, "
-                f"LOWER(COALESCE(rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, ''))::VARCHAR AS clean_label, "
-                f"(COALESCE(f.has_explicit_brand, FALSE) OR rb.raw_brand IS NOT NULL)::BOOLEAN AS has_explicit_brand "
-                f"FROM {magnet_features_expr} f LEFT JOIN tmp_raw_poi_brands rb ON f.entity_id = rb.entity_id "
-                f"WHERE f.entity_role = 'POI' AND f.h3_res9 > 0"
-            )
+        if mf_cols:
+            mf_br_e = "NULLIF(TRIM(CAST(f.brand_name AS VARCHAR)), '')" if "brand_name" in mf_cols else "NULL::VARCHAR"
+            if not p_cols:
+                self.conn.execute(
+                    f"CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
+                    f"SELECT f.entity_id::VARCHAR AS entity_id, f.h3_res9::BIGINT AS h3_res9, "
+                    f"CASE WHEN f.h3_res12 > 0 THEN h3_to_parent_macro(f.h3_res12, 10)::BIGINT "
+                    f"     WHEN f.h3_res11 > 0 THEN h3_to_parent_macro(f.h3_res11, 10)::BIGINT ELSE 0::BIGINT END AS h3_res10, "
+                    f"COALESCE(f.primary_cat, 'unclassified')::VARCHAR AS primary_cat, COALESCE(f.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat, "
+                    f"COALESCE({mf_br_e}, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), '')::VARCHAR AS brand_label, "
+                    f"LOWER(COALESCE({mf_br_e}, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), ''))::VARCHAR AS clean_label, "
+                    f"(COALESCE(f.has_explicit_brand, FALSE) OR {mf_br_e} IS NOT NULL)::BOOLEAN AS has_explicit_brand "
+                    f"FROM {magnet_features_expr} f WHERE f.entity_role = 'POI' AND f.h3_res9 > 0"
+                )
+            else:
+                self.conn.execute(
+                    f"CREATE OR REPLACE TEMP VIEW tmp_daas_pois AS "
+                    f"SELECT f.entity_id::VARCHAR AS entity_id, f.h3_res9::BIGINT AS h3_res9, "
+                    f"CASE WHEN f.h3_res12 > 0 THEN h3_to_parent_macro(f.h3_res12, 10)::BIGINT "
+                    f"     WHEN f.h3_res11 > 0 THEN h3_to_parent_macro(f.h3_res11, 10)::BIGINT "
+                    f"     ELSE COALESCE(rb.raw_h3_res10, 0)::BIGINT END AS h3_res10, "
+                    f"COALESCE(f.primary_cat, 'unclassified')::VARCHAR AS primary_cat, COALESCE(f.secondary_cat, 'unclassified')::VARCHAR AS secondary_cat, "
+                    f"COALESCE({mf_br_e}, rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, '')::VARCHAR AS brand_label, "
+                    f"LOWER(COALESCE({mf_br_e}, rb.raw_brand, NULLIF(TRIM(f.name_fr), ''), NULLIF(TRIM(f.name_nl), ''), rb.raw_name, ''))::VARCHAR AS clean_label, "
+                    f"(COALESCE(f.has_explicit_brand, FALSE) OR {mf_br_e} IS NOT NULL OR rb.raw_brand IS NOT NULL)::BOOLEAN AS has_explicit_brand "
+                    f"FROM {magnet_features_expr} f LEFT JOIN tmp_raw_poi_brands rb ON f.entity_id = rb.entity_id "
+                    f"WHERE f.entity_role = 'POI' AND f.h3_res9 > 0"
+                )
         elif p_cols:
             p_id_e = self.resolve_entity_id_expr(poi_src, cols=p_cols)
             c1_e = "COALESCE(NULLIF(TRIM(CAST(misc.basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_keys else ("COALESCE(NULLIF(TRIM(CAST(basic_category AS VARCHAR)), ''), 'unclassified')" if "basic_category" in p_cols else "'unclassified'::VARCHAR")
@@ -200,6 +212,7 @@ class BuildDaasIndexRes12Processor(
         flt_tables: Dict[str, str],
         out_magnet_index_table: str,
         reports_out_dir: Optional[Path] = None,
+        road_canopy_expr: Optional[str] = None,
     ) -> List[Path]:
         """1. Executes H3 Res 9 3D morphology, road canopy, brand scoring, and 63-column super_magnet_index assembly."""
         t0 = time.time()
@@ -218,11 +231,15 @@ class BuildDaasIndexRes12Processor(
                 return []
 
             road_src = (
-                clip_road_expr
-                if (clip_road_expr and self.get_relation_columns(clip_road_expr))
-                else (flt_tables["transportation_segment"] if "transportation_segment" in flt_tables else "")
+                ""
+                if road_canopy_expr
+                else (
+                    clip_road_expr
+                    if (clip_road_expr and self.get_relation_columns(clip_road_expr))
+                    else (flt_tables["transportation_segment"] if "transportation_segment" in flt_tables else "")
+                )
             )
-            self._build_morpho_and_road_canopy(road_src, flt_tables, magnet_features_expr)
+            self._build_morpho_and_road_canopy(road_src, flt_tables, magnet_features_expr, road_canopy_expr=road_canopy_expr)
             self._build_socio_and_super_magnet_index(out_magnet_index_table)
         log_perf(
             "21.1 3D BOSA Morphology, Commercial Brands & 63-Column Super Magnet Index",

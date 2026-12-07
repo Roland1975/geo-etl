@@ -26,9 +26,9 @@ specifications:
       (ov_origins_res11 16c masque strict 7 classes + H3 Res 10..6, ov_origin_res12_to_res11_map 11c) + origins_manifest.json (overture_origins_v1, SHA-256) avant libération DuckDB.
       Étape 60 overture_build_routing_targets : connexion DuckDB fraîche sur les origines Stage 58 produisant 6 Parquets Overture-only (cibles 0D/1D/2D WKB QGIS < 5 MB sur ov_targets_2d_*, 4 strates NMS pures Overture, overture_n3_cell_masses_res9 7c) + publication unifiée 8/8 routing_manifest.json SHA-256 (cascade brands_affluence_cfg.csv -> overture_targets_hash : S60 -> overture-promote sans sync_ini=1 -> INFRA S50 delta).
       Promotion atomique overture_v2/overture_v3 (tools/overture_admin.py, core/utils/dag/overture_v3_guard.py) : vérifie
-      derived/{divisions,profiles[,morphology,routing]}/ (SHA-256, double garde WKB QGIS O(1), empreintes 16-hex overture_{origins,targets}_hash,
-      Fail-Fast sur V3 partiel, rétro-compatibilité overture_v2 multi-datasets, SANS sync_ini=1) et publie dataset_manifest.json &
-      overture_manifest.json ; garde pré-vol O(1) overture_preflight_guard.py + overture_v3_guard.py sur Stages ISO {00, 10, 18}.
+      derived/{divisions,profiles[,morphology 9/9,routing 8/8]}/ (SHA-256, double garde WKB QGIS O(1) dont _REQ_MORPH_KEYS 9/9 & _SCALAR_V3_KEYS incluant ov_road_canopy_res9,
+      empreintes 16-hex overture_{origins,targets}_hash, Fail-Fast V3 partiel, rétro-compat overture_v2 multi-datasets, SANS sync_ini=1) et publie dataset_manifest.json &
+      overture_manifest.json ; garde pré-vol O(1) overture_preflight_guard.py + overture_v3_guard.py (9/9 morphologie + 8/8 routage) sur Stages ISO.
       Pré-vol distant make overture-schema-check (mixin_overture_preflight_schema.py) : STAC + footer Parquet S3 anonyme + diff Arrow + dry-probe
       DuckDB LIMIT 0 (EXIT 0/2, support dataset datalake/regional_datalake, couplé bloquant sur make overture-activate, opt-out skip_schema_check=1).
       Bascule overture_v2/v3 2026-11-18.0 : exécuter make overture-diff STRICTEMENT AVANT make overture-promote et re-promouvoir SANS sync_ini=1

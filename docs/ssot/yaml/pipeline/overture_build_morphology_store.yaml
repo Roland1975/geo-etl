@@ -68,4 +68,4 @@ steps:
       matérialise les 5 GeoParquet Phase 2 Overture-only (0 GTFS) (`ov_building_3d_bosa_res12` WKB QGIS,
       `ov_super_magnet_features` 28c incluant `brand_name`/`brand_wikidata`, `ov_magnet_bosa_stats_res12`,
       `ov_magnet_nuisances_res12`, `ov_road_canopy_res9` 7c 1NF Z-Order `h3_res9`) et signe atomiquement
-      les 9/9 artefacts dans `morphology_manifest.json` (`overture_morphology_v1`, 100 % compatible `overture_v3_guard.py`).
+      les 9/9 artefacts dans `morphology_manifest.json` (`overture_morphology_v1`, 100 % contrôlés en O(1) via `_REQ_MORPH_KEYS` & `_SCALAR_V3_KEYS` dans `overture_v3_guard.py` et consommés directement en zéro-raw par ISO Stage 21 `build_daas_index_res12`).

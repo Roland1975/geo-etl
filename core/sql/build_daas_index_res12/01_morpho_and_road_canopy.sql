@@ -37,6 +37,7 @@ SELECT
     ROUND(COALESCE(SUM(area_2d_m2 * bld_3d_conf) / NULLIF(SUM(area_2d_m2), 0.0), {fb_conf_morpho}), 4)::DOUBLE AS conf_3d_morpho
 FROM bld_cell GROUP BY h3_res9;
 
+-- [ROAD_CANOPY_FALLBACK_SQL]
 CREATE OR REPLACE TEMP TABLE tmp_daas_road_canopy_res9 AS
 WITH segs AS (
     SELECT r.h3_cell AS h3_res9, LOWER(TRIM(cfg.road_class)) AS road_class, (LOWER(TRIM(cfg.is_calm_class)) = 'true') AS is_calm_cls,

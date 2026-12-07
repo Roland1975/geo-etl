@@ -1,5 +1,7 @@
 # tests/reg/super_entity/test_REG_SUPER_01_daas_clipped_and_fallback.py
 
+from pathlib import Path
+
 from core.logic_build_daas_index_res12 import BuildDaasIndexRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_spatial import register_core_spatial_udfs
@@ -172,3 +174,27 @@ class TestRegSuper01DaasClippedAndFallback(BaseGeoETLTest):
         rep_paths = proc.generate_daas_index_audit_reports(self.tmp_path / "daas_rep", "out_daas_fix")
         rep3_txt = rep_paths[-1].read_text(encoding="utf-8")
         assert "PROBE_DAAS_SOCIO_AND_3D_SANITY" in rep3_txt and "null_is_chain_cnt=0 | zero_or_neg_floors_cnt=0" in rep3_txt and "| OK" in rep3_txt
+
+        # 4) Zero-Raw V3 Consumer: precomputed ov_road_canopy_res9 + ov_super_magnet_features.{brand_name,brand_wikidata}, 0 raw_ in executor.
+        self.given_table(
+            "mock_ov_road_canopy",
+            ParquetContractValidator().get_contract("ov_road_canopy_res9"),
+            rows=[{"h3_res9": str(c9_lo), "calm_street_ratio": "0.75", "traffic_stress_index": "1.45", "dead_end_node_ratio": "0.25", "cobblestone_ratio": "0.125", "true_canopy_ratio": "0.3333", "conf_road_attrs": "0.875"}],
+        )
+        self.given_table(
+            "mock_ov_mag_feats",
+            ParquetContractValidator().get_contract("ov_super_magnet_features"),
+            rows=[{"entity_id": "'poi_v3_delhaize'", "entity_role": "'POI'", "primary_cat": "'food_and_beverage_store'", "secondary_cat": "'supermarket'", "h3_res12": str(c12_lo), "h3_res10": str(c10_lo), "h3_res9": str(c9_lo), "name_fr": "'Supermarché Local'", "brand_name": "'Delhaize'", "brand_wikidata": "'Q1184173'", "has_explicit_brand": "TRUE"}],
+        )
+        for v_tmp in ("tmp_magnet_bosa_stats", "tmp_bld_3d_enriched", "tmp_magnet_nuisances", "tmp_poi_wikidata"):
+            self.db.execute(f"DROP VIEW IF EXISTS {v_tmp}")
+        proc.process_daas_index_res12("mock_road_magnets", None, "mock_ov_mag_feats", None, None, None, None, {}, "out_daas_zero_raw", road_canopy_expr="mock_ov_road_canopy")
+        rc_row = self.db.execute(
+            "SELECT calm_street_ratio, traffic_stress_index, dead_end_node_ratio, cobblestone_ratio, true_canopy_ratio, conf_road_attrs "
+            "FROM out_daas_zero_raw WHERE magnet_id = 'mag_lo'"
+        ).fetchone()
+        assert rc_row is not None and tuple(float(x) for x in rc_row) == (0.75, 1.45, 0.25, 0.125, 0.3333, 0.875)
+        br_row = self.db.execute("SELECT affluence_tier, brand_score, is_chain FROM tmp_poi_brands_classified WHERE entity_id = 'poi_v3_delhaize'").fetchone()
+        assert br_row == ("premium", 85.0, True)
+        assert self.db.execute("SELECT entity_id, brand_wikidata FROM tmp_poi_wikidata").fetchall() == [("poi_v3_delhaize", "Q1184173")]
+        assert "raw_" not in Path("executors/exec_build_daas_index_res12.py").read_text(encoding="utf-8")
