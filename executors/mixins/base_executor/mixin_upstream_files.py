@@ -64,7 +64,7 @@ class UpstreamFilesMixin:
             base_expr = f"read_parquet('{esc}', hive_partitioning=false)"
         else:
             joined = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in pq_paths)
-            base_expr = f"read_parquet([{joined}], hive_partitioning=false)"
+            base_expr = f"read_parquet([{joined}], hive_partitioning=false, union_by_name=true)"
         if scope in ("toi", "halo") and "global.active_toi" in self.config:
             active_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
             if active_toi and (

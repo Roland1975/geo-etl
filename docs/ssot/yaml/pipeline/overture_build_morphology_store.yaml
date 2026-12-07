@@ -1,7 +1,7 @@
 # docs/ssot/yaml/pipeline/overture_build_morphology_store.yaml
 document:
   title: "GEO ETL OVERTURE Pipeline - Stage 50 Morphology & Facade Snapping Store (Fresh DuckDB, Overture-Only, 0 GTFS)"
-  description: "Consomme les 4 GeoParquet Phase 1 de Stage 48 (overture_build_road_network) sur une connexion DuckDB fraîche et construit sous derived/morphology/ les 4 GeoParquet Phase 2 ZSTD Z-Order Overture-only (0 GTFS) : ov_building_3d_bosa_res12 31c WKB QGIS en GEOMETRY('{metric_crs}') et 3 tables scalaires sans WKB (ov_super_magnet_features 26c 4 rôles Overture, ov_magnet_bosa_stats_res12 22c sans transit, ov_magnet_nuisances_res12 11c 7 distances Overture), puis publie le manifeste unifié 8/8 morphology_manifest.json SHA-256 [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
+  description: "Consomme les 4 GeoParquet Phase 1 de Stage 48 (overture_build_road_network) sur une connexion DuckDB fraîche et construit sous derived/morphology/ les 5 GeoParquet Phase 2 ZSTD Z-Order Overture-only (0 GTFS) : ov_building_3d_bosa_res12 31c WKB QGIS en GEOMETRY('{metric_crs}') et 4 tables scalaires sans WKB (ov_super_magnet_features 28c 4 rôles Overture incluant brand_name & brand_wikidata, ov_magnet_bosa_stats_res12 22c sans transit, ov_magnet_nuisances_res12 11c 7 distances Overture, ov_road_canopy_res9 7c 1NF scalaire Z-Order h3_res9 via 03_ov_road_canopy_res9.sql), puis publie le manifeste unifié 9/9 morphology_manifest.json SHA-256 [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
 
 steps:
   - id: "overture_build_morphology_store"
@@ -55,16 +55,17 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire cible persistant derived/morphology pour toggle_aliases."
     data_flow:
-      read: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet (Stage 48), raw_{transportation_segment,addresses_address,buildings_building,base_land_use,places_place,base_water}_<ds>.parquet, derived/profiles/address_profile_by_cell.parquet (optionnel) et 6 CSVs SSOT (0 GTFS)."
-      write: "derived/morphology/{ov_building_3d_bosa_res12,ov_super_magnet_features,ov_magnet_bosa_stats_res12,ov_magnet_nuisances_res12}.parquet, morphology_manifest.json 8/8 (SHA-256) + audit_overture_morphology_store.parquet & 01_report_overture_morphology_store.txt."
+      read: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet (Stage 48), raw_{transportation_segment,addresses_address,buildings_building,base_land_use,places_place,base_water}_<ds>.parquet, derived/profiles/address_profile_by_cell.parquet (optionnel), derived/divisions/division_h3_res9_bridge.parquet (optionnel) et 8 CSVs SSOT (6 Stage 50 + road_magnets/daas_variables Stage 48, 0 GTFS)."
+      write: "derived/morphology/{ov_building_3d_bosa_res12,ov_super_magnet_features,ov_magnet_bosa_stats_res12,ov_magnet_nuisances_res12,ov_road_canopy_res9}.parquet, morphology_manifest.json 9/9 (SHA-256) + audit_overture_morphology_store.parquet & 01_report_overture_morphology_store.txt."
     tasks:
       - id: "1"
-        name: "Fresh-DuckDB 1-M Facade Snapping (0 GTFS), BOSA 3D Lock, 7 Nuisances & 8/8 Manifest [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
+        name: "Fresh-DuckDB 1-M Facade Snapping (0 GTFS), BOSA 3D Lock, 7 Nuisances, Res 9 Road Canopy & 9/9 Manifest [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
-          - "Reconstruct tmp_road_magnets from Stage 48 Phase 1 Parquets and filter raw transportation segments on motorway/trunk/primary, snap BUILDING, LAND_USE, ADDRESS and POI (0 TRANSIT_STOP), run BOSA residential lock and 3D floor cascade (QGIS WKB), aggregate 22-column magnet stats (0 transit cols) and 7 Overture nuisance distances (0 rail/tram/bus), validate Z-Order & WKB double-guard, read Phase 1 row counts in O(1) via pyarrow.parquet.read_metadata, and publish the unified 8/8 SHA-256 morphology_manifest.json atomically under overture_swap_lock(exclusive=True)."
+          - "Reconstruct tmp_road_magnets from Stage 48 Phase 1 Parquets and filter raw transportation segments on motorway/trunk/primary, snap BUILDING, LAND_USE, ADDRESS and POI (0 TRANSIT_STOP, 28c ov_super_magnet_features with brand_name & brand_wikidata), run BOSA residential lock and 3D floor cascade (QGIS WKB), aggregate 22-column magnet stats (0 transit cols) and 7 Overture nuisance distances (0 rail/tram/bus), compute 7-column scalar 1NF ov_road_canopy_res9 (Z-Order h3_res9 ASC) via 03_ov_road_canopy_res9.sql consuming raw_transportation_segment, raw_base_land_use and optional division_h3_res9_bridge, validate Z-Order & WKB double-guard, read Phase 1 row counts in O(1) via pyarrow.parquet.read_metadata, and publish the unified 9/9 SHA-256 morphology_manifest.json atomically under overture_swap_lock(exclusive=True)."
     business_logic: >
       L'étape `overture_build_morphology_store` (OVERTURE Stage 50) s'exécute sur une connexion DuckDB fraîche après
       `overture_build_road_network` (Stage 48), consomme les 4 GeoParquet Phase 1 sous `derived/morphology/`,
-      matérialise les 4 GeoParquet Phase 2 Overture-only (0 GTFS) (`ov_building_3d_bosa_res12` WKB QGIS,
-      `ov_super_magnet_features`, `ov_magnet_bosa_stats_res12`, `ov_magnet_nuisances_res12`) et signe atomiquement
-      les 8/8 artefacts dans `morphology_manifest.json` (`overture_morphology_v1`, 100 % compatible `overture_v3_guard.py`).
+      matérialise les 5 GeoParquet Phase 2 Overture-only (0 GTFS) (`ov_building_3d_bosa_res12` WKB QGIS,
+      `ov_super_magnet_features` 28c incluant `brand_name`/`brand_wikidata`, `ov_magnet_bosa_stats_res12`,
+      `ov_magnet_nuisances_res12`, `ov_road_canopy_res9` 7c 1NF Z-Order `h3_res9`) et signe atomiquement
+      les 9/9 artefacts dans `morphology_manifest.json` (`overture_morphology_v1`, 100 % compatible `overture_v3_guard.py`).

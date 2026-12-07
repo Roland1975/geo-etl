@@ -19,9 +19,9 @@ specifications:
       (ov_road_topology_res12 18c WKB QGIS, ov_road_magnets_res12 22c WKB QGIS, ov_division_lookup 38c, ov_highway_access_targets 9c)
       + road_network_manifest.json (overture_road_network_v1, SHA-256) avant libération DuckDB complète.
       Étape 50 overture_build_morphology_store : connexion DuckDB fraîche consommant les 4 Parquets Stage 48 sous derived/morphology/,
-      produisant 4 Parquets Phase 2 Overture-only (0 GTFS) — ov_building_3d_bosa_res12 31c WKB QGIS et 3 scalaires sans WKB ni GTFS
-      (ov_super_magnet_features 26c 4 rôles BUILDING/LAND_USE/ADDRESS/POI, ov_magnet_bosa_stats_res12 22c, ov_magnet_nuisances_res12 11c
-      7 distances Overture) + publication unifiée 8/8 morphology_manifest.json (overture_morphology_v1, SHA-256 atomique sous overture_swap_lock).
+      produisant 5 Parquets Phase 2 Overture-only (0 GTFS) — ov_building_3d_bosa_res12 31c WKB QGIS et 4 scalaires sans WKB ni GTFS
+      (ov_super_magnet_features 28c 4 rôles BUILDING/LAND_USE/ADDRESS/POI + brand_name/brand_wikidata, ov_magnet_bosa_stats_res12 22c,
+      ov_magnet_nuisances_res12 11c 7 distances Overture, ov_road_canopy_res9 7c 1NF Z-Order h3_res9) + 9/9 morphology_manifest.json SHA-256.
       Étape 58 overture_build_habitable_origins : matérialisation dédiée sous derived/routing/ des 2 Parquets scalaires 1NF d'origines habitables
       (ov_origins_res11 16c masque strict 7 classes + H3 Res 10..6, ov_origin_res12_to_res11_map 11c) + origins_manifest.json (overture_origins_v1, SHA-256) avant libération DuckDB.
       Étape 60 overture_build_routing_targets : connexion DuckDB fraîche sur les origines Stage 58 produisant 6 Parquets Overture-only (cibles 0D/1D/2D WKB QGIS < 5 MB sur ov_targets_2d_*, 4 strates NMS pures Overture, overture_n3_cell_masses_res9 7c) + publication unifiée 8/8 routing_manifest.json SHA-256 (cascade brands_affluence_cfg.csv -> overture_targets_hash : S60 -> overture-promote sans sync_ini=1 -> INFRA S50 delta).

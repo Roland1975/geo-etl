@@ -1,7 +1,7 @@
 # config/contracts/contract_overture_build_morphology_store.yaml
 document:
   title: "GeoParquet Data Contracts - OVERTURE Stages 48 & 50 Road Network, Morphology & Facade Snapping Store (Overture-Only, 0 GTFS)"
-  description: "Contrats SSOT 8-Tables des étapes OVERTURE Stage 48 overture_build_road_network (ov_road_topology_res12 18c WKB QGIS, ov_road_magnets_res12 22c WKB QGIS, ov_division_lookup 38c, ov_highway_access_targets 9c) et Stage 50 overture_build_morphology_store (ov_building_3d_bosa_res12 31c WKB QGIS, ov_super_magnet_features 26c 4 rôles Overture, ov_magnet_bosa_stats_res12 22c sans transit, ov_magnet_nuisances_res12 11c 7 distances Overture) sous derived/morphology/ [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
+  description: "Contrats SSOT 9-Tables des étapes OVERTURE Stage 48 overture_build_road_network (ov_road_topology_res12 18c WKB QGIS, ov_road_magnets_res12 22c WKB QGIS, ov_division_lookup 38c, ov_highway_access_targets 9c) et Stage 50 overture_build_morphology_store (ov_building_3d_bosa_res12 31c WKB QGIS, ov_super_magnet_features 28c 4 rôles Overture + brand_name/brand_wikidata, ov_magnet_bosa_stats_res12 22c sans transit, ov_magnet_nuisances_res12 11c 7 distances Overture, ov_road_canopy_res9 7c 1NF scalaire Z-Order h3_res9) sous derived/morphology/ [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "ov_road_topology_res12"
@@ -357,6 +357,10 @@ contracts:
         type: "DOUBLE"
       - name: "dist_facade_m"
         type: "DOUBLE"
+      - name: "brand_name"
+        type: "VARCHAR"
+      - name: "brand_wikidata"
+        type: "VARCHAR"
 
   - contract_id: "ov_magnet_bosa_stats_res12"
     executor: "exec_overture_build_morphology_store"
@@ -444,4 +448,29 @@ contracts:
       - name: "dist_campus_perim_m"
         type: "DOUBLE"
       - name: "dist_aerodrome_perim_m"
+        type: "DOUBLE"
+
+  - contract_id: "ov_road_canopy_res9"
+    executor: "exec_overture_build_morphology_store"
+    theme: "overture_morphology"
+    type: "ov_road_canopy_res9"
+    file_pattern: "derived/morphology/ov_road_canopy_res9.parquet"
+    metadata:
+      target_crs: "None"
+      geometry: "None (Dataset-Scoped H3 Res 9 Road Canopy & Green Coverage, 1NF)"
+      cardinality: "1:1 per H3 Resolution 9 cell with active Overture roads"
+    columns:
+      - name: "h3_res9"
+        type: "BIGINT"
+      - name: "calm_street_ratio"
+        type: "DOUBLE"
+      - name: "traffic_stress_index"
+        type: "DOUBLE"
+      - name: "dead_end_node_ratio"
+        type: "DOUBLE"
+      - name: "cobblestone_ratio"
+        type: "DOUBLE"
+      - name: "true_canopy_ratio"
+        type: "DOUBLE"
+      - name: "conf_road_attrs"
         type: "DOUBLE"

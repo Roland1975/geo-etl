@@ -23,7 +23,7 @@ _SCALAR_FORBIDDEN_STEMS = frozenset({
     "res12_tt_edges", "res12_tt_matrix", "sparse_edges_res11", "macro_edges_res9", "transit_hub_probes_res9",
     "wide_feature_bool_res12", "wide_feature_count_res12", "division_lookup", "ov_division_lookup", "division_h3_res9_bridge",
     "highway_access_targets", "ov_highway_access_targets", "targets_0d_point_res11", "targets_0d_overture_res11",
-    "targets_0d_transit_res11", "targets_1d_line_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9",
+    "targets_0d_transit_res11", "targets_1d_line_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9", "ov_road_canopy_res9",
     "poi_brand_chains", "poi_brand_catalog_full", "address_profile_by_cell", "address_unmatched_residuals",
     "building_3d_calibration", "places_quality_calibration",
 })
@@ -42,7 +42,7 @@ _ZORDER_PRIORITY: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str, bool], ...]
     (("brand_key", "occurrence_count"), (), "brand_key", False), (("country_iso2", "basic_category", "conf_p50"), (), "country_iso2", False),
     (("h3_res11",), ("h3_res12",), "h3_res11", False), (("h3_res12",), ("entity_role",), "h3_res12", False),
     (("parent_res9",), (), "parent_res9", False), (("origin_res11",), ("h3_res12",), "origin_res11", False),
-    (("target_node_id",), (), "target_node_id", False), (("target_res11",), ("target_node_id",), "target_res11", False),
+    (("target_node_id",), (), "target_node_id", False), (("target_res11",), ("target_node_id",), "target_res11", False), (("h3_res9",), ("h3_res12",), "h3_res9", False),
     (("ts_utc", "run_id", "dag_name"), (), "ts_utc", False), (("run_id", "stage_id", "cost_bucket"), (), "run_id", False),
     (("cell_id", "palier", "axe"), (), "palier", False), (("h3_res12", "entity_role", "entity_id"), (), "h3_res12", True),
 )

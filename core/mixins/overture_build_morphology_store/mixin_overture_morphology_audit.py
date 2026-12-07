@@ -150,6 +150,27 @@ class OvertureMorphologyAuditMixin:
         road_in_sql = self.parse_pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in ov_nuis.values() if r["filter_sql_rule_enum"].strip() == "ROAD_CLASS_IN"), lowercase=True)
         poly_in_sql = self.parse_pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in ov_nuis.values() if r["filter_sql_rule_enum"].strip() == "SUBTYPE_OR_CLASS_IN"), lowercase=True)
 
+        rm_cfg = self.load_cfg_csv_to_temp_table("overture_build_road_network.road_magnets_cfg_csv", "tmp_cfg_road_magnets_50")
+        spd_vals: List[str] = []
+        axis_cls: List[str] = []
+        for rc_key, r_rm in rm_cfg.items():
+            if r_rm["enabled"].strip().lower() == "true" and r_rm["highway_entry_rule_enum"].strip() == "AXIS_SAMPLE_RES11":
+                axis_cls.append(rc_key.strip().lower().replace(sq, sq * 2))
+            raw_pipe = str(r_rm["country_default_speeds_pipe"]).strip()
+            if not raw_pipe or raw_pipe.upper() == "NONE":
+                continue
+            for tok in raw_pipe.split("|"):
+                parts = tok.strip().split(":")
+                if len(parts) != 2 or len(parts[0].strip()) != 2 or not parts[1].strip().isdigit() or int(parts[1].strip()) <= 0:
+                    raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid country_default_speeds_pipe '{tok}' for '{rc_key}'.")
+                spd_vals.append(f"('{rc_key.strip().lower()}', '{parts[0].strip().upper()}', {int(parts[1].strip())}::INTEGER)")
+        spd_sql = f"SELECT * FROM (VALUES {', '.join(spd_vals)}) AS t(road_class, country_iso2, speed_kmh)" if spd_vals else "SELECT ''::VARCHAR AS road_class, ''::VARCHAR AS country_iso2, 0::INTEGER AS speed_kmh WHERE 1=0"
+        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds_50 AS {spd_sql}")
+        daas_cfg = self.load_cfg_csv_to_temp_table("overture_build_road_network.daas_variables_cfg_csv", "tmp_cfg_daas_variables_50")
+        cobble_in = ", ".join(f"'{v.strip().replace(sq, sq * 2)}'" for v in daas_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip())
+        canopy_in = ", ".join(f"'{v.strip().replace(sq, sq * 2)}'" for v in daas_cfg["true_canopy_ratio"]["param_2"].split("|") if v.strip())
+        excl_sub_in = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"])
+
         return {
             "flt_cfg": flt_cfg,
             "lu_enabled_sql": "TRUE" if lu_cfg["enabled"].strip().lower() == "true" else "FALSE", "bld_enabled_sql": "TRUE" if bld_cfg["enabled"].strip().lower() == "true" else "FALSE",
@@ -168,11 +189,17 @@ class OvertureMorphologyAuditMixin:
             "nonres_default_cats_in": ", ".join(f"'{c.replace(sq, sq * 2)}'" for c in nonres_cats) if nonres_cats else "'__NONE__'", "nonres_default_floors": b3d_map[("DEFAULT_FLOORS_BY_CAT", "non_residential_default")][1], "default_floors_residential": b3d_map[("DEFAULT_FLOORS_BY_CAT", "default_floors_residential")][1],
             "conf_raw_measured": b3d_map[("CONFIDENCE_SCORE", "conf_raw_measured")][1], "conf_unit_decoded": b3d_map[("CONFIDENCE_SCORE", "conf_unit_decoded")][1], "conf_density_est": b3d_map[("CONFIDENCE_SCORE", "conf_density_est")][1], "conf_fallback": b3d_map[("CONFIDENCE_SCORE", "conf_fallback")][1],
             "default_floor_height_m": b3d_map[("MORPHOLOGY_PARAM", "default_floor_height_m")][1], "min_units_per_floor": b3d_map[("MORPHOLOGY_PARAM", "min_units_per_floor")][1],
-            "addr_agg_by_hn_sql": "TRUE" if addr_cfg["export_rows_mode"].strip().upper() == "AGGREGATE_BY_HOUSE_NUMBER" else "FALSE", "address_tuple_slug": addr_slug.replace(sq, sq * 2), "road_in_sql": road_in_sql, "poly_in_sql": poly_in_sql, **nuis_params,
+            "addr_agg_by_hn_sql": "TRUE" if addr_cfg["export_rows_mode"].strip().upper() == "AGGREGATE_BY_HOUSE_NUMBER" else "FALSE", "address_tuple_slug": addr_slug.replace(sq, sq * 2), "road_in_sql": road_in_sql, "poly_in_sql": poly_in_sql,
+            "axis_in": ", ".join(f"'{v}'" for v in axis_cls) if axis_cls else "'__NONE__'", "cobble_in": cobble_in, "canopy_in": canopy_in, "exclude_road_subclasses_in": excl_sub_in,
+            "h3_res9_avg_area_m2": float(daas_cfg["true_canopy_ratio"]["param_1"]), "calm_max_speed_kmh": int(float(daas_cfg["calm_street_ratio"]["param_1"])),
+            "dead_lo": float(daas_cfg["dead_end_node_ratio"]["param_1"]), "dead_hi": float(daas_cfg["dead_end_node_ratio"]["param_2"]),
+            "conf_road_w_surf": float(daas_cfg["conf_road_attrs"]["param_1"]), "conf_road_w_spd": float(daas_cfg["conf_road_attrs"]["param_2"]),
+            "fb_calm": float(daas_cfg["calm_street_ratio"]["fallback_default"]), "fb_stress": float(daas_cfg["traffic_stress_index"]["fallback_default"]), "fb_conf_road": float(daas_cfg["conf_road_attrs"]["fallback_default"]),
+            **nuis_params,
         }
 
     def materialize_zero_row_outputs(self: Any, out_tables: Dict[str, str]) -> None:
-        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 8 SSOT-typed 0-row tables when source roads are empty."""
+        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 9 SSOT-typed 0-row tables when source roads are empty."""
         validator = ParquetContractValidator(metric_crs=self.metric_crs)
         for cid, tbl_name in out_tables.items():
             self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
@@ -227,13 +254,13 @@ class OvertureMorphologyAuditMixin:
             ("PROBE_ZERO_GTFS_PURITY", f"transit_stop_rows={tr_cnt} | bosa_cols={bosa_cols}/22 | nuisance_cols={nuis_cols}/11", "OK" if (tr_cnt == 0 and bosa_cols == 22 and nuis_cols == 11) else "FAIL"),
             ("PROBE_QGIS_WKB_DOUBLE_GUARD", f"qgis_wkb_nulls={wkb_nulls} | scalar_geom_leaks={scalar_geoms}", "OK" if (wkb_nulls == 0 and scalar_geoms == 0) else "FAIL"),
             ("PROBE_RESIDENTIAL_LOCK_SAVED", f"residential_locked={int(lock_row[0]):,} | apartments_total={int(lock_row[1]):,}", "OK"),
-            ("PROBE_MORPHOLOGY_MANIFEST", f"manifest={man_p.name} | artifacts={man_cnt}/8", "OK" if man_cnt == 8 else "WARN"),
+            ("PROBE_MORPHOLOGY_MANIFEST", f"manifest={man_p.name} | artifacts={man_cnt}/9", "OK" if man_cnt == 9 else "WARN"),
         ]
         t1_s = format_ascii_table(("Contract_ID", "WKB_Class", "Cols", "Row_Count", "Has_Geom", "Null_Geoms"), t1_rows or [("-",) * 6])
         t2_s = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
         report_txt.write_text("\n".join([
             "=" * 115, "REPORT 01 — OVERTURE STAGE 50 MORPHOLOGY & FACADE SNAPPING STORE (OVERTURE-ONLY, 0 GTFS, WKB QGIS)", "=" * 115, "",
-            "--- TABLE 1: 8 MORPHOLOGY CONTRACTS VOLUMES & WKB DOUBLE-GUARD ---", t1_s, "",
+            "--- TABLE 1: 9 MORPHOLOGY CONTRACTS VOLUMES & WKB DOUBLE-GUARD ---", t1_s, "",
             "--- TABLE 2: STAGE 50 MORPHOLOGY BLINDSPOT PROBES ---", t2_s, "",
         ]), encoding="utf-8")
         return audit_pq, report_txt

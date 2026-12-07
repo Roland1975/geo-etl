@@ -42,6 +42,7 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
             ("bld_cal", V.get_building_3d_calibration_contract(), [{"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "subtype": "'a'", "class": "'a'"}, {"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "subtype": "'b'", "class": "'a'"}], [{"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "subtype": "'b'", "class": "'a'"}, {"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "subtype": "'a'", "class": "'a'"}], "bld_cal"),
             ("poi_chains", V.get_poi_brand_chains_contract(), [{"brand_key": "'action'"}, {"brand_key": "'delhaize'"}], [{"brand_key": "'delhaize'"}, {"brand_key": "'action'"}], "poi_ch"),
             ("places_qual", V.get_places_quality_calibration_contract(), [{"country_iso2": "'BE'", "basic_category": "'bakery'"}, {"country_iso2": "'BE'", "basic_category": "'pharmacy'"}], [{"country_iso2": "'BE'", "basic_category": "'pharmacy'"}, {"country_iso2": "'BE'", "basic_category": "'bakery'"}], "plc_q"),
+            ("ov_road_canopy_res9", v3.get_contract("ov_road_canopy_res9"), [{"h3_res9": 100}, {"h3_res9": 200}], [{"h3_res9": 200}, {"h3_res9": 100}], "rcan_r9"),
         ]
         built_pairs: List[Tuple[str, Dict[str, str], Path, Path]] = []
         for label, contract, ok_rows, bad_rows, stem in cases:

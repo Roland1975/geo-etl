@@ -10,14 +10,15 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec, get_stage_run_dir
 from executors.exec_overture_build_morphology_store import run as run_ov_stage50
 from executors.exec_overture_build_road_network import run as run_ov_stage48
+from executors.mixins.base_executor.mixin_upstream_files import UpstreamFilesMixin
 from tests.base_test import BaseGeoETLTest
 from tools.audit_parquet_meta import AuditParquetMetaTool
 
 _PHASE1_4 = ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_division_lookup", "ov_highway_access_targets")
-_EXPECTED_8 = (
+_EXPECTED_9 = (
     "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12",
     "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features",
-    "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12",
+    "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12", "ov_road_canopy_res9",
 )
 _QGIS_3 = {"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12"}
 
@@ -104,9 +105,9 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
             {"id": "'lu_park_1'", "names": "{'primary': 'Parc Royal'}", "subtype": "'park'", "class": "'park'", "geometry": "ST_GeomFromText('POLYGON((4.3524 50.8462,4.3526 50.8462,4.3526 50.84645,4.3524 50.84645,4.3524 50.8462))')::GEOMETRY('OGC:CRS84')"},
         ], filename=f"data/in/overture/{rel}/{ds}/raw_base_land_use_{ds}.parquet")
 
-        poi_c = {"id": "VARCHAR", "names": "STRUCT(primary VARCHAR)", "basic_category": "VARCHAR", "taxonomy": "STRUCT(primary VARCHAR)", "brand": "STRUCT(names STRUCT(primary VARCHAR))", "addresses": "STRUCT(freeform VARCHAR, postcode VARCHAR)[]", "confidence": "DOUBLE", "operating_status": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
+        poi_c = {"id": "VARCHAR", "names": "STRUCT(primary VARCHAR)", "basic_category": "VARCHAR", "taxonomy": "STRUCT(primary VARCHAR)", "brand": "STRUCT(wikidata VARCHAR, names STRUCT(primary VARCHAR))", "addresses": "STRUCT(freeform VARCHAR, postcode VARCHAR)[]", "confidence": "DOUBLE", "operating_status": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
         self.given_parquet("mock_s50_pois", poi_c, [
-            {"id": "'poi_bar_1'", "names": "{'primary': 'Le Bar'}", "basic_category": "'bar'", "taxonomy": "{'primary': 'bar'}", "brand": "{'names': {'primary': 'Delhaize'}}", "addresses": "[{'freeform': 'Rue Haute 10', 'postcode': '1000'}]", "confidence": "0.95", "operating_status": "'open'", "geometry": "ST_GeomFromText('POINT(4.3528 50.84656)')::GEOMETRY('OGC:CRS84')"},
+            {"id": "'poi_bar_1'", "names": "{'primary': 'Le Bar'}", "basic_category": "'bar'", "taxonomy": "{'primary': 'bar'}", "brand": "{'wikidata': 'Q1184173', 'names': {'primary': 'Delhaize'}}", "addresses": "[{'freeform': 'Rue Haute 10', 'postcode': '1000'}]", "confidence": "0.95", "operating_status": "'open'", "geometry": "ST_GeomFromText('POINT(4.3528 50.84656)')::GEOMETRY('OGC:CRS84')"},
         ], filename=f"data/in/overture/{rel}/{ds}/raw_places_place_{ds}.parquet")
 
         # 3. Fail-Fast Stage 50 without Stage 48 Phase-1 Parquets, then Stage 48 -> Stage 50 on fresh DuckDB
@@ -125,20 +126,38 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
 
         run_ov_stage50(cfg, run_dir, "overture_build_morphology_store", {"overture_profile_territory_rules": prof_dir, "overture_build_road_network": morph_dir})
         validator = ParquetContractValidator(metric_crs="EPSG:3035")
-        for cid in _EXPECTED_8:
+        for cid in _EXPECTED_9:
             pq_f = morph_dir / f"{cid}.parquet"
             assert pq_f.is_file() and validator.validate_file(self.db, pq_f, validator.get_contract(cid), require_misc=False)
 
         audit_res = AuditParquetMetaTool(config=cfg).execute(target_path=morph_dir.as_posix(), fail_on_error=True)
-        assert audit_res["exit_code"] == 0 and audit_res["total_files"] == 8 and audit_res["violations"] == []
+        assert audit_res["exit_code"] == 0 and audit_res["total_files"] == 9 and audit_res["violations"] == []
         by_stem = {f["file"].split("/")[-1].removesuffix(".parquet"): f for f in audit_res["files"]}
-        for cid in _EXPECTED_8:
+        for cid in _EXPECTED_9:
             if cid in _QGIS_3:
                 assert by_stem[cid]["class"] == "QGIS_WKB_REQUIRED" and by_stem[cid]["has_geo_kv"] is True
             else:
                 assert by_stem[cid]["class"] == "SCALAR_WKB_FORBIDDEN" and by_stem[cid]["has_geo_kv"] is False
+        assert by_stem["ov_road_canopy_res9"]["z_key"] == "h3_res9"
 
-        roles = {r[0] for r in self.db.execute(f"SELECT DISTINCT entity_role FROM read_parquet('{(morph_dir / 'ov_super_magnet_features.parquet').as_posix()}')").fetchall()}
+        feat_pq, rcan_pq = (morph_dir / "ov_super_magnet_features.parquet").as_posix(), (morph_dir / "ov_road_canopy_res9.parquet").as_posix()
+        feat_cols = [r[0] for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{feat_pq}')").fetchall()]
+        assert len(feat_cols) == 28 and {"brand_name", "brand_wikidata"}.issubset(set(feat_cols))
+        poi_br = self.db.execute(f"SELECT brand_name, brand_wikidata FROM read_parquet('{feat_pq}') WHERE entity_role = 'POI'").fetchone()
+        non_poi_br = self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{feat_pq}') WHERE entity_role != 'POI' AND (brand_name IS NOT NULL OR brand_wikidata IS NOT NULL)").fetchone()
+        assert poi_br == ("Delhaize", "Q1184173") and non_poi_br == (0,)
+        rcan_rows = self.db.execute(f"SELECT h3_res9, calm_street_ratio, traffic_stress_index, dead_end_node_ratio, cobblestone_ratio, true_canopy_ratio, conf_road_attrs FROM read_parquet('{rcan_pq}')").fetchall()
+        assert len(rcan_rows) >= 1 and all(0.0 <= r[1] <= 1.0 and r[2] >= 0.0 and 0.0 <= r[3] <= 1.0 and 0.0 <= r[4] <= 1.0 and 0.0 <= r[5] <= 1.0 and 0.0 <= r[6] <= 1.0 for r in rcan_rows)
+        assert any(r[5] > 0.0 for r in rcan_rows)
+        gtfs_pq = self.given_parquet("mock_gtfs_26c", validator.get_contract("gtfs_magnet_features"), [{"entity_id": "'stop_1'", "entity_role": "'TRANSIT_STOP'", "h3_res12": "100", "h3_res9": str(h9)}], filename="gtfs_magnet_features.parquet")
+        mx = UpstreamFilesMixin()
+        mx.config = dict(cfg, **{"global.overture_release": rel, "global.overture_source_dataset": ds, "global.active_toi": "brussels"})
+        u_expr = mx.resolve_overture_v3_expr("ov_super_magnet_features.parquet", subdir="morphology", scope="none", extra_expr=f"read_parquet('{gtfs_pq.as_posix()}')")
+        assert u_expr is not None and "union_by_name=true" in u_expr
+        u_chk = self.db.execute(f"SELECT COUNT(*) FILTER (WHERE entity_role = 'TRANSIT_STOP'), COUNT(*) FILTER (WHERE brand_wikidata = 'Q1184173') FROM {u_expr}").fetchone()
+        assert u_chk == (1, 1)
+
+        roles = {r[0] for r in self.db.execute(f"SELECT DISTINCT entity_role FROM read_parquet('{feat_pq}')").fetchall()}
         assert "TRANSIT_STOP" not in roles and {"BUILDING", "LAND_USE", "ADDRESS", "POI"}.issubset(roles)
         bosa_cols = [r[0] for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{(morph_dir / 'ov_magnet_bosa_stats_res12.parquet').as_posix()}')").fetchall()]
         nuis_cols = [r[0] for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{(morph_dir / 'ov_magnet_nuisances_res12.parquet').as_posix()}')").fetchall()]
@@ -148,28 +167,26 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         assert lock_row is not None and lock_row[0] == "residential" and lock_row[1] == "apartments" and lock_row[2] is True and float(lock_row[3]) >= 3.0
 
         man = json.loads((morph_dir / "morphology_manifest.json").read_text(encoding="utf-8"))
-        assert man["manifest_schema"] == "overture_morphology_v1" and set(man["artifacts"]) == set(_EXPECTED_8)
+        assert man["manifest_schema"] == "overture_morphology_v1" and set(man["artifacts"]) == set(_EXPECTED_9)
         for cid, meta in man["artifacts"].items():
             with (morph_dir / f"{cid}.parquet").open("rb") as fh:
                 assert meta["sha256"] == hashlib.file_digest(fh, "sha256").hexdigest()
         rep_txt = (get_stage_run_dir(cfg, run_dir, "overture_build_morphology_store") / "reports" / "01_report_overture_morphology_store.txt").read_text(encoding="utf-8")
-        assert "PROBE_ZERO_GTFS_PURITY" in rep_txt and "PROBE_QGIS_WKB_DOUBLE_GUARD" in rep_txt and "artifacts=8/8" in rep_txt
+        assert "PROBE_ZERO_GTFS_PURITY" in rep_txt and "PROBE_QGIS_WKB_DOUBLE_GUARD" in rep_txt and "artifacts=9/9" in rep_txt
 
-        # 4. Negative rejections: WKB on scalar [GLOBAL-ARC-36] & reversed Z-Order [GLOBAL-ARC-50]
-        nuis_c = validator.get_contract("ov_magnet_nuisances_res12")
-        bad_wkb = self.given_parquet(
-            "mock_bad_scalar_wkb", {**nuis_c, "geometry": "GEOMETRY('EPSG:3035')"},
-            [{"magnet_id": "'m1'", "h3_res12": "100", "h3_res9": "10", "h3_res8": "1", "dist_motorway_track_m": "100.0", "dist_primary_track_m": "100.0", "dist_industrial_m": "100.0", "dist_nightlife_m": "100.0", "dist_park_perim_m": "100.0", "dist_campus_perim_m": "100.0", "dist_aerodrome_perim_m": "100.0", "geometry": "ST_Multi(ST_Point(3920000, 3090000))::GEOMETRY('EPSG:3035')"}],
-            filename="bad_scalar_wkb.parquet",
-        )
+        # 4. Negative rejections: WKB on scalar [GLOBAL-ARC-36], nested 1NF [GLOBAL-ARC-45] & reversed Z-Order [GLOBAL-ARC-50]
+        nuis_c, rcan_c = validator.get_contract("ov_magnet_nuisances_res12"), validator.get_contract("ov_road_canopy_res9")
+        bad_wkb = self.given_parquet("mock_bad_scalar_wkb", {**nuis_c, "geometry": "GEOMETRY('EPSG:3035')"}, [{"magnet_id": "'m1'", "h3_res12": "100", "h3_res9": "10", "h3_res8": "1", "dist_motorway_track_m": "100.0", "dist_primary_track_m": "100.0", "dist_industrial_m": "100.0", "dist_nightlife_m": "100.0", "dist_park_perim_m": "100.0", "dist_campus_perim_m": "100.0", "dist_aerodrome_perim_m": "100.0", "geometry": "ST_Multi(ST_Point(3920000, 3090000))::GEOMETRY('EPSG:3035')"}], filename="bad_scalar_wkb.parquet")
         with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-36\]"):
             validator.validate_file(self.db, bad_wkb, nuis_c, require_misc=False)
-        div_c = validator.get_contract("ov_division_lookup")
-        bad_z = self.given_parquet("mock_bad_z_div", div_c, [{"div_hash_id": "200", "magnets_and_cells_cnt": "1"}, {"div_hash_id": "100", "magnets_and_cells_cnt": "1"}], filename="bad_z_div.parquet")
+        bad_1nf = self.given_parquet("mock_bad_rcan_1nf", {**rcan_c, "bad_arr": "VARCHAR[]"}, [{"h3_res9": "100", "bad_arr": "['x']"}], filename="bad_rcan_1nf.parquet")
+        with pytest.raises(TypeError, match=r"\[GLOBAL-ARC-45\]"):
+            validator.validate_file(self.db, bad_1nf, rcan_c, require_misc=False)
+        bad_z = self.given_parquet("mock_bad_z_rcan", rcan_c, [{"h3_res9": "200"}, {"h3_res9": "100"}], filename="bad_z_rcan.parquet")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
-            validator.validate_file(self.db, bad_z, div_c, require_misc=False)
+            validator.validate_file(self.db, bad_z, rcan_c, require_misc=False)
 
-        # 5. Empty-state resilience (0-row roads Stage 48 -> Stage 50 -> 8 typed 0-row Parquets)
+        # 5. Empty-state resilience (0-row roads Stage 48 -> Stage 50 -> 9 typed 0-row Parquets)
         ds_empty = "empty_morph_mock"
         e_dir = ov_root / rel / ds_empty
         (e_dir / "derived" / "divisions").mkdir(parents=True, exist_ok=True)
@@ -179,7 +196,7 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         e_run = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_EMPTY"
         run_ov_stage48(cfg_e, e_run, "overture_build_road_network", {})
         run_ov_stage50(cfg_e, e_run, "overture_build_morphology_store", {})
-        for cid in _EXPECTED_8:
+        for cid in _EXPECTED_9:
             epq = e_dir / "derived" / "morphology" / f"{cid}.parquet"
             assert epq.is_file() and validator.validate_file(self.db, epq, validator.get_contract(cid), require_misc=False)
             assert int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{epq.as_posix()}')").fetchone() or (1,))[0]) == 0

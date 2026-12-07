@@ -23,6 +23,7 @@ _PHASE2_TABLES: Dict[str, str] = {
     "ov_super_magnet_features": "ov_feat",
     "ov_magnet_bosa_stats_res12": "ov_stats",
     "ov_magnet_nuisances_res12": "ov_nuis",
+    "ov_road_canopy_res9": "ov_rcanopy",
 }
 
 
@@ -30,8 +31,8 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
     """
     [REG-GEN-SRC-01], [REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25],
     [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-50], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
-    DAG OVERTURE Stage 50: Fresh-DuckDB Overture-only 1-M facade snapping, BOSA 3D & 7 nuisances (0 GTFS),
-    consuming Stage 48 road network Parquets and publishing the unified 8/8 morphology_manifest.json.
+    DAG OVERTURE Stage 50: Fresh-DuckDB Overture-only 1-M facade snapping, BOSA 3D, 7 nuisances & Res 9 road canopy (0 GTFS),
+    consuming Stage 48 road network Parquets and publishing the unified 9/9 morphology_manifest.json.
     """
 
     def execute(self) -> None:
@@ -43,6 +44,8 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
             "poi_to_building_cat_cfg_csv",
             "building_3d_rules_cfg_csv",
             "local_nuisances_cfg_csv",
+            "overture_build_road_network.road_magnets_cfg_csv",
+            "overture_build_road_network.daas_variables_cfg_csv",
             "min_unnamed_green_area_m2",
             "gross_area_per_unit_m2",
             "h3_res8_halo_ring_k",
@@ -87,6 +90,8 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
         }
         addr_prof_pq = target_dir / "derived" / "profiles" / "address_profile_by_cell.parquet"
         addr_prof_expr: Optional[str] = f"read_parquet('{addr_prof_pq.as_posix()}')" if addr_prof_pq.is_file() else None
+        div_bridge_pq = target_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
+        div_bridge_expr: Optional[str] = f"read_parquet('{div_bridge_pq.as_posix()}')" if div_bridge_pq.is_file() else None
 
         metric_crs = str(self.config["global.metric_crs"])
         mem_gb = int(self.config["overture_build_morphology_store.morphology_memory_limit_gb"])
@@ -104,6 +109,7 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
             with overture_swap_lock(self.config, exclusive=True):
                 processor.process_overture_morphology(
                     raw_exprs=raw_exprs,
+                    div_bridge_expr=div_bridge_expr,
                     addr_profile_expr=addr_prof_expr,
                     out_tables=out_tables,
                     road_network_exprs=road_network_exprs,
@@ -113,11 +119,13 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
                 p_feat = derived_dir / "ov_super_magnet_features.parquet"
                 p_stats = derived_dir / "ov_magnet_bosa_stats_res12.parquet"
                 p_nuis = derived_dir / "ov_magnet_nuisances_res12.parquet"
+                p_rcan = derived_dir / "ov_road_canopy_res9.parquet"
                 phase2_meta: List[Tuple[str, Path, int]] = [
                     ("ov_building_3d_bosa_res12", p_b3d, self.export_and_validate(conn, out_tables["ov_building_3d_bosa_res12"], p_b3d, validator.get_contract("ov_building_3d_bosa_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12, h3_res9, entity_id", strict_row_group=True)),
                     ("ov_super_magnet_features", p_feat, self.export_and_validate(conn, out_tables["ov_super_magnet_features"], p_feat, validator.get_contract("ov_super_magnet_features"), "[REG-DL-03]", require_misc=False, order_by="COALESCE(h3_res12, 0), entity_role, entity_id", strict_row_group=True)),
                     ("ov_magnet_bosa_stats_res12", p_stats, self.export_and_validate(conn, out_tables["ov_magnet_bosa_stats_res12"], p_stats, validator.get_contract("ov_magnet_bosa_stats_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
                     ("ov_magnet_nuisances_res12", p_nuis, self.export_and_validate(conn, out_tables["ov_magnet_nuisances_res12"], p_nuis, validator.get_contract("ov_magnet_nuisances_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
+                    ("ov_road_canopy_res9", p_rcan, self.export_and_validate(conn, out_tables["ov_road_canopy_res9"], p_rcan, validator.get_contract("ov_road_canopy_res9"), "[REG-DL-03]", require_misc=False, order_by="h3_res9", strict_row_group=True)),
                 ]
                 if export_pq:
                     exported_files.extend(p for _, p, _ in phase2_meta)
@@ -133,6 +141,7 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
                     ("ov_super_magnet_features", p2_by_id["ov_super_magnet_features"][0], p2_by_id["ov_super_magnet_features"][1]),
                     ("ov_magnet_bosa_stats_res12", p2_by_id["ov_magnet_bosa_stats_res12"][0], p2_by_id["ov_magnet_bosa_stats_res12"][1]),
                     ("ov_magnet_nuisances_res12", p2_by_id["ov_magnet_nuisances_res12"][0], p2_by_id["ov_magnet_nuisances_res12"][1]),
+                    ("ov_road_canopy_res9", p2_by_id["ov_road_canopy_res9"][0], p2_by_id["ov_road_canopy_res9"][1]),
                 ]
                 manifest_path = processor.write_morphology_manifest_atomic(
                     derived_dir=derived_dir, release=release, dataset=dataset, files_meta=files_meta,

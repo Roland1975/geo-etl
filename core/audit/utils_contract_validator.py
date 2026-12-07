@@ -75,7 +75,10 @@ def is_flat_1nf_contract(expected_contract: Dict[str, str], include_lookup: bool
     is_wide_res12 = bool(DYNAMIC_TUPLE_PLACEHOLDERS.intersection(ec))
     is_wide_res11 = "h3_res11" in ec and "h3_res12" not in ec
     is_div_bridge = "h3_cell" in ec and "hierarchy_level" in ec
-    is_div_lookup = include_lookup and "div_hash_id" in ec and "h3_res12" not in ec
+    is_div_lookup = include_lookup and (
+        ("div_hash_id" in ec and "h3_res12" not in ec)
+        or ("h3_res9" in ec and "calm_street_ratio" in ec and "h3_res12" not in ec)
+    )
     is_tt_matrix = "h3_res12" in ec and "dist_to_parent_anchor_m" in ec
     is_metrics_registry = (
         ("run_id" in ec and "ts_utc" in ec and "dag_name" in ec)
@@ -189,7 +192,7 @@ def validate_parquet_file_contract(
             z_key = ("target_node_id",)
         elif "target_res11" in ec and "target_node_id" not in ec:
             z_key = ("target_res11",)
-        elif "h3_res9" in ec and "local_loco" in ec:
+        elif "h3_res9" in ec and ("local_loco" in ec or ("calm_street_ratio" in ec and "h3_res12" not in ec)):
             z_key = ("h3_res9",)
         elif "ts_utc" in ec and "run_id" in ec and "dag_name" in ec:
             z_key = ("ts_utc", "run_id")

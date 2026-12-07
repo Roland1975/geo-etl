@@ -15,18 +15,8 @@ from core.utils.utils_execution import log_perf
 logger = logging.getLogger(__name__)
 _OV_MORPH_SQL_DIR = Path("core/sql/overture_build_morphology_store")
 _STAGE_ID = "overture_build_morphology_store"
-_PHASE1_TABLES: Dict[str, str] = {
-    "ov_road_topology_res12": "ov_topo",
-    "ov_road_magnets_res12": "ov_mag",
-    "ov_division_lookup": "ov_div",
-    "ov_highway_access_targets": "ov_hw",
-}
-_PHASE2_TABLES: Dict[str, str] = {
-    "ov_building_3d_bosa_res12": "ov_b3d",
-    "ov_super_magnet_features": "ov_feat",
-    "ov_magnet_bosa_stats_res12": "ov_stats",
-    "ov_magnet_nuisances_res12": "ov_nuis",
-}
+_PHASE1_TABLES: Dict[str, str] = {"ov_road_topology_res12": "ov_topo", "ov_road_magnets_res12": "ov_mag", "ov_division_lookup": "ov_div", "ov_highway_access_targets": "ov_hw"}
+_PHASE2_TABLES: Dict[str, str] = {"ov_building_3d_bosa_res12": "ov_b3d", "ov_super_magnet_features": "ov_feat", "ov_magnet_bosa_stats_res12": "ov_stats", "ov_magnet_nuisances_res12": "ov_nuis", "ov_road_canopy_res9": "ov_rcanopy"}
 
 
 class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcessor):
@@ -144,6 +134,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         p_bc = "LOWER(TRIM(CAST(basic_category AS VARCHAR)))" if "basic_category" in pl_desc else "NULL::VARCHAR"
         p_cat = "LOWER(TRIM(CAST(taxonomy.primary AS VARCHAR)))" if "taxonomy" in pl_desc else p_bc
         p_br = "NULLIF(TRIM(CAST(brand.names.primary AS VARCHAR)), '')" if ("brand" in pl_desc and "names" in pl_desc["brand"].lower()) else "NULL::VARCHAR"
+        p_wd = "NULLIF(TRIM(CAST(brand.wikidata AS VARCHAR)), '')" if ("brand" in pl_desc and "wikidata" in pl_desc["brand"].lower()) else "NULL::VARCHAR"
         p_ff = "CAST(addresses[1].freeform AS VARCHAR)" if ("addresses" in pl_desc and "freeform" in pl_desc["addresses"].lower()) else "NULL::VARCHAR"
         p_pc = "CAST(addresses[1].postcode AS VARCHAR)" if ("addresses" in pl_desc and "postcode" in pl_desc["addresses"].lower()) else "NULL::VARCHAR"
         p_sfr = f"CASE WHEN strpos(COALESCE({p_ff}, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part({p_ff}, ' - ', 1)), '') ELSE NULLIF(TRIM({p_ff}), '') END"
@@ -156,7 +147,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_ov_flt_poi AS SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, {pl_h9} AS h3_cell, {p_hn}::BOOLEAN AS has_name, "
             f"ST_Multi({pl_gm})::GEOMETRY('{self.metric_crs}') AS geometry, "
-            f"{{ 'name': {p_np}, 'name_fr': {p_nf}, 'name_nl': {p_nn}, 'brand': {p_br}, 'basic_category': {p_bc}, 'category': {p_cat}, 'street': {p_ff}, 'street_fr': {p_sfr}, 'street_nl': {p_snl}, 'postcode': {p_pc} }} AS misc "
+            f"{{ 'name': {p_np}, 'name_fr': {p_nf}, 'name_nl': {p_nn}, 'brand': {p_br}, 'brand_wikidata': {p_wd}, 'basic_category': {p_bc}, 'category': {p_cat}, 'street': {p_ff}, 'street_fr': {p_sfr}, 'street_nl': {p_snl}, 'postcode': {p_pc} }} AS misc "
             f"FROM {raw_exprs['places_place']} WHERE geometry IS NOT NULL AND {p_bc} IN ({p_allow}) AND {p_conf_sql} AND {p_op_sql}"
         )
 
@@ -174,6 +165,45 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             "LOWER(COALESCE(CAST(misc.category AS VARCHAR), '')) AS cat_1, LOWER(COALESCE(CAST(misc.basic_category AS VARCHAR), '')) AS cat_2, "
             "ST_Centroid(geometry) AS pt_3812 FROM tmp_ov_flt_poi WHERE h3_cell > 0 AND geometry IS NOT NULL"
         )
+
+    def _build_road_canopy_res9(
+        self, raw_exprs: Dict[str, str], div_bridge_expr: Optional[str], cfg: Dict[str, Any], out_tbl: str
+    ) -> None:
+        b_cols = self.get_relation_columns(div_bridge_expr) if div_bridge_expr else []
+        if b_cols and "country_iso2" in b_cols:
+            div_tb = ", division_id ASC" if "division_id" in b_cols else ""
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ov_div_h3_res9_50 AS SELECT h3_cell::BIGINT AS h3_res9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2 FROM {div_bridge_expr} WHERE h3_cell > 0 AND country_iso2 IS NOT NULL QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC{div_tb}) = 1")
+        else:
+            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ov_div_h3_res9_50 AS SELECT 0::BIGINT AS h3_res9, ''::VARCHAR AS country_iso2 WHERE 1=0")
+        rd_desc, rd_gw, _, _ = self._describe_raw(raw_exprs["transportation_segment"])
+        rd_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
+        rd_sub = "LOWER(COALESCE(TRIM(CAST(subclass AS VARCHAR)), ''))" if "subclass" in rd_desc else "''::VARCHAR"
+        has_spd_u = "speed_limits" in rd_desc and "unit" in rd_desc["speed_limits"].lower()
+        spd_e = ('CASE WHEN LOWER(TRIM(COALESCE(CAST(speed_limits[1].max_speed.unit AS VARCHAR), \'\'))) = \'mph\' THEN CAST(ROUND(TRY_CAST(speed_limits[1].max_speed."value" AS DOUBLE) * 1.60934) AS INTEGER) ELSE CAST(ROUND(TRY_CAST(speed_limits[1].max_speed."value" AS DOUBLE)) AS INTEGER) END' if has_spd_u else ('CAST(ROUND(TRY_CAST(speed_limits[1].max_speed."value" AS DOUBLE)) AS INTEGER)' if "speed_limits" in rd_desc else "NULL::INTEGER"))
+        cob_e = f'COALESCE(LOWER(CAST(road_surface[1]."value" AS VARCHAR)) IN ({cfg["cobble_in"]}), FALSE)' if "road_surface" in rd_desc else "FALSE"
+        h_srf = "(road_surface IS NOT NULL AND len(road_surface) > 0)" if "road_surface" in rd_desc else "FALSE"
+        h_spd = "(speed_limits IS NOT NULL AND len(speed_limits) > 0)" if "speed_limits" in rd_desc else "FALSE"
+        has_conn = "connectors" in rd_desc and "at" in rd_desc["connectors"].lower()
+        dead_cte = (f'SELECT h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4)::DOUBLE AS dead_end_node_ratio FROM (SELECT MIN(h3_res9) AS h3_res9, c.connector_id, COUNT(DISTINCT seg_id) AS deg FROM (SELECT seg_id, h3_res9, unnest(connectors) AS c FROM raw_r WHERE connectors IS NOT NULL) WHERE c."at" <= {cfg["dead_lo"]} OR c."at" >= {cfg["dead_hi"]} GROUP BY c.connector_id) GROUP BY h3_res9' if has_conn else "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0")
+        min_gr = float(self.config[f"{_STAGE_ID}.min_unnamed_green_area_m2"])
+        if "base_land_use" in raw_exprs:
+            lu_desc, lu_gw, _, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
+            lu_sub = "LOWER(COALESCE(CAST(subtype AS VARCHAR), ''))" if "subtype" in lu_desc else "''::VARCHAR"
+            lu_cls = 'LOWER(COALESCE(CAST("class" AS VARCHAR), \'\'))' if "class" in lu_desc else "''::VARCHAR"
+            lu_hn = "(NULLIF(TRIM(CAST(names.primary AS VARCHAR)), '') IS NOT NULL)" if ("names" in lu_desc and "primary" in lu_desc["names"].lower()) else "FALSE"
+            can_cte = (f"SELECT h3_res9, LEAST(1.0, ROUND(SUM(LEAST(area_m2, {cfg['h3_res9_avg_area_m2']})) / {cfg['h3_res9_avg_area_m2']}, 4))::DOUBLE AS true_canopy_ratio FROM (SELECT unnest(c9)::BIGINT AS h3_res9, (tot_a / GREATEST(len(c9), 1))::DOUBLE AS area_m2 FROM (SELECT tot_a, _has_nm, CASE WHEN len(_c9) > 0 THEN _c9 ELSE [fb_r9] END AS c9 FROM (SELECT ST_Area(ST_Transform({lu_gw}, 'OGC:CRS84', '{self.metric_crs}', true))::DOUBLE AS tot_a, {lu_hn} AS _has_nm, h3_polygon_wkb_to_cells_udf(ST_AsWKB({lu_gw}), 9) AS _c9, {lu_h9} AS fb_r9 FROM {raw_exprs['base_land_use']} WHERE geometry IS NOT NULL AND ({lu_sub} IN ({cfg['canopy_in']}) OR {lu_cls} IN ({cfg['canopy_in']})))) WHERE _has_nm OR tot_a >= {min_gr}) WHERE h3_res9 > 0 GROUP BY 1")
+        else:
+            can_cte = "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS true_canopy_ratio WHERE 1=0"
+        def_c = str(self.config["global.default_country_iso2"]).strip().upper().replace("'", "''")
+        sql_03 = (_OV_MORPH_SQL_DIR / "03_ov_road_canopy_res9.sql").read_text(encoding="utf-8")
+        self.conn.execute(self.render_sql(
+            sql_03, out_road_canopy_table=out_tbl, rd_geom_wgs=rd_gw, rd_class_expr=rd_cls, rd_subclass_expr=rd_sub, speed_expr=spd_e, cobble_expr=cob_e,
+            has_surf_expr=h_srf, has_spd_expr=h_spd, rd_connectors_expr=("connectors" if has_conn else "NULL::VARCHAR"), raw_roads_expr=raw_exprs["transportation_segment"],
+            conf_road_w_surf=cfg["conf_road_w_surf"], conf_road_w_spd=cfg["conf_road_w_spd"], axis_in=cfg["axis_in"], default_country_iso2=def_c,
+            exclude_road_subclasses_in=cfg["exclude_road_subclasses_in"], calm_max_speed_kmh=cfg["calm_max_speed_kmh"],
+            fb_calm=cfg["fb_calm"], fb_stress=cfg["fb_stress"], fb_conf_road=cfg["fb_conf_road"], dead_end_cte_sql=dead_cte, canopy_cte_sql=can_cte,
+        ))
+        self.conn.execute("DROP TABLE IF EXISTS tmp_ov_div_h3_res9_50; DROP TABLE IF EXISTS tmp_road_country_speeds_50; DROP TABLE IF EXISTS tmp_cfg_road_magnets_50; DROP TABLE IF EXISTS tmp_cfg_daas_variables_50;")
 
     def process_overture_morphology(
         self,
@@ -230,7 +260,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             flt_addr_expr="tmp_ov_flt_addr", addr_enabled_sql=cfg["addr_enabled_sql"], addr_via_bld_max_dist_m=cfg["addr_via_bld_max_dist_m"],
             addr_to_bld_max_dist_m=cfg["addr_to_bld_max_dist_m"], addr_snap_max_dist_m=cfg["addr_snap_max_dist_m"],
             poi_id_expr="entity_id", poi_name_fr_expr="COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))",
-            poi_name_nl_expr="COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))", poi_brand_expr="NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')",
+            poi_name_nl_expr="COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))", poi_brand_expr="NULLIF(TRIM(CAST(misc.brand AS VARCHAR)), '')", poi_brand_wd_expr="NULLIF(TRIM(CAST(misc.brand_wikidata AS VARCHAR)), '')",
             poi_street_fr_expr="COALESCE(CAST(misc.street_fr AS VARCHAR), CAST(misc.street AS VARCHAR))", poi_street_nl_expr="COALESCE(CAST(misc.street_nl AS VARCHAR), CAST(misc.street AS VARCHAR))",
             house_num_strip_re=cfg["house_num_strip_re"], house_num_extract_re=cfg["house_num_extract_re"], flt_poi_expr="tmp_ov_flt_poi",
             poi_enabled_sql=cfg["poi_enabled_sql"], poi_to_bld_max_dist_m=cfg["poi_to_bld_max_dist_m"], poi_snap_max_dist_m=cfg["poi_snap_max_dist_m"],
@@ -251,5 +281,8 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             fb_ae=cfg["fb_ae"], ae_vals=cfg["ae_vals"],
         ))
         enforce_strict_multipart_geometry(self.conn, phase2_out["ov_building_3d_bosa_res12"], "geometry", "MULTIPOINT")
-        log_perf("50.1 Overture Facade Snapping (0 GTFS), BOSA 3D & 7 Nuisances", t0, _STAGE_ID, conn=self.conn)
+        if "ov_road_canopy_res9" in phase2_out:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_ov_flt_lu; DROP TABLE IF EXISTS tmp_ov_flt_bld; DROP TABLE IF EXISTS tmp_ov_flt_addr; DROP TABLE IF EXISTS tmp_ov_flt_poi; DROP TABLE IF EXISTS tmp_nuis_roads; DROP TABLE IF EXISTS tmp_nuis_polys; DROP TABLE IF EXISTS tmp_nuis_pois;")
+            self._build_road_canopy_res9(raw_exprs, div_bridge_expr, cfg, phase2_out["ov_road_canopy_res9"])
+        log_perf("50.1 Overture Facade Snapping (0 GTFS), BOSA 3D, 7 Nuisances & Res 9 Road Canopy", t0, _STAGE_ID, conn=self.conn)
         return {cid: int((self.conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone() or (0,))[0]) for cid, tbl in eff_out.items()}
