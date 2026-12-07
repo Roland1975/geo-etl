@@ -6,6 +6,7 @@ specifications:
       - "overture_build_division_store"
       - "overture_build_road_network"
       - "overture_build_morphology_store"
+      - "overture_build_habitable_origins"
       - "overture_build_routing_targets"
     title: "DuckDB Type Preservation (Anti-Type-Erosion)"
     description: "Les opérations SQL natives provoquant une érosion des types virtuels de DuckDB doivent impérativement forcer le cast explicite (::GEOMETRY('{metric_crs}'), EPSG:3035) dans les projections finales."

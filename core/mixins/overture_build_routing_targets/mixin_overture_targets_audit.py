@@ -29,8 +29,7 @@ class OvertureTargetsAuditMixin:
     metric_crs: str
 
     def load_overture_routing_cfgs(self: Any) -> Dict[str, Any]:
-        """[REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-25] Loads all 6 Overture routing CSVs and compiles SQL parameters."""
-        self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.road_magnets_cfg_csv", "tmp_cfg_road_magnets_30")
+        """[REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-25] Loads the 5 Stage 60 Overture routing CSVs and compiles SQL parameters."""
         self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples")
         self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_cfg_routing_tuples_1d AS SELECT * FROM tmp_cfg_routing_tuples")
         self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_cfg_routing_tuples_25 AS SELECT * FROM tmp_cfg_routing_tuples")
@@ -72,7 +71,7 @@ class OvertureTargetsAuditMixin:
         }
 
     def materialize_zero_row_outputs(self: Any, out_tables: Dict[str, str]) -> None:
-        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 8 SSOT-typed 0-row tables when habitable origins are empty."""
+        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 6 SSOT-typed 0-row target tables when habitable origins are empty."""
         validator = ParquetContractValidator(metric_crs=self.metric_crs)
         for cid, tbl_name in out_tables.items():
             self.conn.execute(f"DROP TABLE IF EXISTS {tbl_name}")

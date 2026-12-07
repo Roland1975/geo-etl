@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+import pyarrow.parquet as pq
 
 from core.logic_overture_build_routing_targets import OvertureRoutingTargetsProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -11,9 +12,11 @@ from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
 
-_OUT_TABLES: Dict[str, str] = {
-    "ov_origins_res11": "ov_orig",
-    "ov_origin_res12_to_res11_map": "ov_omap",
+_ORIGINS_FILES: Tuple[Tuple[str, str], ...] = (
+    ("ov_origins_res11", "ov_origins_res11.parquet"),
+    ("ov_origin_res12_to_res11_map", "ov_origin_res12_to_res11_map.parquet"),
+)
+_TARGET_TABLES: Dict[str, str] = {
     "targets_0d_overture_res11": "ov_t0d",
     "ov_targets_1d_line_res11": "ov_t1d",
     "ov_targets_2d_single_street": "ov_t2d_s1",
@@ -27,8 +30,8 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
     """
     [REG-GEN-SRC-01], [REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25],
     [GLOBAL-ARC-31], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-50], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
-    DAG OVERTURE Stage 60: Habitable origins (7 classes + H3 Res 10/9/8/7/6), Overture-only 0D/1D/2D targets (WKB QGIS),
-    4 pure Overture NMS strata and pre-aggregated N3 Res 9 cell masses (0 GTFS).
+    DAG OVERTURE Stage 60: Fresh-DuckDB Overture-only 0D/1D/2D targets (WKB QGIS), 4 pure Overture NMS strata
+    and N3 Res 9 cell masses (0 GTFS), consuming Stage 58 origins Parquets and publishing 8/8 routing_manifest.json.
     """
 
     def execute(self) -> None:
@@ -55,7 +58,7 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
             "global.metric_crs",
             "global.export_parquet",
         )
-        for dep_id in ("overture_build_morphology_store", "overture_profile_territory_rules"):
+        for dep_id in ("overture_build_morphology_store", "overture_profile_territory_rules", "overture_build_habitable_origins"):
             if dep_id in self.inputs_dict:
                 logger.info(f"[REG-DL-03] Consuming upstream {dep_id} context: {self.inputs_dict[dep_id].as_posix()}")
 
@@ -68,18 +71,14 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
 
         req_morph: Dict[str, Path] = {
             cid: morph_dir / f"{cid}.parquet"
-            for cid in (
-                "ov_road_topology_res12",
-                "ov_road_magnets_res12",
-                "ov_highway_access_targets",
-                "ov_super_magnet_features",
-            )
+            for cid in ("ov_road_topology_res12", "ov_highway_access_targets", "ov_super_magnet_features")
         }
+        origins_paths: Dict[str, Path] = {cid: derived_dir / fname for cid, fname in _ORIGINS_FILES}
         req_raw: Dict[str, Path] = {
             sk: target_dir / f"raw_{sk}_{dataset}.parquet"
             for sk in ("buildings_building", "base_land_use", "addresses_address", "transportation_segment")
         }
-        missing = [p for p in (*req_morph.values(), *req_raw.values()) if not p.is_file()]
+        missing = [p for p in (*req_morph.values(), *origins_paths.values(), *req_raw.values()) if not p.is_file()]
         if missing:
             raise FileNotFoundError(
                 f"[REG-DL-03] Missing mandatory Stage 60 inputs under '{target_dir.as_posix()}': {[p.name for p in missing]}."
@@ -90,13 +89,14 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
             logger.info(f"[REG-DL-03] Optional Stage 40 brand catalog detected: {brand_cat_pq.name}")
 
         morph_exprs = {cid: f"read_parquet('{p.as_posix()}')" for cid, p in req_morph.items()}
+        origins_exprs = {cid: f"read_parquet('{p.as_posix()}')" for cid, p in origins_paths.items()}
         raw_2d_exprs = {sk: f"read_parquet('{p.as_posix()}')" for sk, p in req_raw.items()}
         metric_crs = str(self.config["global.metric_crs"])
         mem_gb = int(self.config["overture_build_routing_targets.routing_targets_memory_limit_gb"])
         export_pq = bool(self.config["global.export_parquet"])
         export_reports = bool(self.config["overture_build_routing_targets.export_ascii_reports"])
         validator = ParquetContractValidator(metric_crs=metric_crs)
-        out_tables = dict(_OUT_TABLES)
+        out_tables = dict(_TARGET_TABLES)
         exported_files: List[Path] = []
 
         with self.managed_processor(
@@ -106,20 +106,19 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
         ) as (conn, processor):
             with overture_swap_lock(self.config, exclusive=True):
                 processor.process_overture_routing_targets(
-                    morph_exprs=morph_exprs, raw_2d_exprs=raw_2d_exprs, out_tables=out_tables
+                    morph_exprs=morph_exprs,
+                    origins_exprs=origins_exprs,
+                    raw_2d_exprs=raw_2d_exprs,
+                    out_tables=out_tables,
                 )
                 derived_dir.mkdir(parents=True, exist_ok=True)
-                p_orig = derived_dir / "ov_origins_res11.parquet"
-                p_omap = derived_dir / "ov_origin_res12_to_res11_map.parquet"
                 p_t0d = derived_dir / "targets_0d_overture_res11.parquet"
                 p_t1d = derived_dir / "ov_targets_1d_line_res11.parquet"
                 p_t2s1 = derived_dir / "ov_targets_2d_single_street.parquet"
                 p_t2sn = derived_dir / "ov_targets_2d_multi_street.parquet"
                 p_nms = derived_dir / "ov_elected_nms_poles_res11.parquet"
                 p_n3 = derived_dir / "overture_n3_cell_masses_res9.parquet"
-                files_meta: List[Tuple[str, Path, int]] = [
-                    ("ov_origins_res11", p_orig, self.export_and_validate(conn, out_tables["ov_origins_res11"], p_orig, validator.get_contract("ov_origins_res11"), "[REG-DL-03]", require_misc=False, order_by="origin_res11", strict_row_group=True)),
-                    ("ov_origin_res12_to_res11_map", p_omap, self.export_and_validate(conn, out_tables["ov_origin_res12_to_res11_map"], p_omap, validator.get_contract("ov_origin_res12_to_res11_map"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
+                targets_meta: List[Tuple[str, Path, int]] = [
                     ("targets_0d_overture_res11", p_t0d, self.export_and_validate(conn, out_tables["targets_0d_overture_res11"], p_t0d, validator.get_contract("targets_0d_overture_res11"), "[REG-DL-03]", require_misc=False, order_by="target_res11, tuple_slug, entity_id", strict_row_group=True)),
                     ("ov_targets_1d_line_res11", p_t1d, self.export_and_validate(conn, out_tables["ov_targets_1d_line_res11"], p_t1d, validator.get_contract("ov_targets_1d_line_res11"), "[REG-DL-03]", require_misc=False, order_by="target_res11, tuple_slug, entity_id", strict_row_group=True)),
                     ("ov_targets_2d_single_street", p_t2s1, self.export_and_validate(conn, out_tables["ov_targets_2d_single_street"], p_t2s1, validator.get_contract("ov_targets_2d_single_street"), "[REG-DL-03]", require_misc=False, order_by="target_node_id, tuple_slug, entity_id", strict_row_group=True)),
@@ -128,13 +127,19 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
                     ("overture_n3_cell_masses_res9", p_n3, self.export_and_validate(conn, out_tables["overture_n3_cell_masses_res9"], p_n3, validator.get_contract("overture_n3_cell_masses_res9"), "[REG-DL-03]", require_misc=False, order_by="h3_res9", strict_row_group=True)),
                 ]
                 if export_pq:
-                    exported_files.extend(p for _, p, _ in files_meta)
+                    exported_files.extend(p for _, p, _ in targets_meta)
 
+                origins_meta: List[Tuple[str, Path, int]] = [
+                    (cid, p, int(pq.read_metadata(p.as_posix()).num_rows))
+                    for cid, p in origins_paths.items()
+                ]
+                files_meta: List[Tuple[str, Path, int]] = [*origins_meta, *targets_meta]
                 manifest_path = processor.write_routing_manifest_atomic(
                     derived_dir=derived_dir, release=release, dataset=dataset, files_meta=files_meta
                 )
                 if export_reports:
-                    _, rep_txt = processor.generate_routing_targets_audit_report(self.out_dir, derived_dir, out_tables)
+                    audit_exprs = {**origins_exprs, **out_tables}
+                    _, rep_txt = processor.generate_routing_targets_audit_report(self.out_dir, derived_dir, audit_exprs)
                     logger.info(f"   📋 Generated OVERTURE Stage 60 Routing Targets Report: {rep_txt.as_posix()}")
 
                 summary_str = ", ".join(f"{k}={c}" for k, _, c in files_meta)

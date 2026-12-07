@@ -1,0 +1,45 @@
+# docs/ssot/yaml/pipeline/overture_build_habitable_origins.yaml
+document:
+  title: "GEO ETL OVERTURE Pipeline - Stage 58 Habitable Origins (7 Classes + H3 Res 10..6) & Res 12->11 Offset Map"
+  description: "Construit sous derived/routing/ les 2 GeoParquet ZSTD Z-Order scalaires 1NF d'origines habitables Overture-only : ov_origins_res11 (16c avec masque strict 7 classes habitables + H3 Res 10/9/8/7/6) et ov_origin_res12_to_res11_map (11c) avec origins_manifest.json SHA-256 [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "overture_build_habitable_origins"
+    dag: "overture"
+    title: "OVERTURE 58: Habitable Origins (7 Classes + H3 Res 10..6) & Res 12->11 Offset Map"
+    qa_role: "overture_build_habitable_origins"
+    ini_keys:
+      - key: "overture_build_habitable_origins.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore l'étape OVERTURE Stage 58 de matérialisation des origines habitables."
+      - key: "overture_build_habitable_origins.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendance amont dans le DAG OVERTURE (overture_build_road_network)."
+      - key: "overture_build_habitable_origins.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Interrupteur dynamique de routage courant vs persistant pour les dépendances amont OVERTURE."
+      - key: "overture_build_habitable_origins.road_magnets_cfg_csv"
+        tag: "[REG-DL-03]"
+        description: "Chemin vers config/csv/road_magnets_cfg.csv (masque strict des 7 classes routières habitables)."
+      - key: "overture_build_habitable_origins.habitable_origins_memory_limit_gb"
+        tag: "[GLOBAL-ARC-23]"
+        description: "Plafond mémoire DuckDB (GB) pour la matérialisation des origines habitables Stage 58."
+      - key: "overture_build_habitable_origins.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte audit_overture_habitable_origins.parquet et 01_report_overture_habitable_origins.txt."
+      - key: "overture_build_habitable_origins.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire cible persistant derived/routing pour toggle_aliases."
+    data_flow:
+      read: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12}.parquet et config/csv/road_magnets_cfg.csv."
+      write: "derived/routing/{ov_origins_res11,ov_origin_res12_to_res11_map}.parquet, origins_manifest.json (SHA-256) + audit_overture_habitable_origins.parquet & 01_report_overture_habitable_origins.txt."
+    tasks:
+      - id: "1"
+        name: "Habitable Origins (7 Classes + H3 Res 10..6) & Res 12->11 Offset Map [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]"
+        details:
+          - "Apply the exclusive 7 habitable road classes mask (road_magnets_cfg.csv), elect Res 11 anchors with H3 Res 10/9/8/7/6 projections and Res 12->11 offset map, validate Z-Order & scalar WKB-free contracts, and publish origins_manifest.json atomically under overture_swap_lock(exclusive=True)."
+    business_logic: >
+      L'étape `overture_build_habitable_origins` (OVERTURE Stage 58) isole la matérialisation des origines habitables
+      dans une connexion DuckDB dédiée sous `derived/routing/` (`ov_origins_res11` 16c, `ov_origin_res12_to_res11_map`
+      11c, empreinte `overture_origins_hash`), signées atomiquement dans `origins_manifest.json` (`overture_origins_v1`)
+      avant la libération complète de la RAM DuckDB pour Stage 60 (`overture_build_routing_targets`).

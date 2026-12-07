@@ -1,11 +1,11 @@
 # config/contracts/contract_overture_build_routing_targets.yaml
 document:
-  title: "GeoParquet Data Contracts - OVERTURE Stage 60 Habitable Origins, 0D/1D/2D Targets, 4 NMS Strata & N3 Masses (Overture-Only, 0 GTFS)"
-  description: "Contrats SSOT 8-Tables de l'étape OVERTURE Stage 60 overture_build_routing_targets sous derived/routing/ : 6 tables scalaires 1NF sans WKB (ov_origins_res11 16c avec masque strict 7 classes habitables + H3 Res 10/9/8/7/6, ov_origin_res12_to_res11_map 11c, targets_0d_overture_res11 17c 0 GTFS/0 NMS, ov_targets_1d_line_res11 17c, ov_elected_nms_poles_res11 25c 4 strates Overture pures, overture_n3_cell_masses_res9 7c) et 2 tables 2D avec WKB QGIS optionnel < 5 MB (ov_targets_2d_single_street 28c, ov_targets_2d_multi_street 28c en GEOMETRY('{metric_crs}')) [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-38] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+  title: "GeoParquet Data Contracts - OVERTURE Stages 58 & 60 Habitable Origins, 0D/1D/2D Targets, 4 NMS Strata & N3 Masses (Overture-Only, 0 GTFS)"
+  description: "Contrats SSOT 8-Tables sous derived/routing/ produits par OVERTURE Stage 58 overture_build_habitable_origins (2 tables origines scalaires 1NF sans WKB : ov_origins_res11 16c avec masque strict 7 classes habitables + H3 Res 10/9/8/7/6, ov_origin_res12_to_res11_map 11c) et OVERTURE Stage 60 overture_build_routing_targets (4 tables cibles/NMS/N3 scalaires 1NF sans WKB : targets_0d_overture_res11 17c 0 GTFS/0 NMS, ov_targets_1d_line_res11 17c, ov_elected_nms_poles_res11 25c 4 strates Overture pures, overture_n3_cell_masses_res9 7c ; et 2 tables 2D avec WKB QGIS optionnel < 5 MB : ov_targets_2d_single_street 28c, ov_targets_2d_multi_street 28c en GEOMETRY('{metric_crs}')) [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-38] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
 
 contracts:
   - contract_id: "ov_origins_res11"
-    executor: "exec_overture_build_routing_targets"
+    executor: "exec_overture_build_habitable_origins"
     theme: "overture_routing"
     type: "ov_origins_res11"
     file_pattern: "derived/routing/ov_origins_res11.parquet"
@@ -48,7 +48,7 @@ contracts:
         type: "DOUBLE"
 
   - contract_id: "ov_origin_res12_to_res11_map"
-    executor: "exec_overture_build_routing_targets"
+    executor: "exec_overture_build_habitable_origins"
     theme: "overture_routing"
     type: "ov_origin_res12_to_res11_map"
     file_pattern: "derived/routing/ov_origin_res12_to_res11_map.parquet"

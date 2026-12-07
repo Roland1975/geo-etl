@@ -7,6 +7,7 @@ specifications:
       - "backprop_tt_edges_res12"
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
+      - "overture_build_habitable_origins"
       - "overture_build_routing_targets"
       - "infra_build_routing_pillars"
     title: "Cross-CSV routing_stratum Bridge, Fail-Fast Stratum Validation & Belgium (BE) K-NN Quota Calibration"

@@ -1,20 +1,20 @@
 # docs/ssot/yaml/pipeline/overture_build_routing_targets.yaml
 document:
-  title: "GEO ETL OVERTURE Pipeline - Stage 60 Habitable Origins, 0D/1D/2D Targets (WKB QGIS), 4 NMS Strata & N3 Masses (0 GTFS)"
-  description: "Construit sous derived/routing/ les 8 GeoParquet ZSTD Z-Order Overture-only (0 GTFS) : 6 tables scalaires 1NF sans WKB (ov_origins_res11 16c avec masque strict 7 classes habitables + H3 Res 10/9/8/7/6, ov_origin_res12_to_res11_map 11c, targets_0d_overture_res11 17c 0 GTFS/0 NMS, ov_targets_1d_line_res11 17c, ov_elected_nms_poles_res11 25c 4 strates Overture pures, overture_n3_cell_masses_res9 7c) et 2 tables 2D avec WKB QGIS < 5 MB (ov_targets_2d_single_street 28c, ov_targets_2d_multi_street 28c en GEOMETRY('{metric_crs}')) avec routing_manifest.json SHA-256 [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
+  title: "GEO ETL OVERTURE Pipeline - Stage 60 0D/1D/2D Targets (WKB QGIS), 4 NMS Strata & N3 Masses (0 GTFS, Fresh DuckDB)"
+  description: "Consomme en connexion DuckDB fraîche les 2 Parquets d'origines Stage 58 sous derived/routing/ et construit les 6 GeoParquet ZSTD Z-Order cibles/NMS/N3 Overture-only (0 GTFS) : 4 tables scalaires 1NF sans WKB (targets_0d_overture_res11 17c 0 GTFS/0 NMS, ov_targets_1d_line_res11 17c, ov_elected_nms_poles_res11 25c 4 strates Overture pures, overture_n3_cell_masses_res9 7c) et 2 tables 2D avec WKB QGIS < 5 MB (ov_targets_2d_single_street 28c, ov_targets_2d_multi_street 28c en GEOMETRY('{metric_crs}')) avec publication unifiée 8/8 routing_manifest.json SHA-256 [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50] [GLOBAL-ARC-52]."
 
 steps:
   - id: "overture_build_routing_targets"
     dag: "overture"
-    title: "OVERTURE 60: Habitable Origins (7 Classes + Res 10..6), 0D/1D/2D Targets (WKB QGIS), 4 NMS Strata & N3 Masses"
+    title: "OVERTURE 60: 0D/1D/2D Targets (WKB QGIS), 4 NMS Strata & N3 Masses (Stage 58 Origins)"
     qa_role: "overture_build_routing_targets"
     ini_keys:
       - key: "overture_build_routing_targets.enabled"
         tag: "[GLOBAL-CFG-2]"
-        description: "Active ou ignore l'étape OVERTURE Stage 60 de construction des origines habitables, cibles et masses NMS."
+        description: "Active ou ignore l'étape OVERTURE Stage 60 de construction des cibles 0D/1D/2D, 4 strates NMS et masses N3."
       - key: "overture_build_routing_targets.depends_on"
         tag: "[REG-GEN-SRC-01]"
-        description: "Dépendances amont dans le DAG OVERTURE (overture_build_morphology_store, overture_profile_territory_rules)."
+        description: "Dépendances amont dans le DAG OVERTURE (overture_build_morphology_store, overture_profile_territory_rules, overture_build_habitable_origins)."
       - key: "overture_build_routing_targets.load_[dep]_current_run"
         tag: "[REG-GEN-SRC-01]"
         description: "Interrupteur dynamique de routage courant vs persistant pour les dépendances amont OVERTURE."
@@ -64,20 +64,20 @@ steps:
         tag: "[GLOBAL-ARC-52]"
         description: "Gabarit déclaratif du répertoire cible persistant derived/routing pour toggle_aliases."
     data_flow:
-      read: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_highway_access_targets,ov_super_magnet_features}.parquet, raw_{buildings_building,base_land_use,addresses_address,transportation_segment}_<ds>.parquet, derived/profiles/poi_brand_catalog_full.parquet (optionnel) et 6 CSVs SSOT."
-      write: "derived/routing/{ov_origins_res11,ov_origin_res12_to_res11_map,targets_0d_overture_res11,ov_targets_1d_line_res11,ov_targets_2d_single_street,ov_targets_2d_multi_street,ov_elected_nms_poles_res11,overture_n3_cell_masses_res9}.parquet, routing_manifest.json (SHA-256) + audit_overture_routing_targets.parquet & 01_report_overture_routing_targets.txt."
+      read: "derived/routing/{ov_origins_res11,ov_origin_res12_to_res11_map}.parquet (Stage 58), derived/morphology/{ov_road_topology_res12,ov_highway_access_targets,ov_super_magnet_features}.parquet, raw_{buildings_building,base_land_use,addresses_address,transportation_segment}_<ds>.parquet, derived/profiles/poi_brand_catalog_full.parquet (optionnel) et 5 CSVs SSOT (+ road_magnets_cfg_csv pour digest SHA-256)."
+      write: "derived/routing/{targets_0d_overture_res11,ov_targets_1d_line_res11,ov_targets_2d_single_street,ov_targets_2d_multi_street,ov_elected_nms_poles_res11,overture_n3_cell_masses_res9}.parquet, routing_manifest.json (8/8 SHA-256 unifié Stages 58+60) + audit_overture_routing_targets.parquet & 01_report_overture_routing_targets.txt."
     tasks:
       - id: "1"
-        name: "Habitable Origins (7 Classes + Res 10..6), 0D/1D Overture Targets & N3 Masses [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-45]"
+        name: "0D/1D Overture Targets & N3 Masses on Stage 58 Origins [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-45]"
         details:
-          - "Apply the exclusive 7 habitable road classes mask (road_magnets_cfg.csv), elect Res 11 anchors with H3 Res 10/9/8/7/6 projections, generate Overture-only 0D/1D targets (0 GTFS, 0 NMS), compute 4 pure Overture NMS local cell masses and pre-aggregate overture_n3_cell_masses_res9 (7c)."
+          - "Consume Stage 58 habitable origins Parquets in a fresh DuckDB connection via ov_orig/ov_omap views, generate Overture-only 0D/1D targets (0 GTFS, 0 NMS), compute 4 pure Overture NMS local cell masses and pre-aggregate overture_n3_cell_masses_res9 (7c)."
       - id: "2"
         name: "Single-Pass 2D Polygon Targets (WKB QGIS) & 4 Pure Overture NMS Strata [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
-          - "Run Zero-UNNEST PyArrow ring-3/k=3 expansion, execute single geometric 250m grid pass for single-street & multi-street 2D targets with GEOMETRY('{metric_crs}') MULTIPOINT WKB (< 5 MB), elect the 4 pure Overture NMS strata, validate Z-Order & WKB double-guard, and publish SHA-256 routing_manifest.json atomically under overture_swap_lock(exclusive=True)."
+          - "Run Zero-UNNEST PyArrow ring-3/k=3 expansion, execute single geometric 250m grid pass for single-street & multi-street 2D targets with GEOMETRY('{metric_crs}') MULTIPOINT WKB (< 5 MB), elect the 4 pure Overture NMS strata, validate Z-Order & WKB double-guard, and publish the unified 8/8 SHA-256 routing_manifest.json atomically under overture_swap_lock(exclusive=True)."
     business_logic: >
-      L'étape `overture_build_routing_targets` (OVERTURE Stage 60) pré-calcule par dataset les origines habitables
-      (masque strict 7 classes + hiérarchie H3 Res 10/9/8/7/6), les cibles 0D/1D/2D Overture-only (WKB QGIS `< 5 MB`
-      sur `ov_targets_2d_*`), les 4 strates NMS 100 % Overture (`ov_elected_nms_poles_res11`) et les masses N3
-      pré-agrégées (`overture_n3_cell_masses_res9`) prêtes pour fusion `TRANSIT_STOP` en `INFRA v3`, signées atomiquement
-      dans `routing_manifest.json` (`overture_routing_v1`).
+      L'étape `overture_build_routing_targets` (OVERTURE Stage 60) s'exécute dans une connexion DuckDB fraîche sur les
+      2 Parquets d'origines Stage 58 (`overture_build_habitable_origins`), pré-calcule par dataset les cibles 0D/1D/2D
+      Overture-only (WKB QGIS `< 5 MB` sur `ov_targets_2d_*`), les 4 strates NMS 100 % Overture
+      (`ov_elected_nms_poles_res11`) et les masses N3 pré-agrégées (`overture_n3_cell_masses_res9`), puis publie
+      atomiquement le manifeste unifié 8/8 `routing_manifest.json` (`overture_routing_v1`).

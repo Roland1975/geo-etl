@@ -22,8 +22,8 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
     [REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-10], [GLOBAL-ARC-20], [GLOBAL-ARC-25], [GLOBAL-ARC-31],
     [GLOBAL-ARC-36], [GLOBAL-ARC-37], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50],
     [GLOBAL-ARC-51] & [GLOBAL-ARC-52]
-    OVERTURE Stage 60: Dataset-scoped habitable origins (7 classes + H3 Res 10/9/8/7/6), Overture-only 0D/1D/2D
-    targets (QGIS WKB on 2D), 4 pure Overture NMS strata and pre-aggregated N3 Res 9 cell masses (0 GTFS).
+    OVERTURE Stage 60: Fresh-DuckDB Overture-only 0D/1D/2D targets (QGIS WKB on 2D), 4 pure Overture NMS strata
+    and pre-aggregated N3 Res 9 cell masses (0 GTFS) consuming Stage 58 habitable origins Parquets.
     """
 
     def __init__(
@@ -139,32 +139,34 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
         return n_pairs
 
     def process_overture_routing_targets(
-        self, morph_exprs: Dict[str, str], raw_2d_exprs: Dict[str, str], out_tables: Dict[str, str]
+        self,
+        morph_exprs: Dict[str, str],
+        origins_exprs: Dict[str, str],
+        raw_2d_exprs: Dict[str, str],
+        out_tables: Dict[str, str],
     ) -> Dict[str, int]:
-        """[REG-DL-03] [REG-VAL-08] Builds all 8 Overture-only Stage 60 routing target & NMS/N3 tables (0 GTFS)."""
+        """[REG-DL-03] [REG-VAL-08] Builds all 6 Overture-only Stage 60 routing target & NMS/N3 tables (0 GTFS)."""
         t0 = time.time()
         cfg = self.load_overture_routing_cfgs()
 
-        topo_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {morph_exprs['ov_road_topology_res12']}").fetchone() or (0,))[0])
-        mag_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {morph_exprs['ov_road_magnets_res12']}").fetchone() or (0,))[0])
-        if topo_cnt == 0 and mag_cnt == 0:
+        orig_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {origins_exprs['ov_origins_res11']}").fetchone() or (0,))[0])
+        if orig_cnt == 0:
             self.materialize_zero_row_outputs(out_tables)
             return {cid: 0 for cid in out_tables}
+
+        topo_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {morph_exprs['ov_road_topology_res12']}").fetchone() or (0,))[0])
         topo_expr = morph_exprs["ov_road_topology_res12"]
-        mag_expr = morph_exprs["ov_road_magnets_res12"]
         if topo_cnt == 0:
             self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_ov_empty_topo AS SELECT * EXCLUDE (geometry), NULL::GEOMETRY('{self.metric_crs}') AS geometry FROM {topo_expr} WHERE 1=0")
             topo_expr = "tmp_ov_empty_topo"
-        if mag_cnt == 0:
-            self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_ov_empty_mag AS SELECT * EXCLUDE (geometry), NULL::GEOMETRY('{self.metric_crs}') AS geometry FROM {mag_expr} WHERE 1=0")
-            mag_expr = "tmp_ov_empty_mag"
 
         sql_01 = (_OV_ROUTING_SQL_DIR / "01_ov_origins_and_targets_0d_1d.sql").read_text(encoding="utf-8")
         self.conn.execute(
             self.render_sql(
                 sql_01,
                 road_topo_expr=topo_expr,
-                magnets_src_expr=mag_expr,
+                origins_res11_expr=origins_exprs["ov_origins_res11"],
+                origin_map_expr=origins_exprs["ov_origin_res12_to_res11_map"],
                 magnet_features_expr=morph_exprs["ov_super_magnet_features"],
                 hw_targets_expr=morph_exprs["ov_highway_access_targets"],
                 enable_hygiene_sql=cfg["enable_hygiene_sql"],
@@ -172,11 +174,7 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
                 score_neutral=cfg["score_neutral"],
             )
         )
-        orig_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {out_tables['ov_origins_res11']}").fetchone() or (0,))[0])
-        if orig_cnt == 0:
-            self.materialize_zero_row_outputs(out_tables)
-            return {cid: 0 for cid in out_tables}
-        log_perf("60.1 Habitable Origins (7 Classes), 0D/1D Targets & N3 Res 9 Masses", t0, _STAGE_ID, conn=self.conn)
+        log_perf("60.1 Overture 0D/1D Targets & N3 Res 9 Masses (Stage 58 Origins)", t0, _STAGE_ID, conn=self.conn)
 
         t1 = time.time()
         self._expand_nms_rings(cfg["ring_k"], cfg["nms_k"])

@@ -6,15 +6,18 @@ from typing import Any, Dict, List
 import h3
 import pytest
 
+from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_stage_run_dir
+from executors.exec_overture_build_habitable_origins import run as run_ov_stage58
 from executors.exec_overture_build_routing_targets import run as run_ov_stage60
 from tests.base_test import BaseGeoETLTest
 from tools.audit_parquet_meta import AuditParquetMetaTool
 
+_EXPECTED_2 = ("ov_origins_res11", "ov_origin_res12_to_res11_map")
 _EXPECTED_8 = (
-    "ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11",
-    "ov_targets_1d_line_res11", "ov_targets_2d_single_street", "ov_targets_2d_multi_street",
+    *_EXPECTED_2, "targets_0d_overture_res11", "ov_targets_1d_line_res11",
+    "ov_targets_2d_single_street", "ov_targets_2d_multi_street",
     "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9",
 )
 _OPT_WKB_2 = {"ov_targets_2d_single_street", "ov_targets_2d_multi_street"}
@@ -23,31 +26,36 @@ _OV_4_STRATA = {"nms_n1_retail_daily", "nms_n2_quarter_commercial", "nms_n2_heal
 
 
 class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
-    """[REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] OVERTURE Stage 60 habitable origins, 0D/1D/2D targets (WKB QGIS), 4 NMS strata & N3 masses."""
+    """[REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] OVERTURE Stages 58 & 60 habitable origins, 0D/1D/2D targets (WKB QGIS), 4 NMS strata & N3 masses."""
 
     def test_REG_DL_03_overture_v3_origins_targets_nms(self) -> None:
+        ssot_ov_ids = [s["id"] for s in load_config(apply_override=False)["overture_dag.execution_order"]]
+        assert len(ssot_ov_ids) == 9 and ssot_ov_ids.index("overture_build_road_network") < ssot_ov_ids.index("overture_build_habitable_origins") < ssot_ov_ids.index("overture_build_routing_targets")
+
         rel, ds = "2026-11-18.0", "brussels_routing_mock"
         ov_root = self.tmp_path / "data" / "in" / "overture"
         ds_dir = ov_root / rel / ds
-        morph_dir, prof_dir = ds_dir / "derived" / "morphology", ds_dir / "derived" / "profiles"
+        morph_dir, prof_dir, rdir = ds_dir / "derived" / "morphology", ds_dir / "derived" / "profiles", ds_dir / "derived" / "routing"
         morph_dir.mkdir(parents=True, exist_ok=True)
         prof_dir.mkdir(parents=True, exist_ok=True)
-        run_dir = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE60_TEST"
+        run_dir = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE58_60_TEST"
         run_dir.mkdir(parents=True, exist_ok=True)
 
         cfg: Dict[str, Any] = dict(self.config)
         cfg.update({
-            "global.overture_base_dir": ov_root.as_posix(),
-            "global.overture_swap_lock_path": (ov_root / ".overture_swap.lock").as_posix(),
+            "global.overture_base_dir": ov_root.as_posix(), "global.overture_swap_lock_path": (ov_root / ".overture_swap.lock").as_posix(),
             "global.export_parquet": True, "global.metric_crs": "EPSG:3035",
             "overture_fetch_raw.candidate_release": rel, "overture_fetch_raw.candidate_dataset": ds,
+            "overture_build_habitable_origins.habitable_origins_memory_limit_gb": 4,
+            "overture_build_habitable_origins.export_ascii_reports": True,
+            "overture_build_habitable_origins.persistent_fallback_dir": rdir.as_posix(),
             "overture_build_routing_targets.routing_targets_memory_limit_gb": 4,
             "overture_build_routing_targets.export_ascii_reports": True,
-            "overture_build_routing_targets.persistent_fallback_dir": (ds_dir / "derived" / "routing").as_posix(),
+            "overture_build_routing_targets.persistent_fallback_dir": rdir.as_posix(),
         })
         validator = ParquetContractValidator(metric_crs="EPSG:3035")
 
-        # 1. Compute deterministic H3 cells for 3 habitable roads (residential, primary intersection, living_street) + 1 non-habitable motorway
+        # 1. Deterministic H3 cells for 3 habitable roads + 1 non-habitable motorway
         pts = [
             ("res_a", 50.84650, 4.35260, "residential", 4, False, "Rue Haute", "haute"),
             ("pri_b", 50.84658, 4.35285, "primary", 1, True, "Rue Royale", "royale"),
@@ -59,10 +67,7 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
         cells: Dict[str, Dict[str, int]] = {}
         for sid, lat, lon, rcls, prio, is_int, st_fr, st_norm in pts:
             r12 = int(h3.latlng_to_cell(lat, lon, 12), 16)
-            r11 = int(h3.cell_to_parent(h3.int_to_str(r12), 11), 16)
-            r10 = int(h3.cell_to_parent(h3.int_to_str(r12), 10), 16)
-            r9 = int(h3.cell_to_parent(h3.int_to_str(r12), 9), 16)
-            r8 = int(h3.cell_to_parent(h3.int_to_str(r12), 8), 16)
+            r11, r10, r9, r8 = (int(h3.cell_to_parent(h3.int_to_str(r12), res), 16) for res in (11, 10, 9, 8))
             cells[sid] = {"r12": r12, "r11": r11, "r10": r10, "r9": r9, "r8": r8}
             g_m = f"ST_Multi(ST_Transform(ST_Point({lon}, {lat}), 'OGC:CRS84', 'EPSG:3035', true))::GEOMETRY('EPSG:3035')"
             topo_rows.append({
@@ -88,7 +93,7 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
             {"target_res12": str(cells["mw_x"]["r12"]), "target_res9": str(cells["mw_x"]["r9"]), "target_res8": str(cells["mw_x"]["r8"]), "target_slug": "'highway_motorway_onramp'", "entity_id": "'hw_onr_1'", "x_3812": str(float(xy_res[0]) + 15.0), "y_3812": str(float(xy_res[1]) + 15.0), "lon": "4.3528", "lat": "50.8466"},
         ], filename=f"data/in/overture/{rel}/{ds}/derived/morphology/ov_highway_access_targets.parquet")
 
-        # 2. Seed ov_super_magnet_features: valid 0D POI, noisy town_hall (hygiene reject), forbidden TRANSIT_STOP, 2D parks, and 12 cafes for NMS N1 + N3 mass
+        # 2. Seed ov_super_magnet_features + 4 raw Overture Parquets for 2D polygons
         c_a = cells["res_a"]
         feat_rows: List[Dict[str, Any]] = [
             {"entity_id": "'poi_th_ok'", "entity_role": "'POI'", "theme": "'places'", "type": "'place'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "FALSE", "primary_cat": "'government_office'", "secondary_cat": "'town_hall'", "tuple_slug": "'poi_government_office__town_hall'", "name_fr": "'Maison Communale'", "name_nl": "'Gemeentehuis'", "h3_res12": str(c_a["r12"]), "h3_res11": str(c_a["r11"]), "h3_res9": str(c_a["r9"]), "dist_facade_m": "3.0"},
@@ -101,7 +106,6 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
             feat_rows.append({"entity_id": f"'poi_cafe_{idx}'", "entity_role": "'POI'", "theme": "'places'", "type": "'place'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "TRUE", "primary_cat": "'cafe'", "secondary_cat": "'cafe'", "tuple_slug": "'poi_cafe__cafe'", "name_fr": "'Delhaize'" if idx == 0 else f"'Cafe {idx}'", "name_nl": "NULL", "h3_res12": str(c_a["r12"]), "h3_res11": str(c_a["r11"]), "h3_res9": str(c_a["r9"]), "dist_facade_m": "2.0"})
         self.given_parquet("mock_s60_feat", validator.get_contract("ov_super_magnet_features"), feat_rows, filename=f"data/in/overture/{rel}/{ds}/derived/morphology/ov_super_magnet_features.parquet")
 
-        # 3. Seed 4 raw Overture Parquets for 2D polygons (multi-street park + single-street park), BOSA address & segments
         lu_c = {"id": "VARCHAR", "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "class": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
         self.given_parquet("mock_s60_raw_lu", lu_c, [
             {"id": "'lu_park_multi'", "names": "{'primary': 'Parc Central'}", "subtype": "'park'", "class": "'park'", "geometry": "ST_GeomFromText('POLYGON((4.35255 50.84648,4.35290 50.84648,4.35290 50.84662,4.35255 50.84662,4.35255 50.84648))')::GEOMETRY('OGC:CRS84')"},
@@ -110,17 +114,25 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
         bld_c = {"id": "VARCHAR", "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "class": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
         self.given_parquet("mock_s60_raw_bld", bld_c, [], filename=f"data/in/overture/{rel}/{ds}/raw_buildings_building_{ds}.parquet")
         addr_c = {"id": "VARCHAR", "street": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
-        self.given_parquet("mock_s60_raw_addr", addr_c, [
-            {"id": "'addr_door_1'", "street": "'Rue Haute'", "geometry": "ST_GeomFromText('POINT(4.35260 50.84650)')::GEOMETRY('OGC:CRS84')"},
-        ], filename=f"data/in/overture/{rel}/{ds}/raw_addresses_address_{ds}.parquet")
+        self.given_parquet("mock_s60_raw_addr", addr_c, [{"id": "'addr_door_1'", "street": "'Rue Haute'", "geometry": "ST_GeomFromText('POINT(4.35260 50.84650)')::GEOMETRY('OGC:CRS84')"}], filename=f"data/in/overture/{rel}/{ds}/raw_addresses_address_{ds}.parquet")
         seg_c = {"id": "VARCHAR", "class": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
-        self.given_parquet("mock_s60_raw_seg", seg_c, [
-            {"id": "'seg_foot_1'", "class": "'footway'", "geometry": "ST_GeomFromText('LINESTRING(4.35258 50.84649, 4.35288 50.84659)')::GEOMETRY('OGC:CRS84')"},
-        ], filename=f"data/in/overture/{rel}/{ds}/raw_transportation_segment_{ds}.parquet")
+        self.given_parquet("mock_s60_raw_seg", seg_c, [{"id": "'seg_foot_1'", "class": "'footway'", "geometry": "ST_GeomFromText('LINESTRING(4.35258 50.84649, 4.35288 50.84659)')::GEOMETRY('OGC:CRS84')"}], filename=f"data/in/overture/{rel}/{ds}/raw_transportation_segment_{ds}.parquet")
 
-        # 4. Execute Stage 60 & validate 8 contracts + WKB double-guard + 7-class mask + 0D/1D/2D + 4 NMS strata + N3 additivity + manifest + report
-        run_ov_stage60(cfg, run_dir, "overture_build_routing_targets", {"overture_build_morphology_store": morph_dir, "overture_profile_territory_rules": prof_dir})
-        rdir = ds_dir / "derived" / "routing"
+        # 3. Fail-Fast Stage 60 without Stage 58 Parquets, then execute Stage 58 -> validate origins_manifest.json & report
+        with pytest.raises(FileNotFoundError, match=r"\[REG-DL-03\]"):
+            run_ov_stage60(cfg, run_dir, "overture_build_routing_targets", {"overture_build_morphology_store": morph_dir, "overture_profile_territory_rules": prof_dir})
+
+        run_ov_stage58(cfg, run_dir, "overture_build_habitable_origins", {"overture_build_road_network": morph_dir})
+        oman = json.loads((rdir / "origins_manifest.json").read_text(encoding="utf-8"))
+        assert oman["manifest_schema"] == "overture_origins_v1" and set(oman["artifacts"]) == set(_EXPECTED_2) and len(oman["road_magnets_cfg_sha256"]) == 64
+        for cid in _EXPECTED_2:
+            with (rdir / f"{cid}.parquet").open("rb") as fh:
+                assert oman["artifacts"][cid]["sha256"] == hashlib.file_digest(fh, "sha256").hexdigest()
+        rep58 = (get_stage_run_dir(cfg, run_dir, "overture_build_habitable_origins") / "reports" / "01_report_overture_habitable_origins.txt").read_text(encoding="utf-8")
+        assert "PROBE_HABITABLE_7_CLASS_MASK" in rep58 and "artifacts=2/2" in rep58
+
+        # 4. Execute Stage 60 (fresh DuckDB) & validate 8 contracts + WKB double-guard + 7-class mask + 0D/1D/2D + 4 NMS + N3 + manifest + report
+        run_ov_stage60(cfg, run_dir, "overture_build_routing_targets", {"overture_build_morphology_store": morph_dir, "overture_profile_territory_rules": prof_dir, "overture_build_habitable_origins": rdir})
         for cid in _EXPECTED_8:
             pq_f = rdir / f"{cid}.parquet"
             assert pq_f.is_file() and validator.validate_file(self.db, pq_f, validator.get_contract(cid), require_misc=False)
@@ -129,15 +141,11 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
         assert audit_res["exit_code"] == 0 and audit_res["total_files"] == 8 and audit_res["violations"] == []
         by_stem = {f["file"].split("/")[-1].removesuffix(".parquet"): f for f in audit_res["files"]}
         for cid in _EXPECTED_8:
-            if cid in _OPT_WKB_2:
-                assert by_stem[cid]["class"] == "OPT_WKB" and by_stem[cid]["has_geo_kv"] is True
-            else:
-                assert by_stem[cid]["class"] == "SCALAR_WKB_FORBIDDEN" and by_stem[cid]["has_geo_kv"] is False
+            exp_cls, exp_geo = ("OPT_WKB", True) if cid in _OPT_WKB_2 else ("SCALAR_WKB_FORBIDDEN", False)
+            assert by_stem[cid]["class"] == exp_cls and by_stem[cid]["has_geo_kv"] is exp_geo
 
         orig_rows = self.db.execute(f"SELECT road_class, h3_res10, h3_res9, h3_res8, h3_res7, h3_res6 FROM read_parquet('{(rdir / 'ov_origins_res11.parquet').as_posix()}')").fetchall()
-        assert len(orig_rows) == 3 and {r[0] for r in orig_rows}.issubset(_HABITABLE_7) and "motorway" not in {r[0] for r in orig_rows}
-        assert all(all(int(v) > 0 for v in r[1:]) for r in orig_rows)
-
+        assert len(orig_rows) == 3 and {r[0] for r in orig_rows}.issubset(_HABITABLE_7) and "motorway" not in {r[0] for r in orig_rows} and all(all(int(v) > 0 for v in r[1:]) for r in orig_rows)
         t0d_ids = {r[0] for r in self.db.execute(f"SELECT entity_id FROM read_parquet('{(rdir / 'targets_0d_overture_res11.parquet').as_posix()}')").fetchall()}
         assert "poi_th_ok" in t0d_ids and "poi_th_noise" not in t0d_ids and "stop_leak" not in t0d_ids
         t1d_slugs = {r[0] for r in self.db.execute(f"SELECT DISTINCT tuple_slug FROM read_parquet('{(rdir / 'ov_targets_1d_line_res11.parquet').as_posix()}')").fetchall()}
@@ -169,7 +177,7 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             validator.validate_file(self.db, bad_z, n3_c, require_misc=False)
 
-        # 6. Empty-state resilience (0-row morphology -> 8 typed 0-row Parquets)
+        # 6. Empty-state resilience (0-row morphology -> Stage 58 -> Stage 60 -> 8 typed 0-row Parquets)
         ds_e = "empty_routing_mock"
         e_dir = ov_root / rel / ds_e
         (e_dir / "derived" / "morphology").mkdir(parents=True, exist_ok=True)
@@ -182,7 +190,9 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
             (f"raw_addresses_address_{ds_e}.parquet", addr_c), (f"raw_transportation_segment_{ds_e}.parquet", seg_c),
         ):
             self.given_parquet(f"mock_e60_{fn.replace('/', '_').replace('.', '_')}", ctr, [], filename=f"data/in/overture/{rel}/{ds_e}/{fn}")
-        run_ov_stage60(dict(cfg, **{"overture_fetch_raw.candidate_dataset": ds_e}), self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE60_EMPTY", "overture_build_routing_targets", {})
+        e_run, e_cfg = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE58_60_EMPTY", dict(cfg, **{"overture_fetch_raw.candidate_dataset": ds_e})
+        run_ov_stage58(e_cfg, e_run, "overture_build_habitable_origins", {})
+        run_ov_stage60(e_cfg, e_run, "overture_build_routing_targets", {})
         for cid in _EXPECTED_8:
             epq = e_dir / "derived" / "routing" / f"{cid}.parquet"
             assert epq.is_file() and validator.validate_file(self.db, epq, validator.get_contract(cid), require_misc=False)

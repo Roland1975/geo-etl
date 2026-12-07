@@ -28,7 +28,7 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
     def test_REG_DL_03_overture_v3_morphology_wkb(self) -> None:
         ov_spec = get_dag_spec(self.config, "overture")
         ov_ids = [str(s["id"]) for s in self.config[ov_spec["order_key"]]]
-        assert len(ov_ids) == 8 and ov_ids.index("overture_build_road_network") < ov_ids.index("overture_build_morphology_store")
+        assert len(ov_ids) >= 9 and ov_ids.index("overture_build_road_network") < ov_ids.index("overture_build_morphology_store")
 
         rel, ds = "2026-11-18.0", "brussels_morph_mock"
         ov_root = self.tmp_path / "data" / "in" / "overture"
