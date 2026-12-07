@@ -10,6 +10,7 @@ import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
+from tools.om_manager import OmManagerTool
 from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchSpawnGuardsMixin, BatchWorkerMixin
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
@@ -63,6 +64,9 @@ class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpaw
         eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs, version = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str), self.get_latest_version().lstrip("v")
+        om_linter = OmManagerTool(root_dir=self.root_dir)
+        for _, _, _, src_path in queue:
+            om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=int(spawn_depth))
         mission_ids = ",".join(s for _, s, _, _ in queue)
         launch_cmd = self.build_batch_plan_command(mission_ids, c_inv_m, c_run_m, runs_str=runs_str, target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito)
         batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)

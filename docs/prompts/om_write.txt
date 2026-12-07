@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [WRITE_COMMIT] — <Titre>
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_write -->
+
+## Contexte
+- **Périmètre** : <à compléter : remédiation directe in-place, respect strict des budgets fractals `0 OVER / 0 NEAR` et synchronisation SSOT>
+- **Spécifications SSOT** : <à compléter>
+
+## Faits & Mesures
+- <à compléter : ligne de base vérifiée, constats issus du lot parent ou des audits>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Implémenter la remédiation in-place sans régression (`0 OVER / 0 NEAR`, couverture tests et capitalisation SSOT).
+- Critères d'acceptation : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers cibles : `<path/to/file>`
+- Boucle de vérification : `make budget`, `make om-lint`, `make check-q`
+
+## Validation
+- `python3 tools/sync_headers.py && make tree && make budget && make audit-dead-refs && make check-q`

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
-_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout"})
+_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title"})
 
 
 class BatchWorkerMixin:

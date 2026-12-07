@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [READ_ONLY] — <Titre>
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_read -->
+
+## Contexte
+- **Périmètre** : <à compléter : audit diagnostique pur, 0 mutation Git, 0 ETL, 0 manifeste requis>
+- **Question directrice** : <à compléter>
+
+## Faits & Mesures
+- <à compléter : constats vérifiés, capsules via `make capsule-inspect`, prévisions `make metrics-forecast`>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Produire un diagnostic factuel vérifié sur disque dans `final_report.md` (aucune modification Git, aucun manifeste requis).
+- Invariants à contrôler : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers candidats : `<path/to/file>`
+- Commandes lecture seule : `make budget`, `make capsule-inspect`, `make audit-dead-refs`
+
+## Validation
+- `git status --short && make budget`

@@ -1,0 +1,153 @@
+# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates flat OM templates, tools/om_manager.py CLI, make om-* targets, and batch-plan pre-flight linter."""
+
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import MagicMock, patch
+import pytest
+
+from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env
+from tools.batch_scheduler import BatchSchedulerTool
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
+from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
+from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_TEMPLATE_MARKER_RE
+from tools.om_manager import OmManagerTool
+
+
+class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
+    """[TOOL-DEVEX-07] Validates flat OM templates, scaffolder/assembler CLI, make om-* targets, and pre-flight batch-plan linting."""
+
+    def test_TOOL_DEVEX_07_om_templates_cli_and_preflight_linter(self) -> None:
+        repo_root = Path(__file__).resolve().parents[3]
+        for key in ("slug", "body", "from_lot", "dryrun", "file", "title"):
+            assert key in _STRIP_MAKE_ENV_KEYS and key in LEAKED_MAKE_ENV_KEYS
+
+        # 1. Flat templates under docs/prompts/ + exact 6 canonical sections + DocCoherenceAuditorMixin == []
+        for mode_k, spec in OM_MODE_SPECS.items():
+            tpl_p = repo_root / "docs/prompts" / spec["template_file"]
+            assert tpl_p.is_file() and tpl_p.stat().st_size < 2000
+            raw = tpl_p.read_text(encoding="utf-8")
+            m_tpl = OM_TEMPLATE_MARKER_RE.search(raw)
+            assert m_tpl is not None and m_tpl.group(1) == spec["template_name"]
+            assert f"[{spec['mode']}]" in raw and f"MUTATIONS: {spec['mutations']}" in raw
+            parsed_secs = OmManagerTool.parse_body_sections(raw)
+            assert tuple(parsed_secs.keys()) == OM_CANONICAL_SECTIONS
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
+
+        # 2. Isolated sim_root: ID allocation (floor 050, _archive scan, >999 overflow), slug & from_lot resolution
+        sim_root = self.tmp_path / "om_mgr_repo"
+        for sub in ("docs/ssot", "docs/prompts", "docs/missions/_archive", "data/batches/_archive", "data/batches/archived", "data/runs"):
+            (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        for p_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "meta_prompt.yaml"):
+            (sim_root / p_rel).write_text((repo_root / p_rel).read_text(encoding="utf-8"), encoding="utf-8")
+        (sim_root / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+
+        om_tool = OmManagerTool(root_dir=sim_root)
+        (sim_root / "docs/missions/012_generic_audit.md").write_text("# docs/missions/012_generic_audit.md\n# Mission 012\n", encoding="utf-8")
+        assert om_tool.allocate_next_om_id() == "050"
+        (sim_root / "docs/missions/_archive/343_old_plan.md").write_text("# archived\n", encoding="utf-8")
+        assert om_tool.allocate_next_om_id() == "344"
+        ov_p = sim_root / "docs/missions/_archive/999_max.md"
+        ov_p.write_text("# max\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*overflow"):
+            om_tool.allocate_next_om_id()
+        ov_p.unlink()
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Invalid mission slug"):
+            om_tool.assemble_mission_markdown("read", "Bad-Slug!")
+
+        r_act = sim_root / "data/batches/ISO_20261206_100000_lot176.1/01__340_step_a/final_report.md"
+        r_arc = sim_root / "data/batches/_archive/ISO_20261205_090000_lot175.0/01__338_step_b/final_report.md"
+        r_leg = sim_root / "data/batches/archived/ISO_20261204_080000_lot174/01__335_step_c/final_report.md"
+        for rf in (r_act, r_arc, r_leg):
+            rf.parent.mkdir(parents=True, exist_ok=True)
+            rf.write_text("# Report\n", encoding="utf-8")
+        reps_multi = om_tool.resolve_from_lot_reports("176.1,lot175.0,_lot174")
+        assert [r["lot"] for r in reps_multi] == ["lot174.0", "lot175.0", "lot176.1"]
+        assert len(om_tool.resolve_from_lot_reports("176")) == 1
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
+            om_tool.resolve_from_lot_reports("999.0")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+            om_tool.resolve_from_lot_reports("176.1,,175.0")
+
+        # 3. Strict assembly from body= (read/plan/write), error rejections & overwrite refusal
+        body_ok = self.tmp_path / "body_ok.md"
+        body_ok.write_text(
+            "## Contexte\nAudit cible sur le module CLI.\n\n"
+            "## Faits & Mesures\nBaseline 71 cibles PHONY.\n\n"
+            "## Rapports Sources\n- N/A\n\n"
+            "## Objectif & Invariants\nValider le linter strict sans regression.\n\n"
+            "## Pistes d'Exploration\nInspecter tools/om_manager.py et makefiles/00_helpers.mk.\n\n"
+            "## Validation\n- Verifier make budget et make check-q.\n",
+            encoding="utf-8",
+        )
+        res_dry = om_tool.assemble_mission_markdown("read", "audit_cli_dry", body_path=body_ok, from_lot="176.1", title="Audit CLI Dry", dryrun=True)
+        assert res_dry["dryrun"] is True and res_dry["written"] is False and not (sim_root / res_dry["rel_path"]).exists()
+        assert "- **Date** :" in res_dry["content"] and r_act.relative_to(sim_root).as_posix() in res_dry["content"] and "git status --short && make budget" in res_dry["content"]
+
+        res_read = om_tool.assemble_mission_markdown("read", "audit_cli_read", body_path=body_ok, from_lot="176.1", title="Audit CLI Read")
+        res_plan = om_tool.assemble_mission_markdown("plan", "plan_cli_split", body_path=body_ok, from_lot="lot175.0")
+        res_write = om_tool.assemble_mission_markdown("write", "fix_cli_lint", body_path=body_ok)
+        assert (res_read["id"], res_plan["id"], res_write["id"]) == ("344", "345", "346")
+        assert all((sim_root / r["rel_path"]).is_file() and r["issues"] == [] for r in (res_read, res_plan, res_write))
+        assert "python3 tools/sync_headers.py && make tree && make budget && make audit-dead-refs && make check-q" in res_write["content"]
+
+        with patch.object(om_tool, "allocate_next_om_id", return_value="344"), pytest.raises(FileExistsError, match=r"\[TOOL-DEVEX-07\]"):
+            om_tool.assemble_mission_markdown("read", "audit_cli_read", body_path=body_ok)
+
+        for tag_case, bad_body_txt in (
+            ("missing_sec", "## Contexte\nOk\n"),
+            ("unknown_sec", body_ok.read_text(encoding="utf-8") + "\n## Bonus\nNope\n"),
+            ("empty_sec", body_ok.read_text(encoding="utf-8").replace("Baseline 71 cibles PHONY.", "")),
+            ("todo_kw", body_ok.read_text(encoding="utf-8").replace("Baseline 71", "TODO baseline")),
+            ("angle_ph", body_ok.read_text(encoding="utf-8").replace("Baseline 71", "<à compléter>")),
+            ("ellipsis_ln", body_ok.read_text(encoding="utf-8") + "\n- ...\n"),
+            ("missing_rep", body_ok.read_text(encoding="utf-8").replace("- N/A", "- `data/batches/ISO_20261201_000000_lot99.0/01__099_x/final_report.md`")),
+        ):
+            bp = self.tmp_path / f"bad_{tag_case}.md"
+            bp.write_text(bad_body_txt, encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                om_tool.assemble_mission_markdown("write", f"bad_{tag_case}", body_path=bp)
+
+        # 4. Skeleton mode (body omitted) -> created with placeholders, then rejected by om-lint
+        res_skel = om_tool.assemble_mission_markdown("plan", "skeleton_demo")
+        assert res_skel["id"] == "347" and res_skel["skeleton"] is True and (sim_root / res_skel["rel_path"]).is_file()
+        assert len(om_tool.lint_mission_file(sim_root / res_skel["rel_path"], preflight=False)) >= 1
+
+        # 5. Portable CLI without PYTHONPATH + isolated make om-read/plan/write/lint
+        iso_env = _isolated_batch_env(sim_root)
+        iso_env.pop("PYTHONPATH", None)
+        cli_ok = subprocess.run([sys.executable, (repo_root / "tools/om_manager.py").as_posix(), "lint", "--id", "346"], cwd=str(self.tmp_path), env=iso_env, capture_output=True, text=True)
+        assert cli_ok.returncode == 0 and "[OM-LINT OK]" in cli_ok.stdout
+        cli_fail = subprocess.run([sys.executable, (repo_root / "tools/om_manager.py").as_posix(), "lint"], cwd=str(self.tmp_path), env=iso_env, capture_output=True, text=True)
+        assert cli_fail.returncode == 1 and "[OM-LINT FAIL]" in cli_fail.stdout and "347_skeleton_demo.md" in cli_fail.stdout
+
+        mk_dry = subprocess.run(["make", "om-read", "slug=mk_dry_check", f"body={body_ok.as_posix()}", "from_lot=176.1", "dryrun=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        assert mk_dry.returncode == 0 and "[OM-LINT OK]" in mk_dry.stdout and not (sim_root / "docs/missions/348_mk_dry_check.md").exists()
+        mk_wr = subprocess.run(["make", "om-write", "slug=mk_write_ok", f"body={body_ok.as_posix()}", "title=Make Write OK"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        assert mk_wr.returncode == 0 and "[OM CREATED]" in mk_wr.stdout and (sim_root / "docs/missions/348_mk_write_ok.md").is_file()
+        mk_pl = subprocess.run(["make", "om-plan", "slug=mk_plan_ok", f"body={body_ok.as_posix()}"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        assert mk_pl.returncode == 0 and (sim_root / "docs/missions/349_mk_plan_ok.md").is_file()
+        mk_lint = subprocess.run(["make", "om-lint", "id=348"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        assert mk_lint.returncode == 0 and "[OM-LINT OK]" in mk_lint.stdout
+
+        # 6. Pre-flight BatchSchedulerTool.plan_batch(): fail-fast (0 orphan dir) + full backward compatibility
+        (sim_root / "docs/missions/002_legacy_min.md").write_text("# docs/missions/002_legacy_min.md\n# Mission 002\n", encoding="utf-8")
+        (sim_root / "docs/missions/010_generic_ro.md").write_text("# docs/missions/010_generic_ro.md\n# Mission 010 [READ_ONLY] — Audit\n<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\nBody.\n", encoding="utf-8")
+        (sim_root / "docs/missions/055_bad_mismatch.md").write_text("# docs/missions/055_bad_mismatch.md\n# Mission 055 [READ_ONLY] — Bad\n<!-- MODE: WRITE_COMMIT | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        (sim_root / "docs/missions/350_incomplete_root.md").write_text("# docs/missions/350_incomplete_root.md\n# Mission 350 [WRITE_COMMIT] — Incomplete\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n## Contexte\nOnly one section.\n", encoding="utf-8")
+        (sim_root / "docs/missions/351_spawned_child.md").write_text("# docs/missions/351_spawned_child.md\n# Mission 351 [WRITE_COMMIT] — Child\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n## Objectifs\n- Child task.\n", encoding="utf-8")
+
+        sched = BatchSchedulerTool(root_dir=sim_root)
+        before_dirs = {p.name for p in (sim_root / "data/batches").iterdir()}
+        clean_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            for bad_id in ("055", "347", "350"):
+                with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*pre-flight lint failed"):
+                    sched.plan_batch(bad_id, auto_start=False)
+            assert {p.name for p in (sim_root / "data/batches").iterdir()} == before_dirs
+            b_leg = sched.plan_batch("002,010,348", lot_override=200, auto_start=False)
+            b_child = sched.plan_batch("351", lot_override=200, lot_minor_override=1, spawn_depth=1, parent_batch_id=b_leg.name, auto_start=False)
+            assert b_leg.is_dir() and b_child.is_dir()

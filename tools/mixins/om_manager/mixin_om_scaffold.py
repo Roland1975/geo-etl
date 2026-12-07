@@ -1,0 +1,202 @@
+# tools/mixins/om_manager/mixin_om_scaffold.py
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal OM scaffolding, ID allocation, from_lot report resolution & section assembly mixin."""
+
+from datetime import datetime
+import os
+from pathlib import Path
+import re
+import subprocess
+from typing import Any, Dict, List, Optional, Tuple
+
+from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_SLUG_RE
+
+_OM_ID_PREFIX_RE = re.compile(r"^(\d{1,3})_")
+_FROM_LOT_TOKEN_RE = re.compile(r"^(?:_?lot)?(\d+)(?:\.(\d+))?$", re.IGNORECASE)
+_LOT_DIR_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
+_H2_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
+_NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
+
+
+class OmScaffoldMixin:
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing OM ID allocation, from_lot lookup, body parsing & assembly."""
+
+    def allocate_next_om_id(self: Any) -> str:
+        missions_dir = self.root_dir / "docs/missions"
+        found: List[int] = [49]
+        for scan_dir in (missions_dir, missions_dir / "_archive"):
+            if not scan_dir.is_dir():
+                continue
+            for md_file in scan_dir.glob("*.md"):
+                if not md_file.is_file():
+                    continue
+                m = _OM_ID_PREFIX_RE.match(md_file.name)
+                if m is not None:
+                    found.append(int(m.group(1)))
+        next_id = max(found) + 1
+        if next_id > 999:
+            raise ValueError(f"[TOOL-DEVEX-07] Mission ID overflow: allocated id={next_id} exceeds maximum 999.")
+        return f"{next_id:03d}"
+
+    def resolve_from_lot_reports(self: Any, from_lot: Optional[str]) -> List[Dict[str, str]]:
+        if from_lot is None or not str(from_lot).strip():
+            return []
+        raw_tokens = str(from_lot).split(",")
+        parsed_tokens: List[Tuple[str, int, Optional[int]]] = []
+        for raw_tok in raw_tokens:
+            tok = raw_tok.strip()
+            if not tok:
+                raise ValueError(f"[TOOL-DEVEX-07] Empty lot token in from_lot='{from_lot}'.")
+            m = _FROM_LOT_TOKEN_RE.match(tok)
+            if m is None or int(m.group(1)) <= 0:
+                raise ValueError(f"[TOOL-DEVEX-07] Invalid from_lot token '{tok}'. Expected <N>, <N.M>, lot<N>[.<M>] or _lot<N>[.<M>].")
+            parsed_tokens.append((tok, int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None))
+
+        batches_dir = self.root_dir / "data/batches"
+        scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
+        indexed: List[Tuple[int, int, str, str]] = []
+        for root in scan_roots:
+            for bdir in sorted(root.iterdir()):
+                if not bdir.is_dir():
+                    continue
+                bm = _LOT_DIR_SUFFIX_RE.search(bdir.name)
+                if bm is None:
+                    continue
+                b_major = int(bm.group(1))
+                b_minor = int(bm.group(2)) if bm.group(2) is not None else 0
+                for rep_file in sorted(bdir.glob("*/final_report.md")):
+                    if rep_file.is_file():
+                        indexed.append((b_major, b_minor, bdir.name, rep_file.relative_to(self.root_dir).as_posix()))
+
+        matched_by_path: Dict[str, Tuple[int, int, str, str]] = {}
+        for tok, req_major, req_minor in parsed_tokens:
+            tok_hits = [
+                item for item in indexed
+                if item[0] == req_major and (req_minor is None or item[1] == req_minor)
+            ]
+            if not tok_hits:
+                raise FileNotFoundError(
+                    f"[TOOL-DEVEX-07] No final_report.md found for from_lot='{tok}' in active or archived batches."
+                )
+            for hit in tok_hits:
+                matched_by_path[hit[3]] = hit
+
+        ordered = sorted(matched_by_path.values(), key=lambda x: (x[0], x[1], x[2], x[3]))
+        return [{"lot": f"lot{maj}.{mn}", "batch_id": bid, "report_path": rel_p} for maj, mn, bid, rel_p in ordered]
+
+    @staticmethod
+    def parse_body_sections(raw_text: str) -> Dict[str, str]:
+        sections: Dict[str, List[str]] = {}
+        current: Optional[str] = None
+        for line in raw_text.splitlines():
+            m = _H2_HEADING_RE.match(line.strip())
+            if m is not None:
+                sec_name = m.group(1).strip()
+                if sec_name not in OM_CANONICAL_SECTIONS:
+                    raise ValueError(
+                        f"[TOOL-DEVEX-07] Unknown mission section '## {sec_name}'. Allowed: {list(OM_CANONICAL_SECTIONS)}."
+                    )
+                if sec_name in sections:
+                    raise ValueError(f"[TOOL-DEVEX-07] Duplicate mission section '## {sec_name}'.")
+                sections[sec_name] = []
+                current = sec_name
+            elif current is not None:
+                sections[current].append(line)
+        missing = [s for s in OM_CANONICAL_SECTIONS if s not in sections]
+        if missing:
+            raise ValueError(f"[TOOL-DEVEX-07] Missing canonical mission section(s): {missing}.")
+        return {k: "\n".join(v).strip() for k, v in sections.items()}
+
+    def assemble_mission_markdown(
+        self: Any,
+        mode_key: str,
+        slug: str,
+        body_path: Optional[Path] = None,
+        from_lot: Optional[str] = None,
+        title: Optional[str] = None,
+        dryrun: bool = False,
+    ) -> Dict[str, Any]:
+        clean_mode = str(mode_key or "").strip().lower()
+        if clean_mode not in OM_MODE_SPECS:
+            raise ValueError(f"[TOOL-DEVEX-07] Unsupported OM mode '{mode_key}'. Expected one of {sorted(OM_MODE_SPECS)}.")
+        clean_slug = str(slug or "").strip()
+        if not OM_SLUG_RE.match(clean_slug):
+            raise ValueError(f"[TOOL-DEVEX-07] Invalid mission slug '{slug}'. Expected pattern ^[a-z0-9_]+$.")
+        om_id = self.allocate_next_om_id()
+        rel_path = f"docs/missions/{om_id}_{clean_slug}.md"
+        target_path = self.root_dir / rel_path
+        if target_path.exists():
+            raise FileExistsError(f"[TOOL-DEVEX-07] Refusing to overwrite existing mission file: {rel_path}")
+        reports = self.resolve_from_lot_reports(from_lot)
+        spec = OM_MODE_SPECS[clean_mode]
+
+        git_branch, git_head = "unknown", "unknown"
+        for idx, git_args in enumerate((["git", "rev-parse", "--abbrev-ref", "HEAD"], ["git", "rev-parse", "--short", "HEAD"])):
+            try:
+                proc = subprocess.run(git_args, cwd=str(self.root_dir), capture_output=True, text=True, check=False)
+                if proc.returncode == 0 and proc.stdout.strip():
+                    if idx == 0:
+                        git_branch = proc.stdout.strip()
+                    else:
+                        git_head = proc.stdout.strip()
+            except OSError:
+                pass
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        eff_title = title.strip() if (title and title.strip()) else clean_slug.replace("_", " ").title()
+        header_lines = [
+            f"# {rel_path}",
+            f"# Mission {om_id} [{spec['mode']}] — {eff_title}",
+            f"<!-- MODE: {spec['mode']} | MUTATIONS: {spec['mutations']} | DELIVERABLE: final_report.md -->",
+            f"<!-- OM_TEMPLATE: {spec['template_name']} -->",
+        ]
+
+        is_skeleton = body_path is None
+        if body_path is not None:
+            resolved_body = body_path if body_path.is_absolute() else ((self.root_dir / body_path) if (self.root_dir / body_path).is_file() else body_path)
+            if not resolved_body.is_file():
+                raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission body file not found: {body_path}")
+            sections = self.parse_body_sections(resolved_body.read_text(encoding="utf-8"))
+        else:
+            local_tpl = self.root_dir / "docs/prompts" / spec["template_file"]
+            fallback_tpl = Path(__file__).resolve().parents[3] / "docs/prompts" / spec["template_file"]
+            tpl_path = local_tpl if local_tpl.is_file() else fallback_tpl
+            if not tpl_path.is_file():
+                raise FileNotFoundError(f"[TOOL-DEVEX-07] OM template not found: docs/prompts/{spec['template_file']}")
+            sections = self.parse_body_sections(tpl_path.read_text(encoding="utf-8"))
+
+        anchor_line = f"- **Date** : {today_str} | **Branche** : `{git_branch}` | **HEAD** : `{git_head}`"
+        ctx_body = sections["Contexte"].strip()
+        sections["Contexte"] = f"{anchor_line}\n{ctx_body}" if ctx_body else anchor_line
+
+        rs_body = sections["Rapports Sources"].strip()
+        if reports:
+            rep_lines = [f"- `{r['report_path']}` ({r['lot']}, `{r['batch_id']}`)" for r in reports]
+            if not rs_body or _NA_ONLY_RE.match(rs_body):
+                sections["Rapports Sources"] = "\n".join(rep_lines)
+            else:
+                extra = [ln for ln, r in zip(rep_lines, reports) if r["report_path"] not in rs_body]
+                sections["Rapports Sources"] = rs_body + (("\n" + "\n".join(extra)) if extra else "")
+        elif not rs_body:
+            sections["Rapports Sources"] = "- N/A"
+
+        val_cmd = spec["default_validation"]
+        val_body = sections["Validation"].strip()
+        if val_cmd not in val_body:
+            sections["Validation"] = (f"{val_body}\n- `{val_cmd}`" if val_body else f"- `{val_cmd}`")
+
+        blocks = ["\n".join(header_lines)] + [f"## {sec}\n{sections[sec].strip()}" for sec in OM_CANONICAL_SECTIONS]
+        rendered = "\n\n".join(blocks) + "\n"
+        issues = self.lint_mission_text(rel_path, rendered, preflight=False)
+        if not is_skeleton and issues:
+            raise ValueError(f"[TOOL-DEVEX-07] Strict OM lint failed for '{rel_path}': " + " | ".join(issues))
+        if is_skeleton:
+            structural = [msg for msg in issues if "placeholder" not in msg.lower()]
+            if structural:
+                raise ValueError(f"[TOOL-DEVEX-07] Skeleton OM template validation failed for '{rel_path}': " + " | ".join(structural))
+
+        if dryrun:
+            return {"id": om_id, "rel_path": rel_path, "written": False, "dryrun": True, "skeleton": is_skeleton, "content": rendered, "issues": issues, "reports": reports}
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = target_path.parent / f".{target_path.name}.tmp.{os.getpid()}"
+        tmp_path.write_text(rendered, encoding="utf-8")
+        os.replace(tmp_path, target_path)
+        return {"id": om_id, "rel_path": rel_path, "written": True, "dryrun": False, "skeleton": is_skeleton, "content": rendered, "issues": issues, "reports": reports}

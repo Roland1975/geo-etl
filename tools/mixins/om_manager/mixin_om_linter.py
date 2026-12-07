@@ -1,0 +1,180 @@
+# tools/mixins/om_manager/mixin_om_linter.py
+"""[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal Fail-Fast OM mission header, section, placeholder & source report linter mixin."""
+
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_STRICT_MIN_ID, OM_TEMPLATE_MARKER_RE
+
+_OM_FILE_ID_RE = re.compile(r"^(\d{3})_")
+_L2_MODE_RE = re.compile(r"\[(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\]")
+_L3_MODE_RE = re.compile(r"^<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\b(?:\s*\|\s*MUTATIONS:\s*(FORBIDDEN|ALLOWED)\b)?.*-->$")
+_L3_STRICT_RE = re.compile(r"^<!-- MODE: (READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT) \| MUTATIONS: (FORBIDDEN|ALLOWED) \| DELIVERABLE: final_report\.md -->$")
+_H2_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_TODO_PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b")
+_ELLIPSIS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?\.\.\.\s*$", re.MULTILINE)
+_ANGLE_PLACEHOLDER_RE = re.compile(r"<([A-Za-zÀ-ÿ][^<>\n]{0,80})>")
+_ALLOWED_CLI_ANGLES = frozenset({"<new_run_id>", "<ref_run_id>", "<RUN_ID>", "<BATCH_ID>", "<STEP_DIR>", "<dag>", "<stage_id>"})
+_NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
+_REPORT_PATH_RE = re.compile(r"((?:data/batches|docs/missions|tmp)/[^\s`'\"\)\],;]+\.(?:md|txt|yaml|json|parquet))")
+_TPL_TO_MODE = {"om_read": "READ_ONLY", "om_plan": "READ_ONLY_PLAN", "om_write": "WRITE_COMMIT"}
+
+
+class OmLinterMixin:
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing OM Fail-Fast linting, target resolution & report formatting."""
+
+    def lint_mission_text(
+        self: Any,
+        rel_path: str,
+        text: str,
+        preflight: bool = False,
+        spawn_depth: int = 0,
+    ) -> List[str]:
+        issues: List[str] = []
+        lines = text.splitlines()
+        m_id = _OM_FILE_ID_RE.match(Path(rel_path).name)
+        mission_id = int(m_id.group(1)) if m_id is not None else None
+        tpl_m = OM_TEMPLATE_MARKER_RE.search(text)
+        tpl_name = tpl_m.group(1) if tpl_m is not None else None
+
+        l2_line = lines[1].strip() if len(lines) >= 2 else ""
+        l2_m = _L2_MODE_RE.search(l2_line)
+        l2_mode = l2_m.group(1) if l2_m is not None else None
+        l3_mode: Optional[str] = None
+        l3_mut: Optional[str] = None
+        head_non_empty = [ln.strip() for ln in lines[:6] if ln.strip()]
+        for hln in head_non_empty[:5]:
+            l3_m = _L3_MODE_RE.match(hln)
+            if l3_m is not None:
+                l3_mode, l3_mut = l3_m.group(1), l3_m.group(2)
+                break
+
+        if l2_mode is not None and l3_mode is not None and l2_mode != l3_mode:
+            issues.append(f"inconsistent mode between L2 [{l2_mode}] and L3 MODE: {l3_mode}")
+        if l3_mode is not None and l3_mut is not None:
+            exp_mut = "ALLOWED" if l3_mode == "WRITE_COMMIT" else "FORBIDDEN"
+            if l3_mut != exp_mut:
+                issues.append(f"inconsistent MUTATIONS '{l3_mut}' for MODE '{l3_mode}' (expected '{exp_mut}')")
+        eff_mode = l3_mode or l2_mode
+        if tpl_name is not None and eff_mode is not None and _TPL_TO_MODE[tpl_name] != eff_mode:
+            issues.append(f"inconsistent OM_TEMPLATE '{tpl_name}' for mode '{eff_mode}' (expected '{_TPL_TO_MODE[tpl_name]}')")
+
+        run_strict = (not preflight) or (tpl_name is not None) or (int(spawn_depth) == 0 and mission_id is not None and mission_id >= OM_STRICT_MIN_ID)
+        if not run_strict:
+            return issues
+
+        expected_l1 = f"# {rel_path}"
+        if not lines or lines[0].strip() != expected_l1:
+            issues.append(f"invalid L1 fractal header (expected '{expected_l1}')")
+        l2_strict_pat = rf"^# Mission {mission_id:03d} \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$" if mission_id is not None else r"^# Mission \d{3} \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$"
+        if not re.match(l2_strict_pat, l2_line):
+            issues.append("invalid L2 mission header (expected '# Mission <id> [<MODE>] — <Title>')")
+        l3_line = lines[2].strip() if len(lines) >= 3 else ""
+        if _L3_STRICT_RE.match(l3_line) is None:
+            issues.append("invalid L3 mode header (expected '<!-- MODE: <MODE> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->')")
+
+        found_order: List[str] = []
+        sec_lines: Dict[str, List[str]] = {}
+        dup_secs: List[str] = []
+        cur_sec: Optional[str] = None
+        for ln in lines:
+            hm = _H2_HEADING_RE.match(ln.strip())
+            if hm is not None:
+                sec = hm.group(1).strip()
+                if sec in sec_lines:
+                    dup_secs.append(sec)
+                else:
+                    sec_lines[sec] = []
+                    found_order.append(sec)
+                cur_sec = sec
+            elif cur_sec is not None:
+                sec_lines[cur_sec].append(ln)
+
+        if dup_secs:
+            issues.append(f"duplicate section(s): {sorted(set(dup_secs))}")
+        missing_secs = [s for s in OM_CANONICAL_SECTIONS if s not in sec_lines]
+        if missing_secs:
+            issues.append(f"missing required section(s): {missing_secs}")
+        seen_canonical = [s for s in found_order if s in OM_CANONICAL_SECTIONS]
+        if not missing_secs and seen_canonical != list(OM_CANONICAL_SECTIONS):
+            issues.append(f"canonical sections out of order (got {seen_canonical}, expected {list(OM_CANONICAL_SECTIONS)})")
+        for sec in OM_CANONICAL_SECTIONS:
+            if sec in sec_lines:
+                cleaned = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines[sec]))
+                if not any(s_ln.strip() for s_ln in cleaned.splitlines()):
+                    issues.append(f"empty section '## {sec}'")
+
+        no_html = _HTML_COMMENT_RE.sub("", text)
+        kw_hits = sorted(set(_TODO_PLACEHOLDER_RE.findall(no_html)))
+        if kw_hits:
+            issues.append(f"unresolved placeholder keyword(s): {kw_hits}")
+        if _ELLIPSIS_LINE_RE.search(no_html):
+            issues.append("unresolved ellipsis placeholder line ('...')")
+        bad_angles = sorted({f"<{m.group(1)}>" for m in _ANGLE_PLACEHOLDER_RE.finditer(no_html) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
+        if bad_angles:
+            issues.append(f"unresolved angle placeholder(s): {bad_angles[:5]}")
+
+        if "Rapports Sources" in sec_lines:
+            rs_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Rapports Sources"])).strip()
+            if rs_clean and not _NA_ONLY_RE.match(rs_clean):
+                for rp in sorted(set(_REPORT_PATH_RE.findall(rs_clean))):
+                    if not (self.root_dir / rp).is_file():
+                        issues.append(f"missing source report on disk: '{rp}'")
+        return issues
+
+    def lint_mission_file(
+        self: Any,
+        mission_path: Path,
+        preflight: bool = False,
+        spawn_depth: int = 0,
+    ) -> List[str]:
+        cand = mission_path if mission_path.is_absolute() else ((self.root_dir / mission_path) if (self.root_dir / mission_path).is_file() else mission_path)
+        if not cand.is_file():
+            raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission file not found: {mission_path}")
+        c_res, r_res = cand.resolve(), self.root_dir.resolve()
+        rel_path = c_res.relative_to(r_res).as_posix() if c_res.is_relative_to(r_res) else cand.as_posix()
+        issues = self.lint_mission_text(rel_path, cand.read_text(encoding="utf-8"), preflight=preflight, spawn_depth=spawn_depth)
+        if preflight and issues:
+            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast pre-flight lint failed for '{rel_path}': " + " | ".join(issues))
+        return issues
+
+    def resolve_lint_target(
+        self: Any,
+        mission_id: Optional[str] = None,
+        file_path: Optional[str] = None,
+    ) -> Path:
+        if file_path is not None and str(file_path).strip():
+            raw_p = Path(str(file_path).strip())
+            cand = raw_p if raw_p.is_absolute() else ((self.root_dir / raw_p) if (self.root_dir / raw_p).is_file() else raw_p)
+            if not cand.is_file():
+                raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission file not found: {file_path}")
+            return cand
+        missions_dir = self.root_dir / "docs/missions"
+        if mission_id is not None and str(mission_id).strip():
+            tok = str(mission_id).strip()
+            if not tok.isdigit() or not (1 <= int(tok) <= 999):
+                raise ValueError(f"[TOOL-DEVEX-07] Invalid mission id '{mission_id}'. Expected integer in 1..999.")
+            src_id = f"{int(tok):03d}"
+            matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file()] if missions_dir.is_dir() else []
+            if len(matches) != 1:
+                raise ValueError(f"[TOOL-DEVEX-07] Expected exactly 1 mission file for id '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
+            return matches[0]
+        cands: List[Tuple[int, str, Path]] = []
+        if missions_dir.is_dir():
+            for mf in sorted(missions_dir.glob("[0-9][0-9][0-9]_*.md")):
+                m = _OM_FILE_ID_RE.match(mf.name)
+                if mf.is_file() and m is not None:
+                    cands.append((int(m.group(1)), mf.name, mf))
+        if not cands:
+            raise FileNotFoundError(f"[TOOL-DEVEX-07] No mission files found in {missions_dir.as_posix()}.")
+        return max(cands, key=lambda item: (item[0], item[1]))[2]
+
+    @staticmethod
+    def format_lint_report(target_rel: str, issues: List[str]) -> str:
+        if not issues:
+            return f"✅ [OM-LINT OK] {target_rel} (0 issues)"
+        lines = [f"❌ [OM-LINT FAIL] {target_rel} ({len(issues)} issue(s))"]
+        lines.extend(f"  {idx}. {msg}" for idx, msg in enumerate(issues, start=1))
+        return "\n".join(lines)

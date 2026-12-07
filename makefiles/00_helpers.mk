@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -472,3 +472,52 @@ batch-tail:
 	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
 	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
 	tail -f "$$LATEST"
+
+# Purpose: Scaffold or assemble a READ_ONLY diagnostic mission file via tools/om_manager.py
+# Examples:
+#   make om-read slug=audit_s52_ram
+#   make om-read slug=audit_s52_ram body=tmp/body.md from_lot=176.1 dryrun=1
+om-read:
+	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
+	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-read slug=<snake_case> [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
+	python3 tools/om_manager.py read --slug "$$SLUG" \
+		$(if $(filter command line,$(origin body)),--body "$(body)",) \
+		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
+		$(if $(filter command line,$(origin title)),--title "$(title)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dryrun)),$(dryrun),)),--dryrun,)
+
+# Purpose: Scaffold or assemble a READ_ONLY_PLAN mission file via tools/om_manager.py
+# Examples:
+#   make om-plan slug=plan_devex_cli
+#   make om-plan slug=plan_devex_cli body=tmp/body.md from_lot=176.1,177.0 dryrun=1
+om-plan:
+	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
+	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-plan slug=<snake_case> [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
+	python3 tools/om_manager.py plan --slug "$$SLUG" \
+		$(if $(filter command line,$(origin body)),--body "$(body)",) \
+		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
+		$(if $(filter command line,$(origin title)),--title "$(title)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dryrun)),$(dryrun),)),--dryrun,)
+
+# Purpose: Scaffold or assemble a WRITE_COMMIT mission file via tools/om_manager.py
+# Examples:
+#   make om-write slug=fix_s52_spill
+#   make om-write slug=fix_s52_spill body=tmp/body.md from_lot=178.0 title="Fix S52 Spill" dryrun=1
+om-write:
+	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
+	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-write slug=<snake_case> [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
+	python3 tools/om_manager.py write --slug "$$SLUG" \
+		$(if $(filter command line,$(origin body)),--body "$(body)",) \
+		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
+		$(if $(filter command line,$(origin title)),--title "$(title)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dryrun)),$(dryrun),)),--dryrun,)
+
+# Purpose: Lint a mission file (latest by default, or targeted by id or file) via tools/om_manager.py
+# Examples:
+#   make om-lint
+#   make om-lint id=001
+#   make om-lint file=docs/missions/001_fix_hygiene_dette_technique_et_fractales.md
+om-lint:
+	@python3 tools/om_manager.py lint \
+		$(if $(filter command line,$(origin id)),--id "$(id)",) \
+		$(if $(filter command line,$(origin file)),--file "$(file)",)

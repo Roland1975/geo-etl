@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [READ_ONLY_PLAN] — <Titre>
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_plan -->
+
+## Contexte
+- **Périmètre** : <à compléter : cadrage Plan-and-Execute 1-à-N vers `AUTO_PLAN_MANIFEST`, 0 mutation Git, 0 ETL en phase parent>
+- **Enjeu d'architecture** : <à compléter>
+
+## Faits & Mesures
+- <à compléter : constats vérifiés, budgets `make budget`, prévisions `make metrics-forecast`>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`<= 12` fichiers hors `docs/`, `0 OVER / 0 NEAR`, 1 axe technique par sous-lot).
+- Invariants de cadrage : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers candidats : `<path/to/file>`
+- Commandes lecture seule : `make budget`, `make tree`, `make audit-dead-refs`, `make capsule-inspect`
+
+## Validation
+- `git status --short && make budget`
