@@ -96,7 +96,7 @@ class SqlProbeTool(BaseCLITool):
             "CREATE OR REPLACE TEMP TABLE tmp_prb_ov_raw AS SELECT 'id'::VARCHAR AS id, 'BE'::VARCHAR AS country, [{'dataset': 'osm'}] AS sources, 'Rue'::VARCHAR AS street, '1'::VARCHAR AS number, '1'::VARCHAR AS unit, '1000'::VARCHAR AS postcode, 'residential'::VARCHAR AS subtype, 'house'::VARCHAR AS \"class\", 10.0::DOUBLE AS height, 3::INTEGER AS num_floors, {'wikidata': 'Q1', 'names': {'primary': 'b'}} AS brand, {'primary': 'n'} AS names, 'cafe'::VARCHAR AS basic_category, 0.9::DOUBLE AS confidence, 'open'::VARCHAR AS operating_status, NULL::GEOMETRY AS geometry WHERE 1=0;"
         )
         params["magnets_src_expr"] = "tmp_road_magnets"
-        for tbl, ctr in (("tmp_bld_3d_enriched", v3.get_contract("ov_building_3d_bosa_res12")), ("tmp_magnet_bosa_stats", bosa_ctr), ("tmp_magnet_nuisances", nuis_ctr), ("tmp_div_contours_all", {**V.get_division_contour_contract(metric_crs=crs), "country_iso2": "VARCHAR", "region_scope": "VARCHAR"})):
+        for tbl, ctr in (("tmp_bld_3d_enriched", v3.get_contract("ov_building_3d_bosa_res12")), ("tmp_magnet_bosa_stats", bosa_ctr), ("tmp_magnet_nuisances", nuis_ctr), ("tmp_div_contours_all", {**V.get_division_contour_contract(metric_crs=crs), "country_iso2": "VARCHAR", "region_scope": "VARCHAR"}), ("tmp_prb_out_targets_0d_table", V.get_targets_0d_point_res11_contract())):
             proc.create_empty_contract_relation(tbl, ctr, is_view=False)
         proc.prepare_2d_polygon_target_sources("tmp_prb_ent", {}, None, "tmp_cfg_routing_tuples", include_terminals=True)
         c = self.config

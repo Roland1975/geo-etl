@@ -4,7 +4,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 import json, logging, os, time
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import duckdb, pyarrow as pa, pyarrow.parquet as pq, requests
 
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
@@ -20,7 +20,8 @@ from tools.export_infra_maps import export_infra_maps
 
 logger = logging.getLogger(__name__)
 _STAGE_ID = "infra_build_routing_pillars"
-_PROBES_SQL_PATH = Path("core/sql/infra_build_routing_pillars/03_transit_probes_iso60.sql")
+_PROBES_STAGE_ID = "infra_build_transit_probes"
+_PROBES_SQL_PATH = Path("core/sql/infra_build_transit_probes/01_transit_probes_iso60.sql")
 _PROBES_FINALIZE_MARKER = "-- [PROBES_FINALIZE_START]"
 _PROBE_MAX_TT_SEC, _HUB_MIN_DIST_M, _STOP_ACCESS_GRID_M = 7200, 500.0, 3000.0
 _OFFSET_WALK_MPS, _OFFSET_AUTO_MPS = 1.33, 9.70
@@ -106,13 +107,16 @@ class InfraProbesAndManifestMixin:
 
     def compile_transit_probes_waves(
         self: Any, v3_paths: Dict[str, Any], req_tiles: Sequence[str], lineage_hashes: Dict[str, str],
-        out_targets_0d_table: str, empty_mode: bool = False,
+        out_targets_0d_table: str, empty_mode: bool = False, probes_sql_path: Optional[Path] = None,
+        rendered_sql: Optional[str] = None, stage_id: str = _PROBES_STAGE_ID,
     ) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]], List[Path]]:
         """[REG-VAL-06] [REG-VAL-11] [GLOBAL-ARC-43] [GLOBAL-ARC-50] Compiles profile-scoped H3 Res 6 transit_probes_res9_cache."""
         c, out_dir = self.config, Path(v3_paths["transit_probes_res9_dir"])
         out_dir.mkdir(parents=True, exist_ok=True)
-        gtfs_hash, force_rebuild = str(v3_paths["gtfs_bundle_hash"]), bool(c[f"{_STAGE_ID}.force_rebuild_pillars"])
-        wave_size, rg_size = max(1, int(c[f"{_STAGE_ID}.h3_res6_wave_size"])), int(c["global.parquet_row_group_size"])
+        cfg_sid = stage_id if f"{stage_id}.h3_res6_wave_size" in c else _STAGE_ID
+        fr_k = f"{cfg_sid}.force_rebuild_transit_probes" if f"{cfg_sid}.force_rebuild_transit_probes" in c else f"{_STAGE_ID}.force_rebuild_pillars"
+        gtfs_hash, force_rebuild = str(v3_paths["gtfs_bundle_hash"]), bool(c[fr_k])
+        wave_size, rg_size = max(1, int(c[f"{cfg_sid}.h3_res6_wave_size"])), int(c["global.parquet_row_group_size"])
         max_tt, contract = min(int(c["global.valhalla_max_stored_tt_sec"]), _PROBE_MAX_TT_SEC), ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract()
         self.conn.execute(_H3_PARENT_MACRO_SQL)
         prev_tiles: Dict[str, Any] = {}
@@ -159,11 +163,11 @@ class InfraProbesAndManifestMixin:
                 continue
             to_compute.append(t_hex)
         if to_compute:
-            api_urls, timeout_s = [str(u) for u in c[f"{_STAGE_ID}.valhalla_api_urls"]], int(c[f"{_STAGE_ID}.valhalla_timeout_sec"])
-            io_workers = max(1, min(int(c[f"{_STAGE_ID}.valhalla_io_workers"]), int(c["global.io_max_workers"])))
+            api_urls, timeout_s = [str(u) for u in c[f"{cfg_sid}.valhalla_api_urls"]], int(c[f"{cfg_sid}.valhalla_timeout_sec"])
+            io_workers = max(1, min(int(c[f"{cfg_sid}.valhalla_io_workers"]), int(c["global.io_max_workers"])))
             inflight_mult, transit_dt = int(c["global.valhalla_max_inflight_multiplier"]), str(resolve_active_gtfs_profile(c)["transit_reference_datetime"])
-            sql_rendered = self.render_sql(
-                _PROBES_SQL_PATH.read_text(encoding="utf-8"),
+            sql_rendered = rendered_sql if rendered_sql is not None else self.render_sql(
+                (probes_sql_path or _PROBES_SQL_PATH).read_text(encoding="utf-8"),
                 point_fallback_buffer_m=_HUB_MIN_DIST_M, out_targets_0d_table=out_targets_0d_table, stop_access_grid_m=_STOP_ACCESS_GRID_M,
                 offset_walk_mps=_OFFSET_WALK_MPS, offset_auto_mps=_OFFSET_AUTO_MPS, transit_fallback_walk_sec=_TRANSIT_FB_WALK_SEC,
                 transit_wait_penalty_sec=_TRANSIT_WAIT_SEC, transit_tram_rail_speed_mps=_TRANSIT_RAIL_MPS, transit_bus_speed_mps=_TRANSIT_BUS_MPS,
@@ -175,7 +179,7 @@ class InfraProbesAndManifestMixin:
                 try:
                     w_ints = [int(t, 16) for t in w_tiles]
                     self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_origins AS SELECT * FROM tmp_infra_all_origins WHERE h3_res6 IN ({', '.join(str(x) for x in w_ints)})")
-                    self.hydrate_wave_transit_iso60(v3_paths, w_tiles, "tmp_infra_probe_iso_tc60")
+                    InfraProbesAndManifestMixin.hydrate_wave_transit_iso60(self, v3_paths, w_tiles, "tmp_infra_probe_iso_tc60")
                     mc_expr, _ = resolve_partition_parquet_expr(mc_dir, required_tiles=w_tiles) if mc_dir.is_dir() else (None, [])
                     self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_macro_auto AS SELECT parent_res9::BIGINT AS parent_res9, target_res11::BIGINT AS target_res11, travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m FROM {mc_expr} WHERE mode = 'auto' AND travel_time_sec > 0" if mc_expr else "CREATE OR REPLACE TEMP TABLE tmp_infra_wave_macro_auto (parent_res9 BIGINT, target_res11 BIGINT, travel_time_sec SMALLINT, network_dist_m INTEGER)")
                     self.conn.execute(sql_phase_a)
@@ -192,7 +196,7 @@ class InfraProbesAndManifestMixin:
                     http_res_rows: List[Tuple[int, int, int, int, int]] = []
                     if http_tasks:
                         tracker = ProgressTracker(total=len(http_tasks), in_flight=min(io_workers, len(http_tasks)), unit="req")
-                        with heartbeat_monitor(f"50.4 Probes wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)", _STAGE_ID, tracker=tracker):
+                        with heartbeat_monitor(f"55.1 Probes wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)", cfg_sid, tracker=tracker):
                             pending: Set[Any] = set(); task_iter, max_inflight = iter(enumerate(http_tasks)), io_workers * inflight_mult
                             pool, aborted = ThreadPoolExecutor(max_workers=io_workers), False
                             try:
@@ -201,7 +205,7 @@ class InfraProbesAndManifestMixin:
                                         nxt = next(task_iter, None)
                                         if nxt is None: break
                                         idx, (orig_t, hub_t, n_au, n_tc) = nxt
-                                        pending.add(pool.submit(self._probe_single_route_http, api_urls, transit_dt, orig_t, hub_t, n_au, n_tc, timeout_s, _OFFSET_AUTO_MPS, _PROBE_FB_MIN_AUTO_M, idx))
+                                        pending.add(pool.submit(InfraProbesAndManifestMixin._probe_single_route_http, api_urls, transit_dt, orig_t, hub_t, n_au, n_tc, timeout_s, _OFFSET_AUTO_MPS, _PROBE_FB_MIN_AUTO_M, idx))
                                     if not pending: break
                                     done, pending = wait(pending, return_when=FIRST_COMPLETED)
                                     for fut in done: http_res_rows.append(fut.result()); tracker.step(1)
@@ -255,11 +259,15 @@ class InfraProbesAndManifestMixin:
         stats: Dict[str, Any] = {"required_tiles": len(req_tiles), "complete_tiles": sum(1 for t in req_tiles if t in final_parts), "sentinels": sentinel_cnt, "skipped_tiles": skipped_cnt, "computed_tiles": len(to_compute), "http_reqs": tot_reqs, "macro_auto_reused": tot_auto_reused, "iso60_shortcircuited": tot_iso_short, "total_rows": sum(int(pq.read_metadata(final_parts[t].as_posix()).num_rows) for t in req_tiles if t in final_parts), "max_tt_transit_s": max_tc_s, "extreme_ratio_cnt": ext_cnt, "med_ratio": med_rat}
         return stats, tiles_upd, validated_paths
 
-    def publish_stage50_infra_manifest(self: Any, v3_paths: Dict[str, Any], lineage_hashes: Dict[str, str], run_id: str, overture_release: str, overture_dataset: str) -> Dict[str, Any]:
-        """[REG-VAL-11] [GLOBAL-ARC-52] Publishes infra_manifest.json atomically at Stage 50 exit with Overture/v3 lineage."""
+    def publish_stage50_infra_manifest(
+        self: Any, v3_paths: Dict[str, Any], lineage_hashes: Dict[str, str], run_id: str,
+        overture_release: str, overture_dataset: str, stage_id: str = _PROBES_STAGE_ID,
+    ) -> Dict[str, Any]:
+        """[REG-VAL-11] [GLOBAL-ARC-52] Publishes infra_manifest.json atomically with Overture/v3 lineage."""
         overture_lineage = {"overture_release": str(overture_release), "overture_dataset": str(overture_dataset), "overture_origins_hash": str(lineage_hashes["overture_origins_hash"]), "overture_targets_hash": str(lineage_hashes["overture_targets_hash"]), "routing_cfg_hash": str(lineage_hashes["routing_cfg_hash"])}
         mp = InfraBuildIsochronesRes9Processor.publish_infra_manifest_atomic(config=self.config, graph_hash=str(v3_paths["tiles_hash"]), toi_name=str(self.config["global.active_toi"]).strip().strip('"').strip("'"), run_id=run_id, overture_lineage=overture_lineage, v3_paths=v3_paths)
         maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
         maps_s = export_infra_maps(self.config) if (maps_raw and not (mp.is_absolute() and not Path(maps_raw).is_absolute())) else None
-        pruned_r = prune_valhalla_cache(self.config, prune_all=False) if bool(self.config["infra_build_isochrones_res9.prune_obsolete_cache"]) else None
+        prune_k = f"{stage_id}.prune_obsolete_cache" if f"{stage_id}.prune_obsolete_cache" in self.config else "infra_build_isochrones_res9.prune_obsolete_cache"
+        pruned_r = prune_valhalla_cache(self.config, prune_all=False) if bool(self.config[prune_k]) else None
         return {"infra_manifest_path": mp.as_posix(), "infra_maps_dir": maps_s["maps_dir"].as_posix() if maps_s is not None else "skipped", "pruned_cache": pruned_r if pruned_r is not None else "skipped"}

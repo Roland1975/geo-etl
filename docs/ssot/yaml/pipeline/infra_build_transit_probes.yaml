@@ -1,0 +1,70 @@
+# docs/ssot/yaml/pipeline/infra_build_transit_probes.yaml
+document:
+  title: "GEO ETL INFRA Pipeline - Stage 55 Intrinsic Transit Probes (iso_transit 60m) & Atomic Infra Manifest Publish"
+  description: "Compilation incrémentale par vagues H3 Res 6 des sondes intrinsèques transit_probes_res9_cache (1 représentant/block_res8 -> fan-out parent_res9, guidées par iso_transit(60m), réutilisation directe macro_edges_res9_cache, borne <= 7200s et 0 ratio > 50x, sentinelles ZSTD 0-ligne Complete = N/N) et publication atomique finale de data/infra/manifests/infra_manifest.json sous layout h3_res6_v3 [REG-VAL-06] [REG-VAL-11] [GLOBAL-ARC-36] [GLOBAL-ARC-52]."
+
+steps:
+  - id: "infra_build_transit_probes"
+    dag: "infra"
+    title: "INFRA 55: Intrinsic Profile-Scoped Transit Probes (iso_transit 60m) & Atomic Infra Manifest Publish"
+    qa_role: "infra_build_transit_probes"
+    ini_keys:
+      - key: "infra_build_transit_probes.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Active ou ignore la compilation INFRA Stage 55 (sondes transit_probes_res9_cache et publication finale infra_manifest.json)."
+      - key: "infra_build_transit_probes.depends_on"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Dépendances amont INFRA (['infra_build_transit_isochrones', 'infra_build_routing_pillars'])."
+      - key: "infra_build_transit_probes.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Contrôle la consommation depuis le run INFRA actif ou depuis le fallback persistant."
+      - key: "infra_build_transit_probes.valhalla_api_urls"
+        tag: "[REG-VAL-06]"
+        description: "Liste Round-Robin des endpoints HTTP Dual-Valhalla (/route multimodal et repli auto)."
+      - key: "infra_build_transit_probes.valhalla_io_workers"
+        tag: "[REG-VAL-06]"
+        description: "Nombre de workers HTTP parallèles pour le dispatch des sondes /route Valhalla."
+      - key: "infra_build_transit_probes.valhalla_timeout_sec"
+        tag: "[REG-VAL-06]"
+        description: "Timeout HTTP lecture (s) par requête /route."
+      - key: "infra_build_transit_probes.h3_res6_wave_size"
+        tag: "[REG-VAL-11]"
+        description: "Nombre de tuiles H3 Res 6 traitées par vague en mémoire bornée (64) avec purge explicite DuckDB inter-vagues."
+      - key: "infra_build_transit_probes.probes_memory_limit_gb"
+        tag: "[REG-VAL-11]"
+        description: "Plafond mémoire DuckDB (GB) dédié à Stage 55 (32 GB)."
+      - key: "infra_build_transit_probes.force_rebuild_transit_probes"
+        tag: "[REG-VAL-11]"
+        description: "Force le recalcul des tuiles transit_probes_res9_cache même lorsque les empreintes de lignage correspondent."
+      - key: "infra_build_transit_probes.prune_obsolete_cache"
+        tag: "[REG-VAL-11]"
+        description: "Purge automatiquement les anciens dossiers fingerprinted dans data/infra/valhalla_cache/ après publication."
+      - key: "infra_build_transit_probes.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Exporte audit_infra_transit_probes.parquet et 01_report_infra_transit_probes.txt."
+      - key: "infra_build_transit_probes.persistent_fallback_dir"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Gabarit déclaratif du répertoire persistant de repli résolu par toggle_aliases."
+    data_flow:
+      read: "OVERTURE v3 derived/routing/ (6 Parquets + routing_manifest.json), INFRA Stage 45 transit_isochrones/ (iso_transit(60m)), INFRA Stage 50 shared_routing/macro_edges_res9_cache & infra_targets/{targets_0d_transit_res11,elected_nms_poles_infra_res11}.parquet, et CSVs SSOT (routing_tuples_cfg.csv, road_magnets_cfg.csv, gtfs_route_types_cfg.csv)."
+      write: "profiles/<profile_id>__<gtfs_bundle_hash>/transit_probes_res9_cache/<15-hex>__transit_probes_res9__<gtfs_hash8>.parquet, profile_cache_manifest.json et data/infra/manifests/{revisions/REV_*.json,profiles/<profile_id>.json,infra_manifest.json}."
+    tasks:
+      - id: "1"
+        name: "Intrinsic Block-Res8 -> Parent-Res9 Transit Probes (iso_transit 60m) [REG-VAL-06] [REG-VAL-11]"
+        details:
+          - "Elect 1 intrinsic representative per block_res8 (0 active_toi, 0 cap 256) on a fresh DuckDB connection (32 GB cap, wave_size=64, explicit DROP TABLE IF EXISTS cleanup)."
+          - "Reuse Stage 50 macro_edges_res9_cache auto travel times, short-circuit multimodal /route outside iso_transit(60m), bound synthesis <= 7200s & 0 ratio > 50x, fan-out to parent_res9 and write profile-scoped transit_probes_res9_cache with 0-row ZSTD sentinels (Complete = N/N)."
+      - id: "2"
+        name: "Atomic Infra Manifest Publication & Cache Map Refresh [REG-VAL-11] [GLOBAL-ARC-52]"
+        details:
+          - "Publish infra_manifest.json, revisions/REV_*.json and profiles/<profile_id>.json atomically with cache_layout='h3_res6_v3', 5-table v3 cache_res6_hash (parity with capsule_lineage.py), overture_{release,dataset,origins_hash,targets_hash}, routing_cfg_hash, osm_graph_hash and v3_tables_complete, and refresh export_infra_maps()."
+    business_logic: >
+      L'étape `infra_build_transit_probes` (INFRA Stage 55) isole les sondes intrinsèques GTFS `transit_probes_res9_cache`
+      et la publication atomique finale d'`infra_manifest.json` sur une connexion DuckDB fraîche (plafond `32 GB`, vagues
+      `h3_res6_wave_size = 64`, purge explicite `DROP TABLE IF EXISTS` en `try/finally`) [REG-VAL-06] [REG-VAL-11]. Elle
+      consomme les cibles et pôles NMS de Stage 50 (`targets_0d_transit_res11`, `elected_nms_poles_infra_res11`),
+      réutilise les temps auto de `macro_edges_res9_cache`, court-circuite `/route` multimodal hors `iso_transit(60m)` de
+      Stage 45, garantit `tt_transit_hub_s <= 7200s` et `0` ratio `> 50x` (`PROBE_TRANSIT_VS_AUTO_HUB_RATIO == OK`), émet
+      des sentinelles ZSTD `0` ligne (`Complete = N/N`), puis publie atomiquement `infra_manifest.json` (`infra_v3`,
+      `h3_res6_v3`, lignage Overture/routing complet) en autorisant Stage 40/45/50 à déférer la publication lorsque Stage
+      55 est actif [GLOBAL-ARC-52].

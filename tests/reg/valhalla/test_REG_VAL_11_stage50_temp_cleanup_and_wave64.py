@@ -8,23 +8,23 @@ import pytest
 
 from config.settings import load_config
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
+from core.logic_infra_build_transit_probes import InfraBuildTransitProbesProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash
-from core.utils.execution.exec_valhalla_v3_layout import (
-    format_h3_res6_v3_partition_filename,
-    resolve_valhalla_v3_cache_paths,
-)
+from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths
 from tests.base_test import BaseValhallaTest
 
 
 class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
-    """[REG-VAL-11] & [GLOBAL-ARC-43] Stage 50 DuckDB inter-pass/inter-wave temp cleanup, wave=64 INI & hash invariance."""
+    """[REG-VAL-11] & [GLOBAL-ARC-43] Stage 50/55 DuckDB inter-pass/inter-wave temp cleanup, wave=64 INI & hash invariance."""
 
     def test_REG_VAL_11_stage50_temp_cleanup_and_wave64(self) -> None:
-        # (1) Production INI defaults: h3_res6_wave_size=64 & pillars_memory_limit_gb=32
+        # (1) Production INI defaults: Stage 50 (64, 32) & Stage 55 (64, 32)
         prod_cfg = load_config(apply_override=False)
         assert int(prod_cfg["infra_build_routing_pillars.h3_res6_wave_size"]) == 64
         assert int(prod_cfg["infra_build_routing_pillars.pillars_memory_limit_gb"]) == 32
+        assert int(prod_cfg["infra_build_transit_probes.h3_res6_wave_size"]) == 64
+        assert int(prod_cfg["infra_build_transit_probes.probes_memory_limit_gb"]) == 32
 
         # (2) routing_cfg_hash cryptographic invariance across wave_size/memory_limit & parity with Stage 50 loader
         cfg_32 = dict(prod_cfg, **{"infra_build_routing_pillars.h3_res6_wave_size": 32, "infra_build_routing_pillars.pillars_memory_limit_gb": 4})
@@ -35,22 +35,19 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
         V = ParquetContractValidator()
         sb = self.tmp_path / "s50_cleanup_sb"
         pbf_p = sb / "osm/belgium.osm.pbf"
-        pbf_p.parent.mkdir(parents=True, exist_ok=True)
-        pbf_p.write_bytes(b"STAGE50_CLEANUP_PBF_" * 64)
+        pbf_p.parent.mkdir(parents=True, exist_ok=True); pbf_p.write_bytes(b"STAGE50_CLEANUP_PBF_" * 64)
         (sb / "gtfs").mkdir(parents=True, exist_ok=True)
         cfg: Dict[str, Any] = dict(prod_cfg)
         cfg.update({
-            "engine.temp_dir": (sb / "temp_spill").as_posix(),
-            "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
-            "global.gtfs_root_dir": (sb / "gtfs").as_posix(),
-            "global.valhalla_cache_dir": (sb / "valhalla_cache").as_posix(),
-            "global.active_toi": "brussels",
-            "infra_build_routing_pillars.h3_res6_wave_size": 1,
-            "infra_build_routing_pillars.valhalla_io_workers": 2,
-            "infra_build_routing_pillars.isochrone_prefilter_ring_k": 0,
+            "engine.temp_dir": (sb / "temp_spill").as_posix(), "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
+            "global.gtfs_root_dir": (sb / "gtfs").as_posix(), "global.valhalla_cache_dir": (sb / "valhalla_cache").as_posix(),
+            "global.active_toi": "brussels", "infra_build_routing_pillars.h3_res6_wave_size": 1,
+            "infra_build_routing_pillars.valhalla_io_workers": 2, "infra_build_routing_pillars.isochrone_prefilter_ring_k": 0,
+            "infra_build_transit_probes.h3_res6_wave_size": 1, "infra_build_transit_probes.valhalla_io_workers": 2,
         })
         v3_paths = resolve_valhalla_v3_cache_paths(cfg)
         proc = InfraBuildRoutingPillarsProcessor(self.db, config=cfg)
+        proc55 = InfraBuildTransitProbesProcessor(self.db, config=cfg)
         assert proc.load_stage50_cfgs_and_sources()["routing_cfg_hash"] == compute_infra_routing_cfg_hash(cfg)
         cfg_64_sb = dict(cfg, **{"infra_build_routing_pillars.isochrone_prefilter_ring_k": prod_cfg["infra_build_routing_pillars.isochrone_prefilter_ring_k"]})
         assert InfraBuildRoutingPillarsProcessor(self.db, config=cfg_64_sb).load_stage50_cfgs_and_sources()["routing_cfg_hash"] == h_64
@@ -146,41 +143,43 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
         }
         leak_prefixes = ("tmp_infra_", "tmp_ring3_", "tmp_stage50_", "tmp_iso_")
 
-        # (3) Cold multi-wave run (wave_size=1 across 2 active tiles + 1 sentinel): 0 leaked temp objects, permanent outputs & ASCII report intact
-        rep_dir = sb / "run_cold"
+        # (3) Cold multi-wave run: Stage 50 then Stage 55 -> 0 leaked temp objects, permanent outputs & ASCII reports intact
+        rep50, rep55 = sb / "run_cold_50", sb / "run_cold_55"
         with patch("core.logic_infra_build_routing_pillars.call_valhalla_matrix_batch", side_effect=_fake_matrix), \
              patch("requests.Session.post", side_effect=_fake_route):
-            res_cold = proc.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex], reports_out_dir=rep_dir)
+            res50 = proc.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex], reports_out_dir=rep50)
+            live50 = _live_temp_objects()
+            assert not (live50 & forbidden_all) and not [n for n in live50 if n.startswith(leak_prefixes)]
+            res55 = proc55.process_build_transit_probes(ov_exprs, "t_cln_0d", "t_cln_nms", lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex], reports_out_dir=rep55)
         live_cold = _live_temp_objects()
-        assert not (live_cold & forbidden_all), f"Leaked Stage 50 objects after cold run: {sorted(live_cold & forbidden_all)}"
+        assert not (live_cold & forbidden_all), f"Leaked Stage 50/55 objects after cold run: {sorted(live_cold & forbidden_all)}"
         assert not [n for n in live_cold if n.startswith(leak_prefixes)]
-        assert int((self.db.execute("SELECT COUNT(*) FROM t_cln_0d").fetchone() or (0,))[0]) == 8
-        assert int((self.db.execute("SELECT COUNT(*) FROM t_cln_nms").fetchone() or (0,))[0]) >= 1
-        assert res_cold["sparse"]["complete_tiles"] == 3 and res_cold["probes"]["complete_tiles"] == 3
-        rep_txt = rep_dir / "reports/01_report_infra_routing_pillars.txt"
-        assert rep_txt.is_file() and "PROBE_COMPLETE_N_OF_N" in rep_txt.read_text(encoding="utf-8")
+        assert int((self.db.execute("SELECT COUNT(*) FROM t_cln_0d").fetchone() or (0,))[0]) == 8 and int((self.db.execute("SELECT COUNT(*) FROM t_cln_nms").fetchone() or (0,))[0]) >= 1
+        assert res50["sparse"]["complete_tiles"] == 3 and res55["probes"]["complete_tiles"] == 3
+        assert (rep50 / "reports/01_report_infra_routing_pillars.txt").is_file() and "PROBE_COMPLETE_N_OF_N" in (rep50 / "reports/01_report_infra_routing_pillars.txt").read_text(encoding="utf-8")
+        assert (rep55 / "reports/01_report_infra_transit_probes.txt").is_file() and "PROBE_TRANSIT_VS_AUTO_HUB_RATIO" in (rep55 / "reports/01_report_infra_transit_probes.txt").read_text(encoding="utf-8")
 
-        # (4) Idempotent run (force_rebuild_pillars=False, 0 active waves, 0 HTTP): 0 leaked transient objects
+        # (4) Idempotent run (Stage 50 + Stage 55, 0 active waves, 0 HTTP): 0 leaked transient objects
         http_calls.clear()
         with patch("core.logic_infra_build_routing_pillars.call_valhalla_matrix_batch", side_effect=_fake_matrix), \
              patch("requests.Session.post", side_effect=_fake_route):
-            res_idemp = proc.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex])
+            res_i50 = proc.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex])
+            res_i55 = proc55.process_build_transit_probes(ov_exprs, "t_cln_0d", "t_cln_nms", lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex])
         live_idemp = _live_temp_objects()
-        assert len(http_calls) == 0 and res_idemp["sparse"]["skipped_tiles"] == 3 and res_idemp["probes"]["skipped_tiles"] == 3
+        assert len(http_calls) == 0 and res_i50["sparse"]["skipped_tiles"] == 3 and res_i55["probes"]["skipped_tiles"] == 3
         assert not (live_idemp & forbidden_all) and not [n for n in live_idemp if n.startswith(leak_prefixes)]
 
-        # (5) try/finally resilience on exception in wave 50.2 (matrix) & wave 50.4 (probes)
-        cfg_force = dict(cfg, **{"infra_build_routing_pillars.force_rebuild_pillars": True})
-        proc_f = InfraBuildRoutingPillarsProcessor(self.db, config=cfg_force)
+        # (5) try/finally resilience on exception in Stage 50 wave 50.2 (boom_50_2) & Stage 55 wave 55.1 (boom_55_1)
+        proc_f = InfraBuildRoutingPillarsProcessor(self.db, config=dict(cfg, **{"infra_build_routing_pillars.force_rebuild_pillars": True}))
         wave502_objs = {"v_stage50_http_delta", "v_stage50_cand", "tmp_stage50_delta", "tmp_infra_wave_origins", "tmp_infra_halo_r6", "tmp_infra_iso_reach", "tmp_infra_sparse_srcs_flat", "tmp_infra_sparse_tgts_flat", "tmp_infra_macro_parents"}
         with patch("core.logic_infra_build_routing_pillars.call_valhalla_matrix_batch", side_effect=RuntimeError("boom_50_2")), \
              pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\]"):
             proc_f.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex])
         assert not (_live_temp_objects() & wave502_objs) and not any((sb / "temp_spill").iterdir())
 
-        wave504_objs = {"tmp_infra_wave_origins", "tmp_infra_probe_iso_tc60", "tmp_infra_wave_macro_auto", "tmp_infra_probe_parents", "tmp_infra_probe_reps", "tmp_infra_probe_plan", "tmp_infra_probe_http_res", "tmp_infra_wave_probes_final"}
-        with patch("core.logic_infra_build_routing_pillars.call_valhalla_matrix_batch", side_effect=_fake_matrix), \
-             patch("requests.Session.post", side_effect=RuntimeError("boom_50_4")), \
+        proc55_f = InfraBuildTransitProbesProcessor(self.db, config=dict(cfg, **{"infra_build_transit_probes.force_rebuild_transit_probes": True}))
+        wave551_objs = {"tmp_infra_wave_origins", "tmp_infra_probe_iso_tc60", "tmp_infra_wave_macro_auto", "tmp_infra_probe_parents", "tmp_infra_probe_reps", "tmp_infra_probe_plan", "tmp_infra_probe_http_res", "tmp_infra_wave_probes_final", "tmp_infra_macro_all_targets", "tmp_infra_macro_radii", "tmp_infra_all_origins"}
+        with patch("requests.Session.post", side_effect=RuntimeError("boom_55_1")), \
              pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\]"):
-            proc_f.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex])
-        assert not (_live_temp_objects() & wave504_objs)
+            proc55_f.process_build_transit_probes(ov_exprs, "t_cln_0d", "t_cln_nms", lin_hashes, required_tiles=[t1_hex, t2_hex])
+        assert not (_live_temp_objects() & wave551_objs)

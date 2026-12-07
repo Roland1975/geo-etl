@@ -17,7 +17,7 @@ class TestRegVal05MacroRes9AutoAnchor(BaseValhallaTest):
     @patch("requests.Session.post")
     def test_REG_VAL_05_macro_res9_auto_anchor_election_and_coverage(self, mock_post: MagicMock) -> None:
         sql_macro = Path("core/sql/infra_build_routing_pillars/02_macro_hybrid_and_p3.sql").read_text(encoding="utf-8")
-        sql_probe = Path("core/sql/infra_build_routing_pillars/03_transit_probes_iso60.sql").read_text(encoding="utf-8")
+        sql_probe = Path("core/sql/infra_build_transit_probes/01_transit_probes_iso60.sql").read_text(encoding="utf-8")
         macro_body = sql_macro.split("-- [MACRO_WAVE_START]", 1)[1]
         probe_body = sql_probe.split("ranked_p", 1)[1]
         assert macro_body.index("PEDESTRIAN_ONLY") < macro_body.index("is_true_intersection")

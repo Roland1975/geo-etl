@@ -137,19 +137,23 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             )
             c_sp = ParquetContractValidator.get_valhalla_edges_res11_cache_contract()
             c_mc = ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
-            c_pr = ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract()
             for part_p in list(res["validated_partitions"]):
-                ctr = c_sp if "__edges_res11__" in part_p.name else (c_pr if "__transit_probes_res9__" in part_p.name else c_mc)
+                ctr = c_sp if "__edges_res11__" in part_p.name else c_mc
                 ParquetContractValidator.validate_file(conn, part_p, ctr, require_misc=False, rule_tag="[REG-VAL-11]")
-            pub_res = proc.publish_stage50_infra_manifest(
-                v3_paths=v3_paths, lineage_hashes=res["lineage_hashes"],
-                run_id=self.run_dir.name, overture_release=ov_release, overture_dataset=ov_dataset,
+            stage55_enabled = bool(self.config["infra_build_transit_probes.enabled"]) if "infra_build_transit_probes.enabled" in self.config else False
+            pub_res = (
+                {"infra_manifest_path": "deferred_to_stage55"}
+                if stage55_enabled
+                else proc.publish_stage50_infra_manifest(
+                    v3_paths=v3_paths, lineage_hashes=res["lineage_hashes"],
+                    run_id=self.run_dir.name, overture_release=ov_release, overture_dataset=ov_dataset,
+                    stage_id="infra_build_routing_pillars",
+                )
             )
             logger.info(
                 f"[REG-VAL-11] [GLOBAL-ARC-52] INFRA Stage 50 complete: targets_0d_transit={c_t0d:,}, elected_nms_poles_infra={c_nms:,}, "
                 f"edges_res11={res['sparse']['complete_tiles']}/{res['sparse']['required_tiles']}, "
                 f"macro_edges_res9={res['macro']['complete_tiles']}/{res['macro']['required_tiles']}, "
-                f"transit_probes_res9={res['probes']['complete_tiles']}/{res['probes']['required_tiles']}, "
                 f"infra_manifest={pub_res['infra_manifest_path']}."
             )
         self.finalize_audits(files=exported_files, audit_fn=trigger_continuous_audits)

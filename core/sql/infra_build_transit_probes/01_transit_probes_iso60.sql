@@ -1,6 +1,6 @@
--- core/sql/infra_build_routing_pillars/03_transit_probes_iso60.sql
--- [REG-VAL-06], [REG-VAL-07], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50] & [GLOBAL-ARC-51]
--- INFRA Stage 50 Pass 4: Intrinsic block_res8 -> parent_res9 transit probes guided by iso_transit(60m) & macro auto reuse.
+-- core/sql/infra_build_transit_probes/01_transit_probes_iso60.sql
+-- [REG-VAL-06], [REG-VAL-11], [GLOBAL-ARC-49] & [GLOBAL-ARC-51]
+-- INFRA Stage 55: Intrinsic block_res8 -> parent_res9 transit probes guided by iso_transit(60m) & macro auto reuse.
 
 CREATE TEMP TABLE IF NOT EXISTS tmp_infra_wave_origins (origin_res11 BIGINT, h3_res9 BIGINT, block_res8 BIGINT, h3_res6 BIGINT, road_class VARCHAR, flow_direction VARCHAR, is_true_intersection BOOLEAN, n_child_res12 SMALLINT, x_3812 DOUBLE, y_3812 DOUBLE, lon DOUBLE, lat DOUBLE);
 CREATE TEMP TABLE IF NOT EXISTS tmp_infra_macro_all_targets (entity_id VARCHAR, quota_group_slug VARCHAR, target_res11 BIGINT, target_res9 BIGINT, h3_res6 BIGINT, is_dense_grp BOOLEAN, x_3812 DOUBLE, y_3812 DOUBLE, lon DOUBLE, lat DOUBLE, knn_quota INTEGER, knn_safety_margin INTEGER, elig_walk BOOLEAN, elig_bike BOOLEAN, elig_auto BOOLEAN);

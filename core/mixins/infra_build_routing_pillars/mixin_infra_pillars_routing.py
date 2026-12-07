@@ -200,20 +200,24 @@ class InfraPillarsRoutingMixin:
             audit_pq,
         )
         t1_rows: List[Tuple[str, ...]] = [(str(r[0]), str(r[1]), f"{int(r[2]):,}") for r in audit_rows] or [("-", "-", "0")]
-        sp, mc, pr = summary["sparse"], summary["macro"], summary["probes"]
+        sp, mc = summary["sparse"], summary["macro"]
+        pr = summary["probes"] if "probes" in summary else None
         t2_rows: List[Tuple[str, ...]] = [
             ("edges_res11_cache", f"{sp['complete_tiles']}/{sp['required_tiles']}", f"{sp['sentinels']:,}", f"{sp['skipped_tiles']:,}", f"{sp['hits']:,}", f"{sp['delta']:,}", f"{sp['http_reqs']:,}", f"{sp['total_rows']:,}"),
             ("macro_edges_res9_cache", f"{mc['complete_tiles']}/{mc['required_tiles']}", f"{mc['sentinels']:,}", f"{mc['skipped_tiles']:,}", f"{mc['hits']:,}", f"{mc['delta']:,}", f"{mc['http_reqs']:,}", f"{mc['total_rows']:,}"),
-            ("transit_probes_res9_cache", f"{pr['complete_tiles']}/{pr['required_tiles']}", f"{pr['sentinels']:,}", f"{pr['skipped_tiles']:,}", f"{pr['macro_auto_reused']:,}", f"{pr['iso60_shortcircuited']:,}", f"{pr['http_reqs']:,}", f"{pr['total_rows']:,}"),
         ]
-        all_comp = sp["complete_tiles"] == sp["required_tiles"] and mc["complete_tiles"] == mc["required_tiles"] and pr["complete_tiles"] == pr["required_tiles"]
-        pr_ok = float(pr["max_tt_transit_s"]) <= 7200.0 and int(pr["extreme_ratio_cnt"]) == 0
-        probes: List[Tuple[str, ...]] = [
-            ("PROBE_COMPLETE_N_OF_N", f"sparse={sp['complete_tiles']}/{sp['required_tiles']} | macro={mc['complete_tiles']}/{mc['required_tiles']} | probes={pr['complete_tiles']}/{pr['required_tiles']}", "OK" if all_comp else "WARN"),
-            ("PROBE_TRANSIT_VS_AUTO_HUB_RATIO", f"max_tt_transit_s={pr['max_tt_transit_s']:.1f}s | extreme_ratio_cnt(>50x)={pr['extreme_ratio_cnt']} | macro_auto_reused={pr['macro_auto_reused']} | iso60_shortcircuited={pr['iso60_shortcircuited']}", "OK" if pr_ok else "WARN"),
+        if pr is not None:
+            t2_rows.append(("transit_probes_res9_cache", f"{pr['complete_tiles']}/{pr['required_tiles']}", f"{pr['sentinels']:,}", f"{pr['skipped_tiles']:,}", f"{pr['macro_auto_reused']:,}", f"{pr['iso60_shortcircuited']:,}", f"{pr['http_reqs']:,}", f"{pr['total_rows']:,}"))
+        all_comp = sp["complete_tiles"] == sp["required_tiles"] and mc["complete_tiles"] == mc["required_tiles"] and (pr is None or pr["complete_tiles"] == pr["required_tiles"])
+        comp_detail = f"sparse={sp['complete_tiles']}/{sp['required_tiles']} | macro={mc['complete_tiles']}/{mc['required_tiles']}" + (f" | probes={pr['complete_tiles']}/{pr['required_tiles']}" if pr is not None else "")
+        probes: List[Tuple[str, ...]] = [("PROBE_COMPLETE_N_OF_N", comp_detail, "OK" if all_comp else "WARN")]
+        if pr is not None:
+            pr_ok = float(pr["max_tt_transit_s"]) <= 7200.0 and int(pr["extreme_ratio_cnt"]) == 0
+            probes.append(("PROBE_TRANSIT_VS_AUTO_HUB_RATIO", f"max_tt_transit_s={pr['max_tt_transit_s']:.1f}s | extreme_ratio_cnt(>50x)={pr['extreme_ratio_cnt']} | macro_auto_reused={pr['macro_auto_reused']} | iso60_shortcircuited={pr['iso60_shortcircuited']}", "OK" if pr_ok else "WARN"))
+        probes.extend([
             ("PROBE_LINEAGE_HASHES", f"osm={summary['osm_graph_hash']} | orig={summary['overture_origins_hash']} | tgt={summary['overture_targets_hash']} | rcfg={summary['routing_cfg_hash']}", "OK"),
             ("PROBE_MEMORY_CAP", f"pillars_memory_limit_gb={summary['memory_limit_gb']}GB | elapsed={summary['elapsed_s']:.2f}s", "OK"),
-        ]
+        ])
         report_txt.write_text("\n".join([
             "=" * 115, "REPORT 01 — INFRA STAGE 50 NMS FUSION (N1_TRANSIT + N3_CORE) & SHARED ROUTING PILLARS", "=" * 115, "",
             "--- TABLE 1: INFRA TARGETS & NMS FUSION VOLUMES ---", format_ascii_table(("Artifact", "Stratum / Role", "Row_Count"), t1_rows), "",

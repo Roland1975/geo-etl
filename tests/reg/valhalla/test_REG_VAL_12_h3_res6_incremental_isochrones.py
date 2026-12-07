@@ -35,7 +35,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             "global.gtfs_root_dir": (sb / "in/gtfs").as_posix(), "global.gtfs_patched_base_dir": (sb / "infra/gtfs_patched").as_posix(),
             "global.transit_baseline_dir": (sb / "infra/transit_baseline").as_posix(), "global.valhalla_tiles_base_dir": (sb / "infra/valhalla_tiles").as_posix(),
             "global.valhalla_cache_dir": (sb / "infra/valhalla_cache").as_posix(), "global.infra_manifest_path": (sb / "infra/manifests/infra_manifest.json").as_posix(),
-            "global.overture_base_dir": (sb / "overture").as_posix(), "infra_build_routing_pillars.enabled": False, "infra_build_transit_isochrones.enabled": False,
+            "global.overture_base_dir": (sb / "overture").as_posix(), "infra_build_routing_pillars.enabled": False, "infra_build_transit_isochrones.enabled": False, "infra_build_transit_probes.enabled": False,
             "global.valhalla_isochrone_http_workers": 2, "global.valhalla_isochrone_polyfill_workers": 1, "global.valhalla_isochrone_chunk_size": 8,
             "infra_build_isochrones_res9.force_rebuild_isochrones": False, "infra_build_isochrones_res9.prune_obsolete_cache": False,
             "infra_build_isochrones_res9.export_ascii_reports": True, "infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run": True,

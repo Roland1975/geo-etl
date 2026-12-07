@@ -162,8 +162,8 @@ class TestRegVal06SlugPrefixAndMacroFallback(BaseValhallaTest):
         with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*\[GLOBAL-ARC-27\]"):
             check_valhalla_multimodal_health(self.config, osm_pbf_path=mock_pbf)
 
-        # Verify Stage 50 Pass 4 03_transit_probes_iso60.sql clamps tt_transit_hub_s <= 50x * tt_auto_hub_s and <= max_stored_tt_sec
-        sql_p4 = Path("core/sql/infra_build_routing_pillars/03_transit_probes_iso60.sql").read_text(encoding="utf-8")
+        # Verify Stage 55 01_transit_probes_iso60.sql clamps tt_transit_hub_s <= 50x * tt_auto_hub_s and <= max_stored_tt_sec
+        sql_p4 = Path("core/sql/infra_build_transit_probes/01_transit_probes_iso60.sql").read_text(encoding="utf-8")
         assert "CAST(tt_auto_hub_s AS INTEGER) * 50" in sql_p4
         finalize_sql = sql_p4.split("-- [PROBES_FINALIZE_START]", 1)[1]
         proc50 = InfraBuildRoutingPillarsProcessor(self.db, config=self.config)
