@@ -65,7 +65,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
             rf.parent.mkdir(parents=True, exist_ok=True)
             rf.write_text("# Report\n", encoding="utf-8")
         reps_multi = om_tool.resolve_from_lot_reports("176.1,lot175.0,_lot174")
-        assert [r["lot"] for r in reps_multi] == ["lot174.0", "lot175.0", "lot176.1"]
+        assert [r["lot"] for r in reps_multi] == ["lot174.0", "lot175.0", "lot176.1"] and [r["status"] for r in reps_multi] == ["DONE", "DONE", "DONE"]
         assert len(om_tool.resolve_from_lot_reports("176")) == 1
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
             om_tool.resolve_from_lot_reports("999.0")
@@ -189,3 +189,22 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
             for fp in scan_root.rglob("*"):
                 if fp.is_file() and fp.suffix in (".py", ".mk", ".sh"):
                     assert ".active_session" not in fp.read_text(encoding="utf-8", errors="replace"), f"Residue .active_session in {fp}"
+
+        # 8. Predictive from_lot= resolution on queued/running capsules (DONE/PENDING), CLI warning, lint & pre-flight batch-plan
+        (sim_root / "data/batches/_archive/ISO_20261201_000000_lot179.0/01__340_arc_empty").mkdir(parents=True, exist_ok=True)
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
+            om_tool.resolve_from_lot_reports("179.0")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            b_q = sched.plan_batch("348", lot_override=180, auto_start=False)
+        pred_rel = f"data/batches/{b_q.name}/01__348_mk_write_ok/final_report.md"
+        assert om_tool.resolve_from_lot_reports("180.0") == [{"lot": "lot180.0", "batch_id": b_q.name, "report_path": pred_rel, "status": "PENDING"}]
+        cli_q = subprocess.run([sys.executable, (repo_root / "tools/om_manager.py").as_posix(), "plan", "--slug", "queued_downstream", "--body", body_ok.as_posix(), "--from-lot", "180.0"], cwd=str(self.tmp_path), env=iso_env, capture_output=True, text=True)
+        assert cli_q.returncode == 0 and "⚠️ [PENDING_REPORT]" in cli_q.stdout
+        new_om_path = sim_root / "docs/missions/352_queued_downstream.md"
+        new_om_txt = new_om_path.read_text(encoding="utf-8")
+        assert pred_rel in new_om_txt and "(en cours / en file)" in new_om_txt and om_tool.lint_mission_file(new_om_path, preflight=False) == []
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+            assert sched.plan_batch("352", lot_override=201, auto_start=False).is_dir()
+        for bad_rp in (f"data/batches/{b_q.name}/01__348_mk_write_ok/other.md", "data/batches/_archive/ISO_20261201_000000_lot179.0/01__340_arc_empty/final_report.md"):
+            bad_issues = om_tool.lint_mission_text("docs/missions/352_queued_downstream.md", new_om_txt.replace(pred_rel, bad_rp), preflight=False)
+            assert any("missing source report on disk" in msg for msg in bad_issues)

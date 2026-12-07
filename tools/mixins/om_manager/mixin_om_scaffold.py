@@ -6,13 +6,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_SLUG_RE
 
 _OM_ID_PREFIX_RE = re.compile(r"^(\d{1,3})_")
 _FROM_LOT_TOKEN_RE = re.compile(r"^(?:_?lot)?(\d+)(?:\.(\d+))?$", re.IGNORECASE)
 _LOT_DIR_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
+_STEP_DIR_RE = re.compile(r"^\d+__\d+_[a-z0-9_]+$")
 _H2_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 _NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
 _DATE_ANCHOR_RE = re.compile(r"^\s*[-*]\s*\*\*Date\*\*\s*:", re.MULTILINE)
@@ -31,14 +32,11 @@ class OmScaffoldMixin:
         missions_dir = self.root_dir / "docs/missions"
         found: List[int] = [49]
         for scan_dir in (missions_dir, missions_dir / "_archive"):
-            if not scan_dir.is_dir():
-                continue
-            for md_file in scan_dir.glob("*.md"):
-                if not md_file.is_file():
-                    continue
-                m = _OM_ID_PREFIX_RE.match(md_file.name)
-                if m is not None:
-                    found.append(int(m.group(1)))
+            if scan_dir.is_dir():
+                for md_file in scan_dir.glob("*.md"):
+                    m = _OM_ID_PREFIX_RE.match(md_file.name) if md_file.is_file() else None
+                    if m is not None:
+                        found.append(int(m.group(1)))
         next_id = max(found) + 1
         if next_id > 999:
             raise ValueError(f"[TOOL-DEVEX-07] Mission ID overflow: allocated id={next_id} exceeds maximum 999.")
@@ -47,9 +45,8 @@ class OmScaffoldMixin:
     def resolve_from_lot_reports(self: Any, from_lot: Optional[str]) -> List[Dict[str, str]]:
         if from_lot is None or not str(from_lot).strip():
             return []
-        raw_tokens = str(from_lot).split(",")
         parsed_tokens: List[Tuple[str, int, Optional[int]]] = []
-        for raw_tok in raw_tokens:
+        for raw_tok in str(from_lot).split(","):
             tok = raw_tok.strip()
             if not tok:
                 raise ValueError(f"[TOOL-DEVEX-07] Empty lot token in from_lot='{from_lot}'.")
@@ -60,35 +57,44 @@ class OmScaffoldMixin:
 
         batches_dir = self.root_dir / "data/batches"
         scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
-        indexed: List[Tuple[int, int, str, str]] = []
+        indexed: List[Tuple[int, int, str, str, str]] = []
         for root in scan_roots:
+            is_active = root == batches_dir
             for bdir in sorted(root.iterdir()):
-                if not bdir.is_dir():
-                    continue
-                bm = _LOT_DIR_SUFFIX_RE.search(bdir.name)
+                bm = _LOT_DIR_SUFFIX_RE.search(bdir.name) if bdir.is_dir() else None
                 if bm is None:
                     continue
-                b_major = int(bm.group(1))
-                b_minor = int(bm.group(2)) if bm.group(2) is not None else 0
+                b_major, b_minor = int(bm.group(1)), (int(bm.group(2)) if bm.group(2) is not None else 0)
+                done_paths: Set[str] = set()
                 for rep_file in sorted(bdir.glob("*/final_report.md")):
                     if rep_file.is_file():
-                        indexed.append((b_major, b_minor, bdir.name, rep_file.relative_to(self.root_dir).as_posix()))
+                        rel_p = rep_file.relative_to(self.root_dir).as_posix()
+                        done_paths.add(rel_p)
+                        indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
+                if is_active:
+                    for step_dir in sorted(bdir.iterdir()):
+                        if step_dir.is_dir() and _STEP_DIR_RE.match(step_dir.name):
+                            pred_rel = (step_dir / "final_report.md").relative_to(self.root_dir).as_posix()
+                            if pred_rel not in done_paths:
+                                indexed.append((b_major, b_minor, bdir.name, pred_rel, "PENDING"))
 
-        matched_by_path: Dict[str, Tuple[int, int, str, str]] = {}
+        matched_by_path: Dict[str, Tuple[int, int, str, str, str]] = {}
         for tok, req_major, req_minor in parsed_tokens:
-            tok_hits = [
-                item for item in indexed
-                if item[0] == req_major and (req_minor is None or item[1] == req_minor)
-            ]
+            tok_hits = [it for it in indexed if it[0] == req_major and (req_minor is None or it[1] == req_minor)]
             if not tok_hits:
                 raise FileNotFoundError(
-                    f"[TOOL-DEVEX-07] No final_report.md found for from_lot='{tok}' in active or archived batches."
+                    f"[TOOL-DEVEX-07] No final_report.md or queued/running batch capsule found for from_lot='{tok}' in active or archived batches."
                 )
             for hit in tok_hits:
                 matched_by_path[hit[3]] = hit
 
-        ordered = sorted(matched_by_path.values(), key=lambda x: (x[0], x[1], x[2], x[3]))
-        return [{"lot": f"lot{maj}.{mn}", "batch_id": bid, "report_path": rel_p} for maj, mn, bid, rel_p in ordered]
+        results: List[Dict[str, str]] = []
+        for maj, mn, bid, rel_p, status in sorted(matched_by_path.values(), key=lambda x: (x[0], x[1], x[2], x[3])):
+            lot_lbl = f"lot{maj}.{mn}"
+            if status == "PENDING":
+                print(f"⚠️ [PENDING_REPORT] {lot_lbl} ({bid}): predictive path '{rel_p}' (queued/running batch, final_report.md not yet generated).")
+            results.append({"lot": lot_lbl, "batch_id": bid, "report_path": rel_p, "status": status})
+        return results
 
     @staticmethod
     def parse_body_sections(raw_text: str) -> Dict[str, str]:
@@ -114,13 +120,8 @@ class OmScaffoldMixin:
         return {k: "\n".join(v).strip() for k, v in sections.items()}
 
     def assemble_mission_markdown(
-        self: Any,
-        mode_key: str,
-        slug: str,
-        body_path: Optional[Path] = None,
-        from_lot: Optional[str] = None,
-        title: Optional[str] = None,
-        dryrun: bool = False,
+        self: Any, mode_key: str, slug: str, body_path: Optional[Path] = None,
+        from_lot: Optional[str] = None, title: Optional[str] = None, dryrun: bool = False,
     ) -> Dict[str, Any]:
         clean_mode = str(mode_key or "").strip().lower()
         if clean_mode not in OM_MODE_SPECS:
@@ -136,17 +137,15 @@ class OmScaffoldMixin:
         reports = self.resolve_from_lot_reports(from_lot)
         spec = OM_MODE_SPECS[clean_mode]
 
-        git_branch, git_head = "unknown", "unknown"
-        for idx, git_args in enumerate((["git", "rev-parse", "--abbrev-ref", "HEAD"], ["git", "rev-parse", "--short", "HEAD"])):
+        git_vals = ["unknown", "unknown"]
+        for idx, flag in enumerate(("--abbrev-ref", "--short")):
             try:
-                proc = subprocess.run(git_args, cwd=str(self.root_dir), capture_output=True, text=True, check=False)
+                proc = subprocess.run(["git", "rev-parse", flag, "HEAD"], cwd=str(self.root_dir), capture_output=True, text=True, check=False)
                 if proc.returncode == 0 and proc.stdout.strip():
-                    if idx == 0:
-                        git_branch = proc.stdout.strip()
-                    else:
-                        git_head = proc.stdout.strip()
+                    git_vals[idx] = proc.stdout.strip()
             except OSError:
                 pass
+        git_branch, git_head = git_vals
         today_str = datetime.now().strftime("%Y-%m-%d")
         eff_title = title.strip() if (title and title.strip()) else " ".join(_TITLE_ACRONYMS.get(tok.lower(), tok.title()) for tok in clean_slug.split("_") if tok)
         header_lines = [
@@ -176,7 +175,7 @@ class OmScaffoldMixin:
 
         rs_body = sections["Rapports Sources"].strip()
         if reports:
-            rep_lines = [f"- `{r['report_path']}` ({r['lot']}, `{r['batch_id']}`)" for r in reports]
+            rep_lines = [f"- `{r['report_path']}` ({r['lot']}, `{r['batch_id']}`)" + (" (en cours / en file)" if r["status"] == "PENDING" else "") for r in reports]
             kept = [ln for ln in rs_body.splitlines() if not _NA_ONLY_RE.match(ln.strip())]
             kept_txt = "\n".join(kept).strip()
             extra = [ln for ln, r in zip(rep_lines, reports) if r["report_path"] not in kept_txt]

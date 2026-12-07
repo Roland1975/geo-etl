@@ -19,6 +19,7 @@ _ANGLE_PLACEHOLDER_RE = re.compile(r"<([A-Za-zÀ-ÿ][^<>\n]{0,80})>")
 _ALLOWED_CLI_ANGLES = frozenset({"<new_run_id>", "<ref_run_id>", "<RUN_ID>", "<BATCH_ID>", "<STEP_DIR>", "<dag>", "<stage_id>"})
 _NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
 _REPORT_PATH_RE = re.compile(r"((?:data/batches|docs/missions|tmp)/[^\s`'\"\)\],;]+\.(?:md|txt|yaml|json|parquet))")
+_PENDING_BATCH_REPORT_RE = re.compile(r"^data/batches/([^/]+_lot\d+(?:\.\d+)?)/(\d+__\d+_[a-z0-9_]+)/final_report\.md$")
 _TPL_TO_MODE = {"om_read": "READ_ONLY", "om_plan": "READ_ONLY_PLAN", "om_write": "WRITE_COMMIT"}
 
 
@@ -120,7 +121,9 @@ class OmLinterMixin:
             rs_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Rapports Sources"])).strip()
             if rs_clean and not _NA_ONLY_RE.match(rs_clean):
                 for rp in sorted(set(_REPORT_PATH_RE.findall(rs_clean))):
-                    if not (self.root_dir / rp).is_file():
+                    target_rp = self.root_dir / rp
+                    is_pending_step = bool(_PENDING_BATCH_REPORT_RE.match(rp)) and target_rp.parent.is_dir()
+                    if not target_rp.is_file() and not is_pending_step:
                         issues.append(f"missing source report on disk: '{rp}'")
         return issues
 
