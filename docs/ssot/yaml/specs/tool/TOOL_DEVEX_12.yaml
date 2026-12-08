@@ -13,8 +13,8 @@ specifications:
       1) CockpitStoreScannerMixin : scan JSON O(1) du socle OVERTURE v3 (overture_manifest.json, symlink active,
       OVERTURE_REV_*.json, dataset_manifest.json et 6 manifestes dérivés dont derived/routing/origins_manifest.json
       classé ABSENT/LEGACY dès que routing_manifest.json est OK avec ov_origins_res11) et du socle INFRA v3 h3_res6_v3
-      (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json, REV_*.json, couverture
-      shared vs profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables).
+      (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json, REV_*.json, table_dirs aligné sur shared_routing/{edges_res11_cache,macro_edges_res9_cache} pour le repli disque compute_toi_scoped_cache_res6_hash & liens relatifs HTML,
+      couverture shared vs profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables).
       2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et _archive/ sur iso/infra/overture enrichi
       par run_metrics.parquet (37c) et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml,
       final_report.md désambiguïsé par fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet,

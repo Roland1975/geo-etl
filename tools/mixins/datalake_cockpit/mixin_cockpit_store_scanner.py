@@ -143,7 +143,7 @@ class CockpitStoreScannerMixin:
             tile_meta_index[pid] = {
                 "profile_id": pid, "tiles_hash": str(pdoc.get("tiles_hash") or pdoc.get("graph_hash") or hashes["tiles_hash"]).strip().lower(),
                 "gtfs_bundle_hash": str(pdoc.get("gtfs_bundle_hash") or hashes["gtfs_bundle_hash"]).strip().lower(), "tables": t_idx,
-                "table_dirs": {"edges_res11_cache": (v3_cdir / "edges_res11_cache").as_posix(), "macro_edges_res9_cache": (v3_cdir / "macro_edges_res9_cache").as_posix(), "shared_isochrones": (v3_cdir / "shared_isochrones").as_posix(), "transit_isochrones": (pm_p.parent / "transit_isochrones").as_posix(), "transit_probes_res9_cache": (pm_p.parent / "transit_probes_res9_cache").as_posix()},
+                "table_dirs": {"edges_res11_cache": (v3_cdir / "shared_routing" / "edges_res11_cache").as_posix(), "macro_edges_res9_cache": (v3_cdir / "shared_routing" / "macro_edges_res9_cache").as_posix(), "shared_isochrones": (v3_cdir / "shared_isochrones").as_posix(), "transit_isochrones": (pm_p.parent / "transit_isochrones").as_posix(), "transit_probes_res9_cache": (pm_p.parent / "transit_probes_res9_cache").as_posix()},
             }
 
         ov_rel, ov_ds = str(im_doc.get("overture_release") or "").strip(), str(im_doc.get("overture_dataset") or "").strip()

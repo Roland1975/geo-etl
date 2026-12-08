@@ -66,7 +66,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         prof_id, t1, t2 = "benelux_fr_de__gtfs_peak", "861fa4407ffffff", "861fa440fffffff"
         v3_cdir = inf_base / f"valhalla_cache/benelux_fr_de__osm__{osm_h}"
         v3_pdir = v3_cdir / f"profiles/{prof_id}__{gtfs_h}"
-        tbl_dirs = {"edges_res11_cache": v3_cdir / "edges_res11_cache", "macro_edges_res9_cache": v3_cdir / "macro_edges_res9_cache", "shared_isochrones": v3_cdir / "shared_isochrones", "transit_isochrones": v3_pdir / "transit_isochrones", "transit_probes_res9_cache": v3_pdir / "transit_probes_res9_cache"}
+        tbl_dirs = {"edges_res11_cache": v3_cdir / "shared_routing/edges_res11_cache", "macro_edges_res9_cache": v3_cdir / "shared_routing/macro_edges_res9_cache", "shared_isochrones": v3_cdir / "shared_isochrones", "transit_isochrones": v3_pdir / "transit_isochrones", "transit_probes_res9_cache": v3_pdir / "transit_probes_res9_cache"}
         tile_stats: Dict[str, Dict[str, Dict[str, Any]]] = {k: {} for k in tbl_dirs}
         for tn, tdir in tbl_dirs.items():
             tdir.mkdir(parents=True, exist_ok=True)

@@ -17,6 +17,9 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.ssot_footprint_resolver import resolve_toi_context
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution.exec_gtfs_profiles import load_gtfs_profiles_cfg
+from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
+from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
 from executors import exec_infra_audit_drop
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
@@ -62,33 +65,20 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
             "DE_OP,DE,de_op,de_,true,stop_bus,route_bus,NONE,INHERIT,NONE,NONE,1,1,de_gtfs,ALL,NONE,NONE,core/logic_infra_prep_gtfs.py,t\n",
             encoding="utf-8",
         )
-        for iso, key, end_d in (
-            ("be", "be_gtfs", "20270101"), ("lu", "lu_gtfs", "20270101"), ("fr", "fr_gtfs", "20270101"),
-            ("nl", "nl_gtfs", "20270101"), ("de", "de_gtfs", "20270101"), ("fr", "sncf_ter_legacy", "20240414"),
-        ):
+        for iso, key, end_d in (("be", "be_gtfs", "20270101"), ("lu", "lu_gtfs", "20270101"), ("fr", "fr_gtfs", "20270101"), ("nl", "nl_gtfs", "20270101"), ("de", "de_gtfs", "20270101"), ("fr", "sncf_ter_legacy", "20240414")):
             zdir = gtfs_root / iso
             zdir.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(zdir / f"{key}__feed.zip", "w") as zf:
-                zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50.84,4.35\n")
-                zf.writestr("routes.txt", "route_id,agency_id,route_type\nr1,a1,3\n")
-                zf.writestr("trips.txt", "route_id,service_id,trip_id\nr1,svc1,t1\n")
-                zf.writestr("stop_times.txt", "trip_id,stop_id,stop_sequence\nt1,s1,1\n")
-                zf.writestr("calendar.txt", f"service_id,monday,start_date,end_date\nsvc1,1,20240101,{end_d}\n")
+                for fn, txt in (("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50.84,4.35\n"), ("routes.txt", "route_id,agency_id,route_type\nr1,a1,3\n"), ("trips.txt", "route_id,service_id,trip_id\nr1,svc1,t1\n"), ("stop_times.txt", "trip_id,stop_id,stop_sequence\nt1,s1,1\n"), ("calendar.txt", f"service_id,monday,start_date,end_date\nsvc1,1,20240101,{end_d}\n")):
+                    zf.writestr(fn, txt)
 
-        cfg: Dict[str, Any] = dict(prod_cfg)
-        cfg["engine.mode"] = "memory"
-        cfg["global.infra_raw_drops_dir"] = drops_dir.as_posix()
-        cfg["global.infra_prepared_dir"] = prep_dir.as_posix()
-        cfg["global.active_infra_drop"] = drop_id
-        cfg["global.gtfs_sources_cfg_csv"] = gtfs_csv_p.as_posix()
-        cfg["global.gtfs_patched_base_dir"] = (infra_root / "gtfs_patched").as_posix()
-        cfg["global.transit_baseline_dir"] = (infra_root / "transit_baseline").as_posix()
-        cfg["global.valhalla_tiles_base_dir"] = (infra_root / "valhalla_tiles").as_posix()
-        cfg["global.valhalla_cache_dir"] = (infra_root / "valhalla_cache").as_posix()
-        cfg["global.infra_manifest_path"] = (infra_root / "manifests/infra_manifest.json").as_posix()
-        cfg["infra_audit_drop.audit_profile_override"] = ""
-        cfg["infra_audit_drop.fail_on_audit_error"] = True
-        cfg["infra_audit_drop.export_ascii_reports"] = True
+        cfg: Dict[str, Any] = dict(prod_cfg, **{
+            "engine.mode": "memory", "global.infra_raw_drops_dir": drops_dir.as_posix(), "global.infra_prepared_dir": prep_dir.as_posix(),
+            "global.active_infra_drop": drop_id, "global.gtfs_sources_cfg_csv": gtfs_csv_p.as_posix(), "global.gtfs_patched_base_dir": (infra_root / "gtfs_patched").as_posix(),
+            "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(), "global.valhalla_tiles_base_dir": (infra_root / "valhalla_tiles").as_posix(),
+            "global.valhalla_cache_dir": (infra_root / "valhalla_cache").as_posix(), "global.infra_manifest_path": (infra_root / "manifests/infra_manifest.json").as_posix(),
+            "infra_audit_drop.audit_profile_override": "", "infra_audit_drop.fail_on_audit_error": True, "infra_audit_drop.export_ascii_reports": True,
+        })
 
         # 1) Control 1 & READ_ONLY guarantee (zero files created under infra_root)
         before_snap = sorted(p.relative_to(infra_root).as_posix() for p in infra_root.rglob("*")) if infra_root.exists() else []
@@ -150,26 +140,40 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         exec_infra_audit_drop.run(cfg, run_dir, "infra_audit_drop", {})
         st_dir = run_dir / get_stage_dir_name(cfg, "infra_audit_drop")
         pq_path = st_dir / "infra_audit_drop_report.parquet"
-        assert pq_path.is_file() and (st_dir / "reports/infra_audit_drop_report.txt").is_file()
-        assert len(pq.read_schema(pq_path).names) == 9
-        assert ParquetContractValidator.validate_file(
-            self.db, pq_path, ParquetContractValidator.get_infra_audit_drop_report_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-36]",
-        )
+        assert pq_path.is_file() and (st_dir / "reports/infra_audit_drop_report.txt").is_file() and len(pq.read_schema(pq_path).names) == 9
+        assert ParquetContractValidator.validate_file(self.db, pq_path, ParquetContractValidator.get_infra_audit_drop_report_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-36]")
         assert PrepareInfraSourcesTool(config=cfg).execute(audit=True, drop=drop_id, profile="benelux_fr_de__gtfs_peak") == 0
-        dry_mk = subprocess.run(
-            ["make", "-n", "infra-audit", f"drop={drop_id}", "profile=benelux_fr_de__gtfs_peak"],
-            capture_output=True, text=True, check=True,
-        )
+        dry_mk = subprocess.run(["make", "-n", "infra-audit", f"drop={drop_id}", "profile=benelux_fr_de__gtfs_peak"], capture_output=True, text=True, check=True)
         assert "prepare_infra_sources.py --audit" in dry_mk.stdout and "--profile" in dry_mk.stdout
+
+        # 3a) v3-first cache resolution (peak 40/45/50/55 SKIP + KEEP_CACHE; offpeak shared 40/50 SKIP + BUILD_DELTA) & v2 fallback
+        uccle_tiles = compute_toi_required_h3_res6(cfg, toi_slug="uccle_churchill", profile_id_override="benelux_fr_de__gtfs_peak")
+        v3p = resolve_valhalla_v3_cache_paths(dict(cfg, **{"global.active_gtfs_profile": "benelux_fr_de__gtfs_peak", "global.active_osm_bundle": "benelux_fr_de__osm", "global.osm_release": drop_id, "global.gtfs_release": drop_id}))
+        for d_k in ("shared_isochrones_dir", "transit_isochrones_dir", "edges_res11_dir", "macro_edges_res9_dir", "transit_probes_res9_dir"):
+            Path(v3p[d_k]).mkdir(parents=True, exist_ok=True)
+            for t_hex in uccle_tiles: (Path(v3p[d_k]) / f"h3_res6={t_hex}.parquet").write_bytes(b"")
+        Path(v3p["manifest_path"]).write_text(json.dumps({"cache_layout": "h3_res6_v3", "tables": {"shared_isochrones": {}, "edges_res11_cache": {}, "macro_edges_res9_cache": {}}}), encoding="utf-8")
+        Path(v3p["profile_manifest_path"]).write_text(json.dumps({"cache_layout": "h3_res6_v3", "tables": {"transit_isochrones": {}, "transit_probes_res9_cache": {}}}), encoding="utf-8")
+        v3_k = {(r["check_scope"], r["item_key"]): r for r in proc.run_audit_drop()["rows"]}
+        assert all(v3_k[("stage_plan", f"{s}@benelux_fr_de__gtfs_peak")]["action_plan"] == "SKIP" for s in ("infra_build_isochrones_res9", "infra_build_transit_isochrones", "infra_build_routing_pillars", "infra_build_transit_probes"))
+        assert v3_k[("h3_res6_toi", "S1:uccle_churchill@benelux_fr_de__gtfs_peak")]["action_plan"] == "KEEP_CACHE" and "iso=3/3 shared_iso=3/3 transit_iso=3/3 edges=3/3 macro=3/3 probes=3/3" in v3_k[("h3_res6_toi", "S1:uccle_churchill@benelux_fr_de__gtfs_peak")]["details"]
+        assert all(v3_k[("stage_plan", f"{s}@benelux_fr_de__gtfs_offpeak")]["action_plan"] == "SKIP" for s in ("infra_build_isochrones_res9", "infra_build_routing_pillars"))
+        assert all(v3_k[("stage_plan", f"{s}@benelux_fr_de__gtfs_offpeak")]["action_plan"] == "REBUILD" for s in ("infra_build_transit_isochrones", "infra_build_transit_probes"))
+        assert v3_k[("h3_res6_toi", "S1:uccle_churchill@benelux_fr_de__gtfs_offpeak")]["action_plan"] == "BUILD_DELTA" and "shared_iso=3/3 transit_iso=0/3 edges=3/3 macro=3/3 probes=0/3" in v3_k[("h3_res6_toi", "S1:uccle_churchill@benelux_fr_de__gtfs_offpeak")]["details"]
+        v2_cfg = dict(cfg, **{"global.valhalla_cache_dir": (sim_root / "valhalla_cache_v2").as_posix()})
+        v2p = resolve_valhalla_cache_paths(dict(v2_cfg, **{"global.active_gtfs_profile": "benelux_fr_de__gtfs_peak", "global.active_osm_bundle": "benelux_fr_de__osm", "global.osm_release": drop_id, "global.gtfs_release": drop_id}))
+        Path(v2p["isochrones_res9_dir"]).mkdir(parents=True, exist_ok=True)
+        for t_hex in uccle_tiles: (Path(v2p["isochrones_res9_dir"]) / f"h3_res6={t_hex}.parquet").write_bytes(b"")
+        Path(v2p["manifest_path"]).write_text(json.dumps({"cache_layout": "h3_res6_v2", "tables": {}}), encoding="utf-8")
+        Path(v2p["profile_manifest_path"]).write_text(json.dumps({"cache_layout": "h3_res6_v2", "tables": {}}), encoding="utf-8")
+        v2_k = {(r["check_scope"], r["item_key"]): r for r in InfraAuditDropProcessor(self.db, config=v2_cfg).run_audit_drop(profile_override="benelux_fr_de__gtfs_peak")["rows"]}
+        assert "layout=h3_res6_v2" in v2_k[("stage_plan", "infra_build_isochrones_res9@benelux_fr_de__gtfs_peak")]["details"] and v2_k[("h3_res6_toi", "S1:uccle_churchill@benelux_fr_de__gtfs_peak")]["action_plan"] == "KEEP_CACHE"
 
         # 3b) Blocking FAIL cases: corrupt ZIP + expired active ZIP
         (gtfs_root / "be/be_gtfs__feed.zip").write_bytes(b"NOT_A_ZIP")
         with zipfile.ZipFile(gtfs_root / "lu/lu_gtfs__feed.zip", "w") as zf:
-            zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50.84,4.35\n")
-            zf.writestr("routes.txt", "route_id,agency_id,route_type\nr1,a1,3\n")
-            zf.writestr("trips.txt", "route_id,service_id,trip_id\nr1,svc1,t1\n")
-            zf.writestr("stop_times.txt", "trip_id,stop_id,stop_sequence\nt1,s1,1\n")
-            zf.writestr("calendar.txt", "service_id,monday,start_date,end_date\nsvc1,1,20230101,20240101\n")
+            for fn, txt in (("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50.84,4.35\n"), ("routes.txt", "route_id,agency_id,route_type\nr1,a1,3\n"), ("trips.txt", "route_id,service_id,trip_id\nr1,svc1,t1\n"), ("stop_times.txt", "trip_id,stop_id,stop_sequence\nt1,s1,1\n"), ("calendar.txt", "service_id,monday,start_date,end_date\nsvc1,1,20230101,20240101\n")):
+                zf.writestr(fn, txt)
         res_bad = proc.run_audit_drop(profile_override="benelux_fr_de__gtfs_peak")
         bad_k = {(r["check_scope"], r["item_key"]): r for r in res_bad["rows"]}
         assert res_bad["fail_count"] > 0
@@ -178,32 +182,18 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
         assert PrepareInfraSourcesTool(config=cfg).execute(audit=True, drop=drop_id, profile="benelux_fr_de__gtfs_peak") == 1
 
         # 4) Crescendo scale_order (1..6) on all 30 real perimeters + Fail-Fast & CSV enum audit
-        expected_tiers = {
-            "uccle_churchill": 1, "brussels": 2, "hainaut": 3, "eupen_aachen": 3,
-            "arlon_luxembourg": 4, "lux_saar_lorraine_triborder": 4, "belgium": 5, "luxembourg": 5, "benelux_border_corridor": 6, "benelux_fr_de": 6,
-        }
+        expected_tiers = {"uccle_churchill": 1, "brussels": 2, "hainaut": 3, "eupen_aachen": 3, "arlon_luxembourg": 4, "lux_saar_lorraine_triborder": 4, "belgium": 5, "luxembourg": 5, "benelux_border_corridor": 6, "benelux_fr_de": 6}
         p_lines = [ln for ln in Path("config/csv/perimeters_toi_cfg.csv").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         all_rows = list(csv.DictReader(p_lines))
         assert len(all_rows) == 30
         for row in all_rows:
             spec = resolve_toi_context(prod_cfg, toi_slug=row["toi_slug"].strip(), require_enabled=False)
             assert spec is not None and 1 <= int(spec["scale_order"]) <= 6
-            if spec["toi_slug"] in expected_tiers:
-                assert spec["scale_order"] == expected_tiers[spec["toi_slug"]]
-
+            if spec["toi_slug"] in expected_tiers: assert spec["scale_order"] == expected_tiers[spec["toi_slug"]]
         for bad_val in ("0", "7", "abc"):
             bad_csv = self.tmp_path / f"bad_scale_{bad_val}.csv"
-            bad_csv.write_text(
-                "toi_slug,min_lon,min_lat,max_lon,max_lat,active_countries_pipe,default_country_iso2,default_region_scope,metric_crs,halo_buffer_km,central_hub_lat,central_hub_lon,valhalla_probe_origin_lat,valhalla_probe_origin_lon,valhalla_probe_target_lat,valhalla_probe_target_lon,osm_bundle_id,default_gtfs_profile,scale_order,enabled,contract_ref,code_entrypoint\n"
-                f"bad_toi,4.34,50.80,4.37,50.82,*|BE,BE,BE-BRU,EPSG:3035,0.0,50.84,4.35,50.84,4.35,50.81,4.35,benelux_fr_de__osm,benelux_fr_de__gtfs_peak,{bad_val},true,NONE,core/utils/geometry/halo_envelope.py\n",
-                encoding="utf-8",
-            )
-            bad_cfg: Dict[str, Any] = dict(prod_cfg)
-            bad_cfg["global.perimeters_toi_cfg_csv"] = bad_csv.as_posix()
+            bad_csv.write_text("toi_slug,min_lon,min_lat,max_lon,max_lat,active_countries_pipe,default_country_iso2,default_region_scope,metric_crs,halo_buffer_km,central_hub_lat,central_hub_lon,valhalla_probe_origin_lat,valhalla_probe_origin_lon,valhalla_probe_target_lat,valhalla_probe_target_lon,osm_bundle_id,default_gtfs_profile,scale_order,enabled,contract_ref,code_entrypoint\n" f"bad_toi,4.34,50.80,4.37,50.82,*|BE,BE,BE-BRU,EPSG:3035,0.0,50.84,4.35,50.84,4.35,50.81,4.35,benelux_fr_de__osm,benelux_fr_de__gtfs_peak,{bad_val},true,NONE,core/utils/geometry/halo_envelope.py\n", encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
-                resolve_toi_context(bad_cfg, toi_slug="bad_toi", require_enabled=False)
-
-        fk_issues: List[str] = CsvSovereigntyAuditorMixin._collect_csv_fk_issues(
-            Path("."), {"perimeters_toi_cfg.csv": [{"toi_slug": "x", "scale_order": "9", "metric_crs": "EPSG:3035", "default_gtfs_profile": "benelux_fr_de__gtfs_peak", "osm_bundle_id": "benelux_fr_de__osm"}]},
-        )
+                resolve_toi_context(dict(prod_cfg, **{"global.perimeters_toi_cfg_csv": bad_csv.as_posix()}), toi_slug="bad_toi", require_enabled=False)
+        fk_issues: List[str] = CsvSovereigntyAuditorMixin._collect_csv_fk_issues(Path("."), {"perimeters_toi_cfg.csv": [{"toi_slug": "x", "scale_order": "9", "metric_crs": "EPSG:3035", "default_gtfs_profile": "benelux_fr_de__gtfs_peak", "osm_bundle_id": "benelux_fr_de__osm"}]})
         assert any("invalid scale_order values" in msg for msg in fk_issues)

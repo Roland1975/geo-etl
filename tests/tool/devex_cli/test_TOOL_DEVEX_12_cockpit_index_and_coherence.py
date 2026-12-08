@@ -69,7 +69,7 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         v3_cdir = inf_base / f"valhalla_cache/benelux_fr_de__osm__{osm_h}"
         v3_pdir = v3_cdir / f"profiles/{prof_id}__{gtfs_h}"
         tbl_dirs = {
-            "edges_res11_cache": v3_cdir / "edges_res11_cache", "macro_edges_res9_cache": v3_cdir / "macro_edges_res9_cache",
+            "edges_res11_cache": v3_cdir / "shared_routing" / "edges_res11_cache", "macro_edges_res9_cache": v3_cdir / "shared_routing" / "macro_edges_res9_cache",
             "shared_isochrones": v3_cdir / "shared_isochrones", "transit_isochrones": v3_pdir / "transit_isochrones",
             "transit_probes_res9_cache": v3_pdir / "transit_probes_res9_cache",
         }
@@ -136,7 +136,10 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         assert idx["overture"]["active_datasets"]["benelux_border_corridor"]["present_count"] == 5 and idx["overture"]["active_datasets"]["benelux_border_corridor"]["legacy_absent_count"] == 1
         assert idx["overture"]["active_datasets"]["brussels"]["derived_manifests"]["origins"]["status"] == "OK" and idx["overture"]["active_datasets"]["brussels"]["present_count"] == 6
 
-        # Infra v3 + Triangle ALIGNED + Runs + Anti-FP retro mapping + 1-N graph
+        # Infra v3 + Triangle ALIGNED + Runs + Anti-FP retro mapping + 1-N graph + shared_routing table_dirs & disk fallback
+        t_dirs_idx = idx["infra"]["tile_meta_index"][prof_id]["table_dirs"]
+        assert t_dirs_idx["edges_res11_cache"].endswith("/shared_routing/edges_res11_cache")
+        assert t_dirs_idx["macro_edges_res9_cache"].endswith("/shared_routing/macro_edges_res9_cache")
         assert idx["infra"]["stale_hash_total"] == 0 and idx["infra"]["complete_4_tables_status"] == "OK"
         assert idx["infra"]["tables"]["edges_res11_cache"]["sentinels"] == 1 and idx["infra"]["tables"]["valhalla_isochrones_pyramid"]["covered"] == 2
         assert idx["triangle"]["triangle_status"] == "ALIGNED"
@@ -149,6 +152,13 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         assert iso_ok in rel_g["ov_to_iso_runs"][f"{rel}/benelux_border_corridor"] and iso_ok in rel_g["infra_rev_to_iso_runs"][inf_rev_id] and iso_ok in rel_g["infra_run_to_iso_runs"][inf_run_id]
         assert inf_rev_id in rel_g["iso_run_to_upstream"][iso_ok]["infra_revision_ids"] and ov_run in rel_g["iso_run_to_upstream"][iso_ok]["overture_run_ids"]
         assert iso_ok in rel_g["lot_to_runs"]["lot185.2"] and iso_old in rel_g["lot_to_runs"]["lot184.4"]
+
+        # Disk-fallback parity when t1 is absent from cache_manifest.json but present under shared_routing/edges_res11_cache/
+        saved_t1 = cm_doc["tables"]["edges_res11_cache"]["tiles"].pop(t1)
+        cm_path.write_text(json.dumps(cm_doc), encoding="utf-8")
+        idx_fb = tool.build_index(include_archive=False)
+        assert tool.compute_toi_scoped_cache_res6_hash(idx_fb["infra"], [t1], prof_id, {}) == expected_t1_hash
+        cm_doc["tables"]["edges_res11_cache"]["tiles"][t1] = saved_t1
 
         # Mutate 1 pillar tile hash -> Stale_Hash == 1 & TRIANGLE_DRIFT
         cm_doc["tables"]["edges_res11_cache"]["tiles"][t1]["overture_targets_hash"] = "deadbeef00001111"

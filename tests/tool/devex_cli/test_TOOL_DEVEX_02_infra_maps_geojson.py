@@ -16,6 +16,8 @@ from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_path
 from core.utils.execution.exec_valhalla_h3_coverage import compute_profile_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
+from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths
+from core.utils.geometry.infra_maps_geojson import build_profile_coverage_geojson
 import main as etl_main
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -50,20 +52,15 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
             json.dumps({"release": "2026-10-21.0", "dataset": "brussels", "bbox": [4.22, 50.70, 4.52, 50.93], "total_rows": 1234}),
             encoding="utf-8",
         )
-        maps_dir = self.tmp_path / "maps"
-        cache_root = self.tmp_path / "valhalla_cache"
-        cfg: Dict[str, Any] = dict(prod_cfg)
-        cfg["global.active_countries"] = ["*", "BE", "LU"]
-        cfg["global.active_toi"] = "uccle_churchill"
-        cfg["global.active_gtfs_profile"] = "benelux_fr_de__gtfs_peak"
-        cfg["global.active_osm_bundle"] = "benelux_fr_de__osm"
-        cfg["global.valhalla_osm_pbf_path"] = pbf_path.as_posix()
-        cfg["global.infra_prepared_dir"] = (self.tmp_path / "infra_prepared").as_posix()
-        cfg["global.active_infra_drop"] = "2026-11-26"
-        cfg["global.valhalla_cache_dir"] = cache_root.as_posix()
-        cfg["global.overture_base_dir"] = (self.tmp_path / "overture").as_posix()
-        cfg["global.infra_maps_dir"] = maps_dir.as_posix()
-        cfg["global.overture_datalake_bbox"] = [1.8, 49.3, 6.95, 51.8]
+        maps_dir, cache_root = self.tmp_path / "maps", self.tmp_path / "valhalla_cache"
+        cfg: Dict[str, Any] = dict(prod_cfg, **{
+            "global.active_countries": ["*", "BE", "LU"], "global.active_toi": "uccle_churchill",
+            "global.active_gtfs_profile": "benelux_fr_de__gtfs_peak", "global.active_osm_bundle": "benelux_fr_de__osm",
+            "global.valhalla_osm_pbf_path": pbf_path.as_posix(), "global.infra_prepared_dir": (self.tmp_path / "infra_prepared").as_posix(),
+            "global.active_infra_drop": "2026-11-26", "global.valhalla_cache_dir": cache_root.as_posix(),
+            "global.overture_base_dir": (self.tmp_path / "overture").as_posix(), "global.infra_maps_dir": maps_dir.as_posix(),
+            "global.overture_datalake_bbox": [1.8, 49.3, 6.95, 51.8],
+        })
 
         cache_info = resolve_valhalla_cache_paths(cfg)
         pid, th, gh = str(cache_info["profile_id"]), str(cache_info["tiles_hash"]), str(cache_info["gtfs_bundle_hash"])
@@ -118,14 +115,12 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
 
         fc3 = json.loads(f3.read_text(encoding="utf-8"))
         frame = [f for f in fc3["features"] if f["properties"]["layer"] == "profile_frame"][0]
-        assert frame["properties"]["stroke"] == "#1f77b4"
+        assert frame["properties"]["stroke"] == "#1f77b4" and frame["properties"]["cache_layout"] == "h3_res6_v2"
         cached_fs = [f for f in fc3["features"] if "h3_res6" in f["properties"] and f["properties"]["h3_res6"] == sample_tile]
         cached_f = cached_fs[0] if cached_fs else None
-        assert cached_f is not None and cached_f["properties"]["fill"] == "#2ca02c"
-        assert cached_f["properties"]["rows"] == 42 and cached_f["properties"]["size_bytes"] == 1024
+        assert cached_f is not None and cached_f["properties"]["fill"] == "#2ca02c" and cached_f["properties"]["rows"] == 42 and cached_f["properties"]["size_bytes"] == 1024
         assert cached_f["properties"]["origins_r8"] == 3 and cached_f["properties"]["origins_r9"] == 12
-        assert cached_f["properties"]["iso_r9"] is True and cached_f["properties"]["edges_r11"] is False
-        assert cached_f["properties"]["macro_r9"] is False and cached_f["properties"]["probes_r9"] is False
+        assert cached_f["properties"]["iso_r9"] is True and cached_f["properties"]["edges_r11"] is False and cached_f["properties"]["macro_r9"] is False and cached_f["properties"]["probes_r9"] is False
         missing_fs = [f for f in fc3["features"] if f["properties"]["layer"] == "h3_res6_missing"]
         assert missing_fs and all(f["properties"]["fill"] == "#d62728" for f in missing_fs)
         exp_prof_tiles = set(compute_profile_required_h3_res6(cfg, profile_id_override=pid))
@@ -133,6 +128,21 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
         assert len(exp_prof_tiles) == 2682 and h3_hexes == exp_prof_tiles and len(missing_fs) == 2681
         belgium_phantoms = set(compute_required_h3_res6(cfg["global.toi_belgium"])) - exp_prof_tiles
         assert len(belgium_phantoms) == 110 and h3_hexes.isdisjoint(belgium_phantoms)
+
+        # 2b. v3-first coverage resolution (shared_isochrones + transit_isochrones + shared_routing/{edges,macro} + transit_probes)
+        v3_info = resolve_valhalla_v3_cache_paths(cfg)
+        for d_k, kind, sh_h in (("shared_isochrones_dir", "isochrones_shared", v3_info["osm_graph_hash"]), ("transit_isochrones_dir", "isochrones_transit", gh), ("edges_res11_dir", "edges_res11", v3_info["osm_graph_hash"]), ("macro_edges_res9_dir", "macro_edges_res9", v3_info["osm_graph_hash"]), ("transit_probes_res9_dir", "transit_probes_res9", gh)):
+            Path(v3_info[d_k]).mkdir(parents=True, exist_ok=True)
+            (Path(v3_info[d_k]) / format_h3_res6_v3_partition_filename(sample_tile, kind, str(sh_h))).write_bytes(tile_file.read_bytes())
+        Path(v3_info["manifest_path"]).write_text(json.dumps({"cache_layout": "h3_res6_v3", "tables": {"shared_isochrones": {"tiles": {sample_tile: {"status": "complete", "rows": 30, "size_bytes": 700, "origins_r8": 4, "origins_r9": 10}}}}}), encoding="utf-8")
+        Path(v3_info["profile_manifest_path"]).write_text(json.dumps({"cache_layout": "h3_res6_v3", "tables": {"transit_isochrones": {"tiles": {sample_tile: {"status": "complete", "rows": 12, "size_bytes": 324, "origins_r8": 2, "origins_r9": 15}}}}}), encoding="utf-8")
+        fc3_v3 = build_profile_coverage_geojson(cfg, profile_id_override=pid)
+        v3_frame = [f for f in fc3_v3["features"] if f["properties"]["layer"] == "profile_frame"][0]
+        assert v3_frame["properties"]["cache_layout"] == "h3_res6_v3" and v3_frame["properties"]["osm_graph_hash"] == str(v3_info["osm_graph_hash"])
+        v3_tile = [f for f in fc3_v3["features"] if "h3_res6" in f["properties"] and f["properties"]["h3_res6"] == sample_tile][0]["properties"]
+        assert v3_tile["fill"] == "#2ca02c" and v3_tile["status"] == "complete" and v3_tile["fill-opacity"] == 0.45
+        assert v3_tile["rows"] == 42 and v3_tile["size_bytes"] == 1024 and v3_tile["origins_r8"] == 4 and v3_tile["origins_r9"] == 15
+        assert all(v3_tile[k] is True for k in ("iso_r9", "shared_iso", "transit_iso", "edges_r11", "macro_r9", "probes_r9"))
 
         fc4 = json.loads(f4.read_text(encoding="utf-8"))
         layer_seq4 = [f["properties"]["layer"] for f in fc4["features"]]
@@ -191,13 +201,7 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
 
         # 6. Trigger #3 (CLI standalone without PYTHONPATH + Makefile dry-run)
         no_py_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        cli_help = subprocess.run(
-            [sys.executable, "tools/export_infra_maps.py", "--help"],
-            capture_output=True, text=True, check=False, env=no_py_env,
-        )
+        cli_help = subprocess.run([sys.executable, "tools/export_infra_maps.py", "--help"], capture_output=True, text=True, check=False, env=no_py_env)
         assert cli_help.returncode == 0 and "--profile" in cli_help.stdout
-        mk_dry = subprocess.run(
-            ["make", "-n", "infra-map", "profile=benelux_fr_de__gtfs_peak"],
-            capture_output=True, text=True, check=False,
-        )
+        mk_dry = subprocess.run(["make", "-n", "infra-map", "profile=benelux_fr_de__gtfs_peak"], capture_output=True, text=True, check=False)
         assert mk_dry.returncode == 0 and '--profile \\"benelux_fr_de__gtfs_peak\\"' in mk_dry.stdout
