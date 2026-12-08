@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import duckdb
 
-from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_stats import format_ascii_table
 
 _STAGE_ID = "overture_build_routing_targets"
@@ -21,7 +20,7 @@ class OvertureTargetsAuditMixin:
     """
     [REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-25], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45],
     [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
-    Overture-only Stage 60 CSV loader (0 GTFS), zero-row typed table materializer, SHA-256 routing_manifest.json writer
+    Overture-only Stage 60 CSV loader (0 GTFS), SHA-256 routing_manifest.json writer
     and Parquet-First + ASCII audit reporter.
     """
     conn: duckdb.DuckDBPyConnection
@@ -69,13 +68,6 @@ class OvertureTargetsAuditMixin:
             "bosa_door_max_dist_m": float(self.config[f"{_STAGE_ID}.bosa_door_max_dist_m"]),
             "path_crossing_max_dist_m": float(self.config[f"{_STAGE_ID}.path_crossing_max_dist_m"]),
         }
-
-    def materialize_zero_row_outputs(self: Any, out_tables: Dict[str, str]) -> None:
-        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 6 SSOT-typed 0-row target tables when habitable origins are empty."""
-        validator = ParquetContractValidator(metric_crs=self.metric_crs)
-        for cid, tbl_name in out_tables.items():
-            self.conn.execute(f"DROP TABLE IF EXISTS {tbl_name}")
-            self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
 
     def write_routing_manifest_atomic(
         self: Any, derived_dir: Path, release: str, dataset: str, files_meta: List[Tuple[str, Path, int]]

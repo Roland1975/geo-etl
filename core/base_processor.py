@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 from core.audit.utils_parquet_contracts import validate_metric_crs
 from core.mixins.base_processor import SchemaIntrospectionMixin
+from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import _ensure_telemetry_daemon
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 
@@ -109,6 +110,13 @@ class BaseProcessor(SchemaIntrospectionMixin):
         if not fetch_rows:
             return []
         return list(self.conn.execute(f"SELECT * FROM read_parquet('{audit_pq.as_posix()}')").fetchall())
+
+    def materialize_zero_row_outputs(self, out_tables: Dict[str, str]) -> None:
+        """[GLOBAL-ARC-14] [GLOBAL-ARC-31] [GLOBAL-ARC-36] Materializes SSOT-typed 0-row tables for empty inputs."""
+        validator = ParquetContractValidator(metric_crs=self.metric_crs)
+        for cid, tbl_name in out_tables.items():
+            self.conn.execute(f"DROP TABLE IF EXISTS {tbl_name}")
+            self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
 
     @staticmethod
     def parse_pipe_to_sql_in_list(pipe_str: str, lowercase: bool = False, skip_none: bool = True) -> str:

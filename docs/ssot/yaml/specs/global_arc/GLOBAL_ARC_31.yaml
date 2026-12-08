@@ -27,8 +27,10 @@ specifications:
       [INI HYGIENE], [YAML SYNTAX], raises tagués, signatures/SQL inline et imports inutilisés, et exempte
       docs/missions/(?:0[5-9][0-9]|[1-9][0-9]{2})_*.md de [SSOT 7-LAYER] tout en maintenant l'en-tête 1 ligne.
       Affiche Build: {build_id} sur docs/ssot/, formalise git_forensics_routing, b<RANK>-lot<N>.<M>: <slug> et
-      tmp/.check_qa_stamp.json, et factorise in-place resolve_overture_derived_divisions_dir (dag_stage_paths.py
-      def=4/4, façades dag/__init__.py & utils_dag_routing.py à 0 def), core/utils/config/, toi_country_clip.py
-      et tools/toi_country_selector.py (make check-footprint & make toi-select).
-    implementation: "tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
+      tmp/.check_qa_stamp.json, factorise in-place resolve_overture_derived_divisions_dir (dag_stage_paths.py
+      def=4/4, façades dag/__init__.py & utils_dag_routing.py à 0 def), BaseProcessor.materialize_zero_row_outputs
+      (core/base_processor.py, 4 mixins Overture 4/4 -> 3/4 def, zéro fusion ORGANIC_IN_PLACE_GROWTH_NO_MERGE),
+      core/utils/config/, toi_country_clip.py et tools/toi_country_selector.py (make check-footprint & make toi-select),
+      et applique la compaction préventive in-place PRE_NEAR (02_macro_hybrid_and_p3.sql, infra_maps_geojson.py).
+    implementation: "core/base_processor.py, tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py, test_GLOBAL_ARC_31_country_bijection_and_toi_clip.py"

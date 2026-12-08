@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
-from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_stats import format_ascii_table
 
 _STAGE_ID = "overture_build_morphology_store"
@@ -22,7 +21,7 @@ _NUISANCE_COL_MAP: Tuple[Tuple[str, str, str], ...] = (
 class OvertureMorphologyAuditMixin:
     """
     [REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
-    Overture-only Stage 50 CSV loader (0 GTFS), zero-row typed table materializer, SHA-256 morphology_manifest.json writer
+    Overture-only Stage 50 CSV loader (0 GTFS), SHA-256 morphology_manifest.json writer
     and Parquet-First + ASCII audit reporter.
     """
     conn: duckdb.DuckDBPyConnection
@@ -197,12 +196,6 @@ class OvertureMorphologyAuditMixin:
             "fb_calm": float(daas_cfg["calm_street_ratio"]["fallback_default"]), "fb_stress": float(daas_cfg["traffic_stress_index"]["fallback_default"]), "fb_conf_road": float(daas_cfg["conf_road_attrs"]["fallback_default"]),
             **nuis_params,
         }
-
-    def materialize_zero_row_outputs(self: Any, out_tables: Dict[str, str]) -> None:
-        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 9 SSOT-typed 0-row tables when source roads are empty."""
-        validator = ParquetContractValidator(metric_crs=self.metric_crs)
-        for cid, tbl_name in out_tables.items():
-            self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
 
     @staticmethod
     def write_morphology_manifest_atomic(

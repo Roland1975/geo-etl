@@ -13,7 +13,7 @@ specifications:
       OVERTURE/INFRA/ISO :
       1) make audit-dead-refs (tools/audit_dead_refs.py, AuditDeadRefsTool) : détection statique des références mortes
       en 4 axes (--scope all|py|ini|csv|sql, --fail-on-dead -> EXIT 2) : DEAD_PY_DEF (AST core/executors/tools avec
-      allowlist entrypoints dynamiques, __all__, get_*_contract, *_udf/*_arrow_udf, annotation tests-only), DEAD_INI_KEY
+      allowlist entrypoints dynamiques, __all__, get_*_contract [2 alias redondants get_division_{contour,bridge}_contract purgés vers get_overture_division_*], *_udf/*_arrow_udf, annotation tests-only), DEAD_INI_KEY
       (config/ini/*.ini hors sections/clés structurelles), DEAD_CSV_ROW (config/csv/*_cfg.csv : code_entrypoint,
       source_stage, contract_ref et CSV orphelins sans .get()), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
       2) make audit-parquet-meta (tools/audit_parquet_meta.py, AuditParquetMetaTool) : audit strict O(1) [META-PARQUET-METADATA-ONLY]

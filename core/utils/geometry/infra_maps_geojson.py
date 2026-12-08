@@ -1,8 +1,6 @@
 # core/utils/geometry/infra_maps_geojson.py
 
-import csv
-import json
-import logging
+import csv, json, logging
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 import duckdb
@@ -38,22 +36,17 @@ def build_profiles_bboxes_geojson(config: Mapping[str, Any]) -> Dict[str, Any]:
             gtfs_hash, tiles_hash = "UNAVAILABLE", "UNAVAILABLE"
         poly = shapely_wkt.loads(str(prof["polygon_wkt"]))
         bounds, col = [round(float(v), 6) for v in poly.bounds], _PROFILE_COLORS[idx % len(_PROFILE_COLORS)]
-        features.append({
-            "type": "Feature", "geometry": shapely_geom.mapping(poly),
-            "properties": {
-                "layer": "profile_prune_polygon", "title": pid, "profile_id": pid,
-                "osm_bundle_id": str(prof["osm_bundle_id"]), "prune_polygon_scope": str(prof["prune_polygon_scope"]),
-                "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]),
-                "stop_times_window": str(prof["stop_times_window"]), "tiles_hash": tiles_hash, "gtfs_bundle_hash": gtfs_hash,
-                "bbox": bounds, "stroke": col, "stroke-width": 2.5 if idx == 0 else 2.0, "fill": col, "fill-opacity": 0.10 if idx == 0 else 0.0,
-            },
-        })
+        features.append({"type": "Feature", "geometry": shapely_geom.mapping(poly), "properties": {
+            "layer": "profile_prune_polygon", "title": pid, "profile_id": pid, "osm_bundle_id": str(prof["osm_bundle_id"]),
+            "prune_polygon_scope": str(prof["prune_polygon_scope"]), "transit_reference_date": str(prof["transit_reference_date"]),
+            "transit_reference_time": str(prof["transit_reference_time"]), "stop_times_window": str(prof["stop_times_window"]),
+            "tiles_hash": tiles_hash, "gtfs_bundle_hash": gtfs_hash, "bbox": bounds, "stroke": col,
+            "stroke-width": 2.5 if idx == 0 else 2.0, "fill": col, "fill-opacity": 0.10 if idx == 0 else 0.0,
+        }})
     return {"type": "FeatureCollection", "features": features}
 
 
-def build_toi_perimeters_crescendo_geojson(
-    config: Mapping[str, Any], conn: Optional[duckdb.DuckDBPyConnection] = None,
-) -> Dict[str, Any]:
+def build_toi_perimeters_crescendo_geojson(config: Mapping[str, Any], conn: Optional[duckdb.DuckDBPyConnection] = None) -> Dict[str, Any]:
     """[TOOL-DEVEX-02] [GLOBAL-DEF-TOI] Builds 02_toi_perimeters_crescendo.geojson with Crescendo palette & admin clip."""
     csv_path = Path(str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'"))
     if not csv_path.is_file():
@@ -63,8 +56,7 @@ def build_toi_perimeters_crescendo_geojson(
     for raw in csv.DictReader(lines):
         if raw["enabled"].strip().lower() == "true":
             spec = resolve_toi_context(config, toi_slug=raw["toi_slug"].strip(), require_enabled=False)
-            if spec is not None:
-                specs.append(spec)
+            if spec is not None: specs.append(spec)
     specs.sort(key=lambda s: (int(s["scale_order"]), str(s["toi_slug"])))
 
     area_expr: Optional[str] = None
@@ -87,41 +79,26 @@ def build_toi_perimeters_crescendo_geojson(
         bbox, halo_km = [float(v) for v in spec["bbox"]], float(spec["halo_buffer_km"])
         bp: Dict[str, Any] = {
             "toi_slug": slug, "scale_order": so, "metric_crs": str(spec["metric_crs"]), "halo_buffer_km": halo_km,
-            "active_countries": list(spec["active_countries"]), "osm_bundle_id": str(spec["osm_bundle_id"]),
-            "default_gtfs_profile": str(spec["default_gtfs_profile"]),
+            "active_countries": list(spec["active_countries"]), "osm_bundle_id": str(spec["osm_bundle_id"]), "default_gtfs_profile": str(spec["default_gtfs_profile"]),
         }
-        features.append({
-            "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*bbox)),
-            "properties": {**bp, "layer": "toi_bbox", "title": f"S{so}:{slug}", "stroke": col, "stroke-width": 2.0, "fill": col, "fill-opacity": 0.10},
-        })
+        features.append({"type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*bbox)), "properties": {**bp, "layer": "toi_bbox", "title": f"S{so}:{slug}", "stroke": col, "stroke-width": 2.0, "fill": col, "fill-opacity": 0.10}})
         if halo_km > 0.0:
-            features.append({
-                "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*compute_halo_bbox(bbox, halo_km))),
-                "properties": {**bp, "layer": "toi_halo_bbox", "title": f"S{so}:{slug}:halo", "stroke": col, "stroke-width": 1.5, "fill": col, "fill-opacity": 0.05},
-            })
+            features.append({"type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*compute_halo_bbox(bbox, halo_km))), "properties": {**bp, "layer": "toi_halo_bbox", "title": f"S{so}:{slug}:halo", "stroke": col, "stroke-width": 1.5, "fill": col, "fill-opacity": 0.05}})
         if conn is not None and area_expr is not None:
             try:
                 t_wkt, h_wkt, _, is_rect = build_effective_toi_polygon_wkt(conn, area_expr, bbox, spec["active_countries"], halo_km, str(spec["metric_crs"]))
                 if not is_rect:
                     t_poly = shapely_wkt.loads(t_wkt).simplify(0.0005, preserve_topology=True)
-                    features.append({
-                        "type": "Feature", "geometry": shapely_geom.mapping(t_poly),
-                        "properties": {**bp, "layer": "toi_admin_polygon", "title": f"S{so}:{slug}:admin", "stroke": col, "stroke-width": 2.5, "fill": col, "fill-opacity": 0.18},
-                    })
+                    features.append({"type": "Feature", "geometry": shapely_geom.mapping(t_poly), "properties": {**bp, "layer": "toi_admin_polygon", "title": f"S{so}:{slug}:admin", "stroke": col, "stroke-width": 2.5, "fill": col, "fill-opacity": 0.18}})
                     if halo_km > 0.0:
                         h_poly = shapely_wkt.loads(h_wkt).simplify(0.0005, preserve_topology=True)
-                        features.append({
-                            "type": "Feature", "geometry": shapely_geom.mapping(h_poly),
-                            "properties": {**bp, "layer": "toi_halo_admin_polygon", "title": f"S{so}:{slug}:halo_admin", "stroke": col, "stroke-width": 1.5, "fill": col, "fill-opacity": 0.08},
-                        })
+                        features.append({"type": "Feature", "geometry": shapely_geom.mapping(h_poly), "properties": {**bp, "layer": "toi_halo_admin_polygon", "title": f"S{so}:{slug}:halo_admin", "stroke": col, "stroke-width": 1.5, "fill": col, "fill-opacity": 0.08}})
             except (duckdb.Error, ValueError, OSError) as exc:
                 logger.warning(f"[TOOL-DEVEX-02] Admin polygon clip fallback for TOI '{slug}': {exc}")
     return {"type": "FeatureCollection", "features": features}
 
 
-def build_profile_coverage_geojson(
-    config: Mapping[str, Any], profile_id_override: Optional[str] = None,
-) -> Dict[str, Any]:
+def build_profile_coverage_geojson(config: Mapping[str, Any], profile_id_override: Optional[str] = None) -> Dict[str, Any]:
     """[TOOL-DEVEX-02] [REG-VAL-11] Builds 03_<profile_id>__<tiles_hash>_coverage.geojson with H3 Res 6 tile status (v3-first + v2 fallback)."""
     from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
     from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
@@ -163,14 +140,11 @@ def build_profile_coverage_geojson(
             except (OSError, json.JSONDecodeError, ValueError) as exc:
                 logger.warning(f"[TOOL-DEVEX-02] Could not read manifest '{mp_p.as_posix()}': {exc}")
 
-    features: List[Dict[str, Any]] = [{
-        "type": "Feature", "geometry": shapely_geom.mapping(shapely_wkt.loads(str(prof["polygon_wkt"]))),
-        "properties": {
-            "layer": "profile_frame", "title": f"{pid} ({th})", "profile_id": pid, "tiles_hash": th, "gtfs_bundle_hash": gh,
-            "osm_bundle_id": str(prof["osm_bundle_id"]), "cache_layout": cache_layout, **frame_extra,
-            "stroke": "#1f77b4", "stroke-width": 2.5, "fill": "#1f77b4", "fill-opacity": 0.05,
-        },
-    }]
+    features: List[Dict[str, Any]] = [{"type": "Feature", "geometry": shapely_geom.mapping(shapely_wkt.loads(str(prof["polygon_wkt"]))), "properties": {
+        "layer": "profile_frame", "title": f"{pid} ({th})", "profile_id": pid, "tiles_hash": th, "gtfs_bundle_hash": gh,
+        "osm_bundle_id": str(prof["osm_bundle_id"]), "cache_layout": cache_layout, **frame_extra,
+        "stroke": "#1f77b4", "stroke-width": 2.5, "fill": "#1f77b4", "fill-opacity": 0.05,
+    }}]
     req_tiles: Set[str] = set(compute_profile_required_h3_res6(eff_cfg, profile_id_override=pid))
     cached_tiles = set(iso_parts) | set(edges_parts) | set(macro_parts) | set(probes_parts)
     for t_hex in sorted(cached_tiles | req_tiles):
@@ -199,21 +173,16 @@ def build_profile_coverage_geojson(
             status, rows, size_b, r8, r9, layer = "missing", 0, 0, 0, 0, "h3_res6_missing"
             style = {"fill": "#d62728", "fill-opacity": 0.22, "stroke": "#a50f15", "stroke-width": 0.8}
         v3_props = {"shared_iso": t_hex in sh_iso_parts, "transit_iso": t_hex in tr_iso_parts} if has_v3 else {}
-        features.append({
-            "type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
-            "properties": {
-                "layer": layer, "title": t_hex, "h3_res6": t_hex, "status": status, "rows": rows, "size_bytes": size_b,
-                "origins_r8": r8, "origins_r9": r9, "edges_r11": t_hex in edges_parts, "macro_r9": t_hex in macro_parts,
-                "probes_r9": t_hex in probes_parts, "iso_r9": t_hex in iso_parts, **v3_props, "profile_id": pid, "tiles_hash": th,
-                "gtfs_bundle_hash": gh, **style,
-            },
-        })
+        features.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]}, "properties": {
+            "layer": layer, "title": t_hex, "h3_res6": t_hex, "status": status, "rows": rows, "size_bytes": size_b,
+            "origins_r8": r8, "origins_r9": r9, "edges_r11": t_hex in edges_parts, "macro_r9": t_hex in macro_parts,
+            "probes_r9": t_hex in probes_parts, "iso_r9": t_hex in iso_parts, **v3_props, "profile_id": pid, "tiles_hash": th,
+            "gtfs_bundle_hash": gh, **style,
+        }})
     return {"type": "FeatureCollection", "features": features}
 
 
-def build_osm_and_overture_footprints_geojson(
-    config: Mapping[str, Any], conn: Optional[duckdb.DuckDBPyConnection] = None,
-) -> Dict[str, Any]:
+def build_osm_and_overture_footprints_geojson(config: Mapping[str, Any], conn: Optional[duckdb.DuckDBPyConnection] = None) -> Dict[str, Any]:
     """[TOOL-DEVEX-02] [GLOBAL-ARC-32] Builds 04_osm_and_overture_footprints.geojson (OSM, Overture, TOI admin & halos)."""
     buckets: Dict[str, List[Dict[str, Any]]] = {"halo": [], "admin": [], "bbox": []}
     try: prep = load_infra_prepared_manifest(config)
@@ -221,21 +190,15 @@ def build_osm_and_overture_footprints_geojson(
         logger.warning(f"[TOOL-DEVEX-02] Could not load infra prepared manifest: {exc}")
         prep = None
     if isinstance(prep, dict) and "bbox" in prep and isinstance(prep["bbox"], (list, tuple)) and len(prep["bbox"]) == 4:
-        buckets["bbox"].append({
-            "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*[float(v) for v in prep["bbox"]])),
-            "properties": {
-                "layer": "osm_prepared_bbox", "title": f"OSM prepared ({prep['drop_id'] if 'drop_id' in prep else 'active'})",
-                "drop_id": str(prep["drop_id"]) if "drop_id" in prep else "", "osm_bundle_id": str(prep["osm_bundle_id"]) if "osm_bundle_id" in prep else "",
-                "elected_reference_date": str(prep["elected_reference_date"]) if "elected_reference_date" in prep else "",
-                "stroke": "#d95f02", "stroke-width": 3.0, "fill": "#d95f02", "fill-opacity": 0.0,
-            },
-        })
+        buckets["bbox"].append({"type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*[float(v) for v in prep["bbox"]])), "properties": {
+            "layer": "osm_prepared_bbox", "title": f"OSM prepared ({prep['drop_id'] if 'drop_id' in prep else 'active'})",
+            "drop_id": str(prep["drop_id"]) if "drop_id" in prep else "", "osm_bundle_id": str(prep["osm_bundle_id"]) if "osm_bundle_id" in prep else "",
+            "elected_reference_date": str(prep["elected_reference_date"]) if "elected_reference_date" in prep else "",
+            "stroke": "#d95f02", "stroke-width": 3.0, "fill": "#d95f02", "fill-opacity": 0.0,
+        }})
     if "global.overture_datalake_bbox" in config and isinstance(config["global.overture_datalake_bbox"], (list, tuple)) and len(config["global.overture_datalake_bbox"]) == 4:
         dl_bbox = [float(v) for v in config["global.overture_datalake_bbox"]]
-        buckets["bbox"].append({
-            "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*dl_bbox)),
-            "properties": {"layer": "overture_datalake_bbox", "title": "Overture Data Lake BBOX", "bbox": dl_bbox, "stroke": "#7570b3", "stroke-width": 2.5, "fill": "#7570b3", "fill-opacity": 0.0},
-        })
+        buckets["bbox"].append({"type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*dl_bbox)), "properties": {"layer": "overture_datalake_bbox", "title": "Overture Data Lake BBOX", "bbox": dl_bbox, "stroke": "#7570b3", "stroke-width": 2.5, "fill": "#7570b3", "fill-opacity": 0.0}})
 
     area_expr: Optional[str] = None
     if "global.overture_base_dir" in config:
@@ -246,14 +209,11 @@ def build_osm_and_overture_footprints_geojson(
                     dm = json.loads(mf.read_text(encoding="utf-8"))
                     if isinstance(dm, dict) and "bbox" in dm and isinstance(dm["bbox"], (list, tuple)) and len(dm["bbox"]) == 4:
                         ds_name = str(dm["dataset"]) if "dataset" in dm else mf.parent.name
-                        buckets["bbox"].append({
-                            "type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*[float(v) for v in dm["bbox"]])),
-                            "properties": {
-                                "layer": "overture_dataset_bbox", "title": f"overture:{ds_name}", "release": str(dm["release"]) if "release" in dm else "",
-                                "dataset": ds_name, "total_rows": int(dm["total_rows"]) if "total_rows" in dm else 0,
-                                "stroke": "#1b9e77", "stroke-width": 1.8, "fill": "#1b9e77", "fill-opacity": 0.0,
-                            },
-                        })
+                        buckets["bbox"].append({"type": "Feature", "geometry": shapely_geom.mapping(shapely_geom.box(*[float(v) for v in dm["bbox"]])), "properties": {
+                            "layer": "overture_dataset_bbox", "title": f"overture:{ds_name}", "release": str(dm["release"]) if "release" in dm else "",
+                            "dataset": ds_name, "total_rows": int(dm["total_rows"]) if "total_rows" in dm else 0,
+                            "stroke": "#1b9e77", "stroke-width": 1.8, "fill": "#1b9e77", "fill-opacity": 0.0,
+                        }})
                 except (OSError, json.JSONDecodeError, ValueError) as exc:
                     logger.warning(f"[TOOL-DEVEX-02] Skipping invalid dataset manifest '{mf.as_posix()}': {exc}")
             if conn is not None:
@@ -284,13 +244,7 @@ def build_osm_and_overture_footprints_geojson(
                         if halo_km > 0.0: halo_geom = shapely_wkt.loads(h_wkt).simplify(0.0005, preserve_topology=True)
                 except (duckdb.Error, ValueError, OSError) as exc:
                     logger.warning(f"[TOOL-DEVEX-02] Footprints admin clip fallback for '{slug}': {exc}")
-            buckets["admin"].append({
-                "type": "Feature", "geometry": shapely_geom.mapping(toi_geom),
-                "properties": {"layer": "toi_admin_polygon", "title": slug, "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 2.0, "fill": "#e7298a", "fill-opacity": 0.12},
-            })
+            buckets["admin"].append({"type": "Feature", "geometry": shapely_geom.mapping(toi_geom), "properties": {"layer": "toi_admin_polygon", "title": slug, "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 2.0, "fill": "#e7298a", "fill-opacity": 0.12}})
             if halo_geom is not None:
-                buckets["halo"].append({
-                    "type": "Feature", "geometry": shapely_geom.mapping(halo_geom),
-                    "properties": {"layer": "toi_halo_envelope", "title": f"{slug}:halo", "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 1.2, "fill": "#e7298a", "fill-opacity": 0.05},
-                })
+                buckets["halo"].append({"type": "Feature", "geometry": shapely_geom.mapping(halo_geom), "properties": {"layer": "toi_halo_envelope", "title": f"{slug}:halo", "toi_slug": slug, "halo_buffer_km": halo_km, "stroke": "#e7298a", "stroke-width": 1.2, "fill": "#e7298a", "fill-opacity": 0.05}})
     return {"type": "FeatureCollection", "features": buckets["halo"] + buckets["admin"] + buckets["bbox"]}

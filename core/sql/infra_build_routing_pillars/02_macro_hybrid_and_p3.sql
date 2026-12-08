@@ -1,12 +1,10 @@
 -- core/sql/infra_build_routing_pillars/02_macro_hybrid_and_p3.sql
 -- [REG-VAL-07], [REG-VAL-08], [REG-VAL-09], [REG-VAL-11], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50] & [GLOBAL-ARC-51]
 -- INFRA Stage 50 Pass 3: H3 Res 9 auto-routable parents & hybrid macro pairing (5 rare 15->30->45 km + dense k=4/8 + P3).
-
 CREATE TEMP TABLE IF NOT EXISTS tmp_infra_wave_origins (origin_res11 BIGINT, h3_res9 BIGINT, block_res8 BIGINT, h3_res6 BIGINT, road_class VARCHAR, flow_direction VARCHAR, is_true_intersection BOOLEAN, n_child_res12 SMALLINT, x_3812 DOUBLE, y_3812 DOUBLE, lon DOUBLE, lat DOUBLE);
 CREATE TEMP TABLE IF NOT EXISTS tmp_infra_halo_r6 (h3_res6 BIGINT);
 CREATE TEMP TABLE IF NOT EXISTS tmp_infra_macro_iso_reach (block_res8 BIGINT, target_res9 BIGINT, mode VARCHAR, iso_contour_min SMALLINT);
 CREATE TEMP TABLE IF NOT EXISTS tmp_infra_macro_radii (tier_idx INTEGER, radius_m DOUBLE);
-
 CREATE OR REPLACE TEMP TABLE tmp_infra_macro_all_targets AS
 WITH raw_u AS (
     SELECT entity_id::VARCHAR AS entity_id, tuple_slug::VARCHAR AS tuple_slug, target_res11::BIGINT AS target_res11, x_3812::DOUBLE AS x_3812, y_3812::DOUBLE AS y_3812, lon::DOUBLE AS lon, lat::DOUBLE AS lat FROM {targets_0d_expr}
@@ -26,36 +24,26 @@ SELECT u.entity_id, TRIM(cfg.quota_group_slug)::VARCHAR AS quota_group_slug, u.t
 FROM raw_u u JOIN tmp_cfg_routing_tuples_36 cfg ON u.tuple_slug = TRIM(cfg.tuple_slug)
 WHERE LOWER(TRIM(cfg.enabled)) = 'true' AND LOWER(TRIM(cfg.is_macro_regional_target)) = 'true' AND TRIM(cfg.routing_stratum) IN ('STRATUM_0_DISCRETE_POLE', 'STRATUM_3_CATCHMENT_R9') AND CAST(TRIM(cfg.knn_quota) AS INTEGER) > 0 AND u.target_res11 > 0
 GROUP BY 1, 2, 3, 4, 5, 6;
-
 -- [MACRO_WAVE_START]
 CREATE OR REPLACE TEMP TABLE tmp_infra_macro_parents AS
 WITH ranked_r9 AS (
-    SELECT COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9))::BIGINT AS parent_res9,
-        COALESCE(NULLIF(o.block_res8, 0), h3_to_parent_macro(o.origin_res11, 8))::BIGINT AS block_res8,
+    SELECT COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9))::BIGINT AS parent_res9, COALESCE(NULLIF(o.block_res8, 0), h3_to_parent_macro(o.origin_res11, 8))::BIGINT AS block_res8,
         o.origin_res11::BIGINT AS origin_res11, o.x_3812::DOUBLE AS x_3812, o.y_3812::DOUBLE AS y_3812, o.lon::DOUBLE AS lon, o.lat::DOUBLE AS lat,
-        row_number() OVER (
-            PARTITION BY COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9))
-            ORDER BY CASE
+        row_number() OVER (PARTITION BY COALESCE(NULLIF(o.h3_res9, 0), h3_to_parent_macro(o.origin_res11, 9)) ORDER BY CASE
                 WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY' AND LOWER(TRIM(rm.is_habitable_magnet)) = 'true' AND CAST(TRIM(rm.class_prio) AS INTEGER) BETWEEN 1 AND 4 THEN 0
                 WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY' AND LOWER(TRIM(rm.is_habitable_magnet)) = 'true' AND CAST(TRIM(rm.class_prio) AS INTEGER) = 5 THEN 1
                 WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) != 'PEDESTRIAN_ONLY' AND rm.road_class IS NOT NULL AND CAST(TRIM(rm.default_speed_kmh) AS INTEGER) >= 15 THEN 2 ELSE 3 END ASC,
-                CASE WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) = 'TWOWAY' THEN 0 WHEN UPPER(COALESCE(o.flow_direction, '')) IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN 1 ELSE 2 END ASC,
-                CASE WHEN o.is_true_intersection THEN 0 ELSE 1 END ASC, COALESCE(o.n_child_res12, 1) DESC, o.origin_res11 ASC
-        ) AS rk
+            CASE WHEN UPPER(COALESCE(o.flow_direction, 'TWOWAY')) = 'TWOWAY' THEN 0 WHEN UPPER(COALESCE(o.flow_direction, '')) IN ('ONEWAY_FWD', 'ONEWAY_REV') THEN 1 ELSE 2 END ASC,
+            CASE WHEN o.is_true_intersection THEN 0 ELSE 1 END ASC, COALESCE(o.n_child_res12, 1) DESC, o.origin_res11 ASC) AS rk
     FROM tmp_infra_wave_origins o LEFT JOIN tmp_cfg_road_magnets_36 rm ON LOWER(COALESCE(o.road_class, '')) = LOWER(TRIM(rm.road_class)) WHERE o.origin_res11 > 0
 )
 SELECT parent_res9, block_res8, origin_res11, x_3812, y_3812, lon, lat FROM ranked_r9 WHERE rk = 1 ORDER BY parent_res9 ASC;
-
 CREATE OR REPLACE TEMP TABLE tmp_infra_macro_srcs_flat AS SELECT block_res8, parent_res9, origin_res11, lon, lat FROM tmp_infra_macro_parents ORDER BY block_res8 ASC, parent_res9 ASC;
-
 CREATE OR REPLACE TEMP TABLE tmp_infra_macro_tgts_flat AS
-WITH rad AS (
-    SELECT COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 1), 15000.0) AS r1, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 2), 30000.0) AS r2, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 3), 45000.0) AS r3, 1 AS _k FROM tmp_infra_macro_radii
-), blk_c AS (
-    SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by, 1 AS _k FROM tmp_infra_macro_parents GROUP BY 1
-), rare_grps AS (
-    SELECT quota_group_slug, MAX(knn_quota) AS knn_quota, 1 AS _k FROM tmp_infra_macro_all_targets WHERE NOT is_dense_grp GROUP BY 1
-), rare_g AS (
+WITH rad AS (SELECT COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 1), 15000.0) AS r1, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 2), 30000.0) AS r2, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 3), 45000.0) AS r3, 1 AS _k FROM tmp_infra_macro_radii),
+blk_c AS (SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by, 1 AS _k FROM tmp_infra_macro_parents GROUP BY 1),
+rare_grps AS (SELECT quota_group_slug, MAX(knn_quota) AS knn_quota, 1 AS _k FROM tmp_infra_macro_all_targets WHERE NOT is_dense_grp GROUP BY 1),
+rare_g AS (
     SELECT e.*, CAST(FLOOR(e.x_3812 / rd.r1) AS INTEGER) AS gx1, CAST(FLOOR(e.y_3812 / rd.r1) AS INTEGER) AS gy1, CAST(FLOOR(e.x_3812 / rd.r2) AS INTEGER) AS gx2, CAST(FLOOR(e.y_3812 / rd.r2) AS INTEGER) AS gy2, CAST(FLOOR(e.x_3812 / rd.r3) AS INTEGER) AS gx3, CAST(FLOOR(e.y_3812 / rd.r3) AS INTEGER) AS gy3, rd.r1, rd.r2, rd.r3
     FROM tmp_infra_macro_all_targets e JOIN rad rd ON rd._k = 1 WHERE NOT e.is_dense_grp
 ), t1_rare AS (

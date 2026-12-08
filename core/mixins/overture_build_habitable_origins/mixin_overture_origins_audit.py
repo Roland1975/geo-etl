@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import duckdb
 
-from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_stats import format_ascii_table
 
 _STAGE_ID = "overture_build_habitable_origins"
@@ -19,7 +18,7 @@ class OvertureOriginsAuditMixin:
     """
     [REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-25], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-45],
     [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
-    Overture-only Stage 58 CSV loader, zero-row typed table materializer, SHA-256 origins_manifest.json writer
+    Overture-only Stage 58 CSV loader, SHA-256 origins_manifest.json writer
     and Parquet-First + ASCII audit reporter.
     """
     conn: duckdb.DuckDBPyConnection
@@ -37,13 +36,6 @@ class OvertureOriginsAuditMixin:
             raise ValueError(
                 "[REG-DL-03] [GLOBAL-ARC-25] No enabled habitable road classes in road_magnets_cfg.csv."
             )
-
-    def materialize_zero_row_outputs(self: Any, out_tables: Dict[str, str]) -> None:
-        """[REG-DL-03] [GLOBAL-ARC-36] Materializes both SSOT-typed 0-row origin tables when inputs are empty."""
-        validator = ParquetContractValidator(metric_crs=self.metric_crs)
-        for cid, tbl_name in out_tables.items():
-            self.conn.execute(f"DROP TABLE IF EXISTS {tbl_name}")
-            self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
 
     def write_origins_manifest_atomic(
         self: Any, derived_dir: Path, release: str, dataset: str, files_meta: List[Tuple[str, Path, int]]

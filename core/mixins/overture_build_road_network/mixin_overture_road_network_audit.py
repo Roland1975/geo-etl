@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import duckdb
 
-from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_stats import format_ascii_table
 
 _STAGE_ID = "overture_build_road_network"
@@ -18,7 +17,7 @@ _QGIS_WKB_CONTRACTS = frozenset({"ov_road_topology_res12", "ov_road_magnets_res1
 class OvertureRoadNetworkAuditMixin:
     """
     [REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
-    OVERTURE Stage 48 CSV loader, zero-row typed table materializer, SHA-256 road_network_manifest.json writer
+    OVERTURE Stage 48 CSV loader, SHA-256 road_network_manifest.json writer
     and Parquet-First + ASCII audit reporter.
     """
     conn: duckdb.DuckDBPyConnection
@@ -70,12 +69,6 @@ class OvertureRoadNetworkAuditMixin:
             "cobble_in": ", ".join(f"'{v}'" for v in cobble_vals),
             "exclude_road_subclasses_in": excl_sub_in,
         }
-
-    def materialize_zero_row_outputs(self: Any, out_tables: Dict[str, str]) -> None:
-        """[REG-DL-03] [GLOBAL-ARC-36] Materializes all 4 SSOT-typed 0-row tables when source roads are empty."""
-        validator = ParquetContractValidator(metric_crs=self.metric_crs)
-        for cid, tbl_name in out_tables.items():
-            self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
 
     @staticmethod
     def write_road_network_manifest_atomic(
