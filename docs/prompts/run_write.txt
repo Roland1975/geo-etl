@@ -1,4 +1,4 @@
-[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`date '+%Y-%m-%d %H:%M:%S'`), exécute `make tree` et initialise la session de remédiation (`MODE: WRITE_COMMIT`) :
+[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`date '+%Y-%m-%d %H:%M:%S'`) et initialise la session de remédiation (`MODE: WRITE_COMMIT`) :
 - BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
 
 Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (répertoire parent de `{PROMPT_FILE}`, anatomie `batch_capsule_anatomy` dans `meta_prompt.yaml`).

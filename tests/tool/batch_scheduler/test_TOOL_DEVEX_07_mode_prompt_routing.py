@@ -2,6 +2,7 @@
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates mode-specialized inv/run prompts, dynamic routing/fallback, plan_batch snapshots, and SSOT capitalization."""
 
 from pathlib import Path
+import re
 from unittest.mock import MagicMock, patch
 import pytest
 import yaml
@@ -57,6 +58,20 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             for tok in ("[META-QA-BEFORE-ETL]", "[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]", "[SKIP QA STAMP]", 'git commit -m "{BUILD_ID}: {OM_SLUG}"')
         )
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
+
+        # 1b. Anti-redundancy guardrail: no start-of-session make tree in all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
+        start_tree_rx = re.compile(r"exécute\s+`?make\s+tree`?", re.IGNORECASE)
+        for inv_name in ("inv.txt", "inv_read.txt", "inv_plan.txt", "inv_write.txt"):
+            inv_lines = (prompts_root / inv_name).read_text(encoding="utf-8").splitlines()
+            assert not start_tree_rx.search("\n".join(inv_lines[:6])), f"Redundant start make tree in {inv_name}"
+            step2 = next(ln for ln in inv_lines if ln.startswith("2. "))
+            assert step2.startswith("2. Lis `meta_prompt.yaml`") and "tmp/repo_tree.txt" in step2 and "make tree" not in step2
+        for run_name in ("run.txt", "run_read.txt", "run_plan.txt", "run_write.txt"):
+            run_lines = (prompts_root / run_name).read_text(encoding="utf-8").splitlines()
+            assert not start_tree_rx.search("\n".join(run_lines[:6])), f"Redundant start make tree in {run_name}"
+            assert "make tree" not in run_lines[0] and "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "date '+%Y-%m-%d %H:%M:%S'" in run_lines[0]
+        for wc_name in ("run_write.txt", "run.txt"):
+            assert "python tools/sync_headers.py && make tree && make budget && make check-q" in (prompts_root / wc_name).read_text(encoding="utf-8")
 
         # 2. Dynamic routing & strict draft.md priority in build_consolidated_prompt() (isolated sim_root)
         sim_root = self.tmp_path / "mode_routing_repo"
@@ -147,8 +162,10 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
 
         # 5. SSOT capitalization & fractal ceilings
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(mp_txt.splitlines()) <= 220
+        assert len(mp_txt.splitlines()) <= 220 and len(mp_txt.encode("utf-8")) <= 40000
         mp_doc = yaml.safe_load(mp_txt)
+        sync_bounds = " ".join(mp_doc["ast_symbol_tree_guide"]["synchronization_bounds"])
+        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début" in sync_bounds
         cli_rt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         assert all(tok in cli_rt for tok in ("om-read", "om-plan", "om-write", "om-lint"))
         tf_set = set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"])

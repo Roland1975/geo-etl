@@ -80,8 +80,8 @@ ast_symbol_tree_guide:
   command: "make tree"
   line_format: "<filepath> [NL/MAXL | def=N/MAX] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)"
   synchronization_bounds:
-    - "Bornes inv début/fin : pré-hook & post-hook finally sync_repo_tree() dans tools/agy_run.py + python tools/sync_headers.py."
-    - "Bornes run début/fin : pré-hook & post-hook sync_repo_tree() + python tools/sync_headers.py + garde [REPO TREE DRIFT] dans tools/audit_workspace.py."
+    - "Bornes inv début/fin : pré-hook & post-hook finally sync_repo_tree() dans tools/agy_run.py (0 appel make tree redondant en borne début dans docs/prompts/inv*.txt) + python tools/sync_headers.py."
+    - "Bornes run début/fin : pré-hook & post-hook sync_repo_tree() dans tools/agy_run.py (0 appel make tree redondant en borne début dans docs/prompts/run*.txt ; tollgate 'python tools/sync_headers.py && make tree && make budget && make check-q' conservé en WRITE_COMMIT) + garde [REPO TREE DRIFT] dans tools/audit_workspace.py."
   usage_protocol: "Lire tmp/repo_tree.txt en début de session (<= 1 260 L, < 38 000 B/tranche < 46 080 B) en un seul tour par tranches parallèles de 200 lignes jusqu'à EOF pour relever marges fractales, budgets def=N/MAX, classes/arités, creates/params SQL, contrats YAML et schémas INI/CSV."
 
 spec_routing_index:
