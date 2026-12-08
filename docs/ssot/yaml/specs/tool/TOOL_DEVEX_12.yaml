@@ -6,7 +6,7 @@ specifications:
       - "GLOBAL"
     title: "Datalake Cockpit Index Builder, 9-Key Triangle Coherence, Offline HTML Portal, make cockpit CLI & Post-Run Hook"
     description: >-
-      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 7 micro-mixins
+      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 8 micro-mixins
       orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le
       scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents, destination portail
       par défaut data/cockpit/ via resolve_default_out_dir()) :
@@ -19,9 +19,9 @@ specifications:
       par run_metrics.parquet (37c) et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml,
       final_report.md désambiguïsé par fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet,
       puis unmapped), peuplant report_path sur les runs et batches.
-      3) CockpitCoherenceMixin : matrice des 9 clés canoniques de hachage (ALIGNED/DRIFTED/TRIANGLE_DRIFT) avec recalcul
-      O(1) mémoïsé de cache_res6_hash scopé au TOI (parité bit-à-bit avec capsule_lineage.compute_cache_res6_hash) et
-      graphe 1-N bidirectionnel (Overture <-> Infra <-> ISO <-> Batches/Lots).
+      3) CockpitCoherenceMixin & CockpitE2eIndexerMixin : matrice 9 clés canoniques (ALIGNED/DRIFTED/TRIANGLE_DRIFT,
+      cache_res6_hash mémoïsé scopé TOI), graphe 1-N bidirectionnel et moteur e2e_timeline exclusif benelux_border_corridor
+      (fusion ON_DISK+METRICS_ONLY run_metrics/crescendo_matrix, Multi-Drops, OVERTURE par release, monotonicité INFRA+warm, xN, gaps>=5%).
       4) CockpitHtmlRenderer (CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin,
       CockpitDetailPagesMixin) : rendu statique multi-pages 100 % Vanilla HTML5/CSS/JS hors-ligne en anglais (0 http(s)://
       et 0 file:// sanitisés), chemins relatifs universels compatibles symlink data/ (rel_fs_href), thème sombre/clair
@@ -35,4 +35,4 @@ specifications:
       not base_dir.is_absolute() and active_toi != 'test_toi', écrivant <run_dir>/reports/cockpit/index.html tout en
       préservant not (run_dir / 'html').exists() et rafraîchissant data/cockpit/index.html via un unique build_index()).
     implementation: "tools/datalake_cockpit.py, tools/mixins/datalake_cockpit/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py, makefiles/00_helpers.mk & main.py"
-    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py, test_TOOL_DEVEX_12_cockpit_html_portal.py, test_TOOL_DEVEX_12_cockpit_cli_and_hook.py"
+    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py, test_TOOL_DEVEX_12_cockpit_html_portal.py, test_TOOL_DEVEX_12_cockpit_cli_and_hook.py, test_TOOL_DEVEX_12_cockpit_e2e_index.py"

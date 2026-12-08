@@ -15,6 +15,7 @@ from core.utils.dag.dag_run_paths import get_dag_run_dir, iter_dag_run_dirs, res
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 from tools.discover_sources import DiscoverSourcesTool
+from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_indexer import CockpitE2eIndexerMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_runs_indexer import CockpitRunsIndexerMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner import CockpitStoreScannerMixin
 
@@ -80,6 +81,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                 "global.infra_manifest_path", "global.valhalla_cache_dir",
             },
             "tools/mixins/datalake_cockpit/mixin_cockpit_runs_indexer.py": {"global.metrics_dir"},
+            "tools/mixins/datalake_cockpit/mixin_cockpit_e2e_indexer.py": {"global.metrics_dir"},
             "core/utils/config/ssot_footprint_preflight.py": {"global.perimeters_toi_cfg_csv"},
             bad_cfg.as_posix(): {"global.overture_base_dir"},
         }
@@ -181,6 +183,8 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {"global.infra_manifest_path": "data/infra/manifests/infra_manifest.json"})
         with pytest.raises(KeyError):
             CockpitRunsIndexerMixin.scan_runs_index(self.tmp_path, {"global.output_base_dir": "data/runs"})
+        with pytest.raises(KeyError):
+            CockpitE2eIndexerMixin.load_e2e_metrics_sources(self.tmp_path, {})
         with pytest.raises(KeyError):
             verify_active_footprint_preflight({}, toi_slug="brussels", root_dir=None)
         cfg_no_pmem = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.probes_memory_limit_gb"}

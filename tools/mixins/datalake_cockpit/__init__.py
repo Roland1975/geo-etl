@@ -18,6 +18,12 @@ OVERTURE_DERIVED_MANIFEST_SPECS: Tuple[Tuple[str, str, str], ...] = (
 
 from tools.mixins.datalake_cockpit.mixin_cockpit_coherence import CockpitCoherenceMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_detail_pages import CockpitDetailPagesMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_indexer import (
+    CORRIDOR_DATASET,
+    CORRIDOR_FULL_TILES,
+    GAP_MIN_DELTA_PCT,
+    CockpitE2eIndexerMixin,
+)
 from tools.mixins.datalake_cockpit.mixin_cockpit_layout_assets import CockpitLayoutAssetsMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_link_helpers import CockpitLinkHelpersMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_overview_pages import CockpitOverviewPagesMixin
@@ -37,9 +43,13 @@ class CockpitHtmlRenderer(
 __all__ = [
     "CANONICAL_9_HASH_KEYS",
     "OVERTURE_DERIVED_MANIFEST_SPECS",
+    "CORRIDOR_DATASET",
+    "CORRIDOR_FULL_TILES",
+    "GAP_MIN_DELTA_PCT",
     "CockpitStoreScannerMixin",
     "CockpitRunsIndexerMixin",
     "CockpitCoherenceMixin",
+    "CockpitE2eIndexerMixin",
     "CockpitLayoutAssetsMixin",
     "CockpitLinkHelpersMixin",
     "CockpitOverviewPagesMixin",

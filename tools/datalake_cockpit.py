@@ -14,6 +14,7 @@ from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.datalake_cockpit import (
     CockpitCoherenceMixin,
+    CockpitE2eIndexerMixin,
     CockpitHtmlRenderer,
     CockpitRunsIndexerMixin,
     CockpitStoreScannerMixin,
@@ -25,6 +26,7 @@ DEFAULT_COCKPIT_REL_DIR = Path("data") / "cockpit"
 
 class DatalakeCockpitTool(
     CockpitHtmlRenderer,
+    CockpitE2eIndexerMixin,
     CockpitCoherenceMixin,
     CockpitRunsIndexerMixin,
     CockpitStoreScannerMixin,
@@ -56,6 +58,7 @@ class DatalakeCockpitTool(
             coherence_counts[c_key] = coherence_counts.get(c_key, 0) + 1
 
         relations = self.build_bidirectional_relation_graph(overture_store, infra_store, runs_list)
+        e2e_timeline = self.build_e2e_crescendo_timeline(self.root_dir, self.config, overture_store, infra_store, runs_list)
         counts = runs_bundle["counts"]
         summary: Dict[str, Any] = {
             "generated_at_utc": datetime.now(timezone.utc).isoformat(), "elapsed_s": round(time.perf_counter() - t0, 3),
@@ -68,8 +71,9 @@ class DatalakeCockpitTool(
             "runs_archived": counts["archived"], "runs_by_dag": counts["by_dag"],
             "runs_by_traceability_source": counts["by_traceability_source"], "coherence_counts": coherence_counts,
             "cache_memo_size": len(cache_memo), "batches_count": len(runs_bundle["batches"]),
+            "e2e_drops_count": e2e_timeline["summary"]["drops_count"], "e2e_corridor_runs": e2e_timeline["summary"]["corridor_runs_total"],
         }
-        return {"summary": summary, "triangle": triangle, "overture": overture_store, "infra": infra_store, "runs": runs_list, "batches": runs_bundle["batches"], "relations": relations}
+        return {"summary": summary, "triangle": triangle, "overture": overture_store, "infra": infra_store, "runs": runs_list, "batches": runs_bundle["batches"], "relations": relations, "e2e_timeline": e2e_timeline}
 
     def render_html_portal(
         self, index: Mapping[str, Any], out_dir: Optional[Path] = None, snapshot_run: Optional[str] = None
@@ -156,6 +160,7 @@ class DatalakeCockpitTool(
                 "overture": {"active_release": index["overture"]["active_release"], "schema_version": index["overture"]["schema_version"], "revision_id": index["overture"]["revision_id"], "symlink_target": index["overture"]["symlink_target"], "datasets": ov_ds_summary},
                 "infra": {"schema_version": index["infra"]["schema_version"], "cache_layout": index["infra"]["cache_layout"], "revision_id": index["infra"]["revision_id"], "active_gtfs_profile": index["infra"]["active_gtfs_profile"], "compiled_tiles_count": index["infra"]["compiled_tiles_count"], "stale_hash_total": index["infra"]["stale_hash_total"], "complete_4_tables_status": index["infra"]["complete_4_tables_status"], "hashes": index["infra"]["hashes"], "tables": index["infra"]["tables"]},
                 "recent_runs": [{"run_id": r["run_id"], "dag_name": r["dag_name"], "coherence_status": r["coherence_status"], "build_id": r["build_id"], "lot_id": r["lot_id"], "batch_id": r["batch_id"], "traceability_source": r["traceability_source"], "expected_cache_res6_hash": r["coherence"]["expected_cache_res6_hash"]} for r in index["runs"][:10]],
+                "e2e_timeline": {"summary": index["e2e_timeline"]["summary"], "drops": [{"drop_key": d["drop_key"], "is_active": d["is_active"], "counts": d["counts"], "infra_high_water_tiles": d["infra_high_water_tiles"], "infra_coverage_pct": d["infra_coverage_pct"], "iso_max_tiles": d["iso_max_tiles"], "iso_coverage_pct": d["iso_coverage_pct"], "gaps_count": len(d["gaps"])} for d in index["e2e_timeline"]["drops"]]},
             }
             if "rendered_portal" in index:
                 compact["rendered_portal"] = index["rendered_portal"]
