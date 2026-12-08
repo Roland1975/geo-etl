@@ -49,7 +49,7 @@ class UpstreamFilesMixin:
         pq_paths: List[Path] = []
         if (
             "global.overture_base_dir" in self.config
-            and ("global.overture_source_dataset" in self.config or "ingest_overture_transit.overture_source_dataset" in self.config)
+            and "global.overture_source_dataset" in self.config
             and "global.active_toi" in self.config
         ):
             ov_p = resolve_overture_v3_routing_path(self.config, artifact_filename, subdir=subdir)

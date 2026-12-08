@@ -75,20 +75,17 @@ def build_lineage_manifest(
     overture_release = ""
     if active_dag == "overture" and "overture_fetch_raw.candidate_release" in config:
         overture_release = str(config["overture_fetch_raw.candidate_release"]).strip().strip('"').strip("'")
-    elif "global.overture_release" in config or "ingest_overture_transit.overture_release" in config:
-        rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
+    elif "global.overture_release" in config:
         try: overture_release = resolve_active_overture_release(config)
         except (FileNotFoundError, KeyError, ValueError) as exc:
             logger.warning("[GLOBAL-ARC-4] Falling back to raw overture_release string: %s", exc)
-            overture_release = str(config[rel_k]).strip().strip('"').strip("'")
+            overture_release = str(config["global.overture_release"]).strip().strip('"').strip("'")
 
     overture_dataset = ""
     if active_dag == "overture" and "overture_fetch_raw.candidate_dataset" in config:
         overture_dataset = str(config["overture_fetch_raw.candidate_dataset"]).strip().strip('"').strip("'")
     elif "global.overture_source_dataset" in config:
         overture_dataset = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
-    elif "ingest_overture_transit.overture_source_dataset" in config:
-        overture_dataset = str(config["ingest_overture_transit.overture_source_dataset"]).strip().strip('"').strip("'")
 
     active_toi = (
         str(config["global.active_toi"]).strip().strip('"').strip("'") if "global.active_toi" in config

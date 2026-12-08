@@ -4,7 +4,7 @@ import configparser, json, os, re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from config.settings import CONFIG, resolve_ini_file_path
+from config.settings import CONFIG
 from core.utils.utils_dag_routing import get_dag_spec, infer_run_dag, iter_dag_run_dirs, resolve_run_dir
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import list_perimeter_slugs
@@ -46,36 +46,28 @@ class BatchRunsMixin:
                     if ini_rel and not (ini_rel.lower() == "active" and release and release.lower() != "active"): release = ini_rel
                 if cp.has_option(sec, "overture_source_dataset") and cp[sec]["overture_source_dataset"].strip(): dataset = cp[sec]["overture_source_dataset"].strip()
             if cp.has_option("global", "active_toi") and cp["global"]["active_toi"].strip(): toi = cp["global"]["active_toi"].strip()
-        ing_cp: Optional[configparser.ConfigParser] = None
-        if not release or release.lower() == "active" or not dataset:
-            g_ini_p = root_dir / "config/ini/global_routing_cube.ini"
-            cand_ini = g_ini_p if g_ini_p.is_file() else resolve_ini_file_path(root_dir / "config/ini", "ingest_overture_transit", dag_name="iso")
-            if cand_ini.is_file(): ing_cp = configparser.ConfigParser(); ing_cp.read(cand_ini, encoding="utf-8")
+        g_cp: Optional[configparser.ConfigParser] = None
+        if (not release or release.lower() == "active" or not toi or not dataset) and (g_ini := root_dir / "config/ini/global_routing_cube.ini").is_file():
+            g_cp = configparser.ConfigParser(); g_cp.read(g_ini, encoding="utf-8")
         if not release or release.lower() == "active":
             try: release = resolve_active_overture_release(CONFIG)
             except (KeyError, ValueError, FileNotFoundError):
-                if ing_cp is not None:
-                    for sec in ("global", "ingest_overture_transit"):
-                        if ing_cp.has_option(sec, "overture_release"): release = ing_cp[sec]["overture_release"].strip(); break
+                if g_cp is not None and g_cp.has_option("global", "overture_release"):
+                    release = g_cp["global"]["overture_release"].strip()
                 if not release or release.lower() == "active":
                     ov_man = root_dir / "data/in/overture/manifests/overture_manifest.json"
                     if ov_man.is_file():
                         mdoc = json.loads(ov_man.read_text(encoding="utf-8"))
                         if isinstance(mdoc, dict) and str(mdoc.get("active_release", "")).strip(): release = str(mdoc["active_release"]).strip()
         if not toi or not dataset:
-            cfg_toi, cfg_ds = "", ""
-            if (g_ini := root_dir / "config/ini/global_routing_cube.ini").is_file():
-                gcp = configparser.ConfigParser(); gcp.read(g_ini, encoding="utf-8")
-                if gcp.has_option("global", "active_toi"): cfg_toi = gcp["global"]["active_toi"].strip()
-                if gcp.has_option("global", "overture_source_dataset"): cfg_ds = gcp["global"]["overture_source_dataset"].strip()
+            cfg_toi = g_cp["global"]["active_toi"].strip() if (g_cp is not None and g_cp.has_option("global", "active_toi")) else ""
+            cfg_ds = g_cp["global"]["overture_source_dataset"].strip() if (g_cp is not None and g_cp.has_option("global", "overture_source_dataset")) else ""
             if not cfg_toi:
                 try: cfg_toi = str(CONFIG["global.active_toi"]).strip()
                 except KeyError: pass
             cfg_toi = cfg_toi or next(iter(sorted(list_perimeter_slugs(root_dir))), "")
-            if not cfg_ds and ing_cp is not None and ing_cp.has_option("ingest_overture_transit", "overture_source_dataset"): cfg_ds = ing_cp["ingest_overture_transit"]["overture_source_dataset"].strip()
-            if not cfg_ds:
-                for dk in ("global.overture_source_dataset", "ingest_overture_transit.overture_source_dataset"):
-                    if dk in CONFIG: cfg_ds = str(CONFIG[dk]).strip(); break
+            if not cfg_ds and "global.overture_source_dataset" in CONFIG:
+                cfg_ds = str(CONFIG["global.overture_source_dataset"]).strip()
             toi, dataset = toi or cfg_toi, dataset or cfg_ds or (toi or cfg_toi)
         return release or "active", dataset, toi
 

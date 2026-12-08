@@ -90,9 +90,8 @@ def resolve_v3_lineage_hashes(
     if not routing_cfg_hash: routing_cfg_hash = str(im_doc.get("routing_cfg_hash") or "").strip().lower()
 
     raw_rel = str(overture_release or "").strip().strip('"').strip("'")
-    if not raw_rel:
-        rel_k = "global.overture_release" if "global.overture_release" in config else ("ingest_overture_transit.overture_release" if "ingest_overture_transit.overture_release" in config else "")
-        if rel_k: raw_rel = str(config[rel_k]).strip().strip('"').strip("'")
+    if not raw_rel and "global.overture_release" in config:
+        raw_rel = str(config["global.overture_release"]).strip().strip('"').strip("'")
     if raw_rel.lower() == "active":
         try: ov_rel = str(resolve_active_overture_release(config) or "").strip()
         except (FileNotFoundError, KeyError, ValueError): ov_rel = ""
@@ -100,9 +99,8 @@ def resolve_v3_lineage_hashes(
         ov_rel = raw_rel
 
     ov_ds = str(overture_dataset or "").strip().strip('"').strip("'")
-    if not ov_ds:
-        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else ("ingest_overture_transit.overture_source_dataset" if "ingest_overture_transit.overture_source_dataset" in config else "")
-        if ds_k: ov_ds = str(config[ds_k]).strip().strip('"').strip("'")
+    if not ov_ds and "global.overture_source_dataset" in config:
+        ov_ds = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'") if "global.active_toi" in config else (str(config["global.toi_name"]).strip().strip('"').strip("'") if "global.toi_name" in config else "")
 
     orig_h, tgt_h, eff_ds = "", "", ov_ds

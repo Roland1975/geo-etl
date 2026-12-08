@@ -73,8 +73,7 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
 
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         ov_release = resolve_active_overture_release(self.config)
-        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
-        ov_dataset = str(self.config[ds_k]).strip().strip('"').strip("'")
+        ov_dataset = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
         ov_routing_dir = ov_base / ov_release / ov_dataset / "derived" / "routing"
         ov_man_p = ov_routing_dir / "routing_manifest.json"
         if not ov_man_p.is_file():

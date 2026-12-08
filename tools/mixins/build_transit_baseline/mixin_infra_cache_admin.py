@@ -30,15 +30,12 @@ class InfraCacheAdminMixin:
             except (FileNotFoundError, KeyError, ValueError): rcfg_h = ""
         if not rcfg_h: rcfg_h = str(cm_doc.get("routing_cfg_hash") or pm_doc.get("routing_cfg_hash") or "")
         orig_h, tgt_h = "", ""
-        ov_rel_k = "global.overture_release" if "global.overture_release" in config else ("ingest_overture_transit.overture_release" if "ingest_overture_transit.overture_release" in config else "")
-        ov_ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else ("ingest_overture_transit.overture_source_dataset" if "ingest_overture_transit.overture_source_dataset" in config else "")
-        if "global.overture_base_dir" in config and ov_rel_k and ov_ds_k:
+        if "global.overture_base_dir" in config and "global.overture_release" in config and "global.overture_source_dataset" in config:
             ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-            raw_rel, ov_ds = str(config[ov_rel_k]).strip().strip('"').strip("'"), str(config[ov_ds_k]).strip().strip('"').strip("'")
+            raw_rel, ov_ds = str(config["global.overture_release"]).strip().strip('"').strip("'"), str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
             ov_man_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'")) if "global.overture_manifest_path" in config else Path("")
-            ov_rel = ""
-            if raw_rel.lower() != "active": ov_rel = raw_rel
-            elif (ov_man_p.is_file() or (ov_base / "active").is_symlink()):
+            ov_rel = raw_rel if raw_rel.lower() != "active" else ""
+            if not ov_rel and (ov_man_p.is_file() or (ov_base / "active").is_symlink()):
                 try: ov_rel = resolve_active_overture_release(config)
                 except (FileNotFoundError, KeyError, ValueError): ov_rel = ""
             if ov_rel:
@@ -92,8 +89,7 @@ class InfraCacheAdminMixin:
                 if tname in _PILLAR_TABLES and check_pairs:
                     stale_c = sum(1 for t in parts if isinstance(tm.get(t), dict) and tm[t].get("status") == "complete" and any(str(tm[t].get(hk) or "").strip().lower() != exp_v for hk, exp_v in check_pairs))
                     req_stale_c = sum(1 for t in req_tiles if t in parts and isinstance(tm.get(t), dict) and tm[t].get("status") == "complete" and any(str(tm[t].get(hk) or "").strip().lower() != exp_v for hk, exp_v in check_pairs))
-                else:
-                    stale_c, req_stale_c = 0, 0
+                else: stale_c, req_stale_c = 0, 0
                 req_base_ok[tname] = bool(req_tiles) and req_ok == len(req_tiles)
                 tables_info[tname] = {"scope": scope, "layout": "h3_res6_v3" if parts else "empty", "partitions": p_cnt, "complete": comp_c, "partial": part_c, "stale_hash": stale_c, "sentinels": sent_c, "rows": r_cnt, "size_mb": sz_mb, "complete_n_of_n": bool(req_tiles) and req_ok == len(req_tiles) and req_stale_c == 0}
             sh_p, tr_p, sh_tm, tr_tm = parts_map["shared_isochrones"], parts_map["transit_isochrones"], tm_map["shared_isochrones"], tm_map["transit_isochrones"]; u_pyr = sorted(set(sh_p) | set(tr_p))
@@ -161,8 +157,7 @@ class InfraCacheAdminMixin:
         tr_dir, v2_parts = prof_dir / "transit_isochrones", list_h3_res6_partitions(iso_dir)
         tr_parts = list_h3_res6_partitions(tr_dir)
         is_v3 = (pm_doc.get("cache_layout") == "h3_res6_v3") or (bool(tr_parts) and not v2_parts and not iso_mono.is_file())
-        sh_parts: Dict[str, Path] = {}
-        check_items: List[Tuple[Optional[str], Path, Dict[str, Any]]] = []
+        sh_parts: Dict[str, Path] = {}; check_items: List[Tuple[Optional[str], Path, Dict[str, Any]]] = []
         if is_v3:
             if not tr_parts: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6_v3 partitions in {tr_dir}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6_v3 partitions in {tr_dir}")
             layout = "h3_res6_v3"; sh_parts = list_h3_res6_partitions(Path(cache_dir) / "shared_isochrones")

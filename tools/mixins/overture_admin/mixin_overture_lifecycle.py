@@ -55,8 +55,7 @@ class OvertureLifecycleMixin:
     @classmethod
     def run_overture_check(cls: Any, config: Dict[str, Any], release_override: Optional[str] = None, dataset_override: Optional[str] = None) -> Dict[str, Any]:
         base_dir, manifest_path = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")), resolve_overture_manifest_path(config)
-        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
-        csv_lines = [ln for ln in Path(str(config[csv_k]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        csv_lines = [ln for ln in Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
         errs: List[str] = []
         mdoc: Dict[str, Any] = {}
@@ -121,8 +120,7 @@ class OvertureLifecycleMixin:
         rel = str(target_release).strip().strip('"').strip("'")
         if not rel: logger.error("[REG-DL-03] [GLOBAL-ARC-52] Target Overture release must not be empty."); raise ValueError("[REG-DL-03] [GLOBAL-ARC-52] Target Overture release must not be empty.")
         base_dir, manifest_path = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")), resolve_overture_manifest_path(config)
-        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
-        csv_lines = [ln for ln in Path(str(config[csv_k]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        csv_lines = [ln for ln in Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
         rel_dir, rev_dir, rel_man_dir = base_dir / rel, manifest_path.parent / "revisions", manifest_path.parent / "releases"
         if not rel_dir.is_dir(): logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Missing candidate release directory: {rel_dir.as_posix()}"); raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Missing candidate release directory: {rel_dir.as_posix()}")
@@ -170,8 +168,7 @@ class OvertureLifecycleMixin:
     def rollback_overture_revision(cls: Any, config: Dict[str, Any], revision_id: Optional[str] = None, sync_ini: bool = False, ini_path: Optional[Path] = None) -> Dict[str, Any]:
         base_dir, manifest_path = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")), resolve_overture_manifest_path(config)
         rev_dir, rel_man_dir = manifest_path.parent / "revisions", manifest_path.parent / "releases"
-        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
-        csv_lines = [ln for ln in Path(str(config[csv_k]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        csv_lines = [ln for ln in Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
         with overture_swap_lock(config, exclusive=True):
             cdoc = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}

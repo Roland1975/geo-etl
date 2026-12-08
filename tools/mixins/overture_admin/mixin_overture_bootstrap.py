@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from config.settings import resolve_ini_file_path
 from core.engine import get_duckdb_connection
 from core.logic_overture_diff_and_audit import OvertureDiffAndAuditLogic
 from core.mixins.overture_fetch_raw.mixin_overture_downloader import OvertureDownloaderMixin
@@ -25,13 +24,7 @@ class OvertureBootstrapMixin:
     """[REG-DL-03] & [GLOBAL-ARC-52] Atomic Overture manifest writer, INI sync, disk bootstrap & diff summary mixin."""
 
     @classmethod
-    def _atomic_write_json_and_symlink(
-        cls: Any,
-        payload: Dict[str, Any],
-        out_paths: Sequence[Path],
-        active_link: Optional[Path] = None,
-        target_rel: Optional[str] = None,
-    ) -> None:
+    def _atomic_write_json_and_symlink(cls: Any, payload: Dict[str, Any], out_paths: Sequence[Path], active_link: Optional[Path] = None, target_rel: Optional[str] = None) -> None:
         if active_link is not None and target_rel is not None:
             active_link.parent.mkdir(parents=True, exist_ok=True)
             tmp_link = active_link.parent / f".{active_link.name}.tmp.{os.getpid()}"
@@ -56,12 +49,8 @@ class OvertureBootstrapMixin:
                 raise RuntimeError(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic JSON write {out_p}: {exc}") from exc
 
     @classmethod
-    def _sync_ingest_ini_release_atomic(
-        cls: Any,
-        target_release: str,
-        ini_path: Optional[Path] = None,
-    ) -> Path:
-        target_ini = ini_path if ini_path is not None else (Path("config/ini/global_routing_cube.ini") if Path("config/ini/global_routing_cube.ini").is_file() else resolve_ini_file_path(Path("config/ini"), "ingest_overture_transit", dag_name="iso"))
+    def _sync_ingest_ini_release_atomic(cls: Any, target_release: str, ini_path: Optional[Path] = None) -> Path:
+        target_ini = ini_path if ini_path is not None else Path("config/ini/global_routing_cube.ini")
         if not target_ini.is_file():
             logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
             raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
@@ -83,24 +72,17 @@ class OvertureBootstrapMixin:
         return target_ini
 
     @classmethod
-    def bootstrap_overture_release(
-        cls: Any,
-        config: Dict[str, Any],
-        release_override: Optional[str] = None,
-        dry_run: bool = False,
-    ) -> Dict[str, Any]:
+    def bootstrap_overture_release(cls: Any, config: Dict[str, Any], release_override: Optional[str] = None, dry_run: bool = False) -> Dict[str, Any]:
         base_dir = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         manifest_path = resolve_overture_manifest_path(config)
-        rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
-        raw_rel = release_override.strip() if release_override and release_override.strip() else str(config[rel_k]).strip().strip('"').strip("'")
+        raw_rel = release_override.strip() if release_override and release_override.strip() else str(config["global.overture_release"]).strip().strip('"').strip("'")
         release = resolve_active_overture_release(config) if raw_rel.lower() == "active" else raw_rel
         release_dir = base_dir / release
         if not release_dir.is_dir():
             logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
             raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
 
-        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
-        csv_lines = [ln for ln in Path(str(config[csv_k]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        csv_lines = [ln for ln in Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
         ds_dirs = sorted(p for p in release_dir.iterdir() if p.is_dir() and not p.name.startswith("."))
         if not ds_dirs:
@@ -171,13 +153,7 @@ class OvertureBootstrapMixin:
         }
 
     @classmethod
-    def render_overture_diff_summary(
-        cls: Any,
-        config: Dict[str, Any],
-        release_override: Optional[str] = None,
-        baseline_override: Optional[str] = None,
-        dataset_override: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    def render_overture_diff_summary(cls: Any, config: Dict[str, Any], release_override: Optional[str] = None, baseline_override: Optional[str] = None, dataset_override: Optional[str] = None) -> Dict[str, Any]:
         base_dir = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         release = release_override.strip() if release_override and release_override.strip() else str(config["overture_fetch_raw.candidate_release"]).strip().strip('"').strip("'")
         dataset = dataset_override.strip() if dataset_override and dataset_override.strip() else str(config["overture_fetch_raw.candidate_dataset"]).strip().strip('"').strip("'")

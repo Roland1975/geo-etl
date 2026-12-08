@@ -149,11 +149,7 @@ def _resolve_live_lineage_context(config: Mapping[str, Any]) -> Dict[str, Any]:
 
         valhalla_graph_hash = str(build_lineage_manifest(Path("live_pinning_probe"), config)["valhalla_graph_hash"]).strip()
 
-    overture_release = (
-        resolve_active_overture_release(config)
-        if ("global.overture_release" in config or "ingest_overture_transit.overture_release" in config)
-        else ""
-    )
+    overture_release = resolve_active_overture_release(config) if "global.overture_release" in config else ""
     return {
         "tiles_hash": tiles_hash,
         "valhalla_graph_hash": valhalla_graph_hash,
