@@ -109,7 +109,7 @@ capsule-widget:
 #   make cockpit run=ISO_20261207T220251_2026-11-18.0_benelux_border_corridor_brussels json=1
 cockpit:
 	@$(EXEC_PY) tools/datalake_cockpit.py \
-		$(if $(out),--out "$(out)",$(if $(run),,--out "tmp/cockpit")) \
+		$(if $(out),--out "$(out)",$(if $(run),,--out "data/cockpit")) \
 		$(if $(run),--snapshot-run "$(run)",) \
 		$(if $(filter 1 true TRUE yes,$(no_archive)),--no-archive,) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json-summary,)

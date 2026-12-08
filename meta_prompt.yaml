@@ -210,7 +210,7 @@ cli_investigation_routing:
   v3_diagnostics: "make audit-dead-refs [scope=all|py|ini|csv|sql] [fail_on_dead=1] ; make audit-parquet-meta [run=...|overture=active|path=...] [fail_on_error=1] ; make diff-brands-stratum [rel_a=... rel_b=...] [run_a=... run_b=...] [fail_on_drift=1]"
   activation_and_runs: "make iso-activate stages=\"...\" / make infra-activate / make overture-activate ; capsules partitionnées sous data/runs/<dag_id>/<PREFIX>_* (ex. data/runs/iso/ISO_*) ; cycle de vie Dual-Valhalla [OPS-VALHALLA-MEM] : make valhalla-restart / make valhalla-stop / make valhalla-start"
   om_scaffolding_and_lint: "make om-read / make om-plan / make om-write [slug=...] [body=...] [from_lot=...] [dryrun=1] ; make om-lint [id=...|file=...]"
-  datalake_cockpit: "make cockpit [out=tmp/cockpit] [run=<run_id>] [no_archive=1] [json=1] (portail HTML hors-ligne multi-pages OVERTURE v3 / INFRA v3 / ISO / Batches & cohérence 9 clés [TOOL-DEVEX-12])"
+  datalake_cockpit: "make cockpit [out=data/cockpit] [run=<run_id>] [no_archive=1] [json=1] (portail HTML hors-ligne multi-pages OVERTURE v3 / INFRA v3 / ISO / Batches, chemins relatifs universels 0 file://, navigation cliquable & cohérence 9 clés [TOOL-DEVEX-12])"
 git_forensics_routing:
   rule: "Sondes Git en lecture seule à privilégier pour l'historique des lots, l'audit de diff et la traçabilité des commits (0 mutation Git ; jamais de git add/commit/checkout/reset en READ_ONLY/READ_ONLY_PLAN)."
   status_and_log: "git status -sb ; git log --oneline -n 20 ; git log --grep='lot<N>' --oneline"

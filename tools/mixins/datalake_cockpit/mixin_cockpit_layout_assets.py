@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-_URL_SCHEME_RE = re.compile(r"https?://", re.IGNORECASE)
+_URL_SCHEME_RE = re.compile(r"(?:https?|file)://", re.IGNORECASE)
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DETAIL_PREFIXES: Dict[str, str] = {"ov_ds": "ov_ds_", "ov_run": "ov_run_", "infra_rev": "infra_rev_", "infra_run": "infra_run_", "iso": "iso_"}
 _NAV_ITEMS: Tuple[Tuple[str, str, str], ...] = (("index", "index.html", "Overview"), ("overture", "overture.html", "OVERTURE v3"), ("infra", "infra.html", "INFRA v3"), ("iso", "iso.html", "ISO Runs"))
@@ -85,8 +85,9 @@ class CockpitLayoutAssetsMixin:
             '    r.style.display=ok?"":"none";if(ok){vis+=1;}});',
             '  const cnt=scope.querySelector("[data-filter-count]");if(cnt){cnt.textContent="Showing "+vis+" / "+rows.length;}',
             '}',
+            'const initQ=(function(){try{return new URLSearchParams(window.location.search).get("q")||"";}catch(e){return "";}})();',
             'document.querySelectorAll(".filter-section").forEach(function(sec){const run=function(){applyFilters(sec);};',
-            '  sec.querySelectorAll("[data-filter-search]").forEach(function(el){el.addEventListener("input",run);});',
+            '  sec.querySelectorAll("[data-filter-search]").forEach(function(el){if(initQ&&!el.value){el.value=initQ;}el.addEventListener("input",run);});',
             '  sec.querySelectorAll("[data-filter-col],#toggle-archive").forEach(function(el){el.addEventListener("change",run);});run();});',
             'document.querySelectorAll("table").forEach(function(tbl){const ths=Array.from(tbl.querySelectorAll("thead th[data-sort]"));',
             '  ths.forEach(function(th){th.addEventListener("click",function(){',

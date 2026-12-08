@@ -6,9 +6,10 @@ specifications:
       - "GLOBAL"
     title: "Datalake Cockpit Index Builder, 9-Key Triangle Coherence, Offline HTML Portal, make cockpit CLI & Post-Run Hook"
     description: >-
-      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 6 micro-mixins
+      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 7 micro-mixins
       orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le
-      scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents) :
+      scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents, destination portail
+      par défaut data/cockpit/ via resolve_default_out_dir()) :
       1) CockpitStoreScannerMixin : scan JSON O(1) du socle OVERTURE v3 (overture_manifest.json, symlink active,
       OVERTURE_REV_*.json, dataset_manifest.json et 6 manifestes dérivés dont derived/routing/origins_manifest.json
       classé ABSENT/LEGACY dès que routing_manifest.json est OK avec ov_origins_res11) et du socle INFRA v3 h3_res6_v3
@@ -17,20 +18,21 @@ specifications:
       2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et _archive/ sur iso/infra/overture enrichi
       par run_metrics.parquet (37c) et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml,
       final_report.md désambiguïsé par fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet,
-      puis unmapped).
+      puis unmapped), peuplant report_path sur les runs et batches.
       3) CockpitCoherenceMixin : matrice des 9 clés canoniques de hachage (ALIGNED/DRIFTED/TRIANGLE_DRIFT) avec recalcul
       O(1) mémoïsé de cache_res6_hash scopé au TOI (parité bit-à-bit avec capsule_lineage.compute_cache_res6_hash) et
       graphe 1-N bidirectionnel (Overture <-> Infra <-> ISO <-> Batches/Lots).
-      4) CockpitHtmlRenderer (CockpitLayoutAssetsMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu
-      statique multi-pages 100 % Vanilla HTML5/CSS/JS hors-ligne en anglais (0 CDN http/https sanitizé), thème
-      sombre/clair persisté en localStorage, filtres/tri client et case archives #toggle-archive, pages overview
-      (index, overture, infra, iso) et détails (details/{ov_ds,ov_run,infra_rev,infra_run,iso}_*.html) avec diff 9 clés,
-      couverture H3 Res 6, liens 1-N bidirectionnels sans lien brisé, liens directs file://, écriture atomique .tmp.<pid>
-      + os.replace(), et modes CLI --out (portail complet) et --snapshot-run (<run_dir>/reports/cockpit/index.html).
-      5) Cible Makefile .PHONY: cockpit (makefiles/00_helpers.mk, make cockpit [out=...] [run=...] [no_archive=1] [json=1],
-      100 % anglais conforme tools/make_help.py --check) et hook post-run léger non-bloquant (< 2 s) dans main.py
-      (finally: après write_execution_summary_txt() sur les 3 DAGs overture/infra/iso, sous garde hermétique pytest
+      4) CockpitHtmlRenderer (CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin,
+      CockpitDetailPagesMixin) : rendu statique multi-pages 100 % Vanilla HTML5/CSS/JS hors-ligne en anglais (0 http(s)://
+      et 0 file:// sanitisés), chemins relatifs universels compatibles symlink data/ (rel_fs_href), thème sombre/clair
+      persisté en localStorage, filtres/tri client avec pré-filtrage URL ?q=<term> (URLSearchParams) et #toggle-archive,
+      navigation cliquable intégrale (cellules != '-', 9-Key Diff Matrix, ISO -> INFRA/OVERTURE, Direct Relative Disk Links),
+      écriture atomique .tmp.<pid> + os.replace(), et modes CLI --out (défaut data/cockpit/) et --snapshot-run
+      (<run_dir>/reports/cockpit/index.html sans lien brisé).
+      5) Cible Makefile .PHONY: cockpit (makefiles/00_helpers.mk, make cockpit [out=data/cockpit] [run=...] [no_archive=1]
+      [json=1], 100 % anglais conforme tools/make_help.py --check) et hook post-run léger non-bloquant (< 2 s) dans main.py
+      (finally: après write_execution_summary_txt() sur overture/infra/iso, sous garde hermétique pytest
       not base_dir.is_absolute() and active_toi != 'test_toi', écrivant <run_dir>/reports/cockpit/index.html tout en
-      préservant not (run_dir / 'html').exists() et rafraîchissant tmp/cockpit/index.html via un unique build_index()).
+      préservant not (run_dir / 'html').exists() et rafraîchissant data/cockpit/index.html via un unique build_index()).
     implementation: "tools/datalake_cockpit.py, tools/mixins/datalake_cockpit/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py, makefiles/00_helpers.mk & main.py"
     test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py, test_TOOL_DEVEX_12_cockpit_html_portal.py, test_TOOL_DEVEX_12_cockpit_cli_and_hook.py"

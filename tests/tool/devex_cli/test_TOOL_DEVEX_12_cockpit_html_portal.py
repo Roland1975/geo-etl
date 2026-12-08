@@ -22,6 +22,7 @@ from tools.mixins.datalake_cockpit import (
     CockpitDetailPagesMixin,
     CockpitHtmlRenderer,
     CockpitLayoutAssetsMixin,
+    CockpitLinkHelpersMixin,
     CockpitOverviewPagesMixin,
 )
 
@@ -30,7 +31,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-12] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Hermetic test for CockpitHtmlRenderer offline multi-page portal."""
 
     def test_TOOL_DEVEX_12_cockpit_html_portal(self) -> None:
-        for sym in (CockpitHtmlRenderer, CockpitLayoutAssetsMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin):
+        for sym in (CockpitHtmlRenderer, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin):
             assert sym in DatalakeCockpitTool.__mro__
             assert sym.__name__ in cockpit_pkg.__all__
 
@@ -115,8 +116,8 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
             ro_idx = tool.execute(out_dir=None, snapshot_run=None)
             assert rep_ro.call_count == 0 and "rendered_portal" not in ro_idx
 
-        # Full portal rendering + atomic os.replace + zero residual .tmp.*
-        out_dir = self.tmp_path / "cockpit_out"
+        # Full portal rendering under data/cockpit + atomic os.replace + zero residual .tmp.*
+        out_dir = ws / "data/cockpit"
         with patch("os.replace", wraps=os.replace) as rep_mock:
             idx = tool.execute(out_dir=out_dir)
             assert rep_mock.call_count >= 10
@@ -132,39 +133,42 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         for req_rel in ("assets/cockpit.css", "assets/cockpit.js", "index.html", "overture.html", "infra.html", "iso.html", ov_ds_rel, ov_run_rel, ir_rel, irun_rel, iso_ok_rel, iso_old_rel):
             assert (out_dir / req_rel).is_file(), f"Missing generated portal file: {req_rel}"
 
-        # Zero http(s):// across all generated assets and pages + 100% valid relative hrefs
+        # Zero http(s):// and zero file:// across all generated files + 100% valid relative hrefs (files, dirs & ?q=)
         href_re = re.compile(r'href="([^"]+)"')
         for gen_f in sorted(out_dir.rglob("*")):
             if gen_f.is_file() and gen_f.suffix in (".html", ".css", ".js"):
                 txt = gen_f.read_text(encoding="utf-8")
-                assert re.search(r"https?://", txt, re.IGNORECASE) is None, f"External URL found in {gen_f}"
+                assert re.search(r"(?:https?|file)://", txt, re.IGNORECASE) is None, f"Forbidden URL scheme in {gen_f}"
                 if gen_f.suffix == ".html":
                     for target_href in href_re.findall(txt):
-                        if target_href.startswith("file://"):
-                            continue
-                        assert (gen_f.parent / target_href).resolve().is_file(), f"Broken href '{target_href}' in {gen_f}"
+                        path_only = target_href.split("?", 1)[0].split("#", 1)[0]
+                        assert (gen_f.parent / path_only).resolve().exists(), f"Broken href '{target_href}' in {gen_f}"
 
-        # Theme toggle, filters, archives, bidirectional 1-N links, 9 keys & file:// links
+        # Theme toggle, ?q= filter init, archives, clickable cells/9-key/ISO->INFRA+OVERTURE & relative disk links
         css_txt, js_txt = (out_dir / "assets/cockpit.css").read_text(encoding="utf-8"), (out_dir / "assets/cockpit.js").read_text(encoding="utf-8")
-        iso_txt = (out_dir / "iso.html").read_text(encoding="utf-8")
+        idx_txt, ov_txt = (out_dir / "index.html").read_text(encoding="utf-8"), (out_dir / "overture.html").read_text(encoding="utf-8")
+        inf_txt, iso_txt = (out_dir / "infra.html").read_text(encoding="utf-8"), (out_dir / "iso.html").read_text(encoding="utf-8")
         assert 'data-theme="light"' in css_txt
-        assert "localStorage" in js_txt and "geo_etl_cockpit_theme" in js_txt and "theme-toggle" in js_txt
+        assert "localStorage" in js_txt and "geo_etl_cockpit_theme" in js_txt and "theme-toggle" in js_txt and "URLSearchParams" in js_txt
         assert 'id="theme-toggle"' in iso_txt and 'id="toggle-archive"' in iso_txt and "data-filter-search" in iso_txt and 'data-filter-col="coherence"' in iso_txt
         assert 'data-archived="true"' in iso_txt and 'data-archived="false"' in iso_txt
+        assert f'href="{ov_ds_rel}"><code>{orig_c}</code></a>' in idx_txt and f'href="{ir_rel}"><code>{tiles_h}</code></a>' in idx_txt
+        assert "infra.html?q=benelux_border_corridor" in ov_txt and "iso.html?q=benelux_border_corridor" in ov_txt
+        assert f'href="{ov_ds_rel}">benelux_border_corridor</a>' in inf_txt
+        assert f'href="{ir_rel}"><code>{inf_rev}</code></a>' in iso_txt and f'href="{irun_rel}"><code>{inf_run}</code></a>' in iso_txt and 'href="iso.html?q=ALIGNED"' in iso_txt
 
-        ov_ds_txt = (out_dir / ov_ds_rel).read_text(encoding="utf-8")
-        ir_txt = (out_dir / ir_rel).read_text(encoding="utf-8")
-        iso_ok_txt = (out_dir / iso_ok_rel).read_text(encoding="utf-8")
-        iso_old_txt = (out_dir / iso_old_rel).read_text(encoding="utf-8")
-        assert Path(ir_rel).name in ov_ds_txt and Path(iso_ok_rel).name in ov_ds_txt and "ABSENT/LEGACY" in ov_ds_txt
+        ov_ds_txt, ir_txt = (out_dir / ov_ds_rel).read_text(encoding="utf-8"), (out_dir / ir_rel).read_text(encoding="utf-8")
+        iso_ok_txt, iso_old_txt = (out_dir / iso_ok_rel).read_text(encoding="utf-8"), (out_dir / iso_old_rel).read_text(encoding="utf-8")
+        assert Path(ir_rel).name in ov_ds_txt and Path(iso_ok_rel).name in ov_ds_txt and "ABSENT/LEGACY" in ov_ds_txt and "../iso.html?q=benelux_border_corridor" in ov_ds_txt
         assert Path(ov_ds_rel).name in ir_txt and Path(irun_rel).name in ir_txt and Path(iso_ok_rel).name in ir_txt
-        assert Path(ov_ds_rel).name in iso_ok_txt and Path(ir_rel).name in iso_ok_txt and Path(irun_rel).name in iso_ok_txt
+        assert Path(ov_ds_rel).name in iso_ok_txt and Path(ir_rel).name in iso_ok_txt and Path(irun_rel).name in iso_ok_txt and "Upstream INFRA (Rev / Run)" in iso_ok_txt
+        assert f'href="{Path(ov_ds_rel).name}"><code>{orig_c}</code></a>' in iso_ok_txt and f'href="{Path(ir_rel).name}"><code>{tiles_h}</code></a>' in iso_ok_txt
         for hk in CANONICAL_9_HASH_KEYS:
             assert hk in iso_ok_txt
         assert "MATCH" in iso_ok_txt and "MISSING" in iso_old_txt and "H3 Res 6" in iso_ok_txt
-        assert "file://" in iso_ok_txt and "lineage_manifest.json" in iso_ok_txt and "final_report.md" in iso_ok_txt
+        assert "Direct Relative Disk Links" in iso_ok_txt and "lineage_manifest.json" in iso_ok_txt and "final_report.md" in iso_ok_txt
 
-        # CLI --snapshot-run without PYTHONPATH + Fail-Fast on unknown run_id + unknown detail kind
+        # CLI --snapshot-run without PYTHONPATH + Fail-Fast on unknown run_id + unknown detail kind + file:// sanitization
         no_py_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         proc = subprocess.run([sys.executable, "tools/datalake_cockpit.py", "--root-dir", str(ws), "--snapshot-run", iso_ok, "--json-summary"], env=no_py_env, capture_output=True, text=True)
         assert proc.returncode == 0, f"Snapshot CLI failed: {proc.stdout}{proc.stderr}"
@@ -173,9 +177,11 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         snap_dir = iso_ok_dir / "reports/cockpit"
         assert (snap_dir / "index.html").is_file() and (snap_dir / "assets/cockpit.css").is_file() and (snap_dir / "assets/cockpit.js").is_file()
         assert not (iso_ok_dir / "html").exists()
-        for target_href in href_re.findall((snap_dir / "index.html").read_text(encoding="utf-8")):
-            if not target_href.startswith("file://"):
-                assert (snap_dir / target_href).resolve().is_file(), f"Broken snapshot href '{target_href}'"
+        snap_txt = (snap_dir / "index.html").read_text(encoding="utf-8")
+        assert re.search(r"(?:https?|file)://", snap_txt, re.IGNORECASE) is None
+        for target_href in href_re.findall(snap_txt):
+            path_only = target_href.split("?", 1)[0].split("#", 1)[0]
+            assert (snap_dir / path_only).resolve().exists(), f"Broken snapshot href '{target_href}'"
 
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-12\]"):
             tool.execute(snapshot_run="ISO_DOES_NOT_EXIST")
@@ -183,4 +189,18 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
             tool.detail_page_relpath("invalid_kind", "x")
         san_p = tool.write_text_atomic(self.tmp_path / "san.html", "https://cdn.example/x http://a/b file:///app/x")
         san_txt = san_p.read_text(encoding="utf-8")
-        assert re.search(r"https?://", san_txt, re.IGNORECASE) is None and "file:///app/x" in san_txt
+        assert re.search(r"(?:https?|file)://", san_txt, re.IGNORECASE) is None
+
+        # Symlink-safe rel_fs_href parity (simulating /app/data -> external disk mount + trailing slash on dirs)
+        ext_disk = self.tmp_path / "external_disk/geo_data"
+        (ext_disk / "in/overture/manifests").mkdir(parents=True, exist_ok=True)
+        ext_man = ext_disk / "in/overture/manifests/overture_manifest.json"
+        ext_man.write_text("{}", encoding="utf-8")
+        sym_ws = self.tmp_path / "sym_app"
+        (sym_ws / "tmp/cockpit_preview").mkdir(parents=True, exist_ok=True)
+        os.symlink(ext_disk, sym_ws / "data")
+        (sym_ws / "data/cockpit").mkdir(parents=True, exist_ok=True)
+        assert tool.rel_fs_href(sym_ws / "data/cockpit/overture.html", sym_ws / "data/in/overture/manifests/overture_manifest.json") == "../in/overture/manifests/overture_manifest.json"
+        assert tool.rel_fs_href(sym_ws / "tmp/cockpit_preview/overture.html", sym_ws / "data/in/overture/manifests/overture_manifest.json") == "../../data/in/overture/manifests/overture_manifest.json"
+        assert tool.rel_fs_href(sym_ws / "data/cockpit/index.html", sym_ws / "data/in/overture/manifests") == "../in/overture/manifests/"
+        assert "final_report.md" in idx_txt and any(b.get("report_path") for b in idx["batches"])

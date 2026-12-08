@@ -71,7 +71,7 @@ class CockpitRunsIndexerMixin:
                 try: e_ep = s_ep + max(0.0, float(row["duration_s"]))
                 except (TypeError, ValueError): pass
             if s_ep is None and (mts := _BATCH_TS_RE.search(bid)) is not None: s_ep = cls._parse_ts_epoch(mts.group(1))
-            b_rec: Dict[str, Any] = {"batch_id": bid, "lot_id": lot_id, "build_id": build_id, "status": str(row.get("status") or ""), "commit_sha": str(row.get("commit_sha") or "").strip(), "started_at": str(row.get("started_at") or ""), "ended_at": str(row.get("ended_at") or ""), "start_epoch": s_ep, "end_epoch": e_ep, "batch_path": str(row.get("batch_path") or ""), "parent_batch_id": str(row.get("parent_batch_id") or "")}
+            b_rec: Dict[str, Any] = {"batch_id": bid, "lot_id": lot_id, "build_id": build_id, "status": str(row.get("status") or ""), "commit_sha": str(row.get("commit_sha") or "").strip(), "started_at": str(row.get("started_at") or ""), "ended_at": str(row.get("ended_at") or ""), "start_epoch": s_ep, "end_epoch": e_ep, "batch_path": str(row.get("batch_path") or ""), "parent_batch_id": str(row.get("parent_batch_id") or ""), "report_path": ""}
             batches.append(b_rec)
             by_batch_id[bid] = b_rec
             if build_id: by_build_id[build_id] = b_rec
@@ -86,8 +86,9 @@ class CockpitRunsIndexerMixin:
                 rep_b = by_batch_id.get(b_name)
                 if rep_b is None:
                     ml, mts = _LOT_RE.search(b_name), _BATCH_TS_RE.search(b_name)
-                    rep_b = {"batch_id": b_name, "lot_id": f"lot{ml.group(1)}.{ml.group(2) if ml.group(2) is not None else '0'}" if ml else "", "build_id": "", "status": "ARCHIVED", "commit_sha": "", "started_at": mts.group(1) if mts else "", "ended_at": "", "start_epoch": cls._parse_ts_epoch(mts.group(1)) if mts else None, "end_epoch": None, "batch_path": rep_p.parent.parent.relative_to(root_dir).as_posix(), "parent_batch_id": ""}
+                    rep_b = {"batch_id": b_name, "lot_id": f"lot{ml.group(1)}.{ml.group(2) if ml.group(2) is not None else '0'}" if ml else "", "build_id": "", "status": "ARCHIVED", "commit_sha": "", "started_at": mts.group(1) if mts else "", "ended_at": "", "start_epoch": cls._parse_ts_epoch(mts.group(1)) if mts else None, "end_epoch": None, "batch_path": rep_p.parent.parent.relative_to(root_dir).as_posix(), "parent_batch_id": "", "report_path": ""}
                 rel_rep = rep_p.relative_to(root_dir).as_posix()
+                if not rep_b.get("report_path"): rep_b["report_path"] = rel_rep
                 try: rep_txt = rep_p.read_text(encoding="utf-8", errors="replace")
                 except OSError: continue
                 for rid in sorted(set(_RUN_ID_RE.findall(rep_txt))):

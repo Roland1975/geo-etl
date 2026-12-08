@@ -208,10 +208,16 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
                     cockpit_root / run_dir / "reports" / "cockpit",
                     snapshot_run=run_id,
                 )
-                cockpit_tool.render_html_portal(cockpit_index, cockpit_root / "tmp" / "cockpit")
+                portal_out = cockpit_tool.resolve_default_out_dir()
+                cockpit_tool.render_html_portal(cockpit_index, portal_out)
+                portal_rel = (
+                    portal_out.relative_to(cockpit_root).as_posix()
+                    if portal_out.is_relative_to(cockpit_root)
+                    else portal_out.as_posix()
+                )
                 main_logger.info(
                     f"[TOOL-DEVEX-12] Post-run cockpit refreshed in {time.perf_counter() - cockpit_t0:.2f}s"
-                    f" (snapshot={(run_dir / 'reports' / 'cockpit' / 'index.html').as_posix()}, portal=tmp/cockpit/index.html)."
+                    f" (snapshot={(run_dir / 'reports' / 'cockpit' / 'index.html').as_posix()}, portal={portal_rel}/index.html)."
                 )
             except (OSError, ValueError, KeyError, RuntimeError) as cockpit_exc:
                 main_logger.warning(f"[TOOL-DEVEX-12] Non-blocking cockpit post-run hook failed: {cockpit_exc}")

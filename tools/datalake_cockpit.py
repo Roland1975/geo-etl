@@ -20,6 +20,9 @@ from tools.mixins.datalake_cockpit import (
 )
 
 
+DEFAULT_COCKPIT_REL_DIR = Path("data") / "cockpit"
+
+
 class DatalakeCockpitTool(
     CockpitHtmlRenderer,
     CockpitCoherenceMixin,
@@ -28,6 +31,12 @@ class DatalakeCockpitTool(
     BaseCLITool,
 ):
     """[TOOL-DEVEX-12] Datalake Cockpit O(1) V3 store scanner, 9-key triangle coherence engine & offline HTML portal renderer."""
+
+    def resolve_default_out_dir(self) -> Path:
+        if "global.data_dir" in self.config and str(self.config["global.data_dir"]).strip():
+            raw_data = Path(str(self.config["global.data_dir"]).strip().strip('"').strip("'"))
+            return (raw_data if raw_data.is_absolute() else (self.root_dir / raw_data)) / "cockpit"
+        return self.root_dir / DEFAULT_COCKPIT_REL_DIR
 
     def build_index(self, include_archive: bool = True) -> Dict[str, Any]:
         t0 = time.perf_counter()
@@ -62,29 +71,33 @@ class DatalakeCockpitTool(
         }
         return {"summary": summary, "triangle": triangle, "overture": overture_store, "infra": infra_store, "runs": runs_list, "batches": runs_bundle["batches"], "relations": relations}
 
-    def render_html_portal(self, index: Mapping[str, Any], out_dir: Path, snapshot_run: Optional[str] = None) -> Dict[str, Any]:
+    def render_html_portal(
+        self, index: Mapping[str, Any], out_dir: Optional[Path] = None, snapshot_run: Optional[str] = None
+    ) -> Dict[str, Any]:
         if snapshot_run is not None:
             target_run = next((r for r in index["runs"] if str(r.get("run_id")) == snapshot_run), None)
             if target_run is None:
                 raise ValueError(f"[TOOL-DEVEX-12] Snapshot run '{snapshot_run}' not found in indexed runs.")
-            self.write_cockpit_assets(out_dir)
-            idx_p = self.render_run_detail_page(target_run, index, out_dir / "index.html", self.root_dir, depth=0)
+            snap_dir = out_dir if out_dir is not None else (self.root_dir / str(target_run["run_rel_path"]) / "reports/cockpit")
+            self.write_cockpit_assets(snap_dir)
+            idx_p = self.render_run_detail_page(target_run, index, snap_dir / "index.html", self.root_dir, depth=0)
             return {
                 "mode": "snapshot",
                 "run_id": snapshot_run,
-                "out_dir": out_dir.as_posix(),
+                "out_dir": snap_dir.as_posix(),
                 "index_html": idx_p.as_posix(),
                 "pages_count": 1,
             }
-        self.write_cockpit_assets(out_dir)
-        idx_p = self.render_index_page(index, out_dir, self.root_dir)
-        self.render_overture_page(index, out_dir, self.root_dir)
-        self.render_infra_page(index, out_dir, self.root_dir)
-        self.render_iso_page(index, out_dir, self.root_dir)
-        detail_counts = self.render_all_detail_pages(index, out_dir, self.root_dir)
+        portal_dir = out_dir if out_dir is not None else self.resolve_default_out_dir()
+        self.write_cockpit_assets(portal_dir)
+        idx_p = self.render_index_page(index, portal_dir, self.root_dir)
+        self.render_overture_page(index, portal_dir, self.root_dir)
+        self.render_infra_page(index, portal_dir, self.root_dir)
+        self.render_iso_page(index, portal_dir, self.root_dir)
+        detail_counts = self.render_all_detail_pages(index, portal_dir, self.root_dir)
         return {
             "mode": "portal",
-            "out_dir": out_dir.as_posix(),
+            "out_dir": portal_dir.as_posix(),
             "index_html": idx_p.as_posix(),
             "overview_pages": 4,
             "detail_counts": detail_counts,
@@ -161,7 +174,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 
-__all__ = ["DatalakeCockpitTool", "main"]
+__all__ = ["DEFAULT_COCKPIT_REL_DIR", "DatalakeCockpitTool", "main"]
 
 if __name__ == "__main__":
     sys.exit(main())

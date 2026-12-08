@@ -34,7 +34,7 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
         assert "make cockpit" in help_std and "$ make cockpit" in help_ex
 
         dry_def = subprocess.run(["make", "-n", "cockpit"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "tools/datalake_cockpit.py" in dry_def and '--out "tmp/cockpit"' in dry_def
+        assert "tools/datalake_cockpit.py" in dry_def and '--out "data/cockpit"' in dry_def
         assert "--snapshot-run" not in dry_def and "--no-archive" not in dry_def and "--json-summary" not in dry_def
 
         dry_opts = subprocess.run(
@@ -46,7 +46,7 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
         dry_snap = subprocess.run(
             ["make", "-n", "cockpit", "run=ISO_DEMO"], cwd=str(repo_root), capture_output=True, text=True, check=True,
         ).stdout
-        assert '--snapshot-run "ISO_DEMO"' in dry_snap and '--out "tmp/cockpit"' not in dry_snap
+        assert '--snapshot-run "ISO_DEMO"' in dry_snap and '--out "data/cockpit"' not in dry_snap
 
         dry_false = subprocess.run(
             ["make", "-n", "cockpit", "no_archive=0", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True,
@@ -118,14 +118,19 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
                     assert (snap_dir / "assets/cockpit.css").is_file() and (snap_dir / "assets/cockpit.js").is_file()
                     assert not (rdir / "html").exists(), f"Forbidden legacy html/ directory created in {rdir}"
                     snap_html = (snap_dir / "index.html").read_text(encoding="utf-8")
-                    assert exec_txt.name in snap_html, f"Expected link to {exec_txt.name} in snapshot HTML"
+                    assert exec_txt.name in snap_html and re.search(r"(?:https?|file)://", snap_html, re.IGNORECASE) is None
                     for target_href in href_re.findall(snap_html):
-                        if not target_href.startswith("file://"):
-                            assert (snap_dir / target_href).resolve().is_file(), f"Broken snapshot href '{target_href}'"
+                        path_only = target_href.split("?", 1)[0].split("#", 1)[0]
+                        assert (snap_dir / path_only).resolve().exists(), f"Broken snapshot href '{target_href}'"
                     for portal_page in ("index.html", "overture.html", "infra.html", "iso.html"):
-                        assert (ws / "tmp/cockpit" / portal_page).is_file()
-                    assert rdir.name in (ws / "tmp/cockpit/index.html").read_text(encoding="utf-8")
-                    assert rdir.name in (ws / "tmp/cockpit" / page_name).read_text(encoding="utf-8")
+                        p_html = (ws / "data/cockpit" / portal_page).read_text(encoding="utf-8")
+                        assert re.search(r"(?:https?|file)://", p_html, re.IGNORECASE) is None
+                    assert rdir.name in (ws / "data/cockpit/index.html").read_text(encoding="utf-8")
+                    assert rdir.name in (ws / "data/cockpit" / page_name).read_text(encoding="utf-8")
+
+            # 2bis. resolve_default_out_dir() honors default data/cockpit and global.data_dir override
+            assert DatalakeCockpitTool(root_dir=ws, config=ws_cfg).resolve_default_out_dir() == ws / "data/cockpit"
+            assert DatalakeCockpitTool(root_dir=ws, config={**ws_cfg, "global.data_dir": "custom_data"}).resolve_default_out_dir() == ws / "custom_data/cockpit"
 
             # 3. Hermetic pytest guard: never called when base_dir.is_absolute() OR active_toi == "test_toi"
             abs_cfg = {**ws_cfg, "global.output_base_dir": (self.tmp_path / "abs_runs").as_posix()}
@@ -172,9 +177,9 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
         assert len(meta_lines) <= 240
         assert "TOOL-DEVEX-12" in meta_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["specs"]
         assert "tools/datalake_cockpit.py" in meta_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"]
-        assert "make cockpit" in meta_doc["cli_investigation_routing"]["datalake_cockpit"]
+        assert "make cockpit" in meta_doc["cli_investigation_routing"]["datalake_cockpit"] and "out=data/cockpit" in meta_doc["cli_investigation_routing"]["datalake_cockpit"]
 
         spec12_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_12.yaml").read_text(encoding="utf-8")
         spec52_txt = (repo_root / "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_52.yaml").read_text(encoding="utf-8")
-        assert len(spec12_txt.splitlines()) <= 45 and "make cockpit" in spec12_txt and "main.py" in spec12_txt and "test_TOOL_DEVEX_12_cockpit_cli_and_hook.py" in spec12_txt
-        assert len(spec52_txt.splitlines()) <= 45 and "TOOL-DEVEX-12" in spec52_txt and "make cockpit" in spec52_txt and "reports/cockpit/index.html" in spec52_txt
+        assert len(spec12_txt.splitlines()) <= 45 and "make cockpit" in spec12_txt and "CockpitLinkHelpersMixin" in spec12_txt and "data/cockpit" in spec12_txt and "test_TOOL_DEVEX_12_cockpit_cli_and_hook.py" in spec12_txt
+        assert len(spec52_txt.splitlines()) <= 45 and "TOOL-DEVEX-12" in spec52_txt and "make cockpit" in spec52_txt and "reports/cockpit/index.html" in spec52_txt and "data/cockpit/index.html" in spec52_txt
