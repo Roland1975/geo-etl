@@ -44,6 +44,7 @@ _PURGED_MISSION_REFS = (
     "data/datalake/", "datalake_v1", "datalake_base_dir",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
+_META_PROMPT_MAX_BYTES = 42000
 
 
 class DocCoherenceAuditorMixin:
@@ -130,6 +131,12 @@ class DocCoherenceAuditorMixin:
         ]
         for tf in targets:
             rel, txt = tf.relative_to(root_dir).as_posix(), tf.read_text(encoding="utf-8", errors="replace")
+            if rel == "meta_prompt.yaml":
+                size_b = tf.stat().st_size
+                if size_b > _META_PROMPT_MAX_BYTES:
+                    issues.append(
+                        f"{rel}: size {size_b} B exceeds _META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES} B (single read_file <= 46080 B)"
+                    )
             issues.extend(
                 f"{rel}: obsolete version path '{m}' (expected 'docs/ssot/')"
                 for m in sorted(set(_VERSIONED_DOCS_PATH_RE.findall(txt)))

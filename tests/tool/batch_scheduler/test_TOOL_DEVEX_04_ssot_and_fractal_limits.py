@@ -15,6 +15,7 @@ from tools.agy_run import (
     clean_ansi, detect_latest_version, extract_clean_turn_lines, install_sighup_shield,
     resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, resolve_phase_models, run_pty_session,
 )
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin, _META_PROMPT_MAX_BYTES
 from tools.mixins.batch_scheduler import AgyPtyFilterMixin, AgySettingsMixin
 
 
@@ -23,14 +24,15 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits(self) -> None:
         max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"]) if "global.fractal_max_lines_tools" in CONFIG else 250
-        for obsolete_rel in (
-            "config/night_missions.yaml", "config/nights_missions", "tools/utils_night_auditor.py",
-            "tools/night_auditor.py", "tools/run_om_agy.py", "tools/run_patches.py",
-            "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches",
-        ):
+        for obsolete_rel in ("config/night_missions.yaml", "config/nights_missions", "tools/utils_night_auditor.py", "tools/night_auditor.py", "tools/run_om_agy.py", "tools/run_patches.py", "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches"):
             assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
         meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(meta_raw.splitlines()) <= 220
+        assert len(meta_raw.splitlines()) <= 220 and _META_PROMPT_MAX_BYTES == 42000 and len(meta_raw.encode("utf-8")) <= 40000 <= _META_PROMPT_MAX_BYTES and len(Path("meta_prompt.yaml").read_bytes()) <= _META_PROMPT_MAX_BYTES
+        sim_mp = self.tmp_path / "sim_meta_bytes"; sim_mp.mkdir(parents=True, exist_ok=True)
+        (sim_mp / "meta_prompt.yaml").write_bytes(b"# meta_prompt.yaml\n" + b"a" * (_META_PROMPT_MAX_BYTES - 19))
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_mp) == []
+        (sim_mp / "meta_prompt.yaml").write_bytes(b"# meta_prompt.yaml\n" + b"a" * (_META_PROMPT_MAX_BYTES - 18))
+        assert any("meta_prompt.yaml" in e and f"_META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES}" in e for e in DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_mp))
         meta_doc = yaml.safe_load(meta_raw)
         assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls")) and len(meta_doc["known_pitfalls"]) >= 10
         meth_map = {e["id"]: e["rule"] for e in meta_doc["ai_directives"]["methodology_and_memory_limits"]}
@@ -66,8 +68,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         help_txt = build_arg_parser().format_help()
         assert "make agy-inv" not in help_txt and "make agy-run" not in help_txt and "make batch-plan" in help_txt
         assert "gemini-4-neon-high" in help_txt and "gemini-4-neon-medium" in help_txt and "--inv-model" in help_txt and "--run-model" in help_txt and "--idle-timeout" in help_txt and "--report-file" in help_txt
-        ver = detect_latest_version(Path("docs"))
-        assert ver == "ssot"
+        ver = detect_latest_version(Path("docs")); assert ver == "ssot"
         assert clean_ansi("\x1bP>|xterm.js(6.1.0-beta.304)\x1b\\\x1b[?1;2c\x1b[32mOK\x1b[0m\r\n") == "OK\n"
         assert clean_ansi("^[P>|xterm.js(6.1.0-beta.304)^[\\^[[?1;2cOK\n") == "OK\n"
         assert clean_ansi("mixin_stray_scanner.py\x1b[20;1Hutils_contract_validator.py") == "mixin_stray_scanner.py\nutils_contract_validator.py"
@@ -81,14 +82,12 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert extract_clean_turn_lines(raw_tui, False, seen_tui) == ["● Ran make check-q"]
         assert extract_clean_turn_lines(raw_tui, True, seen_tui) == ["│ tools/agy_run.py │ [FULL FILE | MODIFY] │ Factorisation │"]
         sim_root = self.tmp_path / "sim_repo"
-        (sim_root / ("docs/ssot" if ver == "ssot" else f"docs/v{ver}")).mkdir(parents=True, exist_ok=True)
-        (sim_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
+        for sub in ("docs/ssot" if ver == "ssot" else f"docs/v{ver}", "docs/prompts"): (sim_root / sub).mkdir(parents=True, exist_ok=True)
         (sim_root / "docs/prompts/inv.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|DRAFT={DRAFT_CONTENT}", encoding="utf-8")
         cap_dir = sim_root / "data/batches/ISO_20261123_000001_lot1/01__95_om_test"
         cap_dir.mkdir(parents=True, exist_ok=True)
         cap_prompt, cap_inv_log, cap_inv_raw = cap_dir / "prompt_initio.txt", cap_dir / "inv_thinking.log", cap_dir / "inv_raw.log"
-        draft_p = sim_root / "draft_om_test.md"
-        draft_p.write_text("Test mission draft payload", encoding="utf-8")
+        draft_p = sim_root / "draft_om_test.md"; draft_p.write_text("Test mission draft payload", encoding="utf-8")
         rendered = build_consolidated_prompt("inv", ver, "om_test", "data/batches/ISO_20261123_000001_lot1/01__95_om_test/inv_thinking.log", draft_file=draft_p, prompts_dir=sim_root / "docs/prompts", prompt_file_rel="data/batches/ISO_20261123_000001_lot1/01__95_om_test/prompt_initio.txt")
         assert f"V={ver}|OM=om_test|LOG=data/batches/ISO_20261123_000001_lot1/01__95_om_test/inv_thinking.log|DRAFT=Test mission draft payload" == rendered
         mock_cli_code = (
