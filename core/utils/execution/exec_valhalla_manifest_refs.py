@@ -56,7 +56,7 @@ def resolve_valhalla_cache_dir_names(
 
 
 def _collect_hashes_from_manifest_json(json_path: Path, protected: Set[str]) -> None:
-    """[REG-VAL-11] Extracts tiles_hash, graph_hash, v2 dir names and active_artifacts.valhalla_cache from a manifest JSON."""
+    """[REG-VAL-11] Extracts tiles_hash, graph_hash, osm_graph_hash, v2/v3 dir names & active_artifacts caches from a manifest JSON."""
     if not json_path.is_file():
         return
     try:
@@ -67,21 +67,22 @@ def _collect_hashes_from_manifest_json(json_path: Path, protected: Set[str]) -> 
     if not isinstance(doc, dict):
         return
     bundle_id = doc["osm_bundle_id"].strip() if ("osm_bundle_id" in doc and isinstance(doc["osm_bundle_id"], str) and doc["osm_bundle_id"].strip()) else ""
-    for key in ("tiles_hash", "graph_hash"):
+    for key in ("tiles_hash", "graph_hash", "osm_graph_hash"):
         if key in doc and isinstance(doc[key], str) and doc[key].strip():
             th = doc[key].strip()
             protected.add(th)
             if bundle_id:
                 protected.add(f"{bundle_id}__{th}")
     if "active_artifacts" in doc and isinstance(doc["active_artifacts"], dict):
-        vc = doc["active_artifacts"]["valhalla_cache"] if "valhalla_cache" in doc["active_artifacts"] else None
-        if isinstance(vc, str) and vc.strip():
-            name = Path(vc.strip()).name
-            if name:
-                protected.add(name)
-                m_v2 = _V2_DIR_HASH_RE.search(name)
-                if m_v2:
-                    protected.add(m_v2.group(1))
+        for art_key in ("valhalla_cache", "valhalla_v3_cache"):
+            vc = doc["active_artifacts"][art_key] if art_key in doc["active_artifacts"] else None
+            if isinstance(vc, str) and vc.strip():
+                name = Path(vc.strip()).name
+                if name:
+                    protected.add(name)
+                    m_v2 = _V2_DIR_HASH_RE.search(name)
+                    if m_v2:
+                        protected.add(m_v2.group(1))
 
 
 def resolve_protected_valhalla_tiles_hashes(

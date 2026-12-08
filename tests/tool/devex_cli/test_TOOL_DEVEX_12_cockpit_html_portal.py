@@ -116,13 +116,17 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
             ro_idx = tool.execute(out_dir=None, snapshot_run=None)
             assert rep_ro.call_count == 0 and "rendered_portal" not in ro_idx
 
-        # Full portal rendering under data/cockpit + atomic os.replace + zero residual .tmp.*
+        # Full portal rendering under data/cockpit + atomic os.replace + orphan details/*.html/.tmp.* pruning & idempotence
         out_dir = ws / "data/cockpit"
+        (out_dir / "details").mkdir(parents=True, exist_ok=True)
+        (out_dir / "details/iso_ORPHAN.html").write_text("stale", encoding="utf-8")
+        (out_dir / "details/iso_ORPHAN.html.tmp.99999").write_text("tmp", encoding="utf-8")
         with patch("os.replace", wraps=os.replace) as rep_mock:
             idx = tool.execute(out_dir=out_dir)
             assert rep_mock.call_count >= 10
-        assert idx["rendered_portal"]["mode"] == "portal" and idx["rendered_portal"]["overview_pages"] == 4
-        assert not list(out_dir.rglob("*.tmp.*"))
+        assert idx["rendered_portal"]["mode"] == "portal" and idx["rendered_portal"]["overview_pages"] == 4 and idx["rendered_portal"]["pruned_detail_pages"] == 2
+        assert not (out_dir / "details/iso_ORPHAN.html").exists() and not (out_dir / "details/iso_ORPHAN.html.tmp.99999").exists() and not list(out_dir.rglob("*.tmp.*"))
+        assert tool.execute(out_dir=out_dir)["rendered_portal"]["pruned_detail_pages"] == 0
 
         ov_ds_rel = tool.detail_page_relpath("ov_ds", f"{rel}/benelux_border_corridor")
         ov_run_rel = tool.detail_page_relpath("ov_run", ov_run)
@@ -173,7 +177,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         proc = subprocess.run([sys.executable, "tools/datalake_cockpit.py", "--root-dir", str(ws), "--snapshot-run", iso_ok, "--json-summary"], env=no_py_env, capture_output=True, text=True)
         assert proc.returncode == 0, f"Snapshot CLI failed: {proc.stdout}{proc.stderr}"
         payload = json.loads(proc.stdout)
-        assert payload["rendered_portal"]["mode"] == "snapshot"
+        assert payload["rendered_portal"]["mode"] == "snapshot" and "pruned_detail_pages" not in payload["rendered_portal"] and (out_dir / "index.html").is_file()
         snap_dir = iso_ok_dir / "reports/cockpit"
         assert (snap_dir / "index.html").is_file() and (snap_dir / "assets/cockpit.css").is_file() and (snap_dir / "assets/cockpit.js").is_file()
         assert not (iso_ok_dir / "html").exists()

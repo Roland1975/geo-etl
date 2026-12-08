@@ -195,7 +195,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         # 6) run_infra_check() validates cache_manifest.json & ZSTD compression on transit_baseline
         tb_dir = Path(cfg["global.transit_baseline_dir"]) / gtfs_bundle_hash
         (tb_dir / "transit_baseline_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": gtfs_bundle_hash}), encoding="utf-8")
-        cm_p = cache_info["manifest_path"]
+        cm_p = v3_paths["manifest_path"]
         cm_bak = cm_p.read_text(encoding="utf-8")
         cm_p.unlink()
         with pytest.raises(RuntimeError, match=r"Missing cache_manifest\.json"):

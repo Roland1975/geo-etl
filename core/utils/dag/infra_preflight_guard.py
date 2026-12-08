@@ -13,6 +13,7 @@ from core.utils.dag.infra_country_guard import verify_toi_infra_coverage
 from core.utils.dag.infra_pillars_guard import verify_infra_v3_pillars_preflight
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
+from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.geometry.halo_envelope import compute_halo_bbox
@@ -32,22 +33,17 @@ def infra_read_lock(config: Dict[str, Any], timeout_sec: float = 0.0) -> Iterato
 
 
 def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """[GLOBAL-ARC-14] [GLOBAL-ARC-25] [REG-VAL-10] [REG-VAL-11] Verifies infra_v3 manifest, hashes, symlink & profile cache."""
+    """[GLOBAL-ARC-14] [GLOBAL-ARC-25] [REG-VAL-10] [REG-VAL-11] Verifies infra_v3 manifest, hashes, symlink & profile cache (v3-first)."""
     manifest_path = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
     if not manifest_path.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Missing INFRA manifest at {manifest_path.as_posix()}; run 'make infra'.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Missing INFRA manifest at {manifest_path.as_posix()}; run 'make infra'.")
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Missing INFRA manifest at {manifest_path.as_posix()}; run 'make infra'."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+    try: manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Invalid JSON in INFRA manifest {manifest_path.as_posix()}: {exc}")
-        raise ValueError(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Invalid JSON in INFRA manifest {manifest_path.as_posix()}: {exc}") from exc
+        tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Invalid JSON in INFRA manifest {manifest_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
     if not isinstance(manifest, dict) or any(k not in manifest for k in _REQUIRED_MANIFEST_KEYS):
-        logger.error(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Malformed INFRA manifest {manifest_path.as_posix()}: missing required keys.")
-        raise ValueError(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Malformed INFRA manifest {manifest_path.as_posix()}: missing required keys.")
+        tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Malformed INFRA manifest {manifest_path.as_posix()}: missing required keys."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if manifest["schema_version"] != "infra_v3" or not isinstance(manifest["active_artifacts"], dict):
-        logger.error(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Unsupported INFRA manifest schema_version={manifest['schema_version']!r}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Unsupported INFRA manifest schema_version={manifest['schema_version']!r}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-25] Unsupported INFRA manifest schema_version={manifest['schema_version']!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     cache_info = resolve_valhalla_cache_paths(config)
     live_tiles_hash, live_bundle_hash, live_profile = str(cache_info["tiles_hash"]), str(cache_info["gtfs_bundle_hash"]), str(cache_info["profile_id"])
@@ -55,79 +51,77 @@ def _load_and_verify_infra_manifest(config: Dict[str, Any]) -> Tuple[Dict[str, A
     live_ref_date, live_ref_time, live_osm_rel = str(cache_info["transit_reference_date"]), str(cache_info["transit_reference_time"]), str(config["global.osm_release"]).strip().strip('"').strip("'")
     cfg_osm_bundle = str(config["global.active_osm_bundle"]).strip().strip('"').strip("'")
     if cfg_osm_bundle != live_osm_bundle or ("osm_bundle_id" in manifest and str(manifest["osm_bundle_id"]) != live_osm_bundle):
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] OSM bundle drift: config={cfg_osm_bundle!r}, manifest={manifest.get('osm_bundle_id')!r}, profile={live_osm_bundle!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if str(manifest["tiles_hash"]) != live_tiles_hash or str(manifest["graph_hash"]) != live_tiles_hash:
-        logger.error(f"[REG-VAL-10] [REG-VAL-11] Graph hash drift: manifest=({manifest['tiles_hash']}/{manifest['graph_hash']}) != live={live_tiles_hash}.")
-        raise ValueError(f"[REG-VAL-10] [REG-VAL-11] Graph hash drift: manifest=({manifest['tiles_hash']}/{manifest['graph_hash']}) != live={live_tiles_hash}.")
+        tagged_msg = f"[REG-VAL-10] [REG-VAL-11] Graph hash drift: manifest=({manifest['tiles_hash']}/{manifest['graph_hash']}) != live={live_tiles_hash}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if str(manifest["active_gtfs_profile"]) != live_profile:
-        logger.error(f"[GLOBAL-ARC-14] [REG-GEN-DAT-01] [REG-VAL-11] Active GTFS profile drift: manifest={manifest['active_gtfs_profile']!r} != live={live_profile!r}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-GEN-DAT-01] [REG-VAL-11] Active GTFS profile drift: manifest={manifest['active_gtfs_profile']!r} != live={live_profile!r}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-GEN-DAT-01] [REG-VAL-11] Active GTFS profile drift: manifest={manifest['active_gtfs_profile']!r} != live={live_profile!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if str(manifest["gtfs_bundle_hash"]) != live_bundle_hash:
-        logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] [REG-VAL-11] GTFS bundle hash drift: manifest={manifest['gtfs_bundle_hash']!r} != live={live_bundle_hash!r}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-GTFS-01] [REG-VAL-11] GTFS bundle hash drift: manifest={manifest['gtfs_bundle_hash']!r} != live={live_bundle_hash!r}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-GTFS-01] [REG-VAL-11] GTFS bundle hash drift: manifest={manifest['gtfs_bundle_hash']!r} != live={live_bundle_hash!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     for field, expected in (("osm_release", live_osm_rel), ("transit_reference_date", live_ref_date), ("transit_reference_time", live_ref_time)):
         if str(manifest[field]) != expected:
-            logger.error(f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}.")
-            raise ValueError(f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}.")
+            tagged_msg = f"[REG-VAL-10] [REG-VAL-11] INFRA manifest drift on '{field}': {manifest[field]!r} != {expected!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
     active_link = tiles_base / "active"
     if not active_link.is_symlink() or not active_link.is_dir() or Path(os.readlink(active_link)).name != live_tiles_hash:
-        logger.error(f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_tiles_hash}).")
-        raise ValueError(f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_tiles_hash}).")
+        tagged_msg = f"[REG-VAL-10] [REG-VAL-11] Valhalla active symlink desynchronized at {active_link.as_posix()} (expected -> {live_tiles_hash})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     tiles_manifest_p = tiles_base / live_tiles_hash / "valhalla_tiles_manifest.json"
     if not tiles_manifest_p.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Missing valhalla_tiles_manifest.json at {tiles_manifest_p.as_posix()}.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Missing valhalla_tiles_manifest.json at {tiles_manifest_p.as_posix()}.")
-    try:
-        tm_doc = json.loads(tiles_manifest_p.read_text(encoding="utf-8"))
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Missing valhalla_tiles_manifest.json at {tiles_manifest_p.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+    try: tm_doc = json.loads(tiles_manifest_p.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Invalid valhalla_tiles_manifest.json {tiles_manifest_p.as_posix()}: {exc}")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Invalid valhalla_tiles_manifest.json {tiles_manifest_p.as_posix()}: {exc}") from exc
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] Invalid valhalla_tiles_manifest.json {tiles_manifest_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
     tm_hash = str(tm_doc["tiles_hash"]) if isinstance(tm_doc, dict) and "tiles_hash" in tm_doc else (str(tm_doc["graph_hash"]) if isinstance(tm_doc, dict) and "graph_hash" in tm_doc else "")
     if not isinstance(tm_doc, dict) or tm_hash != live_tiles_hash or ("graph_hash" in tm_doc and str(tm_doc["graph_hash"]) != live_tiles_hash):
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] valhalla_tiles_manifest tiles/graph_hash drift at {tiles_manifest_p.as_posix()} (expected {live_tiles_hash}).")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] valhalla_tiles_manifest tiles/graph_hash drift at {tiles_manifest_p.as_posix()} (expected {live_tiles_hash}).")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-10] [REG-VAL-11] valhalla_tiles_manifest tiles/graph_hash drift at {tiles_manifest_p.as_posix()} (expected {live_tiles_hash})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if "gtfs_bundle_hash" in tm_doc and str(tm_doc["gtfs_bundle_hash"]) != live_bundle_hash:
-        logger.error(f"[GLOBAL-ARC-14] [REG-GTFS-01] [REG-VAL-11] valhalla_tiles_manifest gtfs_bundle_hash drift at {tiles_manifest_p.as_posix()}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-GTFS-01] [REG-VAL-11] valhalla_tiles_manifest gtfs_bundle_hash drift at {tiles_manifest_p.as_posix()}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-GTFS-01] [REG-VAL-11] valhalla_tiles_manifest gtfs_bundle_hash drift at {tiles_manifest_p.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     artifacts = manifest["active_artifacts"]
-    cache_dir = Path(str(artifacts["valhalla_cache"])) if "valhalla_cache" in artifacts else cache_info["cache_dir"]
-    cache_manifest_p = cache_dir / "cache_manifest.json"
-    if not cache_manifest_p.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Missing cache_manifest.json at {cache_manifest_p.as_posix()}.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-11] Missing cache_manifest.json at {cache_manifest_p.as_posix()}.")
-    try:
-        cm_doc = json.loads(cache_manifest_p.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid cache_manifest.json {cache_manifest_p.as_posix()}: {exc}")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid cache_manifest.json {cache_manifest_p.as_posix()}: {exc}") from exc
-    if not isinstance(cm_doc, dict) or "graph_fingerprint" not in cm_doc or str(cm_doc["graph_fingerprint"]) != live_tiles_hash or ("tiles_hash" in cm_doc and str(cm_doc["tiles_hash"]) != live_tiles_hash) or ("gtfs_bundle_hash" in cm_doc and str(cm_doc["gtfs_bundle_hash"]) != live_bundle_hash):
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] cache_manifest drift at {cache_manifest_p.as_posix()} (expected tiles_hash={live_tiles_hash}, gtfs_bundle_hash={live_bundle_hash}).")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] cache_manifest drift at {cache_manifest_p.as_posix()} (expected tiles_hash={live_tiles_hash}, gtfs_bundle_hash={live_bundle_hash}).")
-
-    expected_prof_dir: Path = cache_info["profile_cache_dir"]
-    if "valhalla_profile_cache" in artifacts and Path(str(artifacts["valhalla_profile_cache"])).resolve() != expected_prof_dir.resolve():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] active_artifacts.valhalla_profile_cache drift: {artifacts['valhalla_profile_cache']!r} != {expected_prof_dir.as_posix()!r}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] active_artifacts.valhalla_profile_cache drift: {artifacts['valhalla_profile_cache']!r} != {expected_prof_dir.as_posix()!r}.")
-    prof_manifest_p: Path = cache_info["profile_manifest_path"]
-    if not prof_manifest_p.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Missing profile_cache_manifest.json at {prof_manifest_p.as_posix()}.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-VAL-11] Missing profile_cache_manifest.json at {prof_manifest_p.as_posix()}.")
-    try:
-        pm_doc = json.loads(prof_manifest_p.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid profile_cache_manifest.json {prof_manifest_p.as_posix()}: {exc}")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid profile_cache_manifest.json {prof_manifest_p.as_posix()}: {exc}") from exc
-    expected_pm = (
+    is_v3 = str(manifest.get("v3_cache_layout") or manifest.get("cache_layout") or "").strip() == "h3_res6_v3"
+    expected_pm: Tuple[Tuple[str, str], ...] = (
         ("schema_version", "infra_v3"), ("profile_id", live_profile), ("tiles_hash", live_tiles_hash),
         ("gtfs_bundle_hash", live_bundle_hash), ("transit_reference_date", live_ref_date), ("transit_reference_time", live_ref_time),
     )
-    if not isinstance(pm_doc, dict) or any(k not in pm_doc or str(pm_doc[k]) != v for k, v in expected_pm):
-        logger.error(f"[GLOBAL-ARC-14] [REG-VAL-11] profile_cache_manifest.json drift at {prof_manifest_p.as_posix()} (expected profile={live_profile}, tiles_hash={live_tiles_hash}).")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-VAL-11] profile_cache_manifest.json drift at {prof_manifest_p.as_posix()} (expected profile={live_profile}, tiles_hash={live_tiles_hash}).")
+    if is_v3:
+        v3_info = resolve_valhalla_v3_cache_paths(config)
+        live_osm_hash = str(v3_info["osm_graph_hash"])
+        if str(manifest.get("osm_graph_hash") or "").strip() != live_osm_hash:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] OSM graph hash drift: manifest={manifest.get('osm_graph_hash')!r} != live={live_osm_hash!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        expected_cache_dir, expected_prof_dir = Path(v3_info["cache_dir"]), Path(v3_info["profile_cache_dir"])
+        if "valhalla_v3_cache" in artifacts and Path(str(artifacts["valhalla_v3_cache"])).resolve() != expected_cache_dir.resolve():
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] active_artifacts.valhalla_v3_cache drift: {artifacts['valhalla_v3_cache']!r} != {expected_cache_dir.as_posix()!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        cache_dir = Path(str(artifacts["valhalla_v3_cache"])) if "valhalla_v3_cache" in artifacts else expected_cache_dir
+        if "valhalla_v3_profile_cache" in artifacts and Path(str(artifacts["valhalla_v3_profile_cache"])).resolve() != expected_prof_dir.resolve():
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] active_artifacts.valhalla_v3_profile_cache drift: {artifacts['valhalla_v3_profile_cache']!r} != {expected_prof_dir.as_posix()!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        prof_manifest_p, pm_checks = Path(v3_info["profile_manifest_path"]), expected_pm + (("osm_graph_hash", live_osm_hash),)
+    else:
+        live_osm_hash = ""
+        cache_dir = Path(str(artifacts["valhalla_cache"])) if "valhalla_cache" in artifacts else cache_info["cache_dir"]
+        expected_prof_dir, prof_manifest_p, pm_checks = cache_info["profile_cache_dir"], cache_info["profile_manifest_path"], expected_pm
+
+    cache_manifest_p = cache_dir / "cache_manifest.json"
+    if not cache_manifest_p.is_file():
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing cache_manifest.json at {cache_manifest_p.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+    try: cm_doc = json.loads(cache_manifest_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid cache_manifest.json {cache_manifest_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
+    cm_valid = isinstance(cm_doc, dict) and ("tiles_hash" not in cm_doc or str(cm_doc["tiles_hash"]) == live_tiles_hash) and ("gtfs_bundle_hash" not in cm_doc or str(cm_doc["gtfs_bundle_hash"]) == live_bundle_hash) and (
+        (str(cm_doc.get("osm_graph_hash") or "").strip() == live_osm_hash and str(cm_doc.get("graph_fingerprint") or cm_doc.get("tiles_hash") or "").strip() == live_tiles_hash)
+        if is_v3 else ("graph_fingerprint" in cm_doc and str(cm_doc["graph_fingerprint"]) == live_tiles_hash)
+    )
+    if not cm_valid:
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] cache_manifest drift at {cache_manifest_p.as_posix()} (expected tiles_hash={live_tiles_hash}, gtfs_bundle_hash={live_bundle_hash})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+    if not is_v3 and "valhalla_profile_cache" in artifacts and Path(str(artifacts["valhalla_profile_cache"])).resolve() != expected_prof_dir.resolve():
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] active_artifacts.valhalla_profile_cache drift: {artifacts['valhalla_profile_cache']!r} != {expected_prof_dir.as_posix()!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+    if not prof_manifest_p.is_file():
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing profile_cache_manifest.json at {prof_manifest_p.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+    try: pm_doc = json.loads(prof_manifest_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid profile_cache_manifest.json {prof_manifest_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
+    if not isinstance(pm_doc, dict) or any(k not in pm_doc or str(pm_doc[k]) != v for k, v in pm_checks):
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] profile_cache_manifest.json drift at {prof_manifest_p.as_posix()} (expected profile={live_profile}, tiles_hash={live_tiles_hash})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     return manifest, cache_info
 
 

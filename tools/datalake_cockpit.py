@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
@@ -95,12 +95,35 @@ class DatalakeCockpitTool(
         self.render_infra_page(index, portal_dir, self.root_dir)
         self.render_iso_page(index, portal_dir, self.root_dir)
         detail_counts = self.render_all_detail_pages(index, portal_dir, self.root_dir)
+        dag_kind = {"iso": "iso", "infra": "infra_run", "overture": "ov_run"}
+        expected_details: Set[str] = {Path(self.detail_page_relpath("ov_ds", str(ds_rec["key"]))).name for ds_rec in index["overture"]["datasets"].values()}
+        for rev_rec in (index["infra"].get("revisions") or []):
+            rv_id = str(rev_rec.get("revision_id") or "").strip()
+            if rv_id: expected_details.add(Path(self.detail_page_relpath("infra_rev", rv_id)).name)
+        act_rv = str(index["infra"].get("revision_id") or "").strip()
+        if act_rv: expected_details.add(Path(self.detail_page_relpath("infra_rev", act_rv)).name)
+        for run_rec in index["runs"]:
+            knd = dag_kind.get(str(run_rec.get("dag_name") or "").lower(), "iso")
+            expected_details.add(Path(self.detail_page_relpath(knd, str(run_rec["run_id"]))).name)
+        pruned_detail_pages = 0
+        details_dir = portal_dir / "details"
+        if details_dir.is_dir():
+            for entry in sorted(details_dir.iterdir()):
+                if entry.is_file() and ((entry.suffix == ".html" and entry.name not in expected_details) or ".tmp." in entry.name):
+                    entry.unlink(missing_ok=True)
+                    pruned_detail_pages += 1
+        for scan_dir in (portal_dir, portal_dir / "assets"):
+            if scan_dir.is_dir():
+                for entry in scan_dir.iterdir():
+                    if entry.is_file() and ".tmp." in entry.name:
+                        entry.unlink(missing_ok=True)
         return {
             "mode": "portal",
             "out_dir": portal_dir.as_posix(),
             "index_html": idx_p.as_posix(),
             "overview_pages": 4,
             "detail_counts": detail_counts,
+            "pruned_detail_pages": pruned_detail_pages,
             "pages_count": 4 + int(detail_counts["total"]),
         }
 

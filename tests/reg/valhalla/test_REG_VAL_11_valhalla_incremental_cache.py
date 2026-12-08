@@ -1,5 +1,6 @@
 # tests/reg/valhalla/test_REG_VAL_11_valhalla_incremental_cache.py
 
+import json
 import os
 from pathlib import Path
 import time
@@ -16,6 +17,7 @@ from core.utils.utils_execution import (
     prune_valhalla_cache,
     resolve_active_gtfs_profile,
     resolve_valhalla_cache_paths,
+    resolve_valhalla_v3_cache_paths,
     split_edge_cache_delta,
     split_probe_cache_delta,
     upsert_edge_cache_atomic,
@@ -123,12 +125,28 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         p_hits_1, p_miss_1 = split_probe_cache_delta(self.db, cache_info["transit_probes_res9_dir"], probe_origs, hub_map, 50.8456, 4.3571)
         assert len(p_hits_1) == 1 and p_hits_1[0][0] == c9_par and p_miss_1 == []
 
-        # 3) Stale & TTL pruning + HTTP 442 negative caching in call_valhalla_matrix_batch
+        # 3) Stale & TTL pruning + h3_res6_v3 protection (lazy import zero cycle, osm_graph_hash & valhalla_v3_cache) + HTTP 442
         stale_dir = Path(cfg["global.valhalla_cache_dir"]) / "0000000000000000"
         stale_dir.mkdir(parents=True, exist_ok=True)
         (stale_dir / "old.parquet").write_bytes(b"stale")
-        pruned_keep = prune_valhalla_cache(cfg, prune_all=False)
-        assert cache_info["cache_dir"].name in pruned_keep["kept"] and "0000000000000000" in pruned_keep["removed"] and not stale_dir.exists()
+        v3_info = resolve_valhalla_v3_cache_paths(cfg)
+        v3_cdir = Path(v3_info["cache_dir"])
+        (v3_cdir / "shared_isochrones").mkdir(parents=True, exist_ok=True)
+        (v3_cdir / "cache_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "osm_graph_hash": v3_info["osm_graph_hash"]}), encoding="utf-8")
+        v3_tmp = v3_cdir / "shared_isochrones" / "orphan.parquet.tmp.99999"
+        v3_tmp.write_bytes(b"tmp")
+        v3_ref_dir = Path(cfg["global.valhalla_cache_dir"]) / f"{v3_info['osm_bundle_id']}__abcdef0123456789"
+        v3_ref_dir.mkdir(parents=True, exist_ok=True)
+        (v3_ref_dir / "cache_manifest.json").write_text("{}", encoding="utf-8")
+        v3_obs_dir = Path(cfg["global.valhalla_cache_dir"]) / f"{v3_info['osm_bundle_id']}__9999999988888888"
+        v3_obs_dir.mkdir(parents=True, exist_ok=True)
+        man_v3 = self.tmp_path / "infra_manifest_v3_refs.json"
+        man_v3.write_text(json.dumps({"osm_bundle_id": v3_info["osm_bundle_id"], "osm_graph_hash": "abcdef0123456789", "active_artifacts": {"valhalla_v3_cache": v3_ref_dir.as_posix()}}), encoding="utf-8")
+        pruned_keep = prune_valhalla_cache({**cfg, "global.infra_manifest_path": man_v3.as_posix()}, prune_all=False)
+        assert cache_info["cache_dir"].name in pruned_keep["kept"] and v3_cdir.name in pruned_keep["kept"] and v3_ref_dir.name in pruned_keep["kept"]
+        assert "abcdef0123456789" in pruned_keep["protected_fingerprints"] and str(v3_info["osm_graph_hash"]) in pruned_keep["protected_fingerprints"]
+        assert not v3_tmp.exists() and f"{v3_cdir.name}/shared_isochrones/orphan.parquet.tmp.99999" in pruned_keep["removed"]
+        assert "0000000000000000" in pruned_keep["removed"] and not stale_dir.exists() and v3_obs_dir.name in pruned_keep["removed"] and not v3_obs_dir.exists()
 
         old_ts = time.time() - 5 * 86400
         os.utime(cache_info["manifest_path"], (old_ts, old_ts))

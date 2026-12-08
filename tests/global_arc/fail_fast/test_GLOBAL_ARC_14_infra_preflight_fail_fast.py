@@ -10,10 +10,11 @@ import h3.api.basic_int as h3_int
 import pytest
 
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight
+from core.utils.dag.infra_preflight_guard import _load_and_verify_infra_manifest, infra_read_lock, verify_infra_preflight
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
+from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths, write_valhalla_v3_manifests_atomic
 import main as main_mod
 from tests.base_test import BaseValhallaTest
 
@@ -191,3 +192,20 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\]"):
                 verify_infra_preflight(cfg, ["route_valhalla_sparse_res11"])
             assert verify_infra_preflight(cfg, ["enrich_gtfs_layer_res12"])["valhalla_http_checked"] is False
+
+        # Rupture #6: v3-only preflight (0 legacy v2 dir) + Fail-Fast osm_graph_hash / valhalla_v3_cache / missing v3 manifest
+        v3p = resolve_valhalla_v3_cache_paths(cfg)
+        write_valhalla_v3_manifests_atomic(v3p, {"shared_isochrones": {"tiles": {}}, "transit_isochrones": {"tiles": {}}})
+        shutil.rmtree(ci["cache_dir"])
+        v3_man = dict(manifest_doc, v3_cache_layout="h3_res6_v3", cache_layout="h3_res6_v3", osm_graph_hash=str(v3p["osm_graph_hash"]), active_artifacts={"transit_baseline": tb_dir.as_posix(), "valhalla_v3_cache": v3p["cache_dir"].as_posix(), "valhalla_v3_profile_cache": v3p["profile_cache_dir"].as_posix()})
+        manifest_p.write_text(json.dumps(v3_man), encoding="utf-8")
+        assert _load_and_verify_infra_manifest(cfg)[0]["osm_graph_hash"] == str(v3p["osm_graph_hash"])
+        with patch("core.utils.dag.infra_preflight_guard.verify_infra_v3_pillars_preflight", return_value={"v3_pillars_verified": True, "osm_graph_hash": str(v3p["osm_graph_hash"]), "overture_origins_hash": "a" * 16, "overture_targets_hash": "b" * 16, "routing_cfg_hash": "c" * 16}):
+            assert verify_infra_preflight(cfg, ["enrich_gtfs_layer_res12"])["v3_pillars_verified"] is True
+        manifest_p.write_text(json.dumps(dict(v3_man, osm_graph_hash="deadbeef00000000")), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"): _load_and_verify_infra_manifest(cfg)
+        manifest_p.write_text(json.dumps(dict(v3_man, active_artifacts=dict(v3_man["active_artifacts"], valhalla_v3_cache=(infra_root / "wrong_v3").as_posix()))), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"): _load_and_verify_infra_manifest(cfg)
+        manifest_p.write_text(json.dumps(v3_man), encoding="utf-8")
+        Path(v3p["manifest_path"]).unlink()
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"): _load_and_verify_infra_manifest(cfg)

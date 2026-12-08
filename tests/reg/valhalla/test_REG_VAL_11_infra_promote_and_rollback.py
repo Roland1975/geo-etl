@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from typing import Any, Dict
 from unittest.mock import patch
@@ -13,7 +14,10 @@ from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec
-from core.utils.utils_execution import compute_required_h3_res6, format_h3_res6_partition_filename, resolve_valhalla_cache_paths
+from core.utils.utils_execution import (
+    compute_required_h3_res6, format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename,
+    resolve_valhalla_cache_paths, resolve_valhalla_v3_cache_paths, write_valhalla_v3_manifests_atomic,
+)
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.toggle_aliases import generate_override_file, parse_aliases
@@ -41,30 +45,13 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             "infra_swap_and_healthcheck.health_wait_max_sec": 0, "infra_swap_and_healthcheck.health_retry_interval_sec": 1,
         })
 
-        stop_pq = self.given_parquet(
-            "t_stop_p", ParquetContractValidator.get_transit_stop_baseline_contract(),
-            [{"id": "'stib_1'", "geometry": "ST_Multi(ST_GeomFromText('POINT(4.35 50.84)'))", "theme": "'transit'", "type": "'stop'", "version": "1::INTEGER",
-              "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.35, 'ymax': 50.84}", "update_time": "'2026-10-13T08:00:00'",
-              "misc": "{'operator': 'STIB', 'name': 'Gare', 'stop_code': '101', 'route_type': 'stop_metro', 'route_types': ['stop_metro']::VARCHAR[]}"}],
-            filename="stop_base.parquet",
-        )
-        route_pq = self.given_parquet(
-            "t_route_p", ParquetContractValidator.get_transit_route_baseline_contract(),
-            [{"id": "'stib_r1'", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(4.35 50.84, 4.36 50.85)'))", "theme": "'transit'", "type": "'route'", "version": "1::INTEGER",
-              "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.36, 'ymax': 50.85}", "update_time": "'2026-10-13T08:00:00'",
-              "misc": "{'operator': 'STIB', 'route_short_name': '1', 'route_long_name': 'L1', 'route_type': 'route_metro'}"}],
-            filename="route_base.parquet",
-        )
-        iso_pq = self.given_parquet(
-            "t_iso_p", ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
-            [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_res9": "617700169958293503::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}],
-            filename="iso_base.parquet",
-        )
+        stop_pq = self.given_parquet("t_stop_p", ParquetContractValidator.get_transit_stop_baseline_contract(), [{"id": "'stib_1'", "geometry": "ST_Multi(ST_GeomFromText('POINT(4.35 50.84)'))", "theme": "'transit'", "type": "'stop'", "version": "1::INTEGER", "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.35, 'ymax': 50.84}", "update_time": "'2026-10-13T08:00:00'", "misc": "{'operator': 'STIB', 'name': 'Gare', 'stop_code': '101', 'route_type': 'stop_metro', 'route_types': ['stop_metro']::VARCHAR[]}"}], filename="stop_base.parquet")
+        route_pq = self.given_parquet("t_route_p", ParquetContractValidator.get_transit_route_baseline_contract(), [{"id": "'stib_r1'", "geometry": "ST_Multi(ST_GeomFromText('LINESTRING(4.35 50.84, 4.36 50.85)'))", "theme": "'transit'", "type": "'route'", "version": "1::INTEGER", "bbox": "{'xmin': 4.35, 'ymin': 50.84, 'xmax': 4.36, 'ymax': 50.85}", "update_time": "'2026-10-13T08:00:00'", "misc": "{'operator': 'STIB', 'route_short_name': '1', 'route_long_name': 'L1', 'route_type': 'route_metro'}"}], filename="route_base.parquet")
+        iso_pq = self.given_parquet("t_iso_p", ParquetContractValidator.get_valhalla_isochrones_res9_contract(), [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_res9": "617700169958293503::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"}], filename="iso_base.parquet")
+        pyr_pq = self.given_parquet("t_pyr_p", ParquetContractValidator().get_contract("valhalla_isochrones_pyramid"), [{"origin_h3": "617700169958293503::BIGINT", "origin_res": "9::SMALLINT", "target_h3": "617700169958293503::BIGINT", "target_res": "9::SMALLINT", "mode": "'transit'", "min_contour_min": "5::SMALLINT"}], filename="pyr_base.parquet")
 
         # 1) Append-only revisions & profile snapshots for peak, offpeak (same tiles_hash) and weekend (distinct tiles_hash)
-        tiles_base = Path(cfg["global.valhalla_tiles_base_dir"])
-        tb_base = Path(cfg["global.transit_baseline_dir"])
-        im_path = Path(cfg["global.infra_manifest_path"])
+        tiles_base, tb_base, im_path = Path(cfg["global.valhalla_tiles_base_dir"]), Path(cfg["global.transit_baseline_dir"]), Path(cfg["global.infra_manifest_path"])
         ci_by_prof: Dict[str, Dict[str, Any]] = {}
         hashes_by_prof: Dict[str, Dict[str, str]] = {}
         revs_by_prof: Dict[str, str] = {}
@@ -73,20 +60,15 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             ci = resolve_valhalla_cache_paths(pcfg)
             th, bh = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"])
             ci_by_prof[prof_id], hashes_by_prof[prof_id] = ci, {"tiles": th, "bundle": bh}
-            for d in (tiles_base / th, tb_base / bh, ci["profile_cache_dir"]):
-                d.mkdir(parents=True, exist_ok=True)
-            (tiles_base / th / "valhalla_tiles.tar").write_bytes(b"TAR_" + th.encode("ascii"))
-            (tiles_base / th / "valhalla.json").write_text('{"mjolnir":{}}\n', encoding="utf-8")
+            for d in (tiles_base / th, tb_base / bh, ci["profile_cache_dir"]): d.mkdir(parents=True, exist_ok=True)
+            (tiles_base / th / "valhalla_tiles.tar").write_bytes(b"TAR_" + th.encode("ascii")); (tiles_base / th / "valhalla.json").write_text('{"mjolnir":{}}\n', encoding="utf-8")
             (tiles_base / th / "valhalla_tiles_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": th, "graph_hash": th}), encoding="utf-8")
             (tb_base / bh / "transit_baseline_manifest.json").write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": bh}), encoding="utf-8")
-            (tb_base / bh / "transit_stop_baseline.parquet").write_bytes(stop_pq.read_bytes())
-            (tb_base / bh / "transit_route_baseline.parquet").write_bytes(route_pq.read_bytes())
+            (tb_base / bh / "transit_stop_baseline.parquet").write_bytes(stop_pq.read_bytes()); (tb_base / bh / "transit_route_baseline.parquet").write_bytes(route_pq.read_bytes())
             ci["manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": th, "graph_fingerprint": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
-            ci["isochrones_res9_path"].write_bytes(iso_pq.read_bytes())
-            ci["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": prof_id, "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
+            ci["isochrones_res9_path"].write_bytes(iso_pq.read_bytes()); ci["profile_manifest_path"].write_text(json.dumps({"schema_version": "infra_v3", "profile_id": prof_id, "tiles_hash": th, "gtfs_bundle_hash": bh}), encoding="utf-8")
             InfraManifestPublisherMixin.publish_infra_manifest_atomic(pcfg, th, "brussels", f"INFRA_TEST_{prof_id}")
-            cur_doc = json.loads(im_path.read_text(encoding="utf-8"))
-            revs_by_prof[prof_id] = cur_doc["revision_id"]
+            revs_by_prof[prof_id] = json.loads(im_path.read_text(encoding="utf-8"))["revision_id"]
 
         assert hashes_by_prof["benelux_fr_de__gtfs_peak"]["tiles"] == hashes_by_prof["benelux_fr_de__gtfs_offpeak"]["tiles"]
         assert hashes_by_prof["benelux_fr_de__gtfs_peak"]["tiles"] != hashes_by_prof["weekend_sat_1100"]["tiles"]
@@ -180,6 +162,25 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             pq.write_table(bad_tbl, part_p.as_posix(), compression=comp)
             with pytest.raises(ValueError, match=err_re):
                 TransitBaselineTool.promote_infra_profile(cfg, "benelux_fr_de__gtfs_offpeak", skip_docker_recreate=True)
+
+        # 5c) v3-only (0 legacy v2 dir on disk) run_infra_check() & promote_infra_profile() preserving valhalla_v3_*
+        v3p = resolve_valhalla_v3_cache_paths(pcfg_peak)
+        t_hex0 = compute_required_h3_res6(cfg["global.toi_uccle_churchill"])[0]
+        Path(v3p["shared_isochrones_dir"]).mkdir(parents=True, exist_ok=True); Path(v3p["transit_isochrones_dir"]).mkdir(parents=True, exist_ok=True)
+        sh_f = Path(v3p["shared_isochrones_dir"]) / format_h3_res6_v3_partition_filename(t_hex0, "isochrones_shared", str(v3p["osm_graph_hash"]))
+        tr_f = Path(v3p["transit_isochrones_dir"]) / format_h3_res6_v3_partition_filename(t_hex0, "isochrones_transit", str(v3p["gtfs_bundle_hash"]))
+        sh_f.write_bytes(pyr_pq.read_bytes()); tr_f.write_bytes(pyr_pq.read_bytes())
+        write_valhalla_v3_manifests_atomic(v3p, {"shared_isochrones": {"tiles": {t_hex0: {"status": "complete", "rows": 1, "size_bytes": sh_f.stat().st_size}}}, "transit_isochrones": {"tiles": {t_hex0: {"status": "complete", "rows": 1, "size_bytes": tr_f.stat().st_size}}}})
+        v3_base_doc = dict(json.loads((profs_dir / "benelux_fr_de__gtfs_peak.json").read_text(encoding="utf-8")), cache_layout="h3_res6_v3", v3_cache_layout="h3_res6_v3", osm_graph_hash=str(v3p["osm_graph_hash"]))
+        v3_base_doc["active_artifacts"] = dict(v3_base_doc["active_artifacts"], valhalla_v3_cache=Path(v3p["cache_dir"]).as_posix(), valhalla_v3_profile_cache=Path(v3p["profile_cache_dir"]).as_posix())
+        (profs_dir / "benelux_fr_de__gtfs_peak.json").write_text(json.dumps(v3_base_doc), encoding="utf-8"); im_path.write_text(json.dumps(v3_base_doc), encoding="utf-8")
+        shutil.rmtree(ci_by_prof["benelux_fr_de__gtfs_peak"]["cache_dir"])
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", return_value=hc_ok):
+            assert TransitBaselineTool.run_infra_check(pcfg_peak)["profile_id"] == "benelux_fr_de__gtfs_peak"
+            res_v3 = TransitBaselineTool.promote_infra_profile(pcfg_peak, "benelux_fr_de__gtfs_peak", skip_docker_recreate=True)
+        for out_p in (im_path, profs_dir / "benelux_fr_de__gtfs_peak.json", revs_dir / f"{res_v3['revision_id']}.json"):
+            arts = json.loads(out_p.read_text(encoding="utf-8"))["active_artifacts"]
+            assert arts["valhalla_v3_cache"] == Path(v3p["cache_dir"]).as_posix() and arts["valhalla_v3_profile_cache"] == Path(v3p["profile_cache_dir"]).as_posix()
 
         # 6) CLI gtfs_profile_override (ISO + INFRA + Fail-Fast) & Makefile dry-run surface
         iso_spec, infra_spec = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra")

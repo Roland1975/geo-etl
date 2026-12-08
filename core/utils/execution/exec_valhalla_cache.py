@@ -249,10 +249,11 @@ def write_valhalla_cache_manifest(
 
 def prune_valhalla_cache(config: Dict[str, Any], prune_all: bool = False) -> Dict[str, Any]:
     """[REG-VAL-11] Removes obsolete or TTL-expired fingerprinted cache dirs and orphan temp files."""
-    info = resolve_valhalla_cache_paths(config)
+    from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
+    info, v3_info = resolve_valhalla_cache_paths(config), resolve_valhalla_v3_cache_paths(config)
     active_fp = str(info["tiles_hash"])
     protected_fps = resolve_protected_valhalla_tiles_hashes(config, active_fp, compute_valhalla_graph_fingerprint)
-    protected_fps.add(Path(info["cache_dir"]).name)
+    protected_fps.update((Path(info["cache_dir"]).name, Path(v3_info["cache_dir"]).name, str(v3_info["osm_graph_hash"])))
     root_dir = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
     ttl_days = int(config["global.valhalla_cache_ttl_days"])
     ttl_sec, now_ts = ttl_days * 86400.0, time.time()

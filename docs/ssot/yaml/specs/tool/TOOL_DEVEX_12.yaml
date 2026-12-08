@@ -27,8 +27,8 @@ specifications:
       et 0 file:// sanitisés), chemins relatifs universels compatibles symlink data/ (rel_fs_href), thème sombre/clair
       persisté en localStorage, filtres/tri client avec pré-filtrage URL ?q=<term> (URLSearchParams) et #toggle-archive,
       navigation cliquable intégrale (cellules != '-', 9-Key Diff Matrix, ISO -> INFRA/OVERTURE, Direct Relative Disk Links),
-      écriture atomique .tmp.<pid> + os.replace(), et modes CLI --out (défaut data/cockpit/) et --snapshot-run
-      (<run_dir>/reports/cockpit/index.html sans lien brisé).
+      écriture atomique .tmp.<pid> + os.replace(), purge différentielle des orphelins details/*.html & .tmp.* en mode portail
+      (pruned_detail_pages, snapshot intact), et modes CLI --out (défaut data/cockpit/) & --snapshot-run (<run_dir>/reports/cockpit/index.html).
       5) Cible Makefile .PHONY: cockpit (makefiles/00_helpers.mk, make cockpit [out=data/cockpit] [run=...] [no_archive=1]
       [json=1], 100 % anglais conforme tools/make_help.py --check) et hook post-run léger non-bloquant (< 2 s) dans main.py
       (finally: après write_execution_summary_txt() sur overture/infra/iso, sous garde hermétique pytest
