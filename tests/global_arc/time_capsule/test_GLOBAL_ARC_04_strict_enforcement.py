@@ -183,5 +183,5 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
-        assert "`21` Stages" in frozen_readme
+        assert "`25` Stages" in frozen_readme
         assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)

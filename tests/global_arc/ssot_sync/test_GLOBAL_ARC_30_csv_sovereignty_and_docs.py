@@ -11,7 +11,7 @@ from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenc
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 26-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
+    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 25-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
@@ -20,7 +20,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         readme_txt = (root / "README.md").read_text(encoding="utf-8")
-        for tok in ("`21` Stages: `7` `iso` + `7` `infra` + `7` `overture`", "enrich_gtfs_layer_res12", "infra_audit_drop", "infra_build_routing_pillars", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
+        for tok in ("`25` Stages: `7` `iso` + `9` `infra` + `9` `overture`", "enrich_gtfs_layer_res12", "infra_audit_drop", "infra_build_transit_isochrones", "infra_build_routing_pillars", "infra_build_transit_probes", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_road_network", "overture_build_morphology_store", "overture_build_habitable_origins", "overture_build_routing_targets", "overture_v3", "25-CSV SSOT", "25 CSV", "make sources-fetch", "git_forensics_routing", 'make batch-plan ids="003"', "docs/ssot/", "b<RANK>-lot<N>.<M>"):
             assert tok in readme_txt, f"Missing expected README.md token: {tok}"
         assert all(tok not in readme_txt for tok in ("| `00` | `ingest_overture_transit`", "| `10` | `build_entity_store`", "| `11` | `build_entity_clipped_store`", "| `12` | `filter_entity_store`", "| `18` | `build_road_magnets_res12`", "| `19` | `snap_facade_entities_res12`", "| `20` | `compute_local_nuisances_res12`", "| `30` | `prep_origins_res11`", "| `35` | `route_valhalla_sparse_res11`"))
         guide_files = sorted((root / "docs/guides").glob("*.md"))
@@ -95,18 +95,18 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         (sim5 / "docs/guides").mkdir(parents=True)
         (sim5 / "docs/prompts").mkdir(parents=True)
         (sim5 / "Makefile").write_text("check-q:\n\techo ok\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
-        (sim5 / "README.md").write_text("# 17-Stage DAG[cite: 1] 23 CSV 25 guides `OFF`\n", encoding="utf-8")
+        (sim5 / "README.md").write_text("# 17-Stage DAG[cite: 1] 23 CSV 25 guides `OFF` (`21` Stages) 21 Stages 21 étapes 26 CSV 26-CSV 26/26 CSV FK 26/26 30 stages Multi-DAG 30 étapes multi-DAG 26 guides\n", encoding="utf-8")
         (sim5 / "docs/ssot/yaml/specs/demo.yaml").write_text("desc: docs/v1.62/yaml/specs/\n", encoding="utf-8")
         (sim5 / "docs/guides/01_test.md").write_text(
             'See docs/v1.57/yaml/specs/ v1.61 v1.62 and run tools/run_patches.py, make night-audit, make agy-run, make update-paths, update_paths, `make ghost-target`, make etl-activate stages="0-100", tmp/agy_logs/ or tmp/audit_report_x.md.\n',
             encoding="utf-8",
         )
         (sim5 / "docs/guides/02_alias_ok.md").write_text(
-            'Use make iso-activate stages="0-100" (alias silencieux: make etl-activate).\n',
+            'Use make iso-activate stages="0-100" (alias silencieux: make etl-activate) with `26/26` and 26/26 NMS matches.\n',
             encoding="utf-8",
         )
         doc_errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim5)
-        for exp_ref in ("docs/v1.57/", "docs/v1.62/", "v1.61", "v1.62", "make update-paths", "update_paths", "`OFF`", "23 CSV", "25 guides", "make ghost-target", "legacy 'make activate'/'make etl-activate'", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage"):
+        for exp_ref in ("docs/v1.57/", "docs/v1.62/", "v1.61", "v1.62", "make update-paths", "update_paths", "`OFF`", "23 CSV", "25 guides", "26 CSV", "26-CSV", "26/26 CSV", "FK 26/26", "`21` Stages", "21 Stages", "21 étapes", "30 stages Multi-DAG", "30 étapes multi-DAG", "26 guides", "make ghost-target", "legacy 'make activate'/'make etl-activate'", "tools/run_patches.py", "make night-audit", "make agy-run", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage"):
             assert any(exp_ref in e for e in doc_errs), f"Expected '{exp_ref}' in {doc_errs}"
         assert any("docs/ssot/yaml/specs/demo.yaml" in e for e in doc_errs) and not any("02_alias_ok.md" in e for e in doc_errs), f"Unexpected doc_errs: {doc_errs}"
 

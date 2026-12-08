@@ -67,8 +67,6 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                             topo_and_routing_errors.append(f"Orphan routing switch: {k}")
                 exec_txt = Path(f"executors/exec_{dag_id}.py").read_text(encoding="utf-8")
                 consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
-                if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
-                    consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
                 for pq_name in re.findall(r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
                     prods = pq_producers.get(pq_name, set())
                     if prods:
@@ -113,13 +111,12 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
 
         for dag_id in all_dag_ids:
             y_keys = yaml_keys_by_stage.get(dag_id, set())
-            has_wc = any("[" in k for k in y_keys)
             if bool(cfg[f"{dag_id}.depends_on"]) and f"{dag_id}.load_[dep]_current_run" not in y_keys:
                 missing_ini_keys.append(f"{dag_id}.ini -> '{dag_id}.load_[dep]_current_run' missing from {dag_id}.yaml ini_keys")
             for k in cfg.keys():
                 if not k.startswith(f"{dag_id}.") or k == f"{dag_id}.executor" or (k.startswith(f"{dag_id}.load_") and k.endswith("_current_run")):
                     continue
-                if k not in y_keys and not (has_wc and dag_id == "ingest_overture_transit"):
+                if k not in y_keys:
                     missing_ini_keys.append(f"{dag_id}.ini -> '{k}' missing from {dag_id}.yaml ini_keys")
 
         code_blob = "\n".join(
@@ -130,7 +127,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             for k in cfg.keys():
                 if not k.startswith(f"{dag_id}."): continue
                 short_k = k.split(".", 1)[1]
-                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")) or dag_id == "ingest_overture_transit": continue
+                if short_k in ("enabled", "executor", "depends_on") or (short_k.startswith("load_") and short_k.endswith("_current_run")): continue
                 if short_k not in code_blob: topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
         pf_keys = yaml_keys_by_stage.get("pre_flight", set())

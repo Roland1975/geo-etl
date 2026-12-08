@@ -6,7 +6,7 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`21` Stages: `7` `iso` + `7` `infra` + `7` `overture`)
+## 1. N-DAG Architecture (`25` Stages: `7` `iso` + `9` `infra` + `9` `overture`)
 
 The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
@@ -22,7 +22,7 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `38` | `compute_tt_matrix_res12` | `tt_matrix_res12` | Zero-HTTP 75-column DaaS centrality matrix & 4 ratio families (`wide_daas_kpis_cfg.csv`, direct OVERTURE v3 + GTFS Stage 15). |
 | `52` | `build_wide_feature_table_res12` | `wide_feature_table_res12` | Dual wide Res 12 boolean/count isochrone tables (`wide_isochrone_tuples_cfg.csv`, direct OVERTURE v3 `ov_division_lookup`). |
 
-### 1.2. Infrastructure DAG `infra` (`7` stages)
+### 1.2. Infrastructure DAG `infra` (`9` stages)
 
 | `idx` | Primary Key (`id`) | Stage Responsibility |
 | :---: | :--- | :--- |
@@ -31,10 +31,12 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `10` | `infra_build_transit_baseline` | Atomic `ZSTD` GeoParquet transit stop/route baselines & SHA-256 manifest. |
 | `20` | `infra_build_valhalla_graph` | Deterministic Valhalla 3.5.1 multimodal tile graph build (`tiles_hash`), mono-PBF or multi-PBF `osmium merge` (`osm_sources_cfg.csv`). |
 | `30` | `infra_swap_and_healthcheck` | Exclusive POSIX `LOCK_EX` atomic symlink swap, container recreate & multimodal healthcheck. |
-| `40` | `infra_build_isochrones_res9` | Offline Res 9 Valhalla isochrone mask generation (`h3_res6` partitioned on `TOI + halo`) & atomic `infra_v3` manifest publication. |
-| `50` | `infra_build_routing_pillars` | GTFS stop snapping (`targets_0d_transit_res11`), NMS fusion (`N1_transit` + `N3_core`) & shared H3 Res 6 routing pillars (`edges_res11_cache`, `macro_edges_res9_cache`, P3 + sentinels). |
+| `40` | `infra_build_isochrones_res9` | OSM-only shared H3 Res 6 pyramid Valhalla isochrones (`scope_filter='shared'`, `shared_isochrones/`, 0 GTFS dependency; defers manifest if 45/50/55 active). |
+| `45` | `infra_build_transit_isochrones` | Profile-scoped GTFS multimodal transit isochrones (`scope_filter='profile'`, `transit_isochrones/`, GTFS/walk coverage guard; defers manifest if 50/55 active). |
+| `50` | `infra_build_routing_pillars` | GTFS stop snapping (`targets_0d_transit_res11`), NMS fusion (`N1_transit` + `N3_core`) & shared H3 Res 6 routing pillars (`edges_res11_cache`, `macro_edges_res9_cache`, P3 + sentinels; defers manifest if 55 active). |
+| `55` | `infra_build_transit_probes` | Intrinsic profile-scoped transit probes (`transit_probes_res9_cache`, `iso_transit(60m)` short-circuit, `<= 7200s` cap, `0` ratio `> 50x`) & final atomic `infra_v3` manifest publication. |
 
-### 1.3. Bronze Data Lake DAG `overture` (`7` stages)
+### 1.3. Bronze Data Lake DAG `overture` (`9` stages)
 
 | `idx` | Primary Key (`id`) | Stage Responsibility |
 | :---: | :--- | :--- |
@@ -42,9 +44,11 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `10` | `overture_validate_contracts` | $O(1)$ physical audit (`8` active / `7` passive schemas), BBOX tolerance check & strict DuckDB SQL `LIMIT 0` dry-probe against Stage 00 contracts. |
 | `20` | `overture_diff_and_audit` | Arrow schema diff, volume/BBOX deltas, active null-rate/Top-10 stats vs `active_release` baseline, `INFO`/`WARN`/`BREAKING` severity matrix & `overture_diff_report.json`. |
 | `30` | `overture_build_division_store` | Dataset-scoped multi-country 5-level administrative contours (`L1..L5` via `division_levels_cfg.csv`, 5-code `language_zone`), flat H3 Res 9 bridge & `country_envelopes.parquet`. |
-| `40` | `overture_profile_territory_rules` | Streaming (`<= 4GB` RAM) multi-country profiling of addresses/units, Top-K residuals, 3D + `building_part` calibration, POI brand chains & Places quality (`derived/profiles/`, `overture_v2`). |
-| `50` | `overture_build_morphology_store` | Dataset-scoped Overture-only (0 GTFS) morphology: 1:N road topology, 1:1 Res 12 magnets & BOSA 3D buildings (QGIS WKB `GEOMETRY`), 0D divisions, highway targets, 1-M facade snapping & 7 nuisances (`derived/morphology/`, `overture_morphology_v1`). |
-| `60` | `overture_build_routing_targets` | Dataset-scoped Overture-only (0 GTFS) habitable origins (7 classes + H3 Res `10..6`), 0D/1D/2D targets (WKB QGIS `< 5 MB` on 2D), 4 pure Overture NMS strata & pre-aggregated N3 Res 9 cell masses (`derived/routing/`, `overture_routing_v1`). |
+| `40` | `overture_profile_territory_rules` | Streaming (`<= 4GB` RAM) multi-country profiling of addresses/units, Top-K residuals, 3D + `building_part` calibration, POI brand catalog/chains & Places quality (`derived/profiles/`, `overture_v3`). |
+| `48` | `overture_build_road_network` | Phase-1 Overture-only road network (`derived/morphology/`): 1:N road topology & 1:1 Res 12 road magnets (QGIS WKB `GEOMETRY`), 0D `ov_division_lookup` & `ov_highway_access_targets`. |
+| `50` | `overture_build_morphology_store` | Phase-2 fresh-DuckDB Overture-only (0 GTFS) morphology: BOSA 3D buildings (QGIS WKB `GEOMETRY`), 1-M facade snapping (`ov_super_magnet_features` 28c), 7 nuisances & `ov_road_canopy_res9` (9/9 `morphology_manifest.json`, `derived/morphology/`). |
+| `58` | `overture_build_habitable_origins` | Dataset-scoped Overture-only (0 GTFS) habitable origins (`ov_origins_res11`, 7 classes + H3 Res `10..6`) & Res 12->11 offset map (`ov_origin_res12_to_res11_map`, `derived/routing/`). |
+| `60` | `overture_build_routing_targets` | Fresh-DuckDB Overture-only routing targets (consumes Stage 58 origins): 0D/1D/2D targets (WKB QGIS `< 5 MB` on 2D), 4 pure Overture NMS strata & pre-aggregated N3 Res 9 cell masses (8/8 `routing_manifest.json`, `derived/routing/`). |
 
 ### 1.4. Strict 25-CSV SSOT Governance (`config/csv/*_cfg.csv`)
 
@@ -89,5 +93,5 @@ make batch-plan ids="003" runs="<ref_run_id>"
 ## 3. Technical Guides (`27` guides in `docs/guides/`)
 
 * **Infrastructure, Data Lake, Multi-Country & Glossary**: [01 — Bare-Metal & DooD](docs/guides/01_bare_metal_and_dood.md), [02 — Concurrency & Scale-Up](docs/guides/02_concurrency_and_scale_up.md), [03 — Valhalla & GTFS Baseline](docs/guides/03_valhalla_and_gtfs_baseline.md), [04 — Glossaire](docs/guides/04_glossaire_acronymes.md), [24 — Référentiel Valhalla 3.5 & GTFS](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md), [25 — DAG OVERTURE & Promotion Atomique](docs/guides/25_dag_overture_et_promotion_atomique.md), [26 — Activation Multi-Pays Transfrontalière](docs/guides/26_activation_multi_pays_transfrontaliere.md).
-* **Mathematical Model & 26-CSV SSOT**: [05 — Hypercube 4 Axes × 6 Modalités](docs/guides/05_hypercube_4_axes_6_modalites.md), [06 — Bijections & Parcimonie](docs/guides/06_bijections_partitions_et_parcimonie.md), [07 — Cartographie des 26 CSV](docs/guides/07_cartographie_globale_des_csv.md), [08](docs/guides/08_csv_routing_tuples_cfg.md), [09](docs/guides/09_csv_wide_isochrone_tuples_cfg.md), [10](docs/guides/10_csv_pyramid_strata_nms_cfg.md), [11](docs/guides/11_csv_wide_daas_kpis_cfg.md), [12](docs/guides/12_csv_road_magnets_et_nuisances.md), [13](docs/guides/13_csv_brands_affluence_et_referentiels.md).
+* **Mathematical Model & 25-CSV SSOT**: [05 — Hypercube 4 Axes × 6 Modalités](docs/guides/05_hypercube_4_axes_6_modalites.md), [06 — Bijections & Parcimonie](docs/guides/06_bijections_partitions_et_parcimonie.md), [07 — Cartographie des 25 CSV](docs/guides/07_cartographie_globale_des_csv.md), [08](docs/guides/08_csv_routing_tuples_cfg.md), [09](docs/guides/09_csv_wide_isochrone_tuples_cfg.md), [10](docs/guides/10_csv_pyramid_strata_nms_cfg.md), [11](docs/guides/11_csv_wide_daas_kpis_cfg.md), [12](docs/guides/12_csv_road_magnets_et_nuisances.md), [13](docs/guides/13_csv_brands_affluence_et_referentiels.md).
 * **Spatial Pipeline, Routing & Governance**: [14 — Grille H3 & 1NF](docs/guides/14_grille_h3_et_parquet_1nf.md), [15 — Scoring Ring-3 & NMS](docs/guides/15_scoring_ring3_et_election_nms.md), [16 — Cibles 0D/1D/2D](docs/guides/16_cibles_0d_1d_2d_et_variante_b.md), [17 — Routage Valhalla](docs/guides/17_mutualisation_et_routage_valhalla.md), [18 — Rétro-Propagation Res 12](docs/guides/18_retropropagation_res12_et_plafonds.md), [19 — Matrice 75 Colonnes](docs/guides/19_matrice_centralite_75_colonnes.md), [20 — Quatre Familles de Ratios](docs/guides/20_quatre_familles_de_ratios.md), [21 — Tables Larges Isochrones](docs/guides/21_tables_larges_isochrones_sql.md), [22 — Garde-Fous QA](docs/guides/22_gardefous_qa_et_audits_ascii.md), [23 — Découplage CQRS](docs/guides/23_decouplage_cqrs_et_scalabilite_be.md), [AGY Batch Debugging & Recovery](docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md).

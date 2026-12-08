@@ -175,14 +175,13 @@ class StemAstAuditorMixin:
             yf = pipe_dir / f"{sid}.yaml"
             y_data = yaml.safe_load(yf.read_text(encoding="utf-8")) or {} if yf.exists() else {}
             y_keys = {str(ko.get("key", "")).strip() for st in y_data.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
-            has_wc = any("[" in k for k in y_keys)
             if f"{sid}.depends_on" in cfg and bool(cfg[f"{sid}.depends_on"]):
                 if f"{sid}.load_[dep]_current_run" not in y_keys:
                     issues.append(f"{sid_ini} -> key '{sid}.load_[dep]_current_run' missing from {yf.name}")
             for k in cfg.keys():
                 if not k.startswith(f"{sid}.") or k == f"{sid}.executor" or (k.startswith(f"{sid}.load_") and k.endswith("_current_run")):
                     continue
-                if k not in y_keys and not (has_wc and sid == "ingest_overture_transit"):
+                if k not in y_keys:
                     issues.append(f"{sid_ini} -> key '{k}' missing from {yf.name}")
         req_keys, spec_ids = {"id", "perimeters", "title", "description", "implementation", "test_binding"}, set()
         for sf in sorted(specs_dir.rglob("*.yaml")):
