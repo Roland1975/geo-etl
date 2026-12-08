@@ -25,6 +25,11 @@ specifications:
       avec la cible make clean-overrides (makefiles/00_helpers.mk, préservant override/.gitkeep) et le flag drop= sur
       make infra-activate, expose le suivi Complete = N/N sur les 4 tables (h3_res6_v3 et h3_res6_v2, sentinelles 0-ligne
       incluses, lecture cm_tables + pm_tables sans hardcodage 0) dans make infra-cache-status
-      (tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py), et découple formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
-    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
-    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py"
+      (tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py), fournit le nettoyeur CLI idempotent
+      CleanDatalakeTool (tools/clean_datalake.py via make datalake-clean : défaut sûr --dry-run, --apply sous
+      verrous exclusifs overture_swap_lock + infra_swap_lock, confinement Fail-Fast sous data_dir, liste blanche
+      dynamique V3-first protégeant le cache h3_res6_v3 sans préserver le cache legacy v2, options --keep-runs,
+      --keep-infra-revs, --include-archives, --purge-old-drops, --data-dir et --json), et découple formellement
+      la source (dataset/release ou drop mensuel infra) du TOI actif.
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/clean_datalake.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
+    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py, test_TOOL_DEVEX_03_datalake_clean_and_archive_purge.py"

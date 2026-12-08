@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides om-read om-plan om-write om-lint
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -346,6 +346,20 @@ clean-overrides:
 	@echo "🧹 [GLOBAL-ARC-52] Removing dynamic override/*_override.ini files (preserving override/.gitkeep)..."
 	rm -f override/*_override.ini
 	@echo "✅ Dynamic overrides purged."
+
+# Purpose: Safely preview or purge obsolete Data Lake artifacts and archives under V3 whitelist
+# Examples:
+#   make datalake-clean
+#   make datalake-clean apply=1 include_archives=1 purge_old_drops=1 keep_runs="ISO_20261208T081258_2026-11-18.0_benelux_border_corridor_brussels"
+datalake-clean:
+	@$(EXEC_PY) tools/clean_datalake.py \
+		$(if $(filter 1 true TRUE yes,$(apply)),--apply,--dry-run) \
+		$(if $(filter 1 true TRUE yes,$(include_archives)),--include-archives,) \
+		$(if $(filter 1 true TRUE yes,$(purge_old_drops)),--purge-old-drops,) \
+		$(if $(keep_runs),--keep-runs "$(keep_runs)",) \
+		$(if $(keep_infra_revs),--keep-infra-revs "$(keep_infra_revs)",) \
+		$(if $(data_dir),--data-dir "$(data_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
 # Purpose: Scaffold or assemble a READ_ONLY diagnostic mission file via tools/om_manager.py
 # Examples:

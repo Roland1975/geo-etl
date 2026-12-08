@@ -26,7 +26,7 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
         # 1. Makefile surface, .PHONY parity, make_help.py --check & dry-run matrix
         mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
         phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
-        assert "cockpit" in phony_00 and len(phony_00) == 33
+        assert "cockpit" in phony_00 and len(phony_00) == 34
         assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == []
 
         help_std = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
