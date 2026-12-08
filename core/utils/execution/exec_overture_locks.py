@@ -82,12 +82,11 @@ def resolve_overture_manifest_path(config: Mapping[str, Any]) -> Path:
 
 def resolve_active_overture_release(config: Mapping[str, Any]) -> str:
     """[GLOBAL-ARC-14] [REG-DL-03] Resolves 'active' to a concrete Overture release tag via manifest or active symlink."""
-    rel_key = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
-    raw_rel = str(config[rel_key]).strip().strip('"').strip("'")
+    raw_rel = str(config["global.overture_release"]).strip().strip('"').strip("'")
     if not raw_rel:
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Empty '{rel_key}' configuration value.")
+        logger.error("[GLOBAL-ARC-14] [REG-DL-03] Empty 'global.overture_release' configuration value.")
         raise ValueError(
-            f"[GLOBAL-ARC-14] [REG-DL-03] Empty '{rel_key}' configuration value."
+            "[GLOBAL-ARC-14] [REG-DL-03] Empty 'global.overture_release' configuration value."
         )
     if raw_rel.lower() != "active":
         return raw_rel

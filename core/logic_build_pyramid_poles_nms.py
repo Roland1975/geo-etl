@@ -110,12 +110,10 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
         score_neutral = float(n_row[0])
 
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
-        rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"
-        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
-        ov_rel_raw = str(self.config[rel_k]).strip()
+        ov_rel_raw = str(self.config["global.overture_release"]).strip()
         prof_dir: Optional[Path] = None
         if ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink():
-            prof_dir = ov_base / resolve_active_overture_release(self.config) / str(self.config[ds_k]).strip() / "derived" / "profiles"
+            prof_dir = ov_base / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip() / "derived" / "profiles"
         cat_pq = (prof_dir / "poi_brand_catalog_full.parquet") if prof_dir is not None else None
         ch_pq = (prof_dir / "poi_brand_chains.parquet") if prof_dir is not None else None
         if cat_pq is not None and cat_pq.is_file():

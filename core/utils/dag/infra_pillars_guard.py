@@ -47,8 +47,7 @@ def compute_infra_routing_cfg_hash(config: Mapping[str, Any]) -> str:
         csv_shas[ck] = compute_csv_content_sha256(p)
     rare_radii = [float(x) for x in config[f"{_STAGE50_ID}.macro_rare_radii_m"]]
     if len(rare_radii) != 3 or any(r <= 0 for r in rare_radii):
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] macro_rare_radii_m must have 3 positive radii, got {rare_radii}."
-        logger.error(tagged_msg); raise ValueError(tagged_msg)
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] macro_rare_radii_m must have 3 positive radii, got {rare_radii}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     rcfg_payload: Dict[str, Any] = {
         "csv_shas": csv_shas,
         "macro_rare_radii_m": rare_radii,
@@ -72,8 +71,7 @@ def resolve_infra_v3_table_expr(
     """[GLOBAL-ARC-14] [REG-VAL-11] Resolves DuckDB read_parquet(..., hive_partitioning=false) expr for an INFRA v3 table."""
     norm_kind = str(table_kind).strip()
     if norm_kind not in _V3_PARTITION_DIR_KEYS and norm_kind not in _V3_SINGLE_PATH_KEYS:
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Unknown INFRA v3 table_kind: {table_kind!r}."
-        logger.error(tagged_msg); raise ValueError(tagged_msg)
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Unknown INFRA v3 table_kind: {table_kind!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     cfg_dict = dict(config)
     v3_paths = resolve_valhalla_v3_cache_paths(cfg_dict)
     if norm_kind in _V3_SINGLE_PATH_KEYS:
@@ -105,8 +103,7 @@ def resolve_overture_v3_routing_path(
         return None
     ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
     resolved_rel = resolve_active_overture_release(config)
-    ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
-    dataset = str(config[ds_k]).strip().strip('"').strip("'")
+    dataset = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
     if not (ov_base / resolved_rel / dataset).is_dir() and (ov_base / resolved_rel / active_toi).is_dir():
         dataset = active_toi
@@ -120,34 +117,26 @@ def verify_infra_v3_pillars_preflight(
     """[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-11] [REG-VAL-12] O(1) Fail-Fast guard for INFRA v3 5-table & infra_targets Complete=N/N & hashes."""
     if str(manifest.get("v3_cache_layout") or "").strip() != "h3_res6_v3":
         if require_v3:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Strict INFRA h3_res6_v3 layout required, got v3_cache_layout={manifest.get('v3_cache_layout')!r}."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
-        return {
-            "v3_pillars_verified": False, "osm_graph_hash": None, "overture_origins_hash": None,
-            "overture_targets_hash": None, "routing_cfg_hash": None, "required_tiles": 0, "tables_checked": [], "infra_targets_checked": 0,
-        }
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Strict INFRA h3_res6_v3 layout required, got v3_cache_layout={manifest.get('v3_cache_layout')!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        return {"v3_pillars_verified": False, "osm_graph_hash": None, "overture_origins_hash": None, "overture_targets_hash": None, "routing_cfg_hash": None, "required_tiles": 0, "tables_checked": [], "infra_targets_checked": 0}
 
     cfg_dict = dict(config)
     v3_paths = resolve_valhalla_v3_cache_paths(cfg_dict)
     live_osm, live_tiles = str(v3_paths["osm_graph_hash"]), str(v3_paths["tiles_hash"])
     live_bundle, live_profile = str(v3_paths["gtfs_bundle_hash"]), str(v3_paths["profile_id"])
     if str(manifest.get("osm_graph_hash") or "").strip() != live_osm:
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 osm_graph_hash drift: manifest={manifest.get('osm_graph_hash')!r} != live={live_osm!r}."
-        logger.error(tagged_msg); raise ValueError(tagged_msg)
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 osm_graph_hash drift: manifest={manifest.get('osm_graph_hash')!r} != live={live_osm!r}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     docs: Dict[str, Dict[str, Any]] = {}
     for label, mp in (("cache_manifest.json", Path(v3_paths["manifest_path"])), ("profile_cache_manifest.json", Path(v3_paths["profile_manifest_path"]))):
         if not mp.is_file():
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing INFRA v3 {label} at {mp.as_posix()}; run 'make infra'."
-            logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing INFRA v3 {label} at {mp.as_posix()}; run 'make infra'."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
         try:
             loaded = json.loads(mp.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid JSON in INFRA v3 {label} {mp.as_posix()}: {exc}"
-            logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid JSON in INFRA v3 {label} {mp.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
         if not isinstance(loaded, dict):
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Malformed INFRA v3 {label} at {mp.as_posix()}."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Malformed INFRA v3 {label} at {mp.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         docs[label] = loaded
 
     cm_doc, pm_doc = docs["cache_manifest.json"], docs["profile_cache_manifest.json"]
@@ -156,34 +145,28 @@ def verify_infra_v3_pillars_preflight(
     for label, doc, exp_pairs in (("cache_manifest.json", cm_doc, cm_exp), ("profile_cache_manifest.json", pm_doc, pm_exp)):
         bad = [f"{k}={doc.get(k)!r}!=expected({v!r})" for k, v in exp_pairs if str(doc.get(k) or "").strip() != v]
         if bad:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 {label} drift ({', '.join(bad)}); run 'make infra'."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 {label} drift ({', '.join(bad)}); run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     live_rcfg = compute_infra_routing_cfg_hash(config)
     for label, m_doc in (("infra_manifest.json", manifest), ("cache_manifest.json", cm_doc), ("profile_cache_manifest.json", pm_doc)):
         rcfg_val = str(m_doc.get("routing_cfg_hash") or "").strip().lower()
         if rcfg_val != live_rcfg:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 routing_cfg_hash drift in {label}: {rcfg_val!r} != live={live_rcfg!r}; run 'make infra'."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 routing_cfg_hash drift in {label}: {rcfg_val!r} != live={live_rcfg!r}; run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     man_orig = str(manifest.get("overture_origins_hash") or "").strip().lower()
     man_tgt = str(manifest.get("overture_targets_hash") or "").strip().lower()
     for hk, expected in (("overture_origins_hash", man_orig), ("overture_targets_hash", man_tgt)):
         if not _HEX16_RE.match(expected):
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid or missing 16-hex {hk}={expected!r} in infra_manifest.json; run 'make infra'."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid or missing 16-hex {hk}={expected!r} in infra_manifest.json; run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         for label, doc in (("cache_manifest.json", cm_doc), ("profile_cache_manifest.json", pm_doc)):
             val = str(doc.get(hk) or "").strip().lower()
             if val != expected:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 {hk} drift in {label}: {val!r} != infra_manifest={expected!r}; run 'make infra'."
-                logger.error(tagged_msg); raise ValueError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 {hk} drift in {label}: {val!r} != infra_manifest={expected!r}; run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
     ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-    ov_ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
-    ov_rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
-    ov_ds = str(config[ov_ds_k]).strip().strip('"').strip("'")
-    raw_rel = str(config[ov_rel_k]).strip().strip('"').strip("'")
+    ov_ds = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
+    raw_rel = str(config["global.overture_release"]).strip().strip('"').strip("'")
     ov_man_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'"))
     ov_rel = raw_rel if raw_rel.lower() != "active" else (resolve_active_overture_release(config) if (ov_man_p.is_file() or (ov_base / "active").is_symlink()) else "")
     if ov_rel:
@@ -194,14 +177,12 @@ def verify_infra_v3_pillars_preflight(
             try:
                 ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid Overture dataset_manifest.json {ov_ds_man.as_posix()}: {exc}"
-                logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid Overture dataset_manifest.json {ov_ds_man.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
             if isinstance(ov_doc, dict):
                 for hk, exp_h in (("overture_origins_hash", man_orig), ("overture_targets_hash", man_tgt)):
                     live_ov_h = str(ov_doc.get(hk) or "").strip().lower()
                     if live_ov_h and live_ov_h != exp_h:
-                        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Overture v3 live {hk} drift ({ov_rel}/{ov_ds}): live={live_ov_h!r} != infra={exp_h!r}; run 'make infra'."
-                        logger.error(tagged_msg); raise ValueError(tagged_msg)
+                        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Overture v3 live {hk} drift ({ov_rel}/{ov_ds}): live={live_ov_h!r} != infra={exp_h!r}; run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     req_tiles = compute_toi_required_h3_res6(cfg_dict, toi_slug=active_toi)
     pin_scope = parse_pinned_res6_scope(config["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in config else []
@@ -209,8 +190,7 @@ def verify_infra_v3_pillars_preflight(
         pin_set = set(pin_scope)
         req_tiles = [t for t in req_tiles if t in pin_set]
     if not req_tiles:
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Empty required H3 Res 6 tile set for TOI '{active_toi}' (pinned_res6_scope={pin_scope})."
-        logger.error(tagged_msg); raise ValueError(tagged_msg)
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Empty required H3 Res 6 tile set for TOI '{active_toi}' (pinned_res6_scope={pin_scope})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     cm_tables: Dict[str, Any] = cm_doc["tables"] if ("tables" in cm_doc and isinstance(cm_doc["tables"], dict)) else {}
     pm_tables: Dict[str, Any] = pm_doc["tables"] if ("tables" in pm_doc and isinstance(pm_doc["tables"], dict)) else {}

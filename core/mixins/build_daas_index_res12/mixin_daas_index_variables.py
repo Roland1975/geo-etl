@@ -62,11 +62,9 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         """1. Prepares 3D morphology and consumes precomputed ov_road_canopy_res9 (Zero-Raw V3) or legacy fallback SQL."""
         var_cfg = self.get_daas_variables_cfg()
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
-        rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"
-        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
-        ov_rel_raw = str(self.config[rel_k]).strip()
+        ov_rel_raw = str(self.config["global.overture_release"]).strip()
         ov_ds_dir: Optional[Path] = (
-            (ov_base / resolve_active_overture_release(self.config) / str(self.config[ds_k]).strip())
+            (ov_base / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip())
             if (ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink())
             else None
         )
@@ -218,11 +216,9 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
             raise ValueError("[REG-SUPER-01] [GLOBAL-ARC-25] Sum of confidence_weight must be > 0.")
 
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
-        rel_k = "global.overture_release" if "global.overture_release" in self.config else "ingest_overture_transit.overture_release"
-        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
-        ov_rel_raw = str(self.config[rel_k]).strip()
+        ov_rel_raw = str(self.config["global.overture_release"]).strip()
         prof_dir: Optional[Path] = (
-            (ov_base / resolve_active_overture_release(self.config) / str(self.config[ds_k]).strip() / "derived" / "profiles")
+            (ov_base / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip() / "derived" / "profiles")
             if (ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink())
             else None
         )

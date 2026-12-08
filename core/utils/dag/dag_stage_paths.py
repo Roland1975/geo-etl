@@ -65,7 +65,7 @@ def resolve_overture_derived_divisions_dir(
     if (
         config is None
         or "global.overture_base_dir" not in config
-        or ("global.overture_source_dataset" not in config and "ingest_overture_transit.overture_source_dataset" not in config)
+        or "global.overture_source_dataset" not in config
     ):
         return None
     ov_base_raw = str(config["global.overture_base_dir"]).strip().strip('"').strip("'")
@@ -73,8 +73,7 @@ def resolve_overture_derived_divisions_dir(
     ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
     if not ov_base.is_dir():
         return None
-    ds_key = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
-    ds_name = str(config[ds_key]).strip().strip('"').strip("'")
+    ds_name = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     try:
         rel_name = resolve_active_overture_release(config)
     except (FileNotFoundError, KeyError, ValueError):

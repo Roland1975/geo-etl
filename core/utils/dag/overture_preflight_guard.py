@@ -46,14 +46,10 @@ def _verify_overture_derived_artifacts(
     for sec_k, sub_d, m_fn, req_keys in _DERIVED_SPECS:
         ds_sec = ds_doc.get(sec_k)
         if not isinstance(ds_sec, dict) or (ds_entry is not None and not isinstance(ds_entry.get(sec_k), dict)):
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v2 manifest for '{dataset_dir.name}'.")
-            raise ValueError(
-                f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v2 manifest for '{dataset_dir.name}'."
-            )
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v2 manifest for '{dataset_dir.name}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         m_path = dataset_dir / "derived" / sub_d / m_fn
         if not m_path.is_file():
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived manifest at {m_path.as_posix()}.")
-            raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived manifest at {m_path.as_posix()}.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived manifest at {m_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
         expected_m_sha = str(
             (ds_entry[sec_k].get("manifest_sha256") if ds_entry is not None and isinstance(ds_entry.get(sec_k), dict) else None)
             or ds_sec.get("manifest_sha256")
@@ -63,56 +59,45 @@ def _verify_overture_derived_artifacts(
             with m_path.open("rb") as fh:
                 actual_m_sha = hashlib.file_digest(fh, "sha256").hexdigest()
             if actual_m_sha != expected_m_sha:
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] SHA-256 mismatch on {m_path.name}: disk={actual_m_sha} != manifest={expected_m_sha}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] SHA-256 mismatch on {m_path.name}: disk={actual_m_sha} != manifest={expected_m_sha}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] SHA-256 mismatch on {m_path.name}: disk={actual_m_sha} != manifest={expected_m_sha}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         try:
             m_doc = json.loads(m_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in derived manifest {m_path.as_posix()}: {exc}")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in derived manifest {m_path.as_posix()}: {exc}") from exc
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in derived manifest {m_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
         artifacts = m_doc.get("artifacts") if isinstance(m_doc, dict) else None
         if not isinstance(artifacts, dict):
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed derived manifest (missing 'artifacts' dict) at {m_path.as_posix()}.")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed derived manifest (missing 'artifacts' dict) at {m_path.as_posix()}.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Malformed derived manifest (missing 'artifacts' dict) at {m_path.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         missing = [k for k in req_keys if not isinstance(artifacts.get(k), dict)]
         if missing:
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Incomplete derived manifest {m_path.name}: missing keys {missing}.")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Incomplete derived manifest {m_path.name}: missing keys {missing}.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Incomplete derived manifest {m_path.name}: missing keys {missing}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         for k in req_keys:
             art = artifacts[k]
             fname = str(art.get("filename") or "").strip()
             pq_path = dataset_dir / "derived" / sub_d / fname if fname else dataset_dir / "derived" / sub_d / f"{k}.parquet"
             if not fname or not pq_path.is_file():
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived Parquet artifact '{k}' at {pq_path.as_posix()}.")
-                raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived Parquet artifact '{k}' at {pq_path.as_posix()}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived Parquet artifact '{k}' at {pq_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
             size_bytes = int(pq_path.stat().st_size)
             if size_bytes <= 0:
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Empty (0-byte) derived Parquet at {pq_path.as_posix()}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Empty (0-byte) derived Parquet at {pq_path.as_posix()}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Empty (0-byte) derived Parquet at {pq_path.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             if "size_bytes" in art and int(art["size_bytes"]) != size_bytes:
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Size mismatch on {pq_path.name}: disk={size_bytes} != manifest={art['size_bytes']}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Size mismatch on {pq_path.name}: disk={size_bytes} != manifest={art['size_bytes']}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Size mismatch on {pq_path.name}: disk={size_bytes} != manifest={art['size_bytes']}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             try:
                 meta = pq.read_metadata(pq_path.as_posix())
             except (OSError, pa.ArrowException, ValueError) as exc:
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Corrupted derived Parquet at {pq_path.as_posix()}: {exc}")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Corrupted derived Parquet at {pq_path.as_posix()}: {exc}") from exc
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Corrupted derived Parquet at {pq_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
             num_rg, num_cols = int(meta.num_row_groups), int(meta.num_columns)
             codec = "NONE" if num_rg == 0 or num_cols == 0 else str(meta.row_group(0).column(0).compression).upper()
             codec = "NONE" if codec == "UNCOMPRESSED" else codec
             if codec not in _ACCEPTED_BRONZE_CODECS:
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported derived Parquet codec '{codec}' at {pq_path.as_posix()}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported derived Parquet codec '{codec}' at {pq_path.as_posix()}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported derived Parquet codec '{codec}' at {pq_path.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             if "row_count" in art and int(art["row_count"]) != int(meta.num_rows):
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Row count mismatch on {pq_path.name}: disk={meta.num_rows} != manifest={art['row_count']}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Row count mismatch on {pq_path.name}: disk={meta.num_rows} != manifest={art['row_count']}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Row count mismatch on {pq_path.name}: disk={meta.num_rows} != manifest={art['row_count']}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             exp_sha = str(art.get("sha256") or "").strip()
             if exp_sha:
                 with pq_path.open("rb") as fh:
                     act_sha = hashlib.file_digest(fh, "sha256").hexdigest()
                 if act_sha != exp_sha:
-                    logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] SHA-256 mismatch on {pq_path.name}: disk={act_sha} != manifest={exp_sha}.")
-                    raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] SHA-256 mismatch on {pq_path.name}: disk={act_sha} != manifest={exp_sha}.")
+                    tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] SHA-256 mismatch on {pq_path.name}: disk={act_sha} != manifest={exp_sha}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         counts[sec_k] = len(req_keys)
     return counts
 
@@ -129,75 +114,47 @@ def _verify_overture_manifest_and_dataset(
     dataset_dir = base_dir / resolved_release / dataset
     manifest_path = resolve_overture_manifest_path(config)
     if not dataset_dir.is_dir():
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}.")
-        raise FileNotFoundError(
-            f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}; "
-            f'run \'make overture-activate stages="0-60" release={resolved_release} dataset={dataset} && make overture\'.'
-        )
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}; run 'make overture-activate stages=\"0-60\" release={resolved_release} dataset={dataset} && make overture'."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
     if not manifest_path.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing overture_manifest.json at {manifest_path.as_posix()} (strictly requires overture_v2).")
-        raise FileNotFoundError(
-            f"[GLOBAL-ARC-14] [REG-DL-03] Missing overture_manifest.json at {manifest_path.as_posix()} (strictly requires overture_v2)."
-        )
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing overture_manifest.json at {manifest_path.as_posix()} (strictly requires overture_v2)."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
 
     is_active_setting = raw_release_setting.strip().lower() == "active"
     files_meta: Dict[str, Any] = {}
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in Overture manifest {manifest_path.as_posix()}: {exc}")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in Overture manifest {manifest_path.as_posix()}: {exc}") from exc
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in Overture manifest {manifest_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
     if not isinstance(manifest, dict) or not str(manifest.get("active_release", "")).strip():
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed overture_v2 manifest at {manifest_path.as_posix()}.")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Malformed overture_v2 manifest at {manifest_path.as_posix()}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Malformed overture_v2 manifest at {manifest_path.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if manifest.get("schema_version") not in _VALID_PREFLIGHT_SCHEMAS:
         sv = manifest.get("schema_version")
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported Overture manifest schema_version={sv!r} (strictly requires 'overture_v2' or 'overture_v3').")
-        raise ValueError(
-            f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported Overture manifest schema_version={sv!r} "
-            f"at {manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."
-        )
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported Overture manifest schema_version={sv!r} at {manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     active_rel = str(manifest["active_release"]).strip()
     ds_entry: Optional[Mapping[str, Any]] = None
     if is_active_setting or active_rel == resolved_release:
         active_link = base_dir / "active"
         if not active_link.is_symlink() or not active_link.is_dir() or Path(os.readlink(active_link)).name != resolved_release:
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Active Overture symlink desynchronized at {active_link.as_posix()} (expected -> {resolved_release}).")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Active Overture symlink desynchronized at {active_link.as_posix()} (expected -> {resolved_release}).")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Active Overture symlink desynchronized at {active_link.as_posix()} (expected -> {resolved_release})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         ds_map = manifest.get("datasets")
         if isinstance(ds_map, dict) and isinstance(ds_map.get(dataset), dict):
             ds_entry = ds_map[dataset]
             if ds_entry.get("contract_compatible") is not True or str(ds_entry.get("diff_severity", "INFO")).upper() == "BREAKING":
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Overture manifest blocks dataset '{dataset}'.")
-                raise ValueError(
-                    f"[GLOBAL-ARC-14] [REG-DL-03] Overture manifest blocks dataset '{dataset}' "
-                    f"(contract_compatible={ds_entry.get('contract_compatible')}, diff_severity={ds_entry.get('diff_severity')})."
-                )
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Overture manifest blocks dataset '{dataset}' (contract_compatible={ds_entry.get('contract_compatible')}, diff_severity={ds_entry.get('diff_severity')})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             if isinstance(ds_entry.get("files"), dict):
                 files_meta.update(ds_entry["files"])
 
     ds_manifest_path = dataset_dir / "dataset_manifest.json"
     if not ds_manifest_path.is_file():
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing dataset_manifest.json at {ds_manifest_path.as_posix()}.")
-        raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing dataset_manifest.json at {ds_manifest_path.as_posix()}.")
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing dataset_manifest.json at {ds_manifest_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
     try:
         ds_doc = json.loads(ds_manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in dataset manifest {ds_manifest_path.as_posix()}: {exc}")
-        raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in dataset manifest {ds_manifest_path.as_posix()}: {exc}") from exc
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in dataset manifest {ds_manifest_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
     if not isinstance(ds_doc, dict) or ds_doc.get("schema_version") not in _VALID_PREFLIGHT_SCHEMAS:
         d_sv = ds_doc.get("schema_version") if isinstance(ds_doc, dict) else None
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3').")
-        raise ValueError(
-            f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} "
-            f"at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."
-        )
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if ds_doc.get("contract_compatible") is False or str(ds_doc.get("diff_severity", "INFO")).upper() == "BREAKING":
-        logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Dataset manifest {ds_manifest_path.as_posix()} blocks '{resolved_release}/{dataset}'.")
-        raise ValueError(
-            f"[GLOBAL-ARC-14] [REG-DL-03] Dataset manifest {ds_manifest_path.as_posix()} blocks '{resolved_release}/{dataset}' "
-            f"(contract_compatible={ds_doc.get('contract_compatible')}, diff_severity={ds_doc.get('diff_severity')})."
-        )
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Dataset manifest {ds_manifest_path.as_posix()} blocks '{resolved_release}/{dataset}' (contract_compatible={ds_doc.get('contract_compatible')}, diff_severity={ds_doc.get('diff_severity')})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if isinstance(ds_doc.get("files"), dict):
         files_meta.update(ds_doc["files"])
 
@@ -207,34 +164,25 @@ def _verify_overture_manifest_and_dataset(
     for schema in active_schemas:
         pq_path = dataset_dir / f"raw_{schema}_{dataset}.parquet"
         if not pq_path.is_file():
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing active Overture Parquet at {pq_path.as_posix()}.")
-            raise FileNotFoundError(
-                f"[GLOBAL-ARC-14] [REG-DL-03] Missing active Overture Parquet at {pq_path.as_posix()} "
-                f"for schema '{schema}' (release={resolved_release}, dataset={dataset})."
-            )
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing active Overture Parquet at {pq_path.as_posix()} for schema '{schema}' (release={resolved_release}, dataset={dataset})."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
         size_bytes = int(pq_path.stat().st_size)
         if size_bytes <= 0:
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Empty (0-byte) Overture Parquet at {pq_path.as_posix()}.")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Empty (0-byte) Overture Parquet at {pq_path.as_posix()}.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Empty (0-byte) Overture Parquet at {pq_path.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         try:
             meta = pq.read_metadata(pq_path.as_posix())
         except (OSError, pa.ArrowException, ValueError) as exc:
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Corrupted Overture Parquet at {pq_path.as_posix()}: {exc}")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Corrupted Overture Parquet at {pq_path.as_posix()}: {exc}") from exc
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Corrupted Overture Parquet at {pq_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
         num_rg, num_cols = int(meta.num_row_groups), int(meta.num_columns)
         codec = "NONE" if num_rg == 0 or num_cols == 0 else str(meta.row_group(0).column(0).compression).upper()
         codec = "NONE" if codec == "UNCOMPRESSED" else codec
         if codec not in _ACCEPTED_BRONZE_CODECS:
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported Overture Bronze Parquet codec '{codec}' at {pq_path.as_posix()}.")
-            raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported Overture Bronze Parquet codec '{codec}' at {pq_path.as_posix()}.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported Overture Bronze Parquet codec '{codec}' at {pq_path.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         f_entry = files_meta.get(pq_path.name) or files_meta.get(schema)
         if isinstance(f_entry, dict):
             if "size_bytes" in f_entry and int(f_entry["size_bytes"]) != size_bytes:
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Size mismatch on {pq_path.name}: disk={size_bytes} != manifest={f_entry['size_bytes']}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Size mismatch on {pq_path.name}: disk={size_bytes} != manifest={f_entry['size_bytes']}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Size mismatch on {pq_path.name}: disk={size_bytes} != manifest={f_entry['size_bytes']}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             if "rows" in f_entry and int(f_entry["rows"]) != int(meta.num_rows):
-                logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Row count mismatch on {pq_path.name}: disk={meta.num_rows} != manifest={f_entry['rows']}.")
-                raise ValueError(f"[GLOBAL-ARC-14] [REG-DL-03] Row count mismatch on {pq_path.name}: disk={meta.num_rows} != manifest={f_entry['rows']}.")
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Row count mismatch on {pq_path.name}: disk={meta.num_rows} != manifest={f_entry['rows']}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     return {
         "checked": True,
@@ -260,27 +208,23 @@ def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence
     if not enabled_triggers:
         return {"checked": False, "release": None, "dataset": None, "schemas_checked": []}
 
-    rel_k = "global.overture_release" if "global.overture_release" in config else "ingest_overture_transit.overture_release"
-    ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in config else "ingest_overture_transit.overture_source_dataset"
-    raw_rel, resolved_release, dataset = str(config[rel_k]).strip().strip('"').strip("'"), resolve_active_overture_release(config), str(config[ds_k]).strip().strip('"').strip("'")
+    raw_rel, resolved_release, dataset = str(config["global.overture_release"]).strip().strip('"').strip("'"), resolve_active_overture_release(config), str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     if set(enabled_triggers).issubset({"infra_build_routing_pillars", "infra_build_transit_probes"}):
         ov_base, active_toi = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")), str(config["global.active_toi"]).strip().strip('"').strip("'")
         if not (ov_base / resolved_release / dataset).is_dir() and (ov_base / resolved_release / active_toi).is_dir(): dataset = active_toi
 
     active_schemas: List[str] = []
-    if ("ingest_overture_transit" in enabled_triggers or "build_daas_index_res12" in enabled_triggers) and ("global.ingest_overture_transit_cfg_csv" in config or "ingest_overture_transit.ingest_overture_transit_cfg_csv" in config):
-        csv_k = "global.ingest_overture_transit_cfg_csv" if "global.ingest_overture_transit_cfg_csv" in config else "ingest_overture_transit.ingest_overture_transit_cfg_csv"
-        cfg_csv_path = Path(str(config[csv_k]).strip().strip('"').strip("'"))
+    if ("ingest_overture_transit" in enabled_triggers or "build_daas_index_res12" in enabled_triggers) and "global.ingest_overture_transit_cfg_csv" in config:
+        cfg_csv_path = Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'"))
         if not cfg_csv_path.is_file():
-            logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture schemas CSV at {cfg_csv_path.as_posix()}.")
-            raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture schemas CSV at {cfg_csv_path.as_posix()}.")
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture schemas CSV at {cfg_csv_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
         with cfg_csv_path.open("r", encoding="utf-8") as fh:
             data_lines = [ln for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
         for row in csv.DictReader(data_lines):
             sk = str(row["schema_key"]).strip()
             if str(row["source_kind"]).strip().upper() != "OVERTURE_RAW" or str(row["enabled"]).strip().lower() != "true": continue
-            stage_k, global_k = f"ingest_overture_transit.{sk}", f"global.{sk}"
-            if bool(config[stage_k]) if stage_k in config else (bool(config[global_k]) if global_k in config else False): active_schemas.append(sk)
+            global_k = f"global.{sk}"
+            if global_k in config and bool(config[global_k]): active_schemas.append(sk)
 
     summary = _verify_overture_manifest_and_dataset(config, resolved_release, dataset, active_schemas, raw_rel)
     logger.info(

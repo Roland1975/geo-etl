@@ -33,8 +33,7 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
         ov_base_raw = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         ov_base = ov_base_raw if ov_base_raw.is_absolute() else (base_dir / ov_base_raw)
         ov_release = resolve_active_overture_release(self.config)
-        ds_k = "global.overture_source_dataset" if "global.overture_source_dataset" in self.config else "ingest_overture_transit.overture_source_dataset"
-        ov_dataset = str(self.config[ds_k]).strip().strip('"').strip("'")
+        ov_dataset = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
         active_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
 
         ov_mag_pq = ov_base / ov_release / ov_dataset / "derived" / "morphology" / "ov_road_magnets_res12.parquet"
