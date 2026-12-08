@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides om-read om-plan om-write om-lint
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -101,6 +101,18 @@ capsule-widget:
 		$(if $(out),--out "$(out)",) \
 		$(if $(focus_h3),--focus-h3 "$(focus_h3)",) \
 		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
+
+# Purpose: Build offline multi-page Datalake Cockpit HTML portal (OVERTURE v3, INFRA v3, ISO runs & 9-key coherence)
+# Examples:
+#   make cockpit
+#   make cockpit out=tmp/cockpit_preview no_archive=1
+#   make cockpit run=ISO_20261207T220251_2026-11-18.0_benelux_border_corridor_brussels json=1
+cockpit:
+	@$(EXEC_PY) tools/datalake_cockpit.py \
+		$(if $(out),--out "$(out)",$(if $(run),,--out "tmp/cockpit")) \
+		$(if $(run),--snapshot-run "$(run)",) \
+		$(if $(filter 1 true TRUE yes,$(no_archive)),--no-archive,) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json-summary,)
 
 # Purpose: Atomically migrate flat data/runs/ capsules into data/runs/<dag>/ partitions and optionally purge stray run_* directories
 # Examples:

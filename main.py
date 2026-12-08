@@ -46,6 +46,7 @@ from core.utils.utils_logging_cli import (
     write_execution_summary_txt,
 )
 from core.utils.utils_time_capsule import freeze_run_artifacts
+from tools.datalake_cockpit import DatalakeCockpitTool
 from tools.export_infra_maps import export_infra_maps
 
 __all__ = [
@@ -77,7 +78,7 @@ main_logger = logging.getLogger("main")
 
 
 def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None) -> None:
-    """[GLOBAL-ARC-35] & [GLOBAL-ARC-52] Multi-DAG pipeline entrypoint forging dynamic Time Capsule run IDs."""
+    """[GLOBAL-ARC-35], [GLOBAL-ARC-52] & [TOOL-DEVEX-12] Multi-DAG pipeline entrypoint forging dynamic Time Capsule run IDs."""
     start_time = time.time()
     active_cfg: Dict[str, Any] = (
         config if config is not None else (load_config(dag_name=dag_name) if dag_name is not None else CONFIG)
@@ -195,6 +196,25 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             )
         except (OSError, ValueError, KeyError, RuntimeError) as summary_exc:
             main_logger.warning(f"[GLOBAL-ARC-46] Non-blocking execution summary hook failed: {summary_exc}")
+        active_toi_val = str(active_cfg["global.active_toi"]).strip() if "global.active_toi" in active_cfg else ""
+        if not base_dir.is_absolute() and active_toi_val != "test_toi":
+            try:
+                cockpit_t0 = time.perf_counter()
+                cockpit_root = Path.cwd()
+                cockpit_tool = DatalakeCockpitTool(root_dir=cockpit_root, config=active_cfg)
+                cockpit_index = cockpit_tool.build_index(include_archive=True)
+                cockpit_tool.render_html_portal(
+                    cockpit_index,
+                    cockpit_root / run_dir / "reports" / "cockpit",
+                    snapshot_run=run_id,
+                )
+                cockpit_tool.render_html_portal(cockpit_index, cockpit_root / "tmp" / "cockpit")
+                main_logger.info(
+                    f"[TOOL-DEVEX-12] Post-run cockpit refreshed in {time.perf_counter() - cockpit_t0:.2f}s"
+                    f" (snapshot={(run_dir / 'reports' / 'cockpit' / 'index.html').as_posix()}, portal=tmp/cockpit/index.html)."
+                )
+            except (OSError, ValueError, KeyError, RuntimeError) as cockpit_exc:
+                main_logger.warning(f"[TOOL-DEVEX-12] Non-blocking cockpit post-run hook failed: {cockpit_exc}")
         try:
             clean_temp_spill(active_cfg)
         finally:
