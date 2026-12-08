@@ -5,14 +5,14 @@ document:
 
 meta_schema:
   stage_definition:
-    id: "Immutable primary key declared in global INI (e.g., ingest_overture_transit)."
+    id: "Immutable primary key declared in global INI (e.g., enrich_gtfs_layer_res12)."
     dag: "Owner DAG identifier registered in [dags].registry (e.g., 'iso', 'infra', 'overture', or 'global' for shared pre_flight)."
-    title: "Titre lisible de l'étape pour la Time Capsule HTML."
-    qa_role: "Semantic tag used by the QA Portal to dynamically target directories for MVC audits (e.g., semantic_mapping)."
+    title: "Titre lisible de l'étape pour la Time Capsule (yaml/pipeline.yaml)."
+    qa_role: "Semantic tag used by the QA Portal to dynamically target directories for MVC audits (e.g., enrich_gtfs_layer_res12)."
     ini_keys:
       description: "Liste exhaustive des clés de configuration pilotant cette étape."
       structure:
-        - key: "Configuration key name (e.g., ingest_overture_transit.enabled)."
+        - key: "Configuration key name (e.g., enrich_gtfs_layer_res12.enabled)."
           tag: "Associated technical tag (e.g., [GLOBAL-CFG-2])."
           description: "Rôle de cette clé en langage naturel (français)."
     data_flow:

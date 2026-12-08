@@ -20,7 +20,7 @@ steps:
         description: "Chemin vers le référentiel CSV SSOT des 6 strates pyramidales NMS et du double seuil adaptatif BE (config/csv/pyramid_strata_nms_cfg.csv)."
       - key: "build_pyramid_poles_nms.routing_tuples_cfg_csv"
         tag: "[REG-VAL-08]"
-        description: "Chemin vers le référentiel CSV SSOT des 802 tuples ventilés sur les 5 strates canoniques et quota_group_slug (config/csv/routing_tuples_cfg.csv)."
+        description: "Chemin vers le référentiel CSV SSOT des 813 tuples ventilés sur les 5 strates canoniques et quota_group_slug (config/csv/routing_tuples_cfg.csv)."
       - key: "build_pyramid_poles_nms.brands_affluence_cfg_csv"
         tag: "[REG-SUPER-02]"
         description: "Chemin vers le référentiel CSV SSOT des 269 enseignes (scores d'affluence, gravity_weight et taxonomie fermée brand_kind, config/csv/brands_affluence_cfg.csv)."

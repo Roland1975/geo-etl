@@ -4,6 +4,6 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Unified Binary WKB Exhaustive H3 Indexing (Polygons, Lines & Mixed Topologies)"
-    description: "Exécuté dès build_entity_store et par fragment multi-cellules dans build_entity_clipped_store en mode vectorisé PyArrow (type='arrow') directement sur le binaire WGS84 WKB. Aplatit récursivement toute collection géométrique et inventorie l'intégralité des cellules H3 (polyfill intérieur + densification des anneaux pour les polygones, densification segmentize pour les lignes et indexation directe des points)."
+    description: "Exécuté dans les étapes OVERTURE v3 (overture_build_division_store, overture_build_morphology_store, overture_build_routing_targets) en mode vectorisé PyArrow (type='arrow') directement sur le binaire WGS84 WKB. Aplatit récursivement toute collection géométrique et inventorie l'intégralité des cellules H3 (polyfill intérieur + densification des anneaux pour les polygones, densification segmentize pour les lignes et indexation directe des points)."
     implementation: "core/udfs/udfs_polygon_h3.py::_h3_polygon_wkb_to_cells_arrow_udf"
     test_binding: "test_REG_GEO_04_building_boundary_tracing.py, test_REG_GEO_04_mixed_water_coverage.py"

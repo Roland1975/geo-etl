@@ -16,7 +16,7 @@ specifications:
       et tools/mixins/sync_headers/) et rejetées en Fail-Fast par HeaderValidatorMixin / tools/audit_workspace.py,
       génère la carte symbolique AST déterministe tmp/repo_tree.txt ([NL / MAXL], classes/mixins, signatures def,
       .sql, .yaml, .ini, .csv) avec contrôle statique [REPO TREE DRIFT], audite la souveraineté CSV
-      (couverture scopée hors auditeur, FK 26/26, interdiction AST/SQL des replis silencieux)
+      (couverture scopée hors auditeur, FK 25/25, interdiction AST/SQL des replis silencieux)
       et la cohérence documentaire dans tools/audit_workspace.py (CsvSovereigntyAuditorMixin & DocCoherenceAuditorMixin),
       dérive dynamiquement EXPECTED_MIXIN_SUBDIRS et _HARDCODED_STAGE_IDX_RE depuis le registre N-DAG
       ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(), et pilote les plafonds fractals (CONFTEST <= 60L,

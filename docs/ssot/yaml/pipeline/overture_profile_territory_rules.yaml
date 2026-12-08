@@ -63,4 +63,4 @@ steps:
       signal 3D, résidus Top-K, calibration 3D incluant `raw_buildings_building_part` selon l'Arbitrage `4A`, catalogue
       exhaustif `poi_brand_catalog_full` sans `HAVING` destructif avec `inferred_brand_kind`, compat `poi_brand_chains`
       et qualité Places), 4 CSV UTF-8 dérivés (`poi_brand_chains_review.csv` enrichi `is_in_brands_cfg`, résidus,
-      calibration 3D et qualité Places) ainsi que `profiles_manifest.json` signé SHA-256 requis par `overture_v2`.
+      calibration 3D et qualité Places) ainsi que `profiles_manifest.json` signé SHA-256 requis par `overture_v2`/`overture_v3`.
