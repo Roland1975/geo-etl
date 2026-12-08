@@ -182,7 +182,8 @@ class ReproduceLineageMixin:
                 else:
                     from overturemaps.core import get_available_releases
                     raw_rels = get_available_releases()
-                rels = sorted({str(r).strip() for r in (raw_rels or []) if str(r).strip()})
+                if isinstance(raw_rels, tuple) and len(raw_rels) == 2 and isinstance(raw_rels[0], (list, tuple, set)): raw_rels = [raw_rels[1]] if str(raw_rels[1] or "").strip() else list(raw_rels[0])
+                rels = sorted({str(r).strip() for r in (raw_rels or []) if r is not None and str(r).strip()})
             except Exception as exc:
                 logger.error("[TOOL-DEVEX-13] [GLOBAL-ARC-27] Failed to query Overture STAC releases: %s", exc)
                 raise RuntimeError(f"[TOOL-DEVEX-13] [GLOBAL-ARC-27] Failed to query Overture STAC releases: {exc}") from exc

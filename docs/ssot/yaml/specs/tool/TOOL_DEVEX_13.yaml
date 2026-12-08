@@ -18,13 +18,16 @@ specifications:
       transitive OVERTURE -> INFRA -> ISO et bascule de manière déterministe sur overture_manifest.json,
       dataset_manifest.json, infra_manifest.json, revisions/REV_*.json et infra_prepared_manifest.json lorsque
       les capsules parentes ont été purgées (traçabilité explicite dans l'en-tête).
-      3) Résolveurs dynamiques runtime (--resolve-release : STAC overturemaps si fetch_overture=1 sinon actif/disque ;
-      --resolve-drop : date UTC YYYY-MM-DD si fetch_osm|fetch_gtfs sinon manifeste INFRA/prepared/config).
+      3) Résolveurs dynamiques runtime (--resolve-release : dépaquette le 2-tuple STAC (all_releases, latest_release)
+      d'overturemaps avec rétro-compatibilité liste plate dans resolve_runtime_auto_release() si fetch_overture=1,
+      sinon actif/disque ; --resolve-drop : date UTC YYYY-MM-DD si fetch_osm|fetch_gtfs sinon manifeste INFRA/prepared/config).
       4) Rendu Bash portable (#!/usr/bin/env bash, set -euo pipefail, 100 % anglais, --dry-run par défaut /
-      --execute / --help, resolve_python_cmd host/conteneur, 0 wrapper déprécié) respectant strictement
-      overture-diff avant overture-promote sync_ini=0, la chorégraphie [OPS-VALHALLA-MEM] (make valhalla-restart
-      avant 40-55, make valhalla-stop après infra-promote et avant make etl, make infra-check offline=1) et
-      make cockpit, exposé via la cible .PHONY make reproduce-script dans makefiles/00_helpers.mk.
+      --execute / --help, bannière '# Generator Cmd : make reproduce-script ...' forward/reverse avec ctx["out_path"]
+      normalisé relatif à root_dir, forçage stages="0-60" dans la branche FETCH_OVERTURE=="1" de render_overture_section()
+      tout en préservant ov_stages + skip_schema_check=1 dans else, resolve_python_cmd host/conteneur, 0 wrapper déprécié)
+      respectant strictement overture-diff avant overture-promote sync_ini=0, la chorégraphie [OPS-VALHALLA-MEM] (make
+      valhalla-restart avant 40-55, make valhalla-stop après infra-promote et avant make etl, make infra-check offline=1)
+      et make cockpit, exposé via la cible .PHONY make reproduce-script dans makefiles/00_helpers.mk.
       5) Hooks automatiques non-bloquants & exposition Cockpit : ReproduceScriptTool.refresh_after_promote() régénère
       atomiquement CAPSULE_DIR/reproduce_e2e.sh (0o755) après overture-promote (tools/overture_admin.py) et
       infra-promote (tools/build_transit_baseline.py), main.py (finally: après write_execution_summary_txt() et avant

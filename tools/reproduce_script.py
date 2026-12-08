@@ -88,10 +88,12 @@ class ReproduceScriptTool(ReproduceRendererMixin, ReproduceLineageMixin, BaseCLI
             )
         else:
             ctx = self.resolve_capsule_lineage_chain(self.config, self.root_dir, run_override=run_id, dag_name=dag_name)
+        raw_out = Path(out_path) if (out_path is not None and str(out_path).strip()) else None
+        abs_root = Path(os.path.abspath(self.root_dir))
+        abs_out = Path(os.path.abspath(raw_out if raw_out.is_absolute() else (self.root_dir / raw_out))) if raw_out is not None else None
+        ctx["out_path"] = (abs_out.relative_to(abs_root).as_posix() if abs_out.is_relative_to(abs_root) else (abs_out.resolve().relative_to(abs_root.resolve()).as_posix() if abs_out.resolve().is_relative_to(abs_root.resolve()) else raw_out.as_posix())) if (raw_out is not None and abs_out is not None) else ""
         script_text = self.render_script(ctx)
-        written: Optional[str] = None
-        if out_path is not None and str(out_path).strip():
-            written = self.write_script_atomic(Path(out_path), script_text).as_posix()
+        written: Optional[str] = self.write_script_atomic(raw_out, script_text).as_posix() if raw_out is not None else None
         _ = json_summary
         return {
             "mode": ctx["mode"], "target_dag": ctx["target_dag"], "run_id": ctx["run_id"],

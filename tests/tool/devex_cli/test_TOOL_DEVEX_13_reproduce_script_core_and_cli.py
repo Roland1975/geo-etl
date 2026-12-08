@@ -83,8 +83,12 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
             "global.infra_prepared_dir": "data/infra/prepared", "global.active_infra_drop": "2026-11-26",
         }
         assert ReproduceScriptTool.resolve_runtime_auto_release(ws_cfg, ws, fetch_overture=True, stac_releases_fn=lambda: ["2026-10-21.0", "2026-12-18.0"]) == "2026-12-18.0"
+        assert ReproduceScriptTool.resolve_runtime_auto_release(ws_cfg, ws, fetch_overture=True, stac_releases_fn=lambda: (["2026-10-21.0", "2026-11-18.0"], "2026-11-18.0")) == "2026-11-18.0"
+        assert ReproduceScriptTool.resolve_runtime_auto_release(ws_cfg, ws, fetch_overture=True, stac_releases_fn=lambda: (["2026-10-21.0", "2026-12-18.0"], "")) == "2026-12-18.0"
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-13\]"):
             ReproduceScriptTool.resolve_runtime_auto_release(ws_cfg, ws, fetch_overture=True, stac_releases_fn=lambda: [])
+        with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-13\]"):
+            ReproduceScriptTool.resolve_runtime_auto_release(ws_cfg, ws, fetch_overture=True, stac_releases_fn=lambda: ([], ""))
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-13\]"):
             ReproduceScriptTool.resolve_runtime_auto_release(ws_cfg, ws, fetch_overture=False)
         (ws / "data/in/overture/2026-11-18.0/benelux_border_corridor").mkdir(parents=True, exist_ok=True)
@@ -113,7 +117,20 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
         (iso_arch / "ISO_20261208100000_override.ini").write_text("[global]\nactive_toi = brussels\n", encoding="utf-8")
 
         ws_tool = ReproduceScriptTool(root_dir=ws, config=ws_cfg)
+        fwd_ws = ws_tool.execute(toi="brussels", release="auto", drop_date="auto", fetch_overture=True, fetch_osm=True, fetch_gtfs=False, out_path=ws / "tmp_fwd.sh")
+        assert f"# Generator Cmd : make reproduce-script toi=brussels dataset=brussels profile={fwd_ws['profile']} release=auto drop=auto fetch_overture=1 fetch_osm=1 fetch_gtfs=0 out=tmp_fwd.sh\n" in fwd_ws["script"]
+        fwd_no_out = ws_tool.execute(toi="brussels", release="auto", drop_date="auto", fetch_overture=True, fetch_osm=False, fetch_gtfs=False, out_path=None)
+        assert f"# Generator Cmd : make reproduce-script toi=brussels dataset=brussels profile={fwd_no_out['profile']} release=auto drop=auto fetch_overture=1 fetch_osm=0 fetch_gtfs=0\n" in fwd_no_out["script"]
+
         rev_iso = ws_tool.execute(run_id=iso_arch.name, out_path=ws / "tmp_rev_iso.sh")
+        assert f"# Generator Cmd : make reproduce-script run={iso_arch.name} dag=iso out=tmp_rev_iso.sh\n" in rev_iso["script"]
+        ext_dir = self.tmp_path / "ext_datadisk"
+        ext_dir.mkdir(parents=True, exist_ok=True)
+        (ws / "sym_data").symlink_to(ext_dir)
+        rev_sym = ws_tool.execute(run_id=iso_arch.name, out_path=ws / "sym_data/reproduce_e2e.sh")
+        assert f"# Generator Cmd : make reproduce-script run={iso_arch.name} dag=iso out=sym_data/reproduce_e2e.sh\n" in rev_sym["script"]
+        rev_iso_no_out = ws_tool.execute(run_id=iso_arch.name, out_path=None)
+        assert f"# Generator Cmd : make reproduce-script run={iso_arch.name} dag=iso\n" in rev_iso_no_out["script"]
         assert rev_iso["mode"] == "reverse" and rev_iso["provenance"]["overture"] == "active_overture_manifest"
         assert rev_iso["provenance"]["infra"] == "infra_revision:REV_20261204_peak_aaaa1111" and rev_iso["provenance"]["iso"] == f"capsule:{iso_arch.name}"
         assert subprocess.run(["bash", "-n", str(ws / "tmp_rev_iso.sh")], capture_output=True, text=True).returncode == 0
@@ -141,6 +158,19 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
         res_ov = ws_tool.execute(run_id=ov_cap.name, out_path=ws / "tmp_ov.sh")
         d_ov = subprocess.run(["bash", str(ws / "tmp_ov.sh"), "--dry-run"], capture_output=True, text=True, check=True).stdout
         assert res_ov["target_dag"] == "overture" and "lean=1" in d_ov and "make infra" not in d_ov and "make etl" not in d_ov and "make cockpit" in d_ov
+
+        ov_part = ws / "data/runs/overture/OVERTURE_20261207T182654_2026-11-18.0_brussels"
+        ov_part.mkdir(parents=True, exist_ok=True)
+        part_ini = "\n".join(
+            f"[{s}]\nenabled = {'true' if s in ('overture_build_road_network', 'overture_build_morphology_store') else 'false'}\n"
+            for s in ("overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit", "overture_build_division_store", "overture_profile_territory_rules", "overture_build_road_network", "overture_build_morphology_store", "overture_build_habitable_origins", "overture_build_routing_targets")
+        )
+        (ov_part / "OVERTURE_20261207182654_override.ini").write_text(part_ini + "[global]\noverture_release = 2026-11-18.0\noverture_source_dataset = brussels\n", encoding="utf-8")
+        ws_tool.execute(run_id=ov_part.name, out_path=ws / "tmp_ov_part.sh")
+        d_ov_def = subprocess.run(["bash", str(ws / "tmp_ov_part.sh"), "--dry-run"], capture_output=True, text=True, check=True).stdout
+        assert "make overture-activate stages=48,50" in d_ov_def and "skip_schema_check=1" in d_ov_def
+        d_ov_fetch = subprocess.run(["bash", str(ws / "tmp_ov_part.sh"), "--dry-run"], env={**os.environ, "FETCH_OVERTURE": "1"}, capture_output=True, text=True, check=True).stdout
+        assert "make overture-schema-check" in d_ov_fetch and "make overture-activate stages=0-60" in d_ov_fetch and "stages=48,50" not in d_ov_fetch
 
         # 5. Negative Fail-Fast tests (BBOX truncation, disabled TOI, unknown run, missing config key) & SSOT
         with pytest.raises(ValueError, match=r"\[GLOBAL-CFG-2\] \[TOOL-DEVEX-05\]"):

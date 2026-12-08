@@ -14,6 +14,12 @@ class ReproduceRendererMixin:
         src_run = str(ctx["run_id"]).strip() or "N/A (forward greenfield)"
         cap_rel = str(ctx["capsule_rel_path"]).strip() or "N/A"
         f_ov, f_osm, f_gtfs = ("1" if ctx["fetch_overture"] else "0"), ("1" if ctx["fetch_osm"] else "0"), ("1" if ctx["fetch_gtfs"] else "0")
+        out_rel = str(ctx["out_path"]).strip() if "out_path" in ctx else ""
+        out_arg = f" out={out_rel}" if out_rel else ""
+        if ctx["mode"] == "reverse":
+            gen_cmd = f"make reproduce-script run={src_run} dag={ctx['target_dag']}{out_arg}"
+        else:
+            gen_cmd = f"make reproduce-script toi={ctx['toi']} dataset={ctx['dataset']} profile={ctx['profile']} release={ctx['release']} drop={ctx['drop_date']} fetch_overture={f_ov} fetch_osm={f_osm} fetch_gtfs={f_gtfs}{out_arg}"
         return "\n".join([
             "#!/usr/bin/env bash",
             "set -euo pipefail",
@@ -25,6 +31,7 @@ class ReproduceRendererMixin:
             f"# Capsule Path  : {cap_rel}",
             f"# Generated UTC : {now_utc}",
             f"# Provenance    : overture={prov['overture']} | infra={prov['infra']} | iso={prov['iso']}",
+            f"# Generator Cmd : {gen_cmd}",
             "# ==============================================================================",
             "",
             "# Configurable runtime parameters (override via environment variables)",
@@ -105,7 +112,7 @@ class ReproduceRendererMixin:
             "# ------------------------------------------------------------------------------",
             'if [[ "${FETCH_OVERTURE}" == "1" ]]; then',
             '  run_cmd make overture-schema-check release="${RELEASE}" dataset="${DATASET}"',
-            f'  run_cmd make overture-activate stages="{ov_stages}" release="${{RELEASE}}" dataset="${{DATASET}}"{lean_arg}',
+            f'  run_cmd make overture-activate stages="0-60" release="${{RELEASE}}" dataset="${{DATASET}}"{lean_arg}',
             "else",
             f'  run_cmd make overture-activate stages="{ov_stages}" release="${{RELEASE}}" dataset="${{DATASET}}" skip_schema_check=1{lean_arg}',
             "fi",
