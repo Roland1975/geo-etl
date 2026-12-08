@@ -3,15 +3,20 @@
 import ast
 from pathlib import Path
 import re
-from typing import List
+from typing import Dict, List, Set
+from unittest.mock import patch
 import pytest
 
+from core.logic_infra_build_transit_probes import InfraBuildTransitProbesProcessor
+from core.utils.config.ssot_footprint_preflight import verify_active_footprint_preflight
 from core.utils.config.ssot_footprint_resolver import resolve_toi_active_operators
 from core.utils.config.toi_ring_resolver import compute_ring_res6_tiles_and_bbox, parse_toi_ring_slug
 from core.utils.dag.dag_run_paths import get_dag_run_dir, iter_dag_run_dirs, resolve_run_dir
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 from tools.discover_sources import DiscoverSourcesTool
+from tools.mixins.datalake_cockpit.mixin_cockpit_runs_indexer import CockpitRunsIndexerMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner import CockpitStoreScannerMixin
 
 
 class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
@@ -31,15 +36,15 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
         )
         mandatory_key_re = re.compile(
             r"^(?:engine\.temp_dir|global\.active_h3_resolution|global\.origin_anchor_h3_resolution|"
-            r"build_isochrones\.habitable_roads_classes|compute_metrics\.included_schemas|"
             r"global\.cube_theme_dimensions|global\.transit_route_types|"
             r"global\.gtfs_sources_cfg_csv|global\.gtfs_route_types_cfg_csv|global\.valhalla_routing_profiles_cfg_csv|"
             r"global\.halo_buffer_km|global\.active_osm_bundle|global\.active_countries|global\.output_base_dir|"
             r"perimeters_toi\.ring_ks|perimeters_toi\.ring_suffix_pattern|perimeters_toi\.ring_clip_to_profile|"
             r"global\.audit_fast_summarize_max_rows|global\.audit_struct_array_max_items|"
             r"infra_build_valhalla_graph\.mjolnir_max_cache_size|infra_build_valhalla_graph\.valhalla_docker_uid_gid|"
+            r"infra_build_transit_probes\.probes_memory_limit_gb|"
             r"(?:[a-z0-9_]+|\{self\.dag_id\})\.(?:division_levels_cfg_csv|gtfs_sources_cfg_csv|export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
-            r"true_intersection_max_dist_m|h3_res8_halo_ring_k|"
+            r"true_intersection_max_dist_m|h3_res8_halo_ring_k|probes_memory_limit_gb|prune_obsolete_cache|"
             r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
             r"street_lexical_rules_cfg_csv))$"
@@ -53,16 +58,31 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                 scan_files.extend(sorted(d.rglob("*.py")))
         bad_cfg = self.tmp_path / "bad_cfg_guard.py"
         bad_cfg.write_text(
-            "def f(self, config, d, ok):\n"
+            "def f(self, config, d, ok, sid):\n"
             "    if ok and 'global.active_countries' in self.config:\n"
             "        return True\n"
             "    if 'global.output_base_dir' not in config:\n"
+            "        return False\n"
+            "    if 'infra_build_transit_probes.probes_memory_limit_gb' in config:\n"
+            "        return False\n"
+            "    if f'{sid}.prune_obsolete_cache' in self.config:\n"
+            "        return False\n"
+            "    if 'global.overture_base_dir' in config:\n"
             "        return False\n"
             "    if 'perimeters_toi.ring_ks' in config:\n"
             "        return d.get('perimeters_toi.ring_ks') or d.get('batch.max_timeout_sec')\n"
             "    return False\n",
             encoding="utf-8",
         )
+        targeted_strict_keys: Dict[str, Set[str]] = {
+            "tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py": {
+                "global.overture_base_dir", "global.overture_manifest_path",
+                "global.infra_manifest_path", "global.valhalla_cache_dir",
+            },
+            "tools/mixins/datalake_cockpit/mixin_cockpit_runs_indexer.py": {"global.metrics_dir"},
+            "core/utils/config/ssot_footprint_preflight.py": {"global.perimeters_toi_cfg_csv"},
+            bad_cfg.as_posix(): {"global.overture_base_dir"},
+        }
         neg_cfg_violations: List[str] = []
         for py_file in [*scan_files, bad_cfg]:
             if not py_file.exists():
@@ -101,12 +121,12 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                                 p.value if isinstance(p, ast.Constant) and isinstance(p.value, str) else "{self.dag_id}"
                                 for p in node.left.values
                             )
-                        if key_str and mandatory_key_re.match(key_str):
+                        if key_str and (mandatory_key_re.match(key_str) or key_str in targeted_strict_keys.get(rel, set())):
                             bucket.append(f"{rel}:{node.lineno}: AST forbidden silent membership guard -> {ast.unparse(node)}")
-        assert len(neg_cfg_violations) == 5, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
+        assert len(neg_cfg_violations) == 8, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
 
         op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn|CFL|RGTR|NS|SNCF|RATP|DB|DELIJN|NMBS|MIVB)['\"]")
-        for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("core/mixins/ingest_overture_transit"), Path("tools/mixins/prepare_infra_sources")):
+        for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("tools/mixins/prepare_infra_sources")):
             for py_file in sorted(op_dir.glob("*.py")):
                 clean_code = read_code_without_comments(py_file)
                 for idx, line in enumerate(clean_code.splitlines(), start=1):
@@ -149,3 +169,30 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                 offline=True,
             )
         assert "1.62" not in Path("config/sources_catalog.yaml").read_text(encoding="utf-8")
+
+        # Runtime Fail-Fast checks on Cockpit scanners, Preflight & Stage 55 transit probes
+        with pytest.raises(KeyError):
+            CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {})
+        with pytest.raises(KeyError):
+            CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {"global.overture_base_dir": "data/in/overture"})
+        with pytest.raises(KeyError):
+            CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {})
+        with pytest.raises(KeyError):
+            CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {"global.infra_manifest_path": "data/infra/manifests/infra_manifest.json"})
+        with pytest.raises(KeyError):
+            CockpitRunsIndexerMixin.scan_runs_index(self.tmp_path, {"global.output_base_dir": "data/runs"})
+        with pytest.raises(KeyError):
+            verify_active_footprint_preflight({}, toi_slug="brussels", root_dir=None)
+        cfg_no_pmem = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.probes_memory_limit_gb"}
+        with pytest.raises(KeyError):
+            InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pmem)
+        cfg_no_pprune = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.prune_obsolete_cache"}
+        assert "infra_build_isochrones_res9.prune_obsolete_cache" in cfg_no_pprune
+        proc_s55 = InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pprune)
+        with patch("core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest.InfraBuildIsochronesRes9Processor.publish_infra_manifest_atomic", return_value=self.tmp_path / "infra_manifest.json"), patch("core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest.export_infra_maps", return_value=None):
+            with pytest.raises(KeyError):
+                proc_s55.publish_stage50_infra_manifest(
+                    {"tiles_hash": "a" * 16},
+                    {"overture_origins_hash": "b" * 16, "overture_targets_hash": "c" * 16, "routing_cfg_hash": "d" * 16},
+                    "INFRA_TEST", "2026-11-18.0", "brussels",
+                )

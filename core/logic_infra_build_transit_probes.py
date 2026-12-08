@@ -32,8 +32,7 @@ class InfraBuildTransitProbesProcessor(BaseProcessor):
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=False)
-        mem_k = f"{_STAGE_ID}.probes_memory_limit_gb" if f"{_STAGE_ID}.probes_memory_limit_gb" in self.config else f"{_PILLARS_STAGE_ID}.pillars_memory_limit_gb"
-        self.probes_memory_limit_gb: int = max(1, int(self.config[mem_k]))
+        self.probes_memory_limit_gb: int = max(1, int(self.config[f"{_STAGE_ID}.probes_memory_limit_gb"]))
         self.conn.execute(f"SET memory_limit = '{self.probes_memory_limit_gb}GB'")
 
     def publish_stage50_infra_manifest(

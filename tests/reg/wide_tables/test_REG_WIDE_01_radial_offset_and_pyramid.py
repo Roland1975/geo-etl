@@ -26,36 +26,37 @@ class TestRegWide01RadialOffsetAndPyramid(WideTablesSuiteMixin, BaseGeoETLTest):
 
     def test_REG_WIDE_01_pyramid_consumption_and_signed_radial_offset(self) -> None:
         fn = WideFeatureTableRes12Processor._compute_continuous_bracket_time_scalar
+        ow_f, min_r, max_d = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"]), int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"]), float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
 
         # 1. Exact discrete mask parity at Delta_p = 0 (0 barrier leakage for k >= 2)
-        t_in = fn(2, 4, 300.0, 150.0, 300.0, 300.0, 0.0, 0.0, 0.0, "pedestrian", 10, 1.33)
-        t_out_barrier = fn(4, 6, 100.0, 300.0, 450.0, 100.0, 0.0, 0.0, 0.0, "pedestrian", 10, 1.33)
+        t_in = fn(2, 4, 300.0, 150.0, 300.0, 300.0, 0.0, 0.0, 0.0, "pedestrian", 10, 1.33, ow_f, min_r, max_d)
+        t_out_barrier = fn(4, 6, 100.0, 300.0, 450.0, 100.0, 0.0, 0.0, 0.0, "pedestrian", 10, 1.33, ow_f, min_r, max_d)
         assert t_in <= 240.0 and t_out_barrier > 240.0 and t_out_barrier < 360.0
 
         # 2. Zero expectation bias across 6 symmetric hexagonal offsets
-        t_zero = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 0.0, 0.0, "pedestrian", 9, 1.33)
+        t_zero = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 0.0, 0.0, "pedestrian", 9, 1.33, ow_f, min_r, max_d)
         hex_dts = [
-            fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 80.0 * math.cos(k * math.pi / 3.0), 80.0 * math.sin(k * math.pi / 3.0), "pedestrian", 9, 1.33) - t_zero
+            fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 80.0 * math.cos(k * math.pi / 3.0), 80.0 * math.sin(k * math.pi / 3.0), "pedestrian", 9, 1.33, ow_f, min_r, max_d) - t_zero
             for k in range(6)
         ]
         assert abs(sum(hex_dts) / 6.0) < 1e-9
 
         # 3. Directional sign: moving toward target lowers time; moving opposite raises time
-        t_toward = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 100.0, 0.0, "pedestrian", 9, 1.33)
-        t_away = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, -100.0, 0.0, "pedestrian", 9, 1.33)
+        t_toward = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 100.0, 0.0, "pedestrian", 9, 1.33, ow_f, min_r, max_d)
+        t_away = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, -100.0, 0.0, "pedestrian", 9, 1.33, ow_f, min_r, max_d)
         assert t_toward < t_zero < t_away
 
         # 4. Degenerate self-cell (r_m < r_res) guarantees reflexive inclusion & zero radial offset
-        assert fn(0, 2, 10.0, 0.0, 100.0, 10.0, 0.0, 50.0, 0.0, "pedestrian", 10, 1.33) == -1000000.0
-        assert fn(2, 4, 10.0, 100.0, 200.0, 10.0, 0.0, 50.0, 0.0, "pedestrian", 10, 1.33) == fn(2, 4, 10.0, 100.0, 200.0, 10.0, 0.0, -50.0, 0.0, "pedestrian", 10, 1.33)
+        assert fn(0, 2, 10.0, 0.0, 100.0, 10.0, 0.0, 50.0, 0.0, "pedestrian", 10, 1.33, ow_f, min_r, max_d) == -1000000.0
+        assert fn(2, 4, 10.0, 100.0, 200.0, 10.0, 0.0, 50.0, 0.0, "pedestrian", 10, 1.33, ow_f, min_r, max_d) == fn(2, 4, 10.0, 100.0, 200.0, 10.0, 0.0, -50.0, 0.0, "pedestrian", 10, 1.33, ow_f, min_r, max_d)
 
         # 5. oneway_detour_factor applies exclusively to mode='auto' & is_oneway=True
         v_auto = 9.70 / 1.30
-        t_a_tw = fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, "auto", 9, v_auto, is_oneway=False, oneway_detour_factor=1.35)
-        t_a_ow = fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, "auto", 9, v_auto, is_oneway=True, oneway_detour_factor=1.35)
+        t_a_tw = fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, "auto", 9, v_auto, 1.35, min_r, max_d, is_oneway=False)
+        t_a_ow = fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, "auto", 9, v_auto, 1.35, min_r, max_d, is_oneway=True)
         assert abs((t_a_ow - t_a_tw) - (0.35 * 100.0 / v_auto)) < 1e-9
         for non_auto, v_m in (("pedestrian", 1.33), ("bicycle", 4.50 / 1.25), ("transit", 1.33)):
-            assert fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, non_auto, 9, v_m, is_oneway=True) == fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, non_auto, 9, v_m, is_oneway=False)
+            assert fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, non_auto, 9, v_m, ow_f, min_r, max_d, is_oneway=True) == fn(4, 6, 600.0, 300.0, 780.0, 600.0, 0.0, 100.0, 0.0, non_auto, 9, v_m, ow_f, min_r, max_d, is_oneway=False)
 
         # 6. End-to-end Stage 52 on real h3_res6_v3 pyramid (shared_isochrones + transit_isochrones, Res 10/9/8/7)
         self.config["global.export_parquet"] = True

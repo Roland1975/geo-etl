@@ -219,8 +219,8 @@ class WideRes12RadialOffsetMixin:
         prev_c_min: int, min_c_min: int, r_m: float, r_prev_m: float, r_curr_m: float,
         dx_tgt: float, dy_tgt: float, dpx: float, dpy: float,
         mode: str, origin_res: int, v_eff_mps: float,
-        is_oneway: bool = False, oneway_detour_factor: float = 1.35,
-        min_origin_res: int = 8, max_delta_sec: Optional[float] = 90.0,
+        oneway_detour_factor: float, min_origin_res: int, max_delta_sec: Optional[float],
+        is_oneway: bool = False,
     ) -> float:
         """1. Pure analytical formula matching SQL bracket interpolation + bounded symmetric radial projection + auto-only oneway detour."""
         r_res = _H3_CIRCUMRADIUS_M[origin_res]

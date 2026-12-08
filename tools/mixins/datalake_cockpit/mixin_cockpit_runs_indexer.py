@@ -150,7 +150,7 @@ class CockpitRunsIndexerMixin:
     def scan_runs_index(cls: Any, root_dir: Path, config: Mapping[str, Any], include_archive: bool = True) -> Dict[str, Any]:
         raw_out = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
         runs_base = raw_out if raw_out.is_absolute() else (root_dir / raw_out)
-        raw_met = Path(str(config["global.metrics_dir"]).strip().strip('"').strip("'")) if "global.metrics_dir" in config else Path("data/metrics")
+        raw_met = Path(str(config["global.metrics_dir"]).strip().strip('"').strip("'"))
         metrics_dir = raw_met if raw_met.is_absolute() else (root_dir / raw_met)
 
         metrics_by_id: Dict[str, Dict[str, Any]] = {}

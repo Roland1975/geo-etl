@@ -27,9 +27,9 @@ class CockpitStoreScannerMixin:
 
     @classmethod
     def scan_overture_store(cls: Any, root_dir: Path, config: Mapping[str, Any]) -> Dict[str, Any]:
-        raw_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'")) if "global.overture_base_dir" in config else Path("data/in/overture")
+        raw_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         base_dir = raw_base if raw_base.is_absolute() else (root_dir / raw_base)
-        raw_mp = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'")) if "global.overture_manifest_path" in config else (base_dir / "manifests/overture_manifest.json")
+        raw_mp = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'"))
         manifest_path = raw_mp if raw_mp.is_absolute() else (root_dir / raw_mp)
         mdoc_opt, m_status = cls._read_json_safe(manifest_path)
         mdoc: Dict[str, Any] = mdoc_opt or {}
@@ -104,9 +104,9 @@ class CockpitStoreScannerMixin:
 
     @classmethod
     def scan_infra_store(cls: Any, root_dir: Path, config: Mapping[str, Any], overture_store: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-        raw_im = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")) if "global.infra_manifest_path" in config else Path("data/infra/manifests/infra_manifest.json")
+        raw_im = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
         im_path = raw_im if raw_im.is_absolute() else (root_dir / raw_im)
-        raw_vc = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'")) if "global.valhalla_cache_dir" in config else Path("data/infra/valhalla_cache")
+        raw_vc = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
         vcache_dir = raw_vc if raw_vc.is_absolute() else (root_dir / raw_vc)
         im_doc_opt, im_status = cls._read_json_safe(im_path)
         im_doc: Dict[str, Any] = im_doc_opt or {}

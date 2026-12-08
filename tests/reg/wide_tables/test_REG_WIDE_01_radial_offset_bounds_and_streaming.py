@@ -53,14 +53,14 @@ class TestRegWide01RadialOffsetBoundsAndStreaming(WideTablesSuiteMixin, BaseGeoE
 
         # 2. Exact SQL vs scalar symmetric [-d_max, +d_max] clamp parity & 3-way partition
         fn = WideFeatureTableRes12Processor._compute_continuous_bracket_time_scalar
-        t_zero_r9 = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 0.0, 0.0, "pedestrian", 9, v_walk)
-        t_in_cap = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 170.0, 0.0, "pedestrian", 9, v_walk, min_origin_res=8, max_delta_sec=90.0)
-        t_out_cap = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, -170.0, 0.0, "pedestrian", 9, v_walk, min_origin_res=8, max_delta_sec=90.0)
-        t_in_raw = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 170.0, 0.0, "pedestrian", 9, v_walk, min_origin_res=8, max_delta_sec=None)
+        t_zero_r9 = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 0.0, 0.0, "pedestrian", 9, v_walk, ow, min_res, max_sec)
+        t_in_cap = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 170.0, 0.0, "pedestrian", 9, v_walk, ow, min_res, 90.0)
+        t_out_cap = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, -170.0, 0.0, "pedestrian", 9, v_walk, ow, min_res, 90.0)
+        t_in_raw = fn(10, 15, 750.0, 500.0, 1000.0, 750.0, 0.0, 170.0, 0.0, "pedestrian", 9, v_walk, ow, min_res, None)
         assert abs((t_zero_r9 - t_in_cap) - 90.0) < 1e-9 and abs((t_out_cap - t_zero_r9) - 90.0) < 1e-9
         assert abs((t_zero_r9 - t_in_raw) - (170.0 / v_walk)) < 1e-9
-        t_r7_e = fn(20, 30, 5000.0, 3000.0, 6000.0, 5000.0, 0.0, 800.0, 0.0, "auto", 7, v_auto, is_oneway=True)
-        t_r7_w = fn(20, 30, 5000.0, 3000.0, 6000.0, 5000.0, 0.0, -800.0, 0.0, "auto", 7, v_auto, is_oneway=False)
+        t_r7_e = fn(20, 30, 5000.0, 3000.0, 6000.0, 5000.0, 0.0, 800.0, 0.0, "auto", 7, v_auto, ow, min_res, max_sec, is_oneway=True)
+        t_r7_w = fn(20, 30, 5000.0, 3000.0, 6000.0, 5000.0, 0.0, -800.0, 0.0, "auto", 7, v_auto, ow, min_res, max_sec, is_oneway=False)
         assert abs(t_r7_e - t_r7_w) < 1e-9
 
         # 3. Border Parquet ZSTD sorting (origin_h3 ASC), pushdown [o_lo, o_hi], O(1) skip & SQL clamp parity

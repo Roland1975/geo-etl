@@ -27,10 +27,8 @@ def verify_active_footprint_preflight(
     """[GLOBAL-ARC-30] [GLOBAL-DEF-TOI] Fail-Fast pre-flight verifying CSV footprint invariants I1..I9 before DAG execution."""
     if root_dir is not None:
         csv_dir = root_dir / "config/csv" if (root_dir / "config/csv").is_dir() else root_dir
-    elif "global.perimeters_toi_cfg_csv" in config:
-        csv_dir = Path(str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")).parent
     else:
-        csv_dir = Path("config/csv")
+        csv_dir = Path(str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")).parent
     csv_rows = load_ssot_csv_rows(csv_dir)
     if not csv_rows:
         return {

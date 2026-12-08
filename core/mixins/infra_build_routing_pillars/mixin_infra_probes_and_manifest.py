@@ -268,6 +268,6 @@ class InfraProbesAndManifestMixin:
         mp = InfraBuildIsochronesRes9Processor.publish_infra_manifest_atomic(config=self.config, graph_hash=str(v3_paths["tiles_hash"]), toi_name=str(self.config["global.active_toi"]).strip().strip('"').strip("'"), run_id=run_id, overture_lineage=overture_lineage, v3_paths=v3_paths)
         maps_raw = str(self.config["global.infra_maps_dir"]).strip().strip('"').strip("'")
         maps_s = export_infra_maps(self.config) if (maps_raw and not (mp.is_absolute() and not Path(maps_raw).is_absolute())) else None
-        prune_k = f"{stage_id}.prune_obsolete_cache" if f"{stage_id}.prune_obsolete_cache" in self.config else "infra_build_isochrones_res9.prune_obsolete_cache"
+        prune_k = f"{_PROBES_STAGE_ID}.prune_obsolete_cache" if stage_id == _PROBES_STAGE_ID else "infra_build_isochrones_res9.prune_obsolete_cache"
         pruned_r = prune_valhalla_cache(self.config, prune_all=False) if bool(self.config[prune_k]) else None
         return {"infra_manifest_path": mp.as_posix(), "infra_maps_dir": maps_s["maps_dir"].as_posix() if maps_s is not None else "skipped", "pruned_cache": pruned_r if pruned_r is not None else "skipped"}
