@@ -22,24 +22,25 @@ class InfraLifecycleMixin:
 
     @classmethod
     def render_infra_status(cls: Any, config: Dict[str, Any]) -> Dict[str, Any]:
-        ci = resolve_valhalla_cache_paths(config)
-        lh, bh, pid = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"])
-        manifest_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
-        tiles_base = Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
+        ci, v3 = resolve_valhalla_cache_paths(config), resolve_valhalla_v3_cache_paths(config)
+        lh, bh, pid, osm_h = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"]), str(v3["osm_graph_hash"])
+        manifest_p, tiles_base = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")), Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
         tb_dir, active_link = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'")) / bh, tiles_base / "active"
         active_target = os.readlink(active_link) if active_link.is_symlink() else "MISSING"
         mdoc: Dict[str, Any] = json.loads(manifest_p.read_text(encoding="utf-8")) if manifest_p.is_file() else {}
         ok_v3 = mdoc.get("schema_version") == "infra_v3" and mdoc.get("tiles_hash") == lh and mdoc.get("gtfs_bundle_hash") == bh and mdoc.get("active_gtfs_profile") == pid
         manifest_status = "MISSING" if not manifest_p.is_file() else ("OK" if ok_v3 else "HASH_MISMATCH")
         rev_id, prev_rev_id = str(mdoc.get("revision_id") or "NONE"), str(mdoc.get("previous_revision_id") or "NONE")
+        raw_v3t = mdoc.get("v3_tables_complete")
+        v3_tables_str = (("OK (" if all(isinstance(v, dict) and v.get("is_complete_n_of_n") for v in raw_v3t.values()) else "INCOMPLETE (") + ", ".join(f"{k}={v.get('complete', 0)}/{v.get('total', 0)}" for k, v in sorted(raw_v3t.items()) if isinstance(v, dict)) + ")") if isinstance(raw_v3t, dict) and raw_v3t else "NONE"
         try:
-            hc = cls.check_valhalla_multimodal_health(config, check_http=True)
+            hc = cls.check_valhalla_multimodal_health(config, check_http=True, quiet_errors=True)
             health_status = "OK (" + ", ".join(f"{u}: {v['multimodal_time_s']:.0f}s" for u, v in sorted(hc["endpoints"].items())) + ")"
         except (RuntimeError, OSError, ValueError, KeyError) as exc:
             health_status = f"UNHEALTHY ({exc})"
         summary_rows: List[Tuple[str, ...]] = [
-            ("live_tiles_hash", lh), ("live_gtfs_bundle_hash", bh), ("active_gtfs_profile", pid), ("cache_layout", str(mdoc.get("cache_layout", "monolithic"))),
-            ("manifest_path", f"{manifest_p.as_posix()} [{manifest_status}]"), ("manifest_revision_id", rev_id),
+            ("live_tiles_hash", lh), ("live_osm_graph_hash", osm_h), ("live_gtfs_bundle_hash", bh), ("active_gtfs_profile", pid), ("cache_layout", str(mdoc.get("cache_layout", "monolithic"))),
+            ("v3_tables_complete", v3_tables_str), ("manifest_path", f"{manifest_p.as_posix()} [{manifest_status}]"), ("manifest_revision_id", rev_id),
             ("previous_revision_id", prev_rev_id), ("manifest_producer_run", str(mdoc.get("producer_run_id", "NONE"))),
             ("isochrones_tois", ", ".join(mdoc.get("isochrones_coverage_tois", [])) or "NONE"),
             ("active_symlink", f"{active_link.as_posix()} -> {active_target}"), ("valhalla_http_health", health_status),
@@ -57,10 +58,10 @@ class InfraLifecycleMixin:
         print("=== 🏗️ GEO-ETL INFRA STATUS (infra_v3) ===\n" + format_ascii_table(("Component", "State"), summary_rows))
         if pq_rows:
             print("\n--- Compiled Infra Parquets (parquet_file_metadata) ---\n" + format_ascii_table(("Parquet Path", "Rows", "Size_MB"), pq_rows))
-        return {"live_tiles_hash": lh, "live_graph_hash": lh, "live_gtfs_bundle_hash": bh, "active_gtfs_profile": pid, "manifest_status": manifest_status, "revision_id": rev_id, "previous_revision_id": prev_rev_id, "active_target": active_target, "health_status": health_status, "parquets": len(pq_rows)}
+        return {"live_tiles_hash": lh, "live_graph_hash": lh, "live_osm_graph_hash": osm_h, "live_gtfs_bundle_hash": bh, "active_gtfs_profile": pid, "v3_tables_complete": v3_tables_str, "manifest_status": manifest_status, "revision_id": rev_id, "previous_revision_id": prev_rev_id, "active_target": active_target, "health_status": health_status, "parquets": len(pq_rows)}
 
     @classmethod
-    def run_infra_check(cls: Any, config: Dict[str, Any]) -> Dict[str, Any]:
+    def run_infra_check(cls: Any, config: Dict[str, Any], offline: bool = False) -> Dict[str, Any]:
         ci, v3 = resolve_valhalla_cache_paths(config), resolve_valhalla_v3_cache_paths(config)
         lh, bh, pid, osm_h = str(ci["tiles_hash"]), str(ci["gtfs_bundle_hash"]), str(ci["profile_id"]), str(v3["osm_graph_hash"])
         manifest_p, tiles_base = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")), Path(str(config["global.valhalla_tiles_base_dir"]).strip().strip('"').strip("'"))
@@ -107,9 +108,9 @@ class InfraLifecycleMixin:
         if errs:
             tagged_msg = "[REG-VAL-06] [GLOBAL-ARC-52] Infra check failed: " + " ; ".join(errs)
             logger.error(tagged_msg); raise RuntimeError(tagged_msg)
-        hc = cls.check_valhalla_multimodal_health(config, check_http=True)
-        logger.info(f"[REG-VAL-06] [GLOBAL-ARC-52] Infra check OK (profile={pid}, tiles={lh}, bundle={bh}).")
-        return {"tiles_hash": lh, "graph_hash": lh, "gtfs_bundle_hash": bh, "profile_id": pid, "health": hc}
+        hc = cls.check_valhalla_multimodal_health(config, check_http=not offline)
+        logger.info(f"[REG-VAL-06] [GLOBAL-ARC-52] Infra check OK (profile={pid}, tiles={lh}, bundle={bh}, offline={offline}).")
+        return {"tiles_hash": lh, "graph_hash": lh, "osm_graph_hash": osm_h, "gtfs_bundle_hash": bh, "profile_id": pid, "offline": bool(offline), "health": hc}
 
     @classmethod
     def promote_infra_profile(cls: Any, config: Dict[str, Any], target_profile_or_rev: str, skip_docker_recreate: Optional[bool] = None) -> Dict[str, Any]:

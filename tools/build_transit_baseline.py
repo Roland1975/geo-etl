@@ -77,7 +77,7 @@ class TransitBaselineTool(
     def execute(
         self, config_override: Optional[Dict[str, Any]] = None, check_valhalla: bool = False, check_prereqs_only: bool = False,
         prune_cache: bool = False, prune_all: bool = False, infra_status: bool = False, infra_check: bool = False,
-        infra_promote: Optional[str] = None, infra_rollback: Optional[str] = None, infra_cache_status: bool = False,
+        offline: bool = False, infra_promote: Optional[str] = None, infra_rollback: Optional[str] = None, infra_cache_status: bool = False,
         infra_cache_purge: bool = False, valhalla_restart: bool = False, valhalla_stop: bool = False, valhalla_start: bool = False,
         profile_id: Optional[str] = None, toi_name: Optional[str] = None, h3_res6: Optional[str] = None,
         table_name: Optional[str] = None, all_cache: bool = False, dry_run: bool = False,
@@ -104,7 +104,7 @@ class TransitBaselineTool(
         elif infra_status:
             self.render_infra_status(active_cfg)
         elif infra_check:
-            self.run_infra_check(active_cfg)
+            self.run_infra_check(active_cfg, offline=offline)
         elif prune_cache:
             res = prune_valhalla_cache(active_cfg, prune_all=prune_all)
             logger.info(f"[REG-VAL-11] Pruned Valhalla cache (active={res['active_fingerprint']}): kept={res['kept']} removed={res['removed']} freed_mb={res['freed_mb']}")
@@ -136,7 +136,7 @@ if __name__ == "__main__":
     parser.add_argument("--prune-valhalla-cache", action="store_true", help="Remove obsolete fingerprinted Valhalla Parquet cache directories.")
     parser.add_argument("--prune-all", action="store_true", help="Remove all Valhalla Parquet cache directories including the active fingerprint.")
     parser.add_argument("--infra-status", action="store_true", help="Display infra_v3 manifest, symlink, revisions, Parquet volumes and Valhalla health.")
-    parser.add_argument("--infra-check", action="store_true", help="Fail-Fast verification of infra_v3 manifests, active symlink and live Valhalla probes.")
+    parser.add_argument("--infra-check", action="store_true", help="Fail-Fast verification of infra_v3 manifests, active symlink and live Valhalla probes (use --offline to skip live HTTP probes).")
     parser.add_argument("--infra-promote", type=str, default=None, help="Promote a compiled infra_v3 profile_id or REV_* revision atomically.")
     parser.add_argument("--infra-rollback", nargs="?", const="", default=None, help="Rollback active INFRA pointer to previous_revision_id or explicit REV_*.")
     parser.add_argument("--infra-cache-status", action="store_true", help="Display H3 Res 6 Valhalla cache partition status and TOI coverage.")
@@ -150,11 +150,12 @@ if __name__ == "__main__":
     parser.add_argument("--table", type=str, default=None, help="Target Valhalla cache table name for selective purge.")
     parser.add_argument("--all", action="store_true", help="Explicitly allow purging all 4 tables in the active tiles_hash cache.")
     parser.add_argument("--dry-run", action="store_true", help="Preview selective cache purge without deleting files or mutating manifests.")
+    parser.add_argument("--offline", action="store_true", help="Skip live Valhalla HTTP probes during --infra-check (validates disk infra_v3/h3_res6_v3 socle with Dual-Valhalla stopped).")
     cli_args = parser.parse_args()
     TransitBaselineTool().execute(
         check_valhalla=bool(cli_args.check_valhalla), check_prereqs_only=bool(cli_args.check_prereqs),
         prune_cache=bool(cli_args.prune_valhalla_cache), prune_all=bool(cli_args.prune_all),
-        infra_status=bool(cli_args.infra_status), infra_check=bool(cli_args.infra_check),
+        infra_status=bool(cli_args.infra_status), infra_check=bool(cli_args.infra_check), offline=bool(cli_args.offline),
         infra_promote=cli_args.infra_promote, infra_rollback=cli_args.infra_rollback,
         infra_cache_status=bool(cli_args.infra_cache_status), infra_cache_purge=bool(cli_args.infra_cache_purge),
         valhalla_restart=bool(cli_args.valhalla_restart), valhalla_stop=bool(cli_args.valhalla_stop),

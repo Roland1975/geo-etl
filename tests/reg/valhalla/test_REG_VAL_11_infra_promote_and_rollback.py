@@ -113,15 +113,12 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             assert rb_exp["profile_id"] == "benelux_fr_de__gtfs_peak" and rb_exp["docker_recreated"] is False and m_recreate.call_count == 2
 
         # 4b) Auto-rollback on healthcheck failure (docker_recreated=True) & run_infra_check transit_baseline_manifest guards
-        before_rb_manifest = im_path.read_text(encoding="utf-8")
-        before_rb_link = os.readlink(active_link)
+        before_rb_manifest, before_rb_link = im_path.read_text(encoding="utf-8"), os.readlink(active_link)
         with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.run_docker_compose_recreate") as m_rb_recreate, \
              patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] unhealthy")):
             with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\].*Promote failed"):
                 TransitBaselineTool.promote_infra_profile(cfg, "weekend_sat_1100", skip_docker_recreate=False)
-            assert m_rb_recreate.call_count == 2
-            assert os.readlink(active_link) == before_rb_link
-            assert im_path.read_text(encoding="utf-8") == before_rb_manifest
+            assert m_rb_recreate.call_count == 2 and os.readlink(active_link) == before_rb_link and im_path.read_text(encoding="utf-8") == before_rb_manifest
 
         peak_bh = hashes_by_prof["benelux_fr_de__gtfs_peak"]["bundle"]
         pcfg_peak = dict(cfg, **{"global.active_gtfs_profile": "benelux_fr_de__gtfs_peak"})
@@ -175,16 +172,20 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         v3_base_doc["active_artifacts"] = dict(v3_base_doc["active_artifacts"], valhalla_v3_cache=Path(v3p["cache_dir"]).as_posix(), valhalla_v3_profile_cache=Path(v3p["profile_cache_dir"]).as_posix())
         (profs_dir / "benelux_fr_de__gtfs_peak.json").write_text(json.dumps(v3_base_doc), encoding="utf-8"); im_path.write_text(json.dumps(v3_base_doc), encoding="utf-8")
         shutil.rmtree(ci_by_prof["benelux_fr_de__gtfs_peak"]["cache_dir"])
-        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", return_value=hc_ok):
-            assert TransitBaselineTool.run_infra_check(pcfg_peak)["profile_id"] == "benelux_fr_de__gtfs_peak"
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", return_value=hc_ok) as m_chk:
+            chk_on = TransitBaselineTool.run_infra_check(pcfg_peak)
+            assert chk_on["profile_id"] == "benelux_fr_de__gtfs_peak" and chk_on["offline"] is False and m_chk.call_args.kwargs.get("check_http") is True
             res_v3 = TransitBaselineTool.promote_infra_profile(pcfg_peak, "benelux_fr_de__gtfs_peak", skip_docker_recreate=True)
+        with patch("requests.Session.post", side_effect=AssertionError("HTTP forbidden")):
+            chk_off = TransitBaselineTool.run_infra_check(pcfg_peak, offline=True)
+            assert chk_off["offline"] is True and chk_off["osm_graph_hash"] == str(v3p["osm_graph_hash"]) and chk_off["health"] == {"prereqs_ok": True, "endpoints": {}}
+            TransitBaselineTool(config=pcfg_peak).execute(infra_check=True, offline=True)
         for out_p in (im_path, profs_dir / "benelux_fr_de__gtfs_peak.json", revs_dir / f"{res_v3['revision_id']}.json"):
             arts = json.loads(out_p.read_text(encoding="utf-8"))["active_artifacts"]
             assert arts["valhalla_v3_cache"] == Path(v3p["cache_dir"]).as_posix() and arts["valhalla_v3_profile_cache"] == Path(v3p["profile_cache_dir"]).as_posix()
 
         # 6) CLI gtfs_profile_override (ISO + INFRA + Fail-Fast) & Makefile dry-run surface
-        iso_spec, infra_spec = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra")
-        ov_dir = sb / "override"
+        iso_spec, infra_spec, ov_dir = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra"), sb / "override"
         with patch("tools.mixins.toggle_aliases.mixin_cli_actions.load_config", return_value=dict(cfg)):
             ov_iso = generate_override_file(parse_aliases("0", iso_spec["execution_order"]), iso_spec["execution_order"], override_dir=ov_dir, toi_override="brussels", dataset_override="brussels", gtfs_profile_override="benelux_fr_de__gtfs_offpeak", dag_name="iso")
             assert 'active_gtfs_profile = "benelux_fr_de__gtfs_offpeak"' in ov_iso.read_text(encoding="utf-8")
@@ -199,9 +200,11 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
         for mk_cmd, needle in (
             (["make", "-n", "activate", "aliases=0", "toi=brussels", "profile=benelux_fr_de__gtfs_offpeak"], '--gtfs-profile \\"benelux_fr_de__gtfs_offpeak\\"'),
             (["make", "-n", "infra-activate", "aliases=0", "toi=brussels", "profile=benelux_fr_de__gtfs_offpeak"], '--gtfs-profile \\"benelux_fr_de__gtfs_offpeak\\"'),
+            (["make", "-n", "infra-check", "offline=1"], "--infra-check --offline"),
             (["make", "-n", "infra-promote", "profile=benelux_fr_de__gtfs_offpeak"], "--infra-promote"),
             (["make", "-n", "infra-rollback"], "--infra-rollback"),
             (["make", "-n", "infra-rollback", f"rev={rev_peak}"], f'--infra-rollback "{rev_peak}"'),
         ):
             out = subprocess.run(mk_cmd, cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
             assert needle in out, f"Expected '{needle}' in {mk_cmd} output: {out}"
+        assert "--offline" not in subprocess.run(["make", "-n", "infra-check", "offline=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout

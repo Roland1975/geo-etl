@@ -1,6 +1,7 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_06_valhalla_restart_rss.py
 
 from contextlib import nullcontext
+import json
 import logging
 import os
 from pathlib import Path
@@ -25,22 +26,10 @@ class TestToolDevex06ValhallaRestartRss(DevexCliSuiteMixin, BaseGeoETLTest):
 
     def test_TOOL_DEVEX_06_valhalla_restart_cgroup_rss_telemetry(self, caplog: pytest.LogCaptureFixture) -> None:
         mib = 1048576
-        v2_before: Dict[str, Dict[str, Any]] = {
-            "valhalla": {"memory_stats": {"usage": 6000 * mib, "stats": {"anon": 4800 * mib, "file": 1200 * mib, "inactive_file": 400 * mib}}, "pids_stats": {"current": 18}},
-            "valhalla-2": {"memory_stats": {"usage": 5750 * mib, "stats": {"anon": 4600 * mib, "file": 1150 * mib, "inactive_file": 350 * mib}}, "pids_stats": {"current": 16}},
-        }
-        v2_after: Dict[str, Dict[str, Any]] = {
-            "valhalla": {"memory_stats": {"usage": 1410 * mib, "stats": {"anon": 960 * mib, "file": 450 * mib, "inactive_file": 150 * mib}}, "pids_stats": {"current": 14}},
-            "valhalla-2": {"memory_stats": {"usage": 1390 * mib, "stats": {"anon": 950 * mib, "file": 440 * mib, "inactive_file": 140 * mib}}, "pids_stats": {"current": 14}},
-        }
-        v2_stopped: Dict[str, Dict[str, Any]] = {
-            "valhalla": {"memory_stats": {}, "pids_stats": {}},
-            "valhalla-2": {"memory_stats": {}, "pids_stats": {}},
-        }
-        v1_payload: Dict[str, Dict[str, Any]] = {
-            "valhalla": {"memory_stats": {"usage": 1500 * mib, "stats": {"rss": 900 * mib, "cache": 600 * mib}}, "pids_stats": {"current": 12}},
-            "valhalla-2": {"memory_stats": {"usage": 1400 * mib, "stats": {"rss": 850 * mib, "cache": 550 * mib}}, "pids_stats": {"current": 11}},
-        }
+        v2_before: Dict[str, Dict[str, Any]] = {"valhalla": {"memory_stats": {"usage": 6000 * mib, "stats": {"anon": 4800 * mib, "file": 1200 * mib, "inactive_file": 400 * mib}}, "pids_stats": {"current": 18}}, "valhalla-2": {"memory_stats": {"usage": 5750 * mib, "stats": {"anon": 4600 * mib, "file": 1150 * mib, "inactive_file": 350 * mib}}, "pids_stats": {"current": 16}}}
+        v2_after: Dict[str, Dict[str, Any]] = {"valhalla": {"memory_stats": {"usage": 1410 * mib, "stats": {"anon": 960 * mib, "file": 450 * mib, "inactive_file": 150 * mib}}, "pids_stats": {"current": 14}}, "valhalla-2": {"memory_stats": {"usage": 1390 * mib, "stats": {"anon": 950 * mib, "file": 440 * mib, "inactive_file": 140 * mib}}, "pids_stats": {"current": 14}}}
+        v2_stopped: Dict[str, Dict[str, Any]] = {"valhalla": {"memory_stats": {}, "pids_stats": {}}, "valhalla-2": {"memory_stats": {}, "pids_stats": {}}}
+        v1_payload: Dict[str, Dict[str, Any]] = {"valhalla": {"memory_stats": {"usage": 1500 * mib, "stats": {"rss": 900 * mib, "cache": 600 * mib}}, "pids_stats": {"current": 12}}, "valhalla-2": {"memory_stats": {"usage": 1400 * mib, "stats": {"rss": 850 * mib, "cache": 550 * mib}}, "pids_stats": {"current": 11}}}
 
         # 1) Snapshot mode (cgroup v2 + cgroup v1 fallback)
         snap_v2 = sample_valhalla_cgroup_rss(("valhalla", "valhalla-2"), stats_fetcher=lambda svc: v2_before[svc])
@@ -156,16 +145,20 @@ class TestToolDevex06ValhallaRestartRss(DevexCliSuiteMixin, BaseGeoETLTest):
             tool.execute(valhalla_start=True)
             assert mock_poll.call_count == 5
 
-        # 6) Makefile surface & MakeHelpTool validation
+        # 6) Makefile surface, MakeHelpTool & V3 CLI synchronization (01_dag_overture.mk, 02_dag_infra.mk, docker-compose.yml)
         mk_stop = subprocess.run(["make", "-n", "valhalla-stop"], capture_output=True, text=True, check=True).stdout
         mk_start = subprocess.run(["make", "-n", "valhalla-start"], capture_output=True, text=True, check=True).stdout
-        assert "--valhalla-stop" in mk_stop and "--valhalla-start" in mk_start
+        mk_off1 = subprocess.run(["make", "-n", "infra-check", "offline=1"], capture_output=True, text=True, check=True).stdout
+        mk_off0 = subprocess.run(["make", "-n", "infra-check", "offline=0"], capture_output=True, text=True, check=True).stdout
+        assert "--valhalla-stop" in mk_stop and "--valhalla-start" in mk_start and "--infra-check --offline" in mk_off1 and "--offline" not in mk_off0
         mh = MakeHelpTool(root_dir=Path("."))
-        assert mh.validate_makefile_docs() == []
-        help_txt = mh.render_help()
-        assert "valhalla-stop" in help_txt and "valhalla-start" in help_txt
+        assert mh.validate_makefile_docs() == [] and "valhalla-stop" in mh.render_help() and "valhalla-start" in mh.render_help()
+        ov_mk, inf_mk, dc_txt = Path("makefiles/01_dag_overture.mk").read_text(encoding="utf-8"), Path("makefiles/02_dag_infra.mk").read_text(encoding="utf-8"), Path("docker-compose.yml").read_text(encoding="utf-8")
+        assert 'stages="0-60"' in ov_mk and "overture_v3" in ov_mk and not any("sync_ini=1" in ln for ln in ov_mk.splitlines() if ln.lstrip().startswith("#"))
+        assert 'stages="0-55"' in inf_mk and "offline=1" in inf_mk and "infra_v2" not in inf_mk
+        assert "infra_v3" in dc_txt and "infra_v2" not in dc_txt
 
-        # 7) Stopped Dual-Valhalla compatibility (preflight v3, infra-status, telemetry_docker)
+        # 7) Stopped Dual-Valhalla compatibility (preflight v3, silent infra-status v3, telemetry_docker)
         pf_cfg = dict(self.config, **{"global.transit_stop": False, "global.transit_route": False, "build_wide_feature_table_res12.use_isochrones_res9_mask": True})
         fake_manifest = {"active_artifacts": {"transit_baseline": str(self.tmp_path)}}
         fake_ci = {"tiles_hash": "th0", "gtfs_bundle_hash": "bh0", "profile_id": "p0", "cache_dir": self.tmp_path, "profile_cache_dir": self.tmp_path}
@@ -177,11 +170,17 @@ class TestToolDevex06ValhallaRestartRss(DevexCliSuiteMixin, BaseGeoETLTest):
             pf_res = verify_infra_preflight(pf_cfg, ["enrich_gtfs_layer_res12", "build_wide_feature_table_res12"])
             assert pf_res["v3_pillars_verified"] is True and pf_res["valhalla_http_checked"] is False and mock_hc.call_count == 0
 
-        st_cfg = dict(self.config, **{"global.infra_manifest_path": str(self.tmp_path / "missing.json"), "global.valhalla_tiles_base_dir": str(self.tmp_path), "global.transit_baseline_dir": str(self.tmp_path)})
-        with patch("tools.mixins.build_transit_baseline.mixin_infra_lifecycle.resolve_valhalla_cache_paths", return_value=fake_ci), \
-                patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] Connection refused")):
+        st_pbf, st_gtfs, st_man = self.tmp_path / "dummy.osm.pbf", self.tmp_path / "gtfs_st", self.tmp_path / "infra_manifest_v3.json"
+        st_pbf.write_bytes(b"PBF"); st_gtfs.mkdir(parents=True, exist_ok=True)
+        st_man.write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": "th0", "gtfs_bundle_hash": "bh0", "active_gtfs_profile": "p0", "cache_layout": "h3_res6_v3", "v3_tables_complete": {"shared_isochrones": {"complete": 2, "total": 2, "is_complete_n_of_n": True}}}), encoding="utf-8")
+        st_cfg = dict(self.config, **{"global.infra_manifest_path": st_man.as_posix(), "global.valhalla_tiles_base_dir": self.tmp_path.as_posix(), "global.transit_baseline_dir": self.tmp_path.as_posix(), "global.valhalla_osm_pbf_path": st_pbf.as_posix(), "global.gtfs_root_dir": st_gtfs.as_posix(), "global.infra_prepared_dir": (self.tmp_path / "no_prep").as_posix()})
+        caplog.clear()
+        with caplog.at_level(logging.ERROR), patch("tools.mixins.build_transit_baseline.mixin_infra_lifecycle.resolve_valhalla_cache_paths", return_value=fake_ci), \
+                patch("tools.mixins.build_transit_baseline.mixin_infra_lifecycle.resolve_valhalla_v3_cache_paths", return_value={"osm_graph_hash": "og0"}), \
+                patch("requests.Session.post", side_effect=OSError("refused")):
             st_res = TransitBaselineTool.render_infra_status(st_cfg)
-            assert st_res["health_status"].startswith("UNHEALTHY (")
+        assert st_res["live_osm_graph_hash"] == "og0" and st_res["v3_tables_complete"] == "OK (shared_isochrones=2/2)"
+        assert st_res["health_status"].startswith("UNHEALTHY (") and not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
         snap_zero = {c: dict(td._DEFAULT_STAT) for c in td._CONTAINERS}
         with patch.object(td, "_DOCKER_SOCK", fake_sock), patch.object(td, "_SHM_CACHE_PATH", self.tmp_path / "shm.json"), \
@@ -192,14 +191,15 @@ class TestToolDevex06ValhallaRestartRss(DevexCliSuiteMixin, BaseGeoETLTest):
             v1_st = td.get_docker_stats("valhalla")
             assert v1_st["ram_mb"] == 0.0 and v1_st["cpu_percent"] == 0.0
 
-        # 8) SSOT guardrails (TOOL_DEVEX_06.yaml, REG_VAL_10.yaml <= 45L & meta_prompt.yaml)
+        # 8) SSOT guardrails (TOOL_DEVEX_06, REG_VAL_06, REG_VAL_10, REG_VAL_11 <= 45L & meta_prompt.yaml)
         for sp_rel in ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_06.yaml", "docs/ssot/yaml/specs/reg/REG_VAL_10.yaml"):
             sp_lines = Path(sp_rel).read_text(encoding="utf-8").splitlines()
-            assert len(sp_lines) <= 45
-            sp_entry = yaml.safe_load("\n".join(sp_lines))["specifications"][0]
-            assert "valhalla-stop" in sp_entry["description"] and "valhalla-start" in sp_entry["description"]
+            assert len(sp_lines) <= 45 and "valhalla-stop" in yaml.safe_load("\n".join(sp_lines))["specifications"][0]["description"]
+        for sp_rel in ("docs/ssot/yaml/specs/reg/REG_VAL_06.yaml", "docs/ssot/yaml/specs/reg/REG_VAL_11.yaml", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_06.yaml"):
+            sp_lines = Path(sp_rel).read_text(encoding="utf-8").splitlines()
+            sp_desc = yaml.safe_load("\n".join(sp_lines))["specifications"][0]["description"]
+            assert len(sp_lines) <= 45 and "offline=1" in sp_desc and "quiet_errors" in sp_desc
         spec_entry = yaml.safe_load(Path("docs/ssot/yaml/specs/tool/TOOL_DEVEX_06.yaml").read_text(encoding="utf-8"))["specifications"][0]
-        assert "sample_valhalla_cgroup_rss" in spec_entry["description"] and "tools/build_transit_baseline.py" in spec_entry["implementation"]
-        assert "test_TOOL_DEVEX_06_valhalla_restart_rss.py" in spec_entry["test_binding"]
+        assert "sample_valhalla_cgroup_rss" in spec_entry["description"] and "tools/build_transit_baseline.py" in spec_entry["implementation"] and "test_TOOL_DEVEX_06_valhalla_restart_rss.py" in spec_entry["test_binding"]
         meta_txt = Path("meta_prompt.yaml").read_text(encoding="utf-8")
-        assert "valhalla-restart" in meta_txt and "sample_valhalla_cgroup_rss" in meta_txt
+        assert all(tok in meta_txt for tok in ("valhalla-restart", "sample_valhalla_cgroup_rss", "offline=1", "quiet_errors"))

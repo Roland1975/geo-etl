@@ -75,7 +75,7 @@ services:
         soft: 1048576
         hard: 1048576
     volumes:
-      # [REG-VAL-10] [REG-VAL-11] Read-only mount of active infra_v2 Valhalla tiles snapshot
+      # [REG-VAL-10] [REG-VAL-11] Read-only mount of active infra_v3 Valhalla tiles snapshot
       - ./data/infra/valhalla_tiles/active:/custom_files:ro
     environment:
       # [PHASE 2] Server Mode Only - Build is handled by the INFRA DAG (make infra)
