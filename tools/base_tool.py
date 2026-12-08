@@ -14,7 +14,7 @@ from core.utils.utils_logging_cli import (
 class BaseCLITool:
     """
     [GLOBAL-ARC-31], [TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04], [TOOL-DEVEX-05],
-    [TOOL-DEVEX-06], [TOOL-DEVEX-07], [TOOL-DEVEX-08], [TOOL-DEVEX-09], [TOOL-DEVEX-10], [TOOL-DEVEX-11] & [TOOL-DEVEX-12]
+    [TOOL-DEVEX-06], [TOOL-DEVEX-07], [TOOL-DEVEX-08], [TOOL-DEVEX-09], [TOOL-DEVEX-10], [TOOL-DEVEX-11], [TOOL-DEVEX-12] & [TOOL-DEVEX-13]
     Base OOP CLI Tool centralizing root directory resolution, StrictConfig binding, and doc version discovery.
     """
     def __init__(

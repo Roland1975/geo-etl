@@ -1,0 +1,29 @@
+# docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml
+specifications:
+  - id: "TOOL-DEVEX-13"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "E2E Reproduce Script Generator Core Engine, Forward/Reverse Lineage & make reproduce-script CLI"
+    description: >-
+      Fournit ReproduceScriptTool (tools/reproduce_script.py héritant de BaseCLITool et assemblant
+      ReproduceLineageMixin et ReproduceRendererMixin dans tools/mixins/reproduce_script/ enregistré dans
+      TOOL_MIXIN_SUBDIRS, 0 .get() sur config [GLOBAL-ARC-25], exceptions logguées et taguées
+      [TOOL-DEVEX-13] [GLOBAL-ARC-27], écriture atomique .<name>.tmp.<pid> + chmod 0o755 + os.replace) :
+      1) Mode Forward Greenfield (toi=..., release=auto, drop=auto, fetch_overture/osm/gtfs) : valide le
+      périmètre TOI via resolve_toi_context(require_enabled=True) et la garde BBOX dataset + halo >= toi + halo
+      via ToggleCliActionsMixin._resolve_and_validate_dataset_bounds() ([GLOBAL-CFG-2] [TOOL-DEVEX-05]).
+      2) Mode Reverse Engineering résilient aux parents purgés : résout la capsule cible dans data/runs/<dag>/
+      et _archive/, lit lineage_manifest.json + dernier *_override.ini (ou settings.ini), reconstruit la chaîne
+      transitive OVERTURE -> INFRA -> ISO et bascule de manière déterministe sur overture_manifest.json,
+      dataset_manifest.json, infra_manifest.json, revisions/REV_*.json et infra_prepared_manifest.json lorsque
+      les capsules parentes ont été purgées (traçabilité explicite dans l'en-tête).
+      3) Résolveurs dynamiques runtime (--resolve-release : STAC overturemaps si fetch_overture=1 sinon actif/disque ;
+      --resolve-drop : date UTC YYYY-MM-DD si fetch_osm|fetch_gtfs sinon manifeste INFRA/prepared/config).
+      4) Rendu Bash portable (#!/usr/bin/env bash, set -euo pipefail, 100 % anglais, --dry-run par défaut /
+      --execute / --help, resolve_python_cmd host/conteneur, 0 wrapper déprécié) respectant strictement
+      overture-diff avant overture-promote sync_ini=0, la chorégraphie [OPS-VALHALLA-MEM] (make valhalla-restart
+      avant 40-55, make valhalla-stop après infra-promote et avant make etl, make infra-check offline=1) et
+      make cockpit, exposé via la cible .PHONY make reproduce-script dans makefiles/00_helpers.mk.
+    implementation: "tools/reproduce_script.py, tools/mixins/reproduce_script/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py & makefiles/00_helpers.mk"
+    test_binding: "test_TOOL_DEVEX_13_reproduce_script_core_and_cli.py"

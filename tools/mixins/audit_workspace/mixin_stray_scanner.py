@@ -154,6 +154,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/om_manager",
     "tools/mixins/overture_admin",
     "tools/mixins/prepare_infra_sources",
+    "tools/mixins/reproduce_script",
     "tools/mixins/sync_headers",
     "tools/mixins/toggle_aliases",
 )

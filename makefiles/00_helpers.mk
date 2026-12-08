@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean om-read om-plan om-write om-lint
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -113,6 +113,26 @@ cockpit:
 		$(if $(run),--snapshot-run "$(run)",) \
 		$(if $(filter 1 true TRUE yes,$(no_archive)),--no-archive,) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json-summary,)
+
+# Purpose: Generate executable E2E Bash reproduction script (Forward greenfield or Reverse capsule lineage)
+# Examples:
+#   make reproduce-script run=ISO_20261208T181746_2026-11-18.0_benelux_border_corridor_brussels out=tmp/reproduce_e2e.sh
+#   make reproduce-script toi=brussels release=auto drop=auto fetch_overture=1 out=tmp/reproduce_brussels.sh
+#   make reproduce-script dag=infra json=1
+reproduce-script:
+	@$(EXEC_PY) tools/reproduce_script.py \
+		$(if $(run),--run "$(run)",) \
+		$(if $(dag),--dag "$(dag)",) \
+		$(if $(toi),--toi "$(toi)",) \
+		$(if $(dataset),--dataset "$(dataset)",) \
+		$(if $(profile),--profile "$(profile)",) \
+		$(if $(release),--release "$(release)",) \
+		$(if $(drop),--drop "$(drop)",) \
+		$(if $(fetch_overture),--fetch-overture "$(fetch_overture)",) \
+		$(if $(fetch_osm),--fetch-osm "$(fetch_osm)",) \
+		$(if $(fetch_gtfs),--fetch-gtfs "$(fetch_gtfs)",) \
+		$(if $(out),--out "$(out)",) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
 # Purpose: Atomically migrate flat data/runs/ capsules into data/runs/<dag>/ partitions and optionally purge stray run_* directories
 # Examples:
