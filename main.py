@@ -48,6 +48,7 @@ from core.utils.utils_logging_cli import (
 from core.utils.utils_time_capsule import freeze_run_artifacts
 from tools.datalake_cockpit import DatalakeCockpitTool
 from tools.export_infra_maps import export_infra_maps
+from tools.reproduce_script import ReproduceScriptTool
 
 __all__ = [
     "ColorConsoleFormatter",
@@ -78,7 +79,7 @@ main_logger = logging.getLogger("main")
 
 
 def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None) -> None:
-    """[GLOBAL-ARC-35], [GLOBAL-ARC-52] & [TOOL-DEVEX-12] Multi-DAG pipeline entrypoint forging dynamic Time Capsule run IDs."""
+    """[GLOBAL-ARC-35], [GLOBAL-ARC-52], [TOOL-DEVEX-12] & [TOOL-DEVEX-13] Multi-DAG pipeline entrypoint forging dynamic Time Capsule run IDs."""
     start_time = time.time()
     active_cfg: Dict[str, Any] = (
         config if config is not None else (load_config(dag_name=dag_name) if dag_name is not None else CONFIG)
@@ -198,21 +199,33 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
             main_logger.warning(f"[GLOBAL-ARC-46] Non-blocking execution summary hook failed: {summary_exc}")
         active_toi_val = str(active_cfg["global.active_toi"]).strip() if "global.active_toi" in active_cfg else ""
         if not base_dir.is_absolute() and active_toi_val != "test_toi":
+            hook_root = Path.cwd()
+            try:
+                repro_t0 = time.perf_counter()
+                repro_out = hook_root / run_dir / "reproduce_e2e.sh"
+                ReproduceScriptTool(root_dir=hook_root, config=active_cfg).execute(
+                    run_id=run_id, dag_name=active_dag, out_path=repro_out,
+                )
+                main_logger.info(
+                    f"[TOOL-DEVEX-13] Post-run reproduce_e2e.sh generated in {time.perf_counter() - repro_t0:.2f}s"
+                    f" ({(run_dir / 'reproduce_e2e.sh').as_posix()})."
+                )
+            except (OSError, ValueError, KeyError, RuntimeError) as repro_exc:
+                main_logger.warning(f"[TOOL-DEVEX-13] Non-blocking reproduce_e2e.sh post-run hook failed: {repro_exc}")
             try:
                 cockpit_t0 = time.perf_counter()
-                cockpit_root = Path.cwd()
-                cockpit_tool = DatalakeCockpitTool(root_dir=cockpit_root, config=active_cfg)
+                cockpit_tool = DatalakeCockpitTool(root_dir=hook_root, config=active_cfg)
                 cockpit_index = cockpit_tool.build_index(include_archive=True)
                 cockpit_tool.render_html_portal(
                     cockpit_index,
-                    cockpit_root / run_dir / "reports" / "cockpit",
+                    hook_root / run_dir / "reports" / "cockpit",
                     snapshot_run=run_id,
                 )
                 portal_out = cockpit_tool.resolve_default_out_dir()
                 cockpit_tool.render_html_portal(cockpit_index, portal_out)
                 portal_rel = (
-                    portal_out.relative_to(cockpit_root).as_posix()
-                    if portal_out.is_relative_to(cockpit_root)
+                    portal_out.relative_to(hook_root).as_posix()
+                    if portal_out.is_relative_to(hook_root)
                     else portal_out.as_posix()
                 )
                 main_logger.info(

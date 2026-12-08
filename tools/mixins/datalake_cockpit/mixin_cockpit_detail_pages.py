@@ -13,7 +13,7 @@ _INFRA_VIEWS: Tuple[str, ...] = ("shared_isochrones", "edges_res11_cache", "macr
 
 
 class CockpitDetailPagesMixin:
-    """[TOOL-DEVEX-12] Renders offline HTML detail pages (ov_ds, infra_rev, ov_run, infra_run, iso & snapshots)."""
+    """[TOOL-DEVEX-12] [TOOL-DEVEX-13] Renders offline HTML detail pages (ov_ds, infra_rev, ov_run, infra_run, iso & snapshots)."""
 
     @classmethod
     def _render_overture_dataset_detail(cls: Any, ds_rec: Mapping[str, Any], index: Mapping[str, Any], out_dir: Path, root_dir: Path, link_ctx: Optional[Mapping[str, Any]] = None) -> Path:
@@ -147,11 +147,9 @@ class CockpitDetailPagesMixin:
 
         rdir, flinks = root_dir / str(run_rec.get("run_rel_path") or ""), []
         if rdir.is_dir():
-            flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, rdir), quote=True)}">Capsule Dir</a>')
-            if (lp := rdir / "lineage_manifest.json").is_file(): flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, lp), quote=True)}">lineage_manifest.json</a>')
-            exec_logs = sorted(rdir.glob("execution_*.txt")) or sorted(rdir.glob("execution_*.log"))
-            if exec_logs: flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, exec_logs[0]), quote=True)}">{e(exec_logs[0].name, quote=True)}</a>')
-            if (rep_d := rdir / "reports").is_dir(): flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, rep_d), quote=True)}">reports/</a>')
+            el = sorted(rdir.glob("execution_*.txt")) or sorted(rdir.glob("execution_*.log"))
+            for lbl, p, ok in (("Capsule Dir", rdir, True), ("lineage_manifest.json", rdir / "lineage_manifest.json", (rdir / "lineage_manifest.json").is_file()), ("reproduce_e2e.sh", rdir / "reproduce_e2e.sh", (rdir / "reproduce_e2e.sh").is_file()), *([(el[0].name, el[0], True)] if el else []), ("reports/", rdir / "reports", (rdir / "reports").is_dir())):
+                if ok: flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, p), quote=True)}">{e(lbl, quote=True)}</a>')
         fr_p = (root_dir / str(run_rec["report_path"])) if run_rec.get("report_path") else None
         if fr_p is not None and fr_p.is_file(): flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, fr_p), quote=True)}">final_report.md</a>')
 

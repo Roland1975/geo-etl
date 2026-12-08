@@ -16,6 +16,7 @@ from tools.mixins.build_transit_baseline import (
     GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin,
     InfraCacheAdminMixin, InfraCachePurgeMixin, InfraLifecycleMixin,
 )
+from tools.reproduce_script import ReproduceScriptTool
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class TransitBaselineTool(
     InfraCachePurgeMixin, InfraCacheAdminMixin, InfraLifecycleMixin,
     GtfsCatalogMixin, GtfsExporterMixin, GtfsQueriesMixin, GtfsPrunerMixin, BaseCLITool,
 ):
-    """[REG-GEN-DAT-01], [REG-GTFS-01], [REG-VAL-06], [REG-VAL-11], [GLOBAL-ARC-31] & [GLOBAL-ARC-52] GTFS Baseline Builder & Infra Lifecycle CLI."""
+    """[REG-GEN-DAT-01], [REG-GTFS-01], [REG-VAL-06], [REG-VAL-11], [GLOBAL-ARC-31], [GLOBAL-ARC-52] & [TOOL-DEVEX-13] GTFS Baseline Builder & Infra Lifecycle CLI."""
 
     @classmethod
     def load_infra_config(cls, ini_dir_name: str = "ini", override_dir_name: Optional[str] = None) -> StrictConfig:
@@ -86,6 +87,10 @@ class TransitBaselineTool(
         if infra_promote is not None:
             res = self.promote_infra_profile(active_cfg, infra_promote)
             logger.info(f"[REG-VAL-11] [GLOBAL-ARC-52] Infra promoted: profile={res['profile_id']} rev={res['revision_id']} docker_recreated={res['docker_recreated']}")
+            try:
+                ReproduceScriptTool.refresh_after_promote(active_cfg, self.root_dir, dag_name="infra", promote_result=res)
+            except (OSError, ValueError, KeyError, RuntimeError) as repro_exc:
+                logger.warning(f"[TOOL-DEVEX-13] Non-blocking post-promote reproduce_e2e.sh refresh failed: {repro_exc}")
         elif infra_rollback is not None:
             res = self.rollback_infra_revision(active_cfg, revision_id=(infra_rollback or None))
             logger.info(f"[REG-VAL-11] [GLOBAL-ARC-52] Infra rolled back to {res['rolled_back_to_revision']} (new_rev={res['revision_id']}, docker_recreated={res['docker_recreated']})")

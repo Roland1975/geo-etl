@@ -90,6 +90,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         iso_ok_dir = runs_base / "iso" / iso_ok
         (iso_ok_dir / "reports").mkdir(parents=True)
         (iso_ok_dir / "execution_iso.txt").write_text("ok\n", encoding="utf-8")
+        (iso_ok_dir / "reproduce_e2e.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
         (iso_ok_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": iso_ok, "dag_name": "iso", "created_at_utc": "2026-12-07T22:54:15+00:00", "build_id": "b335-lot185.2", "lot_id": "lot185.2", "batch_id": "ISO_20261207_222631_lot185.2", "git_commit": "4a184b63", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "active_toi": "brussels", "profile": prof_id, "res6_scope": [t1], "overture_origins_hash": orig_c, "overture_targets_hash": tgt_c, "routing_cfg_hash": rcfg_h, "osm_pbf_hash": pbf_h, "osm_graph_hash": osm_h, "gtfs_bundle_hash": gtfs_h, "tiles_hash": tiles_h, "valhalla_graph_hash": vg_h, "cache_res6_hash": exp_t1_h}), encoding="utf-8")
         (runs_base / "iso/_archive" / iso_old).mkdir(parents=True)
         (runs_base / "iso/_archive" / iso_old / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": iso_old, "dag_name": "iso", "created_at_utc": "2026-12-07T22:02:51+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "active_toi": "brussels", "profile": prof_id, "res6_scope": [t1], "osm_pbf_hash": pbf_h, "gtfs_bundle_hash": gtfs_h, "tiles_hash": tiles_h, "valhalla_graph_hash": vg_h, "cache_res6_hash": exp_t1_h}), encoding="utf-8")
@@ -167,6 +168,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
             assert hk in iso_ok_txt
         assert "MATCH" in iso_ok_txt and "MISSING" in iso_old_txt and "H3 Res 6" in iso_ok_txt
         assert "Direct Relative Disk Links" in iso_ok_txt and "lineage_manifest.json" in iso_ok_txt and "final_report.md" in iso_ok_txt
+        assert f'href="../../runs/iso/{iso_ok}/reproduce_e2e.sh">reproduce_e2e.sh</a>' in iso_ok_txt and "reproduce_e2e.sh" not in iso_old_txt
 
         # CLI --snapshot-run without PYTHONPATH + Fail-Fast on unknown run_id + unknown detail kind + file:// sanitization
         no_py_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
@@ -178,7 +180,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         assert (snap_dir / "index.html").is_file() and (snap_dir / "assets/cockpit.css").is_file() and (snap_dir / "assets/cockpit.js").is_file()
         assert not (iso_ok_dir / "html").exists()
         snap_txt = (snap_dir / "index.html").read_text(encoding="utf-8")
-        assert re.search(r"(?:https?|file)://", snap_txt, re.IGNORECASE) is None
+        assert re.search(r"(?:https?|file)://", snap_txt, re.IGNORECASE) is None and 'href="../../reproduce_e2e.sh">reproduce_e2e.sh</a>' in snap_txt
         for target_href in href_re.findall(snap_txt):
             path_only = target_href.split("?", 1)[0].split("#", 1)[0]
             assert (snap_dir / path_only).resolve().exists(), f"Broken snapshot href '{target_href}'"

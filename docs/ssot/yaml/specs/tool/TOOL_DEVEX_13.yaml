@@ -25,5 +25,11 @@ specifications:
       overture-diff avant overture-promote sync_ini=0, la chorégraphie [OPS-VALHALLA-MEM] (make valhalla-restart
       avant 40-55, make valhalla-stop après infra-promote et avant make etl, make infra-check offline=1) et
       make cockpit, exposé via la cible .PHONY make reproduce-script dans makefiles/00_helpers.mk.
-    implementation: "tools/reproduce_script.py, tools/mixins/reproduce_script/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py & makefiles/00_helpers.mk"
-    test_binding: "test_TOOL_DEVEX_13_reproduce_script_core_and_cli.py"
+      5) Hooks automatiques non-bloquants & exposition Cockpit : ReproduceScriptTool.refresh_after_promote() régénère
+      atomiquement CAPSULE_DIR/reproduce_e2e.sh (0o755) après overture-promote (tools/overture_admin.py) et
+      infra-promote (tools/build_transit_baseline.py), main.py (finally: après write_execution_summary_txt() et avant
+      DatalakeCockpitTool, sous garde hermétique not base_dir.is_absolute() and active_toi != 'test_toi') génère
+      <run_dir>/reproduce_e2e.sh sur tout run overture/infra/iso (WARNING [TOOL-DEVEX-13] sur échec), et
+      CockpitDetailPagesMixin.render_run_detail_page() expose la pilule relative reproduce_e2e.sh dès présence disque.
+    implementation: "tools/reproduce_script.py, tools/mixins/reproduce_script/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py, makefiles/00_helpers.mk, main.py, tools/overture_admin.py, tools/build_transit_baseline.py & tools/mixins/datalake_cockpit/mixin_cockpit_detail_pages.py"
+    test_binding: "test_TOOL_DEVEX_13_reproduce_script_core_and_cli.py, test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py"

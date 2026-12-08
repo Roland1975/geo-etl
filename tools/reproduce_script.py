@@ -7,7 +7,7 @@ import logging
 import os
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Mapping, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Set, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -100,6 +100,61 @@ class ReproduceScriptTool(ReproduceRendererMixin, ReproduceLineageMixin, BaseCLI
             "release": ctx["release"], "drop_date": ctx["drop_date"],
             "provenance": ctx["provenance"], "out_path": written, "script": script_text,
         }
+
+    @classmethod
+    def refresh_after_promote(cls, config: Mapping[str, Any], root_dir: Path, dag_name: str, promote_result: Mapping[str, Any]) -> List[str]:
+        clean_dag = str(dag_name).strip().lower()
+        if clean_dag not in ("overture", "infra"):
+            logger.error("[TOOL-DEVEX-13] [GLOBAL-ARC-27] Unsupported promote dag_name '%s' (expected 'overture' or 'infra').", dag_name)
+            raise ValueError(f"[TOOL-DEVEX-13] [GLOBAL-ARC-27] Unsupported promote dag_name '{dag_name}' (expected 'overture' or 'infra').")
+        runs_base, ov_base, ov_man_p, inf_man_p = [
+            Path(r) if Path(r).is_absolute() else (root_dir / r)
+            for r in (str(config[k]).strip().strip('"').strip("'") for k in ("global.output_base_dir", "global.overture_base_dir", "global.overture_manifest_path", "global.infra_manifest_path"))
+        ]
+        target_caps: List[Path] = []
+        seen_caps: Set[Path] = set()
+        if clean_dag == "overture":
+            rel = str(promote_result.get("release") or "").strip()
+            datasets = [str(d).strip() for d in (promote_result.get("datasets") or []) if str(d).strip()]
+            ov_doc: Dict[str, Any] = json.loads(ov_man_p.read_text(encoding="utf-8")) if ov_man_p.is_file() else {}
+            raw_ov_ds = ov_doc.get("datasets")
+            ov_ds_map: Dict[str, Any] = raw_ov_ds if isinstance(raw_ov_ds, dict) else {}
+            for ds in datasets:
+                ds_man_p = (ov_base / rel / ds / "dataset_manifest.json") if rel else Path("")
+                ds_doc: Dict[str, Any] = json.loads(ds_man_p.read_text(encoding="utf-8")) if (rel and ds_man_p.is_file()) else {}
+                raw_ds_ent = ov_ds_map.get(ds)
+                ds_entry: Dict[str, Any] = raw_ds_ent if isinstance(raw_ds_ent, dict) else {}
+                prod_id = str(ds_doc.get("producer_run_id") or ds_entry.get("producer_run_id") or "").strip()
+                cap = next((p for p in (runs_base / "overture" / prod_id, runs_base / "overture" / "_archive" / prod_id, runs_base / prod_id) if prod_id and p.is_dir()), None)
+                if cap is None and rel and ds:
+                    cands = sorted((p for ad in (runs_base / "overture", runs_base / "overture" / "_archive") if ad.is_dir() for p in ad.iterdir() if p.is_dir() and p.name.startswith("OVERTURE_") and f"_{rel}_{ds}" in p.name), key=lambda p: p.name, reverse=True)
+                    cap = cands[0] if cands else None
+                if cap is not None and cap.resolve() not in seen_caps:
+                    seen_caps.add(cap.resolve())
+                    target_caps.append(cap)
+        else:
+            prof_id, rev_id = str(promote_result.get("profile_id") or "").strip(), str(promote_result.get("revision_id") or "").strip()
+            rev_p = (inf_man_p.parent / "revisions" / f"{rev_id}.json") if rev_id else Path("")
+            rev_doc: Dict[str, Any] = json.loads(rev_p.read_text(encoding="utf-8")) if (rev_id and rev_p.is_file()) else {}
+            inf_doc: Dict[str, Any] = json.loads(inf_man_p.read_text(encoding="utf-8")) if inf_man_p.is_file() else {}
+            prod_id = str(rev_doc.get("producer_run_id") or inf_doc.get("producer_run_id") or "").strip()
+            cap = next((p for p in (runs_base / "infra" / prod_id, runs_base / "infra" / "_archive" / prod_id, runs_base / prod_id) if prod_id and p.is_dir()), None)
+            if cap is None and prof_id:
+                cands = sorted((p for ad in (runs_base / "infra", runs_base / "infra" / "_archive") if ad.is_dir() for p in ad.iterdir() if p.is_dir() and p.name.startswith("INFRA_") and prof_id in p.name), key=lambda p: p.name, reverse=True)
+                cap = cands[0] if cands else None
+            if cap is not None and cap.resolve() not in seen_caps:
+                seen_caps.add(cap.resolve())
+                target_caps.append(cap)
+        if not target_caps:
+            return []
+        tool = cls(root_dir=root_dir, config=dict(config))
+        refreshed: List[str] = []
+        for cap_dir in target_caps:
+            res = tool.execute(run_id=cap_dir.as_posix(), dag_name=clean_dag, out_path=cap_dir / "reproduce_e2e.sh")
+            if res.get("out_path"):
+                refreshed.append(str(res["out_path"]))
+        logger.info("[TOOL-DEVEX-13] Post-promote refreshed %d reproduce_e2e.sh script(s) for dag=%s.", len(refreshed), clean_dag)
+        return refreshed
 
 
 def main(argv: Optional[List[str]] = None) -> int:

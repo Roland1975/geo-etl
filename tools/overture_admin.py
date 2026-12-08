@@ -11,12 +11,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config.settings import CONFIG
 from tools.base_tool import BaseCLITool
 from tools.mixins.overture_admin import OvertureBootstrapMixin, OvertureLifecycleMixin
+from tools.reproduce_script import ReproduceScriptTool
 
 logger = logging.getLogger(__name__)
 
 
 class OvertureAdminTool(OvertureLifecycleMixin, OvertureBootstrapMixin, BaseCLITool):
-    """[REG-DL-03], [GLOBAL-ARC-52] & [TOOL-DEVEX-01] CLI lifecycle manager for Overture Bronze releases (overture_v1)."""
+    """[REG-DL-03], [GLOBAL-ARC-52], [TOOL-DEVEX-01] & [TOOL-DEVEX-13] CLI lifecycle manager for Overture Bronze releases (overture_v1)."""
 
     def execute(  # type: ignore[override]
         self,
@@ -49,7 +50,7 @@ class OvertureAdminTool(OvertureLifecycleMixin, OvertureBootstrapMixin, BaseCLIT
             if not release or not release.strip():
                 logger.error("[REG-DL-03] [TOOL-DEVEX-01] --overture-promote requires --release <release>.")
                 raise ValueError("[REG-DL-03] [TOOL-DEVEX-01] --overture-promote requires --release <release>.")
-            return self.promote_overture_release(
+            res = self.promote_overture_release(
                 cfg,
                 target_release=release,
                 dataset_filter=dataset,
@@ -57,6 +58,11 @@ class OvertureAdminTool(OvertureLifecycleMixin, OvertureBootstrapMixin, BaseCLIT
                 sync_ini=sync_ini,
                 ini_path=ini_path,
             )
+            try:
+                ReproduceScriptTool.refresh_after_promote(cfg, self.root_dir, dag_name="overture", promote_result=res)
+            except (OSError, ValueError, KeyError, RuntimeError) as repro_exc:
+                logger.warning(f"[TOOL-DEVEX-13] Non-blocking post-promote reproduce_e2e.sh refresh failed: {repro_exc}")
+            return res
         if overture_rollback:
             return self.rollback_overture_revision(
                 cfg, revision_id=rev, sync_ini=sync_ini, ini_path=ini_path
