@@ -195,12 +195,13 @@ sql-probe:
 		$(if $(sample_blocks),--sample-blocks "$(sample_blocks)",) \
 		$(if $(filter 1 true TRUE yes,$(analyze)),--analyze,)
 
-# Purpose: Trace static AST, SQL, Config, SSOT, and Test impact for a file, symbol, or [TAG]
+# Purpose: Trace static AST, SQL, Config, SSOT, and Test impact for a file, symbol, INI section.key, or [TAG]
 # Examples:
 #   make impact target=tools/check_qa.py
+#   make impact target=batch.max_timeout_sec
 #   make impact target=TOOL-DEVEX-01 max_bytes=4096
 impact:
-	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|symbol|TAG> [max_bytes=4096]"; exit 1; fi
+	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|symbol|section.key|TAG> [max_bytes=4096]"; exit 1; fi
 	@$(EXEC_PY) tools/impact_graph.py --target "$(target)" $(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
 # Purpose: Probe O(1) Parquet metadata/schema, audit Parquets, and report alerts for a stage
@@ -243,6 +244,7 @@ audit-parquet-meta:
 #   make diff-brands-stratum rel_a=2026-10-21.0 rel_b=2026-11-18.0 dataset=brussels
 #   make diff-brands-stratum run_a=<ref_run_id> run_b=<new_run_id> fail_on_drift=1
 diff-brands-stratum:
+	@if [ -z "$(rel_a)$(rel_b)$(run_a)$(run_b)" ]; then echo "❌ Usage: make diff-brands-stratum [rel_a=<rA> rel_b=<rB> [dataset=brussels]] [run_a=<idA> run_b=<idB>] [threshold=2.0] [fail_on_drift=1]"; exit 1; fi
 	@$(EXEC_PY) tools/diff_brands_stratum.py \
 		$(if $(rel_a),--rel-a "$(rel_a)",) \
 		$(if $(rel_b),--rel-b "$(rel_b)",) \

@@ -25,9 +25,7 @@ class PythonAstImpactMixin:
             if p.is_file() and p.suffix == ".py":
                 py_files.append(p)
             elif p.is_dir():
-                py_files.extend(
-                    f for f in sorted(p.rglob("*.py")) if "__pycache__" not in f.parts
-                )
+                py_files.extend(f for f in sorted(p.rglob("*.py")) if "__pycache__" not in f.parts)
         index: Dict[str, Dict[str, Any]] = {}
         for pf in py_files:
             rel = pf.relative_to(root_dir).as_posix()
@@ -52,28 +50,12 @@ class PythonAstImpactMixin:
                             imports.add(f"{node.module}.{alias.name}")
                 elif isinstance(node, ast.ClassDef):
                     defs.add(node.name)
-                    bases: List[str] = []
-                    for b in node.bases:
-                        if isinstance(b, ast.Name):
-                            bases.append(b.id)
-                        elif isinstance(b, ast.Attribute):
-                            bases.append(b.attr)
-                    classes[node.name] = bases
+                    classes[node.name] = [b.id if isinstance(b, ast.Name) else b.attr for b in node.bases if isinstance(b, (ast.Name, ast.Attribute))]
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     defs.add(node.name)
-                elif isinstance(node, ast.Call):
-                    if isinstance(node.func, ast.Name):
-                        calls.add(node.func.id)
-                    elif isinstance(node.func, ast.Attribute):
-                        calls.add(node.func.attr)
-            index[rel] = {
-                "module": mod,
-                "imports": imports,
-                "classes": classes,
-                "defs": defs,
-                "calls": calls,
-                "tags": set(_TAG_RE.findall(src)),
-            }
+                elif isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute)):
+                    calls.add(node.func.id if isinstance(node.func, ast.Name) else node.func.attr)
+            index[rel] = {"module": mod, "imports": imports, "classes": classes, "defs": defs, "calls": calls, "tags": set(_TAG_RE.findall(src))}
         return index
 
     @staticmethod
@@ -117,6 +99,39 @@ class PythonAstImpactMixin:
         if stage_cands:
             tags = sorted({t for r in stage_cands if r in ast_index for t in ast_index[r]["tags"]})
             return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": sorted(stage_cands), "symbols": [cleaned], "tags": tags}
+        if "." in cleaned and "/" not in cleaned:
+            sec, key = cleaned.rsplit(".", 1)
+            ini_dir = root_dir / "config/ini"
+            if sec and key and ini_dir.is_dir():
+                key_lo = key.lower()
+                matched_ini: Set[str] = set()
+                matched_linenos: Dict[str, int] = {}
+                matched_tags: Set[str] = set()
+                for inf in sorted(ini_dir.glob("*.ini")):
+                    rel_i = inf.relative_to(root_dir).as_posix()
+                    cur_sec = ""
+                    pending_tags: List[str] = []
+                    for lno, raw in enumerate(inf.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                        stripped = raw.strip()
+                        if not stripped:
+                            pending_tags = []
+                            continue
+                        if stripped.startswith((";", "#")):
+                            pending_tags.extend(_TAG_RE.findall(stripped))
+                            continue
+                        if raw[:1].isspace():
+                            continue
+                        if stripped.startswith("[") and stripped.endswith("]"):
+                            cur_sec, pending_tags = stripped[1:-1].strip(), []
+                            continue
+                        sep_idx = min((i for i in (stripped.find("="), stripped.find(":")) if i > 0), default=-1)
+                        if cur_sec == sec and sep_idx > 0 and stripped[:sep_idx].strip().lower() == key_lo:
+                            matched_ini.add(rel_i)
+                            matched_linenos.setdefault(rel_i, lno)
+                            matched_tags.update(pending_tags)
+                        pending_tags = []
+                if matched_ini:
+                    return {"kind": "ini_key", "raw": raw_target, "canonical": f"{sec}.{key}", "files": sorted(matched_ini), "symbols": [], "tags": sorted(matched_tags), "ini_section": sec, "ini_key": key, "ini_linenos": matched_linenos}
         raise ValueError(f"[TOOL-DEVEX-08] Unresolved impact target: '{raw_target}'.")
 
     @staticmethod
@@ -151,6 +166,8 @@ class PythonAstImpactMixin:
                 if call_syms and (info["calls"] & call_syms):
                     callers.append(rel)
             for cls_name, bases in sorted(info["classes"].items()):
+                if target_info["kind"] == "tag" and rel.startswith("tests/") and cls_name.startswith("Test"):
+                    continue
                 if bases and ((rel in t_files and cls_name in t_classes) or any(b in t_classes for b in bases)):
                     hierarchy.append(f"{cls_name}({', '.join(bases)}) [{rel}]")
             if t_tags and (info["tags"] & t_tags):
@@ -188,12 +205,7 @@ class PythonAstImpactMixin:
             if pf in ast_index:
                 symbols.update(ast_index[pf]["classes"].keys())
         return {
-            "kind": target_info["kind"],
-            "canonical": target_info["canonical"],
-            "all_files": all_files,
-            "py_files": py_files,
-            "stage_ids": sorted(stage_ids),
-            "stems": sorted(stems),
-            "symbols": sorted(symbols),
-            "tags": sorted(set(target_info["tags"])),
+            "kind": target_info["kind"], "canonical": target_info["canonical"],
+            "all_files": all_files, "py_files": py_files, "stage_ids": sorted(stage_ids),
+            "stems": sorted(stems), "symbols": sorted(symbols), "tags": sorted(set(target_info["tags"])),
         }

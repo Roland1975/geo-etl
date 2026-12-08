@@ -203,3 +203,5 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         for tgt in ("make audit-dead-refs", "make audit-parquet-meta", "make diff-brands-stratum"):
             assert tgt in help_out.stdout
+        no_arg = subprocess.run(["make", "diff-brands-stratum"], cwd=str(repo_root), capture_output=True, text=True)
+        assert no_arg.returncode != 0 and "❌ Usage: make diff-brands-stratum" in no_arg.stdout and "Traceback" not in no_arg.stderr

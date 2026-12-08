@@ -181,7 +181,7 @@ batch_capsule_anatomy:
 
 cli_investigation_routing:
   rule: "Routage CLI en lecture seule à privilégier avant tout grep ou script python3 -c (rg absent)."
-  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|TAG> (<= 4096 B, avant tout grep)"
+  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|section.key|TAG> (<= 4096 B, avant tout grep)"
   quality_and_budgets: "make budget (--dirty) ; make check-fast [files=\"...\"] [k=\"...\"] (< 5 s) ; make check-q (tollgate 4/4 OK)"
   capsule_forensics: "make capsule-inspect [run=...] [dag=iso|infra|overture] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (Stage 52)"
   schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<stage_id> (O(1)) ; make sql-probe stage=<stage_id> [sample_blocks=5] (EXPLAIN <= 4GB)"
