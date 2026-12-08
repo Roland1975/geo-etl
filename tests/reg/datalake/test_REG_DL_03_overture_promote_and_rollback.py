@@ -181,11 +181,19 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
             pq.write_table(tbl2_wkb if k in wkb_keys else tbl2, fp, compression="ZSTD")
             r_arts[k] = {"filename": fp.name, "row_count": 3, "size_bytes": fp.stat().st_size, "sha256": hashlib.sha256(fp.read_bytes()).hexdigest()}
         (rout_dir / "routing_manifest.json").write_text(json.dumps({"manifest_schema": "overture_routing_v1", "artifacts": r_arts}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-14\]"):
+            tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False)
+        p_cat = ov_root / rel2 / ds / "derived" / "profiles" / "poi_brand_catalog_full.parquet"
+        pq.write_table(tbl2, p_cat, compression="ZSTD")
+        pm_p = ov_root / rel2 / ds / "derived" / "profiles" / "profiles_manifest.json"
+        pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
+        pm_doc["artifacts"]["poi_brand_catalog_full"] = {"filename": p_cat.name, "row_count": 3, "size_bytes": p_cat.stat().st_size, "sha256": hashlib.sha256(p_cat.read_bytes()).hexdigest()}
+        pm_p.write_text(json.dumps(pm_doc), encoding="utf-8")
         prom_v3 = tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False)
         assert prom_v3["schema_version"] == "overture_v3" and prom_v3["ini_synced"] is False
         ov_doc_v3 = json.loads(man_path.read_text(encoding="utf-8"))
         ds_doc_v3 = json.loads(ds2_man.read_text(encoding="utf-8"))
-        assert ov_doc_v3["schema_version"] == "overture_v3" and ds_doc_v3["schema_version"] == "overture_v3"
+        assert ov_doc_v3["schema_version"] == "overture_v3" and ds_doc_v3["schema_version"] == "overture_v3" and len(ds_doc_v3["derived_profiles"]["artifacts"]) == 6
         for sec in ("derived_divisions", "derived_profiles", "derived_morphology", "derived_routing"):
             assert sec in ds_doc_v3 and sec in ov_doc_v3["datasets"][ds]
         assert len(ds_doc_v3["overture_origins_hash"]) == 16 and len(ds_doc_v3["overture_targets_hash"]) == 16

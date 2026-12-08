@@ -118,80 +118,91 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
         man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
 
         pf_ok = verify_overture_preflight(cfg, ["build_daas_index_res12"])
-        assert pf_ok["schema_version"] == "overture_v3" and pf_ok["derived_morphology_checked"] == 9 and pf_ok["derived_routing_checked"] == 8
+        assert pf_ok["schema_version"] == "overture_v3" and pf_ok["derived_profiles_checked"] == 6 and pf_ok["derived_morphology_checked"] == 9 and pf_ok["derived_routing_checked"] == 8
         assert pf_ok["overture_origins_hash"] == h_orig and pf_ok["overture_targets_hash"] == h_targ
+        with pytest.raises(FileNotFoundError, match=r'\[GLOBAL-ARC-14\].*stages="0-60"'):
+            verify_overture_preflight(dict(cfg, **{"global.overture_source_dataset": "missing_ds"}), ["build_daas_index_res12"])
 
+        v2_dir = ov_root / "2026-10-21.0" / ds
+        for sub, m_fn, v2_items in (("divisions", "divisions_manifest.json", _DIV_FILES), ("profiles", "profiles_manifest.json", tuple(x for x in _PROF_FILES if x[0] != "poi_brand_catalog_full"))):
+            sd = v2_dir / "derived" / sub
+            sd.mkdir(parents=True, exist_ok=True)
+            v2_arts: Dict[str, Any] = {}
+            for k, fn in v2_items:
+                p = sd / fn
+                pq.write_table(tbl_scalar, p, compression="ZSTD")
+                v2_arts[k] = {"filename": fn, "row_count": 2, "size_bytes": p.stat().st_size, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+            (sd / m_fn).write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "artifacts": v2_arts}), encoding="utf-8")
+        assert inspect_and_collect_overture_derived(v2_dir, "2026-10-21.0", ds, config=cfg, require_v3=False)["schema_version"] == "overture_v2"
         v2_doc = {"schema_version": "overture_v2"}
-        assert verify_overture_v3_preflight_artifacts(ds_dir, rel, ds, None, v2_doc, config=cfg, require_v3=False)["v3_verified"] is False
+        v2_pf = verify_overture_v3_preflight_artifacts(ds_dir, rel, ds, None, v2_doc, config=cfg, require_v3=False)
+        assert v2_pf["v3_verified"] is False and v2_pf["derived_profiles_v3_checked"] == 0
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
             verify_overture_v3_preflight_artifacts(ds_dir, rel, ds, None, v2_doc, config=cfg, require_v3=True)
 
-        # 3. Fail-Fast O(1): CSV drift (origins & targets), QGIS WKB missing/geo/NULL, scalar leak, manifest tamper, missing & GZIP
+        # 3. Fail-Fast O(1): CSV drift, QGIS/Scalar WKB, GZIP, poi_brand_catalog_full v3, missing & manifest tamper
         saved_road, saved_brands = road_csv.read_text(encoding="utf-8"), brands_csv.read_text(encoding="utf-8")
         road_csv.write_text(saved_road + "tertiary,true\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*overture_origins_hash"):
             verify_overture_preflight(cfg, ["build_daas_index_res12"])
         road_csv.write_text(saved_road, encoding="utf-8")
-
         brands_csv.write_text(saved_brands + "delhaize,0.9\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*overture_targets_hash"):
             verify_overture_preflight(cfg, ["build_daas_index_res12"])
         brands_csv.write_text(saved_brands, encoding="utf-8")
 
-        mag_p, mm_p = ds_dir / "derived" / "morphology" / "ov_road_magnets_res12.parquet", ds_dir / "derived" / "morphology" / "morphology_manifest.json"
-        saved_mag, saved_mm = mag_p.read_bytes(), mm_p.read_text(encoding="utf-8")
-        for bad_tbl in (
-            pa.table({"id": ["e1", "e2"]}),
-            pa.table({"id": ["e1", "e2"], "geometry": pa.array([b"\x01\x01", b"\x01\x02"], type=pa.binary())}),
-            pa.table({"id": ["e1", "e2"], "geometry": pa.array([b"\x01\x01", None], type=pa.binary())}).replace_schema_metadata({b"geo": b"{}"}),
-        ):
-            pq.write_table(bad_tbl, mag_p, compression="ZSTD")
-            mm_doc = json.loads(saved_mm)
-            mm_doc["artifacts"]["ov_road_magnets_res12"]["size_bytes"] = mag_p.stat().st_size
-            mm_p.write_text(json.dumps(mm_doc, sort_keys=True), encoding="utf-8")
-            m_sha = hashlib.sha256(mm_p.read_bytes()).hexdigest()
-            ds_man_v3["derived_morphology"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_morphology"]["manifest_sha256"] = m_sha
-            ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*QGIS WKB"):
-                verify_overture_preflight(cfg, ["build_daas_index_res12"])
-        mag_p.write_bytes(saved_mag); mm_p.write_text(saved_mm, encoding="utf-8")
-        m_sha = hashlib.sha256(mm_p.read_bytes()).hexdigest()
-        ds_man_v3["derived_morphology"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_morphology"]["manifest_sha256"] = m_sha
-        ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
-
-        can_p = ds_dir / "derived" / "morphology" / "ov_road_canopy_res9.parquet"
-        saved_can = can_p.read_bytes()
-        pq.write_table(tbl_wkb, can_p, compression="ZSTD")
-        mm_doc = json.loads(saved_mm)
-        mm_doc["artifacts"]["ov_road_canopy_res9"]["size_bytes"] = can_p.stat().st_size
-        mm_p.write_text(json.dumps(mm_doc, sort_keys=True), encoding="utf-8")
-        m_sha = hashlib.sha256(mm_p.read_bytes()).hexdigest()
-        ds_man_v3["derived_morphology"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_morphology"]["manifest_sha256"] = m_sha
-        ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*Scalar WKB"):
-            verify_overture_preflight(cfg, ["build_daas_index_res12"])
-        can_p.write_bytes(saved_can); mm_p.write_text(saved_mm, encoding="utf-8")
-        m_sha = hashlib.sha256(mm_p.read_bytes()).hexdigest()
-        ds_man_v3["derived_morphology"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_morphology"]["manifest_sha256"] = m_sha
-        ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
-
-        orig_p, rm_p = ds_dir / "derived" / "routing" / "ov_origins_res11.parquet", ds_dir / "derived" / "routing" / "routing_manifest.json"
-        saved_orig, saved_rm = orig_p.read_bytes(), rm_p.read_text(encoding="utf-8")
-        for bad_tbl, codec, err_re in ((tbl_wkb, "ZSTD", r"\[GLOBAL-ARC-14\].*Scalar WKB"), (tbl_scalar, "GZIP", r"\[GLOBAL-ARC-14\].*codec=GZIP")):
-            pq.write_table(bad_tbl, orig_p, compression=codec)
-            rm_doc = json.loads(saved_rm)
-            rm_doc["artifacts"]["ov_origins_res11"]["size_bytes"] = orig_p.stat().st_size
-            rm_p.write_text(json.dumps(rm_doc, sort_keys=True), encoding="utf-8")
-            r_sha = hashlib.sha256(rm_p.read_bytes()).hexdigest()
-            ds_man_v3["derived_routing"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_routing"]["manifest_sha256"] = r_sha
+        tamper_cases = (
+            ("derived_morphology", "morphology", "morphology_manifest.json", "ov_road_magnets_res12", pa.table({"id": ["e1", "e2"]}), "ZSTD", r"\[GLOBAL-ARC-14\].*QGIS WKB"),
+            ("derived_morphology", "morphology", "morphology_manifest.json", "ov_road_magnets_res12", pa.table({"id": ["e1", "e2"], "geometry": pa.array([b"\x01\x01", b"\x01\x02"], type=pa.binary())}), "ZSTD", r"\[GLOBAL-ARC-14\].*QGIS WKB"),
+            ("derived_morphology", "morphology", "morphology_manifest.json", "ov_road_magnets_res12", pa.table({"id": ["e1", "e2"], "geometry": pa.array([b"\x01\x01", None], type=pa.binary())}).replace_schema_metadata({b"geo": b"{}"}), "ZSTD", r"\[GLOBAL-ARC-14\].*QGIS WKB"),
+            ("derived_morphology", "morphology", "morphology_manifest.json", "ov_road_canopy_res9", tbl_wkb, "ZSTD", r"\[GLOBAL-ARC-14\].*Scalar WKB"),
+            ("derived_profiles", "profiles", "profiles_manifest.json", "poi_brand_catalog_full", tbl_wkb, "ZSTD", r"\[GLOBAL-ARC-14\].*Scalar WKB"),
+            ("derived_profiles", "profiles", "profiles_manifest.json", "poi_brand_catalog_full", tbl_scalar, "GZIP", r"\[GLOBAL-ARC-14\].*codec=GZIP"),
+            ("derived_routing", "routing", "routing_manifest.json", "ov_origins_res11", tbl_wkb, "ZSTD", r"\[GLOBAL-ARC-14\].*Scalar WKB"),
+            ("derived_routing", "routing", "routing_manifest.json", "ov_origins_res11", tbl_scalar, "GZIP", r"\[GLOBAL-ARC-14\].*codec=GZIP"),
+        )
+        for sec_k, sub_d, m_fn, art_k, bad_tbl, codec, err_re in tamper_cases:
+            art_p, m_p = ds_dir / "derived" / sub_d / f"{art_k}.parquet", ds_dir / "derived" / sub_d / m_fn
+            saved_b, saved_m = art_p.read_bytes(), m_p.read_text(encoding="utf-8")
+            pq.write_table(bad_tbl, art_p, compression=codec)
+            m_doc = json.loads(saved_m)
+            m_doc["artifacts"][art_k]["size_bytes"] = art_p.stat().st_size
+            m_p.write_text(json.dumps(m_doc, sort_keys=True), encoding="utf-8")
+            m_sha = hashlib.sha256(m_p.read_bytes()).hexdigest()
+            ds_man_v3[sec_k]["manifest_sha256"] = ov_man_v3["datasets"][ds][sec_k]["manifest_sha256"] = m_sha
             ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
             with pytest.raises(ValueError, match=err_re):
                 verify_overture_preflight(cfg, ["build_daas_index_res12"])
+            art_p.write_bytes(saved_b); m_p.write_text(saved_m, encoding="utf-8")
+            orig_sha = hashlib.sha256(m_p.read_bytes()).hexdigest()
+            ds_man_v3[sec_k]["manifest_sha256"] = ov_man_v3["datasets"][ds][sec_k]["manifest_sha256"] = orig_sha
+            ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
 
+        pm_p, cat_p = ds_dir / "derived" / "profiles" / "profiles_manifest.json", ds_dir / "derived" / "profiles" / "poi_brand_catalog_full.parquet"
+        saved_pm, saved_cat = pm_p.read_text(encoding="utf-8"), cat_p.read_bytes()
+        pm_no_cat = json.loads(saved_pm); pm_no_cat["artifacts"].pop("poi_brand_catalog_full")
+        pm_p.write_text(json.dumps(pm_no_cat, sort_keys=True), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-14\]"):
+            inspect_and_collect_overture_derived(ds_dir, rel, ds, config=cfg, require_v3=True)
+        pm_sha = hashlib.sha256(pm_p.read_bytes()).hexdigest()
+        ds_man_v3["derived_profiles"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_profiles"]["manifest_sha256"] = pm_sha
+        ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])
+        pm_p.write_text(saved_pm, encoding="utf-8")
+        ds_man_v3["derived_profiles"]["manifest_sha256"] = ov_man_v3["datasets"][ds]["derived_profiles"]["manifest_sha256"] = hashlib.sha256(pm_p.read_bytes()).hexdigest()
+        ds_man_p.write_text(json.dumps(ds_man_v3), encoding="utf-8"); man_path.write_text(json.dumps(ov_man_v3), encoding="utf-8")
+
+        cat_p.unlink()
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*poi_brand_catalog_full"):
+            verify_overture_preflight(cfg, ["build_daas_index_res12"])
+        cat_p.write_bytes(saved_cat)
+
+        orig_p, mm_p = ds_dir / "derived" / "routing" / "ov_origins_res11.parquet", ds_dir / "derived" / "morphology" / "morphology_manifest.json"
+        saved_orig, saved_mm = orig_p.read_bytes(), mm_p.read_text(encoding="utf-8")
         orig_p.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*ov_origins_res11"):
             verify_overture_preflight(cfg, ["build_daas_index_res12"])
-        orig_p.write_bytes(saved_orig); rm_p.write_text(saved_rm, encoding="utf-8")
-        mm_p.write_text(saved_mm + " ", encoding="utf-8")
+        orig_p.write_bytes(saved_orig); mm_p.write_text(saved_mm + " ", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*manifest_sha256"):
             verify_overture_preflight(cfg, ["build_daas_index_res12"])

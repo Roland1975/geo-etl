@@ -124,7 +124,7 @@ def _verify_overture_manifest_and_dataset(
     active_schemas: Sequence[str],
     raw_release_setting: str,
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-14] [REG-DL-03] Verifies strict overture_v2 manifest, symlink, dataset manifest, derived & Bronze Parquets."""
+    """[GLOBAL-ARC-14] [REG-DL-03] Verifies strict overture_v2/v3 manifest, symlink, dataset manifest, derived & Bronze Parquets."""
     base_dir = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
     dataset_dir = base_dir / resolved_release / dataset
     manifest_path = resolve_overture_manifest_path(config)
@@ -132,7 +132,7 @@ def _verify_overture_manifest_and_dataset(
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}.")
         raise FileNotFoundError(
             f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture dataset directory at {dataset_dir.as_posix()}; "
-            f'run \'make overture-activate stages="0-40" release={resolved_release} dataset={dataset} && make overture\'.'
+            f'run \'make overture-activate stages="0-60" release={resolved_release} dataset={dataset} && make overture\'.'
         )
     if not manifest_path.is_file():
         logger.error(f"[GLOBAL-ARC-14] [REG-DL-03] Missing overture_manifest.json at {manifest_path.as_posix()} (strictly requires overture_v2).")
@@ -243,7 +243,7 @@ def _verify_overture_manifest_and_dataset(
         "schema_version": str(ds_doc["schema_version"]),
         "schemas_checked": list(active_schemas),
         "derived_divisions_checked": derived_counts["derived_divisions"],
-        "derived_profiles_checked": derived_counts["derived_profiles"],
+        "derived_profiles_checked": derived_counts["derived_profiles"] + int(v3_res["derived_profiles_v3_checked"]),
         "derived_morphology_checked": v3_res["derived_morphology_checked"],
         "derived_routing_checked": v3_res["derived_routing_checked"],
         "overture_origins_hash": v3_res["overture_origins_hash"],

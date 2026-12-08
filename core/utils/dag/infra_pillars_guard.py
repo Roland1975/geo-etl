@@ -117,14 +117,14 @@ def resolve_overture_v3_routing_path(
 def verify_infra_v3_pillars_preflight(
     config: Mapping[str, Any], manifest: Mapping[str, Any], active_stages: Sequence[str], require_v3: bool = False,
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-11] [REG-VAL-12] O(1) Fail-Fast guard for INFRA v3 4-table Complete=N/N & hashes."""
+    """[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-11] [REG-VAL-12] O(1) Fail-Fast guard for INFRA v3 5-table & infra_targets Complete=N/N & hashes."""
     if str(manifest.get("v3_cache_layout") or "").strip() != "h3_res6_v3":
         if require_v3:
             tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Strict INFRA h3_res6_v3 layout required, got v3_cache_layout={manifest.get('v3_cache_layout')!r}."
             logger.error(tagged_msg); raise ValueError(tagged_msg)
         return {
             "v3_pillars_verified": False, "osm_graph_hash": None, "overture_origins_hash": None,
-            "overture_targets_hash": None, "routing_cfg_hash": None, "required_tiles": 0, "tables_checked": [],
+            "overture_targets_hash": None, "routing_cfg_hash": None, "required_tiles": 0, "tables_checked": [], "infra_targets_checked": 0,
         }
 
     cfg_dict = dict(config)
@@ -214,7 +214,7 @@ def verify_infra_v3_pillars_preflight(
 
     cm_tables: Dict[str, Any] = cm_doc["tables"] if ("tables" in cm_doc and isinstance(cm_doc["tables"], dict)) else {}
     pm_tables: Dict[str, Any] = pm_doc["tables"] if ("tables" in pm_doc and isinstance(pm_doc["tables"], dict)) else {}
-    remedy = f'make infra-activate stages="40-50" toi={active_toi} && make infra'
+    remedy = f'make infra-activate stages="40-55" toi={active_toi} && make infra'
     table_specs: Tuple[Tuple[str, Path, Mapping[str, Any], bool], ...] = (
         ("edges_res11_cache", Path(v3_paths["edges_res11_dir"]), cm_tables, True),
         ("macro_edges_res9_cache", Path(v3_paths["macro_edges_res9_dir"]), cm_tables, True),
@@ -228,50 +228,64 @@ def verify_infra_v3_pillars_preflight(
         tbl_entry = man_tables.get(tbl_name) if isinstance(man_tables, Mapping) else None
         tiles_meta = tbl_entry.get("tiles") if isinstance(tbl_entry, Mapping) else None
         if not isinstance(tiles_meta, Mapping):
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing manifest tiles index for INFRA v3 table '{tbl_name}'; run '{remedy}'."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing manifest tiles index for INFRA v3 table '{tbl_name}'; run '{remedy}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
         for tile_hex in req_tiles:
             tile_p = disk_parts.get(tile_hex)
             if tile_p is None or not tile_p.is_file():
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing INFRA v3 partition {tbl_name}/{tile_hex} for TOI '{active_toi}'; run '{remedy}'."
-                logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing INFRA v3 partition {tbl_name}/{tile_hex} for TOI '{active_toi}'; run '{remedy}'."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
             t_meta = tiles_meta.get(tile_hex)
             t_status = str(t_meta.get("status") or "").strip() if isinstance(t_meta, Mapping) else ""
             if not isinstance(t_meta, Mapping) or t_status != "complete":
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Incomplete INFRA v3 tile {tbl_name}/{tile_hex} (status={t_status!r}); run '{remedy}'."
-                logger.error(tagged_msg); raise ValueError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Incomplete INFRA v3 tile {tbl_name}/{tile_hex} (status={t_status!r}); run '{remedy}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             if strict_tile_hashes:
                 for hk, exp_h in tile_expected_hashes:
                     th_val = str(t_meta.get(hk) or "").strip().lower()
                     if th_val != exp_h:
-                        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 tile {tbl_name}/{tile_hex} {hk} drift: {th_val!r} != {exp_h!r}; run '{remedy}'."
-                        logger.error(tagged_msg); raise ValueError(tagged_msg)
-            try:
-                meta = pq.read_metadata(tile_p.as_posix())
+                        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] INFRA v3 tile {tbl_name}/{tile_hex} {hk} drift: {th_val!r} != {exp_h!r}; run '{remedy}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            try: meta = pq.read_metadata(tile_p.as_posix())
             except (OSError, pa.ArrowException, ValueError) as exc:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Corrupted INFRA v3 partition {tile_p.as_posix()}: {exc}"
-                logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Corrupted INFRA v3 partition {tile_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
             nrows, ncols, nrgs = int(meta.num_rows), int(meta.num_columns), int(meta.num_row_groups)
             if ncols <= 0:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid 0-column INFRA v3 partition {tile_p.as_posix()}."
-                logger.error(tagged_msg); raise ValueError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid 0-column INFRA v3 partition {tile_p.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             if nrows == 0:
-                is_sentinel = bool(t_meta.get("sentinel")) or ("rows" in t_meta and int(t_meta["rows"]) == 0)
-                if not is_sentinel:
-                    tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Undeclared 0-row INFRA v3 partition {tile_p.as_posix()} (not marked sentinel)."
-                    logger.error(tagged_msg); raise ValueError(tagged_msg)
+                if not (bool(t_meta.get("sentinel")) or ("rows" in t_meta and int(t_meta["rows"]) == 0)):
+                    tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Undeclared 0-row INFRA v3 partition {tile_p.as_posix()} (not marked sentinel)."; logger.error(tagged_msg); raise ValueError(tagged_msg)
             else:
                 codec = str(meta.row_group(0).column(0).compression).upper() if nrgs > 0 else "UNKNOWN"
                 if codec != "ZSTD":
-                    tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-11] Non-ZSTD INFRA v3 partition {tile_p.as_posix()} (compression={codec})."
-                    logger.error(tagged_msg); raise ValueError(tagged_msg)
+                    tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-11] Non-ZSTD INFRA v3 partition {tile_p.as_posix()} (compression={codec})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+
+    it_meta = pm_tables.get("infra_targets") if isinstance(pm_tables, Mapping) else None
+    infra_targets_checked = 0
+    if isinstance(it_meta, Mapping):
+        for tgt_k, path_k in _V3_SINGLE_PATH_KEYS.items():
+            ent = it_meta.get(tgt_k)
+            if not isinstance(ent, Mapping):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing INFRA v3 infra_targets entry '{tgt_k}' in profile_cache_manifest.json; run '{remedy}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            fn = str(ent.get("filename") or "").strip()
+            tgt_p = (Path(v3_paths["infra_targets_dir"]) / fn) if fn else Path(v3_paths[path_k])
+            if not tgt_p.is_file():
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Missing INFRA v3 infra_target '{tgt_k}' at {tgt_p.as_posix()}; run '{remedy}'."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
+            sz = int(tgt_p.stat().st_size)
+            if sz <= 0 or ("size_bytes" in ent and int(ent["size_bytes"]) != sz):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid or mismatched size on INFRA v3 infra_target {tgt_p.name}: disk={sz}, manifest={ent.get('size_bytes')}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            try: meta = pq.read_metadata(tgt_p.as_posix())
+            except (OSError, pa.ArrowException, ValueError) as exc:
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Corrupted INFRA v3 infra_target {tgt_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
+            t_rows, t_cols, t_rgs = int(meta.num_rows), int(meta.num_columns), int(meta.num_row_groups)
+            if t_cols <= 0 or ("rows" in ent and int(ent["rows"]) != t_rows):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid schema or row count on INFRA v3 infra_target {tgt_p.name}: cols={t_cols}, rows={t_rows}, manifest={ent.get('rows')}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            if t_rows > 0 and (str(meta.row_group(0).column(0).compression).upper() if t_rgs > 0 else "UNKNOWN") != "ZSTD":
+                tagged_msg = f"[GLOBAL-ARC-14] [GLOBAL-ARC-43] [REG-VAL-11] Non-ZSTD INFRA v3 infra_target {tgt_p.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            infra_targets_checked += 1
 
     logger.info(
         f"[GLOBAL-ARC-14] [REG-VAL-11] [REG-VAL-12] INFRA v3 pillars pre-flight verified O(1) "
-        f"(Complete={len(req_tiles)}/{len(req_tiles)} across 4 tables, osm={live_osm}, orig={man_orig}, tgt={man_tgt}, rcfg={live_rcfg}, stages={len(active_stages)})."
+        f"(Complete={len(req_tiles)}/{len(req_tiles)} across 5 tables, infra_targets={infra_targets_checked}, osm={live_osm}, orig={man_orig}, tgt={man_tgt}, rcfg={live_rcfg}, stages={len(active_stages)})."
     )
     return {
         "v3_pillars_verified": True, "osm_graph_hash": live_osm, "overture_origins_hash": man_orig,
         "overture_targets_hash": man_tgt, "routing_cfg_hash": live_rcfg, "required_tiles": len(req_tiles),
-        "tables_checked": ["edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid"],
+        "tables_checked": [t[0] for t in table_specs], "infra_targets_checked": infra_targets_checked,
     }

@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 _ACCEPTED_DERIVED_CODECS = ("SNAPPY", "NONE", "ZSTD")
 _REQ_DIV_KEYS = ("L1_country", "L2_region", "L3_admin", "L4_locality", "L5_neighborhood", "division_h3_res9_bridge", "country_envelopes")
 _REQ_PROF_KEYS = ("address_profile_by_cell", "address_unmatched_residuals", "building_3d_calibration", "poi_brand_chains", "places_quality_calibration")
+_REQ_PROF_V3_KEYS = (*_REQ_PROF_KEYS, "poi_brand_catalog_full")
 _REQ_MORPH_KEYS = (
     "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup",
     "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12",
@@ -23,9 +24,10 @@ _REQ_ROUTING_KEYS = (
 )
 _QGIS_WKB_MORPH_KEYS = frozenset({"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12"})
 _SCALAR_V3_KEYS = frozenset({
-    "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12",
-    "ov_magnet_nuisances_res12", "ov_road_canopy_res9", "ov_origins_res11", "ov_origin_res12_to_res11_map",
-    "targets_0d_overture_res11", "ov_targets_1d_line_res11", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9",
+    "poi_brand_catalog_full", "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features",
+    "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12", "ov_road_canopy_res9", "ov_origins_res11",
+    "ov_origin_res12_to_res11_map", "targets_0d_overture_res11", "ov_targets_1d_line_res11", "ov_elected_nms_poles_res11",
+    "overture_n3_cell_masses_res9",
 })
 _OPT_WKB_ROUTING_KEYS = frozenset({"ov_targets_2d_single_street", "ov_targets_2d_multi_street"})
 
@@ -95,7 +97,7 @@ def inspect_and_collect_overture_derived(
     is_v3 = has_morph and has_rout
     specs: List[Tuple[str, str, str, Sequence[str], bool]] = [
         ("derived_divisions", "divisions", "divisions_manifest.json", _REQ_DIV_KEYS, False),
-        ("derived_profiles", "profiles", "profiles_manifest.json", _REQ_PROF_KEYS, False),
+        ("derived_profiles", "profiles", "profiles_manifest.json", _REQ_PROF_V3_KEYS if is_v3 else _REQ_PROF_KEYS, is_v3),
     ]
     if is_v3:
         specs.extend([("derived_morphology", "morphology", "morphology_manifest.json", _REQ_MORPH_KEYS, True), ("derived_routing", "routing", "routing_manifest.json", _REQ_ROUTING_KEYS, True)])
@@ -111,7 +113,7 @@ def inspect_and_collect_overture_derived(
         if not isinstance(arts, dict) or any(k not in arts or not isinstance(arts[k], dict) for k in req_keys):
             tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-14] Incomplete {sec_k} artifacts in {sec_man.as_posix()}"
             logger.error(tagged_msg); raise ValueError(tagged_msg)
-        check_keys = list(req_keys) + (["poi_brand_catalog_full"] if sec_k == "derived_profiles" and isinstance(arts.get("poi_brand_catalog_full"), dict) else [])
+        check_keys = list(req_keys) + (["poi_brand_catalog_full"] if sec_k == "derived_profiles" and not is_v3 and isinstance(arts.get("poi_brand_catalog_full"), dict) else [])
         for k in check_keys:
             art = arts[k]
             fname, exp_sha = str(art.get("filename") or "").strip(), str(art.get("sha256") or "").strip().lower()
@@ -186,15 +188,19 @@ def verify_overture_v3_preflight_artifacts(
     dataset_dir: Path, release: str, dataset: str, ds_entry: Optional[Mapping[str, Any]], ds_doc: Mapping[str, Any],
     config: Optional[Mapping[str, Any]] = None, require_v3: bool = False,
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-14] [REG-DL-03] 100% O(1) pre-flight guard for overture_v3 derived/{morphology,routing}/, WKB & hashes."""
+    """[GLOBAL-ARC-14] [REG-DL-03] 100% O(1) pre-flight guard for overture_v3 derived/{profiles(v3),morphology,routing}/, WKB & hashes."""
     if ds_doc.get("schema_version") != "overture_v3":
         if require_v3:
             tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Strict overture_v3 required for '{release}/{dataset}', found {ds_doc.get('schema_version')!r}."
             logger.error(tagged_msg); raise ValueError(tagged_msg)
-        return {"v3_verified": False, "derived_morphology_checked": 0, "derived_routing_checked": 0, "overture_origins_hash": None, "overture_targets_hash": None}
+        return {"v3_verified": False, "derived_profiles_v3_checked": 0, "derived_morphology_checked": 0, "derived_routing_checked": 0, "overture_origins_hash": None, "overture_targets_hash": None}
 
     routing_arts: Dict[str, Any] = {}
-    for sec_k, sub_d, m_fn, req_keys in (("derived_morphology", "morphology", "morphology_manifest.json", _REQ_MORPH_KEYS), ("derived_routing", "routing", "routing_manifest.json", _REQ_ROUTING_KEYS)):
+    for sec_k, sub_d, m_fn, req_keys in (
+        ("derived_profiles", "profiles", "profiles_manifest.json", ("poi_brand_catalog_full",)),
+        ("derived_morphology", "morphology", "morphology_manifest.json", _REQ_MORPH_KEYS),
+        ("derived_routing", "routing", "routing_manifest.json", _REQ_ROUTING_KEYS),
+    ):
         ds_sec = ds_doc.get(sec_k)
         if not isinstance(ds_sec, dict) or (ds_entry is not None and not isinstance(ds_entry.get(sec_k), dict)):
             tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v3 manifest for '{release}/{dataset}'."
@@ -269,6 +275,6 @@ def verify_overture_v3_preflight_artifacts(
                 tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] {hk} drift in {label} for '{release}/{dataset}': manifest={val!r} != live={expected!r}."
                 logger.error(tagged_msg); raise ValueError(tagged_msg)
     return {
-        "v3_verified": True, "derived_morphology_checked": len(_REQ_MORPH_KEYS), "derived_routing_checked": len(_REQ_ROUTING_KEYS),
+        "v3_verified": True, "derived_profiles_v3_checked": 1, "derived_morphology_checked": len(_REQ_MORPH_KEYS), "derived_routing_checked": len(_REQ_ROUTING_KEYS),
         "overture_origins_hash": live_hashes["overture_origins_hash"], "overture_targets_hash": live_hashes["overture_targets_hash"],
     }
