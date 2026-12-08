@@ -99,7 +99,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         assert resolve_overture_derived_divisions_dir(None, self.tmp_path) is None
         assert resolve_overture_derived_divisions_dir({"global.overture_base_dir": "ov"}, self.tmp_path) is None
         ov_div_dir = self.tmp_path / "ov_lake" / "2026-10-21.0" / "brussels" / "derived" / "divisions"
-        ov_cfg = {"global.overture_base_dir": "ov_lake", "ingest_overture_transit.overture_release": "2026-10-21.0", "ingest_overture_transit.overture_source_dataset": "brussels"}
+        ov_cfg = {"global.overture_base_dir": "ov_lake", "global.overture_release": "2026-10-21.0", "global.overture_source_dataset": "brussels"}
         assert resolve_overture_derived_divisions_dir(ov_cfg, self.tmp_path) is None
         ov_div_dir.mkdir(parents=True, exist_ok=True)
         assert resolve_overture_derived_divisions_dir(ov_cfg, self.tmp_path) == ov_div_dir

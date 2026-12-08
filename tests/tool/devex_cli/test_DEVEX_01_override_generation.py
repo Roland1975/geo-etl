@@ -37,13 +37,13 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
         override_b_content = override_b.read_text(encoding="utf-8")
         assert override_b_content.startswith(f"; {override_b.as_posix()}\n")
         assert "VERSION ID:" not in override_b_content
-        assert "[global]\nactive_toi = uccle_commune" in override_b_content
         assert (
-            "[ingest_overture_transit]\n"
+            "[global]\n"
+            "active_toi = uccle_commune\n"
             "overture_release = 2026-10-21.0\n"
-            "overture_source_dataset = uccle_commune\n"
-            "enabled = false"
+            "overture_source_dataset = uccle_commune"
         ) in override_b_content
+        assert "[ingest_overture_transit]\nenabled = false" in override_b_content
         assert f"fallback_ingest_overture_transit_dir = {compat_stage.as_posix()}" in override_b_content
         assert "\nfallback_dir =" not in override_b_content
 

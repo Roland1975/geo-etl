@@ -20,6 +20,7 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
         (ini_dir / "00_global.ini").write_text(
             "[global]\n"
             "active_toi = uccle_churchill\n"
+            "overture_release = 2026-10-21.0\n"
             "halo_buffer_km = 0.0\n"
             "toi_uccle_churchill = [4.3400, 50.8080, 4.3750, 50.8180]\n"
             "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n"
@@ -91,7 +92,7 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
             apply_override=True,
         )
         assert merged_auto["global.active_toi"] == "brussels"
-        assert merged_auto["ingest_overture_transit.overture_source_dataset"] == "brussels"
+        assert merged_auto["global.overture_source_dataset"] == "brussels"
 
         ov_sub_dir = self.tmp_path / "ov_sub_in_bru"
         ov_sub = generate_override_file(
@@ -164,7 +165,7 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
                 runs_base_dir=runs_dir,
             )
             merged_cb = load_config(ini_dir_name=ini_dir.as_posix(), override_dir_name=ov_cb_dir.as_posix(), apply_override=True)
-            assert merged_cb["ingest_overture_transit.overture_source_dataset"] == ds_ok
+            assert merged_cb["global.overture_source_dataset"] == ds_ok
             assert merged_cb["global.metric_crs"] == "EPSG:3035"
             assert merged_cb["global.halo_buffer_km"] == 15.0
             assert merged_cb["global.active_countries"] == ["*", "BE", "LU"]

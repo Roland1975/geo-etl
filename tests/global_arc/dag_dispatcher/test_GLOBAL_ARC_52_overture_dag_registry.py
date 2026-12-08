@@ -47,11 +47,11 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         cfg_rel = {
             "global.overture_base_dir": ov_base.as_posix(),
             "global.overture_manifest_path": man_path.as_posix(),
-            "ingest_overture_transit.overture_release": "2026-11-18.0",
+            "global.overture_release": "2026-11-18.0",
         }
         assert resolve_active_overture_release(cfg_rel) == "2026-11-18.0"
 
-        cfg_rel["ingest_overture_transit.overture_release"] = "active"
+        cfg_rel["global.overture_release"] = "active"
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
             resolve_active_overture_release(cfg_rel)
 
@@ -69,7 +69,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         # Valid manifest takes precedence over symlink (case-insensitive ACTIVE)
         man_path.parent.mkdir(parents=True, exist_ok=True)
         man_path.write_text(json.dumps({"active_release": "2026-12-01.0"}), encoding="utf-8")
-        cfg_rel["ingest_overture_transit.overture_release"] = "ACTIVE"
+        cfg_rel["global.overture_release"] = "ACTIVE"
         assert resolve_active_overture_release(cfg_rel) == "2026-12-01.0"
 
         # Invalid JSON manifest rejected in Fail-Fast
@@ -132,7 +132,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
             "[dag]\nexecution_order = [{'idx': 0, 'id': 'ingest_overture_transit'}]\n"
             "[dags]\nregistry = ['iso', 'overture']\ndefault_dag = iso\n"
             "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\n"
-            "run_id_fields = ['ingest_overture_transit.overture_release', 'ingest_overture_transit.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
+            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
             "[dags.overture]\nprefix = OVERTURE\norder_key = overture_dag.execution_order\n"
             "run_id_fields = ['overture_fetch_raw.candidate_release', 'overture_fetch_raw.candidate_dataset']\n"
             "requires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\n"
@@ -140,8 +140,8 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
             "execution_order = [{'idx': 0, 'id': 'overture_fetch_raw'}, {'idx': 10, 'id': 'overture_validate_contracts'}, {'idx': 20, 'id': 'overture_diff_and_audit'}]\n"
             "[global]\noutput_base_dir = data/runs\nactive_toi = brussels\n"
             "toi_brussels = [4.22, 50.70, 4.52, 50.93]\n"
-            f"overture_base_dir = {ov_base.as_posix()}\noverture_manifest_path = {man_path.as_posix()}\n"
-            "[ingest_overture_transit]\nenabled = true\ndepends_on = []\noverture_release = active\n"
+            f"overture_base_dir = {ov_base.as_posix()}\noverture_manifest_path = {man_path.as_posix()}\noverture_release = active\n"
+            "[ingest_overture_transit]\nenabled = true\ndepends_on = []\n"
             "[overture_fetch_raw]\nenabled = true\ndepends_on = []\n"
             f"persistent_fallback_dir = {(self.tmp_path / 'fb_staging').as_posix()}/{{overture_fetch_raw.candidate_release}}/{{overture_fetch_raw.candidate_dataset}}\n"
             "[overture_validate_contracts]\nenabled = true\ndepends_on = ['overture_fetch_raw']\n"

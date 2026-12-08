@@ -31,8 +31,8 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
             "global.pinned_res6_scope": "",
             "global.export_parquet": True,
             "global.metric_crs": "EPSG:3035",
-            "ingest_overture_transit.overture_release": rel,
-            "ingest_overture_transit.overture_source_dataset": ds,
+            "global.overture_release": rel,
+            "global.overture_source_dataset": ds,
             "enrich_gtfs_layer_res12.export_ascii_reports": True,
         })
         gtfs_hash, _ = compute_gtfs_bundle_fingerprint(cfg)

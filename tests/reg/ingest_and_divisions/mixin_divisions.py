@@ -101,8 +101,8 @@ class DivisionStoreSuiteMixin(BaseGeoETLTest):
             "global.overture_base_dir": ov_root.as_posix(),
             "overture_fetch_raw.candidate_release": rel,
             "overture_fetch_raw.candidate_dataset": ds_name,
-            "ingest_overture_transit.overture_release": rel,
-            "ingest_overture_transit.overture_source_dataset": ds_name,
+            "global.overture_release": rel,
+            "global.overture_source_dataset": ds_name,
         })
         ov_run = self.tmp_path / "data" / "runs" / "OVERTURE_STAGE30_DIV_TEST"
         run_overture_build_division_store(cfg, ov_run, "overture_build_division_store", {})

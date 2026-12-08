@@ -69,7 +69,7 @@ class TestToolDevex10OvertureRemoteSchemaCheck(BaseGeoETLTest):
         cfg = dict(self.config)
         cfg["global.overture_base_dir"] = ov_root.as_posix()
         cfg["global.overture_manifest_path"] = (ov_root / "manifests" / "overture_manifest.json").as_posix()
-        cfg["ingest_overture_transit.overture_release"] = "active"
+        cfg["global.overture_release"] = "active"
         cfg["global.infra_raw_drops_dir"] = drops_root.as_posix()
         cfg["global.active_infra_drop"] = "2026-11-26"
         tool = DiscoverSourcesTool(root_dir=repo_root, config=cfg)

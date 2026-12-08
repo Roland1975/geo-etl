@@ -82,7 +82,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
             "[dag]\nexecution_order = [{'idx': 0, 'id': 'iso_stage_a'}]\n"
             "[dags]\nregistry = ['iso', 'infra']\ndefault_dag = iso\n"
             "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\n"
-            "run_id_fields = ['ingest_overture_transit.overture_release', 'ingest_overture_transit.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
+            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
             "[dags.infra]\nprefix = INFRA\norder_key = infra_dag.execution_order\n"
             "run_id_fields = ['infra.osm_tag', 'infra.gtfs_tag', 'global.active_toi']\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\n"
             "[infra_dag]\nexecution_order = [{'idx': 1, 'id': 'infra_prep_osm'}]\n"

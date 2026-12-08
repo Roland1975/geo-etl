@@ -36,9 +36,9 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert ssot_csv.exists(), "SSOT config/csv/ingest_overture_transit_cfg.csv must exist."
         original_ssot_text = ssot_csv.read_text(encoding="utf-8")
 
-        self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
-        self.config["ingest_overture_transit.override.transit_route"] = {"enabled": False}
-        self.config["ingest_overture_transit.override.divisions_division"] = {"enabled": False}
+        self.config["global.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        self.config["global.override.transit_route"] = {"enabled": False}
+        self.config["global.override.divisions_division"] = {"enabled": False}
         self.config["global.pct_format_sample"] = "%Y-%m-%d %H:%M"
 
         with patch("main.build_consolidated_yaml", side_effect=[mock_pipeline, mock_specs]):
@@ -53,7 +53,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
 
         frozen_csv = run_dir / "csv" / "ingest_overture_transit_cfg.csv"
         assert frozen_csv.exists()
-        assert self.config["ingest_overture_transit.ingest_overture_transit_cfg_csv"] == frozen_csv.as_posix()
+        assert self.config["global.ingest_overture_transit_cfg_csv"] == frozen_csv.as_posix()
 
         frozen_text = frozen_csv.read_text(encoding="utf-8")
         assert "# [BUSINESS RULES & ENUMS DICTIONARY]" in frozen_text
@@ -63,7 +63,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
 
         audit_txt = (run_dir / "dag_routing_audit.txt").read_text(encoding="utf-8")
         assert "CONSOLIDATED TIME CAPSULE CSV CONFIGS" in audit_txt
-        assert "ingest_overture_transit.override.transit_route" in audit_txt
+        assert "global.override.transit_route" in audit_txt
 
         guide_files = sorted(Path("docs/guides").glob("*.md"))
         assert 7 <= len(guide_files) <= 27, f"Expected between 7 and 27 guides, found {len(guide_files)}"
@@ -84,23 +84,23 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert not any("[WARN-CAPSULE-ARTIFACT-MISSING]" in a for a in cap_alerts)
 
         bad_cfg = dict(self.config)
-        bad_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
-        bad_cfg["ingest_overture_transit.override.unknown_schema"] = {"enabled": False}
+        bad_cfg["global.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        bad_cfg["global.override.unknown_schema"] = {"enabled": False}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*unknown_schema"):
             freeze_run_artifacts(self.make_run_dir("ISO_BAD_ROW"), bad_cfg, latest_ver)
 
         bad_col_cfg = dict(self.config)
-        bad_col_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
-        bad_col_cfg["ingest_overture_transit.override.transit_route"] = {"non_existent_col": "NONE"}
+        bad_col_cfg["global.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        bad_col_cfg["global.override.transit_route"] = {"non_existent_col": "NONE"}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*non_existent_col"):
             freeze_run_artifacts(self.make_run_dir("ISO_BAD_COL"), bad_col_cfg, latest_ver)
 
         # Multi-DAG INFRA_* Time Capsule freeze verification
         infra_run_dir = self.make_run_dir("INFRA_TEST")
         infra_cfg = dict(self.config)
-        infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
-        infra_cfg.pop("ingest_overture_transit.override.transit_route", None)
-        infra_cfg.pop("ingest_overture_transit.override.divisions_division", None)
+        infra_cfg["global.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        infra_cfg.pop("global.override.transit_route", None)
+        infra_cfg.pop("global.override.divisions_division", None)
         multi_dag_pipeline = {
             "document": {"title": "GEO ETL Pipeline", "description": "Multi-DAG Test"},
             "steps": [
@@ -143,7 +143,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         # Real (unmocked) Multi-DAG freeze on docs/ssot/yaml/ with build_id and zero HTML generation
         real_infra_dir = self.make_run_dir("INFRA_REAL_TEST")
         real_infra_cfg = dict(infra_cfg)
-        real_infra_cfg["ingest_overture_transit.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
+        real_infra_cfg["global.ingest_overture_transit_cfg_csv"] = ssot_csv.as_posix()
         freeze_run_artifacts(real_infra_dir, real_infra_cfg, latest_ver, dag_name="infra")
         real_pipe = yaml.safe_load((real_infra_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
         assert real_pipe["document"]["active_dag"] == "infra"

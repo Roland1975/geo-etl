@@ -35,7 +35,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             "[dags.iso]\n"
             "prefix = ISO\n"
             "order_key = dag.execution_order\n"
-            'run_id_fields = ["ingest_overture_transit.overture_release", "ingest_overture_transit.overture_source_dataset", "global.active_toi"]\n'
+            'run_id_fields = ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]\n'
             "requires_infra_preflight = true\n"
             "requires_overture_preflight = true\n"
             "requires_footprint_preflight = true\n",
@@ -44,6 +44,8 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
         (ini_dir / "00_global.ini").write_text(
             "[global]\n"
             "active_toi = uccle_commune\n"
+            "overture_release = 2026-10-21.0\n"
+            "overture_source_dataset = uccle_commune\n"
             "toi_uccle_commune = [4.3100, 50.7600, 4.4000, 50.8300]\n"
             "halo_buffer_km = 0.0\n"
             "output_base_dir = data/runs\n",

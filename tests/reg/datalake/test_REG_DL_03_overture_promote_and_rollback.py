@@ -50,8 +50,8 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         cfg.update({
             "global.overture_base_dir": ov_root.as_posix(),
             "global.overture_manifest_path": man_path.as_posix(),
-            "ingest_overture_transit.overture_release": rel1,
-            "ingest_overture_transit.overture_source_dataset": ds,
+            "global.overture_release": rel1,
+            "global.overture_source_dataset": ds,
             "overture_fetch_raw.candidate_release": rel2,
             "overture_fetch_raw.candidate_dataset": ds,
         })
