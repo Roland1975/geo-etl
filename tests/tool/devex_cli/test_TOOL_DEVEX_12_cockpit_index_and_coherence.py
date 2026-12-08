@@ -59,7 +59,7 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
             if has_origins_man:
                 (ds_d / "derived/routing/origins_manifest.json").write_text(json.dumps({"manifest_schema": "overture_origins_v1", "generated_at_utc": "2026-12-07T18:00:00Z", "artifacts": {"ov_origins_res11": {"row_count": 30, "size_bytes": 1024}}}), encoding="utf-8")
 
-        ov_man = {"schema_version": "overture_v3", "active_release": rel, "revision_id": "OVERTURE_REV_20261207T184652_2026-11-18.0", "updated_at_utc": "2026-12-07T18:46:52+00:00", "datasets": {"benelux_border_corridor": {"overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c, "total_rows": 43932092}, "brussels": {"overture_origins_hash": orig_h_b, "overture_targets_hash": tgt_h_b, "total_rows": 1827047}}}
+        ov_man = {"schema_version": "overture_v3", "active_release": rel, "revision_id": "OVERTURE_REV_20261207T184652_2026-11-18.0", "updated_at_utc": "2026-12-07T18:46:52+00:00", "datasets": {"benelux_border_corridor": {"overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c, "total_rows": 43932092, "producer_run_id": "OVERTURE_20261207T175000_2026-11-18.0_benelux_border_corridor"}, "brussels": {"overture_origins_hash": orig_h_b, "overture_targets_hash": tgt_h_b, "total_rows": 1827047}}}
         (ov_base / "manifests/overture_manifest.json").write_text(json.dumps(ov_man), encoding="utf-8")
         (ov_base / "manifests/revisions/OVERTURE_REV_20261207T184652_2026-11-18.0.json").write_text(json.dumps(ov_man), encoding="utf-8")
 
@@ -100,20 +100,33 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         (inf_base / "manifests/infra_manifest.json").write_text(json.dumps(inf_man), encoding="utf-8")
         (inf_base / f"manifests/revisions/{inf_rev_id}.json").write_text(json.dumps(inf_man), encoding="utf-8")
 
-        # Capsules: aligned active ISO, archived drifted ISO (report anti-FP), window-mapped INFRA, OVERTURE
+        # Capsules: aligned active ISO, archived drifted ISO (report anti-FP), window-mapped INFRA, OVERTURE (native + 5 fallback cases)
         iso_ok = "ISO_20261207T225415_2026-11-18.0_benelux_border_corridor_brussels"
         iso_old = "ISO_20261207T220251_2026-11-18.0_benelux_border_corridor_brussels"
         ov_run = "OVERTURE_20261207T184000_2026-11-18.0_benelux_border_corridor"
+        ov_fb_a = "OVERTURE_20261207T175000_2026-11-18.0_benelux_border_corridor"
+        ov_fb_b = "OVERTURE_20261207T175930_2026-11-18.0_benelux_border_corridor"
+        ov_fail = "OVERTURE_20261207T175940_2026-11-18.0_benelux_border_corridor"
+        ov_mis = "OVERTURE_20261207T175945_2026-11-18.0_benelux_border_corridor"
+        ov_out = "OVERTURE_20261207T120000_2026-11-18.0_benelux_border_corridor"
         (runs_base / "iso" / iso_ok).mkdir(parents=True)
         (runs_base / "iso" / iso_ok / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": iso_ok, "dag_name": "iso", "created_at_utc": "2026-12-07T22:54:15+00:00", "build_id": "b335-lot185.2", "lot_id": "lot185.2", "batch_id": "ISO_20261207_222631_lot185.2", "git_commit": "4a184b63", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "active_toi": "brussels", "profile": prof_id, "res6_scope": [t1], "overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c, "routing_cfg_hash": rcfg_h, "osm_pbf_hash": pbf_h, "osm_graph_hash": osm_h, "gtfs_bundle_hash": gtfs_h, "tiles_hash": tiles_h, "valhalla_graph_hash": vg_h, "cache_res6_hash": expected_t1_hash}), encoding="utf-8")
         (runs_base / "iso/_archive" / iso_old).mkdir(parents=True)
         (runs_base / "iso/_archive" / iso_old / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": iso_old, "dag_name": "iso", "created_at_utc": "2026-12-07T22:02:51+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "active_toi": "brussels", "profile": prof_id, "res6_scope": [t1], "osm_pbf_hash": pbf_h, "gtfs_bundle_hash": gtfs_h, "tiles_hash": tiles_h, "valhalla_graph_hash": vg_h, "cache_res6_hash": expected_t1_hash}), encoding="utf-8")
         (runs_base / "infra" / inf_run_id).mkdir(parents=True)
         (runs_base / "infra" / inf_run_id / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": inf_run_id, "dag_name": "infra", "created_at_utc": "2026-12-07T20:32:01+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "profile": prof_id, "res6_scope": [t1, t2], "overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c, "routing_cfg_hash": rcfg_h, "osm_pbf_hash": pbf_h, "osm_graph_hash": osm_h, "gtfs_bundle_hash": gtfs_h, "tiles_hash": tiles_h, "valhalla_graph_hash": vg_h, "cache_res6_hash": expected_all_hash}), encoding="utf-8")
-        (runs_base / "overture" / ov_run).mkdir(parents=True)
-        (runs_base / "overture" / ov_run / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": ov_run, "dag_name": "overture", "created_at_utc": "2026-12-07T18:40:00+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c}), encoding="utf-8")
+        for ov_id, lin_p in (
+            (ov_run, {"schema_version": "lineage_v1", "run_id": ov_run, "dag_name": "overture", "created_at_utc": "2026-12-07T18:40:00+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c}),
+            (ov_fb_a, {"schema_version": "lineage_v1", "run_id": ov_fb_a, "dag_name": "overture", "created_at_utc": "2026-12-07T10:00:00+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor"}),
+            (ov_fb_b, None),
+            (ov_fail, {"schema_version": "lineage_v1", "run_id": ov_fail, "dag_name": "overture", "created_at_utc": "2026-12-07T17:59:40+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor"}),
+            (ov_mis, {"schema_version": "lineage_v1", "run_id": ov_mis, "dag_name": "overture", "created_at_utc": "2026-12-07T17:59:45+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "overture_origins_hash": "bad0bad0bad0bad0"}),
+            (ov_out, {"schema_version": "lineage_v1", "run_id": ov_out, "dag_name": "overture", "created_at_utc": "2026-12-07T12:00:00+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor"}),
+        ):
+            (runs_base / "overture" / ov_id).mkdir(parents=True)
+            if lin_p is not None: (runs_base / "overture" / ov_id / "lineage_manifest.json").write_text(json.dumps(lin_p), encoding="utf-8")
 
-        pq.write_table(pa.table({"run_id": [iso_ok, iso_old], "ts_utc": ["2026-12-07T22:54:15+00:00", "2026-12-07T22:02:51+00:00"], "status": ["SUCCESS", "SUCCESS"], "wall_duration_s": [137.4, 138.1], "max_rss_mb": [1024.0, 1020.0], "valhalla_max_rss_mb": [0.0, 0.0], "disk_output_mb": [305.4, 305.3], "res6_tiles_count": [1, 1], "res12_cells_count": [363337, 363337]}), (met_dir / "run_metrics.parquet").as_posix())
+        pq.write_table(pa.table({"run_id": [iso_ok, iso_old, ov_fb_b, ov_fail, ov_mis, ov_out], "ts_utc": ["2026-12-07T22:54:15+00:00", "2026-12-07T22:02:51+00:00", "2026-12-07T17:59:30+00:00", "2026-12-07T17:59:40+00:00", "2026-12-07T17:59:45+00:00", "2026-12-07T12:00:00+00:00"], "status": ["SUCCESS", "SUCCESS", "SUCCESS", "FAILED", "SUCCESS", "SUCCESS"], "wall_duration_s": [137.4, 138.1, 60.0, 60.0, 60.0, 60.0], "max_rss_mb": [1024.0, 1020.0, 2000.0, 2000.0, 2000.0, 2000.0], "valhalla_max_rss_mb": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "disk_output_mb": [305.4, 305.3, 10.0, 10.0, 10.0, 10.0], "res6_tiles_count": [1, 1, 1, 1, 1, 1], "res12_cells_count": [363337, 363337, 0, 0, 0, 0]}), (met_dir / "run_metrics.parquet").as_posix())
         pq.write_table(pa.table({"batch_id": ["ISO_20261207_202000_lot183.9", "ISO_20261207_211542_lot184.4", "ISO_20261207_222631_lot185.2"], "lot": [183, 184, 185], "lot_minor": [9, 4, 2], "build_id": ["b327-lot183.9", "b332-lot184.4", "b335-lot185.2"], "status": ["DONE", "DONE", "DONE"], "started_at": ["2026-12-07 20:20:00", "2026-12-07 21:15:42", "2026-12-07 22:26:31"], "ended_at": ["2026-12-07 20:55:00", "2026-12-07 22:10:00", "2026-12-07 22:59:00"], "commit_sha": ["e2528ab4", "7097f2b0", "4a184b63"], "batch_path": ["data/batches/ISO_20261207_202000_lot183.9", "data/batches/ISO_20261207_211542_lot184.4", "data/batches/ISO_20261207_222631_lot185.2"]}), (bat_dir / "batch_queue.parquet").as_posix())
         # Anti-false-positive: lot185.2 final_report mentions compare=iso_old, while lot184.4 owns iso_old
         for b_id, body in (("ISO_20261207_211542_lot184.4", f"Produced {iso_old}"), ("ISO_20261207_222631_lot185.2", f"Produced {iso_ok} compare={iso_old}")):
@@ -147,7 +160,14 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         assert by_run[iso_ok]["coherence_status"] == "ALIGNED" and by_run[iso_ok]["traceability_source"] == "native"
         assert by_run[iso_old]["coherence_status"] == "DRIFTED" and by_run[iso_old]["is_archived"] is True and by_run[iso_old]["lot_id"] == "lot184.4" and by_run[iso_old]["traceability_source"] == "batch_report"
         assert by_run[inf_run_id]["coherence_status"] == "ALIGNED" and by_run[inf_run_id]["lot_id"] == "lot183.9" and by_run[inf_run_id]["traceability_source"] == "batch_window"
-        assert by_run[ov_run]["coherence_status"] == "ALIGNED" and by_run[ov_run]["coherence"]["applicable_count"] == 2
+        assert by_run[ov_run]["coherence_status"] == "ALIGNED" and by_run[ov_run]["coherence"]["applicable_count"] == 2 and by_run[ov_run]["coherence"]["lineage_fallback_source"] == ""
+        # OVERTURE deterministic fallback (Crit A producer_run_id, Crit B inferred run_id + derived_manifests window, detail provenance, anti-FP FAILED/MISMATCH/outside)
+        assert by_run[ov_fb_a]["coherence_status"] == "ALIGNED" and by_run[ov_fb_a]["coherence"]["lineage_fallback_source"] == "active_overture_manifest" and not by_run[ov_fb_a]["hashes"]["overture_origins_hash"]
+        assert by_run[ov_fb_b]["coherence_status"] == "ALIGNED" and by_run[ov_fb_b]["overture_release"] == rel and by_run[ov_fb_b]["overture_dataset"] == "benelux_border_corridor" and by_run[ov_fb_b]["coherence"]["lineage_fallback_source"] == "active_overture_manifest"
+        det_p = tool.render_run_detail_page(by_run[ov_fb_a], idx, ws / "det_ov_a.html", ws, depth=1)
+        assert "active_overture_manifest" in det_p.read_text(encoding="utf-8")
+        for neg_id in (ov_fail, ov_mis, ov_out):
+            assert by_run[neg_id]["coherence_status"] == "DRIFTED" and by_run[neg_id]["coherence"]["lineage_fallback_source"] == ""
         rel_g = idx["relations"]
         assert iso_ok in rel_g["ov_to_iso_runs"][f"{rel}/benelux_border_corridor"] and iso_ok in rel_g["infra_rev_to_iso_runs"][inf_rev_id] and iso_ok in rel_g["infra_run_to_iso_runs"][inf_run_id]
         assert inf_rev_id in rel_g["iso_run_to_upstream"][iso_ok]["infra_revision_ids"] and ov_run in rel_g["iso_run_to_upstream"][iso_ok]["overture_run_ids"]

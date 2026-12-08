@@ -79,7 +79,7 @@ class CockpitStoreScannerMixin:
                 "overture_origins_hash": str(ds_doc.get("overture_origins_hash") or om_ent.get("overture_origins_hash") or "").strip().lower(),
                 "overture_targets_hash": str(ds_doc.get("overture_targets_hash") or om_ent.get("overture_targets_hash") or "").strip().lower(),
                 "diff_severity": str(ds_doc.get("diff_severity") or om_ent.get("diff_severity") or ""),
-                "producer_run_id": str(ds_doc.get("producer_run_id") or ""), "updated_at_utc": str(ds_doc.get("updated_at_utc") or ""),
+                "producer_run_id": str(ds_doc.get("producer_run_id") or om_ent.get("producer_run_id") or "").strip(), "updated_at_utc": str(ds_doc.get("updated_at_utc") or ""),
                 "build_id": str(ds_doc.get("build_id") or mdoc.get("build_id") or ""), "lot_id": str(ds_doc.get("lot_id") or mdoc.get("lot_id") or ""),
                 "batch_id": str(ds_doc.get("batch_id") or mdoc.get("batch_id") or ""), "git_commit": str(ds_doc.get("git_commit") or mdoc.get("git_commit") or ""),
                 "derived_manifests": derived_info, "present_count": present_cnt, "legacy_absent_count": legacy_cnt, "expected_derived_count": len(OVERTURE_DERIVED_MANIFEST_SPECS),

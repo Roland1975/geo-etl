@@ -41,14 +41,16 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
             encoding="utf-8",
         )
 
-        # Disk capsules: 1 OVERTURE, 1 INFRA, 1 ISO corridor + 1 standalone brussels (must be excluded from e2e.html)
+        # Disk capsules: 1 OVERTURE, 2 INFRA (full + warm ON_DISK), 1 ISO corridor + 1 standalone brussels (must be excluded from e2e.html)
         ov_disk = "OVERTURE_20261207T100000_2026-11-18.0_benelux_border_corridor"
         inf_disk = "INFRA_20261207T140000_2026-12-04_benelux_fr_de__gtfs_peak_benelux_fr_de"
+        inf_warm_disk = "INFRA_20261207T153000_2026-12-04_benelux_fr_de__gtfs_peak_brussels"
         iso_disk = "ISO_20261207T180000_2026-11-18.0_benelux_border_corridor_brussels"
         iso_standalone = "ISO_20261207T190000_2026-11-18.0_brussels_standalone"
         for sub, rid, payload in (
             ("overture", ov_disk, {"dag_name": "overture", "overture_release": rel_act, "overture_dataset": CORRIDOR_DATASET, "created_at_utc": "2026-12-07T10:00:00+00:00"}),
             ("infra", inf_disk, {"dag_name": "infra", "overture_release": rel_act, "overture_dataset": CORRIDOR_DATASET, "drop_date": dd_act, "profile": prof, "active_toi": "benelux_fr_de", "created_at_utc": "2026-12-07T14:00:00+00:00"}),
+            ("infra", inf_warm_disk, {"dag_name": "infra", "overture_release": rel_act, "overture_dataset": CORRIDOR_DATASET, "drop_date": dd_act, "profile": prof, "active_toi": "brussels", "created_at_utc": "2026-12-07T15:30:00+00:00"}),
             ("iso", iso_disk, {"dag_name": "iso", "overture_release": rel_act, "overture_dataset": CORRIDOR_DATASET, "drop_date": dd_act, "profile": prof, "active_toi": "brussels", "created_at_utc": "2026-12-07T18:00:00+00:00"}),
             ("iso", iso_standalone, {"dag_name": "iso", "overture_release": rel_act, "overture_dataset": "brussels", "drop_date": dd_act, "profile": prof, "active_toi": "brussels", "created_at_utc": "2026-12-07T19:00:00+00:00"}),
         ):
@@ -57,12 +59,15 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
             (rdir / "lineage_manifest.json").write_text(json.dumps({"run_id": rid, **payload}), encoding="utf-8")
 
         inf_warm_metrics = "INFRA_20261207T150000_warm_metrics_only"
+        inf_failed_metrics = "INFRA_20261207T120000_failed_corridor"
         iso_full_metrics = "ISO_20261207T184000_full_metrics_only"
         rm_records: List[Dict[str, Any]] = [
             {"run_id": ov_disk, "dag_name": "overture", "ts_utc": "2026-12-07T10:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": "", "profile_id": "", "active_toi": "uccle_churchill", "res6_tiles_count": 3, "res6_tiles_computed": 0, "wall_duration_s": 120.0, "max_rss_mb": 4096.0},
             {"run_id": "INFRA_20261207T110000_118", "dag_name": "infra", "ts_utc": "2026-12-07T11:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "ring3", "res6_tiles_count": 118, "res6_tiles_computed": 118, "wall_duration_s": 210.0, "max_rss_mb": 8192.0},
+            {"run_id": inf_failed_metrics, "dag_name": "infra", "ts_utc": "2026-12-07T12:00:00+00:00", "status": "FAILED", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "benelux_fr_de", "res6_tiles_count": 2682, "res6_tiles_computed": 100, "wall_duration_s": 50.0, "max_rss_mb": 4000.0},
             {"run_id": inf_disk, "dag_name": "infra", "ts_utc": "2026-12-07T14:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "benelux_fr_de", "res6_tiles_count": 2682, "res6_tiles_computed": 2564, "wall_duration_s": 900.0, "max_rss_mb": 16384.0},
             {"run_id": inf_warm_metrics, "dag_name": "infra", "ts_utc": "2026-12-07T15:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "ring3", "res6_tiles_count": 118, "res6_tiles_computed": 0, "wall_duration_s": 15.0, "max_rss_mb": 2048.0},
+            {"run_id": inf_warm_disk, "dag_name": "infra", "ts_utc": "2026-12-07T15:30:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "brussels", "res6_tiles_count": 28, "res6_tiles_computed": 0, "wall_duration_s": 12.0, "max_rss_mb": 2048.0},
             {"run_id": "ISO_20261207T170000_bxl_old", "dag_name": "iso", "ts_utc": "2026-12-07T17:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "brussels", "res6_tiles_count": 28, "res6_tiles_computed": 0, "wall_duration_s": 115.0, "max_rss_mb": 12000.0},
             {"run_id": iso_disk, "dag_name": "iso", "ts_utc": "2026-12-07T18:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "brussels", "res6_tiles_count": 28, "res6_tiles_computed": 0, "wall_duration_s": 118.5, "max_rss_mb": 12500.0},
             {"run_id": "ISO_20261207T182000_hainaut", "dag_name": "iso", "ts_utc": "2026-12-07T18:20:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "hainaut", "res6_tiles_count": 448, "res6_tiles_computed": 0, "wall_duration_s": 420.0, "max_rss_mb": 18000.0},
@@ -100,12 +105,27 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
                         path_only = target_href.split("?", 1)[0].split("#", 1)[0]
                         assert (gen_f.parent / path_only).resolve().exists(), f"Broken href '{target_href}' in {gen_f}"
 
-        # 2. Inline SVG tracks, 0%-100% axis, dashed gaps, warm-cache marker, xN counter, Crescendo tags, clickable vs hollow nodes
+        # 2. Inline SVG tracks, 0%-100% axis, dashed gaps, warm-cache sub-track & anti-collision, FAILED sub-track, xN, Crescendo tags
         e2e_txt = (out_dir / "e2e.html").read_text(encoding="utf-8")
         assert '<svg class="e2e-svg" viewBox="0 0 960 220"' in e2e_txt and "xmlns=" not in e2e_txt
         assert 'stroke-dasharray="4 4"' in e2e_txt and "OVERTURE v3" in e2e_txt and "INFRA Cache" in e2e_txt and "ISO Runs" in e2e_txt
         assert "2,682" in e2e_txt and "+0t WARM" in e2e_txt and 'class="e2e-warm"' in e2e_txt
         assert ">x2<" in e2e_txt and "P1_A1" in e2e_txt and "P3_A4" in e2e_txt and "Shared OVERTURE" in e2e_txt
+        # Constat 1: Coverage Gaps TOI names without 't' suffix + HTML escaping + numeric fallback
+        assert "brussels &rarr; hainaut" in e2e_txt and "hainaut &rarr; benelux_fr_de" in e2e_txt
+        assert "hainautt" not in e2e_txt and "benelux_fr_det" not in e2e_txt
+        # Constat 2: WARM sub-track y=89.0 (83..95), distinct anti-collision cx (925.0 & 912.0), text-anchor="end" y="80.0", ON_DISK painted after METRICS_ONLY
+        assert 'y="80.0" text-anchor="end"' in e2e_txt
+        warm_polys = re.findall(r'<polygon class="e2e-warm" points="([^"]+)"', e2e_txt)
+        assert any("925.0,83.0" in p and "925.0,95.0" in p for p in warm_polys)
+        assert any("912.0,83.0" in p and "912.0,95.0" in p for p in warm_polys)
+        inf_warm_href = tool.detail_page_relpath("infra_run", inf_warm_disk)
+        assert f'href="{inf_warm_href}"' in e2e_txt
+        assert e2e_txt.index(inf_warm_metrics) < e2e_txt.index(f'href="{inf_warm_href}"')
+        # Constat 3: FAILED INFRA excluded from polyline and rendered on y_fail=120.0
+        poly_m = re.search(r'<polyline points="([^"]+)" fill="none" stroke="var\(--accent\)"', e2e_txt)
+        assert poly_m is not None and len(poly_m.group(1).split()) == 5
+        assert re.search(r'<circle cx="[^"]+" cy="120\.0" r="6"[^>]*><title>' + re.escape(inf_failed_metrics), e2e_txt) is not None
         ov_href = tool.detail_page_relpath("ov_run", ov_disk)
         inf_href = tool.detail_page_relpath("infra_run", inf_disk)
         iso_href = tool.detail_page_relpath("iso", iso_disk)
@@ -115,7 +135,8 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert inf_warm_metrics in e2e_txt and iso_full_metrics in e2e_txt
         assert iso_standalone not in e2e_txt
 
-        # 3. Filterable chronological table, badges, 5-tab nav bar across all overview pages, index.html card & CSS classes
+        # 3. Filterable chronological table, badges, 5-tab nav bar, index.html card & Constat 4 responsive CSS
+        assert "e2e-scope-banner" in e2e_txt
         assert "data-filterable" in e2e_txt and 'data-filter-col="drop"' in e2e_txt and 'data-filter-col="dag"' in e2e_txt
         assert 'data-filter-col="storage"' in e2e_txt and 'data-filter-col="status"' in e2e_txt
         assert "badge-ok" in e2e_txt and "badge-metrics" in e2e_txt and "badge-warm" in e2e_txt
@@ -126,8 +147,14 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         idx_txt = (out_dir / "index.html").read_text(encoding="utf-8")
         assert "E2E Corridor Timeline" in idx_txt and 'href="e2e.html"' in idx_txt and CORRIDOR_DATASET in idx_txt
         css_txt = (out_dir / "assets/cockpit.css").read_text(encoding="utf-8")
-        for cls_tok in (".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm"):
+        for cls_tok in (".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
             assert cls_tok in css_txt
+
+        # Synthetic gap escaping & numeric fallback check (from_toi empty -> 28t, to_toi HTML-escaped)
+        syn_idx = {**idx, "e2e_timeline": {**idx["e2e_timeline"], "drops": [{**idx["e2e_timeline"]["drops"][0], "gaps": [{"from_toi": "", "from_tiles": 28, "to_toi": "a<b>&c", "to_tiles": 448, "from_pct": 1.0, "to_pct": 16.7, "delta_pct": 15.7, "kind": "step<1>"}]}]}}
+        syn_p = tool.render_e2e_page(syn_idx, ws / "syn_out", ws)
+        syn_txt = syn_p.read_text(encoding="utf-8")
+        assert "28t &rarr; a&lt;b&gt;&amp;c (+15.7%, step&lt;1&gt;)" in syn_txt
 
         # 4. Empty-state resilience (drops == [] and missing e2e_timeline)
         empty_ws = self.tmp_path / "e2e_empty_ws"

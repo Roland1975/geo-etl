@@ -47,26 +47,44 @@ class CockpitE2eTimelineMixin:
             gx2 = x0 + (max(0.0, min(100.0, float(g.get("to_pct") or 0.0))) / 100.0) * w
             parts.append(f'<line x1="{gx1:.1f}" y1="{y_inf:.1f}" x2="{gx2:.1f}" y2="{y_inf:.1f}" stroke="var(--warn)" stroke-width="3" stroke-dasharray="4 4"/>')
         inf_traj = list(drop.get("infra_trajectory") or [])
-        if inf_traj:
-            pts = [f"{x0:.1f},{y_inf:.1f}"] + [f"{x0 + (max(0.0, min(100.0, float(p.get('cumulative_pct') or 0.0))) / 100.0) * w:.1f},{y_inf:.1f}" for p in inf_traj]
+        inf_ok = [p for p in inf_traj if str(p.get("status") or "").upper() == "SUCCESS"]
+        if inf_ok:
+            pts = [f"{x0:.1f},{y_inf:.1f}"] + [f"{x0 + (max(0.0, min(100.0, float(p.get('cumulative_pct') or 0.0))) / 100.0) * w:.1f},{y_inf:.1f}" for p in inf_ok]
             parts.append(f'<polyline points="{" ".join(pts)}" fill="none" stroke="var(--accent)" stroke-width="3"/>')
-        warm_lbl_done = False
+        y_warm, y_fail = y_inf - 15.0, y_inf + 16.0
+        warm_slots: Dict[float, int] = {}
+        fail_slots: Dict[float, int] = {}
+        inf_nodes: List[Tuple[bool, str]] = []
+        warm_lbl_cx: List[float] = []
         for p in inf_traj:
             rid, st, is_warm = str(p.get("run_id") or ""), str(p.get("status") or "UNKNOWN").upper(), bool(p.get("is_warm_cache"))
-            cx = x0 + (max(0.0, min(100.0, float(p.get("cumulative_pct") or 0.0))) / 100.0) * w
+            base_cx = x0 + (max(0.0, min(100.0, float(p.get("cumulative_pct") or 0.0))) / 100.0) * w
+            b_key = round(base_cx, 1)
+            if st == "FAILED":
+                slot = fail_slots.get(b_key, 0); fail_slots[b_key] = slot + 1
+                cx, cy = max(x0, min(x1, base_cx - slot * 13.0)), y_fail
+            elif is_warm:
+                slot = warm_slots.get(b_key, 0); warm_slots[b_key] = slot + 1
+                cx, cy = max(x0, min(x1, base_cx - slot * 13.0)), y_warm
+                if not warm_lbl_cx: warm_lbl_cx.append(cx)
+            else:
+                cx, cy = base_cx, y_inf
             col = "var(--err)" if st == "FAILED" else ("var(--warn)" if is_warm else "var(--accent)")
             on_d = bool(p.get("on_disk")) and rid in idx_runs
             fill = col if on_d else "var(--surface)"
             tip = e(f"{rid} | toi={p.get('active_toi', '')} | tiles={p.get('res6_tiles_count', 0)} | computed={p.get('res6_tiles_computed')} | cum={p.get('cumulative_tiles', 0)} | warm={is_warm} | {p.get('storage_mode', '')}", quote=True)
-            if is_warm:
-                d_pts = f"{cx:.1f},{y_inf - 7:.1f} {cx + 7:.1f},{y_inf:.1f} {cx:.1f},{y_inf + 7:.1f} {cx - 7:.1f},{y_inf:.1f}"
+            if is_warm and st != "FAILED":
+                d_pts = f"{cx:.1f},{cy - 6.0:.1f} {cx + 6.0:.1f},{cy:.1f} {cx:.1f},{cy + 6.0:.1f} {cx - 6.0:.1f},{cy:.1f}"
                 node = f'<polygon class="e2e-warm" points="{d_pts}" fill="{fill}" stroke="{col}" stroke-width="2.5"><title>{tip}</title></polygon>'
-                if not warm_lbl_done:
-                    parts.append(f'<text x="{cx:.1f}" y="{y_inf - 11:.1f}" text-anchor="middle" fill="var(--warn)" font-size="9" font-weight="700">+0t WARM</text>')
-                    warm_lbl_done = True
             else:
-                node = f'<circle cx="{cx:.1f}" cy="{y_inf:.1f}" r="6" fill="{fill}" stroke="{col}" stroke-width="2.5"><title>{tip}</title></circle>'
-            parts.append(f'<a href="{e(cls.detail_page_relpath("infra_run", rid), quote=True)}">{node}</a>' if on_d else node)
+                node = f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{fill}" stroke="{col}" stroke-width="2.5"><title>{tip}</title></circle>'
+            inf_nodes.append((on_d, f'<a href="{e(cls.detail_page_relpath("infra_run", rid), quote=True)}">{node}</a>' if on_d else node))
+        if warm_lbl_cx:
+            lbl_cx = warm_lbl_cx[0]
+            anchor = "end" if lbl_cx > x1 - 40.0 else "middle"
+            parts.append(f'<text x="{min(x1, lbl_cx):.1f}" y="{y_warm - 9.0:.1f}" text-anchor="{anchor}" fill="var(--warn)" font-size="9" font-weight="700">+0t WARM</text>')
+        for _on_d, markup in sorted(inf_nodes, key=lambda item: 1 if item[0] else 0):
+            parts.append(markup)
 
         # Track 3: ISO Runs
         for g in (drop.get("gaps") or []):
@@ -134,7 +152,8 @@ class CockpitE2eTimelineMixin:
             drop_opts.append(dk)
             badges = ('<span class="badge badge-ok">ACTIVE</span>' if d.get("is_active") else '<span class="badge badge-arch">HISTORICAL</span>') + (' <span class="badge badge-warn">Shared OVERTURE</span>' if d.get("overture_attached_by_release") else "")
             gaps_iso = list(d.get("gaps") or [])
-            gap_txt = " &middot; ".join(f'{g["from_toi"] or g["from_tiles"]}t &rarr; {g["to_toi"] or g["to_tiles"]}t (+{float(g["delta_pct"]):.1f}%, {g["kind"]})' for g in gaps_iso) if gaps_iso else f"No ISO coverage gaps &gt;= {GAP_MIN_DELTA_PCT:.1f}%."
+            gap_parts = [f'{ft} &rarr; {tt} (+{float(g["delta_pct"]):.1f}%, {e(str(g.get("kind") or ""), quote=True)})' for g in gaps_iso for ft in [e(str(g["from_toi"]), quote=True) if g.get("from_toi") else f'{int(g.get("from_tiles") or 0):,}t'] for tt in [e(str(g["to_toi"]), quote=True) if g.get("to_toi") else f'{int(g.get("to_tiles") or 0):,}t']]
+            gap_txt = " &middot; ".join(gap_parts) if gap_parts else f"No ISO coverage gaps &gt;= {GAP_MIN_DELTA_PCT:.1f}%."
             drop_cards.append(
                 f'<section class="card"><h2><code>{e(dk, quote=True)}</code> {badges}</h2>'
                 f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%) &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
@@ -173,7 +192,7 @@ class CockpitE2eTimelineMixin:
         opt_dag = "".join(f'<option value="{v}">{v.upper()}</option>' for v in ("overture", "infra", "iso"))
         opt_st = "".join(f'<option value="{e(v, quote=True)}">{e(v, quote=True)}</option>' for v in sorted(status_set))
         body = "\n".join([
-            f'<div class="banner banner-ok"><div><strong>E2E Corridor Scope:</strong> <code>{e(ds_name, quote=True)}</code> ({full_t:,} tiles) &middot; run_metrics=<code>{e(str(srcs.get("run_metrics_status") or "MISSING"), quote=True)}</code> &middot; crescendo=<code>{e(str(srcs.get("crescendo_status") or "MISSING"), quote=True)}</code></div><div class="kpi-sub">Excluded non-corridor runs: {int(es.get("excluded_non_corridor_runs") or 0)}</div></div>',
+            f'<div class="banner banner-ok e2e-scope-banner"><div><strong>E2E Corridor Scope:</strong> <code>{e(ds_name, quote=True)}</code> ({full_t:,} tiles) &middot; run_metrics=<code>{e(str(srcs.get("run_metrics_status") or "MISSING"), quote=True)}</code> &middot; crescendo=<code>{e(str(srcs.get("crescendo_status") or "MISSING"), quote=True)}</code></div><div class="kpi-sub">Excluded non-corridor runs: {int(es.get("excluded_non_corridor_runs") or 0)}</div></div>',
             '<section class="kpi-grid">'
             f'<div class="card"><h3>Drops &amp; Runs</h3><div class="kpi-val">{len(drops)} drops &middot; {int(es.get("corridor_runs_total") or 0)} runs</div><div class="kpi-sub">On Disk={int(es.get("corridor_runs_on_disk") or 0)} &middot; Metrics Only={int(es.get("corridor_runs_metrics_only") or 0)}</div></div>'
             f'<div class="card"><h3>Active INFRA High-Water</h3><div class="kpi-val">{inf_hw:,} / {full_t:,}t</div><div class="kpi-sub">{inf_pct:.1f}% corridor cache coverage</div></div>'

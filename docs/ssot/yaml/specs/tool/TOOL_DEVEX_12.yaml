@@ -11,24 +11,23 @@ specifications:
       scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents, destination portail
       par défaut data/cockpit/ via resolve_default_out_dir()) :
       1) CockpitStoreScannerMixin : scan JSON O(1) du socle OVERTURE v3 (overture_manifest.json, symlink active,
-      OVERTURE_REV_*.json, dataset_manifest.json et 6 manifestes dérivés dont derived/routing/origins_manifest.json
+      OVERTURE_REV_*.json, dataset_manifest.json + producer_run_id lu sur dataset_manifest/overture_manifest, et 6 manifestes dérivés dont derived/routing/origins_manifest.json
       classé ABSENT/LEGACY dès que routing_manifest.json est OK avec ov_origins_res11) et du socle INFRA v3 h3_res6_v3
       (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json, REV_*.json, table_dirs aligné sur shared_routing/{edges_res11_cache,macro_edges_res9_cache} pour le repli disque compute_toi_scoped_cache_res6_hash & liens relatifs HTML,
       couverture shared vs profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables).
       2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et _archive/ sur iso/infra/overture enrichi
-      par run_metrics.parquet (37c) et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml,
-      final_report.md désambiguïsé par fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet,
-      puis unmapped), peuplant report_path sur les runs et batches.
+      par run_metrics.parquet (37c), inférence overture_release/overture_dataset depuis run_id OVERTURE si manifeste absent,
+      et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml, final_report.md désambiguïsé par
+      fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet, puis unmapped), peuplant report_path.
       3) CockpitCoherenceMixin & CockpitE2eIndexerMixin : matrice 9 clés canoniques (ALIGNED/DRIFTED/TRIANGLE_DRIFT,
-      cache_res6_hash mémoïsé scopé TOI), graphe 1-N bidirectionnel et moteur e2e_timeline exclusif benelux_border_corridor
-      (fusion ON_DISK+METRICS_ONLY run_metrics/crescendo_matrix, Multi-Drops, OVERTURE par release, monotonicité INFRA+warm, xN, gaps>=5%).
+      cache_res6_hash mémoïsé scopé TOI, fallback déterministe OVERTURE active_overture_manifest par producer_run_id ou
+      fenêtre temporelle derived_manifests OK avec garde anti-faux-positifs FAILED/MISMATCH/non-producteur), graphe 1-N et e2e_timeline benelux_border_corridor.
       4) CockpitHtmlRenderer (CockpitE2eTimelineMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin,
       CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu statique multi-pages (5 vues dont e2e.html avec SVG
-      inline 0%-100%, gaps pointillés, On Disk vs Metrics Only et carte index.html) 100 % Vanilla HTML5/CSS/JS en
-      anglais (0 http(s):// et 0 file:// sanitisés), chemins relatifs compatibles symlink data/ (rel_fs_href), thème
-      sombre/clair localStorage, filtres/tri ?q= (URLSearchParams) & #toggle-archive, navigation cliquable intégrale,
-      écriture atomique .tmp.<pid> + os.replace(), purge orphelins details/*.html & .tmp.* (pruned_detail_pages), et
-      modes CLI --out (défaut data/cockpit/) & --snapshot-run (<run_dir>/reports/cockpit/index.html).
+      inline 0%-100%, gaps TOI sans suffixe t et échappés HTML, sous-pistes INFRA y_warm/y_fail anti-collision + polyline
+      SUCCESS-only + peinture ON_DISK au-dessus, responsive .e2e-scope-banner/.kpi-grid, et provenance fallback fiche détail)
+      100 % Vanilla HTML5/CSS/JS anglais (0 http(s):// et 0 file://), chemins relatifs rel_fs_href, thème sombre/clair,
+      filtres/tri ?q= & #toggle-archive, écriture atomique .tmp.<pid>, purge orphelins, CLI --out & --snapshot-run.
       5) Cible Makefile .PHONY: cockpit (makefiles/00_helpers.mk, make cockpit [out=data/cockpit] [run=...] [no_archive=1]
       [json=1], 100 % anglais conforme tools/make_help.py --check) et hook post-run léger non-bloquant (< 2 s) dans main.py
       (finally: après write_execution_summary_txt() sur overture/infra/iso, sous garde hermétique pytest

@@ -17,6 +17,7 @@ _LOT_RE = re.compile(r"lot(\d+)(?:\.(\d+))?")
 _RUN_ID_RE = re.compile(r"\b(?:ISO|INFRA|OVERTURE)_\d{8}T\d{6}[A-Za-z0-9_.-]*")
 _RUN_TS_RE = re.compile(r"_(\d{8}T\d{6})")
 _BATCH_TS_RE = re.compile(r"_(\d{8}_\d{6})_")
+_OV_RUN_META_RE = re.compile(r"^OVERTURE_\d{8}T\d{6}_(\d{4}-\d{2}-\d{2}\.\d+)_(.+)$")
 _DAG_PREFIXES: Tuple[Tuple[str, str], ...] = (("iso", "ISO_"), ("infra", "INFRA_"), ("overture", "OVERTURE_"))
 
 
@@ -183,10 +184,13 @@ class CockpitRunsIndexerMixin:
             hashes = {k: str(lin_doc.get(k) or mr.get(k) or "").strip().lower() for k in CANONICAL_9_HASH_KEYS}
             m_ts = _RUN_TS_RE.search(run_id)
             ts_utc = str(mr.get("ts_utc") or lin_doc.get("created_at_utc") or (m_ts.group(1) if m_ts else "")).strip()
+            ov_rel, ov_ds = str(lin_doc.get("overture_release") or mr.get("overture_release") or "").strip(), str(lin_doc.get("overture_dataset") or mr.get("dataset") or "").strip()
+            if dag_n == "overture" and (not ov_rel or not ov_ds) and (m_ov := _OV_RUN_META_RE.match(run_id)) is not None:
+                ov_rel, ov_ds = ov_rel or m_ov.group(1), ov_ds or m_ov.group(2)
             rec: Dict[str, Any] = {
                 "run_id": run_id, "dag_name": dag_n, "is_archived": is_arch, "run_rel_path": rdir.relative_to(root_dir).as_posix() if rdir.is_relative_to(root_dir) else rdir.as_posix(),
-                "has_lineage_manifest": bool(lin_doc), "lineage_keys_count": len(lin_doc), "ts_utc": ts_utc, "overture_release": str(lin_doc.get("overture_release") or mr.get("overture_release") or "").strip(),
-                "overture_dataset": str(lin_doc.get("overture_dataset") or mr.get("dataset") or "").strip(), "active_toi": str(lin_doc.get("active_toi") or mr.get("active_toi") or "").strip(),
+                "has_lineage_manifest": bool(lin_doc), "lineage_keys_count": len(lin_doc), "ts_utc": ts_utc, "overture_release": ov_rel,
+                "overture_dataset": ov_ds, "active_toi": str(lin_doc.get("active_toi") or mr.get("active_toi") or "").strip(),
                 "profile": str(lin_doc.get("profile") or mr.get("profile_id") or "").strip(), "drop_date": str(lin_doc.get("drop_date") or mr.get("drop_date") or "").strip(),
                 "osm_bundle_id": str(lin_doc.get("osm_bundle_id") or "").strip(), "res6_scope": sorted({str(t).strip().lower() for t in (lin_doc.get("res6_scope") or []) if str(t).strip()}),
                 "hashes": hashes, "status": str(mr.get("status") or "UNKNOWN"), "wall_duration_s": float(mr["wall_duration_s"]) if mr.get("wall_duration_s") is not None else None,

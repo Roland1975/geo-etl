@@ -101,13 +101,15 @@ class CockpitDetailPagesMixin:
         e, is_snap, ctx = html.escape, (depth == 0), (link_ctx if link_ctx is not None else cls.build_link_context(index, root_dir))
         rid, dgn, cst = str(run_rec["run_id"]), str(run_rec.get("dag_name") or "").lower(), str(run_rec.get("coherence_status") or "UNKNOWN")
         inf, rels, act_nav = index["infra"], index["relations"], ("iso" if dgn == "iso" else ("infra" if dgn == "infra" else "overture"))
-        toi_note = ' <span class="kpi-sub">(TOI-scoped)</span>'
+        coh_d: Mapping[str, Any] = run_rec.get("coherence") or {}
+        fb_src, fb_keys = str(coh_d.get("lineage_fallback_source") or "").strip(), set(coh_d.get("fallback_keys") or [])
+        toi_note, fb_tag = ' <span class="kpi-sub">(TOI-scoped)</span>', ' <span class="kpi-sub">(fallback)</span>'
         diff_rows = [
-            f'<tr><td><code>{e(str(row["key"]), quote=True)}</code>{toi_note if row["key"] == "cache_res6_hash" else ""}</td>'
+            f'<tr><td><code>{e(str(row["key"]), quote=True)}</code>{toi_note if row["key"] == "cache_res6_hash" else (fb_tag if row["key"] in fb_keys else "")}</td>'
             f'<td>{cls.render_hash_link(str(row["key"]), str(row.get("run_value") or ""), out_path, depth, ctx, is_snapshot=is_snap, run_rec=run_rec, relations=rels)}</td>'
             f'<td>{cls.render_hash_link(str(row["key"]), str(row.get("active_value") or ""), out_path, depth, ctx, is_snapshot=is_snap, is_active_col=True, run_rec=run_rec, relations=rels)}</td>'
             f'<td><span class="badge {_BADGE_MAP.get(str(row.get("status") or "N/A"), "badge-arch")}">{e(str(row.get("status") or "N/A"), quote=True)}</span></td></tr>'
-            for row in ((run_rec.get("coherence") or {}).get("matrix") or [])
+            for row in (coh_d.get("matrix") or [])
         ]
         res6_scope, tbl_dirs = list(run_rec.get("res6_scope") or []), ctx["infra_table_dirs"]
         tiles_prev = " ".join(f'<span class="chip">{e(t, quote=True)}</span>' for t in res6_scope[:64]) or '<span class="kpi-sub">No tiles recorded</span>'
@@ -167,6 +169,7 @@ class CockpitDetailPagesMixin:
         vrss_s, dsk_s = (f"{float(run_rec['valhalla_max_rss_mb']):.1f} MB" if run_rec.get("valhalla_max_rss_mb") is not None else "-"), (f"{float(run_rec['disk_output_mb']):.2f} MB" if run_rec.get("disk_output_mb") is not None else "-")
         r12_s, arch_b, src_v = (f"{int(run_rec['res12_cells_count']):,}" if run_rec.get("res12_cells_count") is not None else "-"), (' <span class="badge badge-arch">ARCHIVED</span>' if run_rec.get("is_archived") else ""), str(run_rec.get("traceability_source") or "")
         src_h = cls.render_entity_link("file", src_v, out_path, depth, ctx, is_snapshot=is_snap, fallback_path=fr_p, code=False, label=src_v) if (fr_p and fr_p.is_file() and src_v) else cls.render_entity_link("filter", src_v, out_path, depth, ctx, is_snapshot=is_snap, fallback_page=f"{act_nav}.html", code=False)
+        fb_note = f'<p class="kpi-sub">Lineage fallback provenance: <code>{e(fb_src, quote=True)}</code> (inherited missing v3 hashes from active promoted store).</p>' if fb_src else ""
         body = "\n".join([
             f'<section class="card"><h2>{e(dgn.upper(), quote=True)} Run: <code>{e(rid, quote=True)}</code> <span class="badge {_BADGE_MAP.get(cst, "badge-arch")}">{e(cst, quote=True)}</span>{arch_b}</h2><div class="meta-grid">'
             f'<div class="meta-item"><strong>Status / Timestamp UTC</strong>{e(str(run_rec.get("status") or "-"), quote=True)} &middot; {e(str(run_rec.get("ts_utc") or "-"), quote=True)}</div>'
@@ -177,7 +180,7 @@ class CockpitDetailPagesMixin:
             f'<div class="meta-item"><strong>Trace Source / Duration</strong>{src_h} &middot; {e(dur_s, quote=True)}</div>'
             f'<div class="meta-item"><strong>RAM / Valhalla RAM / Disk</strong>{e(rss_s, quote=True)} / {e(vrss_s, quote=True)} / {e(dsk_s, quote=True)}</div>'
             f'<div class="meta-item"><strong>Res6 Tiles / Res12 Cells</strong>{int(run_rec.get("res6_tiles_count") or 0)} / {e(r12_s, quote=True)}</div></div></section>',
-            '<section class="card"><h2>9-Key Diff Matrix (Run vs Active Store)</h2><div class="table-wrap"><table><thead><tr><th>Canonical Key</th><th>Run Value</th><th>Active Store Value</th><th>Status</th></tr></thead><tbody>' + "".join(diff_rows) + "</tbody></table></div></section>",
+            f'<section class="card"><h2>9-Key Diff Matrix (Run vs Active Store)</h2>{fb_note}<div class="table-wrap"><table><thead><tr><th>Canonical Key</th><th>Run Value</th><th>Active Store Value</th><th>Status</th></tr></thead><tbody>' + "".join(diff_rows) + "</tbody></table></div></section>",
             '<section class="card"><h2>H3 Res 6 Breakdown</h2>' + "".join(h3_parts) + "</section>",
             '<section class="card"><h2>Direct Relative Disk Links</h2><div class="link-list">' + ("".join(flinks) or '<span class="kpi-sub">None found on disk</span>') + "</div></section>",
             '<section class="card"><h2>Bidirectional 1-N Relations</h2>' + "".join(rel_html) + "</section>",
