@@ -14,7 +14,7 @@ _INFRA_VIEWS: Tuple[str, ...] = ("shared_isochrones", "edges_res11_cache", "macr
 
 
 class CockpitOverviewPagesMixin:
-    """[TOOL-DEVEX-12] Renders the 4 top-level offline HTML overview pages (index, overture, infra, iso)."""
+    """[TOOL-DEVEX-12] Renders the top-level offline HTML overview pages (index with E2E card, overture, infra, iso)."""
 
     @classmethod
     def render_index_page(cls: Any, index: Mapping[str, Any], out_dir: Path, root_dir: Path) -> Path:
@@ -49,6 +49,7 @@ class CockpitOverviewPagesMixin:
             f'<div class="card"><h3>INFRA v3</h3><div class="kpi-val">{e(str(s["infra_cache_layout"] or "N/A"), quote=True)} &middot; {int(s["infra_compiled_tiles"])} tiles</div><div class="kpi-sub">4T: <span class="badge {_BADGE_MAP.get(str(s["infra_complete_4_tables_status"]), "badge-arch")}">{e(str(s["infra_complete_4_tables_status"]), quote=True)}</span> &middot; stale={int(s["stale_hash_total"])} &middot; {int(s["infra_revisions_count"])} revs &middot; <a href="infra.html">Open INFRA &rarr;</a></div></div>'
             f'<div class="card"><h3>Capsules</h3><div class="kpi-val">{int(s["runs_total"])} total</div><div class="kpi-sub">active={int(s["runs_active"])}, archived={int(s["runs_archived"])} &middot; iso={int(dag_c.get("iso", 0))}, infra={int(dag_c.get("infra", 0))}, ov={int(dag_c.get("overture", 0))} &middot; <a href="iso.html">Open ISO &rarr;</a></div></div>'
             f'<div class="card"><h3>9-Key Coherence</h3><div class="kpi-val"><a href="iso.html?q=ALIGNED">{int(coh_c.get("ALIGNED", 0))} ALIGNED</a></div><div class="kpi-sub"><a href="iso.html?q=DRIFTED">DRIFTED={int(coh_c.get("DRIFTED", 0))}</a> &middot; <a href="iso.html?q=TRIANGLE_DRIFT">TRIANGLE={int(coh_c.get("TRIANGLE_DRIFT", 0))}</a> &middot; batches={int(s["batches_count"])} &middot; index={float(s["elapsed_s"]):.3f}s</div></div></section>',
+            cls.render_index_e2e_card(index),
             '<section class="card"><h2>Active Reference 9-Key Hashes</h2><div class="table-wrap"><table><thead><tr><th>Canonical Key</th><th>Active Store Digest</th></tr></thead><tbody>' + ref_rows + "</tbody></table></div></section>",
             '<section class="card filter-section"><h2>Recent Runs (Top 30)</h2><div class="filter-bar"><input type="search" data-filter-search placeholder="Filter recent runs..."><label class="chk"><input type="checkbox" id="toggle-archive" checked> Show archived</label><span class="filter-count" data-filter-count></span></div>'
             '<div class="table-wrap"><table data-filterable><thead><tr><th data-sort>Run ID</th><th data-sort>DAG</th><th data-sort>Timestamp UTC</th><th data-sort>TOI / Dataset</th><th data-sort>Coherence</th><th data-sort>Build / Lot</th><th data-sort>Trace Source</th><th data-sort>Duration</th></tr></thead><tbody>' + "".join(run_rows) + "</tbody></table></div></section>",

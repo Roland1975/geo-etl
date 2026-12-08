@@ -18,12 +18,8 @@ from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.datalake_cockpit import DatalakeCockpitTool
 import tools.mixins.datalake_cockpit as cockpit_pkg
 from tools.mixins.datalake_cockpit import (
-    CANONICAL_9_HASH_KEYS,
-    CockpitDetailPagesMixin,
-    CockpitHtmlRenderer,
-    CockpitLayoutAssetsMixin,
-    CockpitLinkHelpersMixin,
-    CockpitOverviewPagesMixin,
+    CANONICAL_9_HASH_KEYS, CockpitDetailPagesMixin, CockpitE2eTimelineMixin,
+    CockpitHtmlRenderer, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin,
 )
 
 
@@ -31,7 +27,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-12] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Hermetic test for CockpitHtmlRenderer offline multi-page portal."""
 
     def test_TOOL_DEVEX_12_cockpit_html_portal(self) -> None:
-        for sym in (CockpitHtmlRenderer, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin):
+        for sym in (CockpitHtmlRenderer, CockpitE2eTimelineMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin):
             assert sym in DatalakeCockpitTool.__mro__
             assert sym.__name__ in cockpit_pkg.__all__
 
@@ -124,7 +120,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         with patch("os.replace", wraps=os.replace) as rep_mock:
             idx = tool.execute(out_dir=out_dir)
             assert rep_mock.call_count >= 10
-        assert idx["rendered_portal"]["mode"] == "portal" and idx["rendered_portal"]["overview_pages"] == 4 and idx["rendered_portal"]["pruned_detail_pages"] == 2
+        assert idx["rendered_portal"]["mode"] == "portal" and idx["rendered_portal"]["overview_pages"] == 5 and idx["rendered_portal"]["pruned_detail_pages"] == 2
         assert not (out_dir / "details/iso_ORPHAN.html").exists() and not (out_dir / "details/iso_ORPHAN.html.tmp.99999").exists() and not list(out_dir.rglob("*.tmp.*"))
         assert tool.execute(out_dir=out_dir)["rendered_portal"]["pruned_detail_pages"] == 0
 
@@ -134,7 +130,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         irun_rel = tool.detail_page_relpath("infra_run", inf_run)
         iso_ok_rel = tool.detail_page_relpath("iso", iso_ok)
         iso_old_rel = tool.detail_page_relpath("iso", iso_old)
-        for req_rel in ("assets/cockpit.css", "assets/cockpit.js", "index.html", "overture.html", "infra.html", "iso.html", ov_ds_rel, ov_run_rel, ir_rel, irun_rel, iso_ok_rel, iso_old_rel):
+        for req_rel in ("assets/cockpit.css", "assets/cockpit.js", "index.html", "overture.html", "infra.html", "iso.html", "e2e.html", ov_ds_rel, ov_run_rel, ir_rel, irun_rel, iso_ok_rel, iso_old_rel):
             assert (out_dir / req_rel).is_file(), f"Missing generated portal file: {req_rel}"
 
         # Zero http(s):// and zero file:// across all generated files + 100% valid relative hrefs (files, dirs & ?q=)

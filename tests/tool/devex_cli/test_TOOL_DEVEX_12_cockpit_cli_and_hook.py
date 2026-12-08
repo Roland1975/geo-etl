@@ -122,7 +122,7 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
                     for target_href in href_re.findall(snap_html):
                         path_only = target_href.split("?", 1)[0].split("#", 1)[0]
                         assert (snap_dir / path_only).resolve().exists(), f"Broken snapshot href '{target_href}'"
-                    for portal_page in ("index.html", "overture.html", "infra.html", "iso.html"):
+                    for portal_page in ("index.html", "overture.html", "infra.html", "iso.html", "e2e.html"):
                         p_html = (ws / "data/cockpit" / portal_page).read_text(encoding="utf-8")
                         assert re.search(r"(?:https?|file)://", p_html, re.IGNORECASE) is None
                     assert rdir.name in (ws / "data/cockpit/index.html").read_text(encoding="utf-8")
@@ -181,5 +181,5 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
 
         spec12_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_12.yaml").read_text(encoding="utf-8")
         spec52_txt = (repo_root / "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_52.yaml").read_text(encoding="utf-8")
-        assert len(spec12_txt.splitlines()) <= 45 and "make cockpit" in spec12_txt and "CockpitLinkHelpersMixin" in spec12_txt and "data/cockpit" in spec12_txt and "test_TOOL_DEVEX_12_cockpit_cli_and_hook.py" in spec12_txt
+        assert len(spec12_txt.splitlines()) <= 45 and "make cockpit" in spec12_txt and "CockpitLinkHelpersMixin" in spec12_txt and "CockpitE2eTimelineMixin" in spec12_txt and "data/cockpit" in spec12_txt and "test_TOOL_DEVEX_12_cockpit_cli_and_hook.py" in spec12_txt and "test_TOOL_DEVEX_12_cockpit_e2e_timeline.py" in spec12_txt
         assert len(spec52_txt.splitlines()) <= 45 and "TOOL-DEVEX-12" in spec52_txt and "make cockpit" in spec52_txt and "reports/cockpit/index.html" in spec52_txt and "data/cockpit/index.html" in spec52_txt

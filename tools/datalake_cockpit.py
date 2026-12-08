@@ -98,6 +98,7 @@ class DatalakeCockpitTool(
         self.render_overture_page(index, portal_dir, self.root_dir)
         self.render_infra_page(index, portal_dir, self.root_dir)
         self.render_iso_page(index, portal_dir, self.root_dir)
+        self.render_e2e_page(index, portal_dir, self.root_dir)
         detail_counts = self.render_all_detail_pages(index, portal_dir, self.root_dir)
         dag_kind = {"iso": "iso", "infra": "infra_run", "overture": "ov_run"}
         expected_details: Set[str] = {Path(self.detail_page_relpath("ov_ds", str(ds_rec["key"]))).name for ds_rec in index["overture"]["datasets"].values()}
@@ -125,10 +126,10 @@ class DatalakeCockpitTool(
             "mode": "portal",
             "out_dir": portal_dir.as_posix(),
             "index_html": idx_p.as_posix(),
-            "overview_pages": 4,
+            "overview_pages": 5,
             "detail_counts": detail_counts,
             "pruned_detail_pages": pruned_detail_pages,
-            "pages_count": 4 + int(detail_counts["total"]),
+            "pages_count": 5 + int(detail_counts["total"]),
         }
 
     def execute(

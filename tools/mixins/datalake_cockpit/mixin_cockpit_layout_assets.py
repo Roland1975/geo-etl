@@ -9,7 +9,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 _URL_SCHEME_RE = re.compile(r"(?:https?|file)://", re.IGNORECASE)
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DETAIL_PREFIXES: Dict[str, str] = {"ov_ds": "ov_ds_", "ov_run": "ov_run_", "infra_rev": "infra_rev_", "infra_run": "infra_run_", "iso": "iso_"}
-_NAV_ITEMS: Tuple[Tuple[str, str, str], ...] = (("index", "index.html", "Overview"), ("overture", "overture.html", "OVERTURE v3"), ("infra", "infra.html", "INFRA v3"), ("iso", "iso.html", "ISO Runs"))
+_NAV_ITEMS: Tuple[Tuple[str, str, str], ...] = (("index", "index.html", "Overview"), ("overture", "overture.html", "OVERTURE v3"), ("infra", "infra.html", "INFRA v3"), ("iso", "iso.html", "ISO Runs"), ("e2e", "e2e.html", "E2E Timeline"))
 
 
 class CockpitLayoutAssetsMixin:
@@ -66,6 +66,8 @@ class CockpitLayoutAssetsMixin:
             "th{color:var(--muted);font-size:12px;text-transform:uppercase;background:var(--bg);position:sticky;top:0;}th[data-sort]{cursor:pointer;user-select:none;}th[data-sort]:hover{color:var(--accent);}",
             "tr:hover td{background:rgba(88,166,255,.06);}.link-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0;}.link-pill{display:inline-block;padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);font-size:12px;font-family:ui-monospace,monospace;}",
             ".footer{padding:16px 20px;color:var(--muted);font-size:12px;border-top:1px solid var(--border);text-align:center;margin-top:24px;}details summary{cursor:pointer;font-weight:600;color:var(--accent);margin-bottom:8px;}",
+            ".svg-wrap{overflow-x:auto;margin:10px 0;}.e2e-svg{width:100%;max-width:960px;height:auto;display:block;}.e2e-svg a:hover circle,.e2e-svg a:hover polygon{stroke-width:3.5;filter:brightness(1.2);cursor:pointer;}",
+            ".badge-metrics{background:var(--surface);color:var(--muted);border-color:var(--muted);border-style:dashed;}.badge-warm{background:rgba(210,153,34,.18);color:var(--warn);border-color:var(--warn);}",
         ])
         js = "\n".join([
             '(function(){"use strict";',
