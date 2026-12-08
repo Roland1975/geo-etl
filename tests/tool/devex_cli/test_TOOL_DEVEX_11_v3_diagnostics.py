@@ -79,7 +79,16 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         assert all("ignored_disabled" not in x for x in res_d0["dead_csv"])
         assert any("tmp_dead_rel" in x for x in res_d0["dead_sql"]) and all("tmp_used" not in x for x in res_d0["dead_sql"])
 
-        # 2. AuditParquetMetaTool (double WKB guard QGIS vs Scalar, ZSTD, Z-Order RG, WKB_MB, EXIT 0/2)
+        # 2. AuditParquetMetaTool (double WKB guard QGIS vs Scalar/V3, ZSTD, Z-Order RG/Pyramid, WKB_MB, EXIT 0/2)
+        for v3_stem in (
+            "861948127ffffff__isochrones_shared__09449c39", "861948127ffffff__isochrones_transit__be503151",
+            "861948127ffffff__edges_res11__09449c39", "861948127ffffff__macro_edges_res9__09449c39",
+            "861948127ffffff__transit_probes_res9__be503151", "infra_audit_drop_report",
+            "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
+        ):
+            assert AuditParquetMetaTool._classify_stem(v3_stem) == "SCALAR_WKB_FORBIDDEN"
+        assert AuditParquetMetaTool._classify_stem("transit_stop_baseline") == "RAW_SPATIAL"
+        assert AuditParquetMetaTool._classify_stem("transit_route_baseline") == "RAW_SPATIAL"
         pq_ok_dir = self.tmp_path / "pq_ok"
         pq_bad_dir = self.tmp_path / "pq_bad"
         pq_ok_dir.mkdir(parents=True, exist_ok=True)
@@ -94,9 +103,19 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             filename="origins_src.parquet",
         )
         (pq_ok_dir / "ov_origins_res11.parquet").write_bytes(orig_pq.read_bytes())
+        pyr_schema = pa.schema([("origin_h3", pa.int64()), ("origin_res", pa.int16()), ("target_h3", pa.int64()), ("target_res", pa.int16()), ("mode", pa.string()), ("min_contour_min", pa.int16())])
+        with pq.ParquetWriter(pq_ok_dir / "861948127ffffff__isochrones_shared__09449c39.parquet", pyr_schema, compression="zstd") as writer:
+            writer.write_table(pa.table({"origin_h3": [10], "origin_res": [9], "target_h3": [100], "target_res": [9], "mode": ["auto"], "min_contour_min": [5]}, schema=pyr_schema))
+            writer.write_table(pa.table({"origin_h3": [20], "origin_res": [9], "target_h3": [200], "target_res": [9], "mode": ["bicycle"], "min_contour_min": [10]}, schema=pyr_schema))
+        pq.write_table(pa.table({"stop_id": ["s1"], "geometry": [wkb_blob]}, schema=pa.schema([("stop_id", pa.string()), ("geometry", pa.binary())])), pq_ok_dir / "transit_stop_baseline.parquet", compression="zstd")
 
         pq.write_table(pa.table({"h3_res12": [10, 20]}), pq_bad_dir / "super_magnet_index.parquet", compression="zstd")
         pq.write_table(pa.table({"origin_res11": [1, 2], "geometry": [b"\x01", b"\x02"], "bbox": [1.0, 2.0]}), pq_bad_dir / "ov_origins_res11.parquet", compression="snappy")
+        pq.write_table(pa.table({"origin_res11": [1], "target_res11": [2], "mode": ["auto"], "geometry": [b"\x01"]}), pq_bad_dir / "861948127ffffff__edges_res11__09449c39.parquet", compression="zstd")
+        pq.write_table(pa.table({"id": [1], "geom": [b"\x01"]}), pq_bad_dir / "telemetry_heartbeats.parquet", compression="zstd")
+        with pq.ParquetWriter(pq_bad_dir / "861948127ffffff__isochrones_transit__be503151.parquet", pyr_schema, compression="zstd") as writer:
+            writer.write_table(pa.table({"origin_h3": [10], "origin_res": [9], "target_h3": [100], "target_res": [9], "mode": ["transit"], "min_contour_min": [15]}, schema=pyr_schema))
+            writer.write_table(pa.table({"origin_h3": [20], "origin_res": [9], "target_h3": [200], "target_res": [9], "mode": ["auto"], "min_contour_min": [5]}, schema=pyr_schema))
         z_schema = pa.schema([("h3_res12", pa.int64()), ("val", pa.int64())])
         with pq.ParquetWriter(pq_bad_dir / "res12_tt_matrix.parquet", z_schema, compression="zstd") as writer:
             writer.write_table(pa.table({"h3_res12": [100, 200], "val": [1, 2]}, schema=z_schema))
@@ -110,11 +129,19 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             res_mbad0 = meta_tool.execute(target_path=pq_bad_dir.as_posix(), fail_on_error=False)
             res_mbad2 = meta_tool.execute(target_path=pq_bad_dir.as_posix(), fail_on_error=True)
         assert res_mok["exit_code"] == 0 and not res_mok["violations"] and res_mok["total_wkb_mb"] > 0.0 and res_mok["bytes"] <= 4096
-        assert any(f["wkb_mb"] > 0.0 and f["class"] == "QGIS_WKB_REQUIRED" for f in res_mok["files"])
+        ok_by_name = {Path(f["file"]).name: f for f in res_mok["files"]}
+        assert ok_by_name["super_magnet_index.parquet"]["class"] == "QGIS_WKB_REQUIRED" and ok_by_name["super_magnet_index.parquet"]["wkb_mb"] > 0.0
+        assert ok_by_name["861948127ffffff__isochrones_shared__09449c39.parquet"]["class"] == "SCALAR_WKB_FORBIDDEN" and ok_by_name["861948127ffffff__isochrones_shared__09449c39.parquet"]["z_key"] == "mode"
+        assert ok_by_name["transit_stop_baseline.parquet"]["class"] == "RAW_SPATIAL"
         assert res_mbad0["exit_code"] == 0 and res_mbad2["exit_code"] == 2
+        bad_by_name = {Path(f["file"]).name: f for f in res_mbad2["files"]}
+        assert bad_by_name["861948127ffffff__isochrones_transit__be503151.parquet"]["class"] == "SCALAR_WKB_FORBIDDEN" and bad_by_name["861948127ffffff__isochrones_transit__be503151.parquet"]["z_key"] == "mode"
         bad_txt = "\n".join(res_mbad2["violations"])
         for tag in ("WKB_MISSING_QGIS", "WKB_FORBIDDEN_SCALAR", "CODEC_NOT_ZSTD", "ZORDER_RG_VIOLATION"):
             assert tag in bad_txt
+        assert any("861948127ffffff__isochrones_transit__be503151.parquet" in v and "ZORDER_RG_VIOLATION" in v and "mode" in v for v in res_mbad2["violations"])
+        assert any("861948127ffffff__edges_res11__09449c39.parquet" in v and "WKB_FORBIDDEN_SCALAR" in v for v in res_mbad2["violations"])
+        assert any("telemetry_heartbeats.parquet" in v and "WKB_FORBIDDEN_SCALAR" in v for v in res_mbad2["violations"])
 
         # 3. DiffBrandsStratumTool (Overture 4 non-commercial families + ISO SMI/PYR/NMS drift > 2%)
         br_a = self.tmp_path / "poi_brand_chains_a.parquet"

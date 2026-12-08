@@ -21,10 +21,13 @@ specifications:
       sur capsule (--run/--dag), dérivés Overture (--overture active|<rel> [--dataset]) ou --path. Applique la double garde
       WKB rectifiée QGIS vs Scalaire : QGIS_WKB_REQUIRED (road_topology_res12, road_magnets_res12, building_3d_bosa_res12,
       super_magnet_index, country_envelopes, overture_division_level_contour, division_L* -> geometry non-NULL + clé 'geo'
-      obligatoire -> WKB_MISSING_QGIS / WKB_NULL_QGIS) vs SCALAR_WKB_FORBIDDEN (tables scalaires/arêtes/pyramides/valhalla_*/ov_road_canopy_res9
-      -> 0 colonne geometry/geom/wkb*/bbox et 0 clé 'geo' -> WKB_FORBIDDEN_SCALAR), codec ZSTD 100% (CODEC_NOT_ZSTD),
-      max_rg_rows <= 250000 (RG_SIZE_EXCEEDED), monotonicité Z-Order inter-row-groups O(1) alignée utils_contract_validator.py
-      (incluant h3_res9 dans _ZORDER_PRIORITY, ZORDER_RG_VIOLATION) et poids WKB_MB (--fail-on-error -> EXIT 2).
+      obligatoire -> WKB_MISSING_QGIS / WKB_NULL_QGIS) vs SCALAR_WKB_FORBIDDEN (tables scalaires/arêtes/pyramides/valhalla_*/ov_road_canopy_res9,
+      5 motifs partitionnés h3_res6_v3 INFRA [*__isochrones_{shared,transit}__*, *__edges_res11__*, *__macro_edges_res9__*, *__transit_probes_res9__*]
+      et 6 stems scalaires actifs [infra_audit_drop_report, run_metrics, stage_metrics, crescendo_matrix, telemetry_{heartbeats,events}]
+      -> 0 colonne geometry/geom/wkb*/bbox et 0 clé 'geo' -> WKB_FORBIDDEN_SCALAR ; préservation de transit_{stop,route}_baseline en RAW_SPATIAL),
+      codec ZSTD 100% (CODEC_NOT_ZSTD), max_rg_rows <= 250000 (RG_SIZE_EXCEEDED), monotonicité Z-Order inter-row-groups O(1) alignée
+      utils_contract_validator.py (incluant h3_res9 et valhalla_isochrones_pyramid [mode sur origin_h3/origin_res/target_h3/target_res]
+      dans _ZORDER_PRIORITY, ZORDER_RG_VIOLATION) et poids WKB_MB (--fail-on-error -> EXIT 2).
       3) make diff-brands-stratum (tools/diff_brands_stratum.py, DiffBrandsStratumTool) : diff Overture (--rel-a/--rel-b
       sur poi_brand_catalog_full.parquet puis repli poi_brand_chains.parquet, couverture brands_affluence_cfg.csv et
       classification [NON_COMMERCIAL_NETWORK] en 4 familles PARCEL_LOCKER, EV_CHARGING, ATM_KIOSK, BETTING_GAMBLING)

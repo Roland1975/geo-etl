@@ -26,11 +26,14 @@ _SCALAR_FORBIDDEN_STEMS = frozenset({
     "targets_0d_transit_res11", "targets_1d_line_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9", "ov_road_canopy_res9",
     "poi_brand_chains", "poi_brand_catalog_full", "address_profile_by_cell", "address_unmatched_residuals",
     "building_3d_calibration", "places_quality_calibration",
+    "infra_audit_drop_report", "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
 })
 _SCALAR_PREFIXES = ("valhalla_isochrones", "valhalla_edges_", "valhalla_macro_", "valhalla_transit_")
+_SCALAR_V3_TOKENS: Tuple[str, ...] = ("__isochrones_shared__", "__isochrones_transit__", "__edges_res11__", "__macro_edges_res9__", "__transit_probes_res9__")
 _ZORDER_PRIORITY: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str, bool], ...] = (
     (("isochrone_h3_cell",), (), "origin_h3_cell", False), (("origin_res12",), (), "origin_res12", False),
     (("h3_cell", "hierarchy_level"), (), "h3_cell", False), (("origin_h3", "target_res9"), (), "mode", False),
+    (("origin_h3", "origin_res", "target_h3", "target_res"), (), "mode", False),
     (("origin_res11", "target_res11", "mode"), (), "origin_res11", False), (("parent_res9", "target_res11", "mode"), (), "parent_res9", False),
     (("parent_res9", "hub_res11"), (), "parent_res9", False), (("h3_res12", "class_prio", "segment_id"), (), "h3_res12", False),
     (("target_res11", "pole_stratum_slug", "pole_id"), (), "target_res11", False), (("target_node_id", "tuple_slug", "entity_id"), (), "target_node_id", False),
@@ -54,7 +57,7 @@ class AuditParquetMetaTool(BaseCLITool):
     @staticmethod
     def _classify_stem(stem: str) -> str:
         if stem in _QGIS_WKB_STEMS or stem.startswith("division_L"): return "QGIS_WKB_REQUIRED"
-        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES): return "SCALAR_WKB_FORBIDDEN"
+        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or any(t in stem for t in _SCALAR_V3_TOKENS): return "SCALAR_WKB_FORBIDDEN"
         return "OPT_WKB" if stem.startswith(("targets_2d_", "ov_targets_2d_")) else "RAW_SPATIAL"
 
     @staticmethod
