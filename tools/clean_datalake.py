@@ -14,6 +14,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from core.utils.utils_dag_routing import list_registered_dags
 from core.utils.utils_execution import infra_swap_lock, overture_swap_lock, resolve_infra_swap_lock_path
+from core.utils.utils_logging_cli import prune_metrics_registry_to_disk_runs
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 
@@ -84,13 +85,14 @@ class CleanDatalakeTool(BaseCLITool):
         resolved["data_dir"], resolved["data_root"] = eff_data, eff_data.resolve()
         return resolved
 
-    def _collect_whitelist(self, paths: Dict[str, Any], keep_runs: Set[str], keep_infra_revs: Set[str]) -> Dict[str, Set[str]]:
+    def _collect_whitelist(self, paths: Dict[str, Any], keep_runs: Set[str], keep_infra_revs: Set[str], strict_active_only: bool = False) -> Dict[str, Set[str]]:
+        rev_keys: Tuple[str, ...] = ("revision_id",) if strict_active_only else ("revision_id", "previous_revision_id")
         ov_doc = self._read_json(paths["ov_manifest"])
         keep_ov_rel: Set[str] = ({str(ov_doc.get("active_release") or "").strip()} - {""}) | ({(paths["ov_base"] / "active").resolve().name} if (paths["ov_base"] / "active").is_symlink() else set())
-        keep_ov_revs: Set[str] = {str(ov_doc.get(k) or "").strip() for k in ("revision_id", "previous_revision_id")} - {""}
+        keep_ov_revs: Set[str] = {str(ov_doc.get(k) or "").strip() for k in rev_keys} - {""}
         inf_doc, inf_mroot = self._read_json(paths["inf_manifest"]), paths["inf_manifest"].parent
         prof_docs = [self._read_json(p) for p in sorted((inf_mroot / "profiles").glob("*.json"))] if (inf_mroot / "profiles").is_dir() else []
-        eff_inf_revs: Set[str] = set(keep_infra_revs) | {str(d.get(k) or "").strip() for d in (inf_doc, *prof_docs) for k in ("revision_id", "previous_revision_id")} - {""}
+        eff_inf_revs: Set[str] = set(keep_infra_revs) | {str(d.get(k) or "").strip() for d in (inf_doc, *prof_docs) for k in rev_keys} - {""}
         rev_docs = [self._read_json(inf_mroot / "revisions" / f"{r}.json") for r in sorted(eff_inf_revs)]
         keep_tiles: Set[str] = {(paths["vtiles_dir"] / "active").resolve().name} if (paths["vtiles_dir"] / "active").is_symlink() else set()
         keep_gtfs: Set[str] = set()
@@ -148,6 +150,7 @@ class CleanDatalakeTool(BaseCLITool):
         self, apply: bool = False, keep_runs: Optional[Union[str, Iterable[str]]] = None,
         keep_infra_revs: Optional[Union[str, Iterable[str]]] = None, include_archives: bool = False,
         purge_old_drops: bool = False, data_dir: Optional[Union[str, Path]] = None,
+        strict_active_only: bool = False, prune_metrics: bool = False,
     ) -> Dict[str, Any]:
         paths = self._resolve_paths(data_dir)
         kr, kir = self._parse_tokens(keep_runs), self._parse_tokens(keep_infra_revs, strip_json=True)
@@ -159,7 +162,7 @@ class CleanDatalakeTool(BaseCLITool):
                 inf_lk = (paths["vtiles_dir"].parent / ".infra_swap.lock") if data_dir is not None else (raw_il if raw_il.is_absolute() else (self.root_dir / raw_il))
                 stack.enter_context(overture_swap_lock(ov_lk, exclusive=True))
                 stack.enter_context(infra_swap_lock(inf_lk, exclusive=True))
-            wl = self._collect_whitelist(paths, kr, kir)
+            wl = self._collect_whitelist(paths, kr, kir, strict_active_only=strict_active_only)
             raw_cands = self._scan_candidates(paths, wl, include_archives, purge_old_drops)
             candidates: List[Dict[str, Any]] = [{"category": cat, "path": p.as_posix(), "bytes": self._path_size_bytes(p)} for cat, p in raw_cands]
             if apply:
@@ -171,6 +174,7 @@ class CleanDatalakeTool(BaseCLITool):
                         logger.error("[TOOL-DEVEX-03] [GLOBAL-ARC-27] Failed deleting '%s': %s", p.as_posix(), exc)
                         raise RuntimeError(f"[TOOL-DEVEX-03] [GLOBAL-ARC-27] Failed deleting '{p.as_posix()}': {exc}") from exc
                     deleted.append(item)
+        metrics_pruned: Optional[Dict[str, Any]] = prune_metrics_registry_to_disk_runs(paths["metrics_dir"], paths["runs_dir"], config=self.config, dry_run=(not apply)) if prune_metrics else None
         by_cat: Dict[str, Dict[str, Any]] = {}
         for item in candidates:
             ent = by_cat.setdefault(str(item["category"]), {"count": 0, "deleted": 0, "bytes": 0, "gib": 0.0})
@@ -180,19 +184,19 @@ class CleanDatalakeTool(BaseCLITool):
         for ent in by_cat.values():
             ent["gib"] = round(ent["bytes"] / _GIB, 4)
         reclaim_b, freed_b = sum(int(c["bytes"]) for c in candidates), sum(int(d["bytes"]) for d in deleted)
-        return {"mode": "apply" if apply else "dry_run", "data_dir": paths["data_dir"].as_posix(), "protected": {k: sorted(v) for k, v in wl.items()}, "candidates_count": len(candidates), "deleted_count": len(deleted), "reclaimable_bytes": reclaim_b, "freed_bytes": freed_b, "reclaimable_gib": round(reclaim_b / _GIB, 4), "freed_gib": round(freed_b / _GIB, 4), "by_category": by_cat, "candidates": candidates, "deleted": deleted}
+        return {"mode": "apply" if apply else "dry_run", "strict_active_only": strict_active_only, "data_dir": paths["data_dir"].as_posix(), "protected": {k: sorted(v) for k, v in wl.items()}, "candidates_count": len(candidates), "deleted_count": len(deleted), "reclaimable_bytes": reclaim_b, "freed_bytes": freed_b, "reclaimable_gib": round(reclaim_b / _GIB, 4), "freed_gib": round(freed_b / _GIB, 4), "by_category": by_cat, "candidates": candidates, "deleted": deleted, "metrics_pruned": metrics_pruned}
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-03] Preview or purge obsolete Data Lake artifacts under V3 whitelist.")
-    for fl, hlp in (("--dry-run", "Preview without mutation (default)"), ("--apply", "Execute purge under exclusive locks"), ("--include-archives", "Also purge _archive/ folders"), ("--purge-old-drops", "Also purge non-active drops")):
+    for fl, hlp in (("--dry-run", "Preview without mutation (default)"), ("--apply", "Execute purge under exclusive locks"), ("--include-archives", "Also purge _archive/ folders"), ("--purge-old-drops", "Also purge non-active drops"), ("--strict-active-only", "Exclude previous_revision_id from whitelist"), ("--prune-metrics", "Prune data/metrics/ Parquets to surviving disk runs")):
         parser.add_argument(fl, action="store_true", help=hlp)
     parser.add_argument("--keep-runs", action="append", default=[], help="Comma-separated or repeated run IDs to protect")
     parser.add_argument("--keep-infra-revs", action="append", default=[], help="Comma-separated or repeated INFRA revision IDs to protect")
     parser.add_argument("--data-dir", default=None, help="Explicit data directory override")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON report")
     args = parser.parse_args(argv)
-    rep = CleanDatalakeTool().execute(apply=bool(args.apply and not args.dry_run), keep_runs=args.keep_runs, keep_infra_revs=args.keep_infra_revs, include_archives=args.include_archives, purge_old_drops=args.purge_old_drops, data_dir=args.data_dir)
+    rep = CleanDatalakeTool().execute(apply=bool(args.apply and not args.dry_run), keep_runs=args.keep_runs, keep_infra_revs=args.keep_infra_revs, include_archives=args.include_archives, purge_old_drops=args.purge_old_drops, data_dir=args.data_dir, strict_active_only=args.strict_active_only, prune_metrics=args.prune_metrics)
     if args.as_json:
         print(json.dumps(rep, indent=2, sort_keys=True))
     else:

@@ -1,9 +1,7 @@
 # docs/ssot/yaml/specs/tool/TOOL_DEVEX_03.yaml
 specifications:
   - id: "TOOL-DEVEX-03"
-    perimeters:
-      - "DEVEX"
-      - "CONFIG"
+    perimeters: ["DEVEX", "CONFIG"]
     title: "Overture Maps Data Lake Fetch OOP CLI (FetchOvertureTool) & Raw Schema Audit CLI"
     description: >
       Outil CLI OOP FetchOvertureTool(BaseCLITool) (tools/fetch_overture.py, wrapper déprécié zéro sys.exit(1),
@@ -29,7 +27,9 @@ specifications:
       CleanDatalakeTool (tools/clean_datalake.py via make datalake-clean : défaut sûr --dry-run, --apply sous
       verrous exclusifs overture_swap_lock + infra_swap_lock, confinement Fail-Fast sous data_dir, liste blanche
       dynamique V3-first protégeant le cache h3_res6_v3 sans préserver le cache legacy v2, options --keep-runs,
-      --keep-infra-revs, --include-archives, --purge-old-drops, --data-dir et --json), et découple formellement
-      la source (dataset/release ou drop mensuel infra) du TOI actif.
-    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/clean_datalake.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
-    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py, test_TOOL_DEVEX_03_datalake_clean_and_archive_purge.py"
+      --keep-infra-revs, --include-archives, --purge-old-drops, --strict-active-only [strict_active=1 excluant
+      previous_revision_id de la liste blanche OVERTURE/INFRA], --prune-metrics [prune_metrics=1 délégant à
+      prune_metrics_registry_to_disk_runs() après libération des verrous swap], --data-dir et --json), et découple
+      formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, core/utils/logging/metrics_registry_prune.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/clean_datalake.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
+    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py, test_TOOL_DEVEX_03_datalake_clean_and_archive_purge.py, test_TOOL_DEVEX_03_metrics_prune_and_strict_clean.py"

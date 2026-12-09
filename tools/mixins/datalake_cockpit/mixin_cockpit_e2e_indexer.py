@@ -152,11 +152,15 @@ class CockpitE2eIndexerMixin:
                     ov_orphan_by_rel.setdefault(rel, []).append(r)
                     continue
             buckets.setdefault((rel, dd, prof), {"overture": [], "infra": [], "iso": []})[dn].append(r)
+        rel_down = {k[0] for k, g in buckets.items() if g["infra"] or g["iso"]}
+        for dk in [k for k, g in buckets.items() if not g["infra"] and not g["iso"] and k[0] in rel_down]:
+            ghost_ov = buckets.pop(dk)["overture"]
+            for tg in (g for k, g in buckets.items() if k[0] == dk[0] and g["overture"]):
+                tg["overture"].extend(o for o in ghost_ov if o["run_id"] not in {x["run_id"] for x in tg["overture"]})
         for rel, orphans in ov_orphan_by_rel.items():
             matched_keys = [k for k in buckets if k[0] == rel]
             for dk in matched_keys:
-                seen_ids = {x["run_id"] for x in buckets[dk]["overture"]}
-                buckets[dk]["overture"].extend(o for o in orphans if o["run_id"] not in seen_ids)
+                buckets[dk]["overture"].extend(o for o in orphans if o["run_id"] not in {x["run_id"] for x in buckets[dk]["overture"]})
             if not matched_keys:
                 for o in orphans:
                     buckets.setdefault((rel, str(o["drop_date"]), str(o["profile_id"])), {"overture": [], "infra": [], "iso": []})["overture"].append(o)

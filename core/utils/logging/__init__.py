@@ -32,6 +32,9 @@ from core.utils.logging.crescendo_matrix_store import (
     render_crescendo_markdown_report,
     upsert_crescendo_matrix_atomic,
 )
+from core.utils.logging.metrics_registry_prune import (
+    prune_metrics_registry_to_disk_runs,
+)
 from core.utils.logging.metrics_registry_sink import (
     backfill_metrics_registry,
     extract_run_metrics_rows,
@@ -70,6 +73,7 @@ __all__ = [
     "backfill_metrics_registry",
     "build_default_crescendo_cells",
     "extract_run_metrics_rows",
+    "prune_metrics_registry_to_disk_runs",
     "reconcile_crescendo_matrix_from_runs",
     "record_run_metrics",
     "render_crescendo_markdown_report",
