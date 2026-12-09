@@ -14,6 +14,7 @@ class ReproduceRendererMixin:
         src_run = str(ctx["run_id"]).strip() or "N/A (forward greenfield)"
         cap_rel = str(ctx["capsule_rel_path"]).strip() or "N/A"
         f_ov, f_osm, f_gtfs = ("1" if ctx["fetch_overture"] else "0"), ("1" if ctx["fetch_osm"] else "0"), ("1" if ctx["fetch_gtfs"] else "0")
+        s_40_55 = str(ctx["infra_stages_40_55"]).strip() or "40-55"
         out_rel = str(ctx["out_path"]).strip() if "out_path" in ctx else ""
         out_arg = f" out={out_rel}" if out_rel else ""
         if ctx["mode"] == "reverse":
@@ -44,6 +45,8 @@ class ReproduceRendererMixin:
             f'FETCH_OVERTURE="${{FETCH_OVERTURE:-{f_ov}}}"',
             f'FETCH_OSM="${{FETCH_OSM:-{f_osm}}}"',
             f'FETCH_GTFS="${{FETCH_GTFS:-{f_gtfs}}}"',
+            *[f'{k}="${{{k}:-1}}"' for k in ("RUN_OVERTURE", "RUN_INFRA_0_30", "RUN_INFRA_40_55", "RUN_INFRA_PROMOTE", "RUN_ISO", "RUN_COCKPIT")],
+            f'INFRA_STAGES_40_55="${{INFRA_STAGES_40_55:-{s_40_55}}}"',
             "",
             "# CLI argument parsing (--dry-run is the safe default)",
             "DRY_RUN=1",
@@ -57,7 +60,7 @@ class ReproduceRendererMixin:
             "  --dry-run  Print all planned Makefile commands without executing them (default).",
             "  --execute  Execute the full E2E pipeline sequence in-place.",
             "  --help     Display this usage message and exit 0.",
-            "Environment overrides: RELEASE, DROP_DATE, TOI, DATASET, PROFILE, FETCH_OVERTURE, FETCH_OSM, FETCH_GTFS.",
+            "Environment overrides: RELEASE, DROP_DATE, TOI, DATASET, PROFILE, FETCH_OVERTURE, FETCH_OSM, FETCH_GTFS, RUN_OVERTURE, RUN_INFRA_0_30, RUN_INFRA_40_55, RUN_INFRA_PROMOTE, RUN_ISO, RUN_COCKPIT, INFRA_STAGES_40_55.",
             "USAGE",
             "      exit 0 ;;",
             "    *)",
@@ -110,63 +113,63 @@ class ReproduceRendererMixin:
             "# ------------------------------------------------------------------------------",
             f"# PHASE 1: OVERTURE Bronze & Derived Stores (overture_v3 | source={ctx['provenance']['overture']})",
             "# ------------------------------------------------------------------------------",
-            'if [[ "${FETCH_OVERTURE}" == "1" ]]; then',
-            '  run_cmd make overture-schema-check release="${RELEASE}" dataset="${DATASET}"',
-            f'  run_cmd make overture-activate stages="0-60" release="${{RELEASE}}" dataset="${{DATASET}}"{lean_arg}',
-            "else",
-            f'  run_cmd make overture-activate stages="{ov_stages}" release="${{RELEASE}}" dataset="${{DATASET}}" skip_schema_check=1{lean_arg}',
+            'if [[ "${RUN_OVERTURE}" == "1" ]]; then',
+            '  if [[ "${FETCH_OVERTURE}" == "1" ]]; then',
+            '    run_cmd make overture-schema-check release="${RELEASE}" dataset="${DATASET}"',
+            f'    run_cmd make overture-activate stages="0-60" release="${{RELEASE}}" dataset="${{DATASET}}"{lean_arg}',
+            "  else",
+            f'    run_cmd make overture-activate stages="{ov_stages}" release="${{RELEASE}}" dataset="${{DATASET}}" skip_schema_check=1{lean_arg}',
+            "  fi",
+            "  run_cmd make overture",
+            "  # Run overture-diff strictly BEFORE overture-promote (sync_ini=0 preserves local INI overrides)",
+            '  run_cmd make overture-diff release="${RELEASE}" dataset="${DATASET}"',
+            '  run_cmd make overture-promote release="${RELEASE}" dataset="${DATASET}" sync_ini=0',
+            '  run_cmd make overture-check release="${RELEASE}" dataset="${DATASET}"',
             "fi",
-            "run_cmd make overture",
-            "# Run overture-diff strictly BEFORE overture-promote (sync_ini=0 preserves local INI overrides)",
-            'run_cmd make overture-diff release="${RELEASE}" dataset="${DATASET}"',
-            'run_cmd make overture-promote release="${RELEASE}" dataset="${DATASET}" sync_ini=0',
-            'run_cmd make overture-check release="${RELEASE}" dataset="${DATASET}"',
         ])
 
     @classmethod
     def render_infra_section(cls: Any, ctx: Mapping[str, Any]) -> str:
         if not ctx["infra_enabled"]:
             return ""
-        s_0_30, s_40_55 = str(ctx["infra_stages_0_30"]).strip() or "0-30", str(ctx["infra_stages_40_55"]).strip() or "40-55"
+        s_0_30 = str(ctx["infra_stages_0_30"]).strip() or "0-30"
         pin_parts = [f'{k}="{ctx[ck]}"' for k, ck in (("baseline_run", "pinned_baseline_run"), ("graph_hash", "pinned_graph_hash"), ("res6_scope", "pinned_res6_scope")) if str(ctx[ck]).strip()]
         pin_suffix = (" " + " ".join(pin_parts)) if pin_parts else ""
         lines: List[str] = [
             "# ------------------------------------------------------------------------------",
             f"# PHASE 2: INFRA Routing Graph, Isochrones & Pillars (infra_v3 | source={ctx['provenance']['infra']})",
             "# ------------------------------------------------------------------------------",
-            "# Optional upstream OSM/GTFS discovery, atomic download, and P90 date preparation",
-            'if [[ "${FETCH_OSM}" == "1" || "${FETCH_GTFS}" == "1" ]]; then',
-            '  run_cmd make sources-discover toi="${TOI}" target_drop="${DROP_DATE}" overture_release="${RELEASE}"',
-            '  if [[ "${FETCH_OSM}" == "1" && "${FETCH_GTFS}" == "0" ]]; then run_cmd make sources-fetch target_drop="${DROP_DATE}" only=osm',
-            '  elif [[ "${FETCH_OSM}" == "0" && "${FETCH_GTFS}" == "1" ]]; then run_cmd make sources-fetch target_drop="${DROP_DATE}" only=gtfs',
-            '  else run_cmd make sources-fetch target_drop="${DROP_DATE}"; fi',
-            '  run_cmd make infra-prepare drop="${DROP_DATE}"',
-            "fi",
+            'if [[ "${RUN_INFRA_0_30}" == "1" ]]; then',
+            "  # Optional upstream OSM/GTFS discovery, atomic download, and P90 date preparation",
+            '  if [[ "${FETCH_OSM}" == "1" || "${FETCH_GTFS}" == "1" ]]; then',
+            '    run_cmd make sources-discover toi="${TOI}" target_drop="${DROP_DATE}" overture_release="${RELEASE}"',
+            '    if [[ "${FETCH_OSM}" == "1" && "${FETCH_GTFS}" == "0" ]]; then run_cmd make sources-fetch target_drop="${DROP_DATE}" only=osm',
+            '    elif [[ "${FETCH_OSM}" == "0" && "${FETCH_GTFS}" == "1" ]]; then run_cmd make sources-fetch target_drop="${DROP_DATE}" only=gtfs',
+            '    else run_cmd make sources-fetch target_drop="${DROP_DATE}"; fi',
+            '    run_cmd make infra-prepare drop="${DROP_DATE}"',
+            "  fi",
         ]
         if ctx["infra_run_0_30"]:
-            lines.extend([
-                f'run_cmd make infra-activate stages="{s_0_30}" drop="${{DROP_DATE}}" toi="${{TOI}}" dataset="${{DATASET}}" release="${{RELEASE}}" profile="${{PROFILE}}"',
-                "run_cmd make infra",
-            ])
+            lines.extend([f'  run_cmd make infra-activate stages="{s_0_30}" drop="${{DROP_DATE}}" toi="${{TOI}}" dataset="${{DATASET}}" release="${{RELEASE}}" profile="${{PROFILE}}"', "  run_cmd make infra"])
         else:
+            lines.extend(['  if [[ "${FETCH_OSM}" == "1" || "${FETCH_GTFS}" == "1" ]]; then', f'    run_cmd make infra-activate stages="{s_0_30}" drop="${{DROP_DATE}}" toi="${{TOI}}" dataset="${{DATASET}}" release="${{RELEASE}}" profile="${{PROFILE}}"', "    run_cmd make infra", "  fi"])
+        lines.append("fi")
+        if ctx["infra_run_40_55"]:
             lines.extend([
-                'if [[ "${FETCH_OSM}" == "1" || "${FETCH_GTFS}" == "1" ]]; then',
-                f'  run_cmd make infra-activate stages="{s_0_30}" drop="${{DROP_DATE}}" toi="${{TOI}}" dataset="${{DATASET}}" release="${{RELEASE}}" profile="${{PROFILE}}"',
+                'if [[ "${RUN_INFRA_40_55}" == "1" ]]; then',
+                "  # [OPS-VALHALLA-MEM] Strictly restart Dual-Valhalla (~0.3 GiB/container) BEFORE stages 40-55",
+                "  run_cmd make valhalla-restart",
+                f'  run_cmd make infra-activate stages="${{INFRA_STAGES_40_55}}" drop="${{DROP_DATE}}" toi="${{TOI}}" dataset="${{DATASET}}" release="${{RELEASE}}" profile="${{PROFILE}}"{pin_suffix}',
                 "  run_cmd make infra",
                 "fi",
             ])
-        if ctx["infra_run_40_55"]:
-            lines.extend([
-                "# [OPS-VALHALLA-MEM] Strictly restart Dual-Valhalla (~0.3 GiB/container) BEFORE stages 40-55",
-                "run_cmd make valhalla-restart",
-                f'run_cmd make infra-activate stages="{s_40_55}" drop="${{DROP_DATE}}" toi="${{TOI}}" dataset="${{DATASET}}" release="${{RELEASE}}" profile="${{PROFILE}}"{pin_suffix}',
-                "run_cmd make infra",
-            ])
         lines.extend([
-            'run_cmd make infra-promote profile="${PROFILE}"',
-            "# [OPS-VALHALLA-MEM] Strictly stop Dual-Valhalla (~31 GiB RAM freed) AFTER infra-promote and BEFORE make etl",
-            "run_cmd make valhalla-stop",
-            "run_cmd make infra-check offline=1",
+            'if [[ "${RUN_INFRA_PROMOTE}" == "1" ]]; then',
+            '  run_cmd make infra-promote profile="${PROFILE}"',
+            "  # [OPS-VALHALLA-MEM] Strictly stop Dual-Valhalla (~31 GiB RAM freed) AFTER infra-promote and BEFORE make etl",
+            "  run_cmd make valhalla-stop",
+            "  run_cmd make infra-check offline=1",
+            "fi",
         ])
         return "\n".join(lines)
 
@@ -181,14 +184,18 @@ class ReproduceRendererMixin:
                 "# ------------------------------------------------------------------------------",
                 f"# PHASE 3: ISO Silver/Gold Data Mart (0 Valhalla HTTP calls | source={ctx['provenance']['iso']})",
                 "# ------------------------------------------------------------------------------",
-                f'run_cmd make iso-activate stages="{iso_stages}" release="${{RELEASE}}" dataset="${{DATASET}}" toi="${{TOI}}" profile="${{PROFILE}}"{pin_suffix}',
-                "run_cmd make etl",
+                'if [[ "${RUN_ISO}" == "1" ]]; then',
+                f'  run_cmd make iso-activate stages="{iso_stages}" release="${{RELEASE}}" dataset="${{DATASET}}" toi="${{TOI}}" profile="${{PROFILE}}"{pin_suffix}',
+                "  run_cmd make etl",
+                "fi",
                 "",
             ])
         lines.extend([
             "# ------------------------------------------------------------------------------",
             "# PHASE 4: Datalake Cockpit Offline Portal Refresh",
             "# ------------------------------------------------------------------------------",
-            "run_cmd make cockpit",
+            'if [[ "${RUN_COCKPIT}" == "1" ]]; then',
+            "  run_cmd make cockpit",
+            "fi",
         ])
         return "\n".join(lines)

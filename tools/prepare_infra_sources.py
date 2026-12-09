@@ -13,6 +13,7 @@ from core.logic_infra_audit_drop import InfraAuditDropProcessor
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from tools.base_tool import BaseCLITool
 from tools.mixins.prepare_infra_sources import (
+    InfraConfigSyncMixin,
     InfraSourcesCalendarMixin,
     InfraSourcesGtfsMixin,
     InfraSourcesOsmMixin,
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class PrepareInfraSourcesTool(
+    InfraConfigSyncMixin,
     InfraSourcesStatusMixin,
     InfraSourcesCalendarMixin,
     InfraSourcesGtfsMixin,
@@ -31,7 +33,7 @@ class PrepareInfraSourcesTool(
 ):
     """[GLOBAL-ARC-32] [REG-GEN-DAT-01] [TOOL-DEVEX-03] Monthly raw->infra prepared sources compiler & status CLI."""
 
-    def prepare_sources(self, drop_id: Optional[str] = None, force: bool = False) -> Dict[str, Any]:
+    def prepare_sources(self, drop_id: Optional[str] = None, force: bool = False, sync_configs: bool = True) -> Dict[str, Any]:
         drops_dir = Path(str(self.config["global.infra_raw_drops_dir"]).strip().strip('"').strip("'"))
         resolved_drop = self.resolve_latest_raw_drop_id(drops_dir, drop_override=drop_id, rule_tag="[GLOBAL-ARC-32]")
         base_dir = Path(str(self.config["global.infra_prepared_dir"]).strip().strip('"').strip("'"))
@@ -74,6 +76,12 @@ class PrepareInfraSourcesTool(
                 "alpha": cal_res["alpha"],
             },
         }
+        if sync_configs:
+            payload["synced_configs"] = self.sync_infra_configs_from_manifest(
+                self.root_dir, self.config, payload, allow_missing_config_tree=True,
+            )
+        else:
+            payload["synced_configs"] = {"status": "skipped_disabled", "files": []}
         manifest_path = self.write_infra_prepared_manifest_and_symlink(out_dir, base_dir, payload)
         logger.info(
             f"[GLOBAL-ARC-32] Infra prepared sources '{resolved_drop}' ready: "
@@ -103,6 +111,7 @@ class PrepareInfraSourcesTool(
         drop: Optional[str] = None,
         profile: Optional[str] = None,
         force: bool = False,
+        sync_configs: bool = True,
     ) -> int:
         if not build and not status and not audit:
             raise ValueError("[GLOBAL-ARC-32] [TOOL-DEVEX-03] Either --build, --status or --audit is required.")
@@ -113,7 +122,7 @@ class PrepareInfraSourcesTool(
                 return 1
         effective_drop: Optional[str] = drop
         if build:
-            prep_res = self.prepare_sources(drop_id=drop, force=force)
+            prep_res = self.prepare_sources(drop_id=drop, force=force, sync_configs=sync_configs)
             effective_drop = str(prep_res["drop_id"])
         if status or build:
             print(self.status_sources(drop_id=effective_drop))
@@ -133,6 +142,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("--profile", type=str, default=None, help="Optional GTFS profile_id filter for --audit")
     parser.add_argument("--force", action="store_true", help="Force rebuild ignoring SHA256 idempotence cache")
+    parser.add_argument("--no-sync-configs", action="store_true", help="Skip atomic synchronization of the 4 INFRA config files")
     args = parser.parse_args(argv)
     return PrepareInfraSourcesTool().execute(
         build=bool(args.build),
@@ -141,6 +151,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         drop=args.drop,
         profile=args.profile,
         force=bool(args.force),
+        sync_configs=not bool(args.no_sync_configs),
     )
 
 

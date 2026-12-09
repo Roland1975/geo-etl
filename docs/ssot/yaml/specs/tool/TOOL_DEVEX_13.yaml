@@ -1,9 +1,7 @@
 # docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml
 specifications:
   - id: "TOOL-DEVEX-13"
-    perimeters:
-      - "DEVEX"
-      - "GLOBAL"
+    perimeters: ["DEVEX", "GLOBAL"]
     title: "E2E Reproduce Script Generator Core Engine, Forward/Reverse Lineage & make reproduce-script CLI"
     description: >-
       Fournit ReproduceScriptTool (tools/reproduce_script.py héritant de BaseCLITool et assemblant
@@ -34,5 +32,7 @@ specifications:
       DatalakeCockpitTool, sous garde hermétique not base_dir.is_absolute() and active_toi != 'test_toi') génère
       <run_dir>/reproduce_e2e.sh sur tout run overture/infra/iso (WARNING [TOOL-DEVEX-13] sur échec), et
       CockpitDetailPagesMixin.render_run_detail_page() expose la pilule relative reproduce_e2e.sh dès présence disque.
+      6) Slicing env résumable (RUN_OVERTURE, RUN_INFRA_0_30, RUN_INFRA_40_55, RUN_INFRA_PROMOTE, RUN_ISO, RUN_COCKPIT,
+      INFRA_STAGES_40_55) et directive harnais E2E obligatoire OPS_E2E_REPRODUCE_HARNESS (meta_prompt.yaml & run_write.txt).
     implementation: "tools/reproduce_script.py, tools/mixins/reproduce_script/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py, makefiles/00_helpers.mk, main.py, tools/overture_admin.py, tools/build_transit_baseline.py & tools/mixins/datalake_cockpit/mixin_cockpit_detail_pages.py"
     test_binding: "test_TOOL_DEVEX_13_reproduce_script_core_and_cli.py, test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py"

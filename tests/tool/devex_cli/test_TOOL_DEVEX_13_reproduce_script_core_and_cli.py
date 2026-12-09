@@ -70,6 +70,14 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
         assert d_out.index("make valhalla-restart") < d_out.index('make infra-activate stages=40-55')
         assert d_out.index("make infra-promote") < d_out.index("make valhalla-stop") < d_out.index("make etl")
         assert "make infra-check offline=1" in d_out and "make cockpit" in d_out
+        slice_vars = ("RUN_OVERTURE", "RUN_INFRA_0_30", "RUN_INFRA_40_55", "RUN_INFRA_PROMOTE", "RUN_ISO", "RUN_COCKPIT", "INFRA_STAGES_40_55")
+        assert all(v in res_fwd["script"] and v in h_out.stdout for v in slice_vars)
+        d_s2a = subprocess.run(["bash", str(fwd_out), "--dry-run"], env={**os.environ, "RUN_INFRA_PROMOTE": "0", "RUN_ISO": "0", "RUN_COCKPIT": "0", "INFRA_STAGES_40_55": "40-45"}, capture_output=True, text=True, check=True).stdout
+        assert all(t in d_s2a for t in ("make overture", "make infra-prepare", "make valhalla-restart", "stages=40-45")) and all(t not in d_s2a for t in ("make infra-promote", "make valhalla-stop", "make etl", "make cockpit"))
+        d_s2b = subprocess.run(["bash", str(fwd_out), "--dry-run"], env={**os.environ, "RUN_OVERTURE": "0", "RUN_INFRA_0_30": "0", "INFRA_STAGES_40_55": "50-55"}, capture_output=True, text=True, check=True).stdout
+        assert all(t not in d_s2b for t in ("make overture", "make sources-discover", "make infra-prepare", "stages=0-30")) and all(t in d_s2b for t in ("make valhalla-restart", "stages=50-55", "make infra-promote", "make valhalla-stop", "make etl", "make cockpit"))
+        d_no40 = subprocess.run(["bash", str(fwd_out), "--dry-run"], env={**os.environ, "RUN_INFRA_40_55": "0"}, capture_output=True, text=True, check=True).stdout
+        assert "make valhalla-restart" not in d_no40 and "stages=40-55" not in d_no40 and "make infra-promote" in d_no40
 
         # 3. Runtime auto resolvers (STAC + offline fallback + UTC + manifest/prepared/config + Fail-Fast)
         ws = self.tmp_path / "ws_repro"
@@ -186,7 +194,9 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
 
         meta_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         meta_doc = yaml.safe_load(meta_txt)
-        assert len(meta_txt.encode("utf-8")) <= 42000
+        assert len(meta_txt.encode("utf-8")) <= 40000 and len(meta_txt.splitlines()) <= 220
+        assert any(r["id"] == "OPS_E2E_REPRODUCE_HARNESS" for r in meta_doc["ai_directives"]["methodology_and_memory_limits"])
+        assert "reproduce_e2e_forward.sh" in (repo_root / "docs/prompts/run_write.txt").read_text(encoding="utf-8")
         assert "TOOL-DEVEX-13" in meta_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["specs"]
         assert "make reproduce-script" in meta_doc["cli_investigation_routing"]["reproduce_script"]
         spec13 = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml").read_text(encoding="utf-8")

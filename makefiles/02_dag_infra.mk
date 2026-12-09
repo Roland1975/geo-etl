@@ -19,15 +19,16 @@ sources-fetch:
 	@CMD="python tools/discover_sources.py --fetch$(if $(target_drop), --target-drop \"$(target_drop)\",$(if $(drop), --target-drop \"$(drop)\",))$(if $(only), --only \"$(only)\",)$(if $(keys), --keys \"$(keys)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)$(if $(filter 1 true TRUE yes,$(dry_run)), --dry-run,)"; \
 	$(EXEC_SH) "$$CMD"
 
-# Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election
+# Purpose: Compile monthly raw drop into prepared OSM and GTFS sources with P90 date election and 4-config sync
 # Examples:
 #   make infra-prepare
 #   make infra-prepare drop=2026-11-26 force=1
+#   make infra-prepare drop=2026-11-26 no_sync=1
 infra-prepare:
 	@echo "=================================================="
 	@echo "🏗️ PREPARING MONTHLY INFRA SOURCES (OSM + GTFS + P90 DATE ELECTION) [GLOBAL-ARC-32]..."
 	@echo "=================================================="
-	@CMD="python tools/prepare_infra_sources.py --build$(if $(drop), --drop \"$(drop)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)"; \
+	@CMD="python tools/prepare_infra_sources.py --build$(if $(drop), --drop \"$(drop)\",)$(if $(filter 1 true TRUE yes,$(force)), --force,)$(if $(filter 1 true TRUE yes,$(no_sync)), --no-sync-configs,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra prepared sources build completed."
 
