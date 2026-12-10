@@ -12,7 +12,7 @@ combined_edges AS (
         LEAST({max_stored_tt_sec}, GREATEST(0, me.travel_time_sec + CAST(ROUND(m.dist_to_parent_anchor_m / CASE me.mode WHEN 'pedestrian' THEN {offset_walk_mps} WHEN 'bicycle' THEN {offset_bike_mps} ELSE {offset_auto_mps} END) AS INTEGER)))::SMALLINT AS travel_time_sec,
         GREATEST(0, me.network_dist_m + CAST(ROUND(m.dist_to_parent_anchor_m) AS INTEGER))::INTEGER AS network_dist_m
     FROM {macro_edges_expr} me JOIN tmp_tt_road_magnets m ON me.parent_res9 = m.h3_res9 JOIN {origin_map_expr} om ON m.h3_res12 = om.h3_res12 JOIN tmp_tt_origins_r11 o ON me.target_res11 = o.origin_res11 LEFT JOIN kpi_mode_tgts kt ON me.mode = kt.mode AND o.anchor_res12 = kt.target_res12
-    WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND me.travel_time_sec >= 0 AND o.anchor_res12 IS NOT NULL AND o.anchor_res12 > 0 AND (me.mode = 'pedestrian' OR kt.target_res12 IS NOT NULL)
+    WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND om.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND me.travel_time_sec >= 0 AND o.anchor_res12 IS NOT NULL AND o.anchor_res12 > 0 AND (me.mode = 'pedestrian' OR kt.target_res12 IS NOT NULL)
 )
 SELECT origin_res12, target_res12, mode, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m FROM combined_edges GROUP BY 1, 2, 3;
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_ranked AS
@@ -90,5 +90,5 @@ SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(c.circuity_walk, {default_circ_walk}), 3)::DOUBLE AS circuity_walk,
     ROUND(COALESCE(g.gravity_food_walk, 0.0), 3)::DOUBLE AS gravity_food_walk
 FROM tmp_tt_road_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12
-WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND m.h3_res12 IN (SELECT h3_res12 FROM {origin_map_expr} WHERE h3_res12 IS NOT NULL AND h3_res12 > 0);
+WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND m.h3_res12 IN (SELECT h3_res12 FROM {origin_map_expr} WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 AND h3_res12 BETWEEN {r12_lo} AND {r12_hi});
 DROP TABLE IF EXISTS tmp_tt_all_edges;

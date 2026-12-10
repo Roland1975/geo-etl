@@ -1,13 +1,15 @@
 # tests/reg/valhalla/test_REG_VAL_05_circuity_walk_determinism.py
 
 from pathlib import Path
-import random
-import re
+import random, re
 from typing import Any, Dict, List, Tuple
 import h3.api.basic_int as h3_int
+import pyarrow.parquet as pq
 
+from config.settings import load_config
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.parquet_contracts import ParquetContractValidator
+from executors.mixins.base_executor.mixin_export_audit import ExportAndAuditMixin
 from tests.base_test import BaseValhallaTest
 
 
@@ -21,27 +23,17 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
     """
 
     def test_REG_VAL_05_circuity_walk_and_stage38_determinism(self) -> None:
-        self.config["global.metric_crs"] = "EPSG:3035"
-        self.config["global.active_countries"] = ["*", "BE"]
-
+        self.config["global.metric_crs"], self.config["global.active_countries"] = "EPSG:3035", ["*", "BE"]
         c12_o = int(h3_int.latlng_to_cell(50.8120, 4.3550, 12))
         c11_o, c10_o, c9_o, c8_o = (int(h3_int.cell_to_parent(c12_o, r)) for r in (11, 10, 9, 8))
-
         c12_t1 = int(h3_int.latlng_to_cell(50.8138, 4.3568, 12))
         c11_t1, c10_t1, c9_t1, c8_t1 = (int(h3_int.cell_to_parent(c12_t1, r)) for r in (11, 10, 9, 8))
-
-        c12_p1 = int(h3_int.latlng_to_cell(50.8126, 4.3560, 12))
-        c11_p1 = int(h3_int.cell_to_parent(c12_p1, 11))
-        c12_p2 = int(h3_int.latlng_to_cell(50.8129, 4.3563, 12))
-        c11_p2 = int(h3_int.cell_to_parent(c12_p2, 11))
-
+        c12_p1, c12_p2 = int(h3_int.latlng_to_cell(50.8126, 4.3560, 12)), int(h3_int.latlng_to_cell(50.8129, 4.3563, 12))
+        c11_p1, c11_p2 = int(h3_int.cell_to_parent(c12_p1, 11)), int(h3_int.cell_to_parent(c12_p2, 11))
         food_cells: List[Tuple[int, int, int, int]] = []
         for idx in range(14):
-            lat_i = 50.8145 + idx * 0.0004
-            lon_i = 4.3575 + idx * 0.0004
-            c12_f = int(h3_int.latlng_to_cell(lat_i, lon_i, 12))
-            c11_f = int(h3_int.cell_to_parent(c12_f, 11))
-            food_cells.append((c12_f, c11_f, 60 + idx * 55, 110 + idx * 40))
+            c12_f = int(h3_int.latlng_to_cell(50.8145 + idx * 0.0004, 4.3575 + idx * 0.0004, 12))
+            food_cells.append((c12_f, int(h3_int.cell_to_parent(c12_f, 11)), 60 + idx * 55, 110 + idx * 40))
 
         self.given_table(
             "mock_det_idx",
@@ -176,6 +168,39 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
                 assert "ORDER BY" in inner.upper(), f"Unordered FIRST() in {sf}: FIRST({inner})"
 
         s1_txt = (sql_dir / "01_targets_and_parents.sql").read_text(encoding="utf-8")
-        assert "src_prio" in s1_txt
         s2_txt = (sql_dir / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
-        assert re.search(r"SUM\([^\n]*ORDER\s+BY\s+entity_idx\s+ASC\)::DOUBLE\s+AS\s+gravity_food_walk", s2_txt, flags=re.IGNORECASE) is not None
+        assert "src_prio" in s1_txt and re.search(r"SUM\([^\n]*ORDER\s+BY\s+entity_idx\s+ASC\)::DOUBLE\s+AS\s+gravity_food_walk", s2_txt, flags=re.IGNORECASE) is not None
+
+        prod_cfg = load_config("ini", override_dir_name=None)
+        assert int(prod_cfg["backprop_tt_edges_res12.z_order_window_size"]) == 200000 and int(prod_cfg["compute_tt_matrix_res12.z_order_window_size"]) == 250000
+        self.given_table("mock_det_omap2", ParquetContractValidator().get_contract("ov_origin_res12_to_res11_map"), [
+            {"h3_res12": f"{c12_o}::BIGINT", "origin_res11": f"{c11_o}::BIGINT", "anchor_res12": f"{c12_o}::BIGINT", "h3_res9": f"{c9_o}::BIGINT", "h3_res8": f"{c8_o}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
+            {"h3_res12": f"{c12_t1}::BIGINT", "origin_res11": f"{c11_t1}::BIGINT", "anchor_res12": f"{c12_t1}::BIGINT", "h3_res9": f"{c9_t1}::BIGINT", "h3_res8": f"{c8_t1}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "5.0"},
+        ])
+        self.given_table("mock_det_mac", ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract(), [
+            {"parent_res9": f"{c9_o}::BIGINT", "target_res11": f"{c11_t1}::BIGINT", "mode": "'auto'", "travel_time_sec": "300::SMALLINT", "network_dist_m": "1200"},
+            {"parent_res9": f"{c9_t1}::BIGINT", "target_res11": f"{c11_o}::BIGINT", "mode": "'auto'", "travel_time_sec": "-1::SMALLINT", "network_dist_m": "-1"},
+        ])
+        win_snaps: List[List[Tuple[Any, ...]]] = []
+        for mode_e, w_sz in (("memory", 1), ("memory", 250000), ("disk", 1), ("disk", 250000)):
+            cfg_w = {**self.config, "engine.mode": mode_e, "compute_tt_matrix_res12.z_order_window_size": w_sz, "engine.temp_dir": (self.tmp_path / f"w_{mode_e}_{w_sz}").as_posix()}
+            p_w, out_w = ComputeTtMatrixRes12Processor(self.db, config=cfg_w), f"out_tt_win_{mode_e}_{w_sz}"
+            try:
+                assert p_w._build_tt_matrix_res12("mock_det_idx", "mock_det_feat_0", "mock_det_hw_0", out_w, origins_res11_expr="mock_det_orig", origin_map_expr="mock_det_omap2", targets_0d_expr="mock_det_t0d_0", targets_2d_s1_expr="mock_det_t2d_0", macro_edges_expr="mock_det_mac", tt_edges_expr="mock_det_edges_0") == 2
+                tbls_live = {str(r[0]) for r in self.db.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
+                assert "tmp_tt_macro_edges_scoped" not in tbls_live and "tmp_tt_active_r12" not in tbls_live
+                win_snaps.append(self.db.execute(f"SELECT * FROM {out_w} ORDER BY h3_res12").fetchall())
+            finally:
+                p_w.cleanup()
+                self.db.execute("DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_road_magnets; DROP VIEW IF EXISTS tmp_empty_38_nuis; DROP VIEW IF EXISTS tmp_empty_38_t1d; DROP VIEW IF EXISTS tmp_empty_38_t2d_sn; DROP VIEW IF EXISTS tmp_empty_38_probes; DROP VIEW IF EXISTS tmp_empty_38_pscores; DROP VIEW IF EXISTS tmp_empty_38_epoles")
+        assert all(s == win_snaps[0] for s in win_snaps[1:])
+
+        e_ctr = ParquetContractValidator.get_tt_edges_res12_contract()
+        c_list = [self.given_parquet(f"m_chk_{i}", e_ctr, [{"origin_res12": f"{100 + i * 2 + j}::BIGINT", "target_res12": f"{200 + j}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": f"{50 + j}::SMALLINT", "network_dist_m": "100"} for j in range(2)], filename=f"m_chk_{i}.parquet") for i in range(3)]
+        m_out, m_emp = self.tmp_path / "merged_coalesced.parquet", self.tmp_path / "merged_empty.parquet"
+        assert ExportAndAuditMixin._stream_merge_presorted_chunks(ExportAndAuditMixin(), c_list, m_out, 4) == 6
+        m_meta = pq.read_metadata(m_out.as_posix())
+        assert m_meta.num_rows == 6 and m_meta.num_row_groups == 2 and [m_meta.row_group(i).num_rows for i in range(2)] == [4, 2] and all(m_meta.row_group(i).column(0).compression.upper() == "ZSTD" for i in range(2))
+        assert [int(r[0]) for r in self.db.execute(f"SELECT origin_res12 FROM read_parquet('{m_out.as_posix()}')").fetchall()] == [100, 101, 102, 103, 104, 105]
+        c_emp = self.given_parquet("m_chk_empty", e_ctr, [], filename="m_chk_empty.parquet")
+        assert ExportAndAuditMixin._stream_merge_presorted_chunks(ExportAndAuditMixin(), [c_emp], m_emp, 4) == 0 and pq.read_metadata(m_emp.as_posix()).num_rows == 0

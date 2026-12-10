@@ -83,6 +83,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
             self.conn.execute(
                 "DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords; "
                 "DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity; "
+                "DROP TABLE IF EXISTS tmp_tt_macro_edges_scoped; DROP TABLE IF EXISTS tmp_tt_active_r12; "
                 "DROP TABLE IF EXISTS tmp_tt_probes_dedup"
             )
             for stmt in final_stmts[1:]:
@@ -119,41 +120,43 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         if not win_bounds:
             self.conn.execute(
                 "DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords; "
+                "DROP TABLE IF EXISTS tmp_tt_macro_edges_scoped; DROP TABLE IF EXISTS tmp_tt_active_r12; "
                 "DROP TABLE IF EXISTS tmp_tt_probes_dedup"
             )
             return 0
         if str(self.config["engine.mode"]).strip().lower() == "disk":
             return self._stream_windowed_pivot_disk(s2_base, pivot_stmt, drop_ranked_stmt, final_stmts, win_bounds)
         try:
-            for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
-                self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
-                self.conn.execute(pivot_stmt)
-                self.conn.execute(drop_ranked_stmt)
-                if w_idx == 0:
-                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_acc AS SELECT * FROM tmp_tt_pivot_aux")
-                    self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_gc_acc AS SELECT * FROM tmp_tt_gravity_circuity")
-                else:
-                    self.conn.execute("INSERT INTO tmp_tt_pivot_acc SELECT * FROM tmp_tt_pivot_aux")
-                    self.conn.execute("INSERT INTO tmp_tt_gc_acc SELECT * FROM tmp_tt_gravity_circuity")
-                self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity")
-        finally:
-            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords")
-
-        n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gc_acc").fetchone()
-        if not n_edges or int(n_edges[0]) == 0:
+            try:
+                for w_idx, (r12_lo, r12_hi) in enumerate(win_bounds):
+                    self.conn.execute(self.render_sql(s2_base, r12_lo=r12_lo, r12_hi=r12_hi))
+                    self.conn.execute(pivot_stmt)
+                    self.conn.execute(drop_ranked_stmt)
+                    if w_idx == 0:
+                        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_acc AS SELECT * FROM tmp_tt_pivot_aux")
+                        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_tt_gc_acc AS SELECT * FROM tmp_tt_gravity_circuity")
+                    else:
+                        self.conn.execute("INSERT INTO tmp_tt_pivot_acc SELECT * FROM tmp_tt_pivot_aux")
+                        self.conn.execute("INSERT INTO tmp_tt_gc_acc SELECT * FROM tmp_tt_gravity_circuity")
+                    self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_aux; DROP TABLE IF EXISTS tmp_tt_gravity_circuity")
+            finally:
+                self.conn.execute(
+                    "DROP TABLE IF EXISTS tmp_tt_entity_targets; DROP TABLE IF EXISTS tmp_tt_tgt_coords; "
+                    "DROP TABLE IF EXISTS tmp_tt_macro_edges_scoped"
+                )
+            n_edges = self.conn.execute("SELECT COUNT(*) FROM tmp_tt_gc_acc").fetchone()
+            if not n_edges or int(n_edges[0]) == 0:
+                self.conn.execute("DROP TABLE IF EXISTS tmp_tt_pivot_acc; DROP TABLE IF EXISTS tmp_tt_gc_acc")
+                return 0
             self.conn.execute(
-                "DROP TABLE IF EXISTS tmp_tt_pivot_acc; DROP TABLE IF EXISTS tmp_tt_gc_acc; "
-                "DROP TABLE IF EXISTS tmp_tt_probes_dedup"
+                "ALTER TABLE tmp_tt_pivot_acc RENAME TO tmp_tt_pivot_aux; "
+                "ALTER TABLE tmp_tt_gc_acc RENAME TO tmp_tt_gravity_circuity"
             )
-            return 0
-        self.conn.execute(
-            "ALTER TABLE tmp_tt_pivot_acc RENAME TO tmp_tt_pivot_aux; "
-            "ALTER TABLE tmp_tt_gc_acc RENAME TO tmp_tt_gravity_circuity"
-        )
-        self.conn.execute(self.render_sql(final_stmts[0], r12_lo=0, r12_hi=9223372036854775807))
-        for stmt in final_stmts[1:]:
-            self.conn.execute(stmt)
-        self.conn.execute("DROP TABLE IF EXISTS tmp_tt_probes_dedup")
+            self.conn.execute(self.render_sql(final_stmts[0], r12_lo=0, r12_hi=9223372036854775807))
+            for stmt in final_stmts[1:]:
+                self.conn.execute(stmt)
+        finally:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_probes_dedup; DROP TABLE IF EXISTS tmp_tt_active_r12")
         res_cnt = self.conn.execute(f"SELECT COUNT(*) FROM {output_table_name}").fetchone()
         return int(res_cnt[0]) if res_cnt else 0
 

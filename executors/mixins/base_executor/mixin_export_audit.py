@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 import duckdb
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.parquet_contracts import ParquetContractValidator
@@ -24,23 +25,46 @@ class ExportAndAuditMixin:
     out_dir: Path
 
     def _stream_merge_presorted_chunks(self, chunk_files: List[Path], out_parquet: Path, rg_size: int) -> int:
-        """[GLOBAL-ARC-43] [GLOBAL-ARC-50] Merges presorted ZSTD Parquet chunks row-group by row-group in O(1) RAM."""
+        """[GLOBAL-ARC-43] [GLOBAL-ARC-50] Coalesces and merges presorted ZSTD chunks to exact rg_size in O(1) RAM."""
         total_rows = sum(int(pq.read_metadata(cf).num_rows) for cf in chunk_files)
+        eff_rg = max(1, int(rg_size))
         base_schema = pq.read_schema(chunk_files[0])
+        dict_cols = [f.name for f in base_schema if pa.types.is_string(f.type) or pa.types.is_large_string(f.type)]
         tmp_out = out_parquet.with_suffix(".tmp.parquet")
         try:
-            with pq.ParquetWriter(tmp_out.as_posix(), base_schema, compression="ZSTD") as writer:
+            with pq.ParquetWriter(
+                tmp_out.as_posix(),
+                base_schema,
+                compression="ZSTD",
+                compression_level=1,
+                use_dictionary=(dict_cols if dict_cols else False),
+            ) as writer:
                 if total_rows == 0:
                     writer.write_table(base_schema.empty_table())
                 else:
+                    buf: List[pa.Table] = []
+                    buf_rows = 0
                     for cf in chunk_files:
                         pf = pq.ParquetFile(cf)
                         for rg_idx in range(pf.num_row_groups):
-                            tbl = pf.read_row_group(rg_idx)
-                            if tbl.num_rows > 0:
-                                if not tbl.schema.equals(base_schema):
-                                    tbl = tbl.cast(base_schema)
-                                writer.write_table(tbl, row_group_size=rg_size)
+                            tbl = pf.read_row_group(rg_idx, use_threads=True)
+                            if tbl.num_rows <= 0:
+                                continue
+                            if not tbl.schema.equals(base_schema):
+                                tbl = tbl.cast(base_schema)
+                            buf.append(tbl)
+                            buf_rows += tbl.num_rows
+                            if buf_rows >= eff_rg:
+                                merged = buf[0] if len(buf) == 1 else pa.concat_tables(buf)
+                                offset = 0
+                                while merged.num_rows - offset >= eff_rg:
+                                    writer.write_table(merged.slice(offset, eff_rg), row_group_size=eff_rg)
+                                    offset += eff_rg
+                                rem = merged.num_rows - offset
+                                buf = [merged.slice(offset, rem)] if rem > 0 else []
+                                buf_rows = rem
+                    if buf_rows > 0:
+                        writer.write_table(buf[0] if len(buf) == 1 else pa.concat_tables(buf), row_group_size=eff_rg)
             os.replace(tmp_out, out_parquet)
         except Exception as e:
             tmp_out.unlink(missing_ok=True)

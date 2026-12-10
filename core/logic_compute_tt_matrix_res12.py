@@ -173,55 +173,62 @@ class ComputeTtMatrixRes12Processor(
         circ_max_cap = float(cfg_rows["circuity_walk"]["floor_or_cap_val"])
         hansen_beta = float(cfg_rows["gravity_food_walk"]["param_1"])
 
-        s2 = (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
-        s2_base = self.render_sql(
-            s2,
-            tt_edges_expr=edges_s,
-            macro_edges_expr=mac_s,
-            origin_map_expr=omap_s,
-            max_edge_tt_sec=max_edge_sec,
-            max_stored_tt_sec=max_stored_tt,
-            offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),
-            offset_bike_mps=float(self.config["compute_tt_matrix_res12.offset_bike_speed_mps"]),
-            offset_auto_mps=float(self.config["compute_tt_matrix_res12.offset_auto_speed_mps"]),
-            transit_wait_penalty_sec=int(self.config["compute_tt_matrix_res12.transit_wait_penalty_sec"]),
-            transit_tram_rail_speed_mps=float(self.config["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]),
-            transit_bus_speed_mps=float(self.config["compute_tt_matrix_res12.transit_bus_speed_mps"]),
-            circ_min_net_m=int(self.config["compute_tt_matrix_res12.circuity_min_net_dist_m"]),
-            circ_min_euclid_m=circ_min_euclid_m,
-            circ_max_euclid_m=circ_max_euclid_m,
-            circ_max_cap=circ_max_cap,
-            default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
-            hansen_beta=hansen_beta,
-            max_food_tt_s=max_food_tt_s,
-        )
         self.presorted_chunks_dir = None
-        self.conn.execute(
-            f"CREATE OR REPLACE TEMP TABLE tmp_tt_probes_dedup AS "
-            f"SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {prb_s} GROUP BY 1"
-        )
-        s3 = (_TT_SQL_DIR / "03_tt_matrix_pivot.sql").read_text(encoding="utf-8")
-        s3_rendered = self.render_sql(
-            s3,
-            output_table_name=output_table_name,
-            probes_expr="tmp_tt_probes_dedup",
-            origin_map_expr=omap_s,
-            barrier_floor_m=barrier_floor_m,
-            default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
-            fl_quiet_mw=float(cfg_rows["quiet_motorway_access_ratio"]["floor_or_cap_val"]),
-            fl_quiet_pr=float(cfg_rows["quiet_primary_access_ratio"]["floor_or_cap_val"]),
-            fl_quiet_tr=float(cfg_rows["quiet_tram_access_ratio"]["floor_or_cap_val"]),
-            fl_disp=float(cfg_rows["disp_ratio_hospital_auto"]["floor_or_cap_val"]),
-            fl_modal=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["floor_or_cap_val"]),
-            fl_tc_car=float(cfg_rows["tc_vs_car_ratio"]["floor_or_cap_val"]),
-            fb_mw_au1=float(cfg_rows["quiet_motorway_access_ratio"]["fallback_den_s"]),
-            fb_pr_au1=float(cfg_rows["quiet_primary_access_ratio"]["fallback_den_s"]),
-            fb_tr_tt1=float(cfg_rows["quiet_tram_access_ratio"]["fallback_den_s"]),
-            fb_disp_num=float(cfg_rows["disp_ratio_hospital_auto"]["fallback_num_s"]),
-            fb_modal_num=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_num_s"]),
-            fb_modal_den=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_den_s"]),
-        )
-        n_rows = self._run_windowed_tt_matrix_pivot(s2_base, s3_rendered, output_table_name)
+        try:
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP TABLE tmp_tt_macro_edges_scoped AS SELECT me.parent_res9::BIGINT AS parent_res9, "
+                f"me.target_res11::BIGINT AS target_res11, me.mode::VARCHAR AS mode, me.travel_time_sec::SMALLINT AS travel_time_sec, "
+                f"me.network_dist_m::INTEGER AS network_dist_m FROM {mac_s} me "
+                f"SEMI JOIN (SELECT DISTINCT h3_res9 FROM tmp_tt_road_magnets) rm ON me.parent_res9 = rm.h3_res9 "
+                f"WHERE me.travel_time_sec >= 0 ORDER BY me.parent_res9 ASC; "
+                f"CREATE OR REPLACE TEMP TABLE tmp_tt_active_r12 AS SELECT DISTINCT h3_res12::BIGINT AS h3_res12 FROM {omap_s} "
+                f"WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 ORDER BY 1 ASC; "
+                f"CREATE OR REPLACE TEMP TABLE tmp_tt_probes_dedup AS SELECT parent_res9, MIN(tc_vs_car_ratio)::DOUBLE AS tc_vs_car_ratio FROM {prb_s} GROUP BY 1"
+            )
+            s2_base = self.render_sql(
+                (_TT_SQL_DIR / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8"),
+                tt_edges_expr=edges_s,
+                macro_edges_expr="tmp_tt_macro_edges_scoped",
+                origin_map_expr="tmp_tt_active_r12",
+                max_edge_tt_sec=max_edge_sec,
+                max_stored_tt_sec=max_stored_tt,
+                offset_walk_mps=float(self.config["compute_tt_matrix_res12.offset_walk_speed_mps"]),
+                offset_bike_mps=float(self.config["compute_tt_matrix_res12.offset_bike_speed_mps"]),
+                offset_auto_mps=float(self.config["compute_tt_matrix_res12.offset_auto_speed_mps"]),
+                transit_wait_penalty_sec=int(self.config["compute_tt_matrix_res12.transit_wait_penalty_sec"]),
+                transit_tram_rail_speed_mps=float(self.config["compute_tt_matrix_res12.transit_tram_rail_speed_mps"]),
+                transit_bus_speed_mps=float(self.config["compute_tt_matrix_res12.transit_bus_speed_mps"]),
+                circ_min_net_m=int(self.config["compute_tt_matrix_res12.circuity_min_net_dist_m"]),
+                circ_min_euclid_m=circ_min_euclid_m,
+                circ_max_euclid_m=circ_max_euclid_m,
+                circ_max_cap=circ_max_cap,
+                default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
+                hansen_beta=hansen_beta,
+                max_food_tt_s=max_food_tt_s,
+            )
+            s3_rendered = self.render_sql(
+                (_TT_SQL_DIR / "03_tt_matrix_pivot.sql").read_text(encoding="utf-8"),
+                output_table_name=output_table_name,
+                probes_expr="tmp_tt_probes_dedup",
+                origin_map_expr="tmp_tt_active_r12",
+                barrier_floor_m=barrier_floor_m,
+                default_circ_walk=float(self.config["compute_tt_matrix_res12.default_circuity_walk"]),
+                fl_quiet_mw=float(cfg_rows["quiet_motorway_access_ratio"]["floor_or_cap_val"]),
+                fl_quiet_pr=float(cfg_rows["quiet_primary_access_ratio"]["floor_or_cap_val"]),
+                fl_quiet_tr=float(cfg_rows["quiet_tram_access_ratio"]["floor_or_cap_val"]),
+                fl_disp=float(cfg_rows["disp_ratio_hospital_auto"]["floor_or_cap_val"]),
+                fl_modal=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["floor_or_cap_val"]),
+                fl_tc_car=float(cfg_rows["tc_vs_car_ratio"]["floor_or_cap_val"]),
+                fb_mw_au1=float(cfg_rows["quiet_motorway_access_ratio"]["fallback_den_s"]),
+                fb_pr_au1=float(cfg_rows["quiet_primary_access_ratio"]["fallback_den_s"]),
+                fb_tr_tt1=float(cfg_rows["quiet_tram_access_ratio"]["fallback_den_s"]),
+                fb_disp_num=float(cfg_rows["disp_ratio_hospital_auto"]["fallback_num_s"]),
+                fb_modal_num=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_num_s"]),
+                fb_modal_den=float(cfg_rows["modal_tc_vs_auto_n3_urban_core"]["fallback_den_s"]),
+            )
+            n_rows = self._run_windowed_tt_matrix_pivot(s2_base, s3_rendered, output_table_name)
+        finally:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_tt_macro_edges_scoped; DROP TABLE IF EXISTS tmp_tt_active_r12; DROP TABLE IF EXISTS tmp_tt_probes_dedup")
         if n_rows > 0 and self.presorted_chunks_dir is not None:
             self.conn.execute(f"DROP VIEW IF EXISTS {output_table_name}; DROP TABLE IF EXISTS {output_table_name}")
             self.create_chunks_view(output_table_name, self.presorted_chunks_dir)
