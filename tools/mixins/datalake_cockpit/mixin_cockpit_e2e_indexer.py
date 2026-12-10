@@ -88,7 +88,7 @@ class CockpitE2eIndexerMixin:
                 dag_n = "overture" if run_id.startswith("OVERTURE_") else ("infra" if run_id.startswith("INFRA_") else "iso")
             st = str((mr.get("status") if (mr and mr.get("status")) else "") or (dr.get("status") if dr else "") or "UNKNOWN").strip().upper()
             t_raw = mr.get("res6_tiles_count") if (mr and mr.get("res6_tiles_count") is not None) else (dr.get("res6_tiles_count") if dr else None)
-            tiles = int(t_raw) if t_raw is not None else 0
+            tiles = CORRIDOR_FULL_TILES if dag_n == "overture" else (int(t_raw) if t_raw is not None else 0)
             c_raw = mr.get("res6_tiles_computed") if mr else None
             tiles_comp: Optional[int] = int(c_raw) if c_raw is not None else None
             cov_pct = (100.0 if st == "SUCCESS" else 0.0) if dag_n == "overture" else (round(min(100.0, (float(tiles) / float(CORRIDOR_FULL_TILES)) * 100.0), 2) if tiles > 0 else 0.0)
@@ -103,7 +103,7 @@ class CockpitE2eIndexerMixin:
                 "overture_release": str((dr.get("overture_release") if dr else "") or (mr.get("overture_release") if mr else "") or "").strip(),
                 "drop_date": str((dr.get("drop_date") if dr else "") or (mr.get("drop_date") if mr else "") or "").strip(),
                 "profile_id": str((dr.get("profile") if dr else "") or (mr.get("profile_id") if mr else "") or "").strip(),
-                "active_toi": str((dr.get("active_toi") if dr else "") or (mr.get("active_toi") if mr else "") or "").strip(),
+                "active_toi": dataset if dag_n == "overture" else str((dr.get("active_toi") if dr else "") or (mr.get("active_toi") if mr else "") or "").strip(),
                 "res6_tiles_count": tiles, "res6_tiles_computed": tiles_comp, "coverage_pct": cov_pct,
                 "on_disk": on_disk, "storage_mode": "ON_DISK" if on_disk else "METRICS_ONLY",
                 "run_rel_path": str(dr.get("run_rel_path") or "") if dr else "", "coherence_status": str(dr.get("coherence_status") or "UNKNOWN") if dr else "METRICS_ONLY",

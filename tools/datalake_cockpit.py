@@ -13,11 +13,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.datalake_cockpit import (
-    CockpitCoherenceMixin,
-    CockpitE2eIndexerMixin,
-    CockpitHtmlRenderer,
-    CockpitRunsIndexerMixin,
-    CockpitStoreScannerMixin,
+    CockpitCoherenceMixin, CockpitE2eIndexerMixin, CockpitE2eIngestionMixin,
+    CockpitHtmlRenderer, CockpitRunsIndexerMixin, CockpitStoreScannerMixin,
 )
 
 
@@ -26,6 +23,7 @@ DEFAULT_COCKPIT_REL_DIR = Path("data") / "cockpit"
 
 class DatalakeCockpitTool(
     CockpitHtmlRenderer,
+    CockpitE2eIngestionMixin,
     CockpitE2eIndexerMixin,
     CockpitCoherenceMixin,
     CockpitRunsIndexerMixin,
@@ -58,7 +56,7 @@ class DatalakeCockpitTool(
             coherence_counts[c_key] = coherence_counts.get(c_key, 0) + 1
 
         relations = self.build_bidirectional_relation_graph(overture_store, infra_store, runs_list)
-        e2e_timeline = self.build_e2e_crescendo_timeline(self.root_dir, self.config, overture_store, infra_store, runs_list)
+        e2e_timeline = self.attach_e2e_ingestion_to_timeline(self.root_dir, self.config, self.build_e2e_crescendo_timeline(self.root_dir, self.config, overture_store, infra_store, runs_list))
         counts = runs_bundle["counts"]
         summary: Dict[str, Any] = {
             "generated_at_utc": datetime.now(timezone.utc).isoformat(), "elapsed_s": round(time.perf_counter() - t0, 3),

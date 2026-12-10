@@ -158,7 +158,8 @@ class CockpitE2eTimelineMixin:
                 f'<section class="card"><h2><code>{e(dk, quote=True)}</code> {badges}</h2>'
                 f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%) &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
                 f'<div class="svg-wrap">{cls._render_drop_timeline_svg(d, ctx)}</div>'
-                f'<div class="kpi-sub"><strong>Coverage Gaps (&gt;= {GAP_MIN_DELTA_PCT:.0f}%):</strong> {gap_txt}</div></section>'
+                f'<div class="kpi-sub"><strong>Coverage Gaps (&gt;= {GAP_MIN_DELTA_PCT:.0f}%):</strong> {gap_txt}</div>'
+                f'{cls.render_drop_ingestion_section(d, ctx)}</section>'
             )
             warm_ids = {str(p.get("run_id") or "") for p in (d.get("infra_trajectory") or []) if p.get("is_warm_cache")}
             iso_rc: Dict[Tuple[str, int, str], int] = {(str(m.get("active_toi") or ""), int(m.get("res6_tiles_count") or 0), str(m.get("status") or "")): int(m.get("repeat_count") or 1) for m in (d.get("iso_milestones") or [])}
@@ -192,7 +193,7 @@ class CockpitE2eTimelineMixin:
         opt_dag = "".join(f'<option value="{v}">{v.upper()}</option>' for v in ("overture", "infra", "iso"))
         opt_st = "".join(f'<option value="{e(v, quote=True)}">{e(v, quote=True)}</option>' for v in sorted(status_set))
         body = "\n".join([
-            f'<div class="banner banner-ok e2e-scope-banner"><div><strong>E2E Corridor Scope:</strong> <code>{e(ds_name, quote=True)}</code> ({full_t:,} tiles) &middot; run_metrics=<code>{e(str(srcs.get("run_metrics_status") or "MISSING"), quote=True)}</code> &middot; crescendo=<code>{e(str(srcs.get("crescendo_status") or "MISSING"), quote=True)}</code></div><div class="kpi-sub">Excluded non-corridor runs: {int(es.get("excluded_non_corridor_runs") or 0)}</div></div>',
+            f'<div class="banner banner-ok e2e-scope-banner"><div><strong>E2E Corridor Scope:</strong> <code>{e(ds_name, quote=True)}</code> ({full_t:,} tiles) &middot; run_metrics=<code>{e(str(srcs.get("run_metrics_status") or "MISSING"), quote=True)}</code> &middot; crescendo=<code>{e(str(srcs.get("crescendo_status") or "MISSING"), quote=True)}</code> &middot; stage_metrics=<code>{e(str(srcs.get("stage_metrics_status") or "MISSING"), quote=True)}</code></div><div class="kpi-sub">Excluded non-corridor runs: {int(es.get("excluded_non_corridor_runs") or 0)}</div></div>',
             '<section class="kpi-grid">'
             f'<div class="card"><h3>Drops &amp; Runs</h3><div class="kpi-val">{len(drops)} drops &middot; {int(es.get("corridor_runs_total") or 0)} runs</div><div class="kpi-sub">On Disk={int(es.get("corridor_runs_on_disk") or 0)} &middot; Metrics Only={int(es.get("corridor_runs_metrics_only") or 0)}</div></div>'
             f'<div class="card"><h3>Active INFRA High-Water</h3><div class="kpi-val">{inf_hw:,} / {full_t:,}t</div><div class="kpi-sub">{inf_pct:.1f}% corridor cache coverage</div></div>'

@@ -20,15 +20,17 @@ from tools.mixins.datalake_cockpit import (
     CORRIDOR_FULL_TILES,
     GAP_MIN_DELTA_PCT,
     CockpitE2eIndexerMixin,
+    CockpitE2eIngestionMixin,
+    CockpitRunsIndexerMixin,
 )
 
 
 class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-12] Hermetic test for CockpitE2eIndexerMixin corridor filtering, disk+metrics merge, INFRA monotonicity & gaps."""
+    """[TOOL-DEVEX-12] Hermetic test for CockpitE2eIndexerMixin corridor filtering, OVERTURE scope fix & E2E stage ingestion."""
 
     def test_TOOL_DEVEX_12_cockpit_e2e_index(self, caplog: pytest.LogCaptureFixture) -> None:
-        assert CockpitE2eIndexerMixin in DatalakeCockpitTool.__mro__
-        for sym in ("CockpitE2eIndexerMixin", "CORRIDOR_DATASET", "CORRIDOR_FULL_TILES", "GAP_MIN_DELTA_PCT"):
+        assert CockpitE2eIndexerMixin in DatalakeCockpitTool.__mro__ and CockpitE2eIngestionMixin in DatalakeCockpitTool.__mro__
+        for sym in ("CockpitE2eIndexerMixin", "CockpitE2eIngestionMixin", "CORRIDOR_DATASET", "CORRIDOR_FULL_TILES", "GAP_MIN_DELTA_PCT"):
             assert sym in cockpit_pkg.__all__
         assert CORRIDOR_DATASET == "benelux_border_corridor" and CORRIDOR_FULL_TILES == 2682 and GAP_MIN_DELTA_PCT == 5.0
 
@@ -94,6 +96,15 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
             {"cell_id": "P1_A4", "palier": "P1", "axe": "A4", "title": "Todo", "status": "TODO", "run_id": "", "active_toi": "brussels", "overture_release": "", "drop_date": "", "res6_tiles_count": 0},
         ]
         pq.write_table(pa.Table.from_pylist(cm_records), (met_dir / "crescendo_matrix.parquet").as_posix())
+        sm_records: List[Dict[str, Any]] = [
+            {"run_id": ov_disk, "stage_id": "overture_build_morphology_store", "cost_bucket": "overture_morpho", "wall_duration_s": 600.0, "cpu_time_s": 1200.0, "max_rss_mb": 40960.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 10240.0, "output_rows": 500000, "output_size_mb": 120.0},
+            {"run_id": inf_disk, "stage_id": "infra_build_routing_pillars", "cost_bucket": "infra_routing", "wall_duration_s": 3000.0, "cpu_time_s": 6000.0, "max_rss_mb": 32768.0, "valhalla_max_rss_mb": 9000.0, "temp_spill_mb": 4096.0, "output_rows": 900000, "output_size_mb": 300.0},
+            {"run_id": "INFRA_20261207T150000_118W", "stage_id": "infra_build_routing_pillars", "cost_bucket": "infra_routing", "wall_duration_s": 12.0, "cpu_time_s": 20.0, "max_rss_mb": 2048.0, "valhalla_max_rss_mb": 500.0, "temp_spill_mb": 0.0, "output_rows": 1000, "output_size_mb": 2.0},
+            {"run_id": "INFRA_20261207T150000_118W", "stage_id": "infra_build_transit_probes", "cost_bucket": "infra_probes", "wall_duration_s": 40.0, "cpu_time_s": 60.0, "max_rss_mb": 4096.0, "valhalla_max_rss_mb": 1200.0, "temp_spill_mb": 0.0, "output_rows": 5000, "output_size_mb": 5.0},
+            {"run_id": "ISO_20261207T184000_full", "stage_id": "build_wide_feature_table_res12", "cost_bucket": "iso_wide", "wall_duration_s": 1000.0, "cpu_time_s": 2000.0, "max_rss_mb": 28672.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 2048.0, "output_rows": 800000, "output_size_mb": 450.0},
+            {"run_id": iso_disk_1, "stage_id": "build_wide_feature_table_res12", "cost_bucket": "iso_wide", "wall_duration_s": 30.0, "cpu_time_s": 50.0, "max_rss_mb": 4096.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 0.0, "output_rows": 10000, "output_size_mb": 10.0},
+        ]
+        pq.write_table(pa.Table.from_pylist(sm_records), (met_dir / "stage_metrics.parquet").as_posix())
 
         cfg_ws = {
             "global.output_base_dir": "data/runs", "global.metrics_dir": "data/metrics",
@@ -111,13 +122,45 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         assert s["excluded_non_corridor_runs"] == 2
         assert s["crescendo_done_corridor"] == 2 and s["crescendo_todo"] == 1 and s["crescendo_excluded_non_corridor"] == 1
 
-        # Active drop first + orphan OVERTURE attached with coverage_pct == 100.0 despite res6_tiles_count == 3
+        # Active drop first + orphan OVERTURE resolved to CORRIDOR_DATASET / 2682t (100.0%) in both e2e & runs index
         d0, d1, d2 = e2e["drops"]
         assert d0["is_active"] is True and d0["overture_release"] == rel_act and d0["drop_date"] == dd_act
         assert len(d0["overture_runs"]) == 1 and d0["overture_runs"][0]["coverage_pct"] == 100.0
+        assert d0["overture_runs"][0]["active_toi"] == CORRIDOR_DATASET and d0["overture_runs"][0]["res6_tiles_count"] == 2682
+        ov_run_idx = next(r for r in idx["runs"] if r["run_id"] == ov_disk)
+        assert ov_run_idx["active_toi"] == CORRIDOR_DATASET and ov_run_idx["res6_tiles_count"] == 2682
         assert d1["is_active"] is False and d1["overture_release"] == rel_old and d1["drop_date"] == dd_act
         assert d1["overture_attached_by_release"] is True and len(d1["overture_runs"]) == 1 and d1["gaps"] == []
         assert d2["overture_release"] == rel_old and d2["drop_date"] == dd_old and len(d2["gaps"]) == 1 and d2["gaps"][0]["kind"] == "trailing"
+
+        # E2E stage_metrics ingestion: OVERTURE->INFRA->ISO order, cold-first INFRA, exact 100.0% normalization, tiles/min & cache_status
+        assert e2e["sources"]["stage_metrics_status"] == "OK"
+        ing0 = d0["e2e_ingestion"]
+        assert ing0["status"] == "OK" and ing0["stages_count"] == 4 and ing0["total_duration_s"] == 4640.0
+        assert [(st["dag_name"], st["stage_id"], st["source_run_id"], st["cache_status"]) for st in ing0["stages"]] == [
+            ("overture", "overture_build_morphology_store", ov_disk, "COMPUTE"),
+            ("infra", "infra_build_routing_pillars", inf_disk, "COLD"),
+            ("infra", "infra_build_transit_probes", "INFRA_20261207T150000_118W", "WARM"),
+            ("iso", "build_wide_feature_table_res12", "ISO_20261207T184000_full", "COMPUTE"),
+        ]
+        assert round(sum(ing0["by_dag"][d]["duration_pct"] for d in ("overture", "infra", "iso")), 1) == 100.0
+        assert round(sum(st["duration_pct"] for st in ing0["stages"]), 2) == 100.0
+        assert ing0["stages"][0]["tiles_per_min"] == 268.2 and ing0["stages"][1]["tiles_per_min"] == 53.64
+        # Verify DELTA cache_status & non-corridor OVERTURE runs scope fallback (raw_toi mismatch -> 0 vs match -> raw_tiles)
+        delta_tl: Dict[str, Any] = {"sources": {}, "drops": [{"runs": [{"run_id": "INFRA_20261207T150000_118W", "dag_name": "infra", "status": "SUCCESS", "ts_utc": "2026-12-07T15:00:00+00:00", "res6_tiles_count": 2682, "res6_tiles_computed": 28, "on_disk": False}]}]}
+        CockpitE2eIngestionMixin.attach_e2e_ingestion_to_timeline(ws, cfg_ws, delta_tl)
+        assert delta_tl["drops"][0]["e2e_ingestion"]["stages"][0]["cache_status"] == "DELTA"
+        nc_ws = self.tmp_path / "ov_nc_ws"
+        (nc_ws / "data/runs/overture/OVERTURE_20261207T100000_2026-11-18.0_brussels").mkdir(parents=True)
+        (nc_ws / "data/runs/overture/OVERTURE_20261207T110000_2026-11-18.0_brussels").mkdir(parents=True)
+        (nc_ws / "data/metrics").mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist([
+            {"run_id": "OVERTURE_20261207T100000_2026-11-18.0_brussels", "dataset": "brussels", "active_toi": "uccle_churchill", "res6_tiles_count": 3, "status": "SUCCESS"},
+            {"run_id": "OVERTURE_20261207T110000_2026-11-18.0_brussels", "dataset": "brussels", "active_toi": "brussels", "res6_tiles_count": 28, "status": "SUCCESS"},
+        ]), (nc_ws / "data/metrics/run_metrics.parquet").as_posix())
+        nc_by_id = {r["run_id"]: r for r in CockpitRunsIndexerMixin.scan_runs_index(nc_ws, cfg_ws)["runs"]}
+        assert (nc_by_id["OVERTURE_20261207T100000_2026-11-18.0_brussels"]["active_toi"], nc_by_id["OVERTURE_20261207T100000_2026-11-18.0_brussels"]["res6_tiles_count"]) == ("brussels", 0)
+        assert (nc_by_id["OVERTURE_20261207T110000_2026-11-18.0_brussels"]["active_toi"], nc_by_id["OVERTURE_20261207T110000_2026-11-18.0_brussels"]["res6_tiles_count"]) == ("brussels", 28)
 
         # INFRA monotonicity & warm-cache markers
         traj = d0["infra_trajectory"]
@@ -140,12 +183,24 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         assert payload["summary"]["e2e_drops_count"] == 3 and payload["summary"]["e2e_corridor_runs"] == 17
         assert len(payload["e2e_timeline"]["drops"]) == 3 and payload["e2e_timeline"]["drops"][0]["gaps_count"] == 3
 
-        # Resilience on corrupt & missing parquet files (WARNING [TOOL-DEVEX-12], no crash)
+        # Resilience on corrupt & missing parquet files (WARNING [TOOL-DEVEX-12], no crash), stage order & [GLOBAL-ARC-25]
         (met_dir / "run_metrics.parquet").write_bytes(b"NOT_A_PARQUET")
         (met_dir / "crescendo_matrix.parquet").unlink()
+        (met_dir / "stage_metrics.parquet").write_bytes(b"NOT_A_PARQUET")
         with caplog.at_level(logging.WARNING):
             e2e_deg = CockpitE2eIndexerMixin.build_e2e_crescendo_timeline(ws, cfg_ws, idx["overture"], idx["infra"], idx["runs"])
-        assert e2e_deg["sources"]["run_metrics_status"] == "CORRUPT" and e2e_deg["sources"]["crescendo_status"] == "MISSING"
+            CockpitE2eIngestionMixin.attach_e2e_ingestion_to_timeline(ws, cfg_ws, e2e_deg)
+        assert e2e_deg["sources"]["run_metrics_status"] == "CORRUPT" and e2e_deg["sources"]["crescendo_status"] == "MISSING" and e2e_deg["sources"]["stage_metrics_status"] == "CORRUPT"
         assert "[TOOL-DEVEX-12]" in caplog.text
+        (met_dir / "stage_metrics.parquet").unlink()
+        assert CockpitE2eIngestionMixin.load_stage_metrics_by_run(ws, cfg_ws)["status"] == "MISSING"
+        fb_ord = CockpitE2eIngestionMixin.resolve_canonical_stage_order({})
+        assert sum(len(v) for v in fb_ord.values()) == 25
+        ini_ord = CockpitE2eIngestionMixin.resolve_canonical_stage_order({"dag.execution_order": '[{"idx": 52, "id": "b"}, {"idx": 15, "id": "a"}]'})
+        assert ini_ord["iso"] == [(15, "a"), (52, "b")]
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
             CockpitE2eIndexerMixin.load_e2e_metrics_sources(ws, {"global.metrics_dir": ""})
+        with pytest.raises(KeyError):
+            CockpitE2eIngestionMixin.load_stage_metrics_by_run(ws, {})
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
+            CockpitE2eIngestionMixin.load_stage_metrics_by_run(ws, {"global.metrics_dir": ""})

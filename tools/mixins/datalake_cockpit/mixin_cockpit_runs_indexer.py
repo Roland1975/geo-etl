@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.utils.time_capsule.capsule_traceability import extract_capsule_traceability_fields
-from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS
+from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS, CORRIDOR_DATASET, CORRIDOR_FULL_TILES
 
 logger = logging.getLogger(__name__)
 _LOT_RE = re.compile(r"lot(\d+)(?:\.(\d+))?")
@@ -187,15 +187,17 @@ class CockpitRunsIndexerMixin:
             ov_rel, ov_ds = str(lin_doc.get("overture_release") or mr.get("overture_release") or "").strip(), str(lin_doc.get("overture_dataset") or mr.get("dataset") or "").strip()
             if dag_n == "overture" and (not ov_rel or not ov_ds) and (m_ov := _OV_RUN_META_RE.match(run_id)) is not None:
                 ov_rel, ov_ds = ov_rel or m_ov.group(1), ov_ds or m_ov.group(2)
+            raw_toi, raw_tiles = str(lin_doc.get("active_toi") or mr.get("active_toi") or "").strip(), (int(mr["res6_tiles_count"]) if mr.get("res6_tiles_count") is not None else len(lin_doc.get("res6_scope") or []))
+            eff_toi, eff_tiles = (ov_ds or raw_toi, CORRIDOR_FULL_TILES if ov_ds == CORRIDOR_DATASET else (raw_tiles if (ov_ds and raw_toi == ov_ds) else 0)) if dag_n == "overture" else (raw_toi, raw_tiles)
             rec: Dict[str, Any] = {
                 "run_id": run_id, "dag_name": dag_n, "is_archived": is_arch, "run_rel_path": rdir.relative_to(root_dir).as_posix() if rdir.is_relative_to(root_dir) else rdir.as_posix(),
                 "has_lineage_manifest": bool(lin_doc), "lineage_keys_count": len(lin_doc), "ts_utc": ts_utc, "overture_release": ov_rel,
-                "overture_dataset": ov_ds, "active_toi": str(lin_doc.get("active_toi") or mr.get("active_toi") or "").strip(),
+                "overture_dataset": ov_ds, "active_toi": eff_toi,
                 "profile": str(lin_doc.get("profile") or mr.get("profile_id") or "").strip(), "drop_date": str(lin_doc.get("drop_date") or mr.get("drop_date") or "").strip(),
                 "osm_bundle_id": str(lin_doc.get("osm_bundle_id") or "").strip(), "res6_scope": sorted({str(t).strip().lower() for t in (lin_doc.get("res6_scope") or []) if str(t).strip()}),
                 "hashes": hashes, "status": str(mr.get("status") or "UNKNOWN"), "wall_duration_s": float(mr["wall_duration_s"]) if mr.get("wall_duration_s") is not None else None,
                 "max_rss_mb": float(mr["max_rss_mb"]) if mr.get("max_rss_mb") is not None else None, "valhalla_max_rss_mb": float(mr["valhalla_max_rss_mb"]) if mr.get("valhalla_max_rss_mb") is not None else None,
-                "disk_output_mb": float(mr["disk_output_mb"]) if mr.get("disk_output_mb") is not None else None, "res6_tiles_count": int(mr["res6_tiles_count"]) if mr.get("res6_tiles_count") is not None else len(lin_doc.get("res6_scope") or []),
+                "disk_output_mb": float(mr["disk_output_mb"]) if mr.get("disk_output_mb") is not None else None, "res6_tiles_count": eff_tiles,
                 "res12_cells_count": int(mr["res12_cells_count"]) if mr.get("res12_cells_count") is not None else None, "build_id": tr["build_id"] or str(mr.get("build_id") or "").strip(),
                 "lot_id": tr["lot_id"] or str(mr.get("lot_id") or "").strip(), "batch_id": tr["batch_id"] or str(mr.get("batch_id") or "").strip(), "git_commit": tr["git_commit"] or str(mr.get("git_commit") or "").strip(),
             }

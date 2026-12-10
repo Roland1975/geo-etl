@@ -13,17 +13,17 @@ import tools.mixins.datalake_cockpit as cockpit_pkg
 from tools.mixins.datalake_cockpit import (
     CORRIDOR_DATASET,
     CockpitE2eTimelineMixin,
+    CockpitE2eVerticalSvgMixin,
     CockpitHtmlRenderer,
 )
 
 
 class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-12] [TOOL-DEVEX-09] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Hermetic test for offline e2e.html SVG timeline & index card."""
+    """[TOOL-DEVEX-12] [TOOL-DEVEX-09] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Hermetic test for offline e2e.html SVG timeline, vertical SVG & OVERTURE fix."""
 
     def test_TOOL_DEVEX_12_cockpit_e2e_timeline(self) -> None:
-        assert CockpitE2eTimelineMixin in CockpitHtmlRenderer.__mro__
-        assert CockpitE2eTimelineMixin in DatalakeCockpitTool.__mro__
-        assert "CockpitE2eTimelineMixin" in cockpit_pkg.__all__
+        for mx in (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin):
+            assert mx in CockpitHtmlRenderer.__mro__ and mx in DatalakeCockpitTool.__mro__ and mx.__name__ in cockpit_pkg.__all__
 
         ws = self.tmp_path / "e2e_html_ws"
         ov_base, inf_base, runs_base, met_dir = ws / "data/in/overture", ws / "data/infra", ws / "data/runs", ws / "data/metrics"
@@ -83,6 +83,14 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
             {"cell_id": "P1_A4", "palier": "P1", "axe": "A4", "title": "Todo", "status": "TODO", "run_id": "", "active_toi": "brussels", "overture_release": "", "drop_date": "", "res6_tiles_count": 0},
         ]
         pq.write_table(pa.Table.from_pylist(cm_records), (met_dir / "crescendo_matrix.parquet").as_posix())
+        sm_records: List[Dict[str, Any]] = [
+            {"run_id": ov_disk, "stage_id": "overture_fetch_raw", "cost_bucket": "overture_io", "wall_duration_s": 5.0, "cpu_time_s": 5.0, "max_rss_mb": 1024.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 0.0, "output_rows": 1000, "output_size_mb": 1.0},
+            {"run_id": ov_disk, "stage_id": "overture_build_morphology_store", "cost_bucket": "overture_morpho", "wall_duration_s": 115.0, "cpu_time_s": 220.0, "max_rss_mb": 4096.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 512.0, "output_rows": 50000, "output_size_mb": 20.0},
+            {"run_id": inf_disk, "stage_id": "infra_build_routing_pillars", "cost_bucket": "infra_routing", "wall_duration_s": 900.0, "cpu_time_s": 1800.0, "max_rss_mb": 16384.0, "valhalla_max_rss_mb": 8192.0, "temp_spill_mb": 1024.0, "output_rows": 200000, "output_size_mb": 80.0},
+            {"run_id": inf_warm_metrics, "stage_id": "infra_build_transit_probes", "cost_bucket": "infra_probes", "wall_duration_s": 15.0, "cpu_time_s": 20.0, "max_rss_mb": 2048.0, "valhalla_max_rss_mb": 512.0, "temp_spill_mb": 0.0, "output_rows": 2000, "output_size_mb": 1.5},
+            {"run_id": iso_full_metrics, "stage_id": "build_wide_feature_table_res12", "cost_bucket": "iso_wide", "wall_duration_s": 2400.0, "cpu_time_s": 4000.0, "max_rss_mb": 30000.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 2048.0, "output_rows": 900000, "output_size_mb": 350.0},
+        ]
+        pq.write_table(pa.Table.from_pylist(sm_records), (met_dir / "stage_metrics.parquet").as_posix())
 
         cfg = {
             "global.output_base_dir": "data/runs", "global.metrics_dir": "data/metrics",
@@ -135,9 +143,12 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert inf_warm_metrics in e2e_txt and iso_full_metrics in e2e_txt
         assert iso_standalone not in e2e_txt
 
-        # 3. Filterable chronological table, badges, 5-tab nav bar, index.html card & Constat 4 responsive CSS
-        assert "e2e-scope-banner" in e2e_txt
-        assert "data-filterable" in e2e_txt and 'data-filter-col="drop"' in e2e_txt and 'data-filter-col="dag"' in e2e_txt
+        # 3. Vertical 100% SVG, sortable table, zero uccle_churchill/3t (100.0%), nav bar, index card & CSS
+        assert "uccle_churchill" not in e2e_txt and "3t (100.0%)" not in e2e_txt
+        assert "e2e-vsvg" in e2e_txt and "vsvg-wrap" in e2e_txt and "e2e-dag-strip" in e2e_txt and "100.0%" in e2e_txt
+        assert 'stage_metrics=<code>OK</code>' in e2e_txt and 'width="4.0"' in e2e_txt and "<th data-sort>Stage</th>" in e2e_txt
+        assert "00_overture_fetch_raw" in e2e_txt and "50_infra_build_routing_pillars" in e2e_txt and "52_build_wide_feature_table_res12" in e2e_txt
+        assert "e2e-scope-banner" in e2e_txt and "data-filterable" in e2e_txt and 'data-filter-col="drop"' in e2e_txt and 'data-filter-col="dag"' in e2e_txt
         assert 'data-filter-col="storage"' in e2e_txt and 'data-filter-col="status"' in e2e_txt
         assert "badge-ok" in e2e_txt and "badge-metrics" in e2e_txt and "badge-warm" in e2e_txt
         assert "On Disk" in e2e_txt and "Metrics Only" in e2e_txt
@@ -145,16 +156,18 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
             pg_txt = (out_dir / pg).read_text(encoding="utf-8")
             assert 'href="e2e.html"' in pg_txt and "E2E Timeline" in pg_txt
         idx_txt = (out_dir / "index.html").read_text(encoding="utf-8")
+        ov_det_txt = (out_dir / ov_href).read_text(encoding="utf-8")
+        assert "uccle_churchill" not in idx_txt and "uccle_churchill" not in ov_det_txt and "3 / 0" not in ov_det_txt and "2682" in ov_det_txt
         assert "E2E Corridor Timeline" in idx_txt and 'href="e2e.html"' in idx_txt and CORRIDOR_DATASET in idx_txt
         css_txt = (out_dir / "assets/cockpit.css").read_text(encoding="utf-8")
-        for cls_tok in (".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
+        for cls_tok in ("--iso:", ".vsvg-wrap", ".e2e-vsvg", ".e2e-dag-strip", ".e2e-ingestion-block", ".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
             assert cls_tok in css_txt
 
-        # Synthetic gap escaping & numeric fallback check (from_toi empty -> 28t, to_toi HTML-escaped)
-        syn_idx = {**idx, "e2e_timeline": {**idx["e2e_timeline"], "drops": [{**idx["e2e_timeline"]["drops"][0], "gaps": [{"from_toi": "", "from_tiles": 28, "to_toi": "a<b>&c", "to_tiles": 448, "from_pct": 1.0, "to_pct": 16.7, "delta_pct": 15.7, "kind": "step<1>"}]}]}}
+        # Synthetic gap escaping & empty vertical SVG state when e2e_ingestion has no stages
+        syn_idx = {**idx, "e2e_timeline": {**idx["e2e_timeline"], "drops": [{**idx["e2e_timeline"]["drops"][0], "e2e_ingestion": {"status": "MISSING", "stages": []}, "gaps": [{"from_toi": "", "from_tiles": 28, "to_toi": "a<b>&c", "to_tiles": 448, "from_pct": 1.0, "to_pct": 16.7, "delta_pct": 15.7, "kind": "step<1>"}]}]}}
         syn_p = tool.render_e2e_page(syn_idx, ws / "syn_out", ws)
         syn_txt = syn_p.read_text(encoding="utf-8")
-        assert "28t &rarr; a&lt;b&gt;&amp;c (+15.7%, step&lt;1&gt;)" in syn_txt
+        assert "28t &rarr; a&lt;b&gt;&amp;c (+15.7%, step&lt;1&gt;)" in syn_txt and 'viewBox="0 0 960 90"' in syn_txt and "status=MISSING" in syn_txt
 
         # 4. Empty-state resilience (drops == [] and missing e2e_timeline)
         empty_ws = self.tmp_path / "e2e_empty_ws"

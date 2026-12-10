@@ -6,7 +6,7 @@ specifications:
       - "GLOBAL"
     title: "Datalake Cockpit Index Builder, 9-Key Triangle Coherence, Offline HTML Portal, make cockpit CLI & Post-Run Hook"
     description: >-
-      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 9 micro-mixins
+      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 11 micro-mixins
       orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le
       scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents, destination portail
       par défaut data/cockpit/ via resolve_default_out_dir()) :
@@ -16,19 +16,18 @@ specifications:
       (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json, REV_*.json, table_dirs aligné sur shared_routing/{edges_res11_cache,macro_edges_res9_cache} pour le repli disque compute_toi_scoped_cache_res6_hash & liens relatifs HTML,
       couverture shared vs profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables).
       2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et _archive/ sur iso/infra/overture enrichi
-      par run_metrics.parquet (37c), inférence overture_release/overture_dataset depuis run_id OVERTURE si manifeste absent,
-      et rétro-mapping déterministe Build/Lot/Batch en 4 niveaux (natif/pipeline.yaml, final_report.md désambiguïsé par
-      fenêtre temporelle anti-faux-positif compare=, fenêtre batch_queue.parquet, puis unmapped), peuplant report_path.
-      3) CockpitCoherenceMixin & CockpitE2eIndexerMixin : matrice 9 clés canoniques (ALIGNED/DRIFTED/TRIANGLE_DRIFT,
-      cache_res6_hash mémoïsé scopé TOI, fallback déterministe OVERTURE active_overture_manifest par producer_run_id ou
-      fenêtre temporelle derived_manifests OK avec garde anti-faux-positifs FAILED/MISMATCH/non-producteur), graphe 1-N et e2e_timeline benelux_border_corridor.
-      4) CockpitHtmlRenderer (CockpitE2eTimelineMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin,
-      CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu statique multi-pages (5 vues dont e2e.html avec SVG
-      inline 0%-100%, gaps TOI sans suffixe t et échappés HTML, sous-pistes INFRA y_warm/y_fail anti-collision + polyline
-      SUCCESS-only + peinture ON_DISK au-dessus, responsive .e2e-scope-banner/.kpi-grid, et provenance fallback fiche détail)
-      100 % Vanilla HTML5/CSS/JS anglais (0 http(s):// et 0 file://), chemins relatifs rel_fs_href, thème sombre/clair,
-      filtres/tri ?q= & #toggle-archive, écriture atomique .tmp.<pid>, purge orphelins, CLI --out & --snapshot-run,
-      et exposition de la pilule relative reproduce_e2e.sh dans CockpitDetailPagesMixin.render_run_detail_page() dès que (rdir / 'reproduce_e2e.sh').is_file() ([TOOL-DEVEX-13]).
+      par run_metrics.parquet (37c), résolution rétroactive du scope OVERTURE (active_toi=dataset, res6_tiles_count=2682
+      sur benelux_border_corridor), inférence release/dataset depuis run_id, et rétro-mapping 4 niveaux Build/Lot/Batch.
+      3) CockpitCoherenceMixin, CockpitE2eIndexerMixin & CockpitE2eIngestionMixin : matrice 9 clés (ALIGNED/DRIFTED/TRIANGLE_DRIFT,
+      cache_res6_hash scopé TOI, fallback déterministe OVERTURE active_overture_manifest), graphe 1-N, e2e_timeline
+      benelux_border_corridor (scope OVERTURE 2682t) et ingestion O(1) stage_metrics.parquet (OVERTURE->INFRA->ISO=100.0%,
+      sélection cold-first INFRA, tiles/min, RAM/spill, COLD/DELTA/WARM/COMPUTE, résilience MISSING/CORRUPT).
+      4) CockpitHtmlRenderer (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin, CockpitLayoutAssetsMixin,
+      CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu statique multi-pages (5 vues
+      dont e2e.html avec SVG 0%-100% + diagramme SVG vertical inline e2e-vsvg 100% étape par étape cliquable + bandeau
+      e2e-dag-strip + table triable data-sort, sous-pistes INFRA anti-collision et variable CSS --iso dark/light)
+      100 % Vanilla HTML5/CSS/JS anglais (0 http(s)://, 0 file://, 0 xmlns=), chemins relatifs rel_fs_href, thème sombre/clair,
+      filtres/tri ?q= & #toggle-archive, écriture atomique .tmp.<pid>, purge orphelins, CLI --out/--snapshot-run & pilule reproduce_e2e.sh ([TOOL-DEVEX-13]).
       5) Cible Makefile .PHONY: cockpit (makefiles/00_helpers.mk, make cockpit [out=data/cockpit] [run=...] [no_archive=1]
       [json=1], 100 % anglais conforme tools/make_help.py --check) et hook post-run léger non-bloquant (< 2 s) dans main.py
       (finally: après write_execution_summary_txt() sur overture/infra/iso, sous garde hermétique pytest

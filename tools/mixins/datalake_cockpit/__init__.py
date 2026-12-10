@@ -24,7 +24,9 @@ from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_indexer import (
     GAP_MIN_DELTA_PCT,
     CockpitE2eIndexerMixin,
 )
+from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_ingestion import CockpitE2eIngestionMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_timeline import CockpitE2eTimelineMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_vertical_svg import CockpitE2eVerticalSvgMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_layout_assets import CockpitLayoutAssetsMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_link_helpers import CockpitLinkHelpersMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_overview_pages import CockpitOverviewPagesMixin
@@ -34,6 +36,7 @@ from tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner import CockpitSto
 
 class CockpitHtmlRenderer(
     CockpitE2eTimelineMixin,
+    CockpitE2eVerticalSvgMixin,
     CockpitDetailPagesMixin,
     CockpitOverviewPagesMixin,
     CockpitLinkHelpersMixin,
@@ -52,7 +55,9 @@ __all__ = [
     "CockpitRunsIndexerMixin",
     "CockpitCoherenceMixin",
     "CockpitE2eIndexerMixin",
+    "CockpitE2eIngestionMixin",
     "CockpitE2eTimelineMixin",
+    "CockpitE2eVerticalSvgMixin",
     "CockpitLayoutAssetsMixin",
     "CockpitLinkHelpersMixin",
     "CockpitOverviewPagesMixin",
