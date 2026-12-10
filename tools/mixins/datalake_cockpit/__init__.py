@@ -18,6 +18,7 @@ OVERTURE_DERIVED_MANIFEST_SPECS: Tuple[Tuple[str, str, str], ...] = (
 
 from tools.mixins.datalake_cockpit.mixin_cockpit_coherence import CockpitCoherenceMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_detail_pages import CockpitDetailPagesMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_baseline import CockpitE2eBaselineMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_indexer import (
     CORRIDOR_DATASET,
     CORRIDOR_FULL_TILES,
@@ -56,6 +57,7 @@ __all__ = [
     "CockpitCoherenceMixin",
     "CockpitE2eIndexerMixin",
     "CockpitE2eIngestionMixin",
+    "CockpitE2eBaselineMixin",
     "CockpitE2eTimelineMixin",
     "CockpitE2eVerticalSvgMixin",
     "CockpitLayoutAssetsMixin",

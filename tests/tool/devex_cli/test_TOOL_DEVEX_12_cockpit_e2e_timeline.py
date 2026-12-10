@@ -149,7 +149,9 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert 'stage_metrics=<code>OK</code>' in e2e_txt and 'width="4.0"' in e2e_txt and "<th data-sort>Stage</th>" in e2e_txt
         assert "00_overture_fetch_raw" in e2e_txt and "50_infra_build_routing_pillars" in e2e_txt and "52_build_wide_feature_table_res12" in e2e_txt
         assert "e2e-scope-banner" in e2e_txt and "data-filterable" in e2e_txt and 'data-filter-col="drop"' in e2e_txt and 'data-filter-col="dag"' in e2e_txt
-        assert 'data-filter-col="storage"' in e2e_txt and 'data-filter-col="status"' in e2e_txt
+        assert 'data-filter-col="storage"' in e2e_txt and 'data-filter-col="status"' in e2e_txt and 'data-filter-col="role"' in e2e_txt
+        assert 'stroke-dasharray="4 3"' in e2e_txt and 'fill-opacity="0.32"' in e2e_txt and "PURGED (FORECAST)" in e2e_txt and "FORECAST" in e2e_txt
+        assert "e2e-baseline-strip" in e2e_txt and 'data-role="INCREMENTAL_MILESTONE"' in e2e_txt and "badge-milestone" in e2e_txt and "badge-forecast" in e2e_txt
         assert "badge-ok" in e2e_txt and "badge-metrics" in e2e_txt and "badge-warm" in e2e_txt
         assert "On Disk" in e2e_txt and "Metrics Only" in e2e_txt
         for pg in ("index.html", "overture.html", "infra.html", "iso.html", "e2e.html"):
@@ -160,7 +162,7 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert "uccle_churchill" not in idx_txt and "uccle_churchill" not in ov_det_txt and "3 / 0" not in ov_det_txt and "2682" in ov_det_txt
         assert "E2E Corridor Timeline" in idx_txt and 'href="e2e.html"' in idx_txt and CORRIDOR_DATASET in idx_txt
         css_txt = (out_dir / "assets/cockpit.css").read_text(encoding="utf-8")
-        for cls_tok in ("--iso:", ".vsvg-wrap", ".e2e-vsvg", ".e2e-dag-strip", ".e2e-ingestion-block", ".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
+        for cls_tok in ("--iso:", ".vsvg-wrap", ".e2e-vsvg", ".e2e-dag-strip", ".e2e-ingestion-block", ".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".badge-baseline", ".badge-milestone", ".badge-forecast", ".e2e-baseline-strip", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
             assert cls_tok in css_txt
 
         # Synthetic gap escaping & empty vertical SVG state when e2e_ingestion has no stages

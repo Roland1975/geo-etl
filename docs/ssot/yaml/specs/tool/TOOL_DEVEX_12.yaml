@@ -6,7 +6,7 @@ specifications:
       - "GLOBAL"
     title: "Datalake Cockpit Index Builder, 9-Key Triangle Coherence, Offline HTML Portal, make cockpit CLI & Post-Run Hook"
     description: >-
-      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 11 micro-mixins
+      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 12 micro-mixins
       orthogonaux dans tools/mixins/datalake_cockpit/ enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le
       scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents, destination portail
       par défaut data/cockpit/ via resolve_default_out_dir()) :
@@ -18,14 +18,15 @@ specifications:
       2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et _archive/ sur iso/infra/overture enrichi
       par run_metrics.parquet (37c), résolution rétroactive du scope OVERTURE (active_toi=dataset, res6_tiles_count=2682
       sur benelux_border_corridor), inférence release/dataset depuis run_id, et rétro-mapping 4 niveaux Build/Lot/Batch.
-      3) CockpitCoherenceMixin, CockpitE2eIndexerMixin & CockpitE2eIngestionMixin : matrice 9 clés (ALIGNED/DRIFTED/TRIANGLE_DRIFT,
-      cache_res6_hash scopé TOI, fallback déterministe OVERTURE active_overture_manifest), graphe 1-N, e2e_timeline
-      benelux_border_corridor (scope OVERTURE 2682t) et ingestion O(1) stage_metrics.parquet (OVERTURE->INFRA->ISO=100.0%,
-      sélection cold-first INFRA, tiles/min, RAM/spill, COLD/DELTA/WARM/COMPUTE, résilience MISSING/CORRUPT).
+      3) CockpitCoherenceMixin, CockpitE2eIndexerMixin, CockpitE2eIngestionMixin & CockpitE2eBaselineMixin : matrice 9 clés
+      (ALIGNED/DRIFTED/TRIANGLE_DRIFT, cache_res6_hash scopé TOI, fallback OVERTURE active_overture_manifest), graphe 1-N,
+      e2e_timeline benelux_border_corridor (OVERTURE 2682t), ingestion O(1) stage_metrics.parquet complétée 25/25 à froid
+      via priors SSOT [metrics_forecast] (PURGED (FORECAST) + DELTA/WARM -> FORECAST, OVERTURE->INFRA->ISO=100.0%, tiles/min,
+      RAM/spill, résilience MISSING/CORRUPT), classification TRUE_E2E_BASELINE vs INCREMENTAL_MILESTONE & comparateur inter-E2E.
       4) CockpitHtmlRenderer (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin, CockpitLayoutAssetsMixin,
-      CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu statique multi-pages (5 vues
-      dont e2e.html avec SVG 0%-100% + diagramme SVG vertical inline e2e-vsvg 100% étape par étape cliquable + bandeau
-      e2e-dag-strip + table triable data-sort, sous-pistes INFRA anti-collision et variable CSS --iso dark/light)
+      CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu statique multi-pages (5 vues dont
+      e2e.html avec SVG 0%-100%, bandeau e2e-baseline-strip, SVG vertical inline e2e-vsvg 100% barres pointillées 4 3 FORECAST,
+      bandeau e2e-dag-strip obs/reconstruit, filtre data-role, table triable data-sort, sous-pistes INFRA & --iso dark/light)
       100 % Vanilla HTML5/CSS/JS anglais (0 http(s)://, 0 file://, 0 xmlns=), chemins relatifs rel_fs_href, thème sombre/clair,
       filtres/tri ?q= & #toggle-archive, écriture atomique .tmp.<pid>, purge orphelins, CLI --out/--snapshot-run & pilule reproduce_e2e.sh ([TOOL-DEVEX-13]).
       5) Cible Makefile .PHONY: cockpit (makefiles/00_helpers.mk, make cockpit [out=data/cockpit] [run=...] [no_archive=1]
@@ -34,4 +35,4 @@ specifications:
       not base_dir.is_absolute() and active_toi != 'test_toi', écrivant <run_dir>/reports/cockpit/index.html tout en
       préservant not (run_dir / 'html').exists() et rafraîchissant data/cockpit/index.html via un unique build_index()).
     implementation: "tools/datalake_cockpit.py, tools/mixins/datalake_cockpit/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py, makefiles/00_helpers.mk & main.py"
-    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py, test_TOOL_DEVEX_12_cockpit_html_portal.py, test_TOOL_DEVEX_12_cockpit_cli_and_hook.py, test_TOOL_DEVEX_12_cockpit_e2e_index.py, test_TOOL_DEVEX_12_cockpit_e2e_timeline.py"
+    test_binding: "test_TOOL_DEVEX_12_cockpit_index_and_coherence.py, test_TOOL_DEVEX_12_cockpit_html_portal.py, test_TOOL_DEVEX_12_cockpit_cli_and_hook.py, test_TOOL_DEVEX_12_cockpit_e2e_index.py, test_TOOL_DEVEX_12_cockpit_e2e_timeline.py, test_TOOL_DEVEX_12_cockpit_e2e_baseline_and_forecast.py"

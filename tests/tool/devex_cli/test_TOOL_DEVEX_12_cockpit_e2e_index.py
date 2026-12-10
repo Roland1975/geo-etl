@@ -133,23 +133,24 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         assert d1["overture_attached_by_release"] is True and len(d1["overture_runs"]) == 1 and d1["gaps"] == []
         assert d2["overture_release"] == rel_old and d2["drop_date"] == dd_old and len(d2["gaps"]) == 1 and d2["gaps"][0]["kind"] == "trailing"
 
-        # E2E stage_metrics ingestion: OVERTURE->INFRA->ISO order, cold-first INFRA, exact 100.0% normalization, tiles/min & cache_status
+        # E2E stage_metrics ingestion + 25/25 cold forecast backfill: OVERTURE->INFRA->ISO order, exact 100.0% normalization, tiles/min & cache_status
         assert e2e["sources"]["stage_metrics_status"] == "OK"
         ing0 = d0["e2e_ingestion"]
-        assert ing0["status"] == "OK" and ing0["stages_count"] == 4 and ing0["total_duration_s"] == 4640.0
-        assert [(st["dag_name"], st["stage_id"], st["source_run_id"], st["cache_status"]) for st in ing0["stages"]] == [
-            ("overture", "overture_build_morphology_store", ov_disk, "COMPUTE"),
-            ("infra", "infra_build_routing_pillars", inf_disk, "COLD"),
-            ("infra", "infra_build_transit_probes", "INFRA_20261207T150000_118W", "WARM"),
-            ("iso", "build_wide_feature_table_res12", "ISO_20261207T184000_full", "COMPUTE"),
-        ]
+        assert ing0["status"] == "OK" and ing0["stages_count"] == 25 and ing0["observed_stages_count"] == 4 and ing0["observed_duration_s"] == 4640.0
+        assert ing0["forecast_stages_count"] == 22 and ing0["purged_stages_count"] == 21 and ing0["delta_backfilled_count"] == 1
+        st_by_id = {st["stage_id"]: st for st in ing0["stages"]}
+        assert (st_by_id["overture_build_morphology_store"]["source_run_id"], st_by_id["overture_build_morphology_store"]["cache_status"], st_by_id["overture_build_morphology_store"]["is_forecast"]) == (ov_disk, "COMPUTE", False)
+        assert (st_by_id["infra_build_routing_pillars"]["source_run_id"], st_by_id["infra_build_routing_pillars"]["cache_status"], st_by_id["infra_build_routing_pillars"]["is_forecast"]) == (inf_disk, "COLD", False)
+        assert (st_by_id["infra_build_transit_probes"]["source_run_id"], st_by_id["infra_build_transit_probes"]["observed_cache_status"], st_by_id["infra_build_transit_probes"]["cache_status"], st_by_id["infra_build_transit_probes"]["is_forecast"]) == ("INFRA_20261207T150000_118W", "WARM", "FORECAST", True)
+        assert (st_by_id["build_wide_feature_table_res12"]["source_run_id"], st_by_id["build_wide_feature_table_res12"]["cache_status"], st_by_id["build_wide_feature_table_res12"]["is_forecast"]) == ("ISO_20261207T184000_full", "COMPUTE", False)
         assert round(sum(ing0["by_dag"][d]["duration_pct"] for d in ("overture", "infra", "iso")), 1) == 100.0
         assert round(sum(st["duration_pct"] for st in ing0["stages"]), 2) == 100.0
-        assert ing0["stages"][0]["tiles_per_min"] == 268.2 and ing0["stages"][1]["tiles_per_min"] == 53.64
-        # Verify DELTA cache_status & non-corridor OVERTURE runs scope fallback (raw_toi mismatch -> 0 vs match -> raw_tiles)
+        assert st_by_id["overture_build_morphology_store"]["tiles_per_min"] == 268.2 and st_by_id["infra_build_routing_pillars"]["tiles_per_min"] == 53.64
+        # Verify DELTA cache_status -> FORECAST backfill & non-corridor OVERTURE runs scope fallback
         delta_tl: Dict[str, Any] = {"sources": {}, "drops": [{"runs": [{"run_id": "INFRA_20261207T150000_118W", "dag_name": "infra", "status": "SUCCESS", "ts_utc": "2026-12-07T15:00:00+00:00", "res6_tiles_count": 2682, "res6_tiles_computed": 28, "on_disk": False}]}]}
         CockpitE2eIngestionMixin.attach_e2e_ingestion_to_timeline(ws, cfg_ws, delta_tl)
-        assert delta_tl["drops"][0]["e2e_ingestion"]["stages"][0]["cache_status"] == "DELTA"
+        d_pil = next(st for st in delta_tl["drops"][0]["e2e_ingestion"]["stages"] if st["stage_id"] == "infra_build_routing_pillars")
+        assert (d_pil["observed_cache_status"], d_pil["forecast_reason"], d_pil["cache_status"], d_pil["is_forecast"]) == ("DELTA", "DELTA", "FORECAST", True)
         nc_ws = self.tmp_path / "ov_nc_ws"
         (nc_ws / "data/runs/overture/OVERTURE_20261207T100000_2026-11-18.0_brussels").mkdir(parents=True)
         (nc_ws / "data/runs/overture/OVERTURE_20261207T110000_2026-11-18.0_brussels").mkdir(parents=True)

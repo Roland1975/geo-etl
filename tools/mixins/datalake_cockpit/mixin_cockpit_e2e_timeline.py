@@ -150,7 +150,7 @@ class CockpitE2eTimelineMixin:
         for d in drops:
             dk, cnts = str(d.get("drop_key") or "-"), (d.get("counts") or {})
             drop_opts.append(dk)
-            badges = ('<span class="badge badge-ok">ACTIVE</span>' if d.get("is_active") else '<span class="badge badge-arch">HISTORICAL</span>') + (' <span class="badge badge-warn">Shared OVERTURE</span>' if d.get("overture_attached_by_release") else "")
+            badges = ('<span class="badge badge-ok">ACTIVE</span>' if d.get("is_active") else '<span class="badge badge-arch">HISTORICAL</span>') + (' <span class="badge badge-baseline">TRUE E2E BASELINE</span>' if (d.get("e2e_baseline") or {}).get("is_true_e2e") else ' <span class="badge badge-milestone">INCREMENTAL MILESTONE</span>') + (' <span class="badge badge-warn">Shared OVERTURE</span>' if d.get("overture_attached_by_release") else "")
             gaps_iso = list(d.get("gaps") or [])
             gap_parts = [f'{ft} &rarr; {tt} (+{float(g["delta_pct"]):.1f}%, {e(str(g.get("kind") or ""), quote=True)})' for g in gaps_iso for ft in [e(str(g["from_toi"]), quote=True) if g.get("from_toi") else f'{int(g.get("from_tiles") or 0):,}t'] for tt in [e(str(g["to_toi"]), quote=True) if g.get("to_toi") else f'{int(g.get("to_tiles") or 0):,}t']]
             gap_txt = " &middot; ".join(gap_parts) if gap_parts else f"No ISO coverage gaps &gt;= {GAP_MIN_DELTA_PCT:.1f}%."
@@ -159,7 +159,7 @@ class CockpitE2eTimelineMixin:
                 f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%) &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
                 f'<div class="svg-wrap">{cls._render_drop_timeline_svg(d, ctx)}</div>'
                 f'<div class="kpi-sub"><strong>Coverage Gaps (&gt;= {GAP_MIN_DELTA_PCT:.0f}%):</strong> {gap_txt}</div>'
-                f'{cls.render_drop_ingestion_section(d, ctx)}</section>'
+                f'{cls.render_drop_baseline_banner(d)}{cls.render_drop_ingestion_section(d, ctx)}</section>'
             )
             warm_ids = {str(p.get("run_id") or "") for p in (d.get("infra_trajectory") or []) if p.get("is_warm_cache")}
             iso_rc: Dict[Tuple[str, int, str], int] = {(str(m.get("active_toi") or ""), int(m.get("res6_tiles_count") or 0), str(m.get("status") or "")): int(m.get("repeat_count") or 1) for m in (d.get("iso_milestones") or [])}
@@ -170,7 +170,8 @@ class CockpitE2eTimelineMixin:
                 on_d = bool(r.get("on_disk")) and rid in ctx["idx_runs"]
                 rid_h = f'<a href="{e(cls.detail_page_relpath(_DAG_KIND_MAP.get(dn, "iso"), rid), quote=True)}"><code>{e(rid, quote=True)}</code></a>' if on_d else f"<code>{e(rid, quote=True)}</code>"
                 stg_b = '<span class="badge badge-ok">On Disk</span>' if r.get("on_disk") else '<span class="badge badge-metrics">Metrics Only</span>'
-                notes: List[str] = []
+                r_role, m_lbl = str(r.get("run_classification") or "INCREMENTAL_MILESTONE"), str(r.get("milestone_label") or "")
+                notes: List[str] = [f'<span class="badge {"badge-baseline" if r_role == "TRUE_E2E_BASELINE" else "badge-milestone"}">{e(m_lbl or r_role, quote=True)}</span>']
                 if dn == "infra" and rid in warm_ids:
                     notes.append('<span class="badge badge-warm">WARM +0t</span>')
                 if dn == "iso" and (rc_v := iso_rc.get((str(r.get("active_toi") or ""), int(r.get("res6_tiles_count") or 0), st), 1)) > 1:
@@ -181,7 +182,7 @@ class CockpitE2eTimelineMixin:
                 dur = f"{float(r['wall_duration_s']):.1f}s" if r.get("wall_duration_s") is not None else "-"
                 rss = f"{float(r['max_rss_mb']):.0f} MB" if r.get("max_rss_mb") is not None else "-"
                 table_rows.append(
-                    f'<tr data-archived="{"true" if r.get("is_archived") else "false"}" data-drop="{e(dk, quote=True)}" data-dag="{e(dn, quote=True)}" data-storage="{e(stg, quote=True)}" data-status="{e(st, quote=True)}">'
+                    f'<tr data-archived="{"true" if r.get("is_archived") else "false"}" data-drop="{e(dk, quote=True)}" data-dag="{e(dn, quote=True)}" data-storage="{e(stg, quote=True)}" data-status="{e(st, quote=True)}" data-role="{e(r_role, quote=True)}">'
                     f'<td><code>{e(dk, quote=True)}</code></td><td><span class="chip">{e(dn.upper(), quote=True)}</span></td><td>{rid_h}</td><td>{stg_b}</td>'
                     f'<td><span class="badge {_STATUS_BADGE.get(st, "badge-arch")}">{e(st, quote=True)}</span></td><td>{e(str(r.get("active_toi") or "-"), quote=True)}</td>'
                     f'<td>{int(r.get("res6_tiles_count") or 0):,}t ({float(r.get("coverage_pct") or 0.0):.1f}%)</td><td>{" ".join(notes) or "-"}</td>'
@@ -203,7 +204,7 @@ class CockpitE2eTimelineMixin:
             '<section class="card filter-section"><h2>Chronological Corridor Runs</h2><div class="filter-bar"><input type="search" data-filter-search placeholder="Filter run_id, drop, TOI, Crescendo...">'
             f'<select data-filter-col="drop"><option value="">All Drops</option>{opt_drop}</select><select data-filter-col="dag"><option value="">All DAGs</option>{opt_dag}</select>'
             '<select data-filter-col="storage"><option value="">All Storage</option><option value="ON_DISK">On Disk</option><option value="METRICS_ONLY">Metrics Only</option></select>'
-            f'<select data-filter-col="status"><option value="">All Status</option>{opt_st}</select><label class="chk"><input type="checkbox" id="toggle-archive" checked> Show archived</label><span class="filter-count" data-filter-count></span></div>'
+            f'<select data-filter-col="status"><option value="">All Status</option>{opt_st}</select><select data-filter-col="role"><option value="">All Roles</option><option value="TRUE_E2E_BASELINE">True E2E Baseline</option><option value="INCREMENTAL_MILESTONE">Incremental Milestone</option></select><label class="chk"><input type="checkbox" id="toggle-archive" checked> Show archived</label><span class="filter-count" data-filter-count></span></div>'
             '<div class="table-wrap"><table data-filterable><thead><tr><th data-sort>Drop</th><th data-sort>DAG</th><th data-sort>Run ID</th><th data-sort>Storage</th><th data-sort>Status</th><th data-sort>TOI</th><th data-sort>Res6 / %</th><th data-sort>Notes</th><th data-sort>Timestamp UTC</th><th data-sort>Duration</th><th data-sort>Max RSS</th></tr></thead><tbody>' + "".join(table_rows) + "</tbody></table></div></section>",
         ])
         return cls.write_text_atomic(page_p, cls.render_page_shell("GEO-ETL Cockpit — E2E Timeline", "e2e", body, depth=0, meta=s))

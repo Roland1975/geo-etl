@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_baseline import CockpitE2eBaselineMixin
+
 logger = logging.getLogger(__name__)
 
 _CANONICAL_STAGE_ORDER: Dict[str, Tuple[Tuple[int, str], ...]] = {
@@ -93,6 +95,7 @@ class CockpitE2eIngestionMixin:
     ) -> Dict[str, Any]:
         sm_src = cls.load_stage_metrics_by_run(root_dir, config)
         stage_order = cls.resolve_canonical_stage_order(config)
+        priors = CockpitE2eBaselineMixin.resolve_cockpit_cold_priors(config)
         sources = e2e_timeline.setdefault("sources", {})
         sources["stage_metrics_status"] = sm_src["status"]
         by_run: Mapping[str, Mapping[str, Dict[str, Any]]] = sm_src["by_run"]
@@ -196,4 +199,5 @@ class CockpitE2eIngestionMixin:
                 "status": ing_status, "total_duration_s": round(total_raw, 2),
                 "stages_count": len(stages), "by_dag": by_dag, "stages": stages,
             }
-        return e2e_timeline
+            CockpitE2eBaselineMixin.backfill_drop_ingestion_forecast(drop, stage_order, priors)
+        return CockpitE2eBaselineMixin.classify_e2e_baselines_and_milestones(e2e_timeline, by_run, stage_order, priors)
