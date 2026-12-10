@@ -125,7 +125,9 @@ def extract_run_metrics_rows(
                 f"GROUP BY stage_id, sub_step HAVING MAX(progress_total) > 0)"
             ).fetchone()
             http_delta_s = float(r_http[0]) if r_http and r_http[0] is not None else 0.0
-            r_r6 = conn.execute(f"SELECT COALESCE(MAX(progress_done), 0) FROM read_parquet('{hb_sql}') WHERE stage_id IN ('infra_build_isochrones_res9', 'infra_build_transit_isochrones')").fetchone()
+            r_r6 = conn.execute(
+                f"SELECT GREATEST(COALESCE((SELECT MAX(progress_done) FROM read_parquet('{hb_sql}') WHERE stage_id IN ('infra_build_isochrones_res9', 'infra_build_transit_isochrones')), 0), COALESCE((SELECT MAX(s_r6) FROM (SELECT SPLIT_PART(sub_step, ' ', 2) AS pk, SUM(COALESCE(TRY_CAST(REGEXP_EXTRACT(sub_step, '\\((\\d+) r6\\)', 1) AS BIGINT), 0)) AS s_r6 FROM (SELECT DISTINCT sub_step FROM read_parquet('{hb_sql}') WHERE stage_id = 'infra_build_routing_pillars' AND sub_step LIKE '50.HTTP % r6)') GROUP BY pk)), 0))"
+            ).fetchone()
             res6_tiles_computed = int(r_r6[0]) if r_r6 and r_r6[0] is not None else 0
 
         if not status:
@@ -172,7 +174,7 @@ def extract_run_metrics_rows(
         conn.close()
 
     ts_utc = ts_utc or datetime.fromtimestamp(run_path.stat().st_mtime, tz=timezone.utc).isoformat()
-    if res6_tiles_computed == 0 and any(s in stage_tele and stage_tele[s][0] > 0.0 for s in ("infra_build_isochrones_res9", "infra_build_transit_isochrones")):
+    if res6_tiles_computed == 0 and any(s in stage_tele and stage_tele[s][0] > 0.0 for s in ("infra_build_isochrones_res9", "infra_build_transit_isochrones", "infra_build_routing_pillars")):
         res6_tiles_computed = res6_tiles_count
     res12_cells_count = next((res12_found[k] for k in ("res12_tt_matrix.parquet", "super_magnet_index.parquet", "wide_feature_bool_res12.parquet") if k in res12_found), 0)
 

@@ -14,15 +14,17 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.metrics_forecast import (
     FORECAST_SCENARIOS,
     TILES_HASH_GTFS_COUPLING_NOTE,
+    VALID_CACHE_MODES,
     VALID_SCENARIO_FILTERS,
     MetricsAggregatorMixin,
+    MetricsColdWarmMixin,
     MetricsForecasterMixin,
     MetricsMatrixMixin,
     MetricsPlotterMixin,
 )
 
 
-class MetricsForecastTool(MetricsMatrixMixin, MetricsPlotterMixin, MetricsForecasterMixin, MetricsAggregatorMixin, BaseCLITool):
+class MetricsForecastTool(MetricsMatrixMixin, MetricsPlotterMixin, MetricsForecasterMixin, MetricsColdWarmMixin, MetricsAggregatorMixin, BaseCLITool):
     """[TOOL-DEVEX-09] [GLOBAL-ARC-46] [REG-VAL-11] Multi-DAG metrics summary, forecaster, SVG dashboard, and 3x4 matrix CLI."""
 
     def execute(
@@ -33,6 +35,7 @@ class MetricsForecastTool(MetricsMatrixMixin, MetricsPlotterMixin, MetricsForeca
         toi_override: Optional[str] = None,
         tiles_override: Optional[int] = None,
         scenario: str = "all",
+        cache_mode: str = "cold",
         backfill: bool = False,
         metrics_dir: Optional[Path] = None,
         runs_base_dir: Optional[Path] = None,
@@ -115,12 +118,15 @@ class MetricsForecastTool(MetricsMatrixMixin, MetricsPlotterMixin, MetricsForeca
         target_info = self.resolve_forecast_target_tiles(
             self.config, profile_override=profile_override, toi_override=toi_override, tiles_override=tiles_override
         )
-        matrix = self.build_four_scenarios_matrix(int(target_info["tiles_count"]), summary, scenario_filter=scenario)
-        report = self.render_metrics_forecast(target_info, matrix, summary)
+        priors = self.load_forecast_priors(self.config)
+        matrix = self.build_four_scenarios_matrix(
+            int(target_info["tiles_count"]), summary, scenario_filter=scenario, cache_mode=cache_mode, priors=priors
+        )
+        report = self.render_metrics_forecast(target_info, matrix, summary, cache_mode=cache_mode)
         print(report)
         return {
-            "mode": "forecast", "metrics_dir": m_dir, "backfill": backfill_info, "target": target_info,
-            "summary": summary, "matrix": matrix, "report": report,
+            "mode": "forecast", "cache_mode": cache_mode, "priors": priors, "metrics_dir": m_dir,
+            "backfill": backfill_info, "target": target_info, "summary": summary, "matrix": matrix, "report": report,
         }
 
 
@@ -139,6 +145,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--toi", type=str, default=None, help="TOI slug for forecast H3 Res 6 tile resolution.")
     parser.add_argument("--tiles", type=int, default=None, help="Explicit positive count of H3 Res 6 tiles for forecast.")
     parser.add_argument("--scenario", type=str, default="all", help="Renewal scenario filter (all|full_rebuild|gtfs_only|osm_pbf_only|overture_only).")
+    parser.add_argument("--cache-mode", type=str, default="cold", help="Cache regime for forecast (cold|warm; default cold).")
     parser.add_argument("--out", type=str, default=None, help="Output HTML path for --chart (defaults to <metrics_dir>/metrics_charts.html).")
     parser.add_argument("--border-runs", type=str, default=None, help="Comma-separated border convergence runs (ref:RUN,k1:RUN,k2:RUN,k3:RUN).")
     parser.add_argument("--border-json", type=str, default=None, help="Precomputed border convergence JSON path for --chart.")
@@ -155,6 +162,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         toi_override=args.toi,
         tiles_override=args.tiles,
         scenario=args.scenario,
+        cache_mode=args.cache_mode,
         backfill=args.backfill,
         metrics_dir=Path(args.metrics_dir) if args.metrics_dir else None,
         runs_base_dir=Path(args.runs_dir) if args.runs_dir else None,
@@ -169,6 +177,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 __all__ = [
     "FORECAST_SCENARIOS",
+    "VALID_CACHE_MODES",
     "VALID_SCENARIO_FILTERS",
     "TILES_HASH_GTFS_COUPLING_NOTE",
     "MetricsForecastTool",

@@ -161,6 +161,7 @@ metrics-summary:
 # Purpose: Extrapolate wall time, RAM, and disk across N H3 Res 6 tiles for 4 renewal scenarios
 # Examples:
 #   make metrics-forecast profile=benelux_fr_de__gtfs_peak
+#   make metrics-forecast toi=benelux_fr_de cache_mode=warm
 #   make metrics-forecast toi=brussels
 #   make metrics-forecast tiles=1524 scenario=overture_only
 metrics-forecast:
@@ -170,6 +171,7 @@ metrics-forecast:
 		$(if $(toi),--toi "$(toi)",) \
 		$(if $(tiles),--tiles "$(tiles)",) \
 		$(if $(scenario),--scenario "$(scenario)",) \
+		$(if $(cache_mode),--cache-mode "$(cache_mode)",) \
 		$(if $(metrics_dir),--metrics-dir "$(metrics_dir)",) \
 		$(if $(runs_dir),--runs-dir "$(runs_dir)",)
 

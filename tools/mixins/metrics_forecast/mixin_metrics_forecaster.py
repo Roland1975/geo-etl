@@ -7,6 +7,7 @@ from core.utils.utils_execution import (
     compute_toi_required_h3_res6,
 )
 from core.utils.utils_stats import format_ascii_table
+from tools.mixins.metrics_forecast.mixin_metrics_cold_warm import MetricsColdWarmMixin
 
 FORECAST_SCENARIOS: Tuple[str, ...] = (
     "full_rebuild",
@@ -17,7 +18,7 @@ FORECAST_SCENARIOS: Tuple[str, ...] = (
 VALID_SCENARIO_FILTERS: Tuple[str, ...] = ("all", *FORECAST_SCENARIOS)
 TILES_HASH_GTFS_COUPLING_NOTE = (
     "[REG-VAL-11] h3_res6_v3 (osm_graph_hash decouples shared from profile): "
-    "gtfs_only rebuilds transit+5% delta (~15% CacheRes6), overture_only runs ~12% ANTI JOIN delta, ISO=0 HTTP."
+    "gtfs_only rebuilds S45+S55+5%S50 (S40 preserved), overture_only runs 12% S50/S55 delta (S40/S45 preserved), ISO=0 HTTP."
 )
 
 
@@ -74,6 +75,8 @@ class MetricsForecasterMixin:
         scenario: str,
         target_tiles: int,
         summary: Mapping[str, Any],
+        cache_mode: str = "cold",
+        priors: Optional[Mapping[str, float]] = None,
     ) -> Dict[str, Any]:
         if scenario not in FORECAST_SCENARIOS:
             raise ValueError(
@@ -86,42 +89,19 @@ class MetricsForecasterMixin:
             )
 
         metrics = summary["metrics"]
-        gtfs_s = float(metrics["cost_gtfs_compile_s"]["median"])
-        val_s = float(metrics["cost_valhalla_build_s"]["median"])
-        cache_s = float(metrics["cost_cache_res6_s_per_tile"]["median"]) * float(n_tiles)
-        overture_s = float(metrics["cost_overture_s"]["median"])
-        iso_s = float(metrics["cost_iso_s_per_res6"]["median"]) * float(n_tiles)
-
+        eff = MetricsColdWarmMixin.resolve_effective_unit_costs(summary, cache_mode=cache_mode, priors=priors)
         ram_etl_mb = float(metrics["max_rss_mb"]["max"])
         ram_val_mb = float(metrics["valhalla_max_rss_mb"]["max"])
         iso_disk_mb = float(metrics["iso_disk_mb_per_res6"]["median"]) * float(n_tiles)
         infra_disk_mb = float(metrics["infra_disk_mb_per_res6"]["median"]) * float(n_tiles)
-
-        if scenario == "full_rebuild":
-            comps = {"gtfs_s": gtfs_s, "valhalla_s": val_s, "cache_res6_s": cache_s, "overture_s": overture_s, "iso_s": iso_s}
-            disk_mb = iso_disk_mb + infra_disk_mb
-            invalidated = "GTFS+Valhalla.tar+CacheRes6(v3)+Overture(v3)+ISO(v3)"
-            preserved = "NONE"
-        elif scenario == "gtfs_only":
-            comps = {"gtfs_s": gtfs_s, "valhalla_s": val_s, "cache_res6_s": cache_s * 0.15, "overture_s": 0.0, "iso_s": iso_s}
-            disk_mb = iso_disk_mb + (infra_disk_mb * 0.15)
-            invalidated = "GTFS+Valhalla.tar+ProfileCache(15%)+ISO(v3)"
-            preserved = "Overture+SharedCache(85%)"
-        elif scenario == "osm_pbf_only":
-            comps = {"gtfs_s": 0.0, "valhalla_s": val_s, "cache_res6_s": cache_s, "overture_s": 0.0, "iso_s": iso_s}
-            disk_mb = iso_disk_mb + infra_disk_mb
-            invalidated = "Valhalla.tar+CacheRes6(v3)+ISO(v3)"
-            preserved = "GTFS+Overture(v3)"
-        else:
-            comps = {"gtfs_s": 0.0, "valhalla_s": 0.0, "cache_res6_s": cache_s * 0.12, "overture_s": overture_s, "iso_s": iso_s}
-            disk_mb = iso_disk_mb + (infra_disk_mb * 0.12)
-            invalidated = "Overture(v3)+CacheDelta(12%)+ISO(v3)"
-            preserved = "GTFS+Valhalla.tar+Cache(88%)"
-
+        comps, stage_comps, disk_mb, invalidated, preserved = MetricsColdWarmMixin.build_stage_separated_components(
+            scenario, n_tiles, eff, iso_disk_mb, infra_disk_mb
+        )
         total_s = sum(comps.values())
         return {
             "scenario": scenario,
             "target_tiles": n_tiles,
+            "cache_mode": str(eff["cache_mode"]),
             "total_s": round(total_s, 2),
             "total_h": round(total_s / 3600.0, 3),
             "ram_etl_mb": round(ram_etl_mb, 1),
@@ -130,6 +110,9 @@ class MetricsForecasterMixin:
             "invalidated": invalidated,
             "preserved": preserved,
             "components": {k: round(v, 2) for k, v in comps.items()},
+            "stage_components": {k: round(v, 2) for k, v in stage_comps.items()},
+            "sources": dict(eff["sources"]),
+            "priors_used": list(eff["priors_used"]),
         }
 
     @staticmethod
@@ -137,6 +120,8 @@ class MetricsForecasterMixin:
         target_tiles: int,
         summary: Mapping[str, Any],
         scenario_filter: str = "all",
+        cache_mode: str = "cold",
+        priors: Optional[Mapping[str, float]] = None,
     ) -> List[Dict[str, Any]]:
         norm_filter = str(scenario_filter).strip().lower()
         if norm_filter not in VALID_SCENARIO_FILTERS:
@@ -145,7 +130,7 @@ class MetricsForecasterMixin:
                 f"expected one of {VALID_SCENARIO_FILTERS}."
             )
         rows = [
-            MetricsForecasterMixin.estimate_scenario_costs(sc, target_tiles, summary)
+            MetricsForecasterMixin.estimate_scenario_costs(sc, target_tiles, summary, cache_mode=cache_mode, priors=priors)
             for sc in FORECAST_SCENARIOS
         ]
         full_s = float(rows[0]["total_s"])
@@ -163,13 +148,16 @@ class MetricsForecasterMixin:
         target_info: Mapping[str, Any],
         matrix: Sequence[Mapping[str, Any]],
         summary: Mapping[str, Any],
+        cache_mode: str = "cold",
     ) -> str:
         tiles_count = int(target_info["tiles_count"])
         density = float(summary["metrics"]["res12_per_res6_density"]["median"])
         est_res12 = int(round(float(tiles_count) * density))
+        priors_used = list(matrix[0]["priors_used"]) if matrix and "priors_used" in matrix[0] else []
+        prior_tag = f" | PriorsFallback={len(priors_used)} ({','.join(priors_used)})" if priors_used else ""
         lines: List[str] = [
             "=== [TOOL-DEVEX-09] H3 RES 6 SCALING FORECAST (4 RENEWAL SCENARIOS) ===",
-            f"Target: {target_info['scope_label']} | N={tiles_count} H3 Res 6 tiles | Est. h3_res12={est_res12:,}",
+            f"Target: {target_info['scope_label']} | N={tiles_count} H3 Res 6 tiles | Est. h3_res12={est_res12:,} | CacheMode={cache_mode}{prior_tag}",
         ]
         table_rows: List[Tuple[str, ...]] = []
         for row in matrix:
@@ -178,34 +166,14 @@ class MetricsForecasterMixin:
                 if row["scenario"] == "full_rebuild"
                 else f"{row['delta_vs_full_h']:+.2f}h ({row['delta_vs_full_pct']:+.1f}%)"
             )
-            table_rows.append(
-                (
-                    str(row["scenario"]),
-                    f"{row['total_h']:.2f}",
-                    f"{row['total_s']:.1f}",
-                    delta_label,
-                    f"{row['ram_etl_mb']:.1f}",
-                    f"{row['ram_val_mb']:.1f}",
-                    f"{row['disk_mb']:.1f}",
-                    str(row["invalidated"]),
-                    str(row["preserved"]),
-                )
-            )
-        lines.append(
-            format_ascii_table(
-                (
-                    "Scenario",
-                    "Total_h",
-                    "Total_s",
-                    "Delta_vs_Full_Rebuild",
-                    "RAM_ETL_MB",
-                    "RAM_Val_MB",
-                    "Disk_MB",
-                    "Invalidated",
-                    "Preserved",
-                ),
-                table_rows,
-            )
-        )
+            table_rows.append((
+                str(row["scenario"]), f"{row['total_h']:.2f}", f"{row['total_s']:.1f}", delta_label,
+                f"{row['ram_etl_mb']:.1f}", f"{row['ram_val_mb']:.1f}", f"{row['disk_mb']:.1f}",
+                str(row["invalidated"]), str(row["preserved"]),
+            ))
+        lines.append(format_ascii_table(
+            ("Scenario", "Total_h", "Total_s", "Delta_vs_Full_Rebuild", "RAM_ETL_MB", "RAM_Val_MB", "Disk_MB", "Invalidated", "Preserved"),
+            table_rows,
+        ))
         lines.append(f"Note: {TILES_HASH_GTFS_COUPLING_NOTE}")
         return "\n".join(lines)

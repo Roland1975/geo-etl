@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow.parquet as pq
 
 from core.utils.utils_stats import format_ascii_table
+from tools.mixins.metrics_forecast.mixin_metrics_cold_warm import MetricsColdWarmMixin
 
 VALID_DAG_FILTERS: Tuple[str, ...] = ("iso", "infra", "overture")
 CANONICAL_COST_BUCKETS: Tuple[str, ...] = (
@@ -155,6 +156,7 @@ class MetricsAggregatorMixin:
             "counts_by_dag": counts_by_dag,
             "metrics": metrics,
             "stage_buckets": stage_buckets,
+            "stage_unit_costs": MetricsColdWarmMixin.compute_stage_cold_warm_rates(run_rows, stage_rows),
         }
 
     @staticmethod
