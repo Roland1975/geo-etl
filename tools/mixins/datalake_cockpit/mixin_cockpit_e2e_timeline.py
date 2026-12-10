@@ -148,7 +148,8 @@ class CockpitE2eTimelineMixin:
         drop_opts: List[str] = []
         status_set: Set[str] = set()
         for d in drops:
-            dk, cnts = str(d.get("drop_key") or "-"), (d.get("counts") or {})
+            dk, cnts, dd = str(d.get("drop_key") or "-"), (d.get("counts") or {}), str(d.get("drop_date") or "").strip()
+            ov_dd = sorted({str(r.get("drop_date") or "").strip() for r in (d.get("overture_runs") or []) if str(r.get("drop_date") or "").strip() not in ("", dd)})
             drop_opts.append(dk)
             badges = ('<span class="badge badge-ok">ACTIVE</span>' if d.get("is_active") else '<span class="badge badge-arch">HISTORICAL</span>') + (' <span class="badge badge-baseline">TRUE E2E BASELINE</span>' if (d.get("e2e_baseline") or {}).get("is_true_e2e") else ' <span class="badge badge-milestone">INCREMENTAL MILESTONE</span>') + (' <span class="badge badge-warn">Shared OVERTURE</span>' if d.get("overture_attached_by_release") else "")
             gaps_iso = list(d.get("gaps") or [])
@@ -156,7 +157,7 @@ class CockpitE2eTimelineMixin:
             gap_txt = " &middot; ".join(gap_parts) if gap_parts else f"No ISO coverage gaps &gt;= {GAP_MIN_DELTA_PCT:.1f}%."
             drop_cards.append(
                 f'<section class="card"><h2><code>{e(dk, quote=True)}</code> {badges}</h2>'
-                f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%) &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
+                f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)}{" (OVERTURE drop: " + e(", ".join(ov_dd), quote=True) + ")" if ov_dd else ""} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%) &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
                 f'<div class="svg-wrap">{cls._render_drop_timeline_svg(d, ctx)}</div>'
                 f'<div class="kpi-sub"><strong>Coverage Gaps (&gt;= {GAP_MIN_DELTA_PCT:.0f}%):</strong> {gap_txt}</div>'
                 f'{cls.render_drop_baseline_banner(d)}{cls.render_drop_ingestion_section(d, ctx)}</section>'

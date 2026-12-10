@@ -71,7 +71,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             inv_fp = prompts_root / inv_name
             assert len(inv_fp.read_bytes()) < 3500
             inv_lines = inv_fp.read_text(encoding="utf-8").splitlines()
-            assert not start_tree_rx.search("\n".join(inv_lines[:6])) and "TZ=Europe/Brussels date '+%Y-%m-%d %H:%M:%S'" in inv_lines[0]
+            assert not start_tree_rx.search("\n".join(inv_lines[:6])) and "ZoneInfo('Europe/Brussels')" in inv_lines[0] and "TZ=Europe/Brussels date" not in inv_lines[0]
             step2 = next(ln for ln in inv_lines if ln.startswith("2. "))
             assert step2.startswith("2. Lis `meta_prompt.yaml`") and "tmp/repo_tree.txt" in step2 and "make tree" not in step2
         for run_name in ("run.txt", "run_read.txt", "run_plan.txt", "run_write.txt"):
@@ -79,7 +79,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             assert len(run_fp.read_bytes()) < 5500
             run_lines = run_fp.read_text(encoding="utf-8").splitlines()
             assert not start_tree_rx.search("\n".join(run_lines[:6])), f"Redundant start make tree in {run_name}"
-            assert "make tree" not in run_lines[0] and "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "TZ=Europe/Brussels date '+%Y-%m-%d %H:%M:%S'" in run_lines[0]
+            assert "make tree" not in run_lines[0] and "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "ZoneInfo('Europe/Brussels')" in run_lines[0] and "TZ=Europe/Brussels date" not in run_lines[0]
         for wc_name in ("run_write.txt", "run.txt"):
             assert "python tools/sync_headers.py && make tree && make budget && make check-q" in (prompts_root / wc_name).read_text(encoding="utf-8")
 

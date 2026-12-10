@@ -162,14 +162,16 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert "uccle_churchill" not in idx_txt and "uccle_churchill" not in ov_det_txt and "3 / 0" not in ov_det_txt and "2682" in ov_det_txt
         assert "E2E Corridor Timeline" in idx_txt and 'href="e2e.html"' in idx_txt and CORRIDOR_DATASET in idx_txt
         css_txt = (out_dir / "assets/cockpit.css").read_text(encoding="utf-8")
-        for cls_tok in ("--iso:", ".vsvg-wrap", ".e2e-vsvg", ".e2e-dag-strip", ".e2e-ingestion-block", ".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".badge-baseline", ".badge-milestone", ".badge-forecast", ".e2e-baseline-strip", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
+        for cls_tok in ("--iso:", ".vsvg-wrap", ".e2e-vsvg", ".e2e-dag-strip", ".e2e-ingestion-block", ".svg-wrap", ".e2e-svg", ".badge-metrics", ".badge-warm", ".badge-baseline", ".badge-milestone", ".badge-forecast", ".e2e-baseline-strip{display:flex;flex-wrap:wrap;", "gap:0.4rem", ".e2e-baseline-strip>span{min-width:0;max-width:100%;overflow-wrap:anywhere;}", ".e2e-scope-banner", "min-width:0", "overflow-wrap:anywhere", "minmax(min(220px,100%),1fr)"):
             assert cls_tok in css_txt
+        assert "OVERTURE drop: 2026-11-26" in e2e_txt and e2e_txt.count("OVERTURE drop:") == 1
 
-        # Synthetic gap escaping & empty vertical SVG state when e2e_ingestion has no stages
-        syn_idx = {**idx, "e2e_timeline": {**idx["e2e_timeline"], "drops": [{**idx["e2e_timeline"]["drops"][0], "e2e_ingestion": {"status": "MISSING", "stages": []}, "gaps": [{"from_toi": "", "from_tiles": 28, "to_toi": "a<b>&c", "to_tiles": 448, "from_pct": 1.0, "to_pct": 16.7, "delta_pct": 15.7, "kind": "step<1>"}]}]}}
+        # Synthetic gap escaping, empty vertical SVG state & same-date OVERTURE drop omission
+        same_ov = [{**r, "drop_date": dd_act} for r in (idx["e2e_timeline"]["drops"][0].get("overture_runs") or [])]
+        syn_idx = {**idx, "e2e_timeline": {**idx["e2e_timeline"], "drops": [{**idx["e2e_timeline"]["drops"][0], "overture_runs": same_ov, "e2e_ingestion": {"status": "MISSING", "stages": []}, "gaps": [{"from_toi": "", "from_tiles": 28, "to_toi": "a<b>&c", "to_tiles": 448, "from_pct": 1.0, "to_pct": 16.7, "delta_pct": 15.7, "kind": "step<1>"}]}]}}
         syn_p = tool.render_e2e_page(syn_idx, ws / "syn_out", ws)
         syn_txt = syn_p.read_text(encoding="utf-8")
-        assert "28t &rarr; a&lt;b&gt;&amp;c (+15.7%, step&lt;1&gt;)" in syn_txt and 'viewBox="0 0 960 90"' in syn_txt and "status=MISSING" in syn_txt
+        assert "28t &rarr; a&lt;b&gt;&amp;c (+15.7%, step&lt;1&gt;)" in syn_txt and 'viewBox="0 0 960 90"' in syn_txt and "status=MISSING" in syn_txt and "OVERTURE drop:" not in syn_txt
 
         # 4. Empty-state resilience (drops == [] and missing e2e_timeline)
         empty_ws = self.tmp_path / "e2e_empty_ws"

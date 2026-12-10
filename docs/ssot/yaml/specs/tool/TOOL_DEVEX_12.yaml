@@ -25,7 +25,7 @@ specifications:
       RAM/spill, résilience MISSING/CORRUPT), classification TRUE_E2E_BASELINE vs INCREMENTAL_MILESTONE & comparateur inter-E2E.
       4) CockpitHtmlRenderer (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin, CockpitLayoutAssetsMixin,
       CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) : rendu statique multi-pages (5 vues dont
-      e2e.html avec SVG 0%-100%, bandeau e2e-baseline-strip, SVG vertical inline e2e-vsvg 100% barres pointillées 4 3 FORECAST,
+      e2e.html avec SVG 0%-100%, bandeau e2e-baseline-strip (flex-wrap:wrap;gap:0.4rem + >span anti-troncature), sous-titre OVERTURE drop: <date> si distinct, SVG vertical inline e2e-vsvg 100% barres pointillées 4 3 FORECAST,
       bandeau e2e-dag-strip obs/reconstruit, filtre data-role, table triable data-sort, sous-pistes INFRA & --iso dark/light)
       100 % Vanilla HTML5/CSS/JS anglais (0 http(s)://, 0 file://, 0 xmlns=), chemins relatifs rel_fs_href, thème sombre/clair,
       filtres/tri ?q= & #toggle-archive, écriture atomique .tmp.<pid>, purge orphelins, CLI --out/--snapshot-run & pilule reproduce_e2e.sh ([TOOL-DEVEX-13]).
