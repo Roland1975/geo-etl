@@ -70,11 +70,11 @@ steps:
       - id: "1"
         name: "0D/1D Overture Targets & N3 Masses on Stage 58 Origins [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-45]"
         details:
-          - "Consume Stage 58 habitable origins Parquets in a fresh DuckDB connection via ov_orig/ov_omap views, generate Overture-only 0D/1D targets (0 GTFS, 0 NMS), compute 4 pure Overture NMS local cell masses and pre-aggregate overture_n3_cell_masses_res9 (7c)."
+          - "Consume Stage 58 habitable origins Parquets in a fresh DuckDB connection via ov_orig/ov_omap views, generate Overture-only 0D/1D targets (0 GTFS, 0 NMS) using inline 9-pair (VALUES ...) subqueries projecting (n_gx, n_gy) into HASH_JOINs (0 data CROSS_PRODUCT [GLOBAL-ARC-51]), compute 4 pure Overture NMS local cell masses and pre-aggregate overture_n3_cell_masses_res9 (7c)."
       - id: "2"
         name: "Single-Pass 2D Polygon Targets (WKB QGIS) & 4 Pure Overture NMS Strata [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
-          - "Run Zero-UNNEST PyArrow ring-3/k=3 expansion, execute single geometric 250m grid pass for single-street & multi-street 2D targets with GEOMETRY('{metric_crs}') MULTIPOINT WKB (< 5 MB), elect the 4 pure Overture NMS strata, validate Z-Order & WKB double-guard, and publish the unified 8/8 SHA-256 routing_manifest.json atomically under overture_swap_lock(exclusive=True)."
+          - "Run Zero-UNNEST PyArrow ring-3/k=3 expansion, pre-filter buildings_building and base_land_use via tmp_2d_cand_ids SEMI JOIN (0 geometry column read) before ST_Transform and ST_Union_Agg, execute single geometric 250m grid pass for single-street & multi-street 2D targets with GEOMETRY('{metric_crs}') MULTIPOINT WKB (< 5 MB), DROP intermediate 2D tables before electing the 4 pure Overture NMS strata, validate Z-Order & WKB double-guard, and publish the unified 8/8 SHA-256 routing_manifest.json atomically under overture_swap_lock(exclusive=True)."
     business_logic: >
       L'étape `overture_build_routing_targets` (OVERTURE Stage 60) s'exécute dans une connexion DuckDB fraîche sur les
       2 Parquets d'origines Stage 58 (`overture_build_habitable_origins`), pré-calcule par dataset les cibles 0D/1D/2D

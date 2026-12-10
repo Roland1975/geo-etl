@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
@@ -44,16 +44,48 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
     def _prepare_raw_2d_views(
         self, raw_2d_exprs: Dict[str, str], flt_cfg: Dict[str, Dict[str, str]], magnet_features_expr: str
     ) -> int:
-        """[REG-DL-03] [GLOBAL-ARC-10] [GLOBAL-ARC-37] Projects raw 2D polygon/address/segment sources into {metric_crs}."""
+        """[REG-DL-03] [GLOBAL-ARC-10] [GLOBAL-ARC-37] Pre-filters active 2D_POLY ids (0 geometry read) then projects raw 2D sources into {metric_crs}."""
+        self.conn.execute(
+            "CREATE OR REPLACE TEMP TABLE tmp_2d_active_slugs AS "
+            "SELECT DISTINCT TRIM(tuple_slug)::VARCHAR AS tuple_slug FROM tmp_cfg_routing_tuples "
+            "WHERE UPPER(TRIM(geom_family)) = '2D_POLY' AND LOWER(TRIM(enabled)) = 'true' "
+            "AND TRIM(routing_stratum) = 'STRATUM_0_DISCRETE_POLE'"
+        )
+        raw_descs: Dict[str, Dict[str, str]] = {
+            sk: {str(r[0]): str(r[1]) for r in self.conn.execute(f"DESCRIBE FROM {raw_2d_exprs[sk]}").fetchall()}
+            for sk in ("buildings_building", "base_land_use", "addresses_address", "transportation_segment")
+        }
+        poly_meta: Dict[str, Tuple[str, str, str]] = {}
+        cand_unions: List[str] = [
+            f"SELECT entity_id::VARCHAR AS entity_id FROM {magnet_features_expr} "
+            "WHERE entity_role IN ('BUILDING', 'LAND_USE') AND entity_id IS NOT NULL "
+            "AND tuple_slug IN (SELECT tuple_slug FROM tmp_2d_active_slugs)"
+        ]
+        for sk, pfx in (("buildings_building", "bld_"), ("base_land_use", "lu_")):
+            desc = raw_descs[sk]
+            sub_e = "LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in desc else "NULL::VARCHAR"
+            cls_e = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in desc else "NULL::VARCHAR"
+            allow_in = self.parse_pipe_to_sql_in_list(flt_cfg[sk]["allowed_dim1_pipe"], lowercase=True)
+            allow_null = flt_cfg[sk]["allow_null_dim1"].strip().lower() == "true"
+            w_sql = f"({sub_e} IS NULL OR {sub_e} = '' OR {sub_e} IN ({allow_in}))" if allow_null else f"({sub_e} IN ({allow_in}))"
+            poly_meta[sk] = (sub_e, cls_e, w_sql)
+            raw_slug_e = (
+                f"LOWER(REGEXP_REPLACE('{pfx}' || COALESCE(NULLIF({sub_e}, ''), 'unclassified') || '__' "
+                f"|| COALESCE(NULLIF({cls_e}, ''), 'unclassified'), '[^a-zA-Z0-9_]+', '_', 'g'))"
+            )
+            cand_unions.append(
+                f"SELECT id::VARCHAR AS entity_id FROM {raw_2d_exprs[sk]} "
+                f"WHERE id IS NOT NULL AND {w_sql} AND {raw_slug_e} IN (SELECT tuple_slug FROM tmp_2d_active_slugs)"
+            )
+        self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_2d_cand_ids AS " + " UNION ".join(cand_unions))
+
         def_proj: Dict[str, str] = {}
         for sk in ("buildings_building", "base_land_use", "addresses_address", "transportation_segment"):
-            expr = raw_2d_exprs[sk]
-            desc = {str(r[0]): str(r[1]) for r in self.conn.execute(f"DESCRIBE FROM {expr}").fetchall()}
+            expr, desc = raw_2d_exprs[sk], raw_descs[sk]
             geom_wgs = "ST_GeomFromWKB(geometry)" if desc["geometry"].upper() == "BLOB" else "geometry"
             geom_m = f"ST_Transform({geom_wgs}, 'OGC:CRS84', '{self.metric_crs}', true)"
             if sk in ("buildings_building", "base_land_use"):
-                sub_e = "LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in desc else "NULL::VARCHAR"
-                cls_e = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in desc else "NULL::VARCHAR"
+                sub_e, cls_e, w_sql = poly_meta[sk]
                 nm_e = "names.primary" if "names" in desc else "NULL::VARCHAR"
                 if "names" in desc and "common" in desc["names"].lower():
                     n_fr = "COALESCE(NULLIF(TRIM(element_at(names.common, 'fr')[1]), ''), CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END)"
@@ -61,15 +93,12 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
                     n_fr = "CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 1)), '') ELSE NULLIF(TRIM(names.primary), '') END"
                 else:
                     n_fr = "NULL::VARCHAR"
-                allow_in = self.parse_pipe_to_sql_in_list(flt_cfg[sk]["allowed_dim1_pipe"], lowercase=True)
-                allow_null = flt_cfg[sk]["allow_null_dim1"].strip().lower() == "true"
-                w_sql = f"({sub_e} IS NULL OR {sub_e} = '' OR {sub_e} IN ({allow_in}))" if allow_null else f"({sub_e} IN ({allow_in}))"
                 v_name = "tmp_ov_2d_bld" if sk == "buildings_building" else "tmp_ov_2d_lu"
                 self.conn.execute(
                     f"CREATE OR REPLACE TEMP VIEW {v_name} AS "
                     f"SELECT id::VARCHAR AS id, id::VARCHAR AS entity_id, ST_Multi({geom_m})::GEOMETRY('{self.metric_crs}') AS geometry, "
                     f"{{ 'subtype': {sub_e}, 'class': {cls_e}, 'name': {nm_e}, 'name_fr': {n_fr} }} AS misc "
-                    f"FROM {expr} WHERE geometry IS NOT NULL AND {w_sql}"
+                    f"FROM {expr} WHERE geometry IS NOT NULL AND {w_sql} AND id::VARCHAR IN (SELECT entity_id FROM tmp_2d_cand_ids)"
                 )
                 def_proj[sk] = v_name
             elif sk == "addresses_address":
@@ -89,7 +118,7 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
                 )
                 def_proj[sk] = "tmp_ov_2d_seg"
 
-        return int(
+        n_polys = int(
             self.prepare_2d_polygon_target_sources(
                 ent_bld_expr=def_proj["buildings_building"],
                 flt_tables={
@@ -100,8 +129,11 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
                 magnet_features_expr=magnet_features_expr,
                 cfg_table_name="tmp_cfg_routing_tuples",
                 include_terminals=True,
+                cand_ids_table="tmp_2d_cand_ids",
             )
         )
+        self.conn.execute("DROP TABLE IF EXISTS tmp_2d_cand_ids; DROP TABLE IF EXISTS tmp_2d_active_slugs;")
+        return n_polys
 
     def _expand_nms_rings(self, ring_k: int, nms_k: int) -> int:
         """[REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-49] Zero-UNNEST PyArrow Ring-k & NMS k-ring expansion."""

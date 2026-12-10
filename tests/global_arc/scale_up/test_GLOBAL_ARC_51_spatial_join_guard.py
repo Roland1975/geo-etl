@@ -2,9 +2,13 @@
 
 import contextlib
 import io
+import json
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 import h3
 
+from core.base_processor import BaseProcessor
+from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
@@ -86,6 +90,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             ("prep_targets_0d_point", "targets_0d_point_res11.parquet", ParquetContractValidator.get_targets_0d_point_res11_contract(), [{"target_res11": c, "target_res12": r12_cells[i], "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "tuple_slug": "'poi_bakery'", "entity_id": f"'e{i}'"} for i, c in enumerate(r11_cells)]),
             ("overture_build_morphology_store", "ov_road_magnets_res12.parquet", v3.get_contract("ov_road_magnets_res12"), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8))} for c in r12_cells]),
             ("overture_build_morphology_store", "ov_super_magnet_features.parquet", v3.get_contract("ov_super_magnet_features"), [{"h3_res12": c, "h3_res11": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)), "h3_res10": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 10)), "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "entity_role": "'poi'", "entity_id": f"'p{i}'"} for i, c in enumerate(r12_cells)]),
+            ("overture_build_morphology_store", "ov_highway_access_targets.parquet", v3.get_contract("ov_highway_access_targets"), [{"target_res12": c, "target_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)), "target_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 8)), "target_slug": "'highway_motorway_onramp'" if i % 2 == 0 else "'highway_motorway_axis'", "entity_id": f"'hw_{i}'", "x_3812": str(3920000.0 + i * 10.0), "y_3812": str(3090000.0 + i * 10.0), "lon": "4.35", "lat": "50.81"} for i, c in enumerate(r12_cells)]),
         ):
             s_dir = synth_run / get_stage_dir_name(self.config, stg_key)
             s_dir.mkdir(parents=True, exist_ok=True)
@@ -120,3 +125,39 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             "03_poi_chains_and_quality.sql#1",
         ):
             assert expected_plan in out_all, f"Missing Multi-DAG plan '{expected_plan}' in stage=all output."
+
+        conn = get_duckdb_connection(self.config, context_id="test_arc51_ov_t1d")
+        proc: Optional[BaseProcessor] = None
+        try:
+            proc = BaseProcessor(conn, config=self.config, load_spatial=True)
+            params = probe._hydrate_stage_context(conn, proc, "overture_build_routing_targets", synth_run, sample_blocks=0)
+            sql_01 = Path("core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql").read_text(encoding="utf-8")
+            stmts_01 = [s.strip() for s in proc.render_sql(sql_01, **params).split(";") if s.strip()]
+            conn.execute(stmts_01[0])
+            stack: List[Dict[str, Any]] = []
+            for _, p_str in conn.execute(f"EXPLAIN (FORMAT JSON) {stmts_01[3]}").fetchall():
+                parsed = json.loads(p_str)
+                stack.extend([parsed] if isinstance(parsed, dict) else [x for x in parsed if isinstance(x, dict)])
+            hash_grid_joins = 0
+            data_cross_products: List[Dict[str, Any]] = []
+            while stack:
+                node = stack.pop()
+                op_name = str(node.get("name") or node.get("operator_type") or node.get("operator_name") or "").strip()
+                children = [c for c in node.get("children", []) if isinstance(c, dict)]
+                if op_name == "HASH_JOIN":
+                    conds = json.dumps(node.get("extra_info", {}))
+                    if "n_gx" in conds and "n_gy" in conds:
+                        hash_grid_joins += 1
+                elif op_name == "CROSS_PRODUCT":
+                    child_names = {str(c.get("name") or c.get("operator_type") or c.get("operator_name") or "").strip() for c in children}
+                    if "COLUMN_DATA_SCAN" not in child_names:
+                        data_cross_products.append(node)
+                stack.extend(children)
+            assert hash_grid_joins >= 3, f"[GLOBAL-ARC-51] Expected >=3 HASH_JOIN on (n_gx, n_gy) in ov_t1d, got {hash_grid_joins}"
+            assert data_cross_products == [], f"[GLOBAL-ARC-51] Data CROSS_PRODUCT found in ov_t1d: {data_cross_products}"
+        finally:
+            try:
+                if proc is not None:
+                    proc.cleanup()
+            finally:
+                conn.close()

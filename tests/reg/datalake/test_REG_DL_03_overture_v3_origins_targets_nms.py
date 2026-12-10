@@ -101,6 +101,7 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
             {"entity_id": "'stop_leak'", "entity_role": "'TRANSIT_STOP'", "theme": "'transit'", "type": "'stop'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "FALSE", "primary_cat": "'STIB'", "secondary_cat": "'stop_bus'", "tuple_slug": "'stop_stib__stop_bus'", "name_fr": "'Gare Bus'", "name_nl": "NULL", "h3_res12": str(c_a["r12"]), "h3_res11": str(c_a["r11"]), "h3_res9": str(c_a["r9"]), "dist_facade_m": "1.0"},
             {"entity_id": "'lu_park_multi'", "entity_role": "'LAND_USE'", "theme": "'base'", "type": "'land_use'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "FALSE", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Parc Central'", "name_nl": "NULL", "h3_res12": str(c_a["r12"]), "h3_res11": str(c_a["r11"]), "h3_res9": str(c_a["r9"]), "dist_facade_m": "2.0"},
             {"entity_id": "'lu_park_single'", "entity_role": "'LAND_USE'", "theme": "'base'", "type": "'land_use'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "FALSE", "primary_cat": "'park'", "secondary_cat": "'park'", "tuple_slug": "'lu_park__park'", "name_fr": "'Square Calme'", "name_nl": "NULL", "h3_res12": str(cells["liv_c"]["r12"]), "h3_res11": str(cells["liv_c"]["r11"]), "h3_res9": str(cells["liv_c"]["r9"]), "dist_facade_m": "2.0"},
+            {"entity_id": "'bld_reclass_2d'", "entity_role": "'BUILDING'", "theme": "'buildings'", "type": "'building'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "FALSE", "primary_cat": "'education'", "secondary_cat": "'school'", "tuple_slug": "'bld_education__school'", "name_fr": "'Ecole Promue'", "name_nl": "NULL", "h3_res12": str(cells["liv_c"]["r12"]), "h3_res11": str(cells["liv_c"]["r11"]), "h3_res9": str(cells["liv_c"]["r9"]), "dist_facade_m": "2.0"},
         ]
         for idx in range(12):
             feat_rows.append({"entity_id": f"'poi_cafe_{idx}'", "entity_role": "'POI'", "theme": "'places'", "type": "'place'", "has_name": "TRUE", "has_bosa_address": "FALSE", "has_explicit_brand": "TRUE", "primary_cat": "'cafe'", "secondary_cat": "'cafe'", "tuple_slug": "'poi_cafe__cafe'", "name_fr": "'Delhaize'" if idx == 0 else f"'Cafe {idx}'", "name_nl": "NULL", "h3_res12": str(c_a["r12"]), "h3_res11": str(c_a["r11"]), "h3_res9": str(c_a["r9"]), "dist_facade_m": "2.0"})
@@ -112,7 +113,12 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
             {"id": "'lu_park_single'", "names": "{'primary': 'Square Calme'}", "subtype": "'park'", "class": "'park'", "geometry": "ST_GeomFromText('POLYGON((4.35475 50.84776,4.35488 50.84776,4.35488 50.84785,4.35475 50.84785,4.35475 50.84776))')::GEOMETRY('OGC:CRS84')"},
         ], filename=f"data/in/overture/{rel}/{ds}/raw_base_land_use_{ds}.parquet")
         bld_c = {"id": "VARCHAR", "names": "STRUCT(primary VARCHAR)", "subtype": "VARCHAR", "class": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
-        self.given_parquet("mock_s60_raw_bld", bld_c, [], filename=f"data/in/overture/{rel}/{ds}/raw_buildings_building_{ds}.parquet")
+        bld_poly = "ST_GeomFromText('POLYGON((4.35476 50.84777,4.35486 50.84777,4.35486 50.84784,4.35476 50.84784,4.35476 50.84777))')::GEOMETRY('OGC:CRS84')"
+        self.given_parquet("mock_s60_raw_bld", bld_c, [
+            {"id": "'bld_res_non2d'", "names": "{'primary': 'Maison Test'}", "subtype": "'residential'", "class": "'house'", "geometry": bld_poly},
+            {"id": "'bld_reclass_2d'", "names": "{'primary': 'Ecole Promue'}", "subtype": "NULL", "class": "NULL", "geometry": bld_poly},
+            {"id": "'bld_raw_2d_unsnapped'", "names": "{'primary': 'Ecole Brute'}", "subtype": "'education'", "class": "'school'", "geometry": bld_poly},
+        ], filename=f"data/in/overture/{rel}/{ds}/raw_buildings_building_{ds}.parquet")
         addr_c = {"id": "VARCHAR", "street": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
         self.given_parquet("mock_s60_raw_addr", addr_c, [{"id": "'addr_door_1'", "street": "'Rue Haute'", "geometry": "ST_GeomFromText('POINT(4.35260 50.84650)')::GEOMETRY('OGC:CRS84')"}], filename=f"data/in/overture/{rel}/{ds}/raw_addresses_address_{ds}.parquet")
         seg_c = {"id": "VARCHAR", "class": "VARCHAR", "geometry": "GEOMETRY('OGC:CRS84')"}
@@ -150,9 +156,11 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
         assert "poi_th_ok" in t0d_ids and "poi_th_noise" not in t0d_ids and "stop_leak" not in t0d_ids
         t1d_slugs = {r[0] for r in self.db.execute(f"SELECT DISTINCT tuple_slug FROM read_parquet('{(rdir / 'ov_targets_1d_line_res11.parquet').as_posix()}')").fetchall()}
         assert {"highway_motorway_onramp", "highway_primary_road"}.issubset(t1d_slugs)
-        s1_cnt = int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{(rdir / 'ov_targets_2d_single_street.parquet').as_posix()}') WHERE entity_id = 'lu_park_single'").fetchone() or (0,))[0])
+        s1_map = dict(self.db.execute(f"SELECT entity_id, tuple_slug FROM read_parquet('{(rdir / 'ov_targets_2d_single_street.parquet').as_posix()}')").fetchall())
+        sn_ids = {r[0] for r in self.db.execute(f"SELECT entity_id FROM read_parquet('{(rdir / 'ov_targets_2d_multi_street.parquet').as_posix()}')").fetchall()}
         sn_cnt = int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{(rdir / 'ov_targets_2d_multi_street.parquet').as_posix()}') WHERE entity_id = 'lu_park_multi' AND has_true_bosa_door").fetchone() or (0,))[0])
-        assert s1_cnt >= 1 and sn_cnt >= 1
+        assert s1_map.get("lu_park_single") == "lu_park__park" and sn_cnt >= 1
+        assert "bld_res_non2d" not in (set(s1_map) | sn_ids) and s1_map.get("bld_reclass_2d") == "bld_education__school" and s1_map.get("bld_raw_2d_unsnapped") == "bld_education__school"
 
         nms_strata = {r[0] for r in self.db.execute(f"SELECT DISTINCT pole_stratum_slug FROM read_parquet('{(rdir / 'ov_elected_nms_poles_res11.parquet').as_posix()}')").fetchall()}
         assert "nms_n1_retail_daily" in nms_strata and nms_strata.issubset(_OV_4_STRATA)

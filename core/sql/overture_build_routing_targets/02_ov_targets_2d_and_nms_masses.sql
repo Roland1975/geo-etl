@@ -52,6 +52,11 @@ r2 AS (SELECT entity_id, entity_role, primary_cat, secondary_cat, tuple_slug, la
 r3 AS (SELECT entity_id, entity_role, primary_cat, secondary_cat, tuple_slug, label, entry_strategy, 'R3_ALL_AT_RES10'::VARCHAR AS tier_rule, n_adjacent_streets, raw_r11_cnt, area_m2, has_true_bosa_door, has_path_crossing, h3_to_parent_macro(h3_res11, overflow_target_res)::BIGINT AS target_node_id, overflow_target_res::SMALLINT AS target_h3_res, h3_res11::BIGINT AS anchor_res11, h3_res9 AS target_res9, h3_res8 AS target_res8, dist_to_bnd_m AS d_tgt_offset_m, x_3812, y_3812, lon, lat, walk_s_m, bike_s_m, tc_s_m, auto_s_m FROM sf WHERE raw_r11_cnt >= sn_r3_lo OR area_m2 >= area_overflow_m2 QUALIFY row_number() OVER (PARTITION BY entity_id, h3_to_parent_macro(h3_res11, overflow_target_res) ORDER BY has_true_bosa_door DESC, has_path_crossing DESC, dist_to_bnd_m ASC, h3_res11 ASC) = 1)
 SELECT *, ST_Multi(ST_Point(x_3812, y_3812))::GEOMETRY('{metric_crs}') AS geometry FROM (SELECT * FROM r1 UNION ALL SELECT * FROM r2 UNION ALL SELECT * FROM r3) ORDER BY target_node_id ASC, tuple_slug ASC, entity_id ASC;
 
+DROP TABLE IF EXISTS tmp_road_r11;
+DROP TABLE IF EXISTS tmp_2d_master_polys;
+DROP TABLE IF EXISTS tmp_poly_raw_r11_links;
+DROP TABLE IF EXISTS tmp_poly_qualified_candidates;
+
 CREATE OR REPLACE TABLE ov_nms_poles AS
 WITH r3_sc AS (
     SELECT m.pole_stratum_slug::VARCHAR AS pole_stratum_slug, m.h3_res::SMALLINT AS h3_res, r.center_cell::BIGINT AS cell_h3, h3_to_parent_macro(r.center_cell, 8)::BIGINT AS h3_res8, SUM(m.entity_cnt)::INTEGER AS entity_count_in_ring3, ROUND(COALESCE(MAX(m.local_loco) FILTER (WHERE r.ring_dist = 0), 0.0), 4)::DOUBLE AS local_loco,

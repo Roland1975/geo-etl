@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 import duckdb
 
 from core.audit.utils_audit_txt import get_top_level_struct_keys
@@ -143,6 +143,7 @@ class EmptyContractMixin:
         magnet_features_expr: Optional[str],
         cfg_table_name: str,
         include_terminals: bool = False,
+        cand_ids_table: Optional[str] = None,
     ) -> int:
         """[REG-VAL-05] & [GLOBAL-ARC-31] Prepares tmp_2d_master_polys, tmp_2d_addresses, and tmp_2d_segments in {metric_crs}."""
         bld_src = (
@@ -154,7 +155,7 @@ class EmptyContractMixin:
         addr_src = flt_tables["addresses_address"] if "addresses_address" in flt_tables else ""
         seg_src = flt_tables["transportation_segment"] if "transportation_segment" in flt_tables else ""
 
-        geom_unions: List[str] = []
+        src_meta: List[Tuple[str, str, str, str, str, str, str]] = []
         for role_lbl, pfx, src_expr in (("BUILDING", "bld_", bld_src), ("LAND_USE", "lu_", lu_src)):
             cols = self.get_relation_columns(src_expr) if src_expr else []
             if not cols or "geometry" not in cols:
@@ -165,18 +166,26 @@ class EmptyContractMixin:
             sub_e = "COALESCE(NULLIF(TRIM(CAST(misc.subtype AS VARCHAR)), ''), 'unclassified')" if "subtype" in m_keys else "'unclassified'::VARCHAR"
             cls_e = "COALESCE(NULLIF(TRIM(CAST(misc.class AS VARCHAR)), ''), 'unclassified')" if "class" in m_keys else "'unclassified'::VARCHAR"
             nm_e = "COALESCE(NULLIF(TRIM(CAST(misc.name_fr AS VARCHAR)), ''), NULLIF(TRIM(CAST(misc.name AS VARCHAR)), ''))" if "name_fr" in m_keys else ("NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '')" if "name" in m_keys else "NULL::VARCHAR")
-            geom_unions.append(
-                f"SELECT {id_e}::VARCHAR AS entity_id, '{role_lbl}'::VARCHAR AS entity_role, "
-                f"FIRST({sub_e} ORDER BY id ASC) AS raw_pcat, FIRST({cls_e} ORDER BY id ASC) AS raw_scat, "
-                f"LOWER(REGEXP_REPLACE('{pfx}' || FIRST({sub_e} ORDER BY id ASC) || '__' || FIRST({cls_e} ORDER BY id ASC), '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS raw_slug, "
-                f"FIRST({nm_e} ORDER BY id ASC) AS raw_label, ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('{self.metric_crs}') AS poly_geom "
-                f"FROM {src_expr} WHERE geometry IS NOT NULL GROUP BY 1"
-            )
-        if not geom_unions:
+            src_meta.append((role_lbl, pfx, src_expr, id_e, sub_e, cls_e, nm_e))
+        if not src_meta:
             return 0
-        self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_2d_raw_geoms AS " + " UNION ALL ".join(geom_unions))
 
         has_feat = bool(magnet_features_expr and self.get_relation_columns(magnet_features_expr))
+        cand_tbl = cand_ids_table or "tmp_2d_cand_ids"
+        if cand_ids_table is None:
+            slug_sub = f"(SELECT DISTINCT TRIM(tuple_slug)::VARCHAR FROM {cfg_table_name} WHERE UPPER(TRIM(geom_family)) = '2D_POLY' AND LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_stratum) = 'STRATUM_0_DISCRETE_POLE')"
+            c_parts: List[str] = [f"SELECT entity_id::VARCHAR AS entity_id FROM {magnet_features_expr} WHERE entity_role IN ('BUILDING', 'LAND_USE') AND entity_id IS NOT NULL AND tuple_slug IN {slug_sub}"] if has_feat else []
+            c_parts.extend(f"SELECT {id_e}::VARCHAR AS entity_id FROM {src_expr} WHERE {id_e} IS NOT NULL AND LOWER(REGEXP_REPLACE('{pfx}' || {sub_e} || '__' || {cls_e}, '[^a-zA-Z0-9_]+', '_', 'g')) IN {slug_sub}" for _, pfx, src_expr, id_e, sub_e, cls_e, _ in src_meta)
+            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_2d_cand_ids AS " + " UNION ".join(c_parts))
+        geom_unions = [
+            f"SELECT {id_e}::VARCHAR AS entity_id, '{role_lbl}'::VARCHAR AS entity_role, FIRST({sub_e} ORDER BY id ASC) AS raw_pcat, FIRST({cls_e} ORDER BY id ASC) AS raw_scat, "
+            f"LOWER(REGEXP_REPLACE('{pfx}' || FIRST({sub_e} ORDER BY id ASC) || '__' || FIRST({cls_e} ORDER BY id ASC), '[^a-zA-Z0-9_]+', '_', 'g'))::VARCHAR AS raw_slug, "
+            f"FIRST({nm_e} ORDER BY id ASC) AS raw_label, ST_Multi(ST_Union_Agg(geometry))::GEOMETRY('{self.metric_crs}') AS poly_geom "
+            f"FROM {src_expr} WHERE geometry IS NOT NULL AND {id_e}::VARCHAR IN (SELECT entity_id FROM {cand_tbl}) GROUP BY 1"
+            for role_lbl, pfx, src_expr, id_e, sub_e, cls_e, nm_e in src_meta
+        ]
+        self.conn.execute("CREATE OR REPLACE TEMP VIEW tmp_2d_raw_geoms AS " + " UNION ALL ".join(geom_unions))
+
         feat_cte = (
             f"SELECT entity_id, FIRST(entity_role ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS entity_role, FIRST(primary_cat ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS primary_cat, "
             f"FIRST(secondary_cat ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS secondary_cat, FIRST(tuple_slug ORDER BY entity_role ASC, tuple_slug ASC, primary_cat ASC, secondary_cat ASC, COALESCE(name_fr, name_nl, '') ASC) AS tuple_slug, "
@@ -185,46 +194,30 @@ class EmptyContractMixin:
             if has_feat
             else "SELECT ''::VARCHAR AS entity_id, ''::VARCHAR AS entity_role, ''::VARCHAR AS primary_cat, ''::VARCHAR AS secondary_cat, ''::VARCHAR AS tuple_slug, NULL::VARCHAR AS feat_label WHERE 1=0"
         )
-        tier_re = re.compile(
-            r"^(\d+)-(\d+):(\d+)@(\d+)\|(\d+)-(\d+):(\d+)@(\d+)\|(\d+)\+:(\d+|ALL)@(\d+)$"
-        )
+        tier_re = re.compile(r"^(\d+)-(\d+):(\d+)@(\d+)\|(\d+)-(\d+):(\d+)@(\d+)\|(\d+)\+:(\d+|ALL)@(\d+)$")
         tier_rows = self.conn.execute(
             f"SELECT TRIM(tuple_slug), TRIM(s1_facade_tiers), TRIM(sn_perim_tiers) FROM {cfg_table_name} "
-            f"WHERE UPPER(TRIM(geom_family)) = '2D_POLY' AND LOWER(TRIM(enabled)) = 'true' "
-            f"AND TRIM(routing_stratum) = 'STRATUM_0_DISCRETE_POLE'"
+            f"WHERE UPPER(TRIM(geom_family)) = '2D_POLY' AND LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_stratum) = 'STRATUM_0_DISCRETE_POLE'"
         ).fetchall()
         for t_slug, raw_s1, raw_sn in tier_rows:
             for col_lbl, raw_val in (("s1_facade_tiers", str(raw_s1)), ("sn_perim_tiers", str(raw_sn))):
                 m_tier = tier_re.match(raw_val)
-                if (
-                    not m_tier
-                    or int(m_tier.group(1)) > int(m_tier.group(2))
-                    or int(m_tier.group(5)) > int(m_tier.group(6))
-                    or int(m_tier.group(9)) <= int(m_tier.group(6))
-                ):
-                    raise ValueError(
-                        f"[REG-VAL-05] [GLOBAL-ARC-25] Invalid {col_lbl} format for 2D_POLY tuple '{t_slug}': '{raw_val}'."
-                    )
+                if not m_tier or int(m_tier.group(1)) > int(m_tier.group(2)) or int(m_tier.group(5)) > int(m_tier.group(6)) or int(m_tier.group(9)) <= int(m_tier.group(6)):
+                    raise ValueError(f"[REG-VAL-05] [GLOBAL-ARC-25] Invalid {col_lbl} format for 2D_POLY tuple '{t_slug}': '{raw_val}'.")
 
-        s1_proj = (
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 1), ':', 1), '-', 1) AS SMALLINT) AS s1_r1_lo, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 1), ':', 1), '-', 2) AS SMALLINT) AS s1_r1_hi, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 1), ':', 2), '@', 1) AS SMALLINT) AS s1_r1_k, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 2), ':', 1), '-', 1) AS SMALLINT) AS s1_r2_lo, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 2), ':', 1), '-', 2) AS SMALLINT) AS s1_r2_hi, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 2), ':', 2), '@', 1) AS SMALLINT) AS s1_r2_k, "
-            "CAST(REPLACE(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 3), ':', 1), '+', '') AS SMALLINT) AS s1_r3_lo, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.s1_facade_tiers), '|', 3), ':', 2), '@', 1) AS SMALLINT) AS s1_r3_k"
-        )
-        sn_proj = (
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 1), ':', 1), '-', 1) AS SMALLINT) AS sn_r1_lo, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 1), ':', 1), '-', 2) AS SMALLINT) AS sn_r1_hi, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 1), ':', 2), '@', 1) AS SMALLINT) AS sn_r1_k, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 2), ':', 1), '-', 1) AS SMALLINT) AS sn_r2_lo, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 2), ':', 1), '-', 2) AS SMALLINT) AS sn_r2_hi, "
-            "CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 2), ':', 2), '@', 1) AS SMALLINT) AS sn_r2_k, "
-            "CAST(REPLACE(SPLIT_PART(SPLIT_PART(TRIM(cfg.sn_perim_tiers), '|', 3), ':', 1), '+', '') AS SMALLINT) AS sn_r3_lo"
-        )
+        tier_cols: List[str] = []
+        for pfx_t, col_t, inc_k3 in (("s1", "cfg.s1_facade_tiers", True), ("sn", "cfg.sn_perim_tiers", False)):
+            tier_cols.extend([
+                f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 1), ':', 1), '-', 1) AS SMALLINT) AS {pfx_t}_r1_lo",
+                f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 1), ':', 1), '-', 2) AS SMALLINT) AS {pfx_t}_r1_hi",
+                f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 1), ':', 2), '@', 1) AS SMALLINT) AS {pfx_t}_r1_k",
+                f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 2), ':', 1), '-', 1) AS SMALLINT) AS {pfx_t}_r2_lo",
+                f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 2), ':', 1), '-', 2) AS SMALLINT) AS {pfx_t}_r2_hi",
+                f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 2), ':', 2), '@', 1) AS SMALLINT) AS {pfx_t}_r2_k",
+                f"CAST(REPLACE(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 3), ':', 1), '+', '') AS SMALLINT) AS {pfx_t}_r3_lo",
+                *([f"CAST(SPLIT_PART(SPLIT_PART(SPLIT_PART(TRIM({col_t}), '|', 3), ':', 2), '@', 1) AS SMALLINT) AS {pfx_t}_r3_k"] if inc_k3 else []),
+            ])
+        tier_proj = ", ".join(tier_cols)
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_2d_master_polys AS WITH feat_meta AS ({feat_cte}), merged AS ("
             f"SELECT g.entity_id, COALESCE(NULLIF(f.entity_role, ''), g.entity_role) AS entity_role, "
@@ -234,58 +227,41 @@ class EmptyContractMixin:
             f"FROM tmp_2d_raw_geoms g LEFT JOIN feat_meta f ON g.entity_id = f.entity_id) "
             f"SELECT m.entity_id, m.entity_role, m.primary_cat, m.secondary_cat, m.tuple_slug, m.label, "
             f"TRIM(cfg.entry_strategy)::VARCHAR AS entry_strategy, CAST(TRIM(cfg.area_overflow_m2) AS DOUBLE)::DOUBLE AS area_overflow_m2, "
-            f"CAST(TRIM(cfg.overflow_target_res) AS SMALLINT)::SMALLINT AS overflow_target_res, {s1_proj}, {sn_proj}, "
+            f"CAST(TRIM(cfg.overflow_target_res) AS SMALLINT)::SMALLINT AS overflow_target_res, {tier_proj}, "
             f"TRIM(cfg.walk_s_m)::VARCHAR AS walk_s_m, TRIM(cfg.bike_s_m)::VARCHAR AS bike_s_m, TRIM(cfg.tc_s_m)::VARCHAR AS tc_s_m, TRIM(cfg.auto_s_m)::VARCHAR AS auto_s_m, "
             f"m.poly_geom, ST_Boundary(ST_SimplifyPreserveTopology(m.poly_geom, 0.5)) AS bnd_geom, ROUND(ST_Area(m.poly_geom), 2)::DOUBLE AS area_m2, "
             f"ST_XMin(m.poly_geom) AS xmin, ST_XMax(m.poly_geom) AS xmax, ST_YMin(m.poly_geom) AS ymin, ST_YMax(m.poly_geom) AS ymax "
             f"FROM merged m JOIN {cfg_table_name} cfg ON m.tuple_slug = TRIM(cfg.tuple_slug) "
             f"WHERE UPPER(TRIM(cfg.geom_family)) = '2D_POLY' AND LOWER(TRIM(cfg.enabled)) = 'true' AND TRIM(cfg.routing_stratum) = 'STRATUM_0_DISCRETE_POLE' AND m.poly_geom IS NOT NULL AND ST_IsEmpty(m.poly_geom) = FALSE"
         )
+        if cand_ids_table is None:
+            self.conn.execute("DROP TABLE IF EXISTS tmp_2d_cand_ids")
         if include_terminals:
-            if has_feat:
-                self.conn.execute(
-                    f"CREATE OR REPLACE TEMP VIEW tmp_2d_terminal_r11 AS "
-                    f"SELECT DISTINCT f.h3_res11::BIGINT AS h3_res11, TRUE AS has_terminal_node "
-                    f"FROM {magnet_features_expr} f "
-                    f"JOIN (SELECT DISTINCT LOWER(TRIM(secondary_cat)) AS sec_cat FROM {cfg_table_name} "
-                    f"WHERE LOWER(TRIM(is_2d_terminal_node)) = 'true') tn ON LOWER(COALESCE(f.secondary_cat, '')) = tn.sec_cat "
-                    f"WHERE f.h3_res11 > 0"
-                )
-            else:
-                self.conn.execute(
-                    "CREATE OR REPLACE TEMP VIEW tmp_2d_terminal_r11 AS SELECT 0::BIGINT AS h3_res11, FALSE AS has_terminal_node WHERE 1=0"
-                )
+            term_sql = (
+                f"SELECT DISTINCT f.h3_res11::BIGINT AS h3_res11, TRUE AS has_terminal_node FROM {magnet_features_expr} f "
+                f"JOIN (SELECT DISTINCT LOWER(TRIM(secondary_cat)) AS sec_cat FROM {cfg_table_name} WHERE LOWER(TRIM(is_2d_terminal_node)) = 'true') tn ON LOWER(COALESCE(f.secondary_cat, '')) = tn.sec_cat WHERE f.h3_res11 > 0"
+                if has_feat
+                else "SELECT 0::BIGINT AS h3_res11, FALSE AS has_terminal_node WHERE 1=0"
+            )
+            self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_2d_terminal_r11 AS {term_sql}")
 
         a_cols = self.get_relation_columns(addr_src) if addr_src else []
-        if a_cols and "geometry" in a_cols:
-            a_id_e = self.resolve_entity_id_expr(addr_src, cols=a_cols)
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP VIEW tmp_2d_addresses AS "
-                f"SELECT {a_id_e}::VARCHAR AS addr_id, ST_Centroid(geometry) AS pt_3812, "
-                f"ST_X(ST_Centroid(geometry)) AS ax, ST_Y(ST_Centroid(geometry)) AS ay, "
-                f"CAST(FLOOR(ST_X(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gx, "
-                f"CAST(FLOOR(ST_Y(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gy "
-                f"FROM {addr_src} WHERE geometry IS NOT NULL"
-            )
-        else:
-            self.conn.execute(
-                "CREATE OR REPLACE TEMP VIEW tmp_2d_addresses AS "
-                f"SELECT ''::VARCHAR AS addr_id, NULL::GEOMETRY('{self.metric_crs}') AS pt_3812, 0.0::DOUBLE AS ax, 0.0::DOUBLE AS ay, 0::BIGINT AS gx, 0::BIGINT AS gy WHERE 1=0"
-            )
+        addr_sql = (
+            f"SELECT {self.resolve_entity_id_expr(addr_src, cols=a_cols)}::VARCHAR AS addr_id, ST_Centroid(geometry) AS pt_3812, "
+            f"ST_X(ST_Centroid(geometry)) AS ax, ST_Y(ST_Centroid(geometry)) AS ay, CAST(FLOOR(ST_X(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gx, CAST(FLOOR(ST_Y(ST_Centroid(geometry)) / 250.0) AS BIGINT) AS gy "
+            f"FROM {addr_src} WHERE geometry IS NOT NULL"
+            if (a_cols and "geometry" in a_cols)
+            else f"SELECT ''::VARCHAR AS addr_id, NULL::GEOMETRY('{self.metric_crs}') AS pt_3812, 0.0::DOUBLE AS ax, 0.0::DOUBLE AS ay, 0::BIGINT AS gx, 0::BIGINT AS gy WHERE 1=0"
+        )
+        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_2d_addresses AS {addr_sql}")
 
         s_cols = self.get_relation_columns(seg_src) if seg_src else []
-        if s_cols and "geometry" in s_cols:
-            s_id_e = self.resolve_entity_id_expr(seg_src, cols=s_cols)
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP VIEW tmp_2d_segments AS "
-                f"SELECT {s_id_e}::VARCHAR AS seg_id, geometry, "
-                f"ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax "
-                f"FROM {seg_src} WHERE geometry IS NOT NULL"
-            )
-        else:
-            self.conn.execute(
-                "CREATE OR REPLACE TEMP VIEW tmp_2d_segments AS "
-                f"SELECT ''::VARCHAR AS seg_id, NULL::GEOMETRY('{self.metric_crs}') AS geometry, 0.0::DOUBLE AS xmin, 0.0::DOUBLE AS xmax, 0.0::DOUBLE AS ymin, 0.0::DOUBLE AS ymax WHERE 1=0"
-            )
+        seg_sql = (
+            f"SELECT {self.resolve_entity_id_expr(seg_src, cols=s_cols)}::VARCHAR AS seg_id, geometry, "
+            f"ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax FROM {seg_src} WHERE geometry IS NOT NULL"
+            if (s_cols and "geometry" in s_cols)
+            else f"SELECT ''::VARCHAR AS seg_id, NULL::GEOMETRY('{self.metric_crs}') AS geometry, 0.0::DOUBLE AS xmin, 0.0::DOUBLE AS xmax, 0.0::DOUBLE AS ymin, 0.0::DOUBLE AS ymax WHERE 1=0"
+        )
+        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_2d_segments AS {seg_sql}")
         res_p = self.conn.execute("SELECT COUNT(*) FROM tmp_2d_master_polys").fetchone()
         return int(res_p[0]) if res_p else 0
