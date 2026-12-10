@@ -29,7 +29,7 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         assert empty_res["reports_found"] == 0 and empty_res["reports_missing"] == 0
         assert empty_res["output_path"] == "tmp/batch_reports_last_1.txt"
         empty_txt = (sim_root / "tmp/batch_reports_last_1.txt").read_text(encoding="utf-8")
-        assert "⚪ [BATCH STATUS] Batch worker IDLE | Queue: 0 lot(s) (0 QUEUED)" in empty_txt
+        assert "⚪ [BATCH STATUS] Batch worker IDLE | Queue: 0 QUEUED" in empty_txt and "lot(s)" not in empty_txt
         assert "⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*." in empty_txt
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*matched 0"):
             tool.export_batch_reports(lot_query="999")
@@ -84,8 +84,9 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
             bdir.mkdir(parents=True, exist_ok=True)
             steps_norm = [{**s, "batch_path": f"data/batches/{spec['batch_id']}", "launch_command": ""} for s in spec["steps"]]
             pq.write_table(pa.Table.from_pylist(steps_norm, schema=BATCH_STATE_SCHEMA), bdir / "batch_state.parquet", compression="ZSTD")
-            plan_missions = [{"seq": s["seq"], "source_id": s["source_id"], "slug": s["slug"], "step_dir": f"{s['seq']}__{s['source_id']}_{s['slug']}"} for s in spec["steps"]]
-            (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"batch_id": spec["batch_id"], "lot": spec["lot"], "missions": plan_missions}, sort_keys=False), encoding="utf-8")
+            plan_missions = [{"seq": s["seq"], "source_id": s["source_id"], "slug": s["slug"], "om_type": ("om-plan" if (spec["lot"] == 1 or (spec["lot"] == 2 and s["seq"] == "01")) else ("om-read" if spec["lot"] == 2 else "om-write")), "step_dir": f"{s['seq']}__{s['source_id']}_{s['slug']}"} for s in spec["steps"]]
+            lot_om_type = ",".join(dict.fromkeys(m["om_type"] for m in plan_missions))
+            (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"batch_id": spec["batch_id"], "lot": spec["lot"], "om_type": lot_om_type, "missions": plan_missions}, sort_keys=False), encoding="utf-8")
             for step_name, (fname, body) in spec["reports"].items():
                 sdir = bdir / step_name
                 sdir.mkdir(parents=True, exist_ok=True)
@@ -105,7 +106,8 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         out1 = sim_root / "tmp/batch_reports_last_1.txt"
         assert out1.is_file()
         txt1 = out1.read_text(encoding="utf-8")
-        assert "[BATCH STATUS]" in txt1 and "ISO_20261122_100000_lot3" in txt1 and "lot3.0" in txt1 and "| RANK | LOT" in txt1
+        assert "[BATCH STATUS]" in txt1 and "Queue: 0 QUEUED" in txt1 and "lot(s)" not in txt1 and "ISO_20261122_100000_lot3" in txt1 and "lot3.0" in txt1
+        assert "| RANK | LOT" in txt1 and "| TYPE" in txt1 and "| SEQ" in txt1 and "om-write" in txt1
         assert "DURATION_M" in txt1 and "DURATION_S" not in txt1 and "15.00" in txt1
         assert "📋 [BATCH DETAIL] ISO_20261122_100000_lot3" in txt1
         assert "ISO_20261123_110000_lot4" not in txt1
@@ -117,7 +119,12 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         out_multi = sim_root / "tmp/batch_reports_lots_2.0_3.0_4.0.txt"
         txt3 = out_multi.read_text(encoding="utf-8")
         assert "ISO_20261120_080000_lot1" not in txt3 and "# LOT1 OLD REPORT" not in txt3
-        assert "| RANK | LOT" in txt3 and "BATCH_ID" in txt3 and "DURATION_M" in txt3 and "DURATION_S" not in txt3
+        assert "| RANK | LOT" in txt3 and "BATCH_ID" in txt3 and "TYPE" in txt3 and "DURATION_M" in txt3 and "DURATION_S" not in txt3
+        hdr_lot = next(ln for ln in txt3.splitlines() if ln.startswith("| RANK "))
+        hdr_det = next(ln for ln in txt3.splitlines() if ln.startswith("| SEQ "))
+        assert [c.strip() for c in hdr_lot.strip("|").split("|")][:4] == ["RANK", "LOT", "BATCH_ID", "TYPE"]
+        assert [c.strip() for c in hdr_det.strip("|").split("|")][:4] == ["SEQ", "ID", "SLUG", "TYPE"]
+        assert "om-plan,om-read" in txt3 and "om-plan" in txt3 and "om-read" in txt3 and "om-write" in txt3
         rank_lines = {ln.split("|")[2].strip(): ln.split("|")[1].strip() for ln in txt3.splitlines() if "| lot" in ln}
         assert rank_lines == {"lot2.0": "2", "lot3.0": "3", "lot4.0": "4"}
         assert txt3.count("📋 [BATCH DETAIL] ") == 3 and ("=" * 80) in txt3

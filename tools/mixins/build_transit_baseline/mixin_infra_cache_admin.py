@@ -62,7 +62,7 @@ class InfraCacheAdminMixin:
         return {"overture_origins_hash": orig_h.strip().lower(), "overture_targets_hash": tgt_h.strip().lower(), "routing_cfg_hash": rcfg_h.strip().lower()}
 
     @classmethod
-    def render_infra_cache_status(cls: Any, config: Dict[str, Any], profile_id: Optional[str] = None, toi_name: Optional[str] = None) -> Dict[str, Any]:
+    def render_infra_cache_status(cls: Any, config: Dict[str, Any], profile_id: Optional[str] = None, toi_name: Optional[str] = None, show_hashes: bool = False) -> Dict[str, Any]:
         norm_prof = profile_id.strip().strip('"').strip("'") if profile_id and profile_id.strip() else None
         eff_cfg = dict(config, **{"global.active_gtfs_profile": norm_prof}) if norm_prof else config
         ci, v3 = resolve_valhalla_cache_paths(eff_cfg), resolve_valhalla_v3_cache_paths(eff_cfg)
@@ -104,8 +104,9 @@ class InfraCacheAdminMixin:
             complete_4_label = "OK" if complete_4 else ("STALE_HASH" if (base_n_of_n and stale_hash_total > 0) else "INCOMPLETE")
             ascii_rows: List[Tuple[str, ...]] = [(k, str(tables_info[k]["scope"]), str(tables_info[k]["layout"]), str(tables_info[k]["partitions"]), f"{tables_info[k]['complete']}/{tables_info[k]['partitions']}", str(tables_info[k]["partial"]), str(tables_info[k]["stale_hash"]), f"{tables_info[k]['rows']:,}", f"{tables_info[k]['size_mb']:.3f}") for k in ("edges_res11_cache", "macro_edges_res9_cache", "transit_probes_res9_cache", "valhalla_isochrones_pyramid", "shared_isochrones", "transit_isochrones")]
             v3_cdir = Path(v3["cache_dir"]); profiles = sorted({re.sub(r"__[0-9a-f]{8,}$", "", d.name) for d in (v3_cdir / "profiles").iterdir() if d.is_dir()}) if (v3_cdir / "profiles").is_dir() else []
-            print(f"=== 🗂️ VALHALLA CACHE STATUS (h3_res6_v3) ===\nosm_graph_hash={v3['osm_graph_hash']} | tiles_hash={th} | gtfs_bundle_hash={bh} | profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | Complete_4_Tables={complete_4_label} | stale_hash_total={stale_hash_total} | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Stale_Hash", "Rows", "Size_MB"), ascii_rows))
-            if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}")
+            h_pfx = f"osm_graph_hash={v3['osm_graph_hash']} | tiles_hash={th} | gtfs_bundle_hash={bh} | " if show_hashes else ""
+            print(f"=== 🗂️ VALHALLA CACHE STATUS (h3_res6_v3) ===\n{h_pfx}profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | Complete_4_Tables={complete_4_label} | stale_hash_total={stale_hash_total} | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Stale_Hash", "Rows", "Size_MB"), ascii_rows))
+            if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}" if show_hashes else f"Missing H3 Res 6 tiles: {len(missing_tiles)} (pass hashes=1 to list hashes)")
             return {"osm_graph_hash": str(v3["osm_graph_hash"]), "tiles_hash": th, "gtfs_bundle_hash": bh, "profile_id": pid, "cache_layout": "h3_res6_v3", "toi": eff_toi, "required_tiles_count": len(req_tiles), "covered_tiles_count": covered_cnt, "missing_tiles": missing_tiles, "complete_4_tables": complete_4, "complete_4_tables_status": complete_4_label, "stale_hash_total": stale_hash_total, "active_hashes": active_hashes, "tables": tables_info, "profiles": profiles}
 
         cache_dir, cm_p, pm_p = Path(ci["cache_dir"]), Path(ci["cache_dir"]) / "cache_manifest.json", Path(ci["profile_manifest_path"])
@@ -138,8 +139,9 @@ class InfraCacheAdminMixin:
         else: covered_cnt, missing_tiles = 0, list(req_tiles)
         cache_layout = "h3_res6_v2" if (any(v["layout"] == "h3_res6_v2" for v in tables_info.values()) or pm_doc.get("cache_layout") == "h3_res6_v2") else ("h3_res6_v1" if (any(v["layout"] == "h3_res6_v1" for v in tables_info.values()) or pm_doc.get("cache_layout") == "h3_res6_v1") else ("monolithic" if any(v["layout"] == "monolithic" for v in tables_info.values()) else "empty"))
         profiles = sorted({re.sub(r"__[0-9a-f]{8,}$", "", d.name) for d in (cache_dir / "profiles").iterdir() if d.is_dir()}) if (cache_dir / "profiles").is_dir() else []
-        print(f"=== 🗂️ VALHALLA CACHE STATUS ({cache_layout}) ===\ntiles_hash={th} | gtfs_bundle_hash={bh} | profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Rows", "Size_MB"), ascii_rows))
-        if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}")
+        h_pfx = f"tiles_hash={th} | gtfs_bundle_hash={bh} | " if show_hashes else ""
+        print(f"=== 🗂️ VALHALLA CACHE STATUS ({cache_layout}) ===\n{h_pfx}profile_id={pid} | TOI={eff_toi}: {covered_cnt}/{len(req_tiles)} covered | profiles={profiles}\n" + format_ascii_table(("Table", "Scope", "Layout", "Partitions", "Complete", "Partial", "Rows", "Size_MB"), ascii_rows))
+        if missing_tiles: print(f"Missing H3 Res 6 tiles ({len(missing_tiles)}): {', '.join(missing_tiles)}" if show_hashes else f"Missing H3 Res 6 tiles: {len(missing_tiles)} (pass hashes=1 to list hashes)")
         return {"tiles_hash": th, "gtfs_bundle_hash": bh, "profile_id": pid, "cache_layout": cache_layout, "toi": eff_toi, "required_tiles_count": len(req_tiles), "covered_tiles_count": covered_cnt, "missing_tiles": missing_tiles, "tables": tables_info, "profiles": profiles}
 
     @staticmethod

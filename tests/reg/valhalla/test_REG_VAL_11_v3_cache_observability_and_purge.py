@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import subprocess
 from typing import Any, Dict, Iterator, List
 from unittest.mock import patch
 import pyarrow.parquet as pq
@@ -103,7 +104,11 @@ class TestRegVal11V3CacheObservabilityAndPurge(BaseValhallaTest):
             st_ok = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill")
             out_ok = capsys.readouterr().out
             assert st_ok["cache_layout"] == "h3_res6_v3" and st_ok["stale_hash_total"] == 0 and st_ok["complete_4_tables"] is True and st_ok["complete_4_tables_status"] == "OK"
-            assert "Stale_Hash" in out_ok and "Complete_4_Tables=OK" in out_ok
+            assert st_ok["osm_graph_hash"] == osm_h and st_ok["tiles_hash"] == th and st_ok["gtfs_bundle_hash"] == bh
+            assert "Stale_Hash" in out_ok and "Complete_4_Tables=OK" in out_ok and all(h not in out_ok for h in ("osm_graph_hash=", "tiles_hash=", "gtfs_bundle_hash="))
+            TransitBaselineTool(config=cfg).execute(config_override=cfg, infra_cache_status=True, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill", show_hashes=True)
+            out_h = capsys.readouterr().out
+            assert all(h in out_h for h in (f"osm_graph_hash={osm_h}", f"tiles_hash={th}", f"gtfs_bundle_hash={bh}"))
 
             ov_ds_man.write_text(json.dumps({"overture_origins_hash": orig_h, "overture_targets_hash": "deadbeefcafebabe"}), encoding="utf-8")
             st_drift = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill")
@@ -121,8 +126,16 @@ class TestRegVal11V3CacheObservabilityAndPurge(BaseValhallaTest):
             assert st_rcfg["complete_4_tables"] is False and st_rcfg["complete_4_tables_status"] == "STALE_HASH" and st_rcfg["stale_hash_total"] == 6
 
         with patch("tools.mixins.build_transit_baseline.mixin_infra_cache_admin.compute_toi_required_h3_res6", return_value=active_tiles + ["861fa4477ffffff"]):
+            capsys.readouterr()
             st_inc = TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill")
+            out_inc = capsys.readouterr().out
             assert st_inc["complete_4_tables"] is False and st_inc["complete_4_tables_status"] == "INCOMPLETE"
+            assert "Missing H3 Res 6 tiles: 1 (pass hashes=1 to list hashes)" in out_inc and "861fa4477ffffff" not in out_inc
+            TransitBaselineTool.render_infra_cache_status(cfg, profile_id="benelux_fr_de__gtfs_peak", toi_name="uccle_churchill", show_hashes=True)
+            assert "Missing H3 Res 6 tiles (1): 861fa4477ffffff" in capsys.readouterr().out
+        repo_root = Path(__file__).resolve().parents[3]
+        assert "--hashes" not in subprocess.run(["make", "-n", "infra-cache-status", "hashes=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "--hashes" in subprocess.run(["make", "-n", "infra-cache-status", "hashes=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
 
         # Block 2: verify_profile_cache_artifacts() on h3_res6_v3 (nominal + sentinel + Fail-Fast guards)
         v3_cdir = Path(v3_pk["cache_dir"])

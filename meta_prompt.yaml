@@ -179,7 +179,7 @@ batch_capsule_anatomy:
   context_discovery_file: "<BATCH_DIR>/LOT_CONTEXT.md"
   step_dir_pattern: "<BATCH_DIR>/<seq>__<id>_<slug>/"
   step_files: ["draft.md", "prompt_initio.txt", "final_report.md", "inv_thinking.log", "run_thinking.log"]
-  hierarchy_rule: "Lot racine = lot<N>.0 (spawn_depth=0) ; sous-lots auto-spawn WRITE_COMMIT Option B = lot<N>.1..K (spawn_depth=1, 1 mission/sous-lot)."
+  hierarchy_rule: "Lot racine = lot<N>.0 (spawn_depth=0) ; sous-lots auto-spawn WRITE_COMMIT Option B = lot<N>.1..K (spawn_depth=1, 1 mission/sous-lot) ; batch_plan.yaml persiste om_type (om-plan|om-read|om-write), affiché en 4e col TYPE + Queue: N QUEUED."
   discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en priorité (O(1)) pour récupérer lot<major>.<minor>, spawn_depth, parent_batch_id et parent_report (final_report.md du parent .0) sans exploration disque."
 
 cli_investigation_routing:
@@ -189,7 +189,7 @@ cli_investigation_routing:
   capsule_forensics: "make capsule-inspect [run=...] [dag=iso|infra|overture] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (Stage 52)"
   schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<stage_id> (O(1)) ; make sql-probe stage=<stage_id> [sample_blocks=5] (EXPLAIN <= 4GB)"
   metrics_and_scaling: "make metrics-summary [backfill=1] [dag=...] ; make metrics-forecast [toi=...] [tiles=N] [cache_mode=cold|warm] ; make metrics-matrix"
-  upstream_sources: "make sources-discover [toi=...] ; make overture-schema-check [release=...] [dataset=...] ; make infra-status ; make infra-check offline=1 ; make overture-status"
+  upstream_sources: "make sources-discover [toi=...] ; make overture-schema-check [release=...] [dataset=...] ; make infra-status ; make infra-check offline=1 ; make infra-cache-status [hashes=1] ; make overture-status"
   v3_diagnostics: "make audit-dead-refs [scope=all|py|ini|csv|sql] [fail_on_dead=1] ; make audit-parquet-meta [run=...|overture=active|path=...] [fail_on_error=1] ; make diff-brands-stratum [rel_a=... rel_b=...] [run_a=... run_b=...] [fail_on_drift=1]"
   activation_and_runs: "make iso-activate stages=\"...\" / make infra-activate / make overture-activate ; capsules data/runs/<dag_id>/<PREFIX>_* ; [OPS-VALHALLA-MEM] : make valhalla-restart / make valhalla-stop / make valhalla-start"
   om_scaffolding_and_lint: "make om-read / make om-plan / make om-write [slug=...] [body=...] [from_lot=...] [dryrun=1] ; make om-lint [id=...|file=...]"

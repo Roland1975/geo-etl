@@ -81,7 +81,7 @@ class TransitBaselineTool(
         offline: bool = False, infra_promote: Optional[str] = None, infra_rollback: Optional[str] = None, infra_cache_status: bool = False,
         infra_cache_purge: bool = False, valhalla_restart: bool = False, valhalla_stop: bool = False, valhalla_start: bool = False,
         profile_id: Optional[str] = None, toi_name: Optional[str] = None, h3_res6: Optional[str] = None,
-        table_name: Optional[str] = None, all_cache: bool = False, dry_run: bool = False,
+        table_name: Optional[str] = None, all_cache: bool = False, dry_run: bool = False, show_hashes: bool = False,
     ) -> None:
         active_cfg = config_override if config_override is not None else self.config
         if infra_promote is not None:
@@ -101,7 +101,7 @@ class TransitBaselineTool(
         elif valhalla_start:
             self.restart_valhalla_services(active_cfg, action="start")
         elif infra_cache_status:
-            self.render_infra_cache_status(active_cfg, profile_id=profile_id, toi_name=toi_name)
+            self.render_infra_cache_status(active_cfg, profile_id=profile_id, toi_name=toi_name, show_hashes=show_hashes)
         elif infra_cache_purge:
             h3_list = [t.strip() for t in h3_res6.split(",") if t.strip()] if h3_res6 else None
             res = self.purge_infra_cache_selective(active_cfg, h3_res6_list=h3_list, profile_id=profile_id, table_name=table_name, all_cache=all_cache, dry_run=dry_run)
@@ -156,6 +156,7 @@ if __name__ == "__main__":
     parser.add_argument("--all", action="store_true", help="Explicitly allow purging all 4 tables in the active tiles_hash cache.")
     parser.add_argument("--dry-run", action="store_true", help="Preview selective cache purge without deleting files or mutating manifests.")
     parser.add_argument("--offline", action="store_true", help="Skip live Valhalla HTTP probes during --infra-check (validates disk infra_v3/h3_res6_v3 socle with Dual-Valhalla stopped).")
+    parser.add_argument("--hashes", action="store_true", help="Display detailed graph/bundle hashes and full missing H3 Res 6 tile list during --infra-cache-status.")
     cli_args = parser.parse_args()
     TransitBaselineTool().execute(
         check_valhalla=bool(cli_args.check_valhalla), check_prereqs_only=bool(cli_args.check_prereqs),
@@ -166,4 +167,5 @@ if __name__ == "__main__":
         valhalla_restart=bool(cli_args.valhalla_restart), valhalla_stop=bool(cli_args.valhalla_stop),
         valhalla_start=bool(cli_args.valhalla_start), profile_id=cli_args.profile, toi_name=cli_args.toi,
         h3_res6=cli_args.h3_res6, table_name=cli_args.table, all_cache=bool(cli_args.all), dry_run=bool(cli_args.dry_run),
+        show_hashes=bool(cli_args.hashes),
     )

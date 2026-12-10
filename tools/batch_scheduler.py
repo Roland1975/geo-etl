@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow as pa, pyarrow.parquet as pq, yaml
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from core.utils.utils_logging_cli import now_brussels
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.om_manager import OmManagerTool
@@ -87,7 +88,7 @@ class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpaw
                     lot_num = self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows) if lot_override is not None else parent_lot
                     lot_minor = int(lot_minor_override) if lot_minor_override is not None else (self.detect_next_lot_minor(lot_num, q_rows=q_rows) if lot_num == parent_lot else 0)
                 else: lot_num, lot_minor = self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows), (int(lot_minor_override) if lot_minor_override is not None else 0)
-                now_dt = datetime.now(); now_iso, batch_id = now_dt.strftime("%Y-%m-%d %H:%M:%S"), f"ISO_{now_dt.strftime('%Y%m%d_%H%M%S')}_lot{lot_num}.{lot_minor}"
+                now_dt = now_brussels(); now_iso, batch_id = now_dt.strftime("%Y-%m-%d %H:%M:%S"), f"ISO_{now_dt.strftime('%Y%m%d_%H%M%S')}_lot{lot_num}.{lot_minor}"
                 batch_dir, batch_path = batches_dir / batch_id, f"data/batches/{batch_id}"
                 new_row: Dict[str, Any] = {"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "lot_minor": lot_minor, "parent_lot": parent_lot, "queue_rank": 0.0, "commit_sha": "", "build_id": ""}
                 ordered_q = self.order_queue_rows(q_rows, insert_row=new_row, head=head, after_batch_id=after_bid or None)
@@ -106,9 +107,9 @@ class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpaw
                     for src_f, dst_n in ((inv_src, "inv.txt"), (run_src, "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")): shutil.copy2(src_f, step_dir / dst_n)
                     AgyPromptContractMixin.prepare_isolated_prompt_initio(self.resolve_ssot_dir() / "prompt_initio.txt", step_dir / "prompt_initio.txt")
                     for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
-                    plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"{batch_path}/{step_name}/prompt_initio.txt", "report_file": f"{batch_path}/{step_name}/final_report.md", "draft_sha256": draft_sha})
+                    plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "om_type": f"om-{m_sfx}", "step_dir": step_name, "source_file": f"docs/missions/{src_path.name}", "prompt_file": f"{batch_path}/{step_name}/prompt_initio.txt", "report_file": f"{batch_path}/{step_name}/final_report.md", "draft_sha256": draft_sha})
                     state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": batch_path, "launch_command": launch_cmd})
-                plan_payload = {"batch_id": batch_id, "build_id": build_id, "version": version, "lot": lot_num, "lot_minor": lot_minor, "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "explicit_effort": (effort.strip().lower() if (effort and effort.strip()) else None), "inv_effort": c_inv_e, "run_effort": c_run_e, "timeout": eff_to, "idle_timeout": eff_ito, "created_at": now_iso, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "parent_lot": parent_lot, "parent_report": str(parent_report_rel or ""), "parent_seq": str(parent_seq or ""), "target_runs": target_runs, "missions": plan_missions}
+                plan_payload = {"batch_id": batch_id, "build_id": build_id, "version": version, "lot": lot_num, "lot_minor": lot_minor, "om_type": (",".join(dict.fromkeys(str(m["om_type"]) for m in plan_missions)) or "om-write"), "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "effort": c_inv_e, "explicit_effort": (effort.strip().lower() if (effort and effort.strip()) else None), "inv_effort": c_inv_e, "run_effort": c_run_e, "timeout": eff_to, "idle_timeout": eff_ito, "created_at": now_iso, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "parent_lot": parent_lot, "parent_report": str(parent_report_rel or ""), "parent_seq": str(parent_seq or ""), "target_runs": target_runs, "missions": plan_missions}
                 (batch_dir / "batch_plan.yaml").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
                 self.write_state_parquet_atomic(batch_dir, state_rows); self.render_run_batch_script(batch_dir, version, queue, model=model, effort=effort, inv_model=c_inv_m, run_model=c_run_m, timeout=eff_to, idle_timeout=eff_ito)
                 self.write_lot_context_md(batch_dir, plan_payload, parent_report_rel=str(parent_report_rel or "")); self.write_queue_parquet_atomic(ordered_q)
@@ -121,7 +122,7 @@ class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpaw
     def update_step_state(self, batch_dir: Path, seq: str, status: str, exit_code: Optional[int] = None, commit_sha: Optional[str] = None) -> Path:
         state_path = batch_dir / "batch_state.parquet"
         if not state_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-04] batch_state.parquet not found in {batch_dir.as_posix()}")
-        rows, now_iso, matched = pq.read_table(state_path).to_pylist(), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), False
+        rows, now_iso, matched = pq.read_table(state_path).to_pylist(), now_brussels().strftime("%Y-%m-%d %H:%M:%S"), False
         for r in rows:
             r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
             if r["seq"] == seq:
@@ -139,8 +140,8 @@ class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpaw
                 r["status"] = status
         if not matched: raise ValueError(f"[TOOL-DEVEX-04] Sequence '{seq}' not found in {state_path.as_posix()}")
         self.write_state_parquet_atomic(batch_dir, rows)
-        t_rows: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in rows]
-        print(format_ascii_table(("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT"), t_rows)); return state_path
+        t_rows: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), self.resolve_om_type(batch_dir, step_row=r), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in rows]
+        print(format_ascii_table(("SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT"), t_rows)); return state_path
     def resume_batch(self, batch_id: Optional[str] = None, reinv: bool = False, bg: bool = True, model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> int:
         eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         if (active_pid := self.get_active_worker_pid()) is not None: raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Active batch worker already running (PID={active_pid}).")

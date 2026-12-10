@@ -1,12 +1,14 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_status_archive_and_replay.py
 
 import os
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import yaml
 
+from core.utils.utils_logging_cli import BRUSSELS_TZ
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
@@ -48,6 +50,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert (d49 / "batch_plan_command.txt").read_text(encoding="utf-8") == expected_49 + "\n"
         p48 = yaml.safe_load((d48 / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert d48.name.endswith("_lot48.0") and p48["launch_command"] == expected_48 and p48["lot_minor"] == 0 and p48["parent_lot"] == 0 and p48["build_id"] == "b1-lot48.0"
+        assert p48["om_type"] == "om-write" and p48["missions"][0]["om_type"] == "om-write"
 
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
         assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 24
@@ -107,7 +110,9 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
 
         # Verify default render_batch_status() displays up to 10 lots
         st_def = tool.render_batch_status()
-        assert "DURATION_M" in st_def and "lot48.0" in st_def and "lot51.0" in st_def
+        assert "DURATION_M" in st_def and "lot48.0" in st_def and "lot51.0" in st_def and "Queue: 1 QUEUED" in st_def and "lot(s)" not in st_def
+        assert [c.strip() for c in next(ln for ln in st_def.splitlines() if ln.startswith("| RANK ")).strip("|").split("|")][:4] == ["RANK", "LOT", "BATCH_ID", "TYPE"]
+        assert [c.strip() for c in next(ln for ln in st_def.splitlines() if ln.startswith("| SEQ ")).strip("|").split("|")][:4] == ["SEQ", "ID", "SLUG", "TYPE"]
 
         # 5. Reversible unarchive (ARCHIVED -> DONE)
         unarch_49 = tool.update_batch_status("lot49", "DONE")
@@ -115,28 +120,16 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert unarch_49["batch_path"] == f"data/batches/{d49.name}" and d49.is_dir() and not arch_49.exists()
 
         # 6. Replay command on cancel_batch, delete_batch (archived lot) & legacy lot without batch_plan_command.txt
-        capsys.readouterr()
-        can_51 = tool.cancel_batch("51")
-        out_can = capsys.readouterr().out
-        assert can_51["replay_command"] == 'make batch-plan ids="002" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
-        assert f"🔁 [REPLAY COMMAND] {can_51['replay_command']}" in out_can
-
-        capsys.readouterr()
-        del_48 = tool.delete_batch("48")
-        out_del48 = capsys.readouterr().out
-        assert not arch_48.exists() and del_48["replay_command"] == expected_48
-        assert f"🔁 [REPLAY COMMAND] {expected_48}" in out_del48
+        capsys.readouterr(); can_51 = tool.cancel_batch("51"); out_can = capsys.readouterr().out
+        assert can_51["replay_command"] == 'make batch-plan ids="002" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"' and f"🔁 [REPLAY COMMAND] {can_51['replay_command']}" in out_can
+        capsys.readouterr(); del_48 = tool.delete_batch("48"); out_del48 = capsys.readouterr().out
+        assert not arch_48.exists() and del_48["replay_command"] == expected_48 and f"🔁 [REPLAY COMMAND] {expected_48}" in out_del48
 
         # Legacy lot without batch_plan_command.txt and without launch_command -> deterministic reconstruction
-        (d50 / "batch_plan_command.txt").unlink()
-        tool.mutate_queue_row(d50.name, updates={"launch_command": ""})
+        (d50 / "batch_plan_command.txt").unlink(); tool.mutate_queue_row(d50.name, updates={"launch_command": ""})
         s50 = pq.read_table(d50 / "batch_state.parquet").to_pylist()
-        for r in s50:
-            r["launch_command"] = ""
-        tool.write_state_parquet_atomic(d50, s50)
-        capsys.readouterr()
-        del_50 = tool.delete_batch("50")
-        out_del50 = capsys.readouterr().out
+        for r in s50: r["launch_command"] = ""
+        tool.write_state_parquet_atomic(d50, s50); capsys.readouterr(); del_50 = tool.delete_batch("50"); out_del50 = capsys.readouterr().out
         expected_50 = 'make batch-plan ids="003" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         assert del_50["replay_command"] == expected_50 and f"🔁 [REPLAY COMMAND] {expected_50}" in out_del50
 
@@ -192,3 +185,22 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Single batch target"):
             tool.resolve_batch_target("49")
         assert tool.resolve_batch_target("49.1")["batch_id"] == d49_1.name
+
+        # 9. Brussels CET/CEST timestamps (plan/update_step/cancel/stop) & resolve_om_type 5-level fallback + mixed lot
+        cest_dt = datetime(2026, 7, 15, 14, 30, 0, tzinfo=BRUSSELS_TZ)
+        (sim_root / "docs/missions/004_plan_m.md").write_text(render_canonical_om("docs/missions/004_plan_m.md", "004", mode="READ_ONLY_PLAN", title="plan_m"), encoding="utf-8")
+        (sim_root / "docs/missions/005_read_m.md").write_text(render_canonical_om("docs/missions/005_read_m.md", "005", mode="READ_ONLY", title="read_m"), encoding="utf-8")
+        with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc), patch("tools.batch_scheduler.now_brussels", return_value=cest_dt), patch("tools.mixins.batch_scheduler.mixin_batch_control.now_brussels", return_value=cest_dt):
+            d55 = tool.plan_batch("004,005", lot_override=55, auto_start=False)
+            assert d55.name == "ISO_20260715_143000_lot55.0" and tool.resolve_om_type(d55) == "om-plan,om-read"
+            capsys.readouterr(); tool.update_step_state(d55, "01", "RUNNING_INV"); upd_out = capsys.readouterr().out
+            assert [c.strip() for c in next(ln for ln in upd_out.splitlines() if ln.startswith("| SEQ ")).strip("|").split("|")][:4] == ["SEQ", "ID", "SLUG", "TYPE"] and "om-plan" in upd_out and "om-read" in upd_out
+            assert pq.read_table(d55 / "batch_state.parquet").to_pylist()[0]["started_at"] == "2026-07-15 14:30:00" and tool.cancel_batch("55")["ended_at"] == "2026-07-15 14:30:00"
+            assert tool.resolve_om_type(d55, row={"mission_ids": "004,005", "commit_sha": ""}) == "om-plan,om-read"
+            tool.mutate_queue_row(d52.name, updates={"status": "RUNNING", "started_at": "2026-07-15 14:20:00"}); tool.stop_active_batch(lot_query="52")
+            assert next(r for r in tool.read_queue_rows() if r["batch_id"] == d52.name)["ended_at"] == "2026-07-15 14:30:00"
+        fb_dir = sim_root / "data/batches/ISO_20260715_143000_lot99.0"; (fb_dir / "01__099_fb").mkdir(parents=True, exist_ok=True)
+        (fb_dir / "01__099_fb/prompt_initio.txt").write_text("<!-- MODE: READ_ONLY_PLAN -->\n", encoding="utf-8")
+        assert tool.resolve_om_type(fb_dir) == "om-plan"
+        (fb_dir / "01__099_fb/prompt_initio.txt").unlink()
+        assert tool.resolve_om_type(fb_dir, row={"commit_sha": "READ_ONLY"}) == "om-read" and tool.resolve_om_type(fb_dir, row={"commit_sha": ""}) == "om-write"

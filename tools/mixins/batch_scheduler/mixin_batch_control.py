@@ -6,6 +6,7 @@ import fcntl, os, shutil, signal, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 import pyarrow.parquet as pq
+from core.utils.utils_logging_cli import now_brussels
 from core.utils.utils_stats import format_ascii_table
 
 
@@ -38,7 +39,7 @@ class BatchControlMixin:
                     if str(r["batch_id"]) not in t_ids and r["status"] == "QUEUED" and (str(r.get("parent_batch_id") or "") in t_ids or (int(r["lot"]) in t_root_lots and int(r.get("lot_minor") or 0) > 0) or int(r.get("parent_lot") or 0) in t_root_lots):
                         if (c_dir := self.resolve_batch_dir(r)).exists() and c_dir.resolve().parent not in allowed_parents: raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {c_dir.as_posix()}")
                         prepared.append((r, c_dir))
-                now_iso, cancelled = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), []
+                now_iso, cancelled = now_brussels().strftime("%Y-%m-%d %H:%M:%S"), []
                 for target, target_dir in prepared:
                     replay_cmd = self.format_batch_replay_command(target)
                     if target_dir.exists(): shutil.rmtree(target_dir)
@@ -130,7 +131,7 @@ class BatchControlMixin:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
             try:
                 rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
-                now_iso, reason = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), ("stopped_by_user" if stopped_pid is not None else "stale_pid_reconciled")
+                now_iso, reason = now_brussels().strftime("%Y-%m-%d %H:%M:%S"), ("stopped_by_user" if stopped_pid is not None else "stale_pid_reconciled")
                 scope = [r for r in rows if str(r["batch_id"]) in target_ids or str(r.get("parent_batch_id") or "") in d_ids or (int(r["lot"]) in d_root_lots and int(r.get("lot_minor") or 0) > 0) or int(r.get("parent_lot") or 0) in d_root_lots] if raw_q else [r for r in rows if r["status"] == "RUNNING" or str(r["batch_id"]) in pre_running_ids or (r["status"] == "QUEUED" and (str(r.get("parent_batch_id") or "") in pre_running_ids or (int(r["lot"]) in pre_running_root_lots and int(r.get("lot_minor") or 0) > 0) or int(r.get("parent_lot") or 0) in pre_running_root_lots))]
                 for r in scope:
                     if r["status"] == "QUEUED" and (q_dir := self.resolve_batch_dir(r)).exists() and q_dir.resolve().parent not in allowed_parents: raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Refusing to delete directory outside data/batches: {q_dir.as_posix()}")
@@ -168,7 +169,7 @@ class BatchControlMixin:
                 try: os.kill(int(txt), 0); ext_pid = int(txt)
                 except OSError: ext_pid = None
             out.append(f"🟢 [BATCH STATUS] Active batch runner PID={ext_pid} (RUNNING) | Target: {ext_dir.name}" if ext_pid is not None else f"⚪ [BATCH STATUS] Batch {ext_dir.name} (IDLE / FINISHED)")
-        else: out.append(f"🟢 [BATCH STATUS] Active batch worker PID={active_pid} (RUNNING) | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)" if active_pid is not None else f"⚪ [BATCH STATUS] Batch worker IDLE | Queue: {len(rows)} lot(s) ({queued_cnt} QUEUED)")
+        else: out.append(f"🟢 [BATCH STATUS] Active batch worker PID={active_pid} (RUNNING) | Queue: {queued_cnt} QUEUED" if active_pid is not None else f"⚪ [BATCH STATUS] Batch worker IDLE | Queue: {queued_cnt} QUEUED")
         detail_dirs: List[Path] = [ext_dir] if ext_dir is not None else []
         if ext_dir is None:
             win_rows: List[Dict[str, Any]] = []
@@ -180,11 +181,12 @@ class BatchControlMixin:
                 run_row = next((r for r in rows if r["status"] == "RUNNING"), None)
                 if run_row is not None and (self.resolve_batch_dir(run_row) / "batch_state.parquet").is_file(): detail_dirs = [self.resolve_batch_dir(run_row)]
                 elif (fb_dir := next((self.resolve_batch_dir(r) for r in reversed(rows) if r["status"] != "CANCELLED" and (self.resolve_batch_dir(r) / "batch_state.parquet").is_file()), None)) is not None: detail_dirs = [fb_dir]
-            if win_rows: out.append(format_ascii_table(("RANK", "LOT", "BATCH_ID", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT"), [(str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]))
+            if win_rows: out.append(format_ascii_table(("RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT"), [(str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), self.resolve_om_type(self.resolve_batch_dir(r), row=r), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]))
             else: out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
         for detail_dir in detail_dirs:
             if (detail_dir / "batch_state.parquet").is_file():
-                out.extend([f"📋 [BATCH DETAIL] {detail_dir.name}", format_ascii_table(("SEQ", "ID", "SLUG", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT"), [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in pq.read_table(detail_dir / "batch_state.parquet").to_pylist()])])
+                d_row = next((q for q in rows if str(q["batch_id"]) == detail_dir.name), None)
+                out.extend([f"📋 [BATCH DETAIL] {detail_dir.name}", format_ascii_table(("SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT"), [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), self.resolve_om_type(detail_dir, row=d_row, step_row=r), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in pq.read_table(detail_dir / "batch_state.parquet").to_pylist()])])
         return "\n".join(out)
 
     def resolve_batch_log_path(self: Any, batch_ref: Optional[str] = None) -> Path:

@@ -134,12 +134,13 @@ infra-migrate:
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Infra disk layout operation completed."
 
-# Purpose: Display H3 Res 6 Valhalla cache status and TOI tile coverage
+# Purpose: Display H3 Res 6 Valhalla cache status and TOI tile coverage (pass hashes=1 for detailed hashes and missing tile IDs)
 # Examples:
 #   make infra-cache-status
 #   make infra-cache-status profile=benelux_fr_de__gtfs_peak toi=brussels
+#   make infra-cache-status hashes=1
 infra-cache-status:
-	@CMD="python tools/build_transit_baseline.py --infra-cache-status$(if $(profile), --profile \"$(profile)\",)$(if $(toi), --toi \"$(toi)\",)"; \
+	@CMD="python tools/build_transit_baseline.py --infra-cache-status$(if $(profile), --profile \"$(profile)\",)$(if $(toi), --toi \"$(toi)\",)$(if $(filter 1 true TRUE yes,$(hashes)), --hashes,)"; \
 	$(EXEC_SH) "$$CMD"
 
 # Purpose: Selectively purge H3 Res 6 Valhalla cache partitions by cell, profile, or table
