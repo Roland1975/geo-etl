@@ -1,5 +1,6 @@
 # core/utils/execution/exec_wide12_radial_borders.py
 
+from contextlib import ExitStack
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -12,6 +13,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "compute_effective_radial_delta_max",
     "export_tier_border_parquets",
+    "finalize_tier_border_parquets",
     "query_tier_border_window_deltas",
 ]
 
@@ -49,15 +51,12 @@ def export_tier_border_parquets(
     c_mins: Sequence[int],
     delta_max_s: float,
     rg_size: int,
+    stream_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """[REG-WIDE-01] [GLOBAL-ARC-43] Exports sorted ZSTD single/multi border-band Parquets per pyramid tier."""
-    res: Dict[str, Any] = {
-        "single_path": None, "single_min_o": 0, "single_max_o": 0, "has_border_single": False,
-        "multi_path": None, "multi_min_o": 0, "multi_max_o": 0, "has_border_multi": False,
-    }
+    """[REG-WIDE-01] [GLOBAL-ARC-43] Streams sorted ZSTD single/multi border-band Parquets per tier (mono-batch or multi-batch)."""
     d_max = float(delta_max_s)
     if d_max <= 0.0 or not c_mins:
-        return res
+        return stream_state if stream_state is not None else finalize_tier_border_parquets({})
     band_e = " OR ".join(f"(e.t_hat_s > {c * 60.0 - d_max} AND e.t_hat_s <= {c * 60.0 + d_max})" for c in c_mins)
     band_m = " OR ".join(f"(MIN(e.t_hat_s) > {c * 60.0 - d_max} AND MIN(e.t_hat_s) <= {c * 60.0 + d_max})" for c in c_mins)
     eff_rg = max(1, min(int(rg_size), 50_000))
@@ -79,14 +78,61 @@ def export_tier_border_parquets(
         f"JOIN tmp_wide12_tier_edges e ON e.origin_h3 = mm.origin_h3 AND e.target_h3 = m.target_h3 "
         f"WHERE ({band_e}) ORDER BY mm.origin_h3 ASC, mm.slug_idx ASC, mm.entity_idx ASC"
     )
-    for kind, pq_path, select_sql in (
-        ("single", borders_dir / f"border_single_t{tier_idx}.parquet", single_sql),
-        ("multi", borders_dir / f"border_multi_t{tier_idx}.parquet", multi_sql),
-    ):
-        conn.execute(
-            f"COPY ({select_sql}) TO '{pq_path.as_posix()}' "
-            f"(FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {eff_rg})"
-        )
+    state: Dict[str, Any] = stream_state if stream_state is not None else {}
+    try:
+        for kind, pq_path, select_sql in (
+            ("single", borders_dir / f"border_single_t{tier_idx}.parquet", single_sql),
+            ("multi", borders_dir / f"border_multi_t{tier_idx}.parquet", multi_sql),
+        ):
+            entry = state.setdefault(kind, {"path": pq_path, "writer": None, "rows": 0, "min_o": None, "max_o": None})
+            reader = conn.execute(select_sql).to_arrow_reader(batch_size=eff_rg)
+            for batch in reader:
+                if batch.num_rows <= 0:
+                    continue
+                if entry["writer"] is None:
+                    entry["writer"] = pq.ParquetWriter(
+                        pq_path.as_posix(), batch.schema, compression="ZSTD", compression_level=1
+                    )
+                entry["writer"].write_batch(batch)
+                entry["rows"] += int(batch.num_rows)
+                b_min = int(batch.column(0)[0].as_py())
+                b_max = int(batch.column(0)[batch.num_rows - 1].as_py())
+                entry["min_o"] = b_min if entry["min_o"] is None else min(int(entry["min_o"]), b_min)
+                entry["max_o"] = b_max if entry["max_o"] is None else max(int(entry["max_o"]), b_max)
+    except Exception as exc:
+        if stream_state is None:
+            finalize_tier_border_parquets(state)
+        logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-43] Failed streaming border Parquet for tier {tier_idx}: {exc}")
+        raise RuntimeError(f"[REG-WIDE-01] [GLOBAL-ARC-43] Failed streaming border Parquet for tier {tier_idx}: {exc}") from exc
+    if stream_state is not None:
+        return stream_state
+    return finalize_tier_border_parquets(state)
+
+
+def finalize_tier_border_parquets(stream_state: Dict[str, Any]) -> Dict[str, Any]:
+    """[REG-WIDE-01] [GLOBAL-ARC-43] Closes open ZSTD border ParquetWriters and extracts O(1) row-group min/max origin_h3 metadata."""
+    res: Dict[str, Any] = {
+        "single_path": None, "single_min_o": 0, "single_max_o": 0, "has_border_single": False,
+        "multi_path": None, "multi_min_o": 0, "multi_max_o": 0, "has_border_multi": False,
+    }
+    try:
+        with ExitStack() as stack:
+            for kind in ("single", "multi"):
+                if kind in stream_state and stream_state[kind]["writer"] is not None:
+                    writer = stream_state[kind]["writer"]
+                    stream_state[kind]["writer"] = None
+                    stack.callback(writer.close)
+    except Exception as exc:
+        logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-43] Failed closing border ParquetWriter: {exc}")
+        raise RuntimeError(f"[REG-WIDE-01] [GLOBAL-ARC-43] Failed closing border ParquetWriter: {exc}") from exc
+    for kind in ("single", "multi"):
+        if kind not in stream_state:
+            continue
+        entry = stream_state[kind]
+        pq_path = Path(entry["path"])
+        if int(entry["rows"]) <= 0 or not pq_path.is_file():
+            pq_path.unlink(missing_ok=True)
+            continue
         pq_meta = pq.read_metadata(pq_path.as_posix())
         if pq_meta.num_rows <= 0:
             pq_path.unlink(missing_ok=True)
@@ -101,10 +147,8 @@ def export_tier_border_parquets(
         if len(min_vals) == pq_meta.num_row_groups and min_vals:
             min_o, max_o = min(min_vals), max(max_vals)
         else:
-            b_row = conn.execute(
-                f"SELECT MIN(origin_h3)::BIGINT, MAX(origin_h3)::BIGINT FROM read_parquet('{pq_path.as_posix()}')"
-            ).fetchone()
-            min_o, max_o = (int(b_row[0]), int(b_row[1])) if (b_row and b_row[0] is not None and b_row[1] is not None) else (0, 0)
+            min_o = int(entry["min_o"]) if entry["min_o"] is not None else 0
+            max_o = int(entry["max_o"]) if entry["max_o"] is not None else 0
         res[f"{kind}_path"] = pq_path
         res[f"{kind}_min_o"] = min_o
         res[f"{kind}_max_o"] = max_o

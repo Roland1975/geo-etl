@@ -11,6 +11,7 @@ import pyarrow as pa
 from core.utils.utils_execution import (
     compute_effective_radial_delta_max,
     export_tier_border_parquets,
+    finalize_tier_border_parquets,
     list_h3_res6_partitions,
     query_tier_border_window_deltas,
     resolve_isochrones_res9_mask_info,
@@ -22,6 +23,7 @@ _WIDE12_ISO_SQL = Path("core/sql/build_wide_feature_table_res12/05_res9_isochron
 _MODE_COL_KEY = {"pedestrian": "walk_contours_min_m", "bicycle": "bike_contours_min_m", "transit": "tc_contours_min_m", "auto": "auto_contours_min_m"}
 _H3_CIRCUMRADIUS_M: Dict[int, float] = {10: 65.9, 9: 174.4, 8: 461.4, 7: 1220.6}
 _MODE_CIRCUITY: Dict[str, float] = {"pedestrian": 1.0, "bicycle": 1.25, "transit": 1.0, "auto": 1.30}
+_TIER_BATCH_RES_DIV: Dict[int, int] = {10: 1, 9: 1, 8: 6, 7: 10}
 
 
 class WideRes12RadialOffsetMixin:
@@ -101,6 +103,10 @@ class WideRes12RadialOffsetMixin:
         ow_factor = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"])
         min_o_res = int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"])
         max_d_sec = float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
+        tier_batch_size = int(self.config["build_wide_feature_table_res12.tier_origin_batch_size"])
+        if tier_batch_size < 1:
+            logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid tier_origin_batch_size={tier_batch_size} (must be >= 1).")
+            raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid tier_origin_batch_size={tier_batch_size} (must be >= 1).")
         rg_size = int(self.config["global.parquet_row_group_size"])
         v_eff_map: Dict[str, float] = {
             "pedestrian": walk_mps / _MODE_CIRCUITY["pedestrian"], "bicycle": bike_mps / _MODE_CIRCUITY["bicycle"],
@@ -172,26 +178,47 @@ class WideRes12RadialOffsetMixin:
                 single_proj = ", ".join(f"COALESCE(SUM(s.cnt_weight) FILTER (WHERE e.t_hat_s <= {c * 60.0 - delta_max}), 0)::INTEGER AS c_{c}" for c in c_mins)
                 multi_proj = ", ".join(f"COALESCE(SUM(entity_weight) FILTER (WHERE min_t_hat_s <= {c * 60.0 - delta_max}), 0)::INTEGER AS c_{c}" for c in c_mins)
                 sum_proj = ", ".join(f"COALESCE(SUM(c_{c}), 0)::INTEGER AS c_{c}" for c in c_mins)
-                q_iso = self.render_sql(
-                    iso_tpl, iso_res9_expr=iso_expr, iso_target_col="i.target_h3", iso_target_res_filter=f"AND i.target_res = {t_res}",
-                    m_name=m_name, origin_res=o_res, target_res=t_res, max_c_min=max_fetch_c, r_res_m=r_res_m,
-                    prev_c_case_sql=prev_c_sql, single_cnt_proj=single_proj, multi_cnt_proj=multi_proj, sum_cnt_proj=sum_proj,
-                )
+                eff_batch = max(1, tier_batch_size // _TIER_BATCH_RES_DIV[o_res])
+                tier_mats: Dict[int, np.ndarray] = {c_min: np.zeros((num_orig, num_slugs), dtype=np.int32) for c_min in c_mins}
+                border_state: Dict[str, Any] = {}
+                n_batches = 0
                 try:
-                    iso_res = self.conn.execute(q_iso).fetchnumpy()
-                    o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
-                    for c_min in c_mins:
-                        mat = np.zeros((num_orig, num_slugs), dtype=np.int32)
-                        if len(o_idx_arr) > 0:
-                            mat[o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
-                        iso_mats[(m_name, c_min)] = (mat, o_res)
-                    b_meta = export_tier_border_parquets(self.conn, borders_dir, tier_counter, t_res, c_mins, delta_max, rg_size)
+                    for b_start in range(0, num_orig, eff_batch):
+                        b_end = min(num_orig, b_start + eff_batch)
+                        o_lo, o_hi = int(u_orig[b_start]), int(u_orig[b_end - 1])
+                        q_iso = self.render_sql(
+                            iso_tpl, iso_res9_expr=iso_expr, iso_target_col="i.target_h3", iso_target_res_filter=f"AND i.target_res = {t_res}",
+                            m_name=m_name, origin_res=o_res, target_res=t_res, max_c_min=max_fetch_c, r_res_m=r_res_m,
+                            o_lo=o_lo, o_hi=o_hi, o_idx_lo=b_start, o_idx_hi=b_end - 1,
+                            prev_c_case_sql=prev_c_sql, single_cnt_proj=single_proj, multi_cnt_proj=multi_proj, sum_cnt_proj=sum_proj,
+                        )
+                        try:
+                            iso_res = self.conn.execute(q_iso).fetchnumpy()
+                            o_idx_arr, s_idx_arr = iso_res["o_idx"], iso_res["slug_idx"]
+                            if len(o_idx_arr) > 0:
+                                for c_min in c_mins:
+                                    tier_mats[c_min][o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
+                            del iso_res
+                            if delta_max > 0.0:
+                                export_tier_border_parquets(
+                                    self.conn, borders_dir, tier_counter, t_res, c_mins, delta_max, rg_size,
+                                    stream_state=border_state,
+                                )
+                        finally:
+                            self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
+                        n_batches += 1
                 finally:
-                    self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
+                    b_meta = finalize_tier_border_parquets(border_state)
+                for c_min in c_mins:
+                    iso_mats[(m_name, c_min)] = (tier_mats[c_min], o_res)
                 border_tier_meta[(m_name, o_res, t_res)] = {
                     **b_meta, "tier_idx": tier_counter, "c_mins": list(c_mins), "v_eff_mps": v_eff,
                     "ow_delta": ow_delta, "r_res_m": r_res_m, "delta_max_s": delta_max,
                 }
+                logger.info(
+                    f"[REG-WIDE-01] Tier {m_name} R{o_res}->R{t_res}: origins={num_orig}, "
+                    f"eff_batch={eff_batch}, batches={n_batches}, border_s={b_meta['has_border_single']}, border_m={b_meta['has_border_multi']}."
+                )
                 tier_counter += 1
 
         return iso_mats, u_by_res, uncov_by_tier, border_tier_meta

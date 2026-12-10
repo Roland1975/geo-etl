@@ -65,7 +65,7 @@ class BuildWideFeatureTableRes12Executor(BaseExecutor):
         logger.info(f"Starting Executor: Dual Wide Boolean & Count Feature Tables Res 12 under stage '{self.dag_id}'.")
         self.require_config_keys(
             "min_footprint_pct", "wide_isochrone_tuples_cfg_csv", "macro_feature_groups_cfg_csv",
-            "targets_0d_hygiene_cfg_csv", "use_isochrones_res9_mask",
+            "targets_0d_hygiene_cfg_csv", "use_isochrones_res9_mask", "tier_origin_batch_size",
             "border_window_size", "persist_intermediate_borders", "run_blind_spots_inline",
         )
 

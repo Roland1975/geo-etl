@@ -148,6 +148,8 @@ class WideRes12MatrixMixin:
             q_iso = self.render_sql(
                 iso_tpl, iso_res9_expr=iso_expr, iso_target_col="i.target_res9", iso_target_res_filter="",
                 m_name=m_name, origin_res=o_res, target_res=9, max_c_min=max(c_mins), r_res_m=174.4,
+                o_lo=int(u_orig[0]) if num_orig > 0 else 0, o_hi=int(u_orig[-1]) if num_orig > 0 else 0,
+                o_idx_lo=0, o_idx_hi=max(0, num_orig - 1),
                 prev_c_case_sql="0", single_cnt_proj=single_cnt_proj, multi_cnt_proj=multi_cnt_proj, sum_cnt_proj=sum_cnt_proj,
             )
             try:

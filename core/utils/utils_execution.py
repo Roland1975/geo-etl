@@ -98,6 +98,7 @@ from core.utils.execution.exec_valhalla_v3_layout import (
 from core.utils.execution.exec_wide12_radial_borders import (
     compute_effective_radial_delta_max,
     export_tier_border_parquets,
+    finalize_tier_border_parquets,
     query_tier_border_window_deltas,
 )
 
@@ -163,6 +164,7 @@ __all__ = [
     "write_valhalla_v3_manifests_atomic",
     "compute_effective_radial_delta_max",
     "export_tier_border_parquets",
+    "finalize_tier_border_parquets",
     "query_tier_border_window_deltas",
     "get_max_threads",
     "get_stage_dir_name",

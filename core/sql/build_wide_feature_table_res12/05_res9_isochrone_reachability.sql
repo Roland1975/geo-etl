@@ -6,12 +6,14 @@ WITH raw_iso AS (
     SELECT o.o_idx::INTEGER AS o_idx, o.origin_h3::BIGINT AS origin_h3,
         {iso_target_col}::BIGINT AS target_h3, i.min_contour_min::SMALLINT AS min_c
     FROM {iso_res9_expr} i
-    JOIN tmp_wide12_iso_origins o ON i.origin_h3 = o.origin_h3
-    WHERE i.mode = '{m_name}' AND i.origin_res = {origin_res} {iso_target_res_filter} AND i.min_contour_min <= {max_c_min}
+    JOIN tmp_wide12_iso_origins o ON i.origin_h3 = o.origin_h3 AND o.o_idx BETWEEN {o_idx_lo} AND {o_idx_hi}
+    WHERE i.mode = '{m_name}' AND i.origin_res = {origin_res} {iso_target_res_filter}
+      AND i.origin_h3 BETWEEN {o_lo} AND {o_hi} AND i.min_contour_min <= {max_c_min}
     UNION ALL
     SELECT u.o_idx::INTEGER AS o_idx, 0::BIGINT AS origin_h3,
         u.target_h3::BIGINT AS target_h3, 0::SMALLINT AS min_c
     FROM tmp_wide12_iso_uncovered_origins u
+    WHERE u.o_idx BETWEEN {o_idx_lo} AND {o_idx_hi}
 ),
 geo_iso AS (
     SELECT r.o_idx, r.origin_h3, r.target_h3, r.min_c,
