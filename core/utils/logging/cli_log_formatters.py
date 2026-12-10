@@ -1,7 +1,18 @@
 # core/utils/logging/cli_log_formatters.py
 
+from datetime import datetime
 import logging
 import re
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+BRUSSELS_TZ = ZoneInfo("Europe/Brussels")
+
+
+def now_brussels(ts: Optional[float] = None) -> datetime:
+    """[GLOBAL-ARC-46] Returns current or epoch datetime in Europe/Brussels (CET/CEST)."""
+    return datetime.now(BRUSSELS_TZ) if ts is None else datetime.fromtimestamp(ts, tz=BRUSSELS_TZ)
+
 
 COLOR_GREEN = "\033[92m"
 COLOR_RED = "\033[91m"
@@ -21,6 +32,8 @@ _COMPACT_EXEC_PREFIXES = (
 
 
 class ColorConsoleFormatter(logging.Formatter):
+    converter = staticmethod(lambda sec=None: now_brussels(sec).timetuple())
+
     def format(self, record: logging.LogRecord) -> str:
         t_str = f"\033[90m{self.formatTime(record, self.datefmt)}\033[0m"
         c_code = (
@@ -36,6 +49,8 @@ class ColorConsoleFormatter(logging.Formatter):
 
 
 class StripANSIFormatter(logging.Formatter):
+    converter = staticmethod(lambda sec=None: now_brussels(sec).timetuple())
+
     def format(self, record: logging.LogRecord) -> str:
         raw = (
             f"{self.formatTime(record, self.datefmt)} | {record.levelname:<8} | "

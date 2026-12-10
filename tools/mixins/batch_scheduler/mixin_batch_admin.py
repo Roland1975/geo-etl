@@ -9,6 +9,7 @@ import shutil
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
+from core.utils.utils_logging_cli import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
 VALID_ADMIN_UPDATE_STATUSES = ("DONE", "FAILED", "CANCELLED", "QUEUED", "ABORTED", "PENDING", "ARCHIVED")
@@ -28,7 +29,7 @@ class BatchAdminMixin:
         inc_pend = (norm_target == "ABORTED") if include_pending is None else bool(include_pending)
         active_statuses = ("RUNNING_INV", "RUNNING_RUN", "PENDING") if inc_pend else ("RUNNING_INV", "RUNNING_RUN")
         s_rows = pq.read_table(state_p).to_pylist()
-        end_ts = str(ended_at or "").strip() or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        end_ts = str(ended_at or "").strip() or now_brussels().strftime("%Y-%m-%d %H:%M:%S")
         changed = 0
         for r in s_rows:
             if str(r.get("status") or "").strip().upper() in active_statuses:
@@ -46,11 +47,7 @@ class BatchAdminMixin:
             self.write_state_parquet_atomic(batch_dir, s_rows)
         return changed
 
-    def resolve_batch_target(
-        self: Any,
-        lot_query: str,
-        rows: Optional[List[Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
+    def resolve_batch_target(self: Any, lot_query: str, rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         if "," in (lot_query or ""):
             raise ValueError(f"[TOOL-DEVEX-07] Single batch target expected, got multi-lot query '{lot_query}'.")
         targets = self.resolve_batch_targets(lot_query, rows=rows)
@@ -104,7 +101,7 @@ class BatchAdminMixin:
                         if src_dir.exists() and src_dir.resolve() != dst_chk.resolve() and dst_chk.exists():
                             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Restore destination already exists: {dst_chk.as_posix()}")
                     prepared.append((target, src_dir, s_rows))
-                now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_iso = now_brussels().strftime("%Y-%m-%d %H:%M:%S")
                 updated: List[Dict[str, Any]] = []
                 for target, src_dir, s_rows in prepared:
                     batch_id, old_status = str(target["batch_id"]), str(target["status"])

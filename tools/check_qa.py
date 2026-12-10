@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from core.utils.utils_logging_cli import now_brussels
 from tools.base_tool import BaseCLITool
 
 QA_STAMP_REL_PATH: str = "tmp/.check_qa_stamp.json"
@@ -67,7 +68,7 @@ class CheckQaTool(BaseCLITool):
         """Write full failure output and +/- 10 numbered source lines per referenced file:line."""
         rep_path = report_path if report_path is not None else (root_dir / "tmp/last_error_report.txt")
         rep_path.parent.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        ts = now_brussels().strftime("%Y-%m-%d %H:%M:%S")
         lines: List[str] = ["=" * 95, f"GEO-ETL DIAGNOSTIC ERROR REPORT | Timestamp: {ts}", "=" * 95]
         seen_snips: Set[Tuple[str, int]] = set()
         for label, raw_out in failed_blocks:
@@ -102,8 +103,7 @@ class CheckQaTool(BaseCLITool):
     @staticmethod
     def resolve_impacted_tests(root_dir: Path, target_files: List[str]) -> List[str]:
         """Resolve test files directly modified, matching target stems/imports, or via targeted parent-module fallback."""
-        direct: List[str] = []
-        non_tests: List[str] = []
+        direct: List[str] = []; non_tests: List[str] = []
         for rel in target_files:
             p = Path(rel)
             if rel.startswith("tests/") and p.name.startswith("test_") and p.suffix == ".py" and (root_dir / rel).is_file(): direct.append(rel)

@@ -1,10 +1,12 @@
 # tests/global_arc/scale_up/test_GLOBAL_ARC_46_no_psutil_telemetry.py
 
 import ast
+from datetime import datetime
 import logging
 from pathlib import Path
 import time
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
@@ -21,8 +23,10 @@ from core.utils.logging.cli_dag_audit_lines import setup_run_logger, write_execu
 from core.utils.logging.docker_cgroup_stats import extract_cgroup_container_metrics, scan_dir_footprint
 from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA, flush_telemetry_parquets
 from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
+from core.utils.utils_logging_cli import BRUSSELS_TZ, ColorConsoleFormatter, StripANSIFormatter, now_brussels
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
+from tools.check_qa import CheckQaTool
 
 
 class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
@@ -184,5 +188,20 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
                 meta_cols = [(str(k), str(v)) for k, v in meta_tbls[tid]["columns"].items()]
                 pa_cols = [(f.name, pa_map[str(f.type)]) for f in pa_schema]
                 assert meta_cols == ctr_tbls[tid] == pa_cols, f"[GLOBAL-ARC-46] Telemetry SSOT drift on {tid}"
+
+            assert all(str(r[0]).endswith("Z") for r in self.db.execute(f"SELECT ts_utc FROM read_parquet('{hb_path.as_posix()}')").fetchall())
+            assert all(str(r[0]).endswith("Z") for r in self.db.execute(f"SELECT ts_utc FROM read_parquet('{ev_path.as_posix()}')").fetchall())
+            assert BRUSSELS_TZ == ZoneInfo("Europe/Brussels") and now_brussels().tzinfo == BRUSSELS_TZ
+            assert now_brussels(1736942400.0).isoformat() == "2025-01-15T13:00:00+01:00"
+            assert now_brussels(1752580800.0).isoformat() == "2025-07-15T14:00:00+02:00"
+            c_fmt, s_fmt = ColorConsoleFormatter(), StripANSIFormatter()
+            for ep, exp_hms in ((1736942400.0, "13:00:00"), (1752580800.0, "14:00:00")):
+                rec = logging.LogRecord("tz_probe", logging.INFO, __file__, 1, "brussels", (), None)
+                rec.created = ep
+                assert exp_hms in c_fmt.format(rec) and exp_hms in s_fmt.format(rec)
+            with patch("tools.check_qa.now_brussels", return_value=datetime(2025, 1, 15, 13, 0, 0, tzinfo=BRUSSELS_TZ)):
+                err_rep = CheckQaTool.write_error_diagnostic_report(self.tmp_path, [("MYPY", "boom")], report_path=self.tmp_path / "err_tz.txt")
+            assert "Timestamp: 2025-01-15 13:00:00" in err_rep.read_text(encoding="utf-8")
+            assert "datetime.now(timezone.utc)" in Path("tools/check_qa.py").read_text(encoding="utf-8")
         finally:
             self.reset_telemetry_singletons(prev_root_level)

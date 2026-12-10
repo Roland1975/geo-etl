@@ -1,13 +1,13 @@
 # tools/mixins/om_manager/mixin_om_scaffold.py
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal OM scaffolding, ID allocation, from_lot report resolution & section assembly mixin."""
 
-from datetime import datetime
 import os
 from pathlib import Path
 import re
 import subprocess
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from core.utils.utils_logging_cli import now_brussels
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_SLUG_RE
 
 _OM_ID_PREFIX_RE = re.compile(r"^(\d{1,3})_")
@@ -146,7 +146,7 @@ class OmScaffoldMixin:
             except OSError:
                 pass
         git_branch, git_head = git_vals
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        today_str = now_brussels().strftime("%Y-%m-%d")
         eff_title = title.strip() if (title and title.strip()) else " ".join(_TITLE_ACRONYMS.get(tok.lower(), tok.title()) for tok in clean_slug.split("_") if tok)
         header_lines = [
             f"# {rel_path}",

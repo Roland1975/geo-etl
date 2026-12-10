@@ -3,12 +3,11 @@
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 
 import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
-from datetime import datetime
 from pathlib import Path
 from typing import Any, IO, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from core.utils.utils_logging_cli import resolve_current_build_id
+from core.utils.utils_logging_cli import now_brussels, resolve_current_build_id
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
@@ -136,7 +135,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     def _run_single_attempt(_attempt: int, _max_attempts: int, rem_max: float) -> Path:
         master_fd, slave_fd = pty.openpty()
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
-        proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), close_fds=True, start_new_session=True)
+        proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), env={**os.environ, "TZ": "Europe/Brussels"}, close_fds=True, start_new_session=True)
         os.close(slave_fd); terminated = False
         def _on_sigterm(signum: int, _frame: Any) -> None:
             nonlocal aborted_by_sigterm, terminated; terminated = aborted_by_sigterm = True; sys.exit(128 + signum)
@@ -169,7 +168,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     else: raise TimeoutError(f"[TOOL-DEVEX-04] End /usage timed out without ready deliverable: {u_err}") from u_err
                 _emit_dual(log_f, f"\n--- [USAGE FIN] ---\n{u_end}\n", raw_f)
                 if proc.poll() is None: _write_all(master_fd, b"/exit\r")
-                _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | DURATION={time.monotonic() - start_wall:.2f}s | LOG={log_rel} | RAW={raw_rel} ===\n", raw_f)
+                _emit_dual(log_f, f"=== [TÉLÉMÉTRIE FIN] END={now_brussels().strftime('%Y-%m-%d %H:%M:%S')} | DURATION={time.monotonic() - start_wall:.2f}s | LOG={log_rel} | RAW={raw_rel} ===\n", raw_f)
         finally:
             try:
                 if prev_sigterm is not None: signal.signal(signal.SIGTERM, signal.SIG_IGN)

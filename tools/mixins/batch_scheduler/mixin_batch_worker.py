@@ -1,7 +1,6 @@
 # tools/mixins/batch_scheduler/mixin_batch_worker.py
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Detached FIFO batch queue supervisor worker with Fail-Fast & exclusive flock."""
 
-from datetime import datetime
 import fcntl
 import os
 import signal
@@ -9,6 +8,7 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
+from core.utils.utils_logging_cli import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
@@ -62,6 +62,7 @@ class BatchWorkerMixin:
         if idle_timeout is not None:
             cmd.extend(["--idle-timeout", str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))])
         env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
+        env["TZ"] = "Europe/Brussels"
         worker_log = batches_dir / "batch_worker.log"
         with open(worker_log, "a", encoding="utf-8") as log_f:
             proc = subprocess.Popen(
@@ -110,7 +111,7 @@ class BatchWorkerMixin:
                 batch_id = str(target["batch_id"])
                 batch_dir = batches_dir / batch_id
                 script_path = batch_dir / "run_batch.sh"
-                now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                now_iso = now_brussels().strftime("%Y-%m-%d %H:%M:%S")
                 if not script_path.is_file():
                     self.mutate_queue_row(
                         batch_id,
@@ -133,7 +134,7 @@ class BatchWorkerMixin:
                     updates={"status": "RUNNING", "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""},
                 )
                 env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
-                env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0"})
+                env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0", "TZ": "Europe/Brussels"})
                 if use_ov:
                     has_m, has_im = bool(model and model.strip()), bool(inv_model and inv_model.strip())
                     has_rm, has_ef = bool(run_model and run_model.strip()), bool(effort and effort.strip())
@@ -169,7 +170,7 @@ class BatchWorkerMixin:
                     self._active_child_proc = proc
                     rc = proc.wait()
                     self._active_child_proc = None
-                ended_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                ended_at = now_brussels().strftime("%Y-%m-%d %H:%M:%S")
                 if self._worker_abort:
                     abort_rc = rc if rc else -15
                     self.mutate_queue_row(batch_id, updates={"status": "ABORTED", "ended_at": ended_at, "pid": 0, "exit_code": abort_rc, "error_reason": "stopped_by_user"})

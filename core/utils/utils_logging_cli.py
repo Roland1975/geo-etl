@@ -1,6 +1,7 @@
 # core/utils/utils_logging_cli.py
 
 from core.utils.logging import (
+    BRUSSELS_TZ,
     COLOR_BOLD_YELLOW,
     COLOR_CYAN,
     COLOR_GREEN,
@@ -22,6 +23,7 @@ from core.utils.logging import (
     get_latest_doc_version,
     init_telemetry_parquet_sink,
     log_step_context,
+    now_brussels,
     prune_metrics_registry_to_disk_runs,
     reconcile_crescendo_matrix_from_runs,
     record_run_metrics,
@@ -35,6 +37,8 @@ from core.utils.logging import (
 )
 
 __all__ = [
+    "BRUSSELS_TZ",
+    "now_brussels",
     "COLOR_GREEN",
     "COLOR_RED",
     "COLOR_CYAN",

@@ -1,19 +1,25 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates mode-specialized inv/run prompts, dynamic routing/fallback, plan_batch snapshots, and SSOT capitalization."""
 
+from datetime import datetime
 from pathlib import Path
 import re
+import subprocess
 from unittest.mock import MagicMock, patch
+import pyarrow.parquet as pq
 import pytest
 import yaml
 
+from core.utils.utils_logging_cli import BRUSSELS_TZ
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
+import tools.agy_run as agy_run_mod
 from tools.agy_run import build_consolidated_prompt
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS
+from tools.om_manager import OmManagerTool
 
 
 class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
@@ -62,14 +68,18 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         # 1b. Anti-redundancy guardrail: no start-of-session make tree in all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
         start_tree_rx = re.compile(r"exécute\s+`?make\s+tree`?", re.IGNORECASE)
         for inv_name in ("inv.txt", "inv_read.txt", "inv_plan.txt", "inv_write.txt"):
-            inv_lines = (prompts_root / inv_name).read_text(encoding="utf-8").splitlines()
-            assert not start_tree_rx.search("\n".join(inv_lines[:6])), f"Redundant start make tree in {inv_name}"
+            inv_fp = prompts_root / inv_name
+            assert len(inv_fp.read_bytes()) < 3500
+            inv_lines = inv_fp.read_text(encoding="utf-8").splitlines()
+            assert not start_tree_rx.search("\n".join(inv_lines[:6])) and "TZ=Europe/Brussels date '+%Y-%m-%d %H:%M:%S'" in inv_lines[0]
             step2 = next(ln for ln in inv_lines if ln.startswith("2. "))
             assert step2.startswith("2. Lis `meta_prompt.yaml`") and "tmp/repo_tree.txt" in step2 and "make tree" not in step2
         for run_name in ("run.txt", "run_read.txt", "run_plan.txt", "run_write.txt"):
-            run_lines = (prompts_root / run_name).read_text(encoding="utf-8").splitlines()
+            run_fp = prompts_root / run_name
+            assert len(run_fp.read_bytes()) < 5500
+            run_lines = run_fp.read_text(encoding="utf-8").splitlines()
             assert not start_tree_rx.search("\n".join(run_lines[:6])), f"Redundant start make tree in {run_name}"
-            assert "make tree" not in run_lines[0] and "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "date '+%Y-%m-%d %H:%M:%S'" in run_lines[0]
+            assert "make tree" not in run_lines[0] and "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "TZ=Europe/Brussels date '+%Y-%m-%d %H:%M:%S'" in run_lines[0]
         for wc_name in ("run_write.txt", "run.txt"):
             assert "python tools/sync_headers.py && make tree && make budget && make check-q" in (prompts_root / wc_name).read_text(encoding="utf-8")
 
@@ -180,3 +190,19 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         assert len((repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8").splitlines()) <= 45
         assert len((repo_root / "tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py").read_text(encoding="utf-8").splitlines()) <= 208
         assert len((repo_root / "tools/batch_scheduler.py").read_text(encoding="utf-8").splitlines()) <= 210
+
+        # 6. Europe/Brussels TZ propagation & now_brussels() in run_batch.sh, OM, worker, admin & agy_run
+        fixed_cet, rb_sh = datetime(2025, 1, 15, 0, 30, 0, tzinfo=BRUSSELS_TZ), b_spec / "run_batch.sh"
+        assert 'export TZ="Europe/Brussels"' in rb_sh.read_text(encoding="utf-8") and subprocess.run(["bash", "-n", str(rb_sh)], check=False).returncode == 0
+        with patch("tools.mixins.om_manager.mixin_om_scaffold.now_brussels", return_value=fixed_cet):
+            assert "**Date** : 2025-01-15" in OmManagerTool(root_dir=sim_root).assemble_mission_markdown("write", "tz_probe", dryrun=True)["content"]
+        with patch("tools.mixins.batch_scheduler.mixin_batch_worker.subprocess.Popen", return_value=MagicMock(pid=43210)) as m_wpop:
+            sched.spawn_detached_worker(start_batch_id=b_spec.name)
+        assert m_wpop.call_args.kwargs["env"]["TZ"] == "Europe/Brussels"
+        st_rows = pq.read_table(b_spec / "batch_state.parquet").to_pylist(); st_rows[0]["status"] = "RUNNING_INV"; sched.write_state_parquet_atomic(b_spec, st_rows)
+        with patch("tools.mixins.batch_scheduler.mixin_batch_admin.now_brussels", return_value=fixed_cet):
+            assert sched.reconcile_aborted_batch_state(b_spec) >= 1 and pq.read_table(b_spec / "batch_state.parquet").to_pylist()[0]["ended_at"] == "2025-01-15 00:30:00"
+        m_apop = MagicMock(pid=9999, poll=MagicMock(return_value=0))
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(991, 992)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_read_until_prompt_ready", return_value=""), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "now_brussels", return_value=fixed_cet), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_apop) as m_pop:
+            agy_log = agy_run_mod.run_pty_session("run", "tz_probe", root_dir=sim_root, agy_cmd=["true"], prompt_file=cap / "01__010_ro/prompt_initio.txt", log_file=cap / "01__010_ro/run_thinking.log", raw_log_file=cap / "01__010_ro/run_raw.log")
+        assert m_pop.call_args.kwargs["env"]["TZ"] == "Europe/Brussels" and "=== [TÉLÉMÉTRIE FIN] END=2025-01-15 00:30:00" in agy_log.read_text(encoding="utf-8")

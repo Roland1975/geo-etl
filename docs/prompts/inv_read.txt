@@ -1,4 +1,4 @@
-[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`date '+%Y-%m-%d %H:%M:%S'`) et initialise la session d'investigation (`MODE: READ_ONLY`) :
+[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`TZ=Europe/Brussels date '+%Y-%m-%d %H:%M:%S'`) et initialise la session d'investigation (`MODE: READ_ONLY`) :
 - BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
 
 Mode lecture seule stricte (`MODE: READ_ONLY | MUTATIONS: FORBIDDEN`) : 0 mutation hors `{PROMPT_FILE}` dans la capsule isolée et `tmp/repo_tree.txt` via `make tree` (interdiction absolue de modifier `docs/ssot/prompt_initio.txt`).

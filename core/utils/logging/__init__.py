@@ -12,6 +12,7 @@ from core.utils.logging.cli_doc_consolidator import (
     resolve_ssot_dir,
 )
 from core.utils.logging.cli_log_formatters import (
+    BRUSSELS_TZ,
     COLOR_BOLD_YELLOW,
     COLOR_CYAN,
     COLOR_GREEN,
@@ -21,6 +22,7 @@ from core.utils.logging.cli_log_formatters import (
     ColorConsoleFormatter,
     ExecutionCompactFilter,
     StripANSIFormatter,
+    now_brussels,
 )
 from core.utils.logging.cli_step_banners import (
     display_global_execution_plan,
@@ -49,6 +51,8 @@ from core.utils.logging.parquet_telemetry_sink import (
 )
 
 __all__ = [
+    "BRUSSELS_TZ",
+    "now_brussels",
     "COLOR_GREEN",
     "COLOR_RED",
     "COLOR_CYAN",
