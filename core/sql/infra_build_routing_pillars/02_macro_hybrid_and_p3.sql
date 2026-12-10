@@ -40,12 +40,14 @@ WITH ranked_r9 AS (
 SELECT parent_res9, block_res8, origin_res11, x_3812, y_3812, lon, lat FROM ranked_r9 WHERE rk = 1 ORDER BY parent_res9 ASC;
 CREATE OR REPLACE TEMP TABLE tmp_infra_macro_srcs_flat AS SELECT block_res8, parent_res9, origin_res11, lon, lat FROM tmp_infra_macro_parents ORDER BY block_res8 ASC, parent_res9 ASC;
 CREATE OR REPLACE TEMP TABLE tmp_infra_macro_tgts_flat AS
-WITH rad AS (SELECT COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 1), 15000.0) AS r1, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 2), 30000.0) AS r2, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 3), 45000.0) AS r3, 1 AS _k FROM tmp_infra_macro_radii),
+WITH rad AS (SELECT COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 1), 15000.0) AS r1, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 2), 30000.0) AS r2, COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 3), 45000.0) AS r3, GREATEST(COALESCE(MAX(radius_m), 45000.0), 15000.0) AS r_max, 1 AS _k FROM tmp_infra_macro_radii),
 blk_c AS (SELECT block_res8, AVG(x_3812) AS bx, AVG(y_3812) AS by, 1 AS _k FROM tmp_infra_macro_parents GROUP BY 1),
+wave_bbox AS (SELECT MIN(b.bx) AS min_x, MAX(b.bx) AS max_x, MIN(b.by) AS min_y, MAX(b.by) AS max_y, 1 AS _k FROM blk_c b),
 rare_grps AS (SELECT quota_group_slug, MAX(knn_quota) AS knn_quota, 1 AS _k FROM tmp_infra_macro_all_targets WHERE NOT is_dense_grp GROUP BY 1),
-rare_g AS (
+rare_g AS MATERIALIZED (
     SELECT e.*, CAST(FLOOR(e.x_3812 / rd.r1) AS INTEGER) AS gx1, CAST(FLOOR(e.y_3812 / rd.r1) AS INTEGER) AS gy1, CAST(FLOOR(e.x_3812 / rd.r2) AS INTEGER) AS gx2, CAST(FLOOR(e.y_3812 / rd.r2) AS INTEGER) AS gy2, CAST(FLOOR(e.x_3812 / rd.r3) AS INTEGER) AS gx3, CAST(FLOOR(e.y_3812 / rd.r3) AS INTEGER) AS gy3, rd.r1, rd.r2, rd.r3
-    FROM tmp_infra_macro_all_targets e JOIN rad rd ON rd._k = 1 WHERE NOT e.is_dense_grp
+    FROM tmp_infra_macro_all_targets e JOIN rad rd ON rd._k = 1 JOIN wave_bbox wb ON wb._k = 1
+    WHERE NOT e.is_dense_grp AND e.x_3812 BETWEEN wb.min_x - rd.r_max AND wb.max_x + rd.r_max AND e.y_3812 BETWEEN wb.min_y - rd.r_max AND wb.max_y + rd.r_max
 ), t1_rare AS (
     SELECT bc.block_res8, e.quota_group_slug, e.entity_id, e.target_res11, e.target_res9, e.lon, e.lat, e.knn_quota, e.knn_safety_margin, e.elig_walk, e.elig_bike, e.elig_auto, (e.x_3812 - bc.bx)*(e.x_3812 - bc.bx) + (e.y_3812 - bc.by)*(e.y_3812 - bc.by) AS d2
     FROM (SELECT b.block_res8, b.bx, b.by, CAST(FLOOR(b.bx / rd.r1) AS INTEGER) + dx.dx AS gx1, CAST(FLOOR(b.by / rd.r1) AS INTEGER) + dy.dy AS gy1 FROM blk_c b JOIN rad rd ON b._k = rd._k CROSS JOIN (VALUES (-1),(0),(1)) dx(dx) CROSS JOIN (VALUES (-1),(0),(1)) dy(dy)) bc

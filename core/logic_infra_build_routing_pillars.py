@@ -9,6 +9,7 @@ import duckdb, h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 from core.base_processor import BaseProcessor
 from core.mixins.infra_build_routing_pillars import InfraPillarsRoutingMixin, InfraProbesAndManifestMixin
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
+from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_isochrone_mask import build_sparse_delta_items_from_view
@@ -111,7 +112,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
         out_dir = Path(v3_paths["edges_res11_dir"] if is_sparse else v3_paths["macro_edges_res9_dir"])
         out_dir.mkdir(parents=True, exist_ok=True)
         c = self.config
-        force_rebuild, wave_size, iso_ring_k = bool(c[f"{_STAGE_ID}.force_rebuild_pillars"]), max(1, int(c[f"{_STAGE_ID}.h3_res6_wave_size"])), int(c[f"{_STAGE_ID}.isochrone_prefilter_ring_k"])
+        force_rebuild, wave_size, iso_ring_k, rg_sz = bool(c[f"{_STAGE_ID}.force_rebuild_pillars"]), max(1, int(c[f"{_STAGE_ID}.h3_res6_wave_size"])), int(c[f"{_STAGE_ID}.isochrone_prefilter_ring_k"]), int(c["global.parquet_row_group_size"])
         src_step, tgt_step, max_eff_src, coalesce_res = int(c[f"{_STAGE_ID}.valhalla_matrix_src_chunk"]), int(c[f"{_STAGE_ID}.valhalla_matrix_tgt_chunk"]), int(c[f"{_STAGE_ID}.valhalla_max_eff_src_step"]), int(c["global.valhalla_coalesce_parent_h3_res"])
         if max_eff_src < 1:
             logger.error(f"[REG-VAL-09] [GLOBAL-ARC-25] valhalla_max_eff_src_step must be >= 1, got {max_eff_src}.")
@@ -145,8 +146,9 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                 continue
             to_compute.append(t_hex)
         waves = [to_compute[i : i + wave_size] for i in range(0, len(to_compute), wave_size)]
+        wave_drop_sql = f"DROP VIEW IF EXISTS v_stage50_http_delta; DROP VIEW IF EXISTS v_stage50_cand; DROP TABLE IF EXISTS tmp_stage50_delta; DROP TABLE IF EXISTS tmp_infra_wave_origins; DROP TABLE IF EXISTS tmp_infra_halo_r6; DROP TABLE IF EXISTS {iso_tbl}; DROP TABLE IF EXISTS {srcs_tbl}; DROP TABLE IF EXISTS {tgts_tbl}; DROP TABLE IF EXISTS tmp_infra_macro_parents"
         for w_idx, w_tiles in enumerate(waves):
-            w_root: Optional[Path] = None; delta_view: Optional[str] = None
+            w_root: Optional[Path] = None
             try:
                 w_ints = [int(t, 16) for t in w_tiles]
                 self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_infra_wave_origins AS SELECT * FROM tmp_infra_all_origins WHERE h3_res6 IN ({', '.join(str(x) for x in w_ints)})")
@@ -154,7 +156,17 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                 self.conn.register("v_stage50_halo", pa.Table.from_pydict({"h3_res6": pa.array(halo_cells, type=pa.int64())}))
                 try: self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_infra_halo_r6 AS SELECT h3_res6 FROM v_stage50_halo")
                 finally: self.conn.unregister("v_stage50_halo")
-                self.hydrate_wave_isochrone_reachability(v3_paths, w_tiles, iso_tbl, iso_ring_k, cand_t9_sql=None if is_sparse else "SELECT DISTINCT target_res9 FROM tmp_infra_macro_all_targets WHERE target_res9 > 0")
+                cand_t9_sql: Optional[str] = None
+                if not is_sparse:
+                    wb = self.conn.execute("SELECT MIN(x_3812), MAX(x_3812), MIN(y_3812), MAX(y_3812) FROM tmp_infra_wave_origins").fetchone()
+                    rr = self.conn.execute("SELECT GREATEST(COALESCE(MAX(radius_m), 45000.0), 15000.0), GREATEST(COALESCE(MAX(radius_m) FILTER (WHERE tier_idx = 2), 30000.0), 15000.0) FROM tmp_infra_macro_radii").fetchone() if (wb and wb[0] is not None) else None
+                    if wb is None or wb[0] is None:
+                        cand_t9_sql = "SELECT DISTINCT target_res9 FROM tmp_infra_macro_all_targets WHERE FALSE"
+                    else:
+                        iso_pad, r_max_v = max(0, iso_ring_k) * 500.0, float(rr[0]) if rr else 45000.0
+                        r_rare, r_dense = r_max_v + iso_pad, max(r_max_v, 2.0 * (float(rr[1]) if rr else 30000.0)) + iso_pad
+                        cand_t9_sql = f"SELECT DISTINCT target_res9 FROM tmp_infra_macro_all_targets WHERE target_res9 > 0 AND ((NOT is_dense_grp AND x_3812 BETWEEN {float(wb[0]) - r_rare} AND {float(wb[1]) + r_rare} AND y_3812 BETWEEN {float(wb[2]) - r_rare} AND {float(wb[3]) + r_rare}) OR (is_dense_grp AND x_3812 BETWEEN {float(wb[0]) - r_dense} AND {float(wb[1]) + r_dense} AND y_3812 BETWEEN {float(wb[2]) - r_dense} AND {float(wb[3]) + r_dense}))"
+                self.hydrate_wave_isochrone_reachability(v3_paths, w_tiles, iso_tbl, iso_ring_k, cand_t9_sql=cand_t9_sql)
                 self.conn.execute(wave_sql)
                 if not is_sparse and fallback_ring_k > halo_ring_k:
                     has_dense = int((self.conn.execute("SELECT COUNT(*) FROM tmp_infra_macro_all_targets WHERE is_dense_grp").fetchone() or (0,))[0])
@@ -184,18 +196,25 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                     n_hits, n_delta, delta_src = 0, n_total, "v_stage50_cand"
                 tot_hits += n_hits; tot_delta += n_delta
                 tasks_spec = coalesce_valhalla_r7_tasks(build_sparse_delta_items_from_view(self.conn, delta_src, origin_col), src_step, tgt_step, coalesce_res, max_eff_src) if n_delta > 0 else []
+                self.conn.execute(wave_drop_sql)
                 w_root, w_dir, w_reqs = self._dispatch_valhalla_matrix_tasks(tasks_spec, origin_col, is_sparse, f"{pillar_kind} wave {w_idx + 1}/{len(waves)} ({len(w_tiles)} r6)")
                 tot_reqs += w_reqs
-                if w_dir is not None and any(w_dir.glob("*.parquet")):
-                    g_esc = (w_dir / "*.parquet").as_posix().replace("'", "''")
-                    self.conn.execute(f"CREATE OR REPLACE TEMP VIEW v_stage50_http_delta AS SELECT * FROM read_parquet('{g_esc}', hive_partitioning=false)")
-                    delta_view = "v_stage50_http_delta"
+                part_by_r6: Dict[int, Path] = {}
+                if w_root is not None and w_dir is not None and any(w_dir.glob("*.parquet")):
+                    part_dir = w_root / "by_res6"; part_dir.mkdir(parents=True, exist_ok=True)
+                    g_esc, p_esc = (w_dir / "*.parquet").as_posix().replace("'", "''"), part_dir.as_posix().replace("'", "''")
+                    self.conn.execute(_H3_PARENT_MACRO_SQL)
+                    self.conn.execute(f"COPY (SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, travel_time_sec::INTEGER AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m, h3_to_parent_macro({origin_col}, 6)::BIGINT AS h3_res6 FROM read_parquet('{g_esc}', hive_partitioning=false)) TO '{p_esc}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_sz}, PARTITION_BY (h3_res6), OVERWRITE_OR_IGNORE)")
+                    shutil.rmtree(w_dir, ignore_errors=True)
+                    part_by_r6 = {int(sub.name.split("=", 1)[1]): sub for sub in part_dir.iterdir() if sub.is_dir() and sub.name.startswith("h3_res6=") and any(sub.glob("*.parquet"))}
                 for t_hex in w_tiles:
-                    t_meta, t_path = self.upsert_v3_pillar_tile_atomic(v3_paths, pillar_kind, t_hex, origin_col, delta_view, lineage_hashes, is_sentinel=False, force_rebuild=force_rebuild)
+                    tile_sub = part_by_r6.get(int(t_hex, 16))
+                    tile_delta_expr = f"read_parquet('{(tile_sub / '*.parquet').as_posix().replace(chr(39), chr(39) * 2)}', hive_partitioning=false)" if tile_sub is not None else None
+                    t_meta, t_path = self.upsert_v3_pillar_tile_atomic(v3_paths, pillar_kind, t_hex, origin_col, tile_delta_expr, lineage_hashes, is_sentinel=False, force_rebuild=force_rebuild, pre_partitioned=True)
                     tiles_upd[t_hex] = t_meta; validated_paths.append(t_path)
                     if bool(t_meta["sentinel"]): sentinel_cnt += 1
             finally:
-                self.conn.execute(f"DROP VIEW IF EXISTS v_stage50_http_delta; DROP VIEW IF EXISTS v_stage50_cand; DROP TABLE IF EXISTS tmp_stage50_delta; DROP TABLE IF EXISTS tmp_infra_wave_origins; DROP TABLE IF EXISTS tmp_infra_halo_r6; DROP TABLE IF EXISTS {iso_tbl}; DROP TABLE IF EXISTS {srcs_tbl}; DROP TABLE IF EXISTS {tgts_tbl}; DROP TABLE IF EXISTS tmp_infra_macro_parents")
+                self.conn.execute(wave_drop_sql)
                 if w_root is not None:
                     shutil.rmtree(w_root, ignore_errors=True)
                     if w_root in self._temp_dirs: self._temp_dirs.remove(w_root)

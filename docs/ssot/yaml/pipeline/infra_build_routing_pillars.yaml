@@ -32,7 +32,7 @@ steps:
         description: "CSV SSOT fournissant stop_snap_max_dist_m et default_operator_fallback pour TRANSIT_STOP."
       - key: "infra_build_routing_pillars.valhalla_api_urls"
         tag: "[REG-VAL-09]"
-        description: "Liste Round-Robin des endpoints HTTP Dual-Valhalla (/sources_to_targets)."
+        description: "Liste des endpoints HTTP Dual-Valhalla (/sources_to_targets) routés en least-in-flight avec tie-breaker Round-Robin et failover exclusif."
       - key: "infra_build_routing_pillars.valhalla_io_workers"
         tag: "[REG-VAL-09]"
         description: "Nombre de workers HTTP parallèles pour le dispatch matriciel Valhalla."
@@ -111,7 +111,7 @@ steps:
       - id: "2"
         name: "H3 Res 6 Wave Shared Routing Pillars (edges_res11 & macro_edges_res9) [REG-VAL-07] [REG-VAL-09] [REG-VAL-11]"
         details:
-          - "Compile sparse edges_res11_cache (halo k=3, dynamic per-group radii, P3 ranking, rural fallback) and macro_edges_res9_cache (5 rare categories 15->30->45 km + dense primary/secondary k=4/8 + P3) with 0-row ZSTD sentinels (Complete = N/N) and lineage-hashed idempotence."
+          - "Compile sparse edges_res11_cache (halo k=3, dynamic per-group radii, P3 ranking, rural fallback) and macro_edges_res9_cache (5 rare categories 15->30->45 km + dense primary/secondary k=4/8 + P3, wave bbox filter on cand_t9_sql & rare_g AS MATERIALIZED) with pre-HTTP DuckDB wave table release, dynamic least-in-flight Dual-Valhalla dispatch, 1-pass COPY PARTITION_BY (h3_res6) ZSTD delta partitioning (pre_partitioned=True), 0-row ZSTD sentinels (Complete = N/N) and lineage-hashed idempotence."
       - id: "3"
         name: "Manifest Publication Deference to Stage 55 [REG-VAL-11] [GLOBAL-ARC-52]"
         details:
@@ -127,7 +127,10 @@ steps:
       `shared_routing/edges_res11_cache` (halo `grid_disk(k=3)`, rayons dynamiques par `(quota_group_slug, mode)`,
       classement topologique `P3` guidé par la pyramide isochrone et repli rural garanti `[REG-VAL-07]`) et
       `shared_routing/macro_edges_res9_cache` (grille progressive `15 -> 30 -> 45 km` sur les 5 catégories rares + halo
-      `k=4/8` sur `primary`/`secondary`) avec sentinelles ZSTD `0` ligne (`Complete = N/N`). Les sondes intrinsèques
+      `k=4/8` sur `primary`/`secondary`, bornage spatial enveloppe de vague sur `cand_t9_sql` et `rare_g AS MATERIALIZED`)
+      avec libération pré-HTTP des tables de vague DuckDB, dispatch HTTP Dual-Valhalla `least-in-flight`, partitionnement
+      delta 1-passe `COPY ... PARTITION_BY (h3_res6)` ZSTD (`pre_partitioned=True`) et sentinelles ZSTD `0` ligne
+      (`Complete = N/N`). Les sondes intrinsèques
       `transit_probes_res9_cache` et la publication atomique finale d'`infra_manifest.json` sont déléguées à Stage 55
       (`infra_build_transit_probes`, `"deferred_to_stage55"` lorsque Stage 55 est actif, publication de repli sinon)
       `[REG-VAL-11] [GLOBAL-ARC-52]`.

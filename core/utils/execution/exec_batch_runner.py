@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 from pathlib import Path
 import threading
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 import pyarrow as pa
 import pyarrow.parquet as pq
 import requests
@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 _THREAD_LOCAL = threading.local()
 _SESSION_LOCK = threading.Lock()
 _ACTIVE_SESSIONS: List[requests.Session] = []
+_IN_FLIGHT_LOCK = threading.Lock()
+_URL_IN_FLIGHT: Dict[str, int] = {}
 
 
 def get_thread_valhalla_session(pool_size: int = 8, close_all: bool = False) -> requests.Session:
@@ -113,7 +115,7 @@ def call_valhalla_matrix_batch(
     negative_cache_error_codes: Optional[Sequence[int]] = None,
     max_eff_src_step: Optional[int] = None,
 ) -> List[Tuple[int, int, str, int, int]]:
-    """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets in Round-Robin across api_urls."""
+    """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets using least-in-flight with Round-Robin tie-breaker."""
     if include_unreachable and not negative_cache_error_codes:
         raise ValueError(
             "[REG-VAL-11] [GLOBAL-ARC-25] negative_cache_error_codes is required when include_unreachable=True."
@@ -147,8 +149,21 @@ def call_valhalla_matrix_batch(
             matrix = None
             unreach_400 = False
             got_terminal_http = False
+            tried_urls: Set[str] = set()
             for attempt in range(len(urls)):
-                target_url = urls[(sub_idx + attempt) % len(urls)]
+                base_pos = (sub_idx + attempt) % len(urls)
+                cand_urls = [u for off in range(len(urls)) if (u := urls[(base_pos + off) % len(urls)]) not in tried_urls]
+                if not cand_urls:
+                    break
+                with _IN_FLIGHT_LOCK:
+                    target_url = cand_urls[0]
+                    min_load = _URL_IN_FLIGHT.get(target_url, 0)
+                    for cand_u in cand_urls[1:]:
+                        cand_load = _URL_IN_FLIGHT.get(cand_u, 0)
+                        if cand_load < min_load:
+                            target_url, min_load = cand_u, cand_load
+                    _URL_IN_FLIGHT[target_url] = min_load + 1
+                tried_urls.add(target_url)
                 try:
                     resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=req_timeout)
                     try:
@@ -177,6 +192,13 @@ def call_valhalla_matrix_batch(
                     logger.warning(
                         f"[REG-VAL-05] Valhalla endpoint {target_url} failed ({mode}, attempt {attempt + 1}/{len(urls)}): {req_err}"
                     )
+                finally:
+                    with _IN_FLIGHT_LOCK:
+                        rem = _URL_IN_FLIGHT.get(target_url, 1) - 1
+                        if rem > 0:
+                            _URL_IN_FLIGHT[target_url] = rem
+                        else:
+                            _URL_IN_FLIGHT.pop(target_url, None)
             if not got_terminal_http:
                 logger.warning(
                     f"[REG-VAL-05] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "

@@ -138,7 +138,7 @@ class InfraPillarsRoutingMixin:
     def upsert_v3_pillar_tile_atomic(
         self: Any, v3_paths: Dict[str, Any], table_kind: str, tile_hex: str, origin_col: str,
         delta_view: Optional[str], lineage_hashes: Dict[str, str], is_sentinel: bool = False,
-        force_rebuild: bool = False,
+        force_rebuild: bool = False, pre_partitioned: bool = False,
     ) -> Tuple[Dict[str, Any], Path]:
         """[REG-VAL-11] [GLOBAL-ARC-43] [GLOBAL-ARC-50] Atomically writes/merges a ZSTD h3_res6_v3 tile or 0-row sentinel."""
         is_sparse = table_kind == "edges_res11"
@@ -147,13 +147,15 @@ class InfraPillarsRoutingMixin:
         target_p = out_dir / format_h3_res6_v3_partition_filename(tile_hex, table_kind, str(v3_paths["osm_graph_hash"]))
         contract = ParquetContractValidator.get_valhalla_edges_res11_cache_contract() if is_sparse else ParquetContractValidator.get_valhalla_macro_edges_res9_cache_contract()
         rg_size, max_tt, tile_int = int(self.config["global.parquet_row_group_size"]), int(self.config["global.valhalla_max_stored_tt_sec"]), int(tile_hex, 16)
-        self.conn.execute(_H3_PARENT_MACRO_SQL)
+        if not pre_partitioned:
+            self.conn.execute(_H3_PARENT_MACRO_SQL)
         parts: List[str] = []
         if not is_sentinel and not force_rebuild and target_p.is_file():
             esc_old = target_p.as_posix().replace("'", "''")
             parts.append(f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, travel_time_sec::SMALLINT AS travel_time_sec, network_dist_m::INTEGER AS network_dist_m FROM read_parquet('{esc_old}', hive_partitioning=false)")
         if not is_sentinel and delta_view is not None:
-            parts.append(f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view} WHERE h3_to_parent_macro({origin_col}, 6) = {tile_int}")
+            tile_filter = "" if pre_partitioned else f" WHERE h3_to_parent_macro({origin_col}, 6) = {tile_int}"
+            parts.append(f"SELECT {origin_col}::BIGINT AS {origin_col}, target_res11::BIGINT AS target_res11, mode::VARCHAR AS mode, LEAST({max_tt}, GREATEST(-1, travel_time_sec))::SMALLINT AS travel_time_sec, GREATEST(-1, network_dist_m)::INTEGER AS network_dist_m FROM {delta_view}{tile_filter}")
         if parts:
             export_sql = (
                 f"WITH merged AS ({' UNION ALL '.join(parts)}), ranked AS ("

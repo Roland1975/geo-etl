@@ -1,14 +1,18 @@
 # tests/reg/valhalla/test_REG_VAL_09_modal_bounds_and_coalescing.py
 
+from concurrent.futures import ThreadPoolExecutor
+import threading
 from unittest.mock import MagicMock, patch
 import h3
 import h3.api.basic_int as h3_int
 import pytest
+import requests
 
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.udfs.udfs_spatial import register_core_spatial_udfs
+import core.utils.execution.exec_batch_runner as exec_batch_runner
 from core.utils.utils_execution import (
     call_valhalla_matrix_batch,
     coalesce_valhalla_r7_tasks,
@@ -139,3 +143,51 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
         assert (c11_orig, c11_mid_margin, "auto") not in kept_pairs
         assert (c11_orig, c11_mid, "bicycle") in kept_pairs and (c11_orig, c11_mid_margin, "bicycle") in kept_pairs
         assert c8_uncov != c8_blk and (c11_orig_uncov, c11_mid_margin, "auto") in kept_pairs
+
+        # Dynamic Dual-Valhalla least-in-flight LB: (a) sequential Round-Robin parity, (b) concurrent routing, (c) failover
+        exec_batch_runner._URL_IN_FLIGHT.clear()
+        seq_urls: list = []
+
+        def _seq_post(u: str, **kw: object) -> MagicMock:
+            seq_urls.append(u)
+            return empty_resp
+
+        with patch("requests.Session.post", side_effect=_seq_post):
+            call_valhalla_matrix_batch(urls, "auto", srcs_250[:2], tgts_8[:1], timeout_sec=5, src_step=1, tgt_step=1, batch_idx=0, max_eff_src_step=1)
+        assert seq_urls == [f"{urls[0]}/sources_to_targets", f"{urls[1]}/sources_to_targets"]
+        assert exec_batch_runner._URL_IN_FLIGHT == {}
+
+        u0_entered, u0_release = threading.Event(), threading.Event()
+        conc_urls: list = []
+
+        def _conc_post(url: str, **kw: object) -> MagicMock:
+            conc_urls.append(url)
+            if url.startswith(urls[0]):
+                u0_entered.set()
+                assert u0_release.wait(timeout=5.0)
+            return empty_resp
+
+        with patch("requests.Session.post", side_effect=_conc_post):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(call_valhalla_matrix_batch, urls, "auto", srcs_250[:1], tgts_8[:1], 5, 1, 1, 0, True, False, None, 1)
+                assert u0_entered.wait(timeout=5.0)
+                f2 = pool.submit(call_valhalla_matrix_batch, urls, "auto", srcs_250[1:2], tgts_8[:1], 5, 1, 1, 0, True, False, None, 1)
+                assert f2.result(timeout=5.0) == []
+                u0_release.set()
+                assert f1.result(timeout=5.0) == []
+        assert conc_urls == [f"{urls[0]}/sources_to_targets", f"{urls[1]}/sources_to_targets"]
+        assert exec_batch_runner._URL_IN_FLIGHT == {}
+
+        fail_urls: list = []
+
+        def _fail_first(url: str, **kw: object) -> MagicMock:
+            fail_urls.append(url)
+            if url.startswith(urls[0]):
+                raise requests.ConnectionError("simulated V1 drop")
+            return fake_resp
+
+        with patch("requests.Session.post", side_effect=_fail_first):
+            res_fo = call_valhalla_matrix_batch(urls, "auto", sources_tagged, targets_union, timeout_sec=5, src_step=20, tgt_step=100, batch_idx=0, max_eff_src_step=80)
+        assert fail_urls == [f"{urls[0]}/sources_to_targets", f"{urls[1]}/sources_to_targets"]
+        assert res_fo == [(c11_orig, c11_near, "auto", 120, 1200), (c11_near, c11_mid, "auto", 300, 3000)]
+        assert exec_batch_runner._URL_IN_FLIGHT == {}

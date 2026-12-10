@@ -63,6 +63,7 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
         o1_r8, o2_r8 = h3_int.cell_to_parent(o1_r11, 8), h3_int.cell_to_parent(o2_r11, 8)
         hub_r9 = next(c for c in sorted(h3_int.grid_disk(o1_r9, 2)) if c not in set(h3_int.grid_disk(o1_r9, 1)))
         hub_r11 = sorted(h3_int.cell_to_children(hub_r9, 11))[0]
+        near20_r11, far120_r11 = h3_int.latlng_to_cell(50.8466, 4.6300, 11), h3_int.latlng_to_cell(50.8466, 6.0500, 11)
         ox, oy = 3920000.0, 3090000.0
 
         def _mk_orig(o11: int, dx: float) -> Dict[str, Any]:
@@ -84,6 +85,8 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
             [
                 {"entity_id": "'ph_1'", "entity_role": "'POI'", "tuple_slug": "'poi_pharmacy_and_drug_store__pharmacy'", "label": "'Ph'", "target_res11": hub_r11, "target_res9": hub_r9, "target_res8": h3_int.cell_to_parent(hub_r11, 8), "is_colocated_origin_res11": False, "d_tgt_offset_m": 5.0, "x_3812": ox + 1200.0, "y_3812": oy, "lon": h_lon, "lat": h_lat, "walk_s_m": "'900:1200'", "bike_s_m": "'600:2500'", "tc_s_m": "'1200:4500'", "auto_s_m": "'600:4500'"},
                 {"entity_id": "'sncb_1'", "entity_role": "'POI'", "tuple_slug": "'stop_sncb__stop_rail'", "label": "'Gare'", "target_res11": hub_r11, "target_res9": hub_r9, "target_res8": h3_int.cell_to_parent(hub_r11, 8), "is_colocated_origin_res11": False, "d_tgt_offset_m": 0.0, "x_3812": ox + 1200.0, "y_3812": oy, "lon": h_lon, "lat": h_lat, "walk_s_m": "'900:1200'", "bike_s_m": "'900:3500'", "tc_s_m": "'1800:8000'", "auto_s_m": "'900:6000'"},
+                {"entity_id": "'sncb_20k'", "entity_role": "'POI'", "tuple_slug": "'stop_sncb__stop_rail'", "label": "'Gare20k'", "target_res11": near20_r11, "target_res9": h3_int.cell_to_parent(near20_r11, 9), "target_res8": h3_int.cell_to_parent(near20_r11, 8), "is_colocated_origin_res11": False, "d_tgt_offset_m": 0.0, "x_3812": ox + 20000.0, "y_3812": oy, "lon": 4.6300, "lat": 50.8466, "walk_s_m": "'900:1200'", "bike_s_m": "'900:3500'", "tc_s_m": "'1800:8000'", "auto_s_m": "'900:6000'"},
+                {"entity_id": "'sncb_120k'", "entity_role": "'POI'", "tuple_slug": "'stop_sncb__stop_rail'", "label": "'Gare120k'", "target_res11": far120_r11, "target_res9": h3_int.cell_to_parent(far120_r11, 9), "target_res8": h3_int.cell_to_parent(far120_r11, 8), "is_colocated_origin_res11": False, "d_tgt_offset_m": 0.0, "x_3812": ox + 120000.0, "y_3812": oy, "lon": 6.0500, "lat": 50.8466, "walk_s_m": "'900:1200'", "bike_s_m": "'900:3500'", "tc_s_m": "'1800:8000'", "auto_s_m": "'900:6000'"},
             ],
             filename="targets_0d_overture_res11.parquet",
         )
@@ -183,3 +186,25 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
              pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\]"):
             proc55_f.process_build_transit_probes(ov_exprs, "t_cln_0d", "t_cln_nms", lin_hashes, required_tiles=[t1_hex, t2_hex])
         assert not (_live_temp_objects() & wave551_objs)
+
+        # (6) Multi-tile wave_size=2 1-pass h3_res6 partitioning + 50.3 spatial bbox filter (20km kept, 120km excluded) + pre_partitioned=False compat
+        proc_w2 = InfraBuildRoutingPillarsProcessor(self.db, config=dict(cfg, **{"infra_build_routing_pillars.h3_res6_wave_size": 2, "infra_build_routing_pillars.force_rebuild_pillars": True}))
+        with patch("core.logic_infra_build_routing_pillars.call_valhalla_matrix_batch", side_effect=_fake_matrix):
+            res_w2 = proc_w2.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", out_tables, lin_hashes, required_tiles=[t1_hex, t2_hex, sent_hex])
+        assert res_w2["sparse"]["complete_tiles"] == 3 and res_w2["macro"]["complete_tiles"] == 3 and not any((sb / "temp_spill").iterdir())
+        assert not (_live_temp_objects() & forbidden_all)
+        oh = str(v3_paths["osm_graph_hash"])
+        sp1 = Path(v3_paths["edges_res11_dir"]) / format_h3_res6_v3_partition_filename(t1_hex, "edges_res11", oh)
+        sp2 = Path(v3_paths["edges_res11_dir"]) / format_h3_res6_v3_partition_filename(t2_hex, "edges_res11", oh)
+        mc1 = Path(v3_paths["macro_edges_res9_dir"]) / format_h3_res6_v3_partition_filename(t1_hex, "macro_edges_res9", oh)
+        mc2 = Path(v3_paths["macro_edges_res9_dir"]) / format_h3_res6_v3_partition_filename(t2_hex, "macro_edges_res9", oh)
+        assert {h3_int.cell_to_parent(int(r[0]), 6) for r in self.db.execute(f"SELECT DISTINCT origin_res11 FROM read_parquet('{sp1.as_posix()}')").fetchall()} == {t1_r6}
+        assert {h3_int.cell_to_parent(int(r[0]), 6) for r in self.db.execute(f"SELECT DISTINCT origin_res11 FROM read_parquet('{sp2.as_posix()}')").fetchall()} == {t2_r6}
+        mc_tgts = {int(r[0]) for p in (mc1, mc2) for r in self.db.execute(f"SELECT DISTINCT target_res11 FROM read_parquet('{p.as_posix()}')").fetchall()}
+        assert near20_r11 in mc_tgts and far120_r11 not in mc_tgts
+        self.given_table("tmp_compat_delta", {"origin_res11": "BIGINT", "target_res11": "BIGINT", "mode": "VARCHAR", "travel_time_sec": "INTEGER", "network_dist_m": "INTEGER"}, [
+            {"origin_res11": o1_r11, "target_res11": hub_r11, "mode": "'auto'", "travel_time_sec": 180, "network_dist_m": 1100},
+            {"origin_res11": o2_r11, "target_res11": hub_r11, "mode": "'auto'", "travel_time_sec": 210, "network_dist_m": 1300},
+        ])
+        _, compat_p = proc_w2.upsert_v3_pillar_tile_atomic(v3_paths, "edges_res11", t1_hex, "origin_res11", "tmp_compat_delta", {**lin_hashes, "routing_cfg_hash": h_64}, force_rebuild=True, pre_partitioned=False)
+        assert [int(r[0]) for r in self.db.execute(f"SELECT origin_res11 FROM read_parquet('{compat_p.as_posix()}')").fetchall()] == [o1_r11]
