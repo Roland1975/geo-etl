@@ -4,6 +4,6 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Geometric Pruning (Building Minimum Area)"
-    description: "Applique le filtrage bi-niveau des bâtiments via config/csv/filter_entity_store_cfg.csv, calcule la surface métrique exacte ST_Area(b.geometry)::DOUBLE AS area_2d_m2 en {metric_crs} (EPSG:3035) dans overture_build_morphology_store (02_ov_snapping_3d_and_nuisances.sql), et applique l'élagage surfacique ST_Area(geometry) >= min_unnamed_green_area_m2 (1000.0 m²) sur les polygones verts sans nom."
-    implementation: "config/csv/filter_entity_store_cfg.csv, core/logic_overture_build_morphology_store.py & core/sql/overture_build_morphology_store/02_ov_snapping_3d_and_nuisances.sql"
+    description: "Applique le filtrage bi-niveau des bâtiments via config/csv/filter_entity_store_cfg.csv, calcule la surface métrique exacte ST_Area(b.geometry)::DOUBLE AS area_2d_m2 en {metric_crs} (EPSG:3035) dans overture_build_morphology_store (02a_ov_snapping_and_3d.sql), et applique l'élagage surfacique ST_Area(geometry) >= min_unnamed_green_area_m2 (1000.0 m²) sur les polygones verts sans nom."
+    implementation: "config/csv/filter_entity_store_cfg.csv, core/logic_overture_build_morphology_store.py & core/sql/overture_build_morphology_store/02a_ov_snapping_and_3d.sql"
     test_binding: "test_REG_FLT_GEO_01_building_area.py"

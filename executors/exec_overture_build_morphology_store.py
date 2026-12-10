@@ -1,8 +1,10 @@
 # executors/exec_overture_build_morphology_store.py
 
+from functools import partial
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+import duckdb
 import pyarrow.parquet as pq
 
 from core.logic_overture_build_morphology_store import OvertureMorphologyStoreProcessor
@@ -34,6 +36,35 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
     DAG OVERTURE Stage 50: Fresh-DuckDB Overture-only 1-M facade snapping, BOSA 3D, 7 nuisances & Res 9 road canopy (0 GTFS),
     consuming Stage 48 road network Parquets and publishing the unified 9/9 morphology_manifest.json.
     """
+
+    def _flush_phase2_table(
+        self, conn: duckdb.DuckDBPyConnection, out_tables: Dict[str, str], derived_dir: Path,
+        validator: ParquetContractValidator, cid: str, p2_by_id: Dict[str, Tuple[Path, int]],
+        flushed_cids: Set[str], drop_after: bool,
+    ) -> None:
+        pq_path, ctr = derived_dir / f"{cid}.parquet", validator.get_contract(cid)
+        if cid == "ov_building_3d_bosa_res12":
+            cnt = self.export_and_validate(conn, out_tables[cid], pq_path, ctr, "[REG-DL-03]", require_misc=False, order_by="h3_res12, h3_res9, entity_id", strict_row_group=True)
+        elif cid == "ov_super_magnet_features":
+            cnt = self.export_and_validate(conn, out_tables[cid], pq_path, ctr, "[REG-DL-03]", require_misc=False, order_by="COALESCE(h3_res12, 0), entity_role, entity_id", strict_row_group=True)
+        elif cid == "ov_magnet_bosa_stats_res12":
+            cnt = self.export_and_validate(conn, out_tables[cid], pq_path, ctr, "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)
+        elif cid == "ov_magnet_nuisances_res12":
+            cnt = self.export_and_validate(conn, out_tables[cid], pq_path, ctr, "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)
+        else:
+            cnt = self.export_and_validate(conn, out_tables[cid], pq_path, ctr, "[REG-DL-03]", require_misc=False, order_by="h3_res9", strict_row_group=True)
+        p2_by_id[cid] = (pq_path, cnt)
+        if drop_after:
+            flushed_cids.add(cid)
+            conn.execute(f"DROP TABLE IF EXISTS {out_tables[cid]};")
+
+    def _flush_phase2_tables(
+        self, conn: duckdb.DuckDBPyConnection, out_tables: Dict[str, str], derived_dir: Path,
+        validator: ParquetContractValidator, cids: Tuple[str, ...],
+        p2_by_id: Dict[str, Tuple[Path, int]], flushed_cids: Set[str],
+    ) -> None:
+        for cid in cids:
+            self._flush_phase2_table(conn, out_tables, derived_dir, validator, cid, p2_by_id, flushed_cids, drop_after=True)
 
     def execute(self) -> None:
         logger.info(f"Starting Executor: OVERTURE Stage 50 Morphology Store under stage '{self.dag_id}'.")
@@ -107,31 +138,54 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
             morphology_memory_limit_gb=mem_gb,
         ) as (conn, processor):
             with overture_swap_lock(self.config, exclusive=True):
+                derived_dir.mkdir(parents=True, exist_ok=True)
+                p2_by_id: Dict[str, Tuple[Path, int]] = {}
+                flushed_cids: Set[str] = set()
+                phase2_cids = tuple(out_tables.keys())
+                on_p2a_mid = (
+                    partial(
+                        self._flush_phase2_tables, conn, out_tables, derived_dir, validator,
+                        ("ov_building_3d_bosa_res12", "ov_magnet_bosa_stats_res12"),
+                        p2_by_id, flushed_cids,
+                    )
+                    if export_pq
+                    else None
+                )
+                on_p2a = (
+                    partial(
+                        self._flush_phase2_tables, conn, out_tables, derived_dir, validator,
+                        ("ov_super_magnet_features",),
+                        p2_by_id, flushed_cids,
+                    )
+                    if export_pq
+                    else None
+                )
+                on_p2b = (
+                    partial(
+                        self._flush_phase2_tables, conn, out_tables, derived_dir, validator,
+                        ("ov_magnet_nuisances_res12",),
+                        p2_by_id, flushed_cids,
+                    )
+                    if export_pq
+                    else None
+                )
                 processor.process_overture_morphology(
                     raw_exprs=raw_exprs,
                     div_bridge_expr=div_bridge_expr,
                     addr_profile_expr=addr_prof_expr,
                     out_tables=out_tables,
                     road_network_exprs=road_network_exprs,
+                    on_phase2a_ready=on_p2a,
+                    on_phase2b_ready=on_p2b,
+                    on_phase2a_mid=on_p2a_mid,
                 )
-                derived_dir.mkdir(parents=True, exist_ok=True)
-                p_b3d = derived_dir / "ov_building_3d_bosa_res12.parquet"
-                p_feat = derived_dir / "ov_super_magnet_features.parquet"
-                p_stats = derived_dir / "ov_magnet_bosa_stats_res12.parquet"
-                p_nuis = derived_dir / "ov_magnet_nuisances_res12.parquet"
-                p_rcan = derived_dir / "ov_road_canopy_res9.parquet"
-                phase2_meta: List[Tuple[str, Path, int]] = [
-                    ("ov_building_3d_bosa_res12", p_b3d, self.export_and_validate(conn, out_tables["ov_building_3d_bosa_res12"], p_b3d, validator.get_contract("ov_building_3d_bosa_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12, h3_res9, entity_id", strict_row_group=True)),
-                    ("ov_super_magnet_features", p_feat, self.export_and_validate(conn, out_tables["ov_super_magnet_features"], p_feat, validator.get_contract("ov_super_magnet_features"), "[REG-DL-03]", require_misc=False, order_by="COALESCE(h3_res12, 0), entity_role, entity_id", strict_row_group=True)),
-                    ("ov_magnet_bosa_stats_res12", p_stats, self.export_and_validate(conn, out_tables["ov_magnet_bosa_stats_res12"], p_stats, validator.get_contract("ov_magnet_bosa_stats_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
-                    ("ov_magnet_nuisances_res12", p_nuis, self.export_and_validate(conn, out_tables["ov_magnet_nuisances_res12"], p_nuis, validator.get_contract("ov_magnet_nuisances_res12"), "[REG-DL-03]", require_misc=False, order_by="h3_res12", strict_row_group=True)),
-                    ("ov_road_canopy_res9", p_rcan, self.export_and_validate(conn, out_tables["ov_road_canopy_res9"], p_rcan, validator.get_contract("ov_road_canopy_res9"), "[REG-DL-03]", require_misc=False, order_by="h3_res9", strict_row_group=True)),
-                ]
+                for cid in phase2_cids:
+                    if cid not in p2_by_id:
+                        self._flush_phase2_table(conn, out_tables, derived_dir, validator, cid, p2_by_id, flushed_cids, drop_after=False)
                 if export_pq:
-                    exported_files.extend(p for _, p, _ in phase2_meta)
+                    exported_files.extend(p2_by_id[cid][0] for cid in phase2_cids)
 
                 phase1_rows = {cid: int(pq.read_metadata(p.as_posix()).num_rows) for cid, p in phase1_paths.items()}
-                p2_by_id = {cid: (p, cnt) for cid, p, cnt in phase2_meta}
                 files_meta: List[Tuple[str, Path, int]] = [
                     ("ov_road_topology_res12", phase1_paths["ov_road_topology_res12"], phase1_rows["ov_road_topology_res12"]),
                     ("ov_road_magnets_res12", phase1_paths["ov_road_magnets_res12"], phase1_rows["ov_road_magnets_res12"]),
@@ -149,7 +203,10 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
                 if export_reports:
                     audit_exprs = {
                         **{cid: f"read_parquet('{p.as_posix()}')" for cid, p in phase1_paths.items()},
-                        **out_tables,
+                        **{
+                            cid: (f"read_parquet('{p2_by_id[cid][0].as_posix()}')" if cid in flushed_cids else tbl)
+                            for cid, tbl in out_tables.items()
+                        },
                     }
                     _, rep_txt = processor.generate_morphology_audit_report(self.out_dir, derived_dir, audit_exprs)
                     logger.info(f"   📋 Generated OVERTURE Stage 50 Morphology Report: {rep_txt.as_posix()}")

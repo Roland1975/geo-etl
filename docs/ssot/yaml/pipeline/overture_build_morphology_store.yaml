@@ -47,7 +47,7 @@ steps:
         description: "Rayon H3 Res 8 (k=3) pour les 7 distances euclidiennes Overture-only."
       - key: "overture_build_morphology_store.morphology_memory_limit_gb"
         tag: "[GLOBAL-ARC-23]"
-        description: "Plafond mémoire DuckDB (GB) pour la matérialisation morphologique Stage 50."
+        description: "Plafond mémoire DuckDB (GB, défaut 84GB Valhalla OFF) pour la matérialisation séquentielle Phase 2a/2b/2c Stage 50."
       - key: "overture_build_morphology_store.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte audit_overture_morphology_store.parquet et 01_report_overture_morphology_store.txt."
@@ -61,11 +61,12 @@ steps:
       - id: "1"
         name: "Fresh-DuckDB 1-M Facade Snapping (0 GTFS), BOSA 3D Lock, 7 Nuisances, Res 9 Road Canopy & 9/9 Manifest [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"
         details:
-          - "Reconstruct tmp_road_magnets from Stage 48 Phase 1 Parquets and filter raw transportation segments on motorway/trunk/primary, snap BUILDING, LAND_USE, ADDRESS and POI (0 TRANSIT_STOP, 28c ov_super_magnet_features with brand_name & brand_wikidata), run BOSA residential lock and 3D floor cascade (QGIS WKB), aggregate 22-column magnet stats (0 transit cols) and 7 Overture nuisance distances (0 rail/tram/bus), compute 7-column scalar 1NF ov_road_canopy_res9 (Z-Order h3_res9 ASC) via 03_ov_road_canopy_res9.sql consuming raw_transportation_segment, raw_base_land_use and optional division_h3_res9_bridge, validate Z-Order & WKB double-guard, read Phase 1 row counts in O(1) via pyarrow.parquet.read_metadata, and publish the unified 9/9 SHA-256 morphology_manifest.json atomically under overture_swap_lock(exclusive=True)."
+          - "Phase 2a (02a_ov_snapping_and_3d.sql): reconstruct tmp_road_magnets from Stage 48 Phase 1 Parquets, snap BUILDING, LAND_USE, ADDRESS and POI (0 TRANSIT_STOP, 28c ov_super_magnet_features with brand_name & brand_wikidata), run BOSA residential lock and 3D floor cascade (QGIS WKB), aggregate 22c ov_magnet_bosa_stats_res12 with immediate literal DROP TABLE IF EXISTS tmp_ov_flt_{lu,bld,addr,poi}/la, then flush & DROP ov_b3d/ov_feat/ov_stats via on_phase2a_ready. Phase 2b (02b_ov_nuisances.sql): rebuild slim 7c tmp_road_magnets and pushdown-filtered tmp_nuis_{roads,polys,pois}, compute 11c ov_magnet_nuisances_res12 (7 Overture distances), flush & DROP via on_phase2b_ready. Phase 2c (03_ov_road_canopy_res9.sql): compute 7c scalar 1NF ov_road_canopy_res9 (Z-Order h3_res9 ASC). Runs under morphology_memory_limit_gb=84 (Valhalla OFF), reads Phase 1 row counts in O(1) via pyarrow.parquet.read_metadata, audits flushed Parquets via read_parquet, and publishes the unified 9/9 SHA-256 morphology_manifest.json atomically under overture_swap_lock(exclusive=True)."
     business_logic: >
-      L'étape `overture_build_morphology_store` (OVERTURE Stage 50) s'exécute sur une connexion DuckDB fraîche après
-      `overture_build_road_network` (Stage 48), consomme les 4 GeoParquet Phase 1 sous `derived/morphology/`,
-      matérialise les 5 GeoParquet Phase 2 Overture-only (0 GTFS) (`ov_building_3d_bosa_res12` WKB QGIS,
-      `ov_super_magnet_features` 28c incluant `brand_name`/`brand_wikidata`, `ov_magnet_bosa_stats_res12`,
-      `ov_magnet_nuisances_res12`, `ov_road_canopy_res9` 7c 1NF Z-Order `h3_res9`) et signe atomiquement
-      les 9/9 artefacts dans `morphology_manifest.json` (`overture_morphology_v1`, 100 % contrôlés en O(1) via `_REQ_MORPH_KEYS` & `_SCALAR_V3_KEYS` dans `overture_v3_guard.py` et consommés directement en zéro-raw par ISO Stage 21 `build_daas_index_res12`).
+      L'étape `overture_build_morphology_store` (OVERTURE Stage 50) s'exécute sur une connexion DuckDB fraîche
+      (`morphology_memory_limit_gb = 84`, Valhalla OFF) après `overture_build_road_network` (Stage 48) en phasage
+      séquentiel `2a` (`02a_ov_snapping_and_3d.sql` + DROP immédiat + flush Parquet) -> `2b` (`tmp_road_magnets`
+      allégé 7c + pushdown nuisances + `02b_ov_nuisances.sql` + flush Parquet) -> `2c` (`03_ov_road_canopy_res9.sql`),
+      matérialise les 5 GeoParquet Phase 2 Overture-only (0 GTFS) et signe atomiquement les 9/9 artefacts dans
+      `morphology_manifest.json` (`overture_morphology_v1`, 100 % contrôlés en O(1) via `_REQ_MORPH_KEYS` &
+      `_SCALAR_V3_KEYS` dans `overture_v3_guard.py` et consommés en zéro-raw par ISO Stage 21 `build_daas_index_res12`).

@@ -4,6 +4,6 @@ specifications:
     perimeters:
       - "GLOBAL"
     title: "Semantic Key H3 Res 15 Anti-Stacking Deduplication & BOSA Unit Preservation"
-    description: "Remplace l'empreinte JSON brute to_json(misc) par une clé de déduplication sémantique dedup_key_expr dans OVERTURE Stage 50 (overture_build_morphology_store, 02_ov_snapping_3d_and_nuisances.sql) : fusionne les POIs/arrêts empilés sur la même cellule H3 Res 15 partageant (filter_in_dim1, preserve_dim2) malgré des scores de confiance ou noms distincts, tout en préservant 100 % des boîtes BOSA misc.unit distinctes pour addresses_address."
-    implementation: "core/logic_overture_build_morphology_store.py & core/sql/overture_build_morphology_store/02_ov_snapping_3d_and_nuisances.sql"
+    description: "Remplace l'empreinte JSON brute to_json(misc) par une clé de déduplication sémantique dedup_key_expr dans OVERTURE Stage 50 (overture_build_morphology_store, 02a_ov_snapping_and_3d.sql) : fusionne les POIs/arrêts empilés sur la même cellule H3 Res 15 partageant (filter_in_dim1, preserve_dim2) malgré des scores de confiance ou noms distincts, tout en préservant 100 % des boîtes BOSA misc.unit distinctes pour addresses_address."
+    implementation: "core/logic_overture_build_morphology_store.py & core/sql/overture_build_morphology_store/02a_ov_snapping_and_3d.sql"
     test_binding: "test_REG_FLT_DEDUP_02_semantic_keys.py"

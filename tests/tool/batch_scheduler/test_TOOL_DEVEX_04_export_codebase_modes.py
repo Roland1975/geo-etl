@@ -89,7 +89,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
         assert "cols(24)=[" in rt_line and ",+18]" in rt_line
         assert "cols(24)=[" in pyr_line and ",+18]" in pyr_line
-        s50_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/overture_build_morphology_store/02_ov_snapping_3d_and_nuisances.sql "))
+        s50_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/overture_build_morphology_store/02a_ov_snapping_and_3d.sql "))
         assert "params=[" in s50_line and "creates=[" in s50_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         assert len(t_lines) <= 1260, f"tmp/repo_tree.txt exceeded 1260 lines: {len(t_lines)} L"

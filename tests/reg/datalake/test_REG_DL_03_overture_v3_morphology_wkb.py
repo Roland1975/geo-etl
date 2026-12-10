@@ -6,6 +6,7 @@ from typing import Any, Dict, List
 import h3
 import pytest
 
+from core.logic_overture_build_morphology_store import OvertureMorphologyStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec, get_stage_run_dir
 from executors.exec_overture_build_morphology_store import run as run_ov_stage50
@@ -34,10 +35,8 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         rel, ds = "2026-11-18.0", "brussels_morph_mock"
         ov_root = self.tmp_path / "data" / "in" / "overture"
         ds_dir = ov_root / rel / ds
-        div_dir = ds_dir / "derived" / "divisions"
-        prof_dir = ds_dir / "derived" / "profiles"
-        div_dir.mkdir(parents=True, exist_ok=True)
-        prof_dir.mkdir(parents=True, exist_ok=True)
+        div_dir, prof_dir = ds_dir / "derived" / "divisions", ds_dir / "derived" / "profiles"
+        div_dir.mkdir(parents=True, exist_ok=True); prof_dir.mkdir(parents=True, exist_ok=True)
         run_dir = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_TEST"
         run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -161,8 +160,7 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         assert "TRANSIT_STOP" not in roles and {"BUILDING", "LAND_USE", "ADDRESS", "POI"}.issubset(roles)
         bosa_cols = [r[0] for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{(morph_dir / 'ov_magnet_bosa_stats_res12.parquet').as_posix()}')").fetchall()]
         nuis_cols = [r[0] for r in self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{(morph_dir / 'ov_magnet_nuisances_res12.parquet').as_posix()}')").fetchall()]
-        assert len(bosa_cols) == 22 and not ({"n_stops", "n_routes", "has_tram", "has_bus"} & set(bosa_cols))
-        assert len(nuis_cols) == 11 and not ({"dist_rail_track_m", "dist_tram_track_m", "dist_bus_route_m"} & set(nuis_cols))
+        assert len(bosa_cols) == 22 and not ({"n_stops", "n_routes", "has_tram", "has_bus"} & set(bosa_cols)) and len(nuis_cols) == 11 and not ({"dist_rail_track_m", "dist_tram_track_m", "dist_bus_route_m"} & set(nuis_cols))
         lock_row = self.db.execute(f"SELECT primary_cat, secondary_cat, is_residential_locked, est_floors FROM read_parquet('{(morph_dir / 'ov_building_3d_bosa_res12.parquet').as_posix()}') WHERE entity_id = 'bld_lock'").fetchone()
         assert lock_row is not None and lock_row[0] == "residential" and lock_row[1] == "apartments" and lock_row[2] is True and float(lock_row[3]) >= 3.0
 
@@ -171,8 +169,19 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         for cid, meta in man["artifacts"].items():
             with (morph_dir / f"{cid}.parquet").open("rb") as fh:
                 assert meta["sha256"] == hashlib.file_digest(fh, "sha256").hexdigest()
+        nuis_vals = self.db.execute(f"SELECT MIN(dist_motorway_track_m), MIN(dist_park_perim_m), MIN(dist_nightlife_m) FROM read_parquet('{(morph_dir / 'ov_magnet_nuisances_res12.parquet').as_posix()}')").fetchone()
+        assert nuis_vals is not None and all(float(v) < 5000.0 for v in nuis_vals)
         rep_txt = (get_stage_run_dir(cfg, run_dir, "overture_build_morphology_store") / "reports" / "01_report_overture_morphology_store.txt").read_text(encoding="utf-8")
-        assert "PROBE_ZERO_GTFS_PURITY" in rep_txt and "PROBE_QGIS_WKB_DOUBLE_GUARD" in rep_txt and "artifacts=9/9" in rep_txt
+        assert "PROBE_ZERO_GTFS_PURITY" in rep_txt and "PROBE_QGIS_WKB_DOUBLE_GUARD" in rep_txt and "PROBE_RESIDENTIAL_LOCK_SAVED" in rep_txt and "artifacts=9/9" in rep_txt
+        hook_seq: List[str] = []
+        raw_e = {sk: f"read_parquet('{(ds_dir / f'raw_{sk}_{ds}.parquet').as_posix()}')" for sk in ("transportation_segment", "addresses_address", "buildings_building", "base_land_use", "places_place")}
+        rn_e = {k: f"read_parquet('{(morph_dir / f'{k}.parquet').as_posix()}')" for k in ("ov_road_topology_res12", "ov_road_magnets_res12")}
+        hook_cnts = OvertureMorphologyStoreProcessor(self.db, morphology_memory_limit_gb=4, config=cfg).process_overture_morphology(
+            raw_exprs=raw_e, div_bridge_expr=f"read_parquet('{(div_dir / 'division_h3_res9_bridge.parquet').as_posix()}')", addr_profile_expr=f"read_parquet('{(prof_dir / 'address_profile_by_cell.parquet').as_posix()}')", road_network_exprs=rn_e,
+            on_phase2a_ready=lambda: None if (self.db.execute("DROP TABLE ov_b3d; DROP TABLE ov_feat; DROP TABLE ov_stats;"), hook_seq.__iadd__(["2a"])) else None,
+            on_phase2b_ready=lambda: None if (self.db.execute("DROP TABLE ov_nuis;"), hook_seq.__iadd__(["2b"])) else None,
+        )
+        assert hook_seq == ["2a", "2b"] and hook_cnts["ov_building_3d_bosa_res12"] >= 1 and hook_cnts["ov_magnet_nuisances_res12"] >= 1 and hook_cnts["ov_road_canopy_res9"] >= 1
 
         # 4. Negative rejections: WKB on scalar [GLOBAL-ARC-36], nested 1NF [GLOBAL-ARC-45] & reversed Z-Order [GLOBAL-ARC-50]
         nuis_c, rcan_c = validator.get_contract("ov_magnet_nuisances_res12"), validator.get_contract("ov_road_canopy_res9")

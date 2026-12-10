@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
@@ -27,18 +27,9 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
     local nuisances on a fresh DuckDB connection consuming Stage 48 road network outputs (0 GTFS).
     """
 
-    def __init__(
-        self,
-        conn: duckdb.DuckDBPyConnection,
-        morphology_memory_limit_gb: Optional[int] = None,
-        config: Optional[Dict[str, Any]] = None,
-    ) -> None:
+    def __init__(self, conn: duckdb.DuckDBPyConnection, morphology_memory_limit_gb: Optional[int] = None, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
-        raw_mem = (
-            int(morphology_memory_limit_gb)
-            if morphology_memory_limit_gb is not None
-            else int(self.config[f"{_STAGE_ID}.morphology_memory_limit_gb"])
-        )
+        raw_mem = int(morphology_memory_limit_gb) if morphology_memory_limit_gb is not None else int(self.config[f"{_STAGE_ID}.morphology_memory_limit_gb"])
         self.morphology_memory_limit_gb: int = max(1, raw_mem)
         self.conn.execute(f"SET memory_limit = '{self.morphology_memory_limit_gb}GB'")
 
@@ -74,18 +65,6 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
 
     def _normalize_raw_inputs(self, raw_exprs: Dict[str, str], cfg: Dict[str, Any]) -> None:
         flt_cfg = cfg["flt_cfg"]
-        rd_desc, _, rd_gm, rd_h9 = self._describe_raw(raw_exprs["transportation_segment"])
-        r_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
-        r_allow = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["allowed_dim1_pipe"], lowercase=True)
-        self.conn.execute(
-            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_roads AS "
-            f"SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, road_class, geometry FROM ("
-            f"SELECT {rd_h9} AS h3_cell, {r_cls} AS road_class, ST_Multi({rd_gm})::GEOMETRY('{self.metric_crs}') AS geometry "
-            f"FROM {raw_exprs['transportation_segment']} "
-            f"WHERE geometry IS NOT NULL AND {r_cls} IN ({r_allow}) AND {r_cls} IN ({cfg['road_in_sql']})) "
-            f"WHERE h3_cell > 0"
-        )
-
         lu_desc, lu_gw, lu_gm, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
         l_np, l_nf, l_nn, l_hn = OvertureRoadNetworkProcessor._name_exprs(lu_desc)
         l_sub = "LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in lu_desc else "NULL::VARCHAR"
@@ -151,21 +130,6 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             f"FROM {raw_exprs['places_place']} WHERE geometry IS NOT NULL AND {p_bc} IN ({p_allow}) AND {p_conf_sql} AND {p_op_sql}"
         )
 
-        self.conn.execute(
-            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_polys AS "
-            f"SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, 'buildings_building'::VARCHAR AS src_kind, LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) AS sub_cls, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS cls_val, geometry FROM tmp_ov_flt_bld WHERE h3_cell > 0 AND geometry IS NOT NULL AND (LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) IN ({cfg['poly_in_sql']}) OR LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['poly_in_sql']})) "
-            f"UNION ALL SELECT r8, 'base_land_use'::VARCHAR AS src_kind, sub_cls, cls_val, "
-            f"CASE WHEN n_r8 <= 1 THEN geom_s ELSE ST_Intersection(ST_MakeValid(geom_s), ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(r8)), 'OGC:CRS84', '{self.metric_crs}', true)) END AS geometry "
-            f"FROM (SELECT unnest(r8s)::BIGINT AS r8, len(r8s) AS n_r8, sub_cls, cls_val, geom_s FROM ("
-            f"SELECT list_distinct(list_transform(h3_res9, lambda x: h3_to_parent_macro(x, 8))) AS r8s, LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) AS sub_cls, LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) AS cls_val, ST_SimplifyPreserveTopology(geometry, 2.0) AS geom_s "
-            f"FROM tmp_ov_flt_lu WHERE h3_cell > 0 AND geometry IS NOT NULL AND (LOWER(COALESCE(CAST(misc.subtype AS VARCHAR), '')) IN ({cfg['poly_in_sql']}) OR LOWER(COALESCE(CAST(misc.class AS VARCHAR), '')) IN ({cfg['poly_in_sql']}))))"
-        )
-        self.conn.execute(
-            "CREATE OR REPLACE TEMP TABLE tmp_nuis_pois AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, "
-            "LOWER(COALESCE(CAST(misc.category AS VARCHAR), '')) AS cat_1, LOWER(COALESCE(CAST(misc.basic_category AS VARCHAR), '')) AS cat_2, "
-            "ST_Centroid(geometry) AS pt_3812 FROM tmp_ov_flt_poi WHERE h3_cell > 0 AND geometry IS NOT NULL"
-        )
-
     def _build_road_canopy_res9(
         self, raw_exprs: Dict[str, str], div_bridge_expr: Optional[str], cfg: Dict[str, Any], out_tbl: str
     ) -> None:
@@ -206,15 +170,13 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         self.conn.execute("DROP TABLE IF EXISTS tmp_ov_div_h3_res9_50; DROP TABLE IF EXISTS tmp_road_country_speeds_50; DROP TABLE IF EXISTS tmp_cfg_road_magnets_50; DROP TABLE IF EXISTS tmp_cfg_daas_variables_50;")
 
     def process_overture_morphology(
-        self,
-        raw_exprs: Dict[str, str],
-        div_bridge_expr: Optional[str] = None,
-        div_contour_exprs: Optional[Dict[int, str]] = None,
-        addr_profile_expr: Optional[str] = None,
-        out_tables: Optional[Dict[str, str]] = None,
-        road_network_exprs: Optional[Dict[str, str]] = None,
+        self, raw_exprs: Dict[str, str], div_bridge_expr: Optional[str] = None,
+        div_contour_exprs: Optional[Dict[int, str]] = None, addr_profile_expr: Optional[str] = None,
+        out_tables: Optional[Dict[str, str]] = None, road_network_exprs: Optional[Dict[str, str]] = None,
+        on_phase2a_ready: Optional[Callable[[], None]] = None, on_phase2b_ready: Optional[Callable[[], None]] = None,
+        on_phase2a_mid: Optional[Callable[[], None]] = None,
     ) -> Dict[str, int]:
-        """[REG-DL-03] [REG-SUPER-01] Builds Phase 2 morphology tables (or delegates Phase 1 in-memory when road_network_exprs is None)."""
+        """[REG-DL-03] [REG-SUPER-01] Builds Phase 2a/2b/2c morphology tables sequentially with optional flush/DROP hooks."""
         t0 = time.time()
         eff_out = dict(out_tables) if out_tables is not None else dict(_PHASE2_TABLES)
         phase2_out = {k: v for k, v in eff_out.items() if k not in _PHASE1_TABLES}
@@ -241,10 +203,15 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             self.materialize_zero_row_outputs(phase2_out)
             return {cid: 0 for cid in eff_out}
 
+        counts: Dict[str, int] = {}
+        t_2a = time.time()
         self._normalize_raw_inputs(raw_exprs, cfg)
-        sql_02 = (_OV_MORPH_SQL_DIR / "02_ov_snapping_3d_and_nuisances.sql").read_text(encoding="utf-8")
-        self.conn.execute(self.render_sql(
-            sql_02, lu_id_expr="entity_id", lu_name_fr_expr="COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))",
+        sql_02a = (_OV_MORPH_SQL_DIR / "02a_ov_snapping_and_3d.sql").read_text(encoding="utf-8")
+        if "ov_road_canopy_res9" not in phase2_out and on_phase2a_ready is None:
+            for t_keep in ("tmp_ov_flt_lu", "tmp_ov_flt_bld", "tmp_ov_flt_addr", "tmp_ov_flt_poi"):
+                sql_02a = sql_02a.replace(f"DROP TABLE IF EXISTS {t_keep};", "")
+        rendered_02a = self.render_sql(
+            sql_02a, lu_id_expr="entity_id", lu_name_fr_expr="COALESCE(CAST(misc.name_fr AS VARCHAR), CAST(misc.name AS VARCHAR))",
             lu_name_nl_expr="COALESCE(CAST(misc.name_nl AS VARCHAR), CAST(misc.name AS VARCHAR))", flt_lu_expr="tmp_ov_flt_lu",
             lu_enabled_sql=cfg["lu_enabled_sql"], lu_exclude_in=cfg["lu_exclude_in"], lu_green_in=cfg["lu_green_in"],
             lu_boundary_simplify_tol_m=cfg["lu_boundary_simplify_tol_m"], min_unnamed_green_area_m2=float(self.config[f"{_STAGE_ID}.min_unnamed_green_area_m2"]),
@@ -275,14 +242,51 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             density_addrs_min_fl=cfg["density_addrs_min_fl"], nonres_default_cats_in=cfg["nonres_default_cats_in"], nonres_default_floors=cfg["nonres_default_floors"],
             default_floors_residential=cfg["default_floors_residential"], conf_raw_measured=cfg["conf_raw_measured"], conf_unit_decoded=cfg["conf_unit_decoded"],
             conf_density_est=cfg["conf_density_est"], conf_fallback=cfg["conf_fallback"], addr_agg_by_hn_sql=cfg["addr_agg_by_hn_sql"],
-            address_tuple_slug=cfg["address_tuple_slug"], halo_ring_k=cfg["halo_ring_k"],
+            address_tuple_slug=cfg["address_tuple_slug"],
+        )
+        feat_marker = "\nCREATE OR REPLACE TABLE ov_feat AS"
+        if on_phase2a_mid is not None and feat_marker in rendered_02a:
+            p2a_head, p2a_tail = rendered_02a.split(feat_marker, 1)
+            self.conn.execute(p2a_head)
+            enforce_strict_multipart_geometry(self.conn, phase2_out["ov_building_3d_bosa_res12"], "geometry", "MULTIPOINT")
+            for cid in ("ov_building_3d_bosa_res12", "ov_magnet_bosa_stats_res12"):
+                if cid in phase2_out:
+                    counts[cid] = int((self.conn.execute(f"SELECT COUNT(*) FROM {phase2_out[cid]}").fetchone() or (0,))[0])
+            on_phase2a_mid()
+            self.conn.execute(feat_marker + p2a_tail)
+        else:
+            self.conn.execute(rendered_02a)
+            enforce_strict_multipart_geometry(self.conn, phase2_out["ov_building_3d_bosa_res12"], "geometry", "MULTIPOINT")
+        for cid in ("ov_building_3d_bosa_res12", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12"):
+            if cid in phase2_out and cid not in counts:
+                counts[cid] = int((self.conn.execute(f"SELECT COUNT(*) FROM {phase2_out[cid]}").fetchone() or (0,))[0])
+        log_perf("50.1a Overture Facade Snapping & BOSA 3D (Phase 2a)", t_2a, _STAGE_ID, conn=self.conn)
+        if on_phase2a_ready is not None:
+            on_phase2a_ready()
+
+        t_2b = time.time()
+        self.prepare_phase2b_nuisance_inputs(raw_exprs, road_network_exprs["ov_road_magnets_res12"], cfg)
+        sql_02b = (_OV_MORPH_SQL_DIR / "02b_ov_nuisances.sql").read_text(encoding="utf-8")
+        self.conn.execute(self.render_sql(
+            sql_02b, halo_ring_k=cfg["halo_ring_k"],
             fb_mw=cfg["fb_mw"], mw_vals=cfg["mw_vals"], fb_pr=cfg["fb_pr"], pr_vals=cfg["pr_vals"], fb_in=cfg["fb_in"], in_vals=cfg["in_vals"],
             fb_nl=cfg["fb_nl"], nl_vals=cfg["nl_vals"], fb_pk=cfg["fb_pk"], pk_vals=cfg["pk_vals"], fb_cp=cfg["fb_cp"], cp_vals=cfg["cp_vals"],
             fb_ae=cfg["fb_ae"], ae_vals=cfg["ae_vals"],
         ))
-        enforce_strict_multipart_geometry(self.conn, phase2_out["ov_building_3d_bosa_res12"], "geometry", "MULTIPOINT")
+        self.conn.execute("DROP TABLE IF EXISTS tmp_nuis_roads; DROP TABLE IF EXISTS tmp_nuis_polys; DROP TABLE IF EXISTS tmp_nuis_pois;")
+        if "ov_magnet_nuisances_res12" in phase2_out:
+            counts["ov_magnet_nuisances_res12"] = int((self.conn.execute(f"SELECT COUNT(*) FROM {phase2_out['ov_magnet_nuisances_res12']}").fetchone() or (0,))[0])
+        log_perf("50.1b Overture 7 Local Nuisances (Phase 2b)", t_2b, _STAGE_ID, conn=self.conn)
+        if on_phase2b_ready is not None:
+            on_phase2b_ready()
+
         if "ov_road_canopy_res9" in phase2_out:
-            self.conn.execute("DROP TABLE IF EXISTS tmp_ov_flt_lu; DROP TABLE IF EXISTS tmp_ov_flt_bld; DROP TABLE IF EXISTS tmp_ov_flt_addr; DROP TABLE IF EXISTS tmp_ov_flt_poi; DROP TABLE IF EXISTS tmp_nuis_roads; DROP TABLE IF EXISTS tmp_nuis_polys; DROP TABLE IF EXISTS tmp_nuis_pois;")
+            t_2c = time.time()
             self._build_road_canopy_res9(raw_exprs, div_bridge_expr, cfg, phase2_out["ov_road_canopy_res9"])
+            counts["ov_road_canopy_res9"] = int((self.conn.execute(f"SELECT COUNT(*) FROM {phase2_out['ov_road_canopy_res9']}").fetchone() or (0,))[0])
+            log_perf("50.1c Overture Res 9 Road Canopy (Phase 2c)", t_2c, _STAGE_ID, conn=self.conn)
+        for cid, tbl in eff_out.items():
+            if cid not in counts:
+                counts[cid] = int((self.conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone() or (0,))[0])
         log_perf("50.1 Overture Facade Snapping (0 GTFS), BOSA 3D, 7 Nuisances & Res 9 Road Canopy", t0, _STAGE_ID, conn=self.conn)
-        return {cid: int((self.conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone() or (0,))[0]) for cid, tbl in eff_out.items()}
+        return counts

@@ -64,10 +64,7 @@ class OvertureMorphologyAuditMixin:
         poi_default_bld_cat = sorted(def_poi_rows)[0][2].replace(sq, sq * 2)
 
         b3d_cfg = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.building_3d_rules_cfg_csv", "tmp_cfg_bld_3d_rules_50")
-        excl_by_c: Dict[str, List[str]] = {}
-        hund_by_c: Dict[str, List[str]] = {}
-        pfx_by_c: Dict[str, List[str]] = {}
-        b3d_map: Dict[Tuple[str, str], Tuple[str, float, float]] = {}
+        excl_by_c: Dict[str, List[str]] = {}; hund_by_c: Dict[str, List[str]] = {}; pfx_by_c: Dict[str, List[str]] = {}; b3d_map: Dict[Tuple[str, str], Tuple[str, float, float]] = {}
         for _, r_3d in sorted(b3d_cfg.items(), key=lambda kv: kv[1]["rule_id"].strip()):
             if r_3d["enabled"].strip().lower() != "true":
                 continue
@@ -198,9 +195,7 @@ class OvertureMorphologyAuditMixin:
         }
 
     @staticmethod
-    def write_morphology_manifest_atomic(
-        derived_dir: Path, release: str, dataset: str, files_meta: List[Tuple[str, Path, int]]
-    ) -> Path:
+    def write_morphology_manifest_atomic(derived_dir: Path, release: str, dataset: str, files_meta: List[Tuple[str, Path, int]]) -> Path:
         """[REG-DL-03] Computes SHA-256 digests via hashlib.file_digest and atomically writes morphology_manifest.json."""
         derived_dir.mkdir(parents=True, exist_ok=True)
         entries: Dict[str, Dict[str, Any]] = {}
@@ -217,14 +212,11 @@ class OvertureMorphologyAuditMixin:
         os.replace(tmp_path, manifest_path)
         return manifest_path
 
-    def generate_morphology_audit_report(
-        self: Any, out_dir: Path, derived_dir: Path, out_tables: Dict[str, str]
-    ) -> Tuple[Path, Path]:
+    def generate_morphology_audit_report(self: Any, out_dir: Path, derived_dir: Path, out_tables: Dict[str, str]) -> Tuple[Path, Path]:
         """[REG-DL-03] [TOOL-AUDIT-00] Emits audit_overture_morphology_store.parquet and ASCII Stage 50 report."""
         reports_dir = out_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         audit_pq, report_txt = reports_dir / "audit_overture_morphology_store.parquet", reports_dir / "01_report_overture_morphology_store.txt"
-
         union_parts: List[str] = []
         for cid, tbl_name in out_tables.items():
             wkb_cls, cols = ("QGIS_WKB_REQUIRED" if cid in _QGIS_WKB_CONTRACTS else "SCALAR_WKB_FORBIDDEN"), self.get_relation_columns(tbl_name)
@@ -242,7 +234,6 @@ class OvertureMorphologyAuditMixin:
         man_p = derived_dir / "morphology_manifest.json"
         man_doc = json.loads(man_p.read_text(encoding="utf-8")) if man_p.is_file() else {}
         man_cnt = len(man_doc["artifacts"]) if isinstance(man_doc, dict) and "artifacts" in man_doc else 0
-
         t2_rows: List[Tuple[str, ...]] = [
             ("PROBE_ZERO_GTFS_PURITY", f"transit_stop_rows={tr_cnt} | bosa_cols={bosa_cols}/22 | nuisance_cols={nuis_cols}/11", "OK" if (tr_cnt == 0 and bosa_cols == 22 and nuis_cols == 11) else "FAIL"),
             ("PROBE_QGIS_WKB_DOUBLE_GUARD", f"qgis_wkb_nulls={wkb_nulls} | scalar_geom_leaks={scalar_geoms}", "OK" if (wkb_nulls == 0 and scalar_geoms == 0) else "FAIL"),
@@ -251,9 +242,54 @@ class OvertureMorphologyAuditMixin:
         ]
         t1_s = format_ascii_table(("Contract_ID", "WKB_Class", "Cols", "Row_Count", "Has_Geom", "Null_Geoms"), t1_rows or [("-",) * 6])
         t2_s = format_ascii_table(("Diagnostic Probe", "Metric / Breakdown", "Status"), t2_rows)
-        report_txt.write_text("\n".join([
-            "=" * 115, "REPORT 01 — OVERTURE STAGE 50 MORPHOLOGY & FACADE SNAPPING STORE (OVERTURE-ONLY, 0 GTFS, WKB QGIS)", "=" * 115, "",
-            "--- TABLE 1: 9 MORPHOLOGY CONTRACTS VOLUMES & WKB DOUBLE-GUARD ---", t1_s, "",
-            "--- TABLE 2: STAGE 50 MORPHOLOGY BLINDSPOT PROBES ---", t2_s, "",
-        ]), encoding="utf-8")
+        report_txt.write_text("\n".join(["=" * 115, "REPORT 01 — OVERTURE STAGE 50 MORPHOLOGY & FACADE SNAPPING STORE (OVERTURE-ONLY, 0 GTFS, WKB QGIS)", "=" * 115, "", "--- TABLE 1: 9 MORPHOLOGY CONTRACTS VOLUMES & WKB DOUBLE-GUARD ---", t1_s, "", "--- TABLE 2: STAGE 50 MORPHOLOGY BLINDSPOT PROBES ---", t2_s, ""]), encoding="utf-8")
         return audit_pq, report_txt
+
+    def prepare_phase2b_nuisance_inputs(self: Any, raw_exprs: Dict[str, str], mag_expr: str, cfg: Dict[str, Any]) -> None:
+        """[REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-10] Builds slim 7c tmp_road_magnets and pushdown-filtered Phase 2b nuisance inputs."""
+        flt_cfg, crs = cfg["flt_cfg"], self.metric_crs
+        self.conn.execute(
+            f"DROP TABLE IF EXISTS tmp_road_magnets; CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
+            f"SELECT magnet_id, h3_res12, h3_res9, h3_res8, ST_Centroid(geometry)::GEOMETRY('{crs}') AS pt_0d_3812, "
+            f"ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 FROM {mag_expr}"
+        )
+        rd_desc, _, rd_gm, rd_h9 = self._describe_raw(raw_exprs["transportation_segment"])
+        r_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
+        r_allow = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["allowed_dim1_pipe"], lowercase=True)
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_roads AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, road_class, geometry FROM ("
+            f"SELECT {rd_h9} AS h3_cell, {r_cls} AS road_class, ST_Multi({rd_gm})::GEOMETRY('{crs}') AS geometry "
+            f"FROM {raw_exprs['transportation_segment']} WHERE geometry IS NOT NULL AND {r_cls} IN ({r_allow}) AND {r_cls} IN ({cfg['road_in_sql']})) WHERE h3_cell > 0"
+        )
+        bl_desc, _, bl_gm, bl_h9 = self._describe_raw(raw_exprs["buildings_building"])
+        b_sub, b_cls = ("LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in bl_desc else "NULL::VARCHAR"), ('LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in bl_desc else "NULL::VARCHAR")
+        b_allow = self.parse_pipe_to_sql_in_list(flt_cfg["buildings_building"]["allowed_dim1_pipe"], lowercase=True)
+        b_where = f"({b_sub} IS NULL OR {b_sub} = '' OR {b_sub} IN ({b_allow}))" if flt_cfg["buildings_building"]["allow_null_dim1"].strip().lower() == "true" else f"({b_sub} IN ({b_allow}))"
+        lu_desc, lu_gw, lu_gm, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
+        l_sub, l_cls = ("LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in lu_desc else "NULL::VARCHAR"), ('LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in lu_desc else "NULL::VARCHAR")
+        l_allow, p_in = self.parse_pipe_to_sql_in_list(flt_cfg["base_land_use"]["allowed_dim1_pipe"], lowercase=True), cfg["poly_in_sql"]
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_lu_v AS SELECT row_number() OVER ()::BIGINT AS pid, r8s, len(r8s) AS n_r8, sub_cls, cls_val, CASE WHEN len(r8s) <= 1 THEN geom_s ELSE ST_MakeValid(geom_s) END AS geom_v FROM ("
+            f"SELECT list_distinct(list_transform(CASE WHEN len(_c9) > 0 THEN _c9 ELSE [h3_cell] END, lambda x: h3_to_parent_macro(x, 8))) AS r8s, sub_cls, cls_val, ST_SimplifyPreserveTopology(geometry, 2.0) AS geom_s FROM ("
+            f"SELECT {lu_h9} AS h3_cell, h3_polygon_wkb_to_cells_udf(ST_AsWKB({lu_gw}), 9) AS _c9, COALESCE({l_sub}, '') AS sub_cls, COALESCE({l_cls}, '') AS cls_val, ST_Multi({lu_gm})::GEOMETRY('{crs}') AS geometry "
+            f"FROM {raw_exprs['base_land_use']} WHERE geometry IS NOT NULL AND {l_sub} IN ({l_allow}) AND (COALESCE({l_sub}, '') IN ({p_in}) OR COALESCE({l_cls}, '') IN ({p_in}))) WHERE h3_cell > 0 AND geometry IS NOT NULL); "
+            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_lu_pairs AS SELECT pid, unnest(r8s)::BIGINT AS r8 FROM tmp_nuis_lu_v WHERE n_r8 > 1 ORDER BY hash(pid, r8); "
+            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_r8_g AS SELECT r8, ST_Transform(ST_GeomFromText(h3_to_polygon_wkt(r8)), 'OGC:CRS84', '{crs}', true) AS r8_geom FROM (SELECT DISTINCT r8 FROM tmp_nuis_lu_pairs); "
+            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_polys AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, 'buildings_building'::VARCHAR AS src_kind, sub_cls, cls_val, geometry FROM ("
+            f"SELECT {bl_h9} AS h3_cell, COALESCE({b_sub}, '') AS sub_cls, COALESCE({b_cls}, '') AS cls_val, ST_Multi({bl_gm})::GEOMETRY('{crs}') AS geometry "
+            f"FROM {raw_exprs['buildings_building']} WHERE geometry IS NOT NULL AND {b_where} AND (COALESCE({b_sub}, '') IN ({p_in}) OR COALESCE({b_cls}, '') IN ({p_in}))) WHERE h3_cell > 0 AND geometry IS NOT NULL "
+            f"UNION ALL SELECT r8s[1]::BIGINT, 'base_land_use'::VARCHAR, sub_cls, cls_val, geom_v FROM tmp_nuis_lu_v WHERE n_r8 <= 1 "
+            f"UNION ALL SELECT pr.r8, 'base_land_use'::VARCHAR, v.sub_cls, v.cls_val, CASE WHEN ST_Covers(v.geom_v, g.r8_geom) THEN g.r8_geom ELSE ST_Intersection(v.geom_v, g.r8_geom) END FROM tmp_nuis_lu_pairs pr JOIN tmp_nuis_lu_v v ON pr.pid = v.pid JOIN tmp_nuis_r8_g g ON pr.r8 = g.r8; "
+            f"DROP TABLE IF EXISTS tmp_nuis_lu_pairs; DROP TABLE IF EXISTS tmp_nuis_r8_g; DROP TABLE IF EXISTS tmp_nuis_lu_v;"
+        )
+        pl_desc, _, pl_gm, pl_h9 = self._describe_raw(raw_exprs["places_place"])
+        p_bc = "LOWER(TRIM(CAST(basic_category AS VARCHAR)))" if "basic_category" in pl_desc else "NULL::VARCHAR"
+        p_cat = "LOWER(TRIM(CAST(taxonomy.primary AS VARCHAR)))" if "taxonomy" in pl_desc else p_bc
+        p_allow, p_low = self.parse_pipe_to_sql_in_list(flt_cfg["places_place"]["allowed_dim1_pipe"], lowercase=True), self.parse_pipe_to_sql_in_list(flt_cfg["places_place"]["low_conf_categories_pipe"], lowercase=True)
+        p_conf = f"(confidence IS NULL OR confidence >= {float(flt_cfg['places_place']['min_confidence'])} OR ({p_bc} IN ({p_low}) AND confidence >= {float(flt_cfg['places_place']['low_min_confidence'])}))" if "confidence" in pl_desc else "TRUE"
+        p_op = "(operating_status IS NULL OR LOWER(TRIM(CAST(operating_status AS VARCHAR))) = 'open')" if "operating_status" in pl_desc else "TRUE"
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP TABLE tmp_nuis_pois AS SELECT h3_to_parent_macro(h3_cell, 8)::BIGINT AS r8, cat_1, cat_2, ST_Centroid(geometry) AS pt_3812 FROM ("
+            f"SELECT {pl_h9} AS h3_cell, COALESCE({p_cat}, '') AS cat_1, COALESCE({p_bc}, '') AS cat_2, ST_Multi({pl_gm})::GEOMETRY('{crs}') AS geometry "
+            f"FROM {raw_exprs['places_place']} WHERE geometry IS NOT NULL AND {p_bc} IN ({p_allow}) AND {p_conf} AND {p_op} AND (COALESCE({p_cat}, '') IN ({cfg['nl_vals']}) OR COALESCE({p_bc}, '') IN ({cfg['nl_vals']}))) WHERE h3_cell > 0 AND geometry IS NOT NULL"
+        )
