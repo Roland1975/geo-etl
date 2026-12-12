@@ -1,7 +1,6 @@
 # tools/check_qa.py
 
 import argparse, hashlib, json, os, re, subprocess, sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Set, Tuple
 
@@ -190,8 +189,8 @@ class CheckQaTool(BaseCLITool):
             print(f"📄 [ERROR REPORT] {rep.relative_to(self.root_dir).as_posix() if rep.is_relative_to(self.root_dir) else rep.as_posix()}"); return 1
         fp = self.compute_git_tree_fingerprint(self.root_dir)
         if fp is not None:
-            stamp_p.parent.mkdir(parents=True, exist_ok=True); tmp_p = stamp_p.with_suffix(".json.tmp")
-            tmp_p.write_text(json.dumps({"fingerprint": fp, "stamped_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "status": "4/4 OK"}, indent=2) + "\n", encoding="utf-8")
+            stamp_p.parent.mkdir(parents=True, exist_ok=True); tmp_p = stamp_p.with_name(f"{stamp_p.name}.tmp.{os.getpid()}")
+            tmp_p.write_text(json.dumps({"fingerprint": fp, "stamped_at": now_brussels().strftime("%Y-%m-%d %H:%M:%S"), "status": "4/4 OK"}, indent=2) + "\n", encoding="utf-8")
             os.replace(tmp_p, stamp_p)
         return 0
 

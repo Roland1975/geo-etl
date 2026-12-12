@@ -42,7 +42,7 @@ _TRANSIENT_RE = re.compile(
 _ACTIVE_BG_TASK_RE = re.compile(r"(?:[●○]\s*\[\d{2}:\d{2}:\d{2}\][^\n]*\brunning\b|\b[1-9]\d*\s+task\(s\)\s*·\s*/tasks\b)", re.IGNORECASE)
 _ZERO_BG_TASK_STATUS_RE = re.compile(r"(?:Gemini|Claude|GPT)[^\n·]*·\s*(?:low|medium|high|xhigh|max)\s*(?=\n|$)", re.IGNORECASE)
 _BUSY_SPINNER_RE = re.compile(r"(?:esc to cancel|(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*)?\b(?:Working|Loading|Generating|Running command|Reading file)\.{3})")
-_CHILD_WORKLOAD_RE = re.compile(r"(?:\b(?:make|pytest|mypy|duckdb|tee|git|rm|cp|find|sleep|python3?|docker|osmium|valhalla\w*|curl|bash)\b|main\.py|tools/)")
+_CHILD_WORKLOAD_RE = re.compile(r"(?:\b(?:make|pytest|mypy|duckdb|tee|git|rm|cp|find|sleep|python3?|docker|osmium|valhalla\w*|curl|bash|sh|tar|gzip|pigz|rsync|ogr2ogr)\b|main\.py|tools/)")
 _PARTIAL_THOUGHT_RE = re.compile(r"^(?:(?:○\s*)?(?:Th)?ought for\s+)?(\d+(?:\.\d+)?[ms](?:\s+\d+s)?\s*\(.+)$")
 _MILESTONE_RE = re.compile(r"^(?:[○▸]\s*Thought\b|[●✦]\s*(?:Ran|Explored|Edited|Created|Wrote|Checked)\b)")
 _STRUCT_MD_RE = re.compile(r"^(?:###?\s+|──────|===|\[TÉLÉMÉTRIE|[•*-]\s+\S|\d+\.\s+\S|[┌├└│|]|make\s+|git\s+|Executed\b)")
@@ -142,10 +142,11 @@ class AgyPtyFilterMixin:
         for raw_ln in complete_lines:
             ln = _CTRL_O_RE.sub("", _ORPHAN_CSI_RE.sub("", raw_ln)).rstrip()
             s = ln.strip()
-            if _BRAILLE_RE.search(s) or "esc to cancel" in s or "? for shortcuts" in s:
+            is_spinner = bool(_BRAILLE_RE.search(s) or "esc to cancel" in s)
+            if is_spinner or "? for shortcuts" in s:
                 has_tui_spinners = True
                 if cur:
-                    segments.append((cur, True))
+                    segments.append((cur, is_spinner))
                     cur = []
             elif s:
                 if m_th := _PARTIAL_THOUGHT_RE.match(s):
@@ -172,8 +173,9 @@ class AgyPtyFilterMixin:
         if not is_final:
             return out
         cands: List[str] = []
-        for seg, _ in segments:
-            for ln in seg:
+        for seg, interrupted in segments:
+            last_idx = len(seg) - 1
+            for seg_idx, ln in enumerate(seg):
                 s = ln.strip()
                 if not s or not s.strip("│| \t") or _CHROME_RE.search(s) or _TRANSIENT_RE.match(s) or _MILESTONE_RE.match(s):
                     continue
@@ -184,6 +186,8 @@ class AgyPtyFilterMixin:
                 if s.count("[") != s.count("]") or (s.count("`") % 2 == 1 and not s.startswith("```")):
                     continue
                 is_closure = bool(_CLOSURE_MARKER_RE.search(s) or _CLOSURE_FRAG_RE.match(s))
+                if not is_closure and interrupted and seg_idx == last_idx:
+                    continue
                 norm_p = " ".join(s.lstrip(">•-* ").split())
                 if not is_closure and ((prompt_norm and len(norm_p) >= 18 and norm_p in prompt_norm) or (has_tui_spinners and ((len(s) < 25 and not _STRUCT_MD_RE.match(s)) or (_STRUCT_MD_RE.match(s) and sum(ch.isalnum() for ch in s) < 4)))):
                     continue

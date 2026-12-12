@@ -1,11 +1,13 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_pty_self_healing.py
 
-import io, os, pty, sys, time
+import io, itertools, os, pty, sys, time
 from pathlib import Path
 from typing import List, Set
+from unittest.mock import MagicMock, patch
 import pyarrow.parquet as pq, pytest
 
 from tests.base_test import BaseGeoETLTest
+import tools.agy_run as agy_run_mod
 from tools.agy_run import _is_mission_deliverable_ready, clean_ansi, detect_latest_version, extract_clean_turn_lines, run_pty_session
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.batch_scheduler import BatchPtyHealingMixin, PTY_STARTUP_STALL_MARKER
@@ -169,3 +171,40 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         agy_src = Path("tools/agy_run.py").read_text(encoding="utf-8")
         assert "MODE: READ_ONLY | MUTATIONS: FORBIDDEN" in agy_src and "_MODE_WRITE_RE" in agy_src and "_MODE_RO_RE" in agy_src
         assert agy_src.count("startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout") >= 2
+
+        # 9) Wall-clock residual budgets, silent vs slash stall notice, extended _CHILD_WORKLOAD_RE & lot205.0 spinner-fragment filtering
+        assert "python tools/sync_headers.py && make tree && make budget && make check-q" in agy_src and "max(60.0," not in agy_src
+        assert agy_src.count("max(1.0, eff_max - (time.monotonic() - start_wall))") >= 4
+        (sim_root / "docs/prompts/run.txt").write_text("V={VERSION}|OM={OM_SLUG}|LOG={LOG_FILE}|REP={REPORT_FILE}", encoding="utf-8")
+        cap5 = sim_root / "data/batches/ISO_20261125_000005_lot5/01__76_budget"; cap5.mkdir(parents=True, exist_ok=True)
+        (cap5 / "prompt_initio.txt").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n", encoding="utf-8")
+        read_budgets: List[float] = []; usage_budgets: List[float] = []
+        def _rec(dst: List[float], val: float, ret: str) -> str: dst.append(val); return ret
+        m_proc = MagicMock(pid=8888, poll=MagicMock(return_value=None), wait=MagicMock(return_value=0))
+        mono_it = itertools.chain([100.0, 100.0, 102.0, 104.0, 109.5, 109.5, 109.8, 109.9], itertools.repeat(109.9))
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(991, 992)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod.time, "sleep"), patch("time.monotonic", side_effect=lambda: next(mono_it)), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=lambda *a, **kw: _rec(read_budgets, float(a[3]), "")), patch.object(agy_run_mod, "_capture_and_close_usage", side_effect=lambda *a, **kw: _rec(usage_budgets, float(a[3]), "ok")):
+            log5 = run_pty_session("run", "om_budget", root_dir=sim_root, agy_cmd=None, max_timeout=10.0, log_file=cap5 / "run_thinking.log", raw_log_file=cap5 / "run_raw.log", prompt_file=cap5 / "prompt_initio.txt", report_file=cap5 / "final_report.md")
+        assert read_budgets == [10.0, 6.0, 1.0] and usage_budgets == [8.0, 1.0] and all(b <= 10.0 for b in (*read_budgets, *usage_budgets))
+        assert "python tools/sync_headers.py && make tree && make budget && make check-q" in log5.read_text(encoding="utf-8")
+
+        for raw_body, expect_tok, forbid_tok in (
+            ("--- [USAGE DÉBUT] ---\nModels & Quota\nWeekly Limit Remaining 95%\nesc Close\n>\n? for shortcuts\n", "silent TUI startup stall detected at startup (attempt 1/2)", "TUI slash-menu stall detected at startup"),
+            ("\x1b[36m> /add-dir\x1b[0m   Add a directory to the workspace\n", "TUI slash-menu stall detected at startup (attempt 1/2)", "silent TUI startup stall detected at startup"),
+        ):
+            r_log, t_log = cap5 / "probe_raw.log", cap5 / "probe_think.log"
+            t_log.write_text("", encoding="utf-8")
+            def _one_stall(att: int, _m: int, _rem: float, _rb: str = raw_body, _rl: Path = r_log) -> str:
+                if att == 1: _rl.write_text(_rb, encoding="utf-8"); raise TimeoutError(f"[TOOL-DEVEX-07] {PTY_STARTUP_STALL_MARKER} probe")
+                return "ok"
+            assert BatchPtyHealingMixin.run_phase_with_self_healing(_one_stall, max_timeout=5.0, max_startup_retries=2, log_path=t_log, raw_log_path=r_log) == "ok"
+            t_txt = t_log.read_text(encoding="utf-8")
+            assert expect_tok in t_txt and forbid_tok not in t_txt
+
+        assert all(_CHILD_WORKLOAD_RE.search(c) for c in ("sh -c ok", "tar -xf a.tar", "gzip a.log", "pigz -9 a.log", "rsync -a src dst", "ogr2ogr out.gpkg in.pq"))
+        assert not any(_CHILD_WORKLOAD_RE.search(c) for c in ("ssh user@host", "wash /tmp"))
+        lot205_frags = ("• Les 12 fo", "• Aucune modificati", "• **Capitalisation **", "• TOOL_DEVE", "• Parité `` ", "• HTML de")
+        lot205_stream = "\n".join(f"{f}\n⢿ Working..." for f in lot205_frags) + "\nComplete final response line preserved before idle prompt.\n? for shortcuts\n"
+        lot205_clean = extract_clean_turn_lines(lot205_stream, True, set())
+        assert "Complete final response line preserved before idle prompt." in lot205_clean and all(f.strip() not in lot205_clean for f in lot205_frags)
+        for close_tok in ("=== RAPPORT DE CLÔTURE ===", "[TÉLÉMÉTRIE FIN]", "[USAGE FIN]", "=== RAPPORT DE CLÔ", "ORT DE CLÔT"):
+            assert close_tok in extract_clean_turn_lines(f"{close_tok}\n⢿ Working...\n", True, set())

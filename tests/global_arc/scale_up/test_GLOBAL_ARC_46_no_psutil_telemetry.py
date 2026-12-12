@@ -202,6 +202,6 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             with patch("tools.check_qa.now_brussels", return_value=datetime(2025, 1, 15, 13, 0, 0, tzinfo=BRUSSELS_TZ)):
                 err_rep = CheckQaTool.write_error_diagnostic_report(self.tmp_path, [("MYPY", "boom")], report_path=self.tmp_path / "err_tz.txt")
             assert "Timestamp: 2025-01-15 13:00:00" in err_rep.read_text(encoding="utf-8")
-            assert "datetime.now(timezone.utc)" in Path("tools/check_qa.py").read_text(encoding="utf-8")
+            assert 'now_brussels().strftime("%Y-%m-%d %H:%M:%S")' in Path("tools/check_qa.py").read_text(encoding="utf-8") and "timezone.utc" not in Path("tools/check_qa.py").read_text(encoding="utf-8")
         finally:
             self.reset_telemetry_singletons(prev_root_level)

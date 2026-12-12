@@ -150,14 +150,21 @@ class BatchPtyHealingMixin:
                     raise TimeoutError(
                         f"[TOOL-DEVEX-07] Global phase timeout ({max_timeout}s) exhausted after attempt {attempt}/{max_startup_retries}."
                     ) from exc
+                has_slash = False
                 if raw_log_path is not None and raw_log_path.is_file() and raw_log_path.stat().st_size > 0:
+                    probe_txt = AgyPtyFilterMixin.clean_ansi(raw_log_path.read_text(encoding="utf-8", errors="replace"))
+                    if "--- [USAGE DÉBUT] ---" in probe_txt:
+                        post_u = probe_txt.split("--- [USAGE DÉBUT] ---", 1)[1]
+                        probe_txt = post_u.split("esc Close", 1)[1] if "esc Close" in post_u else post_u
+                    has_slash = bool(_SLASH_MENU_CHROME_RE.search(probe_txt))
                     shutil.copy2(raw_log_path, raw_log_path.with_name(f"{raw_log_path.stem}.aborted_attempt{attempt}.log"))
                 if raw_log_path is not None:
                     raw_log_path.write_text("", encoding="utf-8")
                 if log_path is not None:
                     log_path.write_text("", encoding="utf-8")
+                stall_kind = "TUI slash-menu stall" if has_slash else "silent TUI startup stall"
                 notice = (
-                    f"[BATCH SELF-HEALING] TUI slash-menu stall detected at startup "
+                    f"[BATCH SELF-HEALING] {stall_kind} detected at startup "
                     f"(attempt {attempt}/{max_startup_retries}); resuming phase seamlessly\n"
                 )
                 try:
