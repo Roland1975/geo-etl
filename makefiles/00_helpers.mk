@@ -217,13 +217,15 @@ sql-probe:
 		$(if $(sample_blocks),--sample-blocks "$(sample_blocks)",) \
 		$(if $(filter 1 true TRUE yes,$(analyze)),--analyze,)
 
-# Purpose: Trace static AST, SQL, Config, SSOT, and Test impact for a file, symbol, INI section.key, or [TAG]
+# Purpose: Trace static AST, Makefile, SQL, Config, SSOT, and Test impact for one or more comma-separated targets
 # Examples:
 #   make impact target=tools/check_qa.py
-#   make impact target=batch.max_timeout_sec
+#   make impact target=ImpactGraphTool,AuditDeadRefsTool
+#   make impact target=makefiles/00_helpers.mk
+#   make impact target=audit-dead-refs
 #   make impact target=TOOL-DEVEX-01 max_bytes=4096
 impact:
-	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|symbol|section.key|TAG> [max_bytes=4096]"; exit 1; fi
+	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|symbol|section.key|mk_target|TAG>[,...] [max_bytes=4096]"; exit 1; fi
 	@$(EXEC_PY) tools/impact_graph.py --target "$(target)" $(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
 # Purpose: Probe O(1) Parquet metadata/schema, audit Parquets, and report alerts for a stage
@@ -240,10 +242,12 @@ schema-probe:
 # Purpose: Audit static dead references across Python AST, INI keys, CSV rows, and SQL temp relations
 # Examples:
 #   make audit-dead-refs
+#   make audit-dead-refs exclude_tests_only=1 fail_on_dead=1
 #   make audit-dead-refs scope=sql fail_on_dead=1 max_bytes=4096
 audit-dead-refs:
 	@$(EXEC_PY) tools/audit_dead_refs.py \
 		$(if $(scope),--scope "$(scope)",) \
+		$(if $(filter 1 true TRUE yes,$(exclude_tests_only)),--exclude-tests-only,) \
 		$(if $(filter 1 true TRUE yes,$(fail_on_dead)),--fail-on-dead,) \
 		$(if $(max_bytes),--max-bytes "$(max_bytes)",)
 

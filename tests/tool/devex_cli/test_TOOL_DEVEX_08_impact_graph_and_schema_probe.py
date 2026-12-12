@@ -1,9 +1,7 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py
 
-import contextlib
-import io
+import contextlib, io, subprocess, unittest.mock
 from pathlib import Path
-import subprocess
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -39,6 +37,10 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
             impact.execute(target="TOOL-DEVEX-999")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             impact.execute(target="batch.nonexistent_key_xyz")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target=" , ")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            impact.execute(target="ImpactGraphTool,NonExistentXYZ999")
 
         buf_file = io.StringIO()
         with contextlib.redirect_stdout(buf_file):
@@ -48,6 +50,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
             assert hdr in out_file
         assert res_file["target"]["kind"] == "path" and "make check-fast k=" in res_file["check_fast_cmd"]
         assert res_file["bytes"] <= 4096 and len(res_file["report"].encode("utf-8")) <= 4096
+        assert "makefiles/00_helpers.mk" in res_file["sql_config"]["makefiles"]
         assert res_file["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py" and "TOOL_DEVEX_01_check_qa" in res_file["check_fast_cmd"]
         assert "GLOBAL_ARC_27" not in res_file["check_fast_cmd"] or res_file["check_fast_cmd"].index("TOOL_DEVEX_01_check_qa") < res_file["check_fast_cmd"].index("GLOBAL_ARC_27")
         assert res_file["def_linenos"]["tools/check_qa.py"]["CheckQaTool"] >= 1 and "defs: CheckQaTool:" in res_file["report"]
@@ -93,6 +96,21 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert res_ini_sql["target"]["kind"] == "ini_key" and res_ini_sql["bytes"] <= 4096
         assert any("02_backprop_res12_edges.sql" in s for s in res_ini_sql["sql_config"]["sql"])
         assert res_ini_dot["target"]["kind"] == "ini_key" and "config/ini/global_dags.ini" in res_ini_dot["target"]["files"] and res_ini_dot["bytes"] <= 4096
+
+        fresh_impact = ImpactGraphTool(root_dir=repo_root)
+        with unittest.mock.patch.object(fresh_impact, "scan_python_ast_index", wraps=fresh_impact.scan_python_ast_index) as spy_ast, contextlib.redirect_stdout(io.StringIO()):
+            res_multi = fresh_impact.execute(target="ImpactGraphTool,AuditDeadRefsTool")
+            res_m512 = fresh_impact.execute(target="ImpactGraphTool,AuditDeadRefsTool", max_bytes=512)
+            res_mk = fresh_impact.execute(target="makefiles/00_helpers.mk")
+            res_mkt = fresh_impact.execute(target="audit-dead-refs")
+        assert spy_ast.call_count == 1 and res_multi["target"]["kind"] == "multi" and len(res_multi["targets"]) == 2
+        assert res_multi["def_linenos"]["tools/impact_graph.py"]["ImpactGraphTool"] >= 1 and res_multi["def_linenos"]["tools/audit_dead_refs.py"]["AuditDeadRefsTool"] >= 1
+        assert res_multi["bytes"] <= 4096 and any("test_TOOL_DEVEX_08_" in t for t in res_multi["tests"]) and any("test_TOOL_DEVEX_11_" in t for t in res_multi["tests"])
+        assert res_m512["bytes"] <= 512 and res_m512["truncated"] is True and "truncated)" in res_m512["report"]
+        assert res_mk["target"]["kind"] == "path" and res_mk["bytes"] <= 4096 and "impact" in res_mk["def_linenos"]["makefiles/00_helpers.mk"] and "audit-dead-refs" in res_mk["def_linenos"]["makefiles/00_helpers.mk"]
+        assert "tools/impact_graph.py" in res_mk["python"]["callers"] and "tools/make_help.py" in res_mk["python"]["callers"] and "Makefile" in res_mk["sql_config"]["makefiles"]
+        assert res_mkt["target"]["kind"] == "makefile_target" and res_mkt["bytes"] <= 4096 and "def: audit-dead-refs -> makefiles/00_helpers.mk:" in res_mkt["report"]
+        assert "tools/audit_dead_refs.py" in res_mkt["python"]["callers"] and any("TOOL_DEVEX_11.yaml" in s for s in res_mkt["ssot"]["specs"]) and "Makefile" in res_mkt["sql_config"]["makefiles"]
 
         runs_root = self.tmp_path / "runs"
         iso_run = runs_root / "ISO_20261123T120000_2026-10-21.0_uccle_churchill_uccle_churchill"

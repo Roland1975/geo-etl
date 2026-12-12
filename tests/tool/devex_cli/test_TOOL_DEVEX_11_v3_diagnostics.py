@@ -1,11 +1,7 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_11_v3_diagnostics.py
 
-import contextlib
-import io
-import os
+import contextlib, io, os, subprocess, sys
 from pathlib import Path
-import subprocess
-import sys
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -24,9 +20,7 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-11] Validates AuditDeadRefsTool, AuditParquetMetaTool (double WKB guard) & DiffBrandsStratumTool."""
 
     def test_TOOL_DEVEX_11_v3_diagnostics(self) -> None:
-        assert issubclass(AuditDeadRefsTool, BaseCLITool)
-        assert issubclass(AuditParquetMetaTool, BaseCLITool)
-        assert issubclass(DiffBrandsStratumTool, BaseCLITool)
+        assert issubclass(AuditDeadRefsTool, BaseCLITool) and issubclass(AuditParquetMetaTool, BaseCLITool) and issubclass(DiffBrandsStratumTool, BaseCLITool)
         repo_root = Path(__file__).resolve().parents[3]
 
         # 1. AuditDeadRefsTool on isolated mini-repo (PY, INI, CSV, SQL, allowlist, bounds, EXIT 0/2)
@@ -69,7 +63,19 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         with contextlib.redirect_stdout(io.StringIO()):
             res_d0 = dead_tool.execute(scope="all", fail_on_dead=False)
             res_d2 = dead_tool.execute(scope="all", fail_on_dead=True)
+            res_dex = dead_tool.execute(scope="all", fail_on_dead=False, exclude_tests_only=True)
         assert res_d0["exit_code"] == 0 and res_d2["exit_code"] == 2 and res_d0["bytes"] <= 4096
+        assert res_d0["strict_dead"] >= 1 and res_d0["tests_only"] == 1 and "strict_dead=" in res_d0["report"] and "tests_only=" in res_d0["report"]
+        assert res_dex["exclude_tests_only"] is True and len(res_dex["dead_py_strict"]) == 1 and len(res_dex["dead_py_tests_only"]) == 1 and all("tests_only_helper" not in x for x in res_dex["dead_py"])
+        cqrs = self.tmp_path / "mini_cqrs"
+        (cqrs / "core").mkdir(parents=True, exist_ok=True); (cqrs / "tests").mkdir(parents=True, exist_ok=True)
+        (cqrs / "core/logic_wide_query.py").write_text("def query_by_isochrone():\n    return 1\ndef query_by_polygon():\n    return 2\n", encoding="utf-8")
+        (cqrs / "tests/test_cqrs.py").write_text("from core.logic_wide_query import query_by_isochrone, query_by_polygon\nquery_by_isochrone(); query_by_polygon()\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_cq2 = AuditDeadRefsTool(root_dir=cqrs, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=False)
+            res_cq0 = AuditDeadRefsTool(root_dir=cqrs, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=True)
+        assert res_cq2["exit_code"] == 2 and res_cq2["strict_dead"] == 0 and res_cq2["tests_only"] == 2
+        assert res_cq0["exit_code"] == 0 and res_cq0["dead_py"] == [] and res_cq0["strict_dead"] == 0 and res_cq0["tests_only"] == 2
         assert any("orphan_helper" in x for x in res_d0["dead_py"])
         assert any("tests_only_helper (tests-only)" in x for x in res_d0["dead_py"])
         assert all(nm not in " ".join(res_d0["dead_py"]) for nm in ("used_helper", "execute", "main", "get_custom_contract"))
@@ -87,12 +93,9 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
         ):
             assert AuditParquetMetaTool._classify_stem(v3_stem) == "SCALAR_WKB_FORBIDDEN"
-        assert AuditParquetMetaTool._classify_stem("transit_stop_baseline") == "RAW_SPATIAL"
-        assert AuditParquetMetaTool._classify_stem("transit_route_baseline") == "RAW_SPATIAL"
-        pq_ok_dir = self.tmp_path / "pq_ok"
-        pq_bad_dir = self.tmp_path / "pq_bad"
-        pq_ok_dir.mkdir(parents=True, exist_ok=True)
-        pq_bad_dir.mkdir(parents=True, exist_ok=True)
+        assert AuditParquetMetaTool._classify_stem("transit_stop_baseline") == "RAW_SPATIAL" and AuditParquetMetaTool._classify_stem("transit_route_baseline") == "RAW_SPATIAL"
+        pq_ok_dir, pq_bad_dir = self.tmp_path / "pq_ok", self.tmp_path / "pq_bad"
+        pq_ok_dir.mkdir(parents=True, exist_ok=True); pq_bad_dir.mkdir(parents=True, exist_ok=True)
         geo_meta = b'{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"]}}}'
         geo_schema = pa.schema([("h3_res12", pa.int64()), ("geometry", pa.binary())], metadata={b"geo": geo_meta})
         wkb_blob = bytes((i * 131 + 17) % 256 for i in range(2500))
@@ -173,12 +176,9 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             pq.write_table(pa.table({"pole_stratum_slug": [x[0] for x in nms_rows], "selection_regime": [x[1] for x in nms_rows]}), rdir / stg_pyr / "elected_nms_poles_res11.parquet", compression="zstd")
 
         diff_tool = DiffBrandsStratumTool(root_dir=repo_root, config=self.config)
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
-            diff_tool.execute()
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
-            diff_tool.execute(rel_a=br_a.as_posix())
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
-            diff_tool.execute(rel_a=br_a.as_posix(), rel_b=br_b.as_posix(), max_bytes=128)
+        for bad_kwargs in ({}, {"rel_a": br_a.as_posix()}, {"rel_a": br_a.as_posix(), "rel_b": br_b.as_posix(), "max_bytes": 128}):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
+                diff_tool.execute(**bad_kwargs)
         with contextlib.redirect_stdout(io.StringIO()):
             res_df0 = diff_tool.execute(rel_a=br_a.as_posix(), rel_b=br_b.as_posix(), run_a=run_a.as_posix(), run_b=run_b.as_posix(), fail_on_drift=False)
             res_df2 = diff_tool.execute(rel_a=br_a.as_posix(), rel_b=br_b.as_posix(), run_a=run_a.as_posix(), run_b=run_b.as_posix(), fail_on_drift=True)
@@ -205,3 +205,5 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             assert tgt in help_out.stdout
         no_arg = subprocess.run(["make", "diff-brands-stratum"], cwd=str(repo_root), capture_output=True, text=True)
         assert no_arg.returncode != 0 and "❌ Usage: make diff-brands-stratum" in no_arg.stdout and "Traceback" not in no_arg.stderr
+        dry_ex = subprocess.run(["make", "-n", "audit-dead-refs", "exclude_tests_only=1", "fail_on_dead=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        assert "--exclude-tests-only" in dry_ex.stdout and "--fail-on-dead" in dry_ex.stdout

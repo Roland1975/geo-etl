@@ -165,13 +165,13 @@ batch_capsule_anatomy:
 
 cli_investigation_routing:
   rule: "CLI lecture seule avant grep ou python3 -c (rg absent)."
-  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|key|TAG> (<=4096 B)"
+  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|key|TAG|mk_target>[,...] (multi-cibles & makefiles/*.mk, <=4096 B)"
   quality_and_budgets: "make budget (--dirty) ; make check-fast [files=...] [k=...] (<5s) ; make check-q (4/4 OK)"
   capsule_forensics: "make capsule-inspect [run=...] [dag=...] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (S52)"
   schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<id> (O(1)) ; make sql-probe stage=<id> [sample_blocks=5] (<=4GB)"
   metrics_and_scaling: "make metrics-summary [backfill=1] [dag=...] ; make metrics-forecast [toi=...] [tiles=N] [cache_mode=cold|warm] ; make metrics-matrix"
   upstream_sources: "make sources-discover [toi=...] ; make overture-schema-check [release=...] [dataset=...] ; make infra-status ; make infra-check offline=1 ; make infra-cache-status [hashes=1] ; make overture-status"
-  v3_diagnostics: "make audit-dead-refs [scope=...] [fail_on_dead=1] ; make audit-parquet-meta [run=...|overture=active|path=...] [fail_on_error=1] ; make diff-brands-stratum [rel_a=... rel_b=...] [run_a=... run_b=...] [fail_on_drift=1]"
+  v3_diagnostics: "make audit-dead-refs [scope=...] [exclude_tests_only=1] [fail_on_dead=1] ; make audit-parquet-meta [run=...|overture=active|path=...] [fail_on_error=1] ; make diff-brands-stratum [rel_a=... rel_b=...] [run_a=... run_b=...] [fail_on_drift=1]"
   activation_and_runs: "make iso-activate stages=\"...\" / infra-activate / overture-activate ; [OPS-VALHALLA-MEM] : make valhalla-restart / valhalla-stop / valhalla-start"
   om_scaffolding_and_lint: "make om-read / om-plan / om-write [slug=...] [body=...] [from_lot=...] [dryrun=1] ; make om-lint [id=...|file=...]"
   datalake_cockpit: "make cockpit [out=data/cockpit] [run=...] [no_archive=1] [json=1] (HTML hors-ligne OVERTURE/INFRA/ISO/e2e.html, cohérence 9 clés [TOOL-DEVEX-12])"

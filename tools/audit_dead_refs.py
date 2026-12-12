@@ -161,36 +161,42 @@ class AuditDeadRefsTool(BaseCLITool):
                         findings.append(f"{rel}: unreferenced temp relation '{rel_name}'")
         return findings
 
-    def execute(self, scope: str = "all", fail_on_dead: bool = False, max_bytes: int = 4096) -> Dict[str, Any]:
+    def execute(self, scope: str = "all", fail_on_dead: bool = False, max_bytes: int = 4096, exclude_tests_only: bool = False) -> Dict[str, Any]:
         clean_scope = scope.strip().lower()
         if clean_scope not in ("all", "py", "ini", "csv", "sql"):
             raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid scope '{scope}'. Expected all|py|ini|csv|sql.")
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
-        dead_py = self._scan_dead_py_defs() if clean_scope in ("all", "py") else []
+        raw_dead_py = self._scan_dead_py_defs() if clean_scope in ("all", "py") else []
+        dead_py_tests_only = [x for x in raw_dead_py if x.endswith(" (tests-only)")]
+        dead_py_strict = [x for x in raw_dead_py if not x.endswith(" (tests-only)")]
+        dead_py = dead_py_strict if exclude_tests_only else raw_dead_py
         dead_ini = self._scan_dead_ini_keys() if clean_scope in ("all", "ini") else []
         dead_csv = self._scan_dead_csv_rows() if clean_scope in ("all", "csv") else []
         dead_sql = self._scan_dead_sql_rels() if clean_scope in ("all", "sql") else []
+        strict_dead = len(dead_py_strict) + len(dead_ini) + len(dead_csv) + len(dead_sql)
+        tests_only = len(dead_py_tests_only)
         total_dead = len(dead_py) + len(dead_ini) + len(dead_csv) + len(dead_sql)
         exit_code = 2 if (fail_on_dead and total_dead > 0) else 0
-        sections: List[Tuple[str, List[str]]] = [("AUDIT TARGET", [f"root={self.root_dir.resolve().name} | scope={clean_scope} | fail_on_dead={fail_on_dead}"])]
+        sections: List[Tuple[str, List[str]]] = [("AUDIT TARGET", [f"root={self.root_dir.resolve().name} | scope={clean_scope} | fail_on_dead={fail_on_dead} | exclude_tests_only={exclude_tests_only}"])]
         for key_s, hdr, items in (("py", "DEAD_PY_DEF", dead_py), ("ini", "DEAD_INI_KEY", dead_ini), ("csv", "DEAD_CSV_ROW", dead_csv), ("sql", "DEAD_SQL_REL", dead_sql)):
             if clean_scope in ("all", key_s):
                 sections.append((hdr, items))
-        sections.append(("SUMMARY", [f"total_dead={total_dead} (py={len(dead_py)}, ini={len(dead_ini)}, csv={len(dead_csv)}, sql={len(dead_sql)}) | exit={exit_code}"]))
+        sections.append(("SUMMARY", [f"total_dead={total_dead} | strict_dead={strict_dead} | tests_only={tests_only} (py={len(dead_py)}, ini={len(dead_ini)}, csv={len(dead_csv)}, sql={len(dead_sql)}) | exit={exit_code}"]))
         report, truncated = SsotImpactResolverMixin.format_bounded_impact_report(sections, max_bytes=max_bytes)
         print(report)
-        return {"scope": clean_scope, "dead_py": dead_py, "dead_ini": dead_ini, "dead_csv": dead_csv, "dead_sql": dead_sql, "total_dead": total_dead, "exit_code": exit_code, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated}
+        return {"scope": clean_scope, "exclude_tests_only": exclude_tests_only, "dead_py": dead_py, "dead_py_strict": dead_py_strict, "dead_py_tests_only": dead_py_tests_only, "dead_ini": dead_ini, "dead_csv": dead_csv, "dead_sql": dead_sql, "total_dead": total_dead, "strict_dead": strict_dead, "tests_only": tests_only, "exit_code": exit_code, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated}
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-11] Read-only static dead-reference auditor (<= 4096 B).")
     parser.add_argument("--scope", choices=("all", "py", "ini", "csv", "sql"), default="all", help="Audit scope.")
     parser.add_argument("--fail-on-dead", action="store_true", help="Exit 2 when dead references are detected.")
+    parser.add_argument("--exclude-tests-only", action="store_true", help="Exclude tests-only Python defs from DEAD_PY_DEF and fail-on-dead exit code.")
     parser.add_argument("--max-bytes", type=int, default=4096, help="Maximum UTF-8 output bytes (default: 4096).")
     parser.add_argument("--root-dir", type=str, default=None, help="Optional workspace root directory.")
     args = parser.parse_args(argv)
-    return int(AuditDeadRefsTool(root_dir=Path(args.root_dir) if args.root_dir else Path(__file__).resolve().parent.parent).execute(scope=args.scope, fail_on_dead=args.fail_on_dead, max_bytes=args.max_bytes)["exit_code"])
+    return int(AuditDeadRefsTool(root_dir=Path(args.root_dir) if args.root_dir else Path(__file__).resolve().parent.parent).execute(scope=args.scope, fail_on_dead=args.fail_on_dead, max_bytes=args.max_bytes, exclude_tests_only=args.exclude_tests_only)["exit_code"])
 
 
 __all__ = ["AuditDeadRefsTool", "main"]
