@@ -27,7 +27,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         for obsolete_rel in ("config/night_missions.yaml", "config/nights_missions", "tools/utils_night_auditor.py", "tools/night_auditor.py", "tools/run_om_agy.py", "tools/run_patches.py", "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches"):
             assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
         meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(meta_raw.splitlines()) <= 220 and _META_PROMPT_MAX_BYTES == 42000 and len(meta_raw.encode("utf-8")) <= 40000 <= _META_PROMPT_MAX_BYTES and len(Path("meta_prompt.yaml").read_bytes()) <= _META_PROMPT_MAX_BYTES
+        assert len(meta_raw.splitlines()) <= 220 and _META_PROMPT_MAX_BYTES == 42000 and len(meta_raw.encode("utf-8")) <= 32000 <= _META_PROMPT_MAX_BYTES and len(Path("meta_prompt.yaml").read_bytes()) <= 32000
         sim_mp = self.tmp_path / "sim_meta_bytes"; sim_mp.mkdir(parents=True, exist_ok=True)
         (sim_mp / "meta_prompt.yaml").write_bytes(b"# meta_prompt.yaml\n" + b"a" * (_META_PROMPT_MAX_BYTES - 19))
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_mp) == []
@@ -189,7 +189,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert subprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True).returncode == 0
         run_prompt_txt = Path("docs/prompts/run.txt").read_text(encoding="utf-8")
         assert all(bad not in run_prompt_txt for bad in ("Consigne toutes les sorties", "annexe `tmp/last_error_report.txt` dans `{LOG_FILE}`", "Écris obligatoirement dans `{LOG_FILE}`"))
-        assert "Single-Writer" in run_prompt_txt and "formellement interdit" in run_prompt_txt and "écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}" not in agy_run_src
+        assert "Single-Writer" in run_prompt_txt and "formellement interdit" in run_prompt_txt and "écris le bloc === RAPPORT DE CLÔTURE === dans {log_rel}" not in agy_run_src and "exécute make tree" not in agy_run_src
         chrome_mix = "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B\nCLAUDE AND GPT MODELS\nClaude Opus 5.5\nClaude Sonnet 5.5\nGPT-OSS 120B\nPress ctrl+o to expand or collapse tool details.\nUse /model to switch between available models.\nPress ctrl+b to send a long task to the background.\nKept business line for OM 52.\n"
         assert extract_clean_turn_lines(chrome_mix, True, set()) == ["Kept business line for OM 52."]
         closure_in = "⣷ Generating...\n=== RAPPORT DE CLÔTURE ===\n[TÉLÉMÉTRIE FIN]\n[USAGE FIN]\n"

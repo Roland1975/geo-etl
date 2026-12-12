@@ -167,7 +167,7 @@ class BatchRunsMixin:
             '  if [ -n "${BATCH_IDLE_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--idle-timeout "${BATCH_IDLE_TIMEOUT}"); fi',
             '  STEP_STATUS=$(python3 -c "import pyarrow.parquet as pq; rows = pq.read_table(\'${BATCH_DIR}/batch_state.parquet\').to_pylist(); print(next((r[\'status\'] for r in rows if r[\'seq\'] == \'${SEQ}\'), \'PENDING\'))")',
             '  if [ "${BATCH_RESUME}" = "1" ] && [ "${STEP_STATUS}" = "DONE" ]; then echo "⏭️ [SKIP DONE] ${SEQ}__${SOURCE_ID}_${SLUG}"; return 0; fi',
-            '  make tree && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"',
+            '  if [ ! -s tmp/repo_tree.txt ]; then make tree; fi && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"',
             '  if [ "${BATCH_RESUME}" = "1" ] && [ "${BATCH_REINV}" != "1" ] && python3 -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then',
             '    echo "⏭️ [REUSE BRIEF] ${STEP_DIR}/prompt_initio.txt"',
             "  else",

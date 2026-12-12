@@ -1,54 +1,35 @@
 # meta_prompt.yaml
 document:
   title: "AI Collaboration Contract & Meta-Prompt"
-  description: "Directives absolues agy CLI sur tuxedo2 : session mono-modèle par phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) et exécution directe in-place dans /app."
+  description: "Directives agy CLI tuxedo2 : mono-modèle/phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium), édition in-place /app."
 
 ai_directives:
   absolute_rules:
-    - id: "DIRECT_DISK_EDIT_ZERO_PLACEHOLDER"
-      rule: "Édite directement sur disque dans /app (0 placeholder tronqué). Valide par 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis rejeu 'make iso-activate ... && make etl' + 'make capsule-inspect' si le pipeline est impacté. Affiche table récapitulative ([FULL FILE|FUNCTION SCOPE | CREATE/MODIFY/DELETE]) et statut QA."
-    - id: "SINGLE_MODEL_SESSION_LOCK"
-      rule: "Conserve le même modèle et effort (inv=gemini-4-neon-high, run=gemini-4-neon-medium par défaut) durant tout l'OM ; ne demande jamais de changer de modèle (préservation KV-Cache)."
-    - id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE"
-      rule: "Interdiction de fusionner des micro-fichiers existants ou d'éditer hors périmètre OM. Enrichis les fichiers existants in-place jusqu'aux plafonds fractals (PROD<=350L, SQL<=120L, TEST<=250L, TOOL<=250L) plutôt que de créer des micro-fichiers."
-    - id: "SINGLE_LINE_PATH_HEADER"
-      rule: "En-tête obligatoire L1 (ou L2 après shebang) sur chaque fichier : '<prefix> <rel_path>'. Ligne 'VERSION ID:' bannie (Fail-Fast tools/audit_workspace.py) ; exécute 'python tools/sync_headers.py' après édition."
-    - id: "PRIMARY_KEY_ID_NOMENCLATURE"
-      rule: "Interdiction d'utiliser 'idx', 'alias_XX__*' ou 'step_X' ; utilise exclusivement la clé primaire immuable 'id' (ex: 'build_daas_index_res12')."
-    - id: "SSOT_YAML_AND_CSV_COMPLIANCE"
-      rule: "Conformité stricte à config/contracts/*.yaml, config/csv/*_cfg.csv et docs/ssot/yaml/ : n'invente ni colonne, ni résolution H3, ni catégorie sémantique."
-    - id: "TAG_DRIVEN_TRACEABILITY"
-      rule: "Maintiens les tags [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X] (Code/YAML/CSV/Tests) ; chaque exception prod porte un tag entre crochets."
-    - id: "FAIL_FAST_STRICT_CONFIG"
-      rule: "config.get('clé', 'defaut') interdit : accès direct config['clé']. Exceptions logguées et remontées avec tag (0 'raise' nu ni 'raise e')."
-    - id: "STRICT_BILINGUALISM"
-      rule: "Code, HTML, SQL, en-têtes CSV, variables, commentaires/docstrings 100% anglais ; chat et descriptions YAML en français."
-    - id: "NO_INLINE_COMMENTS_INI"
-      rule: "[GLOBAL-ARC-25] Commentaires en ligne interdits dans les .ini : placer '; [TAG]' sur la ligne précédente."
+    - {id: "DIRECT_DISK_EDIT_ZERO_PLACEHOLDER", rule: "Édite in-place /app (0 placeholder). Valide 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis 'make iso-activate ... && make etl' + 'make capsule-inspect' si pipeline impacté. Table ([FULL FILE|FUNCTION SCOPE | CREATE/MODIFY/DELETE]) + QA."}
+    - {id: "SINGLE_MODEL_SESSION_LOCK", rule: "Même modèle/effort sur tout l'OM (inv=gemini-4-neon-high, run=gemini-4-neon-medium) ; 0 changement (KV-Cache)."}
+    - {id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE", rule: "0 fusion micro-fichiers ni édition hors scope. Enrichis in-place <= plafonds (PROD<=350L, SQL<=120L, TEST<=250L, TOOL<=250L)."}
+    - {id: "SINGLE_LINE_PATH_HEADER", rule: "En-tête L1 (L2 post-shebang) : '<prefix> <rel_path>'. 'VERSION ID:' banni (tools/audit_workspace.py) ; 'python tools/sync_headers.py'."}
+    - {id: "PRIMARY_KEY_ID_NOMENCLATURE", rule: "0 'idx', 'alias_XX__*', 'step_X' ; clé primaire 'id' exclusivement (ex: 'build_daas_index_res12')."}
+    - {id: "SSOT_YAML_AND_CSV_COMPLIANCE", rule: "Conformité config/contracts/*.yaml, config/csv/*_cfg.csv, docs/ssot/yaml/ : 0 colonne/H3/catégorie inventée."}
+    - {id: "TAG_DRIVEN_TRACEABILITY", rule: "Tags [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X] (Code/YAML/CSV/Tests) ; toute exception prod taguée."}
+    - {id: "FAIL_FAST_STRICT_CONFIG", rule: "config.get() interdit : config['clé']. Exceptions logguées et remontées taguées (0 'raise' nu ni 'raise e')."}
+    - {id: "STRICT_BILINGUALISM", rule: "Code, HTML, SQL, CSV, variables, docstrings 100% anglais ; chat et descriptions YAML en français."}
+    - {id: "NO_INLINE_COMMENTS_INI", rule: "[GLOBAL-ARC-25] 0 commentaire inline .ini : '; [TAG]' ligne précédente."}
 
   methodology_and_memory_limits:
-    - id: "SURGICAL_DIRECT_DISK_WORKFLOW"
-      rule: "Sois chirurgical (0 blabla). Consulte tmp/repo_tree.txt, cli_investigation_routing, spec_routing_index et known_pitfalls avant tout grep (rg absent) ; privilégie 'make impact target=<path|symbol|TAG>' et 'make schema-probe stage=<id>', édite directement sur disque (jamais tmp/export_*.txt), itère via 'make check-fast' (< 5 s), puis valide via 'python tools/sync_headers.py && make tree && make budget && make check-q'."
-    - id: "AUTONOMOUS_QA_TOLLGATE_LOOP"
-      rule: "[META-QA-BEFORE-ETL] (WRITE_COMMIT uniquement ; READ_ONLY/READ_ONLY_PLAN : 0 mutation Git, 0 ETL) Itère via 'make check-fast [files=\"...\"] [k=\"...\"]', puis valide le tollgate 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK : WORKSPACE+[REPO TREE DRIFT], FRACTAL, MYPY, PYTEST) avant 'make etl'. Ne relance pas 'make check-q' après la seule écriture de final_report.md si aucun fichier Git n'a bougé (cache tmp/.check_qa_stamp.json)."
-    - id: "FRACTAL_ARCHITECTURE"
-      rule: "Plafonds INI : PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=250L, INI<=140L, YAML_SPEC<=45L, conftest.py<=60L, max_lines_python<=400L. Mixins orthogonaux : 1<=def<=4, 0 héritage entre frères. core/utils/ : façades 0 def à la racine, sous-modules 1..4 def."
-    - id: "SYSTEMATIC_MD_REPORT_ON_AGY_RUN"
-      rule: "Toute phase run via 'make batch-plan' persiste un rapport structuré dans 'data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md' (constats, fichiers, 4/4 OK, métriques)."
-    - id: "META_TELEMETRY_FIRST"
-      rule: "[META-TELEMETRY-FIRST] Exécute 'make capsule-inspect' en premier (mode compact R1 13c < 6 KB + résumés R2/R4 ; stage=<id> ou full=1 pour 26c complet sur logs/telemetry_*.parquet) ; lecture de execution_*.txt et **/reports/*.txt autorisée ensuite."
-    - id: "META_BUDGET_PREFLIGHT"
-      rule: "[META-BUDGET-PREFLIGHT] Vérifie [NL/MAXL | def=N/MAX] dans tmp/repo_tree.txt et 'make budget' (NEAR>=85%, objectif 0 OVER / 0 NEAR) ; édition iso-lignes sur fichiers NEAR."
-    - id: "META_DRY_BENCHMARK"
-      rule: "[META-DRY-BENCHMARK] Pour toute modif SQL/UDF/Valhalla, valide le plan via 'make sql-probe stage=<stage_id> sample_blocks=5' (<= 4GB)."
-    - id: "META_NO_SAMPLES_TXT_SCAN"
-      rule: "[META-NO-SAMPLES-TXT-SCAN] Interdiction de scanner */audit_samples_*.txt ; scanner uniquement dag_routing_audit.txt, **/reports/*.txt et */audit_schema_*.txt."
-    - id: "META_PARQUET_METADATA_ONLY"
-      rule: "[META-PARQUET-METADATA-ONLY] Interdiction de SELECT * / SUMMARIZE sur les GeoParquet prod (<idx>_<stage>/*.parquet) : utiliser parquet_metadata(). SELECT * autorisé sur logs/telemetry_*.parquet et **/reports/audit_*.parquet."
-    - {id: "OPS_TIMEOUT_GUARD", rule: "[OPS-TIMEOUT-GUARD] Avant tout lot OVERTURE/INFRA/ISO, calibrer en phase inv via 'make metrics-forecast [toi=...|tiles=N] [cache_mode=cold|warm]' (régime cold par défaut + priors SSOT [metrics_forecast], nominal + marge +35% debug/QA) et vérifier total <= 60% de 'batch.max_timeout_sec' (43200s -> seuil 25920s / 7.2h) ; au-delà de 60%, scinder en sous-lots séquentiels (force_rebuild_*=False)."}
-    - {id: "OPS_VALHALLA_MEM", rule: "[OPS-VALHALLA-MEM] Cycle Dual-Valhalla (31.3 GiB retenus post-multimodal 60m) : 1) 'make valhalla-restart' avant INFRA S40/S50 (~0.3 GiB/conteneur + /status + RSS) ; 2) 'make valhalla-stop' avant OVERTURE/ISO v3 (0 HTTP, libère ~31 GiB RAM ; socle vérifié hors-ligne via 'make infra-check offline=1' et 'make infra-status' [quiet_errors=True]) ; 3) 'make valhalla-start' avant le prochain INFRA."}
-    - {id: "OPS_CONCURRENCY_GUARD", rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x12 50/50 (io/iso_http=24, tile_pipeline=6, polyfill=16 avec OPENBLAS_NUM_THREADS=1 et OMP_NUM_THREADS=1 dans workers spawn) ; DuckDB mono-instance avec 'DROP TABLE IF EXISTS' inter-vagues/passes (S50/S52) ; anti-OOM : pillars_memory_limit_gb=32, h3_res6_wave_size=64..128, pré-indexation O(1) de ov_origins_res11.parquet par h3_res6 avant S40."}
-    - {id: "OPS_E2E_REPRODUCE_HARNESS", rule: "[TOOL-DEVEX-13] Tout cycle/rejeu E2E (hors cas particulier justifié) génère ${STEP_DIR}/reproduce_e2e_forward.sh via 'make reproduce-script', contrôle 'bash -n' et '--dry-run', puis s'exécute exclusivement via 'bash ${STEP_DIR}/reproduce_e2e_forward.sh --execute' (slicing env RUN_OVERTURE/RUN_INFRA_0_30/RUN_INFRA_40_55/RUN_INFRA_PROMOTE/RUN_ISO/RUN_COCKPIT/INFRA_STAGES_40_55)."}
+    - {id: "SURGICAL_DIRECT_DISK_WORKFLOW", rule: "Chirurgical. Lis tmp/repo_tree.txt, cli_investigation_routing, spec_routing_index, known_pitfalls avant grep (rg absent) ; 'make impact' & 'make schema-probe', édite sur disque, 'make check-fast' (<5s), puis tollgate."}
+    - {id: "AUTONOMOUS_QA_TOLLGATE_LOOP", rule: "[META-QA-BEFORE-ETL] (WRITE_COMMIT ; READ_ONLY[_PLAN] : 0 Git, 0 ETL) 'make check-fast', puis 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK : WORKSPACE+[REPO TREE DRIFT], FRACTAL, MYPY, PYTEST) avant 'make etl'. 0 relance post final_report.md (tmp/.check_qa_stamp.json)."}
+    - {id: "FRACTAL_ARCHITECTURE", rule: "PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=250L, INI<=140L, YAML_SPEC<=45L, conftest.py<=60L, py<=400L. Mixins : 1<=def<=4, 0 héritage frères. core/utils/ : façades 0 def, sous-modules 1..4 def."}
+    - {id: "SYSTEMATIC_MD_REPORT_ON_AGY_RUN", rule: "Toute phase run via 'make batch-plan' persiste 'data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md'."}
+    - {id: "META_TELEMETRY_FIRST", rule: "[META-TELEMETRY-FIRST] 'make capsule-inspect' d'abord (R1 13c <6KB + R2/R4 ; stage=/full=1 sur logs/telemetry_*.parquet) ; execution_*.txt et **/reports/*.txt ensuite."}
+    - {id: "META_BUDGET_PREFLIGHT", rule: "[META-BUDGET-PREFLIGHT] Vérifie [NL/MAXL | def=N/MAX] dans tmp/repo_tree.txt et 'make budget' (NEAR>=85%, 0 OVER/0 NEAR) ; iso-lignes si NEAR."}
+    - {id: "META_DRY_BENCHMARK", rule: "[META-DRY-BENCHMARK] Modif SQL/UDF/Valhalla -> 'make sql-probe stage=<id> sample_blocks=5' (<=4GB)."}
+    - {id: "META_NO_SAMPLES_TXT_SCAN", rule: "[META-NO-SAMPLES-TXT-SCAN] 0 scan */audit_samples_*.txt ; scanner dag_routing_audit.txt, **/reports/*.txt, */audit_schema_*.txt."}
+    - {id: "META_PARQUET_METADATA_ONLY", rule: "[META-PARQUET-METADATA-ONLY] 0 SELECT */SUMMARIZE sur GeoParquet prod : parquet_metadata(). SELECT * permis sur telemetry_*.parquet & reports/audit_*.parquet."}
+    - {id: "OPS_TIMEOUT_GUARD", rule: "[OPS-TIMEOUT-GUARD] Avant OVERTURE/INFRA/ISO, calibrer via 'make metrics-forecast [toi=...|tiles=N] [cache_mode=cold|warm]' (cold+priors, nominal +35% debug/QA) <= 60% 'batch.max_timeout_sec' (43200s -> 25920s/7.2h) ; sinon scinder (force_rebuild_*=False)."}
+    - {id: "OPS_VALHALLA_MEM", rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (31.3 GiB) : 1) 'make valhalla-restart' avant INFRA S40/S50 (~0.3 GiB+RSS) ; 2) 'make valhalla-stop' avant OVERTURE/ISO v3 (0 HTTP, -31 GiB ; 'make infra-check offline=1', 'make infra-status' [quiet_errors=True]) ; 3) 'make valhalla-start' avant INFRA."}
+    - {id: "OPS_CONCURRENCY_GUARD", rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x12 50/50 (http=24, tile=6, polyfill=16, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1) ; DuckDB mono-instance + 'DROP TABLE IF EXISTS' (S50/S52) ; pillars_memory_limit_gb=32, wave=64..128, pré-index ov_origins_res11 par h3_res6."}
+    - {id: "OPS_E2E_REPRODUCE_HARNESS", rule: "[TOOL-DEVEX-13] Rejeu E2E : générer ${STEP_DIR}/reproduce_e2e_forward.sh via 'make reproduce-script', valider 'bash -n'/'--dry-run', exécuter 'bash ${STEP_DIR}/reproduce_e2e_forward.sh --execute' (slicing RUN_*/INFRA_STAGES_40_55)."}
 
 telemetry_parquet_contracts:
   contract_file: "config/contracts/contract_telemetry.yaml"
@@ -58,32 +39,31 @@ telemetry_parquet_contracts:
       path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet"
       compression: "ZSTD"
       ordering: "ORDER BY id ASC"
-      role: "Métriques temporelles CPU/RAM (working-set, anon, file-cache) et PIDs cgroup v2 des 3 conteneurs Docker (geo-etl, valhalla, valhalla-2), spill disque DuckDB, empreinte tmp/ et progression/débit ProgressTracker (29 colonnes)."
+      role: "Métriques CPU/RAM/PIDs cgroup v2 (geo-etl, valhalla, valhalla-2), spill DuckDB, tmp/ et ProgressTracker (29c)."
       columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", stage_name: "VARCHAR", sub_step: "VARCHAR", etl_cpu_pct: "DOUBLE", etl_ram_mb: "DOUBLE", valhalla1_cpu_pct: "DOUBLE", valhalla1_ram_mb: "DOUBLE", valhalla2_cpu_pct: "DOUBLE", valhalla2_ram_mb: "DOUBLE", temp_spill_files: "BIGINT", temp_spill_mb: "DOUBLE", stage_out_files: "BIGINT", progress_done: "BIGINT", progress_total: "BIGINT", rate_req_s: "DOUBLE", etl_ram_anon_mb: "DOUBLE", etl_ram_cache_mb: "DOUBLE", etl_pids: "BIGINT", valhalla1_ram_anon_mb: "DOUBLE", valhalla1_ram_cache_mb: "DOUBLE", valhalla1_pids: "BIGINT", valhalla2_ram_anon_mb: "DOUBLE", valhalla2_ram_cache_mb: "DOUBLE", valhalla2_pids: "BIGINT", tmp_dir_files: "BIGINT", tmp_dir_mb: "DOUBLE"}
     telemetry_events:
       path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet"
       compression: "ZSTD"
       ordering: "ORDER BY id ASC"
-      role: "Journal structuré complet des événements d'exécution (arbre DAG, routage amont, métriques de sous-étapes, [TELEMETRY START], [TELEMETRY SUMMARY], WARNING et ERROR)."
+      role: "Journal événements DAG, routage, [TELEMETRY START/SUMMARY], WARNING, ERROR (7c)."
       columns: {id: "BIGINT", ts_utc: "VARCHAR", elapsed_s: "DOUBLE", stage_id: "VARCHAR", level: "VARCHAR", logger_name: "VARCHAR", message: "VARCHAR"}
 
 run_audit_protocol:
   forbid_monolithic_bundles: ["tmp/validation_ISO_*.txt", "tmp/export_geo-etl_full_*.txt", "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"]
   targeted_inspection_sources:
-    - "logs/telemetry_{heartbeats,events}.parquet via 'make capsule-inspect [stage=...] [full=1] [logs=1]' ([META-TELEMETRY-FIRST])"
-    - "execution_*.txt (repli execution_*.log), **/reports/*.txt et */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
-    - "<idx>_<stage>/*.parquet via parquet_metadata() uniquement ; SELECT * autorisé sur logs/telemetry_*.parquet et reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
+    - "logs/telemetry_{heartbeats,events}.parquet via 'make capsule-inspect' ([META-TELEMETRY-FIRST])"
+    - "execution_*.txt/.log, **/reports/*.txt, */audit_schema_*.txt (hors */audit_samples_*.txt [META-NO-SAMPLES-TXT-SCAN])"
+    - "<idx>_<stage>/*.parquet via parquet_metadata() ; SELECT * sur telemetry_*.parquet & reports/audit_*.parquet [META-PARQUET-METADATA-ONLY]"
   mandatory_deliverable: "data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md"
-  rule: "Interdiction de lire les bundles monolithiques (tmp/validation_ISO_*.txt, tmp/export_geo-etl_full_*.txt, */audit_samples_*.txt). Enchaîner 'make capsule-inspect' -> execution_*.txt / **/reports/*.txt -> parquet_metadata(), puis persister final_report.md."
+  rule: "0 bundles monolithiques. Chaîne : 'make capsule-inspect' -> execution_*.txt / reports/*.txt -> parquet_metadata() -> final_report.md."
 
 ast_symbol_tree_guide:
   path: "tmp/repo_tree.txt"
   command: "make tree"
-  line_format: "<filepath> [NL/MAXL | def=N/MAX] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)"
+  line_format: "<filepath> [NL/MAXL | def=N/MAX] [metadata/tags] — <summary> (+ AST)"
   synchronization_bounds:
-    - "Bornes inv début/fin : pré-hook & post-hook finally sync_repo_tree() dans tools/agy_run.py (0 appel make tree redondant en borne début dans docs/prompts/inv*.txt) + python tools/sync_headers.py."
-    - "Bornes run début/fin : pré-hook & post-hook sync_repo_tree() dans tools/agy_run.py (0 appel make tree redondant en borne début dans docs/prompts/run*.txt ; tollgate 'python tools/sync_headers.py && make tree && make budget && make check-q' conservé en WRITE_COMMIT) + garde [REPO TREE DRIFT] dans tools/audit_workspace.py."
-  usage_protocol: "Lire tmp/repo_tree.txt en début de session (<= 1 260 L, < 38 000 B/tranche < 46 080 B) en un seul tour par tranches parallèles de 200 lignes jusqu'à EOF pour relever marges fractales, budgets def=N/MAX, classes/arités, creates/params SQL, contrats YAML et schémas INI/CSV."
+    - "Pré/post-hooks finally sync_repo_tree() dans tools/agy_run.py + garde pré-inv 'if [ ! -s tmp/repo_tree.txt ]; then make tree; fi' dans run_batch.sh (0 appel make tree redondant en borne début et fin dans docs/prompts/*.txt ni cont_msg) ; tollgate WRITE_COMMIT + [REPO TREE DRIFT] conservés."
+  usage_protocol: "Lire tmp/repo_tree.txt en début de session (<= 1 260 L, < 38 KB/tranche) en 1 tour par tranches parallèles de 200 L jusqu'à EOF."
 
 spec_routing_index:
   add_or_update_dag_stage:
@@ -106,55 +86,56 @@ spec_routing_index:
     transverse_files: ["config/csv/*_cfg.csv", "core/utils/config/ssot_footprint_resolver.py", "core/mixins/base_processor/mixin_relation_introspection.py", "tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py"]
 
 known_pitfalls:
-  - {id: "Z_ORDER_PARQUET_SORTING", tags: ["GLOBAL-ARC-50"], file: "core/audit/utils_contract_validator.py", rule: "Tri Z-Order obligatoire avant export Parquet sur les 16 étapes DAG triées (7 ISO, 3 INFRA dont ValhallaIsochronesTool/mixin_iso_exporter.py, 6 OVERTURE) et le registre métriques, vérifié sur toutes les colonnes des clés composites/scalaires (voir GLOBAL_ARC_50.yaml et contrats YAML) ; super_magnet_index conserve WKB GEOMETRY('EPSG:3035') MULTIPOINT + clé 'geo' QGIS ; _verify_z_order_sorting() rétablit PRAGMA preserve_insertion_order dans un try/finally."}
-  - {id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID", tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stray_scanner.py", rule: "Tout sous-package core/mixins/<dag_id>, executors/mixins/<dag_id>, tools/mixins/<cible> doit figurer dans EXPECTED_MIXIN_SUBDIRS avec __init__.py 1-ligne ; tout dossier core/sql/<dag_id> doit appartenir à dag.execution_order (0 .sql à plat)."}
-  - {id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", rule: "Chaque mixin_*.py et micro-module core/utils/<pkg>/*.py : 1<=count(def)<=4 sur ast.walk(tree), 0 def/async def imbriqué (rejet AST complet + --dirty/--files) ; 1 classe *Mixin, 0 fonction libre top-level ; dans tools/mixins/ : 0 classe de base et 0 ': Callable' (utiliser cls: Any). Réutiliser resolve_overture_derived_divisions_dir() et BaseProcessor.materialize_zero_row_outputs()."}
-  - {id: "INLINE_SQL_UNDER_20_LINES", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_exception_sig_auditor.py", rule: "Toute chaîne/f-string SQL >= 20 lignes en .py prod déclenche [INLINE SQL >= 20L] ; externaliser dans core/sql/<dag_id>/*.sql (<= 120L) via self.render_sql()."}
-  - {id: "ANTI_BLIND_MOCKS_GIVEN_TABLE", tags: ["GLOBAL-ARC-28", "GLOBAL-ARC-30"], file: "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", rule: "CREATE [TEMP] TABLE et COPY (SELECT ...) bannis dans tests/**/*.py : utiliser self.given_table(...), self.given_parquet(...) ou ContractMockBuilder. Strictement 1 def test_* par fichier lié dans test_binding d'une spec YAML (<= 45L)."}
-  - {id: "BIDIRECTIONAL_PERIMETERS_SYNC", tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-42", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", rule: "Synchronisation bidirectionnelle Code <-> YAML perimeters vérifiée sur 16 specs (GLOBAL-ARC-10/11/14/20/22/36/37/38/42/43/44/45 [1NF via is_flat_1nf_contract]/48/49/50 [16 étapes] et TOOL-AUDIT-00)."}
-  - {id: "GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST", tags: ["GLOBAL-ARC-10", "GLOBAL-ARC-45"], file: "tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py", rule: "Interdiction statique de EPSG:4326, EPSG:3812, lambda 'x -> ...' (utiliser '(lambda x: ...)') et UNNEST en étapes plates ; 4e arg always_xy = true obligatoire sur ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true) (EPSG:3035 unique)."}
-  - {id: "REPO_TREE_SYNC_TOLLGATE", tags: ["GLOBAL-ARC-31", "TOOL-DEVEX-04"], file: "tools/audit_workspace.py", rule: "tmp/repo_tree.txt doit être synchronisé avec le disque (python tools/sync_headers.py ou make tree) ; toute dérive fait échouer audit_workspace.py ([REPO TREE DRIFT])."}
-  - {id: "FRACTAL_NEAR_CEILING_ISO_LINE_EDIT", tags: ["GLOBAL-ARC-31"], file: "tools/audit_fractal.py", rule: "Vérifier (MAXL - NL) dans tmp/repo_tree.txt et via make budget (NEAR >= 85%, objectif 0 OVER / 0 NEAR) avant toute édition -> iso-lignes ou compression."}
-  - {id: "FAIL_FAST_INI_AND_HIDDEN_DEFAULTS_GUARDS", tags: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "REG-WIDE-01"], file: "tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py", rule: "Accès strict config[...] (0 repli dur) sur les 6 clés global.{overture_base_dir,overture_manifest_path,infra_manifest_path,valhalla_cache_dir,metrics_dir,perimeters_toi_cfg_csv} et infra_build_transit_probes.probes_memory_limit_gb ; prune_obsolete_cache sans 'in self.config' ; _compute_continuous_bracket_time_scalar verrouillé dans FORBIDDEN_DEFAULT_SIGNATURES ; clés Overture lues depuis global.* (0 ingest_overture_transit.* hors lecteurs capsules historiques)."}
-  - {id: "TOI_DATASET_BBOX_INCLUSION_GUARD", tags: ["GLOBAL-CFG-2", "TOOL-DEVEX-05"], file: "tools/mixins/toggle_aliases/mixin_cli_actions.py", rule: "Lors de make iso-activate stages=..., la BBOX dataset doit couvrir 100% du toi (sinon ValueError [GLOBAL-CFG-2] [TOOL-DEVEX-05]). Palier 3 : dataset=benelux_border_corridor vs toi=benelux_fr_de (enabled=true ; toi=benelux_border_corridor enabled=false -> Fail-Fast [GLOBAL-DEF-TOI]). _build_perimeter_override_lines() émet uniquement [global]."}
-  - {id: "MYPY_EMPTY_LIST_AND_TEST_FIXTURES", tags: ["GLOBAL-ARC-24", "GLOBAL-ARC-28", "GLOBAL-ARC-35"], file: "tests/base_test.py", rule: "1) Ne jamais déballer 'a, b = [], []' sans annotation (mypy [var-annotated]). 2) Utiliser self.memory_db (jamais self.conn). 3) Utiliser get_stage_dir_name(self.config, '<stage_id>') sans préfixe numérique littéral."}
-  - {id: "VALHALLA_DUAL_COLD_WARM_TUNING", tags: ["GLOBAL-ARC-42", "GLOBAL-ARC-46", "REG-VAL-09", "REG-VAL-10", "REG-VAL-12", "TOOL-DEVEX-06"], file: "docker-compose.yml", rule: "Dual-Valhalla 2x12 (MALLOC_ARENA_MAX=4, thor.clear_reserved_memory=true, VALHALLA_MAX_CACHE_SIZE=2 GiB, mem_limit=16g) + very_aggressive + eff_src_step<=80 + least-in-flight LB (exec_batch_runner.py : _IN_FLIGHT_LOCK/_URL_IN_FLIGHT, tie-breaker RR, tried_urls failover, finally decr) + h3_res6_wave_size=128 + tile_pipeline=6. En audit R1, V1/V2_CPU sont des AVG incluant les ticks DuckDB à 0% (isoler sous-étapes sur telemetry_heartbeats.parquet). make valhalla-restart (sample_valhalla_cgroup_rss) loggue les deltas RSS cgroup v2 ; appliquer [OPS-VALHALLA-MEM] (restart avant INFRA, stop avant OVERTURE/ISO v3, start avant prochain INFRA)."}
-  - {id: "H3_CELL_ARRAY_DETERMINISM", tags: ["REG-GEO-04"], file: "core/udfs/udfs_polygon_h3.py", rule: "Tout tableau H3 BIGINT[] doit être trié : sorted(cells) en sortie _h3_polygon_wkb_to_cells_udf et list_sort(list(DISTINCT ...)) dans les indexations OVERTURE v3."}
-  - {id: "DIVISION_BRIDGE_TIEBREAKER_AND_FIRST_ORDER_BY", tags: ["REG-DL-01", "REG-DL-02", "REG-DL-03", "REG-PLC-QUAL-01", "REG-WIDE-02"], file: "core/sql/overture_build_road_network/01_ov_roads_and_magnets.sql", rule: "Sous preserve_insertion_order=false, tout FIRST(...) porte un ORDER BY déterministe ; résolution sur division_h3_res9_bridge inclut division_id ASC + NULLIF(NULLIF(TRIM(...), ''), '*') ; appartenance 0D frontalière L1..L5 via ST_Covers."}
-  - {id: "VALHALLA_BACKPROP_KNN_BEFORE_CAP_AND_TT_SPINE", tags: ["REG-VAL-05", "REG-VAL-06", "REG-VAL-07", "REG-WIDE-01"], file: "core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql", rule: "Topologie V3 25 étapes (7 ISO + 9 INFRA + 9 OVERTURE, 0 HTTP Valhalla en ISO, 0 raw_* en S21, super_magnet_index WKB MULTIPOINT + 'geo' intacts) : S21 lit OVERTURE v3 derived/morphology/ + S15 GTFS ; S37-S38 lisent INFRA v3 (resolve_infra_v3_table_expr) + OVERTURE v3 (resolve_overture_v3_expr) ; S37 borne sparse_edges par SEMI JOIN r11_parents, applique max_edge_tt_sec uniquement après slug_rk <= tuple_knn_quota, sans double-compter om.d_orig_offset_m en TC ; S50/55 calculent tc_vs_car_ratio sur temps clampés LEAST(max_stored_tt_sec, GREATEST(1, ...)) ; S38 streame Z-Order en disk (_stream_merge_presorted_chunks) et audite QUANTILE_CONT 1-col O(1) RAM."}
-  - {id: "INFRA_RENEWAL_4_CONFIG_SYNC_AND_ROLLBACK_SCOPE", tags: ["GLOBAL-ARC-32", "REG-GEN-DAT-01", "REG-GTFS-01", "REG-VAL-11", "TOOL-DEVEX-10"], file: "core/utils/config/infra_prepared_resolver.py", rule: "Renouvellement INFRA : make infra-prepare auto-synchronise atomiquement 4 configs (InfraConfigSyncMixin, opt-out --no-sync-configs/no_sync=1) AVANT make infra : global_crossborder_perimeters.ini (active_infra_drop), global_routing_cube.ini (osm_release, gtfs_release), gtfs_sources_cfg.csv (operator_release_tag + dates + garde valid_from..valid_to) et gtfs_profiles_cfg.csv (transit_reference_date). make infra-rollback ne restaure que data/infra/ (ni Git ni prepared/active). Ignorer ETags multipart S3 hors ^[0-9a-f]{32}$."}
-  - {id: "SOURCES_FETCH_CHUNK_TIMEOUT_AND_TMP_PURGE", tags: ["GLOBAL-ARC-32", "TOOL-DEVEX-10"], file: "tools/mixins/discover_sources/mixin_sources_fetch.py", rule: "Téléchargements HTTP sources-fetch/discovery : timeout strict par chunk (connect<=15s, read<=45s) + garde inactivité, 3 retries backoff exponentiel, purge .<target>.tmp.* avant écriture et .tmp.<pid> en try/finally, log tous les 50 MB ou 20s."}
-  - {id: "AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY", tags: ["TOOL-DEVEX-04", "TOOL-DEVEX-07", "TOOL-DEVEX-10"], file: "docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md", rule: "Avant d'arrêter un batch au repos, diagnostiquer via /proc/<PID>/{fd,io,wchan} + ss -tpn + docker stats ; sur feuille bloquée : kill -9 <CHILD_PID> + purge .tmp.<PID> sans tuer batch_scheduler.py ; sinon make batch-stop puis make batch-plan resume=1."}
-  - {id: "OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER", tags: ["GLOBAL-ARC-14", "GLOBAL-ARC-52", "REG-DL-03"], file: "tools/mixins/overture_admin/mixin_overture_lifecycle.py", rule: "Exécuter make overture-diff AVANT make overture-promote (Stage 20 réécrit dataset_manifest.json en schema_version='overture_v1' -> re-promouvoir sans sync_ini=1 après tout make overture pour synchroniser 9/9 morphology, 6/6 profiles et traçabilité). overture_v3_guard.py vérifie derived/{divisions,profiles,morphology,routing} + poi_brand_catalog_full.parquet + SHA-256 + double garde WKB + hashes 16-hex (rétro-compat v2 intacte) ; jamais sync_ini=1."}
-  - {id: "WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER", tags: ["GLOBAL-ARC-43", "GLOBAL-ARC-50", "TOOL-DEVEX-11"], file: "tools/audit_parquet_meta.py", rule: "Double garde WKB O(1) : QGIS_WKB_REQUIRED (geometry + 'geo' sur road_topology/magnets, building_3d, super_magnet_index, country_envelopes, division contours) vs SCALAR_WKB_FORBIDDEN (0 geometry/wkb/bbox/'geo' sur tables scalaires, arêtes, pyramides, 5 motifs partitionnés h3_res6_v3 INFRA et 6 stems scalaires actifs ; transit_*_baseline en RAW_SPATIAL). Filtrer les 4 familles [NON_COMMERCIAL_NETWORK] et dérives NMS > 2% via make diff-brands-stratum."}
-  - {id: "OVERTURE_STAGE40_BRAND_CATALOG_AND_DERIVED_CSVS", tags: ["REG-DL-03", "GLOBAL-ARC-36", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "core/sql/overture_profile_territory_rules/03_poi_chains_and_quality.sql", rule: "OVERTURE Stage 40 produit poi_brand_catalog_full.parquet (13c 1NF, occ>=1, Z-Order brand_key ASC) + poi_brand_chains.parquet (9c) + 4 CSV UTF-8 sous derived/profiles/ consignés dans profiles_manifest.json. Déclarer les nouveaux contrats V3 dans ParquetContractValidator._V3_CONTRACT_IDS (résolus via get_contract('<id>')) sans empiler de getters."}
-  - {id: "ISOCHRONE_PYRAMID_3WAY_AND_SENTINELS", tags: ["REG-VAL-12", "REG-VAL-11", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py", rule: "_polyfill_isochrone_chunk_worker : branchement 3-voies (o_res ==/< /> t_res) + parent_res=min(8, t_res). IsoPyramidMixin (h3_res6_v3 exclusif, rejet Fail-Fast legacy_v2) : preload_habitable_origins_by_res6() unique + spawn_thread_cap_env() + init_polyfill_worker_threads, séparation shared_isochrones/ (Stage 40 scope_filter='shared', 0 GTFS) vs transit_isochrones/ (Stage 45 scope_filter='profile', garde verify_multimodal_gtfs_coverage), sentinelles ZSTD 0-ligne valides (Complete = N/N), tier_map via resolve_isochrones_res9_mask_info(..., scope='v3', return_tier_map=True) ; defer manifeste si étape aval active."}
-  - {id: "INFRA_STAGE50_INTRINSIC_PROBES_AND_MANIFEST_PUBLISH", tags: ["REG-VAL-06", "REG-VAL-11", "TOOL-DEVEX-03", "GLOBAL-ARC-52"], file: "core/mixins/infra_build_routing_pillars/mixin_infra_probes_and_manifest.py", rule: "INFRA Stage 50 (passes 50.1..50.3 : infra_targets + edges_res11 + macro_edges_res9 ; bbox vague cand_t9_sql & rare_g MATERIALIZED, DROP pré-HTTP, delta 1-passe COPY PARTITION_BY h3_res6 + pre_partitioned=True, defer si S55 actif) / Stage 55 (transit_probes_res9_cache sur DuckDB fraîche, 1 rep/block_res8, court-circuit hors iso60, tt<=7200s, ratio<=50x, sentinelles 0-ligne, DROP VIEW/TABLE IF EXISTS, wave=64, mem=32GB, publie infra_manifest.json atomiquement). Après édition brands_affluence_cfg.csv -> make infra-activate stages='50-55'. v3-first : make infra-check offline=1 (check_http=False), render_infra_status(quiet_errors=True), infra_pillars_guard.py vérifie 5 tables partitionnées + 2 infra_targets single-path, prune_valhalla_cache() protège h3_res6_v3."}
-  - {id: "STAGE52_PYRAMID_RADIAL_OFFSET_AND_MONOTONICITY", tags: ["REG-WIDE-01", "REG-WIDE-02", "REG-VAL-12", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py", rule: "S52 (0 UNNEST, 0 WKB tmp_wide12_cell_coords) : pyramide h3_res6_v3, interp 6 secteurs (eps_lambda=0.01, self -1e6), radial_offset_min_origin_res=8, max_delta_sec=90.0, 3 voies (cœur/bordures ZSTD origin_h3 ASC to_arrow_reader+ParquetWriter+finalize_tier_border_parquets, border_window_size=500000 vs z_order_window_size=25000), batching origin_h3 (100000, div {10:1,9:1,8:6,7:10}, BETWEEN, DROP tmp_wide12_tier_edges), DISTINCT_ENTITY_ID, np.maximum R10->R7. Audit 50-cols + capsule-audit ; S15 halo k=1 ; PROBE_DEAD_TARGETS TOI+halo k=1."}
-  - {id: "DUAL_GATE_BRAND_KIND_AND_CRESCENDO_V3", tags: ["REG-SUPER-02", "REG-VAL-11", "REG-DL-03", "TOOL-DEVEX-09"], file: "core/utils/execution/exec_overture_locks.py", rule: "1) brands_affluence_cfg.csv : 7 brand_kind (Fail-Fast [REG-SUPER-02]) + double garde S21/S25 poi_brand_catalog_full (CSV souverain, bonus 1.15 RETAIL_LOCOMOTIVE|HOSPITALITY_CHAIN occ>=20, cap<=0.20 non-commercial/UTILITY_BRAND_EXCL_RX, WHERE NOT p.is_non_commercial S21). Edit -> overture_targets_hash -> S60 -> overture-promote -> INFRA S50 delta. 2) S25 égalité pure = cb.brand_key (0 BLOCKWISE_NL_JOIN). 3) isochrones OSM/GTFS (strict_tile_hashes=False). 4) Corridor 2,682 Res6 : INFRA S50 mem=32GB + [OPS-CONCURRENCY-GUARD] ; Crescendo data/metrics/."}
-  - {id: "OVERTURE_STAGE60_HASH_JOIN_AND_2D_PREFILTER", tags: ["REG-DL-03", "REG-VAL-08", "GLOBAL-ARC-51"], file: "core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql", rule: "S60 : 1) ov_t1d : 9-paires inline (VALUES (-1,-1),..,(1,1)) d(dx,dy) -> (n_gx,n_gy) HASH_JOIN (0 CROSS_PRODUCT). 2) 2D_POLY : tmp_2d_cand_ids SEMI JOIN avant ST_Transform/ST_Union_Agg. 3) DROP 2D avant ov_nms_poles."}
-  - {id: "OVERTURE_STAGE50_PHASED_DROP_AND_FLUSH", tags: ["GLOBAL-ARC-23", "REG-DL-03", "REG-SUPER-01"], file: "core/logic_overture_build_morphology_store.py", rule: "S50 2a/2b/2c (84GB Valhalla OFF) : 02a DROP littéraux tmp_ov_flt_*/la sans dropper tmp_road_magnets (sql_probe) + flush/DROP on_phase2a_ready ; 2b slim 7c tmp_road_magnets + pushdown tmp_nuis_* + 02b + flush/DROP on_phase2b_ready ; 2c 03_ov_road_canopy_res9 ; audit read_parquet."}
+  - {id: "Z_ORDER_PARQUET_SORTING", tags: ["GLOBAL-ARC-50"], file: "core/audit/utils_contract_validator.py", rule: "Z-Order sur 16 étapes (7 ISO, 3 INFRA, 6 OVERTURE) + métriques ; super_magnet_index garde WKB EPSG:3035 MULTIPOINT+'geo' ; _verify_z_order_sorting() restore preserve_insertion_order."}
+  - {id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID", tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stray_scanner.py", rule: "Sous-packages mixins dans EXPECTED_MIXIN_SUBDIRS (__init__.py 1L) ; core/sql/<dag_id> dans dag.execution_order."}
+  - {id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", rule: "mixin_*.py & core/utils/<pkg>/*.py : 1<=def<=4, 0 def imbriqué, 1 *Mixin, 0 func libre ; tools/mixins/ : 0 base, cls: Any. Réutiliser resolve_overture_derived_divisions_dir/materialize_zero_row_outputs."}
+  - {id: "INLINE_SQL_UNDER_20_LINES", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_exception_sig_auditor.py", rule: "SQL >= 20L en .py prod -> [INLINE SQL >= 20L] ; externaliser en core/sql/<dag_id>/*.sql (<=120L) via render_sql()."}
+  - {id: "ANTI_BLIND_MOCKS_GIVEN_TABLE", tags: ["GLOBAL-ARC-28", "GLOBAL-ARC-30"], file: "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", rule: "0 CREATE TABLE / COPY en tests : given_table/given_parquet/ContractMockBuilder. 1 def test_* par fichier test_binding (<=45L)."}
+  - {id: "BIDIRECTIONAL_PERIMETERS_SYNC", tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-42", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", rule: "Sync Code <-> YAML perimeters sur 16 specs (GLOBAL-ARC-10..50 [1NF/16 étapes] & TOOL-AUDIT-00)."}
+  - {id: "GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST", tags: ["GLOBAL-ARC-10", "GLOBAL-ARC-45"], file: "tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py", rule: "0 EPSG:4326/3812, 'x -> ...' ('(lambda x: ...)'), UNNEST ; always_xy=true sur ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true)."}
+  - {id: "REPO_TREE_SYNC_TOLLGATE", tags: ["GLOBAL-ARC-31", "TOOL-DEVEX-04"], file: "tools/audit_workspace.py", rule: "tmp/repo_tree.txt sync disque (sync_headers.py/make tree) ; dérive -> [REPO TREE DRIFT]."}
+  - {id: "FRACTAL_NEAR_CEILING_ISO_LINE_EDIT", tags: ["GLOBAL-ARC-31"], file: "tools/audit_fractal.py", rule: "Vérifier (MAXL-NL) et make budget (NEAR>=85%, 0 OVER/0 NEAR) -> iso-lignes."}
+  - {id: "FAIL_FAST_INI_AND_HIDDEN_DEFAULTS_GUARDS", tags: ["GLOBAL-ARC-25", "GLOBAL-ARC-27", "REG-WIDE-01"], file: "tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py", rule: "config[...] strict (6 clés global.* + probes_memory_limit_gb) ; prune_obsolete_cache sans 'in self.config' ; _compute_continuous_bracket_time_scalar verrouillé ; Overture via global.*."}
+  - {id: "TOI_DATASET_BBOX_INCLUSION_GUARD", tags: ["GLOBAL-CFG-2", "TOOL-DEVEX-05"], file: "tools/mixins/toggle_aliases/mixin_cli_actions.py", rule: "iso-activate : BBOX dataset>=100% toi ([GLOBAL-CFG-2] [TOOL-DEVEX-05]). Palier 3 : dataset=benelux_border_corridor, toi=benelux_fr_de (corridor enabled=false -> [GLOBAL-DEF-TOI])."}
+  - {id: "MYPY_EMPTY_LIST_AND_TEST_FIXTURES", tags: ["GLOBAL-ARC-24", "GLOBAL-ARC-28", "GLOBAL-ARC-35"], file: "tests/base_test.py", rule: "Annoter listes vides (mypy) ; self.memory_db (pas self.conn) ; get_stage_dir_name(self.config, '<stage_id>')."}
+  - {id: "VALHALLA_DUAL_COLD_WARM_TUNING", tags: ["GLOBAL-ARC-42", "GLOBAL-ARC-46", "REG-VAL-09", "REG-VAL-10", "REG-VAL-12", "TOOL-DEVEX-06"], file: "docker-compose.yml", rule: "Dual-Valhalla 2x12 (MALLOC_ARENA_MAX=4, cache=2GiB, 16g) + very_aggressive + eff_src_step<=80 + least-in-flight LB + wave=128 + tile=6. valhalla-restart (sample_valhalla_cgroup_rss) loggue RSS ; [OPS-VALHALLA-MEM]."}
+  - {id: "H3_CELL_ARRAY_DETERMINISM", tags: ["REG-GEO-04"], file: "core/udfs/udfs_polygon_h3.py", rule: "BIGINT[] triés : sorted(cells) & list_sort(list(DISTINCT ...))."}
+  - {id: "DIVISION_BRIDGE_TIEBREAKER_AND_FIRST_ORDER_BY", tags: ["REG-DL-01", "REG-DL-02", "REG-DL-03", "REG-PLC-QUAL-01", "REG-WIDE-02"], file: "core/sql/overture_build_road_network/01_ov_roads_and_magnets.sql", rule: "FIRST(...) avec ORDER BY ; bridge tiebreak division_id ASC + NULLIF(TRIM,'*') ; L1..L5 via ST_Covers."}
+  - {id: "VALHALLA_BACKPROP_KNN_BEFORE_CAP_AND_TT_SPINE", tags: ["REG-VAL-05", "REG-VAL-06", "REG-VAL-07", "REG-WIDE-01"], file: "core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql", rule: "V3 25 étapes (0 HTTP ISO) : S21 morphology/+S15 ; S37-38 INFRA+OVERTURE v3 ; S37 SEMI JOIN r11_parents, cap après slug_rk<=quota, 0 double d_orig_offset_m ; S50/55 ratio clampé ; S38 merge disk + QUANTILE_CONT."}
+  - {id: "INFRA_RENEWAL_4_CONFIG_SYNC_AND_ROLLBACK_SCOPE", tags: ["GLOBAL-ARC-32", "REG-GEN-DAT-01", "REG-GTFS-01", "REG-VAL-11", "TOOL-DEVEX-10"], file: "core/utils/config/infra_prepared_resolver.py", rule: "infra-prepare sync 4 configs (InfraConfigSyncMixin, opt-out no_sync=1) : perimeters/routing INI + gtfs CSVs. infra-rollback -> data/infra/ seul. Ignorer ETags S3 multipart."}
+  - {id: "SOURCES_FETCH_CHUNK_TIMEOUT_AND_TMP_PURGE", tags: ["GLOBAL-ARC-32", "TOOL-DEVEX-10"], file: "tools/mixins/discover_sources/mixin_sources_fetch.py", rule: "sources-fetch : connect<=15s, read<=45s, 3 retries, purge .tmp.*/.tmp.<pid> en finally."}
+  - {id: "AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY", tags: ["TOOL-DEVEX-04", "TOOL-DEVEX-07", "TOOL-DEVEX-10"], file: "docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md", rule: "Triage /proc/<PID>/{fd,io,wchan} + ss -tpn + docker stats ; feuille : kill -9 <CHILD_PID> + purge .tmp ; sinon batch-stop -> batch-plan resume=1."}
+  - {id: "OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER", tags: ["GLOBAL-ARC-14", "GLOBAL-ARC-52", "REG-DL-03"], file: "tools/mixins/overture_admin/mixin_overture_lifecycle.py", rule: "overture-diff AVANT overture-promote (re-promouvoir sans sync_ini=1). overture_v3_guard vérifie derived/* + poi_brand_catalog_full + SHA-256 + WKB + hashes 16-hex."}
+  - {id: "WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER", tags: ["GLOBAL-ARC-43", "GLOBAL-ARC-50", "TOOL-DEVEX-11"], file: "tools/audit_parquet_meta.py", rule: "WKB O(1) : QGIS_WKB_REQUIRED (geom+'geo') vs SCALAR_WKB_FORBIDDEN (0 geom/wkb/bbox/'geo' sur scalaires/arêtes/pyramides/h3_res6_v3). Filtrer [NON_COMMERCIAL_NETWORK] & NMS>2% via diff-brands-stratum."}
+  - {id: "OVERTURE_STAGE40_BRAND_CATALOG_AND_DERIVED_CSVS", tags: ["REG-DL-03", "GLOBAL-ARC-36", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "core/sql/overture_profile_territory_rules/03_poi_chains_and_quality.sql", rule: "OVERTURE S40 : poi_brand_catalog_full (13c) + poi_brand_chains (9c) + 4 CSV derived/profiles/. Déclarer V3 dans _V3_CONTRACT_IDS (get_contract)."}
+  - {id: "ISOCHRONE_PYRAMID_3WAY_AND_SENTINELS", tags: ["REG-VAL-12", "REG-VAL-11", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py", rule: "3-voies (o_res ==/< /> t_res), h3_res6_v3 exclusif, preload_habitable_origins_by_res6 + spawn_thread_cap_env, shared_isochrones (S40) vs transit_isochrones (S45), sentinelles 0L (N/N), defer manifeste."}
+  - {id: "INFRA_STAGE50_INTRINSIC_PROBES_AND_MANIFEST_PUBLISH", tags: ["REG-VAL-06", "REG-VAL-11", "TOOL-DEVEX-03", "GLOBAL-ARC-52"], file: "core/mixins/infra_build_routing_pillars/mixin_infra_probes_and_manifest.py", rule: "S50 (targets+edges_r11+macro_r9, DROP pré-HTTP, delta PARTITION_BY h3_res6, defer S55) / S55 (probes DuckDB fraîche, hors iso60, tt<=7200s, ratio<=50x, wave=64, mem=32GB, infra_manifest.json). v3 : infra-check offline=1, quiet_errors=True, prune protège h3_res6_v3."}
+  - {id: "STAGE52_PYRAMID_RADIAL_OFFSET_AND_MONOTONICITY", tags: ["REG-WIDE-01", "REG-WIDE-02", "REG-VAL-12", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py", rule: "S52 (0 UNNEST/WKB) : pyramide h3_res6_v3, 6 secteurs, min_origin_res=8, max_delta=90s, 3 voies (cœur/bordures ZSTD + finalize_tier_border_parquets), batching origin_h3 (100k, div {10:1,9:1,8:6,7:10}, DROP), np.maximum R10->R7. Audit 50c+capsule-audit."}
+  - {id: "DUAL_GATE_BRAND_KIND_AND_CRESCENDO_V3", tags: ["REG-SUPER-02", "REG-VAL-11", "REG-DL-03", "TOOL-DEVEX-09"], file: "core/utils/execution/exec_overture_locks.py", rule: "brands_affluence_cfg.csv : 7 brand_kind ([REG-SUPER-02]) + double garde S21/S25 (bonus 1.15 occ>=20, cap<=0.20 UTILITY_BRAND_EXCL_RX, NOT is_non_commercial). S25 = cb.brand_key. strict_tile_hashes=False. Corridor 2,682 Res6 : mem=32GB+[OPS-CONCURRENCY-GUARD]."}
+  - {id: "OVERTURE_STAGE60_HASH_JOIN_AND_2D_PREFILTER", tags: ["REG-DL-03", "REG-VAL-08", "GLOBAL-ARC-51"], file: "core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql", rule: "S60 : ov_t1d 9-paires VALUES -> HASH_JOIN (0 CROSS_PRODUCT) ; 2D_POLY SEMI JOIN tmp_2d_cand_ids ; DROP 2D avant ov_nms_poles."}
+  - {id: "OVERTURE_STAGE50_PHASED_DROP_AND_FLUSH", tags: ["GLOBAL-ARC-23", "REG-DL-03", "REG-SUPER-01"], file: "core/logic_overture_build_morphology_store.py", rule: "S50 2a/2b/2c (84GB Valhalla OFF) : 02a DROP tmp_ov_flt_*/la + flush on_phase2a_ready ; 2b slim 7c tmp_road_magnets + pushdown + flush ; 2c road_canopy_res9."}
+
 auto_spawn_read_only_contract:
   spec_id: "TOOL-DEVEX-07"
   enforcer_module: "tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py"
   mission_modes:
-    READ_ONLY: "Audit diagnostique pur (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, aucune injection AUTO_PLAN_MANIFEST ; rétro-compatibilité legacy si manifeste présent)."
-    READ_ONLY_PLAN: "Audit planificateur Plan-and-Execute (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, injection SSOT automatique dans inv/run, Fail-Fast si AUTO_PLAN_MANIFEST absent à EXIT 0)."
-    WRITE_COMMIT: "Remédiation directe in-place (MUTATIONS: ALLOWED, aucune injection AUTO_PLAN_MANIFEST, priorité stricte de draft.md)."
+    READ_ONLY: "Audit pur (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 injection AUTO_PLAN_MANIFEST)."
+    READ_ONLY_PLAN: "Plan-and-Execute (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, injection SSOT, Fail-Fast si manifeste absent)."
+    WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
   mission_catalog_conventions:
-    generic_range: "001..049 (suivies Git, pérennes, zéro valeur figée/obsolète, auditées par DocCoherenceAuditorMixin)"
-    generic_modes: "14/15 en READ_ONLY_PLAN (001-005, 007-015) + 006 en WRITE_COMMIT ; noms de fichiers 001..015 conservés"
-    oneshot_range: "050..999 (gitignorées, manuelles ou auto-spawnées WRITE_COMMIT à spawn_depth=1)"
-    archive_dir: "docs/missions/_archive/ (exemptée d'audit)"
+    generic_range: "001..049 (suivies Git, pérennes, DocCoherenceAuditorMixin)"
+    generic_modes: "14/15 READ_ONLY_PLAN (001-005, 007-015) + 006 WRITE_COMMIT"
+    oneshot_range: "050..999 (gitignorées, manuelles/auto-spawn WRITE_COMMIT depth=1)"
+    archive_dir: "docs/missions/_archive/ (exemptée)"
   max_spawn_depth: 1
   max_non_doc_files_normative: 12
   max_non_doc_files_fail_fast: 15
-  split_1_to_n_rule: "Cible normative <= 12 fichiers code/config (hors docs/), 0 OVER, 0 NEAR et 1 seul axe technique par sous-mission WRITE_COMMIT ; tout chantier multi-axes ou > 12 fichiers hors docs/ doit être scindé en N entrées séquentielles dans missions: (ordonnancement Depth-First à spawn_depth = 1). Garde-fou Fail-Fast [TOOL-DEVEX-07] : rejet strict si > 15 fichiers hors docs/."
+  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 0 NEAR, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15."
   fractal_header_3_lines:
     line_1: "# docs/missions/<id>_<slug>.md"
     line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
     line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
-  iso_replay_rule: "requires_etl_replay: true est strictement obligatoire en Fail-Fast [TOOL-DEVEX-07] ; validation_cmd doit inclure le rejeu ISO brussels (make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl) et make capsule-inspect run=<new_run_id> compare=<ref_run_id> (Delta_Rows = +0)."
+  iso_replay_rule: "requires_etl_replay: true obligatoire [TOOL-DEVEX-07] ; validation_cmd inclut make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>."
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
@@ -162,10 +143,10 @@ auto_spawn_read_only_contract:
     mode: WRITE_COMMIT
     missions:
       - slug: "<lot_slug_snake_case>"
-        title: "<Titre concis 1 axe technique>"
-        context_source: "<Audit source et section>"
-        objectives: ["<Objectif atomique 1>"]
-        target_files: ["<fichier_code_ou_config_1>"]
+        title: "<Titre concis 1 axe>"
+        context_source: "<Audit source>"
+        objectives: ["<Objectif 1>"]
+        target_files: ["<fichier_1>"]
         ssot_specs: ["<SPEC-ID-XX>"]
         requires_etl_replay: true
         validation_cmd: "python tools/sync_headers.py && make tree && make budget && make check-q && make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>"
@@ -179,25 +160,25 @@ batch_capsule_anatomy:
   context_discovery_file: "<BATCH_DIR>/LOT_CONTEXT.md"
   step_dir_pattern: "<BATCH_DIR>/<seq>__<id>_<slug>/"
   step_files: ["draft.md", "prompt_initio.txt", "final_report.md", "inv_thinking.log", "run_thinking.log"]
-  hierarchy_rule: "Lot racine = lot<N>.0 (spawn_depth=0) ; sous-lots auto-spawn WRITE_COMMIT Option B = lot<N>.1..K (spawn_depth=1, 1 mission/sous-lot) ; batch_plan.yaml persiste om_type (om-plan|om-read|om-write), affiché en 4e col TYPE + Queue: N QUEUED."
-  discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en priorité (O(1)) pour récupérer lot<major>.<minor>, spawn_depth, parent_batch_id et parent_report (final_report.md du parent .0) sans exploration disque."
+  hierarchy_rule: "lot<N>.0 (depth=0) -> enfants WRITE_COMMIT lot<N>.1..K (depth=1) ; om_type (om-plan|om-read|om-write), col TYPE + Queue: N QUEUED."
+  discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en priorité O(1)."
 
 cli_investigation_routing:
-  rule: "Routage CLI en lecture seule à privilégier avant tout grep ou script python3 -c (rg absent)."
-  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|section.key|TAG> (<= 4096 B, avant tout grep)"
-  quality_and_budgets: "make budget (--dirty) ; make check-fast [files=\"...\"] [k=\"...\"] (< 5 s) ; make check-q (tollgate 4/4 OK)"
-  capsule_forensics: "make capsule-inspect [run=...] [dag=iso|infra|overture] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (Stage 52)"
-  schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<stage_id> (O(1)) ; make sql-probe stage=<stage_id> [sample_blocks=5] (EXPLAIN <= 4GB)"
+  rule: "CLI lecture seule avant grep ou python3 -c (rg absent)."
+  ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|symbol|key|TAG> (<=4096 B)"
+  quality_and_budgets: "make budget (--dirty) ; make check-fast [files=...] [k=...] (<5s) ; make check-q (4/4 OK)"
+  capsule_forensics: "make capsule-inspect [run=...] [dag=...] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (S52)"
+  schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<id> (O(1)) ; make sql-probe stage=<id> [sample_blocks=5] (<=4GB)"
   metrics_and_scaling: "make metrics-summary [backfill=1] [dag=...] ; make metrics-forecast [toi=...] [tiles=N] [cache_mode=cold|warm] ; make metrics-matrix"
   upstream_sources: "make sources-discover [toi=...] ; make overture-schema-check [release=...] [dataset=...] ; make infra-status ; make infra-check offline=1 ; make infra-cache-status [hashes=1] ; make overture-status"
-  v3_diagnostics: "make audit-dead-refs [scope=all|py|ini|csv|sql] [fail_on_dead=1] ; make audit-parquet-meta [run=...|overture=active|path=...] [fail_on_error=1] ; make diff-brands-stratum [rel_a=... rel_b=...] [run_a=... run_b=...] [fail_on_drift=1]"
-  activation_and_runs: "make iso-activate stages=\"...\" / make infra-activate / make overture-activate ; capsules data/runs/<dag_id>/<PREFIX>_* ; [OPS-VALHALLA-MEM] : make valhalla-restart / make valhalla-stop / make valhalla-start"
-  om_scaffolding_and_lint: "make om-read / make om-plan / make om-write [slug=...] [body=...] [from_lot=...] [dryrun=1] ; make om-lint [id=...|file=...]"
-  datalake_cockpit: "make cockpit [out=data/cockpit] [run=<run_id>] [no_archive=1] [json=1] (portail HTML hors-ligne OVERTURE[2682t]/INFRA/ISO/e2e.html SVG vertical 25/25 cold forecast & True E2E Baseline/Milestones, liens relatifs, cohérence 9 clés [TOOL-DEVEX-12])"
-  datalake_clean: "make datalake-clean [apply=1] [include_archives=1] [purge_old_drops=1] [strict_active=1] [prune_metrics=1] [keep_runs=\"...\"] [keep_infra_revs=\"...\"] [data_dir=...] [json=1] (nettoyeur V3-first --dry-run par défaut [TOOL-DEVEX-03])"
-  reproduce_script: "make reproduce-script [run=...|toi=...] [dag=...] [dataset=...] [profile=...] [release=auto] [drop=auto] [fetch_overture=0|1] [fetch_osm=0|1] [fetch_gtfs=0|1] [out=...] [json=1] (harnais Bash E2E Forward/Reverse résilient parents purgés, slicing env RUN_OVERTURE/RUN_INFRA_0_30/RUN_INFRA_40_55/RUN_INFRA_PROMOTE/RUN_ISO/RUN_COCKPIT/INFRA_STAGES_40_55, hooks auto post-run/post-promote reproduce_e2e.sh & lien Cockpit [TOOL-DEVEX-13])"
+  v3_diagnostics: "make audit-dead-refs [scope=...] [fail_on_dead=1] ; make audit-parquet-meta [run=...|overture=active|path=...] [fail_on_error=1] ; make diff-brands-stratum [rel_a=... rel_b=...] [run_a=... run_b=...] [fail_on_drift=1]"
+  activation_and_runs: "make iso-activate stages=\"...\" / infra-activate / overture-activate ; [OPS-VALHALLA-MEM] : make valhalla-restart / valhalla-stop / valhalla-start"
+  om_scaffolding_and_lint: "make om-read / om-plan / om-write [slug=...] [body=...] [from_lot=...] [dryrun=1] ; make om-lint [id=...|file=...]"
+  datalake_cockpit: "make cockpit [out=data/cockpit] [run=...] [no_archive=1] [json=1] (HTML hors-ligne OVERTURE/INFRA/ISO/e2e.html, cohérence 9 clés [TOOL-DEVEX-12])"
+  datalake_clean: "make datalake-clean [apply=1] [include_archives=1] [purge_old_drops=1] [strict_active=1] [prune_metrics=1] [json=1] (--dry-run défaut [TOOL-DEVEX-03])"
+  reproduce_script: "make reproduce-script [run=...|toi=...] [dag=...] [dataset=...] [profile=...] [release=auto] [drop=auto] [out=...] [json=1] (Bash E2E, slicing RUN_*, hooks & Cockpit [TOOL-DEVEX-13])"
 git_forensics_routing:
-  rule: "Sondes Git en lecture seule à privilégier pour l'historique des lots, l'audit de diff et la traçabilité des commits (0 mutation Git ; jamais de git add/commit/checkout/reset en READ_ONLY/READ_ONLY_PLAN)."
+  rule: "Sondes Git lecture seule (0 mutation en READ_ONLY/READ_ONLY_PLAN)."
   status_and_log: "git status -sb ; git log --oneline -n 20 ; git log --grep='lot<N>' --oneline"
   diff_stat: "git diff --stat ; git show --stat <sha>"
   file_diff: "git diff -- <path> ; git log -p -n 3 -- <path>"

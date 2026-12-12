@@ -8,6 +8,6 @@ Contrat Single-Writer strict sur `{LOG_FILE}` : `tools/agy_run.py` est l'UNIQUE 
 2. Exécution ancrée sur les 6 sections canoniques de l'OM (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) : vérifie chaque `Rapports Sources` cité, corrobore `Faits & Mesures` et `Objectif & Invariants` sur le disque, parcours intégralement `Pistes d'Exploration` et contrôle les critères de `Validation`.
 3. Rapport `{REPORT_FILE}` (en-tête `<!-- {REPORT_FILE} -->`) : restitue de façon structurée les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`), les constats factuels sourcés et les métriques relevées. Zéro manifeste requis.
 
-[TÉLÉMÉTRIE FIN] Exécute `make tree`, relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `{LOG_FILE}` par `tools/agy_run.py`) :
+[TÉLÉMÉTRIE FIN] Relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `{LOG_FILE}` par `tools/agy_run.py`) :
 - Horodatage début / fin et durée totale + table des fichiers consultés ou rapport produit (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
 - Confirmation `0 mutation Git` (`COMMIT_SHA=READ_ONLY`), synthèse des constats factuels et statut des critères `Validation`.

@@ -10,7 +10,7 @@ Contrat Single-Writer strict sur `{LOG_FILE}` : `tools/agy_run.py` est l'UNIQUE 
 3. Rapport `{REPORT_FILE}` (en-tête `<!-- {REPORT_FILE} -->`) : constats, fichiers modifiés, statut `4/4 OK` et métriques. En `MODE: READ_ONLY` : 0 mutation Git, 0 manifeste requis ; en `MODE: READ_ONLY_PLAN` : 0 mutation Git + manifeste YAML `AUTO_PLAN_MANIFEST` obligatoire à `EXIT 0` (Fail-Fast `[TOOL-DEVEX-07]`) ; en `MODE: WRITE_COMMIT` : remédiation in-place. **Ne relance pas `make check-q` après la seule écriture de `{REPORT_FILE}` si aucun fichier suivi Git n'a été modifié depuis le dernier `4/4 OK` (cache `tmp/.check_qa_stamp.json` -> `[SKIP QA STAMP]`).**
 
 {AUTO_PLAN_BLOCK}
-[TÉLÉMÉTRIE FIN] Exécute `make tree`, relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `{LOG_FILE}` par `tools/agy_run.py`) :
+[TÉLÉMÉTRIE FIN] Relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `{LOG_FILE}` par `tools/agy_run.py`) :
 - Horodatage début / fin et durée totale + table des fichiers impactés (`Chemin`, `Opération [SCOPE | ACTION]`, `Justification`).
 - `MODE: WRITE_COMMIT` : statut `make check-q` (`4/4 OK`), inventaire GeoParquet/rapports et commande `git add -A && git commit -m "{BUILD_ID}: {OM_SLUG}"`.
 - `MODE: READ_ONLY` / `MODE: READ_ONLY_PLAN` : confirmation `0 mutation Git` (`COMMIT_SHA=READ_ONLY` ou `READ_ONLY_PLAN`), synthèse des constats et nombre de sous-lots `WRITE_COMMIT` émis dans `AUTO_PLAN_MANIFEST`.

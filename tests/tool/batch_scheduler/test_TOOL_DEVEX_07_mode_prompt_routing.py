@@ -65,23 +65,19 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         )
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
 
-        # 1b. Anti-redundancy guardrail: no start-of-session make tree in all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
-        start_tree_rx = re.compile(r"exécute\s+`?make\s+tree`?", re.IGNORECASE)
+        # 1b. Anti-redundancy guardrail: no start/end make tree in all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
+        tree_rx, tollgate = re.compile(r"exécute\s+`?make\s+tree`?", re.IGNORECASE), "python tools/sync_headers.py && make tree && make budget && make check-q"
         for inv_name in ("inv.txt", "inv_read.txt", "inv_plan.txt", "inv_write.txt"):
-            inv_fp = prompts_root / inv_name
-            assert len(inv_fp.read_bytes()) < 3500
-            inv_lines = inv_fp.read_text(encoding="utf-8").splitlines()
-            assert not start_tree_rx.search("\n".join(inv_lines[:6])) and "ZoneInfo('Europe/Brussels')" in inv_lines[0] and "TZ=Europe/Brussels date" not in inv_lines[0]
+            inv_fp = prompts_root / inv_name; inv_txt = inv_fp.read_text(encoding="utf-8"); inv_lines = inv_txt.splitlines()
+            assert len(inv_fp.read_bytes()) < 3500 and not tree_rx.search(inv_txt) and "make tree" not in inv_txt
+            assert "ZoneInfo('Europe/Brussels')" in inv_lines[0] and "TZ=Europe/Brussels date" not in inv_lines[0]
             step2 = next(ln for ln in inv_lines if ln.startswith("2. "))
-            assert step2.startswith("2. Lis `meta_prompt.yaml`") and "tmp/repo_tree.txt" in step2 and "make tree" not in step2
+            assert step2.startswith("2. Lis `meta_prompt.yaml`") and "tmp/repo_tree.txt" in step2
         for run_name in ("run.txt", "run_read.txt", "run_plan.txt", "run_write.txt"):
-            run_fp = prompts_root / run_name
-            assert len(run_fp.read_bytes()) < 5500
-            run_lines = run_fp.read_text(encoding="utf-8").splitlines()
-            assert not start_tree_rx.search("\n".join(run_lines[:6])), f"Redundant start make tree in {run_name}"
-            assert "make tree" not in run_lines[0] and "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "ZoneInfo('Europe/Brussels')" in run_lines[0] and "TZ=Europe/Brussels date" not in run_lines[0]
-        for wc_name in ("run_write.txt", "run.txt"):
-            assert "python tools/sync_headers.py && make tree && make budget && make check-q" in (prompts_root / wc_name).read_text(encoding="utf-8")
+            run_fp = prompts_root / run_name; run_txt = run_fp.read_text(encoding="utf-8"); run_lines = run_txt.splitlines()
+            assert len(run_fp.read_bytes()) < 5500 and not tree_rx.search(run_txt) and "make tree" not in run_lines[0]
+            assert "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "ZoneInfo('Europe/Brussels')" in run_lines[0] and "TZ=Europe/Brussels date" not in run_lines[0]
+            assert (tollgate in run_txt and "make tree" not in run_txt.replace(tollgate, "")) if run_name in ("run_write.txt", "run.txt") else ("make tree" not in run_txt)
 
         # 2. Dynamic routing & strict draft.md priority in build_consolidated_prompt() (isolated sim_root)
         sim_root = self.tmp_path / "mode_routing_repo"
@@ -172,10 +168,10 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
 
         # 5. SSOT capitalization & fractal ceilings
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(mp_txt.splitlines()) <= 220 and len(mp_txt.encode("utf-8")) <= 40000
+        assert len(mp_txt.splitlines()) <= 220 and len(mp_txt.encode("utf-8")) <= 32000
         mp_doc = yaml.safe_load(mp_txt)
         sync_bounds = " ".join(mp_doc["ast_symbol_tree_guide"]["synchronization_bounds"])
-        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début" in sync_bounds
+        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début et fin" in sync_bounds
         cli_rt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         assert all(tok in cli_rt for tok in ("om-read", "om-plan", "om-write", "om-lint"))
         tf_set = set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"])
@@ -193,7 +189,9 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
 
         # 6. Europe/Brussels TZ propagation & now_brussels() in run_batch.sh, OM, worker, admin & agy_run
         fixed_cet, rb_sh = datetime(2025, 1, 15, 0, 30, 0, tzinfo=BRUSSELS_TZ), b_spec / "run_batch.sh"
-        assert 'export TZ="Europe/Brussels"' in rb_sh.read_text(encoding="utf-8") and subprocess.run(["bash", "-n", str(rb_sh)], check=False).returncode == 0
+        rb_txt, agy_src = rb_sh.read_text(encoding="utf-8"), (repo_root / "tools/agy_run.py").read_text(encoding="utf-8")
+        assert 'export TZ="Europe/Brussels"' in rb_txt and subprocess.run(["bash", "-n", str(rb_sh)], check=False).returncode == 0
+        assert 'if [ ! -s tmp/repo_tree.txt ]; then make tree; fi && cp tmp/repo_tree.txt "${STEP_DIR}/repo_tree.txt"' in rb_txt and "\n  make tree && cp tmp/repo_tree.txt" not in rb_txt and "exécute make tree" not in agy_src and agy_src.count("sync_repo_tree(") == 2
         with patch("tools.mixins.om_manager.mixin_om_scaffold.now_brussels", return_value=fixed_cet):
             assert "**Date** : 2025-01-15" in OmManagerTool(root_dir=sim_root).assemble_mission_markdown("write", "tz_probe", dryrun=True)["content"]
         with patch("tools.mixins.batch_scheduler.mixin_batch_worker.subprocess.Popen", return_value=MagicMock(pid=43210)) as m_wpop:
