@@ -4,11 +4,7 @@
     "service": "geo-etl",
     "workspaceFolder": "/app",
     "updateRemoteUserUID": false,
-    "postStartCommand": "eval \"$(ssh-agent -s)\" && ssh-add ~/.ssh/id_ed25519 || true",
-    "forwardPorts": [
-        3000,
-        3001
-    ],
+    "postStartCommand": "sh -c 'if [ -n \"$SSH_AUTH_SOCK\" ] && [ -S \"$SSH_AUTH_SOCK\" ]; then ssh-add -l >/dev/null 2>&1 || true; fi'",
     "portsAttributes": {
         ".*": {
             "onAutoForward": "ignore"

@@ -47,13 +47,19 @@
    ssh-keygen -t ed25519
    ssh-copy-id roland@192.168.129.20
    ```
-   Configure `~/.ssh/config` on `tuxedo1`:
+   Configure `~/.ssh/config` on `tuxedo1` (matching both the `tuxedo2` alias and the raw IP `192.168.129.20` so VS Code Remote-SSH never bypasses these directives):
    ```sshconfig
-   Host tuxedo2
+   Host tuxedo2 192.168.129.20
        HostName 192.168.129.20
        User roland
+       AddressFamily inet
+       ControlMaster no
        ForwardAgent yes
+       ServerAliveInterval 60
+       ServerAliveCountMax 3
+       TCPKeepAlive yes
    ```
+   Always open the remote workspace in VS Code using the `tuxedo2` host alias rather than the raw IP `192.168.129.20`.
 2. **Mount `tuxedo2:/datadisk` via CIFS on `tuxedo1`**:
    Add to `/etc/fstab`:
    ```fstab
@@ -173,3 +179,32 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 | Pipeline freezes at `0.39% CPU` with `450+ PIDs` during `build_entity_store`, `build_entity_clipped_store`, or `snap_facade_entities_res12` | `ProcessPoolExecutor` using default POSIX `fork()` in a multi-threaded DuckDB/PyArrow parent process. | Always pass `mp_context=multiprocessing.get_context("spawn")` to `ProcessPoolExecutor` and set `pa.set_cpu_count(1)`, `pa.set_io_thread_count(1)`, and `PRAGMA threads=1` inside workers (`[GLOBAL-ARC-48]`). |
 | `BrokenProcessPool` (OOM) or memory spike during `snap_facade_entities_res12` or `build_wide_feature_table_res12` | Unbounded worker batch size, unsorted Parquet reads, or unthrottled per-worker `memory_limit`. | Use LPT-sorted `h3_res8` micro-batches (`r8_micro_batch_size = 4` `[GLOBAL-ARC-48]`), enforce physical Z-Order sorting on `h3_res12` / `origin_res11` (`[GLOBAL-ARC-50]`), and let `core/engine.py` cap worker RAM (`[GLOBAL-ARC-42]`). |
 | `the input device is not a TTY` during `cron` or headless execution | `docker exec -it` invoked from a non-interactive daemon. | Use `make batch-plan` / `make batch-status` which route through `EXEC_PY_HEADLESS` (`docker exec -i`). |
+| `[OfflineError]: Error: OfflineError (No route to host)` / `Remote - SSH: Session Troubleshooting` | Connecting via raw IP `192.168.129.20` (bypassing `Host tuxedo2`), IPv6/dual-stack (`::1`) or secondary route returning `EHOSTUNREACH` before IPv4 fallback, dynamic SOCKS forwarding (`-D`), stale `ControlMaster` socket or `~/.vscode-server/bin/*` builds, or Exec Server error aggregation in `ms-vscode-remote.remote-ssh`. | Apply the hardened `Host tuxedo2 192.168.129.20` stanza (Section 1, Step 2), disable `remote.SSH.enableDynamicForwarding` (and `remote.SSH.useExecServer` if persistent), and clean up stale VS Code Server builds on `tuxedo2` (see dedicated runbook below). |
+
+### Remote - SSH: Session Troubleshooting (`[OfflineError]: Error: OfflineError (No route to host)`)
+
+- **Root-Cause Mechanism**: `[Session Summary]` in `ms-vscode-remote.remote-ssh` flushes any `No route to host` (`EHOSTUNREACH`) stderr event recorded during SSH bootstrap or tunnel setup right after `Exec server ... created and cached`, opening the `Remote - SSH: Session Troubleshooting` tab even when the IPv4 tunnel and Dev Container attachment succeed seconds later.
+- **Step 1 — Targeted Diagnostics (`tuxedo1`)**: Temporarily enable `"remote.SSH.logLevel": "trace"` in VS Code User Settings, inspect `Output > Remote - SSH` right before `Remote server is listening on port ...`, and verify routing and the raw SSH handshake:
+  ```bash
+  ip route get 192.168.129.20 && ip -6 route && ssh -vvv -o ControlMaster=no roland@192.168.129.20 true
+  ```
+- **Step 2 — Harden `~/.ssh/config` (`tuxedo1`)**: Apply the hardened `Host tuxedo2 192.168.129.20` stanza from Section 1 (`AddressFamily inet`, `ControlMaster no`, `ForwardAgent yes`, `ServerAliveInterval 60`, `ServerAliveCountMax 3`, `TCPKeepAlive yes`) and open the remote workspace via the `tuxedo2` host alias.
+- **Step 3 — VS Code User Settings Escalation (`tuxedo1`)**: Configure `"remote.SSH.enableDynamicForwarding": false` and `"remote.SSH.localServerDownload": "auto"` (try `"always"` if needed):
+  ```json
+  {
+    "remote.SSH.enableDynamicForwarding": false,
+    "remote.SSH.localServerDownload": "auto"
+  }
+  ```
+  If the troubleshooting tab still opens under Exec Server mode, disable Exec Server (or pin an earlier `ms-vscode-remote.remote-ssh` release):
+  ```json
+  {
+    "remote.SSH.useExecServer": false
+  }
+  ```
+- **Step 4 — Server-Side Cleanup (`tuxedo2`) & Dev Container Hygiene**: Run `Remote-SSH: Kill VS Code Server on Host` from the VS Code Command Palette on `tuxedo1`, verify listening sockets and prune obsolete historical commit directories under `~/.vscode-server/bin/` on `tuxedo2` (keeping only the active commit):
+  ```bash
+  ss -tlnp
+  ls -la ~/.vscode-server/bin/
+  ```
+  Keep `.devcontainer/devcontainer.json` free of dead `forwardPorts` and reuse the Dev Containers forwarded `SSH_AUTH_SOCK` socket without spawning an orphan `ssh-agent` process.
