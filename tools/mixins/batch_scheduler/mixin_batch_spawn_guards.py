@@ -25,12 +25,19 @@ class BatchSpawnGuardsMixin:
         files_md = "\n".join(f"- `{fp.strip()}`" for fp in spec["target_files"])
         specs_md = ", ".join(f"`{s.strip()}`" for s in spec["ssot_specs"])
         replay_flag = "true" if spec["requires_etl_replay"] else "false"
+        rep_clean = str(parent_report_rel or "").strip()
+        rep_md = f"- `{rep_clean}`" if rep_clean else "- N/A"
         return (
             f"# {rel_path}\n# Mission {mission_id} [WRITE_COMMIT] — {str(spec['title']).strip()}\n"
-            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n\n"
-            f"## Contexte & Filiation\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`)\n- **Parent Report** : `{parent_report_rel}`\n"
-            f"- **Source** : {str(spec['context_source']).strip()}\n- **SSOT Specs** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`\n\n"
-            f"## Objectifs\n{objectives_md}\n\n## Fichiers Cibles\n{files_md}\n\n## Validation\n- `{str(spec['validation_cmd']).strip()}`\n"
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
+            "<!-- OM_TEMPLATE: om_write -->\n\n"
+            f"## Contexte\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`)\n"
+            f"- **Spécifications SSOT** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`\n\n"
+            f"## Faits & Mesures\n- **Source** : {str(spec['context_source']).strip()}\n\n"
+            f"## Rapports Sources\n{rep_md}\n\n"
+            f"## Objectif & Invariants\n{objectives_md}\n\n"
+            f"## Pistes d'Exploration\n{files_md}\n\n"
+            f"## Validation\n- `{str(spec['validation_cmd']).strip()}`\n"
         )
 
     @staticmethod

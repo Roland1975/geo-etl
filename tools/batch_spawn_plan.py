@@ -44,13 +44,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Validate and preview without disk mutations.")
     args = parser.parse_args(argv)
     tool = BatchSpawnPlanTool()
-    res = tool.execute(
-        batch_dir=Path(args.batch_dir),
-        seq=args.seq,
-        report_file=Path(args.report_file) if args.report_file else None,
-        auto_start=args.auto_start,
-        dry_run=args.dry_run,
-    )
+    try:
+        res = tool.execute(
+            batch_dir=Path(args.batch_dir),
+            seq=args.seq,
+            report_file=Path(args.report_file) if args.report_file else None,
+            auto_start=args.auto_start,
+            dry_run=args.dry_run,
+        )
+    except (ValueError, RuntimeError, FileNotFoundError) as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 1
     if res is None:
         print(f"⚪ [BATCH AUTO-SPAWN] No AUTO_PLAN_MANIFEST found for seq={args.seq} in {args.batch_dir}; nothing to spawn.")
     elif res.get("dry_run"):

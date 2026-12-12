@@ -168,4 +168,6 @@ class BatchHierarchyMixin:
                 ordered.append(ins)
         for idx, r in enumerate(ordered):
             r["queue_rank"] = float((idx + 1) * 100)
+            if str(r.get("status") or "") == "QUEUED":
+                r["build_id"] = f"b{idx + 1}-lot{int(r['lot'])}.{lot_min_fn(r)}"
         return ordered

@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional
+import yaml
 
 from core.utils.utils_logging_cli import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
@@ -129,12 +130,23 @@ class BatchWorkerMixin:
                         )
                         final_rc = 1
                         break
+                rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
+                cur_bid = str(target.get("build_id") or "").strip()
+                live_build_id = f"b{rank_idx}-lot{int(target['lot'])}.{int(target.get('lot_minor') or 0)}" if (str(target.get("status") or "") == "QUEUED" or not cur_bid) else cur_bid
                 self.mutate_queue_row(
                     batch_id,
-                    updates={"status": "RUNNING", "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""},
+                    updates={"status": "RUNNING", "build_id": live_build_id, "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""},
                 )
+                if (plan_p := batch_dir / "batch_plan.yaml").is_file():
+                    plan_doc = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+                    if isinstance(plan_doc, dict):
+                        plan_doc["build_id"] = live_build_id
+                        tmp_plan = batch_dir / f"batch_plan.yaml.tmp.{my_pid}"
+                        tmp_plan.write_text(yaml.safe_dump(plan_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
+                        os.replace(tmp_plan, plan_p)
+                        self.write_lot_context_md(batch_dir, plan_doc)
                 env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
-                env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0", "TZ": "Europe/Brussels"})
+                env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0", "BATCH_BUILD_ID": live_build_id, "GEO_ETL_BUILD_ID": live_build_id, "TZ": "Europe/Brussels"})
                 if use_ov:
                     has_m, has_im = bool(model and model.strip()), bool(inv_model and inv_model.strip())
                     has_rm, has_ef = bool(run_model and run_model.strip()), bool(effort and effort.strip())

@@ -1,7 +1,9 @@
 # tools/mixins/batch_scheduler/mixin_batch_git_commit.py
 """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal Git commit formatting, parent plan commit & queue SHA sync mixin."""
 
+import os
 from pathlib import Path
+import re
 import subprocess
 from typing import Any, Dict, List, Optional, Set
 import pyarrow.parquet as pq
@@ -10,22 +12,19 @@ import yaml
 from core.utils.logging.cli_doc_consolidator import resolve_current_build_id
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 
+_BUILD_ID_FMT_RE = re.compile(r"^b\d+-lot\d+\.\d+$")
+
 
 class BatchGitCommitMixin:
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Formats b<RANK>-lot<N>.<M>: <slug> commits, commits .gitignore-compliant parent plans, and syncs queue SHA."""
 
     def resolve_lot_build_id(self: Any, batch_dir: Path) -> str:
         bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
-        plan_p = bdir / "batch_plan.yaml"
-        if plan_p.is_file():
-            try:
-                loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    plan_bid = str(loaded.get("build_id") or "").strip()
-                    if plan_bid:
-                        return plan_bid
-            except (OSError, yaml.YAMLError):
-                pass
+        m_lot = _LOT_SUFFIX_RE.search(bdir.name)
+        lot_suffix = f"-lot{int(m_lot.group(1))}.{int(m_lot.group(2) or 0)}" if m_lot is not None else ""
+        env_bid = os.environ.get("GEO_ETL_BUILD_ID", "").strip()
+        if env_bid and _BUILD_ID_FMT_RE.match(env_bid) and (not lot_suffix or env_bid.endswith(lot_suffix)):
+            return env_bid
         q_path = self.root_dir / "data/batches/batch_queue.parquet"
         if q_path.is_file():
             try:
@@ -47,7 +46,17 @@ class BatchGitCommitMixin:
                         return f"b{rank}-lot{int(row.get('lot') or 0)}.{int(row.get('lot_minor') or 0)}"
             except (OSError, ValueError, KeyError, TypeError):
                 pass
-        if (m_lot := _LOT_SUFFIX_RE.search(bdir.name)) is not None:
+        plan_p = bdir / "batch_plan.yaml"
+        if plan_p.is_file():
+            try:
+                loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    plan_bid = str(loaded.get("build_id") or "").strip()
+                    if plan_bid:
+                        return plan_bid
+            except (OSError, yaml.YAMLError):
+                pass
+        if m_lot is not None:
             return f"b0-lot{int(m_lot.group(1))}.{int(m_lot.group(2) or 0)}"
         return resolve_current_build_id(root_dir=self.root_dir, batch_dir=bdir)
 
@@ -141,6 +150,7 @@ class BatchGitCommitMixin:
         msg = self.format_lot_commit_message(bdir, slug or bdir.name)
         ci_res = subprocess.run(["git", "commit", "-m", msg], cwd=str(root_res), capture_output=True, text=True, check=False)
         if ci_res.returncode != 0:
+            subprocess.run(["git", "reset", "-q", "HEAD", "--"], cwd=str(root_res), capture_output=True, text=True, check=False)
             raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Parent plan commit failed: {ci_res.stderr.strip() or ci_res.stdout.strip()}")
         sha_res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(root_res), capture_output=True, text=True, check=False)
         if sha_res.returncode != 0 or not sha_res.stdout.strip():

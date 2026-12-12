@@ -3,7 +3,7 @@
 
 import fcntl, os, re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import pyarrow.parquet as pq, yaml
 
 from tools.export_codebase import sync_repo_tree
@@ -75,6 +75,7 @@ class BatchAutoSpawnMixin:
         missions = parsed.get("missions")
         if not isinstance(missions, list) or not missions:
             raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST must contain a non-empty 'missions' list.")
+        seen_slugs: Set[str] = set()
         for idx, item in enumerate(missions, start=1):
             if not isinstance(item, dict):
                 raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} in AUTO_PLAN_MANIFEST must be a mapping.")
@@ -84,8 +85,9 @@ class BatchAutoSpawnMixin:
             if missing:
                 raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} missing required keys: {missing}.")
             slug = item["slug"]
-            if not isinstance(slug, str) or not _SPAWN_SLUG_RE.match(slug):
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} invalid slug '{slug}' (expected ^[a-z0-9_]+$).")
+            if not isinstance(slug, str) or not _SPAWN_SLUG_RE.match(slug): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} invalid slug '{slug}' (expected ^[a-z0-9_]+$).")
+            if slug in seen_slugs: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Duplicate mission slug '{slug}' in AUTO_PLAN_MANIFEST (mission #{idx}).")
+            seen_slugs.add(slug)
             for str_k in ("title", "context_source", "validation_cmd"):
                 if not isinstance(item[str_k], str) or not item[str_k].strip():
                     raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{str_k}' must be a non-empty string.")
