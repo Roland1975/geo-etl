@@ -116,8 +116,8 @@ class ExportAstSummarizerMixin:
         else:
             head_prefix = f"{rel_path} [{n_lines} / -]"
 
-        raw_tags = sorted(set(_TAG_RE.findall(raw_txt)))
-        if raw_tags and not rel_path.endswith(".md"):
+        raw_tags: List[str] = [] if (rel_path.endswith(".md") or rel_path.startswith("tests/")) else sorted(set(_TAG_RE.findall(raw_txt)))
+        if raw_tags:
             tg_grp: Dict[str, List[str]] = {}
             for t in (x.strip("[]") for x in raw_tags):
                 p, _, sfx = t.rpartition("-")

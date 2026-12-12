@@ -13,7 +13,7 @@ _MAX_SQL_CREATES = 3
 _MAX_SQL_PARAMS = 5
 _MAX_INI_KEYS = 6
 _MAX_CSV_COLS = 6
-_MAX_SPEC_BINDINGS = 3
+_MAX_SPEC_BINDINGS = 1
 
 
 class ExportStructuredSummarizerMixin:

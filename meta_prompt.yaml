@@ -63,7 +63,7 @@ ast_symbol_tree_guide:
   line_format: "<filepath> [NL/MAXL | def=N/MAX] [metadata/tags] — <summary> (+ AST)"
   synchronization_bounds:
     - "Pré/post-hooks finally sync_repo_tree() dans tools/agy_run.py + garde pré-inv 'if [ ! -s tmp/repo_tree.txt ]; then make tree; fi' dans run_batch.sh (0 appel make tree redondant en borne début et fin dans docs/prompts/*.txt ni cont_msg) ; tollgate WRITE_COMMIT + [REPO TREE DRIFT] conservés."
-  usage_protocol: "Lire tmp/repo_tree.txt en début de session (<= 1 260 L, < 38 KB/tranche) en 1 tour par tranches parallèles de 200 L jusqu'à EOF."
+  usage_protocol: "Lire tmp/repo_tree.txt en début de session (<= 1 260 L, <= 168 KB, < 36 KB/tranche ; tags=[] omis sur tests/, _MAX_SPEC_BINDINGS=1) en 1 tour par tranches parallèles de 200 L jusqu'à EOF."
 
 spec_routing_index:
   add_or_update_dag_stage:
