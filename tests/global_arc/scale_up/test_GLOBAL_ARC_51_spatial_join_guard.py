@@ -13,7 +13,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
-from tools.sql_probe import SqlProbeTool
+from tools.sql_probe import SqlProbeTool, _SPATIAL_PAIRING_SCRIPTS
 
 
 class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
@@ -48,7 +48,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert probe.audit_static_sql_joins([allowed_values_sql]) == []
 
         for fname, sql_txt in (
-            ("01_unify_targets_and_blocks.sql", "SELECT a.id, b.id FROM tbl_origins a JOIN tbl_targets b ON a.id = b.id;\n"),
+            ("02_ov_targets_2d_and_nms_masses.sql", "SELECT a.id, b.id FROM tbl_origins a JOIN tbl_targets b ON a.id = b.id;\n"),
             ("99_custom_spatial.sql", "SELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
             ("98_gy_substring_bypass.sql", "SELECT a.entry_strategy, b.road_topology FROM tbl_a a JOIN tbl_b b ON ST_Intersects(a.geometry, b.geometry);\n"),
             ("97_multi_stmt_masking.sql", "SELECT h3_res8 FROM src;\nSELECT a.id, b.id FROM tbl_a a JOIN tbl_b b ON ST_DWithin(a.geometry, b.geometry, 50.0);\n"),
@@ -113,16 +113,28 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             min_stmts = 5 if stg == "overture_profile_territory_rules" else 1
             assert len(summaries) >= min_stmts and viol == []
 
+        sql_dirs = sorted(d.name for d in Path("core/sql").iterdir() if d.is_dir())
+        existing_sql_names = {p.name for p in Path("core/sql").rglob("*.sql")}
+        assert len(sql_dirs) == 15 and len(_SPATIAL_PAIRING_SCRIPTS) == 10 and "01_nodes_and_links.sql" not in _SPATIAL_PAIRING_SCRIPTS
+        assert _SPATIAL_PAIRING_SCRIPTS.issubset(existing_sql_names), f"Dead scripts in _SPATIAL_PAIRING_SCRIPTS: {_SPATIAL_PAIRING_SCRIPTS - existing_sql_names}"
+
         buf_all = io.StringIO()
         with contextlib.redirect_stdout(buf_all):
             assert probe.execute(stage_override="all", run_override=str(synth_run), sample_blocks=2) == 0
         out_all = buf_all.getvalue()
         for expected_plan in (
             "01_targets_0d_and_hygiene.sql#1",
+            "01_gtfs_snapping_and_nuisances.sql#1",
+            "01_nms_fusion_and_sparse_p3.sql#1",
+            "01_transit_probes_iso60.sql#1",
             "01_nodes_and_links.sql#1",
             "01_address_and_residuals.sql#1",
             "02_building_3d_and_part_calibration.sql#1",
             "03_poi_chains_and_quality.sql#1",
+            "01_ov_habitable_origins.sql#1",
+            "02a_ov_snapping_and_3d.sql#1",
+            "01_ov_roads_and_magnets.sql#1",
+            "01_ov_origins_and_targets_0d_1d.sql#1",
         ):
             assert expected_plan in out_all, f"Missing Multi-DAG plan '{expected_plan}' in stage=all output."
 

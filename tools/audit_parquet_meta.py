@@ -1,6 +1,6 @@
 # tools/audit_parquet_meta.py
 
-import argparse, sys
+import argparse, re, sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -12,24 +12,23 @@ from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
 _QGIS_WKB_STEMS = frozenset({
-    "road_topology_res12", "ov_road_topology_res12", "road_magnets_res12", "ov_road_magnets_res12",
-    "building_3d_bosa_res12", "ov_building_3d_bosa_res12", "super_magnet_index", "country_envelopes", "overture_division_level_contour",
+    "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12",
+    "super_magnet_index", "country_envelopes", "overture_division_level_contour",
 })
 _SCALAR_FORBIDDEN_STEMS = frozenset({
-    "origins_res11", "ov_origins_res11", "origin_res12_to_res11_map", "ov_origin_res12_to_res11_map",
-    "super_magnet_features", "ov_super_magnet_features", "gtfs_magnet_features", "magnet_bosa_stats_res12",
-    "ov_magnet_bosa_stats_res12", "magnet_nuisances_res12", "ov_magnet_nuisances_res12", "gtfs_magnet_nuisances_res12",
+    "ov_origins_res11", "ov_origin_res12_to_res11_map", "ov_super_magnet_features", "gtfs_magnet_features",
+    "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12", "gtfs_magnet_nuisances_res12",
     "magnet_pyramid_scores_res12", "elected_nms_poles_res11", "ov_elected_nms_poles_res11", "elected_nms_poles_infra_res11",
-    "res12_tt_edges", "res12_tt_matrix", "sparse_edges_res11", "macro_edges_res9", "transit_hub_probes_res9",
-    "wide_feature_bool_res12", "wide_feature_count_res12", "division_lookup", "ov_division_lookup", "division_h3_res9_bridge",
-    "highway_access_targets", "ov_highway_access_targets", "targets_0d_point_res11", "targets_0d_overture_res11",
-    "targets_0d_transit_res11", "targets_1d_line_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9", "ov_road_canopy_res9",
+    "res12_tt_edges", "res12_tt_matrix", "wide_feature_bool_res12", "wide_feature_count_res12",
+    "ov_division_lookup", "ov_highway_access_targets", "targets_0d_point_res11", "targets_0d_overture_res11",
+    "targets_0d_transit_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9", "ov_road_canopy_res9",
     "poi_brand_chains", "poi_brand_catalog_full", "address_profile_by_cell", "address_unmatched_residuals",
     "building_3d_calibration", "places_quality_calibration",
     "infra_audit_drop_report", "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
 })
+_DIVISION_BRIDGE_RE = re.compile(r"^(?:overture_)?division_h3_res\d+_bridge$")
 _SCALAR_PREFIXES = ("valhalla_isochrones", "valhalla_edges_", "valhalla_macro_", "valhalla_transit_")
-_SCALAR_V3_TOKENS: Tuple[str, ...] = ("__isochrones_shared__", "__isochrones_transit__", "__edges_res11__", "__macro_edges_res9__", "__transit_probes_res9__")
+_SCALAR_V3_TOKENS: Tuple[str, ...] = ("__isochrones_res9__", "__isochrones_shared__", "__isochrones_transit__", "__edges_res11__", "__macro_edges_res9__", "__transit_probes_res9__")
 _ZORDER_PRIORITY: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str, bool], ...] = (
     (("isochrone_h3_cell",), (), "origin_h3_cell", False), (("origin_res12",), (), "origin_res12", False),
     (("h3_cell", "hierarchy_level"), (), "h3_cell", False), (("origin_h3", "target_res9"), (), "mode", False),
@@ -57,7 +56,7 @@ class AuditParquetMetaTool(BaseCLITool):
     @staticmethod
     def _classify_stem(stem: str) -> str:
         if stem in _QGIS_WKB_STEMS or stem.startswith("division_L"): return "QGIS_WKB_REQUIRED"
-        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or any(t in stem for t in _SCALAR_V3_TOKENS): return "SCALAR_WKB_FORBIDDEN"
+        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or any(t in stem for t in _SCALAR_V3_TOKENS) or bool(_DIVISION_BRIDGE_RE.match(stem)): return "SCALAR_WKB_FORBIDDEN"
         return "OPT_WKB" if stem.startswith(("targets_2d_", "ov_targets_2d_")) else "RAW_SPATIAL"
 
     @staticmethod

@@ -133,7 +133,7 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             sql_probe.probe_sql_explain(stage_id="unknown_stage")
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
             sql_probe.probe_sql_explain(sql_path=self.tmp_path / "missing.sql")
-        bad_sql = self.tmp_path / "01_unify_targets_and_blocks.sql"
+        bad_sql = self.tmp_path / "02_ov_targets_2d_and_nms_masses.sql"
         bad_sql.write_text("SELECT * FROM a CROSS JOIN b;", encoding="utf-8")
         bad_violations = sql_probe.audit_static_sql_joins([bad_sql])
         assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)

@@ -87,13 +87,13 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
 
         # 2. AuditParquetMetaTool (double WKB guard QGIS vs Scalar/V3, ZSTD, Z-Order RG/Pyramid, WKB_MB, EXIT 0/2)
         for v3_stem in (
-            "861948127ffffff__isochrones_shared__09449c39", "861948127ffffff__isochrones_transit__be503151",
-            "861948127ffffff__edges_res11__09449c39", "861948127ffffff__macro_edges_res9__09449c39",
-            "861948127ffffff__transit_probes_res9__be503151", "infra_audit_drop_report",
-            "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
+            "861948127ffffff__isochrones_res9__09449c39", "861948127ffffff__isochrones_shared__09449c39", "861948127ffffff__isochrones_transit__be503151",
+            "861948127ffffff__edges_res11__09449c39", "861948127ffffff__macro_edges_res9__09449c39", "861948127ffffff__transit_probes_res9__be503151",
+            "division_h3_res8_bridge", "division_h3_res9_bridge", "division_h3_res10_bridge", "overture_division_h3_res9_bridge",
+            "infra_audit_drop_report", "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
         ):
             assert AuditParquetMetaTool._classify_stem(v3_stem) == "SCALAR_WKB_FORBIDDEN"
-        assert AuditParquetMetaTool._classify_stem("transit_stop_baseline") == "RAW_SPATIAL" and AuditParquetMetaTool._classify_stem("transit_route_baseline") == "RAW_SPATIAL"
+        assert all(AuditParquetMetaTool._classify_stem(s) == "RAW_SPATIAL" for s in ("transit_stop_baseline", "transit_route_baseline", "road_topology_res12", "origins_res11", "sparse_edges_res11"))
         pq_ok_dir, pq_bad_dir = self.tmp_path / "pq_ok", self.tmp_path / "pq_bad"
         pq_ok_dir.mkdir(parents=True, exist_ok=True); pq_bad_dir.mkdir(parents=True, exist_ok=True)
         geo_meta = b'{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"]}}}'
