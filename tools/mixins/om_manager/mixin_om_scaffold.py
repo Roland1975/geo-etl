@@ -1,11 +1,10 @@
 # tools/mixins/om_manager/mixin_om_scaffold.py
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal OM scaffolding, ID allocation, from_lot report resolution & section assembly mixin."""
 
-import os
+import os, re, subprocess
 from pathlib import Path
-import re
-import subprocess
 from typing import Any, Dict, List, Optional, Set, Tuple
+import pyarrow.parquet as pq
 
 from core.utils.utils_logging_cli import now_brussels
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_SLUG_RE
@@ -15,7 +14,7 @@ _FROM_LOT_TOKEN_RE = re.compile(r"^(?:_?lot)?(\d+)(?:\.(\d+))?$", re.IGNORECASE)
 _LOT_DIR_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 _STEP_DIR_RE = re.compile(r"^\d+__\d+_[a-z0-9_]+$")
 _H2_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
-_NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
+_NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A(?:\s*\([^)\n]*\))?\.?$", re.IGNORECASE)
 _DATE_ANCHOR_RE = re.compile(r"^\s*[-*]\s*\*\*Date\*\*\s*:", re.MULTILINE)
 _TITLE_ACRONYMS: Dict[str, str] = {
     "v2": "V2", "v3": "V3", "dag": "DAG", "multidag": "MultiDAG", "om": "OM", "cli": "CLI", "ssot": "SSOT", "sql": "SQL",
@@ -56,6 +55,8 @@ class OmScaffoldMixin:
             parsed_tokens.append((tok, int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None))
 
         batches_dir = self.root_dir / "data/batches"
+        q_path = batches_dir / "batch_queue.parquet"
+        q_status_by_id: Dict[str, str] = {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in pq.read_table(q_path, columns=["batch_id", "status"]).to_pylist() if r.get("batch_id")} if (q_path.is_file() and q_path.stat().st_size > 0) else {}
         scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
         indexed: List[Tuple[int, int, str, str, str]] = []
         for root in scan_roots:
@@ -71,7 +72,7 @@ class OmScaffoldMixin:
                         rel_p = rep_file.relative_to(self.root_dir).as_posix()
                         done_paths.add(rel_p)
                         indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
-                if is_active:
+                if is_active and q_status_by_id.get(bdir.name) in (None, "QUEUED", "RUNNING"):
                     for step_dir in sorted(bdir.iterdir()):
                         if step_dir.is_dir() and _STEP_DIR_RE.match(step_dir.name):
                             pred_rel = (step_dir / "final_report.md").relative_to(self.root_dir).as_posix()

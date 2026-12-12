@@ -13,10 +13,7 @@ DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"
 DEFAULT_AGY_MODEL = DEFAULT_AGY_INV_MODEL
 DEFAULT_AGY_EFFORT = "high"
 VALID_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-_CUSTOM_BRIEF_RE = re.compile(
-    r"(^[^\n]*DÉBUT ZONE CUSTOM : MISSION BRIEF[^\n]*\n)([\s\S]*?)(^[^\n]*FIN ZONE CUSTOM : MISSION BRIEF[^\n]*)",
-    re.MULTILINE,
-)
+_CUSTOM_BRIEF_RE = re.compile(r"(^[^\n]*DÉBUT ZONE CUSTOM : MISSION BRIEF[^\n]*\n)([\s\S]*?)(^[^\n]*FIN ZONE CUSTOM : MISSION BRIEF[^\n]*)", re.MULTILINE)
 _IMMUTABLE_TEMPLATE_RE = re.compile(r"(^|/)docs/(?:ssot|v[^/]+)/prompt_initio\.txt$")
 _AUTO_CONT_BLOCK_RE = re.compile(r"^--- \[AUTO-CONTINUATION #\d+/\d+\] ---\n[^\n]*(?:\n|$)", re.MULTILINE)
 _NEUTRAL_PROMPT_SKELETON = "# prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n"
@@ -26,6 +23,7 @@ _MODE_RO_PURE_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY\b", re.MUL
 _MODE_RO_ANY_RE = re.compile(r"^[ \t]*<!--[ \t]*MODE:[ \t]*READ_ONLY(?:_PLAN)?\b", re.MULTILINE)
 _AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
 _AUTO_PLAN_END_MARKER = "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+_OUTER_FENCE_RE = re.compile(r"^([`~]{3,})(.*)$")
 _MODE_PROMPT_SUFFIX = {"READ_ONLY": "read", "READ_ONLY_PLAN": "plan", "WRITE_COMMIT": "write"}
 
 
@@ -140,16 +138,9 @@ class AgyPromptContractMixin:
             rendered = raw_tpl + (f"\n{auto_plan_block}" if auto_plan_block else "")
         b_cand = p_cand.parent.parent if (p_cand.parent.parent / "batch_plan.yaml").is_file() else (p_cand.parent if (p_cand.parent / "batch_plan.yaml").is_file() else None)
         eff_build_id = (build_id or "").strip() or resolve_current_build_id(base_root, batch_dir=b_cand)
-        return (
-            rendered
-            .replace("{VERSION}", version)
-            .replace("{BUILD_ID}", eff_build_id)
-            .replace("{OM_SLUG}", om_slug)
-            .replace("{LOG_FILE}", log_rel_path)
-            .replace("{DRAFT_CONTENT}", draft_content)
-            .replace("{PROMPT_FILE}", eff_prompt_rel)
-            .replace("{REPORT_FILE}", eff_report_rel)
-        )
+        return (rendered.replace("{VERSION}", version).replace("{BUILD_ID}", eff_build_id).replace("{OM_SLUG}", om_slug)
+            .replace("{LOG_FILE}", log_rel_path).replace("{DRAFT_CONTENT}", draft_content)
+            .replace("{PROMPT_FILE}", eff_prompt_rel).replace("{REPORT_FILE}", eff_report_rel))
 
     @staticmethod
     def _is_mission_deliverable_ready(
@@ -190,10 +181,23 @@ class AgyPromptContractMixin:
         p_txt = prompt_initio_path.read_text(encoding="utf-8", errors="replace") if (prompt_initio_path is not None and prompt_initio_path.is_file()) else ""
         is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
         if is_ro_plan:
-            rep_txt = ready_rep.read_text(encoding="utf-8", errors="replace")
-            s_idx = rep_txt.find(_AUTO_PLAN_START_MARKER)
-            if s_idx < 0 or rep_txt.find(_AUTO_PLAN_END_MARKER, s_idx + len(_AUTO_PLAN_START_MARKER)) < 0:
-                return False
+            fence_char: Optional[str] = None
+            blocks_cnt, in_block, cur_has_body, fence_len = 0, False, False, 0
+            for ln in ready_rep.read_text(encoding="utf-8", errors="replace").splitlines():
+                s = ln.strip()
+                if not in_block:
+                    if (mf := _OUTER_FENCE_RE.match(s)) is not None:
+                        ch, flen, tail = mf.group(1)[0], len(mf.group(1)), mf.group(2).strip()
+                        if fence_char is None: fence_char, fence_len = ch, flen
+                        elif ch == fence_char and flen >= fence_len and not tail: fence_char, fence_len = None, 0
+                    elif fence_char is None and s == _AUTO_PLAN_START_MARKER:
+                        in_block, cur_has_body = True, False
+                elif s == _AUTO_PLAN_START_MARKER: return False
+                elif s == _AUTO_PLAN_END_MARKER:
+                    if not cur_has_body: return False
+                    blocks_cnt, in_block = blocks_cnt + 1, False
+                elif s: cur_has_body = True
+            if in_block or blocks_cnt != 1: return False
         return (
             "=== RAPPORT DE CLÔTURE ===" in effective_body
             or "[TÉLÉMÉTRIE FIN]" in effective_body

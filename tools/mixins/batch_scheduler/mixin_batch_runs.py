@@ -160,7 +160,7 @@ class BatchRunsMixin:
             'if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid"; fi',
             'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${BATCH_DIR}/batch.pid"; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then rm -f "${ROOT_DIR}/data/batches/batch_active.pid"; fi\' EXIT',
             "run_step() {",
-            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_DIR="${BATCH_DIR}/$1__$2_$3" STEP_STATUS COMMIT_SHA COMMIT_MSG IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=() TIMEOUT_ARGS=()',
+            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_STATUS COMMIT_SHA COMMIT_MSG IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 ; export STEP_DIR="${BATCH_DIR}/$1__$2_$3" ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=() TIMEOUT_ARGS=()',
             '  if [ -n "${BATCH_INV_EFFORT}" ]; then INV_EFFORT_ARGS=(--effort "${BATCH_INV_EFFORT}"); fi',
             '  if [ -n "${BATCH_RUN_EFFORT}" ]; then RUN_EFFORT_ARGS=(--effort "${BATCH_RUN_EFFORT}"); fi',
             '  if [ -n "${BATCH_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--timeout "${BATCH_TIMEOUT}"); fi',

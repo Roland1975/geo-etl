@@ -4,6 +4,7 @@
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
+import pyarrow.parquet as pq
 
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_GENERIC_STRICT_MAX_ID, OM_STRICT_MIN_ID, OM_TEMPLATE_MARKER_RE
 
@@ -17,7 +18,7 @@ _TODO_PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b")
 _ELLIPSIS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?\.\.\.\s*$", re.MULTILINE)
 _ANGLE_PLACEHOLDER_RE = re.compile(r"<([A-Za-zÀ-ÿ][^<>\n]{0,80})>")
 _ALLOWED_CLI_ANGLES = frozenset({"<new_run_id>", "<ref_run_id>", "<RUN_ID>", "<BATCH_ID>", "<STEP_DIR>", "<dag>", "<stage_id>"})
-_NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A$", re.IGNORECASE)
+_NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A(?:\s*\([^)\n]*\))?\.?$", re.IGNORECASE)
 _REPORT_PATH_RE = re.compile(r"((?:data/batches|docs/missions|tmp)/[^\s`'\"\)\],;]+\.(?:md|txt|yaml|json|parquet))")
 _PENDING_BATCH_REPORT_RE = re.compile(r"^data/batches/([^/]+_lot\d+(?:\.\d+)?)/(\d+__\d+_[a-z0-9_]+)/final_report\.md$")
 _TPL_TO_MODE = {"om_read": "READ_ONLY", "om_plan": "READ_ONLY_PLAN", "om_write": "WRITE_COMMIT"}
@@ -128,11 +129,19 @@ class OmLinterMixin:
         if "Rapports Sources" in sec_lines:
             rs_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Rapports Sources"])).strip()
             if rs_clean and not _NA_ONLY_RE.match(rs_clean):
+                q_path = self.root_dir / "data/batches/batch_queue.parquet"
+                q_status_by_id: Dict[str, str] = (
+                    {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in pq.read_table(q_path, columns=["batch_id", "status"]).to_pylist() if r.get("batch_id")}
+                    if q_path.is_file() and q_path.stat().st_size > 0 else {}
+                )
                 for rp in sorted(set(_REPORT_PATH_RE.findall(rs_clean))):
                     target_rp = self.root_dir / rp
-                    is_pending_step = bool(_PENDING_BATCH_REPORT_RE.match(rp)) and target_rp.parent.is_dir()
+                    m_pend = _PENDING_BATCH_REPORT_RE.match(rp)
+                    q_status = q_status_by_id.get(m_pend.group(1)) if m_pend is not None else None
+                    is_pending_step = m_pend is not None and target_rp.parent.is_dir() and q_status in (None, "QUEUED", "RUNNING")
                     if not target_rp.is_file() and not is_pending_step:
-                        issues.append(f"missing source report on disk: '{rp}'")
+                        suffix = f" (terminal batch status: {q_status})" if (m_pend is not None and target_rp.parent.is_dir() and q_status is not None) else ""
+                        issues.append(f"missing source report on disk: '{rp}'{suffix}")
         return issues
 
     def lint_mission_file(
