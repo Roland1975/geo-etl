@@ -12,7 +12,7 @@ import yaml
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BatchSchedulerTool
-from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
+from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, AgyPromptContractMixin
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS
 from tools.om_manager import OmManagerTool
 
@@ -172,3 +172,34 @@ class TestToolDevex07BuildIdSyncAndSpawnOm(BaseGeoETLTest):
             cwd=str(self.tmp_path), env=cli_env, capture_output=True, text=True,
         )
         assert err_proc.returncode == 1 and err_proc.stderr.startswith("❌ ") and "[TOOL-DEVEX-07]" in err_proc.stderr and "Traceback" not in err_proc.stderr
+
+        # 8. Pre-spawn anti-angle-placeholder guard (objectives & title), {stage}/allowed CLI acceptance & SSOT meta_prompt injection
+        q_snap, m_snap = tool.read_queue_rows(ensure_exists=False), sorted((sim_root / "docs/missions").glob("*.md"))
+        bad_obj_txt = (
+            f"<!-- rep.md -->\n{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n"
+            f"  - slug: m_one\n    title: Valid First\n    context_source: C\n    objectives: [Keep clean]\n    target_files: [tools/a.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: '{_VCMD}'\n"
+            f"  - slug: m_two\n    title: Align CSV\n    context_source: C\n    objectives: ['Verify executor=exec_<stage> vs core/logic_<stage>.py']\n    target_files: [tools/b.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: '{_VCMD}'\n```\n{AUTO_PLAN_END_MARKER}\n"
+        )
+        bad_title_txt = bad_obj_txt.replace("title: Valid First", "title: Align <stage> contracts").replace("exec_<stage>", "exec_{stage}").replace("logic_<stage>", "logic_{stage}")
+        ok_angles_txt = bad_obj_txt.replace("exec_<stage>", "exec_{stage} for <stage_id>").replace("logic_<stage>", "logic_{stage}")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Mission #2.*<stage>"):
+            tool.extract_auto_plan_manifest(bad_obj_txt)
+        for rep_name, payload, pat in (("bad_obj.md", bad_obj_txt, r"\[TOOL-DEVEX-07\].*Mission #2.*<stage>"), ("bad_title.md", bad_title_txt, r"\[TOOL-DEVEX-07\].*Mission #1.*<stage>")):
+            rep_bad = d200_0 / "01__009_audit_plan" / rep_name
+            rep_bad.write_text(payload, encoding="utf-8")
+            with patch.object(tool, "plan_batch") as m_plan, pytest.raises(ValueError, match=pat):
+                tool.spawn_plan_from_report(d200_0, "01", report_path=rep_bad, auto_start=False)
+            assert m_plan.call_count == 0 and tool.read_queue_rows(ensure_exists=False) == q_snap and sorted((sim_root / "docs/missions").glob("*.md")) == m_snap
+        parsed_ok = tool.extract_auto_plan_manifest(ok_angles_txt)
+        assert parsed_ok is not None and len(parsed_ok["missions"]) == 2
+        ok_rep = d200_0 / "01__009_audit_plan/ok_angles.md"
+        ok_rep.write_text(ok_angles_txt, encoding="utf-8")
+        sp_dry = tool.spawn_plan_from_report(d200_0, "01", report_path=ok_rep, auto_start=False, dry_run=True)
+        assert sp_dry is not None and len(sp_dry["mission_ids"]) == 2
+        for mid, spec in zip(sp_dry["mission_ids"], parsed_ok["missions"]):
+            md_txt = tool.render_spawned_mission_markdown(mid, spec, d200_0.name, f"data/batches/{d200_0.name}/01__009_audit_plan/final_report.md")
+            assert om_linter.lint_mission_text(f"docs/missions/{mid}_{spec['slug']}.md", md_txt, preflight=True) == []
+        asc = yaml.safe_load((repo_root / "meta_prompt.yaml").read_text(encoding="utf-8"))["auto_spawn_read_only_contract"]
+        assert "placeholder_hygiene_rule" in asc and "{stage}" in asc["placeholder_hygiene_rule"] and "{stage}" in asc["split_1_to_n_rule"] and "{slug}" in asc["split_1_to_n_rule"]
+        rop_prompt = AgyPromptContractMixin.build_consolidated_prompt("run", "ssot", "audit_plan", f"data/batches/{d200_0.name}/01__009_audit_plan/run_thinking.log", draft_file=d200_0 / "01__009_audit_plan/draft.md", prompts_dir=repo_root / "docs/prompts", prompt_file_rel=f"data/batches/{d200_0.name}/01__009_audit_plan/prompt_initio.txt")
+        assert "{stage}" in rop_prompt and "{slug}" in rop_prompt and "chevrons" in rop_prompt

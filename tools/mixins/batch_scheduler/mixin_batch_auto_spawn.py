@@ -9,6 +9,7 @@ import pyarrow.parquet as pq, yaml
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.mixins.batch_scheduler.mixin_batch_spawn_guards import MAX_SPAWN_DEPTH
+from tools.mixins.om_manager.mixin_om_linter import _ALLOWED_CLI_ANGLES, _ANGLE_PLACEHOLDER_RE
 from tools.sync_headers import sync_all_headers
 
 AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
@@ -27,37 +28,25 @@ class BatchAutoSpawnMixin:
     @staticmethod
     def extract_auto_plan_manifest(report_text: str) -> Optional[Dict[str, Any]]:
         blocks: List[str] = []
+        buf: List[str] = []
         fence_char: Optional[str] = None
         fence_len, in_block = 0, False
-        buf: List[str] = []
         for line in report_text.splitlines():
             s = line.strip()
             if not in_block:
                 if (mf := _OUTER_FENCE_RE.match(s)) is not None:
                     ch, ln, tail = mf.group(1)[0], len(mf.group(1)), mf.group(2).strip()
-                    if fence_char is None:
-                        fence_char, fence_len = ch, ln
-                    elif ch == fence_char and ln >= fence_len and not tail:
-                        fence_char, fence_len = None, 0
-                    continue
-                if fence_char is not None:
-                    continue
-                if s == AUTO_PLAN_START_MARKER:
-                    in_block, buf = True, []
-            else:
-                if s == AUTO_PLAN_START_MARKER:
-                    raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Nested AUTO_PLAN_MANIFEST_START marker inside open block.")
-                if s == AUTO_PLAN_END_MARKER:
-                    blocks.append("\n".join(buf).strip())
-                    in_block, buf = False, []
-                else:
-                    buf.append(line)
-        if in_block:
-            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Unclosed AUTO_PLAN_MANIFEST_START block in report.")
-        if not blocks:
-            return None
-        if len(blocks) > 1:
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Multiple ({len(blocks)}) AUTO_PLAN_MANIFEST blocks found in report; expected exactly 1.")
+                    if fence_char is None: fence_char, fence_len = ch, ln
+                    elif ch == fence_char and ln >= fence_len and not tail: fence_char, fence_len = None, 0
+                elif fence_char is None and s == AUTO_PLAN_START_MARKER: in_block, buf = True, []
+            elif s == AUTO_PLAN_START_MARKER:
+                raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Nested AUTO_PLAN_MANIFEST_START marker inside open block.")
+            elif s == AUTO_PLAN_END_MARKER:
+                blocks.append("\n".join(buf).strip()); in_block, buf = False, []
+            else: buf.append(line)
+        if in_block: raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Unclosed AUTO_PLAN_MANIFEST_START block in report.")
+        if not blocks: return None
+        if len(blocks) > 1: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Multiple ({len(blocks)}) AUTO_PLAN_MANIFEST blocks found in report; expected exactly 1.")
         raw_block = blocks[0]
         if _MANIFEST_RO_FORBIDDEN_RE.search(raw_block):
             raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Auto-spawn manifest must not declare MODE: READ_ONLY or MODE: READ_ONLY_PLAN.")
@@ -95,6 +84,9 @@ class BatchAutoSpawnMixin:
                 val = item[list_k]
                 if not isinstance(val, list) or not val or any(not isinstance(x, str) or not x.strip() for x in val):
                     raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{list_k}' must be a non-empty list of non-empty strings.")
+            bad_angles = sorted({f"<{m.group(1)}>" for txt in (item["title"], *item["objectives"]) for m in _ANGLE_PLACEHOLDER_RE.finditer(txt) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
+            if bad_angles:
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} unresolved angle placeholder(s) in title/objectives: {bad_angles[:5]} (use {{var}} or explicit names).")
             non_doc_files = [f for f in item["target_files"] if not f.strip().startswith("docs/")]
             if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES:
                 raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")

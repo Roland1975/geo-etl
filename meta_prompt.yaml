@@ -130,13 +130,14 @@ auto_spawn_read_only_contract:
   max_spawn_depth: 1
   max_non_doc_files_normative: 12
   max_non_doc_files_fail_fast: 15
-  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 0 NEAR, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15."
+  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 0 NEAR, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15. 0 placeholder entre chevrons dans title et objectives (utiliser {stage}, {slug} ou noms explicites ; rejet Fail-Fast pré-spawn [TOOL-DEVEX-07])."
   fractal_header_3_lines:
     line_1: "# docs/missions/<id>_<slug>.md"
     line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
     line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
     line_4: "<!-- OM_TEMPLATE: om_write --> (+ 6 sections canoniques OM passant make om-lint == 0 ; unicité des slug intra-manifeste Fail-Fast)"
   iso_replay_rule: "requires_etl_replay: true obligatoire [TOOL-DEVEX-07] ; validation_cmd inclut make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>."
+  placeholder_hygiene_rule: "Interdiction absolue de tout placeholder entre chevrons dans title et objectives de AUTO_PLAN_MANIFEST (utiliser {stage}, {slug} ou des noms explicites ; seuls les jetons CLI autorisés par om-lint sont admis ; rejet Fail-Fast pré-spawn [TOOL-DEVEX-07])."
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
