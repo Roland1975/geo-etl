@@ -38,6 +38,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         meth_map = {e["id"]: e["rule"] for e in meta_doc["ai_directives"]["methodology_and_memory_limits"]}
         assert all(t in meth_map["OPS_TIMEOUT_GUARD"] for t in ("[OPS-TIMEOUT-GUARD]", "metrics-forecast", "43200", "25920", "+35%", "60%")) and all(t in meth_map["OPS_VALHALLA_MEM"] for t in ("[OPS-VALHALLA-MEM]", "make valhalla-restart", "make valhalla-stop", "make valhalla-start"))
         assert all(t in meth_map["OPS_CONCURRENCY_GUARD"] for t in ("[OPS-CONCURRENCY-GUARD]", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "DROP TABLE", "pillars_memory_limit_gb=32")) and all(t in str(meta_doc["cli_investigation_routing"]) for t in ("valhalla-restart", "valhalla-stop", "valhalla-start"))
+        assert all(t in meth_map["OPS_SENTINEL_ISO_DRYRUN"] for t in ("[OPS-SENTINEL-ISO]", "sentinel_arlon_luxembourg", "westhoek_rural", "antwerp_port", "eupen_aachen", "uccle_commune", "benelux_fr_de", "GLOBAL-ARC-50"))
         batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
         assert len(batch_mixins) == 18
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
@@ -45,6 +46,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         inv_s, run_s = Path("docs/prompts/inv.txt").read_text(encoding="utf-8"), Path("docs/prompts/run.txt").read_text(encoding="utf-8")
         assert len(inv_s.encode()) < 3500 and len(run_s.encode()) < 5500 and all(t in inv_s for t in ("[OPS-TIMEOUT-GUARD]", "make metrics-forecast", "batch.max_timeout_sec", "25920")) and all(t in run_s for t in ("[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]", "make valhalla-restart", "make valhalla-stop", "make valhalla-start", "pillars_memory_limit_gb=32"))
         assert all(len((t := Path(p).read_text(encoding="utf-8")).splitlines()) <= 45 and all(g in t for g in ("[OPS-TIMEOUT-GUARD]", "[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]")) for p in ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_04.yaml", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml"))
+        assert len((run_w := Path("docs/prompts/run_write.txt").read_text(encoding="utf-8")).encode()) < 5500 and "uccle_churchill" not in run_s and all(all(t in s for t in ("[OPS-SENTINEL-ISO]", "sentinel_arlon_luxembourg", "benelux_fr_de", "GLOBAL-ARC-50")) for s in (run_w, run_s)) and all(len((t := Path(p).read_text(encoding="utf-8")).splitlines()) <= 45 and all(g in t for g in ("[OPS-SENTINEL-ISO]", "sentinel_arlon_luxembourg", "benelux_fr_de")) for p in ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_08.yaml", "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_50.yaml")) and DocCoherenceAuditorMixin.collect_doc_coherence_issues(Path(".")) == []
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("makefiles").glob("*.mk")))
         root_mk = Path("Makefile").read_text(encoding="utf-8")
         assert all(t not in mk_all for t in ("agy-inv:", "agy-run:", "agy-tail:", "agy-stop:", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop"))
