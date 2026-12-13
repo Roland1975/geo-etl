@@ -33,7 +33,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         cfg2.update({
             "dags.registry": ["iso", "infra"], "dags.default_dag": "iso",
             "dags.infra.prefix": "INFRA", "dags.infra.order_key": "infra_dag.execution_order",
-            "dags.infra.run_id_fields": ["infra.osm_tag", "infra.gtfs_tag", "global.active_toi"], "dags.infra.requires_infra_preflight": False, "dags.infra.requires_overture_preflight": False, "dags.infra.requires_footprint_preflight": True,
+            "dags.infra.run_id_fields": ["infra.osm_tag", "infra.gtfs_tag", "global.active_toi"], "dags.infra.requires_infra_preflight": False, "dags.infra.requires_overture_preflight": False, "dags.infra.requires_footprint_preflight": True, "dags.infra.requires_iso_parent_preflight": False,
             "infra_dag.execution_order": [{"idx": 1, "id": "infra_prep_osm"}, {"idx": 2, "id": "infra_build_tiles"}],
             "infra.osm_tag": "osm2026", "infra.gtfs_tag": "gtfs2026",
             "infra_prep_osm.enabled": True, "infra_prep_osm.depends_on": [],
@@ -46,7 +46,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         assert infra_spec["prefix"] == "INFRA" and infra_spec["order_key"] == "infra_dag.execution_order"
         assert infra_spec["requires_infra_preflight"] is False
         assert get_dag_spec(cfg2)["name"] == "iso" and get_dag_spec(cfg2)["requires_infra_preflight"] is True
-        cfg3 = dict(cfg2, **{"dags.registry": ["iso", "infra", "overture"], "dags.overture.prefix": "OVERTURE", "dags.overture.order_key": "overture_dag.execution_order", "dags.overture.run_id_fields": [], "dags.overture.requires_infra_preflight": False, "dags.overture.requires_overture_preflight": False, "dags.overture.requires_footprint_preflight": False, "overture_dag.execution_order": [{"idx": 1, "id": "ov_fetch_raw"}], "overture.release_tag": "2026-10-21.0", "ov_fetch_raw.persistent_fallback_dir": (self.tmp_path / "ov_cache/{overture.release_tag}").as_posix()})
+        cfg3 = dict(cfg2, **{"dags.registry": ["iso", "infra", "overture"], "dags.overture.prefix": "OVERTURE", "dags.overture.order_key": "overture_dag.execution_order", "dags.overture.run_id_fields": [], "dags.overture.requires_infra_preflight": False, "dags.overture.requires_overture_preflight": False, "dags.overture.requires_footprint_preflight": False, "dags.overture.requires_iso_parent_preflight": False, "overture_dag.execution_order": [{"idx": 1, "id": "ov_fetch_raw"}], "overture.release_tag": "2026-10-21.0", "ov_fetch_raw.persistent_fallback_dir": (self.tmp_path / "ov_cache/{overture.release_tag}").as_posix()})
         assert get_dag_spec(cfg3, "overture")["requires_infra_preflight"] is False
         ov_fb_dir = self.tmp_path / "ov_cache" / "2026-10-21.0"
         ov_fb_dir.mkdir(parents=True, exist_ok=True)
@@ -70,7 +70,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): list_registered_dags({"dag.execution_order": []})
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): get_dag_spec({k: v for k, v in cfg2.items() if k != "dags.default_dag"})
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): get_dag_spec({k: v for k, v in cfg2.items() if not k.startswith("dags.iso.")}, "iso")
-        for req_pf in ("requires_infra_preflight", "requires_overture_preflight", "requires_footprint_preflight"):
+        for req_pf in ("requires_infra_preflight", "requires_overture_preflight", "requires_footprint_preflight", "requires_iso_parent_preflight"):
             with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\] \[GLOBAL-ARC-25\]"): get_dag_spec({k: v for k, v in cfg2.items() if k != f"dags.infra.{req_pf}"}, "infra")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-52\]"): get_dag_spec({**cfg2, "dags.infra.requires_infra_preflight": "false"}, "infra")
 
@@ -82,9 +82,9 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
             "[dag]\nexecution_order = [{'idx': 0, 'id': 'iso_stage_a'}]\n"
             "[dags]\nregistry = ['iso', 'infra']\ndefault_dag = iso\n"
             "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\n"
-            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
+            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n"
             "[dags.infra]\nprefix = INFRA\norder_key = infra_dag.execution_order\n"
-            "run_id_fields = ['infra.osm_tag', 'infra.gtfs_tag', 'global.active_toi']\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\n"
+            "run_id_fields = ['infra.osm_tag', 'infra.gtfs_tag', 'global.active_toi']\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n"
             "[infra_dag]\nexecution_order = [{'idx': 1, 'id': 'infra_prep_osm'}]\n"
             "[infra]\nosm_tag = osm2026\ngtfs_tag = gtfs2026\n"
             "[global]\noutput_base_dir = data/runs\nactive_toi = uccle_churchill\n"
@@ -185,8 +185,8 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
             "; 00_global.ini\n"
             "[dag]\nexecution_order = [{'idx': 0, 'id': 'iso_a'}]\n"
             "[dags]\nregistry = ['iso', 'infra']\ndefault_dag = iso\n"
-            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = []\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
-            "[dags.infra]\nprefix = INFRA\norder_key = infra_dag.execution_order\nrun_id_fields = []\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = []\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n"
+            "[dags.infra]\nprefix = INFRA\norder_key = infra_dag.execution_order\nrun_id_fields = []\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n"
             "[infra_dag]\nexecution_order = [{'idx': 1, 'id': 'infra_b'}]\n",
             encoding="utf-8",
         )

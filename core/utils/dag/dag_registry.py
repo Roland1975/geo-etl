@@ -43,8 +43,9 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
     pf_k = f"dags.{target}.requires_infra_preflight"
     ov_pf_k = f"dags.{target}.requires_overture_preflight"
     fp_pf_k = f"dags.{target}.requires_footprint_preflight"
+    iso_pf_k = f"dags.{target}.requires_iso_parent_preflight"
 
-    for req_k in (prefix_k, order_k, fields_k, pf_k, ov_pf_k, fp_pf_k):
+    for req_k in (prefix_k, order_k, fields_k, pf_k, ov_pf_k, fp_pf_k, iso_pf_k):
         if req_k not in config:
             raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Missing required DAG key '{req_k}'.")
 
@@ -62,7 +63,7 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
     execution_order = config[order_key]
     if not isinstance(execution_order, list):
         raise ValueError(f"[GLOBAL-ARC-52] '{order_key}' for DAG '{target}' must be a list.")
-    for b_k in (pf_k, ov_pf_k, fp_pf_k):
+    for b_k in (pf_k, ov_pf_k, fp_pf_k, iso_pf_k):
         if not isinstance(config[b_k], bool):
             raise ValueError(f"[GLOBAL-ARC-52] '{b_k}' must be a boolean, got {config[b_k]!r}.")
     return {
@@ -74,6 +75,7 @@ def get_dag_spec(config: Mapping[str, Any], dag_name: Optional[str] = None) -> D
         "requires_infra_preflight": config[pf_k],
         "requires_overture_preflight": config[ov_pf_k],
         "requires_footprint_preflight": config[fp_pf_k],
+        "requires_iso_parent_preflight": config[iso_pf_k],
     }
 
 

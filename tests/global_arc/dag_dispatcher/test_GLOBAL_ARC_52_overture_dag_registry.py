@@ -132,10 +132,10 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
             "[dag]\nexecution_order = [{'idx': 0, 'id': 'ingest_overture_transit'}]\n"
             "[dags]\nregistry = ['iso', 'overture']\ndefault_dag = iso\n"
             "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\n"
-            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n"
+            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi']\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n"
             "[dags.overture]\nprefix = OVERTURE\norder_key = overture_dag.execution_order\n"
             "run_id_fields = ['overture_fetch_raw.candidate_release', 'overture_fetch_raw.candidate_dataset']\n"
-            "requires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\n"
+            "requires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\nrequires_iso_parent_preflight = false\n"
             "[overture_dag]\n"
             "execution_order = [{'idx': 0, 'id': 'overture_fetch_raw'}, {'idx': 10, 'id': 'overture_validate_contracts'}, {'idx': 20, 'id': 'overture_diff_and_audit'}]\n"
             "[global]\noutput_base_dir = data/runs\nactive_toi = brussels\n"
@@ -204,7 +204,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         retired_iso = {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_division_store", "prep_origins_res11", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes"}
         assert len(iso_ids) == 7 and "enrich_gtfs_layer_res12" in iso_ids and not (retired_iso & set(iso_ids)) and len(inf_ids) >= 7 and "infra_build_routing_pillars" in inf_ids and len(ov_ids) >= 8 and "overture_build_road_network" in ov_ids and "overture_build_morphology_store" in ov_ids and "overture_build_routing_targets" in ov_ids
         assert iso_sp["run_id_fields"] == ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]
-        assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True
-        assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True
-        assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False
+        assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True and iso_sp["requires_iso_parent_preflight"] is False
+        assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True and inf_sp["requires_iso_parent_preflight"] is False
+        assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False and ov_sp["requires_iso_parent_preflight"] is False
         assert "active_dag in (" not in Path("main.py").read_text(encoding="utf-8")

@@ -44,11 +44,11 @@ class TestToolDevex05LineagePinningCli(DevexCliSuiteMixin, BaseGeoETLTest):
             "[dags.iso]\n"
             "prefix = ISO\n"
             "order_key = dag.execution_order\n"
-            'run_id_fields = ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n'
+            'run_id_fields = ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n'
             "[dags.infra]\n"
             "prefix = INFRA\n"
             "order_key = infra_dag.execution_order\n"
-            'run_id_fields = ["global.active_gtfs_profile"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\n'
+            'run_id_fields = ["global.active_gtfs_profile"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n'
             "[infra_dag]\n"
             'execution_order = [{"idx": 5, "id": "infra_prep_gtfs"}]\n',
             encoding="utf-8",

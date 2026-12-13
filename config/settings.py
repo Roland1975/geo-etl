@@ -73,12 +73,13 @@ def resolve_ini_file_path(
     sid = stage_id.strip()
     clean_dag = dag_name.strip().lower() if dag_name is not None and dag_name.strip() else None
     if clean_dag is not None:
+        prefixed_stage = sid.startswith(f"{clean_dag}_") or (clean_dag == "exports" and sid.startswith("exp_"))
         raw_cands: List[Path] = (
             [ini_dir / f"{sid}.ini", ini_dir / f"common_{sid}.ini"]
-            if sid.startswith(f"{clean_dag}_")
+            if prefixed_stage
             else [ini_dir / f"{clean_dag}_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]
         )
-    elif sid.startswith(("global_", "common_", "iso_", "infra_", "overture_")) or sid.endswith("_dag"):
+    elif sid.startswith(("global_", "common_", "iso_", "infra_", "overture_", "exp_")) or sid.endswith("_dag"):
         raw_cands = [ini_dir / f"{sid}.ini"]
     else:
         raw_cands = [ini_dir / f"iso_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]

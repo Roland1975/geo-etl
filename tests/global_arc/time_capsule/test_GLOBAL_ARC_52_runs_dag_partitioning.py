@@ -69,7 +69,7 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
             **cfg, "dags.registry": [*list(cfg["dags.registry"]), "custom"],
             "dags.custom.prefix": "CUSTOM", "dags.custom.order_key": "custom_dag.execution_order",
             "dags.custom.run_id_fields": ["global.active_toi"], "custom_dag.execution_order": [{"idx": 0, "id": "custom_stage"}],
-            "dags.custom.requires_infra_preflight": False, "dags.custom.requires_overture_preflight": False, "dags.custom.requires_footprint_preflight": False,
+            "dags.custom.requires_infra_preflight": False, "dags.custom.requires_overture_preflight": False, "dags.custom.requires_footprint_preflight": False, "dags.custom.requires_iso_parent_preflight": False,
         }
         assert infer_run_dag(cfg_4dag, "CUSTOM_20261203T100000_brussels") == "custom"
 

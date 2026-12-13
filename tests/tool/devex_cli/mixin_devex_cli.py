@@ -38,7 +38,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             'run_id_fields = ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]\n'
             "requires_infra_preflight = true\n"
             "requires_overture_preflight = true\n"
-            "requires_footprint_preflight = true\n",
+            "requires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n",
             encoding="utf-8",
         )
         (ini_dir / "00_global.ini").write_text(
