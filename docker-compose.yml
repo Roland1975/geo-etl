@@ -115,3 +115,30 @@ services:
       - VALHALLA_CONCURRENCY=${VALHALLA_CONCURRENCY:-12}
       - VALHALLA_THOR_CLEAR_MEM=${VALHALLA_THOR_CLEAR_MEM:-true}
       - VALHALLA_MAX_CACHE_SIZE=${VALHALLA_MAX_CACHE_SIZE:-2147483648}
+
+  geo-sandbox:
+    # [REG-EXP-04] Ephemeral offline validation container (0 MB idle RAM without --profile sandbox)
+    profiles:
+      - sandbox
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    image: geo-etl-sandbox:latest
+    container_name: geo-sandbox
+    user: "1000:1000"
+    mem_limit: 8g
+    cpus: 8
+    network_mode: "none"
+    volumes:
+      - ./:/app:ro
+      - ./data/runs:/app/data/runs:ro
+      - ./data/pins:/app/data/pins:ro
+      - ./data/exports:/app/data/exports:rw
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PYTHONPATH=/app
+      - HOME=/tmp
+      - SPARK_LOCAL_IP=127.0.0.1
+      - SPARK_JARS_DIR=/opt/spark-jars
+      - SPARK_CONF_DIR=/opt/spark-conf
+

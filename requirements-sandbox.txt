@@ -1,0 +1,31 @@
+# requirements-sandbox.txt
+# [REG-EXP-04] Pinned 100% (==) isolated dependencies for geo-sandbox offline validation container
+
+# Lakehouse Engines & SQL AST Validation
+pyspark==3.5.3
+delta-spark==3.2.1
+pyiceberg[pyarrow]==0.8.1
+sqlalchemy==2.0.36
+sqlglot==25.29.0
+
+# Core Data, Geospatial & H3
+duckdb==1.5.6
+pyarrow==26.0.0
+pandas==2.2.2
+geopandas==1.2.0
+pyogrio==0.13.0
+pyproj==3.7.0
+shapely==2.2.0
+h3==4.5.0
+PyYAML==6.0.3
+
+# Headless Notebook Execution & BI Deliverables
+nbconvert==7.16.4
+ipykernel==6.29.5
+jupyter_client==8.6.3
+matplotlib==3.9.2
+openpyxl==3.1.5
+
+# Marketing SVG -> PNG 1600x900 Rasterization & Image QA
+cairosvg==2.7.1
+Pillow==11.0.0

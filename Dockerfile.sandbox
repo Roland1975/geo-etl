@@ -1,0 +1,44 @@
+# Dockerfile.sandbox
+# [REG-EXP-04] Ephemeral offline validation container (PySpark/Delta/PyIceberg, sqlglot, nbconvert, GIS, CairoSVG/Pillow)
+
+FROM python:3.11-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    PYTHONPATH=/app \
+    SPARK_LOCAL_IP=127.0.0.1 \
+    SPARK_JARS_DIR=/opt/spark-jars \
+    SPARK_CONF_DIR=/opt/spark-conf \
+    JAVA_HOME=/usr/lib/jvm/java-17
+
+# 1. System dependencies: OpenJDK 17 (PySpark/Delta), Cairo/Pango/librsvg2 (SVG->PNG), fonts & procps
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jre-headless \
+    libcairo2 \
+    libpango-1.0-0 \
+    libpangocairo-1.0-0 \
+    libgdk-pixbuf-2.0-0 \
+    shared-mime-info \
+    librsvg2-bin \
+    fonts-dejavu-core \
+    fonts-liberation \
+    curl \
+    ca-certificates \
+    procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sfn "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /usr/lib/jvm/java-17
+
+# 2. Pinned isolated Python stack + python3 Jupyter kernel
+COPY requirements-sandbox.txt /tmp/requirements-sandbox.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-sandbox.txt \
+    && python3 -m ipykernel install --sys-prefix --name python3
+
+# 3. Pre-download Delta/Spark JARs & Ivy cache for 100% offline (--network none) execution as user 1000:1000
+RUN mkdir -p /opt/spark-jars /opt/spark-ivy /opt/spark-conf \
+    && python3 -c "import glob, os, shutil; from pyspark.sql import SparkSession; from delta import configure_spark_with_delta_pip; b = SparkSession.builder.appName('preload_delta_jars').master('local[1]').config('spark.ui.enabled', 'false').config('spark.driver.bindAddress', '127.0.0.1').config('spark.driver.host', '127.0.0.1').config('spark.jars.ivy', '/opt/spark-ivy').config('spark.sql.extensions', 'io.delta.sql.DeltaSparkSessionExtension').config('spark.sql.catalog.spark_catalog', 'org.apache.spark.sql.delta.catalog.DeltaCatalog'); s = configure_spark_with_delta_pip(b).getOrCreate(); s.stop(); jars = sorted(glob.glob('/opt/spark-ivy/jars/*.jar')); [shutil.copy2(j, os.path.join('/opt/spark-jars', os.path.basename(j))) for j in jars]; copied = sorted(glob.glob('/opt/spark-jars/*.jar')); assert copied, '[REG-EXP-04] No Delta/Spark JARs cached in /opt/spark-jars'; open('/opt/spark-conf/spark-defaults.conf', 'w', encoding='utf-8').write('spark.jars ' + ','.join(copied) + '\nspark.jars.ivy /opt/spark-ivy\nspark.ui.enabled false\nspark.driver.bindAddress 127.0.0.1\nspark.driver.host 127.0.0.1\n')" \
+    && chmod -R a+rX /opt/spark-jars /opt/spark-ivy /opt/spark-conf
+
+WORKDIR /app
+
+ENTRYPOINT ["python3", "-m", "tools.sandbox_validator"]

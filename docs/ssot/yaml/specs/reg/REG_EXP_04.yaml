@@ -1,0 +1,30 @@
+# docs/ssot/yaml/specs/reg/REG_EXP_04.yaml
+specifications:
+  - id: "REG-EXP-04"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Conteneur Compagnon geo-sandbox Offline & Validateur Fractal 5 Portes Fail-Fast"
+    description: >-
+      Spécifie le conteneur compagnon éphémère geo-sandbox isolé (Dockerfile.sandbox sur
+      python:3.11-slim-bookworm + OpenJDK 17 + Cairo/Pango/librsvg2/fonts + JARs Delta/Spark
+      pré-téléchargés dans /opt/spark-jars/ et cache Ivy /opt/spark-ivy/ + spark-defaults.conf pour
+      exécution 100 % hors-ligne --network none ; requirements-sandbox.txt épinglé 100 % == sans
+      toucher requirements.txt ; service geo-sandbox sous profiles: [sandbox] dans docker-compose.yml
+      avec 0 MB RAM au repos, mem_limit 8g, cpus 8, user 1000:1000, network_mode none, volumes :ro
+      sur /app, data/runs, data/pins et :rw sur data/exports) ainsi que le validateur CLI fractal
+      tools/sandbox_validator.py (BaseCLITool + SandboxLakehouseSqlMixin + SandboxGisAssetsMixin)
+      appliquant 5 portes Fail-Fast et écrivant atomiquement sandbox_validation_report.json :
+      Porte 1a (0 uint*/int8/int16 récursif Arrow, Z-Order croissant sur tous les row-groups, 4 clés
+      kv_metadata obligatoires, parité num_rows vs release_manifest.json), Porte 1b (PySpark offline,
+      Delta Lake _delta_log ZSTD minReaderVersion=1/minWriterVersion=2 + parité COUNT(*), PyIceberg
+      pyarrow_to_schema 100 % Parquets + catalogue SQLite local), Porte 2 (sqlglot strict
+      snowflake/bigquery/databricks, 0 CRS banni, 0 CREATE EXTERNAL TABLE, SECURE VIEW, signatures
+      H3_LATLNG_TO_CELL / H3_LATLNG_TO_CELL_STRING et CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat),
+      12), filtre qa_status_code), Porte 3 (jupyter nbconvert --execute headless 0 erreur, 100 %
+      cellules exécutées), Porte 4 (GeoParquet 1.1 OGC:CRS84 + GPKG pyogrio OGC:CRS84 + csv.gz UTF-8
+      parité en-têtes/lignes et couverture DATA_DICTIONARY.csv) et Porte 5 (rastérisation des 6
+      assets/*.svg en PNG 1600x900 via cairosvg/rsvg-convert, Pillow stddev > 5.0, poids < 500 KB
+      avec re-quantification palette 256 couleurs si nécessaire).
+    implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py & tools/mixins/sandbox_validator/*.py"
+    test_binding: "test_REG_EXP_04_sandbox_validator_gates.py"
