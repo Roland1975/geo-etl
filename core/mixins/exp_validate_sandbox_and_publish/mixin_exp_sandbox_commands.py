@@ -58,7 +58,7 @@ class ExpSandboxCommandsMixin:
             "  - Report Verdict  : Inspect sandbox_validation_report.json (global_status, portals.{portal}.gates, internal_qa, exit_code).",
             "  - Isolated Debug  : make sandbox-validate run=<EXP_*> portals=snowflake gates=1a,2,5 sample_only=1",
             "  - Output Layout   : Inspect validation_out/{portal}/ (assets, reports, delta, iceberg, executed_notebooks) and validation_out/_internal_qa/.",
-            "  - Visual PNG QA   : Verify rasterized PNG assets (1600x900, < 500 KB) across {portal}/assets/01..06_*.png, {portal}/reports/coverage_map_{portal}.png and reports/commercial_lots_map.png.",
+            "  - Visual PNG QA   : Verify 37 rasterized PNGs (1600x900, < 500 KB, text pixel-diff) across {portal}/assets/{01..04,05a,05b,05c,06}_*.png, {portal}/reports/coverage_map_{portal}.png and reports/commercial_lots_map.png.",
         ])
         return "\n".join(lines)
 

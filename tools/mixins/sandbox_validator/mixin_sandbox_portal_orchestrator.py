@@ -99,9 +99,21 @@ class SandboxPortalOrchestratorMixin:
                 if fp.suffix.lower() == ".svg":
                     svgs_xml_checked += 1
                     try:
-                        ET.fromstring(raw)
+                        svg_root = ET.fromstring(raw)
                     except ET.ParseError as exc:
                         errs.append(f"invalid_svg_xml:{rel}:{exc}")
+                    else:
+                        n_txt = sum(1 for el in svg_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
+                        if n_txt < 4:
+                            errs.append(f"svg_insufficient_text:{rel}:{n_txt}")
+        req_fmts = {str(f).strip() for f in portal_manifest.get("required_formats", ())}
+        has_res8_fmt = any(f.endswith("_res8") for f in req_fmts)
+        for entry in portal_manifest.get("files", ()):
+            ep = str(entry.get("path", "")).strip() if isinstance(entry, Mapping) else ""
+            if "rollup_res8" in ep or "rollup_geo_res8" in ep:
+                ok_r8 = (ep.endswith(".geoparquet") and "geoparquet_res8" in req_fmts) or (ep.endswith(".gpkg") and "gpkg_res8" in req_fmts) or (ep.endswith(".csv.gz") and "csv_res8" in req_fmts) or (ep.endswith(".parquet") and has_res8_fmt)
+                if not ok_r8:
+                    errs.append(f"unrouted_rollup_res8:{ep}")
         dd_path, dict_cols = portal_dir / "docs" / "DATA_DICTIONARY.csv", []
         if dd_path.is_file():
             with dd_path.open("r", encoding="utf-8", newline="") as fh:
@@ -154,9 +166,12 @@ class SandboxPortalOrchestratorMixin:
                 raise ValueError(f"[REG-EXP-04] Forbidden 'uccle_churchill' token in COMMERCIAL root artifact: {req_p.name}")
             if req_p.suffix.lower() == ".svg":
                 try:
-                    ET.fromstring(raw)
+                    svg_root = ET.fromstring(raw)
                 except ET.ParseError as exc:
                     raise ValueError(f"[REG-EXP-04] Invalid XML in root SVG '{req_p.name}': {exc}") from exc
+                n_txt = sum(1 for el in svg_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
+                if n_txt < 4:
+                    raise ValueError(f"[REG-EXP-04] Root SVG '{req_p.name}' has fewer than 4 non-empty <text> elements (got {n_txt}).")
         qa_gates: Dict[str, Any] = {"hygiene": {"status": "PASS", "release_mode": release_mode, "files_checked": 2, "svg_xml_valid": True}}
         if "3" in active_gates:
             qa_gates["3"] = self.validate_notebooks_headless(rel_p, qa_out, timeout_sec=notebook_timeout_sec, notebook_paths=[rel_p / INTERNAL_QA_NOTEBOOK_REL])

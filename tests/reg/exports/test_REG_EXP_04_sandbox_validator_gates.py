@@ -71,7 +71,7 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             (sql_dir / fname).write_text(str(tpls["sql"][fname]).format(**fmt), encoding="utf-8")
         for nb_name in ("quickstart_databricks.ipynb", "executive_demo.ipynb"):
             (nb_dir / nb_name).write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [{"cell_type": "code", "execution_count": None, "outputs": [], "source": ["x = 1"]}]}), encoding="utf-8")
-        svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#111"/></svg>'
+        svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#F8FAFC"/><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">Metric A</text><text font-family="DejaVu Sans">Metric B</text><text font-family="DejaVu Sans">Footer</text></svg>'
         for svg_n in EXPECTED_ASSET_SVGS:
             (assets_dir / svg_n).write_text(svg_ok, encoding="utf-8")
 
@@ -130,14 +130,16 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
         setattr(fake_sg_errs, "ErrorLevel", types.SimpleNamespace(RAISE="RAISE"))
         setattr(fake_sqlglot, "parse", lambda sql, read=None, error_level=None: (_ for _ in ()).throw(SyntaxError("bad sql")) if "SYNTAX_ERROR" in sql else [s.strip() for s in sql.split(";") if s.strip()])
 
-        pil_state: Dict[str, Any] = {"size": (1600, 900), "mode": "RGBA", "stddev": [42.0, 38.0, 35.0], "payload": b"P" * 1024}
+        pil_state: Dict[str, Any] = {"size": (1600, 900), "mode": "RGBA", "stddev": [42.0, 38.0, 35.0], "diff_sum": [1250.0, 1250.0, 1250.0], "payload": b"P" * 1024}
         mk_img: Any = lambda: types.SimpleNamespace(size=pil_state["size"], mode=pil_state["mode"], convert=lambda _m: types.SimpleNamespace(quantize=lambda colors=256: types.SimpleNamespace(save=lambda p, format="PNG", optimize=True: Path(p).write_bytes(pil_state["payload"]))))
-        fake_pil, fake_pil_img, fake_pil_stat, fake_cairo = types.ModuleType("PIL"), types.ModuleType("PIL.Image"), types.ModuleType("PIL.ImageStat"), types.ModuleType("cairosvg")
+        fake_pil, fake_pil_img, fake_pil_chops, fake_pil_stat, fake_cairo = types.ModuleType("PIL"), types.ModuleType("PIL.Image"), types.ModuleType("PIL.ImageChops"), types.ModuleType("PIL.ImageStat"), types.ModuleType("cairosvg")
         setattr(fake_pil_img, "open", lambda _p: contextlib.nullcontext(mk_img()))
-        setattr(fake_pil_stat, "Stat", lambda _im: types.SimpleNamespace(stddev=pil_state["stddev"]))
+        setattr(fake_pil_chops, "difference", lambda _a, _b: "DIFF")
+        setattr(fake_pil_stat, "Stat", lambda im: types.SimpleNamespace(stddev=pil_state["stddev"], sum=pil_state["diff_sum"] if im == "DIFF" else [1.0, 1.0, 1.0]))
         setattr(fake_pil, "Image", fake_pil_img)
+        setattr(fake_pil, "ImageChops", fake_pil_chops)
         setattr(fake_pil, "ImageStat", fake_pil_stat)
-        setattr(fake_cairo, "svg2png", lambda url, write_to, output_width, output_height: Path(write_to).write_bytes(pil_state["payload"]))
+        setattr(fake_cairo, "svg2png", lambda url=None, write_to=None, bytestring=None, output_width=1600, output_height=900: (Path(write_to).write_bytes(pil_state["payload"]) if write_to else pil_state["payload"]))
 
         nb_mode: Dict[str, str] = {"mode": "ok"}
         fake_sub_run: Any = lambda cmd, **kw: ((Path(cmd[cmd.index("--output-dir") + 1]) / Path(cmd[-1]).name).write_text(json.dumps({"nbformat": 4, "cells": [{"cell_type": "code", "execution_count": None if nb_mode["mode"] == "unexec" else 1, "outputs": [{"output_type": "error", "ename": "Boom"}] if nb_mode["mode"] == "err" else []}]}), encoding="utf-8"), types.SimpleNamespace(returncode=0, stderr=""))[1]
@@ -145,13 +147,13 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             "pyspark": types.ModuleType("pyspark"), "pyspark.sql": types.SimpleNamespace(SparkSession=types.SimpleNamespace(builder=fake_bldr)), "pyspark.sql.types": types.SimpleNamespace(ByteType=_ByteT, ShortType=_ShortT),
             "delta": types.SimpleNamespace(DeltaTable=types.SimpleNamespace(isDeltaTable=lambda _s, p: (Path(p) / "_delta_log").is_dir()), configure_spark_with_delta_pip=lambda b: b),
             "pyiceberg": types.ModuleType("pyiceberg"), "pyiceberg.io": types.ModuleType("pyiceberg.io"), "pyiceberg.io.pyarrow": types.SimpleNamespace(pyarrow_to_schema=lambda sc: sc), "pyiceberg.catalog": types.ModuleType("pyiceberg.catalog"), "pyiceberg.catalog.sql": types.SimpleNamespace(SqlCatalog=lambda *_a, **_kw: fake_ice_cat),
-            "sqlglot": fake_sqlglot, "sqlglot.errors": fake_sg_errs, "PIL": fake_pil, "PIL.Image": fake_pil_img, "PIL.ImageStat": fake_pil_stat, "cairosvg": fake_cairo,
+            "sqlglot": fake_sqlglot, "sqlglot.errors": fake_sg_errs, "PIL": fake_pil, "PIL.Image": fake_pil_img, "PIL.ImageChops": fake_pil_chops, "PIL.ImageStat": fake_pil_stat, "cairosvg": fake_cairo,
         }
         with patch.dict(sys.modules, stub_mods), patch("tools.mixins.sandbox_validator.mixin_sandbox_lakehouse_sql.subprocess.run", side_effect=fake_sub_run):
             assert tool.validate_pyspark_delta_and_iceberg(rel, out_dir, manifest, sample_only=True)["delta_tables_verified"] == 1
             assert tool.validate_sql_dialects_and_h3_ast(rel)["files_parsed"] == 4
             assert tool.validate_notebooks_headless(rel, out_dir)["code_cells_executed"] == 2
-            assert tool.rasterize_and_validate_svg_assets(rel, out_dir)["pngs_validated"] == 6
+            assert len(EXPECTED_ASSET_SVGS) == 8 and tool.rasterize_and_validate_svg_assets(rel, out_dir)["pngs_validated"] == 8
 
             fake_fields.append(types.SimpleNamespace(name="bad_short", dataType=_ShortT()))
             with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):
@@ -183,7 +185,14 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text("<svg><text>Lux & Bel</text></svg>", encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*XML"):
                 tool.rasterize_and_validate_svg_assets(rel, out_dir)
+            (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text('<svg xmlns="http://www.w3.org/2000/svg"><text>One</text><text>Two</text></svg>', encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*fewer than 4"):
+                tool.rasterize_and_validate_svg_assets(rel, out_dir)
             (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text(svg_ok, encoding="utf-8")
+            pil_state["diff_sum"] = [0.0, 0.0, 0.0]
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*blank-text"):
+                tool.rasterize_and_validate_svg_assets(rel, out_dir)
+            pil_state["diff_sum"] = [1250.0, 1250.0, 1250.0]
             for bad_pil in ({"stddev": [0.0, 0.0, 0.0]}, {"stddev": [20.0, 20.0, 20.0], "size": (800, 600)}, {"stddev": [20.0, 20.0, 20.0], "size": (1600, 900), "payload": b"X" * 600000}):
                 pil_state.update(bad_pil)
                 with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):

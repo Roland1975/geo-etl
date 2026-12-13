@@ -8,7 +8,8 @@ import pytest
 import yaml
 
 from config.settings import load_config
-from core.mixins.exp_assemble_portal_kits_and_map import BANNED_VIOLET_HEX_CODES, VIOLET_FREE_PALETTE
+from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, BANNED_VIOLET_HEX_CODES, VIOLET_FREE_PALETTE
+from tools.mixins.sandbox_validator import EXPECTED_ASSET_SVGS
 from core.utils.config.exports_catalog_loader import (
     CARTO_TITLE_RE,
     COMMERCIAL_COLUMNS_CSV,
@@ -57,6 +58,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             "[DAG: exports — Règles Métier & Portails]", "benelux_fr_de", "TEST_ONLY", "AWS S3",
             "INT32", "INT64", "OGC:CRS84", "PUBLISH_PLAYBOOK_", "commercial_portal_routing_cfg.csv",
             "commercial_territories_cfg.csv", "commercial_columns_cfg.csv", "COMMERCIAL_EXPORTS_CHARTER.md",
+            "38 SVGs", "37 PNGs", "Image #1..#8",
         ):
             assert tok in agents_txt, f"Missing AGENTS.md token: {tok}"
 
@@ -169,8 +171,10 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         assert guide_p.is_file()
         guide_txt = guide_p.read_text(encoding="utf-8")
         assert guide_txt.splitlines()[0] == "# docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
-        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring"):
+        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring", "37", "05a_corridor_and_countries", "pixel-diff", "unrouted_rollup_res8"):
             assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md token: {gtok}"
+        assert EXPECTED_ASSET_SVGS == ASSET_SVG_FILENAMES and len(EXPECTED_ASSET_SVGS) == 8
+        assert {"05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg"}.issubset(set(EXPECTED_ASSET_SVGS))
 
         # 7) Zero banned violet hex codes in Stage 30 templates & code
         banned_v = {h.upper() for h in BANNED_VIOLET_HEX_CODES}

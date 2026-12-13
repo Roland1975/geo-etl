@@ -29,12 +29,12 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
    - Caveats frontaliers obligatoires et transparents sur les limites du corridor (`49.30N` / `6.95E` / `51.80N` excluant Metz, Nancy, Saarbrücken, Bonn, Rotterdam/Randstad et coupant Cologne).
 
 6. **Livrables éditoriaux copier-coller** :
-   - Génération obligatoire des `4` guides opérateur `PUBLISH_PLAYBOOK_SNOWFLAKE.md`, `PUBLISH_PLAYBOOK_DATARADE.md`, `PUBLISH_PLAYBOOK_DATABRICKS.md` et `PUBLISH_PLAYBOOK_CARTO.md` (checklist exacte des facettes UI, blocs texte prêts à coller, séquence d'upload `Image #1..#6`).
+   - Génération obligatoire des `4` guides opérateur `PUBLISH_PLAYBOOK_SNOWFLAKE.md`, `PUBLISH_PLAYBOOK_DATARADE.md`, `PUBLISH_PLAYBOOK_DATABRICKS.md` et `PUBLISH_PLAYBOOK_CARTO.md` (checklist exacte des facettes UI, blocs texte prêts à coller avec sous-titres uniques `<= 160` car. et comptage dynamique de territoires, séquence d'upload `Image #1..#8`).
 
-7. **4 kits portails étanches, dual notebooks, DDL Enterprise & pipeline 30 SVGs / 29 PNGs (`0 %` violet)** :
-   - Assemblage étanche sous `release_v1.0/{snowflake,datarade,databricks,carto}/` partageant `release_v1.0/data/` (`0` duplication Parquet, `0` fuite inter-portails, `0` `datarade/sql/`, `0` `{datarade,carto}/notebooks/`).
+7. **4 kits portails étanches, dual notebooks, DDL Enterprise & pipeline 38 SVGs / 37 PNGs (`0 %` violet)** :
+   - Assemblage étanche sous `release_v1.0/{snowflake,datarade,databricks,carto}/` partageant `release_v1.0/data/` via hardlinks zéro-copie Stages `30-40` (`0` duplication Parquet, `0` fuite inter-portails, `0` `rollup_res8` non routé hors `required_formats`, `0` `datarade/sql/`, `0` `{datarade,carto}/notebooks/`).
    - Gouvernance dual notebooks : QA opérateur sous `reports/qa_notebooks/executive_demo.ipynb` vs notebooks clients sous `{snowflake,databricks}/notebooks/quickstart_*.ipynb` ; DDL Snowflake Enterprise complet (`PACK_MAGNETS_RES12_ENT`, `PACK_GTFS_TT_RES12_FULL`, `POLES_HIERARCHY_REF`, `SECURE VIEW`).
-   - `30` SVGs natifs `1600x900` XML `<![CDATA[...]]>` validés `ET.fromstring()`, `0 %` violet (`0` `#CC79A7`/`#332288`/`#882255`), `fill` statiques + tooltip CTM, et `29` PNGs `1600x900` (`< 500 KB`) rastérisés/synchronisés en Stage 40 avec ré-indexation SHA-256 des `5` `release_manifest.json`.
+   - `38 SVGs` natifs `1600x900` (`8` assets/portail `01..04, 05a, 05b, 05c, 06` + `4` `coverage_map_{portal}.svg` + `2` `commercial_lots_map.svg`) en mode clair B2B (`#F8FAFC`), XML `<![CDATA[...]]>` validés `ET.fromstring()`, `>= 4` `<text>` + `font-family`, `0 %` violet (`0` `#CC79A7`/`#332288`/`#882255`), frontières `<clipPath>` + villes, `fill` statiques + tooltip CTM, et `37 PNGs` `1600x900` (`< 500 KB`, garde pixel-diff `<text>` Porte 5 + `hygiene`) rastérisés/synchronisés en Stage 40 avec ré-indexation SHA-256 des `5` `release_manifest.json`.
 
 8. **Symétrie `EXP_*`, héritage parent ISO, reproductibilité E2E, protection `data/exports/active` & Guide Sandbox** :
    - Nommage symétrique `[dags.exports] run_id_fields` incluant `global.overture_source_dataset`, héritage automatique des métadonnées parent ISO (`ParentPinResolverMixin` + `capsule_lineage.py`, `0` fuite `uccle_churchill` en `COMMERCIAL`).

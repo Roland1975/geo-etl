@@ -19,17 +19,19 @@ specifications:
       exit_code, portals, internal_qa, gates agrégées, command_inventory 5 clés et test_guide_ref
       docs/guides/GEO_SANDBOX_TEST_GUIDE.md). Applique par portail : garde hygiene (étanchéité
       inter-portails, 0 colonne interne bannie dans DATA_DICTIONARY.csv, 0 uccle_churchill en mode
-      COMMERCIAL, 0 CRS legacy banni, ET.fromstring() XML sur 100 % des SVGs), Porte 1a (0
-      uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta Lake ZSTD
-      databricks / PyIceberg SQLite snowflake, SKIP datarade/carto), Porte 2 (sqlglot strict +
-      tables Enterprise Snowflake PACK_MAGNETS_RES12_ENT/PACK_GTFS_TT_RES12_FULL/POLES_HIERARCHY_REF,
-      SKIP datarade), Porte 3 (nbconvert headless sur notebooks clients snowflake/databricks +
+      COMMERCIAL, 0 CRS legacy banni, 0 rollup_res8/rollup_geo_res8 non routé hors required_formats,
+      ET.fromstring() XML + >= 4 <text> sur 100 % des SVGs), Porte 1a (0 uint*/int8/int16 Arrow,
+      Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta Lake ZSTD databricks / PyIceberg
+      SQLite snowflake, SKIP datarade/carto), Porte 2 (sqlglot strict + tables Enterprise Snowflake
+      PACK_MAGNETS_RES12_ENT/PACK_GTFS_TT_RES12_FULL/POLES_HIERARCHY_REF, SKIP datarade), Porte 3
+      (nbconvert headless sur notebooks clients snowflake/databricks +
       reports/qa_notebooks/executive_demo.ipynb sous _internal_qa, SKIP datarade/carto), Porte 4
       (GeoParquet 1.1 OGC:CRS84 ignorant geometry/bbox + GPKG/CSV.gz filtrés sur required_formats +
-      DATA_DICTIONARY.csv, SKIP snowflake/databricks) et Porte 5 (XML ET.fromstring() + 29 PNGs
-      1600x900 stddev > 5.0 < 500 KB : 24 assets + 4 coverage_map_{portal}.png +
-      commercial_lots_map.png). Le guide opérateur docs/guides/GEO_SANDBOX_TEST_GUIDE.md documente
-      l'architecture, l'inventaire 5 commandes, le schéma JSON, les codes d'erreur, le debug isolé,
-      les codes de sortie CI et la QA visuelle/programmatique SVG/PNG.
+      DATA_DICTIONARY.csv, SKIP snowflake/databricks) et Porte 5 (XML ET.fromstring() + >= 4 <text>
+      + 37 PNGs 1600x900 stddev > 5.0 < 500 KB : 32 assets 01..04, 05a, 05b, 05c, 06 + 4
+      coverage_map_{portal}.png + commercial_lots_map.png + garde pixel-diff <text> sur infographies
+      éditoriales). Le guide opérateur docs/guides/GEO_SANDBOX_TEST_GUIDE.md documente l'architecture,
+      l'inventaire 5 commandes, le schéma JSON, les codes d'erreur, le debug isolé, les codes CI et
+      la QA visuelle/programmatique SVG/PNG.
     implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
     test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py"

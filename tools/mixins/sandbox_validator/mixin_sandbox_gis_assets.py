@@ -1,16 +1,18 @@
 # tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py
 
-import csv, gzip, json, re, subprocess
+import csv, gzip, io, json, re, subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import xml.etree.ElementTree as ET
 import pyarrow.parquet as pq
 
 EXPECTED_ASSET_SVGS: Tuple[str, ...] = (
-    "01_architecture_h3_res12.svg", "02_crossborder_proof_benelux.svg", "03_multimodal_gtfs_13_ops.svg",
-    "04_urban_micro_granularity.svg", "05_territory_coverage_map.svg", "06_build_vs_buy_roi.svg",
+    "01_architecture_h3_res12.svg", "02_crossborder_proof_benelux.svg", "03_multimodal_gtfs_13_ops.svg", "04_urban_micro_granularity.svg",
+    "05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg", "06_build_vs_buy_roi.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
+_TEXT_TAG_RE = re.compile(r"<text\b[^>]*>.*?</text>", re.IGNORECASE | re.DOTALL)
+_EDITORIAL_TEXT_DIFF_SVGS = frozenset(EXPECTED_ASSET_SVGS[:4] + EXPECTED_ASSET_SVGS[-1:])
 _ROLLUP_AGG_SUFFIXES: Tuple[str, ...] = ("_sum", "_avg", "_med")
 _GEOPARQUET_TECH_COLS = frozenset({"geometry", "bbox"})
 
@@ -48,9 +50,8 @@ class SandboxGisAssetsMixin:
             allowed_gpq = {f"rollup_geo_{r}" for r in ("res9", "res8") if f"geoparquet_{r}" in req_fmts}
             if not allowed_gpq:
                 return {"status": "SKIPPED", "reason": f"No GeoParquet format for portal '{portal}'", "geoparquet_files": 0, "total_rows": 0}
-            base_dir = rel_root / portal
+            base_dir, dd_path = rel_root / portal, rel_root / portal / "docs" / "DATA_DICTIONARY.csv"
             gpq_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".geoparquet")) if p.stem in allowed_gpq)
-            dd_path = base_dir / "docs" / "DATA_DICTIONARY.csv"
             if not dd_path.is_file():
                 raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
             with dd_path.open("r", encoding="utf-8", newline="") as fh:
@@ -58,8 +59,7 @@ class SandboxGisAssetsMixin:
             if not dict_cols:
                 raise ValueError(f"[REG-EXP-04] Gate 4a empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
         else:
-            gpq_root = rel_root / "data" / "rollups" / "geoparquet"
-            gpq_files = sorted(gpq_root.rglob("*.geoparquet")) if gpq_root.is_dir() else []
+            gpq_files = sorted((rel_root / "data/rollups/geoparquet").rglob("*.geoparquet")) if (rel_root / "data/rollups/geoparquet").is_dir() else []
         try:
             import geopandas as gpd
         except ImportError as exc:
@@ -104,12 +104,10 @@ class SandboxGisAssetsMixin:
         rel_root = Path(release_dir).resolve()
         if portal and portal_manifest is not None:
             req_fmts = {str(f) for f in portal_manifest["required_formats"]}
-            allowed_gpkg = {f"rollup_{r}" for r in ("res9", "res8") if f"gpkg_{r}" in req_fmts}
-            allowed_csv = {f"rollup_{r}" for r in ("res9", "res8") if f"csv_{r}" in req_fmts}
+            allowed_gpkg, allowed_csv = {f"rollup_{r}" for r in ("res9", "res8") if f"gpkg_{r}" in req_fmts}, {f"rollup_{r}" for r in ("res9", "res8") if f"csv_{r}" in req_fmts}
             if not allowed_gpkg and not allowed_csv:
                 return {"status": "SKIPPED", "reason": f"No GPKG/CSV formats for portal '{portal}'", "gpkg_files": 0, "csv_gz_files": 0}
-            base_dir = rel_root / portal
-            dd_path = base_dir / "docs" / "DATA_DICTIONARY.csv"
+            base_dir, dd_path = rel_root / portal, rel_root / portal / "docs" / "DATA_DICTIONARY.csv"
             gpkg_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".gpkg")) if p.stem in allowed_gpkg)
             csv_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".csv.gz")) if p.name[:-7] in allowed_csv)
         else:
@@ -117,8 +115,7 @@ class SandboxGisAssetsMixin:
             gpkg_files = sorted((rel_root / "data/rollups/gpkg").rglob("*.gpkg")) if (rel_root / "data/rollups/gpkg").is_dir() else []
             csv_files = sorted((rel_root / "data/rollups/csv_gz").rglob("*.csv.gz")) if (rel_root / "data/rollups/csv_gz").is_dir() else []
         try:
-            import pyogrio
-            import pyproj
+            import pyogrio, pyproj
         except ImportError as exc:
             raise RuntimeError(f"[REG-EXP-04] Missing pyogrio/pyproj dependency for Gate 4b: {exc}") from exc
         if not dd_path.is_file():
@@ -157,30 +154,29 @@ class SandboxGisAssetsMixin:
 
     @classmethod
     def rasterize_and_validate_svg_assets(cls: Any, release_dir: Path, out_dir: Path, max_png_bytes: int = 512000, min_stddev: float = 5.0, portal: Optional[str] = None, svg_targets: Optional[Sequence[Tuple[Path, Path]]] = None) -> Dict[str, Any]:
-        """Gate 5: Validates XML via ET.fromstring() and rasterizes SVGs to 1600x900 PNGs enforcing mode, stddev > 5.0 and size < 500 KB."""
+        """Gate 5: Validates XML/text via ET.fromstring(), rasterizes 1600x900 PNGs and enforces stddev > 5.0, text pixel-diff and size < 500 KB."""
         try:
-            from PIL import Image, ImageStat
+            from PIL import Image, ImageChops, ImageStat
         except ImportError as exc:
             raise RuntimeError(f"[REG-EXP-04] Missing Pillow dependency for Gate 5: {exc}") from exc
         try:
             import cairosvg
         except ImportError:
             cairosvg = None
-        if svg_targets is not None:
-            pairs = [(Path(s), Path(d)) for s, d in svg_targets]
-        elif portal is not None:
-            p_dir = Path(release_dir) / portal
-            pairs = [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in EXPECTED_ASSET_SVGS] + [(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")]
-        else:
-            pairs = [(Path(release_dir) / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in EXPECTED_ASSET_SVGS]
+        p_dir = (Path(release_dir) / portal) if portal is not None else Path(release_dir)
+        pairs = [(Path(s), Path(d)) for s, d in svg_targets] if svg_targets is not None else [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in EXPECTED_ASSET_SVGS] + ([(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")] if portal is not None else [])
         assets_meta: List[Dict[str, Any]] = []
         for svg_p, png_p in pairs:
             if not svg_p.is_file():
                 raise FileNotFoundError(f"[REG-EXP-04] Gate 5 missing asset SVG: {svg_p.as_posix()}")
+            svg_txt = svg_p.read_text(encoding="utf-8")
             try:
-                ET.fromstring(svg_p.read_text(encoding="utf-8"))
+                svg_root = ET.fromstring(svg_txt)
             except ET.ParseError as exc:
                 raise ValueError(f"[REG-EXP-04] Gate 5 invalid SVG XML in {svg_p.name}: {exc}") from exc
+            n_txt = sum(1 for el in svg_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
+            if n_txt < 4:
+                raise ValueError(f"[REG-EXP-04] Gate 5 SVG '{svg_p.name}' has fewer than 4 non-empty <text> elements (got {n_txt}).")
             png_p.parent.mkdir(parents=True, exist_ok=True)
             if cairosvg is not None:
                 cairosvg.svg2png(url=svg_p.as_posix(), write_to=png_p.as_posix(), output_width=1600, output_height=900)
@@ -189,9 +185,22 @@ class SandboxGisAssetsMixin:
                 if proc.returncode != 0:
                     raise RuntimeError(f"[REG-EXP-04] Gate 5 SVG rasterization failed for {svg_p.name}: {proc.stderr[-300:]}")
             with Image.open(png_p) as img:
-                size, mode, max_std = tuple(img.size), str(img.mode), float(max(ImageStat.Stat(img.convert("RGB")).stddev))
+                rgb_img = img.convert("RGB")
+                size, mode, max_std = tuple(img.size), str(img.mode), float(max(ImageStat.Stat(rgb_img).stddev))
                 if size != (1600, 900) or mode not in ("RGB", "RGBA", "P") or max_std <= float(min_stddev):
                     raise ValueError(f"[REG-EXP-04] Gate 5 invalid PNG render for {svg_p.name}: size={size}, mode={mode}, stddev={max_std:.3f}")
+                if svg_p.name in _EDITORIAL_TEXT_DIFF_SVGS:
+                    nt_svg = _TEXT_TAG_RE.sub("", svg_txt).encode("utf-8")
+                    if cairosvg is not None:
+                        nt_bytes: bytes = cairosvg.svg2png(bytestring=nt_svg, output_width=1600, output_height=900)
+                    else:
+                        proc_nt = subprocess.run(["rsvg-convert", "-w", "1600", "-h", "900"], input=nt_svg, capture_output=True, check=False)
+                        if proc_nt.returncode != 0:
+                            raise RuntimeError(f"[REG-EXP-04] Gate 5 text-stripped SVG rasterization failed for {svg_p.name}: {proc_nt.stderr.decode('utf-8', 'replace')[-300:]}")
+                        nt_bytes = proc_nt.stdout
+                    with Image.open(io.BytesIO(nt_bytes)) as nt_img:
+                        if sum(ImageStat.Stat(ImageChops.difference(rgb_img, nt_img.convert("RGB"))).sum) <= 0.0:
+                            raise ValueError(f"[REG-EXP-04] Gate 5 blank-text PNG render detected for {svg_p.name} (zero pixel diff vs text-stripped SVG).")
                 byte_sz, quantized = int(png_p.stat().st_size), False
                 if byte_sz >= int(max_png_bytes):
                     img.convert("RGBA").quantize(colors=256).save(png_p, format="PNG", optimize=True)

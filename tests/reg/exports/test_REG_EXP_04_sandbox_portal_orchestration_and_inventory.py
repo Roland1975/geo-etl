@@ -66,7 +66,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
 
         tpls = yaml.safe_load(Path("config/templates/exports/sql_and_notebook_templates.yaml").read_text(encoding="utf-8"))
         fmt = {"catalog_version": "v1.0", "schema_suffix": "V1_0", "s3_bucket_uri": "s3://geo-etl-commercial-eu-west-1", "s3_region": "eu-west-1"}
-        svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#0072B2"/></svg>'
+        svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#F8FAFC"/><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI 1</text><text font-family="DejaVu Sans">KPI 2</text><text font-family="DejaVu Sans">Legend</text></svg>'
         nb_ok = json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [{"cell_type": "code", "execution_count": None, "outputs": [], "source": ["x = 1"]}]})
         portal_fmts = {"snowflake": ["parquet_res12"], "datarade": ["parquet_res12", "geoparquet_res9", "gpkg_res9", "csv_res9"], "databricks": ["delta_res12"], "carto": ["geoparquet_res9", "geoparquet_res8", "parquet_res12"]}
         for portal in PORTAL_ORDER:
@@ -93,7 +93,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 sp.write_text(svg_ok, encoding="utf-8")
             shared: List[Dict[str, Any]] = [{"path": "../" + spine_p.relative_to(rel).as_posix(), "num_rows": 3}]
             if portal == "datarade":
-                shared.extend([{"path": "../" + rollup_paths["res9"]["pq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths["res9"]["gpq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths["res9"]["gpkg"].relative_to(rel).as_posix()}, {"path": "../" + rollup_paths["res8"]["gpkg"].relative_to(rel).as_posix()}, {"path": "../" + rollup_paths["res9"]["csv"].relative_to(rel).as_posix()}, {"path": "../" + rollup_paths["res8"]["csv"].relative_to(rel).as_posix()}])
+                shared.extend([{"path": "../" + rollup_paths["res9"]["pq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths["res9"]["gpq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths["res9"]["gpkg"].relative_to(rel).as_posix()}, {"path": "../" + rollup_paths["res9"]["csv"].relative_to(rel).as_posix()}])
             elif portal == "carto":
                 for rk in ("res9", "res8"):
                     shared.extend([{"path": "../" + rollup_paths[rk]["pq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths[rk]["gpq"].relative_to(rel).as_posix(), "num_rows": 2}])
@@ -119,18 +119,20 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         setattr(fake_sg_e, "ErrorLevel", types.SimpleNamespace(RAISE="RAISE"))
         setattr(fake_sg, "parse", lambda sql, read=None, error_level=None: [s.strip() for s in sql.split(";") if s.strip()])
         mk_img: Any = lambda: types.SimpleNamespace(size=(1600, 900), mode="RGBA", convert=lambda _m: types.SimpleNamespace(quantize=lambda colors=256: types.SimpleNamespace(save=lambda p, format="PNG", optimize=True: Path(p).write_bytes(b"P" * 512))))
-        fake_pil, fake_img, fake_stat, fake_cairo = types.ModuleType("PIL"), types.ModuleType("PIL.Image"), types.ModuleType("PIL.ImageStat"), types.ModuleType("cairosvg")
+        fake_pil, fake_img, fake_chops, fake_stat, fake_cairo = types.ModuleType("PIL"), types.ModuleType("PIL.Image"), types.ModuleType("PIL.ImageChops"), types.ModuleType("PIL.ImageStat"), types.ModuleType("cairosvg")
         setattr(fake_img, "open", lambda _p: contextlib.nullcontext(mk_img()))
-        setattr(fake_stat, "Stat", lambda _im: types.SimpleNamespace(stddev=[35.0, 32.0, 29.0]))
+        setattr(fake_chops, "difference", lambda _a, _b: "DIFF")
+        setattr(fake_stat, "Stat", lambda im: types.SimpleNamespace(stddev=[35.0, 32.0, 29.0], sum=[900.0, 900.0, 900.0] if im == "DIFF" else [1.0, 1.0, 1.0]))
         setattr(fake_pil, "Image", fake_img)
+        setattr(fake_pil, "ImageChops", fake_chops)
         setattr(fake_pil, "ImageStat", fake_stat)
-        setattr(fake_cairo, "svg2png", lambda url, write_to, output_width, output_height: Path(write_to).write_bytes(b"P" * 512))
+        setattr(fake_cairo, "svg2png", lambda url=None, write_to=None, bytestring=None, output_width=1600, output_height=900: (Path(write_to).write_bytes(b"P" * 512) if write_to else b"P" * 512))
         fake_sub: Any = lambda cmd, **kw: ((Path(cmd[cmd.index("--output-dir") + 1]) / Path(cmd[-1]).name).write_text(json.dumps({"nbformat": 4, "cells": [{"cell_type": "code", "execution_count": 1, "outputs": []}]}), encoding="utf-8"), types.SimpleNamespace(returncode=0, stderr=""))[1]
         stubs = {
             "pyspark": types.ModuleType("pyspark"), "pyspark.sql": types.SimpleNamespace(SparkSession=types.SimpleNamespace(builder=fake_bldr)), "pyspark.sql.types": types.SimpleNamespace(ByteType=type("B", (), {}), ShortType=type("S", (), {})),
             "delta": types.SimpleNamespace(DeltaTable=types.SimpleNamespace(isDeltaTable=lambda _s, p: (Path(p) / "_delta_log").is_dir()), configure_spark_with_delta_pip=lambda b: b),
             "pyiceberg": types.ModuleType("pyiceberg"), "pyiceberg.io": types.ModuleType("pyiceberg.io"), "pyiceberg.io.pyarrow": types.SimpleNamespace(pyarrow_to_schema=lambda sc: sc), "pyiceberg.catalog": types.ModuleType("pyiceberg.catalog"), "pyiceberg.catalog.sql": types.SimpleNamespace(SqlCatalog=lambda *_a, **_kw: fake_ice),
-            "sqlglot": fake_sg, "sqlglot.errors": fake_sg_e, "PIL": fake_pil, "PIL.Image": fake_img, "PIL.ImageStat": fake_stat, "cairosvg": fake_cairo,
+            "sqlglot": fake_sg, "sqlglot.errors": fake_sg_e, "PIL": fake_pil, "PIL.Image": fake_img, "PIL.ImageChops": fake_chops, "PIL.ImageStat": fake_stat, "cairosvg": fake_cairo,
         }
         tool = SandboxValidatorTool(root_dir=Path("."), config=self.config)
         with patch.dict(sys.modules, stubs), patch("tools.mixins.sandbox_validator.mixin_sandbox_lakehouse_sql.subprocess.run", side_effect=fake_sub):
@@ -144,7 +146,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             assert all(rep["portals"][p]["gates"]["3"]["status"] == "PASS" for p in ("snowflake", "databricks")) and all(rep["portals"][p]["gates"]["3"]["status"] == "SKIPPED" for p in ("datarade", "carto"))
             assert rep["portals"]["datarade"]["gates"]["4"]["gpkg_and_csv"]["csv_gz_files"] == 1 and rep["portals"]["carto"]["gates"]["4"]["geoparquet"]["geoparquet_files"] == 2
             assert rep["portals"]["snowflake"]["gates"]["4"]["status"] == "SKIPPED" and rep["portals"]["databricks"]["gates"]["4"]["status"] == "SKIPPED"
-            assert all(rep["portals"][p]["gates"]["5"]["pngs_validated"] == 7 for p in PORTAL_ORDER) and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1
+            assert len(EXPECTED_ASSET_SVGS) == 8 and all(rep["portals"][p]["gates"]["5"]["pngs_validated"] == 9 for p in PORTAL_ORDER) and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1
             assert (out_dir / "_internal_qa/reports/commercial_lots_map.png").is_file() and (out_dir / "_internal_qa/executed_notebooks/executive_demo.ipynb").is_file()
 
             # 4) CLI --portals subset + --skip-spark + Fail-Fast unknown portal
@@ -167,15 +169,24 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                     tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{p_name}", portals=p_name, gates="1a")
                 leak_p.unlink()
 
-            for mut_p, p_name, bad_txt in (
-                (rel / "snowflake/docs/CHANGELOG.md", "snowflake", "Overture dataset: uccle_churchill\n"),
-                (rel / "carto/docs/DATA_DICTIONARY.csv", "carto", (rel / "carto/docs/DATA_DICTIONARY.csv").read_text(encoding="utf-8") + "ov_id,VARCHAR\nmagnet_id,VARCHAR\n"),
-                (rel / "snowflake/reports/coverage_map_snowflake.svg", "snowflake", "<svg><text>Lux & Bel</text></svg>"),
-                (rel / "reports/commercial_lots_map.svg", "snowflake", "<svg><text>Lux & Bel</text></svg>"),
+            dr_mf_p = rel / "datarade/manifests/release_manifest.json"
+            dr_mf_orig = dr_mf_p.read_text(encoding="utf-8")
+            dr_mf_bad = json.loads(dr_mf_orig)
+            dr_mf_bad["files"].append({"path": "../" + rollup_paths["res8"]["gpkg"].relative_to(rel).as_posix()})
+            dr_mf_bad["files_count"] = len(dr_mf_bad["files"])
+            svg_low_txt = '<svg xmlns="http://www.w3.org/2000/svg"><text>Only</text><text>Two</text></svg>'
+            for mut_p, p_name, bad_txt, rx in (
+                (rel / "snowflake/docs/CHANGELOG.md", "snowflake", "Overture dataset: uccle_churchill\n", r"\[REG-EXP-04\]"),
+                (rel / "carto/docs/DATA_DICTIONARY.csv", "carto", (rel / "carto/docs/DATA_DICTIONARY.csv").read_text(encoding="utf-8") + "ov_id,VARCHAR\nmagnet_id,VARCHAR\n", r"\[REG-EXP-04\]"),
+                (rel / "snowflake/reports/coverage_map_snowflake.svg", "snowflake", "<svg><text>Lux & Bel</text></svg>", r"\[REG-EXP-04\]"),
+                (rel / "snowflake/reports/coverage_map_snowflake.svg", "snowflake", svg_low_txt, r"\[REG-EXP-04\].*svg_insufficient_text"),
+                (rel / "reports/commercial_lots_map.svg", "snowflake", "<svg><text>Lux & Bel</text></svg>", r"\[REG-EXP-04\]"),
+                (rel / "reports/commercial_lots_map.svg", "snowflake", svg_low_txt, r"\[REG-EXP-04\].*fewer than 4"),
+                (dr_mf_p, "datarade", json.dumps(dr_mf_bad), r"\[REG-EXP-04\].*unrouted_rollup_res8"),
             ):
                 orig = mut_p.read_text(encoding="utf-8")
                 mut_p.write_text(bad_txt, encoding="utf-8")
-                with pytest.raises(RuntimeError, match=r"\[REG-EXP-04\]"):
-                    tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{mut_p.stem}", portals=p_name, gates="1a")
+                with pytest.raises(RuntimeError, match=rx):
+                    tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{mut_p.stem}_{len(bad_txt)}", portals=p_name, gates="1a")
                 mut_p.write_text(orig, encoding="utf-8")
             assert len(PORTAL_SQL_TARGETS["snowflake"]) == 2 and len(PORTAL_CLIENT_NOTEBOOKS["databricks"]) == 1
