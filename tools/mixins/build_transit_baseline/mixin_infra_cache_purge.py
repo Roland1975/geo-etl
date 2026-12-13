@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 import json
 import logging
-import os
 from pathlib import Path
 import re
 import shutil
@@ -25,17 +24,6 @@ _ALL_CACHE_TABLES = frozenset(_V3_SHARED_TABLES + _V3_PROFILE_TABLES + ("valhall
 
 class InfraCachePurgeMixin:
     """[REG-VAL-11] & [GLOBAL-ARC-52] Selective H3 Res 6 Valhalla cache purge supporting h3_res6_v3 and h3_res6_v2."""
-
-    @staticmethod
-    def _atomic_write_json(target_p: Path, doc: Dict[str, Any]) -> None:
-        tmp_p = target_p.parent / f".{target_p.name}.tmp.{os.getpid()}"
-        try:
-            tmp_p.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            os.replace(tmp_p, target_p)
-        except Exception as exc:
-            tmp_p.unlink(missing_ok=True)
-            logger.error(f"[REG-VAL-11] Failed atomic manifest write {target_p}: {exc}")
-            raise RuntimeError(f"[REG-VAL-11] Failed atomic manifest write {target_p}: {exc}") from exc
 
     @staticmethod
     def _refresh_v3_table_entry(tdir: Path, prev_raw: Any) -> Dict[str, Any]:
@@ -123,7 +111,7 @@ class InfraCachePurgeMixin:
                     cm_doc["tables"], cm_doc["updated_at_utc"] = cm_tables, now_iso
                     if isinstance(cm_doc.get("profiles"), dict):
                         for pid, _ in purge_prof_entries: cm_doc["profiles"].pop(pid, None)
-                    cls._atomic_write_json(cm_p, cm_doc); manifests_updated.append(cm_p.as_posix())
+                    cls.atomic_write_json(cm_p, cm_doc); manifests_updated.append(cm_p.as_posix())
                 purged_pids = {pid for pid, _ in purge_prof_entries}
                 prof_comp_map: Dict[str, Dict[str, Dict[str, Any]]] = {pid: {t: {"complete": 0, "total": 0, "is_complete_n_of_n": False} for t in _V3_PROFILE_TABLES} for pid in purged_pids}
                 v3_iso_counts: Dict[str, Tuple[int, int]] = {pid: (0, 0) for pid in purged_pids}
@@ -138,7 +126,7 @@ class InfraCachePurgeMixin:
                             pm_tables[t] = cls._refresh_v3_table_entry(pdir / t, pm_tables.get(t))
                             p_comp[t] = {"complete": int(pm_tables[t]["complete_tiles_count"]), "total": int(pm_tables[t]["total_tiles_count"]), "is_complete_n_of_n": bool(pm_tables[t]["is_complete_n_of_n"])}
                     pm_doc["tables"], pm_doc["updated_at_utc"] = pm_tables, now_iso
-                    cls._atomic_write_json(pm_p, pm_doc); manifests_updated.append(pm_p.as_posix())
+                    cls.atomic_write_json(pm_p, pm_doc); manifests_updated.append(pm_p.as_posix())
                     prof_comp_map[pid] = p_comp
                     tr_tiles = pm_tables["transit_isochrones"].get("tiles", {}) if isinstance(pm_tables.get("transit_isochrones"), dict) else {}
                     sh_ok = {k for k, v in sh_tiles_after.items() if isinstance(v, dict) and v.get("status") in ("complete", "partial")}
@@ -157,7 +145,7 @@ class InfraCachePurgeMixin:
                         if (norm_table in (None, "shared_isochrones", "transit_isochrones") or mpid in purged_pids) and mpid in v3_iso_counts:
                             mdoc["isochrones_covered_h3_res6_count"], mdoc["isochrones_complete_h3_res6_count"] = v3_iso_counts[mpid]
                         mdoc["updated_at_utc"] = now_iso
-                        cls._atomic_write_json(mp, mdoc); manifests_updated.append(mp.as_posix())
+                        cls.atomic_write_json(mp, mdoc); manifests_updated.append(mp.as_posix())
             else:
                 if cm_p.is_file():
                     cm_doc = json.loads(cm_p.read_text(encoding="utf-8"))
@@ -170,7 +158,7 @@ class InfraCachePurgeMixin:
                     cm_doc["tables"], cm_doc["updated_at_utc"] = cm_tables, now_iso
                     if isinstance(cm_doc.get("profiles"), dict):
                         for pid, _ in purge_prof_entries: cm_doc["profiles"].pop(pid, None)
-                    cls._atomic_write_json(cm_p, cm_doc); manifests_updated.append(cm_p.as_posix())
+                    cls.atomic_write_json(cm_p, cm_doc); manifests_updated.append(cm_p.as_posix())
                 iso_stats_by_prof: Dict[str, Tuple[int, int, List[str]]] = {pid: (0, 0, []) for pid, _ in purge_prof_entries}
                 for pid, pdir in (x for x in target_prof_entries if x not in purge_prof_entries):
                     pm_p = pdir / "profile_cache_manifest.json"
@@ -186,7 +174,7 @@ class InfraCachePurgeMixin:
                         if t == "valhalla_isochrones_res9" and isinstance(entry.get("tiles"), dict): entry["tiles"] = {k: v for k, v in entry["tiles"].items() if k in disk_p}
                         pm_tables[t] = entry
                     pm_doc["tables"], pm_doc["updated_at_utc"] = pm_tables, now_iso
-                    cls._atomic_write_json(pm_p, pm_doc); manifests_updated.append(pm_p.as_posix())
+                    cls.atomic_write_json(pm_p, pm_doc); manifests_updated.append(pm_p.as_posix())
                     raw_iso = pm_tables.get("valhalla_isochrones_res9"); raw_tm = raw_iso.get("tiles") if isinstance(raw_iso, dict) else None
                     t_meta: Dict[str, Any] = raw_tm if isinstance(raw_tm, dict) else {}
                     cand_tois = sorted({str(x).strip() for m in t_meta.values() if isinstance(m, dict) and isinstance(m.get("covered_tois"), list) for x in m["covered_tois"] if isinstance(x, str) and x.strip()})
@@ -198,7 +186,7 @@ class InfraCachePurgeMixin:
                         mdoc = json.loads(mp.read_text(encoding="utf-8")); mpid = forced_pid or str(mdoc.get("active_gtfs_profile", "")).strip()
                         if mdoc.get("tiles_hash") == tiles_hash and mpid in iso_stats_by_prof:
                             mdoc["isochrones_covered_h3_res6_count"], mdoc["isochrones_complete_h3_res6_count"], mdoc["isochrones_coverage_tois"], mdoc["updated_at_utc"] = *iso_stats_by_prof[mpid], now_iso
-                            cls._atomic_write_json(mp, mdoc); manifests_updated.append(mp.as_posix())
+                            cls.atomic_write_json(mp, mdoc); manifests_updated.append(mp.as_posix())
         res: Dict[str, Any] = {"dry_run": False, "cache_layout": cache_layout, "tiles_hash": tiles_hash, "filters": filters, "removed_files": removed_files, "removed_count": len(removed_files), "freed_mb": freed_mb, "manifests_updated": manifests_updated}
         if osm_graph_hash is not None: res["osm_graph_hash"] = osm_graph_hash
         return res

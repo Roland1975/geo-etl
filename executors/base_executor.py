@@ -8,6 +8,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.engine import get_duckdb_connection
+from core.utils.execution.exec_overture_locks import resolve_active_overture_release, resolve_overture_manifest_path
 from core.utils.utils_execution import get_stage_run_dir, heartbeat_monitor
 from executors.mixins.base_executor import ExportAndAuditMixin, UpstreamDiscoveryMixin
 
@@ -78,3 +79,24 @@ class BaseExecutor(UpstreamDiscoveryMixin, ExportAndAuditMixin):
                     processor.cleanup()
             finally:
                 conn.close()
+
+    def resolve_optional_overture_v3_routing_path(
+        self, artifact_filename: str = "ov_origins_res11.parquet"
+    ) -> Optional[Path]:
+        """[GLOBAL-ARC-31] [REG-DL-03] [REG-VAL-12] Resolves an optional Overture v3 derived/routing artifact path without raising when unpromoted."""
+        ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
+        ov_rel_raw = str(self.config["global.overture_release"]).strip().strip('"').strip("'")
+        can_resolve = (
+            ov_rel_raw.lower() != "active"
+            or resolve_overture_manifest_path(self.config).is_file()
+            or (ov_base / "active").is_symlink()
+        )
+        ov_rel = resolve_active_overture_release(self.config) if can_resolve else ""
+        if ov_rel:
+            ov_ds = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
+            act_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
+            for cand_ds in (ov_ds, act_toi):
+                cand_p = ov_base / ov_rel / cand_ds / "derived" / "routing" / artifact_filename
+                if cand_p.is_file():
+                    return cand_p
+        return None

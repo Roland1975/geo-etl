@@ -9,7 +9,6 @@ import duckdb
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseProcessor
 from core.mixins.overture_build_routing_targets import OvertureTargetsAuditMixin
-from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.utils.utils_execution import log_perf
 
 logger = logging.getLogger(__name__)
@@ -135,41 +134,6 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
         self.conn.execute("DROP TABLE IF EXISTS tmp_2d_cand_ids; DROP TABLE IF EXISTS tmp_2d_active_slugs;")
         return n_polys
 
-    def _expand_nms_rings(self, ring_k: int, nms_k: int) -> int:
-        """[REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-49] Zero-UNNEST PyArrow Ring-k & NMS k-ring expansion."""
-        mass_cells = [
-            int(r[0])
-            for r in self.conn.execute(
-                "SELECT DISTINCT cell_h3 FROM tmp_ov_cell_masses WHERE cell_h3 > 0 ORDER BY 1"
-            ).fetchall()
-        ]
-        if not mass_cells:
-            self.conn.execute(
-                "CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS "
-                "SELECT 0::BIGINT AS center_cell, 0::BIGINT AS neighbor_cell, 0::INTEGER AS ring_dist WHERE 1=0"
-            )
-            self.conn.execute(
-                "CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND 1"
-            )
-            return 0
-
-        seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, ring_k, include_center=True)
-        cand_cells = sorted(set(seed_arrow.column("neighbor_cell").to_pylist()))
-        del seed_arrow
-        r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, max(ring_k, nms_k), include_center=True)
-        n_pairs = int(r3_arrow.num_rows)
-        del mass_cells, cand_cells
-        self.conn.register("tmp_ov_ring3_arrow", r3_arrow)
-        try:
-            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM tmp_ov_ring3_arrow")
-        finally:
-            self.conn.unregister("tmp_ov_ring3_arrow")
-        del r3_arrow
-        self.conn.execute(
-            f"CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND {nms_k}"
-        )
-        return n_pairs
-
     def process_overture_routing_targets(
         self,
         morph_exprs: Dict[str, str],
@@ -209,7 +173,7 @@ class OvertureRoutingTargetsProcessor(OvertureTargetsAuditMixin, BaseProcessor):
         log_perf("60.1 Overture 0D/1D Targets & N3 Res 9 Masses (Stage 58 Origins)", t0, _STAGE_ID, conn=self.conn)
 
         t1 = time.time()
-        self._expand_nms_rings(cfg["ring_k"], cfg["nms_k"])
+        self.expand_nms_ring_pairs("tmp_ov_cell_masses", cfg["ring_k"], cfg["nms_k"], arrow_reg_name="tmp_ov_ring3_arrow")
         self._prepare_raw_2d_views(raw_2d_exprs, cfg["flt_cfg"], morph_exprs["ov_super_magnet_features"])
         sql_02 = (_OV_ROUTING_SQL_DIR / "02_ov_targets_2d_and_nms_masses.sql").read_text(encoding="utf-8")
         self.conn.execute(

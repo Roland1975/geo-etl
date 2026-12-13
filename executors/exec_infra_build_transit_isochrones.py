@@ -2,11 +2,10 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from core.logic_infra_build_transit_isochrones import InfraBuildTransitIsochronesProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.execution.exec_overture_locks import resolve_active_overture_release, resolve_overture_manifest_path
 from executors.base_executor import BaseExecutor
 
 logger = logging.getLogger(__name__)
@@ -39,19 +38,7 @@ class InfraBuildTransitIsochronesExecutor(BaseExecutor):
         stage50_enabled = bool(self.config["infra_build_routing_pillars.enabled"])
         stage55_enabled = bool(self.config["infra_build_transit_probes.enabled"])
         publish_manifest = not (stage50_enabled or stage55_enabled)
-        ov_orig_p: Optional[Path] = None
-        ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-        ov_rel_raw = str(self.config["global.overture_release"]).strip().strip('"').strip("'")
-        can_resolve = ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink()
-        ov_rel = resolve_active_overture_release(self.config) if can_resolve else ""
-        if ov_rel:
-            ov_ds = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
-            act_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
-            for cand_ds in (ov_ds, act_toi):
-                cand_p = ov_base / ov_rel / cand_ds / "derived" / "routing" / "ov_origins_res11.parquet"
-                if cand_p.is_file():
-                    ov_orig_p = cand_p
-                    break
+        ov_orig_p = self.resolve_optional_overture_v3_routing_path()
         with self.managed_processor(
             InfraBuildTransitIsochronesProcessor, context_id="infra_build_transit_isochrones"
         ) as (conn, proc):

@@ -14,6 +14,7 @@ from core.audit.utils_parquet_contracts import validate_metric_crs
 from core.mixins.base_processor import SchemaIntrospectionMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import _ensure_telemetry_daemon
+from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 
 logger = logging.getLogger(__name__)
@@ -117,6 +118,46 @@ class BaseProcessor(SchemaIntrospectionMixin):
         for cid, tbl_name in out_tables.items():
             self.conn.execute(f"DROP TABLE IF EXISTS {tbl_name}")
             self.create_empty_contract_relation(tbl_name, validator.get_contract(cid), is_view=False)
+
+    def describe_raw_geom_expr(self, raw_expr: str) -> Tuple[Dict[str, str], str, str, str]:
+        """[GLOBAL-ARC-10] [GLOBAL-ARC-31] [GLOBAL-ARC-49] Introspects raw Overture schema and returns (desc, geom_wgs, geom_m, h3_r9)."""
+        desc = {str(r[0]): str(r[1]) for r in self.conn.execute(f"DESCRIBE FROM {raw_expr}").fetchall()}
+        geom_wgs = "ST_GeomFromWKB(geometry)" if desc["geometry"].upper() == "BLOB" else "geometry"
+        geom_m = f"ST_Transform({geom_wgs}, 'OGC:CRS84', '{self.metric_crs}', true)"
+        h3_r9 = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid({geom_wgs})), ST_X(ST_Centroid({geom_wgs})), 9), 0)::BIGINT"
+        return desc, geom_wgs, geom_m, h3_r9
+
+    def expand_nms_ring_pairs(
+        self, mass_table: str, ring_k: int, nms_k: int, arrow_reg_name: str = "tmp_ring3_arrow"
+    ) -> int:
+        """[GLOBAL-ARC-31] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [REG-VAL-08] Zero-UNNEST PyArrow Ring-k & NMS k-ring expansion."""
+        mass_cells = [
+            int(r[0])
+            for r in self.conn.execute(f"SELECT DISTINCT cell_h3 FROM {mass_table} WHERE cell_h3 > 0 ORDER BY 1").fetchall()
+        ]
+        if not mass_cells:
+            self.conn.execute(
+                "CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS "
+                "SELECT 0::BIGINT AS center_cell, 0::BIGINT AS neighbor_cell, 0::INTEGER AS ring_dist WHERE 1=0; "
+                "CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND 1"
+            )
+            return 0
+        seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, ring_k, include_center=True)
+        cand_cells = sorted(set(seed_arrow.column("neighbor_cell").to_pylist()))
+        del seed_arrow
+        r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(cand_cells, max(ring_k, nms_k), include_center=True)
+        n_pairs = int(r3_arrow.num_rows)
+        del mass_cells, cand_cells
+        self.conn.register(arrow_reg_name, r3_arrow)
+        try:
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM {arrow_reg_name}")
+        finally:
+            self.conn.unregister(arrow_reg_name)
+        del r3_arrow
+        self.conn.execute(
+            f"CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND {nms_k}"
+        )
+        return n_pairs
 
     @staticmethod
     def parse_pipe_to_sql_in_list(pipe_str: str, lowercase: bool = False, skip_none: bool = True) -> str:

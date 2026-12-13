@@ -99,7 +99,7 @@ class H3Res6MigrationMixin:
             prev_iso.update({"dir": "valhalla_isochrones_res9", "profile_id": str(prev_iso.get("profile_id") or profile_id), "gtfs_bundle_hash": str(prev_iso.get("gtfs_bundle_hash") or gtfs_bundle_hash), "partitions_count": res_i["partitions_count"], "rows": res_i["rows"], "total_rows": res_i["total_rows"], "size_mb": res_i["size_mb"], "tiles": res_i["tiles"]})
             tables["valhalla_isochrones_res9"] = prev_iso
             ops.append(f"split_h3_res6:{profile_id}/valhalla_isochrones_res9({res_i['partitions_count']}p,{res_i['rows']}r)")
-        self._atomic_write_json(pm_p, {**pm_doc, "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": str(pm_doc.get("profile_id") or profile_id), "tiles_hash": str(pm_doc.get("tiles_hash") or tiles_hash), "graph_hash": str(pm_doc.get("graph_hash") or tiles_hash), "gtfs_bundle_hash": str(pm_doc.get("gtfs_bundle_hash") or gtfs_bundle_hash), "updated_at_utc": now_iso, "tables": tables})
+        self.atomic_write_json(pm_p, {**pm_doc, "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "profile_id": str(pm_doc.get("profile_id") or profile_id), "tiles_hash": str(pm_doc.get("tiles_hash") or tiles_hash), "graph_hash": str(pm_doc.get("graph_hash") or tiles_hash), "gtfs_bundle_hash": str(pm_doc.get("gtfs_bundle_hash") or gtfs_bundle_hash), "updated_at_utc": now_iso, "tables": tables})
         tiles_map = tables["valhalla_isochrones_res9"].get("tiles", {}) if isinstance(tables.get("valhalla_isochrones_res9"), dict) else {}
         return {"covered_count": len(tiles_map), "complete_count": sum(1 for v in tiles_map.values() if isinstance(v, dict) and v.get("status") == "complete"), "covered_tois": prof_tois, "operations": ops, "tables": tables}
 
@@ -150,10 +150,10 @@ class H3Res6MigrationMixin:
                     cm_profs[pd.name] = {"profile_manifest": f"profiles/{pd.name}/profile_cache_manifest.json", "updated_at_utc": now_iso}
             finally:
                 conn.close()
-            self._atomic_write_json(cm_p, {**cm_doc, "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "tiles_hash": tiles_hash, "graph_fingerprint": tiles_hash, "gtfs_bundle_hash": bh, "updated_at_utc": now_iso, "tables": cm_tables, "profiles": cm_profs})
+            self.atomic_write_json(cm_p, {**cm_doc, "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "tiles_hash": tiles_hash, "graph_fingerprint": tiles_hash, "gtfs_bundle_hash": bh, "updated_at_utc": now_iso, "tables": cm_tables, "profiles": cm_profs})
             for pid, pr in prof_res.items():
                 snap_p = infra_mp.parent / "profiles" / f"{pid}.json"
-                if snap_p.is_file(): self._atomic_write_json(snap_p, {**self._load_json(snap_p), "cache_layout": "h3_res6_v1", "isochrones_covered_h3_res6_count": pr["covered_count"], "isochrones_complete_h3_res6_count": pr["complete_count"], "updated_at_utc": now_iso})
+                if snap_p.is_file(): self.atomic_write_json(snap_p, {**self._load_json(snap_p), "cache_layout": "h3_res6_v1", "isochrones_covered_h3_res6_count": pr["covered_count"], "isochrones_complete_h3_res6_count": pr["complete_count"], "updated_at_utc": now_iso})
             active_pid = str(old_im.get("active_gtfs_profile") or self.config["global.active_gtfs_profile"]).strip().strip('"').strip("'")
             prev_rev = str(old_im["revision_id"]).strip() if isinstance(old_im.get("revision_id"), str) and old_im["revision_id"].strip() else None
             rev_dir, base_rev = infra_mp.parent / "revisions", f"REV_MIGRATION_H3_RES6_{now_dt.strftime('%Y%m%dT%H%M%S')}_{active_pid}_{tiles_hash}"
@@ -161,7 +161,7 @@ class H3Res6MigrationMixin:
             while (rev_dir / f"{rev_id}.json").exists(): rev_id, seq = f"{base_rev}_{seq}", seq + 1
             act_pr = prof_res.get(active_pid, {"covered_count": 0, "complete_count": 0, "covered_tois": fb_tois})
             im_doc = {**old_im, "schema_version": "infra_v3", "cache_layout": "h3_res6_v1", "revision_id": rev_id, "previous_revision_id": prev_rev, "isochrones_covered_h3_res6_count": act_pr["covered_count"], "isochrones_complete_h3_res6_count": act_pr["complete_count"], "isochrones_coverage_tois": sorted(set(fb_tois) | set(act_pr["covered_tois"])), "updated_at_utc": now_iso}
-            self._atomic_write_json(rev_dir / f"{rev_id}.json", im_doc); self._atomic_write_json(infra_mp, im_doc)
+            self.atomic_write_json(rev_dir / f"{rev_id}.json", im_doc); self.atomic_write_json(infra_mp, im_doc)
             return {"mode": "migrate_h3_res6", "tiles_hash": tiles_hash, "already_migrated": False, "revision_id": rev_id, "profiles": [d.name for d in prof_dirs], "operations": exec_ops}
 
     def rollback_from_h3_res6(self: Any, tiles_hash: str, dry_run: bool = False) -> Dict[str, Any]:

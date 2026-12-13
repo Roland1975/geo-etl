@@ -51,13 +51,6 @@ class OvertureRoadNetworkProcessor(OvertureRoadNetworkAuditMixin, BaseProcessor)
         n_nl = "CASE WHEN strpos(COALESCE(names.primary, ''), ' - ') > 0 THEN NULLIF(TRIM(split_part(names.primary, ' - ', 2)), '') ELSE NULLIF(TRIM(names.primary), '') END"
         return "names.primary", n_fr, n_nl, "(NULLIF(TRIM(names.primary), '') IS NOT NULL)"
 
-    def _describe_raw(self, raw_expr: str) -> Tuple[Dict[str, str], str, str, str]:
-        desc = {str(r[0]): str(r[1]) for r in self.conn.execute(f"DESCRIBE FROM {raw_expr}").fetchall()}
-        geom_wgs = "ST_GeomFromWKB(geometry)" if desc["geometry"].upper() == "BLOB" else "geometry"
-        geom_m = f"ST_Transform({geom_wgs}, 'OGC:CRS84', '{self.metric_crs}', true)"
-        h3_r9 = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid({geom_wgs})), ST_X(ST_Centroid({geom_wgs})), 9), 0)::BIGINT"
-        return desc, geom_wgs, geom_m, h3_r9
-
     def _normalize_road_inputs(
         self,
         raw_roads_expr: str,
@@ -66,7 +59,7 @@ class OvertureRoadNetworkProcessor(OvertureRoadNetworkAuditMixin, BaseProcessor)
         cfg: Dict[str, Any],
     ) -> Optional[Dict[str, str]]:
         flt_cfg = cfg["flt_cfg"]
-        rd_desc, _, rd_gm, rd_h9 = self._describe_raw(raw_roads_expr)
+        rd_desc, _, rd_gm, rd_h9 = self.describe_raw_geom_expr(raw_roads_expr)
         r_np, r_nf, r_nn, r_hn = self._name_exprs(rd_desc)
         r_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
         r_sub = "LOWER(TRIM(CAST(subclass AS VARCHAR)))" if "subclass" in rd_desc else "NULL::VARCHAR"

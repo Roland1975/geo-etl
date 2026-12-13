@@ -253,7 +253,7 @@ class OvertureMorphologyAuditMixin:
             f"SELECT magnet_id, h3_res12, h3_res9, h3_res8, ST_Centroid(geometry)::GEOMETRY('{crs}') AS pt_0d_3812, "
             f"ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812 FROM {mag_expr}"
         )
-        rd_desc, _, rd_gm, rd_h9 = self._describe_raw(raw_exprs["transportation_segment"])
+        rd_desc, _, rd_gm, rd_h9 = self.describe_raw_geom_expr(raw_exprs["transportation_segment"])
         r_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
         r_allow = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["allowed_dim1_pipe"], lowercase=True)
         self.conn.execute(
@@ -261,11 +261,11 @@ class OvertureMorphologyAuditMixin:
             f"SELECT {rd_h9} AS h3_cell, {r_cls} AS road_class, ST_Multi({rd_gm})::GEOMETRY('{crs}') AS geometry "
             f"FROM {raw_exprs['transportation_segment']} WHERE geometry IS NOT NULL AND {r_cls} IN ({r_allow}) AND {r_cls} IN ({cfg['road_in_sql']})) WHERE h3_cell > 0"
         )
-        bl_desc, _, bl_gm, bl_h9 = self._describe_raw(raw_exprs["buildings_building"])
+        bl_desc, _, bl_gm, bl_h9 = self.describe_raw_geom_expr(raw_exprs["buildings_building"])
         b_sub, b_cls = ("LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in bl_desc else "NULL::VARCHAR"), ('LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in bl_desc else "NULL::VARCHAR")
         b_allow = self.parse_pipe_to_sql_in_list(flt_cfg["buildings_building"]["allowed_dim1_pipe"], lowercase=True)
         b_where = f"({b_sub} IS NULL OR {b_sub} = '' OR {b_sub} IN ({b_allow}))" if flt_cfg["buildings_building"]["allow_null_dim1"].strip().lower() == "true" else f"({b_sub} IN ({b_allow}))"
-        lu_desc, lu_gw, lu_gm, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
+        lu_desc, lu_gw, lu_gm, lu_h9 = self.describe_raw_geom_expr(raw_exprs["base_land_use"])
         l_sub, l_cls = ("LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in lu_desc else "NULL::VARCHAR"), ('LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in lu_desc else "NULL::VARCHAR")
         l_allow, p_in = self.parse_pipe_to_sql_in_list(flt_cfg["base_land_use"]["allowed_dim1_pipe"], lowercase=True), cfg["poly_in_sql"]
         self.conn.execute(
@@ -282,7 +282,7 @@ class OvertureMorphologyAuditMixin:
             f"UNION ALL SELECT pr.r8, 'base_land_use'::VARCHAR, v.sub_cls, v.cls_val, CASE WHEN ST_Covers(v.geom_v, g.r8_geom) THEN g.r8_geom ELSE ST_Intersection(v.geom_v, g.r8_geom) END FROM tmp_nuis_lu_pairs pr JOIN tmp_nuis_lu_v v ON pr.pid = v.pid JOIN tmp_nuis_r8_g g ON pr.r8 = g.r8; "
             f"DROP TABLE IF EXISTS tmp_nuis_lu_pairs; DROP TABLE IF EXISTS tmp_nuis_r8_g; DROP TABLE IF EXISTS tmp_nuis_lu_v;"
         )
-        pl_desc, _, pl_gm, pl_h9 = self._describe_raw(raw_exprs["places_place"])
+        pl_desc, _, pl_gm, pl_h9 = self.describe_raw_geom_expr(raw_exprs["places_place"])
         p_bc = "LOWER(TRIM(CAST(basic_category AS VARCHAR)))" if "basic_category" in pl_desc else "NULL::VARCHAR"
         p_cat = "LOWER(TRIM(CAST(taxonomy.primary AS VARCHAR)))" if "taxonomy" in pl_desc else p_bc
         p_allow, p_low = self.parse_pipe_to_sql_in_list(flt_cfg["places_place"]["allowed_dim1_pipe"], lowercase=True), self.parse_pipe_to_sql_in_list(flt_cfg["places_place"]["low_conf_categories_pipe"], lowercase=True)

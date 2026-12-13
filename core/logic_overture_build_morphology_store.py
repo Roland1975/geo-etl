@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 import time
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional
 import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
@@ -33,13 +33,6 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         self.morphology_memory_limit_gb: int = max(1, raw_mem)
         self.conn.execute(f"SET memory_limit = '{self.morphology_memory_limit_gb}GB'")
 
-    def _describe_raw(self, raw_expr: str) -> Tuple[Dict[str, str], str, str, str]:
-        desc = {str(r[0]): str(r[1]) for r in self.conn.execute(f"DESCRIBE FROM {raw_expr}").fetchall()}
-        geom_wgs = "ST_GeomFromWKB(geometry)" if desc["geometry"].upper() == "BLOB" else "geometry"
-        geom_m = f"ST_Transform({geom_wgs}, 'OGC:CRS84', '{self.metric_crs}', true)"
-        h3_r9 = f"COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid({geom_wgs})), ST_X(ST_Centroid({geom_wgs})), 9), 0)::BIGINT"
-        return desc, geom_wgs, geom_m, h3_r9
-
     def _reconstruct_road_magnets_from_phase1(self, topo_expr: str, mag_expr: str) -> int:
         mag_cnt = int((self.conn.execute(f"SELECT COUNT(*) FROM {mag_expr}").fetchone() or (0,))[0])
         if mag_cnt == 0:
@@ -65,7 +58,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
 
     def _normalize_raw_inputs(self, raw_exprs: Dict[str, str], cfg: Dict[str, Any]) -> None:
         flt_cfg = cfg["flt_cfg"]
-        lu_desc, lu_gw, lu_gm, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
+        lu_desc, lu_gw, lu_gm, lu_h9 = self.describe_raw_geom_expr(raw_exprs["base_land_use"])
         l_np, l_nf, l_nn, l_hn = OvertureRoadNetworkProcessor._name_exprs(lu_desc)
         l_sub = "LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in lu_desc else "NULL::VARCHAR"
         l_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in lu_desc else "NULL::VARCHAR"
@@ -78,7 +71,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             f"FROM {raw_exprs['base_land_use']} WHERE geometry IS NOT NULL AND {l_sub} IN ({l_allow}))"
         )
 
-        bl_desc, _, bl_gm, bl_h9 = self._describe_raw(raw_exprs["buildings_building"])
+        bl_desc, _, bl_gm, bl_h9 = self.describe_raw_geom_expr(raw_exprs["buildings_building"])
         b_np, b_nf, b_nn, b_hn = OvertureRoadNetworkProcessor._name_exprs(bl_desc)
         b_sub = "LOWER(TRIM(CAST(subtype AS VARCHAR)))" if "subtype" in bl_desc else "NULL::VARCHAR"
         b_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in bl_desc else "NULL::VARCHAR"
@@ -93,7 +86,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             f"FROM {raw_exprs['buildings_building']} WHERE geometry IS NOT NULL AND {b_where}"
         )
 
-        ad_desc, _, ad_gm, ad_h9 = self._describe_raw(raw_exprs["addresses_address"])
+        ad_desc, _, ad_gm, ad_h9 = self.describe_raw_geom_expr(raw_exprs["addresses_address"])
         a_st = "CAST(street AS VARCHAR)" if "street" in ad_desc else "NULL::VARCHAR"
         a_ct = "UPPER(TRIM(CAST(country AS VARCHAR)))" if "country" in ad_desc else "''::VARCHAR"
         a_reg = "NULLIF(TRIM(CAST(address_levels[1].value AS VARCHAR)), '')" if "address_levels" in ad_desc else "NULL::VARCHAR"
@@ -108,7 +101,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             f"FROM {raw_exprs['addresses_address']} WHERE geometry IS NOT NULL"
         )
 
-        pl_desc, _, pl_gm, pl_h9 = self._describe_raw(raw_exprs["places_place"])
+        pl_desc, _, pl_gm, pl_h9 = self.describe_raw_geom_expr(raw_exprs["places_place"])
         p_np, p_nf, p_nn, p_hn = OvertureRoadNetworkProcessor._name_exprs(pl_desc)
         p_bc = "LOWER(TRIM(CAST(basic_category AS VARCHAR)))" if "basic_category" in pl_desc else "NULL::VARCHAR"
         p_cat = "LOWER(TRIM(CAST(taxonomy.primary AS VARCHAR)))" if "taxonomy" in pl_desc else p_bc
@@ -139,7 +132,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
             self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_ov_div_h3_res9_50 AS SELECT h3_cell::BIGINT AS h3_res9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2 FROM {div_bridge_expr} WHERE h3_cell > 0 AND country_iso2 IS NOT NULL QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC{div_tb}) = 1")
         else:
             self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ov_div_h3_res9_50 AS SELECT 0::BIGINT AS h3_res9, ''::VARCHAR AS country_iso2 WHERE 1=0")
-        rd_desc, rd_gw, _, _ = self._describe_raw(raw_exprs["transportation_segment"])
+        rd_desc, rd_gw, _, _ = self.describe_raw_geom_expr(raw_exprs["transportation_segment"])
         rd_cls = 'LOWER(TRIM(CAST("class" AS VARCHAR)))' if "class" in rd_desc else "'unclassified'"
         rd_sub = "LOWER(COALESCE(TRIM(CAST(subclass AS VARCHAR)), ''))" if "subclass" in rd_desc else "''::VARCHAR"
         has_spd_u = "speed_limits" in rd_desc and "unit" in rd_desc["speed_limits"].lower()
@@ -151,7 +144,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         dead_cte = (f'SELECT h3_res9, ROUND(COALESCE(COUNT(*) FILTER (WHERE deg = 1)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4)::DOUBLE AS dead_end_node_ratio FROM (SELECT MIN(h3_res9) AS h3_res9, c.connector_id, COUNT(DISTINCT seg_id) AS deg FROM (SELECT seg_id, h3_res9, unnest(connectors) AS c FROM raw_r WHERE connectors IS NOT NULL) WHERE c."at" <= {cfg["dead_lo"]} OR c."at" >= {cfg["dead_hi"]} GROUP BY c.connector_id) GROUP BY h3_res9' if has_conn else "SELECT 0::BIGINT AS h3_res9, 0.0::DOUBLE AS dead_end_node_ratio WHERE 1=0")
         min_gr = float(self.config[f"{_STAGE_ID}.min_unnamed_green_area_m2"])
         if "base_land_use" in raw_exprs:
-            lu_desc, lu_gw, _, lu_h9 = self._describe_raw(raw_exprs["base_land_use"])
+            lu_desc, lu_gw, _, lu_h9 = self.describe_raw_geom_expr(raw_exprs["base_land_use"])
             lu_sub = "LOWER(COALESCE(CAST(subtype AS VARCHAR), ''))" if "subtype" in lu_desc else "''::VARCHAR"
             lu_cls = 'LOWER(COALESCE(CAST("class" AS VARCHAR), \'\'))' if "class" in lu_desc else "''::VARCHAR"
             lu_hn = "(NULLIF(TRIM(CAST(names.primary AS VARCHAR)), '') IS NOT NULL)" if ("names" in lu_desc and "primary" in lu_desc["names"].lower()) else "FALSE"

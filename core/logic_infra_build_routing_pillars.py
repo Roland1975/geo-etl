@@ -8,7 +8,6 @@ import duckdb, h3.api.basic_int as h3_int, pyarrow as pa, pyarrow.parquet as pq
 
 from core.base_processor import BaseProcessor
 from core.mixins.infra_build_routing_pillars import InfraPillarsRoutingMixin, InfraProbesAndManifestMixin
-from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
@@ -34,22 +33,6 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
         super().__init__(conn, config=config, load_spatial=True)
         self.pillars_memory_limit_gb: int = max(1, int(self.config[f"{_STAGE_ID}.pillars_memory_limit_gb"]))
         self.conn.execute(f"SET memory_limit = '{self.pillars_memory_limit_gb}GB'")
-
-    def _expand_nms_rings(self, ring_k: int, nms_k: int) -> int:
-        """[REG-VAL-08] [GLOBAL-ARC-45] [GLOBAL-ARC-49] Zero-UNNEST PyArrow Ring-k & NMS k-ring expansion."""
-        mass_cells = [int(r[0]) for r in self.conn.execute("SELECT DISTINCT cell_h3 FROM tmp_infra_nms_cell_masses WHERE cell_h3 > 0 ORDER BY 1").fetchall()]
-        if not mass_cells:
-            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT 0::BIGINT AS center_cell, 0::BIGINT AS neighbor_cell, 0::INTEGER AS ring_dist WHERE 1=0; CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND 1")
-            return 0
-        seed_arrow = expand_h3_grid_rings_to_flat_arrow_table(mass_cells, ring_k, include_center=True)
-        r3_arrow = expand_h3_grid_rings_to_flat_arrow_table(sorted(set(seed_arrow.column("neighbor_cell").to_pylist())), max(ring_k, nms_k), include_center=True)
-        self.conn.register("tmp_infra_ring3_arrow", r3_arrow)
-        try:
-            self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_ring3_expansion_pairs AS SELECT * FROM tmp_infra_ring3_arrow")
-        finally:
-            self.conn.unregister("tmp_infra_ring3_arrow")
-        self.conn.execute(f"CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND {nms_k}")
-        return int(r3_arrow.num_rows)
 
     def _dispatch_valhalla_matrix_tasks(
         self, tasks_spec: List[Tuple[str, List[Any], List[Tuple[int, float, float]]]], origin_col: str, skip_self_loop: bool, wave_label: str,
@@ -263,7 +246,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
         )
         s1_a, s1_rest = sql_01.split(_NMS_MARKER, 1)
         s1_b, s1_sparse = s1_rest.split(_SPARSE_MARKER, 1)
-        self.conn.execute(s1_a); self._expand_nms_rings(cfg["ring_k"], cfg["nms_k"]); self.conn.execute(s1_b)
+        self.conn.execute(s1_a); self.expand_nms_ring_pairs("tmp_infra_nms_cell_masses", cfg["ring_k"], cfg["nms_k"], arrow_reg_name="tmp_infra_ring3_arrow"); self.conn.execute(s1_b)
         self.conn.execute("DROP VIEW IF EXISTS tmp_nms_k3_pairs; DROP TABLE IF EXISTS tmp_ring3_expansion_pairs; DROP TABLE IF EXISTS tmp_infra_nms_cell_masses; DROP TABLE IF EXISTS tmp_infra_n3_ov_masses")
         t1 = log_perf("50.1 Transit Snapping & NMS Fusion (N1_transit + N3_core)", t0, _STAGE_ID, conn=self.conn)
         sp_stats, sp_upd, sp_paths = self._compile_pillar_waves("edges_res11", v3_paths, req_tiles, eff_hashes, s1_sparse, int(c[f"{_STAGE_ID}.sparse_halo_ring_k"]))

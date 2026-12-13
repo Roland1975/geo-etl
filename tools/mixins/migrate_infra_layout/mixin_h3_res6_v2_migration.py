@@ -129,7 +129,7 @@ class H3Res6V2MigrationMixin:
                 while (rev_dir / f"{rev_id}.json").exists():
                     rev_id, seq = f"{base_rev}_{seq}", seq + 1
                 journal = {"schema_version": "h3_res6_v2_rollback_v1", "tiles_hash": tiles_hash, "osm_bundle_id": osm_bnd, "gtfs_bundle_hash": bh, "v1_dir_name": v1_dir.name, "v2_dir_name": v2_name, "revision_id": rev_id, "profile_dir_renames": prof_renames, "file_renames": file_renames, "manifests_backup": {"cache_manifest": cm_doc, "profile_manifests": pm_orig, "infra_manifest": old_im, "infra_profiles": infra_profs_bk}}
-                self._atomic_write_json(v2_dir / _ROLLBACK_JOURNAL, journal)
+                self.atomic_write_json(v2_dir / _ROLLBACK_JOURNAL, journal)
                 cm_profs: Dict[str, Any] = dict(cm_doc["profiles"]) if isinstance(cm_doc.get("profiles"), dict) else {}
                 pid_to_v2_name: Dict[str, str] = {}
                 if (v2_dir / "profiles").is_dir():
@@ -139,21 +139,21 @@ class H3Res6V2MigrationMixin:
                         pid = str(pm_cur.get("profile_id") or _V2_HASH_SUFFIX_RE.sub("", pd.name)).strip()
                         pid_to_v2_name[pid] = pd.name
                         if pm_p.is_file():
-                            self._atomic_write_json(pm_p, {**pm_cur, "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "updated_at_utc": now_iso})
+                            self.atomic_write_json(pm_p, {**pm_cur, "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "updated_at_utc": now_iso})
                         cm_profs[pid] = {"profile_manifest": f"profiles/{pd.name}/profile_cache_manifest.json", "updated_at_utc": now_iso}
-                self._atomic_write_json(v2_dir / "cache_manifest.json", {**cm_doc, "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "updated_at_utc": now_iso, "profiles": cm_profs})
+                self.atomic_write_json(v2_dir / "cache_manifest.json", {**cm_doc, "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "updated_at_utc": now_iso, "profiles": cm_profs})
                 for fname, pdoc in infra_profs_bk.items():
                     ppid = str(pdoc.get("active_gtfs_profile") or Path(fname).stem).strip()
                     p_v2 = pid_to_v2_name.get(ppid) or f"{ppid}__{str(pdoc.get('gtfs_bundle_hash') or bh)}"
                     arts = dict(pdoc["active_artifacts"]) if isinstance(pdoc.get("active_artifacts"), dict) else {}
                     arts["valhalla_cache"], arts["valhalla_profile_cache"] = (raw_vc / v2_name).as_posix(), (raw_vc / v2_name / "profiles" / p_v2).as_posix()
-                    self._atomic_write_json(prof_man_dir / fname, {**pdoc, "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "active_artifacts": arts, "updated_at_utc": now_iso})
+                    self.atomic_write_json(prof_man_dir / fname, {**pdoc, "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "active_artifacts": arts, "updated_at_utc": now_iso})
                 act_p_v2 = pid_to_v2_name.get(active_pid) or f"{active_pid}__{bh}"
                 im_arts = dict(old_im["active_artifacts"]) if isinstance(old_im.get("active_artifacts"), dict) else {}
                 im_arts["valhalla_cache"], im_arts["valhalla_profile_cache"] = (raw_vc / v2_name).as_posix(), (raw_vc / v2_name / "profiles" / act_p_v2).as_posix()
                 im_doc = {**old_im, "schema_version": "infra_v3", "cache_layout": "h3_res6_v2", "osm_bundle_id": osm_bnd, "revision_id": rev_id, "previous_revision_id": prev_rev, "active_artifacts": im_arts, "updated_at_utc": now_iso}
-                self._atomic_write_json(rev_dir / f"{rev_id}.json", im_doc)
-                self._atomic_write_json(infra_mp, im_doc)
+                self.atomic_write_json(rev_dir / f"{rev_id}.json", im_doc)
+                self.atomic_write_json(infra_mp, im_doc)
                 return {"mode": "migrate_h3_res6_v2", "tiles_hash": tiles_hash, "osm_bundle_id": osm_bnd, "already_migrated": False, "revision_id": rev_id, "v2_dir": v2_dir.as_posix(), "file_renames_count": len(file_renames), "profile_renames_count": len(prof_renames), "operations": ops}
 
     def rollback_from_h3_res6_v2(self: Any, tiles_hash: str, fp_man: Dict[str, Any], dry_run: bool = False) -> Dict[str, Any]:
@@ -182,17 +182,17 @@ class H3Res6V2MigrationMixin:
                     os.replace(v1_dir / r["rel_dir"] / r["v2_name"], v1_dir / r["rel_dir"] / r["v1_name"])
                 bk: Dict[str, Any] = journal.get("manifests_backup") if isinstance(journal.get("manifests_backup"), dict) else {}
                 if isinstance(bk.get("cache_manifest"), dict) and bk["cache_manifest"]:
-                    self._atomic_write_json(v1_dir / "cache_manifest.json", bk["cache_manifest"])
+                    self.atomic_write_json(v1_dir / "cache_manifest.json", bk["cache_manifest"])
                 if isinstance(bk.get("profile_manifests"), dict):
                     for pname, pdoc in bk["profile_manifests"].items():
                         if isinstance(pdoc, dict) and pdoc:
-                            self._atomic_write_json(v1_dir / "profiles" / pname / "profile_cache_manifest.json", pdoc)
+                            self.atomic_write_json(v1_dir / "profiles" / pname / "profile_cache_manifest.json", pdoc)
                 if isinstance(bk.get("infra_profiles"), dict):
                     for fname, pdoc in bk["infra_profiles"].items():
                         if isinstance(pdoc, dict) and pdoc:
-                            self._atomic_write_json(infra_mp.parent / "profiles" / fname, pdoc)
+                            self.atomic_write_json(infra_mp.parent / "profiles" / fname, pdoc)
                 if isinstance(bk.get("infra_manifest"), dict) and bk["infra_manifest"]:
-                    self._atomic_write_json(infra_mp, bk["infra_manifest"])
+                    self.atomic_write_json(infra_mp, bk["infra_manifest"])
                 if rev_id:
                     (infra_mp.parent / "revisions" / f"{rev_id}.json").unlink(missing_ok=True)
                 (v1_dir / _ROLLBACK_JOURNAL).unlink(missing_ok=True)

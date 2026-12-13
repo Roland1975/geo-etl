@@ -1,12 +1,16 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_code_deduplication.py
 
 import ast
+import hashlib
 from pathlib import Path
 import h3
 
+from core.base_processor import BaseProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_spatial import register_core_spatial_udfs
+from executors.base_executor import BaseExecutor
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
+from tools.base_tool import BaseCLITool
 
 
 class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
@@ -48,6 +52,8 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             clean_code = read_code_without_comments(logic_file)
             assert "def process_resolutions_concurrently" not in clean_code
             assert "def _create_empty_relation_on" not in clean_code
+            assert "def _describe_raw" not in clean_code
+            assert "def _expand_nms_rings" not in clean_code
             assert "DESCRIBE SELECT *" not in clean_code
             tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
@@ -81,3 +87,67 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
 
         daas_code = read_code_without_comments(Path("core/logic_build_daas_index_res12.py"))
         assert "h3_latlng_to_cell_udf(" in daas_code and "h3_to_parent_udf(" not in daas_code
+
+        for iso_exec in (
+            Path("executors/exec_infra_build_isochrones_res9.py"),
+            Path("executors/exec_infra_build_transit_isochrones.py"),
+        ):
+            iso_code = read_code_without_comments(iso_exec)
+            assert "self.resolve_optional_overture_v3_routing_path(" in iso_code
+            assert "resolve_active_overture_release(" not in iso_code
+
+        for tool_path in (
+            Path("tools/migrate_infra_layout.py"),
+            Path("tools/mixins/build_transit_baseline/mixin_infra_cache_purge.py"),
+        ):
+            t_code = read_code_without_comments(tool_path)
+            assert "def _atomic_write_json" not in t_code
+            assert "def _sha256_file" not in t_code
+        for mig_mixin in sorted(Path("tools/mixins/migrate_infra_layout").glob("mixin_*.py")):
+            assert "._atomic_write_json(" not in read_code_without_comments(mig_mixin)
+
+        proc = BaseProcessor(self.db, config=self.config)
+        self.given_table("raw_wkb_sample", {"id": "VARCHAR", "geometry": "BLOB"}, [])
+        desc, geom_wgs, geom_m, h3_r9 = proc.describe_raw_geom_expr("raw_wkb_sample")
+        assert desc["geometry"].upper() == "BLOB"
+        assert geom_wgs == "ST_GeomFromWKB(geometry)"
+        assert f"ST_Transform(ST_GeomFromWKB(geometry), 'OGC:CRS84', '{proc.metric_crs}', true)" == geom_m
+        assert "h3_latlng_to_cell_udf(" in h3_r9 and ", 9)" in h3_r9
+
+        self.given_table("tmp_empty_masses", {"cell_h3": "BIGINT"}, [])
+        assert proc.expand_nms_ring_pairs("tmp_empty_masses", 1, 1) == 0
+        self.assert_count("tmp_ring3_expansion_pairs", 0)
+        self.assert_count("tmp_nms_k3_pairs", 0)
+
+        sample_r9 = int(h3.latlng_to_cell(50.8123, 4.3512, 9), 16)
+        self.given_table("tmp_nonempty_masses", {"cell_h3": "BIGINT"}, [{"cell_h3": sample_r9}])
+        n_pairs = proc.expand_nms_ring_pairs("tmp_nonempty_masses", 1, 1, arrow_reg_name="tmp_test_ring_arrow")
+        assert n_pairs > 0
+        self.assert_count("tmp_ring3_expansion_pairs", n_pairs)
+        nms_cnt = int((self.db.execute("SELECT COUNT(*) FROM tmp_nms_k3_pairs").fetchone() or (0,))[0])
+        assert nms_cnt > 0
+
+        ov_base = self.tmp_path / "ov_base"
+        ov_cfg = dict(self.config)
+        ov_cfg["global.overture_base_dir"] = ov_base.as_posix()
+        ov_cfg["global.overture_manifest_path"] = (ov_base / "overture_manifest.json").as_posix()
+        ov_cfg["global.overture_release"] = "active"
+        ov_cfg["global.overture_source_dataset"] = "belgium"
+        ov_cfg["global.active_toi"] = "brussels"
+        exec_inst = BaseExecutor(ov_cfg, self.tmp_path / "run_exec", "infra_build_isochrones_res9", {})
+        assert exec_inst.resolve_optional_overture_v3_routing_path() is None
+
+        ov_cfg["global.overture_release"] = "2026-11-18.0"
+        orig_pq = ov_base / "2026-11-18.0" / "belgium" / "derived" / "routing" / "ov_origins_res11.parquet"
+        orig_pq.parent.mkdir(parents=True, exist_ok=True)
+        orig_pq.write_bytes(b"PAR1")
+        assert exec_inst.resolve_optional_overture_v3_routing_path() == orig_pq
+
+        json_target = self.tmp_path / "sub" / "doc.json"
+        BaseCLITool.atomic_write_json(json_target, {"b": 2, "a": 1})
+        assert json_target.read_text(encoding="utf-8") == '{\n  "a": 1,\n  "b": 2\n}\n'
+        assert BaseCLITool.sha256_file(json_target) == hashlib.sha256(json_target.read_bytes()).hexdigest()
+        assert not list(json_target.parent.glob("*.tmp.*"))
+        txt_target = self.tmp_path / "sub" / "note.txt"
+        BaseCLITool.atomic_write_text(txt_target, "ok\n")
+        assert txt_target.read_text(encoding="utf-8") == "ok\n"

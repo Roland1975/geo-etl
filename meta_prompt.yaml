@@ -5,7 +5,7 @@ document:
 
 ai_directives:
   absolute_rules:
-    - {id: "DIRECT_DISK_EDIT_ZERO_PLACEHOLDER", rule: "Édite in-place /app (0 placeholder). Valide 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis 'make iso-activate ... && make etl' + 'make capsule-inspect' si pipeline impacté. Table ([FULL FILE|FUNCTION SCOPE | CREATE/MODIFY/DELETE]) + QA."}
+    - {id: "DIRECT_DISK_EDIT_ZERO_PLACEHOLDER", rule: "Édite in-place /app (0 placeholder). Valide 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis 'make iso-activate ... && make etl' + 'make capsule-inspect' si pipeline impacté."}
     - {id: "SINGLE_MODEL_SESSION_LOCK", rule: "Même modèle/effort sur tout l'OM (inv=gemini-4-neon-high, run=gemini-4-neon-medium) ; 0 changement (KV-Cache)."}
     - {id: "ORGANIC_IN_PLACE_GROWTH_NO_MERGE", rule: "0 fusion micro-fichiers ni édition hors scope. Enrichis in-place <= plafonds (PROD<=350L, SQL<=120L, TEST<=250L, TOOL<=250L)."}
     - {id: "SINGLE_LINE_PATH_HEADER", rule: "En-tête L1 (L2 post-shebang) : '<prefix> <rel_path>'. 'VERSION ID:' banni (tools/audit_workspace.py) ; 'python tools/sync_headers.py'."}
@@ -61,10 +61,10 @@ ast_symbol_tree_guide:
   path: "tmp/repo_tree.txt"
   command: "make tree"
   line_format: "<filepath> [NL/MAXL!NEAR | def=N/MAX] [metadata/tags] — <summary> (+ AST)"
-  excluded_vs_git_ls_files: "57 exclusions vérifiées entre git ls-files (933) et tmp/repo_tree.txt (876) : 34 __init__.py vides (<=3L), 18 */mixins/*/__init__.py mono-export, 4 dotfiles/sentinelles (.env, .gitignore, data, override/.gitkeep) et .devcontainer/devcontainer.json."
+  excluded_vs_git_ls_files: "57 exclusions (git ls-files 933 vs repo_tree 876) : 34 __init__.py <=3L, 18 */mixins/*/__init__.py mono-export, 4 dotfiles/sentinelles (.env,.gitignore,data,override/.gitkeep), .devcontainer/devcontainer.json."
   synchronization_bounds:
     - "Pré/post-hooks finally sync_repo_tree() dans tools/agy_run.py + garde pré-inv 'if [ ! -s tmp/repo_tree.txt ]; then make tree; fi' dans run_batch.sh (0 appel make tree redondant en borne début et fin dans docs/prompts/*.txt ni cont_msg) ; tollgate WRITE_COMMIT + [REPO TREE DRIFT] conservés."
-  usage_protocol: "Lire tmp/repo_tree.txt en début de session (<= 1 260 L, <= 168 KB, < 36 KB/tranche ; tags=[] omis sur tests/, _MAX_SPEC_BINDINGS=1) en 1 tour par tranches parallèles de 200 L jusqu'à EOF."
+  usage_protocol: "Lire tmp/repo_tree.txt au boot (<=1260L, <=168KB, <36KB/tranche ; tags=[] omis sur tests/, _MAX_SPEC_BINDINGS=1) en 1 tour par tranches parallèles de 200L jusqu'à EOF."
 
 spec_routing_index:
   add_or_update_dag_stage:
@@ -89,7 +89,7 @@ spec_routing_index:
 known_pitfalls:
   - {id: "Z_ORDER_PARQUET_SORTING", tags: ["GLOBAL-ARC-50"], file: "core/audit/utils_contract_validator.py", rule: "Z-Order sur 16 étapes (7 ISO, 3 INFRA, 6 OVERTURE) + métriques ; super_magnet_index garde WKB EPSG:3035 MULTIPOINT+'geo' ; _verify_z_order_sorting() restore preserve_insertion_order."}
   - {id: "EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID", tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stray_scanner.py", rule: "Sous-packages mixins dans EXPECTED_MIXIN_SUBDIRS (__init__.py 1L) ; core/sql/<dag_id> dans dag.execution_order."}
-  - {id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", rule: "mixin_*.py & core/utils/<pkg>/*.py : 1<=def<=4, 0 def imbriqué, 1 *Mixin, 0 func libre ; tools/mixins/ : 0 base, cls: Any. Réutiliser resolve_overture_derived_divisions_dir/materialize_zero_row_outputs."}
+  - {id: "MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_stem_ast_auditor.py", rule: "mixin_*.py & core/utils/<pkg>/*.py : 1<=def<=4, 0 def imbriqué, 1 *Mixin, 0 func libre ; tools/mixins/ : 0 base, cls: Any. Réutiliser resolve_overture_derived_divisions_dir, BaseProcessor.{materialize_zero_row_outputs,describe_raw_geom_expr,expand_nms_ring_pairs}, BaseExecutor.resolve_optional_overture_v3_routing_path, BaseCLITool.{atomic_write_text,atomic_write_json,sha256_file}."}
   - {id: "INLINE_SQL_UNDER_20_LINES", tags: ["GLOBAL-ARC-31"], file: "tools/mixins/audit_workspace/mixin_exception_sig_auditor.py", rule: "SQL >= 20L en .py prod -> [INLINE SQL >= 20L] ; externaliser en core/sql/<dag_id>/*.sql (<=120L) via render_sql()."}
   - {id: "ANTI_BLIND_MOCKS_GIVEN_TABLE", tags: ["GLOBAL-ARC-28", "GLOBAL-ARC-30"], file: "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py", rule: "0 CREATE TABLE / COPY en tests : given_table/given_parquet/ContractMockBuilder. 1 def test_* par fichier test_binding (<=45L)."}
   - {id: "BIDIRECTIONAL_PERIMETERS_SYNC", tags: ["GLOBAL-ARC-30", "GLOBAL-ARC-42", "GLOBAL-ARC-45", "GLOBAL-ARC-50"], file: "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", rule: "Sync Code <-> YAML perimeters sur 16 specs (GLOBAL-ARC-10..50 [1NF/16 étapes] & TOOL-AUDIT-00)."}
@@ -133,14 +133,14 @@ auto_spawn_read_only_contract:
   max_spawn_depth: 1
   max_non_doc_files_normative: 12
   max_non_doc_files_fail_fast: 15
-  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 0 NEAR, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15. 0 placeholder entre chevrons dans title et objectives (utiliser {stage}, {slug} ou noms explicites ; rejet Fail-Fast pré-spawn [TOOL-DEVEX-07])."
+  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 0 NEAR, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15. 0 placeholder entre chevrons dans title/objectives ({stage}, {slug})."
   fractal_header_3_lines:
     line_1: "# docs/missions/<id>_<slug>.md"
     line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
     line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
     line_4: "<!-- OM_TEMPLATE: om_write --> (+ 6 sections canoniques OM passant make om-lint == 0 ; unicité des slug intra-manifeste Fail-Fast)"
   iso_replay_rule: "requires_etl_replay: true obligatoire [TOOL-DEVEX-07] ; validation_cmd inclut make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>."
-  placeholder_hygiene_rule: "Interdiction absolue de tout placeholder entre chevrons dans title et objectives de AUTO_PLAN_MANIFEST (utiliser {stage}, {slug} ou des noms explicites ; seuls les jetons CLI autorisés par om-lint sont admis ; rejet Fail-Fast pré-spawn [TOOL-DEVEX-07])."
+  placeholder_hygiene_rule: "0 placeholder entre chevrons dans title/objectives de AUTO_PLAN_MANIFEST ({stage}, {slug} ou noms explicites ; seuls les jetons CLI om-lint admis ; rejet Fail-Fast pré-spawn [TOOL-DEVEX-07])."
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
