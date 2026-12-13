@@ -10,7 +10,7 @@ sqlglot==25.29.0
 
 # Core Data, Geospatial & H3
 duckdb==1.5.6
-pyarrow==26.0.0
+pyarrow==18.1.0
 pandas==2.2.2
 geopandas==1.2.0
 pyogrio==0.13.0

@@ -441,6 +441,7 @@ notebooks:
           Loads the `sample_arlon_lux_border` cross-border preview via PySpark (Delta Lake local if available, else canonical Parquet fallback), validates strict `INT32`/`INT64` Lakehouse types, filters `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`, and computes cross-border rail & gravity KPIs.
       - cell_type: "code"
         source: |
+          import os
           from pathlib import Path
           from pyspark.sql import SparkSession
           from pyspark.sql import functions as F
@@ -453,15 +454,25 @@ notebooks:
               .config("spark.driver.bindAddress", "127.0.0.1")
               .config("spark.driver.host", "127.0.0.1")
           )
-          try:
-              from delta import configure_spark_with_delta_pip
-              builder = (
+          jars_dir = Path(os.environ.get("SPARK_JARS_DIR", "/opt/spark-jars"))
+          local_jars = sorted(jars_dir.glob("*.jar")) if jars_dir.is_dir() else []
+          if local_jars:
+              spark = (
                   builder.config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
                   .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+                  .config("spark.jars", ",".join(j.as_posix() for j in local_jars))
+                  .getOrCreate()
               )
-              spark = configure_spark_with_delta_pip(builder).getOrCreate()
-          except Exception:
-              spark = builder.getOrCreate()
+          else:
+              try:
+                  from delta import configure_spark_with_delta_pip
+                  builder = (
+                      builder.config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+                      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+                  )
+                  spark = configure_spark_with_delta_pip(builder).getOrCreate()
+              except Exception:
+                  spark = builder.getOrCreate()
 
           sample_slug = "sample_arlon_lux_border"
           delta_root = Path("../data/delta")

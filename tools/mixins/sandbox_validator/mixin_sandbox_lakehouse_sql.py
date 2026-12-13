@@ -99,7 +99,8 @@ class SandboxLakehouseSqlMixin:
         if not all_pqs:
             raise ValueError(f"[REG-EXP-04] Gate 1b failed: no Parquet files under {(Path(release_dir) / 'data').as_posix()}.")
         for pq_p in all_pqs:
-            pyarrow_to_schema(pq.read_schema(pq_p.as_posix()))
+            sc = pq.read_schema(pq_p.as_posix())
+            pyarrow_to_schema(pa.schema([f.with_metadata({**(f.metadata or {}), b"PARQUET:field_id": str(i).encode()}) for i, f in enumerate(sc, 1)]))
         manifest_rows = {str(e["path"]): int(e["num_rows"]) for e in manifest["files"] if "num_rows" in e}
         builder = (
             SparkSession.builder.appName("geo_sandbox_validator").master("local[2]")
@@ -142,7 +143,8 @@ class SandboxLakehouseSqlMixin:
         cat = SqlCatalog("sandbox_local", uri=f"sqlite:///{(ice_dir / 'catalog.db').as_posix()}", warehouse=f"file://{(ice_dir / 'warehouse').as_posix()}")
         cat.create_namespace_if_not_exists("geo_sandbox")
         sample_tbl = pq.read_table(sample_pq.as_posix()).slice(0, 50)
-        ice_tbl = cat.create_table("geo_sandbox.sample_pack_spine", schema=pyarrow_to_schema(sample_tbl.schema))
+        sample_sc = pa.schema([f.with_metadata({**(f.metadata or {}), b"PARQUET:field_id": str(i).encode()}) for i, f in enumerate(sample_tbl.schema, 1)])
+        ice_tbl = cat.create_table("geo_sandbox.sample_pack_spine", schema=pyarrow_to_schema(sample_sc))
         ice_tbl.append(sample_tbl)
         ice_rows = len(ice_tbl.scan().to_arrow())
         if ice_rows != len(sample_tbl):

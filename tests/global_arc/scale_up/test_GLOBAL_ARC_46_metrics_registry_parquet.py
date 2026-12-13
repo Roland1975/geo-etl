@@ -109,9 +109,9 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert infra_run["build_id"] == "b310-lot178" and infra_run["lot_id"] == "lot178.0" and infra_run["batch_id"] == "" and infra_run["git_commit"] == ""
         assert all(s["build_id"] == "b310-lot178" and s["lot_id"] == "lot178.0" for s in infra_stgs)
 
-        # 3b. Exhaustive 28/28 Multi-DAG _STAGE_COST_BUCKETS + Stage 45/55 & 48/58 extraction
+        # 3b. Exhaustive 29/29 Multi-DAG _STAGE_COST_BUCKETS + Stage 45/55 & 48/58 extraction
         all_dag_ids = set(get_all_dag_stage_ids(self.config))
-        assert len(all_dag_ids) == 28 and all_dag_ids.issubset(_STAGE_COST_BUCKETS.keys())
+        assert len(all_dag_ids) == 29 and all_dag_ids.issubset(_STAGE_COST_BUCKETS.keys())
         assert _STAGE_COST_BUCKETS["overture_build_road_network"] == "overture" and _STAGE_COST_BUCKETS["overture_build_habitable_origins"] == "overture"
         assert _STAGE_COST_BUCKETS["infra_build_transit_isochrones"] == "cache_res6" and _STAGE_COST_BUCKETS["infra_build_transit_probes"] == "cache_res6"
         ov_run, ov_stgs = extract_run_metrics_rows(ov_dir, config=cfg)

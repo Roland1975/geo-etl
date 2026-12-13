@@ -1,6 +1,6 @@
 # tools/audit_parquet_meta.py
 
-import argparse, re, sys
+import argparse, json, re, sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -11,21 +11,19 @@ from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
-_QGIS_WKB_STEMS = frozenset({
-    "ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12",
-    "super_magnet_index", "country_envelopes", "overture_division_level_contour",
-})
+_QGIS_WKB_STEMS = frozenset({"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "super_magnet_index", "country_envelopes", "overture_division_level_contour", "rollup_geo_res8", "rollup_geo_res9"})
 _SCALAR_FORBIDDEN_STEMS = frozenset({
-    "ov_origins_res11", "ov_origin_res12_to_res11_map", "ov_super_magnet_features", "gtfs_magnet_features",
-    "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12", "gtfs_magnet_nuisances_res12",
-    "magnet_pyramid_scores_res12", "elected_nms_poles_res11", "ov_elected_nms_poles_res11", "elected_nms_poles_infra_res11",
-    "res12_tt_edges", "res12_tt_matrix", "wide_feature_bool_res12", "wide_feature_count_res12",
-    "ov_division_lookup", "ov_highway_access_targets", "targets_0d_point_res11", "targets_0d_overture_res11",
-    "targets_0d_transit_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9", "ov_road_canopy_res9",
-    "poi_brand_chains", "poi_brand_catalog_full", "address_profile_by_cell", "address_unmatched_residuals",
-    "building_3d_calibration", "places_quality_calibration",
+    "ov_origins_res11", "ov_origin_res12_to_res11_map", "ov_super_magnet_features", "gtfs_magnet_features", "ov_magnet_bosa_stats_res12",
+    "ov_magnet_nuisances_res12", "gtfs_magnet_nuisances_res12", "magnet_pyramid_scores_res12", "elected_nms_poles_res11",
+    "ov_elected_nms_poles_res11", "elected_nms_poles_infra_res11", "res12_tt_edges", "res12_tt_matrix", "wide_feature_bool_res12",
+    "wide_feature_count_res12", "ov_division_lookup", "ov_highway_access_targets", "targets_0d_point_res11", "targets_0d_overture_res11",
+    "targets_0d_transit_res11", "ov_targets_1d_line_res11", "overture_n3_cell_masses_res9", "ov_road_canopy_res9", "poi_brand_chains",
+    "poi_brand_catalog_full", "address_profile_by_cell", "address_unmatched_residuals", "building_3d_calibration", "places_quality_calibration",
     "infra_audit_drop_report", "run_metrics", "stage_metrics", "crescendo_matrix", "telemetry_heartbeats", "telemetry_events",
+    "poles_hierarchy_ref", "rollup_res8", "rollup_res9",
 })
+_SKIP_PARTS = frozenset({"logs", "reports", "validation_out", "_delta_log", "iceberg"})
+_BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _DIVISION_BRIDGE_RE = re.compile(r"^(?:overture_)?division_h3_res\d+_bridge$")
 _SCALAR_PREFIXES = ("valhalla_isochrones", "valhalla_edges_", "valhalla_macro_", "valhalla_transit_")
 _SCALAR_V3_TOKENS: Tuple[str, ...] = ("__isochrones_res9__", "__isochrones_shared__", "__isochrones_transit__", "__edges_res11__", "__macro_edges_res9__", "__transit_probes_res9__")
@@ -44,26 +42,27 @@ _ZORDER_PRIORITY: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str, bool], ...]
     (("brand_key", "occurrence_count"), (), "brand_key", False), (("country_iso2", "basic_category", "conf_p50"), (), "country_iso2", False),
     (("h3_res11",), ("h3_res12",), "h3_res11", False), (("h3_res12",), ("entity_role",), "h3_res12", False),
     (("parent_res9",), (), "parent_res9", False), (("origin_res11",), ("h3_res12",), "origin_res11", False),
-    (("target_node_id",), (), "target_node_id", False), (("target_res11",), ("target_node_id",), "target_res11", False), (("h3_res9",), ("h3_res12",), "h3_res9", False),
-    (("ts_utc", "run_id", "dag_name"), (), "ts_utc", False), (("run_id", "stage_id", "cost_bucket"), (), "run_id", False),
-    (("cell_id", "palier", "axe"), (), "palier", False), (("h3_res12", "entity_role", "entity_id"), (), "h3_res12", True),
+    (("target_node_id",), (), "target_node_id", False), (("target_res11",), ("target_node_id",), "target_res11", False),
+    (("h3_res9",), ("h3_res12",), "h3_res9", False), (("h3_res8",), ("h3_res9", "h3_res12"), "h3_res8", False),
+    (("pole_id",), ("target_res11", "h3_res12"), "pole_id", False), (("ts_utc", "run_id", "dag_name"), (), "ts_utc", False),
+    (("run_id", "stage_id", "cost_bucket"), (), "run_id", False), (("cell_id", "palier", "axe"), (), "palier", False),
+    (("h3_res12", "entity_role", "entity_id"), (), "h3_res12", True),
 )
 
 
 class AuditParquetMetaTool(BaseCLITool):
-    """[TOOL-DEVEX-11] O(1) Parquet metadata auditor: WKB double-guard, ZSTD, RG size, and Z-Order monotonicity."""
+    """[TOOL-DEVEX-11] O(1) Parquet metadata auditor: WKB double-guard, GeoParquet 1.1 OGC:CRS84, ZSTD, RG size & Z-Order."""
 
     @staticmethod
     def _classify_stem(stem: str) -> str:
         if stem in _QGIS_WKB_STEMS or stem.startswith("division_L"): return "QGIS_WKB_REQUIRED"
-        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or any(t in stem for t in _SCALAR_V3_TOKENS) or bool(_DIVISION_BRIDGE_RE.match(stem)): return "SCALAR_WKB_FORBIDDEN"
+        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or (stem.startswith("pack_") and "_res12" in stem) or any(t in stem for t in _SCALAR_V3_TOKENS) or bool(_DIVISION_BRIDGE_RE.match(stem)): return "SCALAR_WKB_FORBIDDEN"
         return "OPT_WKB" if stem.startswith(("targets_2d_", "ov_targets_2d_")) else "RAW_SPATIAL"
 
     @staticmethod
     def _infer_zorder_key(cols: Set[str]) -> Tuple[Optional[str], bool]:
         for req, exc, key_col, allow_null in _ZORDER_PRIORITY:
-            if all(r in cols for r in req) and not any(e in cols for e in exc):
-                return key_col, allow_null
+            if all(r in cols for r in req) and not any(e in cols for e in exc): return key_col, allow_null
         return None, False
 
     def _resolve_targets(
@@ -72,7 +71,7 @@ class AuditParquetMetaTool(BaseCLITool):
         if target_path:
             p = Path(target_path)
             if p.is_file(): return p.name, [p]
-            if p.is_dir(): return p.as_posix(), [f for f in sorted(p.rglob("*.parquet")) if not ({"logs", "reports"} & set(f.relative_to(p).parts))]
+            if p.is_dir(): return p.as_posix(), sorted(f for ext in ("*.parquet", "*.geoparquet") for f in p.rglob(ext) if not (_SKIP_PARTS & set(f.relative_to(p).parts)))
             raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Target path not found: '{target_path}'.")
         if overture:
             rel = resolve_active_overture_release(self.config) if overture.strip().lower() == "active" else overture.strip()
@@ -81,11 +80,10 @@ class AuditParquetMetaTool(BaseCLITool):
             rel_dir = ov_base / rel
             ds_dirs = [rel_dir / dataset] if dataset else ([d for d in sorted(rel_dir.iterdir()) if d.is_dir()] if rel_dir.is_dir() else [])
             files = [f for ds in ds_dirs if (ds / "derived").is_dir() for f in sorted((ds / "derived").rglob("*.parquet"))]
-            if not files:
-                raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] No Overture derived Parquets for release='{rel}' dataset='{dataset or '*'}'.")
+            if not files: raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] No Overture derived Parquets for release='{rel}' dataset='{dataset or '*'}'.")
             return f"overture:{rel}/{dataset or '*'}", files
         run_dir = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override=run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)
-        return run_dir.name, [f for f in sorted(run_dir.rglob("*.parquet")) if not ({"logs", "reports"} & set(f.relative_to(run_dir).parts))]
+        return run_dir.name, sorted(f for ext in ("*.parquet", "*.geoparquet") for f in run_dir.rglob(ext) if not (_SKIP_PARTS & set(f.relative_to(run_dir).parts)))
 
     def _inspect_parquet_o1(self, conn: Any, pq_path: Path, label: str) -> Tuple[Dict[str, Any], List[str]]:
         p_sql = pq_path.as_posix().replace("'", "''")
@@ -99,14 +97,13 @@ class AuditParquetMetaTool(BaseCLITool):
                 if idx >= n_s: break
                 top_cols.append(str(s_rows[idx][0]))
                 rem, idx = int(s_rows[idx][1] or 0), idx + 1
-                while rem > 0 and idx < n_s:
-                    rem, idx = rem + int(s_rows[idx][1] or 0) - 1, idx + 1
-        kv_rows = conn.execute(f"SELECT key FROM parquet_kv_metadata('{p_sql}')").fetchall()
-        has_geo_kv = "geo" in {k[0].decode("utf-8", errors="ignore") if isinstance(k[0], (bytes, bytearray)) else str(k[0]) for k in kv_rows}
-        meta_rows = conn.execute(
-            f"SELECT row_group_id, row_group_num_rows, path_in_schema, type, stats_null_count, stats_min_value, stats_max_value, compression, total_compressed_size FROM parquet_metadata('{p_sql}') ORDER BY row_group_id ASC"
-        ).fetchall()
-        wkb_cls = self._classify_stem(pq_path.stem)
+                while rem > 0 and idx < n_s: rem, idx = rem + int(s_rows[idx][1] or 0) - 1, idx + 1
+        kv_rows = conn.execute(f"SELECT key, value FROM parquet_kv_metadata('{p_sql}')").fetchall()
+        kv_map = {(k.decode("utf-8", errors="ignore") if isinstance(k, (bytes, bytearray)) else str(k)): (v.decode("utf-8", errors="ignore") if isinstance(v, (bytes, bytearray)) else str(v or "")) for k, v in kv_rows}
+        has_geo_kv = "geo" in kv_map
+        meta_rows = conn.execute(f"SELECT row_group_id, row_group_num_rows, path_in_schema, type, stats_null_count, stats_min_value, stats_max_value, compression, total_compressed_size FROM parquet_metadata('{p_sql}') ORDER BY row_group_id ASC").fetchall()
+        eff_stem = pq_path.parents[1].name if (pq_path.stem.startswith("part-") and pq_path.parent.name.startswith("territory=") and len(pq_path.parents) > 1) else pq_path.stem
+        wkb_cls = self._classify_stem(eff_stem)
         geom_cols = [c for c in top_cols if c.lower() in ("geometry", "wkb_geometry")]
         forb_cols = [c for c in top_cols if c.lower() in ("geometry", "geom", "bbox") or c.lower().startswith("wkb")]
         codecs: Set[str] = set()
@@ -128,10 +125,18 @@ class AuditParquetMetaTool(BaseCLITool):
                 if geom_nulls > 0: viols.append(f"{label}: [WKB_NULL_QGIS] {geom_nulls} NULL geometry values")
         elif wkb_cls == "SCALAR_WKB_FORBIDDEN" and (forb_cols or has_geo_kv):
             viols.append(f"{label}: [WKB_FORBIDDEN_SCALAR] cols={forb_cols} geo_kv={has_geo_kv}")
-        if num_rows > 0 and codecs and any(c != "ZSTD" for c in codecs):
-            viols.append(f"{label}: [CODEC_NOT_ZSTD] codecs={sorted(codecs)}")
-        if max_rg_rows > 250_000:
-            viols.append(f"{label}: [RG_SIZE_EXCEEDED] max_rg_rows={max_rg_rows} > 250000")
+        if eff_stem in ("rollup_geo_res8", "rollup_geo_res9") or pq_path.suffix == ".geoparquet":
+            geo_raw = kv_map.get("geo", "")
+            gpq_ok = False
+            if geo_raw and not _BANNED_CRS_RE.search(geo_raw):
+                try:
+                    gdoc = json.loads(geo_raw)
+                    cid = gdoc.get("columns", {}).get("geometry", {}).get("crs", {}).get("id") if isinstance(gdoc, dict) else None
+                    gpq_ok = isinstance(gdoc, dict) and gdoc.get("version") == "1.1.0" and cid == {"authority": "OGC", "code": "CRS84"}
+                except ValueError: gpq_ok = False
+            if not gpq_ok: viols.append(f"{label}: [GEOPARQUET_11_INVALID] expected GeoParquet 1.1.0 + OGC:CRS84")
+        if num_rows > 0 and codecs and any(c != "ZSTD" for c in codecs): viols.append(f"{label}: [CODEC_NOT_ZSTD] codecs={sorted(codecs)}")
+        if max_rg_rows > 250_000: viols.append(f"{label}: [RG_SIZE_EXCEEDED] max_rg_rows={max_rg_rows} > 250000")
         if z_col and num_rows > 0 and z_stats:
             prev_max: Any = None
             for rg_id in sorted(z_stats):
@@ -157,15 +162,15 @@ class AuditParquetMetaTool(BaseCLITool):
         dataset: Optional[str] = None, target_path: Optional[str] = None, fail_on_error: bool = False,
         max_bytes: int = 4096, runs_base_dir: Path = Path("data/runs"),
     ) -> Dict[str, Any]:
-        if max_bytes < 256:
-            raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
+        if max_bytes < 256: raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         target_lbl, pq_files = self._resolve_targets(run_override, dag_name, overture, dataset, target_path, runs_base_dir)
         conn = get_duckdb_connection(self.config, context_id="audit_parquet_meta")
         records: List[Dict[str, Any]] = []
         violations: List[str] = []
         try:
             for pq_f in pq_files:
-                rec, viols = self._inspect_parquet_o1(conn, pq_f, f"{pq_f.parent.name}/{pq_f.name}" if pq_f.parent.name else pq_f.name)
+                lbl = f"{pq_f.parents[1].name}/{pq_f.parent.name}/{pq_f.name}" if (pq_f.parent.name.startswith("territory=") and len(pq_f.parents) > 1) else (f"{pq_f.parent.name}/{pq_f.name}" if pq_f.parent.name else pq_f.name)
+                rec, viols = self._inspect_parquet_o1(conn, pq_f, lbl)
                 records.append(rec)
                 violations.extend(viols)
         finally:
@@ -185,7 +190,7 @@ class AuditParquetMetaTool(BaseCLITool):
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-11] O(1) Parquet metadata & WKB double-guard auditor.")
     parser.add_argument("--run", type=str, default=None, help="Time Capsule run directory or ID.")
-    parser.add_argument("--dag", type=str, default=None, help="DAG name override (iso|infra|overture).")
+    parser.add_argument("--dag", type=str, default=None, help="DAG name override (iso|infra|overture|exports).")
     parser.add_argument("--overture", type=str, default=None, help="Overture release or 'active' to audit derived Parquets.")
     parser.add_argument("--dataset", type=str, default=None, help="Optional Overture dataset filter (e.g. brussels).")
     parser.add_argument("--path", type=str, default=None, help="Direct Parquet file or directory path.")

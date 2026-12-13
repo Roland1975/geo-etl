@@ -10,9 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SPARK_LOCAL_IP=127.0.0.1 \
     SPARK_JARS_DIR=/opt/spark-jars \
     SPARK_CONF_DIR=/opt/spark-conf \
+    HADOOP_USER_NAME=sandbox \
     JAVA_HOME=/usr/lib/jvm/java-17
 
-# 1. System dependencies: OpenJDK 17 (PySpark/Delta), Cairo/Pango/librsvg2 (SVG->PNG), fonts & procps
+# 1. System dependencies: OpenJDK 17 (PySpark/Delta), Cairo/Pango/librsvg2 (SVG->PNG), fonts, procps & UID 1000 user
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     libcairo2 \
@@ -27,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     procps \
     && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1000 sandbox && useradd -u 1000 -g 1000 -d /tmp -M -s /bin/bash sandbox \
     && ln -sfn "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /usr/lib/jvm/java-17
 
 # 2. Pinned isolated Python stack + python3 Jupyter kernel

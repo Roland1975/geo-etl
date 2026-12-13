@@ -18,17 +18,14 @@ specifications:
       (config/ini/*.ini hors sections/clés structurelles), DEAD_CSV_ROW (config/csv/*_cfg.csv : code_entrypoint,
       source_stage, contract_ref et CSV orphelins sans .get()), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
       2) make audit-parquet-meta (tools/audit_parquet_meta.py, AuditParquetMetaTool) : audit strict O(1) [META-PARQUET-METADATA-ONLY]
-      via parquet_file_metadata(), parquet_metadata(), parquet_schema() et parquet_kv_metadata() (zéro SELECT */SUMMARIZE/read_parquet)
-      sur capsule (--run/--dag), dérivés Overture (--overture active|<rel> [--dataset]) ou --path. Applique la double garde
-      WKB rectifiée QGIS vs Scalaire : QGIS_WKB_REQUIRED (6 stems actifs : ov_road_topology_res12, ov_road_magnets_res12, ov_building_3d_bosa_res12,
-      super_magnet_index, country_envelopes, overture_division_level_contour + division_L* [3 stems V1/V2 purgés] -> geometry non-NULL + clé 'geo'
-      obligatoire -> WKB_MISSING_QGIS / WKB_NULL_QGIS) vs SCALAR_WKB_FORBIDDEN (35 stems scalaires actifs [12 stems V1/V2 purgés], motif paramétrique
-      division_h3_res*_bridge, préfixes valhalla_* et 6 motifs partitionnés h3_res6/h3_res6_v3 INFRA [*__isochrones_{res9,shared,transit}__*,
-      *__edges_res11__*, *__macro_edges_res9__*, *__transit_probes_res9__*] -> 0 colonne geometry/geom/wkb*/bbox et 0 clé 'geo' ->
-      WKB_FORBIDDEN_SCALAR ; préservation de transit_{stop,route}_baseline en RAW_SPATIAL),
-      codec ZSTD 100% (CODEC_NOT_ZSTD), max_rg_rows <= 250000 (RG_SIZE_EXCEEDED), monotonicité Z-Order inter-row-groups O(1) alignée
-      utils_contract_validator.py (incluant h3_res9 et valhalla_isochrones_pyramid [mode sur origin_h3/origin_res/target_h3/target_res]
-      dans _ZORDER_PRIORITY, ZORDER_RG_VIOLATION) et poids WKB_MB (--fail-on-error -> EXIT 2).
+      via parquet_file_metadata(), parquet_metadata(), parquet_schema() et parquet_kv_metadata() (0 SELECT */SUMMARIZE/read_parquet) sur
+      capsule (--run/--dag iso|infra|overture|exports), dérivés Overture (--overture active|<rel> [--dataset]) ou --path (scan *.parquet
+      et *.geoparquet hors logs/reports/validation_out/_delta_log/iceberg). Double garde WKB QGIS vs Scalaire : QGIS_WKB_REQUIRED (8 stems :
+      6 QGIS + rollup_geo_res{8,9} + division_L* -> geometry non-NULL + 'geo' -> WKB_MISSING_QGIS/WKB_NULL_QGIS ; GeoParquet 1.1.0 +
+      OGC:CRS84 -> GEOPARQUET_11_INVALID sur rollup_geo_res{8,9}/*.geoparquet) vs SCALAR_WKB_FORBIDDEN (38 stems dont poles_hierarchy_ref,
+      rollup_res{8,9} + pack_*_res12/territory=*/part-*.parquet, division_h3_res*_bridge, valhalla_*, 6 motifs INFRA -> WKB_FORBIDDEN_SCALAR ;
+      transit_{stop,route}_baseline en RAW_SPATIAL), codec ZSTD 100% (CODEC_NOT_ZSTD), max_rg_rows <= 250000 (RG_SIZE_EXCEEDED),
+      monotonicité Z-Order O(1) (h3_res8/h3_res9/pole_id/valhalla_isochrones_pyramid, ZORDER_RG_VIOLATION) et WKB_MB (--fail-on-error -> EXIT 2).
       3) make diff-brands-stratum (tools/diff_brands_stratum.py, DiffBrandsStratumTool ; garde Makefile '❌ Usage:' si
       ni rel_a/rel_b ni run_a/run_b, compatible make -n et ValueError Python) : diff Overture (--rel-a/--rel-b sur
       poi_brand_catalog_full.parquet puis poi_brand_chains.parquet, couverture brands_affluence_cfg.csv et 4 familles
