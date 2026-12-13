@@ -152,8 +152,6 @@ class ExceptionAndSignatureAuditorMixin:
                 if exec_p.exists():
                     exec_txt = exec_p.read_text(encoding="utf-8")
                     consumed: Set[str] = {d for d in deps if f'"{d}"' in exec_txt or f"'{d}'" in exec_txt}
-                    if 'f"{schema}.parquet"' in exec_txt or '"divisions_division.parquet"' in exec_txt:
-                        consumed.update(set(deps) & {"ingest_overture_transit", "build_entity_store", "build_entity_clipped_store"})
                     for pq_n in re.findall(r"(?:find_upstream_file|_pq|_resolve_pq)\([^)\n]*[\"']([a-z0-9_]+\.parquet)[\"']", exec_txt):
                         prods = pq_producers.get(pq_n, set())
                         if prods:

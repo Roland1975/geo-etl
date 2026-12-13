@@ -61,7 +61,7 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
             ini_dir_name=ini_dir.as_posix(),
             override_dir=override_dir,
         )
-        assert override_a.exists()
+        assert override_a.exists() and "[ingest_overture_transit]" not in override_a.read_text(encoding="utf-8")
 
         merged_a = load_config(
             ini_dir_name=ini_dir.as_posix(), override_dir_name=override_dir.as_posix(), apply_override=True
@@ -95,5 +95,8 @@ class TestDevex01OverrideGeneration(DevexCliSuiteMixin, BaseGeoETLTest):
             override_dir=override_dir,
             dag_name="infra",
             toi_override=None,
+            gtfs_release_override="20261115",
         )
+        infra_txt = infra_ok.read_text(encoding="utf-8")
         assert infra_ok.exists() and infra_ok.name.startswith("INFRA_")
+        assert 'gtfs_release = "20261115"' in infra_txt and "gtfs_base_dir" not in infra_txt

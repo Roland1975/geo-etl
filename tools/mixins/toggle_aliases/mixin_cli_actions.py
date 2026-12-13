@@ -85,11 +85,6 @@ class ToggleCliActionsMixin:
             clean_gtfs = str(gtfs_release_override).strip().strip('"').strip("'")
             base_config["global.gtfs_release"] = clean_gtfs
             extra_global_lines.append(f'gtfs_release = "{clean_gtfs}"')
-            if "global.gtfs_base_dir" in base_config:
-                orig_gtfs = Path(str(base_config["global.gtfs_base_dir"]).strip().strip('"').strip("'"))
-                new_gtfs = (orig_gtfs.parent / clean_gtfs).as_posix()
-                base_config["global.gtfs_base_dir"] = new_gtfs
-                extra_global_lines.append(f'gtfs_base_dir = "{new_gtfs}"')
         if "dag.execution_order" not in base_config:
             base_config["dag.execution_order"] = execution_order
         dag_spec = get_dag_spec(base_config, dag_name)
@@ -144,17 +139,14 @@ class ToggleCliActionsMixin:
             extra_global_lines.append(f'active_gtfs_profile = "{clean_prof}"')
 
         stage_headers: Dict[str, str] = {}
-        rel_cfg = base_config if ("global.overture_release" in base_config or "ingest_overture_transit.overture_release" in base_config) else CONFIG
-        if "global.overture_source_dataset" in run_id_fields or "ingest_overture_transit.overture_source_dataset" in run_id_fields:
-            use_glob_ov = "global.overture_source_dataset" in run_id_fields
+        rel_cfg = base_config if "global.overture_release" in base_config else CONFIG
+        if "global.overture_source_dataset" in run_id_fields:
             resolved_dataset = cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)
-            rel_k = "global.overture_release" if (use_glob_ov and "global.overture_release" in base_config) else ("ingest_overture_transit.overture_release" if "ingest_overture_transit.overture_release" in base_config else "global.overture_release")
-            resolved_release = cls._resolve_override_param(release_override, rel_k, base_config, "").strip().strip('"').strip("'")
-            if not resolved_release: raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key '{rel_k}'.")
+            resolved_release = cls._resolve_override_param(release_override, "global.overture_release", base_config, "").strip().strip('"').strip("'")
+            if not resolved_release: raise KeyError("[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key 'global.overture_release'.")
             glob_rel = resolve_active_overture_release(rel_cfg) if resolved_release.lower() == "active" else resolved_release
             triplet_glob = f"{prefix}_*_{glob_rel}_{resolved_dataset}_{resolved_toi}"
-            if use_glob_ov: extra_global_lines.extend([f"overture_release = {resolved_release}", f"overture_source_dataset = {resolved_dataset}"]); ingest_header = ""
-            else: ingest_header = f"overture_release = {resolved_release}\noverture_source_dataset = {resolved_dataset}"
+            extra_global_lines.extend([f"overture_release = {resolved_release}", f"overture_source_dataset = {resolved_dataset}"])
         elif "overture_fetch_raw.candidate_release" in run_id_fields:
             ds_k, cr_k = "overture_fetch_raw.candidate_dataset", "overture_fetch_raw.candidate_release"
             resolved_cand_ds = cls._resolve_override_param(dataset_override, ds_k, base_config, resolved_toi).strip().strip('"').strip("'")
@@ -163,11 +155,10 @@ class ToggleCliActionsMixin:
             if cand_toi_k not in base_config and cand_toi_k not in CONFIG: raise KeyError(f"[GLOBAL-CFG-2] [TOOL-DEVEX-05] Unknown dataset bounding box key '{cand_toi_k}'.")
             resolved_cand_rel = cls._resolve_override_param(release_override, cr_k, base_config, "").strip().strip('"').strip("'")
             if not resolved_cand_rel or resolved_cand_rel.lower() == "active": resolved_cand_rel = resolve_active_overture_release(rel_cfg)
-            base_config[cr_k], base_config[ds_k], ingest_header = resolved_cand_rel, resolved_cand_ds, ""
+            base_config[cr_k], base_config[ds_k] = resolved_cand_rel, resolved_cand_ds
             stage_headers = {"overture_fetch_raw": f"candidate_release = {resolved_cand_rel}\ncandidate_dataset = {resolved_cand_ds}\nlean_mode = {bool(lean_mode)}"}
             triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:
-            ingest_header = ""
             if dataset_override is not None and str(dataset_override).strip():
                 extra_global_lines.append(f"overture_source_dataset = {cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)}")
             if release_override is not None and str(release_override).strip():
@@ -183,9 +174,9 @@ class ToggleCliActionsMixin:
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
         sections_blocks = cls.build_override_sections(
             normalized_order=normalized_order, active_stages=active_stages, base_config=base_config,
-            header_block=header_block, resolved_toi=resolved_toi, ingest_header=ingest_header,
-            target_runs_dir=target_runs_dir, triplet_glob=triplet_glob, chosen_cache=chosen_cache,
-            input_fn=input_fn, extra_global_lines=extra_global_lines, stage_headers=stage_headers,
+            header_block=header_block, resolved_toi=resolved_toi, target_runs_dir=target_runs_dir,
+            triplet_glob=triplet_glob, chosen_cache=chosen_cache, input_fn=input_fn,
+            extra_global_lines=extra_global_lines, stage_headers=stage_headers,
         )
         override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
         return override_path

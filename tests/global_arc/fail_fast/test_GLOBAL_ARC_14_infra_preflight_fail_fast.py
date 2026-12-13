@@ -28,19 +28,13 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         osm_rel = str(cfg["global.osm_release"]).strip().strip('"').strip("'")
         gtfs_rel = str(cfg["global.gtfs_release"]).strip().strip('"').strip("'")
         cfg.update({
-            "global.output_base_dir": (self.tmp_path / "data" / "runs").as_posix(),
-            "global.export_parquet": False,
+            "global.output_base_dir": (self.tmp_path / "data" / "runs").as_posix(), "global.export_parquet": False,
             "global.infra_manifest_path": (infra_root / "manifests" / "infra_manifest.json").as_posix(),
             "global.valhalla_tiles_base_dir": (infra_root / "valhalla_tiles").as_posix(),
             "global.valhalla_cache_dir": (infra_root / "valhalla_cache").as_posix(),
             "global.transit_baseline_dir": (infra_root / "transit_baseline").as_posix(), "global.overture_base_dir": (self.tmp_path / "ov").as_posix(),
-            "global.active_toi": "brussels",
-            "enrich_gtfs_layer_res12.enabled": True,
-            "route_valhalla_sparse_res11.enabled": True,
-            "route_valhalla_sparse_res11.use_isochrones_prefilter": True,
-            "build_wide_feature_table_res12.enabled": True,
-            "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
-            "probe_regional_macro_routes.enabled": True,
+            "global.active_toi": "brussels", "enrich_gtfs_layer_res12.enabled": True,
+            "build_wide_feature_table_res12.enabled": True, "build_wide_feature_table_res12.use_isochrones_res9_mask": True,
         })
 
         ci = resolve_valhalla_cache_paths(cfg)
@@ -87,11 +81,11 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
         manifest_p.parent.mkdir(parents=True, exist_ok=True)
         manifest_p.write_text(json.dumps(manifest_doc), encoding="utf-8")
 
-        all_active = ["enrich_gtfs_layer_res12", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "build_wide_feature_table_res12"]
+        all_active = ["enrich_gtfs_layer_res12", "build_wide_feature_table_res12"]
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", return_value={"ok": True}) as mock_hp:
             res = verify_infra_preflight(cfg, all_active)
-            assert res == {"graph_hash": live_hash, "tiles_hash": live_hash, "gtfs_bundle_hash": live_bundle, "active_gtfs_profile": live_prof, "transit_checked": ["transit_stop", "transit_route"], "isochrones_checked": True, "valhalla_http_checked": True}
-            assert mock_hp.call_count == 1
+            assert res == {"graph_hash": live_hash, "tiles_hash": live_hash, "gtfs_bundle_hash": live_bundle, "active_gtfs_profile": live_prof, "transit_checked": ["transit_stop", "transit_route"], "isochrones_checked": True, "valhalla_http_checked": False}
+            assert mock_hp.call_count == 0
             cfg_sub = dict(cfg, **{"global.active_toi": "uccle_churchill"})
             assert verify_infra_preflight(cfg_sub, all_active)["isochrones_checked"] is True
             with infra_read_lock(cfg):
@@ -175,7 +169,7 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
                 verify_infra_preflight(cfg, all_active)
             with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian",), "mock_pf_orig", "h3_res9", "h3_res8")
-            cfg_no_iso = dict(cfg, **{"route_valhalla_sparse_res11.use_isochrones_prefilter": False, "build_wide_feature_table_res12.use_isochrones_res9_mask": False})
+            cfg_no_iso = dict(cfg, **{"build_wide_feature_table_res12.use_isochrones_res9_mask": False})
             assert verify_infra_preflight(cfg_no_iso, all_active)["isochrones_checked"] is False
             iso_pq.write_bytes(iso_src.read_bytes())
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
@@ -187,11 +181,11 @@ class TestGlobalArc14InfraPreflightFailFast(BaseValhallaTest):
             with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-12\]"):
                 resolve_isochrones_res9_mask_info(self.db, cfg, ("pedestrian", "bicycle"), "mock_pf_orig", "h3_res9", "h3_res8")
 
-        # Rupture #5: Valhalla HTTP health failure when Stage 35/36 active, bypass when inactive
+        # Rupture #5: ISO v3 performs 0 Valhalla HTTP health calls & ignores purged V1/V2 stage names
         with patch("tools.build_transit_baseline.TransitBaselineTool.check_valhalla_multimodal_health", side_effect=RuntimeError("[REG-VAL-06] down")):
-            with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\]"):
-                verify_infra_preflight(cfg, ["route_valhalla_sparse_res11"])
-            assert verify_infra_preflight(cfg, ["enrich_gtfs_layer_res12"])["valhalla_http_checked"] is False
+            assert verify_infra_preflight(cfg, all_active)["valhalla_http_checked"] is False
+            leg_res = verify_infra_preflight(cfg, ["ingest_overture_transit", "route_valhalla_sparse_res11", "probe_regional_macro_routes"])
+            assert leg_res["transit_checked"] == [] and leg_res["isochrones_checked"] is False and leg_res["valhalla_http_checked"] is False
 
         # Rupture #6: v3-only preflight (0 legacy v2 dir) + Fail-Fast osm_graph_hash / valhalla_v3_cache / missing v3 manifest
         v3p = resolve_valhalla_v3_cache_paths(cfg)

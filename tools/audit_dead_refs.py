@@ -12,6 +12,16 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
 _PY_ALLOWLIST = frozenset({"main", "run", "execute", "format", "filter", "emit", "close", "sql", "cleanup", "get"})
+_TESTS_ONLY_CONTRACT_MODS = frozenset({
+    "core/logic_wide_query.py", "core/audit/utils_assertions.py",
+    "core/mixins/base_mapreduce/mixin_batch_concurrency.py", "core/mixins/base_mapreduce/mixin_thread_concurrency.py",
+})
+_TESTS_ONLY_CONTRACT_DEFS = frozenset({
+    ("core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py", "_compute_continuous_bracket_time_scalar"),
+    ("core/parquet_contracts.py", "get_semantic_filter_mappings"),
+    ("core/utils/execution/exec_progress_tracker.py", "format_progress"),
+    ("executors/mixins/base_executor/mixin_active_schemas.py", "get_active_schemas"),
+})
 _INI_SKIP_SECTIONS = frozenset({"engine.profiles", "perimeters_toi", "perimeters_toi.typologies", "fractal_limits"})
 _INI_SKIP_KEYS = frozenset({"enabled", "executor", "depends_on", "execution_order", "export_ascii_reports"})
 _SQL_CREATE_TEMP_RE = re.compile(
@@ -39,10 +49,8 @@ class AuditDeadRefsTool(BaseCLITool):
                 py_files.extend(p for p in sorted((self.root_dir / sub).rglob("*.py")) if "__pycache__" not in p.parts)
         for pf in py_files:
             rel = pf.relative_to(self.root_dir).as_posix()
-            try:
-                tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
-            except SyntaxError:
-                continue
+            try: tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
+            except SyntaxError: continue
             file_exports: Set[str] = set()
             for node in ast.walk(tree):
                 if isinstance(node, ast.Name):
@@ -57,35 +65,28 @@ class AuditDeadRefsTool(BaseCLITool):
                         if isinstance(s, ast.Constant) and isinstance(s.value, str):
                             file_exports.add(s.value)
                             ref_counts[s.value] = (ref_counts[s.value] if s.value in ref_counts else 0) + 1
-            if not rel.startswith(("core/", "executors/", "tools/")):
-                continue
+            if not rel.startswith(("core/", "executors/", "tools/")): continue
             for node in ast.walk(tree):
-                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)): continue
                 fn = node.name
-                if (fn.startswith("__") and fn.endswith("__")) or fn in _PY_ALLOWLIST or fn in file_exports or (fn.startswith("get_") and fn.endswith("_contract")) or (fn.startswith("_") and fn.endswith("_udf")) or fn.endswith("_arrow_udf") or fn.startswith("test_"):
-                    continue
+                if (fn.startswith("__") and fn.endswith("__")) or fn in _PY_ALLOWLIST or fn in file_exports or (fn.startswith("get_") and fn.endswith("_contract")) or (fn.startswith("_") and fn.endswith("_udf")) or fn.endswith("_arrow_udf") or fn.startswith("test_"): continue
                 self_refs = sum(1 for s in ast.walk(node) if (isinstance(s, ast.Name) and s.id == fn) or (isinstance(s, ast.Attribute) and s.attr == fn))
                 defs_to_check.append((rel, node.lineno, fn, self_refs))
         test_refs: Set[str] = set()
         if (self.root_dir / "tests").is_dir():
             for tf in sorted((self.root_dir / "tests").rglob("*.py")):
-                if "__pycache__" in tf.parts:
-                    continue
-                try:
-                    t_tree = ast.parse(tf.read_text(encoding="utf-8", errors="replace"), filename=tf.as_posix())
-                except SyntaxError:
-                    continue
+                if "__pycache__" in tf.parts: continue
+                try: t_tree = ast.parse(tf.read_text(encoding="utf-8", errors="replace"), filename=tf.as_posix())
+                except SyntaxError: continue
                 for n in ast.walk(t_tree):
                     if isinstance(n, ast.Name): test_refs.add(n.id)
                     elif isinstance(n, ast.Attribute): test_refs.add(n.attr)
                     elif isinstance(n, ast.ImportFrom): test_refs.update(al.name for al in n.names)
-        return [f"{rel}:{lineno} {fn}{' (tests-only)' if fn in test_refs else ''}" for rel, lineno, fn, self_refs in defs_to_check if (ref_counts[fn] if fn in ref_counts else 0) - self_refs <= 0]
+        return [f"{rel}:{lineno} {fn}{(' (tests-only:contract)' if (rel in _TESTS_ONLY_CONTRACT_MODS or (rel, fn) in _TESTS_ONLY_CONTRACT_DEFS) else ' (tests-only)') if fn in test_refs else ''}" for rel, lineno, fn, self_refs in defs_to_check if (ref_counts[fn] if fn in ref_counts else 0) - self_refs <= 0]
 
     def _scan_dead_ini_keys(self) -> List[str]:
         ini_dir = self.root_dir / "config/ini"
-        if not ini_dir.is_dir():
-            return []
+        if not ini_dir.is_dir(): return []
         corpus = self._collect_text_corpus((("config", (".py", ".yaml")), ("core", (".py", ".sql")), ("executors", (".py",)), ("tools", (".py",))), include_main=True)
         findings: List[str] = []
         for ini_path in sorted(ini_dir.glob("*.ini")):
@@ -93,19 +94,16 @@ class AuditDeadRefsTool(BaseCLITool):
             parser.read(ini_path, encoding="utf-8")
             rel = ini_path.relative_to(self.root_dir).as_posix()
             for sec in parser.sections():
-                if sec in _INI_SKIP_SECTIONS or sec.startswith("dags."):
-                    continue
+                if sec in _INI_SKIP_SECTIONS or sec.startswith("dags."): continue
                 for key in parser.options(sec):
-                    if key in _INI_SKIP_KEYS or (key.startswith("load_") and key.endswith("_current_run")) or key.endswith("_cfg_csv"):
-                        continue
+                    if key in _INI_SKIP_KEYS or (key.startswith("load_") and key.endswith("_current_run")) or key.endswith("_cfg_csv"): continue
                     if key not in corpus and f"{sec}.{key}" not in corpus:
                         findings.append(f"{rel}: [{sec}] {key}")
         return findings
 
     def _scan_dead_csv_rows(self) -> List[str]:
         csv_dir = self.root_dir / "config/csv"
-        if not csv_dir.is_dir():
-            return []
+        if not csv_dir.is_dir(): return []
         ini_dir, contracts_dir = self.root_dir / "config/ini", self.root_dir / "config/contracts"
         dag_ids = get_all_dag_stage_ids(load_config(ini_dir_name=ini_dir.resolve().as_posix(), apply_override=False)) if (ini_dir / "global_dags.ini").is_file() else get_all_dag_stage_ids(self.config)
         contract_ids: Set[str] = set()
@@ -124,8 +122,7 @@ class AuditDeadRefsTool(BaseCLITool):
             reader = csv.DictReader(raw_lines)
             fnames = list(reader.fieldnames or [])
             for row in reader:
-                if "enabled" in fnames and row["enabled"].strip().lower() != "true":
-                    continue
+                if "enabled" in fnames and row["enabled"].strip().lower() != "true": continue
                 pk = row[fnames[0]].strip() if fnames else "?"
                 if "code_entrypoint" in fnames and row["code_entrypoint"].strip() and not (self.root_dir / row["code_entrypoint"].strip()).exists():
                     findings.append(f"{rel} [{pk}]: missing code_entrypoint '{row['code_entrypoint'].strip()}'")
@@ -140,8 +137,7 @@ class AuditDeadRefsTool(BaseCLITool):
 
     def _scan_dead_sql_rels(self) -> List[str]:
         sql_root = self.root_dir / "core/sql"
-        if not sql_root.is_dir():
-            return []
+        if not sql_root.is_dir(): return []
         findings: List[str] = []
         for stg_dir in sorted(d for d in sql_root.iterdir() if d.is_dir()):
             stg = stg_dir.name
@@ -154,8 +150,7 @@ class AuditDeadRefsTool(BaseCLITool):
                 rel = sf.relative_to(self.root_dir).as_posix()
                 for m in _SQL_CREATE_TEMP_RE.finditer(clean_txt):
                     rel_name = m.group(1)
-                    if "{" in rel_name or "}" in rel_name:
-                        continue
+                    if "{" in rel_name or "}" in rel_name: continue
                     other_sql = "\n".join(txt for p, txt in cleaned_sql.items() if p != sf)
                     if not re.search(rf"\b{re.escape(rel_name)}\b", f"{clean_txt[: m.start()]}{clean_txt[m.end() :]}\n{other_sql}\n{py_blob}"):
                         findings.append(f"{rel}: unreferenced temp relation '{rel_name}'")
@@ -168,24 +163,24 @@ class AuditDeadRefsTool(BaseCLITool):
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         raw_dead_py = self._scan_dead_py_defs() if clean_scope in ("all", "py") else []
-        dead_py_tests_only = [x for x in raw_dead_py if x.endswith(" (tests-only)")]
-        dead_py_strict = [x for x in raw_dead_py if not x.endswith(" (tests-only)")]
+        dead_py_tests_only = [x for x in raw_dead_py if x.endswith((" (tests-only)", " (tests-only:contract)"))]
+        dead_py_contract = [x for x in dead_py_tests_only if x.endswith(" (tests-only:contract)")]
+        dead_py_strict = [x for x in raw_dead_py if not x.endswith((" (tests-only)", " (tests-only:contract)"))]
         dead_py = dead_py_strict if exclude_tests_only else raw_dead_py
         dead_ini = self._scan_dead_ini_keys() if clean_scope in ("all", "ini") else []
         dead_csv = self._scan_dead_csv_rows() if clean_scope in ("all", "csv") else []
         dead_sql = self._scan_dead_sql_rels() if clean_scope in ("all", "sql") else []
-        strict_dead = len(dead_py_strict) + len(dead_ini) + len(dead_csv) + len(dead_sql)
-        tests_only = len(dead_py_tests_only)
+        strict_dead, tests_only = len(dead_py_strict) + len(dead_ini) + len(dead_csv) + len(dead_sql), len(dead_py_tests_only)
         total_dead = len(dead_py) + len(dead_ini) + len(dead_csv) + len(dead_sql)
         exit_code = 2 if (fail_on_dead and total_dead > 0) else 0
         sections: List[Tuple[str, List[str]]] = [("AUDIT TARGET", [f"root={self.root_dir.resolve().name} | scope={clean_scope} | fail_on_dead={fail_on_dead} | exclude_tests_only={exclude_tests_only}"])]
         for key_s, hdr, items in (("py", "DEAD_PY_DEF", dead_py), ("ini", "DEAD_INI_KEY", dead_ini), ("csv", "DEAD_CSV_ROW", dead_csv), ("sql", "DEAD_SQL_REL", dead_sql)):
             if clean_scope in ("all", key_s):
                 sections.append((hdr, items))
-        sections.append(("SUMMARY", [f"total_dead={total_dead} | strict_dead={strict_dead} | tests_only={tests_only} (py={len(dead_py)}, ini={len(dead_ini)}, csv={len(dead_csv)}, sql={len(dead_sql)}) | exit={exit_code}"]))
+        sections.append(("SUMMARY", [f"total_dead={total_dead} | strict_dead={strict_dead} | tests_only={tests_only} [contract={len(dead_py_contract)}, review={tests_only - len(dead_py_contract)}] (py={len(dead_py)}, ini={len(dead_ini)}, csv={len(dead_csv)}, sql={len(dead_sql)}) | exit={exit_code}"]))
         report, truncated = SsotImpactResolverMixin.format_bounded_impact_report(sections, max_bytes=max_bytes)
         print(report)
-        return {"scope": clean_scope, "exclude_tests_only": exclude_tests_only, "dead_py": dead_py, "dead_py_strict": dead_py_strict, "dead_py_tests_only": dead_py_tests_only, "dead_ini": dead_ini, "dead_csv": dead_csv, "dead_sql": dead_sql, "total_dead": total_dead, "strict_dead": strict_dead, "tests_only": tests_only, "exit_code": exit_code, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated}
+        return {"scope": clean_scope, "exclude_tests_only": exclude_tests_only, "dead_py": dead_py, "dead_py_strict": dead_py_strict, "dead_py_tests_only": dead_py_tests_only, "dead_py_contract": dead_py_contract, "dead_ini": dead_ini, "dead_csv": dead_csv, "dead_sql": dead_sql, "total_dead": total_dead, "strict_dead": strict_dead, "tests_only": tests_only, "tests_only_contract": len(dead_py_contract), "exit_code": exit_code, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated}
 
 
 def main(argv: Optional[List[str]] = None) -> int:

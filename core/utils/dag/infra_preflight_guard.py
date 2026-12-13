@@ -230,7 +230,7 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
     active_set = set(active_stages)
     artifacts = manifest["active_artifacts"]
     transit_checked: List[str] = []
-    if any(s in active_set and f"{s}.enabled" in config and bool(config[f"{s}.enabled"]) for s in ("enrich_gtfs_layer_res12", "ingest_overture_transit")):
+    if "enrich_gtfs_layer_res12" in active_set and "enrich_gtfs_layer_res12.enabled" in config and bool(config["enrich_gtfs_layer_res12.enabled"]):
         need_transit = [s for s in ("transit_stop", "transit_route") if bool(config[f"global.{s}"])]
         if need_transit:
             tb_dir = Path(str(artifacts["transit_baseline"]))
@@ -272,15 +272,9 @@ def verify_infra_preflight(config: Dict[str, Any], active_stages: Sequence[str])
                 transit_checked.append(schema)
     pillars_res = verify_infra_v3_pillars_preflight(config, manifest, active_stages)
     v3_ok = bool(pillars_res["v3_pillars_verified"])
-    need_iso = (
-        ("route_valhalla_sparse_res11" in active_set and bool(config["route_valhalla_sparse_res11.use_isochrones_prefilter"]))
-        or ("build_wide_feature_table_res12" in active_set and bool(config["build_wide_feature_table_res12.use_isochrones_res9_mask"]))
-    )
+    need_iso = "build_wide_feature_table_res12" in active_set and bool(config["build_wide_feature_table_res12.use_isochrones_res9_mask"])
     if need_iso and not v3_ok: _verify_toi_isochrone_coverage(config, manifest, cache_info)
-    need_valhalla_http = False if v3_ok else bool(active_set & {"route_valhalla_sparse_res11", "probe_regional_macro_routes"})
-    if need_valhalla_http:
-        from tools.build_transit_baseline import TransitBaselineTool
-        TransitBaselineTool.check_valhalla_multimodal_health(config, check_http=True)
+    need_valhalla_http = False
     iso_checked = bool(need_iso or v3_ok)
     logger.info(f"[GLOBAL-ARC-14] [GLOBAL-ARC-52] INFRA->ISO pre-flight verified (tiles_hash={live_tiles_hash}, profile={live_profile}, bundle={live_bundle_hash}, transit={transit_checked}, iso={iso_checked}, valhalla_http={need_valhalla_http}, v3_pillars={v3_ok}).")
     result: Dict[str, Any] = {"graph_hash": live_tiles_hash, "tiles_hash": live_tiles_hash, "gtfs_bundle_hash": live_bundle_hash, "active_gtfs_profile": live_profile, "transit_checked": transit_checked, "isochrones_checked": iso_checked, "valhalla_http_checked": need_valhalla_http}

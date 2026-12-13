@@ -26,44 +26,29 @@ class OverrideBuilderMixin:
 
     @classmethod
     def build_override_sections(
-        cls: Any,
-        normalized_order: List[Tuple[int, str]],
-        active_stages: Set[str],
-        base_config: Dict[str, Any],
-        header_block: str,
-        resolved_toi: str,
-        ingest_header: str,
-        target_runs_dir: Path,
-        triplet_glob: str,
-        chosen_cache: Dict[Tuple[str, ...], Path],
+        cls: Any, normalized_order: List[Tuple[int, str]], active_stages: Set[str],
+        base_config: Dict[str, Any], header_block: str, resolved_toi: str,
+        target_runs_dir: Path, triplet_glob: str, chosen_cache: Dict[Tuple[str, ...], Path],
         input_fn: Optional[Callable[[str], str]] = None,
         extra_global_lines: Optional[List[str]] = None,
         stage_headers: Optional[Dict[str, str]] = None,
     ) -> List[str]:
         valid_ids = [dag_id for _, dag_id in normalized_order]
-        extra_stage_headers: Dict[str, str] = {
-            k: v for k, v in (stage_headers or {}).items() if v.strip()
-        }
+        extra_stage_headers: Dict[str, str] = {k: v for k, v in (stage_headers or {}).items() if v.strip()}
         global_lines = ["[global]", f"active_toi = {resolved_toi}"]
         if extra_global_lines:
             global_lines.extend(extra_global_lines)
         sections_blocks: List[str] = [header_block, "\n".join(global_lines)]
 
         if valid_ids and set(valid_ids).issubset(active_stages):
-            if ingest_header.strip():
-                sections_blocks.append(f"[ingest_overture_transit]\n{ingest_header}")
             for sec_name, body in extra_stage_headers.items():
                 sections_blocks.append(f"[{sec_name}]\n{body}")
             return sections_blocks
 
-        has_ingest_section = False
         emitted_headers: Set[str] = set()
         for _, dag_id in normalized_order:
             is_active = dag_id in active_stages
             block_lines = [f"[{dag_id}]"]
-            if dag_id == "ingest_overture_transit" and ingest_header.strip():
-                has_ingest_section = True
-                block_lines.append(ingest_header)
             if dag_id in extra_stage_headers:
                 emitted_headers.add(dag_id)
                 block_lines.append(extra_stage_headers[dag_id])
@@ -74,9 +59,7 @@ class OverrideBuilderMixin:
                 block_lines.append("enabled = true")
                 for dep_id in [str(d) for d in base_config[f"{dag_id}.depends_on"]]:
                     dep_active = dep_id in active_stages
-                    block_lines.append(
-                        f"load_{dep_id}_current_run = {'true' if dep_active else 'false'}"
-                    )
+                    block_lines.append(f"load_{dep_id}_current_run = {'true' if dep_active else 'false'}")
                     if not dep_active:
                         resolved_fb = cls._resolve_stage_fallback(
                             dep_id, base_config, target_runs_dir, triplet_glob, chosen_cache, input_fn
@@ -86,9 +69,6 @@ class OverrideBuilderMixin:
             sections_blocks.append("\n".join(block_lines))
 
         insert_pos = 2
-        if not has_ingest_section and ingest_header.strip():
-            sections_blocks.insert(insert_pos, f"[ingest_overture_transit]\n{ingest_header}")
-            insert_pos += 1
         for sec_name, body in extra_stage_headers.items():
             if sec_name not in emitted_headers:
                 sections_blocks.insert(insert_pos, f"[{sec_name}]\n{body}")

@@ -93,9 +93,11 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
         for sk in _ACTIVE_6:
             cfg[f"global.{sk}"] = True
 
-        # 1. Bypass when no Overture-consuming stage is active
+        # 1. Bypass when no Overture-consuming stage is active (including purged V1/V2 stage names)
         bypass = verify_overture_preflight(cfg, ["infra_prep_gtfs"])
         assert bypass == {"checked": False, "release": None, "dataset": None, "schemas_checked": []}
+        cfg_leg = dict(cfg, **{"ingest_overture_transit.enabled": True, "build_entity_store.enabled": True, "build_road_magnets_res12.enabled": True})
+        assert verify_overture_preflight(cfg_leg, ["ingest_overture_transit", "build_entity_store", "build_road_magnets_res12"]) == bypass
 
         # 2. Strict overture_v2: missing overture_manifest.json rejected even in explicit release mode
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):

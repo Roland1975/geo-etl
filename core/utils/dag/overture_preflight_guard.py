@@ -203,7 +203,7 @@ def _verify_overture_manifest_and_dataset(
 def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence[str]) -> Dict[str, Any]:
     """[GLOBAL-ARC-14] [GLOBAL-ARC-52] [REG-DL-03] Orchestrates the Fail-Fast OVERTURE (overture_v2/v3) -> ISO pre-flight controls."""
     active_set = set(active_stages)
-    triggers = ("enrich_gtfs_layer_res12", "build_daas_index_res12", "build_pyramid_poles_nms", "prep_targets_0d_point", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12", "infra_build_routing_pillars", "infra_build_transit_probes", "ingest_overture_transit", "build_entity_store", "build_road_magnets_res12")
+    triggers = ("enrich_gtfs_layer_res12", "build_daas_index_res12", "build_pyramid_poles_nms", "prep_targets_0d_point", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12", "infra_build_routing_pillars", "infra_build_transit_probes")
     enabled_triggers = [s for s in triggers if s in active_set and f"{s}.enabled" in config and bool(config[f"{s}.enabled"])]
     if not enabled_triggers:
         return {"checked": False, "release": None, "dataset": None, "schemas_checked": []}
@@ -214,7 +214,7 @@ def verify_overture_preflight(config: Mapping[str, Any], active_stages: Sequence
         if not (ov_base / resolved_release / dataset).is_dir() and (ov_base / resolved_release / active_toi).is_dir(): dataset = active_toi
 
     active_schemas: List[str] = []
-    if ("ingest_overture_transit" in enabled_triggers or "build_daas_index_res12" in enabled_triggers) and "global.ingest_overture_transit_cfg_csv" in config:
+    if "build_daas_index_res12" in enabled_triggers and "global.ingest_overture_transit_cfg_csv" in config:
         cfg_csv_path = Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'"))
         if not cfg_csv_path.is_file():
             tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing Overture schemas CSV at {cfg_csv_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)

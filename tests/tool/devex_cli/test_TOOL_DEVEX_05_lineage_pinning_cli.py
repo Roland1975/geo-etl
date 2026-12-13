@@ -25,7 +25,7 @@ class TestToolDevex05LineagePinningCli(DevexCliSuiteMixin, BaseGeoETLTest):
         ini_dir, runs_dir, _, _ = self.setup_mock_ini_environment()
         (ini_dir / "00_global.ini").write_text(
             "[global]\n"
-            'active_toi = "uccle_churchill"\n'
+            'active_toi = "uccle_churchill"\noverture_release = "2026-10-21.0"\noverture_source_dataset = "uccle_churchill"\n'
             "halo_buffer_km = 0.0\n"
             f'output_base_dir = "{runs_dir.as_posix()}"\n'
             'active_gtfs_profile = "benelux_fr_de__gtfs_peak"\n'
@@ -44,7 +44,7 @@ class TestToolDevex05LineagePinningCli(DevexCliSuiteMixin, BaseGeoETLTest):
             "[dags.iso]\n"
             "prefix = ISO\n"
             "order_key = dag.execution_order\n"
-            'run_id_fields = ["ingest_overture_transit.overture_release", "ingest_overture_transit.overture_source_dataset", "global.active_toi"]\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n'
+            'run_id_fields = ["global.overture_release", "global.overture_source_dataset", "global.active_toi"]\nrequires_infra_preflight = true\nrequires_overture_preflight = true\nrequires_footprint_preflight = true\n'
             "[dags.infra]\n"
             "prefix = INFRA\n"
             "order_key = infra_dag.execution_order\n"
@@ -95,8 +95,8 @@ class TestToolDevex05LineagePinningCli(DevexCliSuiteMixin, BaseGeoETLTest):
         assert cfg_m1["global.pinned_graph_hash"] == "abcdef0123456789"
         assert parse_pinned_res6_scope(cfg_m1["global.pinned_res6_scope"]) == expected_sorted_c6
         assert cfg_m1["global.active_toi"] == "brussels"
-        assert cfg_m1["ingest_overture_transit.overture_release"] == "2026-10-21.0"
-        assert cfg_m1["ingest_overture_transit.overture_source_dataset"] == "brussels"
+        assert cfg_m1["global.overture_release"] == "2026-10-21.0"
+        assert cfg_m1["global.overture_source_dataset"] == "brussels"
         assert cfg_m1["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
 
         direct_dir = self.tmp_path / "direct_baseline_tiles_fallback"
@@ -130,7 +130,7 @@ class TestToolDevex05LineagePinningCli(DevexCliSuiteMixin, BaseGeoETLTest):
         )
         cfg_prec = load_config(ini_dir_name=ini_dir.as_posix(), override_dir_name=ov_prec_dir.as_posix(), apply_override=True)
         assert cfg_prec["global.active_toi"] == "uccle_churchill"
-        assert cfg_prec["ingest_overture_transit.overture_release"] == "2026-11-01.0"
+        assert cfg_prec["global.overture_release"] == "2026-11-01.0"
         assert cfg_prec["global.pinned_graph_hash"] == "deadbeef12345678"
         assert parse_pinned_res6_scope(cfg_prec["global.pinned_res6_scope"]) == [c6_a]
 
@@ -165,7 +165,7 @@ class TestToolDevex05LineagePinningCli(DevexCliSuiteMixin, BaseGeoETLTest):
         exp_bru_tiles = compute_toi_required_h3_res6(cfg_leg, toi_slug="brussels", profile_id_override="benelux_fr_de__gtfs_peak")
         assert cfg_leg["global.active_toi"] == "brussels"
         assert cfg_leg["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
-        assert cfg_leg["ingest_overture_transit.overture_release"] == "2026-10-21.0"
+        assert cfg_leg["global.overture_release"] == "2026-10-21.0"
         assert parse_pinned_res6_scope(cfg_leg["global.pinned_res6_scope"]) == exp_bru_tiles
 
         # 5. Standalone pinning (ISO & INFRA DAGs) with normalization & dedup

@@ -88,7 +88,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
             "[infra_dag]\nexecution_order = [{'idx': 1, 'id': 'infra_prep_osm'}]\n"
             "[infra]\nosm_tag = osm2026\ngtfs_tag = gtfs2026\n"
             "[global]\noutput_base_dir = data/runs\nactive_toi = uccle_churchill\n"
-            "valhalla_osm_pbf_path = data/in/osm/2026-09-09/belgium.osm.pbf\ngtfs_base_dir = data/in/gtfs/20261002\n"
+            "valhalla_osm_pbf_path = data/in/osm/2026-09-09/belgium.osm.pbf\ngtfs_release = 20261002\n"
             "toi_uccle_churchill = [4.34, 50.80, 4.38, 50.82]\n"
             "[iso_stage_a]\nenabled = true\ndepends_on = []\n"
             "[infra_prep_osm]\nenabled = true\ndepends_on = []\n",
@@ -122,7 +122,7 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         assert gen_ov.name.startswith("INFRA_") and gen_ov.name.endswith("_override.ini")
         assert "[ingest_overture_transit]" not in gen_txt and "overture_source_dataset" not in gen_txt
         assert 'valhalla_osm_pbf_path = "data/in/osm/2026-11-01/belgium.osm.pbf"' in gen_txt
-        assert 'gtfs_base_dir = "data/in/gtfs/20261115"' in gen_txt
+        assert 'gtfs_release = "20261115"' in gen_txt and "gtfs_base_dir" not in gen_txt
 
         # 3) Multi-DAG dispatch, dynamic Run ID, capsule freezer & telemetry prefix discovery
         dispatched = []

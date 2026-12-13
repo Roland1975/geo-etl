@@ -65,7 +65,7 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             res_d2 = dead_tool.execute(scope="all", fail_on_dead=True)
             res_dex = dead_tool.execute(scope="all", fail_on_dead=False, exclude_tests_only=True)
         assert res_d0["exit_code"] == 0 and res_d2["exit_code"] == 2 and res_d0["bytes"] <= 4096
-        assert res_d0["strict_dead"] >= 1 and res_d0["tests_only"] == 1 and "strict_dead=" in res_d0["report"] and "tests_only=" in res_d0["report"]
+        assert res_d0["strict_dead"] >= 1 and res_d0["tests_only"] == 1 and res_d0["tests_only_contract"] == 0 and "strict_dead=" in res_d0["report"] and "tests_only=" in res_d0["report"]
         assert res_dex["exclude_tests_only"] is True and len(res_dex["dead_py_strict"]) == 1 and len(res_dex["dead_py_tests_only"]) == 1 and all("tests_only_helper" not in x for x in res_dex["dead_py"])
         cqrs = self.tmp_path / "mini_cqrs"
         (cqrs / "core").mkdir(parents=True, exist_ok=True); (cqrs / "tests").mkdir(parents=True, exist_ok=True)
@@ -74,8 +74,9 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         with contextlib.redirect_stdout(io.StringIO()):
             res_cq2 = AuditDeadRefsTool(root_dir=cqrs, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=False)
             res_cq0 = AuditDeadRefsTool(root_dir=cqrs, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=True)
-        assert res_cq2["exit_code"] == 2 and res_cq2["strict_dead"] == 0 and res_cq2["tests_only"] == 2
-        assert res_cq0["exit_code"] == 0 and res_cq0["dead_py"] == [] and res_cq0["strict_dead"] == 0 and res_cq0["tests_only"] == 2
+        assert res_cq2["exit_code"] == 2 and res_cq2["strict_dead"] == 0 and res_cq2["tests_only"] == 2 and res_cq2["tests_only_contract"] == 2
+        assert all(x.endswith(" (tests-only:contract)") for x in res_cq2["dead_py"]) and "contract=2, review=0" in res_cq2["report"]
+        assert res_cq0["exit_code"] == 0 and res_cq0["dead_py"] == [] and res_cq0["strict_dead"] == 0 and res_cq0["tests_only"] == 2 and res_cq0["tests_only_contract"] == 2
         assert any("orphan_helper" in x for x in res_d0["dead_py"])
         assert any("tests_only_helper (tests-only)" in x for x in res_d0["dead_py"])
         assert all(nm not in " ".join(res_d0["dead_py"]) for nm in ("used_helper", "execute", "main", "get_custom_contract"))

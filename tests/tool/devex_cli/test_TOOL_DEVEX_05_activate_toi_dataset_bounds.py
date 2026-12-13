@@ -173,7 +173,8 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
             assert merged_cb["global.active_osm_bundle"] == "benelux_fr_de__osm"
             assert merged_cb["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
             assert merged_cb["global.valhalla_health_probe_origin_lat"] == 49.6808
-            assert "[probe_regional_macro_routes]" not in ov_cb.read_text(encoding="utf-8")
+            ov_cb_txt = ov_cb.read_text(encoding="utf-8")
+            assert "[probe_regional_macro_routes]" not in ov_cb_txt and "[ingest_overture_transit]" not in ov_cb_txt
 
         # Dynamic cross-border run triplet extraction without hardcoded KNOWN_TOI_SLUGS
         cb_run = Path("ISO_20261125T200000_2026-10-21.0_benelux_border_corridor_arlon_luxembourg")
