@@ -1,0 +1,31 @@
+# docs/ssot/yaml/specs/reg/REG_EXP_01.yaml
+specifications:
+  - id: "REG-EXP-01"
+    perimeters:
+      - "CONFIG"
+      - "GLOBAL"
+    title: "Charte Commerciale Exports, AGENTS.md, 3 CSV SSOT & Invariants Multi-Portails"
+    description: >-
+      Ancre de manière pérenne les décisions produit, commerciales et techniques du DAG exports :
+      1) Charte versionnée docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md (Sections 1 à 7,
+      préséance normative prioritaire) et directives transversales AGENTS.md ([DAG: exports —
+      Règles Métier & Portails]) : baseline commerciale obligatoire benelux_fr_de vs runs réduits
+      TEST_ONLY, hébergement cloud unique AWS S3 (eu-west-1/eu-central-1) au démarrage, génération
+      obligatoire des 4 PUBLISH_PLAYBOOK_{SNOWFLAKE,DATARADE,DATABRICKS,CARTO}.md et honnêteté
+      frontalière (caveats 49.30N/6.95E/51.80N, 0 pack national NL ou DE sur ce millésime).
+      2) 3 catalogues CSV SSOT 100 % anglais sous config/csv/ (contract_ref=NONE,
+      code_entrypoint=core/utils/config/exports_catalog_loader.py) :
+      commercial_territories_cfg.csv (9 territoires canoniques, country_iso2 dans {*, BE, LU}),
+      commercial_portal_routing_cfg.csv (routage sélectif non-cartésien 4 portails : Snowflake
+      allow_mcd_eu=false UE + parquet_res12, Datarade exactement 3 PUBLIC_LISTING chapeaux + V1..V6
+      en PRIVATE_OFFER + double format res12/res9, Databricks 0 B1_SPINE/B2_LOCAL seuls + delta_res12
+      + préfixe pays Belgium/Luxembourg/Benelux, CARTO catégories Housing/Derived/Human Mobility +
+      GeoParquet res9/res8 + titre '[Theme] - [Zone] (H3 Resolution X)') et commercial_columns_cfg.csv
+      (5 blocs ISO_* B1_SPINE..B5_GTFS_PEAK_TT, 3 Tiers, 6 Verticales V1..V6, typage strict
+      INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR sans UINT*/INT8/INT16, licences {CDLA_2_0, ODBL_1_0,
+      GTFS}, 0 colonne interne bannie, 0 CRS legacy banni, OGC:CRS84 strict).
+      3) Chargeur Fail-Fast core/utils/config/exports_catalog_loader.py (4 fonctions top-level,
+      0 def imbriqué, accès strict row['col'] sur 100 % des colonnes sans .get() ni fallback
+      silencieux) ré-exporté par core/utils/config/__init__.py et core/utils/utils_config.py.
+    implementation: "docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md, AGENTS.md, config/csv/commercial_territories_cfg.csv, config/csv/commercial_portal_routing_cfg.csv, config/csv/commercial_columns_cfg.csv, core/utils/config/exports_catalog_loader.py, core/utils/config/__init__.py & core/utils/utils_config.py"
+    test_binding: "test_REG_EXP_01_commercial_exports_invariants.py"

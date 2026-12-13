@@ -11,11 +11,11 @@ from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenc
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
-    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 25-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
+    """[GLOBAL-ARC-30] Verifies scoped CSV column coverage, 28-CSV FK graph, AST/SQL silent-fallback bans & doc coherence."""
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 25 and "brands_affluence_cfg.csv" not in _CSV_EXTRA_FILES and _FK_TRACEABILITY_COLS == {"brands_affluence_cfg.csv": {"fallback_category"}}
+        assert len(list((root / "config/csv").glob("*.csv"))) == 28 and "brands_affluence_cfg.csv" not in _CSV_EXTRA_FILES and _FK_TRACEABILITY_COLS == {"brands_affluence_cfg.csv": {"fallback_category"}}
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []

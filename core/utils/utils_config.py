@@ -2,6 +2,9 @@
 
 from core.utils.config import (
     compute_ring_res6_tiles_and_bbox,
+    load_commercial_columns_cfg,
+    load_commercial_portal_routing_cfg,
+    load_commercial_territories_cfg,
     load_infra_prepared_manifest,
     load_ssot_csv_rows,
     load_toi_typology_catalog,
@@ -14,11 +17,15 @@ from core.utils.config import (
     resolve_toi_active_operators,
     resolve_toi_context,
     resolve_toi_ring_spec,
+    validate_commercial_exports_catalog,
     verify_active_footprint_preflight,
 )
 
 __all__ = [
     "compute_ring_res6_tiles_and_bbox",
+    "load_commercial_columns_cfg",
+    "load_commercial_portal_routing_cfg",
+    "load_commercial_territories_cfg",
     "load_infra_prepared_manifest",
     "load_ssot_csv_rows",
     "load_toi_typology_catalog",
@@ -31,5 +38,6 @@ __all__ = [
     "resolve_toi_active_operators",
     "resolve_toi_context",
     "resolve_toi_ring_spec",
+    "validate_commercial_exports_catalog",
     "verify_active_footprint_preflight",
 ]

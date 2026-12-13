@@ -10,8 +10,8 @@ from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerM
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
 _MAX_FREE_FUNCS = 8
-_MAX_EXPORTS_INLINE = 8
-_EXPORTS_HEAD = 5
+_MAX_EXPORTS_INLINE = 4
+_EXPORTS_HEAD = 3
 _MAX_INLINE_AST_LINE = 168
 
 

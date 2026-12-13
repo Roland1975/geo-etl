@@ -51,8 +51,9 @@ docs/*/*
 !docs/*/yaml/
 # 5. On force la conservation du prompt d'initialisation
 !docs/*/prompt_initio.txt
-# 6. On force la conservation des guides techniques fractals
+# 6. On force la conservation des guides techniques fractals et chartes d'architecture
 !docs/guides/*.md
+!docs/architecture/*.md
 # 8. On force la conservation des templates de prompts CLI non-interactifs
 !docs/prompts/inv.txt
 !docs/prompts/run.txt

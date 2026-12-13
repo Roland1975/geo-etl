@@ -10,8 +10,8 @@ _MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRI
 _J2_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)")
 _SH_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]+)=", re.MULTILINE)
 _MAX_SQL_CREATES = 3
-_MAX_SQL_PARAMS = 5
-_MAX_INI_KEYS = 6
+_MAX_SQL_PARAMS = 3
+_MAX_INI_KEYS = 4
 _MAX_CSV_COLS = 6
 _MAX_SPEC_BINDINGS = 1
 
@@ -97,7 +97,7 @@ class ExportStructuredSummarizerMixin:
             return [f"{head_prefix}{tags_s} vars=[{','.join(sorted(set(_J2_VAR_RE.findall(raw_txt))))}]"]
         if rel_path.endswith(".md"):
             heads = [h for ln in lines if re.match(r"^#\s+\S", ln) and (h := re.sub(r"^#+\s*", "", ln).strip()) != rel_path]
-            title = (heads[0][:69] + "...") if heads and len(heads[0]) > 72 else (heads[0] if heads else "")
+            title = (heads[0][:45] + "...") if heads and len(heads[0]) > 48 else (heads[0] if heads else "")
             mode_m = _MISSION_MODE_RE.search(raw_txt) if rel_path.startswith("docs/missions/") else None
             mode_s = f" [{mode_m.group(1)}]" if mode_m else ""
             return [f"{head_prefix}{tags_s}{mode_s} — {title}" if title else f"{head_prefix}{tags_s}{mode_s}"]
