@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean om-read om-plan om-write om-lint
+.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -439,3 +439,36 @@ om-lint:
 	@python3 tools/om_manager.py lint \
 		$(if $(filter command line,$(origin id)),--id "$(id)",) \
 		$(if $(filter command line,$(origin file)),--file "$(file)",)
+
+# Purpose: Create or update a relative symlink pin under data/pins/<dag>/<alias>
+# Examples:
+#   make pin dag=iso alias=prod_v1 target=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
+#   make pin dag=overture alias=rel_nov target=active force=1
+pin:
+	@if [ -z "$(dag)" ] || [ -z "$(alias)" ] || [ -z "$(target)" ]; then echo "Usage: make pin dag=<overture|infra|iso|exports> alias=<name> target=<id_or_path> [force=1] [data_dir=...] [json=1]"; exit 1; fi
+	@$(EXEC_PY) tools/manage_pins.py pin \
+		--dag "$(dag)" --alias "$(alias)" --target "$(target)" \
+		$(if $(filter 1 true TRUE yes,$(force)),--force,) \
+		$(if $(data_dir),--data-dir "$(data_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json,)
+
+# Purpose: Remove a relative symlink pin from data/pins/<dag>/<alias>
+# Examples:
+#   make unpin dag=iso alias=prod_v1
+#   make unpin dag=overture alias=rel_nov json=1
+unpin:
+	@if [ -z "$(dag)" ] || [ -z "$(alias)" ]; then echo "Usage: make unpin dag=<overture|infra|iso|exports> alias=<name> [data_dir=...] [json=1]"; exit 1; fi
+	@$(EXEC_PY) tools/manage_pins.py unpin \
+		--dag "$(dag)" --alias "$(alias)" \
+		$(if $(data_dir),--data-dir "$(data_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json,)
+
+# Purpose: List active and broken pins under data/pins/ with lineage chain and disk footprint
+# Examples:
+#   make pins
+#   make pins dag=iso json=1
+pins:
+	@$(EXEC_PY) tools/manage_pins.py list \
+		$(if $(dag),--dag "$(dag)",) \
+		$(if $(data_dir),--data-dir "$(data_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json,)

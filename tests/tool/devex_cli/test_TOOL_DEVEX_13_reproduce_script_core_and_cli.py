@@ -23,10 +23,10 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
     def test_TOOL_DEVEX_13_reproduce_script_core_and_cli(self) -> None:
         repo_root = Path(__file__).resolve().parents[3]
 
-        # 1. Makefile surface, .PHONY parity (35), make_help.py --check & autonomous CLI without PYTHONPATH
+        # 1. Makefile surface, .PHONY parity (38), make_help.py --check & autonomous CLI without PYTHONPATH
         mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
         phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
-        assert "reproduce-script" in phony_00 and len(phony_00) == 35
+        assert "reproduce-script" in phony_00 and len(phony_00) == 38
         assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == []
 
         all_phony: Set[str] = {

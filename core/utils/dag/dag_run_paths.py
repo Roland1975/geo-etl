@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags
+from core.utils.dag.pin_resolver import PIN_PREFIX, resolve_pin_path
 
 
 def infer_run_dag(config: Mapping[str, Any], run_id_or_path: Union[str, Path]) -> Optional[str]:
@@ -137,11 +138,35 @@ def resolve_run_dir(
 
     if run_override is not None and str(run_override).strip():
         raw_str = str(run_override).strip().rstrip("/\\")
+        if raw_str.startswith(PIN_PREFIX):
+            try:
+                pinned_path = resolve_pin_path(raw_str, data_dir=base.parent, dag_name=clean_dag, allow_bare_alias=False)
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(f"{pfx_tag}[GLOBAL-ARC-52] {exc}") from exc
+            except ValueError as exc:
+                raise ValueError(f"{pfx_tag}[GLOBAL-ARC-52] {exc}") from exc
+            if pinned_path is None or not pinned_path.is_dir():
+                raise ValueError(
+                    f"{pfx_tag}[TOOL-DEVEX-14] [GLOBAL-ARC-52] [GLOBAL-ARC-27] Pin '{run_override}' does not resolve to a run directory: '{pinned_path}'."
+                )
+            return pinned_path
         raw_p = Path(raw_str)
         if raw_p.is_dir():
             return raw_p
         if root_dir is not None and not raw_p.is_absolute() and (Path(root_dir) / raw_p).is_dir():
             return Path(root_dir) / raw_p
+        try:
+            bare_pin = resolve_pin_path(raw_str, data_dir=base.parent, dag_name=clean_dag, allow_bare_alias=True)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"{pfx_tag}[GLOBAL-ARC-52] {exc}") from exc
+        except ValueError as exc:
+            raise ValueError(f"{pfx_tag}[GLOBAL-ARC-52] {exc}") from exc
+        if bare_pin is not None:
+            if not bare_pin.is_dir():
+                raise ValueError(
+                    f"{pfx_tag}[TOOL-DEVEX-14] [GLOBAL-ARC-52] [GLOBAL-ARC-27] Pin '{run_override}' does not resolve to a run directory: '{bare_pin.as_posix()}'."
+                )
+            return bare_pin
         run_name = raw_p.name
         inferred = infer_run_dag(config, run_name)
         part_dags = [inferred] if inferred else ([clean_dag] if clean_dag else list_registered_dags(config))

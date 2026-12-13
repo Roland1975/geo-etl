@@ -44,9 +44,16 @@ from core.utils.dag.overture_v3_guard import (
     inspect_and_collect_overture_derived,
     verify_overture_v3_preflight_artifacts,
 )
+from core.utils.dag.pin_resolver import (
+    collect_pinned_cascade_whitelist,
+    list_all_pins,
+    resolve_pin_path,
+    validate_pin_alias,
+)
 
 __all__ = [
     "check_toi_profile_geometry_inclusion",
+    "collect_pinned_cascade_whitelist",
     "compute_csv_content_sha256",
     "compute_infra_routing_cfg_hash",
     "compute_overture_v3_hashes",
@@ -60,6 +67,7 @@ __all__ = [
     "infra_read_lock",
     "inspect_and_collect_overture_derived",
     "iter_dag_run_dirs",
+    "list_all_pins",
     "list_registered_dags",
     "overture_read_lock",
     "resolve_compiled_artifact_operators",
@@ -68,10 +76,12 @@ __all__ = [
     "resolve_infra_v3_table_expr",
     "resolve_overture_derived_divisions_dir",
     "resolve_overture_v3_routing_path",
+    "resolve_pin_path",
     "resolve_run_dir",
     "resolve_stage_dag",
     "resolve_stage_ini_path",
     "trigger_continuous_audits",
+    "validate_pin_alias",
     "verify_infra_preflight",
     "verify_infra_v3_pillars_preflight",
     "verify_lineage_pinning",
