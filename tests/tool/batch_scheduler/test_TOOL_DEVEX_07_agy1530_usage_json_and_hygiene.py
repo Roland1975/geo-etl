@@ -1,20 +1,25 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_agy1530_usage_json_and_hygiene.py
 
-import ast, json, subprocess
+import ast, json, os, subprocess, sys
 from pathlib import Path
 from typing import Any, List
 from unittest.mock import MagicMock, patch
 import pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env
 import tools.agy_run as agy_run_mod
+from tools.batch_scheduler import BatchSchedulerTool, main as batch_main
+from tools.make_help import MakeHelpTool
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler import AgyUsageHygieneMixin, DEFAULT_CONVERSATIONS_KEEP_RECENT
+from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
 
 
 class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] Validates Dockerfile agy 1.5.30 pinning, docker-compose AGY_CLI_* env, AgyUsageHygieneMixin, and agy_run JSON /usage wiring."""
+    """[TOOL-DEVEX-07] Validates Dockerfile agy 1.5.30 pinning, docker-compose AGY_CLI_* env, AgyUsageHygieneMixin, agy-clean CLI & batch-agy-clean target."""
 
-    def test_TOOL_DEVEX_07_agy1530_usage_json_and_hygiene(self) -> None:
+    def test_TOOL_DEVEX_07_agy1530_usage_json_and_hygiene(self, capsys: pytest.CaptureFixture[str]) -> None:
         # 1) Dockerfile agy 1.5.30 SHA-512 pinning post-pip & pre-COPY
         df_txt = Path("Dockerfile").read_text(encoding="utf-8")
         assert "ARG AGY_VERSION=1.5.30" in df_txt
@@ -139,8 +144,57 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
             out_pty = agy_run_mod._capture_and_close_usage(99, live_proc, 5.0, 10.0, agy_bin=None)
         assert out_pty == "Models & Quota\nWeekly 77%" and m_cap2.call_count == 0 and [c.args[1] for c in m_wr4.call_args_list] == [b"/usage\r", b"\x1b"]
 
-        # 7) SSOT & fractal ceilings
-        spec_txt, meta_txt = Path("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8"), Path("meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(spec_txt.splitlines()) <= 45 and "make batch-agy-clean" not in spec_txt
-        assert len(meta_txt.splitlines()) <= 220 and len(meta_txt.encode("utf-8")) <= 32000 and "make batch-agy-clean" not in meta_txt
-        assert len(Path("tools/agy_run.py").read_text(encoding="utf-8").splitlines()) <= 212
+        # 7) BatchSchedulerTool MRO, CLI 'agy-clean', make -n batch-agy-clean, make_help --check & Make env stripping
+        repo_root = Path(__file__).resolve().parents[3]
+        assert issubclass(BatchSchedulerTool, AgyUsageHygieneMixin)
+        assert len((repo_root / "tools/batch_scheduler.py").read_text(encoding="utf-8").splitlines()) <= 210
+        resolve_bin_mod = "tools.mixins.batch_scheduler.mixin_agy_usage_hygiene.AgySettingsMixin._resolve_agy_binary"
+        with patch(resolve_bin_mod, return_value="/usr/local/bin/agy"):
+            with patch(sub_mod, return_value=MagicMock(returncode=0, stdout="cleaned 3", stderr="")) as m_cli_ok:
+                assert batch_main(["agy-clean"]) == 0
+            out_def = capsys.readouterr().out
+            assert m_cli_ok.call_count == 1 and m_cli_ok.call_args.args[0] == ["/usr/local/bin/agy", "conversations", "clean", "--keep-recent", "100"]
+            assert "[AGY-CLEAN] status=OK | keep_recent=100 | compact=False | dry_run=False" in out_def and "cleaned 3" in out_def
+
+            with patch(sub_mod) as m_cli_dry:
+                assert batch_main(["agy-clean", "--keep-recent", "50", "--compact", "--dry-run"]) == 0
+            out_dry = capsys.readouterr().out
+            assert m_cli_dry.call_count == 0 and "[AGY-CLEAN] status=DRY_RUN | keep_recent=50 | compact=True | dry_run=True" in out_dry
+            assert "conversations clean --keep-recent 50" in out_dry and "conversations compact --yes --delete-backups" in out_dry
+
+            with patch(sub_mod, return_value=MagicMock(returncode=2, stdout="", stderr='Error: unexpected argument "conversations".')):
+                assert batch_main(["agy-clean"]) == 0
+            out_unsup = capsys.readouterr().out
+            assert "[AGY-CLEAN] status=UNSUPPORTED_AGY_VERSION" in out_unsup and "docker compose up -d --build geo-etl" in out_unsup
+
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                batch_main(["agy-clean", "--keep-recent", "0"])
+
+        sim_root = self.tmp_path / "agy_clean_make"
+        sim_root.mkdir(parents=True, exist_ok=True)
+        iso_env = _isolated_batch_env(sim_root)
+        mk_def = subprocess.run(["make", "-n", "batch-agy-clean"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert "tools/batch_scheduler.py agy-clean" in mk_def.stdout and all(f not in mk_def.stdout for f in ("--keep-recent", "--compact", "--dry-run"))
+        mk_all = subprocess.run(["make", "-n", "batch-agy-clean", "keep_recent=50", "compact=1", "dry_run=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert all(tok in mk_all.stdout for tok in ('--keep-recent "50"', "--compact", "--dry-run"))
+        mk_zero = subprocess.run(["make", "-n", "batch-agy-clean", "compact=0", "dry_run=0"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert "--compact" not in mk_zero.stdout and "--dry-run" not in mk_zero.stdout
+        iso_polluted = _isolated_batch_env(sim_root)
+        iso_polluted.update({"keep_recent": "7", "compact": "1", "dry_run": "1"})
+        mk_env = subprocess.run(["make", "-n", "batch-agy-clean"], cwd=str(repo_root), env=iso_polluted, capture_output=True, text=True, check=True)
+        assert all(f not in mk_env.stdout for f in ("--keep-recent", "--compact", "--dry-run"))
+
+        no_pypath = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        help_chk = subprocess.run([sys.executable, "tools/make_help.py", "--check"], cwd=str(repo_root), env=no_pypath, capture_output=True, text=True)
+        assert help_chk.returncode == 0 and "make batch-agy-clean" in MakeHelpTool(root_dir=repo_root).render_help(show_examples=True)
+        for mk_key in ("keep_recent", "compact", "dry_run"):
+            assert mk_key in _STRIP_MAKE_ENV_KEYS and mk_key in LEAKED_MAKE_ENV_KEYS
+        stripped = _isolated_batch_env(sim_root, base_env={"PATH": os.environ.get("PATH", ""), "keep_recent": "5", "compact": "1", "dry_run": "1"})
+        assert all(k not in stripped for k in ("keep_recent", "compact", "dry_run"))
+
+        # 8) SSOT & fractal ceilings
+        spec_txt, meta_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8"), (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
+        assert len(spec_txt.splitlines()) <= 45 and "make batch-agy-clean" in spec_txt
+        assert len(meta_txt.splitlines()) <= 220 and len(meta_txt.encode("utf-8")) <= 32000 and "make batch-agy-clean" in meta_txt
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
+        assert len((repo_root / "tools/agy_run.py").read_text(encoding="utf-8").splitlines()) <= 212

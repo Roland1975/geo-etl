@@ -141,7 +141,7 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         ro_dirty_line = next(ln for ln in sh_txt.splitlines() if "READ_ONLY mission mutated workspace" in ln)
         assert "batch_scheduler.py heal" not in ro_dirty_line and "exit 1" in ro_dirty_line
 
-        # 9. SSOT coherence: TOOL_DEVEX_16.yaml (<=35L), meta_prompt.yaml (<=220L & <=32000B), AGENTS.md, 05_batch.mk (9 .PHONY English), guide
+        # 9. SSOT coherence: TOOL_DEVEX_16.yaml (<=35L), meta_prompt.yaml (<=220L & <=32000B), AGENTS.md, 05_batch.mk (10 .PHONY English), guide
         repo_root = Path(__file__).resolve().parents[3]
         spec_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml").read_text(encoding="utf-8")
         spec_doc = yaml.safe_load(spec_txt)["specifications"][0]
@@ -153,7 +153,7 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert "[TOOL-DEVEX-16]" in agents_txt and "TOOL_DEVEX_16.yaml" in agents_txt and "AGY_BATCH_DEBUGGING_AND_RECOVERY.md" in agents_txt
         mk_txt = (repo_root / "makefiles/05_batch.mk").read_text(encoding="utf-8")
         phony_line = next(ln for ln in mk_txt.splitlines() if ln.startswith(".PHONY:"))
-        assert len(phony_line.split(":", 1)[1].split()) == 9 and "TOOL-DEVEX-04/07/16" in mk_txt and "SELF-HEAL T1/T2" in mk_txt
+        assert len(phony_line.split(":", 1)[1].split()) == 10 and "TOOL-DEVEX-04/07/16" in mk_txt and "SELF-HEAL T1/T2" in mk_txt
         assert not re.search(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]", "\n".join(ln for ln in mk_txt.splitlines() if ln.lstrip().startswith("#")))
         guide_txt = (repo_root / "docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md").read_text(encoding="utf-8")
         assert all(tok in guide_txt for tok in ("[TOOL-DEVEX-16]", "[AUTO-HEAL TIER-1]", "[AUTO-HEAL TIER-2]", "self_heal_events.jsonl", "heal_attempt<k>.log", "max_self_heal_attempts", "self_heal_timeout_sec"))

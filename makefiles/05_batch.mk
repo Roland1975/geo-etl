@@ -1,6 +1,6 @@
 # makefiles/05_batch.mk
 
-.PHONY: batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
+.PHONY: batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail batch-agy-clean
 
 # ==============================================================================
 # UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07/16])
@@ -143,3 +143,14 @@ batch-tail:
 	@LATEST=$$(python3 tools/batch_scheduler.py resolve-log $(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",))) && \
 	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
 	tail -f "$$LATEST"
+
+# Purpose: Clean old Antigravity CLI conversations (and optionally compact storage) via tools/batch_scheduler.py agy-clean
+# Examples:
+#   make batch-agy-clean
+#   make batch-agy-clean keep_recent=100 dry_run=1
+#   make batch-agy-clean keep_recent=50 compact=1
+batch-agy-clean:
+	@python3 tools/batch_scheduler.py agy-clean \
+		$(if $(filter command line,$(origin keep_recent)),--keep-recent "$(keep_recent)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin compact)),$(compact),)),--compact,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
