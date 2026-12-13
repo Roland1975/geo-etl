@@ -11,8 +11,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.config.exports_catalog_loader import (
+    COMMERCIAL_COLUMNS_CSV,
+    COMMERCIAL_PORTAL_ROUTING_CSV,
+    COMMERCIAL_TERRITORIES_CSV,
+)
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from core.utils.dag.dag_registry import get_dag_spec
+from core.utils.dag.exports_preflight_guard import resolve_parent_iso_run_dir
+from core.utils.dag.overture_v3_guard import compute_csv_content_sha256
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
@@ -208,7 +215,7 @@ def build_lineage_manifest(
 
     trace = resolve_run_traceability(build_id_override=build_id)
     v3_hashes = resolve_v3_lineage_hashes(config, overture_release=overture_release, overture_dataset=overture_dataset, v3_info=v3_info)
-    return {
+    manifest: Dict[str, Any] = {
         "schema_version": "lineage_v1", "build_id": trace["build_id"], "lot_id": trace["lot_id"],
         "batch_id": trace["batch_id"], "git_commit": trace["git_commit"], "run_id": Path(run_dir).name,
         "dag_name": active_dag, "created_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -220,6 +227,41 @@ def build_lineage_manifest(
         "profile": profile, "active_toi": active_toi, "res6_scope": res6_scope,
         "pinned_baseline_run": pinned_baseline_run, "pinned_graph_hash": pinned_graph_hash, "pinned_res6_scope": pinned_res6_scope,
     }
+    if active_dag == "exports":
+        raw_parent = (
+            str(config["exp_build_canonical_packs.parent_iso_run"]).strip().strip('"').strip("'")
+            if "exp_build_canonical_packs.parent_iso_run" in config and str(config["exp_build_canonical_packs.parent_iso_run"]).strip()
+            else (str(config["global.parent_iso_run"]).strip().strip('"').strip("'") if "global.parent_iso_run" in config and str(config["global.parent_iso_run"]).strip() else "")
+        )
+        parent_iso_run_id = ""
+        if raw_parent:
+            try: parent_iso_run_id = resolve_parent_iso_run_dir(config, parent_ref_override=raw_parent).name
+            except (FileNotFoundError, KeyError, ValueError) as exc:
+                logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Falling back to raw parent_iso_run_id for '%s': %s", raw_parent, exc)
+                parent_iso_run_id = Path(raw_parent).name
+        catalog_version = (
+            str(config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
+            if "exp_build_canonical_packs.catalog_version" in config and str(config["exp_build_canonical_packs.catalog_version"]).strip()
+            else (str(config["global.catalog_version"]).strip().strip('"').strip("'") if "global.catalog_version" in config and str(config["global.catalog_version"]).strip() else "")
+        )
+        terr_p = Path(str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_territories_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip() else Path(COMMERCIAL_TERRITORIES_CSV)
+        routes_p = Path(str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_portal_routing_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip() else Path(COMMERCIAL_PORTAL_ROUTING_CSV)
+        cols_p = Path(str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_columns_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip() else Path(COMMERCIAL_COLUMNS_CSV)
+        terr_sha = compute_csv_content_sha256(terr_p) if terr_p.is_file() else ""
+        if not terr_sha: logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Missing territories CSV for lineage hash: %s", terr_p.as_posix())
+        commercial_catalog_sha256 = ""
+        if terr_sha and routes_p.is_file() and cols_p.is_file():
+            cat_payload = json.dumps({"columns_sha256": compute_csv_content_sha256(cols_p), "portal_routing_sha256": compute_csv_content_sha256(routes_p), "territories_sha256": terr_sha}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            commercial_catalog_sha256 = hashlib.sha256(cat_payload).hexdigest()
+        else:
+            logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Incomplete commercial CSV set for commercial_catalog_sha256 (%s, %s, %s).", terr_p.as_posix(), routes_p.as_posix(), cols_p.as_posix())
+        sandbox_digest = (
+            str(config["exp_validate_sandbox_and_publish.sandbox_image_digest"]).strip().strip('"').strip("'")
+            if "exp_validate_sandbox_and_publish.sandbox_image_digest" in config and str(config["exp_validate_sandbox_and_publish.sandbox_image_digest"]).strip()
+            else (str(config["global.sandbox_image_digest"]).strip().strip('"').strip("'") if "global.sandbox_image_digest" in config and str(config["global.sandbox_image_digest"]).strip() else os.environ.get("GEO_SANDBOX_IMAGE_DIGEST", "").strip())
+        )
+        manifest.update({"parent_iso_run_id": parent_iso_run_id, "catalog_version": catalog_version, "territories_cfg_sha256": terr_sha, "commercial_catalog_sha256": commercial_catalog_sha256, "sandbox_image_digest": sandbox_digest})
+    return manifest
 
 
 def write_capsule_lineage_manifest(

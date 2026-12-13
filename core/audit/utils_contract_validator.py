@@ -101,6 +101,14 @@ def is_flat_1nf_contract(expected_contract: Dict[str, str], include_lookup: bool
             "local_loco",
         )
     )
+    is_commercial_pack = any(
+        k in ec
+        for k in (
+            "qa_status_code", "pole_elected_h3", "cell_coverage_ratio", "local_house_cnt",
+            "local_poi_cnt", "gravity_n1_retail_score", "has_cat_education_10m_ped",
+            "has_cat_public_transit_10m_ped", "local_transit_stop_cnt",
+        )
+    )
     return (
         is_flat_h3
         or is_wide_res11
@@ -111,6 +119,7 @@ def is_flat_1nf_contract(expected_contract: Dict[str, str], include_lookup: bool
         or is_prep_flat
         or is_metrics_registry
         or is_territory_profile
+        or is_commercial_pack
     )
 
 
@@ -194,6 +203,12 @@ def validate_parquet_file_contract(
             z_key = ("target_res11",)
         elif "h3_res9" in ec and ("local_loco" in ec or ("calm_street_ratio" in ec and "h3_res12" not in ec)):
             z_key = ("h3_res9",)
+        elif "pole_id" in ec and "pole_elected_h3" in ec:
+            z_key = ("pole_id",)
+        elif "h3_res9" in ec and "cell_coverage_ratio" in ec:
+            z_key = ("h3_res9",)
+        elif "h3_res8" in ec and "cell_coverage_ratio" in ec:
+            z_key = ("h3_res8",)
         elif "ts_utc" in ec and "run_id" in ec and "dag_name" in ec:
             z_key = ("ts_utc", "run_id")
         elif "run_id" in ec and "stage_id" in ec and "cost_bucket" in ec:

@@ -1,0 +1,503 @@
+# config/contracts/contract_exp_commercial_packs.yaml
+document:
+  title: "GeoParquet Data Contracts - EXPORTS Commercial Packs & Rollups (Stages 10 & 20)"
+  description: "Contrats SSOT 1NF ZSTD des 14 tables commerciales du DAG exports : 10 packs canoniques Stage 10 (exec_exp_build_canonical_packs, 0 WKB res12, types stricts BIGINT/INTEGER/FLOAT/DOUBLE/BOOLEAN/VARCHAR) et 4 roll-ups Stage 20 (exec_exp_build_rollups_and_gis, scalaires res9/res8 et GeoParquet 1.1.0 OGC:CRS84) [REG-EXP-01] [GLOBAL-ARC-10] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-50]."
+
+contracts:
+  - contract_id: "pack_spine_res12"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_spine_res12"
+    file_pattern: "release_v1.0/data/canonical/pack_spine_res12/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "h3_res12_hex", type: "VARCHAR"}
+      - {name: "h3_res9", type: "BIGINT"}
+      - {name: "h3_res8", type: "BIGINT"}
+      - {name: "lat", type: "FLOAT"}
+      - {name: "lon", type: "FLOAT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "language_zone", type: "VARCHAR"}
+      - {name: "region_scope", type: "VARCHAR"}
+      - {name: "region_name", type: "VARCHAR"}
+      - {name: "admin_province_name", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "district_name", type: "VARCHAR"}
+      - {name: "postcode", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
+      - {name: "is_xborder_local", type: "BOOLEAN"}
+      - {name: "is_xborder_rail_hub", type: "BOOLEAN"}
+      - {name: "data_confidence_score", type: "FLOAT"}
+      - {name: "conf_3d_morpho", type: "FLOAT"}
+      - {name: "conf_road_attrs", type: "FLOAT"}
+      - {name: "qa_status_code", type: "VARCHAR"}
+
+  - contract_id: "pack_local_res12"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_local_res12"
+    file_pattern: "release_v1.0/data/canonical/pack_local_res12/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "road_class", type: "VARCHAR"}
+      - {name: "road_subclass", type: "VARCHAR"}
+      - {name: "max_speed_kmh", type: "INTEGER"}
+      - {name: "crossroad_segments_cnt", type: "INTEGER"}
+      - {name: "is_cobblestone_seg", type: "BOOLEAN"}
+      - {name: "n_buildings", type: "INTEGER"}
+      - {name: "n_addresses", type: "INTEGER"}
+      - {name: "n_bosa_units", type: "INTEGER"}
+      - {name: "verticality_ratio", type: "FLOAT"}
+      - {name: "n_land_uses", type: "INTEGER"}
+      - {name: "built_coverage_2d", type: "FLOAT"}
+      - {name: "floor_area_ratio_3d", type: "FLOAT"}
+      - {name: "height_harmony_cv", type: "FLOAT"}
+      - {name: "residential_purity_3d", type: "FLOAT"}
+      - {name: "calm_street_ratio", type: "FLOAT"}
+      - {name: "traffic_stress_index", type: "FLOAT"}
+      - {name: "dead_end_node_ratio", type: "FLOAT"}
+      - {name: "cobblestone_ratio", type: "FLOAT"}
+      - {name: "true_canopy_ratio", type: "FLOAT"}
+      - {name: "local_house_cnt", type: "INTEGER"}
+      - {name: "local_apartments_cnt", type: "INTEGER"}
+      - {name: "local_industrial_cnt", type: "INTEGER"}
+      - {name: "road_flow_direction", type: "VARCHAR"}
+      - {name: "routing_anchor_offset_m", type: "INTEGER"}
+      - {name: "dist_motorway_track_m", type: "INTEGER"}
+      - {name: "dist_primary_track_m", type: "INTEGER"}
+      - {name: "dist_rail_track_m", type: "INTEGER"}
+      - {name: "dist_tram_track_m", type: "INTEGER"}
+      - {name: "dist_bus_route_m", type: "INTEGER"}
+      - {name: "dist_industrial_m", type: "INTEGER"}
+      - {name: "dist_nightlife_m", type: "INTEGER"}
+      - {name: "dist_park_perim_m", type: "INTEGER"}
+      - {name: "dist_campus_perim_m", type: "INTEGER"}
+      - {name: "dist_aerodrome_perim_m", type: "INTEGER"}
+      - {name: "walk_circuity_ratio", type: "FLOAT"}
+      - {name: "barrier_park_walk_ratio", type: "FLOAT"}
+      - {name: "barrier_campus_walk_ratio", type: "FLOAT"}
+      - {name: "quiet_motorway_access_ratio", type: "FLOAT"}
+      - {name: "quiet_primary_access_ratio", type: "FLOAT"}
+
+  - contract_id: "pack_magnets_res12_bool"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_magnets_res12_bool"
+    file_pattern: "release_v1.0/data/canonical/pack_magnets_res12_bool/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "has_cat_education_10m_ped", type: "BOOLEAN"}
+      - {name: "has_cat_grocery_10m_ped", type: "BOOLEAN"}
+      - {name: "has_cat_healthcare_10m_ped", type: "BOOLEAN"}
+      - {name: "has_cat_park_10m_ped", type: "BOOLEAN"}
+      - {name: "has_cat_quarter_commercial_10m_ped", type: "BOOLEAN"}
+      - {name: "has_cat_restaurant_10m_ped", type: "BOOLEAN"}
+      - {name: "has_cat_highway_access_10m_auto", type: "BOOLEAN"}
+
+  - contract_id: "pack_magnets_res12_pro"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_magnets_res12_pro"
+    file_pattern: "release_v1.0/data/canonical/pack_magnets_res12_pro/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "local_poi_cnt", type: "INTEGER"}
+      - {name: "poi_shannon_entropy", type: "FLOAT"}
+      - {name: "independent_poi_ratio", type: "FLOAT"}
+      - {name: "brand_affluence_score", type: "FLOAT"}
+      - {name: "day_vs_night_poi_ratio", type: "FLOAT"}
+      - {name: "medical_specialist_ratio", type: "FLOAT"}
+      - {name: "affluence_gradient_k3", type: "FLOAT"}
+      - {name: "food_walk_gravity_index", type: "FLOAT"}
+      - {name: "cat_education_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_education_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_grocery_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_grocery_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_healthcare_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_healthcare_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_park_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_park_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_quarter_commercial_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_quarter_commercial_10m_bike_cnt", type: "INTEGER"}
+      - {name: "cat_restaurant_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_restaurant_10m_bike_cnt", type: "INTEGER"}
+      - {name: "cat_highway_access_10m_auto_cnt", type: "INTEGER"}
+      - {name: "cat_highway_access_30m_auto_cnt", type: "INTEGER"}
+
+  - contract_id: "pack_magnets_res12_ent"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_magnets_res12_ent"
+    file_pattern: "release_v1.0/data/canonical/pack_magnets_res12_ent/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "local_poi_cnt", type: "INTEGER"}
+      - {name: "poi_shannon_entropy", type: "FLOAT"}
+      - {name: "independent_poi_ratio", type: "FLOAT"}
+      - {name: "brand_affluence_score", type: "FLOAT"}
+      - {name: "day_vs_night_poi_ratio", type: "FLOAT"}
+      - {name: "medical_specialist_ratio", type: "FLOAT"}
+      - {name: "affluence_gradient_k3", type: "FLOAT"}
+      - {name: "food_walk_gravity_index", type: "FLOAT"}
+      - {name: "cat_education_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_education_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_grocery_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_grocery_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_healthcare_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_healthcare_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_park_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_park_15m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_quarter_commercial_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_quarter_commercial_10m_bike_cnt", type: "INTEGER"}
+      - {name: "cat_restaurant_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_restaurant_10m_bike_cnt", type: "INTEGER"}
+      - {name: "cat_highway_access_10m_auto_cnt", type: "INTEGER"}
+      - {name: "cat_highway_access_30m_auto_cnt", type: "INTEGER"}
+      - {name: "poi_pharmacy_10m_ped_cnt", type: "INTEGER"}
+      - {name: "poi_grocery_store_10m_ped_cnt", type: "INTEGER"}
+      - {name: "poi_hospital_15m_auto_cnt", type: "INTEGER"}
+      - {name: "bld_education_school_10m_ped_cnt", type: "INTEGER"}
+      - {name: "highway_motorway_onramp_10m_auto_cnt", type: "INTEGER"}
+
+  - contract_id: "pack_poles_hierarchy_res12"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_poles_hierarchy_res12"
+    file_pattern: "release_v1.0/data/canonical/pack_poles_hierarchy_res12/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "gravity_n1_retail_score", type: "FLOAT"}
+      - {name: "gravity_n1_transit_score", type: "FLOAT"}
+      - {name: "gravity_n2_commercial_score", type: "FLOAT"}
+      - {name: "gravity_n2_health_score", type: "FLOAT"}
+      - {name: "gravity_n2_leisure_score", type: "FLOAT"}
+      - {name: "gravity_n3_urban_core_score", type: "FLOAT"}
+      - {name: "gravity_scale_n1_n2_ratio", type: "FLOAT"}
+      - {name: "gravity_scale_n2_n3_ratio", type: "FLOAT"}
+      - {name: "tt1_n1_retail_daily_walk_s", type: "INTEGER"}
+      - {name: "tt1_n1_transit_hub_walk_s", type: "INTEGER"}
+      - {name: "tt1_n2_quarter_comm_walk_s", type: "INTEGER"}
+      - {name: "tt1_n2_quarter_comm_bike_s", type: "INTEGER"}
+      - {name: "tt1_n2_quarter_comm_auto_s", type: "INTEGER"}
+      - {name: "tt1_n2_health_local_walk_s", type: "INTEGER"}
+      - {name: "tt1_n2_leisure_green_walk_s", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_auto_s", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_bike_s", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_transit_s", type: "INTEGER"}
+      - {name: "barrier_n1_retail_walk_ratio", type: "FLOAT"}
+      - {name: "barrier_n2_quarter_walk_ratio", type: "FLOAT"}
+      - {name: "modal_tc_vs_auto_n3_ratio", type: "FLOAT"}
+      - {name: "modal_bike_vs_auto_n3_ratio", type: "FLOAT"}
+      - {name: "has_cat_urban_core_30m_tc", type: "BOOLEAN"}
+      - {name: "cat_urban_core_30m_tc_cnt", type: "INTEGER"}
+      - {name: "cat_urban_core_15m_auto_cnt", type: "INTEGER"}
+      - {name: "pole_n1_retail_10m_ped_cnt", type: "INTEGER"}
+      - {name: "pole_n2_commercial_10m_bike_cnt", type: "INTEGER"}
+      - {name: "pole_n3_urban_core_30m_tc_cnt", type: "INTEGER"}
+      - {name: "score_n1_retail_raw", type: "FLOAT"}
+      - {name: "score_n1_retail_aff", type: "FLOAT"}
+      - {name: "score_n2_commercial_raw", type: "FLOAT"}
+      - {name: "score_n2_commercial_aff", type: "FLOAT"}
+      - {name: "score_n3_core_raw", type: "FLOAT"}
+      - {name: "score_n3_core_aff", type: "FLOAT"}
+
+  - contract_id: "poles_hierarchy_ref"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "poles_hierarchy_ref"
+    file_pattern: "release_v1.0/data/canonical/poles_hierarchy_ref/territory={slug}/poles_hierarchy_ref.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF Companion Reference)", compression: "ZSTD", sort_order: "ORDER BY pole_id ASC"}
+    columns:
+      - {name: "pole_id", type: "VARCHAR"}
+      - {name: "pole_stratum_slug", type: "VARCHAR"}
+      - {name: "pole_level_id", type: "VARCHAR"}
+      - {name: "pole_elected_h3", type: "BIGINT"}
+      - {name: "pole_elected_h3_res", type: "INTEGER"}
+      - {name: "pole_selection_regime", type: "VARCHAR"}
+      - {name: "pole_gravity_loco_score", type: "DOUBLE"}
+      - {name: "pole_entity_ring3_cnt", type: "INTEGER"}
+      - {name: "pole_target_res11", type: "BIGINT"}
+      - {name: "pole_target_res9", type: "BIGINT"}
+      - {name: "pole_target_res8", type: "BIGINT"}
+      - {name: "pole_lat", type: "FLOAT"}
+      - {name: "pole_lon", type: "FLOAT"}
+      - {name: "is_external_halo_pole", type: "BOOLEAN"}
+
+  - contract_id: "pack_gtfs_tt_res12_bool"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_gtfs_tt_res12_bool"
+    file_pattern: "release_v1.0/data/canonical/pack_gtfs_tt_res12_bool/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "has_local_tram_route", type: "BOOLEAN"}
+      - {name: "has_local_bus_route", type: "BOOLEAN"}
+      - {name: "has_cat_public_transit_10m_ped", type: "BOOLEAN"}
+
+  - contract_id: "pack_gtfs_tt_res12_mob"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_gtfs_tt_res12_mob"
+    file_pattern: "release_v1.0/data/canonical/pack_gtfs_tt_res12_mob/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "local_transit_stop_cnt", type: "INTEGER"}
+      - {name: "local_transit_route_cnt", type: "INTEGER"}
+      - {name: "has_local_tram_route", type: "BOOLEAN"}
+      - {name: "has_local_bus_route", type: "BOOLEAN"}
+      - {name: "cat_public_transit_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_public_transit_30m_tc_cnt", type: "INTEGER"}
+      - {name: "gtfs_metro_stops_10m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_tram_stops_10m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_rail_stops_15m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_rail_stops_30m_auto_cnt", type: "INTEGER"}
+      - {name: "gtfs_bus_stops_10m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_distinct_operators_10m_walk_cnt", type: "INTEGER"}
+      - {name: "gtfs_distinct_countries_tc_cnt", type: "INTEGER"}
+      - {name: "tt1_bus_stop_walk_s", type: "INTEGER"}
+      - {name: "tt1_tram_stop_walk_s", type: "INTEGER"}
+      - {name: "tt1_metro_stop_walk_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_walk_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_bike_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_transit_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_auto_s", type: "INTEGER"}
+      - {name: "tt2_rail_station_auto_s", type: "INTEGER"}
+      - {name: "tt1_park_and_ride_auto_s", type: "INTEGER"}
+      - {name: "tt1_ev_charging_walk_s", type: "INTEGER"}
+      - {name: "tt1_ev_charging_auto_s", type: "INTEGER"}
+      - {name: "tt1_gas_station_auto_s", type: "INTEGER"}
+      - {name: "tt1_motorway_onramp_auto_s", type: "INTEGER"}
+      - {name: "tt1_primary_road_auto_s", type: "INTEGER"}
+      - {name: "tt1_secondary_road_auto_s", type: "INTEGER"}
+      - {name: "quiet_tram_access_ratio", type: "FLOAT"}
+      - {name: "disp_ratio_rail_station_auto", type: "FLOAT"}
+      - {name: "modal_tc_vs_auto_rail_station", type: "FLOAT"}
+      - {name: "regional_tc_vs_car_ratio", type: "FLOAT"}
+
+  - contract_id: "pack_gtfs_tt_res12_full"
+    executor: "exec_exp_build_canonical_packs"
+    theme: "commercial_exports"
+    type: "pack_gtfs_tt_res12_full"
+    file_pattern: "release_v1.0/data/canonical/pack_gtfs_tt_res12_full/territory={slug}/part-*.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
+    columns:
+      - {name: "h3_res12", type: "BIGINT"}
+      - {name: "local_transit_stop_cnt", type: "INTEGER"}
+      - {name: "local_transit_route_cnt", type: "INTEGER"}
+      - {name: "has_local_tram_route", type: "BOOLEAN"}
+      - {name: "has_local_bus_route", type: "BOOLEAN"}
+      - {name: "cat_public_transit_10m_ped_cnt", type: "INTEGER"}
+      - {name: "cat_public_transit_30m_tc_cnt", type: "INTEGER"}
+      - {name: "gtfs_metro_stops_10m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_tram_stops_10m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_rail_stops_15m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_rail_stops_30m_auto_cnt", type: "INTEGER"}
+      - {name: "gtfs_bus_stops_10m_ped_cnt", type: "INTEGER"}
+      - {name: "gtfs_distinct_operators_10m_walk_cnt", type: "INTEGER"}
+      - {name: "gtfs_distinct_countries_tc_cnt", type: "INTEGER"}
+      - {name: "tt1_bus_stop_walk_s", type: "INTEGER"}
+      - {name: "tt1_tram_stop_walk_s", type: "INTEGER"}
+      - {name: "tt1_metro_stop_walk_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_walk_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_bike_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_transit_s", type: "INTEGER"}
+      - {name: "tt1_rail_station_auto_s", type: "INTEGER"}
+      - {name: "tt2_rail_station_auto_s", type: "INTEGER"}
+      - {name: "tt1_park_and_ride_auto_s", type: "INTEGER"}
+      - {name: "tt1_ev_charging_walk_s", type: "INTEGER"}
+      - {name: "tt1_ev_charging_auto_s", type: "INTEGER"}
+      - {name: "tt1_gas_station_auto_s", type: "INTEGER"}
+      - {name: "tt1_motorway_onramp_auto_s", type: "INTEGER"}
+      - {name: "tt1_primary_road_auto_s", type: "INTEGER"}
+      - {name: "tt1_secondary_road_auto_s", type: "INTEGER"}
+      - {name: "quiet_tram_access_ratio", type: "FLOAT"}
+      - {name: "disp_ratio_rail_station_auto", type: "FLOAT"}
+      - {name: "modal_tc_vs_auto_rail_station", type: "FLOAT"}
+      - {name: "regional_tc_vs_car_ratio", type: "FLOAT"}
+      - {name: "tt1_park_walk_s", type: "INTEGER"}
+      - {name: "tt2_park_walk_s", type: "INTEGER"}
+      - {name: "delta_tt3_tt1_park_walk_s", type: "INTEGER"}
+      - {name: "tt1_park_transit_s", type: "INTEGER"}
+      - {name: "tt1_supermarket_walk_s", type: "INTEGER"}
+      - {name: "tt2_supermarket_walk_s", type: "INTEGER"}
+      - {name: "tt1_supermarket_auto_s", type: "INTEGER"}
+      - {name: "tt1_pharmacy_walk_s", type: "INTEGER"}
+      - {name: "tt2_pharmacy_walk_s", type: "INTEGER"}
+      - {name: "delta_tt3_tt1_pharmacy_walk_s", type: "INTEGER"}
+      - {name: "tt1_edu_creche_walk_s", type: "INTEGER"}
+      - {name: "tt1_edu_primary_walk_s", type: "INTEGER"}
+      - {name: "tt2_edu_primary_walk_s", type: "INTEGER"}
+      - {name: "tt1_edu_secondary_transit_s", type: "INTEGER"}
+      - {name: "tt1_edu_general_walk_s", type: "INTEGER"}
+      - {name: "tt1_edu_higher_transit_s", type: "INTEGER"}
+      - {name: "tt1_town_hall_transit_s", type: "INTEGER"}
+      - {name: "tt1_town_hall_auto_s", type: "INTEGER"}
+      - {name: "tt1_hospital_transit_s", type: "INTEGER"}
+      - {name: "tt1_hospital_auto_s", type: "INTEGER"}
+      - {name: "tt2_hospital_auto_s", type: "INTEGER"}
+      - {name: "disp_ratio_hospital_auto", type: "FLOAT"}
+      - {name: "disp_ratio_supermarket_walk", type: "FLOAT"}
+      - {name: "disp_ratio_edu_primary_walk", type: "FLOAT"}
+      - {name: "modal_tc_vs_auto_hospital", type: "FLOAT"}
+
+  - contract_id: "rollup_res9"
+    executor: "exec_exp_build_rollups_and_gis"
+    theme: "commercial_exports"
+    type: "rollup_res9"
+    file_pattern: "release_v1.0/data/rollups/parquet/rollup_res9/territory={slug}/rollup_res9.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF H3 Res 9 Rollup)", compression: "ZSTD", sort_order: "ORDER BY h3_res9 ASC"}
+    columns:
+      - {name: "h3_res9", type: "BIGINT"}
+      - {name: "h3_res9_hex", type: "VARCHAR"}
+      - {name: "lat", type: "FLOAT"}
+      - {name: "lon", type: "FLOAT"}
+      - {name: "country_iso2_dominant", type: "VARCHAR"}
+      - {name: "is_border_hex", type: "BOOLEAN"}
+      - {name: "active_cells_res12_cnt", type: "INTEGER"}
+      - {name: "excluded_orphan_cells_cnt", type: "INTEGER"}
+      - {name: "enclave_barrier_cells_cnt", type: "INTEGER"}
+      - {name: "cell_coverage_ratio", type: "FLOAT"}
+      - {name: "is_partial_border_hex", type: "BOOLEAN"}
+      - {name: "n_buildings_sum", type: "INTEGER"}
+      - {name: "n_addresses_sum", type: "INTEGER"}
+      - {name: "n_bosa_units_sum", type: "INTEGER"}
+      - {name: "local_poi_cnt_sum", type: "INTEGER"}
+      - {name: "local_transit_stop_cnt_sum", type: "INTEGER"}
+      - {name: "data_confidence_score_avg", type: "FLOAT"}
+      - {name: "built_coverage_2d_avg", type: "FLOAT"}
+      - {name: "floor_area_ratio_3d_avg", type: "FLOAT"}
+      - {name: "calm_street_ratio_avg", type: "FLOAT"}
+      - {name: "true_canopy_ratio_avg", type: "FLOAT"}
+      - {name: "brand_affluence_score_avg", type: "FLOAT"}
+      - {name: "gravity_n3_urban_core_score_avg", type: "FLOAT"}
+      - {name: "tt1_rail_station_walk_s_med", type: "INTEGER"}
+      - {name: "tt1_rail_station_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_auto_s_med", type: "INTEGER"}
+      - {name: "dist_park_perim_m_med", type: "INTEGER"}
+      - {name: "xborder_local_share_pct", type: "FLOAT"}
+      - {name: "xborder_rail_hub_share_pct", type: "FLOAT"}
+
+  - contract_id: "rollup_res8"
+    executor: "exec_exp_build_rollups_and_gis"
+    theme: "commercial_exports"
+    type: "rollup_res8"
+    file_pattern: "release_v1.0/data/rollups/parquet/rollup_res8/territory={slug}/rollup_res8.parquet"
+    metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF H3 Res 8 Rollup)", compression: "ZSTD", sort_order: "ORDER BY h3_res8 ASC"}
+    columns:
+      - {name: "h3_res8", type: "BIGINT"}
+      - {name: "h3_res8_hex", type: "VARCHAR"}
+      - {name: "lat", type: "FLOAT"}
+      - {name: "lon", type: "FLOAT"}
+      - {name: "country_iso2_dominant", type: "VARCHAR"}
+      - {name: "is_border_hex", type: "BOOLEAN"}
+      - {name: "active_cells_res12_cnt", type: "INTEGER"}
+      - {name: "excluded_orphan_cells_cnt", type: "INTEGER"}
+      - {name: "enclave_barrier_cells_cnt", type: "INTEGER"}
+      - {name: "cell_coverage_ratio", type: "FLOAT"}
+      - {name: "is_partial_border_hex", type: "BOOLEAN"}
+      - {name: "n_buildings_sum", type: "INTEGER"}
+      - {name: "n_addresses_sum", type: "INTEGER"}
+      - {name: "n_bosa_units_sum", type: "INTEGER"}
+      - {name: "local_poi_cnt_sum", type: "INTEGER"}
+      - {name: "local_transit_stop_cnt_sum", type: "INTEGER"}
+      - {name: "data_confidence_score_avg", type: "FLOAT"}
+      - {name: "built_coverage_2d_avg", type: "FLOAT"}
+      - {name: "floor_area_ratio_3d_avg", type: "FLOAT"}
+      - {name: "calm_street_ratio_avg", type: "FLOAT"}
+      - {name: "true_canopy_ratio_avg", type: "FLOAT"}
+      - {name: "brand_affluence_score_avg", type: "FLOAT"}
+      - {name: "gravity_n3_urban_core_score_avg", type: "FLOAT"}
+      - {name: "tt1_rail_station_walk_s_med", type: "INTEGER"}
+      - {name: "tt1_rail_station_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_auto_s_med", type: "INTEGER"}
+      - {name: "dist_park_perim_m_med", type: "INTEGER"}
+      - {name: "xborder_local_share_pct", type: "FLOAT"}
+      - {name: "xborder_rail_hub_share_pct", type: "FLOAT"}
+
+  - contract_id: "rollup_geo_res9"
+    executor: "exec_exp_build_rollups_and_gis"
+    theme: "commercial_exports"
+    type: "rollup_geo_res9"
+    file_pattern: "release_v1.0/data/rollups/geoparquet/rollup_geo_res9/territory={slug}/rollup_geo_res9.geoparquet"
+    metadata: {target_crs: "OGC:CRS84", geoparquet_version: "1.1.0", geometry: "H3 Res 9 Polygon (OGC:CRS84)", compression: "ZSTD", sort_order: "ORDER BY h3_res9 ASC"}
+    columns:
+      - {name: "h3_res9", type: "BIGINT"}
+      - {name: "h3_res9_hex", type: "VARCHAR"}
+      - {name: "lat", type: "FLOAT"}
+      - {name: "lon", type: "FLOAT"}
+      - {name: "country_iso2_dominant", type: "VARCHAR"}
+      - {name: "is_border_hex", type: "BOOLEAN"}
+      - {name: "active_cells_res12_cnt", type: "INTEGER"}
+      - {name: "excluded_orphan_cells_cnt", type: "INTEGER"}
+      - {name: "enclave_barrier_cells_cnt", type: "INTEGER"}
+      - {name: "cell_coverage_ratio", type: "FLOAT"}
+      - {name: "is_partial_border_hex", type: "BOOLEAN"}
+      - {name: "n_buildings_sum", type: "INTEGER"}
+      - {name: "n_addresses_sum", type: "INTEGER"}
+      - {name: "n_bosa_units_sum", type: "INTEGER"}
+      - {name: "local_poi_cnt_sum", type: "INTEGER"}
+      - {name: "local_transit_stop_cnt_sum", type: "INTEGER"}
+      - {name: "data_confidence_score_avg", type: "FLOAT"}
+      - {name: "built_coverage_2d_avg", type: "FLOAT"}
+      - {name: "floor_area_ratio_3d_avg", type: "FLOAT"}
+      - {name: "calm_street_ratio_avg", type: "FLOAT"}
+      - {name: "true_canopy_ratio_avg", type: "FLOAT"}
+      - {name: "brand_affluence_score_avg", type: "FLOAT"}
+      - {name: "gravity_n3_urban_core_score_avg", type: "FLOAT"}
+      - {name: "tt1_rail_station_walk_s_med", type: "INTEGER"}
+      - {name: "tt1_rail_station_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_auto_s_med", type: "INTEGER"}
+      - {name: "dist_park_perim_m_med", type: "INTEGER"}
+      - {name: "xborder_local_share_pct", type: "FLOAT"}
+      - {name: "xborder_rail_hub_share_pct", type: "FLOAT"}
+      - {name: "geometry", type: "GEOMETRY('OGC:CRS84')"}
+
+  - contract_id: "rollup_geo_res8"
+    executor: "exec_exp_build_rollups_and_gis"
+    theme: "commercial_exports"
+    type: "rollup_geo_res8"
+    file_pattern: "release_v1.0/data/rollups/geoparquet/rollup_geo_res8/territory={slug}/rollup_geo_res8.geoparquet"
+    metadata: {target_crs: "OGC:CRS84", geoparquet_version: "1.1.0", geometry: "H3 Res 8 Polygon (OGC:CRS84)", compression: "ZSTD", sort_order: "ORDER BY h3_res8 ASC"}
+    columns:
+      - {name: "h3_res8", type: "BIGINT"}
+      - {name: "h3_res8_hex", type: "VARCHAR"}
+      - {name: "lat", type: "FLOAT"}
+      - {name: "lon", type: "FLOAT"}
+      - {name: "country_iso2_dominant", type: "VARCHAR"}
+      - {name: "is_border_hex", type: "BOOLEAN"}
+      - {name: "active_cells_res12_cnt", type: "INTEGER"}
+      - {name: "excluded_orphan_cells_cnt", type: "INTEGER"}
+      - {name: "enclave_barrier_cells_cnt", type: "INTEGER"}
+      - {name: "cell_coverage_ratio", type: "FLOAT"}
+      - {name: "is_partial_border_hex", type: "BOOLEAN"}
+      - {name: "n_buildings_sum", type: "INTEGER"}
+      - {name: "n_addresses_sum", type: "INTEGER"}
+      - {name: "n_bosa_units_sum", type: "INTEGER"}
+      - {name: "local_poi_cnt_sum", type: "INTEGER"}
+      - {name: "local_transit_stop_cnt_sum", type: "INTEGER"}
+      - {name: "data_confidence_score_avg", type: "FLOAT"}
+      - {name: "built_coverage_2d_avg", type: "FLOAT"}
+      - {name: "floor_area_ratio_3d_avg", type: "FLOAT"}
+      - {name: "calm_street_ratio_avg", type: "FLOAT"}
+      - {name: "true_canopy_ratio_avg", type: "FLOAT"}
+      - {name: "brand_affluence_score_avg", type: "FLOAT"}
+      - {name: "gravity_n3_urban_core_score_avg", type: "FLOAT"}
+      - {name: "tt1_rail_station_walk_s_med", type: "INTEGER"}
+      - {name: "tt1_rail_station_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_transit_s_med", type: "INTEGER"}
+      - {name: "tt1_n3_urban_core_auto_s_med", type: "INTEGER"}
+      - {name: "dist_park_perim_m_med", type: "INTEGER"}
+      - {name: "xborder_local_share_pct", type: "FLOAT"}
+      - {name: "xborder_rail_hub_share_pct", type: "FLOAT"}
+      - {name: "geometry", type: "GEOMETRY('OGC:CRS84')"}

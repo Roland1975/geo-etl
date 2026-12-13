@@ -19,6 +19,7 @@ from core.utils.utils_dag_routing import (
     get_dag_spec,
     infra_read_lock,
     overture_read_lock,
+    verify_exports_preflight,
     verify_infra_preflight,
     verify_lineage_pinning,
     verify_overture_preflight,
@@ -126,6 +127,7 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
     try:
         requires_infra = bool(dag_spec["requires_infra_preflight"])
         requires_overture = bool(dag_spec["requires_overture_preflight"])
+        requires_iso_parent = bool(dag_spec["requires_iso_parent_preflight"])
         infra_lock_ctx: Any = infra_read_lock(active_cfg) if requires_infra else nullcontext()
         overture_lock_ctx: Any = overture_read_lock(active_cfg) if requires_overture else nullcontext()
         with infra_lock_ctx:
@@ -136,6 +138,8 @@ def main(dag_name: Optional[str] = None, config: Optional[Dict[str, Any]] = None
                     verify_infra_preflight(active_cfg, active_stages)
                 if requires_overture:
                     verify_overture_preflight(active_cfg, active_stages)
+                if requires_iso_parent:
+                    verify_exports_preflight(active_cfg, active_stages)
                 verify_lineage_pinning(active_cfg, active_stages)
                 execute_dag_stages(active_cfg, run_dir, main_logger, dag_name=active_dag)
         if (
