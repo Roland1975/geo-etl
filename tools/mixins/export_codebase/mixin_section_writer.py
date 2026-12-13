@@ -56,7 +56,7 @@ class ExportSectionWriterMixin:
             ast_lines.extend(cls.summarize_repo_file_ast(rel_path, ceilings, root_dir=root_dir))
         with open(final_file, "w", encoding="utf-8") as out_f:
             out_f.write(
-                f"{sep}GEO ETL REPOSITORY TREE EXPORT — BUILD: {build_id}\n"
+                f"{sep}GEO ETL REPOSITORY TREE EXPORT\n"
                 f"MODE: tree_only=True | all={include_all} | yaml={include_yaml} | incl={incl_lbl} | excl={excl_lbl}\n"
                 f"MATCHED FILES: {len(selected_files)} ({skipped_count} excluded)\n"
                 f"FORMAT: <filepath> [NL/MAXL!NEAR | def=N/MAX] (!NEAR >=85%) [READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT] [metadata/tags] — <summary> (+ 2-space indented AST class/def signatures)\n{sep}\n"

@@ -66,8 +66,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         tree_out = self.tmp_path / "repo_tree_all.txt"
         export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
         tree_txt = tree_out.read_text(encoding="utf-8")
-        assert "GEO ETL REPOSITORY TREE EXPORT — BUILD: " in tree_txt
-        assert "— VERSION:" not in tree_txt
+        assert tree_txt.splitlines()[1] == "GEO ETL REPOSITORY TREE EXPORT"
+        assert "— BUILD:" not in tree_txt and "— VERSION:" not in tree_txt
         assert "[PROJECT DIRECTORY TREE]" in tree_txt
         assert "FORMAT: <filepath> [NL/MAXL!NEAR | def=N/MAX]" in tree_txt
         assert f"docs/{ver}/yaml/" in tree_txt
@@ -181,6 +181,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         export_codebase("ssot", inc_str="core/engine.py", out_path=str(ssot_out))
         assert "# core/engine.py\n" in bid_out.read_text(encoding="utf-8")
         assert "# core/engine.py\n" in ssot_out.read_text(encoding="utf-8")
+        t_b1, t_b2 = self.tmp_path / "tree_b1.txt", self.tmp_path / "tree_b2.txt"
+        export_codebase("b212-lot144.2", inc_str="core/engine.py", tree_only=True, out_path=str(t_b1))
+        export_codebase("b999-lot999.9", inc_str="core/engine.py", tree_only=True, out_path=str(t_b2))
+        assert t_b1.read_bytes() == t_b2.read_bytes() and "b212-lot144.2" not in t_b1.read_text(encoding="utf-8") and "b999-lot999.9" not in t_b2.read_text(encoding="utf-8")
         for bad_ver in ("1.62", "bad_ver"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
                 export_codebase(bad_ver, inc_str="core/engine.py", out_path=str(bid_out))

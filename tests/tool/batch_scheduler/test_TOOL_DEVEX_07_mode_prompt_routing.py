@@ -65,18 +65,21 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         )
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
 
-        # 1b. Anti-redundancy guardrail: no start/end make tree in all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
+        # 1b. Anti-redundancy guardrail & KV-cache prefix invariance on all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
         tree_rx, tollgate = re.compile(r"exécute\s+`?make\s+tree`?", re.IGNORECASE), "python tools/sync_headers.py && make tree && make budget && make check-q"
+        meta_sfx = "- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}"
         for inv_name in ("inv.txt", "inv_read.txt", "inv_plan.txt", "inv_write.txt"):
             inv_fp = prompts_root / inv_name; inv_txt = inv_fp.read_text(encoding="utf-8"); inv_lines = inv_txt.splitlines()
             assert len(inv_fp.read_bytes()) < 3500 and not tree_rx.search(inv_txt) and "make tree" not in inv_txt
             assert "ZoneInfo('Europe/Brussels')" in inv_lines[0] and "TZ=Europe/Brussels date" not in inv_lines[0]
+            assert all(tok not in "\n".join(inv_lines[:2]) for tok in ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}")) and inv_txt.index("[TÉLÉMÉTRIE FIN]") < inv_txt.index(meta_sfx) < inv_txt.index("{DRAFT_CONTENT}")
             step2 = next(ln for ln in inv_lines if ln.startswith("2. "))
             assert step2.startswith("2. Lis `meta_prompt.yaml`") and "tmp/repo_tree.txt" in step2
         for run_name in ("run.txt", "run_read.txt", "run_plan.txt", "run_write.txt"):
             run_fp = prompts_root / run_name; run_txt = run_fp.read_text(encoding="utf-8"); run_lines = run_txt.splitlines()
             assert len(run_fp.read_bytes()) < 5500 and not tree_rx.search(run_txt) and "make tree" not in run_lines[0]
             assert "[TÉLÉMÉTRIE DÉBUT]" in run_lines[0] and "ZoneInfo('Europe/Brussels')" in run_lines[0] and "TZ=Europe/Brussels date" not in run_lines[0]
+            assert all(tok not in "\n".join(run_lines[:2]) for tok in ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}")) and run_txt.index(meta_sfx) < run_txt.index("[TÉLÉMÉTRIE FIN]") and run_lines.index(meta_sfx) >= len(run_lines) // 2
             assert (tollgate in run_txt and "make tree" not in run_txt.replace(tollgate, "")) if run_name in ("run_write.txt", "run.txt") else ("make tree" not in run_txt)
 
         # 2. Dynamic routing & strict draft.md priority in build_consolidated_prompt() (isolated sim_root)
@@ -171,7 +174,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         assert len(mp_txt.splitlines()) <= 220 and len(mp_txt.encode("utf-8")) <= 32000
         mp_doc = yaml.safe_load(mp_txt)
         sync_bounds = " ".join(mp_doc["ast_symbol_tree_guide"]["synchronization_bounds"])
-        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début et fin" in sync_bounds
+        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début et fin" in sync_bounds and "kvcache_prefix_invariance" in mp_doc["ast_symbol_tree_guide"]
         cli_rt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         assert all(tok in cli_rt for tok in ("om-read", "om-plan", "om-write", "om-lint"))
         tf_set = set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"])

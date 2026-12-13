@@ -66,6 +66,7 @@ ast_symbol_tree_guide:
   synchronization_bounds:
     - "Hooks finally sync_repo_tree() (tools/agy_run.py) + garde pré-inv run_batch.sh (0 appel make tree redondant en borne début et fin) ; tollgate + [REPO TREE DRIFT]."
   usage_protocol: "Lire tmp/repo_tree.txt au boot (<=1300L, <=176KB, <36KB/tranche) en 1 tour par tranches parallèles de 200L jusqu'à EOF."
+  kvcache_prefix_invariance: "L2 tmp/repo_tree.txt statique (0 BUILD_ID) + 8 prompts (BUILD_ID/OM_SLUG/LOG_FILE en suffixe, L1-L2 statiques)."
 
 spec_routing_index:
   add_or_update_dag_stage:
