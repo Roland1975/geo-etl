@@ -37,11 +37,6 @@ RUN wget https://github.com/duckdb/duckdb/releases/download/v1.0.0/duckdb_cli-li
     && rm duckdb_cli-linux-amd64.zip \
     && chmod +x /usr/local/bin/duckdb
 
-# 2b. [TOOL-DEVEX-04] Official Google Antigravity CLI (agy) Installation for Headless Nightly Audits
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
-    && cp /root/.local/bin/agy /usr/local/bin/agy \
-    && chmod 0755 /usr/local/bin/agy
-
 WORKDIR /app
 
 # 3. QGIS, GDAL (with Parquet/Arrow), and pinned H3 Installation via Conda
@@ -56,6 +51,21 @@ RUN mamba update -n base -c conda-forge conda mamba -y && \
 # 4. Install remaining specific ETL dependencies (pinned with == in requirements.txt)
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# 4b. [TOOL-DEVEX-04] [TOOL-DEVEX-07] Pinned Google Antigravity CLI (agy) Installation (post-pip layer for fast rebuilds)
+ARG AGY_VERSION=1.5.30
+ARG AGY_TARBALL_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_SHA512=de52a594377781005cf96e28736e15f9e198abec6c473a366ada3c96072798d37a6327c8af4e6297e9bada5f3a1419c686588d85d09ac59a38335525d99dc868
+RUN set -eux \
+    && curl -fsSL "${AGY_TARBALL_URL}" -o /tmp/agy_cli.tar.gz \
+    && echo "${AGY_SHA512}  /tmp/agy_cli.tar.gz" | sha512sum -c - \
+    && mkdir -p /tmp/agy_extract \
+    && tar -xzf /tmp/agy_cli.tar.gz -C /tmp/agy_extract \
+    && agy_bin="$(find /tmp/agy_extract -maxdepth 2 -type f -name antigravity | head -n 1)" \
+    && test -n "${agy_bin}" \
+    && mv "${agy_bin}" /usr/local/bin/agy \
+    && chmod 0755 /usr/local/bin/agy \
+    && rm -rf /tmp/agy_cli.tar.gz /tmp/agy_extract
 
 RUN echo "source /opt/conda/etc/profile.d/conda.sh" >> /etc/bash.bashrc
 RUN echo "conda activate base" >> /etc/bash.bashrc

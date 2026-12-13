@@ -27,6 +27,10 @@ services:
       - HOME=/home/ubuntu
       # [ASTUCE DooD] Transmits the host's absolute path for Valhalla volumes resolution
       - HOST_PWD=${HOST_PWD}
+      # [TOOL-DEVEX-07] Antigravity CLI headless hygiene guards (0 LaTeX corruption, 0 PII banner, 0 unpinned auto-update)
+      - AGY_CLI_DISABLE_LATEX=1
+      - AGY_CLI_HIDE_ACCOUNT_INFO=1
+      - AGY_CLI_DISABLE_AUTO_UPDATE=1
     # Keeps the container alive in the background for interactive execution
     command: tail -f /dev/null
     depends_on:

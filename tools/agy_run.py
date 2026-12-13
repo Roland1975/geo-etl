@@ -12,6 +12,7 @@ from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, AgySettingsMixin
+from tools.mixins.batch_scheduler.mixin_agy_usage_hygiene import AgyUsageHygieneMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
 
 MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 3, 16384
@@ -98,12 +99,13 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
         if final_lns: _emit_dual(log_handle, "\n".join(final_lns) + "\n")
     return "".join(chunks)
 
-def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float, raw_handle: Optional[IO[str]] = None) -> str:
+def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float, raw_handle: Optional[IO[str]] = None, agy_bin: Optional[str] = None) -> str:
+    if proc.poll() is not None: return "N/A"
+    if agy_bin and (json_usage := AgyUsageHygieneMixin.capture_usage_json(agy_bin, timeout_s=min(idle_timeout, max_timeout))): return json_usage
     _write_all(master_fd, b"/usage\r")
     raw_usage = _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_usage_quota=True, settle_silence=1.5)
     if "Models & Quota" in raw_usage: raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
-    if proc.poll() is None:
-        _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
+    if proc.poll() is None: _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
 def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, prompt_file: Optional[Path] = None, report_file: Optional[Path] = None, max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> Path:
     install_sighup_shield(); clean_slug = om_slug.strip()
@@ -145,7 +147,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
             with open(log_path, "a", encoding="utf-8") as log_f, open(raw_log_path, "a", encoding="utf-8") as raw_f:
                 _emit_dual(log_f, f"=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n{prompt_text.rstrip()}\n=================================\n", raw_f)
                 _read_until_prompt_ready(master_fd, proc, eff_idle, rem_max, raw_handle=raw_f, settle_silence=1.5)
-                _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{_capture_and_close_usage(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), raw_handle=raw_f)}\n", raw_f)
+                _emit_dual(log_f, f"--- [USAGE DÉBUT] ---\n{_capture_and_close_usage(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), raw_handle=raw_f, agy_bin=(cmd[0] if agy_cmd is None else None))}\n", raw_f)
                 _write_all(master_fd, f"\x1b[200~{safe_prompt}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
                 for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
@@ -162,7 +164,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                     _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
                 rem_end = max(1.0, eff_max - (time.monotonic() - start_wall))
-                try: u_end = _capture_and_close_usage(master_fd, proc, eff_idle, rem_end, raw_handle=raw_f) if proc.poll() is None else "N/A"
+                try: u_end = _capture_and_close_usage(master_fd, proc, eff_idle, rem_end, raw_handle=raw_f, agy_bin=(cmd[0] if agy_cmd is None else None)) if proc.poll() is None else "N/A"
                 except TimeoutError as u_err:
                     if _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path): u_end = f"N/A ([TOOL-DEVEX-04] post-deliverable /usage timeout tolerated: {u_err})"
                     else: raise TimeoutError(f"[TOOL-DEVEX-04] End /usage timed out without ready deliverable: {u_err}") from u_err
