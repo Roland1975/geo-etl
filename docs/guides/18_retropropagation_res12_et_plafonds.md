@@ -8,18 +8,18 @@ Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backp
 
 ## 1. Fusion Vectorisée des Arêtes Locales `Res 11` et Macro `Res 9` (`core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`)
 
-### 1.1. Construction du Graphe Unifié `tmp_bp_res11_edges`
-À l'issue des étapes `35` et `36`, le moteur dispose de deux graphes d'arêtes complémentaires :
-1. **`sparse_edges_res11.parquet` (Étape `35`)** : **`8,905,909` arêtes locales** $(o_{11}, t_{11}, m)$ routées au grain `Res 11` (post-`OM-C3`, contre `10,300,270` en Lot 12) ;
-2. **`macro_edges_res9.parquet` (Étape `36`)** : **`205,699` arêtes régionales** $(p_9, t_{11}, m)$ routées depuis l'ancre représentative de chaque cellule parente `parent_res9` (post-`OM-C3`, contre `210,685` en Lot 12).
+### 1.1. Construction du Graphe Unifié `tmp_bp_res11_edges` (`0` HTTP depuis `INFRA 50` `h3_res6_v3`)
+En `ISO 37` (`backprop_tt_edges_res12`, `0` appel HTTP Valhalla), le moteur lit directement les partitions `h3_res6_v3` pré-compilées par **`INFRA 50` (`infra_build_routing_pillars`)** via `resolve_infra_v3_table_expr()` :
+1. **`edges_res11_cache` (`INFRA 50`)** : arêtes locales $(o_{11}, t_{11}, m)$ routées au grain `Res 11` (référence historique Bruxelles : `8,905,909` arêtes post-`OM-C3`) ;
+2. **`macro_edges_res9_cache` (`INFRA 50`)** : arêtes régionales $(p_9, t_{11}, m)$ routées depuis l'ancre représentative de chaque cellule parente `parent_res9` (référence historique Bruxelles : `205,699` arêtes).
 
-La table temporaire **`tmp_bp_res11_edges`** (`02_backprop_res12_edges.sql`) projette chaque arête régionale de `parent_res9` sur toutes ses ancres enfants `o.origin_res11` (`JOIN tmp_bp_origins_r11 o ON o.parent_res9 = m.parent_res9`), l'unit par `UNION ALL` avec `sparse_edges_res11`, et déduplique chaque triplet `(origin_res11, target_res11, mode)` en conservant le chemin le plus rapide (`MIN(travel_time_sec)`, `MIN(network_dist_m)`).
+La table temporaire **`tmp_bp_res11_edges`** (`02_backprop_res12_edges.sql`) projette chaque arête régionale de `parent_res9` sur toutes ses ancres enfants `o.origin_res11` (`JOIN tmp_bp_origins_r11 o ON o.parent_res9 = m.parent_res9`), l'unit par `UNION ALL` avec `edges_res11_cache`, et déduplique chaque triplet `(origin_res11, target_res11, mode)` en conservant le chemin le plus rapide (`MIN(travel_time_sec)`, `MIN(network_dist_m)`).
 
-### 1.2. Offset Euclidien Pur en Étape `30` (`prep_origins_res11`) & Projection des Cibles `target_res11 -> target_res12`
-En amont, `core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql` calcule désormais **`d_orig_offset_m`** dans `ov_origin_res12_to_res11_map.parquet` en **distance euclidienne pure (`1.0x`)** en projection métrique `EPSG:3035`, **sans pré-appliquer la pénalité `ONEWAY`** :
-- Métriques mesurées sur Bruxelles (`30_prep_origins_res11`) : **`Median = 14.43 m`**, **`P90 = 21.19 m`**, **`Max = 54.14 m <= 80.0 m`** (**`0` alerte `PROBE_OFFSET_OVER_80M`**).
+### 1.2. Offset Euclidien Pur en `OVERTURE 58` (`overture_build_habitable_origins`) & Projection des Cibles `target_res11 -> target_res12`
+En amont, **`OVERTURE 58` (`overture_build_habitable_origins`, `core/sql/overture_build_habitable_origins/01_ov_habitable_origins.sql`)** calcule **`d_orig_offset_m`** dans `derived/routing/ov_origin_res12_to_res11_map.parquet` en **distance euclidienne pure (`1.0x`)** en projection métrique `EPSG:3035`, **sans pré-appliquer la pénalité `ONEWAY`** :
+- Métriques de référence historiques sur Bruxelles : **`Median = 14.43 m`**, **`P90 = 21.19 m`**, **`Max = 54.14 m <= 80.0 m`** (**`0` alerte `PROBE_OFFSET_OVER_80M`**).
 
-Pour que le graphe final `res12_tt_edges.parquet` soit intégralement indexé au grain atomique `Res 12` (`origin_res12 -> target_res12`), `tmp_bp_enriched_targets` (`01_prepare_backprop_targets.sql`) résout l'identifiant `target_res12` de chaque cible unifiée des étapes `31..34` :
+Pour que le graphe final `res12_tt_edges.parquet` soit intégralement indexé au grain atomique `Res 12` (`origin_res12 -> target_res12`), `tmp_bp_enriched_targets` (`01_prepare_backprop_targets.sql`) résout l'identifiant `target_res12` de chaque cible unifiée (`ISO 31` + `OVERTURE 60`) :
 
 ```sql
 COALESCE(NULLIF(o.anchor_res12, 0), h3_latlng_to_cell_udf(u.lat, u.lon, 12))::BIGINT AS target_res12
@@ -56,9 +56,9 @@ $$d_{\text{net}, 12}(o_{12}, t_{12}, m) = \max\!\Big(0,\; d_{\text{net}, 11}(o_{
 
 ## 3. Synthèse Vectorisée du Mode `transit` Isolée (`enable_transit_synthesis = True`, Dédiée à Stage 38) & Rôle de `walk_max_s` vs `tc_max_s` (`[REG-VAL-05]`, `[REG-VAL-10]`)
 
-### 3.1. Le Chaînage Cinématique `Étape 35` $\to$ `Étape 37` et la Bascule `enable_transit_synthesis`
-Dans Valhalla `3.5.1`, `service_limits.multimodal.max_matrix_location_pairs = 0` interdit le calcul matriciel multimodal massif via `/sources_to_targets` (`[REG-VAL-10]`). Depuis `OM-C3`, **Stage 52** consomme nativement le vrai mode `transit` GTFS depuis `valhalla_isochrones_res9.parquet`, tandis que la CTE `transit_synth` de Stage 37 est proprement isolée derrière la bascule INI **`backprop_tt_edges_res12.enable_transit_synthesis = True`** (`WHERE {enable_transit_synthesis_sql} AND ...` dans `02_backprop_res12_edges.sql`) afin de rester dédiée aux `75` KPIs continus de **Stage 38** (`tt1_*_transit_s`, `modal_tc_vs_auto_*`), à `WideTableQueryEngine` et au repli automatique de Stage 52 si le masque offline est absent :
-1. **En étape `35` (`route_valhalla_sparse_res11`)** : toute cible ayant `tc_max_s > 0` (même si son budget piéton `walk_max_s` vaut `0`, comme `nms_n3_urban_core_hub`, `poi_government_office__town_hall` ou `poi_education__secondary_school`) est routée en mode `pedestrian` avec un plafond d'acceptation élargi à **`GREATEST(u.walk_max_s, u.tc_max_s)`** (`02_finalize_sparse_edges.sql`). Cela garantit que la distance réseau exacte `network_dist_m` et le temps de marche directe sont disponibles dans `sparse_edges_res11.parquet` ;
+### 3.1. Le Chaînage Cinématique `INFRA 50 (h3_res6_v3)` $\to$ `ISO 37 (0 HTTP)` et la Bascule `enable_transit_synthesis`
+Dans Valhalla `3.5.1`, `service_limits.multimodal.max_matrix_location_pairs = 0` interdit le calcul matriciel multimodal massif via `/sources_to_targets` (`[REG-VAL-10]`). En `ISO 52`, le moteur consomme nativement la pyramide `transit_isochrones` (`INFRA 45`), tandis que la CTE `transit_synth` de `ISO 37` est isolée derrière la bascule INI **`backprop_tt_edges_res12.enable_transit_synthesis = True`** (`WHERE {enable_transit_synthesis_sql} AND ...` dans `02_backprop_res12_edges.sql`) afin de rester dédiée aux `75` KPIs continus de **`ISO 38`** (`tt1_*_transit_s`, `modal_tc_vs_auto_*`), à `WideTableQueryEngine` et au repli automatique de `ISO 52` :
+1. **En `INFRA 50` (`infra_build_routing_pillars`, cache `h3_res6_v3` lu en `ISO 37`)** : toute cible ayant `tc_max_s > 0` (même si son budget piéton `walk_max_s` vaut `0`, comme `nms_n3_urban_core_hub`, `poi_government_office__town_hall` ou `poi_education__secondary_school`) est routée en mode `pedestrian` avec un plafond d'acceptation élargi à **`GREATEST(u.walk_max_s, u.tc_max_s)`** (`edges_res11_cache`). Cela garantit que la distance réseau exacte `network_dist_m` et le temps de marche directe sont disponibles en `ISO 37` à `0` HTTP ;
 2. **En étape `37` (`backprop_tt_edges_res12`)** :
    - La CTE **`base_res12`** applique le filtre strict **`WHERE (e.mode = 'pedestrian' AND t.walk_max_s > 0) OR (e.mode = 'bicycle' AND t.bike_max_s > 0) OR (e.mode = 'auto' AND t.auto_max_s > 0)`** : une cible dont `walk_max_s = 0` et `tc_max_s = 1800` voit son arête `pedestrian` temporaire **automatiquement éteinte** dans `base_res12` ;
    - Simultanément, la CTE **`transit_synth`** consomme cette arête `e.mode = 'pedestrian'` pour toutes les cibles où **`t.tc_max_s > 0`** afin de générer l'arête `mode = 'transit'`.

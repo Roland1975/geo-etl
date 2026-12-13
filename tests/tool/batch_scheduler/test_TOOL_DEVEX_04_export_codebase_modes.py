@@ -69,7 +69,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "GEO ETL REPOSITORY TREE EXPORT — BUILD: " in tree_txt
         assert "— VERSION:" not in tree_txt
         assert "[PROJECT DIRECTORY TREE]" in tree_txt
-        assert "FORMAT: <filepath> [NL / MAXL]" in tree_txt
+        assert "FORMAT: <filepath> [NL/MAXL!NEAR | def=N/MAX]" in tree_txt
         assert f"docs/{ver}/yaml/" in tree_txt
         assert "config/contracts/" in tree_txt
         assert "config/csv/" in tree_txt

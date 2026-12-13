@@ -1,33 +1,38 @@
 # docs/guides/25_dag_overture_et_promotion_atomique.md
 
-# Guide 25 — DAG Bronze `OVERTURE`, Contrat `overture_v1`, Garde Pré-Vol & Promotion Atomique (`[REG-DL-03]`)
+# Guide 25 — DAG `OVERTURE` (`9` Étapes), Socle `overture_v3`, Garde Pré-Vol & Promotion Atomique (`[REG-DL-03]`)
 
-Ce guide constitue le runbook opérationnel complet du **3e DAG `OVERTURE`** (`config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`, `[REG-DL-03]`) qui gouverne l'acquisition, la validation contractuelle, l'audit différentiel et la promotion atomique révocable des releases **Overture Maps** consommées par le DAG analytique `ISO`.
+Ce guide constitue le runbook opérationnel complet du **3e DAG `OVERTURE`** (`9` étapes : `00, 10, 20, 30, 40, 48, 50, 58, 60`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`, `[REG-DL-03]`) qui gouverne l'acquisition Bronze, la validation contractuelle, l'audit différentiel, la pré-compilation des couches dérivées (`derived/{divisions,profiles,morphology,routing}/`) et la promotion atomique révocable des releases **Overture Maps** consommées par `INFRA` et `ISO`.
 
 ---
 
-## 1. Architecture `overture_v1` Hors Git & Résolution Dynamique `overture_release = active`
+## 1. Architecture `overture_v3` Hors Git & Résolution Dynamique `overture_release = active`
 
-Contrairement aux versions antérieures où la release Overture était épinglée en dur dans `config/ini/global_routing_cube.ini`, le pipeline active par défaut **`overture_release = active`** (`[GLOBAL-CFG-1]`, `[REG-DL-03]`). À l'exécution, `resolve_active_overture_release(config)` (`core/utils/execution/exec_overture_locks.py`) résout dynamiquement ce mot-clé depuis `data/in/overture/manifests/overture_manifest.json` (et vérifie la cohérence avec le symlink relatif `data/in/overture/active -> <release>`). Le `run_id` des capsules `ISO_*` reçoit toujours la release concrète résolue (ex. `ISO_<TS>_2026-10-21.0_brussels_brussels`, jamais le littéral `"active"`).
+Contrairement aux versions antérieures où la release Overture était épinglée en dur dans `config/ini/global_routing_cube.ini`, le pipeline active par défaut **`overture_release = active`** (`[GLOBAL-CFG-1]`, `[REG-DL-03]`). À l'exécution, `resolve_active_overture_release(config)` (`core/utils/execution/exec_overture_locks.py`) résout dynamiquement ce mot-clé depuis `data/in/overture/manifests/overture_manifest.json` (`schema_version = "overture_v3"`) et vérifie la cohérence avec le symlink relatif `data/in/overture/active -> <release>`. Le `run_id` des capsules `ISO_*` reçoit toujours la release concrète résolue (ex. `ISO_<TS>_2026-11-18.0_benelux_border_corridor_benelux_fr_de`, jamais le littéral `"active"`).
 
-### 1.1. Arborescence Disque `data/in/overture/` (`overture_v1`)
+### 1.1. Arborescence Disque `data/in/overture/` (`overture_v3`)
 
 ```text
 data/in/overture/
-├── active -> 2026-10-21.0                          # Symlink relatif atomique (swappé sous LOCK_EX)
+├── active -> <active_release>                      # Symlink relatif atomique (swappé sous LOCK_EX)
 ├── .overture_swap.lock                             # Verrou POSIX fcntl.flock (chaîné après infra_swap_lock)
 ├── .staging/                                       # Zone tampon isolée des téléchargements en cours
 ├── manifests/
-│   ├── overture_manifest.json                      # Pointeur actif (schema_version="overture_v1", active_release, revision_id)
+│   ├── overture_manifest.json                      # Pointeur actif (schema_version="overture_v3", active_release, revision_id)
 │   ├── releases/
-│   │   └── 2026-10-21.0.json                       # Inventaire consolidé de tous les datasets de la release
+│   │   └── <release>.json                          # Inventaire consolidé de tous les datasets de la release
 │   └── revisions/
-│       └── OVERTURE_REV_<TS>_2026-10-21.0.json     # Snapshot immuable de révision (bootstrap ou promotion) pour rollback O(1)
-└── 2026-10-21.0/
+│       └── OVERTURE_REV_<TS>_<release>.json        # Snapshot immuable de révision (bootstrap ou promotion) pour rollback O(1)
+└── <release>/
     └── <dataset>/
-        ├── dataset_manifest.json                   # Inventaire O(1) des Parquets, hash de schémas & statut contract_compatible
+        ├── dataset_manifest.json                   # Manifeste brut Bronze (schema_version="overture_v1", hash de schémas & contract_compatible)
         ├── overture_diff_report.json               # Rapport d'audit différentiel (mode, baseline, severity, promotion_eligible)
-        └── raw_<theme>_<type>.parquet              # 15 Parquets Bronze natifs (8 actifs Stage 00 + 7 passifs)
+        ├── raw_<theme>_<type>.parquet              # 15 Parquets Bronze natifs (8 actifs + 7 passifs)
+        └── derived/                                # Couches pré-compilées du socle overture_v3 (signées SHA-256)
+            ├── divisions/                          # OVERTURE 30 (L1..L5, country_envelopes, division_h3_res9_bridge)
+            ├── profiles/                           # OVERTURE 40 (6 Parquets + 4 CSV dérivés + profiles_manifest.json)
+            ├── morphology/                         # OVERTURE 48 & 50 (road_network, 3D BOSA, snapping, nuisances, canopy)
+            └── routing/                            # OVERTURE 58 & 60 (ov_origins_res11, map, cibles 0D/1D/2D, N3 masses)
 ```
 
 ### 1.2. Inventaire Disque de la Release Bootstrappée `2026-10-21.0`
@@ -50,22 +55,28 @@ Le bootstrap non-destructif (`make overture-bootstrap release=2026-10-21.0`, `pr
 
 ---
 
-## 2. Les 3 Étapes du DAG `OVERTURE` (`config/ini/overture_dag.ini`)
+## 2. Les `9` Étapes du DAG `OVERTURE` (`config/ini/overture_dag.ini`, Socle `overture_v3`)
 
-Le DAG `OVERTURE` (capsules Time Capsule partitionnées sous `data/runs/overture/OVERTURE_<datetime>_<release>_<dataset>/`) découple strictement la **`candidate_release`** (`config/ini/overture_fetch_raw.ini`) de l'**`active_release`** en production : tant que `make overture-promote` n'a pas été exécuté, aucune exécution `ISO` n'est impactée.
+Le DAG `OVERTURE` (capsules Time Capsule partitionnées sous `data/runs/overture/OVERTURE_<datetime>_<release>_<dataset>/`, exécuté avec Dual-Valhalla arrêté `[OPS-VALHALLA-MEM]`) découple strictement la **`candidate_release`** (`config/ini/overture_fetch_raw.ini`) de l'**`active_release`** en production : tant que `make overture-promote` n'a pas été exécuté, aucune exécution `ISO` n'est impactée.
 
 | `idx` | Identifiant (`id`) | Logique & Exécuteur | Responsabilité Souveraine |
 | :---: | :--- | :--- | :--- |
-| `00` | `overture_fetch_raw` | `core/logic_overture_fetch_raw.py` / `executors/exec_overture_fetch_raw.py` | Télécharge dans `.staging/` les `15` schémas Overture (ou `8` actifs si `lean_mode = True`) sur la double enveloppe **`compute_halo_bbox(dataset_bbox, ds_spec["halo_buffer_km"])`** (`+15.0 km` pour un corridor transfrontalier comme `arlon_luxembourg`, `+0.0 km` pour BE), audite en $O(1)$ chaque Parquet via PyArrow (`SNAPPY`/`NONE`/`ZSTD`), déplace atomiquement vers `data/in/overture/<candidate_release>/<candidate_dataset>/` sous `overture_swap_lock(exclusive=True)`, écrit `dataset_manifest.json` et le rapport ASCII. |
-| `10` | `overture_validate_contracts` | `core/logic_overture_validate_contracts.py` / `executors/exec_overture_validate_contracts.py` | Vérifie en $O(1)$ les `8` actifs / `7` passifs, contrôle la BBOX effective vs `global.toi_<dataset>` (`bbox_tolerance_deg = 0.02°`), et exécute un **dry-probe SQL strict `LIMIT 0`** contre les `8` contrats YAML actifs Stage 00 (`config/contracts/ingest_overture_transit/`). Un champ `names.common` absent avec repli `names.primary` valide émet un `WARN` ; toute expression SQL cassée émet un `BREAKING` (`contract_compatible = False`, bloquant si `fail_on_contract_break = True`). |
-| `20` | `overture_diff_and_audit` | `core/logic_overture_diff_and_audit.py` / `executors/exec_overture_diff_and_audit.py` | Compare le candidat à la baseline (`active_release` ou `baseline_release_override`, ou mode `BOOTSTRAP` si aucune baseline) : diff de schéma Arrow $O(1)$, deltas de volume et BBOX, stats sémantiques DuckDB (`null_rate`, Top-10 catégories) sur les `8` actifs, calcul de la sévérité globale et persistance de `overture_diff_report.json` + rapport ASCII. |
+| `00` | `overture_fetch_raw` | `core/logic_overture_fetch_raw.py` / `executors/exec_overture_fetch_raw.py` | Télécharge dans `.staging/` les `15` schémas Overture (ou `8` actifs si `lean_mode = True`) sur `compute_halo_bbox(...)`, audite en $O(1)$ via PyArrow (`SNAPPY`/`NONE`/`ZSTD`), bascule sous `overture_swap_lock(exclusive=True)` et écrit `dataset_manifest.json` (`schema_version = "overture_v1"` brut Bronze). |
+| `10` | `overture_validate_contracts` | `core/logic_overture_validate_contracts.py` / `executors/exec_overture_validate_contracts.py` | Vérifie en $O(1)$ les `8` actifs / `7` passifs, contrôle la BBOX effective (`bbox_tolerance_deg = 0.02°`), et exécute un **dry-probe SQL strict `LIMIT 0`** contre les contrats `config/contracts/ingest_overture_transit/`. |
+| `20` | `overture_diff_and_audit` | `core/logic_overture_diff_and_audit.py` / `executors/exec_overture_diff_and_audit.py` | Compare le candidat à la baseline (`active_release` ou `baseline_release_override`) : diff de schéma Arrow $O(1)$, deltas volume/BBOX/nulls, sévérité globale (`INFO`/`WARN`/`BREAKING`) et persistance de `overture_diff_report.json`. |
+| `30` | `overture_build_division_store` | `core/logic_overture_build_division_store.py` / `executors/exec_overture_build_division_store.py` | Compile les contours administratifs multi-pays `L1..L5`, `country_envelopes.parquet` et le pont plat `1NF` `division_h3_res9_bridge.parquet` sous `derived/divisions/` (`divisions_manifest.json`). |
+| `40` | `overture_profile_territory_rules` | `core/logic_overture_profile_territory_rules.py` / `executors/exec_overture_profile_territory_rules.py` | Profile en streaming (`<= 4 GB` RAM) adresses/unités, résidus Top-K, 3D + `building_part` (Arbitrage `4A`), `poi_brand_catalog_full` (`13` cols, `0 HAVING`), `poi_brand_chains` (`9` cols), qualité Places et `4` CSV dérivés sous `derived/profiles/` (`profiles_manifest.json` SHA-256). |
+| `48` | `overture_build_road_network` | `core/logic_overture_build_road_network.py` / `executors/exec_overture_build_road_network.py` | Construit `ov_road_topology_res12`, `ov_road_magnets_res12`, `ov_division_lookup` et `ov_highway_access_targets` sous `derived/morphology/`. |
+| `50` | `overture_build_morphology_store` | `core/logic_overture_build_morphology_store.py` / `executors/exec_overture_build_morphology_store.py` | Exécute en `3` phases `2a/2b/2c` (`84 GB` Valhalla OFF, `DROP` + flush) le snapping façades/3D BOSA (`ov_building_3d_bosa_res12`, `ov_super_magnet_features`, `ov_magnet_bosa_stats_res12`), les nuisances Overture (`ov_magnet_nuisances_res12`) et la canopée (`ov_road_canopy_res9`) sous `derived/morphology/`. |
+| `58` | `overture_build_habitable_origins` | `core/logic_overture_build_habitable_origins.py` / `executors/exec_overture_build_habitable_origins.py` | Compresse les aimants `Res 12` en ancres routières habitables `ov_origins_res11` (`16` cols) et carte d'offsets euclidiens `ov_origin_res12_to_res11_map` (`11` cols) sous `derived/routing/`. |
+| `60` | `overture_build_routing_targets` | `core/logic_overture_build_routing_targets.py` / `executors/exec_overture_build_routing_targets.py` | Génère les cibles `0D` Overture (`targets_0d_overture_res11`), `1D` (`ov_targets_1d_line_res11`), `2D` (`ov_targets_2d_single_street`, `ov_targets_2d_multi_street`), pôles NMS Overture et masses `overture_n3_cell_masses_res9` sous `derived/routing/`. |
 
 ### Fallback Persistant (`persistent_fallback_dir`)
 Chaque `.ini` du DAG `OVERTURE` déclare :
 ```ini
 persistent_fallback_dir = "{global.overture_base_dir}/{overture_fetch_raw.candidate_release}/{overture_fetch_raw.candidate_dataset}"
 ```
-Ce mécanisme permet d'activer uniquement `aliases="10,20"` (`make overture-activate stages="10,20" release=2026-10-21.0 dataset=brussels && make overture`) pour revalider et auditer un dataset déjà présent sur disque **sans aucun appel réseau** (`0` re-téléchargement).
+Ce mécanisme permet d'activer uniquement `stages="10,20"` (`make overture-activate stages="10,20" release=2026-11-18.0 dataset=brussels skip_schema_check=1 && make overture`) pour revalider et auditer un dataset déjà présent sur disque **sans aucun appel réseau** (`0` re-téléchargement).
 
 ---
 
@@ -86,9 +97,9 @@ Les seuils de décision sont externalisés dans `config/ini/overture_diff_and_au
 1. **Verrous sans deadlock (`main.py`, `core/utils/execution/exec_infra_locks.py`, `core/utils/execution/exec_overture_locks.py`)** :
    - Avant d'exécuter une étape `ISO`, `main.py` acquiert toujours les verrous partagés (`LOCK_SH`) dans l'ordre canonique **`infra_swap_lock -> overture_swap_lock`** (`infra_read_lock` puis `overture_read_lock`), libérés automatiquement en sortie de `ExitStack`.
    - Aucun processus ne prend jamais `overture_swap_lock` avant `infra_swap_lock`, éliminant structurellement tout risque de deadlock circulaire.
-2. **Garde Pré-Vol Fail-Fast (`core/utils/dag/overture_preflight_guard.py`)** :
-   - `verify_overture_preflight(config, active_stages)` valide : la présence et le contrat `schema_version = "overture_v1"` de `overture_manifest.json`, la cohérence du symlink `data/in/overture/active`, la présence des `8` Parquets actifs Stage 00 du `overture_source_dataset`, et leur intégrité physique $O(1)$ (`SNAPPY` | `NONE` | `ZSTD`).
-   - En cas d'anomalie, le pipeline s'interrompt immédiatement avant toute ouverture DuckDB avec une exception taguée `[GLOBAL-ARC-14] [REG-DL-03]`. En Stage 00 (`executors/exec_enrich_gtfs_layer_res12.py`), tout Parquet actif manquant lève également un `FileNotFoundError` Fail-Fast (zéro contournement silencieux).
+2. **Garde Pré-Vol Fail-Fast (`core/utils/dag/overture_preflight_guard.py` & `core/utils/dag/overture_v3_guard.py`)** :
+   - `verify_overture_preflight(config, active_stages)` valide : la présence et le contrat `schema_version` (`"overture_v2"` / `"overture_v3"`) de `overture_manifest.json`, la cohérence du symlink `data/in/overture/active`, la présence des Parquets bruts et, via `verify_overture_v3_preflight_artifacts()` (`core/utils/dag/overture_v3_guard.py`), l'intégrité SHA-256, WKB et empreintes 16-hex de l'ensemble des couches dérivées `derived/{divisions,profiles,morphology,routing}/` (incluant `poi_brand_catalog_full.parquet`).
+   - En cas d'anomalie, le pipeline s'interrompt immédiatement avant toute ouverture DuckDB avec une exception taguée `[GLOBAL-ARC-14] [REG-DL-03]`. En `ISO 15` (`executors/exec_enrich_gtfs_layer_res12.py`), tout artefact amont manquant lève également un `FileNotFoundError` Fail-Fast (zéro contournement silencieux).
 
 ---
 

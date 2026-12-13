@@ -1,8 +1,8 @@
 # docs/guides/13_csv_brands_affluence_et_referentiels.md
 
-# Guide 13 — Anatomie Exhaustive de `config/csv/brands_affluence_cfg.csv` (`158` Motifs, `10` Cols) & Inventaire des `6` Référentiels CSV Auxiliaires
+# Guide 13 — Anatomie Exhaustive de `config/csv/brands_affluence_cfg.csv` (`269` Motifs, `12` Cols) & Inventaire des Référentiels CSV Auxiliaires
 
-Ce guide documente le référentiel commercial et lexical bilingue FR/NL **`config/csv/brands_affluence_cfg.csv`** (`158` motifs $\times$ `10` colonnes) — qui gouverne en étapes `12`, `21` et `25` le sauvetage sémantique des POIs sans catégorie, le scoring socio-économique `affluence_brand_score` et le découplage entre standing de prix (`affluence_score`) et puissance d'attraction gravitaire (`gravity_weight`) — puis dresse l'inventaire anatomique complet des **`6` référentiels CSV auxiliaires** (`ingest_overture_transit_cfg.csv`, `build_entity_store_cfg.csv`, `filter_entity_store_cfg.csv`, `division_levels_cfg.csv`, `facade_snapping_cfg.csv`, `daas_variables_cfg.csv`), bouclant ainsi à **100 % la couverture documentaire des `13` fichiers `config/csv/*_cfg.csv`** du dépôt (`[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`, `[REG-VAL-08]`).
+Ce guide documente le référentiel commercial et lexical multi-pays **`config/csv/brands_affluence_cfg.csv`** (`269` motifs $\times$ `12` colonnes, incluant `country_iso2`, `brand_kind` à `7` valeurs et la colonne FK `fallback_category`) — qui gouverne en `OVERTURE 40` (`overture_profile_territory_rules`), `OVERTURE 50` (`overture_build_morphology_store`), `OVERTURE 60` (`overture_build_routing_targets`), `ISO 21` (`build_daas_index_res12`) et `ISO 25` (`build_pyramid_poles_nms`) le profilage des chaînes, le sauvetage sémantique des POIs sans catégorie, la double garde `brand_kind` Dual-Gate, le scoring socio-économique `affluence_brand_score` et le découplage entre standing de prix (`affluence_score`) et puissance d'attraction gravitaire (`gravity_weight`) — puis dresse l'inventaire anatomique des **`5` référentiels CSV auxiliaires** (`ingest_overture_transit_cfg.csv`, `filter_entity_store_cfg.csv`, `division_levels_cfg.csv`, `facade_snapping_cfg.csv`, `daas_variables_cfg.csv`) au sein des **`25` fichiers `config/csv/*_cfg.csv`** du dépôt (`[REG-SUPER-01]`, `[REG-SUPER-02]`, `[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`, `[REG-VAL-08]`).
 
 ---
 
@@ -10,15 +10,17 @@ Ce guide documente le référentiel commercial et lexical bilingue FR/NL **`conf
 
 ### 1.1. Fiche d'Identité SSOT
 - **Chemin SSOT** : `config/csv/brands_affluence_cfg.csv`.
-- **Dimensions physiques** : `180` lignes physiques = `1` ligne d'en-tête (`# config/csv/brands_affluence_cfg.csv`) + `20` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`158` lignes de données** $\times$ **`10` colonnes** (`col[0]` à `col[9]`).
-- **Clé primaire (`col[0]`)** : `brand_pattern` (`158` clés uniques en minuscules = `1` sentinelle `*` + `137` motifs d'enseignes commerciales, bancaires, Horeca et mobilité + `20` radicaux lexicaux génériques bilingues FR/NL).
+- **Dimensions physiques** : `296` lignes physiques = `1` ligne d'en-tête (`# config/csv/brands_affluence_cfg.csv`) + `25` lignes de dictionnaire documentaire `# [BUSINESS RULES & ENUMS DICTIONARY]` + `1` ligne d'en-tête CSV + **`269` lignes de données** $\times$ **`12` colonnes** (`col[0]` à `col[11]` : `brand_pattern, country_iso2, affluence_tier, affluence_score, gravity_weight, brand_kind, fallback_basic_category, fallback_category, requires_brand_or_exact, enabled, contract_ref, code_entrypoint`).
+- **Clé primaire (`col[0]`)** : `brand_pattern` (`269` clés uniques en minuscules multi-pays `BE/FR/NL/LU/DE/*` incluant la sentinelle `*` et `29` motifs courts à `requires_brand_or_exact = true`).
 - **Clés `.ini` associées** :
-  1. `build_daas_index_res12.brands_affluence_cfg_csv` dans `config/ini/iso_build_daas_index_res12.ini` (accompagnée de `min_chain_occurrences = 3`, utilisée également par repli en étape `12`) ;
-  2. `build_pyramid_poles_nms.brands_affluence_cfg_csv` dans `config/ini/iso_build_pyramid_poles_nms.ini`.
-- **Étapes DAG consommatrices (`3` étapes structurantes)** :
-  1. **Étape `12` (`filter_entity_store`)** — `SemanticFilteringProcessor.process_feature()` (`core/logic_overture_build_morphology_store.py:86-123`) et `FilterEntityStoreAuditMixin._build_rescue_and_brands_sections()` (`core/mixins/overture_build_morphology_store/mixin_overture_morphology_audit.py`) : sauvetage sémantique des POIs nommés (`has_name = true`) ayant `misc.basic_category IS NULL` lorsque `rescue_null_dim1_via_brands = true` dans `filter_entity_store_cfg.csv` ;
-  2. **Étape `21` (`build_daas_index_res12`)** — `DaasIndexVariablesMixin.get_brands_affluence_cfg()` (`core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`) et `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql:5-85` : classification `tmp_poi_brands_classified` (`is_chain`, `affluence_tier`, `brand_score`, `gravity_weight`), calcul de `independent_poi_ratio` et `affluence_brand_score` sur disque `H3_RES10_RING3` ($37$ hexagones `Res 10`) et du gradient spatial `local_gradient_k3` sur disque `H3_RES9_RING3` ($37$ hexagones `Res 9`) dans `super_magnet_index.parquet` ;
-  3. **Étape `25` (`build_pyramid_poles_nms`)** — `BuildPyramidPolesNmsProcessor._build_pyramid_poles_nms()` (`core/logic_build_pyramid_poles_nms.py:91-105`) et `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql:29-93` : calcul des poids élémentaires $w_{\text{aff}} = \text{brand\_score} / 50.0$ et $w_{\text{loco}} = \text{gravity\_weight}$ de chaque entité non-adresse pour les scores `Ring-3` (`magnet_pyramid_scores_res12.parquet`) et l'élection NMS des `6` strates pyramidales (`elected_nms_poles_res11.parquet`).
+  1. `overture_build_routing_targets.brands_affluence_cfg_csv` (`config/ini/overture_build_routing_targets.ini`) ;
+  2. `build_daas_index_res12.brands_affluence_cfg_csv` (`config/ini/iso_build_daas_index_res12.ini`) ;
+  3. `build_pyramid_poles_nms.brands_affluence_cfg_csv` (`config/ini/iso_build_pyramid_poles_nms.ini`).
+- **Étapes Multi-DAG V3 consommatrices (`OVERTURE 40/50/60`, `ISO 21/25`)** :
+  1. **`OVERTURE 40` (`overture_profile_territory_rules`)** — `core/sql/overture_profile_territory_rules/03_poi_chains_and_quality.sql` : produit `poi_brand_catalog_full` (`13` cols, `0 HAVING`), `poi_brand_chains` (`9` cols) et `poi_brand_chains_review.csv` (`is_in_brands_cfg`) ;
+  2. **`OVERTURE 50` (`overture_build_morphology_store`)** — `core/logic_overture_build_morphology_store.py` & `core/sql/overture_build_morphology_store/02a_ov_snapping_and_3d.sql` : sauvetage sémantique des POIs nommés (`has_name = true`) à catégorie nulle et snapping de façades (`ov_super_magnet_features`) ;
+  3. **`ISO 21` (`build_daas_index_res12`)** — `DaasIndexVariablesMixin.get_brands_affluence_cfg()` (`core/mixins/build_daas_index_res12/mixin_daas_index_variables.py`) & `core/sql/build_daas_index_res12/02_socio_and_super_magnet_index.sql` : classification Dual-Gate `brand_kind` (`7` valeurs fermées), calcul d'`independent_poi_ratio`, `affluence_brand_score` (`H3_RES10_RING3`) et `local_gradient_k3` (`H3_RES9_RING3`) dans `super_magnet_index.parquet` ;
+  4. **`ISO 25` (`build_pyramid_poles_nms`)** & **`OVERTURE 60` (`overture_build_routing_targets`)** — `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` : pondération `w_aff`, `w_loco` (bonus locomotive `1.15` si `occ >= 20`, plafond `<= 0.20` non-commercial `UTILITY_BRAND_EXCL_RX`) pour l'élection NMS.
 
 ### 1.2. Théorie Approfondie du Découplage entre Standing Socio-Économique (`affluence_score`) et Locomotive Gravitaire (`gravity_weight`) (`[REG-SUPER-01]`, `[REG-SUPER-02]`)
 Un modèle géomarketing naïf qui utiliserait un score unique pour mesurer simultanément le **standing socio-économique d'un quartier** et sa **centralité fonctionnelle de flux commercial** commettrait une erreur méthodologique majeure :
@@ -40,8 +42,8 @@ Un modèle géomarketing naïf qui utiliserait un score unique pour mesurer simu
 | **4. Enseignes `discount` Réductrices de Polarité** | `discount` | `20.0` ($0.40$) | **`0.20`** | **`9`** | **Transfert d'argent (`3`)** : `western union`, `ria money`, `moneygram`. **Paris sportifs & Salles de jeux (`6`)** : `ladbrokes`, `circus`, `golden palace`, `magic dice`, `napoleon games`, `betfirst`. |
 | **5. Socle `neutral` & Radicaux Lexicaux FR/NL** | `neutral` | `50.0` ($1.00$) | **`1.00`** | **`36`** | **Sentinelle (`1`)** : `*`. **Alimentaire générique & Presse (`7`)** : `collect&go`, `carrefour`, `supermarché`, `supermarche`, `supermarkt`, `press shop`, `relay`. **Carburant & Recharge EV (`8`)** : `totalenergies`, `q8`, `texaco`, `lukoil`, `dats 24`, `allego`, `charging station`, `fastned`. **Radicaux lexicaux bilingues FR/NL (`20`)** : `pharmacie`, `apotheek`, `boulangerie`, `bakkerij`, `boucherie`, `slagerij`, `crèche`, `creche`, `kinderopvang`, `garderie`, `dentiste`, `tandarts`, `cabinet dentaire`, `kinésithérapeute`, `kinesitherapeute`, `kinesist`, `docteur`, `médecin`, `medecin`, `huisarts`. |
 
-### 1.3. Mécanisme de Sauvetage Sémantique FR/NL des POIs à Catégorie Nulle en Étape `12` (`[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`)
-Dans `SemanticFilteringProcessor.process_feature()` (`core/logic_overture_build_morphology_store.py:86-123`), lorsque `rescue_null_dim1_via_brands = true` (activé sur `places_place` dans `filter_entity_store_cfg.csv`), la requête `q_rescue` exécute avant tout filtrage catégoriel un sauvetage en 4 étapes :
+### 1.3. Mécanisme de Sauvetage Sémantique Multi-Pays des POIs à Catégorie Nulle en `OVERTURE 50` (`[REG-FLT-SEM-01]`, `[REG-PLC-QUAL-01]`)
+Dans `OvertureMorphologyStoreProcessor` (`core/logic_overture_build_morphology_store.py` & `core/sql/overture_build_morphology_store/02a_ov_snapping_and_3d.sql`), les POIs nommés sans catégorie primaire sont réconciliés par expression régulière UTF-8 à frontières de mots et chaînés avec le seuil de confiance abaissé **`low_min_confidence = 0.50`** (`low_conf_categories_pipe` dans `filter_entity_store_cfg.csv`, `[REG-PLC-QUAL-01]`) :
 1. **Ciblage des POIs orphelins nommés (`null_pois`)** : sélectionne uniquement les entités où `(s.misc.basic_category IS NULL OR TRIM(CAST(s.misc.basic_category AS VARCHAR)) = '') AND COALESCE(s.has_name, FALSE)` ;
 2. **Normalisation du libellé (`clean_label`)** : `LOWER(COALESCE(NULLIF(TRIM(s.misc.brand), ''), NULLIF(TRIM(s.misc.name_fr), ''), NULLIF(TRIM(s.misc.name_nl), ''), NULLIF(TRIM(s.misc.name), ''), ''))` ;
 3. **Appariement RegExp UTF-8 à frontières de mots et résolution du motif le plus spécifique (`matched_b`)** :
@@ -81,62 +83,33 @@ Dix marques commerciales courantes en Belgique portent des noms courts ou polys�
 | `col[8]` | `contract_ref` | `VARCHAR` | `1` | `super_magnet_index` (`158`). | Contrat YAML principal (`config/contracts/contract_build_daas_index_res12.yaml`). |
 | `col[9]` | `code_entrypoint` | `VARCHAR` | `1` | `core/logic_build_daas_index_res12.py` (`158`). | Point d'entrée principal (partagé avec `core/logic_overture_build_morphology_store.py` et `core/logic_build_pyramid_poles_nms.py`). |
 
-### 2.2. Inventaire Anatomique Complet des `6` Référentiels CSV Auxiliaires du Dépôt (`Guides 07..13` = `13/13` CSV Couverts)
+### 2.2. Inventaire Anatomique des `5` Référentiels CSV Auxiliaires du Socle Multi-DAG V3 (`25` CSV SSOT au Total)
 
-#### 1. `config/csv/ingest_overture_transit_cfg.csv` (`32` lignes physiques = **`10` lignes de données** $\times$ **`13` colonnes**, Étape `00` `ingest_overture_transit`)
-- **Clé primaire & `.ini`** : `col[0] = schema_key` (`10` schémas : `addresses_address`, `base_land_use`, `base_water`, `buildings_building`, `places_place`, `transportation_segment`, `transit_stop`, `transit_route`, `divisions_division`, `divisions_division_area`) ; clé `ingest_overture_transit.ingest_overture_transit_cfg_csv` (`core/logic_overture_validate_contracts.py`).
-- **Énumérations exactes des `13` colonnes** :
-  - `source_kind` (`col[3]`) : `OVERTURE_RAW` (`8`), `GTFS_BASELINE` (`2` : `transit_stop`, `transit_route`) ;
-  - `enabled` (`col[4]`) : `true` (`10`) ; `cardinality` (`col[5]`) : `1:1_ENTITY` (`9`), `1:N_RAIL_SEG` (`1` : `transit_route`) ;
-  - `geom_norm_rule` (`col[6]`) : `FORCE_MULTI_CRS84` (`10`, forçant `ST_Multi(geometry)::GEOMETRY('OGC:CRS84')` `[GLOBAL-ARC-10]`) ;
-  - `bbox_clip_rule` (`col[7]`) : `CLIP_AND_INTERSECTS_TOI` (`9`) vs `KEEP_ALL_GLOBAL_NODES` (`1` sur `divisions_division`, préservant 100 % des nœuds parents administratifs hors BBOX `[REG-DL-01]`) ;
-  - `hygiene_rule_enum` (`col[8]`) : `NONE` (`7`), `GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`1` sur `transit_route`, remplaçant les cordes GTFS rail par les rails Overture `standard_gauge` via `01_standard_gauge_rail_fallback.sql`), `DIV_NODE_NON_MARITIME` (`1` sur `divisions_division`), `DIV_AREA_LAND_ONLY` (`1` sur `divisions_division_area`) ;
-  - `filter_in_dim1` / `filter_in_dim2` (`col[9..10]`) : paires de dimensions d'audit Top-5 (`misc.postcode`/`misc.street_fr`, `misc.subtype`/`misc.class`, `misc.class`/`misc.subtype`, `misc.basic_category`/`misc.category`, `misc.class`/`misc.subclass`, `misc.operator`/`misc.route_type`, `misc.subtype`/`misc.region`).
+#### 1. `config/csv/ingest_overture_transit_cfg.csv` (`21` lignes physiques = **`10` lignes de données** $\times$ **`7` colonnes**, `OVERTURE 00/10/20`)
+- **Clé primaire & `.ini`** : `col[0] = schema_key` (`10` schémas : `addresses_address`, `base_land_use`, `base_water`, `buildings_building`, `places_place`, `transportation_segment`, `transit_stop`, `transit_route`, `divisions_division`, `divisions_division_area`) ; clé `global.ingest_overture_transit_cfg_csv` consommée par `OVERTURE 00` (`overture_fetch_raw`), `OVERTURE 10` (`overture_validate_contracts`, `core/logic_overture_validate_contracts.py`) et `OVERTURE 20` (`overture_diff_and_audit`).
+- **Colonnes** : `schema_key, theme, type, source_kind (OVERTURE_RAW: 8, GTFS_BASELINE: 2), enabled, contract_ref, code_entrypoint`.
 
-#### 2. `config/csv/filter_entity_store_cfg.csv` (`21` lignes physiques = **`8` lignes de données** $\times$ **`13` colonnes**, Étapes `10` `build_entity_store` & `11` `build_entity_clipped_store`)
-- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas physiques hors `divisions_*`) ; clés `build_entity_store.build_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`) et `build_entity_clipped_store.build_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`).
-- **Énumérations exactes des `13` colonnes** :
-  - `cardinality_stage10` (`col[4]`) : `1:1_ENTITY` (`8`) ; `cardinality_stage11` (`col[5]`) : `1:N_CELL_FRAG` (`5` schémas linéaires/polygonaux/mixtes) vs `1:1_CELL_PT` (`3` schémas ponctuels `addresses_address`, `places_place`, `transit_stop`) ;
-  - `expected_multi_geom` (`col[6]`) : `MULTIPOINT` (`3`), `MULTIPOLYGON` (`2` : `base_land_use`, `buildings_building`), `MULTILINESTRING` (`2` : `transportation_segment`, `transit_route`), `GEOMETRY` (`1` : `base_water`) ;
-  - `h3_index_strategy` (`col[7]`) : `POINT_CENTROID_0D` (`3`), `POLYGON_WKB_POLYFILL` (`2`, polyfill intérieur + traçage d'anneaux sur WKB `[REG-GEO-04]`), `LINE_SEGMENTIZE_1N` (`2`, densification à `segmentize_step_m = 5.0` m via `01_line_h3.sql` `[REG-H3-POLY-02]`), `MIXED_TOPOLOGY` (`1` sur `base_water`) ;
-  - `simplify_tol_m` (`col[8]`) : `0.25` m (`5`), `0.0` m (`3`) ; `min_polygon_area_m2` (`col[9]`) : `20.0` $\text{m}^2$ (`1` sur `buildings_building` `[REG-FLT-GEO-01]`), `0.0` (`7`) ; `segmentize_step_m` (`col[10]`) : `5.0` m (`2`), `0.0` (`6`).
+#### 2. `config/csv/filter_entity_store_cfg.csv` (`24` lignes physiques = **`8` lignes de données** $\times$ **`12` colonnes**, `OVERTURE 48/50/60` & `ISO 21`)
+- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas thématiques hors `divisions_*`) ; clés `overture_build_road_network.filter_entity_store_cfg_csv`, `overture_build_morphology_store.filter_entity_store_cfg_csv`, `overture_build_routing_targets.filter_entity_store_cfg_csv` et `build_daas_index_res12.filter_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`, `core/logic_overture_build_road_network.py`, `core/logic_enrich_gtfs_layer_res12.py`).
+- **Colonnes & règles clés** :
+  - `allow_null_dim1` (`true` uniquement sur `buildings_building`) ;
+  - `min_confidence` (`0.70`), `low_min_confidence` (`0.50` sur `places_place` pour `low_conf_categories_pipe` `[REG-PLC-QUAL-01]`) ;
+  - `exclude_dim2_pipe` (`sidewalk|crosswalk` sur `transportation_segment`) et `allowed_dim1_pipe` (listes blanches explicites par schéma).
 
-#### 3. `config/csv/filter_entity_store_cfg.csv` (`29` lignes physiques = **`8` lignes de données** $\times$ **`17` colonnes**, Étape `12` `filter_entity_store`)
-- **Clé primaire & `.ini`** : `col[0] = schema_key` (`8` schémas) ; clé `filter_entity_store.filter_entity_store_cfg_csv` (`core/logic_overture_build_morphology_store.py`).
-- **Énumérations exactes des `17` colonnes** :
-  - `cardinality` (`col[4]`) : `1:N_CELL_FRAG` (`5`), `1:1_DEDUP_PT` (`3` : `addresses_address`, `places_place`, `transit_stop`) ;
-  - `allow_null_dim1` (`col[7]`) : `false` (`7`), `true` (`1` sur `buildings_building`, conservant les bâtiments résidentiels à `misc.subtype IS NULL`) ;
-  - `min_confidence` (`col[8]`) : `0.70` (`8`) ; `low_min_confidence` (`col[9]`) : `0.70` (`7`), `0.50` (`1` sur `places_place` pour les `12` catégories médicales et petite enfance de `low_conf_categories_pipe` `col[10]` `[REG-PLC-QUAL-01]`) ;
-  - `rescue_null_dim1_via_brands` (`col[11]`) : `false` (`7`), `true` (`1` sur `places_place`) ;
-  - `dedup_points_h3_res` (`col[12]`) : `0` (`5` schémas non-ponctuels), `15` (`3` schémas ponctuels dédupliqués à H3 `Res 15` par clé sémantique dans `01_dedup_points.sql` `[REG-FLT-DEDUP-01]`, `[REG-FLT-DEDUP-02]`) ;
-  - `exclude_dim2_pipe` (`col[13]`) : `NONE` (`7`), `sidewalk|crosswalk` (`1` sur `transportation_segment`) ;
-  - `allowed_dim1_pipe` (`col[14]`) : `*` (`3` : `addresses_address`, `transit_stop`, `transit_route`) et listes blanches explicites sur les `5` autres schémas (`93` catégories autorisées sur `places_place`, `16` sur `base_land_use`, `11` sur `transportation_segment`, `9` sur `buildings_building`, `8` sur `base_water`).
-
-#### 4. `config/csv/division_levels_cfg.csv` (`55` lignes physiques = **`29` lignes de données** $\times$ **`17` colonnes**, Étape `30` `OVERTURE` `overture_build_division_store`)
+#### 3. `config/csv/division_levels_cfg.csv` (`55` lignes physiques = **`29` lignes de données** $\times$ **`17` colonnes**, `OVERTURE 30` `overture_build_division_store`)
 - **Clé primaire & `.ini`** : `col[0] = rule_id` (`29` règles multi-pays `BE/FR/NL/LU/DE` incluant `L4/L5_WAL_OSTBELGIEN`) ; clé `overture_build_division_store.division_levels_cfg_csv` (`core/logic_overture_build_division_store.py`).
-- **Énumérations exactes des `14` colonnes** :
-  - `country_iso2` (`col[1]`) & `region_scope` (`col[2]`) : `*` / `*` (`2`), `BE` / `BE-BRU` (`3`), `BE` / `BE-WAL` (`3`), `BE` / `BE-VLG` (`3`) ;
-  - `hierarchy_level` (`col[3]`) & `level_slug` (`col[4]`) : `1` `L1_country` (`1`), `2` `L2_region` (`1`), `3` `L3_admin` (`3` : `localadmin|county|macrocounty` à Bruxelles extra-provinciale vs `county|macrocounty` Provinces en Wallonie/Flandre), `4` `L4_locality` (`3` : communes officielles), `5` `L5_neighborhood` (`3` : quartiers, anciennes communes fusionnées de 1977 et deelgemeenten) ;
-  - `require_area_polygon` (`col[8]`) : `true` (`3` : uniquement sur `L4_BRU`, `L4_WAL`, `L4_VLG`, exigeant un polygone physique dans `divisions_division_area` pour empêcher les points-lieux-dits de polluer les communes `L4`), `false` (`8`) ;
-  - `point_fallback_buffer_m` (`col[9]`) & `is_extra_provincial_fallback` (`col[11]`) : `25.0` m (`8` : `L1..L4`), `120.0` m (`1` : `L5_BRU`), `250.0` m (`1` : `L5_WAL`), `200.0` m (`1` : `L5_VLG`) ; `is_extra_provincial_fallback = true` sur `L3_BRU` (`false` sur les `10` autres règles).
+- **Colonnes clés (`17` colonnes)** : `country_iso2`, `region_scope`, `hierarchy_level` (`1..5`), `level_slug` (`L1_country`..`L5_neighborhood`), `require_area_polygon`, `point_fallback_buffer_m`, `fallback_to_level`, `is_extra_provincial_fallback`, `language_zone`, `match_names_pipe`.
 
-#### 5. `config/csv/facade_snapping_cfg.csv` (`30` lignes physiques = **`6` lignes de données** $\times$ **`15` colonnes**, Étape `19` `snap_facade_entities_res12`)
-- **Clé primaire & `.ini`** : `col[0] = entity_role` (`6` rôles : `TRANSIT_ROUTE`, `TRANSIT_STOP`, `LAND_USE`, `BUILDING`, `ADDRESS`, `POI`) ; clé `snap_facade_entities_res12.facade_snapping_cfg_csv` (`core/logic_overture_build_morphology_store.py`).
-- **Énumérations exactes des `15` colonnes** :
-  - `cardinality` (`col[3]`) & `snapping_rule_enum` (`col[11]`) :
-    1. `TRANSIT_ROUTE` (`1:M_MAGNET`, `SURFACE_CORRIDOR_DWITHIN`, `snap_max_dist_m = 14.0` m, `export_rows_mode = SUMMARY_ONLY` vers `magnet_bosa_stats_res12`) ;
-    2. `TRANSIT_STOP` (`1:1_NEAREST_MAGNET`, `POINT_NEAREST_MAGNET`, `snap_max_dist_m = 45.0` m, `1:1_ENTITY`) ;
-    3. `LAND_USE` (`1:M_BOUNDARY_FACADE`, `BOUNDARY_FACADE_1M`, `snap = 50.0` m, `active_facade = 25.0` m, `simplify = 0.5` m, `1:1_ENTITY`) ;
-    4. `BUILDING` (`1:M_ACTIVE_FACADE`, `BOSA_DOOR_FACADE_POI_3SOURCE`, `snap = 50.0` m, `active_facade = 25.0` m, `bbox_pad = 120.0` m, `simplify = 0.5` m, avec **verrou résidentiel anti-clone BOSA** `min_bosa_units_lock_res = 2` et `min_bosa_addrs_lock_res = 3` dans `03_bosa_3d_and_final_tables.sql`) ;
-    5. `ADDRESS` (`N:1_HOUSE_NUMBER`, `VIA_BUILDING_FACADE_OR_DIRECT_PT`, `snap = 120.0` m, `active_facade = 35.0` m, `to_building = 12.0` m, `AGGREGATE_BY_HOUSE_NUMBER` déflatant les boîtes d'appartements par numéro de police) ;
-    6. `POI` (`1:1_LEXICAL_MAGNET`, `LEXICAL_STREET_PRIORITY_NEAREST`, `snap = 90.0` m, `to_building = 5.0` m, `1:1_ENTITY`).
+#### 4. `config/csv/facade_snapping_cfg.csv` (`42` lignes physiques = **`11` lignes de données** $\times$ **`20` colonnes**, `OVERTURE 50`, `INFRA 50` & `ISO 15`)
+- **Clé primaire & `.ini`** : `col[0] = rule_id` (`11` règles multi-pays couvrant `TRANSIT_ROUTE`, `TRANSIT_STOP`, `LAND_USE`, `BUILDING`, `ADDRESS`, `POI`) ; clés `overture_build_morphology_store.facade_snapping_cfg_csv` (`OVERTURE 50`), `infra_build_routing_pillars.facade_snapping_cfg_csv` (`INFRA 50`) et `enrich_gtfs_layer_res12.facade_snapping_cfg_csv` (`ISO 15`).
+- **Règles clés (`snapping_rule_enum`)** : `SURFACE_CORRIDOR_DWITHIN` (`TRANSIT_ROUTE`, `ISO 15`), `POINT_NEAREST_MAGNET` (`TRANSIT_STOP`, `ISO 15`), `BOUNDARY_FACADE_1M` (`LAND_USE`), `BOSA_DOOR_FACADE_POI_3SOURCE` (`BUILDING`, verrou résidentiel `min_bosa_units_lock_res = 2`, `min_bosa_addrs_lock_res = 3`), `VIA_BUILDING_FACADE_OR_DIRECT_PT` (`ADDRESS`, `AGGREGATE_BY_HOUSE_NUMBER`), `LEXICAL_STREET_PRIORITY_NEAREST` (`POI`).
 
-#### 6. `config/csv/daas_variables_cfg.csv` (`47` lignes physiques = **`29` lignes de données** $\times$ **`11` colonnes**, Étape `21` `build_daas_index_res12`)
-- **Clé primaire & `.ini`** : `col[0] = var_name` (`29` variables analytiques de `super_magnet_index.parquet`) ; clé `build_daas_index_res12.daas_variables_cfg_csv` (`core/logic_build_daas_index_res12.py`).
+#### 5. `config/csv/daas_variables_cfg.csv` (`47` lignes physiques = **`29` lignes de données** $\times$ **`11` colonnes**, `OVERTURE 48` & `ISO 21` `build_daas_index_res12`)
+- **Clé primaire & `.ini`** : `col[0] = var_name` (`29` variables analytiques de `super_magnet_index.parquet`) ; clés `overture_build_road_network.daas_variables_cfg_csv` et `build_daas_index_res12.daas_variables_cfg_csv` (`core/logic_build_daas_index_res12.py`).
 - **Énumérations exactes des `11` colonnes** :
   - `var_family` (`col[1]`) : `NUISANCE_PERIM` (`10`), `SOCIO_POI` (`6`), `ROAD_CANOPY` (`5`), `3D_MORPHO` (`4`), `CONFIDENCE` (`4`) ;
-  - `aggregation_scope` (`col[3]`) : `H3_RES9` (`11` : les `4` `3D_MORPHO` + les `5` `ROAD_CANOPY` + `conf_3d_morpho` + `conf_road_attrs`), `H3_RES12_HALO_R8` (`10` : les `10` distances `NUISANCE_PERIM`), `H3_RES10_RING3` (`6` : `poi_shannon_entropy`, `independent_poi_ratio`, `affluence_brand_score`, `day_vs_night_ratio`, `med_specialist_ratio`, `conf_socio_poi`), `H3_RES9_RING3` (`1` : `local_gradient_k3`), `H3_RES12` (`1` : `daas_confidence_score`) ;
-  - `confidence_weight` (`col[8]`) : `0.0` (`25`), `0.3333` (`2` : `conf_3d_morpho`, `conf_road_attrs`), `0.3334` (`1` : `conf_socio_poi`), `1.0` (`1` : `daas_confidence_score`, somme exacte $0.3333 + 0.3333 + 0.3334 = 1.0000$).
+  - `aggregation_scope` (`col[3]`) : `H3_RES9` (`11`), `H3_RES12_HALO_R8` (`10`), `H3_RES10_RING3` (`6`), `H3_RES9_RING3` (`1`), `H3_RES12` (`1`) ;
+  - `confidence_weight` (`col[8]`) : `0.0` (`25`), `0.3333` (`2`), `0.3334` (`1`), `1.0` (`1`, somme exacte `1.0000`).
 
 ---
 
@@ -176,8 +149,8 @@ colruyt,discount,20.0,1.40,food_and_beverage_store,grocery_store,false,true,supe
 | `col[6..7]` | `requires_brand_or_exact`, `enabled` | `false, true` | Noms propres distinctifs ($\ge 7$ lettres) sans risque d'homonymie ; actifs dans tout le pipeline. |
 | `col[8..9]` | `contract_ref`, `code_entrypoint` | `super_magnet_index, core/logic_build_daas_index_res12.py` | Contrat et processeur de l'étape `21`. |
 
-- **Trace comparée dans les tables SQL et GeoParquet (Étapes `12 -> 19 -> 21 -> 25 -> 38 -> 52`)** :
-  1. **Étape `12` (`filter_entity_store`) & Étape `19` (`snap_facade_entities_res12`)** : tous deux sont snappés sur leur aimant de façade `h3_res12` dans `super_magnet_features.parquet` avec `tuple_slug = 'poi_food_and_beverage_store__grocery_store'` (`quota_group_slug = 'supermarket_anchor'`, `STRATUM_0_DISCRETE_POLE`).
+- **Trace comparée dans les tables SQL et GeoParquet (`OVERTURE 50 -> ISO 21 -> ISO 25 -> ISO 38 -> ISO 52`)** :
+  1. **`OVERTURE 50` (`overture_build_morphology_store`)** : tous deux sont snappés sur leur aimant de façade `h3_res12` dans `ov_super_magnet_features.parquet` avec `tuple_slug = 'poi_food_and_beverage_store__grocery_store'` (`quota_group_slug = 'supermarket_anchor'`, `STRATUM_0_DISCRETE_POLE`).
   2. **Étape `21` (`super_magnet_index.parquet`)** : dans `tmp_poi_brands_classified` (`02_socio_and_super_magnet_index.sql:35-38`), tous deux reçoivent `is_chain = TRUE` (abaissant `independent_poi_ratio`), mais divergent sur `affluence_brand_score` ($85.0$ vs $20.0$) et `local_gradient_k3`.
   3. **Étape `25` (`magnet_pyramid_scores_res12.parquet` & `elected_nms_poles_res11.parquet`)** : grâce au pont `input_quota_groups_pipe` incluant `supermarket_anchor` dans `nms_n1_retail_daily`, `nms_n2_quarter_commercial` et `nms_n3_urban_core_hub`, le supermarché `colruyt` injecte une masse locomotive $w_{\text{loco}} = 1.40$ au centre du disque `Ring-3`, permettant l'élection du pôle commercial de quartier ou de village sur `r3_score_loco`, tout en distinguant fidèlement dans `magnet_pyramid_scores_res12.parquet` un pôle à dominante `discount` (`score_n1_retail_aff < score_n1_retail_raw < score_n1_retail_loco`) d'un pôle à dominante `premium` (`score_n1_retail_aff == score_n1_retail_loco > score_n1_retail_raw`) !
 
@@ -195,10 +168,9 @@ apotheek,neutral,50.0,1.00,pharmacy_and_drug_store,pharmacy,false,true,super_mag
 | `col[6..9]` | `requires_brand_or_exact` .. `code_entrypoint` | `false, true, super_magnet_index, core/logic_build_daas_index_res12.py` | Radical de $8$ lettres sans homonyme parasite, actif en étapes `12`, `21` et `25`. |
 
 - **Trace SQL et GeoParquet d'un POI Overture nommé « *Apotheek Peeters* » ayant `misc.basic_category IS NULL`** :
-  1. **Étape `12` (`core/logic_overture_build_morphology_store.py:107-122`)** : sans `brands_affluence_cfg.csv`, ce POI à catégorie nulle serait détruit par le filtre `allowed_dim1_pipe` (`allow_null_dim1 = false` sur `places_place`). Grâce à `q_rescue`, `clean_label = 'apotheek peeters'` matche `apotheek`, réhydrate `misc.basic_category = 'pharmacy_and_drug_store'` et `misc.category = 'pharmacy'`, et survit dans `filter_entity_store/places_place.parquet` (tout en étant comptabilisé dans `audit_filter_brand_rescue.parquet`).
-  2. **Étape `19` (`super_magnet_features.parquet`)** : le POI est snappé sur son aimant de façade `h3_res12` avec `tuple_slug = 'poi_pharmacy_and_drug_store__pharmacy'`.
-  3. **Étape `21` (`super_magnet_index.parquet`)** : `matched_tier = 'neutral'` (`brand_score = 50.0`). Comme `'neutral' NOT IN ('premium', 'discount')` (`02_socio_and_super_magnet_index.sql:35`), « *Apotheek Peeters* » conserve `is_chain = FALSE` (augmentant `independent_poi_ratio`) et compte positivement dans `day_vs_night_ratio` et au dénominateur de `med_specialist_ratio`.
-  4. **Étapes `25 -> 31 -> 35 -> 37 -> 38 -> 52`** : son `quota_group_slug = 'pharmacy'` (`STRATUM_0_DISCRETE_POLE`) alimente à la fois les masses pyramidales de `nms_n1_retail_daily` et `nms_n2_health_care_local` (étape `25`), le routage individuel K-NN (`tt1_pharmacy_walk_s`, `tt2_pharmacy_walk_s`, `delta_tt3_tt1_pharmacy_walk_s` en étape `38`) et les colonnes d'isochrones `poi_pharmacy_and_drug_store__pharmacy_*` + `macro_cat_healthcare` en étape `52`.
+  1. **`OVERTURE 50` (`core/logic_overture_build_morphology_store.py`)** : sans `brands_affluence_cfg.csv`, ce POI à catégorie nulle serait écarté par `allowed_dim1_pipe` (`allow_null_dim1 = false` sur `places_place`). Grâce au sauvetage lexical, `clean_label = 'apotheek peeters'` matche `apotheek`, réhydrate `misc.basic_category = 'pharmacy_and_drug_store'` et `misc.category = 'pharmacy'`, et est snappé sur son aimant de façade `h3_res12` dans `ov_super_magnet_features.parquet` avec `tuple_slug = 'poi_pharmacy_and_drug_store__pharmacy'`.
+  2. **`ISO 21` (`super_magnet_index.parquet`)** : `matched_tier = 'neutral'` (`brand_score = 50.0`). Comme `'neutral' NOT IN ('premium', 'discount')` (`02_socio_and_super_magnet_index.sql`), « *Apotheek Peeters* » conserve `is_chain = FALSE` (augmentant `independent_poi_ratio`) et compte positivement dans `day_vs_night_ratio` et au dénominateur de `med_specialist_ratio`.
+  3. **`ISO 25 -> ISO 31 -> INFRA 50 -> ISO 37/38/52`** : son `quota_group_slug = 'pharmacy'` (`STRATUM_0_DISCRETE_POLE`) alimente à la fois les masses pyramidales de `nms_n1_retail_daily` et `nms_n2_health_care_local` (`ISO 25`), le routage individuel K-NN (`INFRA 50` -> `tt1_pharmacy_walk_s`, `tt2_pharmacy_walk_s`, `delta_tt3_tt1_pharmacy_walk_s` en `ISO 38`) et les colonnes d'isochrones `poi_pharmacy_and_drug_store__pharmacy_*` + `macro_cat_healthcare` en `ISO 52`.
 
 ---
 

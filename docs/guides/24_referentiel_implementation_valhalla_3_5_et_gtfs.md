@@ -2,7 +2,7 @@
 
 # Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1, GTFS Multi-Opérateurs, DAG INFRA (`infra_v3`) & Précision Spatiale H3
 
-Ce vade-mecum technique et opérationnel formalise les invariants internes de **Valhalla `3.5.1`**, de son intégration **GTFS multi-opérateurs multi-versions** (`STIB`, `TEC`, `De Lijn`, `SNCB`), de son orchestration souveraine par le **DAG `INFRA`** (**`infra_v3`**, `5` étapes, tri-empreinte `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, cycle de vie révocable `make infra-promote` / `make infra-rollback`), de son contrat d'API HTTP et de sa précision spatiale sur grille **H3 (`Res 8..12`)** (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-52]`, `[REG-GEN-DAT-01]`, `[REG-GTFS-01]`, `[REG-VAL-05]` à `[REG-VAL-12]`).
+Ce vade-mecum technique et opérationnel formalise les invariants internes de **Valhalla `3.5.1`**, de son intégration **GTFS multi-opérateurs multi-versions** (`13` opérateurs `BE/LU/FR/NL/DE`), de son orchestration souveraine par le **DAG `INFRA`** (**`infra_v3`**, `9` étapes `00..55`, cache partitionné `h3_res6_v3`, tri-empreinte `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, cycle de vie révocable `make infra-promote` / `make infra-rollback`), de son contrat d'API HTTP et de sa précision spatiale sur grille **H3 (`Res 7..12`)** (`[GLOBAL-ARC-14]`, `[GLOBAL-ARC-52]`, `[REG-GEN-DAT-01]`, `[REG-GTFS-01]`, `[REG-VAL-05]` à `[REG-VAL-12]`).
 
 ---
 
@@ -68,9 +68,9 @@ make infra-activate stages="0-40" toi=brussels profile=weekday_peak_0800 && make
 
 | Endpoint HTTP | Modes Supportés | Usage GEO-ETL | Limites Critiques `valhalla.json` (`3.5.1`) |
 | :--- | :--- | :--- | :--- |
-| **`POST /sources_to_targets`** | `pedestrian`, `bicycle`, `auto` (**jamais `multimodal`**) | Matrices creuses `Res 11` (`ISO 35`) et macro `Res 9` (`ISO 36`) | **`service_limits.multimodal.max_matrix_location_pairs = 0`**. En `auto`/`bicycle`/`pedestrian`, découpé en chunks `40 x 60` (jusqu'à `2 400` paires via `eff_src_step`). |
-| **`POST /route`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Sondes régionales `transit_hub_probes_res9` (`ISO 36`), `INFRA 30`, `make infra-check` & `make infra-promote` | Exige `date_time = {"type": 1, "value": "<transit_reference_date>T<transit_reference_time>"}` résolu dynamiquement depuis `gtfs_profiles_cfg.csv`. |
-| **`POST /isochrone`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Étape `INFRA 40` (`core/logic_infra_build_isochrones_res9.py`) consommée par `ISO 35` & `ISO 52` au grain `H3 Res 9` | **`service_limits.isochrone.max_contours = 4`** : bundling natif de `3` contours (`15`, `30`, `45 min`) en **`1` seule requête HTTP**. |
+| **`POST /sources_to_targets`** | `pedestrian`, `bicycle`, `auto` (**jamais `multimodal`**) | Matrices creuses `Res 11` et macro `Res 9` (`INFRA 50` `infra_build_routing_pillars`, `0` HTTP en `ISO`) | **`service_limits.multimodal.max_matrix_location_pairs = 0`**. En `auto`/`bicycle`/`pedestrian`, découpé en chunks `40 x 60` (jusqu'à `2 400` paires via `eff_src_step <= 80`). |
+| **`POST /route`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Sondes régionales `transit_probes_res9_cache` (`INFRA 55` `infra_build_transit_probes`), `INFRA 30`, `make infra-check` & `make infra-promote` | Exige `date_time = {"type": 1, "value": "<transit_reference_date>T<transit_reference_time>"}` résolu dynamiquement depuis `gtfs_profiles_cfg.csv`. |
+| **`POST /isochrone`** | `pedestrian`, `bicycle`, `auto`, **`multimodal`** | Étapes `INFRA 40` (`shared_isochrones`) & `INFRA 45` (`transit_isochrones`) consommées à `0` HTTP par `ISO 52` | **`service_limits.isochrone.max_contours = 4`** : bundling natif de contours en **`1` seule requête HTTP**. |
 | **`POST /transit_available`** | Sondage spatial GTFS | Garde-fou bloquant `INFRA 30`, `make infra-check` & `make infra-promote` (`[REG-VAL-06]`) | Paramètres `locations: [{"lat": 50.8456, "lon": 4.3571, "radius": 5000}]` ; doit retourner `istransit: true` sur `valhalla` et `valhalla-2`. |
 
 ### 2.2. Détection du Comportement Dégradé Silencieux de `/isochrone` `multimodal`
@@ -96,19 +96,19 @@ Contrairement à `/route` `multimodal` qui lève explicitement `HTTP 400`, **`PO
 | Résolution H3 | Longueur d'Arête Moyenne | Erreur d'Offset Radial Typique | Rôle Architectural GEO-ETL |
 | :---: | :---: | :---: | :--- |
 | **`H3 Res 12`** | $\approx 9\text{ m}$ | $\approx 5\text{ m}$ | Grain atomique des aimants habitables (`road_magnets_res12`, `res12_tt_edges`, `res12_tt_matrix`, `wide_feature_*_res12`). |
-| **`H3 Res 11`** | $\approx 25\text{ m}$ | **$\approx 15\text{ m}$** (médiane mesurée Bruxelles : **`14.43 m`**, `P90 = 21.19 m`, `Max = 54.14 m`) | Grain optimal du routage matriciel local (`ISO 35`) : compression `2.89x` (`266,702` $\to$ `92,193` origines). |
-| **`H3 Res 9`** | $\approx 174\text{ m}$ | **$\approx 116\text{ m}$** | Grain du macro-routage régional (`ISO 36`, compression `54.38x`) et des isochrones GTFS offline (`INFRA 40`). |
-| **`H3 Res 8`** | $\approx 461\text{ m}$ | **$\approx 306\text{ m}$** | Grain de découpage des blocs K-NN (`859` blocs à Bruxelles) et de déduplication régionale des sondes `/route`. |
+| **`H3 Res 11`** | $\approx 25\text{ m}$ | **$\approx 15\text{ m}$** (médiane mesurée Bruxelles : **`14.43 m`**, `P90 = 21.19 m`, `Max = 54.14 m`) | Grain optimal du routage matriciel local (`OVERTURE 58` / `INFRA 50`) : compression `2.89x` (`266,702` $\to$ `92,193` origines). |
+| **`H3 Res 9`** | $\approx 174\text{ m}$ | **$\approx 116\text{ m}$** | Grain du macro-routage régional (`INFRA 50/55`, compression `54.38x`) et des isochrones offline (`INFRA 40/45`). |
+| **`H3 Res 8`** | $\approx 461\text{ m}$ | **$\approx 306\text{ m}$** | Grain de découpage des blocs K-NN (`859` blocs à Bruxelles) et de déduplication régionale des sondes `/route` (`INFRA 55`). |
 
 ### 3.2. Règles Exactes d'Application de `ONEWAY` (`oneway_detour_factor = 1.35`)
-1. **Stage `30` (`prep_origins_res11`, `01_origins_and_res12_map.sql`)** : `d_orig_offset_m` est une **distance euclidienne pure (`1.0x`)** en `EPSG:3035` entre `origin_res12` et `origin_res11` ;
-2. **Stage `37` (`backprop_tt_edges_res12`, `02_backprop_res12_edges.sql`)** : `oneway_detour_factor = 1.35` est appliqué **exclusivement à `e.mode = 'auto'`** sous le prédicat `COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')`, et **uniquement sur `om.d_orig_offset_m`** ;
-3. **Stage `38` (`compute_tt_matrix_res12`)** : `dist_to_parent_anchor_m` demeure en distance euclidienne pure (`1.0x`).
+1. **`OVERTURE` Stage `58` (`overture_build_habitable_origins`, `core/sql/overture_build_habitable_origins/01_ov_habitable_origins.sql`)** : `d_orig_offset_m` est une **distance euclidienne pure (`1.0x`)** en `EPSG:3035` entre `origin_res12` et `origin_res11` ;
+2. **`ISO` Stage `37` (`backprop_tt_edges_res12`, `core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql`)** : `oneway_detour_factor = 1.35` est appliqué **exclusivement à `e.mode = 'auto'`** sous le prédicat `COALESCE(om.flow_direction, 'TWOWAY') IN ('ONEWAY_FWD', 'ONEWAY_REV')`, et **uniquement sur `om.d_orig_offset_m`** ;
+3. **`ISO` Stage `38` (`compute_tt_matrix_res12`)** : `dist_to_parent_anchor_m` demeure en distance euclidienne pure (`1.0x`).
 
 ### 3.3. Garde-Fous Anti-Faux Négatifs
 - **Anneau tampon spatial `grid_disk(..., 1)`** : autour des cellules frontières et polygones `2D_POLY`, élimine les effets de bord ;
-- **Disjonction K-NN `OR tuple_rk <= knn_quota`** : en étapes `35` et `37`, garantit la survie des `K` cibles les plus proches en périurbain ;
-- **Repli régional `macro_edges_res9` (`ISO 36`) & synthèse SQL de secours `tt_transit_hub_s`** : résilience sur `HTTP 400` ponctuel `/route` `multimodal`.
+- **Disjonction K-NN `OR slug_rk <= tuple_knn_quota`** : en `INFRA 50` et `ISO 37`, garantit la survie des `K` cibles les plus proches en périurbain ;
+- **Repli régional `macro_edges_res9_cache` (`INFRA 50`) & synthèse SQL de secours `tt_transit_hub_s` (`INFRA 55`)** : résilience sur `HTTP 400` ponctuel `/route` `multimodal`.
 
 ---
 

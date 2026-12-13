@@ -6,19 +6,19 @@ Ce guide détaille l'architecture mathématique, algorithmique et SQL de l'étap
 
 ---
 
-## 1. Séparation Architecturale Fondamentale : Concentration Gravitaire Non Plafonnée (Étape `25`) vs Quotas K-NN de Routage (Étapes `35..38`)
+## 1. Séparation Architecturale Fondamentale : Concentration Gravitaire Non Plafonnée (`ISO 25`) vs Quotas K-NN de Routage (`INFRA 50` & `ISO 37/38`)
 
-Une erreur classique des moteurs géospatiaux consiste à plafonner arbitrairement le nombre de commerces pris en compte lors de la détection des centralités, ou à l'inverse à router individuellement chaque commerce dans le graphe routier. Le moteur **GEO-ETL** applique une **séparation stricte entre la détection gravitaire (Étape `25`) et le routage réseau (Étapes `35..38`)** :
+Une erreur classique des moteurs géospatiaux consiste à plafonner arbitrairement le nombre de commerces pris en compte lors de la détection des centralités, ou à l'inverse à router individuellement chaque commerce dans le graphe routier. Le moteur **GEO-ETL** applique une **séparation stricte entre la détection gravitaire (`ISO 25`) et le routage réseau (`INFRA 50`, consommé à `0` HTTP en `ISO 37/38/52`)** :
 
-1. **En étape `25` (`build_pyramid_poles_nms`) — Zéro plafond de comptage sur la concentration de POIs** :
+1. **En `ISO 25` (`build_pyramid_poles_nms`) — Zéro plafond de comptage sur la concentration de POIs** :
    - La CTE `tmp_pyramid_cell_masses` (`01_local_masses_and_ring3_scores.sql:70-104`) somme **100 % des entités physiques non-adresses** (`WHERE entity_role <> 'ADDRESS' AND h3_res12 > 0`, dédupliquées par `GROUP BY entity_id, tuple_slug`) présentes sur chaque cellule `Res 11`, `Res 10` ou `Res 9`, puis `tmp_pyramid_ring3_scores` (`02_nms_election_and_origin_attach.sql:5-19`) convolue ces masses sur l'intégralité des $37$ hexagones du disque `Ring-3` sans aucun écrêtage.
    - **Preuve chiffrée sur Bruxelles (`25_build_pyramid_poles_nms/reports/01_report_pyramid_ring3_and_nms_poles.txt`, Table 1)** :
      - Sur un pôle commercial de quartier `N2_QUARTER_COMMERCIAL` (`Res 10`), le score `Ring-3` cumulé atteint **`328.20` en schéma `raw`** (**`333.33` en schéma `loco`**) ;
      - Sur l'ensemble des trois strates de niveau 2 (`N2_ALL`), le maximum atteint **`396.20` en `raw`** (**`402.07` en `loco`**) ;
      - Sur un cœur métropolitain `N3_URBAN_CORE_HUB` (`Res 9`), le disque `Ring-3` cumule jusqu'à **`1,773.50` en `raw`** (**`1,791.62` en `aff`** et **`1,810.44` en `loco`**, avec une médiane bruxelloise à `94.05` et une moyenne à `187.73`).
-2. **En étapes `35` à `38` — Routage parcimonieux vers les sommets NMS élus + Propagation de la masse réelle `entity_count_in_ring3`** :
-   - Une fois les **`316` sommets spatiaux** élus par suppression des non-maxima locaux `NMS (k=3)` à Bruxelles, l'étape `35` (`route_valhalla_sparse_res11`) n'interroge Valhalla que vers `knn_quota = 1` (+ `knn_safety_margin`) pôle par strate et par bloc `h3_res8` ;
-   - Toutefois, chaque pôle élu dans `elected_nms_poles_res11.parquet` (`25` colonnes) transporte son compte exact d'entités physiques `entity_count_in_ring3` (`INTEGER`), qui est injecté comme poids gravitaire `entity_weight` dans le modèle de Hansen (`gravity_food_walk` en étape `38`) et dans le décompte d'entités atteignables des colonnes `nms_n1_*` / `nms_n2_*` / `nms_n3_*` en étape `52`.
+2. **En `INFRA 50` & `ISO 37/38/52` — Routage parcimonieux vers les sommets NMS élus + Propagation de la masse réelle `entity_count_in_ring3`** :
+   - Une fois les **`316` sommets spatiaux** élus par suppression des non-maxima locaux `NMS (k=3)` à Bruxelles, `INFRA 50` (`infra_build_routing_pillars`) n'interroge Valhalla que vers `knn_quota = 1` (+ `knn_safety_margin`) pôle par strate et par bloc `h3_res8` (partitions `h3_res6_v3` consommées à `0` HTTP en `ISO 37`) ;
+   - Toutefois, chaque pôle élu dans `elected_nms_poles_res11.parquet` (`25` colonnes) transporte son compte exact d'entités physiques `entity_count_in_ring3` (`INTEGER`), qui est injecté comme poids gravitaire `entity_weight` dans le modèle de Hansen (`gravity_food_walk` en `ISO 38`) et dans le décompte d'entités atteignables des colonnes `nms_n1_*` / `nms_n2_*` / `nms_n3_*` en `ISO 52`.
 
 ---
 

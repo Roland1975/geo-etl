@@ -138,6 +138,13 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
+        (sim_bad / "docs/guides").mkdir(parents=True)
+        (sim_bad / "docs/guides/01_bad_counts.md").write_text(
+            "# docs/guides/01_bad_counts.md\n"
+            "Obsolete counts: 14 étapes ISO, 14 stages ISO, 19 stages ISO, 19 étapes ISO, 21 dossiers SQL, "
+            "`14` étapes ISO, `19` stages ISO, `21` dossiers SQL.\n",
+            encoding="utf-8",
+        )
         errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_bad)
         expected_fragments = (
             "001_bad_l1_l2_l3.md: invalid L1 fractal header",
@@ -165,6 +172,14 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "006_bad_sections_and_l4.md: missing required section(s):",
             "006_bad_sections_and_l4.md: unresolved placeholder keyword(s): ['TODO']",
             "007_bad_tpl_mismatch.md: inconsistent OM_TEMPLATE 'om_write' for mode 'READ_ONLY_PLAN'",
+            "01_bad_counts.md: obsolete counter '14 étapes ISO'",
+            "01_bad_counts.md: obsolete counter '14 stages ISO'",
+            "01_bad_counts.md: obsolete counter '19 stages ISO'",
+            "01_bad_counts.md: obsolete counter '19 étapes ISO'",
+            "01_bad_counts.md: obsolete counter '21 dossiers SQL'",
+            "01_bad_counts.md: obsolete counter '`14` étapes ISO'",
+            "01_bad_counts.md: obsolete counter '`19` stages ISO'",
+            "01_bad_counts.md: obsolete counter '`21` dossiers SQL'",
         )
         for frag in expected_fragments:
             assert any(frag in e for e in errs), f"Expected '{frag}' in {errs}"

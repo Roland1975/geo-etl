@@ -21,13 +21,13 @@ Les **`16` périmètres** (`9` nationaux `BE` + `1` national `LU` + `6` corridor
 | `hainaut_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
 | `benelux_border_corridor` | `*\|BE\|FR\|NL\|LU\|DE` | `EPSG:3035` | `0.0` | `benelux_border_corridor` | `benelux_corridor_peak_0800` | `false` |
 
-Lors de `make iso-activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` valident d'abord `toi` via `resolve_toi_context(require_enabled=True)` (Fail-Fast sans repli INI silencieux), vérifient la parité `profile.osm_bundle_id == spec.osm_bundle_id`, puis propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `active_gtfs_profile`, `valhalla_health_probe_*`, et `probe_regional_macro_routes.central_hub_lat/lon`.
+Lors de `make iso-activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` valident d'abord `toi` via `resolve_toi_context(require_enabled=True)` (Fail-Fast sans repli INI silencieux), vérifient la parité `profile.osm_bundle_id == spec.osm_bundle_id`, puis propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `active_gtfs_profile`, `valhalla_health_probe_*` et les coordonnées `central_hub_lat/lon` utilisées par `INFRA 50/55` (`infra_build_routing_pillars` / `infra_build_transit_probes`).
 
 ### Résolveur SSOT Unique, Invariants `I1..I9` & Arbitrage `n -> k` Pays (`make check-footprint` & `make toi-select`)
 - **Résolveur SSOT unique** (`core/utils/config/ssot_footprint_resolver.py`, façade `core/utils/utils_config.py`) : centralise `resolve_active_csv_footprint()`, `resolve_toi_context()`, `resolve_osm_bundle_pbfs()` et `resolve_toi_active_operators()`, audité en pré-vol dans `main.py` (`verify_active_footprint_preflight`), dans `make check-q` (`CsvFootprintAuditorMixin`) et en CLI via **`make check-footprint [toi=<slug>]`**.
 - **9 Invariants bloquants `I1..I9`** : `I1` (empreinte non vide), `I2` (couverture PBF par pays du TOI), `I3` (zéro PBF orphelin `enabled=true`), `I4` (profil GTFS actif, `osm_bundle_id` concordant et polygone actif), `I5` (bijection directe + inverse `k pays <-> k GTFS`), `I6` (fenêtre `valid_from..valid_to`), `I7` (bijection nominative `TRANSIT_STOP` sur `routing_tuples_cfg.csv` & `wide_isochrone_tuples_cfg.csv` + parité `enabled`), `I8` (couverture `division_levels_cfg.csv` niveaux `2..5` & `targets_0d_hygiene_cfg.csv`), `I9` (zéro profil GTFS orphelin `enabled=true`).
 - **Session Q&R déterministe `n -> k` pays** (`tools/toi_country_selector.py`) : `make toi-select toi=<slug> [countries=BE,LU] [dataset=...] [apply=1]` détecte les `n` pays Overture intersectés (`detect_bbox_intersecting_countries`), résout de façon déterministe bundle OSM, profil GTFS, opérateurs GTFS et tuples `TRANSIT_STOP` pour les `k` pays retenus (`k <-> k` Fail-Fast) et met à jour atomiquement `config/csv/*.csv` avec `--apply`.
-- **Découpage topologique `TOI_effectif = BBOX ∩ Country` (`core/utils/geometry/toi_country_clip.py`)** : en entrée de Stage `10` (`build_entity_store`) et Stage `15` (`build_division_store`), `build_effective_toi_polygon_wkt()` intersecte la BBOX (+ halo re-clippé aux pays actifs) avec l'union des polygones pays retenus (tout en préservant l'identité rectangulaire exacte sur `brussels` où `ST_Covers` est vrai et `halo_buffer_km == 0.0`), éliminant `100 %` des entités, divisions et origines issues des coins frontaliers non sélectionnés (`FR`/`DE` sur `arlon_luxembourg`).
+- **Découpage topologique `TOI_effectif = BBOX ∩ Country` (`core/utils/geometry/toi_country_clip.py`)** : en amont des stages `OVERTURE v3` (`OVERTURE 30` `overture_build_division_store`, `OVERTURE 48` `overture_build_road_network`, `OVERTURE 50` `overture_build_morphology_store`), `build_effective_toi_polygon_wkt()` intersecte la BBOX (+ halo re-clippé aux pays actifs) avec l'union des polygones pays retenus (tout en préservant l'identité rectangulaire exacte sur `brussels` où `ST_Covers` est vrai et `halo_buffer_km == 0.0`), éliminant `100 %` des entités, divisions et origines issues des coins frontaliers non sélectionnés (`FR`/`DE` sur `arlon_luxembourg`).
 
 ---
 
@@ -35,11 +35,11 @@ Lors de `make iso-activate` ou `make infra-activate`, `tools/mixins/toggle_alias
 
 Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou isochrones situés juste au-delà de la limite du TOI), `core/utils/geometry/halo_envelope.py` calcule l'enveloppe étendue **`compute_halo_bbox(toi_bbox, halo_buffer_km)`** (`[GLOBAL-DEF-TOI]`, `[REG-DL-02]`) :
 
-1. **Acquisition Bronze `OVERTURE`** (`core/logic_overture_fetch_raw.py`) : télécharge automatiquement chaque dataset sur `compute_halo_bbox(dataset_bbox, ds_spec["halo_buffer_km"])` (`+15.0 km` pour `arlon_luxembourg`, `+0.0 km` strict pour les datasets BE).
-2. **Ingestion, Store & Cibles (`ISO 00`–`21` & `31`–`34`)** : les entités, divisions, aimants routiers et cibles `0D/1D/2D` sont traités sur l'enveloppe **`TOI + halo`**, préservant l'intégralité du tissu transfrontalier atteignable.
-3. **Origines Analytiques (`ISO 30` — `prep_origins_res11`) & Étanchéité Stages `15`/`38`/`52`** :
-   - **Stage `30` `OVERTURE` (`overture_build_division_store`) & Stage `18` `ISO`** : qualification explicite des alias SQL dans `core/sql/overture_build_division_store/01_nodes_and_links.sql` (prévention de résolution corrélée implicite DuckDB) et clipping TOI direct en Stage `18` (`build_road_magnets_res12`) garantissant zéro polygone hors-TOI.
-   - **OVERTURE Stage `60`, Stages `38` & `52`** : `core/logic_overture_build_routing_targets.py` produit `ov_origins_res11.parquet` et `ov_origin_res12_to_res11_map.parquet` filtrés sur le **`TOI` analytique pur** (`toi_res6_ints` via `resolve_overture_v3_expr`). En Stage `38` (`compute_tt_matrix_res12`) et Stage `52` (`build_wide_feature_table_res12`), la spine et `is_local_occ` sont strictement bornés par `ov_origin_res12_to_res11_map.parquet` (`COUNT(wide_feature_*_res12) == COUNT(res12_tt_matrix) == COUNT(ov_origin_res12_to_res11_map)`, `DEAD_ZERO_COL = 0`), tout en conservant les entités de la couronne halo comme cibles d'isochrones ; `PROBE_TT_ORDER_VIOLATION` qualifie en **`WARN`** les modes géographiquement absents (`absent_geo_kpis`).
+1. **Acquisition Bronze `OVERTURE 00`** (`core/logic_overture_fetch_raw.py`) : télécharge automatiquement chaque dataset sur `compute_halo_bbox(dataset_bbox, ds_spec["halo_buffer_km"])` (`+15.0 km` pour `arlon_luxembourg`, `+0.0 km` strict pour les datasets BE).
+2. **Couches Pré-Compilées `OVERTURE 30..60` & `ISO 15..31`** : les divisions (`OVERTURE 30`), aimants/morphologie (`OVERTURE 48/50`), cibles Overture (`OVERTURE 60`) et couches GTFS/NMS/`0D` (`ISO 15/21/25/31`) préservent l'intégralité du tissu transfrontalier atteignable sur l'enveloppe **`TOI + halo`**.
+3. **Origines Analytiques (`OVERTURE 58` `overture_build_habitable_origins`) & Étanchéité `ISO 37/38/52`** :
+   - **`OVERTURE 30` (`overture_build_division_store`) & `OVERTURE 48` (`overture_build_road_network`)** : qualification explicite des alias SQL dans `core/sql/overture_build_division_store/01_nodes_and_links.sql` (prévention de résolution corrélée implicite DuckDB) et clipping TOI direct garantissant zéro polygone hors-TOI.
+   - **`OVERTURE 58/60`, `ISO 38` & `ISO 52`** : `core/logic_overture_build_habitable_origins.py` et `core/logic_overture_build_routing_targets.py` produisent `ov_origins_res11.parquet` et `ov_origin_res12_to_res11_map.parquet` filtrés sur le **`TOI` analytique pur** (`toi_res6_ints` via `resolve_overture_v3_expr`). En `ISO 38` (`compute_tt_matrix_res12`) et `ISO 52` (`build_wide_feature_table_res12`), la spine et `is_local_occ` sont strictement bornés par `ov_origin_res12_to_res11_map.parquet` (`COUNT(wide_feature_*_res12) == COUNT(res12_tt_matrix) == COUNT(ov_origin_res12_to_res11_map)`, `DEAD_ZERO_COL = 0`), tout en conservant les entités de la couronne halo comme cibles d'isochrones ; `PROBE_TT_ORDER_VIOLATION` qualifie en **`WARN`** les modes géographiquement absents (`absent_geo_kpis`).
 4. **Isochrones `INFRA 40` & Garde Pré-Vol** : `core/logic_infra_build_isochrones_res9.py` et `core/utils/dag/infra_preflight_guard.py` calculent les tuiles `H3 Res 6` requises sur `compute_halo_bbox(toi_bbox, halo_buffer_km)`.
 5. **Garde-Fou Symétrique `[TOOL-DEVEX-05]`** (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) : `make iso-activate` impose `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`. Un dataset transfrontalier auto-porteur (`dataset=arlon_luxembourg` pour `toi=arlon_luxembourg`) ou englobant (`dataset=benelux_border_corridor`) est accepté ; un dataset national sans halo ou trop étroit (`dataset=arlon`) est rejeté en Fail-Fast (`ValueError` `[GLOBAL-CFG-2] [TOOL-DEVEX-05]`).
 
@@ -102,8 +102,9 @@ make capsule-inspect dag=infra
 make infra-status && make infra-check
 make infra-cache-status profile=be_crossborder_peak_0800 toi=arlon_luxembourg
 
-# 3. Exécution complète du DAG analytique ISO (20 étapes en EPSG:3035) + documentation HTML
-make iso-activate stages="0-100" release=2026-10-21.0 dataset=arlon_luxembourg toi=arlon_luxembourg profile=be_crossborder_peak_0800
+# 3. Exécution complète du DAG analytique ISO (7 étapes 0-HTTP en EPSG:3035, Valhalla arrêté [OPS-VALHALLA-MEM])
+make valhalla-stop
+make iso-activate stages="0-100" release=2026-11-18.0 dataset=arlon_luxembourg toi=arlon_luxembourg profile=be_crossborder_peak_0800
 make etl
 make capsule-inspect run=<arlon_lu_run_id>
 make doc run=data/runs/iso/<arlon_lu_run_id>
@@ -172,20 +173,19 @@ make infra-activate stages="40" drop=2026-11-26 profile=benelux_fr_de__gtfs_peak
 
 ---
 
-## 9. Validation Palier 3 (`benelux_fr_de`) : Spill Stage 19, Filtre Polygone `REG-VAL-12` & Métriques Réelles
+## 9. Validation Palier 3 (`benelux_fr_de`) : Historique V2 & Baseline V3 (`7` Étapes ISO `0`-HTTP)
 
-La montée en charge réelle du corridor complet **`benelux_fr_de`** (`release=2026-10-21.0`, `dataset=benelux_border_corridor`, `toi=benelux_fr_de`, `tuxedo2` `128 GB RAM`) a validé deux durcissements structurants (couverts par `tests/reg/super_entity/test_REG_SUPER_01_stage19_disk_spill_and_presorted_merge.py` et `tests/reg/valhalla/test_REG_VAL_12_isochrone_mask_profile_polygon_filter.py`) :
+La montée en charge réelle du corridor complet **`benelux_fr_de`** (`dataset=benelux_border_corridor`, `toi=benelux_fr_de`, `2,682` tuiles `H3 Res 6`, `tuxedo2` `128 GB RAM`) s'appuie sur l'architecture Multi-DAG V3 (`OVERTURE 00..60`, `INFRA 00..55` `h3_res6_v3`, `ISO 15..52` `0` HTTP) et conserve ci-dessous les jalons historiques V2 (`2026-11-30`) couverts par `tests/reg/super_entity/test_REG_SUPER_01_stage19_disk_spill_and_presorted_merge.py` et `tests/reg/valhalla/test_REG_VAL_12_isochrone_mask_profile_polygon_filter.py` :
 
-1. **Stage 19 Disk-Spill & Fusion Streaming `O(1)` RAM (`[REG-SUPER-01]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`)** : substitution des agrégats non spillables `FIRST(... ORDER BY ...)` par `ARG_MIN`/`ANY_VALUE`/`MIN`, plafond micro-lots `step = min(64, ...)`, `tmp_road_magnets` en `TEMP VIEW`, bridage `PRAGMA threads=min(orig_threads, 4)` restauré en `finally`, spill `UNION ALL` branche par branche (`_u_branches/u_<i>.parquet`) + partitionnement 8 quantiles `QUANTILE_DISC(h3_res12, [0.125..0.875])` isolant `h3_res12 = 0` dans `part_00.parquet`, puis fusion `O(1)` RAM via `ExportAndAuditMixin._stream_merge_presorted_chunks()`.
-2. **Filtre Polygone GTFS Transfrontalier en Stage 35 (`[REG-VAL-12]`, `[GLOBAL-ARC-14]`)** : `resolve_isochrones_res9_mask_info()` dans `core/utils/execution/exec_valhalla_isochrone_mask.py` intersecte les tuiles `h3_res6` de chaque vague avec `set(compute_profile_required_h3_res6(config))` : skip propre `(None, {})` si `0` tuile dans le polygone GTFS, filtre `cov_tile_filter` restreignant `min_coverage_ratio` aux origines dans `req_tiles` en cas de chevauchement partiel (les origines hors polygone restant protégées par `ANTI JOIN tmp_sparse_iso_cov_o`), et `RuntimeError` Fail-Fast si la couverture interne tombe sous `min_coverage_ratio`.
+1. **Streaming Disk-Spill & Fusion `O(1)` RAM (`OVERTURE 50` & `ISO 37/38`, `[REG-SUPER-01]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-50]`)** : phases `2a/2b/2c` avec `DROP` + flush en `OVERTURE 50`, et fusion `O(1)` RAM via `ExportAndAuditMixin._stream_merge_presorted_chunks()`.
+2. **Filtre Polygone GTFS Transfrontalier (`INFRA 50` & `ISO 52`, `[REG-VAL-12]`, `[GLOBAL-ARC-14]`)** : `resolve_isochrones_res9_mask_info()` dans `core/utils/execution/exec_valhalla_isochrone_mask.py` intersecte les tuiles `h3_res6` avec `set(compute_profile_required_h3_res6(config))`.
 
-### Synthèse des Runs Réels `benelux_fr_de`
+### Synthèse des Runs Réels `benelux_fr_de` (Baseline Active V3 & Jalons Historiques V2)
 
-| Run (`benelux_fr_de`) | Étapes & Statut | Volume & Taille ZSTD | Télémétrie RAM / Spill & Diagnostic |
+| Run (`benelux_fr_de`) | Périmètre & Statut | Volume & Taille ZSTD | Télémétrie RAM / Spill & Diagnostic |
 | :--- | :--- | :--- | :--- |
-| **`ISO_20261130T155749`** | Stages `19..34` **DONE** ; arrêt pré-fix Stage `35` | Stage `19` : `61,593,299` rows (`2,479.112 MB`, `1,226` RG) en `1,378.79 s` | Stage `19` : `geo-etl` pic `32,340.6 MB`, spill `9,282.46 MB` (`17,129` fichiers) ; Stage `33` pic `50,875.8 MB` ; arrêt pré-fix Stage `35` `pedestrian 2654/10456 < 50%` sur vague chevauchant la bordure hors polygone GTFS |
-| **`ISO_20261130T163649`** | Stages `35..36` **DONE** (post-fix `REG-VAL-12`, `7,278.59 s`) | Stage `35` : `470,141,955` rows (`1,728.674 MB`, `9,373` RG) en `6,346.12 s`<br>Stage `36` : `20,633,539` rows (`101.969 MB`, `207` RG) en `932.47 s` | `4` timeouts transitoires `bicycle` ; pic combiné Stage `35` `~84.3 GB` (`geo-etl 17,101.2 MB` + `v1 33,389.9 MB` + `v2 33,828.1 MB`, spill `1,904.71 MB`) ; **pic combiné Stage `36` `~91.4 GB`** (`geo-etl 52,082.5 MB` + `v1 18,636.8 MB` + `v2 20,657.1 MB`, spill `10,699.31 MB`) |
-| **`ISO_20261130T194253`** | **Stages `00..52` (`19/19`) DONE** (`0` fallback, `100 %` Warm Cache, **`5,205.11 s`**) | Stage `35` : `470,147,948` rows (`1,728.701 MB`) en `511.88 s`<br>Stage `37` : **`1,451,635,644` rows** (`4,920.994 MB`, `28,951` RG) en `422.58 s`<br>Stage `38` : `17,206,262` rows (`978.976 MB`) en `742.53 s`<br>Stage `52` : `34,415,742` rows (`2 × 17,207,871`, `348.210 MB`) en `214.91 s` | `0` OOM, `0` erreur ; Stage `37` streaming `O(1)` à **`9,913.9 MB`** RAM ; pic global `geo-etl` Stage `38` `58,642.5 MB` (combiné `~97.4 GB`, spill `0 MB`) ; spill max Stage `36` `10,805.16 MB` (`12` fichiers) |
+| **`ISO_20261212T125842`** *(Baseline V3 Active)* | **`7/7` étapes ISO (`15..52`, `0` HTTP Valhalla)** **DONE** (`2,453.96 s` / `40.9 min`) | `10` Parquets, **`1,752,567,071` rows**, **`8,598.763 MB`** (`14,968,592` cellules `H3 Res 12`) | `V1_RAM=0.0 MB`, `V2_RAM=0.0 MB` (Dual-Valhalla arrêté `[OPS-VALHALLA-MEM]`), `0` OOM, `0` spill leak |
+| `ISO_20261130T194253` *(Historique V2 pré-V3)* | Ancien monolithe `00..52` Warm **DONE** (`5,205.11 s`) | `30,442.5 MB` ZSTD total (avant migration `OVERTURE 48/50/60` & `INFRA 50/55`) | Pic `geo-etl` `58,642.5 MB` (combiné `~97.4 GB`), `0` OOM |
 
 ### État Consolidé du Cache Valhalla `h3_res6_v2` (`benelux_fr_de`)
 - **Identité d'infrastructure** : `cache_layout = h3_res6_v2`, `tiles_hash = dae097261af7ed04`, `gtfs_bundle_hash = 8badb9008e84bdf4`, `profile_id = benelux_fr_de__gtfs_peak`.
@@ -199,9 +199,9 @@ La montée en charge réelle du corridor complet **`benelux_fr_de`** (`release=2
 
 ---
 
-## 10. Clôture Palier 3 — Axe A1 (`P3_A1` : `benelux_fr_de`, `19/19` Stages Warm Cache & Matrice Crescendo `4/12 DONE`)
+## 10. Clôture Palier 3 — Axe A1 (`P3_A1` : `benelux_fr_de`, jalon historique pré-V3 Warm Cache & Matrice Crescendo `4/12 DONE`)
 
-La validation autonome complète du corridor 5 pays **`benelux_fr_de`** (`stages="0-100"`, `19/19` étapes `CURRENT RUN`, `0` fallback, `100 %` Warm Cache) clôture la cellule **`P3_A1 = DONE`** (`4 / 12 DONE` avec `P1_A1`, `P2_A1`, `P2_A2`) :
+La validation autonome historique pré-V3 du corridor 5 pays **`benelux_fr_de`** (`stages="0-100"`, `19/19` étapes historiques `CURRENT RUN`, `0` fallback, `100 %` Warm Cache — aujourd'hui refactorée en DAG ISO v3 `7` étapes `0` HTTP Valhalla consommant `OVERTURE v3` + `INFRA v3`) a clôturé la cellule **`P3_A1 = DONE`** (`4 / 12 DONE` avec `P1_A1`, `P2_A1`, `P2_A2`) :
 
 | Dimension `P3_A1` | Valeur Mesurée (`ISO_20261130T194253_2026-10-21.0_benelux_border_corridor_benelux_fr_de`) |
 | :--- | :--- |
