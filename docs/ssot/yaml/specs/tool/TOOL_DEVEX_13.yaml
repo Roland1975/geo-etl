@@ -4,35 +4,29 @@ specifications:
     perimeters: ["DEVEX", "GLOBAL"]
     title: "E2E Reproduce Script Generator Core Engine, Forward/Reverse Lineage & make reproduce-script CLI"
     description: >-
-      Fournit ReproduceScriptTool (tools/reproduce_script.py héritant de BaseCLITool et assemblant
-      ReproduceLineageMixin et ReproduceRendererMixin dans tools/mixins/reproduce_script/ enregistré dans
-      TOOL_MIXIN_SUBDIRS, 0 .get() sur config [GLOBAL-ARC-25], exceptions logguées et taguées
-      [TOOL-DEVEX-13] [GLOBAL-ARC-27], écriture atomique .<name>.tmp.<pid> + chmod 0o755 + os.replace) :
-      1) Mode Forward Greenfield (toi=..., release=auto, drop=auto, fetch_overture/osm/gtfs) : valide le
-      périmètre TOI via resolve_toi_context(require_enabled=True) et la garde BBOX dataset + halo >= toi + halo
-      via ToggleCliActionsMixin._resolve_and_validate_dataset_bounds() ([GLOBAL-CFG-2] [TOOL-DEVEX-05]).
-      2) Mode Reverse Engineering résilient aux parents purgés : résout la capsule cible dans data/runs/<dag>/
-      et _archive/, lit lineage_manifest.json + dernier *_override.ini (ou settings.ini), reconstruit la chaîne
-      transitive OVERTURE -> INFRA -> ISO et bascule de manière déterministe sur overture_manifest.json,
-      dataset_manifest.json, infra_manifest.json, revisions/REV_*.json et infra_prepared_manifest.json lorsque
-      les capsules parentes ont été purgées (traçabilité explicite dans l'en-tête).
-      3) Résolveurs dynamiques runtime (--resolve-release : dépaquette le 2-tuple STAC (all_releases, latest_release)
-      d'overturemaps avec rétro-compatibilité liste plate dans resolve_runtime_auto_release() si fetch_overture=1,
-      sinon actif/disque ; --resolve-drop : date UTC YYYY-MM-DD si fetch_osm|fetch_gtfs sinon manifeste INFRA/prepared/config).
-      4) Rendu Bash portable (#!/usr/bin/env bash, set -euo pipefail, 100 % anglais, --dry-run par défaut /
-      --execute / --help, bannière '# Generator Cmd : make reproduce-script ...' forward/reverse avec ctx["out_path"]
-      normalisé relatif à root_dir, forçage stages="0-60" dans la branche FETCH_OVERTURE=="1" de render_overture_section()
-      tout en préservant ov_stages + skip_schema_check=1 dans else, resolve_python_cmd host/conteneur, 0 wrapper déprécié)
-      respectant strictement overture-diff avant overture-promote sync_ini=0, la chorégraphie [OPS-VALHALLA-MEM] (make
-      valhalla-restart avant 40-55, make valhalla-stop après infra-promote et avant make etl, make infra-check offline=1)
-      et make cockpit, exposé via la cible .PHONY make reproduce-script dans makefiles/00_helpers.mk.
-      5) Hooks automatiques non-bloquants & exposition Cockpit : ReproduceScriptTool.refresh_after_promote() régénère
-      atomiquement CAPSULE_DIR/reproduce_e2e.sh (0o755) après overture-promote (tools/overture_admin.py) et
-      infra-promote (tools/build_transit_baseline.py), main.py (finally: après write_execution_summary_txt() et avant
-      DatalakeCockpitTool, sous garde hermétique not base_dir.is_absolute() and active_toi != 'test_toi') génère
-      <run_dir>/reproduce_e2e.sh sur tout run overture/infra/iso (WARNING [TOOL-DEVEX-13] sur échec), et
-      CockpitDetailPagesMixin.render_run_detail_page() expose la pilule relative reproduce_e2e.sh dès présence disque.
-      6) Slicing env résumable (RUN_OVERTURE, RUN_INFRA_0_30, RUN_INFRA_40_55, RUN_INFRA_PROMOTE, RUN_ISO, RUN_COCKPIT,
-      INFRA_STAGES_40_55) et directive harnais E2E obligatoire OPS_E2E_REPRODUCE_HARNESS (meta_prompt.yaml & run_write.txt).
+      Fournit ReproduceScriptTool (tools/reproduce_script.py, BaseCLITool + ReproduceExportsMixin +
+      ReproduceLineageMixin + ReproduceRendererMixin dans tools/mixins/reproduce_script/, 0 .get()
+      [GLOBAL-ARC-25], exceptions [TOOL-DEVEX-13] [GLOBAL-ARC-27], écriture atomique 0o755) :
+      1) Forward Greenfield (toi=, release=auto, drop=auto, fetch_overture/osm/gtfs) : valide TOI via
+      resolve_toi_context(require_enabled=True) et BBOX dataset+halo >= toi+halo ([GLOBAL-CFG-2]).
+      2) Reverse Engineering résilient aux parents purgés : résout la capsule dans data/runs/<dag>/ et
+      _archive/, lit lineage_manifest.json + *_override.ini/settings.ini, reconstruit OVERTURE -> INFRA
+      -> ISO et bascule sur overture_manifest/dataset_manifest/infra_manifest/REV_*.json si purgés.
+      3) Chaînage EXPORTS (ReproduceExportsMixin, tools/mixins/reproduce_script/mixin_reproduce_exports.py) :
+      pour target_dag == 'exports', résout parent_iso_run_id, reconstruit OVERTURE -> INFRA -> ISO
+      stages="0-100" avec DATASET/TOI réels du parent ISO, puis émet PHASE 4 EXPORTS (RUN_EXPORTS,
+      EXPORTS_STAGES="10-40", PARENT_ISO_RUN, make exp-activate && make exports) avant PHASE 5 Cockpit.
+      4) Résolveurs dynamiques runtime (--resolve-release : dépaquette le 2-tuple STAC dans
+      resolve_runtime_auto_release() si fetch_overture=1, sinon actif/disque ; --resolve-drop : UTC
+      YYYY-MM-DD si fetch_osm|fetch_gtfs sinon manifeste INFRA/prepared/config).
+      5) Rendu Bash portable (set -euo pipefail, 100 % anglais, --dry-run défaut/--execute/--help,
+      bannière '# Generator Cmd : make reproduce-script ...' avec out_path relatif, stages="0-60" sous
+      FETCH_OVERTURE=="1", overture-diff avant overture-promote sync_ini=0, [OPS-VALHALLA-MEM]
+      valhalla-restart/valhalla-stop/infra-check offline=1, make cockpit ; cible make reproduce-script).
+      6) Hooks non-bloquants & Cockpit : refresh_after_promote() après overture-promote/infra-promote,
+      hook main.py sur tout run overture/infra/iso/exports (garde not base_dir.is_absolute() et
+      active_toi != 'test_toi') et pilule relative reproduce_e2e.sh dans CockpitDetailPagesMixin.
+      7) Slicing env résumable (RUN_OVERTURE, RUN_INFRA_0_30, RUN_INFRA_40_55, RUN_INFRA_PROMOTE,
+      RUN_ISO, RUN_EXPORTS, RUN_COCKPIT, INFRA_STAGES_40_55) et directive OPS_E2E_REPRODUCE_HARNESS.
     implementation: "tools/reproduce_script.py, tools/mixins/reproduce_script/*.py, tools/mixins/audit_workspace/mixin_stray_scanner.py, tools/base_tool.py, makefiles/00_helpers.mk, main.py, tools/overture_admin.py, tools/build_transit_baseline.py & tools/mixins/datalake_cockpit/mixin_cockpit_detail_pages.py"
     test_binding: "test_TOOL_DEVEX_13_reproduce_script_core_and_cli.py, test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py"

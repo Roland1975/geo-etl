@@ -66,7 +66,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "global.override.transit_route" in audit_txt
 
         guide_files = sorted(Path("docs/guides").glob("*.md"))
-        assert 7 <= len(guide_files) <= 27, f"Expected between 7 and 27 guides, found {len(guide_files)}"
+        assert 7 <= len(guide_files) <= 28, f"Expected between 7 and 28 guides, found {len(guide_files)}"
         numbered_guides = [g for g in guide_files if g.name[:2].isdigit()]
         assert [int(g.name[:2]) for g in numbered_guides] == list(range(1, len(numbered_guides) + 1))
 
@@ -184,4 +184,4 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
         assert "`25` Stages" in frozen_readme
-        assert len(guide_files) == 27 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)
+        assert len(guide_files) == 28 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)

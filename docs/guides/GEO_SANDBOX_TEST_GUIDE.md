@@ -1,0 +1,242 @@
+# docs/guides/GEO_SANDBOX_TEST_GUIDE.md
+
+# Guide Opérationnel & Référence QA — Validation Hors-Ligne `geo-sandbox` (`[REG-EXP-04]` / `[TOOL-DEVEX-15]`)
+
+Ce guide documente de manière exhaustive l'architecture, les commandes reproductibles, la matrice des portes par portail (`snowflake`, `datarade`, `databricks`, `carto` + `_internal_qa`), le schéma de `sandbox_validation_report.json`, le catalogue des codes d'erreur `[REG-EXP-04]`, le débogage isolé, les codes de sortie CI et la vérification visuelle/programmatique des artefacts SVG/PNG produits par le DAG `exports`.
+
+Références normatives : `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`, `AGENTS.md`, `docs/ssot/yaml/specs/reg/REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_15.yaml`.
+
+---
+
+## 1. Architecture & Isolation Hors-Ligne (`geo-sandbox`)
+
+Le conteneur compagnon `geo-sandbox` valide les releases commerciales (`release_v1.0`) dans un environnement éphémère **100 % hors-ligne** et **0 MB RAM au repos** (isolé du conteneur de production `geo-etl`).
+
+| Composant | Fichier SSOT | Rôle & Spécifications Verrouillées |
+| :--- | :--- | :--- |
+| **Image Docker** | `Dockerfile.sandbox` | Base `python:3.11-slim-bookworm`, OpenJDK 17 (`openjdk-17-jre-headless`), stack rasterisation `libcairo2` + Pango + `librsvg2-bin` + polices DejaVu/Liberation, utilisateur non-root `1000:1000` (`sandbox`), JARs Delta/Spark pré-chargés dans `/opt/spark-jars/` et cache Ivy `/opt/spark-ivy/` avec `/opt/spark-conf/spark-defaults.conf` pour exécution `--network none`. |
+| **Dépendances Python** | `requirements-sandbox.txt` | Épinglage strict `100 % ==` : `pyspark==3.5.3`, `delta-spark==3.2.1`, `pyiceberg[pyarrow]==0.8.1`, `sqlglot==25.29.0`, `duckdb==1.5.6`, `pyarrow==18.1.0`, `geopandas==1.2.0`, `pyogrio==0.13.0`, `pyproj==3.7.0`, `nbconvert==7.16.4`, `cairosvg==2.7.1`, `Pillow==11.0.0`. |
+| **Service Compose** | `docker-compose.yml` | Service `geo-sandbox` (`image: geo-etl-sandbox:latest`) sous `profiles: [sandbox]` (`0 MB` au repos sans `--profile sandbox`), `user: "1000:1000"`, `mem_limit: 8g`, `cpus: 8`, `network_mode: "none"`. |
+| **Orchestrateur DooD Stage 40** | `core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py` | Résout les chemins hôte via `HOST_PWD` (`resolve_dood_host_path()`), inspecte le digest local `geo-etl-sandbox:latest` (Fail-Fast si absent), lance `docker run --rm --network none --hostname localhost --user 1000:1000 --memory 8g --cpus 8` avec montages `:ro` stricts sur `/app`, `/app/data/runs`, `/app/data/pins` et montage `:rw` confiné exclusivement à `/sandbox_out`. |
+| **Validateur CLI Fractal** | `tools/sandbox_validator.py` | Point d'entrée `ENTRYPOINT ["python3", "-m", "tools.sandbox_validator"]` assemblant `SandboxPortalOrchestratorMixin`, `SandboxGisAssetsMixin` et `SandboxLakehouseSqlMixin` (`tools/mixins/sandbox_validator/mixin_sandbox_portal_orchestrator.py`, `tools/mixins/sandbox_validator/mixin_sandbox_lakehouse_sql.py`, `tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py`). |
+| **Surface CLI & Sync Stage 40** | `core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py` | Construit `command_inventory` (5 commandes), porte le CLI propre de `make sandbox-validate` (zéro one-liner dans `makefiles/04_dag_exports.mk`) et ré-indexe atomiquement les empreintes SHA-256 des `29` PNGs dans les `5` `release_manifest.json`. |
+
+---
+
+## 2. Inventaire des 5 Commandes Reproductibles (`command_inventory`)
+
+Chaque exécution de Stage 40 (`exp_validate_sandbox_and_publish`), de `make sandbox-validate` et de `tools/sandbox_validator.py` émet et persiste dans `sandbox_validation_report.json` (clé `command_inventory`) les **5 commandes exactes** permettant de rejouer le contrôle à l'identique :
+
+| Clé `command_inventory` | Niveau d'Exécution | Forme Canonique |
+| :--- | :--- | :--- |
+| `make_sandbox_build` | Construction image Docker | `make sandbox-build` |
+| `make_sandbox_validate` | Wrapper Makefile DooD (`makefiles/04_dag_exports.mk`) | `make sandbox-validate run=<EXP_*\|pin:alias> portals=all gates=all sample_only=1 timeout=180` |
+| `docker_compose_cmd` | Exécution directe Docker Compose (`--profile sandbox`) | `docker compose --profile sandbox run --rm --network none --user 1000:1000 geo-sandbox --release-dir <dir> --out-dir /sandbox_out --report-path /sandbox_out/sandbox_validation_report.json --portals all --gates all --sample-only --notebook-timeout-sec 180` |
+| `docker_run_cmd` | Commande DooD exacte exécutée par Stage 40 | `docker run --rm --network none --hostname localhost --user 1000:1000 --memory 8g --cpus 8 -e HOME=/tmp -e PYTHONPATH=/app -e SPARK_LOCAL_IP=127.0.0.1 -e SPARK_DRIVER_MEMORY=4g -v <HOST_PWD>:/app:ro -v <HOST_RUNS>:/app/data/runs:ro -v <HOST_PINS>:/app/data/pins:ro -v <HOST_OUT>:/sandbox_out:rw geo-etl-sandbox:latest ...` |
+| `validator_cli_cmd` | Invocation directe du module Python (dans le conteneur ou hôte) | `python3 -m tools.sandbox_validator --release-dir <dir> --out-dir <out_dir> --portals all --gates all --sample-only --notebook-timeout-sec 180` |
+
+### Arguments CLI de `tools/sandbox_validator.py`
+
+| Argument CLI | Défaut | Description |
+| :--- | :--- | :--- |
+| `--release-dir` | *(requis)* | Répertoire `release_vX.Y` à valider (monté `:ro` dans le conteneur). |
+| `--out-dir` | *(requis)* | Répertoire de sortie writable (`/sandbox_out`) accueillant `{portal}/`, `_internal_qa/` et `sandbox_validation_report.json`. |
+| `--report-path` | `<out-dir>/sandbox_validation_report.json` | Chemin explicite du rapport JSON atomique. |
+| `--portals` | `all` | Liste CSV de portails : `all` ou sous-ensemble de `snowflake,datarade,databricks,carto`. |
+| `--gates` | `all` | Liste CSV de portes : `all`, `1` (expansé en `1a,1b`), `1a`, `1b`, `2`, `3`, `4`, `5`. |
+| `--sample-only` | `False` | Restreint le round-trip PySpark/Delta (Porte `1b`) aux territoires `territory=sample_*` pour tenir dans `8g` RAM, tout en conservant `100 %` des contrôles Arrow/Iceberg/SQL/GIS/SVG. |
+| `--skip-spark` | `False` | Ignore la Porte `1b` (`SKIPPED`, raison `--skip-spark`) pour smoke-tests rapides hors JVM/Spark. |
+| `--notebook-timeout-sec` | `180` | Timeout par notebook pour `jupyter nbconvert --execute` (Porte `3`). |
+| `--json` | `False` | Émet le rapport JSON complet sur `stdout` au lieu du résumé synthétique. |
+
+### Variables Makefile de `make sandbox-validate` (`makefiles/04_dag_exports.mk`)
+
+| Variable `make` | Correspondance CLI / INI (`config/ini/exp_validate_sandbox_and_publish.ini`) | Exemple |
+| :--- | :--- | :--- |
+| `run=` | Capsule `EXP_*` ou `pin:<alias>` résolue via `resolve_run_dir()` | `run=pin:commercial_v1_0` |
+| `release_dir=` | Chemin direct alternatif à `run=` (ex. symlink actif) | `release_dir=data/exports/active` |
+| `portals=` | Surcharge `exp_validate_sandbox_and_publish.sandbox_portals` (`all`) | `portals=snowflake,carto` |
+| `gates=` | Surcharge `exp_validate_sandbox_and_publish.sandbox_gates` (`all`) | `gates=1a,2,5` |
+| `sample_only=` | Surcharge `exp_validate_sandbox_and_publish.sandbox_sample_only` (`1`/`0`) | `sample_only=1` |
+| `out_dir=` | Surcharge `<run_dir>/40_exp_validate_sandbox_and_publish/validation_out` | `out_dir=tmp/sandbox_dbg` |
+| `timeout=` | Surcharge `exp_validate_sandbox_and_publish.sandbox_notebook_timeout_sec` (`180`) | `timeout=300` |
+
+---
+
+## 3. Matrice des Portes par Portail (`snowflake`, `datarade`, `databricks`, `carto`) & `_internal_qa`
+
+La validation est exécutée séquentiellement sur chaque portail demandé dans `PORTAL_ORDER`, puis sur la suite interne `_internal_qa` (artefacts opérateur racine).
+
+| Porte | `snowflake` | `datarade` | `databricks` | `carto` | `_internal_qa` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`hygiene`** | **ACTIF** — 13 fichiers requis, étanchéité inter-portails, 0 `executive_demo.ipynb`, 0 colonne interne bannie (`DATA_DICTIONARY.csv`), 0 `uccle_churchill` en `COMMERCIAL`, 0 CRS legacy banni, `ET.fromstring()` sur 100 % des SVGs. | **ACTIF** — 10 fichiers requis, 0 `datarade/sql/`, 0 `datarade/notebooks/`, mêmes gardes étanchéité/dictionnaire/CRS/XML. | **ACTIF** — 13 fichiers requis (incl. `manifests/delta_sharing_config.json`), mêmes gardes étanchéité/dictionnaire/CRS/XML. | **ACTIF** — 11 fichiers requis, 0 `carto/notebooks/`, mêmes gardes étanchéité/dictionnaire/CRS/XML. | **ACTIF** — Contrôle `manifests/release_manifest.json` et `reports/commercial_lots_map.svg` (0 CRS legacy banni, 0 `uccle_churchill` en `COMMERCIAL`, XML `ET.fromstring()`). |
+| **`1a`** *(Arrow, Z-Order, KV, Parité)* | **ACTIF** — Schéma Arrow récursif (`0 uint*/int8/int16`), 4 clés `kv_metadata` (`attribution`, `license`, `schema_version`, `catalog_version`), Z-Order ascendant inter/intra row-groups (`h3_res12`, `pole_id`, `h3_res9`, `h3_res8`), parité `num_rows` vs manifeste portail. | **ACTIF** — Idem sur tous les `.parquet` et `.geoparquet` référencés par `datarade/manifests/release_manifest.json`. | **ACTIF** — Idem sur tous les `.parquet` référencés par `databricks/manifests/release_manifest.json`. | **ACTIF** — Idem sur tous les `.parquet` et `.geoparquet` référencés par `carto/manifests/release_manifest.json`. | *N/A* |
+| **`1b`** *(Lakehouse)* | **ACTIF (PyIceberg)** — Conversion schéma PyArrow -> Iceberg avec `PARQUET:field_id` sur 100 % des Parquet + round-trip `SqlCatalog` SQLite (`50` lignes `pack_spine_res12`). | **`SKIPPED`** *(pas de format Delta/Iceberg requis)*. | **ACTIF (PySpark / Delta Lake)** — Rejet `ByteType`/`ShortType`, écriture Delta ZSTD (`minReaderVersion=1`, `minWriterVersion=2`), vérification `_delta_log/` et parité exacte des lignes (filtré `sample_*` si `--sample-only`). | **`SKIPPED`** *(pas de format Delta/Iceberg requis)*. | *N/A* |
+| **`2`** *(SQL AST `sqlglot`)* | **ACTIF (`snowflake`)** — `snowflake_ddl_and_views.sql` & `snowflake_usage_examples.sql` : `0 CREATE EXTERNAL TABLE`, `SECURE VIEW`, tables Enterprise `PACK_MAGNETS_RES12_ENT` / `PACK_GTFS_TT_RES12_FULL` / `POLES_HIERARCHY_REF`, jointures `H3_LATLNG_TO_CELL(...,12)=h3_res12` & `H3_LATLNG_TO_CELL_STRING(...,12)=h3_res12_hex`, filtre `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`. | **`SKIPPED`** *(et rejet Fail-Fast si un `.sql` traîne sous `datarade/sql/`).* | **ACTIF (`databricks`)** — `databricks_views_v1_v6.sql` : `>= 6` statements parsés sans erreur + `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`. | **ACTIF (`bigquery`)** — `carto_workflows_join.sql` : ordre strict `CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12)` (rejet `ST_GEOGPOINT(lat, lon)`) + `qa_status_code`. | *N/A* |
+| **`3`** *(Notebooks `nbconvert`)* | **ACTIF** — Exécution headless `snowflake/notebooks/quickstart_snowflake.ipynb` (100 % cellules code exécutées, 0 sortie `error`/`traceback`). | **`SKIPPED`** *(rejet Fail-Fast si `.ipynb` sous `datarade/notebooks/`).* | **ACTIF** — Exécution headless `databricks/notebooks/quickstart_databricks.ipynb`. | **`SKIPPED`** *(rejet Fail-Fast si `.ipynb` sous `carto/notebooks/`).* | **ACTIF** — Exécution headless opérateur `reports/qa_notebooks/executive_demo.ipynb`. |
+| **`4`** *(GIS `4a` GeoParquet 1.1 + `4b` GPKG / CSV.gz)* | **`SKIPPED`** *(format `parquet_res12` seul).* | **ACTIF (`4a` + `4b`)** — `4a` GeoParquet `1.1.0` (`OGC:CRS84`, `bbox`, `covering`, géométries valides, parité scalaire, couverture `DATA_DICTIONARY.csv` hors `geometry`/`bbox`) ; `4b` GPKG (`pyogrio`, `OGC:CRS84` axes `east`/`north`) + `CSV.gz` UTF-8 (parité en-têtes/lignes/dictionnaire) selon `required_formats`. | **`SKIPPED`** *(format `delta_res12` seul).* | **ACTIF (`4a` ; `4b` `SKIPPED`)** — GeoParquet `1.1.0` `OGC:CRS84` sur `rollup_geo_res9` / `rollup_geo_res8` selon `required_formats`. | *N/A* |
+| **`5`** *(SVG XML & PNG `1600x900`)* | **ACTIF (`7` PNGs)** — `6` `assets/01..06_*.png` + `reports/coverage_map_snowflake.png`. | **ACTIF (`7` PNGs)** — `6` `assets/01..06_*.png` + `reports/coverage_map_datarade.png`. | **ACTIF (`7` PNGs)** — `6` `assets/01..06_*.png` + `reports/coverage_map_databricks.png`. | **ACTIF (`7` PNGs)** — `6` `assets/01..06_*.png` + `reports/coverage_map_carto.png`. | **ACTIF (`1` PNG)** — `reports/commercial_lots_map.png` (total global = **`29` PNGs `1600x900`**). |
+
+*Note sur la Porte `5` :* chaque SVG est validé via `ET.fromstring()`, rastérisé en `1600x900` (`cairosvg`, repli `rsvg-convert`), puis contrôlé via Pillow : dimensions exactes `(1600, 900)`, mode dans `{RGB, RGBA, P}`, écart-type maximal inter-canaux `stddev > 5.0` (détection de rendu blanc/noir uni) et poids `< 512,000 B` (`500 KB`), avec quantification automatique `256` couleurs optimisée si le PNG brut atteint le seuil.
+
+---
+
+## 4. Schéma Complet de `sandbox_validation_report.json`
+
+Écrit atomiquement (`.tmp` + `os.replace`) dans `<out_dir>/sandbox_validation_report.json` — **en succès comme en échec** — puis synchronisé par Stage 40 vers `release_v1.0/manifests/sandbox_validation_report.json` et `40_exp_validate_sandbox_and_publish/sandbox_validation_report.json`.
+
+### Clés Racine
+
+| Clé JSON | Type | Description |
+| :--- | :--- | :--- |
+| `spec_id` | `string` | Toujours `"REG-EXP-04"`. |
+| `release_dir` / `out_dir` | `string` | Chemins absolus résolus dans le contexte d'exécution du validateur. |
+| `catalog_version` / `crs` / `manifest_files_count` | `string` / `string` / `int` | Métadonnées lues dans `release_v1.0/manifests/release_manifest.json` (`"OGC:CRS84"` strict). |
+| `portals_requested` / `gates_requested` | `list[string]` | Listes normalisées des portails et portes demandés (`["snowflake", "datarade", "databricks", "carto"]`, `["1a", "1b", "2", "3", "4", "5"]`). |
+| `sample_only` / `skip_spark` | `bool` | Options actives lors de la validation. |
+| `status` / `global_status` | `string` | `"PASS"` ou `"FAIL"`. |
+| `exit_code` | `int` | `0` si `"PASS"`, `1` si `"FAIL"`. |
+| `elapsed_s` | `float` | Durée totale de la session sandbox (secondes). |
+| `portals` | `object` | Dictionnaire indexé par portail : `portals.{portal}.{status, out_dir, gates.{hygiene,1a,1b,2,3,4,5}}`. |
+| `internal_qa` | `object` | Suite interne racine : `internal_qa.{status, out_dir, gates.{hygiene,3,5}}`. |
+| `gates` | `object` | Agrégation transversale par porte (`hygiene`, `1a..5`) : `{status, elapsed_s, by_portal: {portal: "PASS"\|"SKIPPED"}}`. |
+| `command_inventory` | `object` | Les 5 commandes exactes (`make_sandbox_build`, `make_sandbox_validate`, `docker_compose_cmd`, `docker_run_cmd`, `validator_cli_cmd`). |
+| `test_guide_ref` | `string` | Toujours `"docs/guides/GEO_SANDBOX_TEST_GUIDE.md"`. |
+| `failed_portal` / `failed_gate` / `error` | `string` *(si `FAIL`)* | Portail fautif (`snowflake..carto`, `root` ou `_internal_qa`), porte fautive (`manifest`, `hygiene`, `1a..5`, `internal_qa`) et message d'erreur tagué complet. |
+
+### Commandes de Lecture Rapide
+
+```bash
+# Verdict global, matrice par portail et test_guide_ref
+python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print(d['global_status'], 'rc=', d['exit_code'], 'elapsed=', d['elapsed_s'], 'guide=', d['test_guide_ref']); print({p: {g: v['status'] for g, v in pd['gates'].items()} for p, pd in d['portals'].items()}); print('internal_qa:', {g: v['status'] for g, v in d['internal_qa'].get('gates', {}).items()})" data/exports/active/manifests/sandbox_validation_report.json
+
+# Extraction d'un échec (si exit_code != 0)
+python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print('FAILED:', d.get('failed_portal'), d.get('failed_gate'), d.get('error'))" data/runs/exports/<EXP_RUN_ID>/40_exp_validate_sandbox_and_publish/validation_out/sandbox_validation_report.json
+```
+
+---
+
+## 5. Catalogue des Codes d'Erreur `[REG-EXP-04]` & Triage
+
+| Porte / Couche | Motif / Code Exact | Cause Racine | Action de Remédiation |
+| :--- | :--- | :--- | :--- |
+| `hygiene` | `missing_required:<rel>` | Fichier obligatoire de `PORTAL_REQUIRED_KIT_FILES` absent du kit portail. | Vérifier `PortalKitScopingMixin` / `PortalPlaybooksAndDocsMixin` en Stage 30 et rejouer `stages="30-40"`. |
+| `hygiene` | `cross_portal_leak:<rel>` | Fichier exclusif d'un autre portail (ou `executive_demo.ipynb`) présent dans `{portal}/`. | Inspecter le routage dans `core/mixins/exp_assemble_portal_kits_and_map/mixin_portal_kit_scoping.py`. |
+| `hygiene` | `forbidden_sql_dir:<rel>` | Présence d'un script SQL sous `datarade/sql/`. | Supprimer le fichier ou corriger `PORTAL_SQL_TARGETS` / Stage 30. |
+| `hygiene` | `forbidden_notebooks_dir:<rel>` | Présence d'un notebook sous `datarade/notebooks/` ou `carto/notebooks/`. | Seuls `snowflake` et `databricks` embarquent un quickstart client (`executive_demo.ipynb` reste sous `reports/qa_notebooks/`). |
+| `hygiene` / `2` / `4a` | `banned_crs:<rel>` | Occurrence littérale d'un CRS legacy banni (hors `OGC:CRS84` / `EPSG:3035`). | Remplacer par `OGC:CRS84` dans le gabarit YAML, le SQL ou l'export GeoParquet/GeoJSON. |
+| `hygiene` | `uccle_churchill_leak:<rel>` | Token `uccle_churchill` présent dans un livrable `release_mode == "COMMERCIAL"`. | Vérifier l'héritage parent ISO dans `tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py` et `core/utils/time_capsule/capsule_lineage.py`. |
+| `hygiene` / `5` | `invalid_svg_xml:<rel>` | Erreur de parsing XML `ET.fromstring()` (ex. `&` non échappé ou `<script>` hors `<![CDATA[...]]>`). | Encapsuler le payload JSON/JS dans `<![CDATA[...]]>` avec échappement `]]>` et relancer Stage 30. |
+| `hygiene` / `4a` / `4b` | `empty_data_dictionary` | `DATA_DICTIONARY.csv` vide ou sans colonne `col_name`. | Vérifier `config/csv/commercial_columns_cfg.csv` et `filter_columns_for_portal()`. |
+| `hygiene` | `banned_internal_col:<col>` | Colonne interne bannie (`ov_*`, `lineage_*`, `div_hash_id`, `sncb_rail`, `*_3812`, etc.) exposée dans `DATA_DICTIONARY.csv`. | Purger la colonne dans Stage 10/30 et valider via `make check-q`. |
+| `1a` | `missing_manifest_file:<rel>` | Fichier listé dans `release_manifest.json` introuvable sur disque. | Rejouer Stages `10-30` ; ne jamais éditer manuellement `data/` après génération du manifeste. |
+| `1a` | `banned_type:<rel>:<col>:<dt>` | Type Arrow interdit (`uint*`, `int8`, `int16`) détecté récursivement. | Caster en `INTEGER` (`INT32`) ou `BIGINT` (`INT64`) dans Stage 10/20 (`config/csv/commercial_columns_cfg.csv`). |
+| `1a` | `missing_kv:<rel>:<keys>` | Clé manquante parmi `attribution`, `license`, `schema_version`, `catalog_version`. | Vérifier l'injection `KV_METADATA` dans `ExpPacksWriterMixin` / `ExpGisExportersMixin`. |
+| `1a` | `row_parity:<rel>` | Écart entre `md.num_rows` Parquet et `num_rows` du manifeste. | Régénérer le manifeste en Stage 30 après toute réécriture Parquet. |
+| `1a` | `missing_zorder_key` / `missing_rg_stats` / `zorder_rg_break` / `zorder_intra_rg_break` | Absence de clé Z-Order (`h3_res12`, `pole_id`, `h3_res9`, `h3_res8`), statistiques row-group manquantes ou rupture d'ordre croissant. | Vérifier `ORDER BY <key> ASC` et `preserve_insertion_order` dans Stage 10/20. |
+| `1b` | `ByteType/ShortType` | Type Spark 8/16 bits détecté lors de la lecture PySpark (`databricks`). | Aligner le schéma Parquet sur `INT32`/`INT64` strict. |
+| `1b` | `Delta row mismatch` | Écart de comptage après round-trip Delta Lake ZSTD. | Inspecter les partitions `territory=` et la mémoire Spark (`--memory 8g`, `--sample-only`). |
+| `1b` | `PyIceberg sample row mismatch` | Écart sur l'append/scan SQLite `SqlCatalog` (`snowflake`). | Vérifier `pack_spine_res12` et les identifiants `PARQUET:field_id`. |
+| `2` | `sqlglot parse error` *(ou garde DDL/H3/QA)* | Erreur de syntaxe dialecte (`snowflake`/`bigquery`/`databricks`), `CREATE EXTERNAL TABLE`, absence de `SECURE VIEW`, table Enterprise manquante ou mauvaise signature H3 / `qa_status_code`. | Corriger `config/templates/exports/sql_and_notebook_templates.yaml` et rejouer `gates=2`. |
+| `3` | `nbconvert failed` *(ou cellule non exécutée / erreur output)* | Échec d'exécution headless ou traceback dans une cellule code. | Ouvrir le notebook exécuté sous `validation_out/{portal|_internal_qa}/executed_notebooks/*.ipynb` pour lire le traceback exact. |
+| `4a` | `missing 'geo'` *(ou version/CRS/bbox/covering/scalar parity)* | Footer GeoParquet `1.1.0` absent ou invalide (`OGC:CRS84`, `bbox`, `covering`), géométrie invalide ou colonne hors `DATA_DICTIONARY.csv`. | Vérifier `ExpGisExportersMixin._write_geoparquet_11_and_gpkg()` en Stage 20. |
+| `4b` | `invalid GPKG CRS/axis order` | CRS GeoPackage différent de `OGC:CRS84` ou ordre d'axes différent de `["east", "north"]`. | Vérifier la sérialisation `pyproj.CRS.from_user_input("OGC:CRS84")` en Stage 20. |
+| `4b` | `CSV header/row mismatch` | En-tête, nombre de lignes ou colonnes du `.csv.gz` divergents du Parquet scalaire ou de `DATA_DICTIONARY.csv`. | Rejouer Stage 20 et contrôler l'encodage UTF-8. |
+| `5` | `invalid PNG render` | Dimensions != `(1600, 900)`, mode hors `{RGB, RGBA, P}` ou `stddev <= 5.0` (image unie/noire). | Vérifier `viewBox="0 0 1600 900"` et les attributs `fill` statiques sur les hexagones SVG. |
+| `5` | `PNG exceeds 512000 bytes` | PNG `>= 500 KB` même après quantification `256` couleurs. | Réduire la densité vectorielle ou augmenter `svg_simplify_tolerance_m` dans Stage 30. |
+| `Stage 40 DooD` | `Sandbox Docker image not found` | Image locale `geo-etl-sandbox:latest` absente du démon Docker hôte. | Construire l'image via `make sandbox-build`. |
+| `Stage 40 Promo` | `Commercial promotion ... forbidden` | Tentative d'appel direct à `atomic_promote_exports_active()` hors `COMMERCIAL` + `benelux_fr_de` (ou dataset `TEST_ONLY`). | Rejouer depuis `parent_run=pin:baseline_benelux_fr_de` avec `release_mode = COMMERCIAL`. |
+
+---
+
+## 6. Inspection des Artefacts `out_dir/{portal}/` & `out_dir/_internal_qa/` + Sync Stage 40
+
+Lors d'une validation complète (`portals=all gates=all`), le répertoire writable `validation_out/` (monté en `/sandbox_out:rw`) est strictement partitionné par portail et suite interne :
+
+```text
+40_exp_validate_sandbox_and_publish/validation_out/
+├── sandbox_validation_report.json
+├── snowflake/
+│   ├── assets/01..06_*.png                        # 6 PNGs 1600x900
+│   ├── reports/coverage_map_snowflake.png         # 1 PNG 1600x900
+│   ├── iceberg/{catalog.db,warehouse/}            # Catalogue SQLite PyIceberg (Porte 1b)
+│   └── executed_notebooks/quickstart_snowflake.ipynb
+├── datarade/
+│   ├── assets/01..06_*.png                        # 6 PNGs 1600x900
+│   └── reports/coverage_map_datarade.png          # 1 PNG 1600x900
+├── databricks/
+│   ├── assets/01..06_*.png                        # 6 PNGs 1600x900
+│   ├── reports/coverage_map_databricks.png        # 1 PNG 1600x900
+│   ├── delta/<pack>/territory=<slug>/_delta_log/  # Tables Delta ZSTD (Porte 1b)
+│   └── executed_notebooks/quickstart_databricks.ipynb
+├── carto/
+│   ├── assets/01..06_*.png                        # 6 PNGs 1600x900
+│   └── reports/coverage_map_carto.png             # 1 PNG 1600x900
+└── _internal_qa/
+    ├── reports/commercial_lots_map.png            # 1 PNG 1600x900 (total = 29 PNGs)
+    └── executed_notebooks/executive_demo.ipynb
+```
+
+### Synchronisation Atomique Post-Validation (Stage 40)
+
+Une fois `sandbox_validation_report.json` validé (`status == "PASS"` et `exit_code == 0`), `ExpValidateSandboxAndPublishProcessor._sync_validated_artifacts()` exécute quatre opérations atomiques (`.tmp.<pid>` + `os.replace`) :
+1. **Sync des `29` PNGs `1600x900`** vers `release_v1.0/{portal}/assets/01..06_*.png` (`24`), `release_v1.0/{portal}/reports/coverage_map_{portal}.png` (`4`), `release_v1.0/reports/commercial_lots_map.png` (`1`) + miroir opérateur `<run_dir>/reports/commercial_lots_map.png`.
+2. **Sync du rapport JSON** vers `release_v1.0/manifests/sandbox_validation_report.json` et `40_exp_validate_sandbox_and_publish/sandbox_validation_report.json`.
+3. **Ré-indexation SHA-256 idempotente des `5` `release_manifest.json`** (les `4` manifestes portails `{portal}/manifests/release_manifest.json` + le manifeste racine `manifests/release_manifest.json` incluant les nouveaux SHA-256 des manifestes portails et les `29` PNGs) via `ExpSandboxCommandsMixin.refresh_release_manifests_png_entries()`.
+4. **Traçabilité image Docker** : inscription atomique du `sandbox_image_digest` exact dans `<run_dir>/lineage_manifest.json`.
+
+---
+
+## 7. Débogage Isolé (`--portals`, `--gates`, `--sample-only`, `--skip-spark`, `--notebook-timeout-sec`)
+
+```bash
+# 1. Isoler un seul portail (ex. Snowflake SQL + notebooks + SVGs) via Makefile DooD
+make sandbox-validate run=pin:commercial_v1_0 portals=snowflake gates=1a,2,3,5 sample_only=1
+
+# 2. Valider uniquement les formats GIS sur Datarade & CARTO
+make sandbox-validate run=pin:commercial_v1_0 portals=datarade,carto gates=4 sample_only=1
+
+# 3. Re-rastériser et contrôler les 29 PNGs uniquement (Gate 5, < 5s)
+make sandbox-validate release_dir=data/exports/active portals=all gates=5 out_dir=tmp/dbg_png
+
+# 4. Augmenter le timeout d'exécution notebook (Gate 3) et inspecter le notebook exécuté
+make sandbox-validate run=pin:commercial_v1_0 portals=databricks gates=3 timeout=300 out_dir=tmp/dbg_nb
+# En cas d'échec, lire la sortie d'erreur exacte dans :
+# tmp/dbg_nb/databricks/executed_notebooks/quickstart_databricks.ipynb
+# ou tmp/dbg_nb/_internal_qa/executed_notebooks/executive_demo.ipynb
+
+# 5. Smoke-test rapide hors Spark/JVM (Portes 1a, 2, 4, 5 sans 1b) directement via CLI Python
+python3 -m tools.sandbox_validator \
+  --release-dir data/exports/active \
+  --out-dir tmp/dbg_nospark \
+  --portals snowflake,carto \
+  --gates 1a,2,4,5 \
+  --skip-spark \
+  --notebook-timeout-sec 180 \
+  --json
+```
+
+---
+
+## 8. Codes de Sortie CI / Local & Garde-Fou de Promotion `data/exports/active`
+
+| Verdict | Code de Sortie | Comportement `sandbox_validation_report.json` | Effet sur `data/exports/active` |
+| :--- | :---: | :--- | :--- |
+| **Succès (`PASS`)** | **`0`** | `status == "PASS"`, `global_status == "PASS"`, `exit_code == 0`, toutes portes actives `PASS` ou `SKIPPED`. | En Stage 40 : promotion atomique autorisée **strictement** si `release_mode == "COMMERCIAL"` ET `parent_active_toi == "benelux_fr_de"` ET `parent_overture_dataset` hors `{uccle_churchill, brussels, test_toi}`. |
+| **Échec (`FAIL`)** | **non-zéro (`1`)** | Écrit atomiquement avant l'exception : `status == "FAIL"`, `global_status == "FAIL"`, `exit_code == 1`, `failed_portal`, `failed_gate`, `error`. | Promotion immédiatement interrompue (`RuntimeError [REG-EXP-04] [GLOBAL-ARC-27]`) ; le symlink actif précédent reste intact. |
+| **Run `TEST_ONLY` ou emprise réduite** | **`0`** *(validation PASS, promotion bloquée)* | Validation sandbox `PASS`, mais `promotion_status == "BLOCKED_TEST_ONLY"` dans `01_report_exp_validate_sandbox_and_publish.txt`. | `data/exports/active` **jamais** modifié ; tout appel direct à `atomic_promote_exports_active()` lève `ValueError [REG-EXP-04] [TOOL-DEVEX-15]`. |
+
+La promotion commerciale acquiert un verrou POSIX exclusif `fcntl.flock(..., fcntl.LOCK_EX)` sur `data/exports/.exports_swap.lock`, crée un symlink temporaire **relatif** (`../runs/exports/<EXP_RUN_ID>/release_v1.0`) puis bascule atomiquement via `os.replace()`. Le symlink `data/exports/active` ainsi que sa capsule parente ISO sont protégés contre la purge dans `tools/mixins/clean_datalake/mixin_clean_whitelist.py`.
+
+---
+
+## 9. Vérification Visuelle & Programmatique SVG / PNG
+
+Checklist de certification complète à exécuter sur toute release candidate (`30` SVGs générés en Stage 30 + `29` PNGs rastérisés et synchronisés en Stage 40) :
+
+1. **Intégrité XML (`ET.fromstring()`)** : `100 %` des **`30` SVGs** (`24` `{portal}/assets/01..06_*.svg` + `4` `{portal}/reports/coverage_map_{portal}.svg` + `1` `release_v1.0/reports/commercial_lots_map.svg` + `1` miroir `<run_dir>/reports/commercial_lots_map.svg`) doivent passer `xml.etree.ElementTree.fromstring()` sans erreur (payload JSON/JS encapsulé en `<![CDATA[...]]>`).
+2. **Palette `0 %` Violet** : `0` occurrence (insensible à la casse) des codes hexadécimaux bannis `#CC79A7`, `#332288`, `#882255` dans l'ensemble des SVGs (palette colorblind-safe `VIOLET_FREE_PALETTE` exclusive).
+3. **Canevas natif `1600x900` & Remplissage Statique** : `viewBox="0 0 1600 900"` natif sans recadrage destructif ; `100 %` des hexagones portent des attributs `fill` et `fill-opacity` explicites (rendu coloré identique sans JS ni masse noire).
+4. **Interactivité `file://` (Carte Commerciale & Cartes Portails)** : ouvrir `release_v1.0/reports/commercial_lots_map.svg` dans un navigateur et vérifier le positionnement précis du tooltip via matrice CTM (`getScreenCTM().inverse()`) avec clamping bord droit/bas et les `4` boutons de présélection rapide par portail.
+5. **Qualité Raster des `29` PNGs & Indexation SHA-256** : chaque PNG respecte `1600x900`, `mode in {RGB, RGBA, P}`, `stddev > 5.0`, taille `< 500 KB` (`512,000 B`), et chaque chemin `.png` + empreinte `sha256` figure dans son `{portal}/manifests/release_manifest.json` ainsi que dans `release_v1.0/manifests/release_manifest.json`.
+6. **Contrôle Parquet Meta & Pins** : exécuter `make audit-parquet-meta dag=exports fail_on_error=1` (`0` violation WKB / GeoParquet `1.1.0` `OGC:CRS84`) et vérifier l'alignement des pins via `make pins` (puis `make pin dag=exports alias=commercial_v1_0 target=<EXP_RUN_ID> force=1`).

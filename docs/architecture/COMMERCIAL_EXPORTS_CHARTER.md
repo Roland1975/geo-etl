@@ -47,9 +47,9 @@ Exporter un bundle générique identique vers Databricks, Snowflake, CARTO et Da
 
 ---
 
-## 3. Règles d'Implémentation du Routage Portail (`commercial_portal_routing_cfg.csv`)
+## 3. Règles d'Implémentation du Routage Portail (`commercial_portal_routing_cfg.csv`) & 4 Kits Portails Étanches
 
-Le `DAG exports` (`Stage 30 : exp_assemble_portal_kits_and_map`) ne génère **pas** une matrice cartésienne aveugle `Territoire × Offre × 4 Portails`. Il lit `config/csv/commercial_portal_routing_cfg.csv` où chaque ligne définit :
+Le `DAG exports` (`Stage 30 : exp_assemble_portal_kits_and_map`) ne génère **pas** une matrice cartésienne aveugle `Territoire × Offre × 4 Portails` ni une arborescence plate mélangée. Il lit `config/csv/commercial_portal_routing_cfg.csv` où chaque ligne définit :
 - `territory_slug`, `sku_id`
 - `target_portal` (`snowflake`, `datarade`, `databricks`, `carto`)
 - `exposure_mode` (`PUBLIC_LISTING`, `PRIVATE_OFFER`, `FREE_SAMPLE`, `BYOC_TEMPLATE`)
@@ -57,12 +57,19 @@ Le `DAG exports` (`Stage 30 : exp_assemble_portal_kits_and_map`) ne génère **p
 - `required_formats` (ex. `parquet_res12` pour Databricks/Snowflake ; `parquet_res12+geoparquet_res9+gpkg_res9+csv_res9` pour Datarade ; `geoparquet_res9+parquet_res12` pour CARTO)
 - `eula_template`, `sample_territory_slug`
 
-### Ajustements obligatoires dans la carte interactive (`commercial_lots_map.svg`)
-En complément des cases à cocher par territoire (`9` lots), le panneau latéral JS intègre **`4` boutons de présélection rapide par portail** permettant d'inspecter instantanément l'emprise et le poids disque de chaque vitrine :
+### Étanchéité des 4 kits portails (`release_v1.0/{portal}/`), dual notebooks & DDL Snowflake Enterprise
+- **Zéro duplication Parquet (`release_v1.0/data/` partagé)** : Stage 30 assemble `4` kits étanches sous `release_v1.0/{snowflake,datarade,databricks,carto}/` contenant chacun uniquement leurs `docs/` (`PUBLISH_PLAYBOOK_*.md`, listing, `CHANGELOG.md` scopé, `DATA_DICTIONARY.csv` filtré sans colonne interne bannie), leurs `3` fichiers `legal/`, leurs `manifests/` (`territory_boundaries.geojson` `OGC:CRS84`, `release_manifest.json` indexant le kit + `../data/...` requis, et `databricks/manifests/delta_sharing_config.json` exclusivement), leurs scripts `sql/` (`0` `datarade/sql/`), leurs `6` visuels `assets/01..06_*.svg` et leur carte dédiée `reports/coverage_map_{portal}.svg`.
+- **Gouvernance dual notebooks (`nbformat 4.5`)** : recette opérateur confinée sous `release_v1.0/reports/qa_notebooks/executive_demo.ipynb` (`0` présence dans les kits clients) vs notebooks clients natifs sous `snowflake/notebooks/quickstart_snowflake.ipynb` et `databricks/notebooks/quickstart_databricks.ipynb` (`0` `notebooks/` sous `carto/` et `datarade/`).
+- **DDL Snowflake Enterprise complet** : `snowflake/sql/snowflake_ddl_and_views.sql` déclare 100 % des tables alignées sur `contract_exp_commercial_packs.yaml`, y compris `PACK_MAGNETS_RES12_ENT`, `PACK_GTFS_TT_RES12_FULL`, `POLES_HIERARCHY_REF` et les `SECURE VIEW` (`0` `CREATE EXTERNAL TABLE`).
+
+### Pipeline SVG / PNG natif `1600x900` (`30` SVGs / `29` PNGs, `0 %` violet)
+En complément des cases à cocher par territoire (`9` lots), la carte interactive globale `release_v1.0/reports/commercial_lots_map.svg` (et son miroir `reports/commercial_lots_map.svg`) intègre **`4` boutons de présélection rapide par portail** :
 1. *Vue Datarade (3 Fiches Vitrines)*
 2. *Vue Snowflake (Enterprise/Pro & Private Listing)*
 3. *Vue Databricks (Delta Multimodal)*
 4. *Vue CARTO (H3 Res-9 Housing & Mobility)*
+
+L'ensemble des **`30` SVGs** (20 assets éditoriaux + 4 miroirs statiques `assets/05_territory_coverage_map.svg` + 4 cartes `{portal}/reports/coverage_map_{portal}.svg` + `release_v1.0/reports/commercial_lots_map.svg` et son miroir) respecte un canevas natif `1600x900` (`0` recadrage destructif), une encapsulation XML `<![CDATA[...]]>` validée en Fail-Fast par `ET.fromstring()`, une palette `0 %` violet (`VIOLET_FREE_PALETTE`, interdiction de `#CC79A7`, `#332288`, `#882255`), des `fill`/`fill-opacity` statiques sur 100 % des hexagones (rendu statique/PNG sans masse noire) et un tooltip CTM (`getScreenCTM().inverse()`) avec clamping. En Stage 40, `geo-sandbox` (Porte 5) rastérise et synchronise atomiquement les **`29` PNGs `1600x900` (`< 500 KB`)** et ré-indexe leurs empreintes SHA-256 dans les **`5` `release_manifest.json`** (racine + 4 portails).
 
 ---
 
@@ -70,30 +77,32 @@ En complément des cases à cocher par territoire (`9` lots), le panneau latéra
 
 - **Périmètre produit Phase 1** : `5` blocs orthogonaux `ISO_*` (`B1_SPINE`, `B2_LOCAL`, `B3_MAGNETS`, `B4_N1_N2_N3`, `B5_GTFS_PEAK_TT`) + `V1..V6` + Tiers + Roll-ups `res9`/`res8` (`archetypes` et `n-var` en pause, greffe future `1:1` sur `h3_res12`). Dérivation autonome de `is_xborder_local`, `is_xborder_rail_hub` et `qa_status_code` dans `B1_SPINE` depuis `ISO_*` et `OVERTURE`.
 - **Territoires & Honnêteté Frontalière (`territory={slug}`)** : `9` territoires canoniques (`benelux_fr_de_corridor`, `be_national`, `lu_national`, `lu_crossborder_basin`, `eurometropole_lille_courtrai_tournai`, `euregio_meuse_rhin`, `scheldt_brabant_crossborder`, `sample_brussels_uccle` ~25k cell., `sample_arlon_lux_border` ~48k cell.). Aucun pack national `NL` ou `DE` sur ce millésime (`BBOX [1.80, 49.30, 6.95, 51.80]` exclut Metz, Nancy, Saarbrücken, Rotterdam et coupe Cologne). Chaque kit inclut le tableau *Geographic Coverage Breakdown* et `manifests/territory_boundaries.geojson` (`OGC:CRS84`).
-- **Typage & Formats** : **`INT32` et `INT64` uniquement** (`0` entier non signé `UINT16`/`UTINYINT` et `0` `INT8`/`INT16` pour compatibilité stricte Apache Iceberg v2/v3, PySpark et Delta Lake) ; `OGC:CRS84` strict (`0` occurrence littérale `EPSG:4326` dans code/YAML/INI/CSV) ; `0` géométrie WKB sur `res12` ; chunking Z-Order par tranches de `2,500,000` lignes au-delà de `500 MB`.
-- **Orchestration & FinOps** :
-  - `geo-sandbox` (`Dockerfile.sandbox`, `0 MB` RAM au repos) exécuté en DooD éphémère (`docker run --rm --network none --memory 8g`) en Stage 40 du `DAG exports`.
-  - Chantier transverse indépendant `data/pins/` (symlinks relatifs + protection en cascade dans `tools/clean_datalake.py`).
+- **Typage & Formats** : **`INT32` et `INT64` uniquement** (`0` entier non signé `UINT16`/`UTINYINT` et `0` `INT8`/`INT16` pour compatibilité stricte Apache Iceberg v2/v3, PySpark et Delta Lake) ; `OGC:CRS84` strict (`0` occurrence littérale de CRS legacy banni dans code/YAML/INI/CSV) ; `0` géométrie WKB sur `res12` ; chunking Z-Order par tranches de `2,500,000` lignes au-delà de `500 MB`.
+- **Orchestration, Reproductibilité & FinOps** :
+  - `geo-sandbox` par portail (`Dockerfile.sandbox`, `0 MB` RAM au repos) exécuté en DooD éphémère (`docker run --rm --network none --user 1000:1000 --memory 8g --cpus 8 --portals all`) en Stage 40 avec suite `_internal_qa`, `command_inventory` (5 commandes) et guide opérateur dédié `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`.
+  - Nommage symétrique `EXP_*` incluant `global.overture_source_dataset`, héritage automatique des métadonnées du parent ISO (`ParentPinResolverMixin` + `capsule_lineage.py`, `0` fuite `uccle_churchill` en `COMMERCIAL`), chaînage E2E complet `reproduce_e2e.sh` (`OVERTURE -> INFRA -> ISO 0-100 -> EXPORTS 10-40 -> Cockpit`).
+  - Socle `data/pins/` (4 pins canoniques en symlinks relatifs) et protection en cascade de `data/exports/active` (+ capsule parente ISO) dans `tools/clean_datalake.py` (`CleanWhitelistMixin._collect_whitelist()`).
   - **Hébergement cloud unique au démarrage** : un seul bucket **AWS S3 (`eu-west-1` ou `eu-central-1`)** pour servir Datarade, les liens signés directs, Snowflake et Databricks (Cloudflare R2 écarté au lancement tant que l'egress mensuel reste `< 1 TB`).
 
 ---
 
 ## 5. Livrables Éditoriaux « Mode d'Emploi Copier-Coller » (`PUBLISH_PLAYBOOK_*.md`)
 
-Pour chaque fiche active définie dans `commercial_portal_routing_cfg.csv`, Stage 30 (`exp_assemble_portal_kits_and_map`) génère un guide opérateur prêt à copier-coller dans les formulaires web des 4 portails (`docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md`, `docs/PUBLISH_PLAYBOOK_DATARADE.md`, `docs/PUBLISH_PLAYBOOK_DATABRICKS.md`, `docs/PUBLISH_PLAYBOOK_CARTO.md`) contenant systématiquement :
+Pour chaque fiche active définie dans `commercial_portal_routing_cfg.csv`, Stage 30 (`exp_assemble_portal_kits_and_map`) génère un guide opérateur confiné dans chaque kit portail (`{portal}/docs/PUBLISH_PLAYBOOK_{PORTAL}.md` : `PUBLISH_PLAYBOOK_SNOWFLAKE.md`, `PUBLISH_PLAYBOOK_DATARADE.md`, `PUBLISH_PLAYBOOK_DATABRICKS.md`, `PUBLISH_PLAYBOOK_CARTO.md`) contenant systématiquement :
 1. **Checklist exacte des facettes UI** : catégorie, sous-catégories, pays/régions à cocher (et exclusions explicites), `Use Cases` à faible concurrence, `Attributes` (`lat`, `lon`, `country_iso2`, `street_name`), cadence (`Quarterly`), formats, badge `Free sample preview`, prix d'affichage (`Starts at €X`) et mention explicite du mode de souscription (`Standard Paid` / `Private Listing`, sans `MCD-eligible` en UE).
 2. **Blocs texte prêts à coller** : titre accrocheur calibré par portail, sous-titre court (`<= 160` car.), texte d'introduction orienté ROI (*Build vs Buy*), tableau *Geographic Coverage Breakdown* et résumé RGPD.
-3. **Séquence d'upload des visuels & échantillons** : ordre exact `Image #1..#6` (`assets/01..06_*.png` avec `05_territory_coverage_map.png` en tête) et référence du fichier Sample à attacher.
+3. **Séquence d'upload des visuels & échantillons** : ordre exact `Image #1..#6` (`{portal}/assets/01..06_*.png` synchronisés et indexés SHA-256 par Stage 40 avec `05_territory_coverage_map.png` en tête + `{portal}/reports/coverage_map_{portal}.png`) et référence du fichier Sample à attacher.
 
 ---
 
 ## 6. Pérennisation Transversale (Règles Métier, Meta-Prompt `agy` & Garde-Fous)
 
-Afin que ces règles survivent à toutes les sessions `agy` futures sans dépendre de `tmp/`, le **Lot E1** doit ancrer 4 artefacts permanents dans le dépôt :
-1. **Charte versionnée (`docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`)** : promotion pérenne du présent journal décisionnel dans `docs/architecture/` (référencé dans l'index documentaire du dépôt).
-2. **Meta-Prompt & Directives `agy` (`AGENTS.md` + templates `inv`/`run` le cas échéant)** : ajout d'un bloc normatif transversal **`[DAG: exports — Règles Métier & Portails]`** imposant à tout agent futur : (a) le routage sélectif par portail (`commercial_portal_routing_cfg.csv`, jamais d'export générique uniforme), (b) le typage strict `INT32`/`INT64` (`0` entier non signé / `INT8` / `INT16`), (c) `OGC:CRS84` strict (`0` `EPSG:4326`), (d) le partitionnement `territory={slug}` et l'honnêteté frontalière (`0` pack national `NL`/`DE` sur ce millésime), et (e) la génération des `PUBLISH_PLAYBOOK_{portal}.md` copier-coller.
-3. **Configuration déclarative Fail-Fast** : `config/csv/commercial_territories_cfg.csv`, `config/csv/commercial_portal_routing_cfg.csv` et `config/ini/exports.ini` comme unique source de vérité (zéro règle portail codée en dur dans les stages Python).
-4. **Tests d'invariants (`tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py`)** : validation statique en `make check-q` de l'intégrité référentielle des CSV de routage, de l'absence de `EPSG:4326` / `UINT16`, et de la conformité des gabarits de titres par portail (ex. syntaxe CARTO `[Thème] - [Zone] (H3 Resolution X)`).
+Afin que ces règles survivent à toutes les sessions `agy` futures sans dépendre de `tmp/`, le dépôt ancre 5 artefacts permanents :
+1. **Charte versionnée (`docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`)** : promotion pérenne du présent journal décisionnel dans `docs/architecture/`.
+2. **Guide Opérateur Sandbox (`docs/guides/GEO_SANDBOX_TEST_GUIDE.md`)** : référence complète des 5 commandes, de la matrice des portes par portail, du schéma `sandbox_validation_report.json`, des codes d'erreur `[REG-EXP-04]` et de la QA SVG/PNG.
+3. **Meta-Prompt & Directives `agy` (`AGENTS.md` + `meta_prompt.yaml`)** : bloc normatif transversal **`[DAG: exports — Règles Métier & Portails]`** imposant à tout agent futur : (a) le routage sélectif par portail (`commercial_portal_routing_cfg.csv`, 4 kits étanches), (b) le typage strict `INT32`/`INT64` (`0` entier non signé / `INT8` / `INT16`), (c) `OGC:CRS84` strict (`0` CRS legacy banni), (d) le partitionnement `territory={slug}` et l'honnêteté frontalière (`0` pack national `NL`/`DE` sur ce millésime), (e) la génération des `PUBLISH_PLAYBOOK_{portal}.md`, dual notebooks, DDL Enterprise et pipeline 30 SVGs / 29 PNGs sans violet, et (f) la symétrie `EXP_*`, l'héritage parent ISO (`0` `uccle_churchill` en `COMMERCIAL`), `reproduce_e2e.sh` et la protection `data/exports/active`.
+4. **Configuration déclarative Fail-Fast** : `config/csv/commercial_territories_cfg.csv`, `config/csv/commercial_portal_routing_cfg.csv`, `config/csv/commercial_columns_cfg.csv`, `config/ini/exports_dag.ini` et `config/ini/exp_*.ini` comme unique source de vérité (zéro règle portail codée en dur dans les stages Python).
+5. **Tests d'invariants (`tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py`)** : validation statique en `make check-q` de l'intégrité référentielle des CSV de routage, de l'absence de CRS legacy banni / `UINT16` / violet Stage 30, de la présence de `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`, de la symétrie `[dags.exports] run_id_fields`, de la protection whitelist `data/exports/active` et de la conformité des gabarits de titres par portail (ex. syntaxe CARTO `[Thème] - [Zone] (H3 Resolution X)`).
 
 ---
 

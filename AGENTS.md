@@ -31,11 +31,21 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
 6. **Livrables éditoriaux copier-coller** :
    - Génération obligatoire des `4` guides opérateur `PUBLISH_PLAYBOOK_SNOWFLAKE.md`, `PUBLISH_PLAYBOOK_DATARADE.md`, `PUBLISH_PLAYBOOK_DATABRICKS.md` et `PUBLISH_PLAYBOOK_CARTO.md` (checklist exacte des facettes UI, blocs texte prêts à coller, séquence d'upload `Image #1..#6`).
 
+7. **4 kits portails étanches, dual notebooks, DDL Enterprise & pipeline 30 SVGs / 29 PNGs (`0 %` violet)** :
+   - Assemblage étanche sous `release_v1.0/{snowflake,datarade,databricks,carto}/` partageant `release_v1.0/data/` (`0` duplication Parquet, `0` fuite inter-portails, `0` `datarade/sql/`, `0` `{datarade,carto}/notebooks/`).
+   - Gouvernance dual notebooks : QA opérateur sous `reports/qa_notebooks/executive_demo.ipynb` vs notebooks clients sous `{snowflake,databricks}/notebooks/quickstart_*.ipynb` ; DDL Snowflake Enterprise complet (`PACK_MAGNETS_RES12_ENT`, `PACK_GTFS_TT_RES12_FULL`, `POLES_HIERARCHY_REF`, `SECURE VIEW`).
+   - `30` SVGs natifs `1600x900` XML `<![CDATA[...]]>` validés `ET.fromstring()`, `0 %` violet (`0` `#CC79A7`/`#332288`/`#882255`), `fill` statiques + tooltip CTM, et `29` PNGs `1600x900` (`< 500 KB`) rastérisés/synchronisés en Stage 40 avec ré-indexation SHA-256 des `5` `release_manifest.json`.
+
+8. **Symétrie `EXP_*`, héritage parent ISO, reproductibilité E2E, protection `data/exports/active` & Guide Sandbox** :
+   - Nommage symétrique `[dags.exports] run_id_fields` incluant `global.overture_source_dataset`, héritage automatique des métadonnées parent ISO (`ParentPinResolverMixin` + `capsule_lineage.py`, `0` fuite `uccle_churchill` en `COMMERCIAL`).
+   - Chaînage E2E complet `reproduce_e2e.sh` (`OVERTURE -> INFRA -> ISO 0-100 -> EXPORTS 10-40 -> Cockpit`), protection en cascade de `data/exports/active` (+ parent ISO) et `data/pins/` dans `tools/clean_datalake.py`, et validation hors-ligne par portail documentée dans `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`.
+
 ## Références Normatives SSOT
 
 - Charte complète (préséance normative) : `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`
+- Guide opérateur & QA `geo-sandbox` : `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`
 - Contrat IA & garde-fous fractals : `meta_prompt.yaml`
-- Spécification SSOT : `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`
+- Spécifications SSOT : `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_03.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_14.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_15.yaml`
 - Chargeur Fail-Fast & validateur SSOT : `core/utils/config/exports_catalog_loader.py`
 - Catalogues CSV SSOT commerciaux :
   - `config/csv/commercial_territories_cfg.csv`

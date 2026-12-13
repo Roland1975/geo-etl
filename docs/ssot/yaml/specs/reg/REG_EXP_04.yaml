@@ -26,7 +26,10 @@ specifications:
       SKIP datarade), Porte 3 (nbconvert headless sur notebooks clients snowflake/databricks +
       reports/qa_notebooks/executive_demo.ipynb sous _internal_qa, SKIP datarade/carto), Porte 4
       (GeoParquet 1.1 OGC:CRS84 ignorant geometry/bbox + GPKG/CSV.gz filtrés sur required_formats +
-      DATA_DICTIONARY.csv, SKIP snowflake/databricks) et Porte 5 (XML ET.fromstring() + PNG 1600x900
-      stddev > 5.0 < 500 KB sur 6 assets + coverage_map_{portal}.svg + commercial_lots_map.svg).
-    implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py & tools/mixins/sandbox_validator/*.py"
+      DATA_DICTIONARY.csv, SKIP snowflake/databricks) et Porte 5 (XML ET.fromstring() + 29 PNGs
+      1600x900 stddev > 5.0 < 500 KB : 24 assets + 4 coverage_map_{portal}.png +
+      commercial_lots_map.png). Le guide opérateur docs/guides/GEO_SANDBOX_TEST_GUIDE.md documente
+      l'architecture, l'inventaire 5 commandes, le schéma JSON, les codes d'erreur, le debug isolé,
+      les codes de sortie CI et la QA visuelle/programmatique SVG/PNG.
+    implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
     test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py"

@@ -8,24 +8,25 @@ specifications:
     description: >-
       Finalise l'industrialisation bout-en-bout du 4e DAG commercial EXPORTS (4 étapes 10..40 dans
       config/ini/exports_dag.ini, 29 étapes Multi-DAG enregistrées dans _STAGE_COST_BUCKETS) :
-      1) Stage 40 exp_validate_sandbox_and_publish (config/ini/exp_validate_sandbox_and_publish.ini,
-      ExpSandboxDockerMixin 4/4 defs 0 nested, ExpValidateSandboxAndPublishProcessor,
-      ExpValidateSandboxAndPublishExecutor) : inspecte localement le digest Docker geo-etl-sandbox:latest
-      (Fail-Fast si absent -> make sandbox-build), résout les montages DooD via HOST_PWD (:ro sur /app,
-      data/runs, data/pins et :rw strictement confiné à validation_out/), exécute le conteneur éphémère
-      hors-ligne (--rm --network none --user 1000:1000 --memory 8g --cpus 8 --sample-only) sous
-      heartbeat_monitor et vérifie sandbox_validation_report.json (status == PASS, exit_code == 0).
-      2) Synchronise atomiquement (tmp + os.replace) les 6 PNGs 1600x900 dans release_<ver>/assets/,
-      sandbox_validation_report.json dans release_<ver>/manifests/ et inscrit sandbox_image_digest dans
-      lineage_manifest.json.
+      1) Stage 40 exp_validate_sandbox_and_publish (config/ini/exp_validate_sandbox_and_publish.ini avec
+      sandbox_portals = all, ExpSandboxDockerMixin + ExpSandboxCommandsMixin 4/4 defs 0 nested,
+      ExpValidateSandboxAndPublishProcessor/Executor) : inspecte geo-etl-sandbox:latest (Fail-Fast ->
+      make sandbox-build), résout les montages DooD via HOST_PWD (:ro /app, data/runs, data/pins ; :rw
+      validation_out/), exécute le conteneur hors-ligne (--rm --network none --user 1000:1000 --memory 8g
+      --cpus 8 --portals all --sample-only) sous heartbeat_monitor et vérifie sandbox_validation_report.json.
+      2) ExpSandboxCommandsMixin (mixin_exp_sandbox_commands.py) construit command_inventory (5 clés),
+      porte le CLI propre de make sandbox-validate (portals=, 0 one-liner python -c), synchronise
+      atomiquement les 29 PNGs 1600x900 (+ miroir reports/commercial_lots_map.png), ré-indexe SHA-256
+      les 5 release_manifest.json (racine + 4 portails), inscrit sandbox_image_digest dans
+      lineage_manifest.json et émet le résumé docs/guides/GEO_SANDBOX_TEST_GUIDE.md dans
+      01_report_exp_validate_sandbox_and_publish.txt.
       3) Garde-fou Fail-Fast de promotion commerciale : atomic_promote_exports_active() sous verrou POSIX
       exclusif fcntl.flock (data/exports/.exports_swap.lock) n'autorise le swap atomique du symlink relatif
       data/exports/active -> ../runs/exports/EXP_.../release_v1.0 que si release_mode == COMMERCIAL ET
-      la capsule parente ISO vérifiée via load_parent_iso_lineage_and_overture() porte active_toi ==
-      benelux_fr_de (et dataset hors {uccle_churchill, brussels, test_toi}) ; toute exécution TEST_ONLY ou
-      emprise réduite est strictement bloquée (BLOCKED_TEST_ONLY / ValueError).
+      la capsule parente ISO porte active_toi == benelux_fr_de (dataset hors TEST_ONLY) ; sinon
+      BLOCKED_TEST_ONLY / ValueError.
       4) Surface CLI dédiée makefiles/04_dag_exports.mk (4 cibles .PHONY 100% anglais : exports,
-      exp-activate, sandbox-build, sandbox-validate ; total 85 cibles .PHONY dans make help section
-      [DAG: EXPORTS]) et double garde WKB EXPORTS O(1) dans tools/audit_parquet_meta.py (dag=exports).
-    implementation: "config/ini/exports_dag.ini, config/ini/exp_validate_sandbox_and_publish.ini, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py, core/logic_exp_validate_sandbox_and_publish.py, executors/exec_exp_validate_sandbox_and_publish.py, makefiles/04_dag_exports.mk, Makefile, tools/make_help.py & tools/audit_parquet_meta.py"
+      exp-activate, sandbox-build, sandbox-validate ; section [DAG: EXPORTS]) et double garde WKB EXPORTS
+      O(1) dans tools/audit_parquet_meta.py (dag=exports).
+    implementation: "config/ini/exports_dag.ini, config/ini/exp_validate_sandbox_and_publish.ini, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py, core/logic_exp_validate_sandbox_and_publish.py, executors/exec_exp_validate_sandbox_and_publish.py, makefiles/04_dag_exports.mk, Makefile, tools/make_help.py, tools/audit_parquet_meta.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
     test_binding: "test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py"

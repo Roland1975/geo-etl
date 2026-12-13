@@ -1,10 +1,14 @@
 # tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py
 
+import json
+import os
 from pathlib import Path
 import shutil
 import pytest
 import yaml
 
+from config.settings import load_config
+from core.mixins.exp_assemble_portal_kits_and_map import BANNED_VIOLET_HEX_CODES, VIOLET_FREE_PALETTE
 from core.utils.config.exports_catalog_loader import (
     CARTO_TITLE_RE,
     COMMERCIAL_COLUMNS_CSV,
@@ -19,6 +23,7 @@ from core.utils.config.exports_catalog_loader import (
     VALID_COMMERCIAL_VERTICALS,
     VALID_TERRITORY_ISO2,
 )
+from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.utils_config import (
     load_commercial_columns_cfg,
     load_commercial_portal_routing_cfg,
@@ -26,6 +31,7 @@ from core.utils.utils_config import (
     validate_commercial_exports_catalog,
 )
 from tests.base_test import BaseGeoETLTest
+from tools.mixins.clean_datalake.mixin_clean_whitelist import CleanWhitelistMixin
 
 
 class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
@@ -157,3 +163,42 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             pr.write_text(pr.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
             with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
                 validate_commercial_exports_catalog(sp)
+
+        # 6) GEO_SANDBOX_TEST_GUIDE.md presence & normative tokens
+        guide_p = root / "docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+        assert guide_p.is_file()
+        guide_txt = guide_p.read_text(encoding="utf-8")
+        assert guide_txt.splitlines()[0] == "# docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring"):
+            assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md token: {gtok}"
+
+        # 7) Zero banned violet hex codes in Stage 30 templates & code
+        banned_v = {h.upper() for h in BANNED_VIOLET_HEX_CODES}
+        assert not (banned_v & {h.upper() for h in VIOLET_FREE_PALETTE})
+        s30_files = [*sorted((root / "config/templates/exports").glob("*.yaml")), *sorted((root / "core/mixins/exp_assemble_portal_kits_and_map").glob("*.py")), root / "core/logic_exp_assemble_portal_kits_and_map.py"]
+        for fp in s30_files:
+            lines = [ln for ln in fp.read_text(encoding="utf-8").splitlines() if not (fp.name == "mixin_lots_interactive_svg.py" and "BANNED_VIOLET_HEX_CODES" in ln)]
+            body_up = "\n".join(lines).upper()
+            assert not any(hx in body_up for hx in banned_v), f"Banned violet hex in {fp.as_posix()}"
+
+        # 8) Symmetric EXP_* run_id_fields including global.overture_source_dataset
+        base_cfg = load_config(apply_override=False)
+        exp_fields, iso_fields = get_dag_spec(base_cfg, "exports")["run_id_fields"], get_dag_spec(base_cfg, "iso")["run_id_fields"]
+        assert exp_fields == ["global.overture_release", "global.overture_source_dataset", "global.active_toi", "exp_build_canonical_packs.catalog_version"]
+        assert "global.overture_source_dataset" in iso_fields and "global.overture_source_dataset" in exp_fields
+
+        # 9) Whitelist protection of data/exports/active + parent ISO run in CleanWhitelistMixin
+        sim_d = self.tmp_path / "sim_clean_active/data"
+        exp_rel = sim_d / "runs/exports/EXP_SIM_V1/release_v1.0"
+        exp_rel.mkdir(parents=True)
+        (sim_d / "runs/exports/EXP_SIM_V1/lineage_manifest.json").write_text(json.dumps({"parent_iso_run_id": "ISO_SIM_PARENT"}), encoding="utf-8")
+        (sim_d / "exports").mkdir(parents=True)
+        os.symlink("../runs/exports/EXP_SIM_V1/release_v1.0", sim_d / "exports/active")
+        wl_paths = {
+            "data_dir": sim_d, "data_root": sim_d.resolve(), "runs_dir": sim_d / "runs",
+            "ov_manifest": sim_d / "in/overture/manifests/overture_manifest.json", "ov_base": sim_d / "in/overture",
+            "inf_manifest": sim_d / "infra/manifests/infra_manifest.json", "vtiles_dir": sim_d / "infra/valhalla_tiles",
+            "prep_drops_dir": sim_d / "infra/prepared", "active_drop": "", "maps_dir": sim_d / "infra/maps", "metrics_dir": sim_d / "metrics",
+        }
+        wl, _pp, _bp = CleanWhitelistMixin()._collect_whitelist(wl_paths, set(), set())
+        assert "EXP_SIM_V1" in wl["runs"] and "ISO_SIM_PARENT" in wl["runs"]
