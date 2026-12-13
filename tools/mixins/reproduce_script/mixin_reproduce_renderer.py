@@ -31,7 +31,7 @@ class ReproduceRendererMixin:
             f"# Source Run    : {src_run}",
             f"# Capsule Path  : {cap_rel}",
             f"# Generated UTC : {now_utc}",
-            f"# Provenance    : overture={prov['overture']} | infra={prov['infra']} | iso={prov['iso']}",
+            f"# Provenance    : overture={prov['overture']} | infra={prov['infra']} | iso={prov['iso']}" + (f" | exports={prov['exports']}" if "exports" in prov else ""),
             f"# Generator Cmd : {gen_cmd}",
             "# ==============================================================================",
             "",
@@ -46,6 +46,7 @@ class ReproduceRendererMixin:
             f'FETCH_OSM="${{FETCH_OSM:-{f_osm}}}"',
             f'FETCH_GTFS="${{FETCH_GTFS:-{f_gtfs}}}"',
             *[f'{k}="${{{k}:-1}}"' for k in ("RUN_OVERTURE", "RUN_INFRA_0_30", "RUN_INFRA_40_55", "RUN_INFRA_PROMOTE", "RUN_ISO", "RUN_COCKPIT")],
+            *([f'RUN_EXPORTS="${{RUN_EXPORTS:-1}}"', f'EXPORTS_STAGES="${{EXPORTS_STAGES:-{str(ctx.get("exports_stages") or "10-40").strip()}}}"', f'PARENT_ISO_RUN="${{PARENT_ISO_RUN:-{str(ctx.get("parent_iso_run_id") or "").strip()}}}"'] if ctx.get("exports_enabled") else []),
             f'INFRA_STAGES_40_55="${{INFRA_STAGES_40_55:-{s_40_55}}}"',
             "",
             "# CLI argument parsing (--dry-run is the safe default)",
@@ -60,7 +61,7 @@ class ReproduceRendererMixin:
             "  --dry-run  Print all planned Makefile commands without executing them (default).",
             "  --execute  Execute the full E2E pipeline sequence in-place.",
             "  --help     Display this usage message and exit 0.",
-            "Environment overrides: RELEASE, DROP_DATE, TOI, DATASET, PROFILE, FETCH_OVERTURE, FETCH_OSM, FETCH_GTFS, RUN_OVERTURE, RUN_INFRA_0_30, RUN_INFRA_40_55, RUN_INFRA_PROMOTE, RUN_ISO, RUN_COCKPIT, INFRA_STAGES_40_55.",
+            "Environment overrides: RELEASE, DROP_DATE, TOI, DATASET, PROFILE, FETCH_OVERTURE, FETCH_OSM, FETCH_GTFS, RUN_OVERTURE, RUN_INFRA_0_30, RUN_INFRA_40_55, RUN_INFRA_PROMOTE, RUN_ISO" + (", RUN_EXPORTS, EXPORTS_STAGES, PARENT_ISO_RUN" if ctx.get("exports_enabled") else "") + ", RUN_COCKPIT, INFRA_STAGES_40_55.",
             "USAGE",
             "      exit 0 ;;",
             "    *)",
@@ -190,9 +191,13 @@ class ReproduceRendererMixin:
                 "fi",
                 "",
             ])
+        has_exp = bool(ctx.get("exports_enabled"))
+        if has_exp:
+            lines.extend([cls.render_exports_section(ctx), ""])
+        cockpit_phase = "PHASE 5" if has_exp else "PHASE 4"
         lines.extend([
             "# ------------------------------------------------------------------------------",
-            "# PHASE 4: Datalake Cockpit Offline Portal Refresh",
+            f"# {cockpit_phase}: Datalake Cockpit Offline Portal Refresh",
             "# ------------------------------------------------------------------------------",
             'if [[ "${RUN_COCKPIT}" == "1" ]]; then',
             "  run_cmd make cockpit",

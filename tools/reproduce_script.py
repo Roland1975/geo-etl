@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Mapping, Optional, Set, Union
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.base_tool import BaseCLITool
-from tools.mixins.reproduce_script import ReproduceLineageMixin, ReproduceRendererMixin
+from tools.mixins.reproduce_script import ReproduceExportsMixin, ReproduceLineageMixin, ReproduceRendererMixin
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ def _parse_bool_arg(raw: Optional[str], default: bool) -> bool:
     raise ValueError(f"[TOOL-DEVEX-13] [GLOBAL-ARC-27] Invalid boolean value '{raw}' (expected 0|1|true|false).")
 
 
-class ReproduceScriptTool(ReproduceRendererMixin, ReproduceLineageMixin, BaseCLITool):
+class ReproduceScriptTool(ReproduceExportsMixin, ReproduceRendererMixin, ReproduceLineageMixin, BaseCLITool):
     """[TOOL-DEVEX-13] [GLOBAL-ARC-27] Generates executable E2E Bash reproduction scripts (Forward & Reverse lineage)."""
 
     def render_script(self, ctx: Mapping[str, Any]) -> str:
@@ -88,6 +88,8 @@ class ReproduceScriptTool(ReproduceRendererMixin, ReproduceLineageMixin, BaseCLI
             )
         else:
             ctx = self.resolve_capsule_lineage_chain(self.config, self.root_dir, run_override=run_id, dag_name=dag_name)
+            if ctx["target_dag"] == "exports":
+                ctx = self.resolve_exports_capsule_chain(self.config, self.root_dir, exp_ctx=ctx)
         raw_out = Path(out_path) if (out_path is not None and str(out_path).strip()) else None
         abs_root = Path(os.path.abspath(self.root_dir))
         abs_out = Path(os.path.abspath(raw_out if raw_out.is_absolute() else (self.root_dir / raw_out))) if raw_out is not None else None
@@ -162,7 +164,7 @@ class ReproduceScriptTool(ReproduceRendererMixin, ReproduceLineageMixin, BaseCLI
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-13] Generate executable E2E Bash reproduction scripts (Forward or Reverse lineage).")
     parser.add_argument("--run", dest="run_id", default=None, help="Target Time Capsule run_id or path for Reverse mode.")
-    parser.add_argument("--dag", dest="dag_name", default=None, help="Target DAG name (iso|infra|overture) for Reverse mode.")
+    parser.add_argument("--dag", dest="dag_name", default=None, help="Target DAG name (iso|infra|overture|exports) for Reverse mode.")
     parser.add_argument("--toi", default=None, help="Target TOI slug for Forward greenfield mode.")
     parser.add_argument("--dataset", default=None, help="Optional Overture dataset override for Forward mode.")
     parser.add_argument("--profile", default=None, help="Optional GTFS profile override for Forward mode.")

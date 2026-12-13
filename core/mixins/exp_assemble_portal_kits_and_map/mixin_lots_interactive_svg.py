@@ -117,7 +117,9 @@ class LotsInteractiveSvgMixin:
         if env_pq is not None and env_pq.is_file():
             env_esc = env_pq.as_posix().replace("'", "''")
             c_rows = self.conn.execute(
-                f"SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true), {float(simplify_tol_m)})) "
+                f"SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology("
+                f"CASE WHEN ABS(ST_XMax(geometry)) <= 180 AND ABS(ST_YMax(geometry)) <= 90 "
+                f"THEN ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true) ELSE geometry END, {float(simplify_tol_m)})) "
                 f"FROM read_parquet('{env_esc}') WHERE geometry IS NOT NULL"
             ).fetchall()
             for (gj_raw,) in c_rows:

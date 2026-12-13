@@ -91,6 +91,27 @@ class CleanWhitelistMixin:
             {(paths["prep_drops_dir"] / "active").resolve().name} if (paths["prep_drops_dir"] / "active").is_symlink() else set()
         )
         eff_runs: Set[str] = set(keep_runs) | ({str(inf_doc.get("producer_run_id") or "").strip()} - {""})
+        exp_active_link = paths["data_dir"] / "exports" / "active"
+        if exp_active_link.is_symlink():
+            exp_resolved = exp_active_link.resolve()
+            if exp_resolved.exists() and exp_resolved.is_relative_to(paths["data_root"]):
+                exp_run_dir = (
+                    exp_resolved.parent
+                    if (exp_resolved.name.startswith("release_") and exp_resolved.parent.is_dir())
+                    else (exp_resolved.parent if (not exp_resolved.name.startswith("EXP_") and (exp_resolved.parent / "lineage_manifest.json").is_file()) else exp_resolved)
+                )
+                eff_runs.add(exp_run_dir.name)
+                parent_iso_id = str(self._read_json(exp_run_dir / "lineage_manifest.json").get("parent_iso_run_id") or "").strip()
+                if parent_iso_id:
+                    eff_runs.add(parent_iso_id)
+                    p_iso_lin = self._read_json(paths["runs_dir"] / "iso" / parent_iso_id / "lineage_manifest.json")
+                    if p_iso_lin:
+                        for lk, bucket in (("overture_release", keep_ov_rel), ("drop_date", keep_drops), ("tiles_hash", keep_tiles), ("valhalla_graph_hash", keep_tiles), ("gtfs_bundle_hash", keep_gtfs)):
+                            if str(p_iso_lin.get(lk) or "").strip():
+                                bucket.add(str(p_iso_lin[lk]).strip())
+                        p_osmb, p_osmh = str(p_iso_lin.get("osm_bundle_id") or "").strip(), str(p_iso_lin.get("osm_graph_hash") or "").strip()
+                        if p_osmb and p_osmh:
+                            keep_cache.add(f"{p_osmb}__{p_osmh}")
         wl: Dict[str, Set[str]] = {
             "overture_releases": keep_ov_rel | pin_wl["overture_releases"],
             "overture_revisions": keep_ov_revs | pin_wl["overture_revisions"],

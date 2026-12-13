@@ -188,3 +188,16 @@ class TestToolDevex03PinsCascadeProtection(BaseGeoETLTest):
             (data_dir / "in/drops/2026-11-26").as_posix(),
         ):
             assert expected_cand in cand_paths, f"[TOOL-DEVEX-03] Expected post-unpin candidate missing: {expected_cand}"
+
+        # 7) Active data/exports/active symlink protects EXP_ACTIVE & its parent_iso_run_id even with 0 pins
+        exp_act = data_dir / "runs/exports/EXP_ACTIVE"
+        (exp_act / "release_v1.0").mkdir(parents=True, exist_ok=True)
+        iso_exp_p = data_dir / "runs/iso/ISO_EXP_PARENT"
+        iso_exp_p.mkdir(parents=True, exist_ok=True)
+        (iso_exp_p / "lineage_manifest.json").write_text(json.dumps({"run_id": "ISO_EXP_PARENT", "overture_release": "2026-11-18.0", "drop_date": "2026-12-09"}), encoding="utf-8")
+        (exp_act / "lineage_manifest.json").write_text(json.dumps({"parent_iso_run_id": "ISO_EXP_PARENT"}), encoding="utf-8")
+        (data_dir / "exports").mkdir(parents=True, exist_ok=True)
+        os.symlink("../runs/exports/EXP_ACTIVE/release_v1.0", data_dir / "exports/active")
+        act_res = clean_tool.execute(apply=True, strict_active_only=True, include_archives=True, purge_old_drops=True)
+        assert {"EXP_ACTIVE", "ISO_EXP_PARENT"}.issubset(set(act_res["protected"]["runs"]))
+        assert exp_act.is_dir() and iso_exp_p.is_dir() and not (data_dir / "runs/iso/ISO_PIN").exists()

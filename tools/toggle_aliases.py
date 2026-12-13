@@ -1,9 +1,11 @@
 # tools/toggle_aliases.py
 
 import argparse
+import json
+import logging
 from pathlib import Path
 import sys
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import load_config
@@ -16,6 +18,16 @@ from tools.mixins.toggle_aliases import (
     ParentPinResolverMixin,
     StageFallbackResolverMixin,
     ToggleCliActionsMixin,
+)
+
+logger = logging.getLogger(__name__)
+
+_PARENT_CLI_INHERIT_SPECS: Tuple[Tuple[int, str, str, str], ...] = (
+    (4, "toi_override", "active_toi", "active_toi"),
+    (5, "dataset_override", "overture_source_dataset", "overture_dataset"),
+    (6, "release_override", "overture_release", "overture_release"),
+    (12, "gtfs_profile_override", "active_gtfs_profile", "profile"),
+    (14, "drop_override", "active_infra_drop", "drop_date"),
 )
 
 
@@ -37,24 +49,50 @@ class ToggleAliasesTool(
         parent_run_override: Optional[str] = None,
         **kwargs: Any,
     ) -> Path:
-        execution_order = args[1] if len(args) > 1 else kwargs.get("execution_order")
-        ini_dir_name = args[2] if len(args) > 2 else kwargs.get("ini_dir_name", "ini")
-        runs_base_dir = args[7] if len(args) > 7 else kwargs.get("runs_base_dir")
-        dag_name = args[9] if len(args) > 9 else kwargs.get("dag_name")
-        baseline_run = kwargs.get("baseline_run_override")
+        args_list: List[Any] = list(args)
+        execution_order = args_list[1] if len(args_list) > 1 else kwargs.get("execution_order")
+        ini_dir_name = args_list[2] if len(args_list) > 2 else kwargs.get("ini_dir_name", "ini")
+        runs_base_dir = args_list[7] if len(args_list) > 7 else kwargs.get("runs_base_dir")
+        dag_name = args_list[9] if len(args_list) > 9 else kwargs.get("dag_name")
+        baseline_run = args_list[15] if len(args_list) > 15 else kwargs.get("baseline_run_override")
         parent_path: Optional[Path] = None
+        cli_overrides: Dict[str, Any] = {}
         has_base = baseline_run is not None and bool(str(baseline_run).strip())
         has_parent = parent_run_override is not None and bool(str(parent_run_override).strip())
         if has_base or has_parent:
             base_cfg = load_config(ini_dir_name=str(ini_dir_name), apply_override=False)
             target_runs_dir = Path(runs_base_dir) if runs_base_dir is not None else Path(str(base_cfg["global.output_base_dir"]))
             if has_base:
-                kwargs["baseline_run_override"] = cls.resolve_cli_run_pin(str(baseline_run), target_runs_dir, dag_name=dag_name)
+                resolved_base = cls.resolve_cli_run_pin(str(baseline_run), target_runs_dir, dag_name=dag_name)
+                if len(args_list) > 15:
+                    args_list[15] = resolved_base
+                else:
+                    kwargs["baseline_run_override"] = resolved_base
             if has_parent:
                 parent_path = cls.resolve_parent_run_override(parent_run_override, base_cfg, target_runs_dir)
-        ov_path = super().generate_override_file(*args, **kwargs)
+                if parent_path is not None and (parent_path / "lineage_manifest.json").is_file():
+                    lin_path = parent_path / "lineage_manifest.json"
+                    try:
+                        parent_lineage = json.loads(lin_path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError) as exc:
+                        logger.error("[TOOL-DEVEX-05] [TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid parent lineage JSON '%s': %s", lin_path.as_posix(), exc)
+                        raise ValueError(f"[TOOL-DEVEX-05] [TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid parent lineage JSON '{lin_path.as_posix()}': {exc}") from exc
+                    if not isinstance(parent_lineage, dict):
+                        logger.error("[TOOL-DEVEX-05] [TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent lineage manifest '%s' must be a JSON object.", lin_path.as_posix())
+                        raise ValueError(f"[TOOL-DEVEX-05] [TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent lineage manifest '{lin_path.as_posix()}' must be a JSON object.")
+                    for arg_idx, kw_name, ini_key, lin_key in _PARENT_CLI_INHERIT_SPECS:
+                        has_pos = len(args_list) > arg_idx
+                        raw_val = args_list[arg_idx] if has_pos else kwargs.get(kw_name)
+                        if raw_val is not None and str(raw_val).strip():
+                            cli_overrides[ini_key] = str(raw_val).strip()
+                        else:
+                            inherited_val = str(parent_lineage.get(lin_key) or "").strip().strip('"').strip("'")
+                            if inherited_val:
+                                if has_pos: args_list[arg_idx] = inherited_val
+                                else: kwargs[kw_name] = inherited_val
+        ov_path = super().generate_override_file(*args_list, **kwargs)
         if parent_path is not None:
-            cls.inject_parent_run_into_override(ov_path, parent_path, execution_order=execution_order)
+            cls.inject_parent_run_into_override(ov_path, parent_path, execution_order=execution_order, cli_overrides=cli_overrides)
         return ov_path
 
     def execute(self, *args: Any, **kwargs: Any) -> Path:

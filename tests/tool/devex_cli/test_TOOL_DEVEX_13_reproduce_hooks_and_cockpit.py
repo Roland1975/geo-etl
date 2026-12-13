@@ -1,5 +1,6 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py
 
+import ast
 from contextlib import ExitStack
 import json
 import os
@@ -15,6 +16,7 @@ import yaml
 import main as main_mod
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import TransitBaselineTool
+from tools.mixins.reproduce_script import ReproduceExportsMixin
 from tools.overture_admin import OvertureAdminTool
 from tools.reproduce_script import ReproduceScriptTool
 
@@ -179,3 +181,29 @@ class TestToolDevex13ReproduceHooksAndCockpit(BaseGeoETLTest):
         ):
             stxt = (repo_root / spec_p).read_text(encoding="utf-8")
             assert len(stxt.splitlines()) <= 45 and all(tok in stxt for tok in tokens)
+
+        # 7. Reverse EXPORTS chaining (ReproduceExportsMixin AST + ISO->EXPORTS->Cockpit + fallback + Fail-Fast)
+        exp_mt = ast.parse((repo_root / "tools/mixins/reproduce_script/mixin_reproduce_exports.py").read_text(encoding="utf-8"))
+        exp_cls = [n for n in exp_mt.body if isinstance(n, ast.ClassDef)]
+        assert issubclass(ReproduceScriptTool, ReproduceExportsMixin) and len(exp_cls) == 1 and exp_cls[0].bases == [] and sum(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(exp_mt)) == 2
+        p_iso, exp_cap = ws / f"data/runs/iso/ISO_20261213T155142_{rel}_{ds}_benelux_fr_de", ws / f"data/runs/exports/EXP_20261213T160000_{rel}_{ds}_benelux_fr_de_v1.0"
+        p_iso.mkdir(parents=True, exist_ok=True); exp_cap.mkdir(parents=True, exist_ok=True)
+        (p_iso / "lineage_manifest.json").write_text(json.dumps({"dag_name": "iso", "run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
+        (exp_cap / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_cap.name, "parent_iso_run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
+        repro_tool = ReproduceScriptTool(root_dir=ws, config={**ws_cfg, "global.overture_source_dataset": "uccle_churchill", "exp_build_canonical_packs.parent_iso_run": ""})
+        res_exp = repro_tool.execute(run_id=exp_cap.name, dag_name="exports", out_path=exp_cap / "reproduce_e2e.sh")
+        sc = res_exp["script"]
+        assert res_exp["target_dag"] == "exports" and res_exp["dataset"] == ds and 'DATASET="${DATASET:-benelux_border_corridor}"' in sc
+        assert 'make iso-activate stages="0-100"' in sc and "# PHASE 4: EXPORTS" in sc and sc.index("# PHASE 4: EXPORTS") < sc.index("# PHASE 5: Datalake Cockpit") and f'PARENT_ISO_RUN="${{PARENT_ISO_RUN:-{p_iso.name}}}"' in sc
+        assert subprocess.run(["bash", "-n", str(exp_cap / "reproduce_e2e.sh")], capture_output=True, text=True).returncode == 0
+        dry_all = subprocess.run(["bash", str(exp_cap / "reproduce_e2e.sh"), "--dry-run"], capture_output=True, text=True)
+        dry_no_exp = subprocess.run(["bash", str(exp_cap / "reproduce_e2e.sh"), "--dry-run"], env={**os.environ, "RUN_EXPORTS": "0"}, capture_output=True, text=True)
+        assert dry_all.returncode == 0 and "make exp-activate" in dry_all.stdout and "make exports" in dry_all.stdout and "make exports" not in dry_no_exp.stdout
+        (p_iso / "lineage_manifest.json").unlink(); p_iso.rmdir()
+        res_fb = repro_tool.execute(run_id=exp_cap.name, dag_name="exports")
+        assert res_fb["provenance"]["iso"] == f"parent_ref:{p_iso.name}" and res_fb["dataset"] == ds and 'make iso-activate stages="0-100"' in res_fb["script"]
+        exp_bad = ws / "data/runs/exports/EXP_20261213T160500_noparent"
+        exp_bad.mkdir(parents=True, exist_ok=True)
+        (exp_bad / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_bad.name}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-13\] \[GLOBAL-ARC-27\]"):
+            repro_tool.execute(run_id=exp_bad.name, dag_name="exports")

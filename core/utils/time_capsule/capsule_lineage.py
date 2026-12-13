@@ -233,12 +233,23 @@ def build_lineage_manifest(
             if "exp_build_canonical_packs.parent_iso_run" in config and str(config["exp_build_canonical_packs.parent_iso_run"]).strip()
             else (str(config["global.parent_iso_run"]).strip().strip('"').strip("'") if "global.parent_iso_run" in config and str(config["global.parent_iso_run"]).strip() else "")
         )
-        parent_iso_run_id = ""
+        parent_iso_run_id, parent_dir = "", None
         if raw_parent:
-            try: parent_iso_run_id = resolve_parent_iso_run_dir(config, parent_ref_override=raw_parent).name
+            try:
+                parent_dir = resolve_parent_iso_run_dir(config, parent_ref_override=raw_parent)
+                parent_iso_run_id = parent_dir.name
             except (FileNotFoundError, KeyError, ValueError) as exc:
                 logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Falling back to raw parent_iso_run_id for '%s': %s", raw_parent, exc)
                 parent_iso_run_id = Path(raw_parent).name
+        if parent_dir is not None and (parent_dir / "lineage_manifest.json").is_file():
+            try:
+                p_lin = json.loads((parent_dir / "lineage_manifest.json").read_text(encoding="utf-8"))
+                if isinstance(p_lin, dict):
+                    for k in ("overture_release", "overture_dataset", "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "profile", "active_toi"):
+                        if str(p_lin.get(k) or "").strip(): manifest[k] = str(p_lin[k]).strip()
+                    if isinstance(p_lin.get("res6_scope"), list) and p_lin["res6_scope"]: manifest["res6_scope"] = [str(t).strip().lower() for t in p_lin["res6_scope"] if str(t).strip()]
+            except (OSError, ValueError) as exc:
+                logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Ignoring unreadable parent ISO lineage '%s': %s", parent_dir.as_posix(), exc)
         catalog_version = (
             str(config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
             if "exp_build_canonical_packs.catalog_version" in config and str(config["exp_build_canonical_packs.catalog_version"]).strip()

@@ -1,6 +1,7 @@
 # tests/global_arc/dag_dispatcher/test_GLOBAL_ARC_52_exports_dag_registry.py
 
 import ast
+import json
 from pathlib import Path
 from typing import Any, Dict
 
@@ -9,7 +10,9 @@ import pytest
 from config.settings import get_latest_override_file, load_config, resolve_ini_file_path
 from core.utils.dag.dag_run_paths import get_dag_run_dir, infer_run_dag
 from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags
+from core.utils.utils_time_capsule import build_lineage_manifest
 from tests.base_test import BaseGeoETLTest
+from tools.toggle_aliases import ToggleAliasesTool
 
 
 class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
@@ -32,6 +35,7 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
         ]
         assert exp_spec["run_id_fields"] == [
             "global.overture_release",
+            "global.overture_source_dataset",
             "global.active_toi",
             "exp_build_canonical_packs.catalog_version",
         ]
@@ -81,7 +85,7 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
             "requires_infra_preflight = true\nrequires_overture_preflight = true\n"
             "requires_footprint_preflight = true\nrequires_iso_parent_preflight = false\n"
             "[dags.exports]\nprefix = EXP\norder_key = exports_dag.execution_order\n"
-            "run_id_fields = ['global.overture_release', 'global.active_toi', 'exp_build_canonical_packs.catalog_version']\n"
+            "run_id_fields = ['global.overture_release', 'global.overture_source_dataset', 'global.active_toi', 'exp_build_canonical_packs.catalog_version']\n"
             "requires_infra_preflight = false\nrequires_overture_preflight = false\n"
             "requires_footprint_preflight = false\nrequires_iso_parent_preflight = true\n"
             "[global]\noutput_base_dir = data/runs\nactive_toi = brussels\ntoi_brussels = [4.22, 50.70, 4.52, 50.93]\n"
@@ -160,3 +164,38 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
             stripped = ln.strip()
             if stripped and not stripped.startswith((";", "#", "[")):
                 assert ";" not in stripped and "#" not in stripped
+
+        # 6) Parent ISO lineage inheritance in ToggleAliasesTool & build_lineage_manifest (0 uccle_churchill leak)
+        p_iso_id = "ISO_20261213T155142_2026-11-18.0_benelux_border_corridor_benelux_fr_de"
+        p_iso_dir = runs_base / "iso" / p_iso_id
+        p_iso_dir.mkdir(parents=True, exist_ok=True)
+        (p_iso_dir / "lineage_manifest.json").write_text(json.dumps({
+            "schema_version": "lineage_v1", "dag_name": "iso", "run_id": p_iso_id,
+            "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor",
+            "active_toi": "benelux_fr_de", "profile": "benelux_fr_de__gtfs_peak",
+            "osm_bundle_id": "benelux_fr_de__osm", "drop_date": "2026-12-04",
+            "tiles_hash": "t" * 16, "gtfs_bundle_hash": "g" * 16, "osm_graph_hash": "o" * 16,
+            "overture_origins_hash": "1" * 16, "overture_targets_hash": "2" * 16, "routing_cfg_hash": "3" * 16,
+            "res6_scope": ["861fa4407ffffff"],
+        }), encoding="utf-8")
+        ov_exp_auto = self.tmp_path / "ov_exp_auto"
+        ToggleAliasesTool.generate_override_file(
+            {"exp_build_canonical_packs"}, exp_spec["execution_order"], override_dir=ov_exp_auto,
+            runs_base_dir=runs_base, dag_name="exports", parent_run_override=p_iso_id,
+        )
+        cfg_auto = load_config(override_dir_name=ov_exp_auto.as_posix(), dag_name="exports")
+        assert cfg_auto["global.overture_source_dataset"] == "benelux_border_corridor" and cfg_auto["global.active_toi"] == "benelux_fr_de"
+        assert cfg_auto["global.overture_release"] == "2026-11-18.0" and cfg_auto["global.active_gtfs_profile"] == "benelux_fr_de__gtfs_peak"
+        assert cfg_auto["global.active_osm_bundle"] == "benelux_fr_de__osm" and cfg_auto["global.active_infra_drop"] == "2026-12-04"
+        assert cfg_auto["exp_build_canonical_packs.parent_iso_run"] == p_iso_id
+        ov_exp_cli = self.tmp_path / "ov_exp_cli"
+        ToggleAliasesTool.generate_override_file(
+            {"exp_build_canonical_packs"}, exp_spec["execution_order"], override_dir=ov_exp_cli,
+            runs_base_dir=runs_base, dag_name="exports", parent_run_override=p_iso_id, release_override="2026-12-01.0",
+        )
+        cfg_cli = load_config(override_dir_name=ov_exp_cli.as_posix(), dag_name="exports")
+        assert cfg_cli["global.overture_release"] == "2026-12-01.0" and cfg_cli["global.overture_source_dataset"] == "benelux_border_corridor"
+        leak_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix(), "global.overture_source_dataset": "uccle_churchill", "global.active_toi": "uccle_churchill", "exp_build_canonical_packs.parent_iso_run": p_iso_id}
+        exp_lin = build_lineage_manifest(runs_base / "exports/EXP_TEST", leak_cfg, dag_name="exports")
+        assert len(exp_lin) == 32 and exp_lin["overture_dataset"] == "benelux_border_corridor" and exp_lin["active_toi"] == "benelux_fr_de"
+        assert exp_lin["tiles_hash"] == "t" * 16 and exp_lin["gtfs_bundle_hash"] == "g" * 16 and exp_lin["overture_origins_hash"] == "1" * 16 and exp_lin["res6_scope"] == ["861fa4407ffffff"]
