@@ -7,29 +7,27 @@ specifications:
       Outil CLI OOP FetchOvertureTool(BaseCLITool) (tools/fetch_overture.py, wrapper déprécié zéro sys.exit(1),
       exceptions Fail-Fast typées) déléguant directement le téléchargement atomique en staging au DAG OVERTURE
       (OvertureFetchRawLogic : 15 schémas Overture par défaut hors transit_*, ou 8 schémas actifs via --lean / lean=1,
-      avec options --dataset, --release et --force-refetch ; repli sur la config si surcharge blanche et résolution
-      explicite de release_override="active" via resolve_active_overture_release) et auditeur autonome de schémas/samples
-      en streaming sur le Data Lake brut (tools/audit_overture.py via make audit-overture) résolvant dynamiquement
-      overture_release = active via resolve_active_overture_release(config), rejetant en Fail-Fast --samples <= 0
-      (ValueError [TOOL-DEVEX-03] [GLOBAL-ARC-27]) et validant en Fail-Fast sans clamp silencieux max(1, ...) les 3 clés
-      INI (global.audit_samples_limit >= 1, global.audit_fast_summarize_max_rows >= 0, global.audit_struct_array_max_items >= 1,
-      ValueError [TOOL-DEVEX-03] [TOOL-AUDIT-00] [GLOBAL-ARC-25]) dans OvertureReporterMixin.run_audit_overture() et
-      audit_dataset_dir() (tools/mixins/audit_overture/mixin_overture_reporter.py). Complémentaire de tools/overture_admin.py (overture-status, overture-check,
-      overture-diff, overture-promote, overture-rollback, overture-bootstrap) et du compilateur mensuel infra
-      PrepareInfraSourcesTool (tools/prepare_infra_sources.py via make infra-audit / make infra-prepare / make infra-sources-status
-      [GLOBAL-ARC-32], résolvant automatiquement le dernier drop raw YYYY-MM-DD quand drop= est omis sur --audit/--build avec
-      propagation effective_drop vers --status après --build, tout en préservant le pinning global.active_infra_drop en Stage 00),
-      unifie la résolution d'override INFRA dans TransitBaselineTool.load_infra_config() (tools/build_transit_baseline.py)
-      avec la cible make clean-overrides (makefiles/00_helpers.mk, préservant override/.gitkeep) et le flag drop= sur
-      make infra-activate, expose le suivi Complete = N/N sur les 4 tables (h3_res6_v3 et h3_res6_v2, sentinelles 0-ligne
-      incluses, lecture cm_tables + pm_tables sans hardcodage 0) dans make infra-cache-status
-      (tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py), fournit le nettoyeur CLI idempotent
-      CleanDatalakeTool (tools/clean_datalake.py via make datalake-clean : défaut sûr --dry-run, --apply sous
-      verrous exclusifs overture_swap_lock + infra_swap_lock, confinement Fail-Fast sous data_dir, liste blanche
-      dynamique V3-first protégeant le cache h3_res6_v3 sans préserver le cache legacy v2, options --keep-runs,
-      --keep-infra-revs, --include-archives, --purge-old-drops, --strict-active-only [strict_active=1 excluant
-      previous_revision_id de la liste blanche OVERTURE/INFRA], --prune-metrics [prune_metrics=1 délégant à
-      prune_metrics_registry_to_disk_runs() après libération des verrous swap], --data-dir et --json), et découple
-      formellement la source (dataset/release ou drop mensuel infra) du TOI actif.
-    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, core/utils/logging/metrics_registry_prune.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/clean_datalake.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
-    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py, test_TOOL_DEVEX_03_datalake_clean_and_archive_purge.py, test_TOOL_DEVEX_03_metrics_prune_and_strict_clean.py"
+      avec --dataset, --release et --force-refetch ; repli sur la config si surcharge blanche et résolution explicite
+      de release_override="active" via resolve_active_overture_release) et auditeur autonome de schémas/samples en
+      streaming sur le Data Lake brut (tools/audit_overture.py via make audit-overture) résolvant dynamiquement
+      overture_release = active, rejetant en Fail-Fast --samples <= 0 (ValueError [TOOL-DEVEX-03] [GLOBAL-ARC-27])
+      et validant sans clamp silencieux max(1, ...) les 3 clés INI (global.audit_samples_limit >= 1,
+      global.audit_fast_summarize_max_rows >= 0, global.audit_struct_array_max_items >= 1, ValueError [TOOL-DEVEX-03]
+      [TOOL-AUDIT-00] [GLOBAL-ARC-25]) dans OvertureReporterMixin (tools/mixins/audit_overture/mixin_overture_reporter.py).
+      Complémentaire de tools/overture_admin.py (status/check/diff/promote/rollback/bootstrap) et de PrepareInfraSourcesTool
+      (tools/prepare_infra_sources.py via make infra-audit/infra-prepare/infra-sources-status [GLOBAL-ARC-32], résolvant
+      le dernier drop raw YYYY-MM-DD quand drop= est omis avec propagation effective_drop tout en préservant le pinning
+      global.active_infra_drop en Stage 00), unifie la résolution d'override INFRA dans TransitBaselineTool.load_infra_config()
+      avec make clean-overrides (préservant override/.gitkeep) et drop= sur make infra-activate, expose Complete = N/N sur
+      les 4 tables (h3_res6_v3/v2, sentinelles 0-ligne, cm_tables + pm_tables) dans make infra-cache-status
+      (mixin_infra_cache_admin.py), et fournit le nettoyeur CLI fractal CleanDatalakeTool(CleanWhitelistMixin, CleanScannerMixin,
+      BaseCLITool) (tools/clean_datalake.py + tools/mixins/clean_datalake/{mixin_clean_whitelist,mixin_clean_scanner}.py via
+      make datalake-clean : défaut sûr --dry-run, --apply sous verrous exclusifs overture_swap_lock + infra_swap_lock,
+      confinement Fail-Fast sous data_dir, liste blanche V3-first excluant le cache legacy v2, protection en cascade
+      prioritaire via collect_pinned_cascade_whitelist() [TOOL-DEVEX-14] incluant data/pins/ dans static_protected et
+      remontant exports -> iso -> overture/infra/cache/tiles/gtfs/drops/REV_*.json/producer_run_id même sous
+      --strict-active-only, log WARN [BROKEN_PIN] et exposition pinned_protected/broken_pins en JSON et ASCII, options
+      --keep-runs, --keep-infra-revs, --include-archives, --purge-old-drops, --strict-active-only, --prune-metrics
+      [prune_metrics_registry_to_disk_runs() hors verrous], --data-dir et --json), tout en découplant la source du TOI actif.
+    implementation: "tools/fetch_overture.py, core/logic_overture_fetch_raw.py, core/utils/logging/metrics_registry_prune.py, tools/audit_overture.py, tools/mixins/audit_overture/mixin_*.py, config/ini/global_dags.ini, tools/overture_admin.py, tools/prepare_infra_sources.py, tools/mixins/prepare_infra_sources/mixin_*.py, tools/build_transit_baseline.py, tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, tools/clean_datalake.py, tools/mixins/clean_datalake/mixin_*.py, makefiles/00_helpers.mk, makefiles/01_dag_overture.mk & makefiles/02_dag_infra.mk"
+    test_binding: "test_TOOL_DEVEX_03_fetch_override.py, test_TOOL_DEVEX_03_audit_raw_datalake.py, test_TOOL_DEVEX_03_datalake_build_and_status.py, test_TOOL_DEVEX_03_infra_override_resolution.py, test_TOOL_DEVEX_03_datalake_clean_and_archive_purge.py, test_TOOL_DEVEX_03_metrics_prune_and_strict_clean.py, test_TOOL_DEVEX_03_pins_cascade_protection.py"
