@@ -158,15 +158,15 @@ class AgyPromptContractMixin:
         body_txt = log_txt[sep_idx + 34 :] if sep_idx >= 0 else log_txt
         cont_matches = list(_AUTO_CONT_BLOCK_RE.finditer(body_txt))
         effective_body = _AUTO_CONT_BLOCK_RE.sub("", body_txt[cont_matches[-1].end() :]) if cont_matches else body_txt
+        d_path = (prompt_initio_path.parent / "draft.md") if prompt_initio_path is not None else (report_path.parent / "draft.md" if report_path is not None else None)
+        d_txt = d_path.read_text(encoding="utf-8", errors="replace") if (d_path is not None and d_path.is_file()) else ""
         if mode == "inv":
             if prompt_initio_path is None:
                 raise ValueError("[TOOL-DEVEX-04] prompt_initio_path is required in 'inv' mode.")
-            if prompt_initio_path.is_file():
-                return bool(
-                    AgyPromptContractMixin.has_custom_mission_brief(prompt_initio_path)
-                    and prompt_initio_path.stat().st_mtime >= session_start_epoch - 1.0
-                )
-            return "[TÉLÉMÉTRIE FIN]" in effective_body
+            if not (_MODE_RO_PURE_RE.search(d_txt) and not _MODE_WRITE_RE.search(d_txt) and not _MODE_RO_PLAN_RE.search(d_txt)):
+                if prompt_initio_path.is_file():
+                    return bool(AgyPromptContractMixin.has_custom_mission_brief(prompt_initio_path) and prompt_initio_path.stat().st_mtime >= session_start_epoch - 1.0)
+                return "[TÉLÉMÉTRIE FIN]" in effective_body
         target_report = report_path if report_path is not None else (prompt_initio_path.parent / "final_report.md" if prompt_initio_path is not None else None)
         if target_report is None:
             raise ValueError("[TOOL-DEVEX-04] report_path or prompt_initio_path is required in 'run' mode.")
@@ -176,8 +176,6 @@ class AgyPromptContractMixin:
         )
         if ready_rep is None:
             return False
-        d_path = (prompt_initio_path.parent / "draft.md") if prompt_initio_path is not None else (target_report.parent / "draft.md")
-        d_txt = d_path.read_text(encoding="utf-8", errors="replace") if d_path.is_file() else ""
         p_txt = prompt_initio_path.read_text(encoding="utf-8", errors="replace") if (prompt_initio_path is not None and prompt_initio_path.is_file()) else ""
         is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
         if is_ro_plan:
