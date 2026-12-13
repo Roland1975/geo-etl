@@ -1,14 +1,17 @@
 # tests/reg/exports/test_REG_EXP_03_portal_kits_playbooks_and_svg.py
 
 import csv
+import errno
 import json
 import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List
+from unittest.mock import patch
 import h3
 import pyarrow.parquet as pq
 import pytest
+from shapely.geometry import MultiPolygon, Polygon, shape
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, PORTAL_LISTING_FILENAMES, PORTAL_ORDER, PORTAL_PLAYBOOK_FILENAMES
@@ -48,33 +51,30 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         territories = load_commercial_territories_cfg(Path("."))
         rel_dir = self.tmp_path / "release_v1.0"
         canonical_root, rollups_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
+        slug_subs = {
+            "benelux_fr_de_corridor": synth_rows, "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"],
+            "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]],
+            "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")],
+            "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")],
+        }
         for slug in territories:
-            if slug == "benelux_fr_de_corridor":
-                sub = synth_rows
-            elif slug == "be_national":
-                sub = [r for r in synth_rows if r["country_iso2"] == "'BE'"]
-            elif slug == "lu_national":
-                sub = [r for r in synth_rows if r["country_iso2"] == "'LU'"]
-            elif slug in ("lu_crossborder_basin", "sample_arlon_lux_border"):
-                sub = [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")]
-            elif slug == "sample_brussels_uccle":
-                sub = [synth_rows[0]]
-            else:
-                sub = [synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]])
+            sub = slug_subs[slug] if slug in slug_subs else ([synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]]))
             s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
-            for d in (s_dir, r9_dir, r8_dir):
+            gpkg_d, csv_d = rollups_root / "gpkg" / f"territory={slug}", rollups_root / "csv_gz" / f"territory={slug}"
+            for d in (s_dir, r9_dir, r8_dir, gpkg_d, csv_d):
                 d.mkdir(parents=True, exist_ok=True)
             (s_dir / "part-00000.parquet").write_bytes(self.given_parquet(f"sp_{slug}", spine_c, sub, filename=f"sp_{slug}.parquet").read_bytes())
             r9_rows = [{"h3_res9": r["h3_res9"], "h3_res9_hex": f"'{r['h3_res9']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
             r8_rows = [{"h3_res8": r["h3_res8"], "h3_res8_hex": f"'{r['h3_res8']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
             (r9_dir / "rollup_res9.parquet").write_bytes(self.given_parquet(f"r9_{slug}", r9_c, r9_rows, filename=f"r9_{slug}.parquet").read_bytes())
             (r8_dir / "rollup_res8.parquet").write_bytes(self.given_parquet(f"r8_{slug}", r8_c, r8_rows, filename=f"r8_{slug}.parquet").read_bytes())
+            for rk in ("res9", "res8"):
+                (gpkg_d / f"rollup_{rk}.gpkg").write_bytes(b"GPKG")
+                (csv_d / f"rollup_{rk}.csv.gz").write_bytes(b"CSVGZ")
 
         ov_div_dir = self.tmp_path / "ov_div"
         ov_div_dir.mkdir(parents=True, exist_ok=True)
-        env_pq = self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet")
-        (ov_div_dir / "country_envelopes.parquet").write_bytes(env_pq.read_bytes())
-
+        (ov_div_dir / "country_envelopes.parquet").write_bytes(self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet").read_bytes())
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
         stage_out, run_rep_dir = self.tmp_path / "stage30_out", self.tmp_path / "run_reports"
         lineage = {"parent_iso_run_id": "ISO_REF_BENELUX", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}
@@ -93,16 +93,19 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
 
         # 2) Per-portal sealing: docs/, DATA_DICTIONARY.csv, CHANGELOG.md, legal/ (3 files/portal), assets/ & manifests/
         expected_eula = {"snowflake": "CUSTOM_EULA_SNOWFLAKE.md", "datarade": "DIRECT_B2B_EULA_TEMPLATE.md", "databricks": "CUSTOM_EULA_DATABRICKS.md", "carto": "EULA_CARTO_SPATIAL.md"}
-        expected_gj_cnt = {"snowflake": 5, "datarade": 6, "databricks": 5, "carto": 5}
+        expected_gj_cnt, expected_rt_cnt = {"snowflake": 5, "datarade": 6, "databricks": 5, "carto": 5}, {"snowflake": 7, "datarade": 9, "databricks": 5, "carto": 4}
         gtfs_ops = [r["operator_name"] for r in load_ssot_csv_rows(Path("config/csv"))["gtfs_sources_cfg.csv"] if r["enabled"].strip().lower() == "true"]
         assert len(gtfs_ops) == 13
         for portal in PORTAL_ORDER:
             p_dir = rel_dir / portal
             assert len(list((p_dir / "docs").iterdir())) == 4
             pb_txt = (p_dir / "docs" / PORTAL_PLAYBOOK_FILENAMES[portal]).read_text(encoding="utf-8")
+            ls_txt = (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).read_text(encoding="utf-8")
             assert "Image #1 (Hero Cover)" in pb_txt and "assets/05_territory_coverage_map.png" in pb_txt and "Image #6" in pb_txt
             assert "s3://geo-etl-commercial-eu-west-1" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
-            assert (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).is_file()
+            subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
+            assert len(subs) == expected_rt_cnt[portal] and len(set(subs)) == len(subs) and all(0 < len(s) <= 160 for s in subs)
+            assert f"**Scoped Territories**: `{expected_gj_cnt[portal]}`" in pb_txt and f"**Scoped Territories**: `{expected_gj_cnt[portal]}`" in ls_txt and "9 Canonical Commercial Territories" not in pb_txt and "9 Canonical Commercial Territories" not in ls_txt
             cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
             assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
             with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
@@ -121,6 +124,9 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             assert _BANNED_CRS_STR not in gj_raw.upper() and json.loads(gj_raw)["crs_name"] == "OGC:CRS84" and len(json.loads(gj_raw)["features"]) == expected_gj_cnt[portal]
             p_mf = json.loads((p_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
             assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 14 and p_mf["shared_data_files_count"] >= 5 and any(f["path"].startswith("../data/") and "num_rows" in f for f in p_mf["files"])
+            if portal == "datarade":
+                dr_ps = [f["path"] for f in p_mf["files"]]
+                assert not any("rollup_res8" in x for x in dr_ps) and sum(x.endswith("rollup_res9.gpkg") for x in dr_ps) == 6 and sum(x.endswith("rollup_res9.csv.gz") for x in dr_ps) == 6
             assert (p_dir / "manifests" / "delta_sharing_config.json").is_file() is (portal == "databricks")
 
         assert "allow_mcd_eu=false" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8") and "quickstart_snowflake.ipynb" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8")
@@ -164,7 +170,15 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         finally:
             os.chdir(prev_cwd)
 
-        # 4) Root manifest, Interactive SVG map + Fail-Fast svg_max_bytes + E2E Executor & Parquet-First audit
+        # 4) Root manifest, GeoJSON sliver cleanup, Interactive SVG map + E2E Executor zero-copy replay (hardlink + EXDEV fallback)
+        real_h, sliver_h = [(4.2, 50.2), (4.22, 50.2), (4.22, 50.22), (4.2, 50.22), (4.2, 50.2)], [(4.5, 50.5), (4.501, 50.5), (4.501, 50.501), (4.5, 50.501), (4.5, 50.5)]
+        ext1, ext2 = [(4.0, 50.0), (5.0, 50.0), (5.0, 51.0), (4.0, 51.0), (4.0, 50.0)], [(6.0, 50.0), (6.5, 50.0), (6.5, 50.5), (6.0, 50.5), (6.0, 50.0)]
+        for raw_g in (Polygon(ext1, [real_h, sliver_h]), MultiPolygon([Polygon(ext1, [real_h, sliver_h]), Polygon(ext2, [[(6.1, 50.1), (6.101, 50.1), (6.101, 50.101), (6.1, 50.101), (6.1, 50.1)]])])):
+            with patch("core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks.unary_union", return_value=raw_g):
+                f_sl, _ = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).build_territory_boundaries_geojson(canonical_root, rollups_root, {"be_national": territories["be_national"]})
+            g_out = shape(f_sl["be_national"]["geometry"])
+            parts = [g_out] if g_out.geom_type == "Polygon" else list(g_out.geoms)
+            assert all(p.exterior.is_ccw and all(Polygon(r).area >= 1e-4 for r in p.interiors) for p in parts) and len(parts[0].interiors) == 1
         rel_mf = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
         assert set(rel_mf["portals"].keys()) == set(PORTAL_ORDER) and rel_mf["files_count"] >= 60 and any("num_rows" in f for f in rel_mf["files"])
         svg_path = run_rep_dir / "commercial_lots_map.svg"
@@ -174,16 +188,24 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.svg_max_bytes": 500})).process_portal_kits_and_map(
                 canonical_root=canonical_root, rollups_root=rollups_root, release_dir=self.tmp_path / "rel_fail", run_reports_dir=self.tmp_path / "rep_fail", root_dir=Path("."),
             )
-        exp_run = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T140000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
-        s10_dir, s20_dir = exp_run / get_stage_dir_name(self.config, "exp_build_canonical_packs", dag_name="exports"), exp_run / get_stage_dir_name(self.config, "exp_build_rollups_and_gis", dag_name="exports")
-        s10_dir.mkdir(parents=True, exist_ok=True)
-        s20_dir.mkdir(parents=True, exist_ok=True)
-        (exp_run / "release_v1.0" / "data").mkdir(parents=True, exist_ok=True)
-        (exp_run / "release_v1.0" / "data" / "canonical").symlink_to(canonical_root)
-        (exp_run / "release_v1.0" / "data" / "rollups").symlink_to(rollups_root)
+        exp_prev = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T140000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
+        exp_run = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T150000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
+        s10_dir, s20_dir = exp_prev / get_stage_dir_name(self.config, "exp_build_canonical_packs", dag_name="exports"), exp_prev / get_stage_dir_name(self.config, "exp_build_rollups_and_gis", dag_name="exports")
+        for d in (s10_dir, s20_dir, exp_prev / "release_v1.0" / "data", exp_run):
+            d.mkdir(parents=True, exist_ok=True)
+        (exp_prev / "release_v1.0" / "data" / "canonical").symlink_to(canonical_root)
+        (exp_prev / "release_v1.0" / "data" / "rollups").symlink_to(rollups_root)
         (exp_run / "lineage_manifest.json").write_text(json.dumps(lineage), encoding="utf-8")
-        ExpAssemblePortalKitsAndMapExecutor(cfg_s30, exp_run, "exp_assemble_portal_kits_and_map", {"exp_build_canonical_packs": s10_dir, "exp_build_rollups_and_gis": s20_dir}).execute()
+        exec_s30 = ExpAssemblePortalKitsAndMapExecutor(cfg_s30, exp_run, "exp_assemble_portal_kits_and_map", {"exp_build_canonical_packs": s10_dir, "exp_build_rollups_and_gis": s20_dir})
+        exec_s30.execute()
         s30_dir = exp_run / get_stage_dir_name(self.config, "exp_assemble_portal_kits_and_map", dag_name="exports")
         audit_pq = s30_dir / "reports" / "audit_exp_portal_kits_and_map.parquet"
+        src_sp, dst_sp = canonical_root / "pack_spine_res12/territory=be_national/part-00000.parquet", exp_run / "release_v1.0/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet"
+        assert dst_sp.is_file() and not dst_sp.is_symlink() and os.stat(dst_sp).st_ino == os.stat(src_sp).st_ino
+        assert not any("rollup_res8" in f["path"] for f in json.loads((exp_run / "release_v1.0/datarade/manifests/release_manifest.json").read_text(encoding="utf-8"))["files"])
         assert (exp_run / "reports/commercial_lots_map.svg").is_file() and (exp_run / "release_v1.0/manifests/release_manifest.json").is_file()
         assert (exp_run / "release_v1.0/snowflake/notebooks/quickstart_snowflake.ipynb").is_file() and audit_pq.is_file() and pq.read_metadata(audit_pq.as_posix()).num_rows >= 5
+        with patch("os.link", side_effect=OSError(errno.EXDEV, "xdev")):
+            exdev_dst, hl_n, sl_n = exec_s30._materialize_upstream_data_zero_copy(canonical_root, self.tmp_path / "exdev_canon")
+        exdev_p = exdev_dst / "pack_spine_res12/territory=be_national/part-00000.parquet"
+        assert hl_n == 0 and sl_n > 0 and exdev_p.is_symlink() and not os.path.isabs(os.readlink(exdev_p)) and exdev_p.resolve() == src_sp.resolve()

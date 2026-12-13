@@ -132,16 +132,16 @@ class PortalKitScopingMixin:
                         found.extend(sorted(p for p in gpq_dir.glob("*.geoparquet") if p.is_file()))
                     if pq_dir.is_dir():
                         found.extend(sorted(p for p in pq_dir.glob("*.parquet") if p.is_file()))
-        if "gpkg_res9" in formats:
-            for slug in territories:
-                gpkg_dir = data_dir / "rollups" / "gpkg" / f"territory={slug}"
-                if gpkg_dir.is_dir():
-                    found.extend(sorted(p for p in gpkg_dir.glob("*.gpkg") if p.is_file()))
-        if "csv_res9" in formats:
-            for slug in territories:
-                csv_dir = data_dir / "rollups" / "csv_gz" / f"territory={slug}"
-                if csv_dir.is_dir():
-                    found.extend(sorted(p for p in csv_dir.glob("*.csv.gz") if p.is_file()))
+            if f"gpkg_{res_key}" in formats:
+                for slug in territories:
+                    gpkg_dir = data_dir / "rollups" / "gpkg" / f"territory={slug}"
+                    if gpkg_dir.is_dir():
+                        found.extend(sorted(p for p in gpkg_dir.glob(f"rollup_{res_key}.gpkg") if p.is_file()))
+            if f"csv_{res_key}" in formats:
+                for slug in territories:
+                    csv_dir = data_dir / "rollups" / "csv_gz" / f"territory={slug}"
+                    if csv_dir.is_dir():
+                        found.extend(sorted(p for p in csv_dir.glob(f"rollup_{res_key}.csv.gz") if p.is_file()))
         return sorted(dict.fromkeys(found))
 
     def write_portal_scoped_manifests_and_geojson(

@@ -145,7 +145,9 @@ class ToggleCliActionsMixin:
             resolved_release = cls._resolve_override_param(release_override, "global.overture_release", base_config, "").strip().strip('"').strip("'")
             if not resolved_release: raise KeyError("[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key 'global.overture_release'.")
             glob_rel = resolve_active_overture_release(rel_cfg) if resolved_release.lower() == "active" else resolved_release
-            triplet_glob = f"{prefix}_*_{glob_rel}_{resolved_dataset}_{resolved_toi}"
+            known_fields = {"global.overture_release": glob_rel, "global.overture_source_dataset": resolved_dataset, "global.active_toi": resolved_toi}
+            glob_parts = [known_fields[fk] if fk in known_fields else cls._resolve_override_param(None, fk, base_config, "*").strip().strip('"').strip("'") for fk in run_id_fields]
+            triplet_glob = f"{prefix}_*_{'_'.join(glob_parts)}"
             extra_global_lines.extend([f"overture_release = {resolved_release}", f"overture_source_dataset = {resolved_dataset}"])
         elif "overture_fetch_raw.candidate_release" in run_id_fields:
             ds_k, cr_k = "overture_fetch_raw.candidate_dataset", "overture_fetch_raw.candidate_release"

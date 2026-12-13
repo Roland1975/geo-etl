@@ -6,7 +6,7 @@ document:
 image_upload_sequence:
   - slot: "Image #1 (Hero Cover)"
     filename: "assets/05_territory_coverage_map.png"
-    caption: "Exact Benelux Cross-Border Corridor & 9 Canonical Commercial Territories (OGC:CRS84, H3 Res 6 Grid)"
+    caption: "Exact Benelux Cross-Border Corridor & {portal_territories_count} Scoped Commercial Territories (OGC:CRS84, H3 Res 6 Grid)"
   - slot: "Image #2"
     filename: "assets/01_architecture_h3_res12.png"
     caption: "5 Orthogonal Commercial Data Blocks on H3 Resolution 12 Spine (14.97M Cells, Strict INT32/INT64)"
@@ -22,6 +22,21 @@ image_upload_sequence:
   - slot: "Image #6"
     filename: "assets/06_build_vs_buy_roi.png"
     caption: "Build vs Buy Engineering ROI — Ready-to-Join H3 Spatial Data Mart on AWS S3"
+
+route_subtitles_by_route_id: {}
+
+route_subtitles_by_sku:
+  PRO_FULL: "{territory_name} — Full 5-block H3 Res 12 multimodal, GTFS & 3D morphology mart."
+  ENTERPRISE: "{territory_name} — Enterprise H3 Res 12 quant spatial mart, full GTFS & gravity."
+  FREE_SAMPLE: "{territory_name} — Evaluation H3 Res 12 multimodal & morphology preview slice."
+  B4_N1_N2_N3: "{territory_name} — Urban gravity hierarchy N1-N2-N3 poles & 15 km halo index."
+  B5_GTFS_PEAK_TT: "{territory_name} — 13-operator GTFS peak travel-time & multimodal matrix (H3)."
+  V1_PROPTECH_RESIDENTIAL: "{territory_name} — Residential PropTech, AVM accessibility & 3D built density."
+  V2_RETAIL_FRANCHISE: "{territory_name} — Retail catchment, POI brand affluence & N1-N2-N3 gravity."
+  V3_MOBILITY_GTFS: "{territory_name} — Multimodal transit, 13-operator GTFS & peak O-D mobility."
+  V4_INSURANCE_CLIMATE_ENV: "{territory_name} — Insurance 3D morphology, road canopy & nuisance exposure."
+  V5_INDUSTRY_LOGISTICS: "{territory_name} — Industrial access, highway last-mile & barrier logistics."
+  V6_CROSSBORDER_BENELUX: "{territory_name} — Cross-border commuter & international rail access matrix."
 
 common_blocks:
   gdpr_summary: >-

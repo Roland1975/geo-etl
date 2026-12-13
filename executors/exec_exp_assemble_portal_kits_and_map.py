@@ -1,9 +1,11 @@
 # executors/exec_exp_assemble_portal_kits_and_map.py
 
+import errno
 import json
 import logging
+import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.utils.dag.dag_stage_paths import get_stage_dir_name, resolve_overture_derived_divisions_dir
@@ -19,6 +21,40 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
     [GLOBAL-ARC-31], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
     EXPORTS DAG Stage 30: 4 sealed portal kits, dual-vocation notebooks, Enterprise DDL, legal docs & interactive SVG map.
     """
+
+    def _materialize_upstream_data_zero_copy(self, src_root: Path, dst_root: Path) -> Tuple[Path, int, int]:
+        """Hardlinks (or relative-symlinks on EXDEV) upstream Stage 10/20 data trees into local release_dir/data with 0 Parquet duplication."""
+        if not src_root.is_dir():
+            return src_root, 0, 0
+        if dst_root.exists() and src_root.resolve() == dst_root.resolve():
+            return dst_root, 0, 0
+        hardlinked, symlinked = 0, 0
+        dst_root.mkdir(parents=True, exist_ok=True)
+        for cur_dir, _, filenames in os.walk(src_root, followlinks=True):
+            cur_path = Path(cur_dir)
+            target_dir = dst_root / cur_path.relative_to(src_root)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for fname in sorted(filenames):
+                if ".tmp." in fname:
+                    continue
+                real_src = (cur_path / fname).resolve()
+                dst_file = target_dir / fname
+                if dst_file.exists() or dst_file.is_symlink():
+                    if not dst_file.is_symlink() and dst_file.exists() and os.path.samefile(real_src, dst_file):
+                        continue
+                    dst_file.unlink()
+                try:
+                    os.link(real_src, dst_file)
+                    hardlinked += 1
+                except OSError as exc:
+                    if exc.errno == errno.EXDEV:
+                        os.symlink(os.path.relpath(real_src, start=dst_file.parent), dst_file)
+                        symlinked += 1
+                    else:
+                        tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-27] Failed zero-copy link '{real_src.as_posix()}' -> '{dst_file.as_posix()}': {exc}"
+                        logger.error(tagged_msg)
+                        raise OSError(tagged_msg) from exc
+        return dst_root, hardlinked, symlinked
 
     def execute(self) -> None:
         logger.info("Starting Executor: EXPORTS Stage 30 Portal Kits & Interactive SVG Map under stage '%s'.", self.dag_id)
@@ -55,6 +91,13 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
         canonical_root = stage10_dir.parent / f"release_{catalog_version}" / "data" / "canonical"
         rollups_root = stage20_dir.parent / f"release_{catalog_version}" / "data" / "rollups"
         release_dir = self.run_dir / f"release_{catalog_version}"
+        local_canonical_root, canon_hl, canon_sl = self._materialize_upstream_data_zero_copy(canonical_root, release_dir / "data" / "canonical")
+        local_rollups_root, roll_hl, roll_sl = self._materialize_upstream_data_zero_copy(rollups_root, release_dir / "data" / "rollups")
+        if (canon_hl + canon_sl + roll_hl + roll_sl) > 0:
+            logger.info(
+                "[REG-EXP-03] Zero-copy upstream data reuse materialized: canonical(hardlinks=%d, symlinks=%d), rollups(hardlinks=%d, symlinks=%d).",
+                canon_hl, canon_sl, roll_hl, roll_sl,
+            )
 
         lineage_meta: Dict[str, Any] = {}
         lineage_path = self.run_dir / "lineage_manifest.json"
@@ -72,8 +115,8 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
         with self.managed_processor(ExpAssemblePortalKitsAndMapProcessor, context_id=f"exec_{self.dag_id}") as (conn, proc):
             _ = conn
             result = proc.process_portal_kits_and_map(
-                canonical_root=canonical_root,
-                rollups_root=rollups_root,
+                canonical_root=local_canonical_root,
+                rollups_root=local_rollups_root,
                 release_dir=release_dir,
                 reports_out_dir=self.out_dir,
                 run_reports_dir=self.run_dir / "reports",

@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import duckdb
 import h3
 import pyarrow.parquet as pq
-from shapely.geometry import Polygon, mapping
+from shapely.geometry import MultiPolygon, Polygon, mapping
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
@@ -31,6 +31,7 @@ _SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = (
     "POLES_HIERARCHY_REF",
     "ENTERPRISE_FULL_SPATIAL_MART",
 )
+_MIN_INTERIOR_HOLE_AREA_DEG2: float = 1e-4
 
 
 class PortalSqlAndNotebooksMixin:
@@ -194,7 +195,14 @@ class PortalSqlAndNotebooksMixin:
                 if not merged.is_valid:
                     merged = merged.buffer(0)
                 if merged.geom_type == "Polygon":
-                    merged = orient(merged, sign=1.0)
+                    kept_holes = [ring for ring in merged.interiors if Polygon(ring).area >= _MIN_INTERIOR_HOLE_AREA_DEG2]
+                    merged = orient(Polygon(merged.exterior, kept_holes), sign=1.0)
+                elif merged.geom_type == "MultiPolygon":
+                    cleaned_parts = [
+                        orient(Polygon(part.exterior, [ring for ring in part.interiors if Polygon(ring).area >= _MIN_INTERIOR_HOLE_AREA_DEG2]), sign=1.0)
+                        for part in merged.geoms
+                    ]
+                    merged = MultiPolygon(cleaned_parts)
                 geom_obj = mapping(merged)
 
             metrics_by_slug[slug] = {

@@ -199,3 +199,12 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
                 {"ingest_overture_transit"}, cb_order, ini_dir_name=ini_dir.as_posix(),
                 override_dir=self.tmp_path / "ov_dl_err", toi_override="arlon_luxembourg", dataset_override="datalake", runs_base_dir=runs_dir,
             )
+        # 4-field EXPORTS run_id_fields (incl. catalog_version=v1.0) fallback resolution on stages 30-40
+        exp_ini = '[dags]\nregistry = ["iso", "exports"]\ndefault_dag = iso\n[exports_dag]\nexecution_order = [{"idx": 10, "id": "exp_build_canonical_packs"}, {"idx": 30, "id": "exp_assemble_portal_kits_and_map"}]\n[dags.exports]\nprefix = EXP\norder_key = exports_dag.execution_order\nrun_id_fields = ["global.overture_release", "global.overture_source_dataset", "global.active_toi", "exp_build_canonical_packs.catalog_version"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\nrequires_iso_parent_preflight = true\n[exp_build_canonical_packs]\nenabled = True\ndepends_on = []\ncatalog_version = "v1.0"\n[exp_assemble_portal_kits_and_map]\nenabled = True\ndepends_on = ["exp_build_canonical_packs"]\nload_exp_build_canonical_packs_current_run = True\n'
+        (ini_dir / "03_exports.ini").write_text(exp_ini, encoding="utf-8")
+        exp_prev = runs_dir / "exports" / "EXP_20261213T200022_2026-10-21.0_benelux_border_corridor_arlon_luxembourg_v1.0"
+        (exp_prev / "10_exp_build_canonical_packs").mkdir(parents=True, exist_ok=True)
+        (exp_prev / "release_v1.0" / "data").mkdir(parents=True, exist_ok=True)
+        (exp_prev / "release_v1.0" / "data" / "p.parquet").write_bytes(b"PAR1")
+        ov_exp_txt = generate_override_file({"exp_assemble_portal_kits_and_map"}, [{"idx": 10, "id": "exp_build_canonical_packs"}, {"idx": 30, "id": "exp_assemble_portal_kits_and_map"}], ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov_exp_30", toi_override="arlon_luxembourg", dataset_override="benelux_border_corridor", runs_base_dir=runs_dir, dag_name="exports").read_text(encoding="utf-8")
+        assert exp_prev.name in ov_exp_txt and "load_exp_build_canonical_packs_current_run = false" in ov_exp_txt
