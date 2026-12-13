@@ -215,8 +215,11 @@ def validate_parquet_file_contract(
             z_key = ("run_id", "stage_id")
         elif "cell_id" in ec and "palier" in ec and "axe" in ec:
             z_key = ("palier", "axe")
+        has_geom_contract = any(str(t).upper().startswith("GEOMETRY") for t in expected_contract.values())
         if is_flat_1nf_contract(ec):
             for act_col, act_type in actual_cols.items():
+                if has_geom_contract and act_col == "bbox" and act_type.upper().startswith("STRUCT("):
+                    continue
                 if "[" in act_type or any(t in act_type.upper() for t in ("LIST", "ARRAY", "STRUCT", "MAP")):
                     _raise_contract_error(
                         f"[GLOBAL-ARC-45] Flat Schema Violation in {fname}: "

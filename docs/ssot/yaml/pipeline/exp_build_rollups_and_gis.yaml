@@ -1,0 +1,46 @@
+# docs/ssot/yaml/pipeline/exp_build_rollups_and_gis.yaml
+document:
+  title: "GEO ETL Pipeline - EXPORTS Stage 20 H3 Res9/Res8 Roll-ups & GIS Exports"
+  description: "Étape 20 du DAG exports (depends_on = ['exp_build_canonical_packs']) agrégeant en une passe les 5 packs canoniques H3 res12 vers H3 res9 et H3 res8 (30 colonnes scalaires strictes, filtrage QA conservant OK+ENCLAVE_BARRIER et excluant les orphelins/QA_MISSING_ADMIN, gouvernance frontalière is_border_hex/cell_coverage_ratio/is_partial_border_hex), puis exportant pour chaque territoire les 4 formats commerciaux : Parquet scalaire ZSTD Z-Order, GeoParquet 1.1.0 OGC:CRS84 avec covering bbox natif PyArrow, GeoPackage .gpkg OGC:CRS84 GDAL et CSV.gz UTF-8 [REG-EXP-02] [GLOBAL-ARC-10] [GLOBAL-ARC-11] [GLOBAL-ARC-20] [GLOBAL-ARC-36] [GLOBAL-ARC-38] [GLOBAL-ARC-43] [GLOBAL-ARC-45] [GLOBAL-ARC-49] [GLOBAL-ARC-50] [TOOL-AUDIT-00]."
+
+steps:
+  - id: "exp_build_rollups_and_gis"
+    dag: "exports"
+    title: "EXPORTS Stage 20: H3 Res9/Res8 BI Roll-ups & Multi-Format GIS Exports"
+    qa_role: "exp_build_rollups_and_gis"
+    ini_keys:
+      - key: "exp_build_rollups_and_gis.enabled"
+        tag: "[GLOBAL-CFG-2]"
+        description: "Bascule globale d'exécution de l'étape 20 du DAG exports."
+      - key: "exp_build_rollups_and_gis.depends_on"
+        tag: "[GLOBAL-ARC-52]"
+        description: "Dépendance intra-DAG stricte sur Stage 10 ['exp_build_canonical_packs']."
+      - key: "exp_build_rollups_and_gis.load_[dep]_current_run"
+        tag: "[REG-GEN-SRC-01]"
+        description: "Routage de lecture de la dépendance exp_build_canonical_packs depuis la capsule EXPORTS courante."
+      - key: "exp_build_rollups_and_gis.partial_border_coverage_threshold"
+        tag: "[REG-EXP-02]"
+        description: "Seuil de couverture cellulaire (0.85) déclenchant is_partial_border_hex=TRUE lorsqu'un hexagone tronqué est sous-couvert."
+      - key: "exp_build_rollups_and_gis.commercial_territories_cfg_csv"
+        tag: "[REG-EXP-02]"
+        description: "Catalogue CSV SSOT des 9 territoires canoniques partitionnés territory={slug}."
+      - key: "exp_build_rollups_and_gis.commercial_columns_cfg_csv"
+        tag: "[REG-EXP-02]"
+        description: "Catalogue CSV SSOT des colonnes commerciales et tags de licence pour Parquet KV_METADATA."
+      - key: "exp_build_rollups_and_gis.export_ascii_reports"
+        tag: "[TOOL-AUDIT-00]"
+        description: "Active l'export de reports/audit_exp_rollups_and_gis.parquet et reports/01_report_exp_rollups_and_gis.txt."
+    data_flow:
+      read: "5 packs canoniques Stage 10 par territoire (pack_spine_res12, pack_local_res12, pack_magnets_res12_pro, pack_poles_hierarchy_res12, pack_gtfs_tt_res12_mob) et 2 CSV SSOT."
+      write: "release_<catalog_version>/data/rollups/{parquet,geoparquet,gpkg,csv_gz}/... (72 fichiers sur 9 territoires x 2 résolutions x 4 formats) + reports/audit_exp_rollups_and_gis.parquet & 01_report_exp_rollups_and_gis.txt."
+    tasks:
+      - id: "1"
+        name: "Corridor Reference & QA-Filtered H3 Res9/Res8 SQL Rollups [REG-EXP-02] [GLOBAL-ARC-49] [GLOBAL-ARC-51]"
+        details:
+          - "Build corridor-wide H3 res9/res8 cell & country reference tables, join 5 Stage 10 packs per territory via 01_rollup_res9_res8.sql, exclude orphan/missing-admin cells from KPIs while retaining ENCLAVE_BARRIER, and flag is_border_hex & is_partial_border_hex."
+      - id: "2"
+        name: "4-Format GIS Export (Parquet / GeoParquet 1.1.0 / GPKG / CSV.gz) & Fail-Fast Parity Audit [REG-EXP-02] [GLOBAL-ARC-10] [GLOBAL-ARC-36] [GLOBAL-ARC-38] [GLOBAL-ARC-43] [GLOBAL-ARC-50]"
+        details:
+          - "Export Z-Order ZSTD scalar Parquet with KV_METADATA, PyArrow GeoParquet 1.1.0 (OGC:CRS84 + bbox covering + shared polygon cache), GDAL OGC:CRS84 GeoPackage and UTF-8 CSV.gz; verify strict 4-format row/CRS/schema parity and emit Parquet-First + ASCII audits."
+    business_logic: >
+      L'étape 20 `exp_build_rollups_and_gis` du DAG `exports` agrège les 5 packs canoniques H3 `res12` de Stage 10 aux résolutions BI/SIG `H3 res9` et `H3 res8` via `01_rollup_res9_res8.sql` (30 colonnes scalaires strictes alignées sur `contract_exp_commercial_packs.yaml`), filtre strictement les cellules actives `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')` (excluant `QA_ROUTING_ORPHAN_*` et `QA_MISSING_ADMIN` des KPIs et éliminant tout hexagone 100 % orphelin), détecte les hexagones frontaliers (`is_border_hex`) et tronqués (`cell_coverage_ratio`, `is_partial_border_hex`) grâce au référentiel corridor, puis génère atomiquement les `4` formats commerciaux (`Parquet` scalaire ZSTD Z-Order, `GeoParquet 1.1.0` `OGC:CRS84` avec `covering.bbox` natif PyArrow, `GeoPackage .gpkg` `OGC:CRS84` GDAL et `CSV.gz` UTF-8) validés en Fail-Fast `[REG-EXP-02]` `[GLOBAL-ARC-10]` `[GLOBAL-ARC-50]`.

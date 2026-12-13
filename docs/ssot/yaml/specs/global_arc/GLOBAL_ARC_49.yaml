@@ -18,6 +18,7 @@ specifications:
       - "overture_build_habitable_origins"
       - "overture_build_routing_targets"
       - "exp_build_canonical_packs"
+      - "exp_build_rollups_and_gis"
     title: "Vectorized PyArrow UDFs, C++ Bitwise H3 Macro & Zero-Copy IPC"
     description: >
       100 % des UDFs spatiales, H3 et xxHash enregistrées dans DuckDB utilisent le moteur vectoriel PyArrow (type='arrow'),

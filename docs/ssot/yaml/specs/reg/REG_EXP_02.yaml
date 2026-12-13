@@ -1,0 +1,24 @@
+# docs/ssot/yaml/specs/reg/REG_EXP_02.yaml
+specifications:
+  - id: "REG-EXP-02"
+    perimeters:
+      - "exp_build_rollups_and_gis"
+    title: "EXPORTS Stage 20 : Roll-ups BI H3 Res9/Res8, Gouvernance Frontalière & Exports SIG Multi-Formats"
+    description: >-
+      Spécifie l'étape 20 exp_build_rollups_and_gis du DAG exports (depends_on = ['exp_build_canonical_packs']) :
+      1) Agrégation SQL mono-passe (01_rollup_res9_res8.sql) sur les 5 packs canoniques Stage 10
+      produisant 30 colonnes scalaires strictes (rollup_res9 / rollup_res8, types INT32/INT64/FLOAT/BOOLEAN/VARCHAR,
+      0 UINT*/INT8/INT16, 0 colonne interne bannie) : filtrage QA actif conservant OK et ENCLAVE_BARRIER,
+      exclusion stricte de QA_ROUTING_ORPHAN_* et QA_MISSING_ADMIN dans tous les KPIs (SUM/AVG/MEDIAN),
+      élimination HAVING des hexagones 100 % orphelins, mode déterministe country_iso2_dominant,
+      et indicateurs frontaliers (is_border_hex, cell_coverage_ratio dans (0, 1], is_partial_border_hex)
+      ancrés sur les référentiels corridor tmp_exp_corridor_ref_r9/r8.
+      2) Exports atomiques multi-formats par territory={slug} x {res9, res8} : Parquet scalaire ZSTD Z-Order
+      (0 WKB, 0 footer 'geo', KV_METADATA 4 clés sans parenthèses), GeoParquet 1.1.0 strict via PyArrow
+      (polygones H3 2D OGC:CRS84 mis en cache, colonne bbox struct + covering.bbox officiel, 0 CRS legacy banni,
+      KV_METADATA 4 clés), GeoPackage .gpkg OGC:CRS84 (GDAL) et CSV.gz UTF-8.
+      3) Assertions Fail-Fast (ExpRollupsAuditMixin) : parité de lignes exacte entre les 4 formats,
+      validité géométrique ST_IsValid, CRS OGC:CRS84 sur GeoParquet et GPKG, bornes métier et rapports
+      Parquet-First (audit_exp_rollups_and_gis.parquet) + ASCII pur (01_report_exp_rollups_and_gis.txt).
+    implementation: "config/ini/exp_build_rollups_and_gis.ini, core/sql/exp_build_rollups_and_gis/01_rollup_res9_res8.sql, core/mixins/exp_build_rollups_and_gis/*.py, core/logic_exp_build_rollups_and_gis.py, executors/exec_exp_build_rollups_and_gis.py & core/audit/utils_contract_validator.py"
+    test_binding: "test_REG_EXP_02_rollups_and_gis_formats.py"

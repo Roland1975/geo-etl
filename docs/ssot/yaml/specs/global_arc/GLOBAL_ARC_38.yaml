@@ -8,6 +8,7 @@ specifications:
       - "overture_build_road_network"
       - "overture_build_morphology_store"
       - "overture_build_routing_targets"
+      - "exp_build_rollups_and_gis"
     title: "GeoParquet Empty State Metadata Resilience"
     description: "Le ParquetContractValidator doit exceptionnellement tolérer la rétrogradation (BLOB vs GEOMETRY) SI ET SEULEMENT SI le fichier Parquet est physiquement vide."
     implementation: "if is_empty_file and actual_type == 'BLOB': continue"
