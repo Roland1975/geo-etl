@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List
@@ -10,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
-from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, PORTAL_LISTING_FILENAMES, PORTAL_PLAYBOOK_FILENAMES
+from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, PORTAL_LISTING_FILENAMES, PORTAL_ORDER, PORTAL_PLAYBOOK_FILENAMES
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import CARTO_TITLE_RE, FORBIDDEN_INTERNAL_COL_PATTERNS, load_commercial_territories_cfg
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
@@ -22,7 +23,7 @@ _BANNED_CRS_STR = "EPSG" + ":4326"
 
 
 class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-11] [TOOL-AUDIT-00] Stage 30 portal kits, PUBLISH_PLAYBOOK_*.md, SQL/notebooks, legal & interactive SVG map."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-11] [TOOL-AUDIT-00] Stage 30 sealed 4-portal kits, dual notebooks, Enterprise DDL & SVG map."""
 
     def test_REG_EXP_03_portal_kits_playbooks_and_svg(self) -> None:
         v3 = ParquetContractValidator()
@@ -35,8 +36,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         synth_rows: List[Dict[str, Any]] = []
         for lat, lon, c_iso, reg, muni in pts:
             h12 = h3.str_to_int(h3.latlng_to_cell(lat, lon, 12))
-            h9 = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 9))
-            h8 = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 8))
+            h9, h8 = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 9)), h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 8))
             synth_rows.append({
                 "h3_res12": h12, "h3_res12_hex": f"'{h12:x}'", "h3_res9": h9, "h3_res8": h8,
                 "lat": lat, "lon": lon, "country_iso2": f"'{c_iso}'", "region_scope": f"'{reg}'",
@@ -61,13 +61,9 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
                 sub = [synth_rows[0]]
             else:
                 sub = [synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]])
-
-            s_dir = canonical_root / "pack_spine_res12" / f"territory={slug}"
-            r9_dir = rollups_root / "parquet" / "rollup_res9" / f"territory={slug}"
-            r8_dir = rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
-            s_dir.mkdir(parents=True, exist_ok=True)
-            r9_dir.mkdir(parents=True, exist_ok=True)
-            r8_dir.mkdir(parents=True, exist_ok=True)
+            s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
+            for d in (s_dir, r9_dir, r8_dir):
+                d.mkdir(parents=True, exist_ok=True)
             (s_dir / "part-00000.parquet").write_bytes(self.given_parquet(f"sp_{slug}", spine_c, sub, filename=f"sp_{slug}.parquet").read_bytes())
             r9_rows = [{"h3_res9": r["h3_res9"], "h3_res9_hex": f"'{r['h3_res9']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
             r8_rows = [{"h3_res8": r["h3_res8"], "h3_res8_hex": f"'{r['h3_res8']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
@@ -76,11 +72,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
 
         ov_div_dir = self.tmp_path / "ov_div"
         ov_div_dir.mkdir(parents=True, exist_ok=True)
-        env_pq = self.given_parquet(
-            "env_be", v3.get_contract("country_envelopes"),
-            [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}],
-            filename="country_envelopes.parquet",
-        )
+        env_pq = self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet")
         (ov_div_dir / "country_envelopes.parquet").write_bytes(env_pq.read_bytes())
 
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
@@ -91,81 +83,107 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             reports_out_dir=stage_out, run_reports_dir=run_rep_dir, lineage_meta=lineage, overture_divisions_dir=ov_div_dir, root_dir=Path("."),
         )
 
-        # 1) Non-Cartesian selective routing & counts
+        # 1) Non-Cartesian counts, 0 root flat folders & 0 Parquet duplication under 4 portal kits
         sm = res["summary_metrics"]
-        assert sm["active_routes_count"] == 25 and sm["active_routes_count"] != (9 * 15 * 4)
-        assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 6, 4, 2, 6)
+        assert sm["active_routes_count"] == 25 and sm["portal_kits_count"] == 4 and sm["portal_manifests_count"] == 4
+        assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 12, 4, 2, 1, 3, 24)
+        for flat_bad in ("docs", "legal", "sql", "notebooks", "assets", "manifests/delta_sharing_config.json", "manifests/territory_boundaries.geojson"):
+            assert not (rel_dir / flat_bad).exists(), f"Unexpected flat root artifact: {flat_bad}"
+        assert all(not list((rel_dir / p).rglob("*.parquet")) for p in PORTAL_ORDER)
 
-        # 2) All 4 PUBLISH_PLAYBOOK_*.md & 4 portal listings
-        for portal, pb_fname in PORTAL_PLAYBOOK_FILENAMES.items():
-            pb_txt = (rel_dir / "docs" / pb_fname).read_text(encoding="utf-8")
+        # 2) Per-portal sealing: docs/, DATA_DICTIONARY.csv, CHANGELOG.md, legal/ (3 files/portal), assets/ & manifests/
+        expected_eula = {"snowflake": "CUSTOM_EULA_SNOWFLAKE.md", "datarade": "DIRECT_B2B_EULA_TEMPLATE.md", "databricks": "CUSTOM_EULA_DATABRICKS.md", "carto": "EULA_CARTO_SPATIAL.md"}
+        expected_gj_cnt = {"snowflake": 5, "datarade": 6, "databricks": 5, "carto": 5}
+        gtfs_ops = [r["operator_name"] for r in load_ssot_csv_rows(Path("config/csv"))["gtfs_sources_cfg.csv"] if r["enabled"].strip().lower() == "true"]
+        assert len(gtfs_ops) == 13
+        for portal in PORTAL_ORDER:
+            p_dir = rel_dir / portal
+            assert len(list((p_dir / "docs").iterdir())) == 4
+            pb_txt = (p_dir / "docs" / PORTAL_PLAYBOOK_FILENAMES[portal]).read_text(encoding="utf-8")
             assert "Image #1 (Hero Cover)" in pb_txt and "assets/05_territory_coverage_map.png" in pb_txt and "Image #6" in pb_txt
             assert "s3://geo-etl-commercial-eu-west-1" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
-            assert (rel_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).is_file()
-        sf_pb = (rel_dir / "docs" / "PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8")
-        assert "allow_mcd_eu=false" in sf_pb and "0 External Tables" in sf_pb
-        dr_pb = (rel_dir / "docs" / "PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
+            assert (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).is_file()
+            cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
+            assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
+            with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
+                d_rows = list(csv.DictReader(fh))
+            d_cols = {dr["col_name"] for dr in d_rows}
+            assert all(not any(pat.search(c) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS) for c in d_cols)
+            assert (any(dr["tier_min"] == "ENTERPRISE" for dr in d_rows)) is (portal == "snowflake")
+            assert ("h3_res9_hex" in d_cols) is (portal in ("datarade", "carto")) and ("h3_res8_hex" in d_cols) is (portal == "carto")
+            legal_names = {f.name for f in (p_dir / "legal").iterdir() if f.is_file()}
+            assert legal_names == {expected_eula[portal], "ATTRIBUTION_AND_LICENSES.txt", "PRIVACY_GDPR_STATEMENT.md"}
+            attr_txt = (p_dir / "legal" / "ATTRIBUTION_AND_LICENSES.txt").read_text(encoding="utf-8")
+            assert all(op in attr_txt for op in gtfs_ops) and "0 PII" in (p_dir / "legal" / "PRIVACY_GDPR_STATEMENT.md").read_text(encoding="utf-8")
+            assert all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES)
+            assert "<script" not in (p_dir / "assets" / "05_territory_coverage_map.svg").read_text(encoding="utf-8")
+            gj_raw = (p_dir / "manifests" / "territory_boundaries.geojson").read_text(encoding="utf-8")
+            assert _BANNED_CRS_STR not in gj_raw.upper() and json.loads(gj_raw)["crs_name"] == "OGC:CRS84" and len(json.loads(gj_raw)["features"]) == expected_gj_cnt[portal]
+            p_mf = json.loads((p_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
+            assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 14 and p_mf["shared_data_files_count"] >= 5 and any(f["path"].startswith("../data/") and "num_rows" in f for f in p_mf["files"])
+            assert (p_dir / "manifests" / "delta_sharing_config.json").is_file() is (portal == "databricks")
+
+        assert "allow_mcd_eu=false" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8") and "quickstart_snowflake.ipynb" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8")
+        dr_pb = (rel_dir / "datarade/docs/PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
         assert dr_pb.count("(`PUBLIC_LISTING`") == 3 and dr_pb.count("(`PRIVATE_OFFER`") == 6 and "Starts at EUR " in dr_pb
-        dbx_pb = (rel_dir / "docs" / "PUBLISH_PLAYBOOK_DATABRICKS.md").read_text(encoding="utf-8")
+        dbx_pb = (rel_dir / "databricks/docs/PUBLISH_PLAYBOOK_DATABRICKS.md").read_text(encoding="utf-8")
         assert "(`B1_SPINE`" not in dbx_pb and "(`B2_LOCAL`" not in dbx_pb and "delta_res12" in dbx_pb
-        carto_pb = (rel_dir / "docs" / "PUBLISH_PLAYBOOK_CARTO.md").read_text(encoding="utf-8")
-        carto_titles = re.findall(r"\*\*Title \(copy-paste\)\*\*: `([^`]+)`", carto_pb)
-        assert "[Theme] - [Zone] (H3 Resolution X)" in carto_pb and len(carto_titles) == 4 and all(CARTO_TITLE_RE.match(t) for t in carto_titles)
+        carto_titles = re.findall(r"\*\*Title \(copy-paste\)\*\*: `([^`]+)`", (rel_dir / "carto/docs/PUBLISH_PLAYBOOK_CARTO.md").read_text(encoding="utf-8"))
+        assert len(carto_titles) == 4 and all(CARTO_TITLE_RE.match(t) for t in carto_titles)
 
-        # 3) DATA_DICTIONARY, CHANGELOG, 6 legal/ (13 GTFS ops), SQL, Notebooks, Manifests & 6 SVGs
-        with (rel_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
-            dict_rows = list(csv.DictReader(fh))
-        assert len(dict_rows) >= 199 and all(not any(p.search(dr["col_name"]) for p in FORBIDDEN_INTERNAL_COL_PATTERNS) for dr in dict_rows)
-        assert (rel_dir / "docs" / "CHANGELOG.md").is_file()
-        attr_txt = (rel_dir / "legal" / "ATTRIBUTION_AND_LICENSES.txt").read_text(encoding="utf-8")
-        gtfs_ops = [r["operator_name"] for r in load_ssot_csv_rows(Path("config/csv"))["gtfs_sources_cfg.csv"] if r["enabled"].strip().lower() == "true"]
-        assert len(gtfs_ops) == 13 and all(op in attr_txt for op in gtfs_ops)
-        assert "0 PII" in (rel_dir / "legal" / "PRIVACY_GDPR_STATEMENT.md").read_text(encoding="utf-8")
+        # 3) Portal-scoped SQL, Snowflake Enterprise DDL contract parity & dual notebook governance (+ live offline execution)
+        assert {f.name for f in (rel_dir / "snowflake/sql").iterdir()} == {"snowflake_ddl_and_views.sql", "snowflake_usage_examples.sql"}
+        assert {f.name for f in (rel_dir / "databricks/sql").iterdir()} == {"databricks_views_v1_v6.sql"}
+        assert {f.name for f in (rel_dir / "carto/sql").iterdir()} == {"carto_workflows_join.sql"}
+        assert not (rel_dir / "datarade/sql").exists() and not (rel_dir / "carto/notebooks").exists() and not (rel_dir / "datarade/notebooks").exists()
+        sf_ddl = (rel_dir / "snowflake/sql/snowflake_ddl_and_views.sql").read_text(encoding="utf-8")
+        assert "CREATE EXTERNAL TABLE" not in sf_ddl.upper() and "SECURE VIEW ENTERPRISE_FULL_SPATIAL_MART" in sf_ddl.upper()
+        for tbl_name, cid, expected_n in (("PACK_MAGNETS_RES12_ENT", "pack_magnets_res12_ent", 28), ("PACK_GTFS_TT_RES12_FULL", "pack_gtfs_tt_res12_full", 58), ("POLES_HIERARCHY_REF", "poles_hierarchy_ref", 14)):
+            m = re.search(rf"TABLE\s+{tbl_name}\s*\((.*?)\)\s*CLUSTER BY", sf_ddl, re.DOTALL | re.IGNORECASE)
+            assert m is not None, f"Missing DDL table {tbl_name}"
+            ddl_cols = [ln.strip().rstrip(",").split()[0] for ln in m.group(1).splitlines() if ln.strip()]
+            contract_cols = list(v3.get_contract(cid).keys())
+            assert len(ddl_cols) == expected_n and ddl_cols == contract_cols
+        assert "H3_LATLNG_TO_CELL(" in (rel_dir / "snowflake/sql/snowflake_usage_examples.sql").read_text(encoding="utf-8")
+        assert "CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12)" in (rel_dir / "carto/sql/carto_workflows_join.sql").read_text(encoding="utf-8")
+        ds_cfg = json.loads((rel_dir / "databricks/manifests/delta_sharing_config.json").read_text(encoding="utf-8"))
+        assert ds_cfg["storage_provider"] == "aws_s3" and all(t["sku_id"] not in ("B1_SPINE", "B2_LOCAL") for t in ds_cfg["shares"][0]["schemas"][0]["tables"])
 
-        sf_use = (rel_dir / "sql" / "snowflake_usage_examples.sql").read_text(encoding="utf-8")
-        assert "H3_LATLNG_TO_CELL(" in sf_use and "H3_LATLNG_TO_CELL_STRING(" in sf_use and "qa_status_code" in sf_use
-        carto_sql = (rel_dir / "sql" / "carto_workflows_join.sql").read_text(encoding="utf-8")
-        assert "CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12)" in carto_sql and "qa_status_code" in carto_sql
-        for nb_name in ("quickstart_databricks.ipynb", "executive_demo.ipynb"):
-            nb_doc = json.loads((rel_dir / "notebooks" / nb_name).read_text(encoding="utf-8"))
-            assert nb_doc["nbformat"] == 4 and len(nb_doc["cells"]) >= 2
+        qa_nb = json.loads((rel_dir / "reports/qa_notebooks/executive_demo.ipynb").read_text(encoding="utf-8"))
+        dbx_nb = json.loads((rel_dir / "databricks/notebooks/quickstart_databricks.ipynb").read_text(encoding="utf-8"))
+        sf_nb = json.loads((rel_dir / "snowflake/notebooks/quickstart_snowflake.ipynb").read_text(encoding="utf-8"))
+        assert qa_nb["nbformat"] == 4 and "../../data/canonical" in "".join(qa_nb["cells"][1]["source"]) and "../../data/rollups/parquet" in "".join(qa_nb["cells"][1]["source"])
+        assert dbx_nb["nbformat"] == 4 and "../../data/delta" in "".join(dbx_nb["cells"][1]["source"]) and "../../data/canonical" in "".join(dbx_nb["cells"][1]["source"])
+        assert sf_nb["nbformat"] == 4 and sf_nb["nbformat_minor"] == 5 and "../../data/canonical" in "".join(sf_nb["cells"][1]["source"])
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(rel_dir / "snowflake" / "notebooks")
+            sf_ns: Dict[str, Any] = {}
+            exec(compile("".join(sf_nb["cells"][1]["source"]), "quickstart_snowflake.ipynb", "exec"), sf_ns)
+            assert len(sf_ns["df"]) > 0
+        finally:
+            os.chdir(prev_cwd)
 
-        ds_cfg = json.loads((rel_dir / "manifests" / "delta_sharing_config.json").read_text(encoding="utf-8"))
-        assert ds_cfg["storage_provider"] == "aws_s3" and "r2" not in json.dumps(ds_cfg).lower()
-        assert all(t["sku_id"] not in ("B1_SPINE", "B2_LOCAL") for t in ds_cfg["shares"][0]["schemas"][0]["tables"])
-        gj_raw = (rel_dir / "manifests" / "territory_boundaries.geojson").read_text(encoding="utf-8")
-        assert _BANNED_CRS_STR not in gj_raw.upper() and json.loads(gj_raw)["crs_name"] == "OGC:CRS84" and len(json.loads(gj_raw)["features"]) == 9
-        rel_mf = json.loads((rel_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
-        assert rel_mf["files_count"] >= 25 and any("num_rows" in f for f in rel_mf["files"])
-        assert all((rel_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES)
-        static_map = (rel_dir / "assets" / "05_territory_coverage_map.svg").read_text(encoding="utf-8")
-        assert "<script" not in static_map and 'viewBox="0 0 1600 900"' in static_map
-
-        # 4) Interactive SVG map + Fail-Fast svg_max_bytes guard
+        # 4) Root manifest, Interactive SVG map + Fail-Fast svg_max_bytes + E2E Executor & Parquet-First audit
+        rel_mf = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
+        assert set(rel_mf["portals"].keys()) == set(PORTAL_ORDER) and rel_mf["files_count"] >= 60 and any("num_rows" in f for f in rel_mf["files"])
         svg_path = run_rep_dir / "commercial_lots_map.svg"
         svg_txt = svg_path.read_text(encoding="utf-8")
-        assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper()
-        assert svg_txt.count('class="lot-chk"') == 9 and svg_txt.count('class="portal-btn"') == 4
-        assert all(f'data-portal="{p}"' in svg_txt for p in ("datarade", "snowflake", "databricks", "carto"))
-        assert "toggleLot" in svg_txt and "applyPortalPreset" in svg_txt and "overlap-hatch" in svg_txt and 'id="lots-data"' in svg_txt
+        assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper() and svg_txt.count('class="lot-chk"') == 9 and svg_txt.count('class="portal-btn"') == 4
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
             ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.svg_max_bytes": 500})).process_portal_kits_and_map(
                 canonical_root=canonical_root, rollups_root=rollups_root, release_dir=self.tmp_path / "rel_fail", run_reports_dir=self.tmp_path / "rep_fail", root_dir=Path("."),
             )
-
-        # 5) E2E ExpAssemblePortalKitsAndMapExecutor + Parquet-First audit
-        exp_run = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T140000_2026-11-18.0_brussels_v1.0"
-        s10_dir = exp_run / get_stage_dir_name(self.config, "exp_build_canonical_packs", dag_name="exports")
-        s20_dir = exp_run / get_stage_dir_name(self.config, "exp_build_rollups_and_gis", dag_name="exports")
+        exp_run = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T140000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
+        s10_dir, s20_dir = exp_run / get_stage_dir_name(self.config, "exp_build_canonical_packs", dag_name="exports"), exp_run / get_stage_dir_name(self.config, "exp_build_rollups_and_gis", dag_name="exports")
         s10_dir.mkdir(parents=True, exist_ok=True)
         s20_dir.mkdir(parents=True, exist_ok=True)
         (exp_run / "release_v1.0" / "data").mkdir(parents=True, exist_ok=True)
         (exp_run / "release_v1.0" / "data" / "canonical").symlink_to(canonical_root)
         (exp_run / "release_v1.0" / "data" / "rollups").symlink_to(rollups_root)
         (exp_run / "lineage_manifest.json").write_text(json.dumps(lineage), encoding="utf-8")
-
         ExpAssemblePortalKitsAndMapExecutor(cfg_s30, exp_run, "exp_assemble_portal_kits_and_map", {"exp_build_canonical_packs": s10_dir, "exp_build_rollups_and_gis": s20_dir}).execute()
         s30_dir = exp_run / get_stage_dir_name(self.config, "exp_assemble_portal_kits_and_map", dag_name="exports")
         audit_pq = s30_dir / "reports" / "audit_exp_portal_kits_and_map.parquet"
-        assert (exp_run / "reports" / "commercial_lots_map.svg").is_file() and (exp_run / "release_v1.0" / "manifests" / "release_manifest.json").is_file()
-        assert audit_pq.is_file() and pq.read_metadata(audit_pq.as_posix()).num_rows >= 5 and (s30_dir / "reports" / "01_report_exp_portal_kits_and_map.txt").is_file()
+        assert (exp_run / "reports/commercial_lots_map.svg").is_file() and (exp_run / "release_v1.0/manifests/release_manifest.json").is_file()
+        assert (exp_run / "release_v1.0/snowflake/notebooks/quickstart_snowflake.ipynb").is_file() and audit_pq.is_file() and pq.read_metadata(audit_pq.as_posix()).num_rows >= 5

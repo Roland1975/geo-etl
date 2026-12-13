@@ -58,6 +58,7 @@ playbooks:
       - "Auto-Fulfillment: Start in single EU region ({s3_region}) with On-Demand Auto-Fulfillment enabled."
       - "Geographic Facet (OR logic): Check only Belgium and/or Luxembourg on national/basin listings to avoid false FR/DE national leads."
       - "Cadence: Quarterly (aligned with Overture + OSM + 13 GTFS non-holiday baseline)."
+      - "Quickstart Notebook: Attach notebooks/quickstart_snowflake.ipynb (offline-validated on sample_arlon_lux_border; Snowpark/SQL H3 ready)."
   datarade:
     portal_label: "Datarade"
     filename: "PUBLISH_PLAYBOOK_DATARADE.md"
@@ -98,22 +99,27 @@ playbooks:
 
 listings:
   changelog_header: |
-    # Commercial Release Changelog — {catalog_version}
+    # {portal_label} Release Changelog — {catalog_version}
 
+    - **Target Portal**: `{portal_label}` (`{portal_slug}`)
     - **Catalog Version**: `{catalog_version}` (SemVer `1.0.0`)
     - **Release Mode**: `{release_mode}`
     - **Parent Certified ISO Capsule**: `{parent_iso_run_id}`
     - **Overture Maps Vintage**: `{overture_release}` (`{overture_dataset}`)
     - **OSM & GTFS Drop Date**: `{drop_date}` (`{gtfs_count}` active public transit operators)
     - **Hosting Architecture**: Single AWS S3 bucket `{s3_bucket_uri}` (`{s3_region}`)
+    - **Routed Territories**: `{routed_territories_csv}`
+    - **Required Delivery Formats**: `{required_formats_csv}`
+    - **Portal Documentation**: `docs/{playbook_filename}`, `docs/{listing_filename}`, `docs/DATA_DICTIONARY.csv`
+    - **Portal License**: `legal/{eula_template}`
     - **Spatial Reference**: `OGC:CRS84` strict (`0` WKB geometry on H3 res12; GeoParquet 1.1.0 on H3 res9/res8)
     - **Type System**: Strict Lakehouse `BIGINT` / `INTEGER` / `FLOAT` / `DOUBLE` / `BOOLEAN` / `VARCHAR` (`0` unsigned, `0` INT8/INT16)
 
-    ## v1.0.0 — Initial Commercial Multi-Portal Release
-    - 9 canonical commercial territories (`territory={{slug}}`) partitioned cleanly with exact boundary GeoJSON (`manifests/territory_boundaries.geojson`).
-    - 5 orthogonal H3 res12 data blocks (`B1_SPINE`, `B2_LOCAL`, `B3_MAGNETS`, `B4_N1_N2_N3`, `B5_GTFS_PEAK_TT`) + `poles_hierarchy_ref` (15 km external halo integrity).
-    - H3 res9 and res8 BI/GIS roll-ups in 4 formats (`Parquet`, `GeoParquet 1.1.0`, `GeoPackage .gpkg`, `CSV.gz`) with QA orphan exclusion and border coverage metrics (`is_border_hex`, `cell_coverage_ratio`, `is_partial_border_hex`).
-    - Selective non-Cartesian routing across 4 portals (`Snowflake`, `Datarade`, `Databricks`, `CARTO`) with 4 copy-paste operator playbooks (`docs/PUBLISH_PLAYBOOK_*.md`) and standalone interactive SVG map (`reports/commercial_lots_map.svg`).
+    ## v1.0.0 — Initial {portal_label} Commercial Release
+    - Self-contained `{portal_slug}` portal kit sharing root `../data/` with zero Parquet duplication.
+    - Exact boundary GeoJSON scoped to `{portal_slug}` routed and sample territories (`manifests/territory_boundaries.geojson`, `OGC:CRS84`).
+    - Filtered `docs/DATA_DICTIONARY.csv` aligned strictly on `{portal_slug}` routed SKUs and delivery formats (`{required_formats_csv}`).
+    - Operator publish guide (`docs/{playbook_filename}`), listing copy (`docs/{listing_filename}`), and portal EULA (`legal/{eula_template}`).
 
 legal:
   ATTRIBUTION_AND_LICENSES.txt: |
@@ -293,7 +299,7 @@ assets_svg_specs:
     subtitle: "Skip 6-9 Months of Multi-Country Geospatial & GTFS Pipeline Engineering"
     accent: "#56B4E9"
     highlights:
-      - "Single AWS S3 Delivery (eu-west-1): Snowflake, Databricks, CARTO & Datarade"
-      - "Zero ETL Friction: Native H3 INT64/VARCHAR joins in Snowflake, Spark & BigQuery"
+      - "Single AWS S3 Delivery (eu-west-1): Native {portal_label} Integration"
+      - "Zero ETL Friction: Native H3 INT64/VARCHAR joins across SQL & Lakehouse Engines"
       - "Quarterly Non-Holiday Vintage Sync: Overture CDLA-2.0 + OSM ODbL-1.0 + 13 GTFS"
       - "Free Anti-Leakage Samples: Brussels Uccle-Ixelles & Arlon-Luxembourg Border"

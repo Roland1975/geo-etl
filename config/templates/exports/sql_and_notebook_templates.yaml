@@ -105,6 +105,37 @@ sql:
         cat_highway_access_30m_auto_cnt INTEGER
     ) CLUSTER BY (h3_res12);
 
+    CREATE OR REPLACE TABLE PACK_MAGNETS_RES12_ENT (
+        h3_res12 BIGINT NOT NULL,
+        local_poi_cnt INTEGER,
+        poi_shannon_entropy FLOAT,
+        independent_poi_ratio FLOAT,
+        brand_affluence_score FLOAT,
+        day_vs_night_poi_ratio FLOAT,
+        medical_specialist_ratio FLOAT,
+        affluence_gradient_k3 FLOAT,
+        food_walk_gravity_index FLOAT,
+        cat_education_10m_ped_cnt INTEGER,
+        cat_education_15m_tc_cnt INTEGER,
+        cat_grocery_10m_ped_cnt INTEGER,
+        cat_grocery_15m_tc_cnt INTEGER,
+        cat_healthcare_10m_ped_cnt INTEGER,
+        cat_healthcare_15m_tc_cnt INTEGER,
+        cat_park_10m_ped_cnt INTEGER,
+        cat_park_15m_tc_cnt INTEGER,
+        cat_quarter_commercial_10m_ped_cnt INTEGER,
+        cat_quarter_commercial_10m_bike_cnt INTEGER,
+        cat_restaurant_10m_ped_cnt INTEGER,
+        cat_restaurant_10m_bike_cnt INTEGER,
+        cat_highway_access_10m_auto_cnt INTEGER,
+        cat_highway_access_30m_auto_cnt INTEGER,
+        poi_pharmacy_10m_ped_cnt INTEGER,
+        poi_grocery_store_10m_ped_cnt INTEGER,
+        poi_hospital_15m_auto_cnt INTEGER,
+        bld_education_school_10m_ped_cnt INTEGER,
+        highway_motorway_onramp_10m_auto_cnt INTEGER
+    ) CLUSTER BY (h3_res12);
+
     CREATE OR REPLACE TABLE PACK_POLES_HIERARCHY_RES12 (
         h3_res12 BIGINT NOT NULL,
         gravity_n1_retail_score FLOAT,
@@ -143,6 +174,23 @@ sql:
         score_n3_core_aff FLOAT
     ) CLUSTER BY (h3_res12);
 
+    CREATE OR REPLACE TABLE POLES_HIERARCHY_REF (
+        pole_id VARCHAR NOT NULL,
+        pole_stratum_slug VARCHAR,
+        pole_level_id VARCHAR,
+        pole_elected_h3 BIGINT,
+        pole_elected_h3_res INTEGER,
+        pole_selection_regime VARCHAR,
+        pole_gravity_loco_score DOUBLE,
+        pole_entity_ring3_cnt INTEGER,
+        pole_target_res11 BIGINT,
+        pole_target_res9 BIGINT,
+        pole_target_res8 BIGINT,
+        pole_lat FLOAT,
+        pole_lon FLOAT,
+        is_external_halo_pole BOOLEAN
+    ) CLUSTER BY (pole_id);
+
     CREATE OR REPLACE TABLE PACK_GTFS_TT_RES12_MOB (
         h3_res12 BIGINT NOT NULL,
         local_transit_stop_cnt INTEGER,
@@ -177,6 +225,67 @@ sql:
         disp_ratio_rail_station_auto FLOAT,
         modal_tc_vs_auto_rail_station FLOAT,
         regional_tc_vs_car_ratio FLOAT
+    ) CLUSTER BY (h3_res12);
+
+    CREATE OR REPLACE TABLE PACK_GTFS_TT_RES12_FULL (
+        h3_res12 BIGINT NOT NULL,
+        local_transit_stop_cnt INTEGER,
+        local_transit_route_cnt INTEGER,
+        has_local_tram_route BOOLEAN,
+        has_local_bus_route BOOLEAN,
+        cat_public_transit_10m_ped_cnt INTEGER,
+        cat_public_transit_30m_tc_cnt INTEGER,
+        gtfs_metro_stops_10m_ped_cnt INTEGER,
+        gtfs_tram_stops_10m_ped_cnt INTEGER,
+        gtfs_rail_stops_15m_ped_cnt INTEGER,
+        gtfs_rail_stops_30m_auto_cnt INTEGER,
+        gtfs_bus_stops_10m_ped_cnt INTEGER,
+        gtfs_distinct_operators_10m_walk_cnt INTEGER,
+        gtfs_distinct_countries_tc_cnt INTEGER,
+        tt1_bus_stop_walk_s INTEGER,
+        tt1_tram_stop_walk_s INTEGER,
+        tt1_metro_stop_walk_s INTEGER,
+        tt1_rail_station_walk_s INTEGER,
+        tt1_rail_station_bike_s INTEGER,
+        tt1_rail_station_transit_s INTEGER,
+        tt1_rail_station_auto_s INTEGER,
+        tt2_rail_station_auto_s INTEGER,
+        tt1_park_and_ride_auto_s INTEGER,
+        tt1_ev_charging_walk_s INTEGER,
+        tt1_ev_charging_auto_s INTEGER,
+        tt1_gas_station_auto_s INTEGER,
+        tt1_motorway_onramp_auto_s INTEGER,
+        tt1_primary_road_auto_s INTEGER,
+        tt1_secondary_road_auto_s INTEGER,
+        quiet_tram_access_ratio FLOAT,
+        disp_ratio_rail_station_auto FLOAT,
+        modal_tc_vs_auto_rail_station FLOAT,
+        regional_tc_vs_car_ratio FLOAT,
+        tt1_park_walk_s INTEGER,
+        tt2_park_walk_s INTEGER,
+        delta_tt3_tt1_park_walk_s INTEGER,
+        tt1_park_transit_s INTEGER,
+        tt1_supermarket_walk_s INTEGER,
+        tt2_supermarket_walk_s INTEGER,
+        tt1_supermarket_auto_s INTEGER,
+        tt1_pharmacy_walk_s INTEGER,
+        tt2_pharmacy_walk_s INTEGER,
+        delta_tt3_tt1_pharmacy_walk_s INTEGER,
+        tt1_edu_creche_walk_s INTEGER,
+        tt1_edu_primary_walk_s INTEGER,
+        tt2_edu_primary_walk_s INTEGER,
+        tt1_edu_secondary_transit_s INTEGER,
+        tt1_edu_general_walk_s INTEGER,
+        tt1_edu_higher_transit_s INTEGER,
+        tt1_town_hall_transit_s INTEGER,
+        tt1_town_hall_auto_s INTEGER,
+        tt1_hospital_transit_s INTEGER,
+        tt1_hospital_auto_s INTEGER,
+        tt2_hospital_auto_s INTEGER,
+        disp_ratio_hospital_auto FLOAT,
+        disp_ratio_supermarket_walk FLOAT,
+        disp_ratio_edu_primary_walk FLOAT,
+        modal_tc_vs_auto_hospital FLOAT
     ) CLUSTER BY (h3_res12);
 
     CREATE OR REPLACE SECURE VIEW V1_PROPTECH_RESIDENTIAL AS
@@ -251,6 +360,27 @@ sql:
     FROM PACK_SPINE_RES12 AS s
     INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p ON s.h3_res12 = p.h3_res12
     INNER JOIN PACK_GTFS_TT_RES12_MOB AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE SECURE VIEW ENTERPRISE_FULL_SPATIAL_MART AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.h3_res9, s.lat, s.lon, s.country_iso2,
+        s.municipality_name, s.postcode, s.street_name,
+        s.is_xborder_local, s.is_xborder_rail_hub, s.qa_status_code,
+        l.n_buildings, l.n_bosa_units, l.floor_area_ratio_3d, l.true_canopy_ratio,
+        m.local_poi_cnt, m.brand_affluence_score, m.poi_pharmacy_10m_ped_cnt,
+        m.poi_grocery_store_10m_ped_cnt, m.poi_hospital_15m_auto_cnt,
+        m.bld_education_school_10m_ped_cnt, m.highway_motorway_onramp_10m_auto_cnt,
+        p.gravity_n3_urban_core_score, p.tt1_n3_urban_core_transit_s,
+        p.score_n3_core_raw, p.score_n3_core_aff,
+        g.local_transit_stop_cnt, g.tt1_rail_station_transit_s,
+        g.tt1_hospital_auto_s, g.tt1_supermarket_walk_s, g.tt1_edu_primary_walk_s,
+        g.disp_ratio_hospital_auto, g.modal_tc_vs_auto_hospital
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_LOCAL_RES12 AS l ON s.h3_res12 = l.h3_res12
+    INNER JOIN PACK_MAGNETS_RES12_ENT AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN PACK_GTFS_TT_RES12_FULL AS g ON s.h3_res12 = g.h3_res12
     WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
 
   snowflake_usage_examples.sql: |
@@ -475,8 +605,8 @@ notebooks:
                   spark = builder.getOrCreate()
 
           sample_slug = "sample_arlon_lux_border"
-          delta_root = Path("../data/delta")
-          canon_root = Path("../data/canonical")
+          delta_root = Path("../../data/delta")
+          canon_root = Path("../../data/canonical")
 
           def load_pack(pack_name: str):
               d_path = delta_root / pack_name
@@ -508,13 +638,105 @@ notebooks:
           summary_df.show(truncate=False)
           spark.stop()
 
+  quickstart_snowflake:
+    filename: "quickstart_snowflake.ipynb"
+    cells:
+      - cell_type: "markdown"
+        source: |
+          # Benelux Cross-Border Multimodal Accessibility — Snowflake Quickstart ({catalog_version})
+          Offline-validated Snowflake / Snowpark H3 quickstart over `../../data/canonical` (`sample_arlon_lux_border`, fallback `sample_brussels_uccle`). Validates strict Lakehouse `INT32`/`INT64` Arrow types (0 unsigned, 0 `int8`/`int16`), runs a QA-filtered DuckDB join (`qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`), and prints native Snowflake H3 SQL (`H3_LATLNG_TO_CELL`, `H3_LATLNG_TO_CELL_STRING`).
+      - cell_type: "code"
+        source: |
+          from pathlib import Path
+          import duckdb
+          import pandas as pd
+          import pyarrow as pa
+          import pyarrow.parquet as pq
+
+          canon = Path("../../data/canonical")
+          sample_slug = "sample_arlon_lux_border"
+          if not list((canon / "pack_spine_res12" / f"territory={sample_slug}").glob("*.parquet")):
+              sample_slug = "sample_brussels_uccle"
+
+          pack_candidates = [
+              ("spine", ("pack_spine_res12",)),
+              ("local", ("pack_local_res12",)),
+              ("magnets", ("pack_magnets_res12_ent", "pack_magnets_res12_pro")),
+              ("gtfs", ("pack_gtfs_tt_res12_full", "pack_gtfs_tt_res12_mob")),
+              ("poles_ref", ("poles_hierarchy_ref",)),
+          ]
+          resolved_packs = {}
+          for alias, names in pack_candidates:
+              for pname in names:
+                  p_dir = canon / pname / f"territory={sample_slug}"
+                  files = sorted(p_dir.glob("*.parquet")) if p_dir.is_dir() else []
+                  if files:
+                      schema = pq.read_schema(files[0].as_posix())
+                      bad_cols = [
+                          f.name for f in schema
+                          if pa.types.is_unsigned_integer(f.type) or pa.types.is_int8(f.type) or pa.types.is_int16(f.type)
+                      ]
+                      assert not bad_cols, f"Invalid Lakehouse integer types in {pname}: {bad_cols}"
+                      resolved_packs[alias] = (pname, p_dir)
+                      break
+
+          assert "spine" in resolved_packs, f"Missing pack_spine_res12 for territory={sample_slug}"
+          spine_glob = (resolved_packs["spine"][1] / "*.parquet").as_posix()
+          select_cols = [
+              "s.country_iso2",
+              "COUNT(*) AS active_res12_cells",
+              "ROUND(100.0 * AVG(CASE WHEN s.is_xborder_local THEN 1.0 ELSE 0.0 END), 2) AS xborder_local_pct",
+          ]
+          joins = []
+          if "local" in resolved_packs:
+              l_glob = (resolved_packs["local"][1] / "*.parquet").as_posix()
+              joins.append(f"INNER JOIN read_parquet('{l_glob}') AS l ON s.h3_res12 = l.h3_res12")
+              select_cols.append("ROUND(AVG(l.true_canopy_ratio), 3) AS avg_canopy_ratio")
+          if "magnets" in resolved_packs:
+              m_glob = (resolved_packs["magnets"][1] / "*.parquet").as_posix()
+              joins.append(f"INNER JOIN read_parquet('{m_glob}') AS m ON s.h3_res12 = m.h3_res12")
+              select_cols.append("ROUND(AVG(m.brand_affluence_score), 3) AS avg_brand_affluence")
+          if "gtfs" in resolved_packs:
+              g_glob = (resolved_packs["gtfs"][1] / "*.parquet").as_posix()
+              joins.append(f"INNER JOIN read_parquet('{g_glob}') AS g ON s.h3_res12 = g.h3_res12")
+              select_cols.append("ROUND(MEDIAN(g.tt1_rail_station_walk_s), 1) AS med_rail_walk_s")
+
+          con = duckdb.connect(":memory:")
+          try:
+              sql_query = (
+                  f"SELECT {', '.join(select_cols)} "
+                  f"FROM read_parquet('{spine_glob}') AS s "
+                  f"{' '.join(joins)} "
+                  "WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') "
+                  "GROUP BY 1 ORDER BY 1"
+              )
+              df = con.execute(sql_query).df()
+              assert isinstance(df, pd.DataFrame) and len(df) > 0, "Expected non-empty Snowflake quickstart summary"
+              print("Sample territory:", sample_slug, "| Packs checked:", {k: v[0] for k, v in resolved_packs.items()})
+              print(df.to_string(index=False))
+              if "poles_ref" in resolved_packs:
+                  ref_glob = (resolved_packs["poles_ref"][1] / "*.parquet").as_posix()
+                  ref_cnt = con.execute(f"SELECT COUNT(*) FROM read_parquet('{ref_glob}')").fetchone()[0]
+                  print("poles_hierarchy_ref rows:", ref_cnt)
+              snowpark_sql = (
+                  "SELECT a.asset_id, s.h3_res12, s.h3_res12_hex, s.country_iso2 "
+                  "FROM client_assets AS a "
+                  "INNER JOIN PACK_SPINE_RES12 AS s "
+                  "ON H3_LATLNG_TO_CELL(a.lat, a.lng, 12) = s.h3_res12 "
+                  "AND LOWER(H3_LATLNG_TO_CELL_STRING(a.lat, a.lng, 12)) = s.h3_res12_hex "
+                  "WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');"
+              )
+              print("Snowpark / Snowflake Native H3 Join Example:\n" + snowpark_sql)
+          finally:
+              con.close()
+
   executive_demo:
     filename: "executive_demo.ipynb"
     cells:
       - cell_type: "markdown"
         source: |
-          # Benelux Commercial Spatial Data Mart — Executive Demo ({catalog_version})
-          Zero-setup DuckDB + Pandas walkthrough over `sample_brussels_uccle` and `sample_arlon_lux_border` (H3 res12 canonical packs + H3 res9 BI roll-ups) enforcing `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
+          # Benelux Commercial Spatial Data Mart — Internal Operator QA Executive Demo ({catalog_version})
+          Internal Operator QA notebook (`reports/qa_notebooks/executive_demo.ipynb`) validating DuckDB + Pandas analytics over `../../data/canonical` and `../../data/rollups/parquet` (`sample_arlon_lux_border` / `sample_brussels_uccle`) with `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
       - cell_type: "code"
         source: |
           from pathlib import Path
@@ -522,8 +744,8 @@ notebooks:
           import pandas as pd
 
           con = duckdb.connect(":memory:")
-          canon = Path("../data/canonical")
-          rollups = Path("../data/rollups/parquet")
+          canon = Path("../../data/canonical")
+          rollups = Path("../../data/rollups/parquet")
 
           sample_slug = "sample_arlon_lux_border"
           if not list((canon / "pack_spine_res12" / f"territory={sample_slug}").glob("part-*.parquet")):

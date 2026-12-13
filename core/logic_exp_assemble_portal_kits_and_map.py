@@ -9,7 +9,9 @@ import yaml
 
 from core.base_processor import BaseProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
+    PORTAL_ORDER,
     LotsInteractiveSvgMixin,
+    PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalSqlAndNotebooksMixin,
 )
@@ -24,6 +26,7 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 
 
 class ExpAssemblePortalKitsAndMapProcessor(
+    PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalSqlAndNotebooksMixin,
     LotsInteractiveSvgMixin,
@@ -32,7 +35,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
     """
     [REG-EXP-03], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25], [GLOBAL-ARC-27],
     [GLOBAL-ARC-31] & [TOOL-AUDIT-00]
-    EXPORTS Stage 30 processor: 4 portal kits, PUBLISH_PLAYBOOK_{portal}.md, SQL, notebooks, legal docs & interactive SVG map.
+    EXPORTS Stage 30 processor: 4 sealed portal kits, dual-vocation notebooks, Enterprise DDL, legal docs & interactive SVG map.
     """
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
@@ -79,7 +82,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         overture_divisions_dir: Optional[Path] = None,
         root_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """Assembles all 4 portal kits, PUBLISH_PLAYBOOK_*.md guides, SQL, notebooks, legal docs, interactive SVG map and manifests."""
+        """Assembles 4 sealed self-contained portal kits sharing root data/, dual notebooks, Enterprise DDL, interactive SVG map and manifests."""
         base_root = Path(root_dir) if root_dir is not None else Path(".")
         catalog_version = str(self.config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
         release_mode = str(self.config["exp_build_canonical_packs.release_mode"]).strip().strip('"').strip("'").upper()
@@ -131,24 +134,25 @@ class ExpAssemblePortalKitsAndMapProcessor(
             raise FileNotFoundError(tagged_msg)
 
         catalog = validate_commercial_exports_catalog(root_dir=base_root)
+        portal_scopes = {portal: self.resolve_portal_scope(portal, catalog) for portal in PORTAL_ORDER}
         gtfs_csv = self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"]), base_root)
         gtfs_rows = load_ssot_csv_rows(gtfs_csv.parent)[gtfs_csv.name]
         lineage = dict(lineage_meta) if lineage_meta is not None else {}
 
         logger.info(
-            "[REG-EXP-03] Stage 30 start: catalog=%s mode=%s routes=%d territories=%d s3=%s (%s)",
-            catalog_version, release_mode, catalog["routes_count"], catalog["territories_count"], s3_bucket_uri, s3_region,
+            "[REG-EXP-03] Stage 30 start: catalog=%s mode=%s portals=%d routes=%d territories=%d s3=%s (%s)",
+            catalog_version, release_mode, len(portal_scopes), catalog["routes_count"], catalog["territories_count"], s3_bucket_uri, s3_region,
         )
 
         rel_root = Path(release_dir)
-        geojson_path, territory_metrics = self.build_territory_boundaries_geojson(
-            release_dir=rel_root,
+        features_by_slug, territory_metrics = self.build_territory_boundaries_geojson(
             canonical_root=Path(canonical_root),
             rollups_root=Path(rollups_root),
             territories_cfg=catalog["territories"],
         )
-        dict_path, changelog_path = self.build_data_dictionary_and_changelog(
+        dict_paths, changelog_paths = self.build_data_dictionary_and_changelog(
             release_dir=rel_root,
+            portal_scopes=portal_scopes,
             columns_cfg=catalog["columns"],
             lineage_meta=lineage,
             templates=pb_templates,
@@ -169,6 +173,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         )
         legal_res = self.render_legal_and_manifests(
             release_dir=rel_root,
+            portal_scopes=portal_scopes,
             catalog=catalog,
             lineage_meta=lineage,
             templates=pb_templates,
@@ -179,13 +184,15 @@ class ExpAssemblePortalKitsAndMapProcessor(
         )
         sql_files = self.render_portal_sql_scripts(
             release_dir=rel_root,
+            portal_scopes=portal_scopes,
             templates=sql_templates,
             catalog_version=catalog_version,
             s3_bucket_uri=s3_bucket_uri,
             s3_region=s3_region,
         )
-        nb_files = self.render_portal_notebooks(
+        nb_res = self.render_portal_notebooks(
             release_dir=rel_root,
+            portal_scopes=portal_scopes,
             templates=sql_templates,
             catalog_version=catalog_version,
         )
@@ -207,6 +214,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         )
         asset_svgs = self.render_marketing_asset_svgs(
             release_dir=rel_root,
+            portal_scopes=portal_scopes,
             templates=pb_templates,
             territory_metrics=territory_metrics,
             interactive_svg_text=str(svg_res["svg_text"]),
@@ -214,21 +222,29 @@ class ExpAssemblePortalKitsAndMapProcessor(
             gtfs_count=int(legal_res["gtfs_operators_count"]),
         )
 
+        client_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values())
+        qa_nb_cnt = 1 if nb_res["qa_notebook"] is not None else 0
         summary_metrics = {
             "territories_count": int(catalog["territories_count"]),
             "active_routes_count": int(docs_res["total_active_routes"]),
+            "portal_kits_count": len(portal_scopes),
             "playbooks_count": len(docs_res["playbooks"]),
             "listings_count": len(docs_res["listings"]),
             "legal_files_count": len(legal_res["legal_files"]),
             "sql_scripts_count": len(sql_files),
-            "notebooks_count": len(nb_files),
+            "client_notebooks_count": client_nb_cnt,
+            "qa_notebooks_count": qa_nb_cnt,
+            "notebooks_count": len(nb_res["all_notebooks"]),
             "asset_svgs_count": len(asset_svgs),
+            "portal_manifests_count": len(portal_scopes),
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]),
             "svg_size_bytes": int(svg_res["size_bytes"]),
             "res6_tiles_mapped": int(svg_res["res6_tiles_count"]),
         }
         manifest_res = self.write_release_manifest_and_audit_report(
             release_dir=rel_root,
+            portal_scopes=portal_scopes,
+            features_by_slug=features_by_slug,
             reports_out_dir=reports_out_dir,
             lineage_meta=lineage,
             catalog_version=catalog_version,
@@ -237,17 +253,21 @@ class ExpAssemblePortalKitsAndMapProcessor(
             export_ascii=export_ascii,
         )
         return {
+            "portal_scopes": portal_scopes,
             "playbooks": docs_res["playbooks"],
             "listings": docs_res["listings"],
-            "data_dictionary": dict_path,
-            "changelog": changelog_path,
+            "data_dictionaries": dict_paths,
+            "changelogs": changelog_paths,
             "legal_files": legal_res["legal_files"],
             "delta_sharing_config": legal_res["delta_sharing_config"],
-            "territory_boundaries": geojson_path,
+            "territory_boundaries": manifest_res["portal_geojsons"],
             "sql_files": sql_files,
-            "notebooks": nb_files,
+            "notebooks": nb_res["all_notebooks"],
+            "qa_notebook": nb_res["qa_notebook"],
+            "client_notebooks": nb_res["client_notebooks"],
             "interactive_svg": svg_res["svg_path"],
             "asset_svgs": asset_svgs,
+            "portal_manifests": manifest_res["portal_manifests"],
             "release_manifest": manifest_res["release_manifest"],
             "reports": manifest_res["reports"],
             "audit_parquet": manifest_res["audit_parquet"],

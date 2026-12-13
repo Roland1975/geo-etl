@@ -6,7 +6,7 @@ import logging
 import os
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 import duckdb
 import h3
 import pyarrow.parquet as pq
@@ -26,10 +26,16 @@ ASSET_SVG_FILENAMES: Tuple[str, ...] = (
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _SCRIPT_TAG_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
+_SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = (
+    "PACK_MAGNETS_RES12_ENT",
+    "PACK_GTFS_TT_RES12_FULL",
+    "POLES_HIERARCHY_REF",
+    "ENTERPRISE_FULL_SPATIAL_MART",
+)
 
 
 class PortalSqlAndNotebooksMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] Renders multi-dialect SQL scripts, nbformat 4.5 notebooks, OGC:CRS84 territory GeoJSON and 6 marketing SVGs."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] Renders portal-scoped SQL scripts, dual-vocation nbformat 4.5 notebooks, OGC:CRS84 territory features and portal SVGs."""
 
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
@@ -37,92 +43,118 @@ class PortalSqlAndNotebooksMixin:
     def render_portal_sql_scripts(
         self: Any,
         release_dir: Path,
+        portal_scopes: Mapping[str, Mapping[str, Any]],
         templates: Mapping[str, Any],
         catalog_version: str,
         s3_bucket_uri: str,
         s3_region: str,
     ) -> List[Path]:
-        """1. Writes the 4 SQL portal scripts atomically and verifies H3 signatures, qa_status_code filter and 0 banned CRS Fail-Fast."""
-        sql_dir = Path(release_dir) / "sql"
-        sql_dir.mkdir(parents=True, exist_ok=True)
+        """1. Writes portal-scoped SQL scripts (0 sql/ dir for datarade) and enforces H3, Enterprise DDL, qa_status_code and 0 banned CRS Fail-Fast."""
         schema_suffix = re.sub(r"[^A-Za-z0-9]+", "_", catalog_version).upper().strip("_")
         fmt_ctx = {"catalog_version": catalog_version, "schema_suffix": schema_suffix, "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region}
-        expected_files = ("snowflake_ddl_and_views.sql", "snowflake_usage_examples.sql", "carto_workflows_join.sql", "databricks_views_v1_v6.sql")
         written: List[Path] = []
         sql_tpls = templates["sql"]
-        for fname in expected_files:
-            if fname not in sql_tpls:
-                raise KeyError(f"[REG-EXP-03] Missing SQL template '{fname}' in sql_and_notebook_templates.yaml.")
-            rendered = str(sql_tpls[fname]).format(**fmt_ctx)
-            if _BANNED_CRS_RE.search(rendered):
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in rendered SQL '{fname}'.")
-            if "qa_status_code" not in rendered:
-                raise ValueError(f"[REG-EXP-03] Missing qa_status_code filter in rendered SQL '{fname}'.")
-            if fname == "snowflake_ddl_and_views.sql" and ("CREATE EXTERNAL TABLE" in rendered.upper() or "SECURE VIEW" not in rendered.upper()):
-                raise ValueError("[REG-EXP-03] Snowflake DDL must use Managed/Iceberg + SECURE VIEW and 0 CREATE EXTERNAL TABLE.")
-            if fname == "snowflake_usage_examples.sql" and ("H3_LATLNG_TO_CELL(" not in rendered or "H3_LATLNG_TO_CELL_STRING(" not in rendered):
-                raise ValueError("[REG-EXP-03] Snowflake usage examples must demonstrate both H3_LATLNG_TO_CELL and H3_LATLNG_TO_CELL_STRING.")
-            if fname == "carto_workflows_join.sql" and "CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12)" not in rendered:
-                raise ValueError("[REG-EXP-03] CARTO BigQuery SQL must enforce CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12).")
-            out_p = sql_dir / fname
-            tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.sql")
-            tmp_p.write_text(rendered, encoding="utf-8")
-            os.replace(tmp_p, out_p)
-            written.append(out_p)
+        for portal, scope in portal_scopes.items():
+            sql_files = tuple(scope["sql_files"])
+            if not sql_files:
+                continue
+            sql_dir = Path(release_dir) / portal / "sql"
+            sql_dir.mkdir(parents=True, exist_ok=True)
+            for fname in sql_files:
+                if fname not in sql_tpls:
+                    raise KeyError(f"[REG-EXP-03] Missing SQL template '{fname}' in sql_and_notebook_templates.yaml.")
+                rendered = str(sql_tpls[fname]).format(**fmt_ctx)
+                if _BANNED_CRS_RE.search(rendered):
+                    raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in rendered SQL '{fname}'.")
+                if "qa_status_code" not in rendered:
+                    raise ValueError(f"[REG-EXP-03] Missing qa_status_code filter in rendered SQL '{fname}'.")
+                if fname == "snowflake_ddl_and_views.sql":
+                    up = rendered.upper()
+                    if "CREATE EXTERNAL TABLE" in up or "SECURE VIEW" not in up:
+                        raise ValueError("[REG-EXP-03] Snowflake DDL must use Managed/Iceberg + SECURE VIEW and 0 CREATE EXTERNAL TABLE.")
+                    missing_ent = [tok for tok in _SNOWFLAKE_ENTERPRISE_DDL_TOKENS if tok not in up]
+                    if missing_ent:
+                        raise ValueError(f"[REG-EXP-03] Snowflake DDL missing required Enterprise tables/views: {missing_ent}.")
+                if fname == "snowflake_usage_examples.sql" and ("H3_LATLNG_TO_CELL(" not in rendered or "H3_LATLNG_TO_CELL_STRING(" not in rendered):
+                    raise ValueError("[REG-EXP-03] Snowflake usage examples must demonstrate both H3_LATLNG_TO_CELL and H3_LATLNG_TO_CELL_STRING.")
+                if fname == "carto_workflows_join.sql" and "CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12)" not in rendered:
+                    raise ValueError("[REG-EXP-03] CARTO BigQuery SQL must enforce CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12).")
+                out_p = sql_dir / fname
+                tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.sql")
+                tmp_p.write_text(rendered, encoding="utf-8")
+                os.replace(tmp_p, out_p)
+                written.append(out_p)
         return written
 
     def render_portal_notebooks(
         self: Any,
         release_dir: Path,
+        portal_scopes: Mapping[str, Mapping[str, Any]],
         templates: Mapping[str, Any],
         catalog_version: str,
-    ) -> List[Path]:
-        """2. Writes quickstart_databricks.ipynb and executive_demo.ipynb as valid nbformat 4.5 JSON atomically."""
-        nb_dir = Path(release_dir) / "notebooks"
-        nb_dir.mkdir(parents=True, exist_ok=True)
-        written: List[Path] = []
+    ) -> Dict[str, Any]:
+        """2. Writes dual-vocation nbformat 4.5 notebooks: reports/qa_notebooks/executive_demo.ipynb + client notebooks on snowflake/databricks only."""
+        rel_root = Path(release_dir)
         nb_tpls = templates["notebooks"]
-        for nb_key in ("quickstart_databricks", "executive_demo"):
+        plan: List[Tuple[str, Path, Optional[str], Tuple[str, ...]]] = [
+            ("executive_demo", rel_root / "reports" / "qa_notebooks", None, ("../../data/canonical", "../../data/rollups/parquet")),
+        ]
+        for portal, scope in portal_scopes.items():
+            for nb_key in scope["notebook_keys"]:
+                req_paths = ("../../data/delta", "../../data/canonical") if nb_key == "quickstart_databricks" else ("../../data/canonical",)
+                plan.append((str(nb_key), rel_root / portal / "notebooks", portal, req_paths))
+
+        qa_path: Optional[Path] = None
+        client_nb_by_portal: Dict[str, List[Path]] = {}
+        all_written: List[Path] = []
+        for nb_key, target_dir, target_portal, req_tokens in plan:
             if nb_key not in nb_tpls:
                 raise KeyError(f"[REG-EXP-03] Missing notebook template '{nb_key}' in sql_and_notebook_templates.yaml.")
             spec = nb_tpls[nb_key]
             fname = str(spec["filename"])
             cells_out: List[Dict[str, Any]] = []
+            combined_src: List[str] = []
             for idx, cell_spec in enumerate(spec["cells"]):
                 c_type = str(cell_spec["cell_type"]).strip()
                 raw_src = str(cell_spec["source"]).replace("{catalog_version}", catalog_version)
                 if _BANNED_CRS_RE.search(raw_src):
                     raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in notebook '{fname}'.")
+                combined_src.append(raw_src)
                 cell_obj: Dict[str, Any] = {"cell_type": c_type, "id": f"{nb_key}_cell_{idx}", "metadata": {}, "source": raw_src.splitlines(keepends=True)}
                 if c_type == "code":
                     cell_obj["execution_count"], cell_obj["outputs"] = None, []
                 cells_out.append(cell_obj)
             if not cells_out:
                 raise ValueError(f"[REG-EXP-03] Notebook '{fname}' has 0 cells.")
+            joined_src = "\n".join(combined_src)
+            missing_toks = [tok for tok in req_tokens if tok not in joined_src]
+            if missing_toks:
+                raise ValueError(f"[REG-EXP-03] Notebook '{fname}' missing required relative data paths: {missing_toks}.")
             nb_doc = {
                 "cells": cells_out,
                 "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python", "version": "3.11"}},
                 "nbformat": 4, "nbformat_minor": 5,
             }
-            out_p = nb_dir / fname
+            target_dir.mkdir(parents=True, exist_ok=True)
+            out_p = target_dir / fname
             tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.ipynb")
             tmp_p.write_text(json.dumps(nb_doc, indent=2) + "\n", encoding="utf-8")
             os.replace(tmp_p, out_p)
-            written.append(out_p)
-        return written
+            all_written.append(out_p)
+            if target_portal is None:
+                qa_path = out_p
+            else:
+                client_nb_by_portal.setdefault(target_portal, []).append(out_p)
+        return {"qa_notebook": qa_path, "client_notebooks": client_nb_by_portal, "all_notebooks": all_written}
 
     def build_territory_boundaries_geojson(
         self: Any,
-        release_dir: Path,
         canonical_root: Path,
         rollups_root: Path,
         territories_cfg: Mapping[str, Mapping[str, Any]],
-    ) -> Tuple[Path, Dict[str, Dict[str, Any]]]:
-        """3. Computes exact OGC:CRS84 territory polygons (CCW via shapely.unary_union) and per-territory metrics from Stage 10/20."""
-        manifests_dir = Path(release_dir) / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        out_gj = manifests_dir / "territory_boundaries.geojson"
-        features: List[Dict[str, Any]] = []
+    ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+        """3. Computes exact OGC:CRS84 territory polygon features (CCW via shapely.unary_union) and per-territory metrics (no root flat GeoJSON)."""
+        features_by_slug: Dict[str, Dict[str, Any]] = {}
         metrics_by_slug: Dict[str, Dict[str, Any]] = {}
 
         for slug, t_info in territories_cfg.items():
@@ -172,7 +204,7 @@ class PortalSqlAndNotebooksMixin:
                 "res12_cells": res12_cells, "res9_cells": res9_cells, "res8_cells": res8_cells, "res6_tiles": len(res6_set),
                 "country_counts": country_counts, "canonical_mb": canon_mb, "rollups_mb": rollup_mb, "total_zstd_mb": total_mb,
             }
-            features.append({
+            features_by_slug[slug] = {
                 "type": "Feature",
                 "properties": {
                     "territory_slug": slug, "display_name": str(t_info["display_name"]), "category": str(t_info["category"]),
@@ -181,59 +213,55 @@ class PortalSqlAndNotebooksMixin:
                     "res6_tiles": len(res6_set), "total_zstd_mb": total_mb, "bounds_caveat_note": str(t_info["bounds_caveat_note"]),
                 },
                 "geometry": geom_obj,
-            })
-
-        gj_txt = json.dumps({"type": "FeatureCollection", "name": "commercial_territory_boundaries", "crs_name": "OGC:CRS84", "features": features}, indent=2) + "\n"
-        if _BANNED_CRS_RE.search(gj_txt):
-            raise ValueError("[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in territory_boundaries.geojson.")
-        tmp_gj = out_gj.with_suffix(f".tmp.{os.getpid()}.geojson")
-        tmp_gj.write_text(gj_txt, encoding="utf-8")
-        os.replace(tmp_gj, out_gj)
-        return out_gj, metrics_by_slug
+            }
+        return features_by_slug, metrics_by_slug
 
     def render_marketing_asset_svgs(
         self: Any,
         release_dir: Path,
+        portal_scopes: Mapping[str, Mapping[str, Any]],
         templates: Mapping[str, Any],
         territory_metrics: Mapping[str, Mapping[str, Any]],
         interactive_svg_text: str,
         catalog_version: str,
         gtfs_count: int,
     ) -> List[Path]:
-        """4. Writes the 6 standalone 1600x900 SVGs under release_dir/assets/ (05_territory_coverage_map.svg mirrors interactive SVG statically)."""
-        assets_dir = Path(release_dir) / "assets"
-        assets_dir.mkdir(parents=True, exist_ok=True)
-        corr = territory_metrics.get("benelux_fr_de_corridor", {"res12_cells": 0, "res9_cells": 0, "res6_tiles": 0, "total_zstd_mb": 0.0})
+        """4. Writes 6 standalone 1600x900 SVGs inside each {portal}/assets/ (24 total, portal_label substituted to prevent cross-portal leaks)."""
+        corr = territory_metrics["benelux_fr_de_corridor"] if "benelux_fr_de_corridor" in territory_metrics else {"res12_cells": 0, "res9_cells": 0, "res6_tiles": 0, "total_zstd_mb": 0.0}
         written: List[Path] = []
-        for spec in templates["assets_svg_specs"]:
-            fname = str(spec["filename"])
-            out_p = assets_dir / fname
-            if fname == "05_territory_coverage_map.svg":
-                svg_body = _SCRIPT_TAG_RE.sub("", interactive_svg_text).replace('viewBox="0 0 1600 960"', 'viewBox="0 0 1600 900" width="1600" height="900"', 1)
-            else:
-                title, subtitle, accent = html.escape(str(spec["title"])), html.escape(str(spec["subtitle"])), html.escape(str(spec["accent"]))
-                cards = [
-                    f'<rect x="90" y="{270 + i * 108}" width="1420" height="84" rx="12" fill="#162032" stroke="{accent}" stroke-width="2"/>'
-                    f'<circle cx="136" cy="{312 + i * 108}" r="16" fill="{accent}"/>'
-                    f'<text x="136" y="{318 + i * 108}" text-anchor="middle" font-size="18" font-weight="700" fill="#0B1120">{i + 1}</text>'
-                    f'<text x="176" y="{320 + i * 108}" font-size="24" fill="#F8FAFC">{html.escape(str(hl))}</text>'
-                    for i, hl in enumerate(spec["highlights"])
-                ]
-                kpi = f"Release {html.escape(catalog_version)} | Corridor: {int(corr['res12_cells']):,} H3 Res 12 | {int(corr['res9_cells']):,} H3 Res 9 | {int(corr['res6_tiles']):,} H3 Res 6 | {gtfs_count} GTFS Operators | OGC:CRS84 | AWS S3"
-                svg_body = "\n".join([
-                    '<?xml version="1.0" encoding="UTF-8"?>',
-                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">',
-                    f'<rect width="1600" height="900" fill="#0B1120"/><rect x="0" y="0" width="1600" height="14" fill="{accent}"/>',
-                    f'<text x="90" y="108" font-family="DejaVu Sans, Arial, sans-serif" font-size="44" font-weight="700" fill="#FFFFFF">{title}</text>',
-                    f'<text x="90" y="156" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" fill="#CBD5E1">{subtitle}</text>',
-                    f'<rect x="90" y="184" width="1420" height="52" rx="8" fill="#1E293B"/>',
-                    f'<text x="112" y="218" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="600" fill="{accent}">{kpi}</text>',
-                    '<g font-family="DejaVu Sans, Arial, sans-serif">', *cards, "</g>",
-                    '<text x="90" y="864" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" fill="#94A3B8">Overture Maps (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | Public GTFS Operators | 0 PII GDPR-Native</text>',
-                    "</svg>",
-                ]) + "\n"
-            tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg")
-            tmp_p.write_text(svg_body, encoding="utf-8")
-            os.replace(tmp_p, out_p)
-            written.append(out_p)
+        for portal in portal_scopes:
+            assets_dir = Path(release_dir) / portal / "assets"
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            portal_label = str(templates["playbooks"][portal]["portal_label"])
+            for spec in templates["assets_svg_specs"]:
+                fname = str(spec["filename"])
+                out_p = assets_dir / fname
+                if fname == "05_territory_coverage_map.svg":
+                    svg_body = _SCRIPT_TAG_RE.sub("", interactive_svg_text).replace('viewBox="0 0 1600 960"', 'viewBox="0 0 1600 900" width="1600" height="900"', 1)
+                else:
+                    title, subtitle, accent = html.escape(str(spec["title"])), html.escape(str(spec["subtitle"])), html.escape(str(spec["accent"]))
+                    cards = [
+                        f'<rect x="90" y="{270 + i * 108}" width="1420" height="84" rx="12" fill="#162032" stroke="{accent}" stroke-width="2"/>'
+                        f'<circle cx="136" cy="{312 + i * 108}" r="16" fill="{accent}"/>'
+                        f'<text x="136" y="{318 + i * 108}" text-anchor="middle" font-size="18" font-weight="700" fill="#0B1120">{i + 1}</text>'
+                        f'<text x="176" y="{320 + i * 108}" font-size="24" fill="#F8FAFC">{html.escape(str(hl).replace("{portal_label}", portal_label))}</text>'
+                        for i, hl in enumerate(spec["highlights"])
+                    ]
+                    kpi = f"Release {html.escape(catalog_version)} | Corridor: {int(corr['res12_cells']):,} H3 Res 12 | {int(corr['res9_cells']):,} H3 Res 9 | {int(corr['res6_tiles']):,} H3 Res 6 | {gtfs_count} GTFS Operators | OGC:CRS84 | AWS S3"
+                    svg_body = "\n".join([
+                        '<?xml version="1.0" encoding="UTF-8"?>',
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">',
+                        f'<rect width="1600" height="900" fill="#0B1120"/><rect x="0" y="0" width="1600" height="14" fill="{accent}"/>',
+                        f'<text x="90" y="108" font-family="DejaVu Sans, Arial, sans-serif" font-size="44" font-weight="700" fill="#FFFFFF">{title}</text>',
+                        f'<text x="90" y="156" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" fill="#CBD5E1">{subtitle}</text>',
+                        f'<rect x="90" y="184" width="1420" height="52" rx="8" fill="#1E293B"/>',
+                        f'<text x="112" y="218" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="600" fill="{accent}">{kpi}</text>',
+                        '<g font-family="DejaVu Sans, Arial, sans-serif">', *cards, "</g>",
+                        '<text x="90" y="864" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" fill="#94A3B8">Overture Maps (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | Public GTFS Operators | 0 PII GDPR-Native</text>',
+                        "</svg>",
+                    ]) + "\n"
+                tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg")
+                tmp_p.write_text(svg_body, encoding="utf-8")
+                os.replace(tmp_p, out_p)
+                written.append(out_p)
         return written

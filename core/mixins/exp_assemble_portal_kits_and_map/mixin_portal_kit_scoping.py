@@ -1,0 +1,202 @@
+# core/mixins/exp_assemble_portal_kits_and_map/mixin_portal_kit_scoping.py
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
+import pyarrow.parquet as pq
+
+from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS
+
+PORTAL_ORDER: Tuple[str, ...] = ("snowflake", "datarade", "databricks", "carto")
+PORTAL_SQL_FILES: Dict[str, Tuple[str, ...]] = {
+    "snowflake": ("snowflake_ddl_and_views.sql", "snowflake_usage_examples.sql"),
+    "datarade": (),
+    "databricks": ("databricks_views_v1_v6.sql",),
+    "carto": ("carto_workflows_join.sql",),
+}
+PORTAL_NOTEBOOK_KEYS: Dict[str, Tuple[str, ...]] = {
+    "snowflake": ("quickstart_snowflake",), "datarade": (),
+    "databricks": ("quickstart_databricks",), "carto": (),
+}
+SKU_CANONICAL_PACKS_MAP: Dict[str, Tuple[str, ...]] = {
+    "FREE_SAMPLE": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob"),
+    "PRO_FULL": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
+    "ENTERPRISE": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_magnets_res12_ent", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
+    "B4_N1_N2_N3": ("pack_spine_res12", "pack_poles_hierarchy_res12", "poles_hierarchy_ref"),
+    "B5_GTFS_PEAK_TT": ("pack_spine_res12", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
+    "V1_PROPTECH_RESIDENTIAL": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
+    "V2_RETAIL_FRANCHISE": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref"),
+    "V3_MOBILITY_GTFS": ("pack_spine_res12", "pack_local_res12", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob"),
+    "V4_INSURANCE_CLIMATE_ENV": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro"),
+    "V5_INDUSTRY_LOGISTICS": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_mob"),
+    "V6_CROSSBORDER_BENELUX": ("pack_spine_res12", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob"),
+}
+_PACK_SKU_TO_CANONICAL: Dict[str, Tuple[str, ...]] = {
+    "pack_magnets_res12": ("pack_magnets_res12_pro", "pack_magnets_res12_ent"),
+    "pack_magnets_res12:bool": ("pack_magnets_res12_bool",),
+    "pack_magnets_res12:pro": ("pack_magnets_res12_pro",),
+    "pack_magnets_res12:ent": ("pack_magnets_res12_ent",),
+    "pack_poles_hierarchy_res12:bool": ("pack_poles_hierarchy_res12",),
+    "pack_poles_hierarchy_res12:ent": ("pack_poles_hierarchy_res12",),
+    "pack_gtfs_tt_res12:bool": ("pack_gtfs_tt_res12_bool",),
+    "pack_gtfs_tt_res12:mob": ("pack_gtfs_tt_res12_mob",),
+    "pack_gtfs_tt_res12:full": ("pack_gtfs_tt_res12_full",),
+}
+_BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
+
+
+class PortalKitScopingMixin:
+    """[REG-EXP-03] [GLOBAL-ARC-10] Declarative per-portal scope resolution, column filtering, shared data inventory and scoped manifests."""
+
+    def resolve_portal_scope(self: Any, portal: str, catalog: Mapping[str, Any]) -> Dict[str, Any]:
+        """1. Resolves declarative routes, territories, SKUs, formats, EULA, packs, SQL and notebooks for a single target portal."""
+        if portal not in PORTAL_ORDER:
+            raise ValueError(f"[REG-EXP-03] Unknown target portal '{portal}' (expected one of {PORTAL_ORDER}).")
+        p_routes = [r for r in catalog["routes"].values() if bool(r["enabled"]) and str(r["target_portal"]) == portal]
+        if not p_routes:
+            raise ValueError(f"[REG-EXP-03] No enabled commercial routes found for portal '{portal}'.")
+        routed = list(dict.fromkeys(str(r["territory_slug"]) for r in p_routes))
+        samples = list(dict.fromkeys(str(r["sample_territory_slug"]) for r in p_routes))
+        skus = list(dict.fromkeys(str(r["sku_id"]) for r in p_routes))
+        formats = list(dict.fromkeys(str(fmt) for r in p_routes for fmt in r["required_formats"]))
+        eulas = list(dict.fromkeys(str(r["eula_template"]) for r in p_routes))
+        if len(eulas) != 1:
+            raise ValueError(f"[REG-EXP-03] Portal '{portal}' must map to exactly 1 EULA template, got {eulas}.")
+        canonical_packs: List[str] = []
+        for sku_id in skus:
+            if sku_id not in SKU_CANONICAL_PACKS_MAP:
+                raise ValueError(f"[REG-EXP-03] Unknown commercial SKU '{sku_id}' for portal '{portal}'.")
+            for pack_id in SKU_CANONICAL_PACKS_MAP[sku_id]:
+                if pack_id not in canonical_packs:
+                    canonical_packs.append(pack_id)
+        rollup_res = {res for res in ("res9", "res8") if any(f.endswith(f"_{res}") for f in formats)}
+        return {
+            "portal": portal, "routes": p_routes, "routed_territories": routed, "sample_territories": samples,
+            "all_territories": list(dict.fromkeys([*routed, *samples])), "skus": skus, "formats": formats,
+            "eula_templates": eulas, "canonical_packs": canonical_packs, "has_rollups": bool(rollup_res),
+            "rollup_resolutions": rollup_res, "sql_files": PORTAL_SQL_FILES[portal],
+            "notebook_keys": PORTAL_NOTEBOOK_KEYS[portal], "has_delta_sharing": portal == "databricks",
+        }
+
+    def filter_columns_for_portal(
+        self: Any, columns_cfg: Mapping[str, Mapping[str, Any]], scope: Mapping[str, Any],
+        rollup_extra_cols: Sequence[Tuple[str, str, str, str]],
+    ) -> List[List[str]]:
+        """2. Filters commercial_columns_cfg rows strictly to a portal's routed canonical packs, tiers and rollup resolutions."""
+        allowed_packs, has_enterprise = set(scope["canonical_packs"]), "ENTERPRISE" in set(scope["skus"])
+        rows_out: List[List[str]] = []
+        for col_name, meta in columns_cfg.items():
+            if not bool(meta["enabled"]):
+                continue
+            if any(pat.search(col_name) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
+                raise ValueError(f"[REG-EXP-03] Forbidden internal column detected for DATA_DICTIONARY.csv: '{col_name}'.")
+            if str(meta["tier_min"]) == "ENTERPRISE" and not has_enterprise:
+                continue
+            raw_pack = str(meta["pack_sku"])
+            mapped = _PACK_SKU_TO_CANONICAL[raw_pack] if raw_pack in _PACK_SKU_TO_CANONICAL else (raw_pack,)
+            if not any(pk in allowed_packs for pk in mapped):
+                continue
+            verts = "|".join(meta["verticals"]) if meta["verticals"] else "NONE"
+            rows_out.append([
+                col_name, str(meta["block_id"]), raw_pack, str(meta["tier_min"]), verts,
+                str(meta["public_dtype"]), str(meta["rollup_agg_rule"]), str(meta["license_tag"]), str(meta["qa_policy"]),
+            ])
+        if bool(scope["has_rollups"]):
+            rollup_res = set(scope["rollup_resolutions"])
+            rollup_sku = "|".join(f"rollup_{r}" for r in ("res9", "res8") if r in rollup_res)
+            for col_name, dtype, lic, qa_pol in rollup_extra_cols:
+                if (col_name == "h3_res9_hex" and "res9" not in rollup_res) or (col_name == "h3_res8_hex" and "res8" not in rollup_res):
+                    continue
+                rows_out.append([col_name, "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", dtype, "ROLLUP_DERIVED", lic, qa_pol])
+        return rows_out
+
+    def collect_portal_shared_data_paths(self: Any, release_dir: Path, scope: Mapping[str, Any]) -> List[Path]:
+        """3. Collects all existing shared release_dir/data/ files required by a portal's routed+sample territories and formats."""
+        data_dir, formats, territories = Path(release_dir) / "data", set(scope["formats"]), list(scope["all_territories"])
+        found: List[Path] = []
+        if "parquet_res12" in formats or "delta_res12" in formats:
+            for pack_id in scope["canonical_packs"]:
+                for slug in territories:
+                    t_dir = data_dir / "canonical" / pack_id / f"territory={slug}"
+                    if t_dir.is_dir():
+                        found.extend(sorted(p for p in t_dir.glob("*.parquet") if p.is_file()))
+        for res_key in ("res9", "res8"):
+            if f"geoparquet_{res_key}" in formats:
+                for slug in territories:
+                    gpq_dir = data_dir / "rollups" / "geoparquet" / f"rollup_geo_{res_key}" / f"territory={slug}"
+                    pq_dir = data_dir / "rollups" / "parquet" / f"rollup_{res_key}" / f"territory={slug}"
+                    if gpq_dir.is_dir():
+                        found.extend(sorted(p for p in gpq_dir.glob("*.geoparquet") if p.is_file()))
+                    if pq_dir.is_dir():
+                        found.extend(sorted(p for p in pq_dir.glob("*.parquet") if p.is_file()))
+        if "gpkg_res9" in formats:
+            for slug in territories:
+                gpkg_dir = data_dir / "rollups" / "gpkg" / f"territory={slug}"
+                if gpkg_dir.is_dir():
+                    found.extend(sorted(p for p in gpkg_dir.glob("*.gpkg") if p.is_file()))
+        if "csv_res9" in formats:
+            for slug in territories:
+                csv_dir = data_dir / "rollups" / "csv_gz" / f"territory={slug}"
+                if csv_dir.is_dir():
+                    found.extend(sorted(p for p in csv_dir.glob("*.csv.gz") if p.is_file()))
+        return sorted(dict.fromkeys(found))
+
+    def write_portal_scoped_manifests_and_geojson(
+        self: Any, release_dir: Path, portal: str, scope: Mapping[str, Any], features_by_slug: Mapping[str, Dict[str, Any]],
+        lineage_meta: Mapping[str, Any], catalog_version: str, release_mode: str, file_hash_cache: Dict[Path, Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """4. Writes portal-scoped manifests/territory_boundaries.geojson and manifests/release_manifest.json using shared hash cache."""
+        rel_root = Path(release_dir)
+        portal_dir = rel_root / portal
+        manifests_dir = portal_dir / "manifests"
+        manifests_dir.mkdir(parents=True, exist_ok=True)
+        scoped_features = [features_by_slug[s] for s in scope["all_territories"] if s in features_by_slug]
+        gj_txt = json.dumps({"type": "FeatureCollection", "name": f"{portal}_territory_boundaries", "portal": portal, "crs_name": "OGC:CRS84", "features": scoped_features}, indent=2) + "\n"
+        if _BANNED_CRS_RE.search(gj_txt):
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in {portal}/manifests/territory_boundaries.geojson.")
+        gj_path = manifests_dir / "territory_boundaries.geojson"
+        tmp_gj = gj_path.with_suffix(f".tmp.{os.getpid()}.geojson")
+        tmp_gj.write_text(gj_txt, encoding="utf-8")
+        os.replace(tmp_gj, gj_path)
+
+        manifest_path = manifests_dir / "release_manifest.json"
+        kit_paths = [p for p in sorted(portal_dir.rglob("*")) if p.is_file() and p != manifest_path and ".tmp." not in p.name]
+        shared_paths = self.collect_portal_shared_data_paths(rel_root, scope)
+        entries: List[Dict[str, Any]] = []
+        total_bytes = 0
+        for rel_p, fpath in [*[(p.relative_to(portal_dir).as_posix(), p) for p in kit_paths], *[("../" + p.relative_to(rel_root).as_posix(), p) for p in shared_paths]]:
+            if fpath not in file_hash_cache:
+                f_bytes = int(fpath.stat().st_size)
+                h = hashlib.sha256()
+                with fpath.open("rb") as fh:
+                    for chunk in iter(lambda: fh.read(65536), b""):
+                        h.update(chunk)
+                cached: Dict[str, Any] = {"size_bytes": f_bytes, "sha256": h.hexdigest()}
+                if fpath.suffix in (".parquet", ".geoparquet"):
+                    cached["num_rows"] = int(pq.read_metadata(fpath.as_posix()).num_rows)
+                file_hash_cache[fpath] = cached
+            meta = file_hash_cache[fpath]
+            total_bytes += int(meta["size_bytes"])
+            entries.append({"path": rel_p, **meta})
+
+        mf_doc = {
+            "schema_version": "1.0.0", "catalog_version": catalog_version, "release_mode": release_mode, "portal": portal, "crs": "OGC:CRS84",
+            "parent_iso_run_id": str(lineage_meta["parent_iso_run_id"]) if "parent_iso_run_id" in lineage_meta else "UNKNOWN",
+            "overture_release": str(lineage_meta["overture_release"]) if "overture_release" in lineage_meta else "UNKNOWN",
+            "overture_dataset": str(lineage_meta["overture_dataset"]) if "overture_dataset" in lineage_meta else "UNKNOWN",
+            "drop_date": str(lineage_meta["drop_date"]) if "drop_date" in lineage_meta else "UNKNOWN",
+            "routed_territories": list(scope["routed_territories"]), "sample_territories": list(scope["sample_territories"]),
+            "skus": list(scope["skus"]), "required_formats": list(scope["formats"]), "eula_template": str(scope["eula_templates"][0]),
+            "files_count": len(entries), "kit_files_count": len(kit_paths), "shared_data_files_count": len(shared_paths),
+            "total_size_bytes": total_bytes, "files": entries,
+        }
+        tmp_mf = manifest_path.with_suffix(f".tmp.{os.getpid()}.json")
+        tmp_mf.write_text(json.dumps(mf_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp_mf, manifest_path)
+        return {
+            "territory_boundaries": gj_path, "release_manifest": manifest_path, "files_count": len(entries),
+            "kit_files_count": len(kit_paths), "shared_data_files_count": len(shared_paths), "total_size_bytes": total_bytes,
+        }

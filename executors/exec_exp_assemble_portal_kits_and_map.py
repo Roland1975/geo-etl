@@ -17,7 +17,7 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
     """
     [REG-EXP-03], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25], [GLOBAL-ARC-27],
     [GLOBAL-ARC-31], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
-    EXPORTS DAG Stage 30: Multi-portal kits, PUBLISH_PLAYBOOK_{portal}.md, SQL, notebooks, legal docs & interactive SVG map.
+    EXPORTS DAG Stage 30: 4 sealed portal kits, dual-vocation notebooks, Enterprise DDL, legal docs & interactive SVG map.
     """
 
     def execute(self) -> None:
@@ -83,11 +83,13 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
             )
             sm = result["summary_metrics"]
             logger.info(
-                "[REG-EXP-03] Stage 30 completed: routes=%d, playbooks=%d, sql=%d, notebooks=%d, svgs=%d, svg_bytes=%d.",
+                "[REG-EXP-03] Stage 30 completed: portal_kits=%d, routes=%d, playbooks=%d, sql=%d, client_nb=%d, qa_nb=%d, svgs=%d, svg_bytes=%d.",
+                sm["portal_kits_count"],
                 sm["active_routes_count"],
                 sm["playbooks_count"],
                 sm["sql_scripts_count"],
-                sm["notebooks_count"],
+                sm["client_notebooks_count"],
+                sm["qa_notebooks_count"],
                 sm["asset_svgs_count"],
                 sm["svg_size_bytes"],
             )

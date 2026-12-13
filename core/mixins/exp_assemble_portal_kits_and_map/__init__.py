@@ -1,6 +1,13 @@
 # core/mixins/exp_assemble_portal_kits_and_map/__init__.py
 
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import LotsInteractiveSvgMixin
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_kit_scoping import (
+    PORTAL_NOTEBOOK_KEYS,
+    PORTAL_ORDER,
+    PORTAL_SQL_FILES,
+    SKU_CANONICAL_PACKS_MAP,
+    PortalKitScopingMixin,
+)
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_playbooks_and_docs import (
     PORTAL_LISTING_FILENAMES,
     PORTAL_PLAYBOOK_FILENAMES,
@@ -14,8 +21,13 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks
 __all__ = [
     "ASSET_SVG_FILENAMES",
     "PORTAL_LISTING_FILENAMES",
+    "PORTAL_NOTEBOOK_KEYS",
+    "PORTAL_ORDER",
     "PORTAL_PLAYBOOK_FILENAMES",
+    "PORTAL_SQL_FILES",
+    "SKU_CANONICAL_PACKS_MAP",
     "LotsInteractiveSvgMixin",
+    "PortalKitScopingMixin",
     "PortalPlaybooksAndDocsMixin",
     "PortalSqlAndNotebooksMixin",
 ]
