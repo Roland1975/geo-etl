@@ -40,12 +40,20 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
    - Nommage symétrique `[dags.exports] run_id_fields` incluant `global.overture_source_dataset`, héritage automatique des métadonnées parent ISO (`ParentPinResolverMixin` + `capsule_lineage.py`, `0` fuite `uccle_churchill` en `COMMERCIAL`).
    - Chaînage E2E complet `reproduce_e2e.sh` (`OVERTURE -> INFRA -> ISO 0-100 -> EXPORTS 10-40 -> Cockpit`), protection en cascade de `data/exports/active` (+ parent ISO) et `data/pins/` dans `tools/clean_datalake.py`, et validation hors-ligne par portail documentée dans `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`.
 
+## [Harnais Batch — Gouvernance Self-Healing 2 Niveaux ([TOOL-DEVEX-16])]
+
+1. **Récupération bornée à deux niveaux (`Tier-1` déterministe -> `Tier-2` LLM headless)** :
+   - Sur exit prématuré (`run`, `qa`, `spawn`, `om_lint`), `run_batch.sh` invoque `tools/batch_scheduler.py heal` (`BatchExitClassifierMixin` + `BatchSelfHealRunnerMixin`), piloté en Fail-Fast par `config/ini/global_dags.ini` `[batch]` (`max_self_heal_attempts = 2`, `0` désactivant Tier-2 ; `self_heal_timeout_sec = 900.0`, surcharge `AGY_SELF_HEAL_TIMEOUT`).
+   - **Garde-fous absolus (`0` exception)** : anti-récursion `BATCH_SELF_HEAL_ACTIVE=1`, confinement strict `READ_ONLY` / `READ_ONLY_PLAN` (`git status --porcelain` vide avant et après passe ; `0` auto-heal sur workspace Git sale), respect absolu du contrat Single-Writer (logs dédiés `heal_attempt<k>.log`, jamais d'écriture dans `run_thinking.log` ni `inv_thinking.log`).
+   - **Observabilité sans dérive de schéma** : persistance atomique JSONL sous `fcntl.flock` dans `<BATCH_DIR>/self_heal_events.jsonl`, résumée dans `make batch-status` (`🔧 [SELF-HEAL] lot<N>.<M>: T1=... T2=... (...)`), tout en préservant intégralement `BATCH_QUEUE_SCHEMA` (`24` col.) et `BATCH_STATE_SCHEMA` (`13` col.).
+
 ## Références Normatives SSOT
 
 - Charte complète (préséance normative) : `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`
 - Guide opérateur & QA `geo-sandbox` : `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`
+- Runbook diagnostic & self-healing batch AGY : `docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md`
 - Contrat IA & garde-fous fractals : `meta_prompt.yaml`
-- Spécifications SSOT : `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_03.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_14.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_15.yaml`
+- Spécifications SSOT : `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_03.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_14.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_15.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml`
 - Chargeur Fail-Fast & validateur SSOT : `core/utils/config/exports_catalog_loader.py`
 - Catalogues CSV SSOT commerciaux :
   - `config/csv/commercial_territories_cfg.csv`

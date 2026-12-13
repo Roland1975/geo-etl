@@ -2,7 +2,7 @@
 
 # Guide Opérationnel — Diagnostic, Déblocage et Reprise des Batches AGY
 
-Ce runbook décrit la procédure complète d'observation, de triage, de déblocage chirurgical et de reprise des lots autonomes `agy` orchestrés par `tools/batch_scheduler.py` et `tools/agy_run.py` dans le conteneur `geo-etl` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-10]`, `[GLOBAL-ARC-46]`).
+Ce runbook décrit la procédure complète d'observation, de triage, de déblocage chirurgical et de reprise des lots autonomes `agy` orchestrés par `tools/batch_scheduler.py` et `tools/agy_run.py` dans le conteneur `geo-etl` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-10]`, `[TOOL-DEVEX-16]`, `[GLOBAL-ARC-46]`).
 
 ---
 
@@ -53,6 +53,7 @@ Le scheduler n'utilise **ni SQLite ni JSON mutable** pour sa file : toute persis
 | `data/batches/<BATCH_ID>/LOT_CONTEXT.md` | Fiche O(1) d'auto-découverte (`batch_id`, `build_id`, `lot<N>.<M>`, `spawn_depth`, `parent_batch_id`, `parent_report`, table missions) | `tools/mixins/batch_scheduler/mixin_batch_hierarchy.py` |
 | `data/batches/batch_active.pid` & `<BATCH_DIR>/batch.pid` | PID du worker superviseur (propriété exclusive `BatchWorkerMixin`) et PID de `run_batch.sh` | `tools/mixins/batch_scheduler/mixin_batch_worker.py` |
 | `data/batches/batch_worker.lock` & `batch_spawn.lock` | Verrous exclusifs mono-worker et d'idempotence auto-spawn `(parent_batch_id, seq)` | `tools/mixins/batch_scheduler/mixin_batch_worker.py`, `mixin_batch_auto_spawn.py` |
+| `<BATCH_DIR>/self_heal_events.jsonl` & `<STEP_DIR>/heal_attempt<k>.log` | Journal atomique JSONL (`fcntl.flock`) des passes `[AUTO-HEAL TIER-1]` / `[AUTO-HEAL TIER-2]` et journaux isolés Tier-2 (respect absolu du Single-Writer sur `run_thinking.log`) | `tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py`, `tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py` |
 | `.infra_swap.lock`, `.cache_write.lock`, `.overture_swap.lock` | Verrous `fcntl.flock` protégeant les swaps atomiques `data/infra/`, le cache Valhalla H3 Res 6 et `data/in/overture/` | `core/utils/execution/exec_infra_locks.py`, `core/utils/execution/exec_overture_locks.py` |
 
 ---
@@ -76,6 +77,16 @@ Avant d'intervenir sur un **État 3**, vérifier que les garde-fous intégrés n
   - Palier 1 (`t=15s` si slash-menu détecté) et Palier 2 (`t=45s` si stall silencieux) : envoi automatique de `ESC+Enter` (`[BATCH SELF-HEALING]`).
   - Palier 3 (`t=75s`, `DEFAULT_STARTUP_STALL_TIMEOUT`) : levée `[PTY_STARTUP_STALL]`, archivage du log brut dans `*.aborted_attempt<N>.log` et relance transparente (`DEFAULT_MAX_STARTUP_RETRIES = 3`) sur le même budget global `max_timeout_sec`.
 - **Auto-continuations (`MAX_AUTO_CONTINUATIONS = 3`)** : si `agy` rend la main avant d'avoir produit `final_report.md` (avec `AUTO_PLAN_MANIFEST_START..END` en `READ_ONLY_PLAN`) et `=== RAPPORT DE CLÔTURE ===`, `tools/agy_run.py` réinjecte automatiquement jusqu'à `3` invites de clôture.
+
+### 3.2 Self-Healing à Deux Niveaux sur Exit Prématuré (`[TOOL-DEVEX-16]`)
+Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` (`WRITE_COMMIT`) ou `phase=spawn` (`READ_ONLY_PLAN`/`READ_ONLY`), il délègue automatiquement à `python3 tools/batch_scheduler.py heal` (`BatchExitClassifierMixin` + `BatchSelfHealRunnerMixin`) :
+- **Taxonomie fermée `EXIT_CATEGORIES`** :
+  - `fatal` (`tier=0`, `0` retry) : garde anti-récursion `BATCH_SELF_HEAL_ACTIVE=1`, `git status --porcelain` non vide en `READ_ONLY`/`READ_ONLY_PLAN` (Fail-Fast absolu sans auto-heal), signaux d'arrêt (`-15`, `130`, `137`, `143`), dépassement `max_timeout_sec`/`idle_timeout_sec` hors startup, `max_spawn_depth` dépassé ou quota épuisé.
+  - `recoverable_deterministic` (`[AUTO-HEAL TIER-1]`, `0` appel LLM) : assainissement atomique des placeholders chevrons (`{var}` / `${VAR}`) et sections canoniques OM manquantes/vides (`tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py`, câblé aussi dans `tools/batch_spawn_plan.py`), ou resynchronisation `sync_all_headers` + `sync_repo_tree` en dérive QA mécanique.
+  - `recoverable_llm` (`[AUTO-HEAL TIER-2]`, boucle LLM headless bornée) : invocation non-interactive `agy --print --disable-slash-commands` recevant le diagnostic tronqué (`stderr`, `tmp/last_error_report.txt` en `qa`, erreur `extract_auto_plan_manifest` / `om-lint` en `spawn`/`om_lint`), avec `BATCH_SELF_HEAL_ACTIVE=1` dans l'environnement enfant et journal isolé `<STEP_DIR>/heal_attempt<k>.log` (jamais d'écriture dans `run_thinking.log` ni `inv_thinking.log`).
+- **Confinement strict `READ_ONLY` / `READ_ONLY_PLAN`** : `run_self_heal_recovery()` vérifie `git status --porcelain` **avant** et **après** chaque passe Tier-2 ; toute mutation d'un fichier suivi Git bascule immédiatement en `FATAL` (`reason=read_only_plan_confinement_breach`, code retour `1`).
+- **Observabilité JSONL & `make batch-status`** : chaque passe ajoute une ligne atomique (`fcntl.flock` + `fsync`) dans `<BATCH_DIR>/self_heal_events.jsonl` (`ts_brussels`, `seq`, `phase`, `mode`, `tier`, `category`, `reason`, `action`, `attempt`, `max_attempts`, `duration_s`, `verdict`, `changes`). `make batch-status` (`tools/mixins/batch_scheduler/mixin_batch_control.py`) affiche alors sous `[BATCH DETAIL]` la ligne synthétique `🔧 [SELF-HEAL] lot<major>.<minor>: T1=<ok>/<tot> T2=<ok>/<tot> (<verdict>)` sans modifier `BATCH_QUEUE_SCHEMA` (`24` col.) ni `BATCH_STATE_SCHEMA` (`13` col.).
+- **Tuning INI Fail-Fast (`config/ini/global_dags.ini` `[batch]`)** : `max_self_heal_attempts = 2` (`0` désactive proprement la boucle Tier-2 tout en conservant Tier-1) et `self_heal_timeout_sec = 900.0` (surchargeable via `AGY_SELF_HEAL_TIMEOUT` ou `--timeout`).
 
 ---
 
@@ -253,7 +264,8 @@ make batch-plan ids="296" after=161.0        # Insertion immédiatement après l
   - Vérification non tautologique de `final_report.md` non vide + présence de `=== RAPPORT DE CLÔTURE ===` (ou `[TÉLÉMÉTRIE FIN]`).
   - Garde `READ_ONLY` / `READ_ONLY_PLAN` : vérification que `git status --porcelain` est vide (`COMMIT_SHA=READ_ONLY` ou `READ_ONLY_PLAN`).
   - Court-circuit QA `[SKIP QA STAMP]` : `python3 tools/check_qa.py --check-stamp` vérifie `tmp/.check_qa_stamp.json` pour éviter de relancer `make check-q` si aucun fichier suivi Git n'a bougé depuis le dernier `4/4 OK`.
-  - Auto-spawn Plan-and-Execute : `tools/batch_spawn_plan.py` extrait `AUTO_PLAN_MANIFEST_START..END` et enfile les sous-lots `WRITE_COMMIT` (`lot<N>.1..K`).
+  - Auto-spawn Plan-and-Execute : `tools/batch_spawn_plan.py` extrait `AUTO_PLAN_MANIFEST_START..END` (avec Tier-1 déterministe intégré hors `--dry-run`) et enfile les sous-lots `WRITE_COMMIT` (`lot<N>.1..K`).
+  - Self-healing post-exit (`[TOOL-DEVEX-16]`) : en cas d'échec `run`, `qa` ou `spawn`, `run_batch.sh` appelle `tools/batch_scheduler.py heal` (journalisé dans `self_heal_events.jsonl` et `heal_attempt<k>.log`, résumé dans `make batch-status`), tout en maintenant un Fail-Fast absolu sans auto-heal sur le garde `READ_ONLY` Git dirty.
 
 ### 7.2 Matrice d'Idempotence & Reprise Incrémentale du Pipeline
 | Brique / Commande | Mécanisme d'idempotence & reprise | Artefact de contrôle / Commande utile |

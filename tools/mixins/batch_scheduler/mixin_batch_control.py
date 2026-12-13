@@ -187,6 +187,7 @@ class BatchControlMixin:
             if (detail_dir / "batch_state.parquet").is_file():
                 d_row = next((q for q in rows if str(q["batch_id"]) == detail_dir.name), None)
                 out.extend([f"📋 [BATCH DETAIL] {detail_dir.name}", format_ascii_table(("SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT"), [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), self.resolve_om_type(detail_dir, row=d_row, step_row=r), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in pq.read_table(detail_dir / "batch_state.parquet").to_pylist()])])
+                if (sh_summary := self.summarize_batch_self_heal(detail_dir)): out.append(sh_summary)
         return "\n".join(out)
 
     def resolve_batch_log_path(self: Any, batch_ref: Optional[str] = None) -> Path:

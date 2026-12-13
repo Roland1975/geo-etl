@@ -3,7 +3,7 @@
 .PHONY: batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail
 
 # ==============================================================================
-# UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07])
+# UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07/16])
 # ==============================================================================
 # `make batch-plan` is the sole canonical entrypoint (including single-mission
 # runs such as `make batch-plan ids="95"`). `tools/agy_run.py` is an internal
@@ -11,6 +11,10 @@
 # (isolated `prompt_initio.txt`, logs, `final_report.md`) reside in the batch
 # capsule `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt`
 # via `make tree` is produced under `tmp/` during autonomous execution).
+# Bounded two-tier self-healing ([TOOL-DEVEX-16]) runs Tier-1 deterministic
+# fixes then bounded headless Tier-2 LLM retries via `tools/batch_scheduler.py heal`
+# (configured by `batch.max_self_heal_attempts` and `batch.self_heal_timeout_sec`
+# in `config/ini/global_dags.ini`), logging JSONL events to `self_heal_events.jsonl`.
 # ==============================================================================
 
 # Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
@@ -108,7 +112,7 @@ batch-archive:
 	fi; \
 	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
-# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M
+# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M and SELF-HEAL T1/T2 summary
 # Examples:
 #   make batch-status
 #   make batch-status lot=94.1
