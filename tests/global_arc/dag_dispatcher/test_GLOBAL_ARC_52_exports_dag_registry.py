@@ -24,7 +24,7 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
         assert exp_spec["name"] == "exports"
         assert exp_spec["prefix"] == "EXP"
         assert exp_spec["order_key"] == "exports_dag.execution_order"
-        assert exp_spec["execution_order"] == []
+        assert exp_spec["execution_order"] == [{"idx": 10, "id": "exp_build_canonical_packs"}]
         assert exp_spec["run_id_fields"] == [
             "global.overture_release",
             "global.active_toi",
@@ -37,7 +37,7 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
 
         for parent_dag in ("iso", "infra", "overture"):
             assert get_dag_spec(cfg, parent_dag)["requires_iso_parent_preflight"] is False
-        assert len(get_all_dag_stage_ids(cfg)) == 25
+        assert len(get_all_dag_stage_ids(cfg)) == 26
 
         # 2) Fail-Fast guards in core/utils/dag/dag_registry.py
         base_cfg: Dict[str, Any] = dict(cfg)

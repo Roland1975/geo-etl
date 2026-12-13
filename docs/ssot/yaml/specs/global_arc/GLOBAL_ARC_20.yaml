@@ -17,6 +17,7 @@ specifications:
       - "overture_build_morphology_store"
       - "overture_build_habitable_origins"
       - "overture_build_routing_targets"
+      - "exp_build_canonical_packs"
     title: "Vectorized Data Integration & Scalar UDF Purge"
     description: "Les fonctions UDF à forte volumétrie traitent les données par blocs en utilisant des vecteurs natifs PyArrow (type='arrow') et le binaire WKB afin d'éviter la saturation du Garbage Collector."
     implementation: "type=\"arrow\""

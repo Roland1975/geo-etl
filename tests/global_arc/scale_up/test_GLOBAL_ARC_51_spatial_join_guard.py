@@ -115,7 +115,7 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
 
         sql_dirs = sorted(d.name for d in Path("core/sql").iterdir() if d.is_dir())
         existing_sql_names = {p.name for p in Path("core/sql").rglob("*.sql")}
-        assert len(sql_dirs) == 15 and len(_SPATIAL_PAIRING_SCRIPTS) == 10 and "01_nodes_and_links.sql" not in _SPATIAL_PAIRING_SCRIPTS
+        assert len(sql_dirs) == 16 and len(_SPATIAL_PAIRING_SCRIPTS) == 10 and "01_nodes_and_links.sql" not in _SPATIAL_PAIRING_SCRIPTS
         assert _SPATIAL_PAIRING_SCRIPTS.issubset(existing_sql_names), f"Dead scripts in _SPATIAL_PAIRING_SCRIPTS: {_SPATIAL_PAIRING_SCRIPTS - existing_sql_names}"
 
         buf_all = io.StringIO()
