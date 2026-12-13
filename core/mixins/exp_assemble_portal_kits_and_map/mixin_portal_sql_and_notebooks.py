@@ -21,7 +21,9 @@ ASSET_SVG_FILENAMES: Tuple[str, ...] = (
     "02_crossborder_proof_benelux.svg",
     "03_multimodal_gtfs_13_ops.svg",
     "04_urban_micro_granularity.svg",
-    "05_territory_coverage_map.svg",
+    "05a_corridor_and_countries.svg",
+    "05b_regional_packs_split.svg",
+    "05c_free_samples_zoom.svg",
     "06_build_vs_buy_roi.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
@@ -241,7 +243,7 @@ class PortalSqlAndNotebooksMixin:
             portal_label = str(templates["playbooks"][portal]["portal_label"])
             for spec in templates["assets_svg_specs"]:
                 fname = str(spec["filename"])
-                if fname == "05_territory_coverage_map.svg":
+                if fname.startswith("05"):
                     continue
                 title, subtitle, accent = html.escape(str(spec["title"])), html.escape(str(spec["subtitle"])), html.escape(str(spec["accent"]))
                 badge_fg = "#0F172A" if accent.upper() == "#E69F00" else "#FFFFFF"

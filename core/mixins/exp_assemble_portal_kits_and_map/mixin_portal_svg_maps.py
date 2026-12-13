@@ -17,7 +17,6 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg imp
 
 logger = logging.getLogger(__name__)
 
-_SCRIPT_TAG_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 
 
@@ -68,7 +67,7 @@ class PortalSvgMapsMixin:
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
 
-        check_font = bool(require_explicit_text_font) or ("/assets/" in str(svg_label) and "05_" not in str(svg_label))
+        check_font = bool(require_explicit_text_font) or ("/assets/" in str(svg_label))
         if check_font:
             missing_cnt = sum(
                 1 for el in non_empty_texts
@@ -100,15 +99,17 @@ class PortalSvgMapsMixin:
                 r6, r12, r9, r8 = r6 + 1, r12 + int(tup[2]), r9 + int(tup[3]), r8 + int(tup[4])
                 cc[int(tup[1])] += int(tup[2])
                 if m.bit_count() >= 2:
-                    ov, fill, op = ov + 1, "url(#overlap-hatch)", "0.9"
+                    ov, fill, op = ov + 1, "url(#overlap-hatch)", "0.85"
                 else:
-                    fill, op = str(lots_payload[m.bit_length() - 1]["color"]), "0.72"
+                    fill, op = str(lots_payload[m.bit_length() - 1]["color"]), "0.62"
             else:
-                fill, op = "#1E293B", "0.35"
+                fill, op = "#E2E8F0", "0.45"
             paths.append(f'<path d="{d_str}" data-i="{idx}" fill="{fill}" fill-opacity="{op}"/>')
         mb_pro = sum(float(lot["mb"]["pro"]) for lot in lots_payload if (init_mask & (1 << int(lot["idx"]))) != 0)
-        cc_static = " | ".join(f"{_COUNTRY_ORDER[i]}:{cc[i]:,}" for i in range(len(_COUNTRY_ORDER)) if cc[i] > 0) or "None"
-        return "".join(paths), {"r12": r12, "r9": r9, "r8": r8, "r6": r6, "ov": ov, "mb_pro": mb_pro, "cc_static": cc_static}
+        cc_items = [f"{_COUNTRY_ORDER[i]}:{cc[i]:,}" for i in range(len(_COUNTRY_ORDER)) if cc[i] > 0]
+        cc_static = " | ".join(cc_items) or "None"
+        cc_line1, cc_line2 = " | ".join(cc_items[:3]) or "None", " | ".join(cc_items[3:])
+        return "".join(paths), {"r12": r12, "r9": r9, "r8": r8, "r6": r6, "ov": ov, "mb_pro": mb_pro, "cc_static": cc_static, "cc_line1": cc_line1, "cc_line2": cc_line2}
 
     def _render_single_portal_coverage_svg(
         self: Any, portal: str, scope: Mapping[str, Any], portal_label: str,
@@ -149,7 +150,11 @@ class PortalSvgMapsMixin:
             "routed": {"label": f"All Routed ({len(routed_slugs)})", "bitmask": routed_mask, "territories": routed_slugs},
             "samples": {"label": f"Free Samples ({len(sample_slugs)})", "bitmask": samples_mask, "territories": sample_slugs},
         }
-        initial_bitmask = routed_mask if routed_mask > 0 else (1 if lots_payload else 0)
+        primary_idx = (
+            portal_slugs.index("benelux_fr_de_corridor") if "benelux_fr_de_corridor" in portal_slugs
+            else (portal_slugs.index(routed_slugs[0]) if routed_slugs else 0)
+        )
+        initial_bitmask = (1 << primary_idx) if lots_payload else 0
         hex_paths_svg, static_kpis = self._build_static_hex_grid_and_kpis(map_geom["tile_d_paths"], local_tuples, lots_payload, initial_bitmask)
         outlines_svg = [
             f'<g id="lot-outline-{lot["idx"]}" fill="none" stroke="{lot["color"]}" stroke-width="2.2" '
@@ -159,67 +164,68 @@ class PortalSvgMapsMixin:
         ]
         preset_btns_svg = [
             f'<g class="portal-btn" data-portal="{pkey}" onclick="applyPortalPreset(\'{pkey}\')" style="cursor:pointer">'
-            f'<rect x="{1216 + pi * 180}" y="68" width="172" height="30" rx="6" fill="#1E293B" stroke="#38BDF8" stroke-width="1.2"/>'
-            f'<text x="{1302 + pi * 180}" y="87" text-anchor="middle" font-size="11.5" font-weight="600" fill="#F8FAFC">{html.escape(str(pinfo["label"]))}</text></g>'
+            f'<rect x="{1216 + pi * 180}" y="68" width="172" height="30" rx="6" fill="#F1F5F9" stroke="#005A9C" stroke-width="1.2"/>'
+            f'<text x="{1302 + pi * 180}" y="87" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F172A">{html.escape(str(pinfo["label"]))}</text></g>'
             for pi, (pkey, pinfo) in enumerate(presets.items())
         ]
         tier_btns_svg = [
-            f'<g class="tier-btn" onclick="selectTier(\'{tk}\')" style="cursor:pointer"><rect x="{1216 + ti * 89}" y="128" width="82" height="24" rx="5" fill="#0F172A" stroke="#64748B"/>'
-            f'<text x="{1257 + ti * 89}" y="144" text-anchor="middle" font-size="11" fill="#E2E8F0">{tl}</text></g>'
+            f'<g class="tier-btn" onclick="selectTier(\'{tk}\')" style="cursor:pointer"><rect x="{1216 + ti * 89}" y="128" width="82" height="24" rx="5" fill="#F8FAFC" stroke="#94A3B8"/>'
+            f'<text x="{1257 + ti * 89}" y="144" text-anchor="middle" font-size="11" fill="#334155">{tl}</text></g>'
             for ti, (tk, tl) in enumerate((("discovery", "Disc"), ("pro", "Pro"), ("enterprise", "Ent"), ("rollup_res9", "Res9")))
         ]
         lot_chks_svg = [
             f'<g class="lot-chk" data-lot="{lot["idx"]}" onclick="toggleLot({lot["idx"]})" style="cursor:pointer">'
             f'<rect id="chk-box-{lot["idx"]}" x="1216" y="{174 + lot["idx"] * 56}" width="16" height="16" rx="4" '
-            f'fill="{lot["color"] if (initial_bitmask & (1 << int(lot["idx"]))) != 0 else "#0F172A"}" stroke="{lot["color"]}" stroke-width="2"/>'
-            f'<text x="1240" y="{186 + lot["idx"] * 56}" font-size="12" font-weight="600" fill="#F8FAFC">{html.escape(str(lot["slug"]))}</text>'
-            f'<text x="1240" y="{202 + lot["idx"] * 56}" font-size="10.5" fill="#94A3B8">Res12: {lot["r12"]:,} | Res6: {lot["r6"]:,} | {lot["mb"]["pro"]:.2f} MB</text></g>'
+            f'fill="{lot["color"] if (initial_bitmask & (1 << int(lot["idx"]))) != 0 else "#FFFFFF"}" stroke="{lot["color"]}" stroke-width="2"/>'
+            f'<text x="1240" y="{186 + lot["idx"] * 56}" font-size="12" font-weight="600" fill="#0F172A">{html.escape(str(lot["slug"]))}</text>'
+            f'<text x="1240" y="{202 + lot["idx"] * 56}" font-size="10.5" fill="#475569">Res12: {lot["r12"]:,} | Res6: {lot["r6"]:,} | {lot["mb"]["pro"]:.2f} MB</text></g>'
             for lot in lots_payload
         ]
         safe_payload_json = json.dumps(
             {"initial_sel": initial_bitmask, "lots": lots_payload, "presets": presets, "countries": list(_COUNTRY_ORDER), "tiles": local_tuples},
             separators=(",", ":"),
         ).replace("]]>", r"]]\u003e")
-        contours_d = "".join(f'<path d="{d}"/>' for d in map_geom["contour_paths"])
+        land_svg, borders_cities_svg = self._render_light_basemap_and_cities(map_geom["country_rings_xy"], map_geom["cities"], (32.0, 74.0, 1120.0, 790.0), map_geom["bounds"], None, ("major",), True)
         interactive_svg = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">',
-            '<defs><pattern id="overlap-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
-            '<rect width="8" height="8" fill="#F59E0B" fill-opacity="0.35"/><line x1="0" y1="0" x2="0" y2="8" stroke="#FFFFFF" stroke-width="2.5"/></pattern></defs>',
-            '<rect width="1600" height="900" fill="#0B1120"/><rect x="16" y="16" width="1172" height="868" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>',
-            f'<text x="34" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="21" font-weight="700" fill="#F8FAFC">{html.escape(portal_label)} — Territory Coverage ({html.escape(catalog_version)} | OGC:CRS84)</text>',
-            f'<text x="34" y="62" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#94A3B8">Scoped Portal Kit ({len(lots_payload)} Territories) | H3 Res 6 Grid | Violet-Free Colorblind-Safe Palette</text>',
-            f'<g id="country-contours" fill="none" stroke="#475569" stroke-width="1.1">{contours_d}</g>',
-            f'<g id="hex-grid" stroke="#0F172A" stroke-width="0.4">{hex_paths_svg}</g>', *outlines_svg,
-            '<rect x="1200" y="16" width="384" height="868" rx="12" fill="#111827" stroke="#334155" stroke-width="1.5"/>',
+            '<defs><clipPath id="map-clip"><rect x="24" y="70" width="1156" height="806" rx="8"/></clipPath>'
+            '<pattern id="overlap-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+            '<rect width="8" height="8" fill="#E69F00" fill-opacity="0.45"/><line x1="0" y1="0" x2="0" y2="8" stroke="#005A9C" stroke-width="2.2"/></pattern></defs>',
+            '<rect width="1600" height="900" fill="#F8FAFC"/><rect x="16" y="16" width="1172" height="868" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>',
+            f'<text x="34" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="21" font-weight="700" fill="#0F172A">{html.escape(portal_label)} — Territory Coverage ({html.escape(catalog_version)} | OGC:CRS84)</text>',
+            f'<text x="34" y="62" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#475569">Scoped Portal Kit ({len(lots_payload)} Territories) | H3 Res 6 Grid | Light-Mode Colorblind-Safe Palette</text>',
+            '<g clip-path="url(#map-clip)"><rect x="24" y="70" width="1156" height="806" fill="#E0F2FE"/>',
+            land_svg, f'<g id="hex-grid" stroke="#FFFFFF" stroke-width="0.35">{hex_paths_svg}</g>', *outlines_svg, borders_cities_svg, '</g>',
+            '<rect x="24" y="70" width="1156" height="806" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1"/>',
+            '<rect x="1200" y="16" width="384" height="868" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>',
             '<g font-family="DejaVu Sans, Arial, sans-serif">',
-            f'<text x="1216" y="42" font-size="15" font-weight="700" fill="#38BDF8">{html.escape(portal_label)}</text>',
-            '<text x="1216" y="58" font-size="10.5" fill="#94A3B8">Portal-Scoped Coverage Presets (Routed &amp; Samples)</text>', *preset_btns_svg,
-            f'<text x="1216" y="118" font-size="11.5" font-weight="600" fill="#CBD5E1">Pricing Tier &amp; {len(lots_payload)} Portal Territories</text>', *tier_btns_svg, *lot_chks_svg,
-            '<g onclick="resetSelection()" style="cursor:pointer"><rect x="1216" y="624" width="120" height="26" rx="6" fill="#334155"/><text x="1276" y="641" text-anchor="middle" font-size="11.5" fill="#F8FAFC">Reset</text></g>',
-            '<g><rect x="1352" y="624" width="216" height="26" rx="6" fill="#0F172A" stroke="#334155"/><rect x="1362" y="630" width="14" height="14" rx="2" fill="url(#overlap-hatch)" stroke="#F59E0B"/><text x="1384" y="641" font-size="11" fill="#CBD5E1">Overlap Hatch (2+ Lots)</text></g>',
-            '<rect x="1216" y="662" width="352" height="206" rx="8" fill="#0F172A" stroke="#38BDF8" stroke-width="1.2"/>',
-            f'<text id="kpi-r12" x="1230" y="690" font-size="14" font-weight="700" fill="#F8FAFC">H3 Res12: {int(static_kpis["r12"]):,}</text>',
-            f'<text id="kpi-r98" x="1230" y="716" font-size="12" fill="#CBD5E1">Res9: {int(static_kpis["r9"]):,} | Res8: {int(static_kpis["r8"]):,}</text>',
-            f'<text id="kpi-r6" x="1230" y="742" font-size="12" fill="#CBD5E1">Res6 Tiles: {int(static_kpis["r6"]):,} (Overlap: {int(static_kpis["ov"])})</text>',
-            f'<text id="kpi-mb" x="1230" y="768" font-size="12" font-weight="600" fill="#38BDF8">Est. ZSTD (PRO): {float(static_kpis["mb_pro"]):.2f} MB</text>',
-            f'<text id="kpi-cc" x="1230" y="794" font-size="11" fill="#94A3B8">{html.escape(str(static_kpis["cc_static"]))}</text>',
-            '<text x="1230" y="828" font-size="10.5" fill="#64748B">Bounds: 49.30N / 6.95E / 51.80N | OGC:CRS84</text>',
+            f'<text x="1216" y="42" font-size="15" font-weight="700" fill="#005A9C">{html.escape(portal_label)}</text>',
+            '<text x="1216" y="58" font-size="10.5" fill="#475569">Portal-Scoped Coverage Presets (Routed &amp; Samples)</text>', *preset_btns_svg,
+            f'<text x="1216" y="118" font-size="11.5" font-weight="600" fill="#334155">Pricing Tier &amp; {len(lots_payload)} Portal Territories</text>', *tier_btns_svg, *lot_chks_svg,
+            '<g onclick="resetSelection()" style="cursor:pointer"><rect x="1216" y="624" width="120" height="26" rx="6" fill="#E2E8F0" stroke="#94A3B8"/><text x="1276" y="641" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F172A">Reset</text></g>',
+            '<g><rect x="1352" y="624" width="216" height="26" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="1362" y="630" width="14" height="14" rx="2" fill="url(#overlap-hatch)" stroke="#005A9C"/><text x="1384" y="641" font-size="11" fill="#334155">Overlap Hatch (2+ Lots)</text></g>',
+            '<rect x="1216" y="662" width="352" height="206" rx="8" fill="#F8FAFC" stroke="#005A9C" stroke-width="1.2"/>',
+            f'<text id="kpi-r12" x="1230" y="688" font-size="14" font-weight="700" fill="#0F172A">H3 Res12: {int(static_kpis["r12"]):,}</text>',
+            f'<text id="kpi-r98" x="1230" y="712" font-size="12" fill="#334155">Res9: {int(static_kpis["r9"]):,} | Res8: {int(static_kpis["r8"]):,}</text>',
+            f'<text id="kpi-r6" x="1230" y="736" font-size="12" fill="#334155">Res6 Tiles: {int(static_kpis["r6"]):,} (Overlap: {int(static_kpis["ov"])})</text>',
+            f'<text id="kpi-mb" x="1230" y="760" font-size="12" font-weight="600" fill="#005A9C">Est. ZSTD (PRO): {float(static_kpis["mb_pro"]):.2f} MB</text>',
+            f'<text id="kpi-cc-1" x="1230" y="784" font-size="11" fill="#475569">{html.escape(str(static_kpis["cc_line1"]))}</text>',
+            f'<text id="kpi-cc-2" x="1230" y="802" font-size="11" fill="#475569">{html.escape(str(static_kpis["cc_line2"]))}</text>',
+            '<text x="1230" y="830" font-size="10.5" fill="#64748B">Bounds: 49.30N / 6.95E / 51.80N | OGC:CRS84</text>',
             '<text x="1230" y="848" font-size="10.5" fill="#64748B">Excludes Metz, Nancy, Bonn, Rotterdam (0 NL/DE nat.)</text>',
-            '<g id="svg-tooltip" visibility="hidden"><rect x="0" y="-22" width="280" height="26" rx="5" fill="#020617" stroke="#38BDF8"/><text id="tip-text" x="8" y="-5" font-size="11" fill="#F8FAFC"></text></g>',
+            '<g id="svg-tooltip" visibility="hidden"><rect x="0" y="-22" width="280" height="26" rx="5" fill="#FFFFFF" stroke="#005A9C" stroke-width="1.2"/><text id="tip-text" x="8" y="-5" font-size="11" fill="#0F172A"></text></g>',
             "</g>", f'<script type="application/json" id="lots-data"><![CDATA[{safe_payload_json}]]></script>', self._build_interactive_svg_script(), "</svg>",
         ]) + "\n"
         interactive_bytes = self.validate_svg_xml_and_palette(interactive_svg, f"{portal}/reports/coverage_map_{portal}.svg", svg_max_bytes=svg_max_bytes)
-        hero_svg = _SCRIPT_TAG_RE.sub("", interactive_svg)
-        hero_bytes = self.validate_svg_xml_and_palette(hero_svg, f"{portal}/assets/05_territory_coverage_map.svg", svg_max_bytes=svg_max_bytes)
-        return {"interactive_svg": interactive_svg, "interactive_bytes": interactive_bytes, "hero_svg": hero_svg, "hero_bytes": hero_bytes}
+        return {"interactive_svg": interactive_svg, "interactive_bytes": interactive_bytes}
 
     def render_portal_and_root_coverage_maps(
         self: Any, release_dir: Path, run_reports_dir: Path, portal_scopes: Mapping[str, Mapping[str, Any]],
         catalog: Mapping[str, Any], territory_metrics: Mapping[str, Mapping[str, Any]], map_geom: Mapping[str, Any],
         templates: Mapping[str, Any], svg_max_bytes: int, catalog_version: str,
     ) -> Dict[str, Any]:
-        """4. Atomically writes root + mirrored commercial_lots_map.svg, 4 portal coverage_map_{portal}.svg & 4 hero 05_territory_coverage_map.svg."""
+        """4. Atomically writes root + mirrored commercial_lots_map.svg and the 4 portal-sealed coverage_map_{portal}.svg files."""
         rel_root = Path(release_dir)
         root_svg_path = rel_root / "reports" / "commercial_lots_map.svg"
         root_res = self.render_commercial_lots_map_svg(
@@ -233,7 +239,7 @@ class PortalSvgMapsMixin:
             tmp_m.write_text(str(root_res["svg_text"]), encoding="utf-8")
             os.replace(tmp_m, mirror_svg_path)
 
-        portal_maps, hero_asset_svgs, portal_map_sizes = {}, [], {}
+        portal_maps, portal_map_sizes = {}, {}
         for portal, scope in portal_scopes.items():
             portal_label = str(templates["playbooks"][portal]["portal_label"])
             p_res = self._render_single_portal_coverage_svg(portal, scope, portal_label, territory_metrics, map_geom, svg_max_bytes, catalog_version)
@@ -244,15 +250,8 @@ class PortalSvgMapsMixin:
             os.replace(tmp_c, cov_p)
             portal_maps[portal], portal_map_sizes[portal] = cov_p, int(p_res["interactive_bytes"])
 
-            hero_p = rel_root / portal / "assets" / "05_territory_coverage_map.svg"
-            hero_p.parent.mkdir(parents=True, exist_ok=True)
-            tmp_h = hero_p.with_suffix(f".tmp.{os.getpid()}.svg")
-            tmp_h.write_text(str(p_res["hero_svg"]), encoding="utf-8")
-            os.replace(tmp_h, hero_p)
-            hero_asset_svgs.append(hero_p)
-
         return {
             "root_svg_path": root_svg_path, "mirror_svg_path": mirror_svg_path,
             "root_size_bytes": int(root_res["size_bytes"]), "res6_tiles_count": int(root_res["res6_tiles_count"]),
-            "portal_maps": portal_maps, "hero_asset_svgs": hero_asset_svgs, "portal_map_sizes": portal_map_sizes,
+            "portal_maps": portal_maps, "portal_map_sizes": portal_map_sizes,
         }

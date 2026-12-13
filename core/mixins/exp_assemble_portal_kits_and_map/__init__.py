@@ -22,6 +22,10 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks
     PortalSqlAndNotebooksMixin,
 )
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_svg_maps import PortalSvgMapsMixin
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_thematic_svgs import (
+    THEMATIC_MAP_ASSET_FILENAMES,
+    PortalThematicSvgMapsMixin,
+)
 
 __all__ = [
     "ASSET_SVG_FILENAMES",
@@ -32,10 +36,12 @@ __all__ = [
     "PORTAL_PLAYBOOK_FILENAMES",
     "PORTAL_SQL_FILES",
     "SKU_CANONICAL_PACKS_MAP",
+    "THEMATIC_MAP_ASSET_FILENAMES",
     "VIOLET_FREE_PALETTE",
     "LotsInteractiveSvgMixin",
     "PortalKitScopingMixin",
     "PortalPlaybooksAndDocsMixin",
     "PortalSqlAndNotebooksMixin",
     "PortalSvgMapsMixin",
+    "PortalThematicSvgMapsMixin",
 ]

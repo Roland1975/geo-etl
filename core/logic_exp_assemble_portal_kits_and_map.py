@@ -15,6 +15,7 @@ from core.mixins.exp_assemble_portal_kits_and_map import (
     PortalPlaybooksAndDocsMixin,
     PortalSqlAndNotebooksMixin,
     PortalSvgMapsMixin,
+    PortalThematicSvgMapsMixin,
 )
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
@@ -30,6 +31,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalSqlAndNotebooksMixin,
+    PortalThematicSvgMapsMixin,
     PortalSvgMapsMixin,
     LotsInteractiveSvgMixin,
     BaseProcessor,
@@ -200,32 +202,25 @@ class ExpAssemblePortalKitsAndMapProcessor(
         )
 
         map_geom = self._extract_res6_tile_matrix_and_contours(
-            canonical_root=Path(canonical_root),
-            territories_cfg=catalog["territories"],
-            overture_divisions_dir=overture_divisions_dir,
-            simplify_tol_m=simplify_tol_m,
+            canonical_root=Path(canonical_root), territories_cfg=catalog["territories"],
+            overture_divisions_dir=overture_divisions_dir, simplify_tol_m=simplify_tol_m,
+            reference_cities=pb_templates["map_reference_cities"],
         )
         svg_dir = Path(run_reports_dir) if run_reports_dir is not None else (rel_root.parent / "reports")
         maps_res = self.render_portal_and_root_coverage_maps(
-            release_dir=rel_root,
-            run_reports_dir=svg_dir,
-            portal_scopes=portal_scopes,
-            catalog=catalog,
-            territory_metrics=territory_metrics,
-            map_geom=map_geom,
-            templates=pb_templates,
-            svg_max_bytes=svg_max_bytes,
-            catalog_version=catalog_version,
+            release_dir=rel_root, run_reports_dir=svg_dir, portal_scopes=portal_scopes, catalog=catalog,
+            territory_metrics=territory_metrics, map_geom=map_geom, templates=pb_templates,
+            svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         editorial_svgs = self.render_marketing_asset_svgs(
-            release_dir=rel_root,
-            portal_scopes=portal_scopes,
-            templates=pb_templates,
-            territory_metrics=territory_metrics,
-            catalog_version=catalog_version,
-            gtfs_count=int(legal_res["gtfs_operators_count"]),
+            release_dir=rel_root, portal_scopes=portal_scopes, templates=pb_templates,
+            territory_metrics=territory_metrics, catalog_version=catalog_version, gtfs_count=int(legal_res["gtfs_operators_count"]),
         )
-        asset_svgs = [*editorial_svgs, *maps_res["hero_asset_svgs"]]
+        thematic_svgs = self.render_portal_thematic_map_svgs(
+            release_dir=rel_root, portal_scopes=portal_scopes, territory_metrics=territory_metrics,
+            map_geom=map_geom, templates=pb_templates, svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
+        )
+        asset_svgs = [*editorial_svgs, *thematic_svgs]
 
         client_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values())
         qa_nb_cnt = 1 if nb_res["qa_notebook"] is not None else 0

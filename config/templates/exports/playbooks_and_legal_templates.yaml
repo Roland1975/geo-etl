@@ -1,27 +1,45 @@
 # config/templates/exports/playbooks_and_legal_templates.yaml
 document:
   title: "Commercial Exports Templates - 4 Portal Playbooks, Listings, Legal Docs & Marketing SVGs"
-  description: "Gabarits éditoriaux et juridiques externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides opérateur PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/ et spécifications des 6 visuels SVGs 1600x900 [REG-EXP-03]."
+  description: "Gabarits éditoriaux et juridiques externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides opérateur PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/ et spécifications des 8 visuels SVGs 1600x900 (01..04, 05a/05b/05c, 06) [REG-EXP-03]."
 
 image_upload_sequence:
   - slot: "Image #1 (Hero Cover)"
-    filename: "assets/05_territory_coverage_map.png"
-    caption: "Exact Benelux Cross-Border Corridor & {portal_territories_count} Scoped Commercial Territories (OGC:CRS84, H3 Res 6 Grid)"
+    filename: "assets/05a_corridor_and_countries.png"
+    caption: "Unified {portal_label} Coverage Map & National Borders (BE/LU/NL/FR/DE, {portal_territories_count} Scoped Territories, OGC:CRS84)"
   - slot: "Image #2"
+    filename: "assets/05b_regional_packs_split.png"
+    caption: "Commercial Territory Packs Split (2x2 Small Multiples, Zero Overlap, Colorblind-Safe Palette)"
+  - slot: "Image #3"
+    filename: "assets/05c_free_samples_zoom.png"
+    caption: "Free Evaluation Samples Zoom — Brussels Uccle & Ixelles vs Arlon-Luxembourg Cross-Border"
+  - slot: "Image #4"
     filename: "assets/01_architecture_h3_res12.png"
     caption: "5 Orthogonal Commercial Data Blocks on H3 Resolution 12 Spine (14.97M Cells, Strict INT32/INT64)"
-  - slot: "Image #3"
+  - slot: "Image #5"
     filename: "assets/02_crossborder_proof_benelux.png"
     caption: "Seamless Cross-Border Continuity (BE-LU-FR-NL-DE) vs Single-Country Silos"
-  - slot: "Image #4"
+  - slot: "Image #6"
     filename: "assets/03_multimodal_gtfs_13_ops.png"
     caption: "13-Operator Unified GTFS Peak Travel-Time Matrix (Walk, Bike, Transit, Auto)"
-  - slot: "Image #5"
+  - slot: "Image #7"
     filename: "assets/04_urban_micro_granularity.png"
     caption: "Hyper-Local Street Morphology, 3D Built Density, Canopy & Gravity Poles (N1-N2-N3)"
-  - slot: "Image #6"
+  - slot: "Image #8"
     filename: "assets/06_build_vs_buy_roi.png"
     caption: "Build vs Buy Engineering ROI — Ready-to-Join H3 Spatial Data Mart on AWS S3"
+
+map_reference_cities:
+  - {name: "Brussels", lon: 4.3517, lat: 50.8503, dx: 7, dy: -6, anchor: "start", tier: "major"}
+  - {name: "Antwerp", lon: 4.4025, lat: 51.2194, dx: 7, dy: -6, anchor: "start", tier: "major"}
+  - {name: "Liege", lon: 5.5797, lat: 50.6326, dx: 7, dy: 12, anchor: "start", tier: "major"}
+  - {name: "Luxembourg", lon: 6.1319, lat: 49.6116, dx: 7, dy: 4, anchor: "start", tier: "major"}
+  - {name: "Lille", lon: 3.0573, lat: 50.6292, dx: -7, dy: 4, anchor: "end", tier: "major"}
+  - {name: "Maastricht", lon: 5.6910, lat: 50.8514, dx: 7, dy: -6, anchor: "start", tier: "major"}
+  - {name: "Aachen", lon: 6.0838, lat: 50.7753, dx: 7, dy: 12, anchor: "start", tier: "major"}
+  - {name: "Trier", lon: 6.6371, lat: 49.7499, dx: 7, dy: 4, anchor: "start", tier: "major"}
+  - {name: "Arlon", lon: 5.8167, lat: 49.6833, dx: -7, dy: -6, anchor: "end", tier: "sample"}
+  - {name: "Uccle", lon: 4.3372, lat: 50.8035, dx: 7, dy: 12, anchor: "start", tier: "sample"}
 
 route_subtitles_by_route_id: {}
 
@@ -302,13 +320,27 @@ assets_svg_specs:
       - "Neighborhood BI (~175 m): Ready-to-map H3 Res 9 & Res 8 GeoParquet 1.1, GPKG, CSV"
       - "Quality-Verified Roll-Ups: Clean BI indicators with isolated outlier cells filtered"
       - "Consistent Border Metrics: Area coverage indicators ensure fair boundary comparisons"
-  - filename: "05_territory_coverage_map.svg"
-    title: "Benelux Cross-Border Corridor & 9 Canonical Territories"
-    subtitle: "Static Raster-Ready Render of Interactive Portal Coverage Map (OGC:CRS84)"
+  - filename: "05a_corridor_and_countries.svg"
+    title: "Cross-Border Coverage & National Borders (BE-LU-FR-NL-DE)"
+    subtitle: "Light-Mode Unified Portal Footprint with Clipped National Borders & Reference Cities (OGC:CRS84)"
+    accent: "#005A9C"
+    highlights:
+      - "Unified portal coverage polygon on light cartographic basemap with crisp national borders"
+      - "Colorblind-safe Okabe-Ito palette, 8 major reference cities and transparent boundary caveats"
+  - filename: "05b_regional_packs_split.svg"
+    title: "Commercial Territory Packs Split (Zero Overlap)"
+    subtitle: "2x2 Small Multiples Showing Each Routed Commercial Pack Independently (OGC:CRS84)"
     accent: "#E69F00"
     highlights:
-      - "Exact H3 Res 6 tile grid with violet-free high-contrast colorblind-safe territory overlays"
-      - "Static native 1600x900 mirror derived from reports/coverage_map_{portal}.svg for PNG hero upload"
+      - "One isolated commercial pack per panel with zero visual overlap or hatching"
+      - "Coverage badges, B2B street precision (~10 m) & neighborhood BI (~175 m) KPIs"
+  - filename: "05c_free_samples_zoom.svg"
+    title: "Free Evaluation Samples Zoom — Uccle & Arlon-Luxembourg"
+    subtitle: "Side-by-Side Tight-Zoom Previews Displaying Individual H3 Res 6 Tiles & Border Continuity"
+    accent: "#009E73"
+    highlights:
+      - "Left panel: Brussels Uccle & Ixelles urban micro-granularity evaluation preview"
+      - "Right panel: Arlon-Luxembourg cross-border commuter preview across BE/LU border"
   - filename: "06_build_vs_buy_roi.svg"
     title: "Build vs Buy ROI — Instant Spatial Readiness"
     subtitle: "Skip 6-9 Months of Multi-Country Geospatial, Routing & GTFS Pipeline Engineering"

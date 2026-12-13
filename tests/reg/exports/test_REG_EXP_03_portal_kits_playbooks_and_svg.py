@@ -86,7 +86,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         # 1) Non-Cartesian counts, 0 root flat folders & 0 Parquet duplication under 4 portal kits
         sm = res["summary_metrics"]
         assert sm["active_routes_count"] == 25 and sm["portal_kits_count"] == 4 and sm["portal_manifests_count"] == 4
-        assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 12, 4, 2, 1, 3, 24)
+        assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 12, 4, 2, 1, 3, 32)
         for flat_bad in ("docs", "legal", "sql", "notebooks", "assets", "manifests/delta_sharing_config.json", "manifests/territory_boundaries.geojson"):
             assert not (rel_dir / flat_bad).exists(), f"Unexpected flat root artifact: {flat_bad}"
         assert all(not list((rel_dir / p).rglob("*.parquet")) for p in PORTAL_ORDER)
@@ -101,7 +101,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             assert len(list((p_dir / "docs").iterdir())) == 4
             pb_txt = (p_dir / "docs" / PORTAL_PLAYBOOK_FILENAMES[portal]).read_text(encoding="utf-8")
             ls_txt = (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).read_text(encoding="utf-8")
-            assert "Image #1 (Hero Cover)" in pb_txt and "assets/05_territory_coverage_map.png" in pb_txt and "Image #6" in pb_txt
+            assert "Image #1 (Hero Cover)" in pb_txt and "assets/05a_corridor_and_countries.png" in pb_txt and "assets/05b_regional_packs_split.png" in pb_txt and "assets/05c_free_samples_zoom.png" in pb_txt and "Image #8" in pb_txt and "05_territory_coverage_map" not in pb_txt
             assert "s3://geo-etl-commercial-eu-west-1" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
             subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
             assert len(subs) == expected_rt_cnt[portal] and len(set(subs)) == len(subs) and all(0 < len(s) <= 160 for s in subs)
@@ -118,12 +118,12 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             assert legal_names == {expected_eula[portal], "ATTRIBUTION_AND_LICENSES.txt", "PRIVACY_GDPR_STATEMENT.md"}
             attr_txt = (p_dir / "legal" / "ATTRIBUTION_AND_LICENSES.txt").read_text(encoding="utf-8")
             assert all(op in attr_txt for op in gtfs_ops) and "0 PII" in (p_dir / "legal" / "PRIVACY_GDPR_STATEMENT.md").read_text(encoding="utf-8")
-            assert all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES)
-            assert "<script" not in (p_dir / "assets" / "05_territory_coverage_map.svg").read_text(encoding="utf-8")
+            assert len(ASSET_SVG_FILENAMES) == 8 and all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES)
+            assert all("<script" not in (p_dir / "assets" / s).read_text(encoding="utf-8") for s in ASSET_SVG_FILENAMES if s.startswith("05"))
             gj_raw = (p_dir / "manifests" / "territory_boundaries.geojson").read_text(encoding="utf-8")
             assert _BANNED_CRS_STR not in gj_raw.upper() and json.loads(gj_raw)["crs_name"] == "OGC:CRS84" and len(json.loads(gj_raw)["features"]) == expected_gj_cnt[portal]
             p_mf = json.loads((p_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
-            assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 14 and p_mf["shared_data_files_count"] >= 5 and any(f["path"].startswith("../data/") and "num_rows" in f for f in p_mf["files"])
+            assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 16 and p_mf["shared_data_files_count"] >= 5 and any(f["path"].startswith("../data/") and "num_rows" in f for f in p_mf["files"])
             if portal == "datarade":
                 dr_ps = [f["path"] for f in p_mf["files"]]
                 assert not any("rollup_res8" in x for x in dr_ps) and sum(x.endswith("rollup_res9.gpkg") for x in dr_ps) == 6 and sum(x.endswith("rollup_res9.csv.gz") for x in dr_ps) == 6

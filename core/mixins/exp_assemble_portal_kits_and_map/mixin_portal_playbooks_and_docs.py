@@ -155,7 +155,7 @@ class PortalPlaybooksAndDocsMixin:
                 "", "## 3. Copy-Paste Pitch, Geographic Coverage Breakdown & GDPR Summary",
                 f"### Build vs Buy ROI Pitch\n{common['roi_pitch_build_vs_buy']}", f"### Geographic Coverage Breakdown\n{cov_table}",
                 f"### Boundary Honesty Notice\n{common['border_honesty_notice']}", f"### Privacy & GDPR Summary\n{common['gdpr_summary']}",
-                "", "## 4. Exact Visual Upload Sequence (`Image #1..#6`)",
+                "", f"## 4. Exact Visual Upload Sequence (`Image #1..#{len(img_seq)}`)",
                 *[f"- [ ] **{img['slot']}**: `{img['filename']}` — {str(img['caption']).format(portal_territories_count=portal_terr_cnt, portal_label=pb_spec['portal_label'])}" for img in img_seq],
             ])
             pb_path, ls_path = docs_dir / pb_name, docs_dir / PORTAL_LISTING_FILENAMES[portal]
