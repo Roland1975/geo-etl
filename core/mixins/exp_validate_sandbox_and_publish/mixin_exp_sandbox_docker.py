@@ -27,10 +27,8 @@ class ExpSandboxDockerMixin:
         resolved = Path(path).resolve()
         host_pwd_raw = os.environ.get("HOST_PWD", "").strip()
         if host_pwd_raw:
-            cwd = Path.cwd().resolve()
             try:
-                rel = resolved.relative_to(cwd)
-                return (Path(host_pwd_raw) / rel).as_posix()
+                return (Path(host_pwd_raw) / resolved.relative_to(Path.cwd().resolve())).as_posix()
             except ValueError:
                 return resolved.as_posix()
         return resolved.as_posix()
@@ -48,96 +46,66 @@ class ExpSandboxDockerMixin:
         gates: str = "all",
         sample_only: bool = True,
         notebook_timeout_sec: int = 180,
+        portals: str = "all",
     ) -> Dict[str, Any]:
         """Executes the ephemeral offline geo-sandbox container via DooD and validates its JSON report."""
         img_name = str(image).strip()
         insp = subprocess.run(
             ["docker", "image", "inspect", "--format", "{{.Id}}", img_name],
-            capture_output=True,
-            text=True,
-            check=False,
+            capture_output=True, text=True, check=False,
         )
         image_digest = (insp.stdout or "").strip()
         if insp.returncode != 0 or not image_digest:
-            err_detail = (insp.stderr or "").strip()
             tagged_msg = (
                 f"[REG-EXP-04] [TOOL-DEVEX-15] Sandbox Docker image '{img_name}' not found locally "
-                f"(run 'make sandbox-build' first). Detail: {err_detail}"
+                f"(run 'make sandbox-build' first). Detail: {(insp.stderr or '').strip()}"
             )
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)
 
-        repo_res = Path(repo_root).resolve()
-        rel_res = Path(release_dir).resolve()
-        out_res = Path(validation_out_dir).resolve()
+        repo_res, rel_res, out_res = Path(repo_root).resolve(), Path(release_dir).resolve(), Path(validation_out_dir).resolve()
         out_res.mkdir(parents=True, exist_ok=True)
-
         default_runs_base = (repo_res / "data" / "runs").resolve()
         if rel_res.is_relative_to(default_runs_base):
-            runs_base = default_runs_base
-            c_rel_dir = f"/app/data/runs/{rel_res.relative_to(runs_base).as_posix()}"
+            runs_base, c_rel_dir = default_runs_base, f"/app/data/runs/{rel_res.relative_to(default_runs_base).as_posix()}"
         elif rel_res.is_relative_to(repo_res):
-            runs_base = default_runs_base
+            runs_base, c_rel_dir = default_runs_base, f"/app/{rel_res.relative_to(repo_res).as_posix()}"
             runs_base.mkdir(parents=True, exist_ok=True)
-            c_rel_dir = f"/app/{rel_res.relative_to(repo_res).as_posix()}"
         else:
             run_res = Path(run_dir).resolve()
             cand_runs = run_res.parent.parent if run_res.parent.name == "exports" else run_res.parent
             if rel_res.is_relative_to(cand_runs):
-                runs_base = cand_runs
-                c_rel_dir = f"/app/data/runs/{rel_res.relative_to(runs_base).as_posix()}"
+                runs_base, c_rel_dir = cand_runs, f"/app/data/runs/{rel_res.relative_to(cand_runs).as_posix()}"
             else:
-                runs_base = rel_res.parent
-                c_rel_dir = f"/app/data/runs/{rel_res.name}"
+                runs_base, c_rel_dir = rel_res.parent, f"/app/data/runs/{rel_res.name}"
 
         pins_dir = runs_base.parent / "pins"
         pins_dir.mkdir(parents=True, exist_ok=True)
-
         host_repo = ExpSandboxDockerMixin.resolve_dood_host_path(repo_res)
         host_runs = ExpSandboxDockerMixin.resolve_dood_host_path(runs_base)
         host_pins = ExpSandboxDockerMixin.resolve_dood_host_path(pins_dir)
         host_out = ExpSandboxDockerMixin.resolve_dood_host_path(out_res)
 
         cmd: List[str] = [
-            "docker", "run", "--rm",
-            "--network", "none",
-            "--hostname", "localhost",
-            "--user", str(uid_gid),
-            "--memory", str(memory_limit),
-            "--cpus", str(cpus),
-            "-e", "HOME=/tmp",
-            "-e", "PYTHONPATH=/app",
-            "-e", "SPARK_LOCAL_IP=127.0.0.1",
-            "-e", "SPARK_DRIVER_MEMORY=4g",
-            "-v", f"{host_repo}:/app:ro",
-            "-v", f"{host_runs}:/app/data/runs:ro",
-            "-v", f"{host_pins}:/app/data/pins:ro",
-            "-v", f"{host_out}:/sandbox_out:rw",
-            img_name,
-            "--release-dir", c_rel_dir,
-            "--out-dir", "/sandbox_out",
+            "docker", "run", "--rm", "--network", "none", "--hostname", "localhost",
+            "--user", str(uid_gid), "--memory", str(memory_limit), "--cpus", str(cpus),
+            "-e", "HOME=/tmp", "-e", "PYTHONPATH=/app", "-e", "SPARK_LOCAL_IP=127.0.0.1", "-e", "SPARK_DRIVER_MEMORY=4g",
+            "-v", f"{host_repo}:/app:ro", "-v", f"{host_runs}:/app/data/runs:ro",
+            "-v", f"{host_pins}:/app/data/pins:ro", "-v", f"{host_out}:/sandbox_out:rw",
+            img_name, "--release-dir", c_rel_dir, "--out-dir", "/sandbox_out",
             "--report-path", "/sandbox_out/sandbox_validation_report.json",
-            "--gates", str(gates),
+            "--portals", str(portals), "--gates", str(gates),
+            *(["--sample-only"] if sample_only else []),
+            "--notebook-timeout-sec", str(int(notebook_timeout_sec)),
         ]
-        if sample_only:
-            cmd.append("--sample-only")
-        cmd.extend(["--notebook-timeout-sec", str(int(notebook_timeout_sec))])
-
         logger.info(
-            "[REG-EXP-04] [TOOL-DEVEX-15] Launching ephemeral geo-sandbox (%s, digest=%s, gates=%s, sample_only=%s)...",
-            img_name, image_digest[:24], gates, sample_only,
+            "[REG-EXP-04] [TOOL-DEVEX-15] Launching ephemeral geo-sandbox (%s, digest=%s, portals=%s, gates=%s, sample_only=%s)...",
+            img_name, image_digest[:24], portals, gates, sample_only,
         )
         t0 = time.perf_counter()
         tail_lines: List[str] = []
         with heartbeat_monitor("40.1_sandbox_docker", "exp_validate_sandbox_and_publish", run_dir=run_dir):
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
             if proc.stdout is not None:
                 for raw_line in proc.stdout:
                     line = raw_line.rstrip()
@@ -149,8 +117,7 @@ class ExpSandboxDockerMixin:
             rc = proc.wait()
         elapsed = round(time.perf_counter() - t0, 2)
         if rc != 0:
-            preview = " | ".join(tail_lines[-5:])
-            tagged_msg = f"[REG-EXP-04] [GLOBAL-ARC-27] geo-sandbox container failed (rc={rc}, {elapsed:.2f}s): {preview}"
+            tagged_msg = f"[REG-EXP-04] [GLOBAL-ARC-27] geo-sandbox container failed (rc={rc}, {elapsed:.2f}s): {' | '.join(tail_lines[-5:])}"
             logger.error(tagged_msg)
             raise RuntimeError(tagged_msg)
 
@@ -171,13 +138,7 @@ class ExpSandboxDockerMixin:
             raise RuntimeError(tagged_msg)
 
         logger.info("[REG-EXP-04] [TOOL-DEVEX-15] geo-sandbox PASS in %.2fs (report=%s).", elapsed, report_p.as_posix())
-        return {
-            "report": doc,
-            "report_path": report_p,
-            "image_digest": image_digest,
-            "elapsed_s": elapsed,
-            "docker_cmd": cmd,
-        }
+        return {"report": doc, "report_path": report_p, "image_digest": image_digest, "elapsed_s": elapsed, "docker_cmd": cmd}
 
     @staticmethod
     def atomic_promote_exports_active(
@@ -208,11 +169,9 @@ class ExpSandboxDockerMixin:
             logger.error(tagged_msg)
             raise FileNotFoundError(tagged_msg)
 
-        link_p = Path(active_link)
-        lock_p = Path(lock_path)
+        link_p, lock_p = Path(active_link), Path(lock_path)
         link_p.parent.mkdir(parents=True, exist_ok=True)
         lock_p.parent.mkdir(parents=True, exist_ok=True)
-
         fd = os.open(lock_p.as_posix(), os.O_CREAT | os.O_RDWR, 0o644)
         tmp_link: Optional[Path] = None
         try:
@@ -237,12 +196,7 @@ class ExpSandboxDockerMixin:
             os.close(fd)
 
         logger.info("[REG-EXP-04] [TOOL-DEVEX-15] Promoted %s -> %s (previous=%s).", link_p.as_posix(), target_rel, prev_target)
-        return {
-            "promoted": True,
-            "active_link": link_p.as_posix(),
-            "target_rel": target_rel,
-            "previous_target": prev_target,
-        }
+        return {"promoted": True, "active_link": link_p.as_posix(), "target_rel": target_rel, "previous_target": prev_target}
 
     @staticmethod
     def generate_stage40_audit_report(out_dir: Path, summary: Mapping[str, Any]) -> Dict[str, Path]:
@@ -273,6 +227,7 @@ class ExpSandboxDockerMixin:
         meta_rows: List[Tuple[str, ...]] = [
             ("status", str(summary["status"])),
             ("sandbox_image_digest", str(summary["sandbox_image_digest"])),
+            ("sandbox_portals", str(summary.get("sandbox_portals", "all"))),
             ("release_mode", str(summary["release_mode"])),
             ("parent_active_toi", str(summary["parent_active_toi"])),
             ("parent_overture_dataset", str(summary["parent_overture_dataset"])),
@@ -280,6 +235,8 @@ class ExpSandboxDockerMixin:
             ("active_symlink", str(summary["active_symlink"])),
             ("target_rel", str(summary["target_rel"])),
             ("pngs_synced", str(summary["pngs_synced"])),
+            ("manifests_refreshed", str(summary.get("manifests_refreshed", 0))),
+            ("test_guide_ref", str(summary.get("test_guide_ref", ""))),
             ("elapsed_s", f"{float(summary['elapsed_s']):.2f}"),
         ]
         t_meta = format_ascii_table(("Metric", "Value"), meta_rows)
@@ -289,6 +246,9 @@ class ExpSandboxDockerMixin:
             f"[1] VALIDATION & PROMOTION SUMMARY\n{t_meta}\n\n"
             f"[2] SANDBOX GATES VERDICT\n{t_gates}\n"
         )
+        cmd_block = str(summary.get("commands_guide_block", "")).strip()
+        if cmd_block:
+            txt_body = f"{txt_body}\n{cmd_block}\n"
         tmp_txt = report_txt.with_suffix(f".tmp.{os.getpid()}.txt")
         tmp_txt.write_text(txt_body, encoding="ascii", errors="replace")
         os.replace(tmp_txt, report_txt)

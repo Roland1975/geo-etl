@@ -26,6 +26,7 @@ class ExpValidateSandboxAndPublishExecutor(BaseExecutor):
             "sandbox_memory_limit",
             "sandbox_cpus",
             "sandbox_user",
+            "sandbox_portals",
             "sandbox_gates",
             "sandbox_sample_only",
             "sandbox_notebook_timeout_sec",
@@ -58,12 +59,14 @@ class ExpValidateSandboxAndPublishExecutor(BaseExecutor):
             )
             sm = result["summary"]
             logger.info(
-                "[REG-EXP-04] [TOOL-DEVEX-15] Stage 40 completed: status=%s, mode=%s, parent_toi=%s, promotion=%s, pngs=%d, elapsed=%.2fs.",
+                "[REG-EXP-04] [TOOL-DEVEX-15] Stage 40 completed: status=%s, mode=%s, parent_toi=%s, portals=%s, promotion=%s, pngs=%d, manifests=%d, elapsed=%.2fs.",
                 sm["status"],
                 sm["release_mode"],
                 sm["parent_active_toi"],
+                sm["sandbox_portals"],
                 sm["promotion_status"],
                 sm["pngs_synced"],
+                sm["manifests_refreshed"],
                 sm["elapsed_s"],
             )
         audit_pqs: List[Path] = [result["audit_parquet"]] if result["audit_parquet"] is not None else []
