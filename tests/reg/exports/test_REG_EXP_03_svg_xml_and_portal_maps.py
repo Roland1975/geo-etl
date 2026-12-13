@@ -94,13 +94,24 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
         all_30_svgs = [root_map, mirror_map, *portal_cov_maps.values(), *portal_hero_maps.values(), *editorial_svgs]
         assert len(all_30_svgs) == 30 and all(p.is_file() and p.stat().st_size < 1_500_000 for p in all_30_svgs)
 
-        # 2) Strict ET.fromstring(), native 1600x900, 0 violet hexes & 0 legacy CRS on 30/30 SVGs
+        # 2) Strict ET.fromstring(), native 1600x900, 0 violet hexes & 0 legacy CRS on 30/30 SVGs + Light-Mode B2B on 20 editorial SVGs
         for svg_p in all_30_svgs:
             txt = svg_p.read_text(encoding="utf-8")
             root = ET.fromstring(txt)
             assert root.attrib["viewBox"] == "0 0 1600 900" and root.attrib["width"] == "1600" and root.attrib["height"] == "900"
             assert "1600 960" not in txt and _BANNED_CRS_4326 not in txt.upper() and _BANNED_CRS_3812 not in txt.upper()
             assert all(code.upper() not in txt.upper() for code in BANNED_VIOLET_HEX_CODES), f"Violet color leaked in {svg_p}"
+        banned_jargon = ("B1_SPINE", "is_partial_border_hex", "0 WKB overhead, 100k row groups", "ENCLAVE_BARRIER")
+        for ed_p in editorial_svgs:
+            ed_txt = ed_p.read_text(encoding="utf-8")
+            assert 'fill="#F8FAFC"' in ed_txt and 'fill="#FFFFFF"' in ed_txt and 'fill="#0F172A"' in ed_txt
+            assert "#0B1120" not in ed_txt.upper() and "#162032" not in ed_txt.upper() and "#1E293B" not in ed_txt.upper()
+            assert "~10 m" in ed_txt and "~175 m" in ed_txt and all(j not in ed_txt for j in banned_jargon)
+            ed_root = ET.fromstring(ed_txt)
+            ed_texts = [el for el in ed_root.iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]
+            assert len(ed_texts) >= 10, f"Too few rendered <text> elements in {ed_p}: {len(ed_texts)}"
+            assert all(bool(el.attrib.get("font-family", "").strip()) for el in ed_texts), f"Missing direct font-family in {ed_p}"
+            assert all(len("".join(el.itertext()).strip()) <= 110 for el in ed_texts), f"Text overflow >110 chars in {ed_p}"
 
         # 3) CDATA JSON validity (raw '&' in territory names) + CTM tooltip & clamping on interactive maps
         interactive_maps = [root_map, *portal_cov_maps.values()]
@@ -153,15 +164,29 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
         assert "]]>" in json.loads(str(esc_el.text))["lots"][0]["caveat"]
 
         valid_head = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">'
+        four_texts = "".join(f'<text font-family="DejaVu Sans">Line {i}</text>' for i in range(4))
+        three_texts = "".join(f'<text font-family="DejaVu Sans">Line {i}</text>' for i in range(3))
+        missing_font_svg = (
+            valid_head
+            + '<g font-family="DejaVu Sans">'
+            + "".join(f'<text font-family="DejaVu Sans">Ok {i}</text>' for i in range(3))
+            + "<text>Inherited font only</text></g></svg>"
+        )
         for bad_svg in (
             valid_head + "<text>broken & unescaped</text></svg>",
             '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" width="1600" height="960"></svg>',
-            valid_head + f'<rect fill="{BANNED_VIOLET_HEX_CODES[0]}"/></svg>',
-            valid_head + f'<rect fill="{BANNED_VIOLET_HEX_CODES[1]}"/></svg>',
-            valid_head + f'<rect fill="{BANNED_VIOLET_HEX_CODES[2]}"/></svg>',
-            valid_head + f"<text>{_BANNED_CRS_4326}</text></svg>",
+            valid_head + f'<rect fill="{BANNED_VIOLET_HEX_CODES[0]}"/>{four_texts}</svg>',
+            valid_head + f'<rect fill="{BANNED_VIOLET_HEX_CODES[1]}"/>{four_texts}</svg>',
+            valid_head + f'<rect fill="{BANNED_VIOLET_HEX_CODES[2]}"/>{four_texts}</svg>',
+            valid_head + f"<text>{_BANNED_CRS_4326}</text>{four_texts}</svg>",
+            valid_head + "</svg>",
+            valid_head + three_texts + "</svg>",
         ):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
                 proc.validate_svg_xml_and_palette(bad_svg, "neg_case.svg")
-        with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
-            proc.validate_svg_xml_and_palette(valid_head + "</svg>", "size_case.svg", svg_max_bytes=50)
+        with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*font-family"):
+            proc.validate_svg_xml_and_palette(missing_font_svg, "generic.svg", require_explicit_text_font=True)
+        with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*font-family"):
+            proc.validate_svg_xml_and_palette(missing_font_svg, "snowflake/assets/01_architecture_h3_res12.svg")
+        with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*svg_max_bytes"):
+            proc.validate_svg_xml_and_palette(valid_head + four_texts + "</svg>", "size_case.svg", svg_max_bytes=50)

@@ -24,8 +24,14 @@ _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 class PortalSvgMapsMixin:
     """[REG-EXP-03] [GLOBAL-ARC-10] Fail-Fast SVG XML/palette validation, static hex coloring & portal-sealed 1600x900 coverage maps."""
 
-    def validate_svg_xml_and_palette(self: Any, svg_text: str, svg_label: str, svg_max_bytes: Optional[int] = None) -> int:
-        """1. Enforces strict XML parsing, native 1600x900 canvas, zero banned violet hexes, zero legacy CRS & optional max byte ceiling."""
+    def validate_svg_xml_and_palette(
+        self: Any,
+        svg_text: str,
+        svg_label: str,
+        svg_max_bytes: Optional[int] = None,
+        require_explicit_text_font: bool = False,
+    ) -> int:
+        """1. Enforces strict XML parsing, 1600x900 canvas, 0 violet hexes, 0 legacy CRS, >=4 non-empty <text>, explicit editorial font & max bytes."""
         try:
             root = ET.fromstring(svg_text)
         except ET.ParseError as exc:
@@ -52,6 +58,26 @@ class PortalSvgMapsMixin:
             tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in SVG '{svg_label}'."
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
+
+        non_empty_texts = [
+            el for el in root.iter()
+            if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip()
+        ]
+        if len(non_empty_texts) < 4:
+            tagged_msg = f"[REG-EXP-03] SVG '{svg_label}' must contain at least 4 non-empty <text> elements (got {len(non_empty_texts)})."
+            logger.error(tagged_msg)
+            raise ValueError(tagged_msg)
+
+        check_font = bool(require_explicit_text_font) or ("/assets/" in str(svg_label) and "05_" not in str(svg_label))
+        if check_font:
+            missing_cnt = sum(
+                1 for el in non_empty_texts
+                if not (el.attrib["font-family"].strip() if "font-family" in el.attrib else "")
+            )
+            if missing_cnt > 0:
+                tagged_msg = f"[REG-EXP-03] SVG '{svg_label}' has {missing_cnt} rendered <text> element(s) missing explicit font-family."
+                logger.error(tagged_msg)
+                raise ValueError(tagged_msg)
 
         size_bytes = len(svg_text.encode("utf-8"))
         if svg_max_bytes is not None and size_bytes >= int(svg_max_bytes):
