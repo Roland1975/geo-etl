@@ -14,6 +14,7 @@ from core.mixins.exp_assemble_portal_kits_and_map import (
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalSqlAndNotebooksMixin,
+    PortalSvgMapsMixin,
 )
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
@@ -29,6 +30,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalSqlAndNotebooksMixin,
+    PortalSvgMapsMixin,
     LotsInteractiveSvgMixin,
     BaseProcessor,
 ):
@@ -204,23 +206,26 @@ class ExpAssemblePortalKitsAndMapProcessor(
             simplify_tol_m=simplify_tol_m,
         )
         svg_dir = Path(run_reports_dir) if run_reports_dir is not None else (rel_root.parent / "reports")
-        svg_res = self.render_commercial_lots_map_svg(
-            out_svg_path=svg_dir / "commercial_lots_map.svg",
+        maps_res = self.render_portal_and_root_coverage_maps(
+            release_dir=rel_root,
+            run_reports_dir=svg_dir,
+            portal_scopes=portal_scopes,
             catalog=catalog,
             territory_metrics=territory_metrics,
             map_geom=map_geom,
+            templates=pb_templates,
             svg_max_bytes=svg_max_bytes,
             catalog_version=catalog_version,
         )
-        asset_svgs = self.render_marketing_asset_svgs(
+        editorial_svgs = self.render_marketing_asset_svgs(
             release_dir=rel_root,
             portal_scopes=portal_scopes,
             templates=pb_templates,
             territory_metrics=territory_metrics,
-            interactive_svg_text=str(svg_res["svg_text"]),
             catalog_version=catalog_version,
             gtfs_count=int(legal_res["gtfs_operators_count"]),
         )
+        asset_svgs = [*editorial_svgs, *maps_res["hero_asset_svgs"]]
 
         client_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values())
         qa_nb_cnt = 1 if nb_res["qa_notebook"] is not None else 0
@@ -236,10 +241,11 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "qa_notebooks_count": qa_nb_cnt,
             "notebooks_count": len(nb_res["all_notebooks"]),
             "asset_svgs_count": len(asset_svgs),
+            "portal_coverage_maps_count": len(maps_res["portal_maps"]),
             "portal_manifests_count": len(portal_scopes),
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]),
-            "svg_size_bytes": int(svg_res["size_bytes"]),
-            "res6_tiles_mapped": int(svg_res["res6_tiles_count"]),
+            "svg_size_bytes": int(maps_res["root_size_bytes"]),
+            "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
         }
         manifest_res = self.write_release_manifest_and_audit_report(
             release_dir=rel_root,
@@ -265,7 +271,9 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "notebooks": nb_res["all_notebooks"],
             "qa_notebook": nb_res["qa_notebook"],
             "client_notebooks": nb_res["client_notebooks"],
-            "interactive_svg": svg_res["svg_path"],
+            "root_interactive_svg": maps_res["root_svg_path"],
+            "interactive_svg": maps_res["mirror_svg_path"],
+            "portal_coverage_maps": maps_res["portal_maps"],
             "asset_svgs": asset_svgs,
             "portal_manifests": manifest_res["portal_manifests"],
             "release_manifest": manifest_res["release_manifest"],

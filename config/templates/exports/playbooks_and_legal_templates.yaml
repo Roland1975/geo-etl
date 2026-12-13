@@ -281,7 +281,7 @@ assets_svg_specs:
   - filename: "04_urban_micro_granularity.svg"
     title: "Street-Level H3 Res 12 Micro-Granularity & BI Roll-Ups"
     subtitle: "Dual Scale Delivery: Tabular H3 Res 12 (~307 m2) + GeoParquet 1.1 Res 9 / Res 8"
-    accent: "#CC79A7"
+    accent: "#14B8A6"
     highlights:
       - "Res 12 Tabular Z-Order ZSTD: 0 WKB overhead, 100k row groups, Iceberg/Delta native"
       - "Res 9 & Res 8 GIS Roll-Ups: GeoParquet 1.1 (OGC:CRS84), GPKG & CSV.gz"
@@ -289,11 +289,11 @@ assets_svg_specs:
       - "Border Integrity: is_border_hex, cell_coverage_ratio & is_partial_border_hex"
   - filename: "05_territory_coverage_map.svg"
     title: "Benelux Cross-Border Corridor & 9 Canonical Territories"
-    subtitle: "Static Raster-Ready Render of Interactive commercial_lots_map.svg (OGC:CRS84)"
+    subtitle: "Static Raster-Ready Render of Interactive Portal Coverage Map (OGC:CRS84)"
     accent: "#E69F00"
     highlights:
-      - "Exact H3 Res 6 tile grid with Okabe-Ito colorblind-safe territory overlays"
-      - "Exported directly from commercial_lots_map.svg for 1600x900 PNG hero upload"
+      - "Exact H3 Res 6 tile grid with violet-free high-contrast colorblind-safe territory overlays"
+      - "Static native 1600x900 mirror derived from reports/coverage_map_{portal}.svg for PNG hero upload"
   - filename: "06_build_vs_buy_roi.svg"
     title: "Build vs Buy ROI — Instant Lakehouse Spatial Readiness"
     subtitle: "Skip 6-9 Months of Multi-Country Geospatial & GTFS Pipeline Engineering"

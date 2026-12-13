@@ -25,7 +25,6 @@ ASSET_SVG_FILENAMES: Tuple[str, ...] = (
     "06_build_vs_buy_roi.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
-_SCRIPT_TAG_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
 _SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = (
     "PACK_MAGNETS_RES12_ENT",
     "PACK_GTFS_TT_RES12_FULL",
@@ -222,11 +221,10 @@ class PortalSqlAndNotebooksMixin:
         portal_scopes: Mapping[str, Mapping[str, Any]],
         templates: Mapping[str, Any],
         territory_metrics: Mapping[str, Mapping[str, Any]],
-        interactive_svg_text: str,
         catalog_version: str,
         gtfs_count: int,
     ) -> List[Path]:
-        """4. Writes 6 standalone 1600x900 SVGs inside each {portal}/assets/ (24 total, portal_label substituted to prevent cross-portal leaks)."""
+        """4. Writes 5 editorial 1600x900 SVGs inside each {portal}/assets/ (20 total, XML+palette validated; 05 handled by PortalSvgMapsMixin)."""
         corr = territory_metrics["benelux_fr_de_corridor"] if "benelux_fr_de_corridor" in territory_metrics else {"res12_cells": 0, "res9_cells": 0, "res6_tiles": 0, "total_zstd_mb": 0.0}
         written: List[Path] = []
         for portal in portal_scopes:
@@ -235,31 +233,31 @@ class PortalSqlAndNotebooksMixin:
             portal_label = str(templates["playbooks"][portal]["portal_label"])
             for spec in templates["assets_svg_specs"]:
                 fname = str(spec["filename"])
-                out_p = assets_dir / fname
                 if fname == "05_territory_coverage_map.svg":
-                    svg_body = _SCRIPT_TAG_RE.sub("", interactive_svg_text).replace('viewBox="0 0 1600 960"', 'viewBox="0 0 1600 900" width="1600" height="900"', 1)
-                else:
-                    title, subtitle, accent = html.escape(str(spec["title"])), html.escape(str(spec["subtitle"])), html.escape(str(spec["accent"]))
-                    cards = [
-                        f'<rect x="90" y="{270 + i * 108}" width="1420" height="84" rx="12" fill="#162032" stroke="{accent}" stroke-width="2"/>'
-                        f'<circle cx="136" cy="{312 + i * 108}" r="16" fill="{accent}"/>'
-                        f'<text x="136" y="{318 + i * 108}" text-anchor="middle" font-size="18" font-weight="700" fill="#0B1120">{i + 1}</text>'
-                        f'<text x="176" y="{320 + i * 108}" font-size="24" fill="#F8FAFC">{html.escape(str(hl).replace("{portal_label}", portal_label))}</text>'
-                        for i, hl in enumerate(spec["highlights"])
-                    ]
-                    kpi = f"Release {html.escape(catalog_version)} | Corridor: {int(corr['res12_cells']):,} H3 Res 12 | {int(corr['res9_cells']):,} H3 Res 9 | {int(corr['res6_tiles']):,} H3 Res 6 | {gtfs_count} GTFS Operators | OGC:CRS84 | AWS S3"
-                    svg_body = "\n".join([
-                        '<?xml version="1.0" encoding="UTF-8"?>',
-                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">',
-                        f'<rect width="1600" height="900" fill="#0B1120"/><rect x="0" y="0" width="1600" height="14" fill="{accent}"/>',
-                        f'<text x="90" y="108" font-family="DejaVu Sans, Arial, sans-serif" font-size="44" font-weight="700" fill="#FFFFFF">{title}</text>',
-                        f'<text x="90" y="156" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" fill="#CBD5E1">{subtitle}</text>',
-                        f'<rect x="90" y="184" width="1420" height="52" rx="8" fill="#1E293B"/>',
-                        f'<text x="112" y="218" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="600" fill="{accent}">{kpi}</text>',
-                        '<g font-family="DejaVu Sans, Arial, sans-serif">', *cards, "</g>",
-                        '<text x="90" y="864" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" fill="#94A3B8">Overture Maps (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | Public GTFS Operators | 0 PII GDPR-Native</text>',
-                        "</svg>",
-                    ]) + "\n"
+                    continue
+                out_p = assets_dir / fname
+                title, subtitle, accent = html.escape(str(spec["title"])), html.escape(str(spec["subtitle"])), html.escape(str(spec["accent"]))
+                cards = [
+                    f'<rect x="90" y="{270 + i * 108}" width="1420" height="84" rx="12" fill="#162032" stroke="{accent}" stroke-width="2"/>'
+                    f'<circle cx="136" cy="{312 + i * 108}" r="16" fill="{accent}"/>'
+                    f'<text x="136" y="{318 + i * 108}" text-anchor="middle" font-size="18" font-weight="700" fill="#0B1120">{i + 1}</text>'
+                    f'<text x="176" y="{320 + i * 108}" font-size="24" fill="#F8FAFC">{html.escape(str(hl).replace("{portal_label}", portal_label))}</text>'
+                    for i, hl in enumerate(spec["highlights"])
+                ]
+                kpi = f"Release {html.escape(catalog_version)} | Corridor: {int(corr['res12_cells']):,} H3 Res 12 | {int(corr['res9_cells']):,} H3 Res 9 | {int(corr['res6_tiles']):,} H3 Res 6 | {gtfs_count} GTFS Operators | OGC:CRS84 | AWS S3"
+                svg_body = "\n".join([
+                    '<?xml version="1.0" encoding="UTF-8"?>',
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">',
+                    f'<rect width="1600" height="900" fill="#0B1120"/><rect x="0" y="0" width="1600" height="14" fill="{accent}"/>',
+                    f'<text x="90" y="108" font-family="DejaVu Sans, Arial, sans-serif" font-size="44" font-weight="700" fill="#FFFFFF">{title}</text>',
+                    f'<text x="90" y="156" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" fill="#CBD5E1">{subtitle}</text>',
+                    f'<rect x="90" y="184" width="1420" height="52" rx="8" fill="#1E293B"/>',
+                    f'<text x="112" y="218" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="600" fill="{accent}">{kpi}</text>',
+                    '<g font-family="DejaVu Sans, Arial, sans-serif">', *cards, "</g>",
+                    '<text x="90" y="864" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" fill="#94A3B8">Overture Maps (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | Public GTFS Operators | 0 PII GDPR-Native</text>',
+                    "</svg>",
+                ]) + "\n"
+                self.validate_svg_xml_and_palette(svg_body, f"{portal}/assets/{fname}")
                 tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg")
                 tmp_p.write_text(svg_body, encoding="utf-8")
                 os.replace(tmp_p, out_p)

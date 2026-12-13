@@ -3,7 +3,7 @@ specifications:
   - id: "REG-EXP-03"
     perimeters:
       - "exp_assemble_portal_kits_and_map"
-    title: "EXPORTS Stage 30 : 4 Kits Portails Étanches, Gouvernance Dual Notebooks, DDL Enterprise & Carte SVG"
+    title: "EXPORTS Stage 30 : 4 Kits Portails Étanches, Gouvernance Dual Notebooks, DDL Enterprise & Cartes SVG"
     description: >-
       Spécifie l'étape 30 exp_assemble_portal_kits_and_map du DAG exports (depends_on =
       ['exp_build_canonical_packs', 'exp_build_rollups_and_gis']) pilotée déclarativement par
@@ -27,7 +27,12 @@ specifications:
       databricks/notebooks/quickstart_databricks.ipynb (../../data/{delta,canonical}) et
       snowflake/notebooks/quickstart_snowflake.ipynb (hors-ligne DuckDB/Snowpark ../../data/canonical),
       0 notebooks/ sous carto/ et datarade/.
-      4) Carte SVG autonome interactive reports/commercial_lots_map.svg (< svg_max_bytes = 1,500,000 B),
-      manifeste racine release_<ver>/manifests/release_manifest.json et audits Parquet-First + ASCII.
+      4) Cartes & SVGs stricts (30 SVGs, PortalSvgMapsMixin + LotsInteractiveSvgMixin) : XML CDATA
+      (échappement ]]>) + contrôle Fail-Fast ET.fromstring() sur 100% des 30 SVGs, palette 0% violet
+      (0 #CC79A7/#332288/#882255), canevas natif viewBox='0 0 1600 900' width='1600' height='900',
+      fill/fill-opacity statiques sur 100% des hexagones (0 noir sans JS), tooltip CTM getScreenCTM().inverse()
+      + clamping, 4 cartes préfiltrées étanches {portal}/reports/coverage_map_{portal}.svg + miroirs statiques
+      {portal}/assets/05_territory_coverage_map.svg + release_<ver>/reports/commercial_lots_map.svg (miroir
+      reports/commercial_lots_map.svg), chacun < svg_max_bytes (1,500,000 B), manifeste racine et audits.
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
-    test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py"
+    test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py"
