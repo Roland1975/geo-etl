@@ -1,0 +1,28 @@
+# docs/ssot/yaml/specs/reg/REG_EXP_03.yaml
+specifications:
+  - id: "REG-EXP-03"
+    perimeters:
+      - "exp_assemble_portal_kits_and_map"
+    title: "EXPORTS Stage 30 : Kits 4 Portails, PUBLISH_PLAYBOOK_*.md, SQL/Notebooks, Legal & Carte SVG Interactive"
+    description: >-
+      Spécifie l'étape 30 exp_assemble_portal_kits_and_map du DAG exports (depends_on =
+      ['exp_build_canonical_packs', 'exp_build_rollups_and_gis']) pilotée déclarativement par
+      commercial_portal_routing_cfg.csv et 2 gabarits YAML externalisés sous config/templates/exports/
+      (0 CRS legacy banni, 0 Cloudflare R2, AWS S3 eu-west-1/eu-central-1 unique) :
+      1) Livrables éditoriaux & juridiques : 4 guides opérateur copier-coller
+      docs/PUBLISH_PLAYBOOK_{SNOWFLAKE,DATARADE,DATABRICKS,CARTO}.md (facettes UI exactes,
+      allow_mcd_eu=false UE Snowflake sans External Table, 3 vitrines PUBLIC_LISTING + 6 PRIVATE_OFFER
+      Datarade avec Starts at EUR, dérivés Delta Lake + préfixes pays Databricks, motif CARTO
+      [Theme] - [Zone] (H3 Resolution X), séquence Image #1..#6), 4 listings, DATA_DICTIONARY.csv
+      (0 colonne interne bannie), CHANGELOG.md, 6 fichiers legal/ (inventaire dynamique des 13
+      opérateurs GTFS, 0 PII GDPR, 4 EULAs) et manifests/delta_sharing_config.json (AWS S3).
+      2) Scripts SQL multi-dialectes vérifiés Fail-Fast (H3_LATLNG_TO_CELL vs H3_LATLNG_TO_CELL_STRING
+      Snowflake, CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12) BigQuery, vues Delta V1..V6,
+      filtre qa_status_code) et 2 notebooks nbformat 4.5 (quickstart_databricks, executive_demo).
+      3) Cartographie & manifestes : manifests/territory_boundaries.geojson (OGC:CRS84 CCW),
+      6 SVGs standalone 1600x900 sous assets/, carte autonome interactive reports/commercial_lots_map.svg
+      (< svg_max_bytes = 1,500,000 B, 9 cases lots Okabe-Ito, 4 boutons portail, JS union/overlap +
+      DOM statique pré-calculé miroir de 05_territory_coverage_map.svg), manifests/release_manifest.json
+      (SHA-256 + num_rows O(1)) et audits Parquet-First (audit_exp_portal_kits_and_map.parquet) + ASCII.
+    implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
+    test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py"

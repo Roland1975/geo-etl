@@ -1,0 +1,273 @@
+# core/mixins/exp_assemble_portal_kits_and_map/mixin_portal_playbooks_and_docs.py
+
+import csv
+import hashlib
+import io
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from core.utils.config.exports_catalog_loader import DATABRICKS_FORBIDDEN_RAW_SKUS, FORBIDDEN_INTERNAL_COL_PATTERNS
+from core.utils.stats.stats_ascii_formatter import format_ascii_table
+
+logger = logging.getLogger(__name__)
+
+PORTAL_PLAYBOOK_FILENAMES: Dict[str, str] = {
+    "snowflake": "PUBLISH_PLAYBOOK_SNOWFLAKE.md", "datarade": "PUBLISH_PLAYBOOK_DATARADE.md",
+    "databricks": "PUBLISH_PLAYBOOK_DATABRICKS.md", "carto": "PUBLISH_PLAYBOOK_CARTO.md",
+}
+PORTAL_LISTING_FILENAMES: Dict[str, str] = {
+    "snowflake": "LISTING_SNOWFLAKE.md", "datarade": "LISTING_DATARADE.md",
+    "databricks": "README_DATABRICKS.md", "carto": "LISTING_CARTO.md",
+}
+_ROLLUP_EXTRA_DICT_COLS: Tuple[Tuple[str, str, str, str], ...] = (
+    ("h3_res9_hex", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"), ("h3_res8_hex", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"),
+    ("country_iso2_dominant", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"), ("is_border_hex", "BOOLEAN", "CDLA_2_0", "rollup_bi_res9_res8"),
+    ("active_cells_res12_cnt", "INTEGER", "CDLA_2_0", "rollup_bi_res9_res8"), ("excluded_orphan_cells_cnt", "INTEGER", "CDLA_2_0", "rollup_bi_res9_res8"),
+    ("enclave_barrier_cells_cnt", "INTEGER", "ODBL_1_0", "rollup_bi_res9_res8"), ("cell_coverage_ratio", "FLOAT", "CDLA_2_0", "rollup_bi_res9_res8"),
+    ("is_partial_border_hex", "BOOLEAN", "CDLA_2_0", "rollup_bi_res9_res8"), ("xborder_local_share_pct", "FLOAT", "GTFS", "rollup_bi_res9_res8"),
+    ("xborder_rail_hub_share_pct", "FLOAT", "GTFS", "rollup_bi_res9_res8"),
+)
+_DATABRICKS_SKU_PACK_MAP: Dict[str, Tuple[str, ...]] = {
+    "B5_GTFS_PEAK_TT": ("pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
+    "B4_N1_N2_N3": ("pack_poles_hierarchy_res12", "poles_hierarchy_ref"),
+    "V3_MOBILITY_GTFS": ("pack_gtfs_tt_res12_mob",),
+    "V6_CROSSBORDER_BENELUX": ("pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_mob"),
+    "PRO_FULL": ("pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_full"),
+}
+
+
+class PortalPlaybooksAndDocsMixin:
+    """[REG-EXP-03] [TOOL-AUDIT-00] Renders 4 portal PUBLISH_PLAYBOOK_*.md guides, listings, DATA_DICTIONARY.csv, legal docs and release manifests."""
+
+    config: Dict[str, Any]
+
+    def build_data_dictionary_and_changelog(
+        self: Any, release_dir: Path, columns_cfg: Mapping[str, Mapping[str, Any]], lineage_meta: Mapping[str, Any],
+        templates: Mapping[str, Any], catalog_version: str, release_mode: str, s3_bucket_uri: str, s3_region: str, gtfs_rows: Sequence[Mapping[str, Any]],
+    ) -> Tuple[Path, Path]:
+        """1. Generates docs/DATA_DICTIONARY.csv (0 banned internal columns) and docs/CHANGELOG.md atomically."""
+        docs_dir = Path(release_dir) / "docs"
+        docs_dir.mkdir(parents=True, exist_ok=True)
+        dict_path, changelog_path = docs_dir / "DATA_DICTIONARY.csv", docs_dir / "CHANGELOG.md"
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(["col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy"])
+        for col_name, meta in columns_cfg.items():
+            if not bool(meta["enabled"]):
+                continue
+            if any(pat.search(col_name) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
+                raise ValueError(f"[REG-EXP-03] Forbidden internal column detected for DATA_DICTIONARY.csv: '{col_name}'.")
+            verts = "|".join(meta["verticals"]) if meta["verticals"] else "NONE"
+            writer.writerow([col_name, meta["block_id"], meta["pack_sku"], meta["tier_min"], verts, meta["public_dtype"], meta["rollup_agg_rule"], meta["license_tag"], meta["qa_policy"]])
+        for col_name, dtype, lic, qa_pol in _ROLLUP_EXTRA_DICT_COLS:
+            writer.writerow([col_name, "ROLLUP_BI", "rollup_res9|rollup_res8", "DISCOVERY", "ALL", dtype, "ROLLUP_DERIVED", lic, qa_pol])
+        tmp_dict = dict_path.with_suffix(f".tmp.{os.getpid()}.csv")
+        tmp_dict.write_text(buf.getvalue(), encoding="utf-8")
+        os.replace(tmp_dict, dict_path)
+
+        gtfs_active = [r for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true"]
+        changelog_txt = str(templates["listings"]["changelog_header"]).format(
+            catalog_version=catalog_version, release_mode=release_mode,
+            parent_iso_run_id=str(lineage_meta.get("parent_iso_run_id", "UNKNOWN")),
+            overture_release=str(lineage_meta.get("overture_release", "UNKNOWN")),
+            overture_dataset=str(lineage_meta.get("overture_dataset", "UNKNOWN")),
+            drop_date=str(lineage_meta.get("drop_date", "UNKNOWN")),
+            gtfs_count=len(gtfs_active), s3_bucket_uri=s3_bucket_uri, s3_region=s3_region,
+        )
+        tmp_cl = changelog_path.with_suffix(f".tmp.{os.getpid()}.md")
+        tmp_cl.write_text(changelog_txt, encoding="utf-8")
+        os.replace(tmp_cl, changelog_path)
+        return dict_path, changelog_path
+
+    def render_portal_playbooks_and_listings(
+        self: Any, release_dir: Path, catalog: Mapping[str, Any], territory_metrics: Mapping[str, Mapping[str, Any]],
+        templates: Mapping[str, Any], catalog_version: str, s3_bucket_uri: str, s3_region: str,
+    ) -> Dict[str, Any]:
+        """2. Declaratively routes catalog['routes'] to generate 4 PUBLISH_PLAYBOOK_*.md guides and 4 portal listings (non-Cartesian)."""
+        docs_dir = Path(release_dir) / "docs"
+        docs_dir.mkdir(parents=True, exist_ok=True)
+        territories = catalog["territories"]
+        active_routes = [r for r in catalog["routes"].values() if bool(r["enabled"])]
+        routes_by_portal: Dict[str, List[Mapping[str, Any]]] = {p: [] for p in PORTAL_PLAYBOOK_FILENAMES}
+        for route in active_routes:
+            routes_by_portal[str(route["target_portal"])].append(route)
+        common, img_seq = templates["common_blocks"], templates["image_upload_sequence"]
+        playbook_paths: Dict[str, Path] = {}
+        listing_paths: Dict[str, Path] = {}
+
+        for portal, pb_name in PORTAL_PLAYBOOK_FILENAMES.items():
+            p_routes, pb_spec = routes_by_portal[portal], templates["playbooks"][portal]
+            subtitle = str(pb_spec["subtitle"]).strip()
+            if len(subtitle) > 160:
+                raise ValueError(f"[REG-EXP-03] Portal '{portal}' subtitle exceeds 160 chars ({len(subtitle)}).")
+            routed_slugs = list(dict.fromkeys(str(r["territory_slug"]) for r in p_routes))
+            cov_lines = [
+                "| Territory (`territory={slug}`) | Coverage | H3 Res 12 | H3 Res 9 | H3 Res 8 | H3 Res 6 | ZSTD MB | Countries | Boundary Caveat |",
+                "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |",
+            ]
+            for slug in routed_slugs:
+                t_info, m_info = territories[slug], territory_metrics[slug]
+                c_str = ", ".join(f"{k}:{v}" for k, v in sorted(m_info["country_counts"].items())) or "NONE"
+                cov_lines.append(
+                    f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | "
+                    f"{m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {t_info['bounds_caveat_note']} |"
+                )
+            cov_table = "\n".join(cov_lines)
+            pb_lines: List[str] = [
+                f"# Operator Publish Playbook — {pb_spec['portal_label']} ({catalog_version})", "",
+                f"- **Target Portal**: `{portal}` | **Active Selective Routes**: `{len(p_routes)}` (non-Cartesian, `commercial_portal_routing_cfg.csv`)",
+                f"- **Hosting**: {str(pb_spec['hosting_policy']).format(s3_bucket_uri=s3_bucket_uri, s3_region=s3_region)}",
+                f"- **Portal Governance**: {pb_spec['eu_mcd_rule']}", "", "## 1. Portal-Wide UI Governance Checklist",
+                *[f"- [ ] {str(item).format(s3_bucket_uri=s3_bucket_uri, s3_region=s3_region)}" for item in pb_spec["ui_checklist_extra"]],
+                "", "## 2. Exact UI Facets Checklist & Copy-Paste Blocks Per Active Route",
+            ]
+            for idx, r in enumerate(p_routes, start=1):
+                t_slug, s_slug = str(r["territory_slug"]), str(r["sample_territory_slug"])
+                pb_lines.extend([
+                    "", f"### Route {idx}: `{r['route_id']}` (`{r['exposure_mode']}` | `{r['sku_id']}` | `territory={t_slug}`)",
+                    f"- [ ] **Title (copy-paste)**: `{r['portal_title_template']}`",
+                    f"- [ ] **Short Subtitle (<= 160 chars)**: `{subtitle}`",
+                    f"- [ ] **Primary Category**: `{r['portal_category']}` | **Subcategories**: `{' | '.join(r['portal_subcategories'])}`",
+                    f"- [ ] **Use Cases**: `{' | '.join(r['portal_use_cases'])}` | **Attributes**: `{' | '.join(r['portal_attributes'])}`",
+                    f"- [ ] **Cadence**: `Quarterly` | **Required Formats**: `{' | '.join(r['required_formats'])}`",
+                    f"- [ ] **Pricing / Subscription**: `{r['portal_pricing_hint']}` | **allow_mcd_eu**: `{str(r['allow_mcd_eu']).lower()}`",
+                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/canonical/*/territory={s_slug}/`)",
+                    f"- [ ] **EULA Template**: `legal/{r['eula_template']}` | **Boundary Exclusions**: `{territories[t_slug]['bounds_caveat_note']}`",
+                ])
+            pb_lines.extend([
+                "", "## 3. Copy-Paste Pitch, Geographic Coverage Breakdown & GDPR Summary",
+                f"### Build vs Buy ROI Pitch\n{common['roi_pitch_build_vs_buy']}", f"### Geographic Coverage Breakdown\n{cov_table}",
+                f"### Boundary Honesty Notice\n{common['border_honesty_notice']}", f"### Privacy & GDPR Summary\n{common['gdpr_summary']}",
+                "", "## 4. Exact Visual Upload Sequence (`Image #1..#6`)",
+                *[f"- [ ] **{img['slot']}**: `{img['filename']}` — {img['caption']}" for img in img_seq],
+            ])
+            pb_path = docs_dir / pb_name
+            tmp_pb = pb_path.with_suffix(f".tmp.{os.getpid()}.md")
+            tmp_pb.write_text("\n".join(pb_lines) + "\n", encoding="utf-8")
+            os.replace(tmp_pb, pb_path)
+            playbook_paths[portal] = pb_path
+
+            ls_lines = [
+                f"# {pb_spec['portal_label']} Listing Overview — {catalog_version}", "", f"> {subtitle}", "",
+                str(common["roi_pitch_build_vs_buy"]), "", "## Routed Commercial Offers",
+                "| Route ID | Territory | SKU | Exposure | Title | Formats | Pricing | EULA |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+                *[f"| `{r['route_id']}` | `{r['territory_slug']}` | `{r['sku_id']}` | `{r['exposure_mode']}` | {r['portal_title_template']} | `{'|'.join(r['required_formats'])}` | {r['portal_pricing_hint']} | `{r['eula_template']}` |" for r in p_routes],
+                "", "## Geographic Coverage Breakdown", cov_table, "", "## Privacy & Boundary Notice", str(common["gdpr_summary"]), "", str(common["border_honesty_notice"]),
+            ]
+            ls_path = docs_dir / PORTAL_LISTING_FILENAMES[portal]
+            tmp_ls = ls_path.with_suffix(f".tmp.{os.getpid()}.md")
+            tmp_ls.write_text("\n".join(ls_lines) + "\n", encoding="utf-8")
+            os.replace(tmp_ls, ls_path)
+            listing_paths[portal] = ls_path
+        return {"playbooks": playbook_paths, "listings": listing_paths, "routes_by_portal": {p: len(v) for p, v in routes_by_portal.items()}, "total_active_routes": len(active_routes)}
+
+    def render_legal_and_manifests(
+        self: Any, release_dir: Path, catalog: Mapping[str, Any], lineage_meta: Mapping[str, Any],
+        templates: Mapping[str, Any], catalog_version: str, s3_bucket_uri: str, s3_region: str, gtfs_rows: Sequence[Mapping[str, Any]],
+    ) -> Dict[str, Any]:
+        """3. Writes the 6 legal/ documents (with dynamic 13-operator GTFS inventory) and AWS S3 manifests/delta_sharing_config.json."""
+        legal_dir, manifests_dir = Path(release_dir) / "legal", Path(release_dir) / "manifests"
+        legal_dir.mkdir(parents=True, exist_ok=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
+        gtfs_active = [r for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true"]
+        gtfs_inv = "\n".join(
+            f"   - {r['operator_name']} ({r['country_iso2']}) | prefix={r['id_prefix']} | release={r['operator_release_tag']} | validity={r['valid_from']}..{r['valid_to']}"
+            for r in gtfs_active
+        )
+        fmt_ctx = {
+            "catalog_version": catalog_version, "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region,
+            "overture_release": str(lineage_meta.get("overture_release", "UNKNOWN")), "overture_dataset": str(lineage_meta.get("overture_dataset", "UNKNOWN")),
+            "drop_date": str(lineage_meta.get("drop_date", "UNKNOWN")), "gtfs_count": len(gtfs_active), "gtfs_operators_inventory": gtfs_inv,
+        }
+        legal_paths: List[Path] = []
+        for fname, tpl in templates["legal"].items():
+            out_p = legal_dir / str(fname)
+            tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}")
+            tmp_p.write_text(str(tpl).format(**fmt_ctx), encoding="utf-8")
+            os.replace(tmp_p, out_p)
+            legal_paths.append(out_p)
+
+        dbx_tables: List[Dict[str, Any]] = []
+        for route in catalog["routes"].values():
+            if not bool(route["enabled"]) or str(route["target_portal"]) != "databricks":
+                continue
+            sku_id = str(route["sku_id"])
+            if sku_id in DATABRICKS_FORBIDDEN_RAW_SKUS:
+                raise ValueError(f"[REG-EXP-03] Forbidden standalone raw SKU '{sku_id}' in Databricks route '{route['route_id']}'.")
+            for pack_id in _DATABRICKS_SKU_PACK_MAP.get(sku_id, ("pack_gtfs_tt_res12_mob",)):
+                dbx_tables.append({
+                    "route_id": str(route["route_id"]), "sku_id": sku_id, "territory_slug": str(route["territory_slug"]),
+                    "exposure_mode": str(route["exposure_mode"]), "name": f"{pack_id}__{route['territory_slug']}", "format": "delta",
+                    "location": f"{s3_bucket_uri.rstrip('/')}/release_{catalog_version}/data/delta/{pack_id}/territory={route['territory_slug']}",
+                })
+        ds_payload = {
+            "version": 1, "storage_provider": "aws_s3", "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region, "catalog_version": catalog_version,
+            "shares": [{"name": f"geo_commercial_benelux_{catalog_version.replace('.', '_')}", "schemas": [{"name": "derived_multimodal", "tables": dbx_tables}]}],
+        }
+        ds_path = manifests_dir / "delta_sharing_config.json"
+        tmp_ds = ds_path.with_suffix(f".tmp.{os.getpid()}.json")
+        tmp_ds.write_text(json.dumps(ds_payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp_ds, ds_path)
+        return {"legal_files": legal_paths, "delta_sharing_config": ds_path, "gtfs_operators_count": len(gtfs_active)}
+
+    def write_release_manifest_and_audit_report(
+        self: Any, release_dir: Path, reports_out_dir: Optional[Path], lineage_meta: Mapping[str, Any],
+        catalog_version: str, release_mode: str, summary_metrics: Mapping[str, Any], export_ascii: bool,
+    ) -> Dict[str, Any]:
+        """4. Inventories all release artifacts (SHA-256, bytes, Parquet num_rows), writes manifests/release_manifest.json and Stage 30 audit reports."""
+        rel_root = Path(release_dir)
+        manifest_path = rel_root / "manifests" / "release_manifest.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        files_inventory: List[Dict[str, Any]] = []
+        total_bytes = 0
+        for fpath in sorted(rel_root.rglob("*")):
+            if not fpath.is_file() or fpath == manifest_path or ".tmp." in fpath.name:
+                continue
+            f_bytes = int(fpath.stat().st_size)
+            total_bytes += f_bytes
+            h = hashlib.sha256()
+            with fpath.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            entry: Dict[str, Any] = {"path": fpath.relative_to(rel_root).as_posix(), "size_bytes": f_bytes, "sha256": h.hexdigest()}
+            if fpath.suffix in (".parquet", ".geoparquet"):
+                entry["num_rows"] = int(pq.read_metadata(fpath.as_posix()).num_rows)
+            files_inventory.append(entry)
+
+        manifest_doc = {
+            "schema_version": "1.0.0", "catalog_version": catalog_version, "release_mode": release_mode, "crs": "OGC:CRS84",
+            "parent_iso_run_id": str(lineage_meta.get("parent_iso_run_id", "UNKNOWN")), "overture_release": str(lineage_meta.get("overture_release", "UNKNOWN")),
+            "overture_dataset": str(lineage_meta.get("overture_dataset", "UNKNOWN")), "drop_date": str(lineage_meta.get("drop_date", "UNKNOWN")),
+            "files_count": len(files_inventory), "total_size_bytes": total_bytes, "summary": dict(summary_metrics), "files": files_inventory,
+        }
+        tmp_mf = manifest_path.with_suffix(f".tmp.{os.getpid()}.json")
+        tmp_mf.write_text(json.dumps(manifest_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp_mf, manifest_path)
+
+        reports: List[Path] = []
+        audit_pq_path: Optional[Path] = None
+        if export_ascii and reports_out_dir is not None:
+            rep_dir = Path(reports_out_dir) / "reports"
+            rep_dir.mkdir(parents=True, exist_ok=True)
+            audit_pq, report_txt = rep_dir / "audit_exp_portal_kits_and_map.parquet", rep_dir / "01_report_exp_portal_kits_and_map.txt"
+            pylist_rows = [
+                {"section": "STAGE30_SUMMARY", "metric_key": str(k), "metric_value": float(v), "detail": "OK"}
+                for k, v in summary_metrics.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
+            ] + [{"section": "MANIFEST", "metric_key": "files_inventoried", "metric_value": float(len(files_inventory)), "detail": f"total_bytes={total_bytes}"}]
+            audit_tbl = pa.Table.from_pylist(pylist_rows, schema=pa.schema([("section", pa.string()), ("metric_key", pa.string()), ("metric_value", pa.float64()), ("detail", pa.string())]))
+            tmp_pq = audit_pq.with_suffix(f".tmp.{os.getpid()}.parquet")
+            pq.write_table(audit_tbl, tmp_pq.as_posix(), compression="ZSTD")
+            os.replace(tmp_pq, audit_pq)
+            audit_pq_path = audit_pq
+            sum_tbl = format_ascii_table(("Metric", "Value"), [(str(k), str(v)) for k, v in summary_metrics.items()])
+            txt = f"=== EXPORTS STAGE 30: PORTAL KITS, PLAYBOOKS & INTERACTIVE SVG MAP AUDIT ===\n\n[1] SUMMARY METRICS\n{sum_tbl}\n\n[2] RELEASE MANIFEST\nfiles_inventoried={len(files_inventory)} | total_size_bytes={total_bytes}\n"
+            tmp_txt = report_txt.with_suffix(f".tmp.{os.getpid()}.txt")
+            tmp_txt.write_text(txt, encoding="ascii", errors="replace")
+            os.replace(tmp_txt, report_txt)
+            reports = [audit_pq, report_txt]
+        return {"release_manifest": manifest_path, "files_count": len(files_inventory), "total_size_bytes": total_bytes, "reports": reports, "audit_parquet": audit_pq_path}

@@ -1,0 +1,545 @@
+# config/templates/exports/sql_and_notebook_templates.yaml
+document:
+  title: "Commercial Exports Templates - Multi-Dialect SQL & Executable Jupyter Notebooks"
+  description: "Gabarits SQL multi-dialectes (Snowflake, BigQuery/CARTO, Databricks Delta) alignés sur 100% des colonnes réelles de contract_exp_commercial_packs.yaml et notebooks nbformat 4.5 exécutables pour Stage 30 (exp_assemble_portal_kits_and_map) [REG-EXP-03]."
+
+sql:
+  snowflake_ddl_and_views.sql: |
+    -- Snowflake Marketplace Native Managed / Apache Iceberg Tables & Secure Views (Release {catalog_version})
+    -- Governance: Strict INT32/INT64 types (0 unsigned / INT8 / INT16), OGC:CRS84 coordinates, 0 External Tables in native Listing.
+    -- EU Governance: allow_mcd_eu=false (Standard Paid or Private Listing B2B).
+
+    CREATE SCHEMA IF NOT EXISTS GEO_COMMERCIAL_{schema_suffix};
+    USE SCHEMA GEO_COMMERCIAL_{schema_suffix};
+
+    CREATE OR REPLACE TABLE PACK_SPINE_RES12 (
+        h3_res12 BIGINT NOT NULL,
+        h3_res12_hex VARCHAR NOT NULL,
+        h3_res9 BIGINT NOT NULL,
+        h3_res8 BIGINT NOT NULL,
+        lat FLOAT,
+        lon FLOAT,
+        country_iso2 VARCHAR,
+        language_zone VARCHAR,
+        region_scope VARCHAR,
+        region_name VARCHAR,
+        admin_province_name VARCHAR,
+        municipality_name VARCHAR,
+        district_name VARCHAR,
+        postcode VARCHAR,
+        street_name VARCHAR,
+        is_xborder_local BOOLEAN,
+        is_xborder_rail_hub BOOLEAN,
+        data_confidence_score FLOAT,
+        conf_3d_morpho FLOAT,
+        conf_road_attrs FLOAT,
+        qa_status_code VARCHAR
+    ) CLUSTER BY (h3_res12);
+
+    CREATE OR REPLACE TABLE PACK_LOCAL_RES12 (
+        h3_res12 BIGINT NOT NULL,
+        road_class VARCHAR,
+        road_subclass VARCHAR,
+        max_speed_kmh INTEGER,
+        crossroad_segments_cnt INTEGER,
+        is_cobblestone_seg BOOLEAN,
+        n_buildings INTEGER,
+        n_addresses INTEGER,
+        n_bosa_units INTEGER,
+        verticality_ratio FLOAT,
+        n_land_uses INTEGER,
+        built_coverage_2d FLOAT,
+        floor_area_ratio_3d FLOAT,
+        height_harmony_cv FLOAT,
+        residential_purity_3d FLOAT,
+        calm_street_ratio FLOAT,
+        traffic_stress_index FLOAT,
+        dead_end_node_ratio FLOAT,
+        cobblestone_ratio FLOAT,
+        true_canopy_ratio FLOAT,
+        local_house_cnt INTEGER,
+        local_apartments_cnt INTEGER,
+        local_industrial_cnt INTEGER,
+        road_flow_direction VARCHAR,
+        routing_anchor_offset_m INTEGER,
+        dist_motorway_track_m INTEGER,
+        dist_primary_track_m INTEGER,
+        dist_rail_track_m INTEGER,
+        dist_tram_track_m INTEGER,
+        dist_bus_route_m INTEGER,
+        dist_industrial_m INTEGER,
+        dist_nightlife_m INTEGER,
+        dist_park_perim_m INTEGER,
+        dist_campus_perim_m INTEGER,
+        dist_aerodrome_perim_m INTEGER,
+        walk_circuity_ratio FLOAT,
+        barrier_park_walk_ratio FLOAT,
+        barrier_campus_walk_ratio FLOAT,
+        quiet_motorway_access_ratio FLOAT,
+        quiet_primary_access_ratio FLOAT
+    ) CLUSTER BY (h3_res12);
+
+    CREATE OR REPLACE TABLE PACK_MAGNETS_RES12_PRO (
+        h3_res12 BIGINT NOT NULL,
+        local_poi_cnt INTEGER,
+        poi_shannon_entropy FLOAT,
+        independent_poi_ratio FLOAT,
+        brand_affluence_score FLOAT,
+        day_vs_night_poi_ratio FLOAT,
+        medical_specialist_ratio FLOAT,
+        affluence_gradient_k3 FLOAT,
+        food_walk_gravity_index FLOAT,
+        cat_education_10m_ped_cnt INTEGER,
+        cat_education_15m_tc_cnt INTEGER,
+        cat_grocery_10m_ped_cnt INTEGER,
+        cat_grocery_15m_tc_cnt INTEGER,
+        cat_healthcare_10m_ped_cnt INTEGER,
+        cat_healthcare_15m_tc_cnt INTEGER,
+        cat_park_10m_ped_cnt INTEGER,
+        cat_park_15m_tc_cnt INTEGER,
+        cat_quarter_commercial_10m_ped_cnt INTEGER,
+        cat_quarter_commercial_10m_bike_cnt INTEGER,
+        cat_restaurant_10m_ped_cnt INTEGER,
+        cat_restaurant_10m_bike_cnt INTEGER,
+        cat_highway_access_10m_auto_cnt INTEGER,
+        cat_highway_access_30m_auto_cnt INTEGER
+    ) CLUSTER BY (h3_res12);
+
+    CREATE OR REPLACE TABLE PACK_POLES_HIERARCHY_RES12 (
+        h3_res12 BIGINT NOT NULL,
+        gravity_n1_retail_score FLOAT,
+        gravity_n1_transit_score FLOAT,
+        gravity_n2_commercial_score FLOAT,
+        gravity_n2_health_score FLOAT,
+        gravity_n2_leisure_score FLOAT,
+        gravity_n3_urban_core_score FLOAT,
+        gravity_scale_n1_n2_ratio FLOAT,
+        gravity_scale_n2_n3_ratio FLOAT,
+        tt1_n1_retail_daily_walk_s INTEGER,
+        tt1_n1_transit_hub_walk_s INTEGER,
+        tt1_n2_quarter_comm_walk_s INTEGER,
+        tt1_n2_quarter_comm_bike_s INTEGER,
+        tt1_n2_quarter_comm_auto_s INTEGER,
+        tt1_n2_health_local_walk_s INTEGER,
+        tt1_n2_leisure_green_walk_s INTEGER,
+        tt1_n3_urban_core_auto_s INTEGER,
+        tt1_n3_urban_core_bike_s INTEGER,
+        tt1_n3_urban_core_transit_s INTEGER,
+        barrier_n1_retail_walk_ratio FLOAT,
+        barrier_n2_quarter_walk_ratio FLOAT,
+        modal_tc_vs_auto_n3_ratio FLOAT,
+        modal_bike_vs_auto_n3_ratio FLOAT,
+        has_cat_urban_core_30m_tc BOOLEAN,
+        cat_urban_core_30m_tc_cnt INTEGER,
+        cat_urban_core_15m_auto_cnt INTEGER,
+        pole_n1_retail_10m_ped_cnt INTEGER,
+        pole_n2_commercial_10m_bike_cnt INTEGER,
+        pole_n3_urban_core_30m_tc_cnt INTEGER,
+        score_n1_retail_raw FLOAT,
+        score_n1_retail_aff FLOAT,
+        score_n2_commercial_raw FLOAT,
+        score_n2_commercial_aff FLOAT,
+        score_n3_core_raw FLOAT,
+        score_n3_core_aff FLOAT
+    ) CLUSTER BY (h3_res12);
+
+    CREATE OR REPLACE TABLE PACK_GTFS_TT_RES12_MOB (
+        h3_res12 BIGINT NOT NULL,
+        local_transit_stop_cnt INTEGER,
+        local_transit_route_cnt INTEGER,
+        has_local_tram_route BOOLEAN,
+        has_local_bus_route BOOLEAN,
+        cat_public_transit_10m_ped_cnt INTEGER,
+        cat_public_transit_30m_tc_cnt INTEGER,
+        gtfs_metro_stops_10m_ped_cnt INTEGER,
+        gtfs_tram_stops_10m_ped_cnt INTEGER,
+        gtfs_rail_stops_15m_ped_cnt INTEGER,
+        gtfs_rail_stops_30m_auto_cnt INTEGER,
+        gtfs_bus_stops_10m_ped_cnt INTEGER,
+        gtfs_distinct_operators_10m_walk_cnt INTEGER,
+        gtfs_distinct_countries_tc_cnt INTEGER,
+        tt1_bus_stop_walk_s INTEGER,
+        tt1_tram_stop_walk_s INTEGER,
+        tt1_metro_stop_walk_s INTEGER,
+        tt1_rail_station_walk_s INTEGER,
+        tt1_rail_station_bike_s INTEGER,
+        tt1_rail_station_transit_s INTEGER,
+        tt1_rail_station_auto_s INTEGER,
+        tt2_rail_station_auto_s INTEGER,
+        tt1_park_and_ride_auto_s INTEGER,
+        tt1_ev_charging_walk_s INTEGER,
+        tt1_ev_charging_auto_s INTEGER,
+        tt1_gas_station_auto_s INTEGER,
+        tt1_motorway_onramp_auto_s INTEGER,
+        tt1_primary_road_auto_s INTEGER,
+        tt1_secondary_road_auto_s INTEGER,
+        quiet_tram_access_ratio FLOAT,
+        disp_ratio_rail_station_auto FLOAT,
+        modal_tc_vs_auto_rail_station FLOAT,
+        regional_tc_vs_car_ratio FLOAT
+    ) CLUSTER BY (h3_res12);
+
+    CREATE OR REPLACE SECURE VIEW V1_PROPTECH_RESIDENTIAL AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.h3_res9, s.lat, s.lon, s.country_iso2,
+        s.municipality_name, s.postcode, s.street_name, s.qa_status_code,
+        l.n_buildings, l.n_bosa_units, l.built_coverage_2d, l.floor_area_ratio_3d,
+        l.calm_street_ratio, l.true_canopy_ratio, l.dist_park_perim_m,
+        m.brand_affluence_score, m.cat_education_10m_ped_cnt, m.cat_grocery_10m_ped_cnt,
+        p.gravity_n3_urban_core_score, p.tt1_n3_urban_core_transit_s,
+        g.has_local_tram_route, g.has_local_bus_route
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_LOCAL_RES12 AS l ON s.h3_res12 = l.h3_res12
+    INNER JOIN PACK_MAGNETS_RES12_PRO AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN PACK_GTFS_TT_RES12_MOB AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE SECURE VIEW V2_RETAIL_FRANCHISE AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.street_name,
+        s.qa_status_code, m.local_poi_cnt, m.poi_shannon_entropy, m.brand_affluence_score,
+        m.affluence_gradient_k3, m.cat_quarter_commercial_10m_ped_cnt,
+        p.gravity_n1_retail_score, p.gravity_n2_commercial_score, p.gravity_n3_urban_core_score,
+        p.tt1_n1_retail_daily_walk_s, p.tt1_n2_quarter_comm_walk_s
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_MAGNETS_RES12_PRO AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p ON s.h3_res12 = p.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE SECURE VIEW V3_MOBILITY_GTFS AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.is_xborder_local, s.is_xborder_rail_hub,
+        s.qa_status_code, g.local_transit_stop_cnt, g.local_transit_route_cnt,
+        g.gtfs_distinct_operators_10m_walk_cnt, g.gtfs_distinct_countries_tc_cnt,
+        g.tt1_bus_stop_walk_s, g.tt1_rail_station_walk_s, g.tt1_rail_station_transit_s,
+        g.modal_tc_vs_auto_rail_station, g.regional_tc_vs_car_ratio
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_GTFS_TT_RES12_MOB AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE SECURE VIEW V4_INSURANCE_CLIMATE_ENV AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.qa_status_code,
+        l.n_buildings, l.built_coverage_2d, l.floor_area_ratio_3d, l.true_canopy_ratio,
+        l.traffic_stress_index, l.dist_motorway_track_m, l.dist_industrial_m,
+        l.dist_park_perim_m, l.dist_aerodrome_perim_m, l.walk_circuity_ratio
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_LOCAL_RES12 AS l ON s.h3_res12 = l.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE SECURE VIEW V5_INDUSTRY_LOGISTICS AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.qa_status_code,
+        l.road_class, l.max_speed_kmh, l.local_industrial_cnt, l.dist_motorway_track_m,
+        l.quiet_motorway_access_ratio, m.cat_highway_access_10m_auto_cnt,
+        p.tt1_n3_urban_core_auto_s, g.tt1_motorway_onramp_auto_s, g.tt1_ev_charging_auto_s
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_LOCAL_RES12 AS l ON s.h3_res12 = l.h3_res12
+    INNER JOIN PACK_MAGNETS_RES12_PRO AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN PACK_GTFS_TT_RES12_MOB AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE SECURE VIEW V6_CROSSBORDER_BENELUX AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.region_scope, s.municipality_name,
+        s.is_xborder_local, s.is_xborder_rail_hub, s.qa_status_code,
+        p.gravity_n3_urban_core_score, p.tt1_n3_urban_core_transit_s,
+        p.modal_tc_vs_auto_n3_ratio, g.gtfs_distinct_countries_tc_cnt,
+        g.tt1_rail_station_transit_s, g.tt1_rail_station_auto_s
+    FROM PACK_SPINE_RES12 AS s
+    INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN PACK_GTFS_TT_RES12_MOB AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+  snowflake_usage_examples.sql: |
+    -- Snowflake Native H3 Join Examples (Release {catalog_version})
+    -- Strict Signature Check: H3_LATLNG_TO_CELL(lat, lng, 12) returns BIGINT; H3_LATLNG_TO_CELL_STRING(lat, lng, 12) returns VARCHAR.
+
+    -- Example 1: Join client properties on BIGINT h3_res12 via H3_LATLNG_TO_CELL(lat, lng, 12)
+    WITH client_assets AS (
+        SELECT 'ASSET_BRU_01' AS asset_id, 50.8150::FLOAT AS lat, 4.3550::FLOAT AS lng
+        UNION ALL
+        SELECT 'ASSET_LUX_02' AS asset_id, 49.6830::FLOAT AS lat, 5.8800::FLOAT AS lng
+    )
+    SELECT
+        a.asset_id,
+        s.h3_res12,
+        s.country_iso2,
+        s.municipality_name,
+        s.is_xborder_local,
+        l.true_canopy_ratio,
+        g.tt1_rail_station_walk_s,
+        g.tt1_rail_station_transit_s
+    FROM client_assets AS a
+    INNER JOIN PACK_SPINE_RES12 AS s
+        ON H3_LATLNG_TO_CELL(a.lat, a.lng, 12) = s.h3_res12
+    INNER JOIN PACK_LOCAL_RES12 AS l
+        ON s.h3_res12 = l.h3_res12
+    INNER JOIN PACK_GTFS_TT_RES12_MOB AS g
+        ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    -- Example 2: Join client properties on VARCHAR h3_res12_hex via H3_LATLNG_TO_CELL_STRING(lat, lng, 12)
+    WITH client_stores AS (
+        SELECT 'STORE_ARLON_01' AS store_id, 49.6835::FLOAT AS lat, 5.8167::FLOAT AS lng
+    )
+    SELECT
+        c.store_id,
+        s.h3_res12_hex,
+        s.country_iso2,
+        s.street_name,
+        m.brand_affluence_score,
+        p.gravity_n3_urban_core_score
+    FROM client_stores AS c
+    INNER JOIN PACK_SPINE_RES12 AS s
+        ON LOWER(H3_LATLNG_TO_CELL_STRING(c.lat, c.lng, 12)) = s.h3_res12_hex
+    INNER JOIN PACK_MAGNETS_RES12_PRO AS m
+        ON s.h3_res12 = m.h3_res12
+    INNER JOIN PACK_POLES_HIERARCHY_RES12 AS p
+        ON s.h3_res12 = p.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+  carto_workflows_join.sql: |
+    -- CARTO Workflows / BigQuery Spatial Join Template (Release {catalog_version})
+    -- Strict BigQuery Order: ST_GEOGPOINT(lon, lat) inside CARTODB.H3_FROMGEOGPOINT(..., 12).
+    -- Roll-ups use GeoParquet 1.1 OGC:CRS84 on H3 res9/res8; H3 res12 stays tabular (0 WKB).
+
+    WITH portfolio_points AS (
+        SELECT 'SITE_BRU_01' AS site_id, 4.3550 AS lon, 50.8150 AS lat
+        UNION ALL
+        SELECT 'SITE_LUX_02' AS site_id, 5.8800 AS lon, 49.6830 AS lat
+    ),
+    indexed_points AS (
+        SELECT
+            site_id,
+            lon,
+            lat,
+            CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12) AS h3_res12_hex,
+            CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 9) AS h3_res9_hex
+        FROM portfolio_points
+    )
+    SELECT
+        pt.site_id,
+        s.h3_res12_hex,
+        s.country_iso2,
+        s.municipality_name,
+        s.is_xborder_local,
+        r9.h3_res9_hex,
+        r9.country_iso2_dominant,
+        r9.is_border_hex,
+        r9.cell_coverage_ratio,
+        r9.is_partial_border_hex,
+        r9.n_buildings_sum,
+        r9.tt1_rail_station_transit_s_med,
+        r9.tt1_n3_urban_core_transit_s_med,
+        r9.geometry
+    FROM indexed_points AS pt
+    INNER JOIN `commercial_exports.pack_spine_res12` AS s
+        ON pt.h3_res12_hex = s.h3_res12_hex
+    INNER JOIN `commercial_exports.rollup_geo_res9` AS r9
+        ON pt.h3_res9_hex = r9.h3_res9_hex
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
+      AND r9.active_cells_res12_cnt > 0;
+
+  databricks_views_v1_v6.sql: |
+    -- Databricks Unity Catalog / Delta Lake Views V1..V6 (Release {catalog_version})
+    -- Derived Heavy-Compute Strategy: Zero physical duplication; excludes standalone raw B1_SPINE/B2_LOCAL listings.
+    -- Delta Source Tables hosted on AWS S3 ({s3_bucket_uri}, {s3_region}).
+
+    CREATE OR REPLACE VIEW v1_proptech_residential AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.street_name,
+        s.qa_status_code, l.n_buildings, l.n_bosa_units, l.floor_area_ratio_3d,
+        l.calm_street_ratio, l.true_canopy_ratio, m.brand_affluence_score,
+        p.gravity_n3_urban_core_score, p.tt1_n3_urban_core_transit_s
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_local_res12 AS l ON s.h3_res12 = l.h3_res12
+    INNER JOIN delta_pack_magnets_res12_pro AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN delta_pack_poles_hierarchy_res12 AS p ON s.h3_res12 = p.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE VIEW v2_retail_franchise AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.qa_status_code,
+        m.local_poi_cnt, m.poi_shannon_entropy, m.brand_affluence_score,
+        p.gravity_n1_retail_score, p.gravity_n2_commercial_score,
+        p.tt1_n1_retail_daily_walk_s, p.tt1_n2_quarter_comm_walk_s
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_magnets_res12_pro AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN delta_pack_poles_hierarchy_res12 AS p ON s.h3_res12 = p.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE VIEW v3_mobility_gtfs AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.is_xborder_local, s.is_xborder_rail_hub,
+        s.qa_status_code, g.local_transit_stop_cnt, g.local_transit_route_cnt,
+        g.gtfs_distinct_operators_10m_walk_cnt, g.gtfs_distinct_countries_tc_cnt,
+        g.tt1_rail_station_walk_s, g.tt1_rail_station_transit_s,
+        g.modal_tc_vs_auto_rail_station, g.regional_tc_vs_car_ratio
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_gtfs_tt_res12_mob AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE VIEW v4_insurance_climate_env AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.qa_status_code,
+        l.n_buildings, l.built_coverage_2d, l.true_canopy_ratio, l.traffic_stress_index,
+        l.dist_motorway_track_m, l.dist_industrial_m, l.dist_park_perim_m
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_local_res12 AS l ON s.h3_res12 = l.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE VIEW v5_industry_logistics AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.municipality_name, s.qa_status_code,
+        l.road_class, l.max_speed_kmh, l.local_industrial_cnt, l.dist_motorway_track_m,
+        m.cat_highway_access_10m_auto_cnt, p.tt1_n3_urban_core_auto_s,
+        g.tt1_motorway_onramp_auto_s
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_local_res12 AS l ON s.h3_res12 = l.h3_res12
+    INNER JOIN delta_pack_magnets_res12_pro AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN delta_pack_poles_hierarchy_res12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN delta_pack_gtfs_tt_res12_mob AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE VIEW v6_crossborder_benelux AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.country_iso2, s.region_scope, s.municipality_name,
+        s.is_xborder_local, s.is_xborder_rail_hub, s.qa_status_code,
+        p.gravity_n3_urban_core_score, p.tt1_n3_urban_core_transit_s,
+        p.modal_tc_vs_auto_n3_ratio, g.gtfs_distinct_countries_tc_cnt,
+        g.tt1_rail_station_transit_s
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_poles_hierarchy_res12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN delta_pack_gtfs_tt_res12_mob AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+    CREATE OR REPLACE VIEW pro_full_derived_matrix AS
+    SELECT
+        s.h3_res12, s.h3_res12_hex, s.h3_res9, s.country_iso2, s.municipality_name,
+        s.is_xborder_local, s.is_xborder_rail_hub, s.qa_status_code,
+        l.n_buildings, l.floor_area_ratio_3d, l.true_canopy_ratio,
+        m.local_poi_cnt, m.brand_affluence_score,
+        p.gravity_n3_urban_core_score, p.tt1_n3_urban_core_transit_s,
+        g.local_transit_stop_cnt, g.tt1_rail_station_transit_s
+    FROM delta_pack_spine_res12 AS s
+    INNER JOIN delta_pack_local_res12 AS l ON s.h3_res12 = l.h3_res12
+    INNER JOIN delta_pack_magnets_res12_pro AS m ON s.h3_res12 = m.h3_res12
+    INNER JOIN delta_pack_poles_hierarchy_res12 AS p ON s.h3_res12 = p.h3_res12
+    INNER JOIN delta_pack_gtfs_tt_res12_mob AS g ON s.h3_res12 = g.h3_res12
+    WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER');
+
+notebooks:
+  quickstart_databricks:
+    filename: "quickstart_databricks.ipynb"
+    cells:
+      - cell_type: "markdown"
+        source: |
+          # Benelux Cross-Border Multimodal Accessibility — Databricks Quickstart ({catalog_version})
+          Loads the `sample_arlon_lux_border` cross-border preview via PySpark (Delta Lake local if available, else canonical Parquet fallback), validates strict `INT32`/`INT64` Lakehouse types, filters `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`, and computes cross-border rail & gravity KPIs.
+      - cell_type: "code"
+        source: |
+          from pathlib import Path
+          from pyspark.sql import SparkSession
+          from pyspark.sql import functions as F
+          from pyspark.sql.types import ByteType, ShortType
+
+          builder = (
+              SparkSession.builder.appName("geo_etl_databricks_quickstart")
+              .master("local[2]")
+              .config("spark.ui.enabled", "false")
+              .config("spark.driver.bindAddress", "127.0.0.1")
+              .config("spark.driver.host", "127.0.0.1")
+          )
+          try:
+              from delta import configure_spark_with_delta_pip
+              builder = (
+                  builder.config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+                  .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+              )
+              spark = configure_spark_with_delta_pip(builder).getOrCreate()
+          except Exception:
+              spark = builder.getOrCreate()
+
+          sample_slug = "sample_arlon_lux_border"
+          delta_root = Path("../data/delta")
+          canon_root = Path("../data/canonical")
+
+          def load_pack(pack_name: str):
+              d_path = delta_root / pack_name
+              if (d_path / "_delta_log").is_dir():
+                  return spark.read.format("delta").load(d_path.as_posix()).filter(F.col("territory") == sample_slug)
+              p_path = canon_root / pack_name / f"territory={sample_slug}"
+              return spark.read.parquet(p_path.as_posix())
+
+          df_spine = load_pack("pack_spine_res12")
+          df_gtfs = load_pack("pack_gtfs_tt_res12_mob")
+          df_poles = load_pack("pack_poles_hierarchy_res12")
+
+          for name, df in (("spine", df_spine), ("gtfs", df_gtfs), ("poles", df_poles)):
+              bad_types = [f.name for f in df.schema.fields if isinstance(f.dataType, (ByteType, ShortType))]
+              assert not bad_types, f"Narrow int types found in {name}: {bad_types}"
+
+          df_joined = (
+              df_spine.filter(F.col("qa_status_code").isin("OK", "ENCLAVE_BARRIER"))
+              .join(df_gtfs, on="h3_res12", how="inner")
+              .join(df_poles, on="h3_res12", how="inner")
+          )
+          summary_df = df_joined.groupBy("country_iso2").agg(
+              F.count("*").alias("active_cells_res12"),
+              F.avg("tt1_rail_station_walk_s").alias("avg_rail_walk_s"),
+              F.avg("gravity_n3_urban_core_score").alias("avg_n3_gravity"),
+          ).orderBy("country_iso2")
+          rows = summary_df.collect()
+          assert len(rows) > 0, "Expected non-empty cross-border sample summary"
+          summary_df.show(truncate=False)
+          spark.stop()
+
+  executive_demo:
+    filename: "executive_demo.ipynb"
+    cells:
+      - cell_type: "markdown"
+        source: |
+          # Benelux Commercial Spatial Data Mart — Executive Demo ({catalog_version})
+          Zero-setup DuckDB + Pandas walkthrough over `sample_brussels_uccle` and `sample_arlon_lux_border` (H3 res12 canonical packs + H3 res9 BI roll-ups) enforcing `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
+      - cell_type: "code"
+        source: |
+          from pathlib import Path
+          import duckdb
+          import pandas as pd
+
+          con = duckdb.connect(":memory:")
+          canon = Path("../data/canonical")
+          rollups = Path("../data/rollups/parquet")
+
+          sample_slug = "sample_arlon_lux_border"
+          if not list((canon / "pack_spine_res12" / f"territory={sample_slug}").glob("part-*.parquet")):
+              sample_slug = "sample_brussels_uccle"
+
+          spine_glob = (canon / "pack_spine_res12" / f"territory={sample_slug}" / "part-*.parquet").as_posix()
+          local_glob = (canon / "pack_local_res12" / f"territory={sample_slug}" / "part-*.parquet").as_posix()
+          gtfs_glob = (canon / "pack_gtfs_tt_res12_mob" / f"territory={sample_slug}" / "part-*.parquet").as_posix()
+          r9_path = (rollups / "rollup_res9" / f"territory={sample_slug}" / "rollup_res9.parquet").as_posix()
+
+          df_kpi = con.execute(f"""
+              SELECT
+                  s.country_iso2,
+                  COUNT(*) AS active_res12_cells,
+                  ROUND(100.0 * AVG(CASE WHEN s.is_xborder_local THEN 1.0 ELSE 0.0 END), 2) AS xborder_local_pct,
+                  ROUND(AVG(l.true_canopy_ratio), 3) AS avg_canopy_ratio,
+                  ROUND(MEDIAN(g.tt1_rail_station_walk_s), 1) AS med_rail_walk_s
+              FROM read_parquet('{spine_glob}') AS s
+              INNER JOIN read_parquet('{local_glob}') AS l ON s.h3_res12 = l.h3_res12
+              INNER JOIN read_parquet('{gtfs_glob}') AS g ON s.h3_res12 = g.h3_res12
+              WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
+              GROUP BY 1
+              ORDER BY 1
+          """).df()
+          assert isinstance(df_kpi, pd.DataFrame) and len(df_kpi) > 0
+          df_r9 = con.execute(f"SELECT COUNT(*) AS res9_hexes, SUM(n_buildings_sum) AS buildings_sum FROM read_parquet('{r9_path}')").df()
+          print("Sample territory:", sample_slug)
+          print(df_kpi.to_string(index=False))
+          print(df_r9.to_string(index=False))
+          con.close()
