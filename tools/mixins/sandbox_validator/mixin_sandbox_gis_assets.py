@@ -1,65 +1,77 @@
 # tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py
 
-import csv
-import gzip
-import json
+import csv, gzip, json, re, subprocess
 from pathlib import Path
-import re
-import subprocess
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+import xml.etree.ElementTree as ET
 import pyarrow.parquet as pq
 
 EXPECTED_ASSET_SVGS: Tuple[str, ...] = (
-    "01_architecture_h3_res12.svg",
-    "02_crossborder_proof_benelux.svg",
-    "03_multimodal_gtfs_13_ops.svg",
-    "04_urban_micro_granularity.svg",
-    "05_territory_coverage_map.svg",
-    "06_build_vs_buy_roi.svg",
+    "01_architecture_h3_res12.svg", "02_crossborder_proof_benelux.svg", "03_multimodal_gtfs_13_ops.svg",
+    "04_urban_micro_granularity.svg", "05_territory_coverage_map.svg", "06_build_vs_buy_roi.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _ROLLUP_AGG_SUFFIXES: Tuple[str, ...] = ("_sum", "_avg", "_med")
+_GEOPARQUET_TECH_COLS = frozenset({"geometry", "bbox"})
 
 
 class SandboxGisAssetsMixin:
-    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Manifest loader, Gate 4 (GeoParquet 1.1 / GPKG / CSV.gz) and Gate 5 (SVG -> PNG 1600x900)."""
+    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Manifest loader, Gate 4 (GeoParquet 1.1 / GPKG / CSV.gz) and Gate 5 (XML + SVG -> PNG 1600x900)."""
 
     @classmethod
-    def load_release_manifest(cls: Any, release_dir: Path) -> Dict[str, Any]:
-        """Loads and validates manifests/release_manifest.json enforcing OGC:CRS84 and file inventory integrity."""
-        mf_path = Path(release_dir) / "manifests" / "release_manifest.json"
+    def load_release_manifest(cls: Any, release_dir: Path, portal: Optional[str] = None) -> Dict[str, Any]:
+        """Loads and validates root or portal release_manifest.json enforcing OGC:CRS84 and file inventory integrity."""
+        mf_path = (Path(release_dir) / portal / "manifests" / "release_manifest.json") if portal else (Path(release_dir) / "manifests" / "release_manifest.json")
         if not mf_path.is_file():
             raise FileNotFoundError(f"[REG-EXP-04] Missing release manifest: {mf_path.as_posix()}")
         raw = mf_path.read_text(encoding="utf-8")
         if _BANNED_CRS_RE.search(raw):
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Banned legacy CRS found in {mf_path.as_posix()}.")
         data = json.loads(raw)
-        req_keys = ("catalog_version", "crs", "files", "files_count")
-        missing = [k for k in req_keys if k not in data]
+        missing = [k for k in ("catalog_version", "crs", "files", "files_count") if k not in data]
         if missing:
             raise KeyError(f"[REG-EXP-04] Missing required keys in release_manifest.json: {missing}")
         if str(data["crs"]) != "OGC:CRS84":
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Invalid manifest CRS '{data['crs']}', expected 'OGC:CRS84'.")
         if not isinstance(data["files"], list) or int(data["files_count"]) != len(data["files"]) or len(data["files"]) == 0:
             raise ValueError(f"[REG-EXP-04] Manifest files_count={data['files_count']} inconsistent with files len={len(data['files'])}.")
+        if portal is not None and str(data.get("portal", "")).strip().lower() != portal:
+            raise ValueError(f"[REG-EXP-04] Manifest portal mismatch: expected '{portal}', got {data.get('portal')!r}.")
         return dict(data)
 
     @classmethod
-    def validate_geoparquet_11(cls: Any, release_dir: Path) -> Dict[str, Any]:
-        """Gate 4a: Validates GeoParquet 1.1.0 footer ('geo', OGC:CRS84, bbox, covering), geopandas load, valid geometries and scalar row parity."""
+    def validate_geoparquet_11(cls: Any, release_dir: Path, portal: Optional[str] = None, portal_manifest: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        """Gate 4a: Validates GeoParquet 1.1.0 footer ('geo', OGC:CRS84, bbox, covering), geopandas load, valid geometries, scalar parity & portal dictionary."""
+        rel_root, dict_cols = Path(release_dir).resolve(), set()
+        if portal and portal_manifest is not None:
+            req_fmts = {str(f) for f in portal_manifest["required_formats"]}
+            allowed_gpq = {f"rollup_geo_{r}" for r in ("res9", "res8") if f"geoparquet_{r}" in req_fmts}
+            if not allowed_gpq:
+                return {"status": "SKIPPED", "reason": f"No GeoParquet format for portal '{portal}'", "geoparquet_files": 0, "total_rows": 0}
+            base_dir = rel_root / portal
+            gpq_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".geoparquet")) if p.stem in allowed_gpq)
+            dd_path = base_dir / "docs" / "DATA_DICTIONARY.csv"
+            if not dd_path.is_file():
+                raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
+            with dd_path.open("r", encoding="utf-8", newline="") as fh:
+                dict_cols = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
+            if not dict_cols:
+                raise ValueError(f"[REG-EXP-04] Gate 4a empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
+        else:
+            gpq_root = rel_root / "data" / "rollups" / "geoparquet"
+            gpq_files = sorted(gpq_root.rglob("*.geoparquet")) if gpq_root.is_dir() else []
         try:
             import geopandas as gpd
         except ImportError as exc:
             raise RuntimeError(f"[REG-EXP-04] Missing geopandas dependency for Gate 4a: {exc}") from exc
-        gpq_root = Path(release_dir) / "data" / "rollups" / "geoparquet"
-        gpq_files = sorted(gpq_root.rglob("*.geoparquet")) if gpq_root.is_dir() else []
         if not gpq_files:
-            raise ValueError(f"[REG-EXP-04] Gate 4a failed: no .geoparquet files under {gpq_root.as_posix()}.")
+            raise ValueError(f"[REG-EXP-04] Gate 4a failed: no .geoparquet files found for portal '{portal or 'root'}'.")
         total_rows = 0
         for gpq in gpq_files:
-            rel = gpq.relative_to(release_dir).as_posix()
-            md = pq.ParquetFile(gpq.as_posix()).metadata
-            kv = md.metadata or {}
+            if not gpq.is_file():
+                raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing GeoParquet file: {gpq.as_posix()}")
+            rel, pf = gpq.relative_to(rel_root).as_posix(), pq.ParquetFile(gpq.as_posix())
+            md, kv = pf.metadata, (pf.metadata.metadata or {})
             if b"geo" not in kv:
                 raise ValueError(f"[REG-EXP-04] Gate 4a missing 'geo' footer metadata in {rel}.")
             geo_raw = kv[b"geo"].decode("utf-8")
@@ -72,88 +84,80 @@ class SandboxGisAssetsMixin:
                 raise ValueError(f"[REG-EXP-04] Gate 4a invalid GeoParquet version/primary_column in {rel}: {geo.get('version')}/{geo.get('primary_column')}")
             if crs_id != {"authority": "OGC", "code": "CRS84"} or not gcol.get("bbox") or "bbox" not in gcol.get("covering", {}):
                 raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4a invalid CRS/bbox/covering in {rel}: crs_id={crs_id}")
+            if dict_cols:
+                unk = [c for c in pf.schema_arrow.names if c not in _GEOPARQUET_TECH_COLS and c not in dict_cols and not any(c.endswith(s) and c[:-len(s)] in dict_cols for s in _ROLLUP_AGG_SUFFIXES)]
+                if unk:
+                    raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet columns absent from DATA_DICTIONARY.csv in {rel}: {unk}")
             gdf = gpd.read_parquet(gpq.as_posix())
             if len(gdf) != int(md.num_rows) or int(gdf.geometry.isna().sum()) > 0 or not bool(gdf.geometry.is_valid.all()):
                 raise ValueError(f"[REG-EXP-04] Gate 4a invalid/null geometry or row mismatch in {rel}.")
             scalar_stem = gpq.stem.replace("rollup_geo_", "rollup_")
-            scalar_pq = Path(release_dir) / "data" / "rollups" / "parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
-            if not scalar_pq.is_file():
-                raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing scalar rollup counterpart: {scalar_pq.as_posix()}")
-            exp_rows = int(pq.read_metadata(scalar_pq.as_posix()).num_rows)
-            if len(gdf) != exp_rows:
-                raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet row parity failed for {rel}: {len(gdf)} != {exp_rows}")
+            scalar_pq = rel_root / "data" / "rollups" / "parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
+            if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows):
+                raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet scalar parity failed for {rel}.")
             total_rows += len(gdf)
         return {"status": "PASS", "geoparquet_files": len(gpq_files), "total_rows": total_rows}
 
     @classmethod
-    def validate_gpkg_and_csv_gz(cls: Any, release_dir: Path) -> Dict[str, Any]:
-        """Gate 4b: Validates GPKG OGC:CRS84/rows via pyogrio and UTF-8 .csv.gz header/row parity + DATA_DICTIONARY.csv coverage."""
+    def validate_gpkg_and_csv_gz(cls: Any, release_dir: Path, portal: Optional[str] = None, portal_manifest: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        """Gate 4b: Validates resolution-scoped GPKG OGC:CRS84/rows via pyogrio and UTF-8 .csv.gz header/row parity + DATA_DICTIONARY.csv coverage."""
+        rel_root = Path(release_dir).resolve()
+        if portal and portal_manifest is not None:
+            req_fmts = {str(f) for f in portal_manifest["required_formats"]}
+            allowed_gpkg = {f"rollup_{r}" for r in ("res9", "res8") if f"gpkg_{r}" in req_fmts}
+            allowed_csv = {f"rollup_{r}" for r in ("res9", "res8") if f"csv_{r}" in req_fmts}
+            if not allowed_gpkg and not allowed_csv:
+                return {"status": "SKIPPED", "reason": f"No GPKG/CSV formats for portal '{portal}'", "gpkg_files": 0, "csv_gz_files": 0}
+            base_dir = rel_root / portal
+            dd_path = base_dir / "docs" / "DATA_DICTIONARY.csv"
+            gpkg_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".gpkg")) if p.stem in allowed_gpkg)
+            csv_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".csv.gz")) if p.name[:-7] in allowed_csv)
+        else:
+            dd_path, allowed_gpkg, allowed_csv = rel_root / "docs" / "DATA_DICTIONARY.csv", {"rollup_res9", "rollup_res8"}, {"rollup_res9", "rollup_res8"}
+            gpkg_files = sorted((rel_root / "data/rollups/gpkg").rglob("*.gpkg")) if (rel_root / "data/rollups/gpkg").is_dir() else []
+            csv_files = sorted((rel_root / "data/rollups/csv_gz").rglob("*.csv.gz")) if (rel_root / "data/rollups/csv_gz").is_dir() else []
         try:
             import pyogrio
             import pyproj
         except ImportError as exc:
             raise RuntimeError(f"[REG-EXP-04] Missing pyogrio/pyproj dependency for Gate 4b: {exc}") from exc
-        dd_path = Path(release_dir) / "docs" / "DATA_DICTIONARY.csv"
         if not dd_path.is_file():
             raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
         with dd_path.open("r", encoding="utf-8", newline="") as fh:
-            dict_cols = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
+            dict_cols: Set[str] = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
         if not dict_cols:
             raise ValueError(f"[REG-EXP-04] Gate 4b empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
-        crs84 = pyproj.CRS.from_user_input("OGC:CRS84")
-        gpkg_root = Path(release_dir) / "data" / "rollups" / "gpkg"
-        gpkg_files = sorted(gpkg_root.rglob("*.gpkg")) if gpkg_root.is_dir() else []
-        if not gpkg_files:
-            raise ValueError(f"[REG-EXP-04] Gate 4b failed: no .gpkg files under {gpkg_root.as_posix()}.")
-        gpkg_rows = 0
+        crs84, gpkg_rows, csv_rows = pyproj.CRS.from_user_input("OGC:CRS84"), 0, 0
+        if (allowed_gpkg and not gpkg_files) or (allowed_csv and not csv_files):
+            raise ValueError(f"[REG-EXP-04] Gate 4b missing expected .gpkg/.csv.gz files for portal '{portal or 'root'}'.")
         for gp in gpkg_files:
-            rel = gp.relative_to(release_dir).as_posix()
-            gdf = pyogrio.read_dataframe(gp.as_posix())
-            if gdf.crs is None or not gdf.crs.equals(crs84) or gdf.crs.to_authority() != ("OGC", "CRS84"):
-                raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG CRS in {rel}: {gdf.crs}")
-            axis_dirs = [ax.direction.lower() for ax in gdf.crs.axis_info]
-            if axis_dirs != ["east", "north"]:
-                raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG axis order in {rel}: {axis_dirs}")
-            scalar_pq = Path(release_dir) / "data" / "rollups" / "parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet"
+            rel, gdf = gp.relative_to(rel_root).as_posix(), pyogrio.read_dataframe(gp.as_posix())
+            if gdf.crs is None or not gdf.crs.equals(crs84) or gdf.crs.to_authority() != ("OGC", "CRS84") or [ax.direction.lower() for ax in gdf.crs.axis_info] != ["east", "north"]:
+                raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG CRS/axis order in {rel}: {gdf.crs}")
+            scalar_pq = rel_root / "data/rollups/parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet"
             if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows):
                 raise ValueError(f"[REG-EXP-04] Gate 4b GPKG row parity mismatch for {rel}.")
             gpkg_rows += len(gdf)
-        csv_root = Path(release_dir) / "data" / "rollups" / "csv_gz"
-        csv_files = sorted(csv_root.rglob("*.csv.gz")) if csv_root.is_dir() else []
-        if not csv_files:
-            raise ValueError(f"[REG-EXP-04] Gate 4b failed: no .csv.gz files under {csv_root.as_posix()}.")
-        csv_rows = 0
         for cp in csv_files:
-            rel = cp.relative_to(release_dir).as_posix()
-            stem = cp.name[:-7]
-            scalar_pq = Path(release_dir) / "data" / "rollups" / "parquet" / stem / cp.parent.name / f"{stem}.parquet"
+            rel, stem = cp.relative_to(rel_root).as_posix(), cp.name[:-7]
+            scalar_pq = rel_root / "data/rollups/parquet" / stem / cp.parent.name / f"{stem}.parquet"
             if not scalar_pq.is_file():
                 raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing scalar Parquet for {rel}: {scalar_pq.as_posix()}")
-            exp_cols = pq.read_schema(scalar_pq.as_posix()).names
-            exp_rows = int(pq.read_metadata(scalar_pq.as_posix()).num_rows)
+            exp_cols, exp_rows = pq.read_schema(scalar_pq.as_posix()).names, int(pq.read_metadata(scalar_pq.as_posix()).num_rows)
             with gzip.open(cp, "rt", encoding="utf-8", newline="") as gfh:
                 reader = csv.reader(gfh)
-                header = next(reader, None)
-                row_cnt = sum(1 for _ in reader)
-            if header is None or header != exp_cols:
-                raise ValueError(f"[REG-EXP-04] Gate 4b CSV header mismatch for {rel}.")
-            if row_cnt != exp_rows:
-                raise ValueError(f"[REG-EXP-04] Gate 4b CSV row count mismatch for {rel}: {row_cnt} != {exp_rows}")
-            unknown = [c for c in header if c not in dict_cols and not any(c.endswith(sfx) and c[:-len(sfx)] in dict_cols for sfx in _ROLLUP_AGG_SUFFIXES)]
-            if unknown:
-                raise ValueError(f"[REG-EXP-04] Gate 4b CSV columns absent from DATA_DICTIONARY.csv in {rel}: {unknown}")
+                header, row_cnt = next(reader, None), sum(1 for _ in reader)
+            if header is None or header != exp_cols or row_cnt != exp_rows:
+                raise ValueError(f"[REG-EXP-04] Gate 4b CSV header/row mismatch for {rel}: rows={row_cnt} vs {exp_rows}.")
+            unk = [c for c in header if c not in dict_cols and not any(c.endswith(s) and c[:-len(s)] in dict_cols for s in _ROLLUP_AGG_SUFFIXES)]
+            if unk:
+                raise ValueError(f"[REG-EXP-04] Gate 4b CSV columns absent from DATA_DICTIONARY.csv in {rel}: {unk}")
             csv_rows += row_cnt
         return {"status": "PASS", "gpkg_files": len(gpkg_files), "csv_gz_files": len(csv_files), "gpkg_rows": gpkg_rows, "csv_rows": csv_rows}
 
     @classmethod
-    def rasterize_and_validate_svg_assets(
-        cls: Any,
-        release_dir: Path,
-        out_dir: Path,
-        max_png_bytes: int = 512000,
-        min_stddev: float = 5.0,
-    ) -> Dict[str, Any]:
-        """Gate 5: Rasterizes the 6 assets/*.svg to 1600x900 PNGs and enforces mode, stddev > 5.0 and size < 500 KB (with 256-color quantize fallback)."""
+    def rasterize_and_validate_svg_assets(cls: Any, release_dir: Path, out_dir: Path, max_png_bytes: int = 512000, min_stddev: float = 5.0, portal: Optional[str] = None, svg_targets: Optional[Sequence[Tuple[Path, Path]]] = None) -> Dict[str, Any]:
+        """Gate 5: Validates XML via ET.fromstring() and rasterizes SVGs to 1600x900 PNGs enforcing mode, stddev > 5.0 and size < 500 KB."""
         try:
             from PIL import Image, ImageStat
         except ImportError as exc:
@@ -162,34 +166,37 @@ class SandboxGisAssetsMixin:
             import cairosvg
         except ImportError:
             cairosvg = None
-        assets_dir = Path(release_dir) / "assets"
-        png_dir = Path(out_dir) / "assets"
-        png_dir.mkdir(parents=True, exist_ok=True)
+        if svg_targets is not None:
+            pairs = [(Path(s), Path(d)) for s, d in svg_targets]
+        elif portal is not None:
+            p_dir = Path(release_dir) / portal
+            pairs = [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in EXPECTED_ASSET_SVGS] + [(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")]
+        else:
+            pairs = [(Path(release_dir) / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in EXPECTED_ASSET_SVGS]
         assets_meta: List[Dict[str, Any]] = []
-        for svg_name in EXPECTED_ASSET_SVGS:
-            svg_p = assets_dir / svg_name
+        for svg_p, png_p in pairs:
             if not svg_p.is_file():
                 raise FileNotFoundError(f"[REG-EXP-04] Gate 5 missing asset SVG: {svg_p.as_posix()}")
-            png_p = png_dir / f"{svg_p.stem}.png"
+            try:
+                ET.fromstring(svg_p.read_text(encoding="utf-8"))
+            except ET.ParseError as exc:
+                raise ValueError(f"[REG-EXP-04] Gate 5 invalid SVG XML in {svg_p.name}: {exc}") from exc
+            png_p.parent.mkdir(parents=True, exist_ok=True)
             if cairosvg is not None:
                 cairosvg.svg2png(url=svg_p.as_posix(), write_to=png_p.as_posix(), output_width=1600, output_height=900)
             else:
                 proc = subprocess.run(["rsvg-convert", "-w", "1600", "-h", "900", "-o", png_p.as_posix(), svg_p.as_posix()], capture_output=True, text=True, check=False)
                 if proc.returncode != 0:
-                    raise RuntimeError(f"[REG-EXP-04] Gate 5 SVG rasterization failed for {svg_name}: {proc.stderr[-300:]}")
+                    raise RuntimeError(f"[REG-EXP-04] Gate 5 SVG rasterization failed for {svg_p.name}: {proc.stderr[-300:]}")
             with Image.open(png_p) as img:
-                size, mode = tuple(img.size), str(img.mode)
-                max_std = float(max(ImageStat.Stat(img.convert("RGB")).stddev))
-                if size != (1600, 900) or mode not in ("RGB", "RGBA", "P"):
-                    raise ValueError(f"[REG-EXP-04] Gate 5 invalid PNG dimensions/mode for {svg_name}: size={size}, mode={mode}")
-                if max_std <= float(min_stddev):
-                    raise ValueError(f"[REG-EXP-04] Gate 5 monotone/blank PNG render for {svg_name}: stddev={max_std:.3f} <= {min_stddev}")
-                byte_sz = int(png_p.stat().st_size)
-                quantized = False
+                size, mode, max_std = tuple(img.size), str(img.mode), float(max(ImageStat.Stat(img.convert("RGB")).stddev))
+                if size != (1600, 900) or mode not in ("RGB", "RGBA", "P") or max_std <= float(min_stddev):
+                    raise ValueError(f"[REG-EXP-04] Gate 5 invalid PNG render for {svg_p.name}: size={size}, mode={mode}, stddev={max_std:.3f}")
+                byte_sz, quantized = int(png_p.stat().st_size), False
                 if byte_sz >= int(max_png_bytes):
                     img.convert("RGBA").quantize(colors=256).save(png_p, format="PNG", optimize=True)
                     byte_sz, quantized = int(png_p.stat().st_size), True
                 if byte_sz >= int(max_png_bytes):
-                    raise ValueError(f"[REG-EXP-04] Gate 5 PNG exceeds {max_png_bytes} bytes after quantization for {svg_name}: {byte_sz}")
+                    raise ValueError(f"[REG-EXP-04] Gate 5 PNG exceeds {max_png_bytes} bytes after quantization for {svg_p.name}: {byte_sz}")
             assets_meta.append({"png": png_p.name, "size": list(size), "mode": mode, "bytes": byte_sz, "stddev": round(max_std, 2), "quantized": quantized})
         return {"status": "PASS", "pngs_validated": len(assets_meta), "assets": assets_meta}

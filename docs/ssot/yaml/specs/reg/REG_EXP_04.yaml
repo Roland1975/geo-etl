@@ -4,27 +4,29 @@ specifications:
     perimeters:
       - "DEVEX"
       - "GLOBAL"
-    title: "Conteneur Compagnon geo-sandbox Offline & Validateur Fractal 5 Portes Fail-Fast"
+    title: "Conteneur Compagnon geo-sandbox Offline & Validateur Fractal par Portail (5 Portes + Hygiène)"
     description: >-
       Spécifie le conteneur compagnon éphémère geo-sandbox isolé (Dockerfile.sandbox sur
       python:3.11-slim-bookworm + OpenJDK 17 + Cairo/Pango/librsvg2/fonts + JARs Delta/Spark
-      pré-téléchargés dans /opt/spark-jars/ et cache Ivy /opt/spark-ivy/ + spark-defaults.conf pour
-      exécution 100 % hors-ligne --network none ; requirements-sandbox.txt épinglé 100 % == sans
-      toucher requirements.txt ; service geo-sandbox sous profiles: [sandbox] dans docker-compose.yml
-      avec 0 MB RAM au repos, mem_limit 8g, cpus 8, user 1000:1000, network_mode none, volumes :ro
-      sur /app, data/runs, data/pins et :rw sur data/exports) ainsi que le validateur CLI fractal
-      tools/sandbox_validator.py (BaseCLITool + SandboxLakehouseSqlMixin + SandboxGisAssetsMixin)
-      appliquant 5 portes Fail-Fast et écrivant atomiquement sandbox_validation_report.json :
-      Porte 1a (0 uint*/int8/int16 récursif Arrow, Z-Order croissant sur tous les row-groups, 4 clés
-      kv_metadata obligatoires, parité num_rows vs release_manifest.json), Porte 1b (PySpark offline,
-      Delta Lake _delta_log ZSTD minReaderVersion=1/minWriterVersion=2 + parité COUNT(*), PyIceberg
-      pyarrow_to_schema 100 % Parquets + catalogue SQLite local), Porte 2 (sqlglot strict
-      snowflake/bigquery/databricks, 0 CRS banni, 0 CREATE EXTERNAL TABLE, SECURE VIEW, signatures
-      H3_LATLNG_TO_CELL / H3_LATLNG_TO_CELL_STRING et CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat),
-      12), filtre qa_status_code), Porte 3 (jupyter nbconvert --execute headless 0 erreur, 100 %
-      cellules exécutées), Porte 4 (GeoParquet 1.1 OGC:CRS84 + GPKG pyogrio OGC:CRS84 + csv.gz UTF-8
-      parité en-têtes/lignes et couverture DATA_DICTIONARY.csv) et Porte 5 (rastérisation des 6
-      assets/*.svg en PNG 1600x900 via cairosvg/rsvg-convert, Pillow stddev > 5.0, poids < 500 KB
-      avec re-quantification palette 256 couleurs si nécessaire).
+      pré-téléchargés dans /opt/spark-jars/ et /opt/spark-ivy/ + spark-defaults.conf pour exécution
+      100 % hors-ligne --network none ; requirements-sandbox.txt épinglé 100 % == ; service
+      geo-sandbox sous profiles: [sandbox], mem_limit 8g, cpus 8, user 1000:1000, volumes :ro sur
+      /app, data/runs, data/pins et :rw sur /sandbox_out) ainsi que le validateur CLI fractal
+      tools/sandbox_validator.py (BaseCLITool + SandboxPortalOrchestratorMixin +
+      SandboxGisAssetsMixin + SandboxLakehouseSqlMixin) supportant --portals (all ou sous-ensemble
+      snowflake,datarade,databricks,carto), isolant les sorties dans {out_dir}/{portal}/ et
+      {out_dir}/_internal_qa/, et persistant sandbox_validation_report.json (status, global_status,
+      exit_code, portals, internal_qa, gates agrégées, command_inventory 5 clés et test_guide_ref
+      docs/guides/GEO_SANDBOX_TEST_GUIDE.md). Applique par portail : garde hygiene (étanchéité
+      inter-portails, 0 colonne interne bannie dans DATA_DICTIONARY.csv, 0 uccle_churchill en mode
+      COMMERCIAL, 0 CRS legacy banni, ET.fromstring() XML sur 100 % des SVGs), Porte 1a (0
+      uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta Lake ZSTD
+      databricks / PyIceberg SQLite snowflake, SKIP datarade/carto), Porte 2 (sqlglot strict +
+      tables Enterprise Snowflake PACK_MAGNETS_RES12_ENT/PACK_GTFS_TT_RES12_FULL/POLES_HIERARCHY_REF,
+      SKIP datarade), Porte 3 (nbconvert headless sur notebooks clients snowflake/databricks +
+      reports/qa_notebooks/executive_demo.ipynb sous _internal_qa, SKIP datarade/carto), Porte 4
+      (GeoParquet 1.1 OGC:CRS84 ignorant geometry/bbox + GPKG/CSV.gz filtrés sur required_formats +
+      DATA_DICTIONARY.csv, SKIP snowflake/databricks) et Porte 5 (XML ET.fromstring() + PNG 1600x900
+      stddev > 5.0 < 500 KB sur 6 assets + coverage_map_{portal}.svg + commercial_lots_map.svg).
     implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py & tools/mixins/sandbox_validator/*.py"
-    test_binding: "test_REG_EXP_04_sandbox_validator_gates.py"
+    test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py"

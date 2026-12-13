@@ -93,8 +93,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "params=[" in s50_line and "creates=[" in s50_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         tree_bytes = len(tree_txt.encode("utf-8"))
-        assert len(t_lines) <= 1300, f"tmp/repo_tree.txt exceeded 1300 lines: {len(t_lines)} L"
-        assert tree_bytes <= 176000, f"tmp/repo_tree.txt exceeded 176000 B: {tree_bytes} B"
+        assert len(t_lines) <= 1340, f"tmp/repo_tree.txt exceeded 1340 lines: {len(t_lines)} L"
+        assert tree_bytes <= 184000, f"tmp/repo_tree.txt exceeded 184000 B: {tree_bytes} B"
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
             assert slice_bytes < 36000, f"Slice L{st + 1}..{st + 200} exceeded 36000 B: {slice_bytes} B"

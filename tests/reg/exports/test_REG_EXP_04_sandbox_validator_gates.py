@@ -1,12 +1,7 @@
 # tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py
 
-import contextlib
-import csv
-import gzip
-import json
+import contextlib, csv, gzip, json, sys, types
 from pathlib import Path
-import sys
-import types
 from typing import Any, Dict, List
 from unittest.mock import patch
 import geopandas as gpd
@@ -76,8 +71,9 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             (sql_dir / fname).write_text(str(tpls["sql"][fname]).format(**fmt), encoding="utf-8")
         for nb_name in ("quickstart_databricks.ipynb", "executive_demo.ipynb"):
             (nb_dir / nb_name).write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [{"cell_type": "code", "execution_count": None, "outputs": [], "source": ["x = 1"]}]}), encoding="utf-8")
+        svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#111"/></svg>'
         for svg_n in EXPECTED_ASSET_SVGS:
-            (assets_dir / svg_n).write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#111"/></svg>', encoding="utf-8")
+            (assets_dir / svg_n).write_text(svg_ok, encoding="utf-8")
 
         mf_files = [{"path": p.relative_to(rel).as_posix(), "num_rows": n} for p, n in ((spine_p, 3), (r9_pq, 2), (gpq_p, 2))]
         (rel / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "crs": "OGC:CRS84", "files_count": len(mf_files), "files": mf_files}), encoding="utf-8")
@@ -114,11 +110,8 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
         with gzip.open(csv_p, "wt", encoding="utf-8", newline="") as gfh:
             csv.writer(gfh).writerows([["h3_res9", "n_buildings_sum", "true_canopy_ratio_avg"], [10, 3, 0.25], [20, 5, 0.50]])
 
-        # 3) Stubbed Gates 1b, 2, 3, 5 + E2E SandboxValidatorTool.execute() producing sandbox_validation_report.json
-        class _ByteT:
-            pass
-        class _ShortT:
-            pass
+        # 3) Stubbed Gates 1b, 2, 3, 5 direct Fail-Fast checks (incl. Snowflake Enterprise DDL & ET.fromstring XML guard)
+        _ByteT, _ShortT = type("_ByteT", (), {}), type("_ShortT", (), {})
         fake_fields: List[Any] = [types.SimpleNamespace(name="h3_res12", dataType="LongType")]
         delta_written: Dict[str, int] = {}
         save_delta: Any = lambda p, n: (getattr(Path(p) / "_delta_log", "mkdir")(parents=True, exist_ok=True), delta_written.setdefault(p, n))
@@ -128,8 +121,7 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             stop=lambda: None,
         )
         fake_bldr: Any = types.SimpleNamespace()
-        fake_bldr.appName = lambda _n: fake_bldr
-        fake_bldr.master = lambda _m: fake_bldr
+        fake_bldr.appName = fake_bldr.master = lambda _n: fake_bldr
         fake_bldr.config = lambda _k, _v: fake_bldr
         fake_bldr.getOrCreate = lambda: fake_spark
         ice_store: List[Any] = []
@@ -156,17 +148,19 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             "sqlglot": fake_sqlglot, "sqlglot.errors": fake_sg_errs, "PIL": fake_pil, "PIL.Image": fake_pil_img, "PIL.ImageStat": fake_pil_stat, "cairosvg": fake_cairo,
         }
         with patch.dict(sys.modules, stub_mods), patch("tools.mixins.sandbox_validator.mixin_sandbox_lakehouse_sql.subprocess.run", side_effect=fake_sub_run):
-            rep = tool.execute(release_dir=rel, out_dir=out_dir, sample_only=True)
-            assert rep["status"] == "PASS" and rep["exit_code"] == 0 and set(rep["gates"].keys()) == {"1a", "1b", "2", "3", "4", "5"}
-            assert json.loads((out_dir / "sandbox_validation_report.json").read_text(encoding="utf-8"))["gates"]["1b"]["delta_tables_verified"] == 1
+            assert tool.validate_pyspark_delta_and_iceberg(rel, out_dir, manifest, sample_only=True)["delta_tables_verified"] == 1
+            assert tool.validate_sql_dialects_and_h3_ast(rel)["files_parsed"] == 4
+            assert tool.validate_notebooks_headless(rel, out_dir)["code_cells_executed"] == 2
+            assert tool.rasterize_and_validate_svg_assets(rel, out_dir)["pngs_validated"] == 6
 
             fake_fields.append(types.SimpleNamespace(name="bad_short", dataType=_ShortT()))
             with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):
                 tool.validate_pyspark_delta_and_iceberg(rel, out_dir, manifest, sample_only=True)
             fake_fields.pop()
 
-            orig_carto, orig_sf = (sql_dir / "carto_workflows_join.sql").read_text(encoding="utf-8"), (sql_dir / "snowflake_usage_examples.sql").read_text(encoding="utf-8")
+            orig_ddl, orig_carto, orig_sf = (sql_dir / "snowflake_ddl_and_views.sql").read_text(encoding="utf-8"), (sql_dir / "carto_workflows_join.sql").read_text(encoding="utf-8"), (sql_dir / "snowflake_usage_examples.sql").read_text(encoding="utf-8")
             for bad_fn, bad_sql in (
+                ("snowflake_ddl_and_views.sql", orig_ddl.replace("PACK_MAGNETS_RES12_ENT", "PACK_MAGNETS_RES12_PRO")),
                 ("carto_workflows_join.sql", "SELECT ST_GEOGPOINT(lat, lon) FROM t WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER');"),
                 ("carto_workflows_join.sql", "SYNTAX_ERROR;"),
                 ("snowflake_usage_examples.sql", "SELECT H3_LATLNG_TO_CELL(lat, lng, 12) = s.h3_res12 FROM t WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER');"),
@@ -175,6 +169,7 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
                 (sql_dir / bad_fn).write_text(bad_sql, encoding="utf-8")
                 with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):
                     tool.validate_sql_dialects_and_h3_ast(rel)
+            (sql_dir / "snowflake_ddl_and_views.sql").write_text(orig_ddl, encoding="utf-8")
             (sql_dir / "carto_workflows_join.sql").write_text(orig_carto, encoding="utf-8")
             (sql_dir / "snowflake_usage_examples.sql").write_text(orig_sf, encoding="utf-8")
 
@@ -185,6 +180,10 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):
                 tool.validate_notebooks_headless(rel, out_dir)
 
+            (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text("<svg><text>Lux & Bel</text></svg>", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*XML"):
+                tool.rasterize_and_validate_svg_assets(rel, out_dir)
+            (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text(svg_ok, encoding="utf-8")
             for bad_pil in ({"stddev": [0.0, 0.0, 0.0]}, {"stddev": [20.0, 20.0, 20.0], "size": (800, 600)}, {"stddev": [20.0, 20.0, 20.0], "size": (1600, 900), "payload": b"X" * 600000}):
                 pil_state.update(bad_pil)
                 with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):
