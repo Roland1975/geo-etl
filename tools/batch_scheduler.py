@@ -12,12 +12,12 @@ from core.utils.utils_logging_cli import now_brussels
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.om_manager import OmManagerTool
-from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchSpawnGuardsMixin, BatchWorkerMixin
+from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, VALID_QUEUE_STATUSES, AgyPromptContractMixin, AgySettingsMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchErgonomicsMixin, BatchExitClassifierMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchRunsMixin, BatchSpawnGuardsMixin, BatchWorkerMixin
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_PROMPT_SUFFIX, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 STEP_LOG_FILES, _MISSION_FILE_RE, _LOT_DIR_RE = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log"), re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$"), re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string()), ("slug", pa.string()), ("status", pa.string()), ("inv_model", pa.string()), ("run_model", pa.string()), ("started_at", pa.string()), ("ended_at", pa.string()), ("duration_s", pa.float64()), ("commit_sha", pa.string()), ("exit_code", pa.int32()), ("batch_path", pa.string()), ("launch_command", pa.string())])
 
-class BatchSchedulerTool(BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpawnMixin, BatchSpawnGuardsMixin, BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
+class BatchSchedulerTool(BatchExitClassifierMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchAutoSpawnMixin, BatchSpawnGuardsMixin, BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
     def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
         if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):

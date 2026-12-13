@@ -19,6 +19,7 @@ _SHORT_GEMINI4_RE = re.compile(r"^(neon|argon|carbon|hydrogen)-(low|medium|high|
 _TIMEOUT_SPECS: Dict[str, Tuple[str, str, str]] = {
     "max": ("batch.max_timeout_sec", "AGY_TIMEOUT", "Timeout"),
     "idle": ("batch.idle_timeout_sec", "AGY_IDLE_TIMEOUT", "Idle timeout"),
+    "self_heal": ("batch.self_heal_timeout_sec", "AGY_SELF_HEAL_TIMEOUT", "Self-heal timeout"),
 }
 
 
@@ -72,7 +73,7 @@ class AgySettingsMixin:
         ignore_env: bool = False,
     ) -> float:
         if kind not in _TIMEOUT_SPECS:
-            raise ValueError(f"[TOOL-DEVEX-04] Unknown batch timeout kind '{kind}'; expected 'max' or 'idle'.")
+            raise ValueError(f"[TOOL-DEVEX-04] Unknown batch timeout kind '{kind}'; expected 'max', 'idle' or 'self_heal'.")
         ini_key, env_key, label = _TIMEOUT_SPECS[kind]
         raw: Any
         source: str
@@ -99,3 +100,4 @@ class AgySettingsMixin:
 
 DEFAULT_MAX_TIMEOUT: float = AgySettingsMixin.resolve_batch_timeout("max", ignore_env=True)
 DEFAULT_IDLE_TIMEOUT: float = AgySettingsMixin.resolve_batch_timeout("idle", ignore_env=True)
+DEFAULT_SELF_HEAL_TIMEOUT: float = AgySettingsMixin.resolve_batch_timeout("self_heal", ignore_env=True)

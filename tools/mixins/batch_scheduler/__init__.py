@@ -11,7 +11,7 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     AgyPromptContractMixin,
 )
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
-from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
+from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_SELF_HEAL_TIMEOUT, AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_admin import VALID_ADMIN_UPDATE_STATUSES, BatchAdminMixin
 from tools.mixins.batch_scheduler.mixin_batch_archive import BatchArchiveMixin
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
@@ -21,6 +21,13 @@ from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
     MAX_SPAWN_DEPTH,
     REQUIRED_VALIDATION_CMD_TOKENS,
     BatchAutoSpawnMixin,
+)
+from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import (
+    EXIT_CATEGORIES,
+    FATAL_SIGNAL_EXIT_CODES,
+    SELF_HEAL_ACTIVE_ENV,
+    SELF_HEAL_EVENTS_FILENAME,
+    BatchExitClassifierMixin,
 )
 from tools.mixins.batch_scheduler.mixin_batch_spawn_guards import BatchSpawnGuardsMixin
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
@@ -55,6 +62,11 @@ __all__ = [
     "DEFAULT_AGY_RUN_MODEL",
     "DEFAULT_AGY_MODEL",
     "DEFAULT_AGY_EFFORT",
+    "DEFAULT_SELF_HEAL_TIMEOUT",
+    "EXIT_CATEGORIES",
+    "FATAL_SIGNAL_EXIT_CODES",
+    "SELF_HEAL_ACTIVE_ENV",
+    "SELF_HEAL_EVENTS_FILENAME",
     "DEFAULT_UNSTALL_SCHEDULE",
     "DEFAULT_STARTUP_STALL_TIMEOUT",
     "DEFAULT_MAX_STARTUP_RETRIES",
@@ -76,6 +88,7 @@ __all__ = [
     "BatchSpawnGuardsMixin",
     "BatchControlMixin",
     "BatchErgonomicsMixin",
+    "BatchExitClassifierMixin",
     "BatchGitCommitMixin",
     "BatchHierarchyMixin",
     "BatchPtyHealingMixin",

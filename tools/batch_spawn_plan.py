@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # tools/batch_spawn_plan.py
-"""[TOOL-DEVEX-07] CLI entrypoint spawning WRITE_COMMIT child batches from READ_ONLY_PLAN (and legacy READ_ONLY) reports."""
+"""[TOOL-DEVEX-07] [TOOL-DEVEX-16] CLI entrypoint spawning WRITE_COMMIT child batches from READ_ONLY_PLAN (and legacy READ_ONLY) reports with bounded Tier-1 deterministic self-healing."""
 
 import argparse
 from pathlib import Path
@@ -24,13 +24,50 @@ class BatchSpawnPlanTool(BaseCLITool):
         dry_run: bool = False,
     ) -> Optional[Dict[str, Any]]:
         scheduler = BatchSchedulerTool(root_dir=self.root_dir if self.root_dir != Path(".") else None, config=self.config)
-        return scheduler.spawn_plan_from_report(
-            batch_dir=batch_dir,
-            seq=seq,
-            report_path=report_file,
-            auto_start=auto_start,
-            dry_run=dry_run,
-        )
+        try:
+            return scheduler.spawn_plan_from_report(
+                batch_dir=batch_dir,
+                seq=seq,
+                report_path=report_file,
+                auto_start=auto_start,
+                dry_run=dry_run,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raw_msg = str(exc)
+            tagged_msg = raw_msg if "[TOOL-DEVEX-" in raw_msg else f"[TOOL-DEVEX-16] {raw_msg}"
+            if not dry_run:
+                cls_res = scheduler.classify_premature_exit(
+                    phase="spawn",
+                    mode="READ_ONLY_PLAN",
+                    exit_code=1,
+                    stderr_text=raw_msg,
+                )
+                if cls_res["category"] == "recoverable_deterministic":
+                    bdir = batch_dir if batch_dir.is_absolute() else (scheduler.root_dir / batch_dir)
+                    rep_target = report_file
+                    if rep_target is None and bdir.is_dir():
+                        matched_steps = sorted(d for d in bdir.glob(f"{seq}__*") if d.is_dir())
+                        if matched_steps:
+                            rep_target = matched_steps[0] / "final_report.md"
+                    heal_res = scheduler.apply_tier1_deterministic_heal(
+                        phase="spawn",
+                        mode="READ_ONLY_PLAN",
+                        batch_dir=batch_dir,
+                        seq=seq,
+                        target_path=rep_target,
+                        stderr_text=raw_msg,
+                    )
+                    if heal_res["healed"]:
+                        return scheduler.spawn_plan_from_report(
+                            batch_dir=batch_dir,
+                            seq=seq,
+                            report_path=report_file,
+                            auto_start=auto_start,
+                            dry_run=dry_run,
+                        )
+            if isinstance(exc, ValueError):
+                raise ValueError(tagged_msg) from exc
+            raise RuntimeError(tagged_msg) from exc
 
 
 def main(argv: Optional[List[str]] = None) -> int:

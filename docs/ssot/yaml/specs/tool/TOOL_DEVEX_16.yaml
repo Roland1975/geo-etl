@@ -1,0 +1,31 @@
+# docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml
+specifications:
+  - id: "TOOL-DEVEX-16"
+    perimeters:
+      - "DEVEX"
+      - "GLOBAL"
+    title: "Harnais Batch Self-Healing (Lot 1/2) — Config INI [batch], Classificateur d'Exits & Réparation Déterministe Tier-1"
+    description: >-
+      Établit le socle déclaratif et déterministe (Niveau 1, 0 appel LLM) de récupération bornée sur exit
+      prématuré du harnais batch AGY :
+      1) Paramètres INI Fail-Fast dans config/ini/global_dags.ini [batch] (max_self_heal_attempts = 2,
+      0 désactivant proprement le Tier-2 ; self_heal_timeout_sec = 900.0) déclarés dans pre_flight.yaml et
+      résolus via AgySettingsMixin.resolve_batch_timeout("self_heal") (CLI > AGY_SELF_HEAL_TIMEOUT > INI,
+      DEFAULT_SELF_HEAL_TIMEOUT).
+      2) Micro-mixin orthogonal BatchExitClassifierMixin (tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py,
+      4/4 defs, 0 nested def, 0 base class) intégré au MRO de BatchSchedulerTool :
+      - resolve_self_heal_max_attempts() (lecture stricte CONFIG["batch.max_self_heal_attempts"], rejet bool/float/négatif),
+      - classify_premature_exit() sur taxonomie fermée EXIT_CATEGORIES = (fatal, recoverable_deterministic, recoverable_llm)
+      avec garde anti-récursion BATCH_SELF_HEAL_ACTIVE=1, Fail-Fast absolu sur READ_ONLY git dirty, signaux
+      (-15, 130, 137, 143), timeouts non-startup, max_spawn_depth et quota épuisé,
+      - sanitize_manifest_or_om_text() préservant commentaires HTML, blocs CDATA et _ALLOWED_CLI_ANGLES,
+      convertissant les chevrons en {var} (texte/OM) ou ${VAR} (validation_cmd/shell) et complétant dans l'ordre
+      canonique les sections OM_CANONICAL_SECTIONS vides ou manquantes,
+      - apply_tier1_deterministic_heal() réécrivant atomiquement (tmp.PID + os.replace) après re-validation stricte
+      (extract_auto_plan_manifest ou OmManagerTool.lint_mission_text) ou exécutant sync_all_headers + sync_repo_tree
+      en phase qa WRITE_COMMIT, avec journalisation [AUTO-HEAL TIER-1] et persistance atomique JSONL sous flock
+      dans self_heal_events.jsonl.
+      3) Câblage Tier-1 dans tools/batch_spawn_plan.py (re-tentative unique hors dry_run) préservant intégralement
+      le comportement Fail-Fast direct de BatchAutoSpawnMixin.extract_auto_plan_manifest et spawn_plan_from_report.
+    implementation: "config/ini/global_dags.ini, tools/mixins/batch_scheduler/mixin_agy_settings.py, tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py, tools/mixins/batch_scheduler/__init__.py, tools/batch_scheduler.py & tools/batch_spawn_plan.py"
+    test_binding: "test_TOOL_DEVEX_16_exit_classifier_and_tier1_heal.py"
