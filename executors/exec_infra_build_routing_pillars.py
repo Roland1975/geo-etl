@@ -139,7 +139,7 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             for part_p in list(res["validated_partitions"]):
                 ctr = c_sp if "__edges_res11__" in part_p.name else c_mc
                 ParquetContractValidator.validate_file(conn, part_p, ctr, require_misc=False, rule_tag="[REG-VAL-11]")
-            stage55_enabled = bool(self.config["infra_build_transit_probes.enabled"]) if "infra_build_transit_probes.enabled" in self.config else False
+            stage55_enabled = bool(self.config["infra_build_transit_probes.enabled"])
             pub_res = (
                 {"infra_manifest_path": "deferred_to_stage55"}
                 if stage55_enabled

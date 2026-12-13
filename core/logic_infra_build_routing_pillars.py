@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 _SQL_DIR = Path("core/sql/infra_build_routing_pillars")
 _STAGE_ID = "infra_build_routing_pillars"
 _NMS_MARKER, _SPARSE_MARKER, _MACRO_MARKER = "-- [NMS_ELECT_START]", "-- [SPARSE_WAVE_START]", "-- [MACRO_WAVE_START]"
+_TRANSIT_ISOCHRONE_PREFILTER_CAP_MIN: int = 30
 __all__ = ["InfraBuildRoutingPillarsProcessor"]
 
 
@@ -166,7 +167,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                         iso_pad, r_max_v = max(0, iso_ring_k) * 500.0, float(rr[0]) if rr else 45000.0
                         r_rare, r_dense = r_max_v + iso_pad, max(r_max_v, 2.0 * (float(rr[1]) if rr else 30000.0)) + iso_pad
                         cand_t9_sql = f"SELECT DISTINCT target_res9 FROM tmp_infra_macro_all_targets WHERE target_res9 > 0 AND ((NOT is_dense_grp AND x_3812 BETWEEN {float(wb[0]) - r_rare} AND {float(wb[1]) + r_rare} AND y_3812 BETWEEN {float(wb[2]) - r_rare} AND {float(wb[3]) + r_rare}) OR (is_dense_grp AND x_3812 BETWEEN {float(wb[0]) - r_dense} AND {float(wb[1]) + r_dense} AND y_3812 BETWEEN {float(wb[2]) - r_dense} AND {float(wb[3]) + r_dense}))"
-                self.hydrate_wave_isochrone_reachability(v3_paths, w_tiles, iso_tbl, iso_ring_k, cand_t9_sql=cand_t9_sql)
+                self.hydrate_wave_isochrone_reachability(v3_paths, w_tiles, iso_tbl, iso_ring_k, _TRANSIT_ISOCHRONE_PREFILTER_CAP_MIN, cand_t9_sql=cand_t9_sql)
                 self.conn.execute(wave_sql)
                 if not is_sparse and fallback_ring_k > halo_ring_k:
                     has_dense = int((self.conn.execute("SELECT COUNT(*) FROM tmp_infra_macro_all_targets WHERE is_dense_grp").fetchone() or (0,))[0])

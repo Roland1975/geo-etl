@@ -30,11 +30,7 @@ class InfraBuildIsochronesRes9Executor(BaseExecutor):
         skip_hc = bool(self.config["infra_build_isochrones_res9.load_infra_swap_and_healthcheck_current_run"])
         stage45_enabled = bool(self.config["infra_build_transit_isochrones.enabled"])
         stage50_enabled = bool(self.config["infra_build_routing_pillars.enabled"])
-        stage55_enabled = (
-            bool(self.config["infra_build_transit_probes.enabled"])
-            if "infra_build_transit_probes.enabled" in self.config
-            else False
-        )
+        stage55_enabled = bool(self.config["infra_build_transit_probes.enabled"])
         publish_manifest = not (stage45_enabled or stage50_enabled or stage55_enabled)
         ov_orig_p: Optional[Path] = None
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))

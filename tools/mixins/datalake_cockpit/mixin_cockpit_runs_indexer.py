@@ -70,7 +70,7 @@ class CockpitRunsIndexerMixin:
             e_ep = cls._parse_ts_epoch(str(row.get("ended_at") or ""))
             if s_ep is not None and e_ep is None and row.get("duration_s") is not None:
                 try: e_ep = s_ep + max(0.0, float(row["duration_s"]))
-                except (TypeError, ValueError): pass
+                except (TypeError, ValueError) as exc: logger.debug("[TOOL-DEVEX-12] Ignoring invalid duration_s for batch %s: %s", bid, exc)
             if s_ep is None and (mts := _BATCH_TS_RE.search(bid)) is not None: s_ep = cls._parse_ts_epoch(mts.group(1))
             b_rec: Dict[str, Any] = {"batch_id": bid, "lot_id": lot_id, "build_id": build_id, "status": str(row.get("status") or ""), "commit_sha": str(row.get("commit_sha") or "").strip(), "started_at": str(row.get("started_at") or ""), "ended_at": str(row.get("ended_at") or ""), "start_epoch": s_ep, "end_epoch": e_ep, "batch_path": str(row.get("batch_path") or ""), "parent_batch_id": str(row.get("parent_batch_id") or ""), "report_path": ""}
             batches.append(b_rec)
@@ -179,7 +179,7 @@ class CockpitRunsIndexerMixin:
                 try:
                     ld = json.loads(lin_p.read_text(encoding="utf-8"))
                     if isinstance(ld, dict): lin_doc = ld
-                except (OSError, ValueError): pass
+                except (OSError, ValueError) as exc: logger.debug("[TOOL-DEVEX-12] Ignoring unreadable lineage_manifest.json %s: %s", lin_p.as_posix(), exc)
             tr, mr = extract_capsule_traceability_fields(rdir, manifest=lin_doc if lin_doc else None), metrics_by_id.get(run_id, {})
             hashes = {k: str(lin_doc.get(k) or mr.get(k) or "").strip().lower() for k in CANONICAL_9_HASH_KEYS}
             m_ts = _RUN_TS_RE.search(run_id)

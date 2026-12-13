@@ -16,6 +16,7 @@ from core.utils.execution.exec_valhalla_manifest_refs import resolve_protected_v
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 from tools.discover_sources import DiscoverSourcesTool
+from tools.mixins.build_transit_baseline.mixin_infra_cache_admin import InfraCacheAdminMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_indexer import CockpitE2eIndexerMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_runs_indexer import CockpitRunsIndexerMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner import CockpitStoreScannerMixin
@@ -44,7 +45,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"perimeters_toi\.ring_ks|perimeters_toi\.ring_suffix_pattern|perimeters_toi\.ring_clip_to_profile|"
             r"global\.audit_fast_summarize_max_rows|global\.audit_struct_array_max_items|"
             r"infra_build_valhalla_graph\.mjolnir_max_cache_size|infra_build_valhalla_graph\.valhalla_docker_uid_gid|"
-            r"infra_build_transit_probes\.probes_memory_limit_gb|"
+            r"infra_build_transit_probes\.(?:enabled|probes_memory_limit_gb)|"
             r"(?:[a-z0-9_]+|\{self\.dag_id\})\.(?:division_levels_cfg_csv|gtfs_sources_cfg_csv|export_ascii_reports|p7_preclip_min_cells|lpt_waves_per_worker|"
             r"true_intersection_max_dist_m|h3_res8_halo_ring_k|probes_memory_limit_gb|prune_obsolete_cache|"
             r"oneway_offset_penalty_factor|enable_sovereign_hygiene_filter|onramp_junction_max_dist_m|"
@@ -61,28 +62,24 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
         bad_cfg = self.tmp_path / "bad_cfg_guard.py"
         bad_cfg.write_text(
             "def f(self, config, d, ok, sid):\n"
-            "    if ok and 'global.active_countries' in self.config:\n"
-            "        return True\n"
-            "    if 'global.output_base_dir' not in config:\n"
-            "        return False\n"
-            "    if 'infra_build_transit_probes.probes_memory_limit_gb' in config:\n"
-            "        return False\n"
-            "    if f'{sid}.prune_obsolete_cache' in self.config:\n"
-            "        return False\n"
-            "    if 'global.overture_base_dir' in config:\n"
-            "        return False\n"
-            "    if 'perimeters_toi.ring_ks' in config:\n"
-            "        return d.get('perimeters_toi.ring_ks') or d.get('batch.max_timeout_sec')\n"
+            "    if ok and 'global.active_countries' in self.config: return True\n"
+            "    if 'global.output_base_dir' not in config: return False\n"
+            "    if 'infra_build_transit_probes.enabled' in self.config: return False\n"
+            "    if 'infra_build_transit_probes.probes_memory_limit_gb' in config: return False\n"
+            "    if f'{sid}.prune_obsolete_cache' in self.config: return False\n"
+            "    if 'global.overture_base_dir' in config: return False\n"
+            "    if 'perimeters_toi.ring_ks' in config: return d.get('perimeters_toi.ring_ks') or d.get('batch.max_timeout_sec')\n"
             "    return False\n",
             encoding="utf-8",
         )
         targeted_strict_keys: Dict[str, Set[str]] = {
-            "tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py": {
-                "global.overture_base_dir", "global.overture_manifest_path",
-                "global.infra_manifest_path", "global.valhalla_cache_dir",
-            },
+            "tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py": {"global.overture_base_dir", "global.overture_manifest_path", "global.infra_manifest_path", "global.valhalla_cache_dir"},
             "tools/mixins/datalake_cockpit/mixin_cockpit_runs_indexer.py": {"global.metrics_dir"},
             "tools/mixins/datalake_cockpit/mixin_cockpit_e2e_indexer.py": {"global.metrics_dir"},
+            "tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py": {
+                "infra_build_routing_pillars.macro_rare_radii_m", "global.overture_base_dir", "global.overture_release",
+                "global.overture_source_dataset", "global.overture_manifest_path", "global.infra_manifest_path",
+            },
             "core/utils/config/ssot_footprint_preflight.py": {"global.perimeters_toi_cfg_csv"},
             "core/utils/execution/exec_valhalla_manifest_refs.py": {"global.infra_manifest_path", "global.perimeters_toi_cfg_csv"},
             bad_cfg.as_posix(): {"global.overture_base_dir"},
@@ -127,7 +124,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                             )
                         if key_str and (mandatory_key_re.match(key_str) or key_str in targeted_strict_keys.get(rel, set())):
                             bucket.append(f"{rel}:{node.lineno}: AST forbidden silent membership guard -> {ast.unparse(node)}")
-        assert len(neg_cfg_violations) == 8, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
+        assert len(neg_cfg_violations) == 9, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
 
         op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn|CFL|RGTR|NS|SNCF|RATP|DB|DELIJN|NMBS|MIVB)['\"]")
         for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("tools/mixins/prepare_infra_sources")):
@@ -206,3 +203,6 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             resolve_protected_valhalla_tiles_hashes({k: v for k, v in self.config.items() if k != "global.infra_manifest_path"}, "a" * 16, lambda _c: ("", {}))
         with pytest.raises(KeyError):
             resolve_protected_valhalla_tiles_hashes({k: v for k, v in self.config.items() if k != "global.perimeters_toi_cfg_csv"}, "a" * 16, lambda _c: ("", {}))
+        for req_k in ("infra_build_routing_pillars.macro_rare_radii_m", "global.overture_base_dir", "global.overture_release", "global.overture_source_dataset", "global.overture_manifest_path", "global.infra_manifest_path"):
+            with pytest.raises(KeyError):
+                InfraCacheAdminMixin._resolve_active_v3_hashes({k: v for k, v in self.config.items() if k != req_k}, "uccle_churchill", {}, {})

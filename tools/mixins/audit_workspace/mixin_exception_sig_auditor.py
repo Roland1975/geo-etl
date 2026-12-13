@@ -34,6 +34,7 @@ FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py", "fetch_geofabrik_md5_sidecar"): ("timeout_sec", "user_agent"),
     ("tools/mixins/discover_sources/mixin_sources_fetch.py", "_transfer_source_atomic"): ("timeout_sec", "user_agent"),
     ("core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py", "_compute_continuous_bracket_time_scalar"): ("oneway_detour_factor", "min_origin_res", "max_delta_sec"),
+    ("core/mixins/infra_build_routing_pillars/mixin_infra_pillars_routing.py", "hydrate_wave_isochrone_reachability"): ("include_transit_cap_min",),
 }
 
 

@@ -83,7 +83,7 @@ class InfraPillarsRoutingMixin:
 
     def hydrate_wave_isochrone_reachability(
         self: Any, v3_paths: Dict[str, Any], wave_tiles: Sequence[str], target_tbl: str,
-        ring_k: int, cand_t9_sql: Optional[str] = None, include_transit_cap_min: int = 30,
+        ring_k: int, include_transit_cap_min: int, cand_t9_sql: Optional[str] = None,
     ) -> int:
         """[REG-VAL-07] [REG-VAL-09] [GLOBAL-ARC-45] Hydrates (block_res8, target_res9, mode, iso_contour_min) from v3 pyramid."""
         self.conn.execute(f"CREATE OR REPLACE TEMP TABLE {target_tbl} (block_res8 BIGINT, target_res9 BIGINT, mode VARCHAR, iso_contour_min SMALLINT)")

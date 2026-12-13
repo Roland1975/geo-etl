@@ -25,38 +25,35 @@ class InfraCacheAdminMixin:
     @staticmethod
     def _resolve_active_v3_hashes(config: Dict[str, Any], eff_toi: str, cm_doc: Dict[str, Any], pm_doc: Dict[str, Any]) -> Dict[str, str]:
         rcfg_h = ""
-        if "infra_build_routing_pillars.macro_rare_radii_m" in config:
-            try: rcfg_h = compute_infra_routing_cfg_hash(config)
-            except (FileNotFoundError, KeyError, ValueError): rcfg_h = ""
+        try: rcfg_h = compute_infra_routing_cfg_hash(config)
+        except (FileNotFoundError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unavailable routing_cfg_hash: %s", exc)
         if not rcfg_h: rcfg_h = str(cm_doc.get("routing_cfg_hash") or pm_doc.get("routing_cfg_hash") or "")
         orig_h, tgt_h = "", ""
-        if "global.overture_base_dir" in config and "global.overture_release" in config and "global.overture_source_dataset" in config:
-            ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-            raw_rel, ov_ds = str(config["global.overture_release"]).strip().strip('"').strip("'"), str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
-            ov_man_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'")) if "global.overture_manifest_path" in config else Path("")
-            ov_rel = raw_rel if raw_rel.lower() != "active" else ""
-            if not ov_rel and (ov_man_p.is_file() or (ov_base / "active").is_symlink()):
-                try: ov_rel = resolve_active_overture_release(config)
-                except (FileNotFoundError, KeyError, ValueError): ov_rel = ""
-            if ov_rel:
-                if not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / eff_toi).is_dir(): ov_ds = eff_toi
-                ov_ds_man = ov_base / ov_rel / ov_ds / "dataset_manifest.json"
-                if ov_ds_man.is_file():
-                    try:
-                        ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
-                        if isinstance(ov_doc, dict):
-                            orig_h = str(ov_doc.get("overture_origins_hash") or "").strip().lower()
-                            tgt_h = str(ov_doc.get("overture_targets_hash") or "").strip().lower()
-                    except (OSError, ValueError): pass
-        if (not orig_h or not tgt_h) and "global.infra_manifest_path" in config:
-            im_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
-            if im_p.is_file():
+        ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
+        raw_rel, ov_ds = str(config["global.overture_release"]).strip().strip('"').strip("'"), str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
+        ov_man_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'"))
+        im_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+        ov_rel = raw_rel if raw_rel.lower() != "active" else ""
+        if not ov_rel and (ov_man_p.is_file() or (ov_base / "active").is_symlink()):
+            try: ov_rel = resolve_active_overture_release(config)
+            except (FileNotFoundError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unavailable active Overture release: %s", exc)
+        if ov_rel:
+            if not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / eff_toi).is_dir(): ov_ds = eff_toi
+            ov_ds_man = ov_base / ov_rel / ov_ds / "dataset_manifest.json"
+            if ov_ds_man.is_file():
                 try:
-                    im_doc = json.loads(im_p.read_text(encoding="utf-8"))
-                    if isinstance(im_doc, dict):
-                        if not orig_h: orig_h = str(im_doc.get("overture_origins_hash") or "").strip().lower()
-                        if not tgt_h: tgt_h = str(im_doc.get("overture_targets_hash") or "").strip().lower()
-                except (OSError, ValueError): pass
+                    ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
+                    if isinstance(ov_doc, dict):
+                        orig_h = str(ov_doc.get("overture_origins_hash") or "").strip().lower()
+                        tgt_h = str(ov_doc.get("overture_targets_hash") or "").strip().lower()
+                except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable dataset_manifest.json %s: %s", ov_ds_man.as_posix(), exc)
+        if (not orig_h or not tgt_h) and im_p.is_file():
+            try:
+                im_doc = json.loads(im_p.read_text(encoding="utf-8"))
+                if isinstance(im_doc, dict):
+                    if not orig_h: orig_h = str(im_doc.get("overture_origins_hash") or "").strip().lower()
+                    if not tgt_h: tgt_h = str(im_doc.get("overture_targets_hash") or "").strip().lower()
+            except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable infra_manifest.json %s: %s", im_p.as_posix(), exc)
         if not orig_h: orig_h = str(cm_doc.get("overture_origins_hash") or pm_doc.get("overture_origins_hash") or "")
         if not tgt_h: tgt_h = str(cm_doc.get("overture_targets_hash") or pm_doc.get("overture_targets_hash") or "")
         return {"overture_origins_hash": orig_h.strip().lower(), "overture_targets_hash": tgt_h.strip().lower(), "routing_cfg_hash": rcfg_h.strip().lower()}
