@@ -7,6 +7,7 @@ import time
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 import h3
+import pytest
 
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
@@ -16,6 +17,7 @@ from core.utils.utils_execution import (
     list_h3_res6_partitions,
     prune_valhalla_cache,
     resolve_active_gtfs_profile,
+    resolve_protected_valhalla_tiles_hashes,
     resolve_valhalla_cache_paths,
     resolve_valhalla_v3_cache_paths,
     split_edge_cache_delta,
@@ -161,3 +163,11 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
                 include_unreachable=True, negative_cache_error_codes=cfg["global.valhalla_negative_cache_error_codes"],
             )
         assert neg_rows == [(c_orig, c_ok1, "auto", -1, -1)]
+
+        # 4) [GLOBAL-ARC-25] [REG-VAL-11] Fail-Fast strict key & CSV map access in resolve_protected_valhalla_tiles_hashes
+        with pytest.raises(KeyError):
+            resolve_protected_valhalla_tiles_hashes({k: v for k, v in cfg.items() if k != "global.infra_manifest_path"}, fp2, lambda _c: ("", {}))
+        with pytest.raises(KeyError):
+            resolve_protected_valhalla_tiles_hashes({k: v for k, v in cfg.items() if k != "global.perimeters_toi_cfg_csv"}, fp2, lambda _c: ("", {}))
+        with pytest.raises(KeyError):
+            resolve_protected_valhalla_tiles_hashes({**cfg, "global.perimeters_toi_cfg_csv": man_v3.as_posix()}, fp2, lambda _c: ("", {}))

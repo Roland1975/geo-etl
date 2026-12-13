@@ -43,21 +43,14 @@ class WidgetRulesExplorerMixin:
         audit_specs: Tuple[Tuple[str, str, str], ...] = (
             ("poi_brands", "build_daas_index_res12", "reports/audit_poi_brands_inventory.parquet"),
             ("bosa_3d", "build_daas_index_res12", "reports/audit_bosa_3d_cascade.parquet"),
+            ("daas_health", "build_daas_index_res12", "reports/audit_daas_variables_health.parquet"),
             ("targets_0d", "prep_targets_0d_point", "reports/audit_targets_0d_point.parquet"),
-            ("gtfs_layer", "enrich_gtfs_layer_res12", "reports/audit_gtfs_layer_res12.parquet"),
-        )
-        legacy_globs: Tuple[Tuple[str, str, Optional[str]], ...] = (
-            ("road_topo", "*build_road_magnets_res12/reports/audit_road_magnets_topo.parquet", None),
-            ("division_lookup", "*build_road_magnets_res12/division_lookup.parquet", "ov_division_lookup.parquet"),
-            ("filter_rescue", "*filter_entity_store/reports/audit_filter_low_conf_and_brands_rescue.parquet", None),
-            ("stage19_tuples", "*snap_facade_entities_res12/reports/audit_tuples_inventory_stage19.parquet", None),
+            ("gtfs_layer", "enrich_gtfs_layer_res12", "reports/audit_enrich_gtfs_layer.parquet"),
         )
         cfg: Any = self.config
         audits: Dict[str, List[Dict[str, Any]]] = {}
         resolved: List[Tuple[str, Optional[Path]]] = [(k, run_dir / get_stage_dir_name(cfg, sid) / rel) for k, sid, rel in audit_specs]
-        for k, pat, ov_f in legacy_globs:
-            m = sorted(run_dir.glob(pat))
-            resolved.append((k, m[0] if m else (resolve_overture_v3_routing_path(cfg, ov_f, subdir="morphology") if ov_f else None)))
+        resolved.append(("division_lookup", resolve_overture_v3_routing_path(cfg, "ov_division_lookup.parquet", subdir="morphology")))
         for key, p in resolved:
             if p is None or not p.is_file():
                 audits[key] = []
@@ -84,9 +77,12 @@ class WidgetRulesExplorerMixin:
         t0d_hits: Dict[str, int] = {str(r.get("tuple_slug", "")): int(r.get("ent_cnt", 0) or 0) for r in audits["targets_0d"]}
         bosa_total = sum(int(r.get("buildings", 0) or 0) for r in audits["bosa_3d"])
         role_hits: Dict[str, int] = {}
-        for r in audits["stage19_tuples"]:
+        for r in audits["targets_0d"]:
             rl = str(r.get("entity_role", "") or "").upper()
-            role_hits[rl] = role_hits.get(rl, 0) + int(r.get("entity_count", 0) or 0)
+            if rl:
+                role_hits[rl] = role_hits.get(rl, 0) + int(r.get("ent_cnt", 0) or 0)
+        if bosa_total > 0:
+            role_hits["BUILDING"] = role_hits.get("BUILDING", 0) + bosa_total
 
         out: List[Dict[str, Any]] = []
         for fname, rows in catalog.items():

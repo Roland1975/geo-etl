@@ -90,7 +90,7 @@ def resolve_protected_valhalla_tiles_hashes(
     active_fp: str,
     fingerprint_fn: Callable[[Dict[str, Any]], Tuple[str, Dict[str, Any]]],
 ) -> Set[str]:
-    """[REG-VAL-11] Aggregates protected infra_v3 tiles_hash dirs (v2+v1) across active_fp, infra manifests/profiles and enabled TOIs."""
+    """[REG-VAL-11] [GLOBAL-ARC-25] Aggregates protected infra_v3 tiles_hash dirs (v2+v1) across active_fp, infra manifests/profiles and enabled TOIs."""
     protected: Set[str] = set()
     fp_norm = active_fp.strip()
     if fp_norm:
@@ -103,46 +103,44 @@ def resolve_protected_valhalla_tiles_hashes(
             if active_bundle:
                 protected.add(f"{active_bundle}__{fp_norm}")
 
-    if "global.infra_manifest_path" in config:
-        im_raw = str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")
-        if im_raw:
-            im_path = Path(im_raw)
-            _collect_hashes_from_manifest_json(im_path, protected)
-            profiles_dir = im_path.parent / "profiles"
-            if profiles_dir.is_dir():
-                for pf in sorted(profiles_dir.glob("*.json")):
-                    _collect_hashes_from_manifest_json(pf, protected)
+    im_raw = str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")
+    if im_raw:
+        im_path = Path(im_raw)
+        _collect_hashes_from_manifest_json(im_path, protected)
+        profiles_dir = im_path.parent / "profiles"
+        if profiles_dir.is_dir():
+            for pf in sorted(profiles_dir.glob("*.json")):
+                _collect_hashes_from_manifest_json(pf, protected)
 
-    if "global.perimeters_toi_cfg_csv" in config:
-        perim_raw = str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")
-        perim_path = Path(perim_raw) if perim_raw else None
-        if perim_path is not None and perim_path.is_file():
-            rows = load_ssot_csv_rows(perim_path.parent).get(perim_path.name, [])
-            seen_tuples: Set[Tuple[str, str]] = set()
-            for row in rows:
-                if row["enabled"].strip().lower() != "true":
-                    continue
-                spec = resolve_toi_context(config, toi_slug=row["toi_slug"].strip(), require_enabled=True)
-                if spec is None:
-                    continue
-                key_t = (str(spec["osm_bundle_id"]), str(spec["default_gtfs_profile"]))
-                if key_t in seen_tuples:
-                    continue
-                seen_tuples.add(key_t)
-                alt_cfg: Dict[str, Any] = dict(config)
-                alt_cfg["global.active_osm_bundle"] = spec["osm_bundle_id"]
-                alt_cfg["global.active_gtfs_profile"] = spec["default_gtfs_profile"]
-                alt_cfg.pop("global.transit_reference_date", None)
-                alt_cfg.pop("global.transit_reference_time", None)
-                try:
-                    fp_val, _ = fingerprint_fn(alt_cfg)
-                    fp_v = fp_val.strip()
-                    if fp_v:
-                        protected.add(fp_v)
-                        protected.add(f"{spec['osm_bundle_id']}__{fp_v}")
-                except (FileNotFoundError, KeyError, ValueError, OSError) as err:
-                    logger.warning(
-                        f"[REG-VAL-11] Skipping unmaterialized perimeter bundle/profile "
-                        f"({spec['osm_bundle_id']}, {spec['default_gtfs_profile']}): {err}"
-                    )
+    perim_raw = str(config["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")
+    perim_path = Path(perim_raw) if perim_raw else None
+    if perim_path is not None and perim_path.is_file():
+        rows = load_ssot_csv_rows(perim_path.parent)[perim_path.name]
+        seen_tuples: Set[Tuple[str, str]] = set()
+        for row in rows:
+            if row["enabled"].strip().lower() != "true":
+                continue
+            spec = resolve_toi_context(config, toi_slug=row["toi_slug"].strip(), require_enabled=True)
+            if spec is None:
+                continue
+            key_t = (str(spec["osm_bundle_id"]), str(spec["default_gtfs_profile"]))
+            if key_t in seen_tuples:
+                continue
+            seen_tuples.add(key_t)
+            alt_cfg: Dict[str, Any] = dict(config)
+            alt_cfg["global.active_osm_bundle"] = spec["osm_bundle_id"]
+            alt_cfg["global.active_gtfs_profile"] = spec["default_gtfs_profile"]
+            alt_cfg.pop("global.transit_reference_date", None)
+            alt_cfg.pop("global.transit_reference_time", None)
+            try:
+                fp_val, _ = fingerprint_fn(alt_cfg)
+                fp_v = fp_val.strip()
+                if fp_v:
+                    protected.add(fp_v)
+                    protected.add(f"{spec['osm_bundle_id']}__{fp_v}")
+            except (FileNotFoundError, KeyError, ValueError, OSError) as err:
+                logger.warning(
+                    f"[REG-VAL-11] Skipping unmaterialized perimeter bundle/profile "
+                    f"({spec['osm_bundle_id']}, {spec['default_gtfs_profile']}): {err}"
+                )
     return protected

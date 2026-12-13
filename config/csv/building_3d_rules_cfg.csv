@@ -18,7 +18,7 @@
 # 4. rule_key:
 #    - Semantic parameter key resolved Fail-Fast by Stages 19 and 21 [REG-SUPER-02].
 # 5. regex_or_cats_pipe:
-#    - DuckDB RE2 regex (UNIT_*_RE), pipe-delimited building categories or 'DEFAULT'
+#    - DuckDB RE2 regex (UNIT_*_RE), pipe-delimited building categories or '*'
 #      (DEFAULT_FLOORS_BY_CAT), or 'NONE' when not applicable.
 # 6. num_val_1 / num_val_2:
 #    - Primary and secondary numeric thresholds/parameters (0 or 0.0 when unused).
@@ -38,7 +38,7 @@ B3D_STAR_BOUNDS_DENSITY_UNITS,*,FLOOR_BOUNDS,density_units_floors,NONE,2.0,12.0,
 B3D_STAR_BOUNDS_DENSITY_ADDRS,*,FLOOR_BOUNDS,density_addrs_floors,NONE,2.0,6.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
 B3D_STAR_BOUNDS_DENSITY_MIN_CNT,*,FLOOR_BOUNDS,density_trigger_counts,NONE,2,3,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
 B3D_STAR_DEF_FLOORS_NONRES,*,DEFAULT_FLOORS_BY_CAT,non_residential_default,commercial|education|medical|civic,3.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
-B3D_STAR_DEF_FLOORS_RES,*,DEFAULT_FLOORS_BY_CAT,default_floors_residential,DEFAULT,2.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
+B3D_STAR_DEF_FLOORS_RES,*,DEFAULT_FLOORS_BY_CAT,default_floors_residential,*,2.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
 B3D_STAR_CONF_RAW_MEASURED,*,CONFIDENCE_SCORE,conf_raw_measured,NONE,1.0,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
 B3D_STAR_CONF_UNIT_DECODED,*,CONFIDENCE_SCORE,conf_unit_decoded,NONE,0.95,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py
 B3D_STAR_CONF_DENSITY_EST,*,CONFIDENCE_SCORE,conf_density_est,NONE,0.80,0.0,true,ov_building_3d_bosa_res12,core/logic_overture_build_morphology_store.py

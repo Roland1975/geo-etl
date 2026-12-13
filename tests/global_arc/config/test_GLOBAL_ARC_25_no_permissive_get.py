@@ -12,6 +12,7 @@ from core.utils.config.ssot_footprint_preflight import verify_active_footprint_p
 from core.utils.config.ssot_footprint_resolver import resolve_toi_active_operators
 from core.utils.config.toi_ring_resolver import compute_ring_res6_tiles_and_bbox, parse_toi_ring_slug
 from core.utils.dag.dag_run_paths import get_dag_run_dir, iter_dag_run_dirs, resolve_run_dir
+from core.utils.execution.exec_valhalla_manifest_refs import resolve_protected_valhalla_tiles_hashes
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 from tools.discover_sources import DiscoverSourcesTool
@@ -83,6 +84,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             "tools/mixins/datalake_cockpit/mixin_cockpit_runs_indexer.py": {"global.metrics_dir"},
             "tools/mixins/datalake_cockpit/mixin_cockpit_e2e_indexer.py": {"global.metrics_dir"},
             "core/utils/config/ssot_footprint_preflight.py": {"global.perimeters_toi_cfg_csv"},
+            "core/utils/execution/exec_valhalla_manifest_refs.py": {"global.infra_manifest_path", "global.perimeters_toi_cfg_csv"},
             bad_cfg.as_posix(): {"global.overture_base_dir"},
         }
         neg_cfg_violations: List[str] = []
@@ -200,3 +202,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                     {"overture_origins_hash": "b" * 16, "overture_targets_hash": "c" * 16, "routing_cfg_hash": "d" * 16},
                     "INFRA_TEST", "2026-11-18.0", "brussels",
                 )
+        with pytest.raises(KeyError):
+            resolve_protected_valhalla_tiles_hashes({k: v for k, v in self.config.items() if k != "global.infra_manifest_path"}, "a" * 16, lambda _c: ("", {}))
+        with pytest.raises(KeyError):
+            resolve_protected_valhalla_tiles_hashes({k: v for k, v in self.config.items() if k != "global.perimeters_toi_cfg_csv"}, "a" * 16, lambda _c: ("", {}))

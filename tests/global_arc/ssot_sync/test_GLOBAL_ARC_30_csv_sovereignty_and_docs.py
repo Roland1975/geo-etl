@@ -6,7 +6,7 @@ import pytest
 from core.base_processor import BaseProcessor
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
-from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
+from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import _CSV_EXTRA_FILES, _FK_TRACEABILITY_COLS, CsvSovereigntyAuditorMixin
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 
 
@@ -15,7 +15,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 25
+        assert len(list((root / "config/csv").glob("*.csv"))) == 25 and "brands_affluence_cfg.csv" not in _CSV_EXTRA_FILES and _FK_TRACEABILITY_COLS == {"brands_affluence_cfg.csv": {"fallback_category"}}
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
@@ -83,6 +83,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         (sim4 / "config/csv/routing_tuples_cfg.csv").write_text("tuple_slug,entity_role,primary_cat,secondary_cat,routing_stratum,quota_group_slug,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\nnms_x,POLE,nms_x,nms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,1,1,true,NONE,NONE\npoi_shipping_or_delivery_service__post_office,POI,shipping_or_delivery_service,post_office,STRATUM_2_QUARTER_R10,post,900:1200,600:2500,0:0,0:0,1,1,false,NONE,NONE\npoi_non_routed__x,POI,non_routed_bc,non_routed_cat,STRATUM_0_NON_ROUTED,nr,0:0,0:0,0:0,0:0,0,0,false,NONE,NONE\n", encoding="utf-8")
         (sim4 / "config/csv/pyramid_strata_nms_cfg.csv").write_text("pole_stratum_slug,routing_stratum,input_quota_groups_pipe,walk_s_m,bike_s_m,tc_s_m,auto_s_m,knn_quota,knn_safety_margin,enabled,contract_ref,code_entrypoint\nnms_x,STRATUM_1_PROXIMITY_R11,nms_x,900:1200,600:2500,0:0,0:0,9,1,true,NONE,NONE\n", encoding="utf-8")
         fk_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim4)
+        assert not any("brands_affluence_cfg.csv: dead CSV columns" in e and "fallback_category" in e for e in fk_errs)
         assert any("FK violation filter_entity_store_cfg.schema_key" in e for e in fk_errs) and any("FK violation brands_affluence_cfg.fallback_basic_category" in e for e in fk_errs)
         assert any("FK violation pyramid_strata_nms_cfg 'nms_x'" in e for e in fk_errs) and any("FK violation poi_to_building_cat_cfg.building_primary_cat" in e for e in fk_errs)
         assert any("FK violation brands_affluence_cfg -> routing_tuples_cfg" in e and "bank_credit_union" in e and "non_routed_cat" in e and "post_office" not in e for e in fk_errs)
@@ -172,7 +173,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         )
         (sim7 / "config/csv/building_3d_rules_cfg.csv").write_text(
             "rule_id,country_iso2,rule_family,rule_key,regex_or_cats_pipe,num_val_1,num_val_2,enabled,contract_ref,code_entrypoint\n"
-            "B1,*,BAD_FAMILY,k,NONE,1,2,true,building_3d_bosa_res12,NONE\n",
+            "B1,*,BAD_FAMILY,k,DEFAULT,1,2,true,building_3d_bosa_res12,NONE\n",
             encoding="utf-8",
         )
         (sim7 / "config/csv/routing_tuples_cfg.csv").write_text(
@@ -192,7 +193,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         (sim7 / "config/csv/brands_affluence_cfg.csv").write_text("brand_pattern,country_iso2,enabled,contract_ref,code_entrypoint\n<DEFAULT_NEUTRAL>,*,true,NONE,NONE\n", encoding="utf-8")
         lex_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim7)
         assert any("invalid rule_kind" in e for e in lex_errs) and any("invalid match_mode" in e for e in lex_errs) and any("missing enabled DEFAULT" in e for e in lex_errs)
-        assert any("invalid rule_family" in e for e in lex_errs) and any("FK violation targets_0d_hygiene_cfg.tuple_slug" in e for e in lex_errs)
+        assert any("invalid rule_family" in e for e in lex_errs) and any("building_3d_rules_cfg.csv: forbidden DEFAULT sentinel" in e for e in lex_errs) and any("FK violation targets_0d_hygiene_cfg.tuple_slug" in e for e in lex_errs)
         assert any("targets_0d_hygiene_cfg.csv: invalid boolean value" in e for e in lex_errs) and any("FK violation wide_isochrone_tuples_cfg.macro_feature_group" in e for e in lex_errs)
         assert any("macro_feature_groups_cfg.csv: invalid enabled boolean" in e for e in lex_errs) and any("macro_feature_groups_cfg.csv: forbidden OFF contour sentinel" in e for e in lex_errs)
         assert any("division_levels_cfg.csv: missing country_iso2 or invalid is_extra_provincial_fallback" in e for e in lex_errs) and any("division_levels_cfg.csv: forbidden ALL/ANY sentinel" in e for e in lex_errs)
@@ -204,7 +205,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         hyg_rows = proc.load_cfg_csv_to_temp_table("prep_targets_0d_point.targets_0d_hygiene_cfg_csv", "tmp_test_hyg_0d")
         mg_rows = proc.load_cfg_csv_to_temp_table("build_wide_feature_table_res12.macro_feature_groups_cfg_csv", "tmp_test_mg_52")
         assert len(poi_rows) == 55 and "P2B_STAR_DEFAULT" in poi_rows and "P2B_STAR_SFX_PLACE_OF_WORSHIP" in poi_rows
-        assert len(b3d_rows) == 20 and "B3D_BE_UNIT_EXCLUDE_BOX" in b3d_rows and "B3D_STAR_MORPHO_MIXED_OFFSET" in b3d_rows
+        assert len(b3d_rows) == 20 and "B3D_BE_UNIT_EXCLUDE_BOX" in b3d_rows and "B3D_STAR_MORPHO_MIXED_OFFSET" in b3d_rows and b3d_rows["B3D_STAR_DEF_FLOORS_RES"]["regex_or_cats_pipe"] == "*"
         assert len(hyg_rows) == 6 and "HYG_HOSPITAL_BE" in hyg_rows and "HYG_HOSPITAL_FR" not in hyg_rows and "HYG_TOWN_HALL_DE" not in hyg_rows and "HYG_GROCERY_LU" not in hyg_rows
         assert len(mg_rows) == 9 and "macro_cat_highway_access" in mg_rows and "macro_cat_urban_core" in mg_rows
         self.verify_dynamic_csv_footprint_scenarios()

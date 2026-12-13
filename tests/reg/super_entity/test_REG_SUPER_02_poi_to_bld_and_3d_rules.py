@@ -82,7 +82,7 @@ class TestRegSuper02PoiToBldAnd3dRules(BaseGeoETLTest):
         # CSV override sensitivity in Stage 50 + Stage 21 mixed ground floor offset
         ov_poi, ov_b3d = self.tmp_path / "ov_poi_to_bld.csv", self.tmp_path / "ov_b3d_rules.csv"
         ov_poi.write_text(Path("config/csv/poi_to_building_cat_cfg.csv").read_text(encoding="utf-8").replace(",DEFAULT,commercial,999,", ",DEFAULT,industrial,999,"), encoding="utf-8")
-        ov_b3d.write_text(Path("config/csv/building_3d_rules_cfg.csv").read_text(encoding="utf-8").replace(",default_floors_residential,DEFAULT,2.0,0.0,", ",default_floors_residential,DEFAULT,4.0,0.0,").replace(",conf_fallback,NONE,0.35,0.0,", ",conf_fallback,NONE,0.55,0.0,"), encoding="utf-8")
+        ov_b3d.write_text(Path("config/csv/building_3d_rules_cfg.csv").read_text(encoding="utf-8").replace(",default_floors_residential,*,2.0,0.0,", ",default_floors_residential,*,4.0,0.0,").replace(",conf_fallback,NONE,0.35,0.0,", ",conf_fallback,NONE,0.55,0.0,"), encoding="utf-8")
         cfg_ov = {**self.config, "overture_build_morphology_store.poi_to_building_cat_cfg_csv": ov_poi.as_posix(), "overture_build_morphology_store.building_3d_rules_cfg_csv": ov_b3d.as_posix()}
         OvertureMorphologyStoreProcessor(self.db, config=cfg_ov).process_overture_morphology({"transportation_segment": "raw_rd", "base_land_use": "raw_lu", "buildings_building": "raw_bld", "addresses_address": "raw_addr", "places_place": "raw_poi"}, "raw_div", {}, None, out_t)
         res50_ov = {r[0]: (r[1], float(r[2]), float(r[3])) for r in self.db.execute("SELECT entity_id, primary_cat, est_floors, bld_3d_conf FROM ov_b3d").fetchall()}
