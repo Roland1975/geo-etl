@@ -56,9 +56,7 @@ class CleanDatalakeTool(BaseCLITool):
     def _path_size_bytes(path: Path) -> int:
         if path.is_symlink():
             return 0
-        if path.is_file():
-            return int(path.lstat().st_size)
-        return sum(int(os.lstat(os.path.join(r, f)).st_size) for r, _, fs in os.walk(path, followlinks=False) for f in fs if os.path.lexists(os.path.join(r, f)))
+        return int(path.lstat().st_size) if path.is_file() else sum(int(os.lstat(os.path.join(r, f)).st_size) for r, _, fs in os.walk(path, followlinks=False) for f in fs if os.path.lexists(os.path.join(r, f)))
 
     @staticmethod
     def _assert_confined(target: Path, data_root: Path) -> None:
@@ -98,32 +96,23 @@ class CleanDatalakeTool(BaseCLITool):
         keep_gtfs: Set[str] = set()
         keep_cache: Set[str] = set()
         for doc in (d for d in (inf_doc, *prof_docs, *rev_docs) if d):
-            raw_arts = doc.get("active_artifacts")
-            arts: Dict[str, Any] = raw_arts if isinstance(raw_arts, dict) else {}
+            arts: Dict[str, Any] = doc["active_artifacts"] if isinstance(doc.get("active_artifacts"), dict) else {}
             keep_tiles.update(({str(doc.get(k) or "").strip() for k in ("tiles_hash", "graph_hash")} - {""}) | {Path(str(arts[k]).strip()).name for k in ("valhalla_tiles",) if str(arts.get(k) or "").strip()})
             keep_gtfs.update(({str(doc.get("gtfs_bundle_hash") or "").strip()} - {""}) | {Path(str(arts[k]).strip()).name for k in ("gtfs_patched", "transit_baseline") if str(arts.get(k) or "").strip()})
             osm_b, osm_h, v3_a = str(doc.get("osm_bundle_id") or "").strip(), str(doc.get("osm_graph_hash") or "").strip(), str(arts.get("valhalla_v3_cache") or "").strip()
-            if str(doc.get("v3_cache_layout") or "").strip() == "h3_res6_v3" or str(doc.get("cache_layout") or "").strip() == "h3_res6_v3" or v3_a or osm_h:
-                keep_cache.update(({Path(v3_a).name} if v3_a else set()) | ({f"{osm_b}__{osm_h}"} if osm_b and osm_h else set()))
-            else:
-                v2_a, th = str(arts.get("valhalla_cache") or "").strip(), str(doc.get("tiles_hash") or doc.get("graph_hash") or "").strip()
-                keep_cache.update(({Path(v2_a).name} if v2_a else set()) | ({f"{osm_b}__{th}"} if osm_b and th else set()))
+            is_v3 = str(doc.get("v3_cache_layout") or "").strip() == "h3_res6_v3" or str(doc.get("cache_layout") or "").strip() == "h3_res6_v3" or bool(v3_a or osm_h)
+            c_art, c_h = (v3_a, osm_h) if is_v3 else (str(arts.get("valhalla_cache") or "").strip(), str(doc.get("tiles_hash") or doc.get("graph_hash") or "").strip())
+            keep_cache.update(({Path(c_art).name} if c_art else set()) | ({f"{osm_b}__{c_h}"} if osm_b and c_h else set()))
         keep_drops: Set[str] = ({paths["active_drop"]} - {""}) | ({(paths["prep_drops_dir"] / "active").resolve().name} if (paths["prep_drops_dir"] / "active").is_symlink() else set())
         eff_runs: Set[str] = set(keep_runs) | ({str(inf_doc.get("producer_run_id") or "").strip()} - {""})
-        return {
-            "overture_releases": keep_ov_rel, "overture_revisions": keep_ov_revs, "infra_revisions": eff_inf_revs,
-            "infra_valhalla_cache": keep_cache, "infra_valhalla_tiles": keep_tiles, "infra_gtfs": keep_gtfs,
-            "drops": keep_drops, "runs": eff_runs, "static_protected": {paths["maps_dir"].as_posix(), paths["metrics_dir"].as_posix()},
-        }
+        return {"overture_releases": keep_ov_rel, "overture_revisions": keep_ov_revs, "infra_revisions": eff_inf_revs, "infra_valhalla_cache": keep_cache, "infra_valhalla_tiles": keep_tiles, "infra_gtfs": keep_gtfs, "drops": keep_drops, "runs": eff_runs, "static_protected": {paths["maps_dir"].as_posix(), paths["metrics_dir"].as_posix()}}
 
     def _scan_candidates(self, paths: Dict[str, Any], wl: Dict[str, Set[str]], include_archives: bool, purge_old_drops: bool) -> List[Tuple[str, Path]]:
         found: List[Tuple[str, Path]] = []
         ov_base, ov_mroot, inf_mroot, dags = paths["ov_base"], paths["ov_manifest"].parent, paths["inf_manifest"].parent, list_registered_dags(self.config)
         dir_specs: List[Tuple[str, Path, Set[str]]] = [
-            ("overture_releases", ov_base, {"manifests", "active"} | wl["overture_releases"]),
-            ("infra_valhalla_cache", paths["vcache_dir"], wl["infra_valhalla_cache"]),
-            ("infra_valhalla_tiles", paths["vtiles_dir"], {"active"} | wl["infra_valhalla_tiles"]),
-            ("infra_gtfs_and_baseline", paths["gtfs_dir"], wl["infra_gtfs"]),
+            ("overture_releases", ov_base, {"manifests", "active"} | wl["overture_releases"]), ("infra_valhalla_cache", paths["vcache_dir"], wl["infra_valhalla_cache"]),
+            ("infra_valhalla_tiles", paths["vtiles_dir"], {"active"} | wl["infra_valhalla_tiles"]), ("infra_gtfs_and_baseline", paths["gtfs_dir"], wl["infra_gtfs"]),
             ("infra_gtfs_and_baseline", paths["tb_dir"], wl["infra_gtfs"]),
             *(("old_drops", d, ex) for d, ex in (((paths["raw_drops_dir"], wl["drops"]), (paths["prep_drops_dir"], {"active"} | wl["drops"])) if purge_old_drops else ())),
             *(("runs_active", paths["runs_dir"] / dag, {"_archive"} | wl["runs"]) for dag in dags),
@@ -146,12 +135,7 @@ class CleanDatalakeTool(BaseCLITool):
             self._assert_confined(cand, paths["data_root"])
         return found
 
-    def execute(
-        self, apply: bool = False, keep_runs: Optional[Union[str, Iterable[str]]] = None,
-        keep_infra_revs: Optional[Union[str, Iterable[str]]] = None, include_archives: bool = False,
-        purge_old_drops: bool = False, data_dir: Optional[Union[str, Path]] = None,
-        strict_active_only: bool = False, prune_metrics: bool = False,
-    ) -> Dict[str, Any]:
+    def execute(self, apply: bool = False, keep_runs: Optional[Union[str, Iterable[str]]] = None, keep_infra_revs: Optional[Union[str, Iterable[str]]] = None, include_archives: bool = False, purge_old_drops: bool = False, data_dir: Optional[Union[str, Path]] = None, strict_active_only: bool = False, prune_metrics: bool = False) -> Dict[str, Any]:
         paths = self._resolve_paths(data_dir)
         kr, kir = self._parse_tokens(keep_runs), self._parse_tokens(keep_infra_revs, strip_json=True)
         deleted: List[Dict[str, Any]] = []
@@ -179,10 +163,9 @@ class CleanDatalakeTool(BaseCLITool):
         for item in candidates:
             ent = by_cat.setdefault(str(item["category"]), {"count": 0, "deleted": 0, "bytes": 0, "gib": 0.0})
             ent["count"], ent["bytes"] = ent["count"] + 1, ent["bytes"] + int(item["bytes"])
+            ent["gib"] = round(ent["bytes"] / _GIB, 4)
         for item in deleted:
             by_cat[str(item["category"])]["deleted"] += 1
-        for ent in by_cat.values():
-            ent["gib"] = round(ent["bytes"] / _GIB, 4)
         reclaim_b, freed_b = sum(int(c["bytes"]) for c in candidates), sum(int(d["bytes"]) for d in deleted)
         return {"mode": "apply" if apply else "dry_run", "strict_active_only": strict_active_only, "data_dir": paths["data_dir"].as_posix(), "protected": {k: sorted(v) for k, v in wl.items()}, "candidates_count": len(candidates), "deleted_count": len(deleted), "reclaimable_bytes": reclaim_b, "freed_bytes": freed_b, "reclaimable_gib": round(reclaim_b / _GIB, 4), "freed_gib": round(freed_b / _GIB, 4), "by_category": by_cat, "candidates": candidates, "deleted": deleted, "metrics_pruned": metrics_pruned}
 
@@ -191,8 +174,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-03] Preview or purge obsolete Data Lake artifacts under V3 whitelist.")
     for fl, hlp in (("--dry-run", "Preview without mutation (default)"), ("--apply", "Execute purge under exclusive locks"), ("--include-archives", "Also purge _archive/ folders"), ("--purge-old-drops", "Also purge non-active drops"), ("--strict-active-only", "Exclude previous_revision_id from whitelist"), ("--prune-metrics", "Prune data/metrics/ Parquets to surviving disk runs")):
         parser.add_argument(fl, action="store_true", help=hlp)
-    parser.add_argument("--keep-runs", action="append", default=[], help="Comma-separated or repeated run IDs to protect")
-    parser.add_argument("--keep-infra-revs", action="append", default=[], help="Comma-separated or repeated INFRA revision IDs to protect")
+    for fl, hlp in (("--keep-runs", "Comma-separated or repeated run IDs to protect"), ("--keep-infra-revs", "Comma-separated or repeated INFRA revision IDs to protect")):
+        parser.add_argument(fl, action="append", default=[], help=hlp)
     parser.add_argument("--data-dir", default=None, help="Explicit data directory override")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON report")
     args = parser.parse_args(argv)

@@ -24,12 +24,11 @@ _RUN_METRICS_SCHEMA = pa.schema(
     + [("res6_tiles_count", pa.int32()), ("res6_tiles_computed", pa.int32()), ("res12_cells_count", pa.int64())]
     + [(c, pa.float64()) for c in ("osm_pbf_size_mb", "wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "disk_output_mb", "temp_spill_peak_mb", "cost_gtfs_compile_s", "cost_valhalla_build_s", "cost_valhalla_build_s_per_gb_pbf", "cost_valhalla_build_s_per_res6", "cost_cache_res6_s", "cost_cache_res6_s_per_tile", "cost_overture_s", "cost_iso_s", "cost_iso_s_per_res6", "cost_iso_s_per_10k_res12")]
 )
-_STAGE_METRICS_SCHEMA = pa.schema([
-    ("run_id", pa.string()), ("stage_id", pa.string()), ("cost_bucket", pa.string()),
-    ("wall_duration_s", pa.float64()), ("cpu_time_s", pa.float64()), ("max_rss_mb", pa.float64()),
-    ("valhalla_max_rss_mb", pa.float64()), ("temp_spill_mb", pa.float64()), ("output_rows", pa.int64()), ("output_size_mb", pa.float64()),
-    *[(c, pa.string()) for c in _TRACEABILITY_COLS],
-])
+_STAGE_METRICS_SCHEMA = pa.schema(
+    [(c, pa.string()) for c in ("run_id", "stage_id", "cost_bucket")]
+    + [(c, pa.float64()) for c in ("wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "temp_spill_mb")]
+    + [("output_rows", pa.int64()), ("output_size_mb", pa.float64()), *[(c, pa.string()) for c in _TRACEABILITY_COLS]]
+)
 _STAGE_COST_BUCKETS: Dict[str, str] = {
     "infra_prep_gtfs": "gtfs_compile", "infra_build_transit_baseline": "gtfs_compile",
     "infra_build_valhalla_graph": "valhalla_build", "infra_swap_and_healthcheck": "valhalla_build",
@@ -39,27 +38,21 @@ _STAGE_COST_BUCKETS: Dict[str, str] = {
 }
 
 
-def extract_run_metrics_rows(
-    run_dir: Path,
-    config: Optional[Mapping[str, Any]] = None,
-    status_override: Optional[str] = None,
-) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+def extract_run_metrics_rows(run_dir: Path, config: Optional[Mapping[str, Any]] = None, status_override: Optional[str] = None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """[GLOBAL-ARC-46] [GLOBAL-ARC-50] Extracts run_metrics and stage_metrics rows from a run capsule."""
     run_path, run_id = Path(run_dir), Path(run_dir).name
     manifest: Dict[str, Any] = {}
-    if (run_path / "lineage_manifest.json").is_file():
+    if (mp := run_path / "lineage_manifest.json").is_file():
         try:
-            loaded = json.loads((run_path / "lineage_manifest.json").read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                manifest = loaded
+            loaded = json.loads(mp.read_text(encoding="utf-8"))
+            manifest = loaded if isinstance(loaded, dict) else {}
         except (OSError, ValueError):
             manifest = {}
-
     ini_vals: Dict[str, str] = {}
-    if (run_path / "settings.ini").is_file():
+    if (ip := run_path / "settings.ini").is_file():
         parser = configparser.ConfigParser(interpolation=None)
         try:
-            parser.read(run_path / "settings.ini", encoding="utf-8")
+            parser.read(ip, encoding="utf-8")
             ini_vals = {f"{s}.{k}": v.strip().strip('"').strip("'") for s in parser.sections() for k, v in parser.items(s)}
         except (OSError, configparser.Error):
             ini_vals = {}
@@ -73,11 +66,9 @@ def extract_run_metrics_rows(
     inferred_dag = infer_run_dag(config, run_id) if (config is not None and "dags.registry" in config) else None
     dag_name = m_get("dag_name") or inferred_dag or ("infra" if run_id.startswith("INFRA_") else ("overture" if run_id.startswith("OVERTURE_") else "iso"))
     ts_utc = m_get("created_at_utc")
-    if not ts_utc:
-        m_ts = _RUN_TS_RE.search(run_id)
-        ts_utc = datetime.strptime(m_ts.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc).isoformat() if m_ts else ""
-    profile_id = m_get("profile") or i_get("global.active_gtfs_profile")
-    active_toi = m_get("active_toi") or i_get("global.active_toi", "global.toi_name")
+    if not ts_utc and (m_ts := _RUN_TS_RE.search(run_id)):
+        ts_utc = datetime.strptime(m_ts.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc).isoformat()
+    profile_id, active_toi = m_get("profile") or i_get("global.active_gtfs_profile"), m_get("active_toi") or i_get("global.active_toi", "global.toi_name")
     dataset = m_get("overture_dataset") or i_get("global.overture_source_dataset", "ingest_overture_transit.overture_source_dataset", "overture_fetch_raw.candidate_dataset")
     overture_release = m_get("overture_release") or i_get("global.overture_release", "ingest_overture_transit.overture_release", "overture_fetch_raw.candidate_release")
     drop_date = m_get("drop_date") or i_get("global.active_infra_drop")
@@ -85,7 +76,6 @@ def extract_run_metrics_rows(
     res6_tiles_count = len(manifest["res6_scope"]) if "res6_scope" in manifest and isinstance(manifest["res6_scope"], list) else 0
     if res6_tiles_count == 0 and active_toi and config is not None:
         from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
-
         try:
             res6_tiles_count = len(compute_toi_required_h3_res6(config, toi_slug=active_toi))
         except (FileNotFoundError, KeyError, ValueError, OSError):
@@ -103,50 +93,33 @@ def extract_run_metrics_rows(
         if hb_p.is_file():
             hb_sql = hb_p.as_posix().replace("'", "''")
             q_hb = (
-                f"WITH o AS (SELECT stage_id, elapsed_s, etl_cpu_pct, etl_ram_mb, valhalla1_cpu_pct, valhalla1_ram_mb, "
-                f"valhalla2_cpu_pct, valhalla2_ram_mb, temp_spill_mb, EPOCH(TRY_CAST(ts_utc AS TIMESTAMP)) AS ts_s, "
-                f"LAG(EPOCH(TRY_CAST(ts_utc AS TIMESTAMP))) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_ts, "
-                f"LAG(elapsed_s) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_el FROM read_parquet('{hb_sql}') "
-                f"WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL') "
-                f"SELECT stage_id, COALESCE(MAX(elapsed_s), 0.0), COALESCE(SUM(CASE WHEN ts_s > p_ts THEN ts_s - p_ts "
-                f"WHEN elapsed_s > p_el THEN elapsed_s - p_el ELSE 0.0 END * (COALESCE(etl_cpu_pct,0) + "
-                f"COALESCE(valhalla1_cpu_pct,0) + COALESCE(valhalla2_cpu_pct,0)) / 100.0), 0.0), "
-                f"COALESCE(MAX(etl_ram_mb), 0.0), COALESCE(MAX(GREATEST(COALESCE(valhalla1_ram_mb,0), COALESCE(valhalla2_ram_mb,0))), 0.0), "
-                f"COALESCE(MAX(temp_spill_mb), 0.0) FROM o GROUP BY stage_id ORDER BY stage_id ASC"
+                f"WITH o AS (SELECT stage_id, elapsed_s, etl_cpu_pct, etl_ram_mb, valhalla1_cpu_pct, valhalla1_ram_mb, valhalla2_cpu_pct, valhalla2_ram_mb, temp_spill_mb, EPOCH(TRY_CAST(ts_utc AS TIMESTAMP)) AS ts_s, LAG(EPOCH(TRY_CAST(ts_utc AS TIMESTAMP))) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_ts, LAG(elapsed_s) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_el FROM read_parquet('{hb_sql}') WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL') "
+                f"SELECT stage_id, COALESCE(MAX(elapsed_s), 0.0), COALESCE(SUM(CASE WHEN ts_s > p_ts THEN ts_s - p_ts WHEN elapsed_s > p_el THEN elapsed_s - p_el ELSE 0.0 END * (COALESCE(etl_cpu_pct,0) + COALESCE(valhalla1_cpu_pct,0) + COALESCE(valhalla2_cpu_pct,0)) / 100.0), 0.0), COALESCE(MAX(etl_ram_mb), 0.0), COALESCE(MAX(GREATEST(COALESCE(valhalla1_ram_mb,0), COALESCE(valhalla2_ram_mb,0))), 0.0), COALESCE(MAX(temp_spill_mb), 0.0) FROM o GROUP BY stage_id ORDER BY stage_id ASC"
             )
             for r in conn.execute(q_hb).fetchall():
                 stage_tele[str(r[0])] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]))
             if not ts_utc:
                 r_min = conn.execute(f"SELECT MIN(ts_utc) FROM read_parquet('{hb_sql}') WHERE ts_utc IS NOT NULL AND ts_utc <> ''").fetchone()
                 ts_utc = str(r_min[0]) if r_min and r_min[0] else ""
-            r_http = conn.execute(
-                f"SELECT COALESCE(SUM(dur), 0.0) FROM (SELECT stage_id, sub_step, MAX(elapsed_s) AS dur "
-                f"FROM read_parquet('{hb_sql}') WHERE (sub_step LIKE '35.2%' OR sub_step LIKE '36.2%') "
-                f"GROUP BY stage_id, sub_step HAVING MAX(progress_total) > 0)"
-            ).fetchone()
+            r_http = conn.execute(f"SELECT COALESCE(SUM(dur), 0.0) FROM (SELECT stage_id, sub_step, MAX(elapsed_s) AS dur FROM read_parquet('{hb_sql}') WHERE (sub_step LIKE '35.2%' OR sub_step LIKE '36.2%') GROUP BY stage_id, sub_step HAVING MAX(progress_total) > 0)").fetchone()
             http_delta_s = float(r_http[0]) if r_http and r_http[0] is not None else 0.0
-            r_r6 = conn.execute(
-                f"SELECT GREATEST(COALESCE((SELECT MAX(progress_done) FROM read_parquet('{hb_sql}') WHERE stage_id IN ('infra_build_isochrones_res9', 'infra_build_transit_isochrones')), 0), COALESCE((SELECT MAX(s_r6) FROM (SELECT SPLIT_PART(sub_step, ' ', 2) AS pk, SUM(COALESCE(TRY_CAST(REGEXP_EXTRACT(sub_step, '\\((\\d+) r6\\)', 1) AS BIGINT), 0)) AS s_r6 FROM (SELECT DISTINCT sub_step FROM read_parquet('{hb_sql}') WHERE stage_id = 'infra_build_routing_pillars' AND sub_step LIKE '50.HTTP % r6)') GROUP BY pk)), 0))"
-            ).fetchone()
+            r_r6 = conn.execute(f"SELECT GREATEST(COALESCE((SELECT MAX(progress_done) FROM read_parquet('{hb_sql}') WHERE stage_id IN ('infra_build_isochrones_res9', 'infra_build_transit_isochrones')), 0), COALESCE((SELECT MAX(s_r6) FROM (SELECT SPLIT_PART(sub_step, ' ', 2) AS pk, SUM(COALESCE(TRY_CAST(REGEXP_EXTRACT(sub_step, '\\((\\d+) r6\\)', 1) AS BIGINT), 0)) AS s_r6 FROM (SELECT DISTINCT sub_step FROM read_parquet('{hb_sql}') WHERE stage_id = 'infra_build_routing_pillars' AND sub_step LIKE '50.HTTP % r6)') GROUP BY pk)), 0))").fetchone()
             res6_tiles_computed = int(r_r6[0]) if r_r6 and r_r6[0] is not None else 0
 
         if not status:
-            ev_p = run_path / "logs" / "telemetry_events.parquet"
-            if ev_p.is_file():
+            if (ev_p := run_path / "logs" / "telemetry_events.parquet").is_file():
                 ev_sql = ev_p.as_posix().replace("'", "''")
-                r_st = conn.execute(
-                    f"SELECT COUNT(*) FILTER (WHERE level = 'CRITICAL' OR message LIKE '%ETL PIPELINE ABORTED%'), "
-                    f"COUNT(*) FILTER (WHERE message LIKE '%ETL DAG PIPELINE FINISHED%') FROM read_parquet('{ev_sql}')"
-                ).fetchone()
+                r_st = conn.execute(f"SELECT COUNT(*) FILTER (WHERE level = 'CRITICAL' OR message LIKE '%ETL PIPELINE ABORTED%'), COUNT(*) FILTER (WHERE message LIKE '%ETL DAG PIPELINE FINISHED%') FROM read_parquet('{ev_sql}')").fetchone()
                 status = "FAILED" if (r_st and int(r_st[0]) > 0) else ("SUCCESS" if (r_st and int(r_st[1]) > 0) else "")
             if not status:
                 for log_f in sorted(run_path.glob("execution_*.txt")) + sorted(run_path.glob("execution_*.log")):
                     try:
                         txt = log_f.read_text(encoding="utf-8", errors="ignore")
-                        is_fail = ("ETL PIPELINE ABORTED" in txt) or ("GLOBAL STATUS" in txt and ": FAILED" in txt)
-                        is_ok = ("ETL DAG PIPELINE FINISHED" in txt) or ("GLOBAL STATUS" in txt and ": SUCCESS" in txt)
-                        if is_fail or is_ok:
-                            status = "FAILED" if is_fail else "SUCCESS"
+                        if ("ETL PIPELINE ABORTED" in txt) or ("GLOBAL STATUS" in txt and ": FAILED" in txt):
+                            status = "FAILED"
+                            break
+                        if ("ETL DAG PIPELINE FINISHED" in txt) or ("GLOBAL STATUS" in txt and ": SUCCESS" in txt):
+                            status = "SUCCESS"
                             break
                     except OSError:
                         continue
@@ -164,8 +137,7 @@ def extract_run_metrics_rows(
                     nrows = int(m_r[0]) if m_r and m_r[0] is not None else 0
                 except duckdb.Error:
                     nrows = 0
-                tot_rows += nrows
-                tot_mb += pq_f.stat().st_size / 1048576.0
+                tot_rows, tot_mb = tot_rows + nrows, tot_mb + (pq_f.stat().st_size / 1048576.0)
                 if pq_f.name in ("res12_tt_matrix.parquet", "super_magnet_index.parquet", "wide_feature_bool_res12.parquet"):
                     res12_found[pq_f.name] = nrows
             if tot_rows > 0 or tot_mb > 0.0:
@@ -180,14 +152,12 @@ def extract_run_metrics_rows(
 
     osm_pbf_size_mb = 0.0
     if config is not None:
-        if "global.valhalla_osm_pbf_path" in config:
-            pbf_p = Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
-            if pbf_p.is_file():
-                osm_pbf_size_mb = pbf_p.stat().st_size / 1048576.0
+        if "global.valhalla_osm_pbf_path" in config and (pbf_p := Path(str(config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))).is_file():
+            osm_pbf_size_mb = pbf_p.stat().st_size / 1048576.0
         if osm_pbf_size_mb == 0.0:
             try:
                 pm = load_infra_prepared_manifest(config)
-                if isinstance(pm, dict) and "stats" in pm and isinstance(pm["stats"], dict) and "pbf_size_bytes" in pm["stats"]:
+                if isinstance(pm, dict) and isinstance(pm.get("stats"), dict) and "pbf_size_bytes" in pm["stats"]:
                     osm_pbf_size_mb = float(pm["stats"]["pbf_size_bytes"]) / 1048576.0
             except (OSError, ValueError, KeyError):
                 osm_pbf_size_mb = 0.0
@@ -196,18 +166,10 @@ def extract_run_metrics_rows(
     for sid in sorted(set(stage_tele.keys()) | set(stage_io.keys())):
         w_s, cpu_s, rss_mb, val_mb, spill_mb = stage_tele[sid] if sid in stage_tele else (0.0, 0.0, 0.0, 0.0, 0.0)
         o_rows, o_mb = stage_io[sid] if sid in stage_io else (0, 0.0)
-        stage_rows.append({
-            "run_id": run_id, "stage_id": sid, "cost_bucket": _STAGE_COST_BUCKETS[sid] if sid in _STAGE_COST_BUCKETS else "other",
-            "wall_duration_s": round(w_s, 4), "cpu_time_s": round(cpu_s, 4), "max_rss_mb": round(rss_mb, 2),
-            "valhalla_max_rss_mb": round(val_mb, 2), "temp_spill_mb": round(spill_mb, 2),
-            "output_rows": int(o_rows), "output_size_mb": round(o_mb, 4), **trace,
-        })
+        stage_rows.append({"run_id": run_id, "stage_id": sid, "cost_bucket": _STAGE_COST_BUCKETS[sid] if sid in _STAGE_COST_BUCKETS else "other", "wall_duration_s": round(w_s, 4), "cpu_time_s": round(cpu_s, 4), "max_rss_mb": round(rss_mb, 2), "valhalla_max_rss_mb": round(val_mb, 2), "temp_spill_mb": round(spill_mb, 2), "output_rows": int(o_rows), "output_size_mb": round(o_mb, 4), **trace})
 
-    c_gtfs = sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == "gtfs_compile")
-    c_val = sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == "valhalla_build")
-    c_cache = sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == "cache_res6") + http_delta_s
-    c_ov = sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == "overture")
-    c_iso = sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == "iso")
+    b_sum = lambda b: sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == b)
+    c_gtfs, c_val, c_cache, c_ov, c_iso = b_sum("gtfs_compile"), b_sum("valhalla_build"), b_sum("cache_res6") + http_delta_s, b_sum("overture"), b_sum("iso")
     cache_denom = res6_tiles_computed if res6_tiles_computed > 0 else res6_tiles_count
     run_row: Dict[str, Any] = {
         "run_id": run_id, "dag_name": dag_name, "ts_utc": ts_utc, "status": status, "profile_id": profile_id, "active_toi": active_toi,
@@ -229,9 +191,7 @@ def extract_run_metrics_rows(
     return run_row, stage_rows
 
 
-def upsert_metrics_registry_atomic(
-    metrics_dir: Path, run_row: Mapping[str, Any], stage_rows: Sequence[Mapping[str, Any]], conn_config: Optional[Mapping[str, Any]] = None
-) -> Tuple[Path, Path]:
+def upsert_metrics_registry_atomic(metrics_dir: Path, run_row: Mapping[str, Any], stage_rows: Sequence[Mapping[str, Any]], conn_config: Optional[Mapping[str, Any]] = None) -> Tuple[Path, Path]:
     """[GLOBAL-ARC-46] [GLOBAL-ARC-50] Atomically upserts run_metrics and stage_metrics ZSTD Parquets under flock."""
     out_dir, _ = Path(metrics_dir), conn_config
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -245,10 +205,10 @@ def upsert_metrics_registry_atomic(
             existing_stages: List[Dict[str, Any]] = pq.read_table(stage_path).to_pylist() if stage_path.is_file() else []
             merged_runs = sorted([r for r in existing_runs if str(r["run_id"]) != new_run_id] + [dict(run_row)], key=lambda r: (str(r["ts_utc"]), str(r["run_id"])))
             merged_stages = sorted([r for r in existing_stages if str(r["run_id"]) != new_run_id] + [dict(r) for r in stage_rows], key=lambda r: (str(r["run_id"]), str(r["stage_id"])))
-            for rows_grp in (merged_runs, merged_stages):
-                for rec in rows_grp:
-                    for col in _TRACEABILITY_COLS:
-                        if col not in rec or rec[col] is None: rec[col] = ""
+            for rec in (*merged_runs, *merged_stages):
+                for col in _TRACEABILITY_COLS:
+                    if col not in rec or rec[col] is None:
+                        rec[col] = ""
             pq.write_table(pa.Table.from_pylist(merged_runs, schema=_RUN_METRICS_SCHEMA), tmp_run, compression="zstd", row_group_size=100000)
             pq.write_table(pa.Table.from_pylist(merged_stages, schema=_STAGE_METRICS_SCHEMA), tmp_stage, compression="zstd", row_group_size=100000)
             val_conn = get_duckdb_connection({"engine.mode": "memory"}, context_id="metrics_registry_validate")
@@ -275,9 +235,7 @@ def record_run_metrics(run_dir: Path, config: Mapping[str, Any], status: Optiona
     return upsert_metrics_registry_atomic(metrics_dir, run_row, stage_rows, conn_config=config)
 
 
-def backfill_metrics_registry(
-    runs_base_dir: Path, metrics_dir: Path, config: Optional[Mapping[str, Any]] = None
-) -> Dict[str, Any]:
+def backfill_metrics_registry(runs_base_dir: Path, metrics_dir: Path, config: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """[GLOBAL-ARC-46] [GLOBAL-ARC-52] Backfills partitioned & legacy multi-DAG capsules into data/metrics/ Parquets."""
     from config.settings import CONFIG
     from core.utils.dag.dag_run_paths import iter_dag_run_dirs

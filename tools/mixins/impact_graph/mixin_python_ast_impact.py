@@ -19,35 +19,22 @@ class PythonAstImpactMixin:
 
     @staticmethod
     def scan_python_ast_index(root_dir: Path) -> Dict[str, Dict[str, Any]]:
-        py_files: List[Path] = []
-        for entry in _PY_SCAN_ROOTS:
-            p = root_dir / entry
-            if p.is_file() and p.suffix == ".py":
-                py_files.append(p)
-            elif p.is_dir():
-                py_files.extend(f for f in sorted(p.rglob("*.py")) if "__pycache__" not in f.parts)
+        py_files: List[Path] = [f for e in _PY_SCAN_ROOTS for p in (root_dir / e,) for f in ([p] if p.is_file() and p.suffix == ".py" else ([x for x in sorted(p.rglob("*.py")) if "__pycache__" not in x.parts] if p.is_dir() else []))]
         index: Dict[str, Dict[str, Any]] = {}
         for pf in py_files:
             rel = pf.relative_to(root_dir).as_posix()
-            mod = rel[:-3].replace("/", ".")
-            if mod.endswith(".__init__"):
-                mod = mod[:-9]
+            mod = rel[:-3].replace("/", ".").removesuffix(".__init__")
             src = pf.read_text(encoding="utf-8", errors="replace")
-            tree = ast.parse(src, filename=rel)
             imports: Set[str] = set()
             classes: Dict[str, List[str]] = {}
             defs: Set[str] = set()
             calls: Set[str] = set()
-            for node in ast.walk(tree):
+            for node in ast.walk(ast.parse(src, filename=rel)):
                 if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        imports.add(alias.name)
+                    imports.update(a.name for a in node.names)
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     imports.add(node.module)
-                    for alias in node.names:
-                        if alias.name != "*":
-                            imports.add(alias.name)
-                            imports.add(f"{node.module}.{alias.name}")
+                    imports.update(x for a in node.names if a.name != "*" for x in (a.name, f"{node.module}.{a.name}"))
                 elif isinstance(node, ast.ClassDef):
                     defs.add(node.name)
                     classes[node.name] = [b.id if isinstance(b, ast.Name) else b.attr for b in node.bases if isinstance(b, (ast.Name, ast.Attribute))]
@@ -59,22 +46,16 @@ class PythonAstImpactMixin:
         return index
 
     @staticmethod
-    def resolve_impact_target(
-        root_dir: Path, raw_target: str, ast_index: Dict[str, Dict[str, Any]]
-    ) -> Dict[str, Any]:
+    def resolve_impact_target(root_dir: Path, raw_target: str, ast_index: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         cleaned = raw_target.strip()
         m_tag = _BARE_TAG_RE.match(cleaned)
         if m_tag:
             tag_id = m_tag.group(1)
             matched: Set[str] = {r for r, info in ast_index.items() if tag_id in info["tags"]}
             for base_sub in ("config", "core/sql", "docs"):
-                bp = root_dir / base_sub
-                if not bp.is_dir():
-                    continue
-                for f in sorted(bp.rglob("*")):
-                    if f.is_file() and f.suffix in (".sql", ".ini", ".yaml"):
-                        txt = f.read_text(encoding="utf-8", errors="replace")
-                        if f"[{tag_id}]" in txt or f'id: "{tag_id}"' in txt or f"id: {tag_id}" in txt:
+                if (bp := root_dir / base_sub).is_dir():
+                    for f in sorted(bp.rglob("*")):
+                        if f.is_file() and f.suffix in (".sql", ".ini", ".yaml") and any(tok in f.read_text(encoding="utf-8", errors="replace") for tok in (f"[{tag_id}]", f'id: "{tag_id}"', f"id: {tag_id}")):
                             matched.add(f.relative_to(root_dir).as_posix())
             if not matched:
                 raise ValueError(f"[TOOL-DEVEX-08] Unresolved impact tag: '{raw_target}'.")
@@ -92,13 +73,11 @@ class PythonAstImpactMixin:
 
         matched_py = sorted(r for r, info in ast_index.items() if cleaned in info["defs"])
         if matched_py:
-            tags = sorted({t for r in matched_py for t in ast_index[r]["tags"]})
-            return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": matched_py, "symbols": [cleaned], "tags": tags}
+            return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": matched_py, "symbols": [cleaned], "tags": sorted({t for r in matched_py for t in ast_index[r]["tags"]})}
 
         stage_cands = [p for p in (f"config/ini/iso_{cleaned}.ini", f"config/ini/common_{cleaned}.ini", f"config/ini/{cleaned}.ini", f"core/logic_{cleaned}.py", f"executors/exec_{cleaned}.py") if (root_dir / p).is_file()]
         if stage_cands:
-            tags = sorted({t for r in stage_cands if r in ast_index for t in ast_index[r]["tags"]})
-            return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": sorted(stage_cands), "symbols": [cleaned], "tags": tags}
+            return {"kind": "symbol", "raw": raw_target, "canonical": cleaned, "files": sorted(stage_cands), "symbols": [cleaned], "tags": sorted({t for r in stage_cands if r in ast_index for t in ast_index[r]["tags"]})}
         if "." in cleaned and "/" not in cleaned:
             sec, key = cleaned.rsplit(".", 1)
             ini_dir = root_dir / "config/ini"
@@ -108,16 +87,12 @@ class PythonAstImpactMixin:
                 matched_linenos: Dict[str, int] = {}
                 matched_tags: Set[str] = set()
                 for inf in sorted(ini_dir.glob("*.ini")):
-                    rel_i = inf.relative_to(root_dir).as_posix()
-                    cur_sec = ""
+                    rel_i, cur_sec = inf.relative_to(root_dir).as_posix(), ""
                     pending_tags: List[str] = []
                     for lno, raw in enumerate(inf.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                         stripped = raw.strip()
-                        if not stripped:
-                            pending_tags = []
-                            continue
-                        if stripped.startswith((";", "#")):
-                            pending_tags.extend(_TAG_RE.findall(stripped))
+                        if not stripped or stripped.startswith((";", "#")):
+                            pending_tags = (pending_tags + _TAG_RE.findall(stripped)) if stripped else []
                             continue
                         if raw[:1].isspace():
                             continue
@@ -135,23 +110,17 @@ class PythonAstImpactMixin:
         raise ValueError(f"[TOOL-DEVEX-08] Unresolved impact target: '{raw_target}'.")
 
     @staticmethod
-    def compute_python_impact(
-        ast_index: Dict[str, Dict[str, Any]], target_info: Dict[str, Any]
-    ) -> Dict[str, List[str]]:
-        t_files = set(target_info["files"])
+    def compute_python_impact(ast_index: Dict[str, Dict[str, Any]], target_info: Dict[str, Any]) -> Dict[str, List[str]]:
+        t_files, t_syms = set(target_info["files"]), set(target_info["symbols"])
         t_mods = {ast_index[f]["module"] for f in t_files if f in ast_index}
-        t_syms = set(target_info["symbols"])
         t_classes = {c for f in t_files if f in ast_index for c in ast_index[f]["classes"]}
         if target_info["kind"] == "tag":
-            t_classes -= _GENERIC_BASE_CLASSES
-            t_mods -= _GENERIC_BASE_MODULES
+            t_classes, t_mods = t_classes - _GENERIC_BASE_CLASSES, t_mods - _GENERIC_BASE_MODULES
         if target_info["kind"] == "symbol":
-            t_classes |= t_syms
-            call_syms = t_syms
+            t_classes, call_syms = t_classes | t_syms, t_syms
         else:
             call_syms = {s for s in t_syms if s not in _GENERIC_CALLS and not s.startswith("_")}
         t_tags = set(target_info["tags"]) if target_info["kind"] == "tag" else set()
-
         importers: List[str] = []
         hierarchy: List[str] = []
         callers: List[str] = []
@@ -159,9 +128,7 @@ class PythonAstImpactMixin:
         for rel, info in sorted(ast_index.items()):
             imps: Set[str] = info["imports"]
             if rel not in t_files:
-                mod_hit = bool(imps & t_mods) or any(imp.startswith(f"{m}.") for m in t_mods for imp in imps)
-                sym_hit = target_info["kind"] == "symbol" and bool(imps & t_syms)
-                if mod_hit or sym_hit:
+                if bool(imps & t_mods) or any(imp.startswith(f"{m}.") for m in t_mods for imp in imps) or (target_info["kind"] == "symbol" and bool(imps & t_syms)):
                     importers.append(rel)
                 if call_syms and (info["calls"] & call_syms):
                     callers.append(rel)
@@ -175,17 +142,13 @@ class PythonAstImpactMixin:
         return {"importers": sorted(set(importers)), "hierarchy": sorted(set(hierarchy)), "callers": sorted(set(callers)), "tag_refs": sorted(set(tag_refs))}
 
     @staticmethod
-    def extract_target_tokens(
-        target_info: Dict[str, Any], ast_index: Dict[str, Dict[str, Any]]
-    ) -> Dict[str, Any]:
+    def extract_target_tokens(target_info: Dict[str, Any], ast_index: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         all_files = sorted(set(target_info["files"]))
         py_files = [f for f in all_files if f.endswith(".py")]
         stage_ids: Set[str] = set()
-        stems: Set[str] = set()
+        stems: Set[str] = {Path(f).stem for f in all_files if Path(f).stem != "__init__"}
         for f in all_files:
             p = Path(f)
-            if p.stem != "__init__":
-                stems.add(p.stem)
             if f.startswith("core/logic_") and f.endswith(".py"):
                 stage_ids.add(p.stem[len("logic_"):])
             elif f.startswith("executors/exec_") and f.endswith(".py"):
@@ -200,12 +163,5 @@ class PythonAstImpactMixin:
                 stage_ids.add(p.stem)
         if target_info["kind"] == "symbol" and any(f.endswith(f"{target_info['canonical']}.ini") for f in all_files):
             stage_ids.add(str(target_info["canonical"]))
-        symbols: Set[str] = set(target_info["symbols"])
-        for pf in py_files:
-            if pf in ast_index:
-                symbols.update(ast_index[pf]["classes"].keys())
-        return {
-            "kind": target_info["kind"], "canonical": target_info["canonical"],
-            "all_files": all_files, "py_files": py_files, "stage_ids": sorted(stage_ids),
-            "stems": sorted(stems), "symbols": sorted(symbols), "tags": sorted(set(target_info["tags"])),
-        }
+        symbols: Set[str] = set(target_info["symbols"]) | {c for pf in py_files if pf in ast_index for c in ast_index[pf]["classes"]}
+        return {"kind": target_info["kind"], "canonical": target_info["canonical"], "all_files": all_files, "py_files": py_files, "stage_ids": sorted(stage_ids), "stems": sorted(stems), "symbols": sorted(symbols), "tags": sorted(set(target_info["tags"]))}

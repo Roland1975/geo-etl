@@ -19,11 +19,7 @@ _NUISANCE_COL_MAP: Tuple[Tuple[str, str, str], ...] = (
 
 
 class OvertureMorphologyAuditMixin:
-    """
-    [REG-DL-03], [REG-SUPER-01], [GLOBAL-ARC-25], [GLOBAL-ARC-36], [GLOBAL-ARC-43], [GLOBAL-ARC-50] & [TOOL-AUDIT-00]
-    Overture-only Stage 50 CSV loader (0 GTFS), SHA-256 morphology_manifest.json writer
-    and Parquet-First + ASCII audit reporter.
-    """
+    """[REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-25] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-50] [TOOL-AUDIT-00] Stage 50 CSV loader, manifest writer & audit reporter."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
     metric_crs: str
@@ -43,8 +39,7 @@ class OvertureMorphologyAuditMixin:
                 raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Missing source_schema for role '{role}' in facade_snapping_cfg.csv.")
             if role in ("TRANSIT_ROUTE", "TRANSIT_STOP"):
                 continue
-            if role not in snap_by_role:
-                snap_by_role[role] = r_sn
+            snap_by_role.setdefault(role, r_sn)
             if role == "BUILDING" and r_sn["enabled"].strip().lower() == "true":
                 bld_country_rows.append((r_sn["country_iso2"].strip().upper(), int(r_sn["min_bosa_units_lock_res"].strip()), int(r_sn["min_bosa_addrs_lock_res"].strip())))
         for req_r in ("LAND_USE", "BUILDING", "ADDRESS", "POI"):
@@ -65,40 +60,29 @@ class OvertureMorphologyAuditMixin:
 
         b3d_cfg = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.building_3d_rules_cfg_csv", "tmp_cfg_bld_3d_rules_50")
         excl_by_c: Dict[str, List[str]] = {}; hund_by_c: Dict[str, List[str]] = {}; pfx_by_c: Dict[str, List[str]] = {}; b3d_map: Dict[Tuple[str, str], Tuple[str, float, float]] = {}
+        fam_buckets = {"UNIT_EXCLUDE_RE": excl_by_c, "UNIT_HUNDRED_RE": hund_by_c, "UNIT_PREFIX_RE": pfx_by_c}
         for _, r_3d in sorted(b3d_cfg.items(), key=lambda kv: kv[1]["rule_id"].strip()):
             if r_3d["enabled"].strip().lower() != "true":
                 continue
             fam, rkey, pat = r_3d["rule_family"].strip(), r_3d["rule_key"].strip(), r_3d["regex_or_cats_pipe"].strip()
             v1, v2, c_k = float(r_3d["num_val_1"].strip()), float(r_3d["num_val_2"].strip()), r_3d["country_iso2"].strip().upper()
-            if fam == "UNIT_EXCLUDE_RE":
-                excl_by_c[c_k] = (excl_by_c[c_k] if c_k in excl_by_c else []) + [pat]
-            elif fam == "UNIT_HUNDRED_RE":
-                hund_by_c[c_k] = (hund_by_c[c_k] if c_k in hund_by_c else []) + [pat]
-            elif fam == "UNIT_PREFIX_RE":
-                pfx_by_c[c_k] = (pfx_by_c[c_k] if c_k in pfx_by_c else []) + [pat]
+            if fam in fam_buckets:
+                fam_buckets[fam].setdefault(c_k, []).append(pat)
             else:
                 b3d_map[(fam, rkey)] = (pat, v1, v2)
 
-        unit_sig_by_c: Dict[str, bool] = {}
-        if addr_profile_expr is not None:
-            for c_r in self.conn.execute(f"SELECT UPPER(TRIM(country_iso2)), BOOL_OR(has_unit_3d_signal) FROM {addr_profile_expr} WHERE country_iso2 IS NOT NULL GROUP BY 1").fetchall():
-                unit_sig_by_c[str(c_r[0])] = bool(c_r[1])
+        unit_sig_by_c: Dict[str, bool] = {str(c_r[0]): bool(c_r[1]) for c_r in (self.conn.execute(f"SELECT UPPER(TRIM(country_iso2)), BOOL_OR(has_unit_3d_signal) FROM {addr_profile_expr} WHERE country_iso2 IS NOT NULL GROUP BY 1").fetchall() if addr_profile_expr is not None else [])}
         def_c = str(self.config["global.default_country_iso2"]).strip().upper().replace(sq, sq * 2)
         star_u, star_a = int(bld_cfg["min_bosa_units_lock_res"]), int(bld_cfg["min_bosa_addrs_lock_res"])
-        u_whens: List[str] = []
-        a_whens: List[str] = []
-        seen_c: List[str] = []
+        u_whens: List[str] = []; a_whens: List[str] = []; seen_c: List[str] = []
         for c_iso, u_v, a_v in sorted(bld_country_rows):
             if c_iso == "*":
                 continue
             c_esc = c_iso.replace(sq, sq * 2)
             seen_c.append(c_iso)
-            eff_u = 999999 if (c_iso in unit_sig_by_c and not unit_sig_by_c[c_iso]) else u_v
-            u_whens.append(f"WHEN '{c_esc}' THEN {eff_u}")
+            u_whens.append(f"WHEN '{c_esc}' THEN {999999 if (c_iso in unit_sig_by_c and not unit_sig_by_c[c_iso]) else u_v}")
             a_whens.append(f"WHEN '{c_esc}' THEN {a_v}")
-        for c_sig, has_sig in sorted(unit_sig_by_c.items()):
-            if not has_sig and c_sig not in seen_c:
-                u_whens.append(f"WHEN '{c_sig.replace(sq, sq * 2)}' THEN 999999")
+        u_whens.extend(f"WHEN '{c_sig.replace(sq, sq * 2)}' THEN 999999" for c_sig, has_sig in sorted(unit_sig_by_c.items()) if not has_sig and c_sig not in seen_c)
         min_u_sql = f"CASE COALESCE(NULLIF(ba.country_iso2, ''), '{def_c}') {' '.join(u_whens)} ELSE {star_u} END" if u_whens else str(star_u)
         min_a_sql = f"CASE COALESCE(NULLIF(ba.country_iso2, ''), '{def_c}') {' '.join(a_whens)} ELSE {star_a} END" if a_whens else str(star_a)
 
@@ -107,24 +91,19 @@ class OvertureMorphologyAuditMixin:
         ex_w = [f"WHEN '{ck}' THEN regexp_matches({u_up}, '{'|'.join(f'(?:{p})' for p in (excl_by_c[ck] + star_ex)).replace(sq, sq * 2)}')" for ck in sorted(excl_by_c) if ck != "*"]
         ex_else = f"regexp_matches({u_up}, '{'|'.join(f'(?:{p})' for p in star_ex).replace(sq, sq * 2)}')" if star_ex else "FALSE"
         unit_exclude_sql = f"AND NOT (CASE {c_expr} {' '.join(ex_w)} ELSE {ex_else} END)" if (ex_w or star_ex) else ""
-        star_h, h_w = (hund_by_c["*"] if "*" in hund_by_c else []), []
-        for ck in sorted({k for k in hund_by_c if k != "*"} | {"BE"}):
-            if ck in unit_sig_by_c and not unit_sig_by_c[ck]:
-                h_w.append(f"WHEN '{ck}' THEN NULL::INTEGER")
-            else:
-                hp = [f"TRY_CAST(regexp_extract({u_up}, '{p.replace(sq, sq * 2)}', 1) AS INTEGER)" for p in ((hund_by_c[ck] if ck in hund_by_c else []) + star_h)]
-                if ck == "BE":
-                    hp.append("TRY_CAST(regexp_replace(TRIM(COALESCE(unit, '')), '^0+', '') AS INTEGER)")
-                h_w.append(f"WHEN '{ck}' THEN {hp[0] if len(hp) == 1 else f'COALESCE({chr(44).join(hp)})'}")
-        unit_hundred_expr_sql = f"CASE {c_expr} {' '.join(h_w)} ELSE NULL::INTEGER END"
-        star_p, p_w = (pfx_by_c["*"] if "*" in pfx_by_c else []), []
-        for ck in sorted(k for k in pfx_by_c if k != "*"):
-            if ck in unit_sig_by_c and not unit_sig_by_c[ck]:
-                p_w.append(f"WHEN '{ck}' THEN NULL::INTEGER")
-            else:
-                pp = [f"TRY_CAST(regexp_extract({u_up}, '{p.replace(sq, sq * 2)}', 1) AS INTEGER)" for p in (pfx_by_c[ck] + star_p)]
-                p_w.append(f"WHEN '{ck}' THEN {pp[0] if len(pp) == 1 else f'COALESCE({chr(44).join(pp)})'}")
-        unit_pfx_expr_sql = f"CASE {c_expr} {' '.join(p_w)} ELSE NULL::INTEGER END" if p_w else "NULL::INTEGER"
+        unit_exprs: List[str] = []
+        for by_c, extra_be, empty_sql in ((hund_by_c, True, ""), (pfx_by_c, False, "NULL::INTEGER")):
+            star_v, w_lst = (by_c["*"] if "*" in by_c else []), []
+            for ck in sorted({k for k in by_c if k != "*"} | ({"BE"} if extra_be else set())):
+                if ck in unit_sig_by_c and not unit_sig_by_c[ck]:
+                    w_lst.append(f"WHEN '{ck}' THEN NULL::INTEGER")
+                else:
+                    ps = [f"TRY_CAST(regexp_extract({u_up}, '{p.replace(sq, sq * 2)}', 1) AS INTEGER)" for p in ((by_c[ck] if ck in by_c else []) + star_v)]
+                    if extra_be and ck == "BE":
+                        ps.append("TRY_CAST(regexp_replace(TRIM(COALESCE(unit, '')), '^0+', '') AS INTEGER)")
+                    w_lst.append(f"WHEN '{ck}' THEN {ps[0] if len(ps) == 1 else f'COALESCE({chr(44).join(ps)})'}")
+            unit_exprs.append(f"CASE {c_expr} {' '.join(w_lst)} ELSE NULL::INTEGER END" if (w_lst or not empty_sql) else empty_sql)
+        unit_hundred_expr_sql, unit_pfx_expr_sql = unit_exprs
         nonres_cats = [c.strip() for c in b3d_map[("DEFAULT_FLOORS_BY_CAT", "non_residential_default")][0].split("|") if c.strip() and c.strip().upper() != "NONE"]
 
         nuis_raw = self.load_cfg_csv_to_temp_table(f"{_STAGE_ID}.local_nuisances_cfg_csv", "tmp_cfg_local_nuisances_50")
@@ -141,35 +120,29 @@ class OvertureMorphologyAuditMixin:
         for col_name, val_k, fb_k in _NUISANCE_COL_MAP:
             if col_name not in ov_nuis:
                 raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Missing Overture nuisance '{col_name}' in local_nuisances_cfg.csv.")
-            nuis_params[val_k] = self.parse_pipe_to_sql_in_list(ov_nuis[col_name]["filter_values_pipe"], lowercase=True)
-            nuis_params[fb_k] = float(ov_nuis[col_name]["fallback_max_dist_m"])
+            nuis_params[val_k], nuis_params[fb_k] = self.parse_pipe_to_sql_in_list(ov_nuis[col_name]["filter_values_pipe"], lowercase=True), float(ov_nuis[col_name]["fallback_max_dist_m"])
         road_in_sql = self.parse_pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in ov_nuis.values() if r["filter_sql_rule_enum"].strip() == "ROAD_CLASS_IN"), lowercase=True)
         poly_in_sql = self.parse_pipe_to_sql_in_list("|".join(r["filter_values_pipe"] for r in ov_nuis.values() if r["filter_sql_rule_enum"].strip() == "SUBTYPE_OR_CLASS_IN"), lowercase=True)
 
         rm_cfg = self.load_cfg_csv_to_temp_table("overture_build_road_network.road_magnets_cfg_csv", "tmp_cfg_road_magnets_50")
-        spd_vals: List[str] = []
-        axis_cls: List[str] = []
+        spd_vals: List[str] = []; axis_cls: List[str] = []
         for rc_key, r_rm in rm_cfg.items():
             if r_rm["enabled"].strip().lower() == "true" and r_rm["highway_entry_rule_enum"].strip() == "AXIS_SAMPLE_RES11":
                 axis_cls.append(rc_key.strip().lower().replace(sq, sq * 2))
             raw_pipe = str(r_rm["country_default_speeds_pipe"]).strip()
-            if not raw_pipe or raw_pipe.upper() == "NONE":
-                continue
-            for tok in raw_pipe.split("|"):
-                parts = tok.strip().split(":")
-                if len(parts) != 2 or len(parts[0].strip()) != 2 or not parts[1].strip().isdigit() or int(parts[1].strip()) <= 0:
-                    raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid country_default_speeds_pipe '{tok}' for '{rc_key}'.")
-                spd_vals.append(f"('{rc_key.strip().lower()}', '{parts[0].strip().upper()}', {int(parts[1].strip())}::INTEGER)")
-        spd_sql = f"SELECT * FROM (VALUES {', '.join(spd_vals)}) AS t(road_class, country_iso2, speed_kmh)" if spd_vals else "SELECT ''::VARCHAR AS road_class, ''::VARCHAR AS country_iso2, 0::INTEGER AS speed_kmh WHERE 1=0"
-        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds_50 AS {spd_sql}")
+            if raw_pipe and raw_pipe.upper() != "NONE":
+                for tok in raw_pipe.split("|"):
+                    parts = tok.strip().split(":")
+                    if len(parts) != 2 or len(parts[0].strip()) != 2 or not parts[1].strip().isdigit() or int(parts[1].strip()) <= 0:
+                        raise ValueError(f"[REG-SUPER-01] [GLOBAL-ARC-25] Invalid country_default_speeds_pipe '{tok}' for '{rc_key}'.")
+                    spd_vals.append(f"('{rc_key.strip().lower()}', '{parts[0].strip().upper()}', {int(parts[1].strip())}::INTEGER)")
+        self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_road_country_speeds_50 AS " + (f"SELECT * FROM (VALUES {', '.join(spd_vals)}) AS t(road_class, country_iso2, speed_kmh)" if spd_vals else "SELECT ''::VARCHAR AS road_class, ''::VARCHAR AS country_iso2, 0::INTEGER AS speed_kmh WHERE 1=0"))
         daas_cfg = self.load_cfg_csv_to_temp_table("overture_build_road_network.daas_variables_cfg_csv", "tmp_cfg_daas_variables_50")
         cobble_in = ", ".join(f"'{v.strip().replace(sq, sq * 2)}'" for v in daas_cfg["cobblestone_ratio"]["param_1"].split("|") if v.strip())
         canopy_in = ", ".join(f"'{v.strip().replace(sq, sq * 2)}'" for v in daas_cfg["true_canopy_ratio"]["param_2"].split("|") if v.strip())
-        excl_sub_in = self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"])
-
+        bm = b3d_map
         return {
-            "flt_cfg": flt_cfg,
-            "lu_enabled_sql": "TRUE" if lu_cfg["enabled"].strip().lower() == "true" else "FALSE", "bld_enabled_sql": "TRUE" if bld_cfg["enabled"].strip().lower() == "true" else "FALSE",
+            "flt_cfg": flt_cfg, "lu_enabled_sql": "TRUE" if lu_cfg["enabled"].strip().lower() == "true" else "FALSE", "bld_enabled_sql": "TRUE" if bld_cfg["enabled"].strip().lower() == "true" else "FALSE",
             "addr_enabled_sql": "TRUE" if addr_cfg["enabled"].strip().lower() == "true" else "FALSE", "poi_enabled_sql": "TRUE" if poi_cfg["enabled"].strip().lower() == "true" else "FALSE",
             "lu_exclude_in": ", ".join(f"'{v}'" for v in lu_exc_vals) if lu_exc_vals else "'__NONE__'", "lu_green_in": ", ".join(f"'{v}'" for v in lu_grn_vals) if lu_grn_vals else "'__NONE__'",
             "lu_boundary_simplify_tol_m": float(lu_cfg["boundary_simplify_tol_m"]), "lu_bbox_pad_m": float(lu_cfg["bbox_pad_m"]), "lu_snap_max_dist_m": float(lu_cfg["snap_max_dist_m"]), "lu_active_facade_max_dist_m": float(lu_cfg["active_facade_max_dist_m"]),
@@ -178,15 +151,15 @@ class OvertureMorphologyAuditMixin:
             "poi_to_bld_max_dist_m": float(poi_cfg["to_building_max_dist_m"]), "poi_snap_max_dist_m": float(poi_cfg["snap_max_dist_m"]),
             "postcode_clean_re": lex_meta["postcode_clean_re"], "house_num_strip_re": lex_meta["house_num_strip_re"], "house_num_extract_re": lex_meta["house_num_extract_re"],
             "min_bosa_units_lock_res": min_u_sql, "min_bosa_addrs_lock_res": min_a_sql, "poi_default_bld_cat": poi_default_bld_cat, "unit_exclude_sql": unit_exclude_sql, "unit_hundred_expr_sql": unit_hundred_expr_sql, "unit_pfx_expr_sql": unit_pfx_expr_sql,
-            "hundred_u_min": int(b3d_map[("FLOOR_BOUNDS", "hundred_unit_range")][1]), "hundred_u_max": int(b3d_map[("FLOOR_BOUNDS", "hundred_unit_range")][2]), "hundred_mod_min": int(b3d_map[("FLOOR_BOUNDS", "hundred_mod_range")][1]), "hundred_mod_max": int(b3d_map[("FLOOR_BOUNDS", "hundred_mod_range")][2]),
-            "pfx_floor_min": int(b3d_map[("FLOOR_BOUNDS", "pfx_floor_range")][1]), "pfx_floor_max": int(b3d_map[("FLOOR_BOUNDS", "pfx_floor_range")][2]), "min_hundred_units": int(b3d_map[("FLOOR_BOUNDS", "unit_decoded_floors")][1]), "max_unit_decoded_floors": b3d_map[("FLOOR_BOUNDS", "unit_decoded_floors")][2],
-            "density_units_min_fl": b3d_map[("FLOOR_BOUNDS", "density_units_floors")][1], "density_units_max_fl": b3d_map[("FLOOR_BOUNDS", "density_units_floors")][2], "density_addrs_min_fl": b3d_map[("FLOOR_BOUNDS", "density_addrs_floors")][1], "density_addrs_max_fl": b3d_map[("FLOOR_BOUNDS", "density_addrs_floors")][2],
-            "density_min_units": int(b3d_map[("FLOOR_BOUNDS", "density_trigger_counts")][1]), "density_min_addrs": int(b3d_map[("FLOOR_BOUNDS", "density_trigger_counts")][2]),
-            "nonres_default_cats_in": ", ".join(f"'{c.replace(sq, sq * 2)}'" for c in nonres_cats) if nonres_cats else "'__NONE__'", "nonres_default_floors": b3d_map[("DEFAULT_FLOORS_BY_CAT", "non_residential_default")][1], "default_floors_residential": b3d_map[("DEFAULT_FLOORS_BY_CAT", "default_floors_residential")][1],
-            "conf_raw_measured": b3d_map[("CONFIDENCE_SCORE", "conf_raw_measured")][1], "conf_unit_decoded": b3d_map[("CONFIDENCE_SCORE", "conf_unit_decoded")][1], "conf_density_est": b3d_map[("CONFIDENCE_SCORE", "conf_density_est")][1], "conf_fallback": b3d_map[("CONFIDENCE_SCORE", "conf_fallback")][1],
-            "default_floor_height_m": b3d_map[("MORPHOLOGY_PARAM", "default_floor_height_m")][1], "min_units_per_floor": b3d_map[("MORPHOLOGY_PARAM", "min_units_per_floor")][1],
+            "hundred_u_min": int(bm[("FLOOR_BOUNDS", "hundred_unit_range")][1]), "hundred_u_max": int(bm[("FLOOR_BOUNDS", "hundred_unit_range")][2]), "hundred_mod_min": int(bm[("FLOOR_BOUNDS", "hundred_mod_range")][1]), "hundred_mod_max": int(bm[("FLOOR_BOUNDS", "hundred_mod_range")][2]),
+            "pfx_floor_min": int(bm[("FLOOR_BOUNDS", "pfx_floor_range")][1]), "pfx_floor_max": int(bm[("FLOOR_BOUNDS", "pfx_floor_range")][2]), "min_hundred_units": int(bm[("FLOOR_BOUNDS", "unit_decoded_floors")][1]), "max_unit_decoded_floors": bm[("FLOOR_BOUNDS", "unit_decoded_floors")][2],
+            "density_units_min_fl": bm[("FLOOR_BOUNDS", "density_units_floors")][1], "density_units_max_fl": bm[("FLOOR_BOUNDS", "density_units_floors")][2], "density_addrs_min_fl": bm[("FLOOR_BOUNDS", "density_addrs_floors")][1], "density_addrs_max_fl": bm[("FLOOR_BOUNDS", "density_addrs_floors")][2],
+            "density_min_units": int(bm[("FLOOR_BOUNDS", "density_trigger_counts")][1]), "density_min_addrs": int(bm[("FLOOR_BOUNDS", "density_trigger_counts")][2]),
+            "nonres_default_cats_in": ", ".join(f"'{c.replace(sq, sq * 2)}'" for c in nonres_cats) if nonres_cats else "'__NONE__'", "nonres_default_floors": bm[("DEFAULT_FLOORS_BY_CAT", "non_residential_default")][1], "default_floors_residential": bm[("DEFAULT_FLOORS_BY_CAT", "default_floors_residential")][1],
+            "conf_raw_measured": bm[("CONFIDENCE_SCORE", "conf_raw_measured")][1], "conf_unit_decoded": bm[("CONFIDENCE_SCORE", "conf_unit_decoded")][1], "conf_density_est": bm[("CONFIDENCE_SCORE", "conf_density_est")][1], "conf_fallback": bm[("CONFIDENCE_SCORE", "conf_fallback")][1],
+            "default_floor_height_m": bm[("MORPHOLOGY_PARAM", "default_floor_height_m")][1], "min_units_per_floor": bm[("MORPHOLOGY_PARAM", "min_units_per_floor")][1],
             "addr_agg_by_hn_sql": "TRUE" if addr_cfg["export_rows_mode"].strip().upper() == "AGGREGATE_BY_HOUSE_NUMBER" else "FALSE", "address_tuple_slug": addr_slug.replace(sq, sq * 2), "road_in_sql": road_in_sql, "poly_in_sql": poly_in_sql,
-            "axis_in": ", ".join(f"'{v}'" for v in axis_cls) if axis_cls else "'__NONE__'", "cobble_in": cobble_in, "canopy_in": canopy_in, "exclude_road_subclasses_in": excl_sub_in,
+            "axis_in": ", ".join(f"'{v}'" for v in axis_cls) if axis_cls else "'__NONE__'", "cobble_in": cobble_in, "canopy_in": canopy_in, "exclude_road_subclasses_in": self.parse_pipe_to_sql_in_list(flt_cfg["transportation_segment"]["exclude_dim2_pipe"]),
             "h3_res9_avg_area_m2": float(daas_cfg["true_canopy_ratio"]["param_1"]), "calm_max_speed_kmh": int(float(daas_cfg["calm_street_ratio"]["param_1"])),
             "dead_lo": float(daas_cfg["dead_end_node_ratio"]["param_1"]), "dead_hi": float(daas_cfg["dead_end_node_ratio"]["param_2"]),
             "conf_road_w_surf": float(daas_cfg["conf_road_attrs"]["param_1"]), "conf_road_w_spd": float(daas_cfg["conf_road_attrs"]["param_2"]),

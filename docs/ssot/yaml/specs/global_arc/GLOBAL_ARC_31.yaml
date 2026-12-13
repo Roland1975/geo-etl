@@ -32,6 +32,6 @@ specifications:
       describe_raw_geom_expr, expand_nms_ring_pairs), BaseExecutor (resolve_optional_overture_v3_routing_path),
       BaseCLITool (atomic_write_text, atomic_write_json, sha256_file ; zéro fusion ORGANIC_IN_PLACE_GROWTH_NO_MERGE),
       core/utils/config/, toi_country_clip.py et tools/toi_country_selector.py (make check-footprint & make toi-select),
-      et applique la compaction préventive in-place PRE_NEAR (02_macro_hybrid_and_p3.sql, infra_maps_geojson.py).
+      et applique la compaction préventive in-place PRE_NEAR <=80% (TOOL<=200L, PROD<=280L, SQL<=94L ; 10 modules rasoir + 02_macro_hybrid_and_p3.sql, infra_maps_geojson.py ; 0 altération sémantique/AST).
     implementation: "core/base_processor.py, executors/base_executor.py, tools/base_tool.py, tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py, test_GLOBAL_ARC_31_country_bijection_and_toi_clip.py"

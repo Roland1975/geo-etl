@@ -3,36 +3,26 @@
 
 CREATE OR REPLACE TEMP TABLE tmp_poi_brands_classified AS
 WITH pois_norm AS (
-    SELECT p.*, w.brand_wikidata,
-        CASE WHEN w.brand_wikidata IS NOT NULL THEN 'wd:' || w.brand_wikidata ELSE NULL END AS wd_key,
-        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
-             THEN 'bp:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS bp_key,
-        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL
-             THEN 'nm:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS nm_key
+    SELECT p.*, w.brand_wikidata, CASE WHEN w.brand_wikidata IS NOT NULL THEN 'wd:' || w.brand_wikidata ELSE NULL END AS wd_key,
+        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL THEN 'bp:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.brand_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS bp_key,
+        CASE WHEN NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') IS NOT NULL THEN 'nm:' || NULLIF(TRIM(regexp_replace(strip_accents(REPLACE(LOWER(COALESCE(p.clean_label, '')), 'ß', 'ss')), '[^a-z0-9]+', ' ', 'g')), '') ELSE NULL END AS nm_key
     FROM tmp_daas_pois p LEFT JOIN tmp_poi_wikidata w ON p.entity_id = w.entity_id
 ),
 poi_chains AS (SELECT clean_label, COUNT(*) AS occ_cnt FROM tmp_daas_pois WHERE clean_label != '' GROUP BY 1),
 active_brands AS (
-    SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier, CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw,
-        UPPER(TRIM(brand_kind)) AS bkind, TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
+    SELECT LOWER(TRIM(brand_pattern)) AS pat, LOWER(TRIM(affluence_tier)) AS tier, CAST(TRIM(affluence_score) AS DOUBLE) AS score, CAST(TRIM(gravity_weight) AS DOUBLE) AS gw, UPPER(TRIM(brand_kind)) AS bkind, TRIM(fallback_basic_category) AS fb_bc, (LOWER(TRIM(requires_brand_or_exact)) = 'true') AS req_exact,
         '(^|[^a-z0-9ßà-ÿœ])' || regexp_replace(LOWER(TRIM(brand_pattern)), '([.+*?^$()\[\]{}|\\])', '\\\1', 'g') || '($|[^a-z0-9ßà-ÿœ])' AS rx
     FROM tmp_cfg_brands_affluence WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(brand_pattern) != '*'
 ),
 matched AS (
-    SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_score,
-        FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_gw, FIRST(b.bkind ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_kind
-    FROM tmp_daas_pois p JOIN active_brands b ON p.clean_label != ''
-      AND contains(p.clean_label, b.pat) AND regexp_matches(p.clean_label, b.rx)
-      AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat OR p.primary_cat = b.fb_bc)
+    SELECT p.entity_id, FIRST(b.tier ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_tier, FIRST(b.score ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_score, FIRST(b.gw ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_gw, FIRST(b.bkind ORDER BY length(b.pat) DESC, b.score DESC, b.pat ASC) AS matched_kind
+    FROM tmp_daas_pois p JOIN active_brands b ON p.clean_label != '' AND contains(p.clean_label, b.pat) AND regexp_matches(p.clean_label, b.rx) AND (NOT b.req_exact OR p.has_explicit_brand OR p.clean_label = b.pat OR p.primary_cat = b.fb_bc)
     GROUP BY 1
 ),
 joined AS (
-    SELECT p.*, c.occ_cnt, m.matched_tier, m.matched_score, m.matched_gw, m.matched_kind,
-        COALESCE(cw.is_chain, cb.is_chain, cn.is_chain, FALSE) AS cat_is_chain,
-        COALESCE(cw.occurrence_count, cb.occurrence_count, cn.occurrence_count, 0) AS cat_occ,
-        COALESCE(cw.n_countries, cb.n_countries, cn.n_countries, 0) AS cat_n_countries,
-        LOWER(COALESCE(cw.norm_name, cb.norm_name, cn.norm_name, '')) AS eff_norm_name,
-        COALESCE(m.matched_kind, cw.inferred_brand_kind, cb.inferred_brand_kind, cn.inferred_brand_kind, 'SERVICE_UTILITY')::VARCHAR AS eff_kind
+    SELECT p.*, c.occ_cnt, m.matched_tier, m.matched_score, m.matched_gw, m.matched_kind, COALESCE(cw.is_chain, cb.is_chain, cn.is_chain, FALSE) AS cat_is_chain,
+        COALESCE(cw.occurrence_count, cb.occurrence_count, cn.occurrence_count, 0) AS cat_occ, COALESCE(cw.n_countries, cb.n_countries, cn.n_countries, 0) AS cat_n_countries,
+        LOWER(COALESCE(cw.norm_name, cb.norm_name, cn.norm_name, '')) AS eff_norm_name, COALESCE(m.matched_kind, cw.inferred_brand_kind, cb.inferred_brand_kind, cn.inferred_brand_kind, 'SERVICE_UTILITY')::VARCHAR AS eff_kind
     FROM pois_norm p LEFT JOIN poi_chains c ON p.clean_label = c.clean_label LEFT JOIN matched m ON p.entity_id = m.entity_id
     LEFT JOIN tmp_ov_poi_brand_catalog cw ON p.wd_key = cw.brand_key LEFT JOIN tmp_ov_poi_brand_catalog cb ON p.bp_key = cb.brand_key LEFT JOIN tmp_ov_poi_brand_catalog cn ON p.nm_key = cn.brand_key
     WHERE p.h3_res9 > 0
@@ -56,12 +46,10 @@ ring3_r10_pois AS (SELECT r.h3_res10 AS center_res10, p.* FROM (SELECT h3_res10,
 cat_probs AS (SELECT center_res10, primary_cat, COUNT(*)::DOUBLE / SUM(COUNT(*)) OVER (PARTITION BY center_res10) AS p_cat FROM ring3_r10_pois GROUP BY 1, 2),
 entropy_r10 AS (SELECT center_res10 AS h3_res10, ROUND(-SUM(p_cat * LN(GREATEST(p_cat, {entropy_eps}))), 4) AS poi_shannon_entropy FROM cat_probs GROUP BY 1),
 agg_r10 AS (
-    SELECT center_res10 AS h3_res10, ROUND(COALESCE(COUNT(*) FILTER (WHERE NOT is_chain)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS independent_poi_ratio,
-        ROUND(COALESCE(AVG(brand_score), {score_neutral}), 2) AS affluence_brand_score,
+    SELECT center_res10 AS h3_res10, ROUND(COALESCE(COUNT(*) FILTER (WHERE NOT is_chain)::DOUBLE / NULLIF(COUNT(*), 0), 0.0), 4) AS independent_poi_ratio, ROUND(COALESCE(AVG(brand_score), {score_neutral}), 2) AS affluence_brand_score,
         ROUND(COALESCE(COUNT(*) FILTER (WHERE primary_cat IN ({day_cats_in}))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE primary_cat IN ({day_night_cats_in})), 0), {fb_day_night}), 4) AS day_vs_night_ratio,
         ROUND(COALESCE(COUNT(*) FILTER (WHERE primary_cat IN ({med_spec_cats_in}) OR secondary_cat IN ({med_spec_cats_in}))::DOUBLE / NULLIF(COUNT(*) FILTER (WHERE primary_cat IN ({med_all_cats_in}) OR secondary_cat IN ({med_all_cats_in})), 0), 0.0), 4) AS med_specialist_ratio,
-        ROUND(1.0 - EXP(-COUNT(*)::DOUBLE / {conf_socio_scale}), 4) AS conf_socio_poi
-    FROM ring3_r10_pois GROUP BY 1
+        ROUND(1.0 - EXP(-COUNT(*)::DOUBLE / {conf_socio_scale}), 4) AS conf_socio_poi FROM ring3_r10_pois GROUP BY 1
 ),
 combined AS (
     SELECT a.h3_res10, h3_to_parent_macro(a.h3_res10, 9)::BIGINT AS h3_res9, COALESCE(e.poi_shannon_entropy, 0.0)::DOUBLE AS poi_shannon_entropy, COALESCE(s.independent_poi_ratio, 0.0)::DOUBLE AS independent_poi_ratio,
@@ -70,8 +58,8 @@ combined AS (
 ),
 r9_scores AS (SELECT h3_res9, AVG(affluence_brand_score) AS r9_score FROM combined WHERE h3_res9 > 0 GROUP BY 1),
 ring3_grad AS (
-    SELECT c1.h3_res9, ROUND(c1.r9_score - AVG(c2.r9_score), 2)::DOUBLE AS local_gradient_k3
-    FROM r9_scores c1 JOIN (SELECT h3_res9, unnest(h3_grid_disk_udf(h3_res9, {grad_ring_k}))::BIGINT AS r9_k3 FROM r9_scores) k3 ON c1.h3_res9 = k3.h3_res9
+    SELECT c1.h3_res9, ROUND(c1.r9_score - AVG(c2.r9_score), 2)::DOUBLE AS local_gradient_k3 FROM r9_scores c1
+    JOIN (SELECT h3_res9, unnest(h3_grid_disk_udf(h3_res9, {grad_ring_k}))::BIGINT AS r9_k3 FROM r9_scores) k3 ON c1.h3_res9 = k3.h3_res9
     JOIN r9_scores c2 ON k3.r9_k3 = c2.h3_res9 WHERE k3.r9_k3 != c1.h3_res9 GROUP BY 1, c1.r9_score
 )
 SELECT c.*, COALESCE(g.local_gradient_k3, 0.0)::DOUBLE AS local_gradient_k3 FROM combined c LEFT JOIN ring3_grad g ON c.h3_res9 = g.h3_res9;
@@ -95,6 +83,5 @@ SELECT m.magnet_id::VARCHAR AS magnet_id, m.h3_res12::BIGINT AS h3_res12, m.h3_r
     COALESCE(mo.conf_3d_morpho, {fb_conf_morpho})::DOUBLE AS conf_3d_morpho, COALESCE(rc.conf_road_attrs, {fb_conf_road})::DOUBLE AS conf_road_attrs, COALESCE(so.conf_socio_poi, 0.0)::DOUBLE AS conf_socio_poi,
     ROUND((COALESCE(mo.conf_3d_morpho, {fb_conf_morpho}) * {w_conf_morpho} + COALESCE(rc.conf_road_attrs, {fb_conf_road}) * {w_conf_road} + COALESCE(so.conf_socio_poi, 0.0) * {w_conf_socio}) / {w_conf_sum}, 4)::DOUBLE AS daas_confidence_score,
     ST_Multi(m.pt_0d_3812)::GEOMETRY('{metric_crs}') AS geometry
-FROM tmp_road_magnets m LEFT JOIN tmp_magnet_bosa_stats st ON m.h3_res12 = st.h3_res12 LEFT JOIN tmp_daas_morpho_res9 mo ON m.h3_res9 = mo.h3_res9
-LEFT JOIN tmp_daas_road_canopy_res9 rc ON m.h3_res9 = rc.h3_res9 LEFT JOIN tmp_magnet_nuisances nu ON m.h3_res12 = nu.h3_res12 LEFT JOIN tmp_daas_socio_res9 so ON m.h3_res10 = so.h3_res10
+FROM tmp_road_magnets m LEFT JOIN tmp_magnet_bosa_stats st ON m.h3_res12 = st.h3_res12 LEFT JOIN tmp_daas_morpho_res9 mo ON m.h3_res9 = mo.h3_res9 LEFT JOIN tmp_daas_road_canopy_res9 rc ON m.h3_res9 = rc.h3_res9 LEFT JOIN tmp_magnet_nuisances nu ON m.h3_res12 = nu.h3_res12 LEFT JOIN tmp_daas_socio_res9 so ON m.h3_res10 = so.h3_res10
 ORDER BY m.h3_res12 ASC;
