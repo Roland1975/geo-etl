@@ -84,7 +84,7 @@ class PortalPlaybooksAndDocsMixin:
 
     def render_portal_playbooks_and_listings(
         self: Any, release_dir: Path, catalog: Mapping[str, Any], territory_metrics: Mapping[str, Mapping[str, Any]],
-        templates: Mapping[str, Any], catalog_version: str, s3_bucket_uri: str, s3_region: str,
+        templates: Mapping[str, Any], catalog_version: str, s3_bucket_uri: str, s3_region: str, gtfs_count: int,
     ) -> Dict[str, Any]:
         """2. Declaratively routes catalog['routes'] to generate {portal}/docs/PUBLISH_PLAYBOOK_*.md and {portal}/docs/{listing}."""
         territories = catalog["territories"]
@@ -94,47 +94,46 @@ class PortalPlaybooksAndDocsMixin:
             routes_by_portal[str(route["target_portal"])].append(route)
         common, img_seq = templates["common_blocks"], templates["image_upload_sequence"]
         by_route_id, by_sku = templates["route_subtitles_by_route_id"], templates["route_subtitles_by_sku"]
+        corr: Mapping[str, Any] = territory_metrics["benelux_fr_de_corridor"] if "benelux_fr_de_corridor" in territory_metrics else {"res12_cells": 0, "res9_cells": 0, "country_counts": {}}
+        r12_n, r9_n = int(corr["res12_cells"]), int(corr["res9_cells"])
+        r12_s, r9_s = (f"{n / 1e6:.2f}M" if n >= 1_000_000 else (f"{n / 1e3:.1f}K" if n >= 1_000 else str(n)) for n in (r12_n, r9_n))
+        cc_cnt = sum(1 for k, v in (corr["country_counts"] if "country_counts" in corr else {}).items() if k != "UNKNOWN" and int(v) > 0) or 5
+        basins_cnt = sum(1 for t in territories.values() if bool(t["enabled"]) and str(t["category"]) == "CROSSBORDER_BASIN")
+        dyn_ctx: Dict[str, Any] = {"res12_cells": f"{r12_n:,}", "res12_cells_short": r12_s, "res9_hexes": f"{r9_n:,}", "res9_hexes_short": r9_s, "gtfs_count": int(gtfs_count), "countries_count": cc_cnt, "territories_count": int(catalog["territories_count"]), "basins_count": basins_cnt, "catalog_version": catalog_version, "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region}
         playbook_paths, listing_paths = {}, {}
         for portal, pb_name in PORTAL_PLAYBOOK_FILENAMES.items():
             docs_dir = Path(release_dir) / portal / "docs"
             docs_dir.mkdir(parents=True, exist_ok=True)
             p_routes, pb_spec = routes_by_portal[portal], templates["playbooks"][portal]
-            subtitle = str(pb_spec["subtitle"]).strip()
-            if len(subtitle) > 160:
-                raise ValueError(f"[REG-EXP-03] Portal '{portal}' subtitle exceeds 160 chars ({len(subtitle)}).")
             routed_slugs = list(dict.fromkeys(str(r["territory_slug"]) for r in p_routes))
             portal_terr_cnt = len(list(dict.fromkeys([*routed_slugs, *(str(r["sample_territory_slug"]) for r in p_routes)])))
-            cov_lines = [
-                "| Territory (`territory={slug}`) | Coverage | H3 Res 12 | H3 Res 9 | H3 Res 8 | H3 Res 6 | ZSTD MB | Countries | Boundary Caveat |",
-                "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |",
-            ]
+            p_ctx = {**dyn_ctx, "portal_label": str(pb_spec["portal_label"]), "portal_territories_count": portal_terr_cnt}
+            subtitle = str(pb_spec["subtitle"]).format(**p_ctx).strip()
+            if len(subtitle) > 160:
+                raise ValueError(f"[REG-EXP-03] Portal '{portal}' subtitle exceeds 160 chars ({len(subtitle)}).")
+            cov_lines = ["| Territory | Coverage | H3 Res 12 | H3 Res 9 | H3 Res 8 | H3 Res 6 | ZSTD MB | Countries | Boundary Caveat |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |"]
             for slug in routed_slugs:
                 t_info, m_info = territories[slug], territory_metrics[slug]
                 c_str = ", ".join(f"{k}:{v}" for k, v in sorted(m_info["country_counts"].items())) or "NONE"
-                cov_lines.append(
-                    f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | "
-                    f"{m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {t_info['bounds_caveat_note']} |"
-                )
+                cov_lines.append(f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | {m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {t_info['bounds_caveat_note']} |")
             cov_table = "\n".join(cov_lines)
+            roi_txt, border_txt, gdpr_txt = str(common["roi_pitch_build_vs_buy"]).format(**p_ctx), str(common["border_honesty_notice"]).format(**p_ctx), str(common["gdpr_summary"]).format(**p_ctx)
             pb_lines: List[str] = [
                 f"# Operator Publish Playbook — {pb_spec['portal_label']} ({catalog_version})", "",
                 f"- **Target Portal**: `{portal}` | **Active Selective Routes**: `{len(p_routes)}` | **Scoped Territories**: `{portal_terr_cnt}` (non-Cartesian, `commercial_portal_routing_cfg.csv`)",
-                f"- **Hosting**: {str(pb_spec['hosting_policy']).format(s3_bucket_uri=s3_bucket_uri, s3_region=s3_region)}",
-                f"- **Portal Governance**: {pb_spec['eu_mcd_rule']}", "", "## 1. Portal-Wide UI Governance Checklist",
-                *[f"- [ ] {str(item).format(s3_bucket_uri=s3_bucket_uri, s3_region=s3_region)}" for item in pb_spec["ui_checklist_extra"]],
+                f"- **Hosting**: {str(pb_spec['hosting_policy']).format(**p_ctx)}",
+                f"- **Portal Governance**: {str(pb_spec['eu_mcd_rule']).format(**p_ctx)}", "", "## 1. Portal-Wide UI Governance Checklist",
+                *[f"- [ ] {str(item).format(**p_ctx)}" for item in pb_spec["ui_checklist_extra"]],
                 "", "## 2. Exact UI Facets Checklist & Copy-Paste Blocks Per Active Route",
             ]
             seen_subtitles: Set[str] = set()
             for idx, r in enumerate(p_routes, start=1):
                 route_id, sku_id = str(r["route_id"]), str(r["sku_id"])
                 t_slug, s_slug = str(r["territory_slug"]), str(r["sample_territory_slug"])
-                if route_id in by_route_id:
-                    raw_sub = str(by_route_id[route_id])
-                elif sku_id in by_sku:
-                    raw_sub = str(by_sku[sku_id])
-                else:
+                raw_sub = str(by_route_id[route_id]) if route_id in by_route_id else (str(by_sku[sku_id]) if sku_id in by_sku else "")
+                if not raw_sub:
                     raise KeyError(f"[REG-EXP-03] Missing subtitle template for route '{route_id}' (sku='{sku_id}') on portal '{portal}'.")
-                r_sub = raw_sub.format(territory_name=territories[t_slug]["display_name"], territory_slug=t_slug, portal_label=pb_spec["portal_label"], sku_id=sku_id).strip()
+                r_sub = raw_sub.format(**{**p_ctx, "territory_name": territories[t_slug]["display_name"], "territory_slug": t_slug, "sku_id": sku_id}).strip()
                 if not r_sub or len(r_sub) > 160:
                     raise ValueError(f"[REG-EXP-03] Route '{route_id}' subtitle length invalid ({len(r_sub)} chars, expected 1..160).")
                 if r_sub in seen_subtitles:
@@ -153,10 +152,10 @@ class PortalPlaybooksAndDocsMixin:
                 ])
             pb_lines.extend([
                 "", "## 3. Copy-Paste Pitch, Geographic Coverage Breakdown & GDPR Summary",
-                f"### Build vs Buy ROI Pitch\n{common['roi_pitch_build_vs_buy']}", f"### Geographic Coverage Breakdown\n{cov_table}",
-                f"### Boundary Honesty Notice\n{common['border_honesty_notice']}", f"### Privacy & GDPR Summary\n{common['gdpr_summary']}",
+                f"### Build vs Buy ROI Pitch\n{roi_txt}", f"### Geographic Coverage Breakdown\n{cov_table}",
+                f"### Boundary Honesty Notice\n{border_txt}", f"### Privacy & GDPR Summary\n{gdpr_txt}",
                 "", f"## 4. Exact Visual Upload Sequence (`Image #1..#{len(img_seq)}`)",
-                *[f"- [ ] **{img['slot']}**: `{img['filename']}` — {str(img['caption']).format(portal_territories_count=portal_terr_cnt, portal_label=pb_spec['portal_label'])}" for img in img_seq],
+                *[f"- [ ] **{img['slot']}**: `{img['filename']}` — {str(img['caption']).format(**p_ctx)}" for img in img_seq],
             ])
             pb_path, ls_path = docs_dir / pb_name, docs_dir / PORTAL_LISTING_FILENAMES[portal]
             tmp_pb, tmp_ls = pb_path.with_suffix(f".tmp.{os.getpid()}.md"), ls_path.with_suffix(f".tmp.{os.getpid()}.md")
@@ -165,10 +164,10 @@ class PortalPlaybooksAndDocsMixin:
             ls_lines = [
                 f"# {pb_spec['portal_label']} Listing Overview — {catalog_version}", "", f"> {subtitle}", "",
                 f"- **Scoped Territories**: `{portal_terr_cnt}` | **Active Selective Routes**: `{len(p_routes)}`", "",
-                str(common["roi_pitch_build_vs_buy"]), "", "## Routed Commercial Offers",
+                roi_txt, "", "## Routed Commercial Offers",
                 "| Route ID | Territory | SKU | Exposure | Title | Formats | Pricing | EULA |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
                 *[f"| `{r['route_id']}` | `{r['territory_slug']}` | `{r['sku_id']}` | `{r['exposure_mode']}` | {r['portal_title_template']} | `{'|'.join(r['required_formats'])}` | {r['portal_pricing_hint']} | `{r['eula_template']}` |" for r in p_routes],
-                "", "## Geographic Coverage Breakdown", cov_table, "", "## Privacy & Boundary Notice", str(common["gdpr_summary"]), "", str(common["border_honesty_notice"]),
+                "", "## Geographic Coverage Breakdown", cov_table, "", "## Privacy & Boundary Notice", gdpr_txt, "", border_txt,
             ]
             tmp_ls.write_text("\n".join(ls_lines) + "\n", encoding="utf-8")
             os.replace(tmp_ls, ls_path)
@@ -188,7 +187,9 @@ class PortalPlaybooksAndDocsMixin:
             "overture_release": str(lineage_meta["overture_release"]) if "overture_release" in lineage_meta else "UNKNOWN",
             "overture_dataset": str(lineage_meta["overture_dataset"]) if "overture_dataset" in lineage_meta else "UNKNOWN",
             "drop_date": str(lineage_meta["drop_date"]) if "drop_date" in lineage_meta else "UNKNOWN",
-            "gtfs_count": len(gtfs_active), "gtfs_operators_inventory": gtfs_inv,
+            "gtfs_count": len(gtfs_active), "gtfs_operators_inventory": gtfs_inv, "territories_count": int(catalog["territories_count"]),
+            "countries_count": len({str(r["country_iso2"]) for r in gtfs_active if str(r["country_iso2"]).strip()}) or 5,
+            "basins_count": sum(1 for t in catalog["territories"].values() if bool(t["enabled"]) and str(t["category"]) == "CROSSBORDER_BASIN"),
         }
         legal_paths, legal_tpls = [], templates["legal"]
         for portal, scope in portal_scopes.items():

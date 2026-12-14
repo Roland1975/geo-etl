@@ -43,13 +43,8 @@ class PortalSqlAndNotebooksMixin:
     config: Dict[str, Any]
 
     def render_portal_sql_scripts(
-        self: Any,
-        release_dir: Path,
-        portal_scopes: Mapping[str, Mapping[str, Any]],
-        templates: Mapping[str, Any],
-        catalog_version: str,
-        s3_bucket_uri: str,
-        s3_region: str,
+        self: Any, release_dir: Path, portal_scopes: Mapping[str, Mapping[str, Any]],
+        templates: Mapping[str, Any], catalog_version: str, s3_bucket_uri: str, s3_region: str,
     ) -> List[Path]:
         """1. Writes portal-scoped SQL scripts (0 sql/ dir for datarade) and enforces H3, Enterprise DDL, qa_status_code and 0 banned CRS Fail-Fast."""
         schema_suffix = re.sub(r"[^A-Za-z0-9]+", "_", catalog_version).upper().strip("_")
@@ -89,11 +84,8 @@ class PortalSqlAndNotebooksMixin:
         return written
 
     def render_portal_notebooks(
-        self: Any,
-        release_dir: Path,
-        portal_scopes: Mapping[str, Mapping[str, Any]],
-        templates: Mapping[str, Any],
-        catalog_version: str,
+        self: Any, release_dir: Path, portal_scopes: Mapping[str, Mapping[str, Any]],
+        templates: Mapping[str, Any], catalog_version: str,
     ) -> Dict[str, Any]:
         """2. Writes dual-vocation nbformat 4.5 notebooks: reports/qa_notebooks/executive_demo.ipynb + client notebooks on snowflake/databricks only."""
         rel_root = Path(release_dir)
@@ -150,10 +142,7 @@ class PortalSqlAndNotebooksMixin:
         return {"qa_notebook": qa_path, "client_notebooks": client_nb_by_portal, "all_notebooks": all_written}
 
     def build_territory_boundaries_geojson(
-        self: Any,
-        canonical_root: Path,
-        rollups_root: Path,
-        territories_cfg: Mapping[str, Mapping[str, Any]],
+        self: Any, canonical_root: Path, rollups_root: Path, territories_cfg: Mapping[str, Mapping[str, Any]],
     ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
         """3. Computes exact OGC:CRS84 territory polygon features (CCW via shapely.unary_union) and per-territory metrics (no root flat GeoJSON)."""
         features_by_slug: Dict[str, Dict[str, Any]] = {}
@@ -226,26 +215,36 @@ class PortalSqlAndNotebooksMixin:
         return features_by_slug, metrics_by_slug
 
     def render_marketing_asset_svgs(
-        self: Any, release_dir: Path, portal_scopes: Mapping[str, Mapping[str, Any]], templates: Mapping[str, Any],
-        territory_metrics: Mapping[str, Mapping[str, Any]], catalog_version: str, gtfs_count: int,
+        self: Any, release_dir: Path, portal_scopes: Mapping[str, Mapping[str, Any]], catalog: Mapping[str, Any], templates: Mapping[str, Any],
+        territory_metrics: Mapping[str, Mapping[str, Any]], catalog_version: str, gtfs_count: int, s3_region: str,
     ) -> List[Path]:
         """4. Writes 5 light-mode B2B 1600x900 SVGs inside each {portal}/assets/ (20 total, explicit text font-family, XML+palette validated)."""
-        corr = territory_metrics["benelux_fr_de_corridor"] if "benelux_fr_de_corridor" in territory_metrics else {"res12_cells": 0, "res9_cells": 0, "res6_tiles": 0, "total_zstd_mb": 0.0}
-        ff = "DejaVu Sans, Arial, sans-serif"
-        kpi_pills = (
-            ("STREET PRECISION", f"{int(corr['res12_cells']):,} Cells (~10 m)"), ("NEIGHBORHOOD BI", f"{int(corr['res9_cells']):,} Hexes (~175 m)"),
-            ("PUBLIC TRANSIT", f"{int(gtfs_count)} GTFS Operators"), ("DELIVERY & TRUST", f"{catalog_version} | AWS S3 | 0 PII"),
-        )
+        corr: Mapping[str, Any] = territory_metrics["benelux_fr_de_corridor"] if "benelux_fr_de_corridor" in territory_metrics else {"res12_cells": 0, "res9_cells": 0, "country_counts": {}}
+        r12_n, r9_n = int(corr["res12_cells"]), int(corr["res9_cells"])
+        r12_s = f"{r12_n / 1e6:.2f}M" if r12_n >= 1_000_000 else (f"{r12_n / 1e3:.1f}K" if r12_n >= 1_000 else str(r12_n))
+        r9_s = f"{r9_n / 1e6:.2f}M" if r9_n >= 1_000_000 else (f"{r9_n / 1e3:.1f}K" if r9_n >= 1_000 else str(r9_n))
+        cc_cnt = sum(1 for k, v in (corr["country_counts"] if "country_counts" in corr else {}).items() if k != "UNKNOWN" and int(v) > 0) or 5
+        basins_cnt = sum(1 for t in catalog["territories"].values() if bool(t["enabled"]) and str(t["category"]) == "CROSSBORDER_BASIN")
+        dyn_ctx: Dict[str, Any] = {
+            "res12_cells": f"{r12_n:,}", "res12_cells_short": r12_s, "res9_hexes": f"{r9_n:,}", "res9_hexes_short": r9_s,
+            "gtfs_count": int(gtfs_count), "countries_count": cc_cnt, "territories_count": int(catalog["territories_count"]),
+            "basins_count": basins_cnt, "catalog_version": catalog_version, "s3_region": s3_region,
+        }
+        ff, ui = "DejaVu Sans, Arial, sans-serif", templates["svg_ui_labels"]
+        kpi_pills = tuple((str(c["label"]).format(**dyn_ctx), str(c["value"]).format(**dyn_ctx)) for c in ui["kpi_cards"])
+        footer_txt = html.escape(str(ui["footer_tagline"]).format(**dyn_ctx))
         written: List[Path] = []
         for portal in portal_scopes:
             assets_dir = Path(release_dir) / portal / "assets"
             assets_dir.mkdir(parents=True, exist_ok=True)
             portal_label = str(templates["playbooks"][portal]["portal_label"])
+            p_ctx = {**dyn_ctx, "portal_label": portal_label}
+            edition_txt = html.escape(str(ui["edition_suffix"]).format(**p_ctx))
             for spec in templates["assets_svg_specs"]:
                 fname = str(spec["filename"])
                 if fname.startswith("05"):
                     continue
-                title, subtitle, accent = html.escape(str(spec["title"])), html.escape(str(spec["subtitle"])), html.escape(str(spec["accent"]))
+                title, subtitle, accent = html.escape(str(spec["title"]).format(**p_ctx)), html.escape(str(spec["subtitle"]).format(**p_ctx)), html.escape(str(spec["accent"]))
                 badge_fg = "#0F172A" if accent.upper() == "#E69F00" else "#FFFFFF"
                 pills_svg = [
                     f'<rect x="{80 + pi * 365}" y="154" width="345" height="62" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>'
@@ -254,11 +253,10 @@ class PortalSqlAndNotebooksMixin:
                     f'<text x="{100 + pi * 365}" y="203" font-family="{ff}" font-size="19" font-weight="700" fill="#0F172A">{html.escape(val)}</text>'
                     for pi, (lbl, val) in enumerate(kpi_pills)
                 ]
-                hls = list(spec["highlights"])
+                hls, cards_svg = list(spec["highlights"]), []
                 pitch = 112 if len(hls) >= 5 else 124
-                cards_svg: List[str] = []
                 for i, hl in enumerate(hls):
-                    cy, hl_txt = 242 + i * pitch, str(hl).replace("{portal_label}", portal_label)
+                    cy, hl_txt = 242 + i * pitch, str(hl).format(**p_ctx)
                     if ": " in hl_txt:
                         lead, desc = hl_txt.split(": ", 1)
                         txt_nodes = f'<text x="172" y="{cy + 39}" font-family="{ff}" font-size="21" font-weight="700" fill="#0F172A">{html.escape(lead)}</text><text x="172" y="{cy + 69}" font-family="{ff}" font-size="19" fill="#334155">{html.escape(desc)}</text>'
@@ -277,8 +275,8 @@ class PortalSqlAndNotebooksMixin:
                     f'<text x="80" y="126" font-family="{ff}" font-size="22" fill="#334155">{subtitle}</text>',
                     *pills_svg, *cards_svg,
                     '<line x1="80" y1="834" x2="1520" y2="834" stroke="#E2E8F0" stroke-width="1"/>',
-                    f'<text x="80" y="864" font-family="{ff}" font-size="15" fill="#475569">Overture Maps (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | {int(gtfs_count)} Public GTFS Feeds | OGC:CRS84 | 0 PII GDPR-Native</text>',
-                    f'<text x="1520" y="864" text-anchor="end" font-family="{ff}" font-size="15" font-weight="600" fill="#0F172A">{html.escape(portal_label)} Edition</text>',
+                    f'<text x="80" y="864" font-family="{ff}" font-size="15" fill="#475569">{footer_txt}</text>',
+                    f'<text x="1520" y="864" text-anchor="end" font-family="{ff}" font-size="15" font-weight="600" fill="#0F172A">{edition_txt}</text>',
                     "</svg>",
                 ]) + "\n"
                 self.validate_svg_xml_and_palette(svg_body, f"{portal}/assets/{fname}", require_explicit_text_font=True)

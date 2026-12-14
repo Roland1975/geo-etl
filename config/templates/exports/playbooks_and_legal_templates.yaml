@@ -1,33 +1,33 @@
 # config/templates/exports/playbooks_and_legal_templates.yaml
 document:
   title: "Commercial Exports Templates - 4 Portal Playbooks, Listings, Legal Docs & Marketing SVGs"
-  description: "Gabarits éditoriaux et juridiques externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides opérateur PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/ et spécifications des 8 visuels SVGs 1600x900 (01..04, 05a/05b/05c, 06) [REG-EXP-03]."
+  description: "Gabarits éditoriaux, juridiques et libellés SVG 100 % externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/, 8 visuels SVGs 1600x900 (01..04, 05a/05b/05c, 06), 14 villes de référence et svg_ui_labels [REG-EXP-03]."
 
 image_upload_sequence:
   - slot: "Image #1 (Hero Cover)"
     filename: "assets/05a_corridor_and_countries.png"
-    caption: "Unified {portal_label} Coverage Map & National Borders (BE/LU/NL/FR/DE, {portal_territories_count} Scoped Territories, OGC:CRS84)"
+    caption: "{portal_label} Coverage Map ({portal_territories_count} territories, {countries_count} countries, OGC:CRS84)"
   - slot: "Image #2"
     filename: "assets/05b_regional_packs_split.png"
-    caption: "Commercial Territory Packs Split (2x2 Small Multiples, Zero Overlap, Colorblind-Safe Palette)"
+    caption: "Commercial Territory Packs Split (2x2 small multiples, 0 overlap, violet-free palette)"
   - slot: "Image #3"
     filename: "assets/05c_free_samples_zoom.png"
-    caption: "Free Evaluation Samples Zoom — Brussels Uccle & Ixelles vs Arlon-Luxembourg Cross-Border"
+    caption: "Free Evaluation Samples Zoom — Brussels Uccle-Ixelles & Arlon-Luxembourg Border"
   - slot: "Image #4"
     filename: "assets/01_architecture_h3_res12.png"
-    caption: "5 Orthogonal Commercial Data Blocks on H3 Resolution 12 Spine (14.97M Cells, Strict INT32/INT64)"
+    caption: "5 Spatial Layers on H3 Res 12 (~10 m street cells, {res12_cells_short} cells, INT32/INT64)"
   - slot: "Image #5"
     filename: "assets/02_crossborder_proof_benelux.png"
-    caption: "Seamless Cross-Border Continuity (BE-LU-FR-NL-DE) vs Single-Country Silos"
+    caption: "Seamless {countries_count}-Country Benelux Continuity ({basins_count} cross-border basins)"
   - slot: "Image #6"
     filename: "assets/03_multimodal_gtfs_13_ops.png"
-    caption: "13-Operator Unified GTFS Peak Travel-Time Matrix (Walk, Bike, Transit, Auto)"
+    caption: "{gtfs_count} GTFS (official transit schedules) Peak Travel-Time Matrix (Walk, Bike, Transit, Auto)"
   - slot: "Image #7"
     filename: "assets/04_urban_micro_granularity.png"
-    caption: "Hyper-Local Street Morphology, 3D Built Density, Canopy & Gravity Poles (N1-N2-N3)"
+    caption: "H3 Res 12 (~10 m street cells) to H3 Res 9 (~175 m blocks), 3D FAR (building volume density)"
   - slot: "Image #8"
     filename: "assets/06_build_vs_buy_roi.png"
-    caption: "Build vs Buy Engineering ROI — Ready-to-Join H3 Spatial Data Mart on AWS S3"
+    caption: "Build vs Buy ROI — Ready-to-Join H3 Spatial Mart on AWS S3 ({s3_region}, 0 PII)"
 
 map_reference_cities:
   - {name: "Brussels", lon: 4.3517, lat: 50.8503, dx: 7, dy: -6, anchor: "start", tier: "major"}
@@ -38,121 +38,115 @@ map_reference_cities:
   - {name: "Maastricht", lon: 5.6910, lat: 50.8514, dx: 7, dy: -6, anchor: "start", tier: "major"}
   - {name: "Aachen", lon: 6.0838, lat: 50.7753, dx: 7, dy: 12, anchor: "start", tier: "major"}
   - {name: "Trier", lon: 6.6371, lat: 49.7499, dx: 7, dy: 4, anchor: "start", tier: "major"}
+  - {name: "Charleroi", lon: 4.4446, lat: 50.4108, dx: 7, dy: 12, anchor: "start", tier: "major"}
+  - {name: "Namur", lon: 4.8675, lat: 50.4674, dx: 7, dy: -6, anchor: "start", tier: "major"}
+  - {name: "Valenciennes", lon: 3.5233, lat: 50.3579, dx: -7, dy: 12, anchor: "end", tier: "major"}
+  - {name: "Charleville-Mezieres", lon: 4.7161, lat: 49.7621, dx: -7, dy: 4, anchor: "end", tier: "major"}
   - {name: "Arlon", lon: 5.8167, lat: 49.6833, dx: -7, dy: -6, anchor: "end", tier: "sample"}
   - {name: "Uccle", lon: 4.3372, lat: 50.8035, dx: 7, dy: 12, anchor: "start", tier: "sample"}
 
 route_subtitles_by_route_id: {}
 
 route_subtitles_by_sku:
-  PRO_FULL: "{territory_name} — Full 5-block H3 Res 12 multimodal, GTFS & 3D morphology mart."
-  ENTERPRISE: "{territory_name} — Enterprise H3 Res 12 quant spatial mart, full GTFS & gravity."
-  FREE_SAMPLE: "{territory_name} — Evaluation H3 Res 12 multimodal & morphology preview slice."
-  B4_N1_N2_N3: "{territory_name} — Urban gravity hierarchy N1-N2-N3 poles & 15 km halo index."
-  B5_GTFS_PEAK_TT: "{territory_name} — 13-operator GTFS peak travel-time & multimodal matrix (H3)."
-  V1_PROPTECH_RESIDENTIAL: "{territory_name} — Residential PropTech, AVM accessibility & 3D built density."
-  V2_RETAIL_FRANCHISE: "{territory_name} — Retail catchment, POI brand affluence & N1-N2-N3 gravity."
-  V3_MOBILITY_GTFS: "{territory_name} — Multimodal transit, 13-operator GTFS & peak O-D mobility."
-  V4_INSURANCE_CLIMATE_ENV: "{territory_name} — Insurance 3D morphology, road canopy & nuisance exposure."
-  V5_INDUSTRY_LOGISTICS: "{territory_name} — Industrial access, highway last-mile & barrier logistics."
-  V6_CROSSBORDER_BENELUX: "{territory_name} — Cross-border commuter & international rail access matrix."
+  PRO_FULL: "{territory_name} — 5-block H3 Res 12 (~10 m) GTFS & 3D FAR spatial mart."
+  ENTERPRISE: "{territory_name} — Enterprise H3 Res 12 (~10 m), {gtfs_count} GTFS & gravity."
+  FREE_SAMPLE: "{territory_name} — Free H3 Res 12 (~10 m) multimodal & 3D FAR preview."
+  B4_N1_N2_N3: "{territory_name} — N1-N2-N3 urban gravity poles & 15 km halo (H3 Res 12)."
+  B5_GTFS_PEAK_TT: "{territory_name} — {gtfs_count} GTFS (transit schedules) peak travel-time matrix."
+  V1_PROPTECH_RESIDENTIAL: "{territory_name} — PropTech AVM access & 3D FAR (building volume density)."
+  V2_RETAIL_FRANCHISE: "{territory_name} — Retail catchment, brand affluence & N1-N2-N3 gravity."
+  V3_MOBILITY_GTFS: "{territory_name} — {gtfs_count} GTFS (transit schedules) & multimodal O-D."
+  V4_INSURANCE_CLIMATE_ENV: "{territory_name} — 3D FAR (building density), canopy & nuisance risk."
+  V5_INDUSTRY_LOGISTICS: "{territory_name} — Industrial access, highway last-mile & barriers."
+  V6_CROSSBORDER_BENELUX: "{territory_name} — Cross-border commuter & rail access (0 PII, GDPR-safe)."
 
 common_blocks:
   gdpr_summary: >-
-    100% Privacy-Safe & GDPR-Native: Built exclusively from public open spatial infrastructure
-    (Overture Maps Foundation CDLA-2.0, OpenStreetMap ODbL-1.0, and 13 official public GTFS transit
-    feeds). Contains 0 PII, 0 personal identifiers, 0 mobile SDK bidstream traces, and 0 individual
-    tracking data. Safe for regulated banking, insurance, and enterprise AI workflows.
+    0 PII (no mobile tracking, GDPR-safe): Built strictly from public open data (Overture Maps
+    CDLA-2.0, OpenStreetMap ODbL-1.0, and {gtfs_count} GTFS (official transit schedules)). Zero
+    MAIDs, zero SDK traces, zero DPA required for banking, insurance, or enterprise AI.
   border_honesty_notice: >-
-    Boundary Transparency Notice: The certified commercial baseline corridor spans BBOX
-    [1.80, 49.30, 6.95, 51.80] in OGC:CRS84. Belgium (be_national) and Luxembourg (lu_national)
-    have 100% national administrative coverage. Border limits at 49.30N, 6.95E, and 51.80N strictly
-    exclude Metz, Nancy, Saarbruecken, Bonn, and Rotterdam/Randstad, and bisect Cologne. No NL or
-    DE national pack is commercialized on this vintage. Exact polygons are shipped in
-    manifests/territory_boundaries.geojson.
+    Boundary Transparency: Baseline corridor spans BBOX [1.80, 49.30, 6.95, 51.80] (OGC:CRS84)
+    across {countries_count} countries and {territories_count} canonical territories ({basins_count}
+    cross-border basins). Belgium and Luxembourg have 100% national coverage; limits at 49.30N,
+    6.95E, and 51.80N exclude Metz, Nancy, Saarbruecken, Bonn, and Rotterdam/Randstad and bisect
+    Cologne (0 NL/DE national pack). Exact polygons in manifests/territory_boundaries.geojson.
   roi_pitch_build_vs_buy: >-
-    Build vs Buy ROI: Replicating this cross-border multimodal dataset internally requires harmonizing
-    5 countries of Overture 3D morphology, compiling a multi-country OSM Valhalla routing graph with
-    13 live GTFS operator feeds, calibrating peak-hour public-transit isochrones across 14.97M H3
-    res12 cells, and maintaining quarterly schema stability (6-9 engineering months + continuous
-    compute). With ready-to-join H3 INT64/VARCHAR keys and strict INT32/INT64 lakehouse types on
-    AWS S3, analytics teams join their own assets in 5 minutes of SQL.
+    Build vs Buy ROI: Skip 6-9 months of engineering to harmonize {countries_count} countries of
+    3D FAR (building volume density), compile OSM routing with {gtfs_count} GTFS (official transit
+    schedules), and calibrate {res12_cells_short} H3 Res 12 (~10 m street cells) and
+    {res9_hexes_short} H3 Res 9 (~175 m blocks). Join on INT64/VARCHAR H3 keys from AWS S3
+    ({s3_region}) in 5 minutes of SQL.
 
 playbooks:
   snowflake:
     portal_label: "Snowflake Marketplace"
     filename: "PUBLISH_PLAYBOOK_SNOWFLAKE.md"
     listing_filename: "LISTING_SNOWFLAKE.md"
-    subtitle: "Ready-to-join Benelux cross-border H3 Res 12 multimodal accessibility, 3D urban morphology & 13-operator GTFS data mart."
-    hosting_policy: "Single AWS S3 staging bucket ({s3_bucket_uri}, region {s3_region}) feeding Snowflake Managed / Apache Iceberg Tables + Secure Views (0 External Tables in native Listings; On-Demand Auto-Fulfillment)."
-    eu_mcd_rule: "STRICT EU GOVERNANCE: allow_mcd_eu=false on all EU listings. Do NOT enable or advertise Snowflake Marketplace Capacity Drawdown (MCD closed in EU). Publish Free Samples publicly and convert paid tiers via Standard Paid Listing (Stripe Connect) or Private Listing with direct B2B invoicing."
+    subtitle: "Benelux H3 Res 12 (~10 m street cells) spatial mart: {gtfs_count} GTFS (official transit schedules), 3D FAR & 0 PII."
+    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) feeding Snowflake Managed / Apache Iceberg Tables + Secure Views (0 External Tables; On-Demand Auto-Fulfillment)."
+    eu_mcd_rule: "EU GOVERNANCE: allow_mcd_eu=false on all EU listings (MCD closed in EU). Publish Free Samples publicly; convert paid tiers via Standard Paid or Private Listing."
     ui_checklist_extra:
-      - "Listing Delivery: Native Managed Tables or Apache Iceberg Tables (INT32/INT64 strict; 0 unsigned/INT8/INT16; 0 CREATE EXTERNAL TABLE in native Listing)."
-      - "Vertical Delivery: Expose V1..V6 via CREATE OR REPLACE SECURE VIEW (sql/snowflake_ddl_and_views.sql) with zero physical duplication."
-      - "Auto-Fulfillment: Start in single EU region ({s3_region}) with On-Demand Auto-Fulfillment enabled."
-      - "Geographic Facet (OR logic): Check only Belgium and/or Luxembourg on national/basin listings to avoid false FR/DE national leads."
-      - "Cadence: Quarterly (aligned with Overture + OSM + 13 GTFS non-holiday baseline)."
-      - "Quickstart Notebook: Attach notebooks/quickstart_snowflake.ipynb (offline-validated on sample_arlon_lux_border; Snowpark/SQL H3 ready)."
+      - "Delivery: Managed or Apache Iceberg Tables (INT32/INT64 strict; 0 CREATE EXTERNAL TABLE)."
+      - "Verticals: Expose V1..V6 via SECURE VIEW (sql/snowflake_ddl_and_views.sql), zero physical duplication."
+      - "Auto-Fulfillment: Single EU region ({s3_region}) with On-Demand Auto-Fulfillment."
+      - "Geo Facet (OR): Check Belgium and/or Luxembourg only on national/basin listings."
+      - "Cadence: Quarterly ({gtfs_count} GTFS (official transit schedules) + Overture + OSM)."
+      - "Notebook: Attach notebooks/quickstart_snowflake.ipynb (validated on sample_arlon_lux_border)."
   datarade:
     portal_label: "Datarade"
     filename: "PUBLISH_PLAYBOOK_DATARADE.md"
     listing_filename: "LISTING_DATARADE.md"
-    subtitle: "Unified Belgium, Luxembourg & Benelux cross-border H3 Res 12 & Res 9 accessibility, GTFS transit & 3D morphology data."
-    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, region {s3_region}) delivering pre-signed direct B2B links for dual-format bundles (parquet_res12 + geoparquet_res9 + gpkg_res9 + csv_res9)."
-    eu_mcd_rule: "SHOWCASE CAP GOVERNANCE: Exactly 3 cap PUBLIC_LISTING storefronts (benelux_fr_de_corridor, be_national, lu_crossborder_basin); all 6 verticals V1..V6 routed as PRIVATE_OFFER sub-options. Always display transparent 'Starts at EUR ...' pricing and activate the 'Free sample preview' badge."
+    subtitle: "Belgium, Luxembourg & Benelux H3 Res 12 (~10 m street cells) & H3 Res 9 (~175 m blocks): {gtfs_count} GTFS & 3D FAR."
+    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) serving pre-signed B2B links (parquet_res12, geoparquet_res9, gpkg_res9, csv_res9)."
+    eu_mcd_rule: "SHOWCASE GOVERNANCE: 3 PUBLIC_LISTING storefronts + 8 PRIVATE_OFFER verticals V1..V6. Display 'Starts at EUR ...' pricing and 'Free sample preview' badge."
     ui_checklist_extra:
-      - "Primary Category: Geospatial Data; Subcategories: Transit Data, Mobility Data, Building Footprint Data, POI Data, GIS Data, Location Data."
-      - "Low-Competition Use Cases: Real Estate Analytics, Urban Planning, Transportation Planning, Urban Mobility Analysis, Origin-Destination (O-D) Analysis, ESG Risk Assessment, Data Science, Business Intelligence (BI)."
-      - "Required Filter Attributes: lat (Latitude), lon (Longitude), country_iso2 (Country Code Alpha-2), street_name (Address)."
-      - "Dual Format Delivery: parquet_res12 (lakehouse/Python) + geoparquet_res9, gpkg_res9, csv_res9 (QGIS/BI/Excel)."
-      - "Pricing & Preview: Transparent 'Starts at EUR ... / purchase' pricing + Free sample preview attached."
+      - "Categories: Geospatial Data | Transit, Mobility, Building Footprint, POI, GIS, Location Data."
+      - "Use Cases: Real Estate, Urban & Transport Planning, O-D Mobility, ESG Risk, Data Science, BI."
+      - "Filter Attributes: lat, lon, country_iso2, street_name."
+      - "Dual Format: H3 Res 12 (~10 m street cells) Parquet + H3 Res 9 (~175 m blocks) GeoParquet/GPKG/CSV."
+      - "Pricing & Preview: Transparent 'Starts at EUR ... / purchase' + Free sample preview."
   databricks:
     portal_label: "Databricks Marketplace"
     filename: "PUBLISH_PLAYBOOK_DATABRICKS.md"
     listing_filename: "README_DATABRICKS.md"
-    subtitle: "Belgium, Luxembourg & Benelux derived multimodal GTFS peak travel-time & N1-N2-N3 gravity Delta Lake tables (H3 Res 12)."
-    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, region {s3_region}) backing Unity Catalog / Delta Sharing tables (delta_res12 with real _delta_log/, INT32/INT64 strict)."
-    eu_mcd_rule: "DIFFERENTIATION GOVERNANCE: Strict exclusion of standalone raw blocks (B1_SPINE, B2_LOCAL) to avoid overlapping free Overture catalogs. Publish exclusively heavy derived computation products (B5_GTFS_PEAK_TT, B4_N1_N2_N3, V3_MOBILITY_GTFS, V6_CROSSBORDER_BENELUX, PRO_FULL) with country keywords (Belgium, Luxembourg, Benelux) at the start of every title."
+    subtitle: "Belgium, Luxembourg & Benelux Delta Lake H3 Res 12 (~10 m street cells): {gtfs_count} GTFS & N1-N2-N3 gravity."
+    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) backing Unity Catalog / Delta Sharing (delta_res12 with _delta_log/, INT32/INT64 strict)."
+    eu_mcd_rule: "DIFFERENTIATION: Exclude standalone raw blocks (B1_SPINE, B2_LOCAL). Ship derived products (B5_GTFS_PEAK_TT, B4_N1_N2_N3, V3, V6, PRO_FULL) with country keywords first."
     ui_checklist_extra:
-      - "Format: Native Delta Lake tables (delta_res12 with _delta_log/ materialized in release/data/delta, protocol minReader=1/minWriter=2)."
-      - "Title SEO Rule: No country search filter in Databricks UI -> start every title with Belgium, Luxembourg, or Benelux."
-      - "Verticals: Expose V1..V6 views via sql/databricks_views_v1_v6.sql without physical duplication."
-      - "Quickstart Notebook: Attach notebooks/quickstart_databricks.ipynb validated headless on sample_arlon_lux_border."
+      - "Format: Native Delta Lake (delta_res12 with _delta_log/ in release/data/delta)."
+      - "Title SEO: Start every title with Belgium, Luxembourg, or Benelux."
+      - "Verticals: Expose V1..V6 via sql/databricks_views_v1_v6.sql with zero duplication."
+      - "Notebook: Attach notebooks/quickstart_databricks.ipynb (validated on sample_arlon_lux_border)."
   carto:
     portal_label: "CARTO Data Observatory & BYOC"
     filename: "PUBLISH_PLAYBOOK_CARTO.md"
     listing_filename: "LISTING_CARTO.md"
-    subtitle: "OGC:CRS84 GeoParquet 1.1 H3 Res 9/8 & tabular H3 Res 12 multimodal accessibility for CARTO Workflows & Data Observatory."
-    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, region {s3_region}) serving GeoParquet 1.1 (OGC:CRS84) at H3 res9/res8 + tabular parquet_res12 for BYOC BigQuery/Snowflake & Data Observatory."
-    eu_mcd_rule: "CARTO NOMENCLATURE GOVERNANCE: Enforce exact title motif '[Theme] - [Zone] (H3 Resolution X)' targeting open shelves Housing, Derived, and Human Mobility. Zero WKB geometry on H3 res12; ship GeoParquet 1.1 OGC:CRS84 polygons strictly on H3 res9 and H3 res8."
+    subtitle: "OGC:CRS84 GeoParquet 1.1 H3 Res 9 (~175 m blocks) & H3 Res 12 (~10 m street cells) for CARTO Workflows."
+    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) serving GeoParquet 1.1 (OGC:CRS84) H3 res9/res8 + tabular parquet_res12."
+    eu_mcd_rule: "CARTO NOMENCLATURE: Title motif '[Theme] - [Zone] (H3 Resolution X)' in Housing, Derived, Human Mobility. Zero WKB on res12; GeoParquet 1.1 on res9/res8."
     ui_checklist_extra:
-      - "Target Categories: Housing, Derived, Human Mobility (avoid saturated Demographics shelf)."
-      - "Title Pattern: Strictly '[Theme] - [Zone] (H3 Resolution X)' (e.g. Housing - Belgium (H3 Resolution 9))."
-      - "Dual Track: Immediate CARTO BYOC SQL templates (sql/carto_workflows_join.sql using ST_GEOGPOINT(lon, lat)) + curated Data Observatory partner dossier."
-      - "Spatial Standard: GeoParquet 1.1.0 with OGC:CRS84 CRS and bbox covering on res9/res8; tabular H3 keys on res12."
+      - "Target Categories: Housing, Derived, Human Mobility."
+      - "Title Pattern: '[Theme] - [Zone] (H3 Resolution X)' (e.g. Housing - Belgium (H3 Resolution 9))."
+      - "Dual Track: BYOC SQL (sql/carto_workflows_join.sql with ST_GEOGPOINT(lon, lat)) + Data Observatory."
+      - "Spatial Standard: GeoParquet 1.1.0 (OGC:CRS84) on res9/res8; tabular H3 keys on res12."
 
 listings:
   changelog_header: |
     # {portal_label} Release Changelog — {catalog_version}
 
     - **Target Portal**: `{portal_label}` (`{portal_slug}`)
-    - **Catalog Version**: `{catalog_version}` (SemVer `1.0.0`)
-    - **Release Mode**: `{release_mode}`
-    - **Parent Certified ISO Capsule**: `{parent_iso_run_id}`
-    - **Overture Maps Vintage**: `{overture_release}` (`{overture_dataset}`)
-    - **OSM & GTFS Drop Date**: `{drop_date}` (`{gtfs_count}` active public transit operators)
-    - **Hosting Architecture**: Single AWS S3 bucket `{s3_bucket_uri}` (`{s3_region}`)
-    - **Routed Territories**: `{routed_territories_csv}`
-    - **Required Delivery Formats**: `{required_formats_csv}`
-    - **Portal Documentation**: `docs/{playbook_filename}`, `docs/{listing_filename}`, `docs/DATA_DICTIONARY.csv`
-    - **Portal License**: `legal/{eula_template}`
-    - **Spatial Reference**: `OGC:CRS84` strict (`0` WKB geometry on H3 res12; GeoParquet 1.1.0 on H3 res9/res8)
-    - **Type System**: Strict Lakehouse `BIGINT` / `INTEGER` / `FLOAT` / `DOUBLE` / `BOOLEAN` / `VARCHAR` (`0` unsigned, `0` INT8/INT16)
+    - **Catalog Version**: `{catalog_version}` (SemVer `1.0.0`) | **Release Mode**: `{release_mode}`
+    - **Parent ISO Capsule**: `{parent_iso_run_id}` | **Overture**: `{overture_release}` (`{overture_dataset}`)
+    - **OSM & GTFS Drop**: `{drop_date}` (`{gtfs_count}` GTFS (official transit schedules))
+    - **Hosting**: Single AWS S3 `{s3_bucket_uri}` (`{s3_region}`) | **Privacy**: `0 PII (no mobile tracking, GDPR-safe)`
+    - **Routed Territories**: `{routed_territories_csv}` | **Formats**: `{required_formats_csv}`
+    - **Docs & License**: `docs/{playbook_filename}`, `docs/{listing_filename}`, `docs/DATA_DICTIONARY.csv`, `legal/{eula_template}`
+    - **Spatial & Types**: `OGC:CRS84` (H3 Res 12 (~10 m street cells) tabular; H3 Res 9 (~175 m blocks) GeoParquet 1.1); strict `INT32`/`INT64`
 
     ## v1.0.0 — Initial {portal_label} Commercial Release
-    - Self-contained `{portal_slug}` portal kit sharing root `../data/` with zero Parquet duplication.
-    - Exact boundary GeoJSON scoped to `{portal_slug}` routed and sample territories (`manifests/territory_boundaries.geojson`, `OGC:CRS84`).
-    - Filtered `docs/DATA_DICTIONARY.csv` aligned strictly on `{portal_slug}` routed SKUs and delivery formats (`{required_formats_csv}`).
-    - Operator publish guide (`docs/{playbook_filename}`), listing copy (`docs/{listing_filename}`), and portal EULA (`legal/{eula_template}`).
+    - Sealed `{portal_slug}` kit sharing root `../data/` with zero Parquet duplication.
+    - Scoped `manifests/territory_boundaries.geojson` (`OGC:CRS84`), `docs/DATA_DICTIONARY.csv`, playbook, listing, and EULA.
 
 legal:
   ATTRIBUTION_AND_LICENSES.txt: |
@@ -161,192 +155,198 @@ legal:
     ================================================================================
     Catalog Version      : {catalog_version} (Schema 1.0.0)
     Overture Release     : {overture_release} ({overture_dataset})
-    OSM / GTFS Drop Date : {drop_date}
+    OSM / GTFS Drop Date : {drop_date} | Coverage: {countries_count} countries, {territories_count} territories
     Spatial Reference    : OGC:CRS84
 
     1. OVERTURE MAPS FOUNDATION (CDLA-Permissive-2.0)
-       - Portions of administrative divisions, buildings, addresses, places, land use,
-         and transportation metadata are derived from Overture Maps Foundation data
-         licensed under Community Data License Agreement - Permissive, Version 2.0
-         (CDLA-Permissive-2.0).
-       - Public attribution string: "Data derived from Overture Maps Foundation (CDLA-2.0)."
+       - Divisions, 3D FAR (building volume density), addresses, places, land use, and road
+         metadata derived from Overture Maps Foundation (CDLA-Permissive-2.0).
+       - Attribution: "Data derived from Overture Maps Foundation (CDLA-2.0)."
 
     2. OPENSTREETMAP & VALHALLA MULTIMODAL ROUTING (ODbL-1.0)
-       - Multimodal travel-time metrics (tt* columns), walk/bike/auto reachability
-         indicators, and barrier/circuity ratios are statistical Produced Works
-         computed over OpenStreetMap road networks via Valhalla routing engine.
-       - Zero raw OSM geometries or routable street graphs are redistributed at H3 res12.
-       - Public attribution string: "(c) OpenStreetMap contributors (ODbL-1.0)."
+       - Travel-time metrics, reachability, and barrier ratios are Produced Works over
+         OpenStreetMap road networks (0 raw OSM geometries redistributed on H3 Res 12).
+       - Attribution: "(c) OpenStreetMap contributors (ODbL-1.0)."
 
-    3. PUBLIC TRANSIT GTFS OPERATORS ({gtfs_count} OPERATORS INTEGRATED)
-       The unified cross-border transit matrix integrates the following {gtfs_count}
-       official public transit feeds (see config/csv/gtfs_sources_cfg.csv):
+    3. PUBLIC TRANSIT GTFS OPERATORS ({gtfs_count} OFFICIAL TRANSIT SCHEDULES)
+       Integrated feeds across {countries_count} countries (see config/csv/gtfs_sources_cfg.csv):
     {gtfs_operators_inventory}
 
-    4. COLUMN-LEVEL LICENSE TRACEABILITY
-       Every public column in docs/DATA_DICTIONARY.csv carries an explicit license_tag
-       (CDLA_2_0, ODBL_1_0, or GTFS) and Parquet KV_METADATA records attribution,
-       license, schema_version, and catalog_version.
+    4. COLUMN-LEVEL TRACEABILITY
+       Every column in docs/DATA_DICTIONARY.csv carries a license_tag (CDLA_2_0, ODBL_1_0, GTFS).
 
   PRIVACY_GDPR_STATEMENT.md: |
     # Privacy & GDPR Compliance Statement — Release {catalog_version}
 
-    ## 1. Zero Personal Data (0 PII / 0 Tracking)
-    This commercial geospatial dataset (`{catalog_version}`) contains **zero Personally
-    Identifiable Information (PII)**, **zero mobile device identifiers (MAIDs)**, **zero
-    SDK/bidstream location traces**, and **zero behavioral tracking records**.
+    ## 1. 0 PII (no mobile tracking, GDPR-safe)
+    This dataset (`{catalog_version}`) contains **0 PII**, zero mobile device IDs (MAIDs),
+    zero SDK/bidstream traces, and zero behavioral tracking across all {territories_count}
+    territories ({countries_count} countries).
 
     ## 2. Public Open Infrastructure Sources Only
-    All indicators are deterministic spatial aggregations on an H3 hexagonal grid
-    (`h3_res12`, `h3_res9`, `h3_res8`) computed exclusively from public institutional
-    open data:
-    - Overture Maps Foundation (`CDLA-2.0`)
-    - OpenStreetMap road topology (`ODbL-1.0`)
-    - {gtfs_count} official public transit schedules (`GTFS`)
+    Deterministic spatial aggregations on H3 Res 12 (~10 m street cells) and H3 Res 9 (~175 m
+    blocks) built exclusively from Overture Maps (`CDLA-2.0`), OpenStreetMap (`ODbL-1.0`), and
+    {gtfs_count} GTFS (official transit schedules).
 
     ## 3. GDPR Applicability (Regulation EU 2016/679)
-    Because no natural person is identified or identifiable directly or indirectly from
-    the hexagonal urban infrastructure indicators, the dataset falls outside the scope of
-    personal data processing under Article 4(1) GDPR. No Data Processing Agreement (DPA)
-    or consent management proof is required for ingestion into enterprise data warehouses.
+    No natural person is identifiable directly or indirectly (outside Art. 4(1) GDPR). No DPA or
+    consent management proof is required for enterprise warehouse ingestion.
 
   CUSTOM_EULA_SNOWFLAKE.md: |
     # Commercial Data License Agreement — Snowflake Marketplace ({catalog_version})
 
-    1. **Scope & Delivery**: Licensed for internal analytical use inside the Licensee's
-       Snowflake account via Managed / Apache Iceberg Tables and Secure Views provisioned
-       from AWS S3 (`{s3_bucket_uri}`, `{s3_region}`). External Tables are not used for
-       native Snowflake Marketplace Listings.
-    2. **EU Commercial Governance**: Snowflake Marketplace Capacity Drawdown (MCD) is
-       explicitly disabled (`allow_mcd_eu=false`) in the European Union. Paid subscriptions
-       operate via Standard Paid Listing or Private Listing direct B2B invoicing.
-    3. **Permitted Use & Derived Analytics**: Licensee may join the dataset on `h3_res12`
-       or `h3_res12_hex` with proprietary data, train internal ML models, and build internal
-       BI dashboards. Standalone resale or bulk redistribution of raw tables requires a
-       separate OEM addendum.
-    4. **Open Data Attribution & ODbL Respect**: Licensee shall preserve attributions in
-       `legal/ATTRIBUTION_AND_LICENSES.txt` (Overture CDLA-2.0, OpenStreetMap ODbL-1.0,
-       and the {gtfs_count} public GTFS operators). Nothing in this EULA restricts rights
-       granted directly under upstream open data licenses.
-    5. **Boundary Honesty**: Coverage matches `manifests/territory_boundaries.geojson`
-       (`OGC:CRS84`); border corridor limits (`49.30N`/`6.95E`/`51.80N`) are disclosed
-       explicitly with zero implied national NL/DE coverage on this vintage.
+    1. **Scope & Delivery**: Internal analytical use via Snowflake Managed / Apache Iceberg Tables
+       and Secure Views from AWS S3 (`{s3_bucket_uri}`, `{s3_region}`; 0 External Tables).
+    2. **EU Governance**: `allow_mcd_eu=false` strict in EU (MCD closed). Paid tiers via Standard
+       Paid or Private Listing direct B2B invoicing.
+    3. **Permitted Use**: Join on H3 Res 12 (~10 m street cells) keys with proprietary assets,
+       train internal ML models, and build internal BI. Raw resale requires an OEM addendum.
+    4. **Attribution & Privacy**: 0 PII (no mobile tracking, GDPR-safe). Preserve attributions in
+       `legal/ATTRIBUTION_AND_LICENSES.txt` (CDLA-2.0, ODbL-1.0, {gtfs_count} GTFS operators).
+    5. **Boundaries**: Scoped to `manifests/territory_boundaries.geojson` (`OGC:CRS84`; bounds
+       `49.30N`/`6.95E`/`51.80N`, 0 implied NL/DE national coverage).
 
   CUSTOM_EULA_DATABRICKS.md: |
     # Commercial Data License Agreement — Databricks Marketplace ({catalog_version})
 
-    1. **Scope & Delta Sharing Delivery**: Licensed for internal analytical, ML, and Lakehouse
-       workloads via Databricks Unity Catalog / Delta Sharing tables (`delta_res12` with
-       `_delta_log/`) hosted on AWS S3 (`{s3_bucket_uri}`, `{s3_region}`).
-    2. **Derived Heavy-Compute Scope**: Covers derived multimodal travel-time matrices
-       (`B5_GTFS_PEAK_TT`), urban gravity hierarchy (`B4_N1_N2_N3`), mobility verticals
-       (`V3_MOBILITY_GTFS`, `V6_CROSSBORDER_BENELUX`), and `PRO_FULL` bundles.
-    3. **Permitted Use**: Internal feature engineering, PySpark/ML training, and spatial
-       analytics. Redistribution of unaggregated tables outside Licensee's workspace requires
-       a separate OEM license.
-    4. **Upstream Open Data Compliance**: Preserves full attribution to Overture Maps
-       (`CDLA-2.0`), OpenStreetMap (`ODbL-1.0`), and {gtfs_count} GTFS operators as listed
-       in `legal/ATTRIBUTION_AND_LICENSES.txt`.
-    5. **Geographic Boundaries**: Delivered strictly within `manifests/territory_boundaries.geojson`
-       (`OGC:CRS84`), documenting corridor boundaries (`49.30N`/`6.95E`/`51.80N`).
+    1. **Scope & Delta Sharing**: Internal analytics and ML via Unity Catalog / Delta Sharing
+       (`delta_res12` with `_delta_log/`) on AWS S3 (`{s3_bucket_uri}`, `{s3_region}`).
+    2. **Derived Heavy-Compute Scope**: Covers `B5_GTFS_PEAK_TT`, `B4_N1_N2_N3`, `V3_MOBILITY_GTFS`,
+       `V6_CROSSBORDER_BENELUX`, and `PRO_FULL` across {countries_count} countries ({basins_count}
+       cross-border basins).
+    3. **Permitted Use**: Internal feature engineering, PySpark/ML, and spatial analytics. External
+       redistribution of unaggregated tables requires an OEM license.
+    4. **Attribution & Privacy**: 0 PII (no mobile tracking, GDPR-safe). Preserve attributions to
+       Overture (`CDLA-2.0`), OpenStreetMap (`ODbL-1.0`), and {gtfs_count} GTFS operators.
+    5. **Boundaries**: Strictly within `manifests/territory_boundaries.geojson` (`OGC:CRS84`).
 
   EULA_CARTO_SPATIAL.md: |
     # Commercial Spatial Data License Agreement — CARTO Data Observatory & BYOC ({catalog_version})
 
-    1. **Scope & Spatial Formats**: Covers `GeoParquet 1.1` (`OGC:CRS84`) H3 Resolution 9
-       and Resolution 8 roll-ups and tabular `H3 Resolution 12` Parquet tables (`0` WKB at
-       res12) delivered via CARTO Data Observatory or CARTO BYOC (BigQuery/Snowflake/AWS S3
-       `{s3_bucket_uri}`).
-    2. **Permitted Spatial BI Use**: Interactive mapping, CARTO Builder dashboards, CARTO
-       Workflows spatial joins, and internal site-selection analytics.
-    3. **Attribution & Open Licenses**: Public map visualizations must retain attribution to
-       Overture Maps Foundation (`CDLA-2.0`), OpenStreetMap contributors (`ODbL-1.0`), and
-       the {gtfs_count} GTFS transit operators (`legal/ATTRIBUTION_AND_LICENSES.txt`).
-    4. **Geographic Transparency**: Exact territory boundaries are provided in
-       `manifests/territory_boundaries.geojson` (`OGC:CRS84`).
+    1. **Scope & Formats**: `GeoParquet 1.1` (`OGC:CRS84`) H3 Res 9 (~175 m blocks) & Res 8
+       roll-ups + tabular H3 Res 12 (~10 m street cells) Parquet via CARTO DO or BYOC AWS S3
+       (`{s3_bucket_uri}`).
+    2. **Permitted Use**: Interactive CARTO Builder maps, CARTO Workflows joins, and internal BI.
+    3. **Attribution & Privacy**: 0 PII (no mobile tracking, GDPR-safe). Retain Overture
+       (`CDLA-2.0`), OpenStreetMap (`ODbL-1.0`), and {gtfs_count} GTFS attributions.
+    4. **Boundaries**: Exact territory polygons in `manifests/territory_boundaries.geojson`
+       (`OGC:CRS84`).
 
   DIRECT_B2B_EULA_TEMPLATE.md: |
     # Direct B2B & Datarade Commercial Data License Agreement ({catalog_version})
 
-    1. **Delivery Channel**: Pre-signed AWS S3 delivery (`{s3_bucket_uri}`, `{s3_region}`)
-       covering dual-format bundles (`parquet_res12`, `geoparquet_res9`, `gpkg_res9`,
-       `csv_res9`) for Datarade inquiries and direct B2B licensing.
-    2. **License Grant**: Non-exclusive, non-transferable annual or one-time commercial
-       license for Licensee's internal analytics, underwriting, site selection, and BI.
-    3. **Free Sample Preview**: Free preview slices (`sample_brussels_uccle`,
-       `sample_arlon_lux_border`) are licensed strictly for non-production evaluation.
-    4. **Open Data Attribution & Privacy**: Zero PII (`legal/PRIVACY_GDPR_STATEMENT.md`).
-       Upstream open data attributions (`CDLA-2.0`, `ODbL-1.0`, {gtfs_count} GTFS operators)
-       in `legal/ATTRIBUTION_AND_LICENSES.txt` apply in full.
-    5. **Territory Scope & Caveats**: Licensed strictly per `territory={{slug}}` polygon in
-       `manifests/territory_boundaries.geojson` (`OGC:CRS84`). Corridor bounds (`49.30N`/
-       `6.95E`/`51.80N`) exclude Metz, Nancy, Saarbruecken, Bonn, and Rotterdam/Randstad.
+    1. **Delivery**: Pre-signed AWS S3 (`{s3_bucket_uri}`, `{s3_region}`) dual-format bundles
+       (`parquet_res12`, `geoparquet_res9`, `gpkg_res9`, `csv_res9`) for Datarade & direct B2B.
+    2. **License Grant**: Non-exclusive, non-transferable license for internal analytics, AVM,
+       underwriting, site selection, and BI across licensed territory partitions.
+    3. **Free Samples**: `sample_brussels_uccle` and `sample_arlon_lux_border` for evaluation only.
+    4. **Attribution & Privacy**: 0 PII (no mobile tracking, GDPR-safe; `PRIVACY_GDPR_STATEMENT.md`).
+       Upstream attributions (`CDLA-2.0`, `ODbL-1.0`, {gtfs_count} GTFS) apply in full.
+    5. **Territory Scope**: Licensed per `territory` partition in `manifests/territory_boundaries.geojson`
+       (`OGC:CRS84`). Bounds (`49.30N`/`6.95E`/`51.80N`) exclude Metz, Nancy, Saarbruecken, Bonn,
+       and Rotterdam/Randstad.
 
 assets_svg_specs:
   - filename: "01_architecture_h3_res12.svg"
-    title: "5 Modular Spatial Layers at Street Precision (~10 m)"
-    subtitle: "Ready-to-Join H3 Hexagonal Data Mart | Strict INT32/INT64 Schema | 0 PII GDPR-Native"
-    accent: "#005A9C"
+    title: "5 Spatial Layers on H3 Res 12 (~10 m street cells)"
+    subtitle: "Ready-to-Join H3 Mart | Strict INT32/INT64 | 0 PII (no mobile tracking, GDPR-safe)"
+    accent: "#1E40AF"
     highlights:
-      - "Spatial Spine (~10 m Cells): H3 Res 12 keys, OGC:CRS84 coordinates and admin labels"
-      - "Street Morphology & Risk: 3D built density, road canopy, noise and barrier exposure"
-      - "Commercial & POI Gravity: Brand affluence, retail catchment and service density"
-      - "Urban Pole Hierarchy: Multi-tier regional hubs ranked across a 15 km catchment"
-      - "Peak Multimodal Access: Walk, bike, auto and 13-operator GTFS transit travel times"
+      - "H3 Res 12 (~10 m street cells): {res12_cells_short} cells, OGC:CRS84 coords & admin labels"
+      - "3D FAR (building volume density): Built density, road canopy, noise & barrier risk"
+      - "Commercial & POI Gravity: Brand affluence, retail catchment & service density"
+      - "Urban Pole Hierarchy: Multi-tier N1-N2-N3 hubs ranked across a 15 km catchment"
+      - "Peak Multimodal Access: Walk, bike, auto & {gtfs_count} GTFS (official transit schedules)"
   - filename: "02_crossborder_proof_benelux.svg"
-    title: "Seamless Benelux Cross-Border Continuity (5 Countries)"
-    subtitle: "Unified BE-LU-FR-NL-DE Spatial Fabric Eliminating National Border Blind Spots"
+    title: "Seamless Benelux Continuity ({countries_count} Countries)"
+    subtitle: "Unified BE-LU-FR-NL-DE Spatial Fabric Eliminating Border Blind Spots"
     accent: "#009E73"
     highlights:
-      - "100% National Coverage: Complete Belgium (3 Regions) and Luxembourg (12 Cantons)"
-      - "4 Commuter Basins: Luxembourg CB, Lille-Courtrai, Meuse-Rhine and Scheldt-Brabant"
-      - "Cross-Border Mobility Proof: Continuous road and international rail access across borders"
+      - "100% National Coverage: Complete Belgium (3 Regions) & Luxembourg (12 Cantons)"
+      - "{basins_count} Cross-Border Basins: Luxembourg, Lille-Courtrai, Hainaut-Ardennes, Meuse-Rhine & Scheldt"
+      - "Continuous Mobility: Unbroken road and international rail access across borders"
       - "Boundary Transparency: Corridor bounds 49.30N / 6.95E / 51.80N openly disclosed"
   - filename: "03_multimodal_gtfs_13_ops.svg"
-    title: "13-Operator Unified Public Transit & Mobility Matrix"
-    subtitle: "Peak Walk, Bicycle, Public Transit & Auto Accessibility Across BE-LU-FR-NL-DE"
+    title: "{gtfs_count} GTFS (official transit schedules) Mobility Matrix"
+    subtitle: "Peak Walk, Bike, Transit & Auto Accessibility Across {countries_count} Countries"
     accent: "#D55E00"
     highlights:
-      - "Belgium & Luxembourg (5): STIB, TEC, De Lijn, SNCB and Mobiliteit_LU schedules"
-      - "France Border Feeds (6): SNCF, Grand Est, Ilevia, DKBUS, STIBUS and Transvilles"
-      - "Netherlands & Germany (2): Official OVapi NL and DELFI DE cross-border transit feeds"
-      - "Zero Mobile Tracking: 100% deterministic official schedules, 0 PII and GDPR-native"
+      - "Belgium & Luxembourg: STIB, TEC, De Lijn, SNCB & Mobiliteit_LU schedules"
+      - "France Border Feeds: SNCF, Grand Est, Ilevia, DKBUS, STIBUS & Transvilles"
+      - "Netherlands & Germany: Official OVapi NL & DELFI DE cross-border feeds"
+      - "Privacy-Native: 0 PII (no mobile tracking, GDPR-safe) deterministic schedules"
   - filename: "04_urban_micro_granularity.svg"
-    title: "Street Precision (~10 m) to Neighborhood BI (~175 m)"
-    subtitle: "Dual-Scale Delivery: H3 Res 12 (~307 m2) Analytics + H3 Res 9 / Res 8 GIS Roll-Ups"
-    accent: "#0072B2"
+    title: "H3 Res 12 (~10 m street cells) to H3 Res 9 (~175 m blocks)"
+    subtitle: "Dual-Scale Delivery: {res12_cells_short} Street Cells + {res9_hexes_short} BI Hexes"
+    accent: "#2563EB"
     highlights:
-      - "Street Precision (~10 m): Tabular H3 Res 12 (~307 m2) ready for cloud SQL & ML"
-      - "Neighborhood BI (~175 m): Ready-to-map H3 Res 9 & Res 8 GeoParquet 1.1, GPKG, CSV"
-      - "Quality-Verified Roll-Ups: Clean BI indicators with isolated outlier cells filtered"
-      - "Consistent Border Metrics: Area coverage indicators ensure fair boundary comparisons"
+      - "H3 Res 12 (~10 m street cells): Tabular Parquet ready for cloud SQL & ML"
+      - "H3 Res 9 (~175 m blocks): Ready-to-map GeoParquet 1.1, GPKG & CSV.gz"
+      - "3D FAR (building volume density): Outlier-filtered urban morphology roll-ups"
+      - "Fair Border Metrics: Area coverage indicators ensure unbiased boundary BI"
   - filename: "05a_corridor_and_countries.svg"
-    title: "Cross-Border Coverage & National Borders (BE-LU-FR-NL-DE)"
-    subtitle: "Light-Mode Unified Portal Footprint with Clipped National Borders & Reference Cities (OGC:CRS84)"
-    accent: "#005A9C"
+    title: "Cross-Border Coverage & Borders ({countries_count} Countries)"
+    subtitle: "Unified Portal Footprint with Clipped Borders & Reference Cities (OGC:CRS84)"
+    accent: "#1E40AF"
     highlights:
       - "Unified portal coverage polygon on light cartographic basemap with crisp national borders"
-      - "Colorblind-safe Okabe-Ito palette, 8 major reference cities and transparent boundary caveats"
+      - "Violet-free palette, major reference cities & transparent corridor boundary caveats"
   - filename: "05b_regional_packs_split.svg"
-    title: "Commercial Territory Packs Split (Zero Overlap)"
-    subtitle: "2x2 Small Multiples Showing Each Routed Commercial Pack Independently (OGC:CRS84)"
+    title: "Commercial Territory Packs Split (0 Overlap)"
+    subtitle: "2x2 Small Multiples Showing Each Routed Pack Independently (OGC:CRS84)"
     accent: "#E69F00"
     highlights:
       - "One isolated commercial pack per panel with zero visual overlap or hatching"
-      - "Coverage badges, B2B street precision (~10 m) & neighborhood BI (~175 m) KPIs"
+      - "Coverage badges, H3 Res 12 (~10 m street cells) & H3 Res 9 (~175 m blocks) KPIs"
   - filename: "05c_free_samples_zoom.svg"
-    title: "Free Evaluation Samples Zoom — Uccle & Arlon-Luxembourg"
-    subtitle: "Side-by-Side Tight-Zoom Previews Displaying Individual H3 Res 6 Tiles & Border Continuity"
+    title: "Free Evaluation Samples — Uccle & Arlon-Luxembourg"
+    subtitle: "Tight-Zoom Previews Displaying H3 Res 6 Tiles & Border Continuity"
     accent: "#009E73"
     highlights:
       - "Left panel: Brussels Uccle & Ixelles urban micro-granularity evaluation preview"
       - "Right panel: Arlon-Luxembourg cross-border commuter preview across BE/LU border"
   - filename: "06_build_vs_buy_roi.svg"
     title: "Build vs Buy ROI — Instant Spatial Readiness"
-    subtitle: "Skip 6-9 Months of Multi-Country Geospatial, Routing & GTFS Pipeline Engineering"
+    subtitle: "Skip 6-9 Months of Multi-Country Geospatial, Routing & GTFS Engineering"
     accent: "#E69F00"
     highlights:
-      - "Single AWS S3 Delivery (eu-west-1): Native {portal_label} Integration"
-      - "5-Minute SQL Onboarding: Join your assets directly on standard H3 spatial keys"
-      - "Quarterly Vintage Sync: Harmonized Overture, OpenStreetMap and 13 GTFS releases"
-      - "Free Evaluation Samples: Test Brussels Uccle-Ixelles and Arlon-Luxembourg border"
+      - "Single AWS S3 ({s3_region}): Native {portal_label} Integration"
+      - "5-Minute SQL Onboarding: Join assets on H3 Res 12 (~10 m street cells) keys"
+      - "Quarterly Vintage Sync: Overture, OSM & {gtfs_count} GTFS (official transit schedules)"
+      - "Free Samples: Test Uccle-Ixelles & Arlon-Luxembourg with 0 PII (GDPR-safe)"
+
+svg_ui_labels:
+  kpi_cards:
+    - {label: "STREET PRECISION", value: "{res12_cells} Cells (~10 m)"}
+    - {label: "NEIGHBORHOOD BI", value: "{res9_hexes} Hexes (~175 m)"}
+    - {label: "PUBLIC TRANSIT", value: "{gtfs_count} GTFS Operators"}
+    - {label: "DELIVERY & TRUST", value: "{catalog_version} | AWS S3 | 0 PII"}
+  footer_tagline: "Overture (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | {gtfs_count} GTFS (official transit schedules) | OGC:CRS84 | 0 PII (no mobile tracking, GDPR-safe)"
+  edition_suffix: "{portal_label} Edition"
+  map_ui_labels:
+    root_title: "Benelux Cross-Border Commercial Territories ({catalog_version} | OGC:CRS84)"
+    root_subtitle: "{territories_count} Canonical Lots | 4 Portal Presets | H3 Res 6 Grid | Click=Solo, Shift/Ctrl=Multi"
+    root_presets_heading: "Portal Quick Presets (4 Portals)"
+    root_presets_caption: "Driven declaratively by commercial_portal_routing_cfg.csv"
+    root_lots_heading: "Pricing Tier & {territories_count} Canonical Lots"
+    portal_title: "{portal_label} — Territory Coverage ({catalog_version} | OGC:CRS84)"
+    portal_subtitle: "Scoped Portal Kit ({portal_territories_count} Territories) | H3 Res 6 Grid | Click=Solo, Shift/Ctrl=Multi"
+    portal_presets_caption: "Portal-Scoped Coverage Presets (Routed & Samples)"
+    portal_lots_heading: "Pricing Tier & {portal_territories_count} Portal Territories"
+    portal_preset_routed: "All Routed ({routed_count})"
+    portal_preset_samples: "Free Samples ({samples_count})"
+    reset_label: "Reset"
+    overlap_legend: "Overlap Hatch (2+ Lots)"
+    tier_labels:
+      discovery: "Disc"
+      pro: "Pro"
+      enterprise: "Ent"
+      rollup_res9: "Res9"
+    portal_preset_labels:
+      datarade: "Datarade (3 Showcases)"
+      snowflake: "Snowflake (Pro/Ent)"
+      databricks: "Databricks (Delta)"
+      carto: "CARTO (H3 Res9)"
+  boundary_notice_lines:
+    - "Bounds: 49.30N / 6.95E / 51.80N | OGC:CRS84"
+    - "Excludes Metz, Nancy, Bonn, Rotterdam (0 NL/DE nat.)"

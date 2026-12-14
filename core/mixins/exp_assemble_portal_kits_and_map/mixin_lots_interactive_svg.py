@@ -18,7 +18,6 @@ VIOLET_FREE_PALETTE: Tuple[str, ...] = ("#1E40AF", "#2563EB", "#009E73", "#D55E0
 BANNED_VIOLET_HEX_CODES: Tuple[str, ...] = ("#CC79A7", "#332288", "#882255")
 _COUNTRY_ORDER: Tuple[str, ...] = ("BE", "LU", "FR", "NL", "DE", "UNKNOWN")
 _COUNTRY_INDEX: Dict[str, int] = {c: i for i, c in enumerate(_COUNTRY_ORDER)}
-_PORTAL_LABELS: Dict[str, str] = {"datarade": "Datarade (3 Showcases)", "snowflake": "Snowflake (Pro/Ent)", "databricks": "Databricks (Delta)", "carto": "CARTO (H3 Res9)"}
 
 
 class LotsInteractiveSvgMixin:
@@ -134,15 +133,13 @@ class LotsInteractiveSvgMixin:
         }
 
     def _build_portal_preset_bitmasks(
-        self: Any,
-        catalog: Mapping[str, Any],
-        slug_order: Sequence[str],
+        self: Any, catalog: Mapping[str, Any], slug_order: Sequence[str], portal_preset_labels: Mapping[str, str],
     ) -> Dict[str, Dict[str, Any]]:
         """2. Declaratively computes the 4 portal preset bitmasks from commercial_portal_routing_cfg.csv."""
         idx_map = {slug: i for i, slug in enumerate(slug_order)}
         presets: Dict[str, Dict[str, Any]] = {}
         active_routes = [r for r in catalog["routes"].values() if bool(r["enabled"])]
-        for portal, label in _PORTAL_LABELS.items():
+        for portal, label in portal_preset_labels.items():
             p_routes = [r for r in active_routes if str(r["target_portal"]) == portal]
             mask, selected_slugs = 0, []
             for r in p_routes:
@@ -198,21 +195,20 @@ class LotsInteractiveSvgMixin:
         ])
 
     def render_commercial_lots_map_svg(
-        self: Any,
-        out_svg_path: Path,
-        catalog: Mapping[str, Any],
-        territory_metrics: Mapping[str, Mapping[str, Any]],
-        map_geom: Mapping[str, Any],
-        svg_max_bytes: int,
-        catalog_version: str,
+        self: Any, out_svg_path: Path, catalog: Mapping[str, Any], territory_metrics: Mapping[str, Mapping[str, Any]],
+        map_geom: Mapping[str, Any], svg_max_bytes: int, catalog_version: str, templates: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """4. Renders native 1600x900 commercial_lots_map.svg with pre-colored static hexes, CDATA JSON & Fail-Fast XML/palette/size validation."""
+        tpl = templates if templates is not None else self._load_yaml_template(
+            self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), Path("."))
+        )
+        ui_svg = tpl["svg_ui_labels"]
+        mui, b_lines, t_lbls = ui_svg["map_ui_labels"], ui_svg["boundary_notice_lines"], ui_svg["map_ui_labels"]["tier_labels"]
         slug_order: List[str] = list(map_geom["slug_order"])
-        presets = self._build_portal_preset_bitmasks(catalog, slug_order)
+        presets = self._build_portal_preset_bitmasks(catalog, slug_order, mui["portal_preset_labels"])
         lots_payload: List[Dict[str, Any]] = []
         for idx, slug in enumerate(slug_order):
-            m = territory_metrics[slug]
-            t_mb = float(m["total_zstd_mb"])
+            m, t_mb = territory_metrics[slug], float(territory_metrics[slug]["total_zstd_mb"])
             lots_payload.append({
                 "idx": idx, "slug": slug, "name": str(m["display_name"]), "color": VIOLET_FREE_PALETTE[idx % len(VIOLET_FREE_PALETTE)],
                 "r12": int(m["res12_cells"]), "r9": int(m["res9_cells"]), "r8": int(m["res8_cells"]), "r6": int(m["res6_tiles"]),
@@ -234,8 +230,8 @@ class LotsInteractiveSvgMixin:
         ]
         tier_btns_svg = [
             f'<g class="tier-btn" onclick="selectTier(\'{tk}\')" style="cursor:pointer"><rect x="{1216 + ti * 89}" y="160" width="82" height="24" rx="5" fill="#F8FAFC" stroke="#94A3B8"/>'
-            f'<text x="{1257 + ti * 89}" y="176" text-anchor="middle" font-size="11" fill="#334155">{tl}</text></g>'
-            for ti, (tk, tl) in enumerate((("discovery", "Disc"), ("pro", "Pro"), ("enterprise", "Ent"), ("rollup_res9", "Res9")))
+            f'<text x="{1257 + ti * 89}" y="176" text-anchor="middle" font-size="11" fill="#334155">{html.escape(str(t_lbls[tk]))}</text></g>'
+            for ti, tk in enumerate(("discovery", "pro", "enterprise", "rollup_res9"))
         ]
         lot_chks_svg = [
             f'<g class="lot-chk" data-lot="{lot["idx"]}" onclick="toggleLot({lot["idx"]},event)" style="cursor:pointer">'
@@ -246,6 +242,9 @@ class LotsInteractiveSvgMixin:
         ]
         safe_payload_json = json.dumps({"initial_sel": initial_bitmask, "lots": lots_payload, "presets": presets, "countries": list(_COUNTRY_ORDER), "tiles": map_geom["tile_tuples"]}, separators=(",", ":")).replace("]]>", r"]]\u003e")
         land_svg, borders_cities_svg = self._render_light_basemap_and_cities(map_geom["country_rings_xy"], map_geom["cities"], (24.0, 70.0, 1156.0, 806.0), map_geom["bounds"], None, ("major",), True)
+        r_title = html.escape(str(mui["root_title"]).format(catalog_version=catalog_version))
+        r_sub = html.escape(str(mui["root_subtitle"]).format(territories_count=len(lots_payload)))
+        r_lots_hdr = html.escape(str(mui["root_lots_heading"]).format(territories_count=len(lots_payload)))
         svg_text = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">',
@@ -253,18 +252,18 @@ class LotsInteractiveSvgMixin:
             '<pattern id="overlap-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
             '<rect width="8" height="8" fill="#E69F00" fill-opacity="0.45"/><line x1="0" y1="0" x2="0" y2="8" stroke="#1E40AF" stroke-width="2.2"/></pattern></defs>',
             '<rect width="1600" height="900" fill="#F8FAFC"/><rect x="16" y="16" width="1172" height="868" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>',
-            f'<text x="34" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="21" font-weight="700" fill="#0F172A">Benelux Cross-Border Commercial Territories ({html.escape(catalog_version)} | OGC:CRS84)</text>',
-            f'<text x="34" y="62" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#475569">{len(lots_payload)} Canonical Lots | 4 Portal Presets | H3 Res 6 Grid | Click=Solo, Shift/Ctrl=Multi</text>',
+            f'<text x="34" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="21" font-weight="700" fill="#0F172A">{r_title}</text>',
+            f'<text x="34" y="62" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#475569">{r_sub}</text>',
             '<g clip-path="url(#map-clip)"><rect x="24" y="70" width="1156" height="806" fill="#E0F2FE"/>',
             land_svg, f'<g id="hex-grid" stroke="#FFFFFF" stroke-width="0.35">{hex_paths_svg}</g>', *outlines_svg, borders_cities_svg, '</g>',
             '<rect x="24" y="70" width="1156" height="806" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1"/>',
             '<rect x="1200" y="16" width="384" height="868" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>',
             '<g font-family="DejaVu Sans, Arial, sans-serif">',
-            '<text x="1216" y="42" font-size="15" font-weight="700" fill="#1E40AF">Portal Quick Presets (4 Portals)</text>',
-            '<text x="1216" y="58" font-size="10.5" fill="#475569">Driven declaratively by commercial_portal_routing_cfg.csv</text>', *portal_btns_svg,
-            f'<text x="1216" y="152" font-size="11.5" font-weight="600" fill="#334155">Pricing Tier &amp; {len(lots_payload)} Canonical Lots</text>', *tier_btns_svg, *lot_chks_svg,
-            '<g onclick="resetSelection()" style="cursor:pointer"><rect x="1216" y="624" width="120" height="26" rx="6" fill="#E2E8F0" stroke="#94A3B8"/><text x="1276" y="641" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F172A">Reset</text></g>',
-            '<g><rect x="1352" y="624" width="216" height="26" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="1362" y="630" width="14" height="14" rx="2" fill="url(#overlap-hatch)" stroke="#1E40AF"/><text x="1384" y="641" font-size="11" fill="#334155">Overlap Hatch (2+ Lots)</text></g>',
+            f'<text x="1216" y="42" font-size="15" font-weight="700" fill="#1E40AF">{html.escape(str(mui["root_presets_heading"]))}</text>',
+            f'<text x="1216" y="58" font-size="10.5" fill="#475569">{html.escape(str(mui["root_presets_caption"]))}</text>', *portal_btns_svg,
+            f'<text x="1216" y="152" font-size="11.5" font-weight="600" fill="#334155">{r_lots_hdr}</text>', *tier_btns_svg, *lot_chks_svg,
+            f'<g onclick="resetSelection()" style="cursor:pointer"><rect x="1216" y="624" width="120" height="26" rx="6" fill="#E2E8F0" stroke="#94A3B8"/><text x="1276" y="641" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F172A">{html.escape(str(mui["reset_label"]))}</text></g>',
+            f'<g><rect x="1352" y="624" width="216" height="26" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/><rect x="1362" y="630" width="14" height="14" rx="2" fill="url(#overlap-hatch)" stroke="#1E40AF"/><text x="1384" y="641" font-size="11" fill="#334155">{html.escape(str(mui["overlap_legend"]))}</text></g>',
             '<rect x="1216" y="662" width="352" height="206" rx="8" fill="#F8FAFC" stroke="#1E40AF" stroke-width="1.2"/>',
             f'<text id="kpi-r12" x="1230" y="688" font-size="14" font-weight="700" fill="#0F172A">H3 Res12: {int(static_kpis["r12"]):,}</text>',
             f'<text id="kpi-r98" x="1230" y="712" font-size="12" fill="#334155">Res9: {int(static_kpis["r9"]):,} | Res8: {int(static_kpis["r8"]):,}</text>',
@@ -272,8 +271,8 @@ class LotsInteractiveSvgMixin:
             f'<text id="kpi-mb" x="1230" y="760" font-size="12" font-weight="600" fill="#1E40AF">Est. ZSTD (PRO): {float(static_kpis["mb_pro"]):.2f} MB</text>',
             f'<text id="kpi-cc-1" x="1230" y="784" font-size="11" fill="#475569">{html.escape(str(static_kpis["cc_line1"]))}</text>',
             f'<text id="kpi-cc-2" x="1230" y="802" font-size="11" fill="#475569">{html.escape(str(static_kpis["cc_line2"]))}</text>',
-            '<text x="1230" y="830" font-size="10.5" fill="#64748B">Bounds: 49.30N / 6.95E / 51.80N | OGC:CRS84</text>',
-            '<text x="1230" y="848" font-size="10.5" fill="#64748B">Excludes Metz, Nancy, Bonn, Rotterdam (0 NL/DE nat.)</text>',
+            f'<text x="1230" y="830" font-size="10.5" fill="#64748B">{html.escape(str(b_lines[0]))}</text>',
+            f'<text x="1230" y="848" font-size="10.5" fill="#64748B">{html.escape(str(b_lines[1]))}</text>',
             '<g id="svg-tooltip" visibility="hidden"><rect x="0" y="-22" width="280" height="26" rx="5" fill="#FFFFFF" stroke="#1E40AF" stroke-width="1.2"/><text id="tip-text" x="8" y="-5" font-size="11" fill="#0F172A"></text></g>',
             "</g>", f'<script type="application/json" id="lots-data"><![CDATA[{safe_payload_json}]]></script>', self._build_interactive_svg_script(), "</svg>",
         ]) + "\n"

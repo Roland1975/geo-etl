@@ -141,6 +141,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         portal_scopes = {portal: self.resolve_portal_scope(portal, catalog) for portal in PORTAL_ORDER}
         gtfs_csv = self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"]), base_root)
         gtfs_rows = load_ssot_csv_rows(gtfs_csv.parent)[gtfs_csv.name]
+        gtfs_count = sum(1 for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true")
         lineage = dict(lineage_meta) if lineage_meta is not None else {}
 
         logger.info(
@@ -174,6 +175,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             catalog_version=catalog_version,
             s3_bucket_uri=s3_bucket_uri,
             s3_region=s3_region,
+            gtfs_count=gtfs_count,
         )
         legal_res = self.render_legal_and_manifests(
             release_dir=rel_root,
@@ -213,8 +215,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
             svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         editorial_svgs = self.render_marketing_asset_svgs(
-            release_dir=rel_root, portal_scopes=portal_scopes, templates=pb_templates,
-            territory_metrics=territory_metrics, catalog_version=catalog_version, gtfs_count=int(legal_res["gtfs_operators_count"]),
+            release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, templates=pb_templates,
+            territory_metrics=territory_metrics, catalog_version=catalog_version, gtfs_count=gtfs_count, s3_region=s3_region,
         )
         thematic_svgs = self.render_portal_thematic_map_svgs(
             release_dir=rel_root, portal_scopes=portal_scopes, territory_metrics=territory_metrics,

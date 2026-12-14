@@ -28,10 +28,11 @@ specifications:
       snowflake/notebooks/quickstart_snowflake.ipynb (hors-ligne DuckDB/Snowpark ../../data/canonical),
       0 notebooks/ sous carto/ et datarade/.
       4) Cartes & SVGs stricts (38 SVGs, PortalThematicSvgMapsMixin + PortalSvgMapsMixin + LotsInteractiveSvgMixin) :
-      fond clair B2B #F8FAFC, XML CDATA (échappement ]]>) + Fail-Fast ET.fromstring() + >= 4 <text> avec
-      font-family sur 100% des 38 SVGs, palette 0% violet (0 #CC79A7/#332288/#882255), frontières <clipPath>
-      + villes, viewBox='0 0 1600 900' width='1600' height='900', fill/fill-opacity statiques sur 100% des
-      hexagones, tooltip CTM getScreenCTM().inverse() + clamping, 3 cartes thématiques 05a/05b/05c + 4
-      {portal}/reports/coverage_map_{portal}.svg + commercial_lots_map.svg & miroir (< svg_max_bytes 1.5 MB).
+      fond clair B2B #F8FAFC, accent bleu saphir #1E40AF/#2563EB, externalisation 100 % YAML (variables
+      {res12_cells_short}/{res9_hexes_short}/{gtfs_count}/{countries_count}/{territories_count}/{basins_count},
+      gloses concrètes entre parenthèses, svg_ui_labels, 14 map_reference_cities), XML CDATA (échappement ]]>)
+      + ET.fromstring() + >= 4 <text> avec font-family sur 100 % des 38 SVGs, palette 0 % violet, frontières
+      <clipPath> alignées map-clip + villes, pas 52px + toggleLot(k,event) sur coverage_map_{portal}.svg,
+      fill/fill-opacity statiques, tooltip CTM getScreenCTM().inverse() + 05a/05b/05c (< 1.5 MB).
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
     test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py"

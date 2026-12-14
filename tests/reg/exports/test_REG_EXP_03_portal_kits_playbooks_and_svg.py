@@ -31,32 +31,17 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
     def test_REG_EXP_03_portal_kits_playbooks_and_svg(self) -> None:
         v3 = ParquetContractValidator()
         spine_c, r9_c, r8_c = v3.get_contract("pack_spine_res12"), v3.get_contract("rollup_res9"), v3.get_contract("rollup_res8")
-        pts = [
-            (50.815, 4.355, "BE", "BE-BRU", "Uccle"), (49.683, 5.817, "BE", "BE-WAL", "Arlon"),
-            (49.660, 5.915, "LU", "LU", "Steinfort"), (50.629, 3.057, "FR", "FR-HDF", "Lille"),
-            (50.851, 5.691, "NL", "NL-LI", "Maastricht"), (50.775, 6.084, "DE", "DE-NW", "Aachen"),
-        ]
+        pts = [(50.815, 4.355, "BE", "BE-BRU", "Uccle"), (49.683, 5.817, "BE", "BE-WAL", "Arlon"), (49.660, 5.915, "LU", "LU", "Steinfort"), (50.629, 3.057, "FR", "FR-HDF", "Lille"), (50.851, 5.691, "NL", "NL-LI", "Maastricht"), (50.775, 6.084, "DE", "DE-NW", "Aachen")]
         synth_rows: List[Dict[str, Any]] = []
         for lat, lon, c_iso, reg, muni in pts:
             h12 = h3.str_to_int(h3.latlng_to_cell(lat, lon, 12))
             h9, h8 = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 9)), h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 8))
-            synth_rows.append({
-                "h3_res12": h12, "h3_res12_hex": f"'{h12:x}'", "h3_res9": h9, "h3_res8": h8,
-                "lat": lat, "lon": lon, "country_iso2": f"'{c_iso}'", "region_scope": f"'{reg}'",
-                "municipality_name": f"'{muni}'", "street_name": "'Rue Test'",
-                "is_xborder_local": c_iso in ("BE", "LU"), "is_xborder_rail_hub": False,
-                "data_confidence_score": 0.9, "qa_status_code": "'OK'",
-            })
+            synth_rows.append({"h3_res12": h12, "h3_res12_hex": f"'{h12:x}'", "h3_res9": h9, "h3_res8": h8, "lat": lat, "lon": lon, "country_iso2": f"'{c_iso}'", "region_scope": f"'{reg}'", "municipality_name": f"'{muni}'", "street_name": "'Rue Test'", "is_xborder_local": c_iso in ("BE", "LU"), "is_xborder_rail_hub": False, "data_confidence_score": 0.9, "qa_status_code": "'OK'"})
 
         territories = load_commercial_territories_cfg(Path("."))
         rel_dir = self.tmp_path / "release_v1.0"
         canonical_root, rollups_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
-        slug_subs = {
-            "benelux_fr_de_corridor": synth_rows, "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"],
-            "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]],
-            "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")],
-            "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")],
-        }
+        slug_subs = {"benelux_fr_de_corridor": synth_rows, "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"], "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]], "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")], "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")]}
         for slug in territories:
             sub = slug_subs[slug] if slug in slug_subs else ([synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]]))
             s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
@@ -96,11 +81,14 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         expected_gj_cnt, expected_rt_cnt = {"snowflake": 5, "datarade": 8, "databricks": 5, "carto": 5}, {"snowflake": 7, "datarade": 11, "databricks": 5, "carto": 4}
         gtfs_ops = [r["operator_name"] for r in load_ssot_csv_rows(Path("config/csv"))["gtfs_sources_cfg.csv"] if r["enabled"].strip().lower() == "true"]
         assert len(gtfs_ops) == 13
+        unres_re = re.compile(r"\{[a-z][a-z0-9_]*\}")
+        glosses = ("~10 m", "~175 m", "official transit schedules", "building volume density", "no mobile tracking, GDPR-safe")
         for portal in PORTAL_ORDER:
             p_dir = rel_dir / portal
             assert len(list((p_dir / "docs").iterdir())) == 4
             pb_txt = (p_dir / "docs" / PORTAL_PLAYBOOK_FILENAMES[portal]).read_text(encoding="utf-8")
             ls_txt = (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).read_text(encoding="utf-8")
+            assert not unres_re.search(pb_txt) and not unres_re.search(ls_txt) and all(g in pb_txt for g in glosses)
             assert "Image #1 (Hero Cover)" in pb_txt and "assets/05a_corridor_and_countries.png" in pb_txt and "assets/05b_regional_packs_split.png" in pb_txt and "assets/05c_free_samples_zoom.png" in pb_txt and "Image #8" in pb_txt and "05_territory_coverage_map" not in pb_txt
             assert "s3://geo-etl-commercial-eu-west-1" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
             subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
@@ -116,10 +104,15 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             assert ("h3_res9_hex" in d_cols) is (portal in ("datarade", "carto")) and ("h3_res8_hex" in d_cols) is (portal == "carto")
             legal_names = {f.name for f in (p_dir / "legal").iterdir() if f.is_file()}
             assert legal_names == {expected_eula[portal], "ATTRIBUTION_AND_LICENSES.txt", "PRIVACY_GDPR_STATEMENT.md"}
+            assert all(not unres_re.search((p_dir / "legal" / fn).read_text(encoding="utf-8")) for fn in legal_names)
             attr_txt = (p_dir / "legal" / "ATTRIBUTION_AND_LICENSES.txt").read_text(encoding="utf-8")
             assert all(op in attr_txt for op in gtfs_ops) and "0 PII" in (p_dir / "legal" / "PRIVACY_GDPR_STATEMENT.md").read_text(encoding="utf-8")
             assert len(ASSET_SVG_FILENAMES) == 8 and all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES)
+            ed_txts = [(p_dir / "assets" / s).read_text(encoding="utf-8") for s in ASSET_SVG_FILENAMES if not s.startswith("05")]
+            assert all(not unres_re.search(t) and "#005A9C" not in t.upper() for t in ed_txts) and "#1E40AF" in ed_txts[0]
             assert all("<script" not in (p_dir / "assets" / s).read_text(encoding="utf-8") for s in ASSET_SVG_FILENAMES if s.startswith("05"))
+            cov_xml = (p_dir / "reports" / f"coverage_map_{portal}.svg").read_text(encoding="utf-8").split("<script", 1)[0]
+            assert not unres_re.search(cov_xml) and "#1E40AF" in cov_xml and "#005A9C" not in cov_xml.upper() and ",event)" in cov_xml
             gj_raw = (p_dir / "manifests" / "territory_boundaries.geojson").read_text(encoding="utf-8")
             assert _BANNED_CRS_STR not in gj_raw.upper() and json.loads(gj_raw)["crs_name"] == "OGC:CRS84" and len(json.loads(gj_raw)["features"]) == expected_gj_cnt[portal]
             p_mf = json.loads((p_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
@@ -183,7 +176,8 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert set(rel_mf["portals"].keys()) == set(PORTAL_ORDER) and rel_mf["files_count"] >= 60 and any("num_rows" in f for f in rel_mf["files"])
         svg_path = run_rep_dir / "commercial_lots_map.svg"
         svg_txt = svg_path.read_text(encoding="utf-8")
-        assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper() and svg_txt.count('class="lot-chk"') == 10 and svg_txt.count('class="portal-btn"') == 4 and "ev.shiftKey" in svg_txt and "#1E40AF" in svg_txt
+        assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper() and svg_txt.count('class="lot-chk"') == 10 and svg_txt.count('class="portal-btn"') == 4 and "ev.shiftKey" in svg_txt and "#1E40AF" in svg_txt and not unres_re.search(svg_txt.split("<script", 1)[0])
+        assert all(c in Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8") for c in ("Charleroi", "Namur", "Valenciennes", "Charleville-Mezieres"))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
             ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.svg_max_bytes": 500})).process_portal_kits_and_map(
                 canonical_root=canonical_root, rollups_root=rollups_root, release_dir=self.tmp_path / "rel_fail", run_reports_dir=self.tmp_path / "rep_fail", root_dir=Path("."),
