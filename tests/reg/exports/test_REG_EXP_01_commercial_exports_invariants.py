@@ -11,25 +11,15 @@ from config.settings import load_config
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, BANNED_VIOLET_HEX_CODES, VIOLET_FREE_PALETTE
 from tools.mixins.sandbox_validator import EXPECTED_ASSET_SVGS
 from core.utils.config.exports_catalog_loader import (
-    CARTO_TITLE_RE,
-    COMMERCIAL_COLUMNS_CSV,
-    COMMERCIAL_PORTAL_ROUTING_CSV,
-    COMMERCIAL_TERRITORIES_CSV,
-    DATABRICKS_FORBIDDEN_RAW_SKUS,
-    DATABRICKS_TITLE_PREFIXES,
-    VALID_COMMERCIAL_BLOCKS,
-    VALID_COMMERCIAL_DTYPES,
-    VALID_COMMERCIAL_LICENSES,
-    VALID_COMMERCIAL_TIERS,
-    VALID_COMMERCIAL_VERTICALS,
-    VALID_TERRITORY_ISO2,
+    ANNUAL_EUR_PRICE_RE, CARTO_TITLE_RE, COMMERCIAL_COLUMNS_CSV, COMMERCIAL_PORTAL_ROUTING_CSV,
+    COMMERCIAL_TERRITORIES_CSV, DATABRICKS_FORBIDDEN_RAW_SKUS, DATABRICKS_TITLE_PREFIXES,
+    VALID_COMMERCIAL_BLOCKS, VALID_COMMERCIAL_DTYPES, VALID_COMMERCIAL_LICENSES,
+    VALID_COMMERCIAL_TIERS, VALID_COMMERCIAL_VERTICALS, VALID_TERRITORY_ISO2,
 )
 from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.utils_config import (
-    load_commercial_columns_cfg,
-    load_commercial_portal_routing_cfg,
-    load_commercial_territories_cfg,
-    validate_commercial_exports_catalog,
+    load_commercial_columns_cfg, load_commercial_portal_routing_cfg,
+    load_commercial_territories_cfg, validate_commercial_exports_catalog,
 )
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.clean_datalake.mixin_clean_whitelist import CleanWhitelistMixin
@@ -54,12 +44,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
 
         agents_txt = agents_p.read_text(encoding="utf-8")
         assert agents_txt.splitlines()[0] == "# AGENTS.md"
-        for tok in (
-            "[DAG: exports — Règles Métier & Portails]", "benelux_fr_de", "TEST_ONLY", "AWS S3",
-            "INT32", "INT64", "OGC:CRS84", "PUBLISH_PLAYBOOK_", "commercial_portal_routing_cfg.csv",
-            "commercial_territories_cfg.csv", "commercial_columns_cfg.csv", "COMMERCIAL_EXPORTS_CHARTER.md",
-            "45 SVGs", "44 PNGs", "05_map_", "Image #1..#N",
-        ):
+        for tok in ("[DAG: exports — Règles Métier & Portails]", "benelux_fr_de", "TEST_ONLY", "AWS S3", "INT32", "INT64", "OGC:CRS84", "PUBLISH_PLAYBOOK_", "commercial_portal_routing_cfg.csv", "commercial_territories_cfg.csv", "commercial_columns_cfg.csv", "COMMERCIAL_EXPORTS_CHARTER.md", "45 SVGs", "44 PNGs", "05_map_", "Image #1..#N"):
             assert tok in agents_txt, f"Missing AGENTS.md token: {tok}"
 
         spec_lines = spec_p.read_text(encoding="utf-8").splitlines()
@@ -81,6 +66,12 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         assert not any(r["sku_id"] in DATABRICKS_FORBIDDEN_RAW_SKUS for r in routes.values() if r["target_portal"] == "databricks")
         assert all(any(r["portal_title_template"].startswith(p) for p in DATABRICKS_TITLE_PREFIXES) for r in routes.values() if r["target_portal"] == "databricks")
         assert all(CARTO_TITLE_RE.match(r["portal_title_template"]) for r in routes.values() if r["target_portal"] == "carto")
+        assert all(ANNUAL_EUR_PRICE_RE.search(r["portal_pricing_hint"]) for r in routes.values()) and "/ purchase" not in (root / COMMERCIAL_PORTAL_ROUTING_CSV).read_text(encoding="utf-8").lower()
+        assert routes["dr_lu_cb_public"]["portal_pricing_hint"] == "Starts at EUR 4900 / yr" and routes["dr_be_public"]["portal_pricing_hint"] == "Starts at EUR 6900 / yr" and routes["dr_corridor_public"]["portal_pricing_hint"] == "Starts at EUR 9900 / yr"
+        pb_raw = (root / "config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8")
+        pb_yaml = yaml.safe_load(pb_raw)
+        assert "/ purchase" not in pb_raw.lower() and {"master", "portal", "sku_descriptions"}.issubset(pb_yaml["pricing_matrices"])
+        assert pb_yaml["pricing_matrices"]["master"]["filename"] == "MASTER_CATALOG_AND_PRICING_MATRIX.md" and pb_yaml["pricing_matrices"]["portal"]["filename"] == "PORTAL_OFFERS_AND_PRICING_MATRIX.md"
         assert {c["block_id"] for c in columns.values()} == VALID_COMMERCIAL_BLOCKS
         assert {c["tier_min"] for c in columns.values()} == VALID_COMMERCIAL_TIERS
         assert {v for c in columns.values() for v in c["verticals"]} == VALID_COMMERCIAL_VERTICALS
@@ -151,13 +142,18 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
                 validate_commercial_exports_catalog(sc)
 
-        # 5) Portal rule violations: Snowflake MCD=true, Datarade 4 PUBLIC_LISTING, Databricks raw B1_SPINE / no country prefix, CARTO bad title
+        # 5) Portal & annual pricing rule violations (MCD, PUBLIC_LISTING, raw SKU, prefix, CARTO title, /purchase, non-annual, hierarchy, FREE_SAMPLE)
         for idx, (old, new) in enumerate((
             (",false,parquet_res12,CUSTOM_EULA_SNOWFLAKE.md,", ",true,parquet_res12,CUSTOM_EULA_SNOWFLAKE.md,"),
             ("dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PRIVATE_OFFER,", "dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PUBLIC_LISTING,"),
             ("dbx_be_b4_poles,be_national,B4_N1_N2_N3,databricks,", "dbx_be_b4_poles,be_national,B1_SPINE,databricks,"),
             (",Belgium Urban Hierarchy N1-N2-N3 Gravity & Pole Accessibility (H3 Res 12 Delta),", ",European Urban Hierarchy N1-N2-N3 Gravity & Pole Accessibility (H3 Res 12 Delta),"),
             (",Housing - Belgium (H3 Resolution 9),", ",Belgium Housing Data H3 Res 9,"),
+            ("Starts at EUR 4900 / yr", "Starts at EUR 4900 / purchase"),
+            ("Premium Data Annual Subscription (EUR 4900 / yr)", "Premium data (Quarterly Subscription)"),
+            ("Starts at EUR 4500 / yr", "Starts at EUR 7500 / yr"),
+            ("EUR 24000 / yr", "EUR 14900 / yr"),
+            ("Free Sample Preview (EUR 0 / yr)", "Free Sample Preview (EUR 100 / yr)"),
         )):
             sp = self.tmp_path / f"sim_portal_{idx}"
             shutil.copytree(base_sim, sp)
@@ -198,11 +194,6 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         (sim_d / "runs/exports/EXP_SIM_V1/lineage_manifest.json").write_text(json.dumps({"parent_iso_run_id": "ISO_SIM_PARENT"}), encoding="utf-8")
         (sim_d / "exports").mkdir(parents=True)
         os.symlink("../runs/exports/EXP_SIM_V1/release_v1.0", sim_d / "exports/active")
-        wl_paths = {
-            "data_dir": sim_d, "data_root": sim_d.resolve(), "runs_dir": sim_d / "runs",
-            "ov_manifest": sim_d / "in/overture/manifests/overture_manifest.json", "ov_base": sim_d / "in/overture",
-            "inf_manifest": sim_d / "infra/manifests/infra_manifest.json", "vtiles_dir": sim_d / "infra/valhalla_tiles",
-            "prep_drops_dir": sim_d / "infra/prepared", "active_drop": "", "maps_dir": sim_d / "infra/maps", "metrics_dir": sim_d / "metrics",
-        }
+        wl_paths = {"data_dir": sim_d, "data_root": sim_d.resolve(), "runs_dir": sim_d / "runs", "ov_manifest": sim_d / "in/overture/manifests/overture_manifest.json", "ov_base": sim_d / "in/overture", "inf_manifest": sim_d / "infra/manifests/infra_manifest.json", "vtiles_dir": sim_d / "infra/valhalla_tiles", "prep_drops_dir": sim_d / "infra/prepared", "active_drop": "", "maps_dir": sim_d / "infra/maps", "metrics_dir": sim_d / "metrics"}
         wl, _pp, _bp = CleanWhitelistMixin()._collect_whitelist(wl_paths, set(), set())
         assert "EXP_SIM_V1" in wl["runs"] and "ISO_SIM_PARENT" in wl["runs"]

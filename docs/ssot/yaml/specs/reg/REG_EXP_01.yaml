@@ -16,8 +16,10 @@ specifications:
       commercial_territories_cfg.csv (10 territoires canoniques dont hainaut_namur_ardennes_crossborder,
       prédicats DuckDB alignés sur ov_division_lookup avec strip_accents/LIKE),
       commercial_portal_routing_cfg.csv (27 routes actives, routage sélectif 4 portails : Snowflake
-      allow_mcd_eu=false, Datarade 3 PUBLIC_LISTING + 8 PRIVATE_OFFER V1..V6 dont 2 bassins FR-BE,
-      Databricks 0 brut seul + delta_res12, CARTO GeoParquet res9/res8) et
+      allow_mcd_eu=false, Datarade 3 PUBLIC_LISTING vitrines 4900/6900/9900 EUR/yr + 8 PRIVATE_OFFER
+      V1..V6 dont 2 bassins FR-BE, Databricks 0 brut seul + delta_res12, CARTO GeoParquet res9/res8 ;
+      tarification annuelle stricte 'EUR <int> / yr', 0 '/ purchase', garde Fail-Fast hiérarchique
+      Verticale/Bloc < PRO_FULL < ENTERPRISE par couple (target_portal, territory_slug)) et
       commercial_columns_cfg.csv (5 blocs B1..B5, typage strict INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR,
       0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84 strict).
       3) Symétrie [dags.exports] run_id_fields (global.overture_source_dataset inclus), héritage

@@ -33,6 +33,9 @@ FORBIDDEN_INTERNAL_COL_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"sncb_rail", re.IGNORECASE),
 )
 CARTO_TITLE_RE = re.compile(r"^[A-Za-z0-9 &/+-]+ - [A-Za-z0-9 &/+-]+ \(H3 Resolution (?:8|9|12)\)$")
+ANNUAL_EUR_PRICE_RE = re.compile(r"\bEUR\s+(\d+)\s*/\s*yr\b")
+_DATARADE_ANNUAL_PRICE_RE = re.compile(r"^Starts at EUR (\d+) / yr$")
+_FORBIDDEN_PURCHASE_PRICE_RE = re.compile(r"/\s*purchase\b", re.IGNORECASE)
 DATABRICKS_FORBIDDEN_RAW_SKUS: FrozenSet[str] = frozenset({"B1_SPINE", "B2_LOCAL", "pack_spine_res12", "pack_local_res12"})
 DATABRICKS_TITLE_PREFIXES: Tuple[str, ...] = ("Belgium", "Luxembourg", "Benelux")
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
@@ -183,17 +186,30 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
         raise ValueError("[REG-EXP-01] [GLOBAL-ARC-30] commercial_portal_routing_cfg.csv has 0 enabled routes.")
     datarade_public_territories: List[str] = []
     datarade_private_verticals: List[str] = []
-    portals_seen = set()
+    portals_seen: set[str] = set()
+    pricing_by_pair: Dict[Tuple[str, str], Dict[str, List[Tuple[str, str, int]]]] = {}
     for r in active_routes:
         rid, portal, t_slug, s_slug, sku = r["route_id"], r["target_portal"], r["territory_slug"], r["sample_territory_slug"], r["sku_id"]
+        pricing_hint = r["portal_pricing_hint"]
         portals_seen.add(portal)
         if t_slug not in territories or s_slug not in territories or territories[s_slug]["category"] != "FREE_SAMPLE":
             raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Invalid territory/sample FK on route '{rid}' ({t_slug}/{s_slug}).")
+        if _FORBIDDEN_PURCHASE_PRICE_RE.search(pricing_hint):
+            raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Forbidden '/ purchase' pricing on route '{rid}': {pricing_hint!r}.")
+        price_match = ANNUAL_EUR_PRICE_RE.search(pricing_hint)
+        if price_match is None:
+            raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Route '{rid}' missing annual 'EUR <int> / yr' pricing: {pricing_hint!r}.")
+        price_eur = int(price_match.group(1))
+        if (r["exposure_mode"] == "FREE_SAMPLE" and price_eur != 0) or (r["exposure_mode"] != "FREE_SAMPLE" and price_eur <= 0):
+            raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Invalid EUR / yr price ({price_eur}) for route '{rid}' (mode={r['exposure_mode']}).")
+        tier_bucket = "vertical_block" if (sku in VALID_COMMERCIAL_VERTICALS or sku in VALID_COMMERCIAL_BLOCKS) else ("pro_full" if sku == "PRO_FULL" else ("enterprise" if sku == "ENTERPRISE" else ""))
+        if tier_bucket:
+            pricing_by_pair.setdefault((portal, t_slug), {"vertical_block": [], "pro_full": [], "enterprise": []})[tier_bucket].append((rid, sku, price_eur))
         if portal == "snowflake":
             if r["allow_mcd_eu"] or r["required_formats"] != ["parquet_res12"] or r["eula_template"] != "CUSTOM_EULA_SNOWFLAKE.md":
                 raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Snowflake route '{rid}' violates EU MCD=false / parquet_res12 / EULA invariant.")
         elif portal == "datarade":
-            if set(r["required_formats"]) != _DATARADE_REQUIRED_FORMATS or not _DATARADE_REQUIRED_ATTRS.issubset(set(r["portal_attributes"])) or not r["portal_pricing_hint"].startswith("Starts at EUR ") or r["eula_template"] != "DIRECT_B2B_EULA_TEMPLATE.md":
+            if set(r["required_formats"]) != _DATARADE_REQUIRED_FORMATS or not _DATARADE_REQUIRED_ATTRS.issubset(set(r["portal_attributes"])) or not _DATARADE_ANNUAL_PRICE_RE.match(pricing_hint) or r["eula_template"] != "DIRECT_B2B_EULA_TEMPLATE.md":
                 raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade route '{rid}' violates dual-format / attributes / pricing / EULA invariant.")
             if r["exposure_mode"] == "PUBLIC_LISTING":
                 datarade_public_territories.append(t_slug)
@@ -205,6 +221,12 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
         elif portal == "carto":
             if r["portal_category"] not in VALID_CARTO_CATEGORIES or not CARTO_TITLE_RE.match(r["portal_title_template"]) or not {"geoparquet_res9", "geoparquet_res8"}.issubset(set(r["required_formats"])) or r["eula_template"] != "EULA_CARTO_SPATIAL.md":
                 raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] CARTO route '{rid}' violates category / title regex / GeoParquet / EULA invariant.")
+    for (p_name, t_name), buckets in pricing_by_pair.items():
+        for lo_key, hi_key in (("vertical_block", "pro_full"), ("pro_full", "enterprise"), ("vertical_block", "enterprise")):
+            for lo_rid, lo_sku, lo_p in buckets[lo_key]:
+                for hi_rid, hi_sku, hi_p in buckets[hi_key]:
+                    if lo_p >= hi_p:
+                        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Pricing hierarchy violation on ({p_name}, {t_name}): {lo_rid} ({lo_sku}=EUR {lo_p}) >= {hi_rid} ({hi_sku}=EUR {hi_p}).")
     if portals_seen != VALID_COMMERCIAL_PORTALS:
         raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Missing target portals: {sorted(VALID_COMMERCIAL_PORTALS - portals_seen)}.")
     if len(datarade_public_territories) != 3 or set(datarade_public_territories) != {"benelux_fr_de_corridor", "be_national", "lu_crossborder_basin"}:
@@ -222,7 +244,7 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
 
 
 __all__ = [
-    "CARTO_TITLE_RE", "COMMERCIAL_COLUMNS_CSV", "COMMERCIAL_PORTAL_ROUTING_CSV", "COMMERCIAL_TERRITORIES_CSV",
+    "ANNUAL_EUR_PRICE_RE", "CARTO_TITLE_RE", "COMMERCIAL_COLUMNS_CSV", "COMMERCIAL_PORTAL_ROUTING_CSV", "COMMERCIAL_TERRITORIES_CSV",
     "DATABRICKS_FORBIDDEN_RAW_SKUS", "DATABRICKS_TITLE_PREFIXES", "FORBIDDEN_INTERNAL_COL_PATTERNS",
     "VALID_CARTO_CATEGORIES", "VALID_COMMERCIAL_BLOCKS", "VALID_COMMERCIAL_DTYPES", "VALID_COMMERCIAL_LICENSES",
     "VALID_COMMERCIAL_PORTALS", "VALID_COMMERCIAL_TIERS", "VALID_COMMERCIAL_VERTICALS",

@@ -1,7 +1,7 @@
 # config/templates/exports/playbooks_and_legal_templates.yaml
 document:
   title: "Commercial Exports Templates - 4 Portal Playbooks, Listings, Legal Docs & Marketing SVGs"
-  description: "Gabarits éditoriaux, juridiques et libellés SVG 100 % externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/, noms visuels courts 1600x900 (01_layers_res12, 02_crossborder_5_countries, 03_gtfs_13_operators, 04_scales_10m_175m, 05_map_{territory_slug}, 05_map_samples, 06_build_vs_buy), 14 villes de référence et svg_ui_labels [REG-EXP-03]."
+  description: "Gabarits éditoriaux, juridiques, grilles tarifaires (pricing_matrices : MASTER_CATALOG_AND_PRICING_MATRIX.md, PORTAL_OFFERS_AND_PRICING_MATRIX.md) et libellés SVG 100 % externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/, noms visuels courts 1600x900 (01_layers_res12, 02_crossborder_5_countries, 03_gtfs_13_operators, 04_scales_10m_175m, 05_map_{territory_slug}, 05_map_samples, 06_build_vs_buy), 14 villes de référence et svg_ui_labels [REG-EXP-03]."
 
 image_upload_sequence:
   - filename: "assets/05_map_{territory_slug}.png"
@@ -89,13 +89,13 @@ playbooks:
     listing_filename: "LISTING_DATARADE.md"
     subtitle: "Belgium, Luxembourg & Benelux H3 Res 12 (~10 m street cells) & H3 Res 9 (~175 m blocks): {gtfs_count} GTFS & 3D FAR."
     hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) serving pre-signed B2B links (parquet_res12, geoparquet_res9, gpkg_res9, csv_res9)."
-    eu_mcd_rule: "SHOWCASE GOVERNANCE: 3 PUBLIC_LISTING storefronts + 8 PRIVATE_OFFER verticals V1..V6. Display 'Starts at EUR ...' pricing and 'Free sample preview' badge."
+    eu_mcd_rule: "SHOWCASE GOVERNANCE: 3 PUBLIC_LISTING storefronts + 8 PRIVATE_OFFER verticals V1..V6. Display 'Starts at EUR ... / yr' annual pricing and 'Free sample preview' badge."
     ui_checklist_extra:
       - "Categories: Geospatial Data | Transit, Mobility, Building Footprint, POI, GIS, Location Data."
       - "Use Cases: Real Estate, Urban & Transport Planning, O-D Mobility, ESG Risk, Data Science, BI."
       - "Filter Attributes: lat, lon, country_iso2, street_name."
       - "Dual Format: H3 Res 12 (~10 m street cells) Parquet + H3 Res 9 (~175 m blocks) GeoParquet/GPKG/CSV."
-      - "Pricing & Preview: Transparent 'Starts at EUR ... / purchase' + Free sample preview."
+      - "Pricing & Preview: Transparent 'Starts at EUR ... / yr' annual subscription + Free sample preview."
   databricks:
     portal_label: "Databricks Marketplace"
     filename: "PUBLISH_PLAYBOOK_DATABRICKS.md"
@@ -334,3 +334,69 @@ svg_ui_labels:
   boundary_notice_lines:
     - "Bounds: 49.30N / 6.95E / 51.80N | OGC:CRS84"
     - "Excludes Metz, Nancy, Bonn, Rotterdam (0 NL/DE nat.)"
+
+pricing_matrices:
+  master:
+    filename: "MASTER_CATALOG_AND_PRICING_MATRIX.md"
+    title: "Master Commercial Catalog & Annual Pricing Matrix — {catalog_version}"
+    subtitle: "Benelux Cross-Border Multimodal Accessibility & 3D Urban Morphology (H3 Res 12 ~10 m street cells & H3 Res 9 ~175 m blocks)"
+    metadata_lines:
+      - "**Catalog Version**: `{catalog_version}` (SemVer `1.0.0`) | **Release Mode**: `{release_mode}`"
+      - "**Spatial Fabric**: `{res12_cells}` H3 Res 12 (~10 m street cells) & `{res9_hexes}` H3 Res 9 (~175 m blocks) | **CRS**: `OGC:CRS84`"
+      - "**Coverage**: `{countries_count}` countries, `{territories_count}` canonical territories (`{basins_count}` cross-border basins), `{gtfs_count}` GTFS (official transit schedules)"
+      - "**Hosting & Privacy**: Single AWS S3 (`{s3_bucket_uri}`, `{s3_region}`) | `0 PII` (no mobile tracking, GDPR-safe)"
+    pricing_policy_bullets:
+      - "All commercial offers are licensed as **annual subscriptions (`EUR / yr`)** with quarterly vintage refreshes (Overture CDLA-2.0, OSM ODbL-1.0, {gtfs_count} GTFS official transit schedules)."
+      - "Strict tier hierarchy per `(target_portal, territory_slug)`: **Vertical / Block < PRO_FULL < ENTERPRISE**; evaluation previews (`FREE_SAMPLE`) are priced at `EUR 0 / yr`."
+      - "Zero PII (no mobile tracking, GDPR-safe): deterministic public infrastructure aggregations requiring zero DPA."
+      - "Boundary transparency: BBOX `[1.80, 49.30, 6.95, 51.80]` (`OGC:CRS84`) delivers 100% national BE & LU coverage and excludes Metz, Nancy, Saarbruecken, Bonn, and Rotterdam/Randstad."
+    section_headers:
+      summary_by_portal: "## 1. Executive Summary by Portal"
+      territory_matrix: "## 2. Cross-Portal Territory & Annual Pricing Matrix (EUR / yr)"
+      full_routes_catalog: "## 3. Full Selective Routing Catalog ({routes_count} Active Routes)"
+      territories_coverage: "## 4. Canonical Territories Footprint & Boundary Caveats ({territories_count} Territories)"
+      quickstart_duckdb: "## 5. Quickstart DuckDB Verification Snippet"
+    duckdb_snippet: |
+      ```sql
+      -- Inspect H3 Res 12 (~10 m street cells) canonical spine on a Free Sample
+      SELECT country_iso2, COUNT(*) AS res12_cells, ROUND(AVG(far_3d_index), 3) AS avg_far_3d
+      FROM read_parquet('data/packs/territory=sample_arlon_lux_border/pack_spine_res12.parquet')
+      GROUP BY 1 ORDER BY 2 DESC;
+      ```
+    footer: "Generated declaratively from `config/csv/commercial_*_cfg.csv` | OGC:CRS84 | INT32/INT64 strict | 0 PII (no mobile tracking, GDPR-safe)."
+
+  portal:
+    filename: "PORTAL_OFFERS_AND_PRICING_MATRIX.md"
+    title: "{portal_label} — Scoped Offers & Annual Pricing Matrix ({catalog_version})"
+    subtitle: "Portal-scoped commercial catalog ({portal_routes_count} routes, {portal_territories_count} territories) on H3 Res 12 (~10 m street cells) & H3 Res 9 (~175 m blocks)"
+    metadata_lines:
+      - "**Portal**: `{portal_label}` (`{portal_slug}`) | **Catalog Version**: `{catalog_version}` | **Release Mode**: `{release_mode}`"
+      - "**Delivery Formats**: `{required_formats_csv}` | **License**: `legal/{eula_template}`"
+      - "**Hosting & Privacy**: Single AWS S3 (`{s3_bucket_uri}`, `{s3_region}`) | `0 PII` (no mobile tracking, GDPR-safe)"
+      - "**Spatial Standard**: `OGC:CRS84`, strict `INT32`/`INT64` types, `{gtfs_count}` GTFS (official transit schedules)"
+    section_headers:
+      offers_matrix: "## 1. {portal_label} Offers & Annual Pricing (EUR / yr)"
+      territory_footprint: "## 2. Routed Territories & Boundary Transparency"
+      quickstart_duckdb: "## 3. Local DuckDB Quickstart (Zero-Copy Portal Kit)"
+      compliance_and_licensing: "## 4. Privacy, Attribution & Licensing"
+    duckdb_snippet: |
+      ```sql
+      -- Verify local portal kit data/ partition (OGC:CRS84, INT32/INT64)
+      SELECT territory_slug, COUNT(*) AS rows_cnt
+      FROM read_parquet('data/packs/territory=*/pack_spine_res12.parquet', hive_partitioning=true)
+      GROUP BY 1 ORDER BY 2 DESC;
+      ```
+    footer: "{portal_label} autonomous portal kit | Overture (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | {gtfs_count} GTFS (official transit schedules) | 0 PII (no mobile tracking, GDPR-safe)."
+
+  sku_descriptions:
+    PRO_FULL: "Complete 5-block spatial mart on H3 Res 12 (~10 m street cells) with 3D FAR (building volume density), POI gravity & {gtfs_count} GTFS (official transit schedules)."
+    ENTERPRISE: "Full Enterprise quantitative data mart adding raw counts, extended gravity metrics & full {gtfs_count} GTFS multimodal matrices."
+    FREE_SAMPLE: "Zero-cost evaluation sample (EUR 0 / yr) on Brussels Uccle-Ixelles or Arlon-Luxembourg border for instant schema & SQL onboarding."
+    B4_N1_N2_N3: "Multi-tier N1-N2-N3 urban pole hierarchy, 15 km catchment gravity & cross-border commuter centrality."
+    B5_GTFS_PEAK_TT: "Peak multimodal travel-time matrix (walk, bike, transit, auto) compiled from {gtfs_count} GTFS (official transit schedules) & OSM."
+    V1_PROPTECH_RESIDENTIAL: "Residential PropTech & AVM pack: transit access, 3D FAR (building volume density), amenities & street morphology."
+    V2_RETAIL_FRANCHISE: "Retail site-selection pack: catchment reachability, brand affluence tiers & N1-N2-N3 commercial gravity poles."
+    V3_MOBILITY_GTFS: "Multimodal mobility pack: {gtfs_count} GTFS (official transit schedules), peak O-D travel times & rail hub access."
+    V4_INSURANCE_CLIMATE_ENV: "Insurance & ESG exposure pack: 3D FAR (building volume density), road canopy, noise & infrastructure nuisances."
+    V5_INDUSTRY_LOGISTICS: "Industrial & last-mile logistics pack: highway ramp access, road classes, urban barriers & cross-border corridors."
+    V6_CROSSBORDER_BENELUX: "Cross-border commuter & rail basin pack bridging BE-LU-FR-NL-DE seamlessly (0 PII, GDPR-safe)."
