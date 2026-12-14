@@ -1,7 +1,5 @@
 # tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py
 
-import json
-import os
 from pathlib import Path
 import shutil
 import pytest
@@ -22,7 +20,6 @@ from core.utils.utils_config import (
     load_commercial_territories_cfg, validate_commercial_exports_catalog,
 )
 from tests.base_test import BaseGeoETLTest
-from tools.mixins.clean_datalake.mixin_clean_whitelist import CleanWhitelistMixin
 
 
 class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
@@ -187,13 +184,11 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         assert exp_fields == ["global.overture_release", "global.overture_source_dataset", "global.active_toi", "exp_build_canonical_packs.catalog_version"]
         assert "global.overture_source_dataset" in iso_fields and "global.overture_source_dataset" in exp_fields
 
-        # 9) Whitelist protection of data/exports/active + parent ISO run in CleanWhitelistMixin
-        sim_d = self.tmp_path / "sim_clean_active/data"
-        exp_rel = sim_d / "runs/exports/EXP_SIM_V1/release_v1.0"
-        exp_rel.mkdir(parents=True)
-        (sim_d / "runs/exports/EXP_SIM_V1/lineage_manifest.json").write_text(json.dumps({"parent_iso_run_id": "ISO_SIM_PARENT"}), encoding="utf-8")
-        (sim_d / "exports").mkdir(parents=True)
-        os.symlink("../runs/exports/EXP_SIM_V1/release_v1.0", sim_d / "exports/active")
-        wl_paths = {"data_dir": sim_d, "data_root": sim_d.resolve(), "runs_dir": sim_d / "runs", "ov_manifest": sim_d / "in/overture/manifests/overture_manifest.json", "ov_base": sim_d / "in/overture", "inf_manifest": sim_d / "infra/manifests/infra_manifest.json", "vtiles_dir": sim_d / "infra/valhalla_tiles", "prep_drops_dir": sim_d / "infra/prepared", "active_drop": "", "maps_dir": sim_d / "infra/maps", "metrics_dir": sim_d / "metrics"}
-        wl, _pp, _bp = CleanWhitelistMixin()._collect_whitelist(wl_paths, set(), set())
-        assert "EXP_SIM_V1" in wl["runs"] and "ISO_SIM_PARENT" in wl["runs"]
+        # 9) Autonomous portal kits & exclusive pin governance (0 legacy data/exports/active references)
+        wl_txt = (root / "tools/mixins/clean_datalake/mixin_clean_whitelist.py").read_text(encoding="utf-8")
+        for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("GEO_SANDBOX_TEST_GUIDE.md", guide_txt), ("mixin_clean_whitelist.py", wl_txt)):
+            assert "data/exports/active" not in doc_txt, f"Legacy data/exports/active reference found in {rel_doc}"
+        for tok in ("MASTER_CATALOG_AND_PRICING_MATRIX.md", "PORTAL_OFFERS_AND_PRICING_MATRIX.md", "EUR", "/ yr", "data/pins/exports/commercial_v1_0"):
+            assert tok in agents_txt, f"Missing AGENTS.md autonomous governance token: {tok}"
+        for gtok in ("PORTAL_OFFERS_AND_PRICING_MATRIX.md", "external_data_ref", "missing_autonomous_data_dir", "forbidden_shared_data_dir", "CERTIFIED_COMMERCIAL", "BLOCKED_TEST_ONLY", "verify_commercial_certification_guard"):
+            assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md autonomous governance token: {gtok}"

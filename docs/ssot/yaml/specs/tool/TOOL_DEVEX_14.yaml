@@ -29,7 +29,7 @@ specifications:
       paramètres parent ISO (overture_release, overture_source_dataset, active_toi, active_gtfs_profile,
       active_osm_bundle, active_infra_drop) depuis <parent_iso_run>/lineage_manifest.json.
       5) 4 pins canoniques initialisés (overture/infra/iso baseline_benelux_fr_de + exports/commercial_v1_0)
-      et protection de data/exports/active (+ parent_iso_run_id & artefacts amont) dans
-      CleanWhitelistMixin._collect_whitelist() (tools/mixins/clean_datalake/mixin_clean_whitelist.py).
+      et gouvernance exclusive des releases commerciales via data/pins/exports/commercial_v1_0 (0 symlink
+      legacy data/exports/active dans CleanWhitelistMixin._collect_whitelist(), protection 100% data/pins/).
     implementation: "core/utils/dag/pin_resolver.py, core/utils/dag/__init__.py, core/utils/utils_dag_routing.py, core/utils/dag/dag_run_paths.py, tools/manage_pins.py, tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py, tools/mixins/toggle_aliases/__init__.py, tools/toggle_aliases.py, tools/mixins/clean_datalake/mixin_clean_whitelist.py & makefiles/00_helpers.mk"
     test_binding: "test_TOOL_DEVEX_14_pins_and_resolution.py"
