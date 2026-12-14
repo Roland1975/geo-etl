@@ -31,6 +31,12 @@ RUN mkdir -p /etc/cron.d \
     && chmod 0644 /etc/cron.d/dummy \
     && (groupmod -g 984 docker 2>/dev/null || groupadd -g 984 docker_host 2>/dev/null || true)
 
+# Create ubuntu user (1000:1000) so VS Code Dev Containers and non-root shells resolve /home/ubuntu cleanly
+RUN (getent group 1000 || groupadd -g 1000 ubuntu) \
+    && (id -u 1000 >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 -s /bin/bash ubuntu) \
+    && mkdir -p /home/ubuntu \
+    && chown -R 1000:1000 /home/ubuntu
+
 # 2. DuckDB CLI Installation
 RUN wget https://github.com/duckdb/duckdb/releases/download/v1.0.0/duckdb_cli-linux-amd64.zip \
     && unzip duckdb_cli-linux-amd64.zip -d /usr/local/bin \
