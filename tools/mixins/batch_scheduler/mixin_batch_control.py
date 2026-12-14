@@ -184,10 +184,12 @@ class BatchControlMixin:
             if win_rows: out.append(format_ascii_table(("RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "EXIT"), [(str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), self.resolve_om_type(self.resolve_batch_dir(r), row=r), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["exit_code"])) for r in win_rows]))
             else: out.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
         for detail_dir in detail_dirs:
+            d_row = next((q for q in rows if str(q["batch_id"]) == detail_dir.name), None)
             if (detail_dir / "batch_state.parquet").is_file():
-                d_row = next((q for q in rows if str(q["batch_id"]) == detail_dir.name), None)
                 out.extend([f"📋 [BATCH DETAIL] {detail_dir.name}", format_ascii_table(("SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "COMMIT", "EXIT"), [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), self.resolve_om_type(detail_dir, row=d_row, step_row=r), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in pq.read_table(detail_dir / "batch_state.parquet").to_pylist()])])
                 if (sh_summary := self.summarize_batch_self_heal(detail_dir)): out.append(sh_summary)
+            elif d_row is not None and not bool(d_row.get("materialized", True)):
+                out.append(f"📋 [BATCH DETAIL] {detail_dir.name}\n⏳ [JIT {d_row['status']}] Not materialized yet | build_id={d_row.get('build_id') or '-'} | missions={d_row['mission_ids']} | paths={d_row.get('enqueued_paths') or '-'}" + (f" | error={d_row['error_reason']}" if d_row.get("error_reason") else ""))
         return "\n".join(out)
 
     def resolve_batch_log_path(self: Any, batch_ref: Optional[str] = None) -> Path:
@@ -201,9 +203,9 @@ class BatchControlMixin:
                 raise ValueError(str(exc) if "[TOOL-DEVEX-07]" in str(exc) else f"[TOOL-DEVEX-07] {exc}") from exc
             if len(targets) == 1:
                 if (m_row := targets[0])["status"] == "CANCELLED": raise FileNotFoundError(f"[TOOL-DEVEX-07] Cannot tail CANCELLED batch '{m_row['batch_id']}'.")
-                if not (log_p := self.resolve_batch_dir(m_row) / "batch_master.log").is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] batch_master.log not found for batch '{m_row['batch_id']}': {log_p.as_posix()}")
+                if not (log_p := self.resolve_batch_dir(m_row) / "batch_master.log").is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] JIT QUEUED batch '{m_row['batch_id']}' is not materialized yet (batch_master.log not created yet): {log_p.as_posix()}" if (not bool(m_row.get("materialized", True)) and m_row["status"] == "QUEUED") else f"[TOOL-DEVEX-07] batch_master.log not found for batch '{m_row['batch_id']}': {log_p.as_posix()}")
                 return log_p
             rows = targets
         for cand_row in ([r for r in rows if r["status"] == "RUNNING"] + [r for r in reversed(rows) if r["status"] != "CANCELLED"]):
             if (log_p := self.resolve_batch_dir(cand_row) / "batch_master.log").is_file(): return log_p
-        raise FileNotFoundError(f"[TOOL-DEVEX-07] No non-CANCELLED batch with an existing batch_master.log found{f' for selection {batch_ref!r}' if raw else ' in batch_queue.parquet'}.")
+        jit_q = next((r for r in rows if r["status"] == "QUEUED" and not bool(r.get("materialized", True))), None); raise FileNotFoundError(f"[TOOL-DEVEX-07] JIT QUEUED batch '{jit_q['batch_id']}' is not materialized yet (batch_master.log not created yet)." if jit_q is not None else f"[TOOL-DEVEX-07] No non-CANCELLED batch with an existing batch_master.log found{f' for selection {batch_ref!r}' if raw else ' in batch_queue.parquet'}.")

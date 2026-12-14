@@ -83,8 +83,8 @@ class BatchSpawnGuardsMixin:
                 loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
                     c_plan = loaded
-            c_seq = str(c_plan.get("parent_seq") or "").strip()
-            c_rep = str(c_plan.get("parent_report") or "").strip()
+            c_seq = str(c_plan.get("parent_seq") or r.get("parent_seq") or "").strip()
+            c_rep = str(c_plan.get("parent_report") or r.get("parent_report") or "").strip()
             is_match = (c_seq == seq) if c_seq else ((bool(parent_report_rel) and c_rep == parent_report_rel) or (f"/{seq}__" in c_rep))
             if is_match:
                 matched.append((r, c_dir, c_plan))
@@ -106,6 +106,7 @@ class BatchSpawnGuardsMixin:
                             m_files.append(str(m_item["source_file"]))
             else:
                 m_ids.extend(tok.strip() for tok in str(r.get("mission_ids") or "").split(",") if tok.strip())
+                m_files.extend(tok.strip() for tok in str(r.get("enqueued_paths") or "").split(",") if tok.strip())
         return {
             "dry_run": False, "already_spawned": True, "parent_batch_id": parent_batch_id,
             "spawn_depth": spawn_depth, "fail_fast_lot": True, "mission_ids": m_ids,

@@ -161,7 +161,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             res_s2 = tool.spawn_plan_from_report(parent_dir, "02", report_path=parent_rep2, auto_start=False)
         assert res_s2 is not None and not res_s2.get("already_spawned") and res_s2["child_batch_ids"][0].endswith("_lot10.3")
-        child3_dir = Path(res_s2["child_batch_dirs"][0])
+        child3_dir = tool.materialize_batch(Path(res_s2["child_batch_dirs"][0]).name)
 
         # 8. Anti-loop Fail-Fast guard (spawn_depth >= 1) + CLI batch_spawn_plan.py --dry-run
         child_rep = child1_dir / "01__050_fix_alpha_gap/final_report.md"

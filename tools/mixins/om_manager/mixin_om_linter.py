@@ -130,17 +130,22 @@ class OmLinterMixin:
             rs_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Rapports Sources"])).strip()
             if rs_clean and not _NA_ONLY_RE.match(rs_clean):
                 q_path = self.root_dir / "data/batches/batch_queue.parquet"
-                q_status_by_id: Dict[str, str] = (
-                    {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in pq.read_table(q_path, columns=["batch_id", "status"]).to_pylist() if r.get("batch_id")}
-                    if q_path.is_file() and q_path.stat().st_size > 0 else {}
-                )
+                q_row_by_id: Dict[str, Dict[str, Any]] = {}
+                if q_path.is_file() and q_path.stat().st_size > 0:
+                    q_cols = [c for c in ("batch_id", "status", "mission_ids", "enqueued_paths", "materialized") if c in pq.read_schema(q_path).names]
+                    q_row_by_id = {str(r["batch_id"]): r for r in pq.read_table(q_path, columns=q_cols).to_pylist() if r.get("batch_id")}
                 for rp in sorted(set(_REPORT_PATH_RE.findall(rs_clean))):
                     target_rp = self.root_dir / rp
                     m_pend = _PENDING_BATCH_REPORT_RE.match(rp)
-                    q_status = q_status_by_id.get(m_pend.group(1)) if m_pend is not None else None
+                    q_row = q_row_by_id.get(m_pend.group(1)) if m_pend is not None else None
+                    q_status = str(q_row.get("status") or "").strip().upper() if q_row is not None else None
                     is_pending_step = m_pend is not None and target_rp.parent.is_dir() and q_status in (None, "QUEUED", "RUNNING")
+                    if not is_pending_step and m_pend is not None and q_row is not None and q_status in ("QUEUED", "RUNNING") and not bool(q_row.get("materialized", True)):
+                        enq_p = [p.strip() for p in str(q_row.get("enqueued_paths") or "").split(",") if p.strip()]
+                        stems = [Path(p).stem for p in enq_p] if enq_p else [p.stem for mid in str(q_row.get("mission_ids") or "").split(",") if mid.strip() for p in sorted((self.root_dir / "docs/missions").glob(f"{mid.strip()}_*.md"))[:1]]
+                        is_pending_step = m_pend.group(2) in {f"{idx:02d}__{st}" for idx, st in enumerate(stems, start=1)}
                     if not target_rp.is_file() and not is_pending_step:
-                        suffix = f" (terminal batch status: {q_status})" if (m_pend is not None and target_rp.parent.is_dir() and q_status is not None) else ""
+                        suffix = f" (terminal batch status: {q_status})" if (m_pend is not None and q_status is not None and q_status not in ("QUEUED", "RUNNING") and (target_rp.parent.is_dir() or not bool((q_row or {}).get("materialized", True)))) else ""
                         issues.append(f"missing source report on disk: '{rp}'{suffix}")
         return issues
 

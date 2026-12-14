@@ -29,71 +29,65 @@ class OmScaffoldMixin:
 
     def allocate_next_om_id(self: Any) -> str:
         missions_dir = self.root_dir / "docs/missions"
-        found: List[int] = [49]
-        for scan_dir in (missions_dir, missions_dir / "_archive"):
-            if scan_dir.is_dir():
-                for md_file in scan_dir.glob("*.md"):
-                    m = _OM_ID_PREFIX_RE.match(md_file.name) if md_file.is_file() else None
-                    if m is not None:
-                        found.append(int(m.group(1)))
-        next_id = max(found) + 1
-        if next_id > 999:
-            raise ValueError(f"[TOOL-DEVEX-07] Mission ID overflow: allocated id={next_id} exceeds maximum 999.")
+        found = [49] + [int(m.group(1)) for d in (missions_dir, missions_dir / "_archive") if d.is_dir() for f in d.glob("*.md") if f.is_file() and (m := _OM_ID_PREFIX_RE.match(f.name)) is not None]
+        if (next_id := max(found) + 1) > 999: raise ValueError(f"[TOOL-DEVEX-07] Mission ID overflow: allocated id={next_id} exceeds maximum 999.")
         return f"{next_id:03d}"
 
     def resolve_from_lot_reports(self: Any, from_lot: Optional[str]) -> List[Dict[str, str]]:
-        if from_lot is None or not str(from_lot).strip():
-            return []
+        if from_lot is None or not str(from_lot).strip(): return []
         parsed_tokens: List[Tuple[str, int, Optional[int]]] = []
         for raw_tok in str(from_lot).split(","):
-            tok = raw_tok.strip()
-            if not tok:
-                raise ValueError(f"[TOOL-DEVEX-07] Empty lot token in from_lot='{from_lot}'.")
+            if not (tok := raw_tok.strip()): raise ValueError(f"[TOOL-DEVEX-07] Empty lot token in from_lot='{from_lot}'.")
             m = _FROM_LOT_TOKEN_RE.match(tok)
-            if m is None or int(m.group(1)) <= 0:
-                raise ValueError(f"[TOOL-DEVEX-07] Invalid from_lot token '{tok}'. Expected <N>, <N.M>, lot<N>[.<M>] or _lot<N>[.<M>].")
+            if m is None or int(m.group(1)) <= 0: raise ValueError(f"[TOOL-DEVEX-07] Invalid from_lot token '{tok}'. Expected <N>, <N.M>, lot<N>[.<M>] or _lot<N>[.<M>].")
             parsed_tokens.append((tok, int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None))
 
         batches_dir = self.root_dir / "data/batches"
         q_path = batches_dir / "batch_queue.parquet"
-        q_status_by_id: Dict[str, str] = {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in pq.read_table(q_path, columns=["batch_id", "status"]).to_pylist() if r.get("batch_id")} if (q_path.is_file() and q_path.stat().st_size > 0) else {}
+        q_rows: List[Dict[str, Any]] = []
+        if q_path.is_file() and q_path.stat().st_size > 0:
+            q_cols = [c for c in ("batch_id", "lot", "lot_minor", "status", "mission_ids", "enqueued_paths", "materialized") if c in pq.read_schema(q_path).names]
+            q_rows = [r for r in pq.read_table(q_path, columns=q_cols).to_pylist() if r.get("batch_id")]
+        q_status_by_id: Dict[str, str] = {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in q_rows}
         scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
         indexed: List[Tuple[int, int, str, str, str]] = []
         for root in scan_roots:
             is_active = root == batches_dir
             for bdir in sorted(root.iterdir()):
                 bm = _LOT_DIR_SUFFIX_RE.search(bdir.name) if bdir.is_dir() else None
-                if bm is None:
-                    continue
+                if bm is None: continue
                 b_major, b_minor = int(bm.group(1)), (int(bm.group(2)) if bm.group(2) is not None else 0)
                 done_paths: Set[str] = set()
                 for rep_file in sorted(bdir.glob("*/final_report.md")):
                     if rep_file.is_file():
                         rel_p = rep_file.relative_to(self.root_dir).as_posix()
-                        done_paths.add(rel_p)
-                        indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
+                        done_paths.add(rel_p); indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
                 if is_active and q_status_by_id.get(bdir.name) in (None, "QUEUED", "RUNNING"):
                     for step_dir in sorted(bdir.iterdir()):
                         if step_dir.is_dir() and _STEP_DIR_RE.match(step_dir.name):
-                            pred_rel = (step_dir / "final_report.md").relative_to(self.root_dir).as_posix()
-                            if pred_rel not in done_paths:
+                            if (pred_rel := (step_dir / "final_report.md").relative_to(self.root_dir).as_posix()) not in done_paths:
                                 indexed.append((b_major, b_minor, bdir.name, pred_rel, "PENDING"))
+        for r in q_rows:
+            bid, st = str(r["batch_id"]), str(r.get("status") or "").strip().upper()
+            if st in ("QUEUED", "RUNNING") and not bool(r.get("materialized", True)) and not (batches_dir / bid).is_dir():
+                bm = _LOT_DIR_SUFFIX_RE.search(bid)
+                b_maj = int(r["lot"]) if r.get("lot") is not None else (int(bm.group(1)) if bm else 0)
+                b_min = int(r.get("lot_minor") or 0) if r.get("lot_minor") is not None else (int(bm.group(2)) if (bm and bm.group(2)) else 0)
+                if b_maj <= 0: continue
+                enq_p = [p.strip() for p in str(r.get("enqueued_paths") or "").split(",") if p.strip()]
+                stems = [Path(p).stem for p in enq_p] if enq_p else [p.stem for mid in str(r.get("mission_ids") or "").split(",") if mid.strip() for p in sorted((self.root_dir / "docs/missions").glob(f"{mid.strip()}_*.md"))[:1]]
+                indexed.extend((b_maj, b_min, bid, f"data/batches/{bid}/{s_idx:02d}__{stem}/final_report.md", "PENDING") for s_idx, stem in enumerate(stems, start=1))
 
         matched_by_path: Dict[str, Tuple[int, int, str, str, str]] = {}
         for tok, req_major, req_minor in parsed_tokens:
             tok_hits = [it for it in indexed if it[0] == req_major and (req_minor is None or it[1] == req_minor)]
-            if not tok_hits:
-                raise FileNotFoundError(
-                    f"[TOOL-DEVEX-07] No final_report.md or queued/running batch capsule found for from_lot='{tok}' in active or archived batches."
-                )
-            for hit in tok_hits:
-                matched_by_path[hit[3]] = hit
+            if not tok_hits: raise FileNotFoundError(f"[TOOL-DEVEX-07] No final_report.md or queued/running batch capsule found for from_lot='{tok}' in active or archived batches.")
+            for hit in tok_hits: matched_by_path[hit[3]] = hit
 
         results: List[Dict[str, str]] = []
         for maj, mn, bid, rel_p, status in sorted(matched_by_path.values(), key=lambda x: (x[0], x[1], x[2], x[3])):
             lot_lbl = f"lot{maj}.{mn}"
-            if status == "PENDING":
-                print(f"⚠️ [PENDING_REPORT] {lot_lbl} ({bid}): predictive path '{rel_p}' (queued/running batch, final_report.md not yet generated).")
+            if status == "PENDING": print(f"⚠️ [PENDING_REPORT] {lot_lbl} ({bid}): predictive path '{rel_p}' (queued/running batch, final_report.md not yet generated).")
             results.append({"lot": lot_lbl, "batch_id": bid, "report_path": rel_p, "status": status})
         return results
 
