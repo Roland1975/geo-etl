@@ -64,6 +64,9 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
+        min_sec = "## Contexte\n- Ctx.\n\n## Faits & Mesures\n- Facts.\n\n## Rapports Sources\n- N/A\n\n## Objectif & Invariants\n- Obj.\n\n## Pistes d'Exploration\n- Explore.\n\n## Validation\n- Check.\n<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n"
+        for fn, mid, mode, mut, tpl in (("002_read_medium_valid.md", "002", "READ_ONLY", "FORBIDDEN", "om_read"), ("003_plan_high_valid.md", "003", "READ_ONLY_PLAN", "FORBIDDEN", "om_plan")):
+            (sim_ok / f"docs/missions/{fn}").write_text(f"# docs/missions/{fn}\n# Mission {mid} [{mode}] — Valid Structured\n<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: {tpl} -->\n\n{min_sec}", encoding="utf-8")
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_ok) == []
 
         # 3) Isolated negative fixture covering every Fail-Fast rejection category
@@ -138,6 +141,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
+        for fn, mid, mode, tpl in (("008_plan_ultra_bad_tier.md", "008", "READ_ONLY_PLAN", "om_plan"), ("009_read_medium_mode_mismatch.md", "009", "READ_ONLY_PLAN", "om_plan")):
+            (sim_bad / f"docs/missions/{fn}").write_text(f"# docs/missions/{fn}\n# Mission {mid} [{mode}] — Bad Structured\n<!-- MODE: {mode} | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: {tpl} -->\n\n{min_sec}", encoding="utf-8")
         (sim_bad / "docs/guides").mkdir(parents=True)
         (sim_bad / "docs/guides/01_bad_counts.md").write_text(
             "# docs/guides/01_bad_counts.md\n"
@@ -172,6 +177,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "006_bad_sections_and_l4.md: missing required section(s):",
             "006_bad_sections_and_l4.md: unresolved placeholder keyword(s): ['TODO']",
             "007_bad_tpl_mismatch.md: inconsistent OM_TEMPLATE 'om_write' for mode 'READ_ONLY_PLAN'",
+            "008_plan_ultra_bad_tier.md: invalid structured generic mission filename",
+            "009_read_medium_mode_mismatch.md: inconsistent filename mode prefix 'read' vs L3 MODE 'READ_ONLY_PLAN'",
             "01_bad_counts.md: obsolete counter '14 étapes ISO'",
             "01_bad_counts.md: obsolete counter '14 stages ISO'",
             "01_bad_counts.md: obsolete counter '19 stages ISO'",

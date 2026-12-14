@@ -48,6 +48,9 @@ _PURGED_MISSION_REFS = (
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
 _META_PROMPT_MAX_BYTES = 42000
+_STRUCTURED_MISSION_PREFIX_RE = re.compile(r"^0[0-4][0-9]_(read|plan|write)_")
+_STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+_FILENAME_MODE_MAP = {"read": "READ_ONLY", "plan": "READ_ONLY_PLAN", "write": "WRITE_COMMIT"}
 
 
 class DocCoherenceAuditorMixin:
@@ -93,6 +96,18 @@ class DocCoherenceAuditorMixin:
                     issues.append(
                         f"{rel}: inconsistent header mode/mutations (L2={l2_mode}, L3={l3_mode}/{l3_mut}, expected {l3_mode}/{expected_mut})"
                     )
+            if _STRUCTURED_MISSION_PREFIX_RE.match(mf.name):
+                name_m = _STRUCTURED_MISSION_NAME_RE.match(mf.name)
+                if name_m is None:
+                    issues.append(
+                        f"{rel}: invalid structured generic mission filename (expected '0XX_{{read|plan|write}}_{{high|medium}}_{{slug}}.md')"
+                    )
+                elif l3_match is not None:
+                    expected_fn_mode = _FILENAME_MODE_MAP[name_m.group(2)]
+                    if l3_match.group(1) != expected_fn_mode:
+                        issues.append(
+                            f"{rel}: inconsistent filename mode prefix '{name_m.group(2)}' vs L3 MODE '{l3_match.group(1)}' (expected '{expected_fn_mode}')"
+                        )
             l4_line = lines[3].strip() if len(lines) >= 4 else ""
             if OM_TEMPLATE_MARKER_RE.match(l4_line) is None:
                 issues.append(f"{rel}: missing or invalid L4 OM_TEMPLATE marker (expected '<!-- OM_TEMPLATE: om_<read|plan|write> -->')")

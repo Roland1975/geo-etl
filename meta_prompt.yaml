@@ -132,7 +132,7 @@ auto_spawn_read_only_contract:
     READ_ONLY_PLAN: "Plan-and-Execute (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, injection SSOT, Fail-Fast si manifeste absent)."
     WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
   mission_catalog_conventions:
-    generic_range: "001..049 (suivies Git, pérennes, DocCoherenceAuditorMixin)"
+    generic_range: "001..049 (suivies Git, pérennes, DocCoherenceAuditorMixin ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
     generic_modes: "14/15 READ_ONLY_PLAN (001-005, 007-015) + 006 WRITE_COMMIT"
     oneshot_range: "050..999 (gitignorées, manuelles/auto-spawn WRITE_COMMIT depth=1)"
     archive_dir: "docs/missions/_archive/ (exemptée)"
@@ -145,13 +145,15 @@ auto_spawn_read_only_contract:
     line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
     line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
     line_4: "<!-- OM_TEMPLATE: om_write --> (+ 6 sections canoniques OM passant make om-lint == 0 ; unicité des slug intra-manifeste Fail-Fast)"
-  iso_replay_rule: "requires_etl_replay: true [TOOL-DEVEX-07] ; validation_cmd inclut make iso-activate ... && make etl && make capsule-inspect compare=<ref>."
+  iso_replay_rule: "requires_etl_replay: true strict (même tools/docs) [TOOL-DEVEX-07] ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive lecture seule dans le YAML."
   placeholder_hygiene_rule: "0 placeholder <...> dans title/objectives de AUTO_PLAN_MANIFEST ({stage}, {slug} ; Fail-Fast [TOOL-DEVEX-07])."
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
   yaml_template: |
     mode: WRITE_COMMIT
+    # inv_model: "gemini-4-neon-high"  # optionnel (core/sql ou marge <10L)
+    # run_model: "gemini-4-neon-medium"  # optionnel
     missions:
       - slug: "<lot_slug_snake_case>"
         title: "<Titre concis 1 axe>"
