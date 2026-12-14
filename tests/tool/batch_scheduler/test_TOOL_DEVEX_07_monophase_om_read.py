@@ -174,7 +174,8 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         (step_rop / "inv_thinking.log").write_text("=================================\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
         (step_rop / "run_thinking.log").write_text("", encoding="utf-8")
         def _t2_write_plan(**kw: object) -> int:
-            (step_rop / "final_report.md").write_text(f"# Healed\n{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
+            valid_yml = 'mode: WRITE_COMMIT\nmissions:\n  - slug: "fix_ok"\n    title: "Fix OK"\n    context_source: "Audit"\n    objectives: ["Fix"]\n    target_files: ["tools/x.py"]\n    ssot_specs: ["TOOL-DEVEX-07"]\n    requires_etl_replay: true\n    validation_cmd: "make iso-activate stages=\\"0-100\\" && make etl && make capsule-inspect run=<new_run_id> compare=ISO_ref"\n'
+            (step_rop / "final_report.md").write_text(f"# Healed\n{AUTO_PLAN_START_MARKER}\n```yaml\n{valid_yml}```\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
             Path(str(kw["log_path"])).write_text("", encoding="utf-8"); return 1
         assert sched.run_self_heal_recovery(batch_dir=b_rop, seq="01", slug="mono_plan", phase="run", mode="READ_ONLY_PLAN", exit_code=1, max_attempts=1, tier2_runner=_t2_write_plan) == 0
 

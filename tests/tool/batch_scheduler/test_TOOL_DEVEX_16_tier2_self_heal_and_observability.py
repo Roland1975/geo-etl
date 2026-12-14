@@ -1,25 +1,15 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py
 
-import json
-import os
+import json, os, re, subprocess
 from pathlib import Path
-import re
-import subprocess
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
-import pytest
-import yaml
+import pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
-from tools.mixins.batch_scheduler import (
-    AUTO_PLAN_END_MARKER,
-    AUTO_PLAN_START_MARKER,
-    SELF_HEAL_ACTIVE_ENV,
-    SELF_HEAL_EVENTS_FILENAME,
-    BatchSelfHealRunnerMixin,
-)
+from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, SELF_HEAL_ACTIVE_ENV, SELF_HEAL_EVENTS_FILENAME, BatchSelfHealRunnerMixin
 
 
 class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
@@ -130,15 +120,72 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert evs_rop[-1]["reason"] == "read_only_plan_confinement_breach" and evs_rop[-1]["verdict"] == "FATAL"
         (sim_root / "tracked.py").write_text("# tracked.py\nVAL = 1\n", encoding="utf-8")
 
-        # 8. CLI subcommand 'heal' dispatch & run_batch.sh wiring (bash -n, run/qa/spawn heal hooks, Fail-Fast READ_ONLY dirty without heal)
+        # 8. Hardening: phase=run log tail & prompt guard, phase=spawn T1 dedup, strict plan_ok, monophase model in run_batch.sh
+        (s_rop / "inv_thinking.log").write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=================================\nTimeoutError: phase exceeded limit\n", encoding="utf-8")
+        (b_rop / "batch_master.log").write_text("", encoding="utf-8"); t2_calls.clear()
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+            assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, tier2_runner=_fake_runner_ok) == 1
+        evs_to1 = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(t2_calls) == 0 and evs_to1[-1]["reason"] == "phase_timeout" and evs_to1[-1]["verdict"] == "FATAL"
+        for act_body in ("", "Session active without timeout\n"):
+            (s_rop / "inv_thinking.log").write_text(act_body, encoding="utf-8")
+            (b_rop / "batch_master.log").write_text("Traceback (most recent call last):\nTimeoutError: agy_run hard timeout\n", encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+                assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, tier2_runner=_fake_runner_ok) == 1
+            evs_to2 = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert len(t2_calls) == 0 and evs_to2[-1]["reason"] == "phase_timeout" and evs_to2[-1]["verdict"] == "FATAL"
+        (b_rop / "batch_master.log").write_text("", encoding="utf-8"); (s_wc / "run_thinking.log").write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\nmax_timeout_sec=43200\n=================================\nRuntimeError: missing closure block\n", encoding="utf-8")
+        (s_wc / "final_report.md").write_text("# Report\n", encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+            assert tool.run_self_heal_recovery(b_wc, "01", "write_fix", "run", "WRITE_COMMIT", 1, max_attempts=1, tier2_runner=_fake_runner_ok) == 0
+        assert len(t2_calls) == 1 and "RuntimeError: missing closure block" in t2_calls[0]["prompt"] and "max_timeout_sec" not in t2_calls[0]["prompt"]
+        # phase=spawn Tier-1 deduplication (existing T1 event -> skip T1, escalate directly to T2 or fatal if max_attempts=0)
+        valid_yml = 'mode: WRITE_COMMIT\nmissions:\n  - slug: "fix_ok"\n    title: "Fix OK"\n    context_source: "Audit"\n    objectives: ["Fix"]\n    target_files: ["tools/x.py"]\n    ssot_specs: ["TOOL-DEVEX-16"]\n    requires_etl_replay: true\n    validation_cmd: "make iso-activate stages=\\"0-100\\" && make etl && make capsule-inspect run=<new_run_id> compare=ISO_ref"\n'
+        (s_rop / "final_report.md").write_text(f"# Plan\n{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n  - slug: \"s\"\n    title: \"Fix <stage>\"\n    context_source: \"A\"\n    objectives: [\"O\"]\n    target_files: [\"t.py\"]\n    ssot_specs: [\"TOOL-DEVEX-16\"]\n    requires_etl_replay: true\n    validation_cmd: \"make iso-activate && make etl && make capsule-inspect compare=X\"\n```\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
+        (b_rop / SELF_HEAL_EVENTS_FILENAME).unlink()
+        tool._append_self_heal_event(b_rop, {"seq": "01", "phase": "spawn", "mode": "READ_ONLY_PLAN", "tier": 1, "category": "recoverable_deterministic", "reason": "unresolved_angle_placeholder", "action": "sanitize_rejected_post_validation", "attempt": 1, "max_attempts": 1, "duration_s": 0.01, "verdict": "NOOP", "changes": []})
+        t2_calls.clear()
+        with patch.dict(os.environ, {}, clear=False), patch.object(tool, "apply_tier1_deterministic_heal") as m_t1, patch.object(tool, "spawn_plan_from_report", return_value=[{"slug": "fix_ok"}]):
+            os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+            assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "spawn", "READ_ONLY_PLAN", 1, max_attempts=0, tier2_runner=_fake_runner_ok) == 1
+            assert m_t1.call_count == 0 and len(t2_calls) == 0
+            evs_sp0 = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert sum(1 for e in evs_sp0 if e["tier"] == 1) == 1 and evs_sp0[-1]["reason"] == "self_heal_quota_exhausted"
+            (b_rop / SELF_HEAL_EVENTS_FILENAME).write_text(json.dumps(evs_sp0[0]) + "\n", encoding="utf-8")
+            assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "spawn", "READ_ONLY_PLAN", 1, max_attempts=1, tier2_runner=_fake_runner_ok) == 0
+            assert m_t1.call_count == 0 and len(t2_calls) == 1
+            evs_sp1 = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert sum(1 for e in evs_sp1 if e["tier"] == 1) == 1 and evs_sp1[-1]["reason"] == "tier1_residual_escalated_to_llm" and evs_sp1[-1]["verdict"] == "RECOVERED"
+        # Strict plan_ok in phase=run / READ_ONLY_PLAN: attempt 1 invalid YAML -> RETRY + [TOOL-DEVEX-07] in attempt 2 prompt -> RECOVERED
+        (s_rop / "inv_thinking.log").write_text("=================================\n", encoding="utf-8"); t2_calls.clear()
+        def _t2_plan_retry(**kw: Any) -> int:
+            t2_calls.append(dict(kw)); kw["log_path"].write_text("=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
+            body = f"mode: WRITE_COMMIT\n" if kw["attempt"] == 1 else valid_yml
+            (s_rop / "final_report.md").write_text(f"# Plan\n{AUTO_PLAN_START_MARKER}\n```yaml\n{body}```\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
+            return 0
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+            assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, max_attempts=2, tier2_runner=_t2_plan_retry) == 0
+        assert len(t2_calls) == 2 and "[TOOL-DEVEX-07]" in t2_calls[1]["prompt"]
+        evs_pk = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert evs_pk[-2]["verdict"] == "RETRY" and evs_pk[-1]["verdict"] == "RECOVERED"
+        # CLI subcommand 'heal' dispatch & run_batch.sh wiring (bash -n, monophase BATCH_INV_MODEL vs WRITE_COMMIT BATCH_RUN_MODEL)
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch.object(BatchSchedulerTool, "run_self_heal_recovery", return_value=0) as m_heal:
             assert batch_main(["heal", "--batch-dir", b_wc.as_posix(), "--seq", "01", "--slug", "write_fix", "--phase", "qa", "--mode", "WRITE_COMMIT", "--exit-code", "1", "--max-attempts", "2", "--timeout", "300"]) == 0
             assert m_heal.call_count == 1
         sh_path = b_rop / "run_batch.sh"
         subprocess.run(["bash", "-n", sh_path.as_posix()], check=True)
-        sh_txt = sh_path.read_text(encoding="utf-8")
+        sh_txt = sh_path.read_text(encoding="utf-8"); sh_lines = sh_txt.splitlines()
         assert all(tok in sh_txt for tok in ('STEP_MODE="WRITE_COMMIT"', 'STEP_MODE="READ_ONLY_PLAN"', "--phase run --mode", "--phase qa --mode", "--phase spawn --mode", "tools/batch_scheduler.py heal", "[SKIP QA STAMP]", "[SKIP QA] Clean Git tree (NO_CHANGES)"))
-        ro_dirty_line = next(ln for ln in sh_txt.splitlines() if "READ_ONLY mission mutated workspace" in ln)
+        run_heal_lns = [ln for ln in sh_lines if "batch_scheduler.py heal" in ln and "--phase run --mode" in ln]
+        spawn_heal_ln = next(ln for ln in sh_lines if "batch_scheduler.py heal" in ln and "--phase spawn --mode" in ln)
+        qa_heal_ln = next(ln for ln in sh_lines if "batch_scheduler.py heal" in ln and "--phase qa --mode" in ln)
+        inv_flag, run_flag = '--run-model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"}', '--run-model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"}'
+        assert len(run_heal_lns) == 2 and inv_flag in run_heal_lns[0] and inv_flag in spawn_heal_ln and run_flag in run_heal_lns[1] and run_flag in qa_heal_ln
+        ro_dirty_line = next(ln for ln in sh_lines if "READ_ONLY mission mutated workspace" in ln)
         assert "batch_scheduler.py heal" not in ro_dirty_line and "exit 1" in ro_dirty_line
 
         # 9. SSOT coherence: TOOL_DEVEX_16.yaml (<=35L), meta_prompt.yaml (<=220L & <=32000B), AGENTS.md, 05_batch.mk (10 .PHONY English), guide
