@@ -434,7 +434,7 @@ om-write:
 # Examples:
 #   make om-lint
 #   make om-lint id=001
-#   make om-lint file=docs/missions/001_fix_hygiene_dette_technique_et_fractales.md
+#   make om-lint file=docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md
 om-lint:
 	@python3 tools/om_manager.py lint \
 		$(if $(filter command line,$(origin id)),--id "$(id)",) \

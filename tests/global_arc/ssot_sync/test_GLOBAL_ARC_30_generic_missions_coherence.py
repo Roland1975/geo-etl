@@ -1,6 +1,7 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py
 
 from pathlib import Path
+import re
 
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
@@ -17,6 +18,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
         assert len(generic_missions) == 15, f"Expected 15 generic missions, found {len(generic_missions)}"
         assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 16)]
+        pat_001_007 = re.compile(r"^00[1-7]_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+        assert all(pat_001_007.match(mf.name) for mf in generic_missions[:7]), f"Non-canonical 001..007 names: {[mf.name for mf in generic_missions[:7]]}"
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
