@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 import duckdb
 import yaml
 
@@ -12,6 +12,7 @@ from core.base_processor import BaseProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     PORTAL_ORDER,
     DataradeFlatCatalogMixin,
+    DataradeHtmlPortalMixin,
     LotsInteractiveSvgMixin,
     ParquetTxtAuditMixin,
     PortalKitScopingMixin,
@@ -33,6 +34,7 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 
 class ExpAssemblePortalKitsAndMapProcessor(
     DataradeFlatCatalogMixin,
+    DataradeHtmlPortalMixin,
     ParquetTxtAuditMixin,
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
@@ -174,6 +176,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
         portal_data_counts: Dict[str, int] = {}
         s3_upload_manifest: Optional[Path] = None
         txt_companions_count = 0
+        datarade_deliverables: List[Dict[str, Any]] = []
+        datarade_companions: List[Dict[str, Any]] = []
         for portal, scope in portal_scopes.items():
             if portal == "datarade":
                 flat_res = self.materialize_datarade_flat_catalog(Path(canonical_root), Path(rollups_root), rel_root / portal, scope)
@@ -182,6 +186,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
                     rel_root / portal, flat_res["deliverables"], txt_res["companions"],
                     catalog_version, release_mode, s3_bucket_uri, s3_region,
                 )
+                datarade_deliverables, datarade_companions = list(flat_res["deliverables"]), list(txt_res["companions"])
                 portal_data_counts[portal] = len(flat_res["files"])
                 txt_companions_count += len(txt_res["companions"])
             else:
@@ -238,6 +243,13 @@ class ExpAssemblePortalKitsAndMapProcessor(
             map_geom=map_geom, templates=pb_templates, svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         asset_svgs = [*editorial_svgs, *thematic_svgs]
+        html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
+        if "datarade" in portal_scopes:
+            html_portal_res = self.render_datarade_html_portal(
+                portal_dir=rel_root / "datarade", scope=portal_scopes["datarade"], catalog=catalog,
+                territory_metrics=territory_metrics, deliverables=datarade_deliverables,
+                companions=datarade_companions, catalog_version=catalog_version, release_mode=release_mode,
+            )
         if prune_shared_staging_data and (rel_root / "data").exists():
             shutil.rmtree(rel_root / "data")
 
@@ -251,7 +263,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "notebooks_count": len(nb_res["all_notebooks"]), "asset_svgs_count": len(asset_svgs),
             "portal_coverage_maps_count": len(maps_res["portal_maps"]), "portal_manifests_count": len(portal_scopes),
             "portal_pricing_matrices_count": len(portal_pricing_matrices), "portal_data_files_total": sum(portal_data_counts.values()),
-            "txt_companions_count": txt_companions_count,
+            "txt_companions_count": txt_companions_count, "html_portal_pages_count": int(html_portal_res["pages_count"]),
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]), "svg_size_bytes": int(maps_res["root_size_bytes"]),
             "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
         }
@@ -268,6 +280,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "client_notebooks": nb_res["client_notebooks"], "master_pricing_matrix": master_pricing_matrix,
             "portal_pricing_matrices": portal_pricing_matrices, "portal_data_counts": portal_data_counts,
             "s3_upload_manifest": s3_upload_manifest, "txt_companions_count": txt_companions_count,
+            "html_portal_index": html_portal_res["index_path"], "html_portal_pages": html_portal_res["pages"],
             "root_interactive_svg": maps_res["root_svg_path"], "interactive_svg": maps_res["mirror_svg_path"],
             "portal_coverage_maps": maps_res["portal_maps"], "asset_svgs": asset_svgs,
             "portal_manifests": manifest_res["portal_manifests"], "release_manifest": manifest_res["release_manifest"],

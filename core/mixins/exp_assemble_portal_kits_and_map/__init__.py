@@ -7,6 +7,10 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog im
     DATARADE_SKU_FLAT_PACKS,
     DataradeFlatCatalogMixin,
 )
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_html_portal import (
+    ROLLUP_RES9_AGG_SPEC,
+    DataradeHtmlPortalMixin,
+)
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import (
     BANNED_VIOLET_HEX_CODES,
     VIOLET_FREE_PALETTE,
@@ -48,10 +52,12 @@ __all__ = [
     "PORTAL_ORDER",
     "PORTAL_PLAYBOOK_FILENAMES",
     "PORTAL_SQL_FILES",
+    "ROLLUP_RES9_AGG_SPEC",
     "SKU_CANONICAL_PACKS_MAP",
     "THEMATIC_MAP_ASSET_FILENAMES",
     "VIOLET_FREE_PALETTE",
     "DataradeFlatCatalogMixin",
+    "DataradeHtmlPortalMixin",
     "LotsInteractiveSvgMixin",
     "ParquetTxtAuditMixin",
     "PortalKitScopingMixin",

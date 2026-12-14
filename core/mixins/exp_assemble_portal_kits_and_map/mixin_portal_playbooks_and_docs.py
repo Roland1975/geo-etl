@@ -117,7 +117,7 @@ class PortalPlaybooksAndDocsMixin:
             roi_txt, border_txt, gdpr_txt = str(common["roi_pitch_build_vs_buy"]).format(**p_ctx), str(common["border_honesty_notice"]).format(**p_ctx), str(common["gdpr_summary"]).format(**p_ctx)
             pb_lines: List[str] = [
                 f"# Operator Publish Playbook — {pb_spec['portal_label']} ({catalog_version})", "",
-                f"- **Target Portal**: `{portal}` | **Active Selective Routes**: `{len(p_routes)}` | **Scoped Territories**: `{portal_terr_cnt}` (non-Cartesian, `commercial_portal_routing_cfg.csv`)",
+                f"- **Target Portal**: `{portal}` | **Active Selective Routes**: `{len(p_routes)}` | **Scoped Territories**: `{portal_terr_cnt}` (non-Cartesian, `commercial_portal_routing_cfg.csv`)" + (" | **HTML Portal**: `docs/portal/index.html`" if portal == "datarade" else ""),
                 f"- **Hosting**: {str(pb_spec['hosting_policy']).format(**p_ctx)}",
                 f"- **Portal Governance**: {str(pb_spec['eu_mcd_rule']).format(**p_ctx)}", "", "## 1. Portal-Wide UI Governance Checklist",
                 *[f"- [ ] {str(item).format(**p_ctx)}" for item in pb_spec["ui_checklist_extra"]],
