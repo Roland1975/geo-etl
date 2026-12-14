@@ -5,7 +5,7 @@
 
 ## Contexte
 - **Finalité** : Auditer la fiabilité opérationnelle, l'isolation des capsules et les garde-fous de l'orchestration AGY/batch (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-16]`) à partir des traces réelles (`data/batches/`, `LOT_CONTEXT.md`, `data/batches/batch_queue.parquet`, `batch_state.parquet`, `self_heal_events.jsonl`, `*_thinking.log`, `tmp/last_error_report.txt`, `tmp/.check_qa_stamp.json`) sur le socle `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), afin de planifier le durcissement PTY, self-healing 2 niveaux, pré-vol OM et auto-spawn.
-- **Frontières explicites** : Distinct de la `mission 013` (FinOps empirique, `Δ5h`, budget bootstrap, matrice ROI & Stop-Loss) et de la `mission 010` (audit normatif exhaustif des specs `TOOL_*.yaml`).
+- **Frontières explicites** : Distinct de `013_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md` (FinOps empirique, `Δ5h`, budget bootstrap, matrice ROI & Stop-Loss) et de `010_plan_medium_regles_tool.md` (audit normatif exhaustif des specs `TOOL_*.yaml`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make batch-status && make budget && make om-lint` (+ lecture ciblée des `15` derniers lots de `data/batches/batch_queue.parquet`, des `self_heal_events.jsonl` récents et de `tmp/last_error_report.txt`).

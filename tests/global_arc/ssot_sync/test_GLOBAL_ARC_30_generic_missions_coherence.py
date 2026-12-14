@@ -18,8 +18,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
         assert len(generic_missions) == 15, f"Expected 15 generic missions, found {len(generic_missions)}"
         assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 16)]
-        pat_001_007 = re.compile(r"^00[1-7]_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
-        assert all(pat_001_007.match(mf.name) for mf in generic_missions[:7]), f"Non-canonical 001..007 names: {[mf.name for mf in generic_missions[:7]]}"
+        pat_001_015 = re.compile(r"^0(?:0[1-9]|1[0-5])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+        assert all(pat_001_015.match(mf.name) for mf in generic_missions), f"Non-canonical 001..015 names: {[mf.name for mf in generic_missions]}"
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
@@ -35,8 +35,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         (sim_ok / "core").mkdir(parents=True)
         (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim_ok / "core/engine.py").write_text("# core/engine.py\n", encoding="utf-8")
-        (sim_ok / "docs/missions/001_valid_plan.md").write_text(
-            "# docs/missions/001_valid_plan.md\n"
+        (sim_ok / "docs/missions/001_plan_medium_valid.md").write_text(
+            "# docs/missions/001_plan_medium_valid.md\n"
             "# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
             "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
             "<!-- OM_TEMPLATE: om_plan -->\n\n"
@@ -51,8 +51,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
-        (sim_ok / "docs/missions/006_valid_write.md").write_text(
-            "# docs/missions/006_valid_write.md\n"
+        (sim_ok / "docs/missions/006_write_medium_valid.md").write_text(
+            "# docs/missions/006_write_medium_valid.md\n"
             "# Mission 006 [WRITE_COMMIT] — Valid Write Mission\n"
             "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
             "<!-- OM_TEMPLATE: om_write -->\n\n"
@@ -158,6 +158,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "001_bad_l1_l2_l3.md: invalid L1 fractal header",
             "001_bad_l1_l2_l3.md: invalid L2 mission header",
             "001_bad_l1_l2_l3.md: invalid L3 mode comment",
+            "001_bad_l1_l2_l3.md: invalid structured generic mission filename",
             "001_bad_l1_l2_l3.md: missing or malformed TARGET_RUNS markers",
             "002_bad_mode_mismatch.md: inconsistent header mode/mutations",
             "003_bad_mode_cross.md: inconsistent header mode/mutations",

@@ -5,7 +5,7 @@
 
 ## Contexte
 - **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/iso/ISO_*` et `data/runs/exports/EXP_*`) et sur les socles actifs (`overture_v3`, `infra_v3`, `infra_prepared_v1`, `h3_res6_v3`, `data/exports/active`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte/saturée, violation de monotonie, dérive d'enseignes, violation `INT32`/`INT64` ou `OGC:CRS84`) et planifier la remédiation métier.
-- **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de la `mission 009` (audit normatif exhaustif des spécifications `REG-*`).
+- **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de `009_plan_high_regles_reg.md` (audit normatif exhaustif des spécifications `REG-*`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make capsule-inspect && make capsule-audit && make audit-parquet-meta overture=active && make audit-parquet-meta dag=exports && make diff-brands-stratum` (+ `make schema-probe stage=<stage_id>` et `make sandbox-validate` en lecture/vérification si capsule `EXP_*` ciblée).

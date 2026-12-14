@@ -5,7 +5,7 @@
 
 ## Contexte
 - **Finalité** : Challenger de manière critique le corpus normatif complet (`AGENTS.md`, `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`, `90` specs `docs/ssot/yaml/specs/**/*.yaml` incluant `REG-EXP-01..04` et `TOOL-DEVEX-12..16`, `29` contrats Parquet, `28` CSV SSOT, `4` DAGs / `29` étapes, `6` `makefiles/*.mk`, `28` guides dont `docs/guides/GEO_SANDBOX_TEST_GUIDE.md` et `docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md`, `meta_prompt.yaml` `<= 32 000 B`, les `6` prompts spécialisés `docs/prompts/inv_read.txt`, `docs/prompts/run_read.txt`, `docs/prompts/inv_plan.txt`, `docs/prompts/run_plan.txt`, `docs/prompts/inv_write.txt`, `docs/prompts/run_write.txt`, les `2` replis `docs/prompts/inv.txt` / `docs/prompts/run.txt`, les `3` templates `docs/prompts/om_read.txt`, `docs/prompts/om_plan.txt`, `docs/prompts/om_write.txt` et le mode `om-read` monophase) afin de repérer les angles morts et planifier le durcissement mécanique des garde-fous.
-- **Frontières explicites** : Distinct de `003_plan_medium_alignement_ssot_ast_et_cfg.md` (alignement factuel code/INI/CSV/AST existant) et des `mission 008`, `mission 009`, `mission 010` (audits exhaustifs par famille de specs YAML).
+- **Frontières explicites** : Distinct de `003_plan_medium_alignement_ssot_ast_et_cfg.md` (alignement factuel code/INI/CSV/AST existant) et de `008_plan_high_regles_global_arc.md`, `009_plan_high_regles_reg.md` et `010_plan_medium_regles_tool.md` (audits exhaustifs par famille de specs YAML).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-workspace && make om-lint && make audit-dead-refs exclude_tests_only=1` (+ contrôle taille `wc -c meta_prompt.yaml <= 32 000 B`).
