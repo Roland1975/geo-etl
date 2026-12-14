@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxDockerMixin, BaseProcessor):
-    """[REG-EXP-04] [TOOL-DEVEX-15] [GLOBAL-ARC-25] [GLOBAL-ARC-27] [GLOBAL-ARC-52] [TOOL-AUDIT-00] Stage 40 DooD validation & active swap."""
+    """[REG-EXP-04] [TOOL-DEVEX-15] [GLOBAL-ARC-25] [GLOBAL-ARC-27] [GLOBAL-ARC-52] [TOOL-AUDIT-00] Stage 40 DooD validation & commercial certification guard."""
 
     def __init__(self, conn: Any, config: Dict[str, Any]) -> None:
         super().__init__(conn, config, load_spatial=False)
@@ -141,7 +141,7 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
         release_dir: Path,
         root_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """Runs DooD geo-sandbox validation, syncs artifacts, refreshes manifests, enforces promotion guard and audits."""
+        """Runs DooD geo-sandbox validation, syncs artifacts, refreshes manifests, enforces certification guard and audits."""
         sandbox_image = str(self.config["exp_validate_sandbox_and_publish.sandbox_image"]).strip().strip('"').strip("'")
         sandbox_memory_limit = str(self.config["exp_validate_sandbox_and_publish.sandbox_memory_limit"]).strip().strip('"').strip("'")
         sandbox_cpus = self.config["exp_validate_sandbox_and_publish.sandbox_cpus"]
@@ -150,8 +150,6 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
         sandbox_gates = str(self.config["exp_validate_sandbox_and_publish.sandbox_gates"]).strip().strip('"').strip("'")
         sandbox_sample_only = bool(self.config["exp_validate_sandbox_and_publish.sandbox_sample_only"])
         sandbox_notebook_timeout_sec = int(self.config["exp_validate_sandbox_and_publish.sandbox_notebook_timeout_sec"])
-        active_symlink_raw = str(self.config["exp_validate_sandbox_and_publish.active_exports_symlink"]).strip().strip('"').strip("'")
-        swap_lock_raw = str(self.config["exp_validate_sandbox_and_publish.exports_swap_lock_path"]).strip().strip('"').strip("'")
         export_ascii = bool(self.config["exp_validate_sandbox_and_publish.export_ascii_reports"])
         catalog_version = str(self.config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
         release_mode = str(self.config["exp_build_canonical_packs.release_mode"]).strip().strip('"').strip("'").upper()
@@ -206,38 +204,31 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
         logger.info("[REG-EXP-04] [TEST_GUIDE] %s", TEST_GUIDE_REF)
         commands_guide_block = self.format_command_inventory_and_guide_block(command_inventory, TEST_GUIDE_REF)
 
-        active_link = Path(active_symlink_raw)
-        if not active_link.is_absolute():
-            active_link = base_root / active_link
-        lock_path = Path(swap_lock_raw)
-        if not lock_path.is_absolute():
-            lock_path = base_root / lock_path
-
         is_commercial_baseline = (
             release_mode == "COMMERCIAL"
             and parent_active_toi == COMMERCIAL_BASELINE_TOI
             and parent_overture_dataset not in _TEST_ONLY_DATASETS
         )
         if is_commercial_baseline:
-            promo_res = self.atomic_promote_exports_active(
-                active_link=active_link,
+            cert_res = self.verify_commercial_certification_guard(
                 release_dir=Path(release_dir),
-                lock_path=lock_path,
+                run_dir=Path(run_dir),
                 release_mode=release_mode,
                 parent_active_toi=parent_active_toi,
                 parent_overture_dataset=parent_overture_dataset,
             )
-            promotion_status = "PROMOTED"
+            promotion_status = "CERTIFIED_COMMERCIAL"
         else:
             logger.warning(
-                "[REG-EXP-04] [TOOL-DEVEX-15] Commercial promotion to %s BLOCKED (release_mode=%s, parent_active_toi=%s, parent_overture_dataset=%s).",
-                active_link.as_posix(), release_mode, parent_active_toi, parent_overture_dataset,
+                "[REG-EXP-04] [TOOL-DEVEX-15] Commercial certification BLOCKED (release_mode=%s, parent_active_toi=%s, parent_overture_dataset=%s).",
+                release_mode, parent_active_toi, parent_overture_dataset,
             )
-            promo_res = {
-                "promoted": False,
-                "active_link": active_link.as_posix(),
-                "target_rel": "",
-                "previous_target": os.readlink(active_link) if active_link.is_symlink() else None,
+            cert_res = {
+                "certified": False,
+                "promotion_status": "BLOCKED_TEST_ONLY",
+                "run_id": Path(run_dir).name,
+                "release_dir": Path(release_dir).as_posix(),
+                "recommended_pin_cmd": "",
             }
             promotion_status = "BLOCKED_TEST_ONLY"
 
@@ -253,9 +244,8 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
             "parent_active_toi": parent_active_toi,
             "parent_overture_dataset": parent_overture_dataset,
             "promotion_status": promotion_status,
-            "promoted": bool(promo_res["promoted"]),
-            "active_symlink": str(promo_res["active_link"]),
-            "target_rel": str(promo_res["target_rel"]),
+            "certified": bool(cert_res["certified"]),
+            "recommended_pin_cmd": str(cert_res["recommended_pin_cmd"]),
             "pngs_synced": len(sync_res["pngs_synced"]),
             "manifests_refreshed": manifests_refreshed,
             "capsule_map_png": str(sync_res["capsule_map_png"]),
@@ -277,7 +267,7 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
             "summary": summary,
             "sandbox": sandbox_res,
             "sync": sync_res,
-            "promotion": promo_res,
+            "certification": cert_res,
             "audit_parquet": audit_parquet,
             "report_txt": report_txt,
         }

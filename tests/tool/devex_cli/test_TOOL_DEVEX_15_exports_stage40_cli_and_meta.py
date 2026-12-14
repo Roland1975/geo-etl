@@ -22,15 +22,15 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
     def test_TOOL_DEVEX_15_exports_stage40_cli_and_meta(self) -> None:
         repo_root, cfg = Path(__file__).resolve().parents[3], load_config(apply_override=False)
 
-        # 1) Stage 40 INI keys, AST mixin budgets (docker <=290L, commands <=200L) & HOST_PWD DooD mapping
+        # 1) Stage 40 INI keys, AST mixin budgets (docker <=220L, commands <=200L) & HOST_PWD DooD mapping
         assert get_dag_spec(cfg, "exports")["execution_order"][-1] == {"idx": 40, "id": "exp_validate_sandbox_and_publish"}
         assert cfg["exp_validate_sandbox_and_publish.sandbox_image"] == "geo-etl-sandbox:latest"
         assert cfg["exp_validate_sandbox_and_publish.sandbox_portals"] == "all"
         assert cfg["exp_validate_sandbox_and_publish.sandbox_memory_limit"] == "8g" and cfg["exp_validate_sandbox_and_publish.sandbox_user"] == "1000:1000"
-        assert cfg["exp_validate_sandbox_and_publish.active_exports_symlink"] == "data/exports/active"
+        assert "exp_validate_sandbox_and_publish.active_exports_symlink" not in cfg and "exp_validate_sandbox_and_publish.exports_swap_lock_path" not in cfg
 
         for rel_mx, cls_name, max_l in (
-            ("core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py", "ExpSandboxDockerMixin", 290),
+            ("core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py", "ExpSandboxDockerMixin", 220),
             ("core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py", "ExpSandboxCommandsMixin", 200),
         ):
             mx_txt = (repo_root / rel_mx).read_text(encoding="utf-8")
@@ -55,9 +55,9 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         for p in PORTAL_ORDER:
             (rel_dir / p / "manifests").mkdir(parents=True, exist_ok=True)
             pmf = rel_dir / p / "manifests/release_manifest.json"
-            pmf.write_text(json.dumps({"portal": p, "files_count": 1, "kit_files_count": 1, "shared_data_files_count": 0, "total_size_bytes": 10, "files": [{"path": "docs/CHANGELOG.md", "size_bytes": 10, "sha256": "0" * 64}]}), encoding="utf-8")
+            pmf.write_text(json.dumps({"portal": p, "files_count": 2, "kit_files_count": 1, "data_files_count": 1, "total_size_bytes": 30, "files": [{"path": "data/canonical/pack_spine_res12/territory=sample_brussels_uccle/part-00000.parquet", "size_bytes": 20, "sha256": "1" * 64}, {"path": "docs/CHANGELOG.md", "size_bytes": 10, "sha256": "0" * 64}]}), encoding="utf-8")
             root_files_init.append({"path": f"{p}/manifests/release_manifest.json", "size_bytes": pmf.stat().st_size, "sha256": "stale"})
-            portals_init[p] = {"files_count": 1, "kit_files_count": 1, "shared_data_files_count": 0, "total_size_bytes": 10}
+            portals_init[p] = {"files_count": 2, "kit_files_count": 1, "data_files_count": 1, "total_size_bytes": 30}
         (rel_dir / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "crs": "OGC:CRS84", "files_count": len(root_files_init), "total_size_bytes": sum(e["size_bytes"] for e in root_files_init), "portals": portals_init, "files": root_files_init}), encoding="utf-8")
         captured_cmds: List[List[str]] = []
         mock_state: Dict[str, Any] = {"inspect_rc": 0, "digest": "sha256:abc123def456", "popen_rc": 0, "verdict": "PASS"}
@@ -108,40 +108,40 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             stage40_out = exp_run_dir / "40_exp_validate_sandbox_and_publish"
             p_cfg = {**cfg, "global.output_base_dir": (ws / "data/runs").as_posix(), "global.overture_base_dir": (ws / "data/in/overture").as_posix(), "exp_build_canonical_packs.parent_iso_run": iso_ok.name, "exp_build_canonical_packs.release_mode": "COMMERCIAL"}
             res_ok = ExpValidateSandboxAndPublishProcessor(self.db, p_cfg).process_validate_sandbox_and_publish(exp_run_dir, stage40_out, rel_dir, root_dir=ws)
-            active_lnk = ws / "data/exports/active"
-            assert res_ok["summary"]["promotion_status"] == "PROMOTED" and res_ok["summary"]["pngs_synced"] == 9 and res_ok["summary"]["manifests_refreshed"] == 5
-            assert active_lnk.is_symlink() and not Path(os.readlink(active_lnk)).is_absolute() and active_lnk.resolve() == rel_dir.resolve()
+            assert res_ok["summary"]["promotion_status"] == "CERTIFIED_COMMERCIAL" and res_ok["summary"]["certified"] is True and res_ok["summary"]["pngs_synced"] == 9 and res_ok["summary"]["manifests_refreshed"] == 5
+            assert res_ok["summary"]["recommended_pin_cmd"] == f"make pin dag=exports alias=commercial_v1_0 target={exp_run_dir.name} force=1"
+            assert not (ws / "data/exports/active").exists() and not (ws / "data/exports/.exports_swap.lock").exists()
             assert (rel_dir / "reports/commercial_lots_map.png").is_file() and (exp_run_dir / "reports/commercial_lots_map.png").is_file()
             for p in PORTAL_ORDER:
                 assert (rel_dir / p / "assets/01_layers_res12.png").is_file() and (rel_dir / p / f"reports/coverage_map_{p}.png").is_file()
                 p_doc = json.loads((rel_dir / p / "manifests/release_manifest.json").read_text(encoding="utf-8"))
                 p_map = {e["path"]: e for e in p_doc["files"]}
-                assert p_doc["files_count"] == len(p_doc["files"]) == 3 and p_doc["kit_files_count"] == 3
+                assert p_doc["files_count"] == len(p_doc["files"]) == 4 and p_doc["kit_files_count"] == 3 and p_doc["data_files_count"] == 1 and "shared_data_files_count" not in p_doc
                 assert p_map["assets/01_layers_res12.png"]["sha256"] == hashlib.sha256(f"PNG_ASSET_{p}".encode()).hexdigest()
                 assert p_map[f"reports/coverage_map_{p}.png"]["sha256"] == hashlib.sha256(f"PNG_MAP_{p}".encode()).hexdigest()
             r_doc = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
             r_map = {e["path"]: e for e in r_doc["files"]}
-            assert r_doc["files_count"] == len(r_doc["files"]) == 13 and r_map["reports/commercial_lots_map.png"]["sha256"] == hashlib.sha256(b"PNG_LOTS_ROOT").hexdigest()
+            assert r_doc["files_count"] == len(r_doc["files"]) == 13 and all(r_doc["portals"][p]["data_files_count"] == 1 for p in PORTAL_ORDER) and r_map["reports/commercial_lots_map.png"]["sha256"] == hashlib.sha256(b"PNG_LOTS_ROOT").hexdigest()
             assert r_map["snowflake/manifests/release_manifest.json"]["sha256"] == hashlib.sha256((rel_dir / "snowflake/manifests/release_manifest.json").read_bytes()).hexdigest()
             ExpSandboxCommandsMixin.refresh_release_manifests_png_entries(rel_dir, [Path(s) for s in res_ok["sync"]["synced_release_pngs"]])
             assert json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))["files_count"] == 13
             rep_txt = res_ok["report_txt"].read_text(encoding="ascii")
-            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "44 rasterized PNGs", "05_map_*"):
+            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "44 rasterized PNGs", "05_map_*", "CERTIFIED_COMMERCIAL", "make pin dag=exports alias=commercial_v1_0"):
                 assert k in rep_txt
             assert json.loads((exp_run_dir / "lineage_manifest.json").read_text(encoding="utf-8"))["sandbox_image_digest"] == "sha256:abc123def456"
             assert pq.ParquetFile(res_ok["audit_parquet"]).metadata.row_group(0).column(0).compression == "ZSTD"
 
-            # 3b) TEST_ONLY & reduced footprint strictly BLOCKED from promotion
+            # 3b) TEST_ONLY & reduced footprint strictly BLOCKED from commercial certification
             iso_red = ws / "data/runs/iso/ISO_20261212T130000_2026-11-18.0_brussels_brussels"
             (ws / "data/in/overture/2026-11-18.0/brussels").mkdir(parents=True, exist_ok=True); iso_red.mkdir(parents=True, exist_ok=True)
             (iso_red / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "iso", "active_toi": "brussels", "overture_release": "2026-11-18.0", "overture_dataset": "brussels", "res6_scope": ["861fa4047ffffff"]}), encoding="utf-8")
             for mode_bad, iso_bad in (("TEST_ONLY", iso_ok.name), ("COMMERCIAL", iso_red.name)):
-                ws_bad = self.tmp_path / f"ws_bad_{mode_bad}_{iso_bad[:10]}"
-                p_bad = {**p_cfg, "exp_build_canonical_packs.parent_iso_run": iso_bad, "exp_build_canonical_packs.release_mode": mode_bad, "exp_validate_sandbox_and_publish.active_exports_symlink": (ws_bad / "data/exports/active").as_posix(), "exp_validate_sandbox_and_publish.exports_swap_lock_path": (ws_bad / "data/exports/.lock").as_posix()}
-                assert ExpValidateSandboxAndPublishProcessor(self.db, p_bad).process_validate_sandbox_and_publish(exp_run_dir, stage40_out, rel_dir, root_dir=ws)["summary"]["promotion_status"] == "BLOCKED_TEST_ONLY" and not (ws_bad / "data/exports/active").exists()
+                p_bad = {**p_cfg, "exp_build_canonical_packs.parent_iso_run": iso_bad, "exp_build_canonical_packs.release_mode": mode_bad}
+                s_bad = ExpValidateSandboxAndPublishProcessor(self.db, p_bad).process_validate_sandbox_and_publish(exp_run_dir, stage40_out, rel_dir, root_dir=ws)["summary"]
+                assert s_bad["promotion_status"] == "BLOCKED_TEST_ONLY" and s_bad["certified"] is False and s_bad["recommended_pin_cmd"] == "" and not (ws / "data/exports/active").exists()
             for args_bad in (("TEST_ONLY", "benelux_fr_de", "benelux_border_corridor"), ("COMMERCIAL", "brussels", "brussels"), ("COMMERCIAL", "benelux_fr_de", "uccle_churchill")):
                 with pytest.raises(ValueError, match=r"\[REG-EXP-04\] \[TOOL-DEVEX-15\]"):
-                    ExpSandboxDockerMixin.atomic_promote_exports_active(ws / "data/exports/active", rel_dir, ws / "data/exports/.lock", *args_bad)
+                    ExpSandboxDockerMixin.verify_commercial_certification_guard(rel_dir, exp_run_dir, *args_bad)
 
         # 4) run_sandbox_validate_cli stdout inventory + makefiles/04_dag_exports.mk dry-runs & MakeHelpTool
         cli_buf = io.StringIO()
@@ -152,7 +152,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             assert tok in cli_out
         assert m_run.call_count == 1 and m_run.call_args.kwargs["portals"] == "snowflake,carto" and m_run.call_args.kwargs["gates"] == "1a,5"
 
-        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == []
+        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "data/exports/active" not in (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
         help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "[DAG: EXPORTS]" in help_out and "make sandbox-validate" in help_out
         for mk_cmd, needle in (
@@ -169,7 +169,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         # 5) AuditParquetMetaTool EXPORTS double WKB guard, GeoParquet 1.1 OGC:CRS84 & validation_out skip
         exp_runs_root = self.tmp_path / "exp_meta_runs"
         exp_cap = exp_runs_root / "exports/EXP_20261213T110000_2026-11-18.0_benelux_fr_de_v1.0"
-        d_root = exp_cap / "release_v1.0/data"
+        d_root = exp_cap / "release_v1.0/carto/data"
         p_spine, p_poles = d_root / "canonical/pack_spine_res12/territory=be_national/part-00000.parquet", d_root / "canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet"
         p_r9, p_r8 = d_root / "rollups/parquet/rollup_res9/territory=be_national/rollup_res9.parquet", d_root / "rollups/parquet/rollup_res8/territory=be_national/rollup_res8.parquet"
         p_g9, p_g8 = d_root / "rollups/geoparquet/rollup_geo_res9/territory=be_national/rollup_geo_res9.geoparquet", d_root / "rollups/geoparquet/rollup_geo_res8/territory=be_national/rollup_geo_res8.geoparquet"

@@ -99,15 +99,15 @@ class ExpSandboxCommandsMixin:
                     sz, digest = hash_cache[png_p]
                     rel_p = png_p.relative_to(portal_dir).as_posix()
                     by_path[rel_p] = {"path": rel_p, "size_bytes": sz, "sha256": digest}
-                files_sorted = [by_path[k] for k in sorted(by_path.keys(), key=lambda p: (p.startswith("../"), p))]
+                files_sorted = [by_path[k] for k in sorted(by_path.keys())]
                 tot_bytes = sum(int(e["size_bytes"]) for e in files_sorted)
-                kit_cnt = sum(1 for e in files_sorted if not str(e["path"]).startswith("../"))
-                shared_cnt = len(files_sorted) - kit_cnt
+                data_cnt = sum(1 for e in files_sorted if str(e["path"]).startswith("data/"))
+                kit_cnt = len(files_sorted) - data_cnt
                 doc.update({"files": files_sorted, "files_count": len(files_sorted), "total_size_bytes": tot_bytes})
                 if "kit_files_count" in doc:
                     doc["kit_files_count"] = kit_cnt
-                if "shared_data_files_count" in doc:
-                    doc["shared_data_files_count"] = shared_cnt
+                if "data_files_count" in doc:
+                    doc["data_files_count"] = data_cnt
                 tmp_mf.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
                 os.replace(tmp_mf, mf_p)
             except Exception as exc:
@@ -116,7 +116,7 @@ class ExpSandboxCommandsMixin:
                 raise RuntimeError(f"[REG-EXP-04] [GLOBAL-ARC-27] Failed refreshing portal manifest '{mf_p.as_posix()}': {exc}") from exc
             portal_manifests_updated.append(portal)
             updated_portal_mfs[portal] = mf_p
-            portal_summaries[portal] = {"files_count": len(files_sorted), "kit_files_count": kit_cnt, "shared_data_files_count": shared_cnt, "total_size_bytes": tot_bytes}
+            portal_summaries[portal] = {"files_count": len(files_sorted), "kit_files_count": kit_cnt, "data_files_count": data_cnt, "total_size_bytes": tot_bytes}
 
         root_mf = rel_root / "manifests" / "release_manifest.json"
         root_updated, root_files_count = False, 0

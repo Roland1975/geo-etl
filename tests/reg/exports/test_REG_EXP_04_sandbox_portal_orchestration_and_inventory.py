@@ -1,6 +1,6 @@
 # tests/reg/exports/test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py
 
-import ast, contextlib, csv, gzip, io, json, sys, types
+import ast, contextlib, csv, gzip, io, json, os, sys, types
 from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import patch
@@ -35,10 +35,12 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         all_defs = [n for n in ast.walk(orch_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         assert 1 <= len(all_defs) <= 4 and len([n for n in cls_nodes[0].body if isinstance(n, ast.FunctionDef)]) == len(all_defs)
 
-        # 2) Build realistic 4-portal sealed release_v1.0 with shared data/{canonical,rollups}/ & _internal_qa
-        rel, out_dir = self.tmp_path / "EXP_20261213_demo/release_v1.0", self.tmp_path / "validation_out"
+        # 2) Build realistic 4-portal autonomous release_v1.0 with hardlinked {portal}/data/ & _internal_qa (0 release/data/)
+        rel, src_data, out_dir = self.tmp_path / "EXP_20261213_demo/release_v1.0", self.tmp_path / "src_data", self.tmp_path / "validation_out"
+        assert "docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md" in PORTAL_REQUIRED_KIT_FILES["snowflake"]
         kv_meta = {b"attribution": b"Overture CDLA-2.0", b"license": b"CDLA_2_0", b"schema_version": b"1.0.0", b"catalog_version": b"v1.0"}
-        spine_p = rel / "data/canonical/pack_spine_res12/territory=sample_brussels_uccle/part-00000.parquet"
+        spine_rel = "data/canonical/pack_spine_res12/territory=sample_brussels_uccle/part-00000.parquet"
+        spine_p = src_data / spine_rel
         spine_p.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.table({"h3_res12": pa.array([100, 200, 300], type=pa.int64()), "n_buildings": pa.array([1, 2, 3], type=pa.int32()), "qa_status_code": pa.array(["OK", "OK", "ENCLAVE_BARRIER"], type=pa.string())}).replace_schema_metadata(kv_meta), spine_p.as_posix())
 
@@ -46,8 +48,8 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         polys = [Polygon([(4.35, 50.81), (4.36, 50.81), (4.36, 50.82), (4.35, 50.82)]), Polygon([(4.36, 50.81), (4.37, 50.81), (4.37, 50.82), (4.36, 50.82)])]
         rollup_paths: Dict[str, Dict[str, Path]] = {}
         for rk, col_k, hex_k in (("res9", "h3_res9", "h3_res9_hex"), ("res8", "h3_res8", "h3_res8_hex")):
-            rpq, gpq = rel / f"data/rollups/parquet/rollup_{rk}/territory=sample_brussels_uccle/rollup_{rk}.parquet", rel / f"data/rollups/geoparquet/rollup_geo_{rk}/territory=sample_brussels_uccle/rollup_geo_{rk}.geoparquet"
-            gpkg, cgz = rel / f"data/rollups/gpkg/territory=sample_brussels_uccle/rollup_{rk}.gpkg", rel / f"data/rollups/csv_gz/territory=sample_brussels_uccle/rollup_{rk}.csv.gz"
+            rpq, gpq = src_data / f"data/rollups/parquet/rollup_{rk}/territory=sample_brussels_uccle/rollup_{rk}.parquet", src_data / f"data/rollups/geoparquet/rollup_geo_{rk}/territory=sample_brussels_uccle/rollup_geo_{rk}.geoparquet"
+            gpkg, cgz = src_data / f"data/rollups/gpkg/territory=sample_brussels_uccle/rollup_{rk}.gpkg", src_data / f"data/rollups/csv_gz/territory=sample_brussels_uccle/rollup_{rk}.csv.gz"
             for p in (rpq, gpq, gpkg, cgz):
                 p.parent.mkdir(parents=True, exist_ok=True)
             pq.write_table(pa.table({col_k: pa.array([10, 20], type=pa.int64()), hex_k: pa.array(["89a", "89b"], type=pa.string()), "n_buildings_sum": pa.array([3, 5], type=pa.int32())}).replace_schema_metadata(kv_meta), rpq.as_posix())
@@ -91,21 +93,21 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 elif rel_f != "manifests/release_manifest.json":
                     fp.write_text(f"# {portal} {rel_f} (sample_brussels_uccle ok)\n", encoding="utf-8")
             for svg_n in (*EXPECTED_ASSET_SVGS, *(f"05_map_{s}.svg" for s in portal_routed[portal])):
-                sp = pdir / "assets" / svg_n
-                sp.parent.mkdir(parents=True, exist_ok=True)
-                sp.write_text(svg_ok, encoding="utf-8")
-            shared: List[Dict[str, Any]] = [{"path": "../" + spine_p.relative_to(rel).as_posix(), "num_rows": 3}]
+                sp = pdir / "assets" / svg_n; sp.parent.mkdir(parents=True, exist_ok=True); sp.write_text(svg_ok, encoding="utf-8")
+            p_links: List[tuple[Path, Dict[str, Any]]] = [(spine_p, {"path": spine_rel, "num_rows": 3})]
             if portal == "datarade":
-                shared.extend([{"path": "../" + rollup_paths["res9"]["pq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths["res9"]["gpq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths["res9"]["gpkg"].relative_to(rel).as_posix()}, {"path": "../" + rollup_paths["res9"]["csv"].relative_to(rel).as_posix()}])
+                p_links.extend([(rollup_paths["res9"]["pq"], {"path": rollup_paths["res9"]["pq"].relative_to(src_data).as_posix(), "num_rows": 2}), (rollup_paths["res9"]["gpq"], {"path": rollup_paths["res9"]["gpq"].relative_to(src_data).as_posix(), "num_rows": 2}), (rollup_paths["res9"]["gpkg"], {"path": rollup_paths["res9"]["gpkg"].relative_to(src_data).as_posix()}), (rollup_paths["res9"]["csv"], {"path": rollup_paths["res9"]["csv"].relative_to(src_data).as_posix()})])
             elif portal == "carto":
                 for rk in ("res9", "res8"):
-                    shared.extend([{"path": "../" + rollup_paths[rk]["pq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths[rk]["gpq"].relative_to(rel).as_posix(), "num_rows": 2}])
-            (pdir / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "portal": portal, "crs": "OGC:CRS84", "routed_territories": portal_routed[portal], "sample_territories": sample_slugs, "required_formats": portal_fmts[portal], "files_count": len(shared), "files": shared}), encoding="utf-8")
+                    p_links.extend([(rollup_paths[rk]["pq"], {"path": rollup_paths[rk]["pq"].relative_to(src_data).as_posix(), "num_rows": 2}), (rollup_paths[rk]["gpq"], {"path": rollup_paths[rk]["gpq"].relative_to(src_data).as_posix(), "num_rows": 2})])
+            for src_f, meta_e in p_links:
+                dst_f = pdir / meta_e["path"]; dst_f.parent.mkdir(parents=True, exist_ok=True); os.link(src_f, dst_f)
+            p_files = [m for _, m in p_links]
+            (pdir / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "portal": portal, "crs": "OGC:CRS84", "routed_territories": portal_routed[portal], "sample_territories": sample_slugs, "required_formats": portal_fmts[portal], "kit_files_count": 1, "data_files_count": len(p_files), "files_count": len(p_files), "files": p_files}), encoding="utf-8")
         for d in (rel / "manifests", rel / "reports", (rel / INTERNAL_QA_NOTEBOOK_REL).parent):
             d.mkdir(parents=True, exist_ok=True)
-        (rel / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "crs": "OGC:CRS84", "files_count": 1, "files": [{"path": spine_p.relative_to(rel).as_posix(), "num_rows": 3}]}), encoding="utf-8")
-        (rel / "reports/commercial_lots_map.svg").write_text(svg_ok, encoding="utf-8")
-        (rel / INTERNAL_QA_NOTEBOOK_REL).write_text(nb_ok, encoding="utf-8")
+        (rel / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "crs": "OGC:CRS84", "files_count": 1, "files": [{"path": f"snowflake/{spine_rel}", "num_rows": 3}]}), encoding="utf-8")
+        (rel / "reports/commercial_lots_map.svg").write_text(svg_ok, encoding="utf-8"); (rel / INTERNAL_QA_NOTEBOOK_REL).write_text(nb_ok, encoding="utf-8")
 
         # 3) Stub external sandbox libs (Spark/Delta/PyIceberg/sqlglot/PIL/cairosvg/nbconvert); Gates 1a & 4 run 100% natively
         delta_written: Dict[str, int] = {}
@@ -173,17 +175,14 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 with pytest.raises(RuntimeError, match=rx):
                     tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{p_name}_{leak_p.stem}", portals=p_name, gates="1a")
                 leak_p.unlink()
-            miss_map = rel / "snowflake/assets/05_map_be_national.svg"
-            miss_map.unlink()
+            miss_map = rel / "snowflake/assets/05_map_be_national.svg"; miss_map.unlink()
             with pytest.raises(RuntimeError, match=r"\[REG-EXP-04\].*missing_territory_map"):
                 tool.execute(release_dir=rel, out_dir=self.tmp_path / "fail_miss_map", portals="snowflake", gates="1a")
             miss_map.write_text(svg_ok, encoding="utf-8")
-
-            dr_mf_p = rel / "datarade/manifests/release_manifest.json"
-            dr_mf_orig = dr_mf_p.read_text(encoding="utf-8")
-            dr_mf_bad = json.loads(dr_mf_orig)
-            dr_mf_bad["files"].append({"path": "../" + rollup_paths["res8"]["gpkg"].relative_to(rel).as_posix()})
-            dr_mf_bad["files_count"] = len(dr_mf_bad["files"])
+            dr_mf_p, sf_mf_p = rel / "datarade/manifests/release_manifest.json", rel / "snowflake/manifests/release_manifest.json"
+            dr_mf_bad, sf_mf_bad = json.loads(dr_mf_p.read_text(encoding="utf-8")), json.loads(sf_mf_p.read_text(encoding="utf-8"))
+            dr_mf_bad["files"].append({"path": rollup_paths["res8"]["gpkg"].relative_to(src_data).as_posix()}); dr_mf_bad["files_count"] = len(dr_mf_bad["files"])
+            sf_mf_bad["files"].append({"path": f"../{spine_rel}"}); sf_mf_bad["files_count"] = len(sf_mf_bad["files"])
             svg_low_txt = '<svg xmlns="http://www.w3.org/2000/svg"><text>Only</text><text>Two</text></svg>'
             for mut_p, p_name, bad_txt, rx in (
                 (rel / "snowflake/docs/CHANGELOG.md", "snowflake", "Overture dataset: uccle_churchill\n", r"\[REG-EXP-04\]"),
@@ -194,10 +193,18 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 (rel / "reports/commercial_lots_map.svg", "snowflake", svg_low_txt, r"\[REG-EXP-04\].*fewer than 4"),
                 (rel / "snowflake/reports/coverage_map_snowflake.svg", "snowflake", svg_ok.replace("</svg>", '<text paint-order="stroke">Bad</text></svg>'), r"\[REG-EXP-04\].*svg_banned_paint_order"),
                 (dr_mf_p, "datarade", json.dumps(dr_mf_bad), r"\[REG-EXP-04\].*unrouted_rollup_res8"),
+                (sf_mf_p, "snowflake", json.dumps(sf_mf_bad), r"\[REG-EXP-04\].*external_data_ref"),
             ):
-                orig = mut_p.read_text(encoding="utf-8")
-                mut_p.write_text(bad_txt, encoding="utf-8")
+                orig = mut_p.read_text(encoding="utf-8"); mut_p.write_text(bad_txt, encoding="utf-8")
                 with pytest.raises(RuntimeError, match=rx):
                     tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{mut_p.stem}_{len(bad_txt)}", portals=p_name, gates="1a")
                 mut_p.write_text(orig, encoding="utf-8")
+            for setup_fn, undo_fn, rx, tag in (
+                (lambda: (rel / "snowflake/data").rename(rel / "snowflake/_data_tmp"), lambda: (rel / "snowflake/_data_tmp").rename(rel / "snowflake/data"), r"\[REG-EXP-04\].*missing_autonomous_data_dir", "miss_data"),
+                (lambda: (rel / "data").mkdir(), lambda: (rel / "data").rmdir(), r"\[REG-EXP-04\].*forbidden_shared_data_dir", "shared_data"),
+            ):
+                setup_fn()
+                with pytest.raises(RuntimeError, match=rx):
+                    tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{tag}", portals="snowflake", gates="1a")
+                undo_fn()
             assert len(PORTAL_SQL_TARGETS["snowflake"]) == 2 and len(PORTAL_CLIENT_NOTEBOOKS["databricks"]) == 1

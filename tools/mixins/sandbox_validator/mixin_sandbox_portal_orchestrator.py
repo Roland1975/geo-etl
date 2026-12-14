@@ -22,8 +22,9 @@ PORTAL_CLIENT_NOTEBOOKS: Dict[str, Tuple[str, ...]] = {
     "databricks": ("quickstart_databricks.ipynb",), "carto": (),
 }
 _COMMON_KIT_FILES: Tuple[str, ...] = (
-    "docs/DATA_DICTIONARY.csv", "docs/CHANGELOG.md", "legal/ATTRIBUTION_AND_LICENSES.txt",
-    "legal/PRIVACY_GDPR_STATEMENT.md", "manifests/territory_boundaries.geojson", "manifests/release_manifest.json",
+    "docs/DATA_DICTIONARY.csv", "docs/CHANGELOG.md", "docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md",
+    "legal/ATTRIBUTION_AND_LICENSES.txt", "legal/PRIVACY_GDPR_STATEMENT.md",
+    "manifests/territory_boundaries.geojson", "manifests/release_manifest.json",
 )
 PORTAL_REQUIRED_KIT_FILES: Dict[str, Tuple[str, ...]] = {
     "snowflake": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md", "docs/LISTING_SNOWFLAKE.md", "legal/CUSTOM_EULA_SNOWFLAKE.md", "sql/snowflake_ddl_and_views.sql", "sql/snowflake_usage_examples.sql", "notebooks/quickstart_snowflake.ipynb", "reports/coverage_map_snowflake.svg"),
@@ -79,6 +80,10 @@ class SandboxPortalOrchestratorMixin:
             raise ValueError(f"[REG-EXP-04] Portal manifest mismatch in '{portal}': found portal={portal_manifest.get('portal')!r}.")
         release_mode = str(portal_manifest.get("release_mode") or root_manifest.get("release_mode") or "").strip().upper()
         errs: List[str] = [f"missing_required:{rel}" for rel in PORTAL_REQUIRED_KIT_FILES[portal] if not (portal_dir / rel).is_file()]
+        if not (portal_dir / "data").is_dir() or not any(p.is_file() for p in (portal_dir / "data").rglob("*")):
+            errs.append("missing_autonomous_data_dir")
+        if (Path(release_dir) / "data").exists():
+            errs.append("forbidden_shared_data_dir")
         other_names = set().union(*(PORTAL_EXCLUSIVE_FILENAMES[p] for p in PORTAL_ORDER if p != portal)) | {"executive_demo.ipynb"}
         files_scanned, svgs_xml_checked = 0, 0
         for fp in sorted(p for p in portal_dir.rglob("*") if p.is_file()):
@@ -117,6 +122,8 @@ class SandboxPortalOrchestratorMixin:
         has_res8_fmt = any(f.endswith("_res8") for f in req_fmts)
         for entry in portal_manifest.get("files", ()):
             ep = str(entry.get("path", "")).strip() if isinstance(entry, Mapping) else ""
+            if ep.startswith("../") or ep.startswith("/") or "/../" in ep:
+                errs.append(f"external_data_ref:{ep}")
             if "rollup_res8" in ep or "rollup_geo_res8" in ep:
                 ok_r8 = (ep.endswith(".geoparquet") and "geoparquet_res8" in req_fmts) or (ep.endswith(".gpkg") and "gpkg_res8" in req_fmts) or (ep.endswith(".csv.gz") and "csv_res8" in req_fmts) or (ep.endswith(".parquet") and has_res8_fmt)
                 if not ok_r8:

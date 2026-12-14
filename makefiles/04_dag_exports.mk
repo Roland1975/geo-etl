@@ -15,7 +15,7 @@ exports:
 # Purpose: Generate dynamic EXPORTS override.ini for stages 10-40 and parent ISO capsule or pin:alias
 # Examples:
 #   make exp-activate stages="10-40" parent_run=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
-#   make exp-activate stages="10-40" parent_run=pin:commercial_v1_0
+#   make exp-activate stages="10-40" parent_run=pin:baseline_benelux_fr_de
 #   make exp-activate stages="40" parent_run=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
 exp-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
@@ -41,7 +41,7 @@ sandbox-build:
 # Examples:
 #   make sandbox-validate run=EXP_20261213T100000_2026-11-18.0_benelux_fr_de_v1.0
 #   make sandbox-validate run=pin:commercial_v1_0 portals=snowflake,carto gates=1a,2,5 sample_only=1
-#   make sandbox-validate release_dir=data/exports/active portals=all gates=all sample_only=1
+#   make sandbox-validate release_dir=data/runs/exports/EXP_20261213T100000_2026-11-18.0_benelux_fr_de_v1.0/release_v1.0 portals=all gates=all sample_only=1
 sandbox-validate:
 	@if [ -z "$(run)$(release_dir)" ]; then echo "❌ Usage: make sandbox-validate run=<EXP_*|pin:alias> | release_dir=<path> [portals=all] [gates=all] [sample_only=1] [out_dir=...] [timeout=180]"; exit 1; fi
 	@$(EXEC_PY) core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py \

@@ -16,7 +16,7 @@ class ExpValidateSandboxAndPublishExecutor(BaseExecutor):
     """
     [REG-EXP-04], [TOOL-DEVEX-15], [GLOBAL-ARC-11], [GLOBAL-ARC-25],
     [GLOBAL-ARC-27], [GLOBAL-ARC-31], [GLOBAL-ARC-52] & [TOOL-AUDIT-00]
-    EXPORTS DAG Stage 40: Ephemeral DooD geo-sandbox 5-gate validation & atomic data/exports/active promotion.
+    EXPORTS DAG Stage 40: Ephemeral DooD geo-sandbox 5-gate validation & commercial certification guard (0 data/exports/active symlink).
     """
 
     def execute(self) -> None:
@@ -30,8 +30,6 @@ class ExpValidateSandboxAndPublishExecutor(BaseExecutor):
             "sandbox_gates",
             "sandbox_sample_only",
             "sandbox_notebook_timeout_sec",
-            "active_exports_symlink",
-            "exports_swap_lock_path",
             "export_ascii_reports",
             "exp_build_canonical_packs.catalog_version",
             "exp_build_canonical_packs.release_mode",

@@ -1,13 +1,12 @@
 # core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py
 
-import fcntl
 import json
 import logging
 import os
 from pathlib import Path
 import subprocess
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -19,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class ExpSandboxDockerMixin:
-    """[REG-EXP-04] [TOOL-DEVEX-15] [GLOBAL-ARC-27] [GLOBAL-ARC-52] [TOOL-AUDIT-00] DooD geo-sandbox runner & atomic active promoter."""
+    """[REG-EXP-04] [TOOL-DEVEX-15] [GLOBAL-ARC-27] [GLOBAL-ARC-52] [TOOL-AUDIT-00] DooD geo-sandbox runner & commercial certification guard."""
 
     @staticmethod
     def resolve_dood_host_path(path: Path) -> str:
@@ -35,18 +34,9 @@ class ExpSandboxDockerMixin:
 
     @staticmethod
     def run_sandbox_docker(
-        image: str,
-        uid_gid: str,
-        memory_limit: str,
-        cpus: Any,
-        release_dir: Path,
-        validation_out_dir: Path,
-        run_dir: Path,
-        repo_root: Path,
-        gates: str = "all",
-        sample_only: bool = True,
-        notebook_timeout_sec: int = 180,
-        portals: str = "all",
+        image: str, uid_gid: str, memory_limit: str, cpus: Any, release_dir: Path, validation_out_dir: Path,
+        run_dir: Path, repo_root: Path, gates: str = "all", sample_only: bool = True,
+        notebook_timeout_sec: int = 180, portals: str = "all",
     ) -> Dict[str, Any]:
         """Executes the ephemeral offline geo-sandbox container via DooD and validates its JSON report."""
         img_name = str(image).strip()
@@ -141,62 +131,28 @@ class ExpSandboxDockerMixin:
         return {"report": doc, "report_path": report_p, "image_digest": image_digest, "elapsed_s": elapsed, "docker_cmd": cmd}
 
     @staticmethod
-    def atomic_promote_exports_active(
-        active_link: Path,
-        release_dir: Path,
-        lock_path: Path,
-        release_mode: str,
-        parent_active_toi: str,
-        parent_overture_dataset: str,
+    def verify_commercial_certification_guard(
+        release_dir: Path, run_dir: Path, release_mode: str, parent_active_toi: str, parent_overture_dataset: str,
     ) -> Dict[str, Any]:
-        """Atomically swaps relative data/exports/active symlink under flock strictly for COMMERCIAL benelux_fr_de baseline."""
-        mode_up = str(release_mode).strip().upper()
-        toi_clean = str(parent_active_toi).strip()
-        ds_clean = str(parent_overture_dataset).strip()
+        """Verifies COMMERCIAL benelux_fr_de certification without creating any data/exports/active symlink."""
+        mode_up, toi_clean, ds_clean = str(release_mode).strip().upper(), str(parent_active_toi).strip(), str(parent_overture_dataset).strip()
         if mode_up != "COMMERCIAL" or toi_clean != COMMERCIAL_BASELINE_TOI or ds_clean in _TEST_ONLY_DATASETS:
             tagged_msg = (
-                f"[REG-EXP-04] [TOOL-DEVEX-15] Commercial promotion to data/exports/active is forbidden outside "
+                f"[REG-EXP-04] [TOOL-DEVEX-15] Commercial certification is forbidden outside "
                 f"COMMERCIAL {COMMERCIAL_BASELINE_TOI} baseline (release_mode={mode_up!r}, "
                 f"parent_active_toi={toi_clean!r}, parent_overture_dataset={ds_clean!r})."
             )
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
-
         rel_p = Path(release_dir)
-        manifest_p = rel_p / "manifests" / "release_manifest.json"
-        if not rel_p.is_dir() or not manifest_p.is_file():
-            tagged_msg = f"[REG-EXP-04] [TOOL-DEVEX-15] Cannot promote incomplete release directory '{rel_p.as_posix()}' (missing manifests/release_manifest.json)."
+        if not rel_p.is_dir() or not (rel_p / "manifests" / "release_manifest.json").is_file():
+            tagged_msg = f"[REG-EXP-04] [TOOL-DEVEX-15] Cannot certify incomplete release directory '{rel_p.as_posix()}' (missing manifests/release_manifest.json)."
             logger.error(tagged_msg)
             raise FileNotFoundError(tagged_msg)
-
-        link_p, lock_p = Path(active_link), Path(lock_path)
-        link_p.parent.mkdir(parents=True, exist_ok=True)
-        lock_p.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(lock_p.as_posix(), os.O_CREAT | os.O_RDWR, 0o644)
-        tmp_link: Optional[Path] = None
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            prev_target = os.readlink(link_p) if link_p.is_symlink() else None
-            target_rel = os.path.relpath(rel_p.resolve(), link_p.parent.resolve())
-            if Path(target_rel).is_absolute():
-                raise ValueError(f"[REG-EXP-04] [TOOL-DEVEX-15] Computed non-relative symlink target '{target_rel}'.")
-            tmp_link = link_p.parent / f".{link_p.name}.tmp.{os.getpid()}.{time.time_ns()}"
-            try:
-                os.symlink(target_rel, tmp_link)
-                os.replace(tmp_link, link_p)
-                tmp_link = None
-            except OSError as exc:
-                if tmp_link is not None and (tmp_link.is_symlink() or tmp_link.exists()):
-                    tmp_link.unlink(missing_ok=True)
-                tagged_msg = f"[REG-EXP-04] [GLOBAL-ARC-27] Atomic active exports symlink promotion failed for '{link_p.as_posix()}': {exc}"
-                logger.error(tagged_msg)
-                raise RuntimeError(tagged_msg) from exc
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            os.close(fd)
-
-        logger.info("[REG-EXP-04] [TOOL-DEVEX-15] Promoted %s -> %s (previous=%s).", link_p.as_posix(), target_rel, prev_target)
-        return {"promoted": True, "active_link": link_p.as_posix(), "target_rel": target_rel, "previous_target": prev_target}
+        run_id = Path(run_dir).name
+        recommended_pin_cmd = f"make pin dag=exports alias=commercial_v1_0 target={run_id} force=1"
+        logger.info("[REG-EXP-04] [TOOL-DEVEX-15] Commercial certification PASSED for %s (mode=%s, parent_toi=%s). Pin with: %s", run_id, mode_up, toi_clean, recommended_pin_cmd)
+        return {"certified": True, "promotion_status": "CERTIFIED_COMMERCIAL", "run_id": run_id, "release_dir": rel_p.as_posix(), "recommended_pin_cmd": recommended_pin_cmd}
 
     @staticmethod
     def generate_stage40_audit_report(out_dir: Path, summary: Mapping[str, Any]) -> Dict[str, Path]:
@@ -232,8 +188,8 @@ class ExpSandboxDockerMixin:
             ("parent_active_toi", str(summary["parent_active_toi"])),
             ("parent_overture_dataset", str(summary["parent_overture_dataset"])),
             ("promotion_status", str(summary["promotion_status"])),
-            ("active_symlink", str(summary["active_symlink"])),
-            ("target_rel", str(summary["target_rel"])),
+            ("certified", str(summary["certified"])),
+            ("recommended_pin_cmd", str(summary["recommended_pin_cmd"])),
             ("pngs_synced", str(summary["pngs_synced"])),
             ("manifests_refreshed", str(summary.get("manifests_refreshed", 0))),
             ("test_guide_ref", str(summary.get("test_guide_ref", ""))),
@@ -242,8 +198,8 @@ class ExpSandboxDockerMixin:
         t_meta = format_ascii_table(("Metric", "Value"), meta_rows)
         t_gates = format_ascii_table(("Gate", "Status", "Elapsed_s", "Detail"), gate_ascii_rows or [("none", "NONE", "0.000", "-")])
         txt_body = (
-            "=== EXPORTS STAGE 40: DOOD GEO-SANDBOX VALIDATION & ATOMIC ACTIVE PROMOTION ===\n\n"
-            f"[1] VALIDATION & PROMOTION SUMMARY\n{t_meta}\n\n"
+            "=== EXPORTS STAGE 40: DOOD GEO-SANDBOX VALIDATION & COMMERCIAL CERTIFICATION ===\n\n"
+            f"[1] VALIDATION & CERTIFICATION SUMMARY\n{t_meta}\n\n"
             f"[2] SANDBOX GATES VERDICT\n{t_gates}\n"
         )
         cmd_block = str(summary.get("commands_guide_block", "")).strip()

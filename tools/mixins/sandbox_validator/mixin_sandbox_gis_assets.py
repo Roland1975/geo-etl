@@ -91,7 +91,7 @@ class SandboxGisAssetsMixin:
             if len(gdf) != int(md.num_rows) or int(gdf.geometry.isna().sum()) > 0 or not bool(gdf.geometry.is_valid.all()):
                 raise ValueError(f"[REG-EXP-04] Gate 4a invalid/null geometry or row mismatch in {rel}.")
             scalar_stem = gpq.stem.replace("rollup_geo_", "rollup_")
-            scalar_pq = rel_root / "data" / "rollups" / "parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
+            scalar_pq = (rel_root / portal if portal else rel_root) / "data" / "rollups" / "parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
             if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows):
                 raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet scalar parity failed for {rel}.")
             total_rows += len(gdf)
@@ -130,13 +130,13 @@ class SandboxGisAssetsMixin:
             rel, gdf = gp.relative_to(rel_root).as_posix(), pyogrio.read_dataframe(gp.as_posix())
             if gdf.crs is None or not gdf.crs.equals(crs84) or gdf.crs.to_authority() != ("OGC", "CRS84") or [ax.direction.lower() for ax in gdf.crs.axis_info] != ["east", "north"]:
                 raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG CRS/axis order in {rel}: {gdf.crs}")
-            scalar_pq = rel_root / "data/rollups/parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet"
+            scalar_pq = (rel_root / portal if portal else rel_root) / "data/rollups/parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet"
             if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows):
                 raise ValueError(f"[REG-EXP-04] Gate 4b GPKG row parity mismatch for {rel}.")
             gpkg_rows += len(gdf)
         for cp in csv_files:
             rel, stem = cp.relative_to(rel_root).as_posix(), cp.name[:-7]
-            scalar_pq = rel_root / "data/rollups/parquet" / stem / cp.parent.name / f"{stem}.parquet"
+            scalar_pq = (rel_root / portal if portal else rel_root) / "data/rollups/parquet" / stem / cp.parent.name / f"{stem}.parquet"
             if not scalar_pq.is_file():
                 raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing scalar Parquet for {rel}: {scalar_pq.as_posix()}")
             exp_cols, exp_rows = pq.read_schema(scalar_pq.as_posix()).names, int(pq.read_metadata(scalar_pq.as_posix()).num_rows)
