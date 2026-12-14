@@ -1,16 +1,16 @@
-# docs/missions/014_plan_medium_sante_infra_et_frontieres_multi_dag.md
-# Mission 014 [READ_ONLY_PLAN] — Santé des Socles Amont (`data/infra/`, `overture_v3`, `data/pins/`, `data/exports/active`) & Frontières Multi-DAG
+# docs/missions/017_plan_medium_sante_infra_et_frontieres_multi_dag.md
+# Mission 017 [READ_ONLY_PLAN] — Santé des Socles Amont (`data/infra/`, `overture_v3`, `data/pins/`, `data/exports/active`) & Frontières Multi-DAG
 <!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
 - **Finalité** : Auditer la santé physique, contractuelle et opérationnelle des socles amont et aval (`data/in/drops/`, `data/in/overture/` contrat `overture_v3`, `data/infra/prepared/` contrat `infra_prepared_v1`, `data/infra/` cache `h3_res6_v3` `5` tables, `data/pins/` `[TOOL-DEVEX-14]`, `data/exports/active` `[REG-EXP-04]` `[TOOL-DEVEX-15]`) et l'étanchéité des frontières entre les `4` DAGs / `29` étapes actives (`7` `iso` dans `config/ini/global_dags.ini`, `9` `infra` `00/05/10/20/30/40/45/50/55` dans `config/ini/infra_dag.ini`, `9` `overture` `00/10/20/30/40/48/50/58/60` dans `config/ini/overture_dag.ini`, `4` `exports` `10/20/30/40` dans `config/ini/exports_dag.ini`), conformément à `AGENTS.md`, `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-32]`, `[GLOBAL-ARC-52]`, `[REG-DL-03]`, `[REG-GTFS-01]`, `[REG-VAL-06]`..`[REG-VAL-12]` et `[TOOL-DEVEX-10]`..`[TOOL-DEVEX-15]`.
-- **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (profilage de performances des runs analytiques) et de `011_plan_high_resilience_memoire_duckdb_et_concurrence.md` (résilience Zero-OOM, connexions/spill DuckDB).
+- **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (profilage de performances des runs analytiques) et de `014_plan_high_resilience_memoire_duckdb_et_concurrence.md` (résilience Zero-OOM, connexions/spill DuckDB).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make infra-sources-status && make infra-status && make infra-cache-status && make overture-status && make pins && make check-footprint && make audit-parquet-meta overture=active && make audit-parquet-meta dag=exports`.
 - **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
-- **Critère d'arrêt fermé & report des cotes** : Croiser la sonde CLI, les manifestes actifs (`data/infra/manifests/infra_manifest.json`, `overture_v3`, `data/pins/`, `data/exports/active`), les `28` CSV SSOT et les `29` contrats Parquet ; n'ouvrir un garde ou outil que sur anomalie ou liste fermée ci-dessous, et reporter les cotes exactes `[NL/MAXL | def=N/MAX]` dans `prompt_initio.txt` pour éviter toute relecture de `tmp/repo_tree.txt` en phase `run_plan`.
+- **Critère d'arrêt fermé & report des cotes** : Croiser la sonde CLI, les manifestes actifs (`data/infra/manifests/infra_manifest.json`, `overture_v3`, `data/pins/`, `data/exports/active`), les `28` CSV SSOT et les `29` contrats Parquet ; n'ouvrir un garde ou outil que sur anomalie ou liste fermée ci-dessous, et reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
@@ -35,5 +35,5 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[GLOBAL-ARC-52]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule des socles `data/in/`, `data/infra/`, `data/pins/`, `data/exports/active`, capsules `data/runs/<dag>/*`, configurations `config/` et frontières Multi-DAG en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule des socles `data/in/`, `data/infra/`, `data/pins/`, `data/exports/active`, capsules `data/runs/<dag>/*`, configurations `config/` et frontières Multi-DAG en passe unique monophase `inv_plan` (`[SKIP RUN MONOPHASE]`), `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->

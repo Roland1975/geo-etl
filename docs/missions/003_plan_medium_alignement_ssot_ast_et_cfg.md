@@ -11,7 +11,7 @@
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make check-footprint && make audit-workspace && make audit-dead-refs exclude_tests_only=1 && make audit-parquet-meta overture=active`.
 - **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; inventaire confronté à `tmp/repo_tree.txt` (`make tree`), `config/contracts/**/*.yaml`, `docs/ssot/yaml/pipeline/*.yaml` (`31` fichiers) et `docs/ssot/yaml/specs/**/*.yaml` (`90` specs).
-- **Critère d'arrêt fermé & report des cotes** : N'ouvrir que les fichiers en écart sur une des `7` couches ou signalés par les sondes ci-dessus ; reporter les cotes exactes `[NL/MAXL | def=N/MAX]` dans `prompt_initio.txt` pour éviter toute relecture de `tmp/repo_tree.txt` en phase `run_plan`.
+- **Critère d'arrêt fermé & report des cotes** : N'ouvrir que les fichiers en écart sur une des `7` couches ou signalés par les sondes ci-dessus ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
@@ -37,5 +37,5 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) en passe unique monophase `inv_plan` (`[SKIP RUN MONOPHASE]`), `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->

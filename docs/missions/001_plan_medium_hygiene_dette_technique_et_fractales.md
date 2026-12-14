@@ -6,12 +6,12 @@
 ## Contexte
 - **Finalité** : Diagnostiquer périodiquement sur l'ensemble du code (`main.py`, `config/`, `core/`, `executors/`, `tools/`, `tests/`) la dette technique, les valeurs par défaut cachées, la non-conformité INI, le code mort/dupliqué et les fichiers en zone d'alerte fractale (`NEAR >= 85%`), afin de planifier des sous-lots atomiques de remédiation *in-place* sans fusion de micro-fichiers (`ORGANIC_IN_PLACE_GROWTH_NO_MERGE`).
 - **Socle Multi-DAG vérifié** : `4` DAGs / `29` étapes actives (`7` `iso` dans `config/ini/global_dags.ini`, `9` `infra` dont `40/45/50/55` dans `config/ini/infra_dag.ini`, `9` `overture` dont `48/50/58/60` dans `config/ini/overture_dag.ini`, `4` `exports` `10/20/30/40` dans `config/ini/exports_dag.ini`), `28` CSV SSOT, `29` contrats Parquet, `6` modules `makefiles/*.mk` et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`).
-- **Frontières explicites** : Distinct de `003_plan_medium_alignement_ssot_ast_et_cfg.md` (bijection 7 couches SSOT, schémas/FK CSV et fidélité `tmp/repo_tree.txt`) et de `012_plan_medium_suite_tests_couverture_et_rapidite.md` (hermétisme, discriminance et vélocité de la suite `pytest`).
+- **Frontières explicites** : Distinct de `003_plan_medium_alignement_ssot_ast_et_cfg.md` (bijection 7 couches SSOT, schémas/FK CSV et fidélité `tmp/repo_tree.txt`) et de `015_plan_medium_suite_tests_couverture_et_rapidite.md` (hermétisme, discriminance et vélocité de la suite `pytest`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-fractal all=1 && make audit-workspace && make audit-dead-refs exclude_tests_only=1` (`tools/audit_dead_refs.py` : `DEAD_PY_DEF`, `DEAD_INI_KEY`, `DEAD_CSV_ROW`, `DEAD_SQL_REL`).
 - **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; façades `core/utils/utils_*.py` à `def=0/0` et mixins / sous-modules `core/utils/` à `1 <= count(def) <= 4` sans `def` imbriqué.
-- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier source que s'il est `OVER`, `NEAR`, `>= 82%` du plafond ou signalé par `make audit-workspace` / `strict_dead > 0` (résolution d'impact via `make impact` multi-cibles) ; reporter les cotes exactes `[NL/MAXL | def=N/MAX]` dans `prompt_initio.txt` pour éviter toute relecture de `tmp/repo_tree.txt` en phase `run_plan`.
+- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier source que s'il est `OVER`, `NEAR`, `>= 82%` du plafond ou signalé par `make audit-workspace` / `strict_dead > 0` (résolution d'impact via `make impact` multi-cibles) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
@@ -38,5 +38,5 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make impact`) en passe unique monophase `inv_plan` (`[SKIP RUN MONOPHASE]`), `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->

@@ -1,17 +1,17 @@
-# docs/missions/012_plan_medium_suite_tests_couverture_et_rapidite.md
-# Mission 012 [READ_ONLY_PLAN] — Audit de la Suite `pytest`, Hermétisme, Anti-Blind Mocks & Vélocité
+# docs/missions/015_plan_medium_suite_tests_couverture_et_rapidite.md
+# Mission 015 [READ_ONLY_PLAN] — Audit de la Suite `pytest`, Hermétisme, Anti-Blind Mocks & Vélocité
 <!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
 - **Finalité** : Auditer les `231` tests `pytest` (`tests/{global_arc,reg,tool}/**`) sous quatre angles — hermétisme & indépendance d'ordre, conformité Anti-Blind Mocks & fractales, discriminance des assertions et vélocité d'exécution — afin de planifier des lots atomiques de durcissement et d'accélération.
 - **Couverture Multi-DAG, Exports & DevEx** : Intègre `tests/reg/exports/` (`REG-EXP-01..04`, `tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py`), `tests/tool/` (`TOOL-DEVEX-11..16`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py`), `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py`, `make om-lint` (`tools/om_manager.py`) et le court-circuit `[SKIP QA STAMP]` (`tools/check_qa.py`, `tmp/.check_qa_stamp.json`).
-- **Frontières explicites** : Distinct de `001_plan_medium_hygiene_dette_technique_et_fractales.md` (hygiène globale du code de production) et de `008_plan_high_regles_global_arc.md` / `009_plan_high_regles_reg.md` / `010_plan_medium_regles_tool.md` (alignement normatif des specs YAML).
+- **Frontières explicites** : Distinct de `001_plan_medium_hygiene_dette_technique_et_fractales.md` (hygiène globale du code de production) et de `008_plan_medium_regles_global_arc_socle_et_dags.md`..`013_plan_medium_regles_tool.md` (alignement normatif des specs YAML).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make om-lint && pytest -p no:sugar -q --durations=15 tests/`.
 - **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
-- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier de test que s'il figure dans le top `15` `--durations=15`, approche `TEST<=212L` / `conftest<=50L` ou présente une faille d'hermétisme/discriminance ; reporter les cotes exactes `[NL/MAXL | def=N/MAX]` dans `prompt_initio.txt` pour éviter toute relecture de `tmp/repo_tree.txt` en phase `run_plan`.
+- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier de test que s'il figure dans le top `15` `--durations=15`, approche `TEST<=212L` / `conftest<=50L` ou présente une faille d'hermétisme/discriminance ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
@@ -35,5 +35,5 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make budget`, profilage `pytest --durations=15`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make budget`, profilage `pytest --durations=15`) en passe unique monophase `inv_plan` (`[SKIP RUN MONOPHASE]`), `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->

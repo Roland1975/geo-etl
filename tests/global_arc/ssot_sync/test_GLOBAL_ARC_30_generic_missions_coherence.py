@@ -13,13 +13,13 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
     """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
 
     def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
-        # 1) Real repository check: exactly 15 tracked generic missions (001..015) and zero coherence/om-lint issues
+        # 1) Real repository check: exactly 18 tracked generic missions (001..018) and zero coherence/om-lint issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
-        assert len(generic_missions) == 15, f"Expected 15 generic missions, found {len(generic_missions)}"
-        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 16)]
-        pat_001_015 = re.compile(r"^0(?:0[1-9]|1[0-5])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
-        assert all(pat_001_015.match(mf.name) for mf in generic_missions), f"Non-canonical 001..015 names: {[mf.name for mf in generic_missions]}"
+        assert len(generic_missions) == 18, f"Expected 18 generic missions, found {len(generic_missions)}"
+        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 19)]
+        pat_001_018 = re.compile(r"^0(?:0[1-9]|1[0-8])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+        assert all(pat_001_018.match(mf.name) for mf in generic_missions), f"Non-canonical 001..018 names: {[mf.name for mf in generic_missions]}"
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:

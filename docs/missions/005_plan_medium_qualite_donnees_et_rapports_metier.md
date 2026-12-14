@@ -5,12 +5,12 @@
 
 ## Contexte
 - **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/iso/ISO_*` et `data/runs/exports/EXP_*`) et sur les socles actifs (`overture_v3`, `infra_v3`, `infra_prepared_v1`, `h3_res6_v3`, `data/exports/active`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte/saturée, violation de monotonie, dérive d'enseignes, violation `INT32`/`INT64` ou `OGC:CRS84`) et planifier la remédiation métier.
-- **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de `009_plan_high_regles_reg.md` (audit normatif exhaustif des spécifications `REG-*`).
+- **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de `010_plan_medium_regles_reg_overture_et_entites.md`, `011_plan_medium_regles_reg_valhalla_gtfs_et_wide.md` et `012_plan_medium_regles_reg_exports_commerciaux.md` (audit normatif exhaustif des spécifications `REG-*`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make capsule-inspect && make capsule-audit && make audit-parquet-meta overture=active && make audit-parquet-meta dag=exports && make diff-brands-stratum` (+ `make schema-probe stage=<stage_id>` et `make sandbox-validate` en lecture/vérification si capsule `EXP_*` ciblée).
 - **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`) & discipline Parquet** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; interroger en DuckDB uniquement `reports/audit_*.parquet`, `reports/*.txt`, `audit_schema_*.txt` et `parquet_metadata()` sur les GeoParquet de données (`[META-TELEMETRY-FIRST]`, `[META-PARQUET-METADATA-ONLY]`, `[META-NO-SAMPLES-TXT-SCAN]`).
-- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un mixin d'audit ou script SQL que si une sonde ci-dessus ou un rapport `reports/*.txt` remonte une alerte (`WARN`/`FAIL`/`[STRATUM_DRIFT_ALERT]`) ; reporter les cotes `[NL/MAXL | def=N/MAX]` dans `prompt_initio.txt` pour éviter toute relecture de `tmp/repo_tree.txt` en phase `run_plan`.
+- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un mixin d'audit ou script SQL que si une sonde ci-dessus ou un rapport `reports/*.txt` remonte une alerte (`WARN`/`FAIL`/`[STRATUM_DRIFT_ALERT]`) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
@@ -36,5 +36,5 @@
 
 ## Runs Cibles & Périmètre d'Inspection (`[TOOL-DEVEX-04]`)
 <!-- >>> [TARGET_RUNS_START] -->
-- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make capsule-audit`) en phases `inv` et `run`, `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
+- Résolution automatique lors de `make batch-plan` (`runs="run1,run2"` ou dernier run `data/runs/iso/ISO_*` par défaut) : inspection en lecture seule (`make capsule-inspect`, `make schema-probe`, `make capsule-audit`) en passe unique monophase `inv_plan` (`[SKIP RUN MONOPHASE]`), `0` mutation Git & `0` exécution `make etl` en phase parent, et propagation des runs de référence ainsi que des commandes de rejeu/comparaison (`Delta_Rows = +0`) dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST`).
 <!-- <<< [TARGET_RUNS_END] -->

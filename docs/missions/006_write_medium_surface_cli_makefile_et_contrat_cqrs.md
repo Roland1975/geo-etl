@@ -5,7 +5,7 @@
 
 ## Contexte
 - **Finalité** : Maintenir de façon homogène, résiliente et rétrocompatible la surface opérationnelle exposée à l'opérateur (`Makefile`, les `6` modules `makefiles/00_helpers.mk`, `makefiles/01_dag_overture.mk`, `makefiles/02_dag_infra.mk`, `makefiles/03_dag_iso.mk`, `makefiles/04_dag_exports.mk`, `makefiles/05_batch.mk`, et `tools/*.py`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), la complétude autonome des Time Capsules (`[GLOBAL-ARC-4]`) et la stabilité du contrat analytique CQRS (`[GLOBAL-ARC-34]`) consommé par `geo-etl-qa`.
-- **Frontières explicites** : Distinct de `010_plan_medium_regles_tool.md` (audit normatif exhaustif du répertoire `docs/ssot/yaml/specs/tool/TOOL_*.yaml` et des `test_binding` `tests/tool/**`).
+- **Frontières explicites** : Distinct de `013_plan_medium_regles_tool.md` (audit normatif exhaustif du répertoire `docs/ssot/yaml/specs/tool/TOOL_*.yaml` et des `test_binding` `tests/tool/**`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make help && make budget && make check-footprint && make infra-sources-status && make infra-status && make infra-cache-status && make overture-status && make batch-status && make pins && make audit-dead-refs exclude_tests_only=1` (+ contrôle atomique `[SKIP QA STAMP]` de `tools/check_qa.py` et `tmp/.check_qa_stamp.json`).

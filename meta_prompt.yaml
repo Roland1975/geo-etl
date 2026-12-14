@@ -133,7 +133,7 @@ auto_spawn_read_only_contract:
     WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
   mission_catalog_conventions:
     generic_range: "001..049 (suivies Git, pérennes, DocCoherenceAuditorMixin ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
-    generic_modes: "14/15 READ_ONLY_PLAN (001-005, 007-015) + 006 WRITE_COMMIT"
+    generic_modes: "17/18 READ_ONLY_PLAN (001-005, 007-018) + 006 WRITE_COMMIT"
     oneshot_range: "050..999 (gitignorées, manuelles/auto-spawn WRITE_COMMIT depth=1)"
     archive_dir: "docs/missions/_archive/ (exemptée)"
   max_spawn_depth: 1
