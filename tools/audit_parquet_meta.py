@@ -55,8 +55,8 @@ class AuditParquetMetaTool(BaseCLITool):
 
     @staticmethod
     def _classify_stem(stem: str) -> str:
-        if stem in _QGIS_WKB_STEMS or stem.startswith("division_L"): return "QGIS_WKB_REQUIRED"
-        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or (stem.startswith("pack_") and "_res12" in stem) or any(t in stem for t in _SCALAR_V3_TOKENS) or bool(_DIVISION_BRIDGE_RE.match(stem)): return "SCALAR_WKB_FORBIDDEN"
+        if stem in _QGIS_WKB_STEMS or stem.startswith("division_L") or stem.endswith("_06_neighborhood_res9"): return "QGIS_WKB_REQUIRED"
+        if stem in _SCALAR_FORBIDDEN_STEMS or stem.startswith(_SCALAR_PREFIXES) or (stem.startswith("pack_") and "_res12" in stem) or stem.endswith("_04_urban_poles_ref") or ("_res12" in stem and stem != "road_topology_res12") or any(t in stem for t in _SCALAR_V3_TOKENS) or bool(_DIVISION_BRIDGE_RE.match(stem)): return "SCALAR_WKB_FORBIDDEN"
         return "OPT_WKB" if stem.startswith(("targets_2d_", "ov_targets_2d_")) else "RAW_SPATIAL"
 
     @staticmethod
@@ -125,7 +125,7 @@ class AuditParquetMetaTool(BaseCLITool):
                 if geom_nulls > 0: viols.append(f"{label}: [WKB_NULL_QGIS] {geom_nulls} NULL geometry values")
         elif wkb_cls == "SCALAR_WKB_FORBIDDEN" and (forb_cols or has_geo_kv):
             viols.append(f"{label}: [WKB_FORBIDDEN_SCALAR] cols={forb_cols} geo_kv={has_geo_kv}")
-        if eff_stem in ("rollup_geo_res8", "rollup_geo_res9") or pq_path.suffix == ".geoparquet":
+        if eff_stem in ("rollup_geo_res8", "rollup_geo_res9") or eff_stem.endswith("_06_neighborhood_res9") or pq_path.suffix == ".geoparquet":
             geo_raw = kv_map.get("geo", "")
             gpq_ok = False
             if geo_raw and not _BANNED_CRS_RE.search(geo_raw):
@@ -169,7 +169,7 @@ class AuditParquetMetaTool(BaseCLITool):
         violations: List[str] = []
         try:
             for pq_f in pq_files:
-                lbl = f"{pq_f.parents[1].name}/{pq_f.parent.name}/{pq_f.name}" if (pq_f.parent.name.startswith("territory=") and len(pq_f.parents) > 1) else (f"{pq_f.parent.name}/{pq_f.name}" if pq_f.parent.name else pq_f.name)
+                lbl = f"{pq_f.parents[1].name}/{pq_f.parent.name}/{pq_f.name}" if ((pq_f.parent.name.startswith("territory=") and len(pq_f.parents) > 1) or (len(pq_f.parents) > 2 and pq_f.parents[2].name in ("public", "private", "free_sample"))) else (f"{pq_f.parent.name}/{pq_f.name}" if pq_f.parent.name else pq_f.name)
                 rec, viols = self._inspect_parquet_o1(conn, pq_f, lbl)
                 records.append(rec)
                 violations.extend(viols)

@@ -1,5 +1,8 @@
 # tools/mixins/sandbox_validator/__init__.py
 
+from tools.mixins.sandbox_validator.mixin_sandbox_flat_portal import (
+    SandboxFlatPortalMixin,
+)
 from tools.mixins.sandbox_validator.mixin_sandbox_gis_assets import (
     EXPECTED_ASSET_SVGS,
     SandboxGisAssetsMixin,
@@ -33,6 +36,7 @@ __all__ = [
     "REQUIRED_KV_META_KEYS",
     "SQL_DIALECT_TARGETS",
     "TEST_GUIDE_REF",
+    "SandboxFlatPortalMixin",
     "SandboxGisAssetsMixin",
     "SandboxLakehouseSqlMixin",
     "SandboxPortalOrchestratorMixin",

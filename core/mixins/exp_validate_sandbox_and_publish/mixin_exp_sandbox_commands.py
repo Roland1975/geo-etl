@@ -26,11 +26,11 @@ class ExpSandboxCommandsMixin:
     @staticmethod
     def build_stage40_command_inventory(
         release_dir: Path, validation_out_dir: Path, docker_cmd: Sequence[str],
-        portals: str = "all", gates: str = "all", sample_only: bool = True, notebook_timeout_sec: int = 180,
+        portals: str = "datarade", gates: str = "all", sample_only: bool = True, notebook_timeout_sec: int = 180,
     ) -> Dict[str, str]:
         """Builds the canonical 5-command reproducible inventory for Stage 40 geo-sandbox validation."""
         rel_p, out_p = Path(release_dir), Path(validation_out_dir)
-        portals_s, gates_s = str(portals).strip() or "all", str(gates).strip() or "all"
+        portals_s, gates_s = str(portals).strip() or "datarade", str(gates).strip() or "all"
         cmd_tokens = [str(tok) for tok in docker_cmd]
         c_rel_dir = next((cmd_tokens[i + 1] for i, t in enumerate(cmd_tokens) if t == "--release-dir" and i + 1 < len(cmd_tokens)), rel_p.as_posix())
         flag_str = " " + " ".join((["--sample-only"] if sample_only else []) + ["--notebook-timeout-sec", str(int(notebook_timeout_sec))])
@@ -56,9 +56,9 @@ class ExpSandboxCommandsMixin:
             "[4] GEO-SANDBOX TEST GUIDE SUMMARY",
             f"  - Guide Reference : {test_guide_ref}",
             "  - Report Verdict  : Inspect sandbox_validation_report.json (global_status, portals.{portal}.gates, internal_qa, exit_code).",
-            "  - Isolated Debug  : make sandbox-validate run=<EXP_*> portals=snowflake gates=1a,2,5 sample_only=1",
+            "  - Isolated Debug  : make sandbox-validate run=<EXP_*> portals=datarade gates=1a,4,5 sample_only=1",
             "  - Output Layout   : Inspect validation_out/{portal}/ (assets, reports, delta, iceberg, executed_notebooks) and validation_out/_internal_qa/.",
-            "  - Visual PNG QA   : Verify 44 rasterized PNGs (1600x900, < 500 KB, text pixel-diff) across {portal}/assets/{01..04,05_map_*,06}_*.png, {portal}/reports/coverage_map_{portal}.png and reports/commercial_lots_map.png.",
+            "  - Visual PNG QA   : Verify 14 rasterized PNGs (1600x900, < 500 KB, text pixel-diff) across {portal}/assets/{01..04,05_map_*,06}_*.png, {portal}/reports/coverage_map_{portal}.png and reports/commercial_lots_map.png.",
         ])
         return "\n".join(lines)
 
@@ -98,7 +98,8 @@ class ExpSandboxCommandsMixin:
                 for png_p in p_pngs:
                     sz, digest = hash_cache[png_p]
                     rel_p = png_p.relative_to(portal_dir).as_posix()
-                    by_path[rel_p] = {"path": rel_p, "size_bytes": sz, "sha256": digest}
+                    prev = by_path[rel_p] if rel_p in by_path else {}
+                    by_path[rel_p] = {**prev, "path": rel_p, "artifact_role": str(prev["artifact_role"]) if "artifact_role" in prev else "portal_kit_doc", "size_bytes": sz, "sha256": digest}
                 files_sorted = [by_path[k] for k in sorted(by_path.keys())]
                 tot_bytes = sum(int(e["size_bytes"]) for e in files_sorted)
                 data_cnt = sum(1 for e in files_sorted if str(e["path"]).startswith("data/"))
@@ -129,14 +130,16 @@ class ExpSandboxCommandsMixin:
                 for png_p in root_pngs:
                     sz, digest = hash_cache[png_p]
                     rel_p = png_p.relative_to(rel_root).as_posix()
-                    r_by_path[rel_p] = {"path": rel_p, "size_bytes": sz, "sha256": digest}
+                    prev_r = r_by_path[rel_p] if rel_p in r_by_path else {}
+                    r_by_path[rel_p] = {**prev_r, "path": rel_p, "artifact_role": str(prev_r["artifact_role"]) if "artifact_role" in prev_r else "portal_kit_doc", "size_bytes": sz, "sha256": digest}
                 for portal, p_mf in updated_portal_mfs.items():
                     h_mf = hashlib.sha256()
                     with p_mf.open("rb") as fh:
                         for chunk in iter(lambda: fh.read(65536), b""):
                             h_mf.update(chunk)
                     rel_mf = p_mf.relative_to(rel_root).as_posix()
-                    r_by_path[rel_mf] = {"path": rel_mf, "size_bytes": int(p_mf.stat().st_size), "sha256": h_mf.hexdigest()}
+                    prev_m = r_by_path[rel_mf] if rel_mf in r_by_path else {}
+                    r_by_path[rel_mf] = {**prev_m, "path": rel_mf, "artifact_role": str(prev_m["artifact_role"]) if "artifact_role" in prev_m else "portal_kit_doc", "size_bytes": int(p_mf.stat().st_size), "sha256": h_mf.hexdigest()}
                     if isinstance(root_doc.get("portals"), dict):
                         root_doc["portals"][portal] = dict(portal_summaries[portal])
                 root_files = [r_by_path[k] for k in sorted(r_by_path.keys())]

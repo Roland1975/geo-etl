@@ -45,7 +45,7 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
         rel_manifests.mkdir(parents=True, exist_ok=True)
         out_path = Path(out_dir)
         out_path.mkdir(parents=True, exist_ok=True)
-        active_portals = list(portals) if portals is not None else list(PORTAL_ORDER)
+        active_portals = list(portals) if portals is not None else ([p for p in PORTAL_ORDER if (rel_root / p).is_dir()] or list(PORTAL_ORDER))
 
         copy_jobs: List[Tuple[Path, Path, Optional[str]]] = []
         for portal in active_portals:
@@ -160,11 +160,14 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
         parent_active_toi = str(parent_ctx["active_toi"]).strip()
         parent_overture_dataset = str(parent_ctx["overture_dataset"]).strip()
 
-        active_portals = (
-            list(PORTAL_ORDER)
-            if sandbox_portals.lower() == "all"
-            else [tok.strip().lower() for tok in sandbox_portals.split(",") if tok.strip().lower() in PORTAL_ORDER]
-        ) or list(PORTAL_ORDER)
+        if sandbox_portals.lower() == "all":
+            active_portals = list(PORTAL_ORDER)
+        else:
+            active_portals = [tok.strip().lower() for tok in sandbox_portals.split(",") if tok.strip().lower() in PORTAL_ORDER]
+            if not active_portals:
+                raise ValueError(
+                    f"[REG-EXP-04] [GLOBAL-ARC-25] No valid portal in exp_validate_sandbox_and_publish.sandbox_portals='{sandbox_portals}' (allowed: {', '.join(PORTAL_ORDER)}, all)."
+                )
 
         validation_out = Path(out_dir) / "validation_out"
         sandbox_res = self.run_sandbox_docker(
@@ -239,6 +242,7 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
             "catalog_version": catalog_version,
             "sandbox_image_digest": str(sandbox_res["image_digest"]),
             "sandbox_portals": sandbox_portals,
+            "active_portals": active_portals,
             "release_mode": release_mode,
             "parent_iso_run_id": str(parent_ctx["parent_iso_run_id"]),
             "parent_active_toi": parent_active_toi,

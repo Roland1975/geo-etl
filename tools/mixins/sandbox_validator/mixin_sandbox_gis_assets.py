@@ -46,11 +46,11 @@ class SandboxGisAssetsMixin:
         rel_root, dict_cols = Path(release_dir).resolve(), set()
         if portal and portal_manifest is not None:
             req_fmts = {str(f) for f in portal_manifest["required_formats"]}
-            allowed_gpq = {f"rollup_geo_{r}" for r in ("res9", "res8") if f"geoparquet_{r}" in req_fmts}
-            if not allowed_gpq:
+            allowed_res = tuple(r for r in ("res9", "res8") if f"geoparquet_{r}" in req_fmts)
+            if not allowed_res:
                 return {"status": "SKIPPED", "reason": f"No GeoParquet format for portal '{portal}'", "geoparquet_files": 0, "total_rows": 0}
             base_dir, dd_path = rel_root / portal, rel_root / portal / "docs" / "DATA_DICTIONARY.csv"
-            gpq_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".geoparquet")) if p.stem in allowed_gpq)
+            gpq_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".geoparquet")) if any(p.stem == f"rollup_geo_{r}" or p.stem.endswith(f"_06_neighborhood_{r}") for r in allowed_res))
             if not dd_path.is_file():
                 raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
             with dd_path.open("r", encoding="utf-8", newline="") as fh:
@@ -58,7 +58,7 @@ class SandboxGisAssetsMixin:
             if not dict_cols:
                 raise ValueError(f"[REG-EXP-04] Gate 4a empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
         else:
-            gpq_files = sorted((rel_root / "data/rollups/geoparquet").rglob("*.geoparquet")) if (rel_root / "data/rollups/geoparquet").is_dir() else []
+            gpq_files = sorted((rel_root / "data/rollups/geoparquet").rglob("*.geoparquet")) if (rel_root / "data/rollups/geoparquet").is_dir() else (sorted((rel_root / "data").rglob("*.geoparquet")) if (rel_root / "data").is_dir() else [])
         try:
             import geopandas as gpd
         except ImportError as exc:
@@ -90,10 +90,10 @@ class SandboxGisAssetsMixin:
             gdf = gpd.read_parquet(gpq.as_posix())
             if len(gdf) != int(md.num_rows) or int(gdf.geometry.isna().sum()) > 0 or not bool(gdf.geometry.is_valid.all()):
                 raise ValueError(f"[REG-EXP-04] Gate 4a invalid/null geometry or row mismatch in {rel}.")
-            scalar_stem = gpq.stem.replace("rollup_geo_", "rollup_")
-            scalar_pq = (rel_root / portal if portal else rel_root) / "data" / "rollups" / "parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
-            if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows):
-                raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet scalar parity failed for {rel}.")
+            if gpq.stem.startswith("rollup_geo_"):
+                scalar_stem = gpq.stem.replace("rollup_geo_", "rollup_")
+                scalar_pq = (rel_root / portal if portal else rel_root) / "data/rollups/parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
+                if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows): raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet scalar parity failed for {rel}.")
             total_rows += len(gdf)
         return {"status": "PASS", "geoparquet_files": len(gpq_files), "total_rows": total_rows}
 
@@ -103,14 +103,14 @@ class SandboxGisAssetsMixin:
         rel_root = Path(release_dir).resolve()
         if portal and portal_manifest is not None:
             req_fmts = {str(f) for f in portal_manifest["required_formats"]}
-            allowed_gpkg, allowed_csv = {f"rollup_{r}" for r in ("res9", "res8") if f"gpkg_{r}" in req_fmts}, {f"rollup_{r}" for r in ("res9", "res8") if f"csv_{r}" in req_fmts}
+            allowed_gpkg, allowed_csv = tuple(r for r in ("res9", "res8") if f"gpkg_{r}" in req_fmts), tuple(r for r in ("res9", "res8") if f"csv_{r}" in req_fmts)
             if not allowed_gpkg and not allowed_csv:
                 return {"status": "SKIPPED", "reason": f"No GPKG/CSV formats for portal '{portal}'", "gpkg_files": 0, "csv_gz_files": 0}
             base_dir, dd_path = rel_root / portal, rel_root / portal / "docs" / "DATA_DICTIONARY.csv"
-            gpkg_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".gpkg")) if p.stem in allowed_gpkg)
-            csv_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".csv.gz")) if p.name[:-7] in allowed_csv)
+            gpkg_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".gpkg")) if any(p.stem == f"rollup_{r}" or p.stem.endswith(f"_06_neighborhood_{r}") for r in allowed_gpkg))
+            csv_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".csv.gz")) if any(p.name[:-7] == f"rollup_{r}" or p.name[:-7].endswith(f"_06_neighborhood_{r}") for r in allowed_csv))
         else:
-            dd_path, allowed_gpkg, allowed_csv = rel_root / "docs" / "DATA_DICTIONARY.csv", {"rollup_res9", "rollup_res8"}, {"rollup_res9", "rollup_res8"}
+            dd_path, allowed_gpkg, allowed_csv = rel_root / "docs" / "DATA_DICTIONARY.csv", ("res9", "res8"), ("res9", "res8")
             gpkg_files = sorted((rel_root / "data/rollups/gpkg").rglob("*.gpkg")) if (rel_root / "data/rollups/gpkg").is_dir() else []
             csv_files = sorted((rel_root / "data/rollups/csv_gz").rglob("*.csv.gz")) if (rel_root / "data/rollups/csv_gz").is_dir() else []
         try:
@@ -130,16 +130,16 @@ class SandboxGisAssetsMixin:
             rel, gdf = gp.relative_to(rel_root).as_posix(), pyogrio.read_dataframe(gp.as_posix())
             if gdf.crs is None or not gdf.crs.equals(crs84) or gdf.crs.to_authority() != ("OGC", "CRS84") or [ax.direction.lower() for ax in gdf.crs.axis_info] != ["east", "north"]:
                 raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG CRS/axis order in {rel}: {gdf.crs}")
-            scalar_pq = (rel_root / portal if portal else rel_root) / "data/rollups/parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet"
-            if not scalar_pq.is_file() or len(gdf) != int(pq.read_metadata(scalar_pq.as_posix()).num_rows):
-                raise ValueError(f"[REG-EXP-04] Gate 4b GPKG row parity mismatch for {rel}.")
+            ref_pq = ((rel_root / portal if portal else rel_root) / "data/rollups/parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet") if gp.stem.startswith("rollup_") else gp.with_suffix(".geoparquet")
+            if not ref_pq.is_file() or len(gdf) != int(pq.read_metadata(ref_pq.as_posix()).num_rows) or (not gp.stem.startswith("rollup_") and [c for c in gdf.columns if c not in _GEOPARQUET_TECH_COLS] != [c for c in pq.read_schema(ref_pq.as_posix()).names if c not in _GEOPARQUET_TECH_COLS]):
+                raise ValueError(f"[REG-EXP-04] Gate 4b GPKG parity mismatch for {rel}.")
             gpkg_rows += len(gdf)
         for cp in csv_files:
             rel, stem = cp.relative_to(rel_root).as_posix(), cp.name[:-7]
-            scalar_pq = (rel_root / portal if portal else rel_root) / "data/rollups/parquet" / stem / cp.parent.name / f"{stem}.parquet"
-            if not scalar_pq.is_file():
-                raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing scalar Parquet for {rel}: {scalar_pq.as_posix()}")
-            exp_cols, exp_rows = pq.read_schema(scalar_pq.as_posix()).names, int(pq.read_metadata(scalar_pq.as_posix()).num_rows)
+            ref_pq = ((rel_root / portal if portal else rel_root) / "data/rollups/parquet" / stem / cp.parent.name / f"{stem}.parquet") if stem.startswith("rollup_") else (cp.parent / f"{stem}.geoparquet")
+            if not ref_pq.is_file():
+                raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing reference Parquet for {rel}: {ref_pq.as_posix()}")
+            exp_cols, exp_rows = (pq.read_schema(ref_pq.as_posix()).names if stem.startswith("rollup_") else [c for c in pq.read_schema(ref_pq.as_posix()).names if c not in _GEOPARQUET_TECH_COLS]), int(pq.read_metadata(ref_pq.as_posix()).num_rows)
             with gzip.open(cp, "rt", encoding="utf-8", newline="") as gfh:
                 reader = csv.reader(gfh)
                 header, row_cnt = next(reader, None), sum(1 for _ in reader)

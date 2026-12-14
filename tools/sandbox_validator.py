@@ -12,6 +12,7 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.sandbox_validator import (
     ALL_SANDBOX_GATES,
     TEST_GUIDE_REF,
+    SandboxFlatPortalMixin,
     SandboxGisAssetsMixin,
     SandboxLakehouseSqlMixin,
     SandboxPortalOrchestratorMixin,
@@ -20,7 +21,7 @@ from tools.mixins.sandbox_validator import (
 logger = logging.getLogger(__name__)
 
 
-class SandboxValidatorTool(SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin, SandboxLakehouseSqlMixin, BaseCLITool):
+class SandboxValidatorTool(SandboxFlatPortalMixin, SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin, SandboxLakehouseSqlMixin, BaseCLITool):
     """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Ephemeral offline per-portal 5-gate Fail-Fast commercial release validator."""
 
     @staticmethod
@@ -130,6 +131,12 @@ class SandboxValidatorTool(SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin
                 hyg = self.validate_portal_hygiene_and_sealing(rel_dir, portal, root_manifest, p_manifest)
                 hyg["elapsed_s"] = round(time.monotonic() - ht0, 3)
                 p_gates["hygiene"] = hyg
+                if portal == "datarade":
+                    current_gate = "flat_portal"
+                    ft0 = time.monotonic()
+                    fp_res = self.validate_flat_portal_suite(rel_dir, portal, p_manifest, active_portals=active_portals)
+                    fp_res["elapsed_s"] = round(time.monotonic() - ft0, 3)
+                    p_gates["flat_portal"] = fp_res
                 for gate_id in active_gates:
                     current_gate = gate_id
                     gt0 = time.monotonic()
@@ -139,7 +146,7 @@ class SandboxValidatorTool(SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin
                 report["portals"][portal]["status"] = "PASS"
             current_portal, current_gate = "_internal_qa", "internal_qa"
             report["internal_qa"] = self.run_internal_qa_suite(rel_dir, work_out, root_manifest, active_gates, notebook_timeout_sec)
-            for gid in ("hygiene", *ALL_SANDBOX_GATES):
+            for gid in ("hygiene", "flat_portal", *ALL_SANDBOX_GATES):
                 by_p = {p: report["portals"][p]["gates"][gid]["status"] for p in active_portals if gid in report["portals"][p]["gates"]}
                 if by_p:
                     tot_el = round(sum(float(report["portals"][p]["gates"][gid].get("elapsed_s", 0.0)) for p in by_p), 3)
@@ -171,7 +178,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--release-dir", required=True, help="Path to release_vX.Y directory to validate (read-only).")
     parser.add_argument("--out-dir", required=True, help="Writable output directory for per-portal Delta/Iceberg/PNG/report artifacts.")
     parser.add_argument("--report-path", default=None, help="Optional explicit path for sandbox_validation_report.json.")
-    parser.add_argument("--portals", default="all", help="Comma-separated portals: all, snowflake, datarade, databricks, carto.")
+    parser.add_argument("--portals", default="datarade", help="Comma-separated portals: datarade (default), all, snowflake, databricks, carto.")
     parser.add_argument("--gates", default="all", help="Comma-separated gates: all, 1, 1a, 1b, 2, 3, 4, 5.")
     parser.add_argument("--sample-only", action="store_true", help="Restrict Delta/PySpark round-trip to sample territories.")
     parser.add_argument("--skip-spark", action="store_true", help="Skip Gate 1b (PySpark/Delta/PyIceberg) for host smoke checks.")

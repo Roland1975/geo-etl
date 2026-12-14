@@ -28,7 +28,7 @@ _COMMON_KIT_FILES: Tuple[str, ...] = (
 )
 PORTAL_REQUIRED_KIT_FILES: Dict[str, Tuple[str, ...]] = {
     "snowflake": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md", "docs/LISTING_SNOWFLAKE.md", "legal/CUSTOM_EULA_SNOWFLAKE.md", "sql/snowflake_ddl_and_views.sql", "sql/snowflake_usage_examples.sql", "notebooks/quickstart_snowflake.ipynb", "reports/coverage_map_snowflake.svg"),
-    "datarade": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_DATARADE.md", "docs/LISTING_DATARADE.md", "legal/DIRECT_B2B_EULA_TEMPLATE.md", "reports/coverage_map_datarade.svg"),
+    "datarade": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_DATARADE.md", "docs/LISTING_DATARADE.md", "legal/DIRECT_B2B_EULA_TEMPLATE.md", "reports/coverage_map_datarade.svg", "manifests/s3_upload_manifest.json", "docs/portal/index.html", "docs/portal/style.css"),
     "databricks": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_DATABRICKS.md", "docs/README_DATABRICKS.md", "legal/CUSTOM_EULA_DATABRICKS.md", "manifests/delta_sharing_config.json", "sql/databricks_views_v1_v6.sql", "notebooks/quickstart_databricks.ipynb", "reports/coverage_map_databricks.svg"),
     "carto": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_CARTO.md", "docs/LISTING_CARTO.md", "legal/EULA_CARTO_SPATIAL.md", "sql/carto_workflows_join.sql", "reports/coverage_map_carto.svg"),
 }
@@ -38,7 +38,7 @@ PORTAL_EXCLUSIVE_FILENAMES: Dict[str, FrozenSet[str]] = {
     "databricks": frozenset({"PUBLISH_PLAYBOOK_DATABRICKS.md", "README_DATABRICKS.md", "CUSTOM_EULA_DATABRICKS.md", "delta_sharing_config.json", "databricks_views_v1_v6.sql", "quickstart_databricks.ipynb", "coverage_map_databricks.svg"}),
     "carto": frozenset({"PUBLISH_PLAYBOOK_CARTO.md", "LISTING_CARTO.md", "EULA_CARTO_SPATIAL.md", "carto_workflows_join.sql", "coverage_map_carto.svg"}),
 }
-_TEXT_SCAN_EXTS: FrozenSet[str] = frozenset({".md", ".txt", ".csv", ".json", ".geojson", ".sql", ".ipynb", ".svg"})
+_TEXT_SCAN_EXTS: FrozenSet[str] = frozenset({".md", ".txt", ".csv", ".json", ".geojson", ".sql", ".ipynb", ".svg", ".html", ".css"})
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _UCCLE_LEAK_RE = re.compile(r"uccle_churchill", re.IGNORECASE)
 
@@ -49,8 +49,8 @@ class SandboxPortalOrchestratorMixin:
     @classmethod
     def resolve_portals(cls: Any, portals_arg: Optional[str]) -> List[str]:
         """Parses and validates --portals selection against PORTAL_ORDER (Fail-Fast on unknown or empty selection)."""
-        if not portals_arg or portals_arg.strip().lower() == "all":
-            return list(PORTAL_ORDER)
+        if not portals_arg: return ["datarade"]
+        if portals_arg.strip().lower() == "all": return list(PORTAL_ORDER)
         selected: List[str] = []
         for raw_tok in portals_arg.split(","):
             tok = raw_tok.strip().lower()
@@ -124,7 +124,7 @@ class SandboxPortalOrchestratorMixin:
             ep = str(entry.get("path", "")).strip() if isinstance(entry, Mapping) else ""
             if ep.startswith("../") or ep.startswith("/") or "/../" in ep:
                 errs.append(f"external_data_ref:{ep}")
-            if "rollup_res8" in ep or "rollup_geo_res8" in ep:
+            if "rollup_res8" in ep or "rollup_geo_res8" in ep or "neighborhood_res8" in ep:
                 ok_r8 = (ep.endswith(".geoparquet") and "geoparquet_res8" in req_fmts) or (ep.endswith(".gpkg") and "gpkg_res8" in req_fmts) or (ep.endswith(".csv.gz") and "csv_res8" in req_fmts) or (ep.endswith(".parquet") and has_res8_fmt)
                 if not ok_r8:
                     errs.append(f"unrouted_rollup_res8:{ep}")
