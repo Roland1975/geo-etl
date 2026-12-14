@@ -16,9 +16,9 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
     """[TOOL-DEVEX-16] Validates bounded Tier-2 LLM self-healing, READ_ONLY_PLAN confinement, CLI heal, run_batch.sh wiring, batch-status observability and SSOT sync."""
 
     def test_TOOL_DEVEX_16_tier2_self_heal_and_observability(self, capsys: pytest.CaptureFixture[str]) -> None:
-        # 1. MRO, Parquet schema preservation (24c / 13c) & real git repo sandbox setup
+        # 1. MRO, Parquet schema preservation (29c / 13c) & real git repo sandbox setup
         assert issubclass(BatchSchedulerTool, BatchSelfHealRunnerMixin)
-        assert len(BATCH_QUEUE_SCHEMA) == 24 and len(BATCH_STATE_SCHEMA) == 13
+        assert len(BATCH_QUEUE_SCHEMA) == 29 and len(BATCH_STATE_SCHEMA) == 13
         sim_root = self.tmp_path / "sim_tier2_repo"
         for sub in ("docs/missions", "docs/prompts", "docs/ssot", "tmp"):
             (sim_root / sub).mkdir(parents=True, exist_ok=True)
@@ -36,8 +36,8 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(sim_root), check=True)
 
         tool = BatchSchedulerTool(root_dir=sim_root)
-        b_wc = tool.plan_batch("012", lot_override=60, auto_start=False)
-        b_rop = tool.plan_batch("011", lot_override=61, auto_start=False)
+        b_wc = tool.plan_batch("012", lot_override=60, auto_start=False, materialize=True)
+        b_rop = tool.plan_batch("011", lot_override=61, auto_start=False, materialize=True)
         s_wc = b_wc / "01__012_write_fix"
         s_rop = b_rop / "01__011_plan_audit"
         (s_wc / "run_thinking.log").write_text("ORIGINAL_SINGLE_WRITER_LOG\n", encoding="utf-8")

@@ -40,7 +40,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert all(t in meth_map["OPS_CONCURRENCY_GUARD"] for t in ("[OPS-CONCURRENCY-GUARD]", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "DROP TABLE", "pillars_memory_limit_gb=32")) and all(t in str(meta_doc["cli_investigation_routing"]) for t in ("valhalla-restart", "valhalla-stop", "valhalla-start"))
         assert all(t in meth_map["OPS_SENTINEL_ISO_DRYRUN"] for t in ("[OPS-SENTINEL-ISO]", "sentinel_arlon_luxembourg", "westhoek_rural", "antwerp_port", "eupen_aachen", "uccle_commune", "benelux_fr_de", "GLOBAL-ARC-50"))
         batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
-        assert len(batch_mixins) == 19
+        assert len(batch_mixins) == 20
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
         inv_s, run_s = Path("docs/prompts/inv.txt").read_text(encoding="utf-8"), Path("docs/prompts/run.txt").read_text(encoding="utf-8")

@@ -1,17 +1,14 @@
 # tools/mixins/batch_scheduler/mixin_batch_worker.py
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Detached FIFO batch queue supervisor worker with Fail-Fast & exclusive flock."""
 
-import fcntl
-import os
-import signal
-import subprocess
-import sys
+import fcntl, os, signal, subprocess, sys
 from typing import Any, Dict, List, Optional
 import yaml
 
 from core.utils.utils_logging_cli import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
+from tools.mixins.batch_scheduler.mixin_batch_materializer import DEQUEUE_GUARD_ERROR_CODES
 
 _STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title", "keep_recent", "compact"})
 
@@ -20,14 +17,11 @@ class BatchWorkerMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin supervising sequential FIFO drainage of batch_queue.parquet."""
 
     def get_active_worker_pid(self: Any) -> Optional[int]:
-        if os.environ.get("GEO_ETL_IGNORE_LIVE_WORKER", "").strip().lower() in ("1", "true", "yes"):
-            return None
+        if os.environ.get("GEO_ETL_IGNORE_LIVE_WORKER", "").strip().lower() in ("1", "true", "yes"): return None
         pid_file = self.root_dir / "data/batches/batch_active.pid"
-        if not pid_file.is_file():
-            return None
+        if not pid_file.is_file(): return None
         raw = pid_file.read_text(encoding="utf-8", errors="replace").strip()
-        if not raw.isdigit():
-            return None
+        if not raw.isdigit(): return None
         pid = int(raw)
         try:
             os.kill(pid, 0)
@@ -110,29 +104,32 @@ class BatchWorkerMixin:
                 is_resume, is_reinv, use_ov = bool(first_turn and resume), bool(first_turn and reinv), first_turn
                 first_turn = False
                 batch_id = str(target["batch_id"])
-                batch_dir = batches_dir / batch_id
+                batch_dir, now_iso = batches_dir / batch_id, now_brussels().strftime("%Y-%m-%d %H:%M:%S")
                 script_path = batch_dir / "run_batch.sh"
-                now_iso = now_brussels().strftime("%Y-%m-%d %H:%M:%S")
-                if not script_path.is_file():
-                    self.mutate_queue_row(
-                        batch_id,
-                        updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "missing_run_script"},
-                    )
-                    final_rc = 1
-                    break
                 if not is_resume:
                     try:
                         self._check_git_clean()
                     except RuntimeError:
-                        self.mutate_queue_row(
-                            batch_id,
-                            updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"},
-                        )
+                        self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"})
                         final_rc = 1
                         break
                 rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
                 cur_bid = str(target.get("build_id") or "").strip()
                 live_build_id = f"b{rank_idx}-lot{int(target['lot'])}.{int(target.get('lot_minor') or 0)}" if (str(target.get("status") or "") == "QUEUED" or not cur_bid) else cur_bid
+                if not bool(target.get("materialized", True)):
+                    try:
+                        self.materialize_batch(target, live_build_id=live_build_id)
+                    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                        err_code = next((c for c in DEQUEUE_GUARD_ERROR_CODES if c in str(exc)), "")
+                        self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": err_code or "materialize_failed"})
+                        final_rc = 1
+                        if err_code:
+                            continue
+                        break
+                if not script_path.is_file():
+                    self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "missing_run_script"})
+                    final_rc = 1
+                    break
                 self.mutate_queue_row(
                     batch_id,
                     updates={"status": "RUNNING", "build_id": live_build_id, "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""},

@@ -16,7 +16,7 @@ from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
 
 
 class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates queue_rank 24-col schema, --head/--after priority insertion, worker drainage & Makefile guards."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates queue_rank 29-col schema, --head/--after priority insertion, worker drainage & Makefile guards."""
 
     def test_TOOL_DEVEX_07_priority_queue_insertion(self) -> None:
         sim_root = self.tmp_path / "prio_repo"
@@ -38,31 +38,31 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
         q_pq = batches_dir / "batch_queue.parquet"
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
 
-        # 1. 24-col schema (queue_rank: float64, commit_sha & build_id: string) & atomic re-indexing 100.0, 200.0, ...
-        assert len(BATCH_QUEUE_SCHEMA) == 24 and BATCH_QUEUE_SCHEMA.field("queue_rank").type == pa.float64() and BATCH_QUEUE_SCHEMA.field("commit_sha").type == pa.string() and BATCH_QUEUE_SCHEMA.field("build_id").type == pa.string()
+        # 1. 29-col schema (queue_rank: float64, commit_sha & build_id: string, materialized: bool) & atomic re-indexing 100.0, 200.0, ...
+        assert len(BATCH_QUEUE_SCHEMA) == 29 and BATCH_QUEUE_SCHEMA.field("queue_rank").type == pa.float64() and BATCH_QUEUE_SCHEMA.field("commit_sha").type == pa.string() and BATCH_QUEUE_SCHEMA.field("build_id").type == pa.string() and BATCH_QUEUE_SCHEMA.field("materialized").type == pa.bool_()
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d127_0 = tool.plan_batch("001", lot_override=127, auto_start=False)
-            d127_1 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=d127_0.name)
-            d128_0 = tool.plan_batch("003", lot_override=128, auto_start=False)
+            d127_0 = tool.plan_batch("001", lot_override=127, auto_start=False, materialize=True)
+            d127_1 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=d127_0.name, materialize=True)
+            d128_0 = tool.plan_batch("003", lot_override=128, auto_start=False, materialize=True)
         tool.mutate_queue_row(d127_0.name, updates={"status": "DONE"})
         q_tbl = pq.read_table(q_pq)
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 24
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 29
         rows_1 = tool.read_queue_rows()
         assert [r["batch_id"] for r in rows_1] == [d127_0.name, d127_1.name, d128_0.name]
         assert [r["queue_rank"] for r in rows_1] == [100.0, 200.0, 300.0]
 
         # 2. --head insertion before 1st QUEUED (child lot127.1), double --head, and --head with 0 QUEUED (tail)
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d129_h1 = tool.plan_batch("002", lot_override=129, auto_start=False, head=True)
-            d130_h2 = tool.plan_batch("001", lot_override=130, auto_start=False, head=True)
+            d129_h1 = tool.plan_batch("002", lot_override=129, auto_start=False, head=True, materialize=True)
+            d130_h2 = tool.plan_batch("001", lot_override=130, auto_start=False, head=True, materialize=True)
         rows_2 = tool.read_queue_rows()
         assert [r["batch_id"] for r in rows_2] == [d127_0.name, d130_h2.name, d129_h1.name, d127_1.name, d128_0.name]
         assert [r["queue_rank"] for r in rows_2] == [100.0, 200.0, 300.0, 400.0, 500.0]
 
         # 3. --after by family <lot>, exact <lotN.M>, full <batch_id> & CLI batch_main(['plan', ...])
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d131_fam = tool.plan_batch("001", lot_override=131, auto_start=False, after="127")
-            d132_sub = tool.plan_batch("003", lot_override=132, auto_start=False, after="129.0")
+            d131_fam = tool.plan_batch("001", lot_override=131, auto_start=False, after="127", materialize=True)
+            d132_sub = tool.plan_batch("003", lot_override=132, auto_start=False, after="129.0", materialize=True)
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert batch_main(["plan", "--ids", "001", "--lot", "133", "--no-start", "--after", d128_0.name]) == 0
         rows_3 = tool.read_queue_rows()
@@ -124,23 +124,28 @@ class TestToolDevex07PriorityQueueInsertion(BaseGeoETLTest):
 
         # --head with 0 QUEUED appends at tail
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d135_tail = tool.plan_batch("001", lot_override=135, auto_start=False, head=True)
+            d135_tail = tool.plan_batch("001", lot_override=135, auto_start=False, head=True, materialize=True)
         rows_tail = tool.read_queue_rows()
         assert rows_tail[-1]["batch_id"] == d135_tail.name and rows_tail[-1]["queue_rank"] == float(len(rows_tail) * 100)
 
-        # 6. Backward compatibility with legacy 21-column Parquet -> read_queue_rows() & plan_batch(..., head=True) atomic upgrade to 24-col ZSTD
-        leg21_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in ("queue_rank", "commit_sha", "build_id")])
-        leg21_rows = [{k: v for k, v in r.items() if k not in ("queue_rank", "commit_sha", "build_id")} for r in rows_tail]
+        # 6. Backward compatibility with legacy 21/24-column Parquet -> read_queue_rows() & plan_batch(..., head=True) atomic upgrade to 29-col ZSTD
+        jit5 = ("enqueued_paths", "enqueued_sha256", "materialized", "parent_report", "parent_seq")
+        leg24_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in jit5])
+        pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in jit5} for r in rows_tail], schema=leg24_schema), q_pq, compression="ZSTD")
+        assert all(r["materialized"] is True and r["enqueued_paths"] == "" for r in tool.read_queue_rows())
+        drop21 = ("queue_rank", "commit_sha", "build_id", *jit5)
+        leg21_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in drop21])
+        leg21_rows = [{k: v for k, v in r.items() if k not in drop21} for r in rows_tail]
         pq.write_table(pa.Table.from_pylist(leg21_rows, schema=leg21_schema), q_pq, compression="ZSTD")
         compat21 = tool.read_queue_rows()
-        assert [r["queue_rank"] for r in compat21] == [float((i + 1) * 100) for i in range(len(compat21))] and all(r["commit_sha"] == "" and r["build_id"] == f"b{i + 1}-lot{r['lot']}.{r['lot_minor']}" for i, r in enumerate(compat21))
+        assert [r["queue_rank"] for r in compat21] == [float((i + 1) * 100) for i in range(len(compat21))] and all(r["commit_sha"] == "" and r["materialized"] is True and r["build_id"] == f"b{i + 1}-lot{r['lot']}.{r['lot_minor']}" for i, r in enumerate(compat21))
         st_leg21 = tool.render_batch_status()
         assert "| RANK | LOT" in st_leg21
         assert [(c[0], c[2]) for c in parse_tbl(st_leg21)] == [(str(i), r["batch_id"]) for i, r in enumerate(compat21, start=1)]
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d136_up = tool.plan_batch("001", lot_override=136, auto_start=False, head=True)
+            d136_up = tool.plan_batch("001", lot_override=136, auto_start=False, head=True, materialize=True)
         up_tbl = pq.read_table(q_pq)
-        assert up_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(up_tbl.schema) == 24
+        assert up_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(up_tbl.schema) == 29
         assert pq.ParquetFile(q_pq).metadata.row_group(0).column(0).compression == "ZSTD"
         up_ids = [r["batch_id"] for r in tool.read_queue_rows()]
         assert up_ids.index(d136_up.name) < up_ids.index(d135_tail.name)

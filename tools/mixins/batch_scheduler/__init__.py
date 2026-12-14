@@ -35,6 +35,11 @@ from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_git_commit import BatchGitCommitMixin
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE, BatchHierarchyMixin
+from tools.mixins.batch_scheduler.mixin_batch_materializer import (
+    DEQUEUE_GUARD_ERROR_CODES,
+    STEP_LOG_FILES,
+    BatchMaterializerMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import (
     DEFAULT_MAX_STARTUP_RETRIES,
     DEFAULT_STARTUP_STALL_TIMEOUT,
@@ -82,6 +87,8 @@ __all__ = [
     "MAX_NON_DOC_TARGET_FILES",
     "MAX_SPAWN_DEPTH",
     "REQUIRED_VALIDATION_CMD_TOKENS",
+    "DEQUEUE_GUARD_ERROR_CODES",
+    "STEP_LOG_FILES",
     "_CUSTOM_BRIEF_RE",
     "_IMMUTABLE_TEMPLATE_RE",
     "_LOT_SUFFIX_RE",
@@ -94,6 +101,7 @@ __all__ = [
     "BatchExitClassifierMixin",
     "BatchGitCommitMixin",
     "BatchHierarchyMixin",
+    "BatchMaterializerMixin",
     "BatchPtyHealingMixin",
     "BatchQueueMixin",
     "BatchReportsMixin",

@@ -12,7 +12,7 @@ from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEF
 
 
 class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates <major>.<minor> parsing, 24-col schema, 1-to-N selectors, LOT_CONTEXT.md, docs/ssot/ dual-read & {BUILD_ID}."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates <major>.<minor> parsing, 29-col schema, 1-to-N selectors, LOT_CONTEXT.md, docs/ssot/ dual-read & {BUILD_ID}."""
 
     def test_TOOL_DEVEX_07_hierarchical_lots_and_migration(self) -> None:
         sim_root = self.tmp_path / "hier_repo"
@@ -46,10 +46,11 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
             tool.detect_next_lot_minor(-3)
 
-        # 3. BATCH_QUEUE_SCHEMA 24 cols, backward compat 14/16/19/21/22 cols & Depth-First (lot, lot_minor) sort
-        assert len(BATCH_QUEUE_SCHEMA) == 24
+        # 3. BATCH_QUEUE_SCHEMA 29 cols, backward compat 14/16/19/21/22/24 cols & Depth-First (lot, lot_minor) sort
+        assert len(BATCH_QUEUE_SCHEMA) == 29
         assert BATCH_QUEUE_SCHEMA.field("lot_minor").type == pa.int32() and BATCH_QUEUE_SCHEMA.field("parent_lot").type == pa.int32()
         assert BATCH_QUEUE_SCHEMA.field("queue_rank").type == pa.float64() and BATCH_QUEUE_SCHEMA.field("commit_sha").type == pa.string() and BATCH_QUEUE_SCHEMA.field("build_id").type == pa.string()
+        assert BATCH_QUEUE_SCHEMA.field("enqueued_paths").type == pa.string() and BATCH_QUEUE_SCHEMA.field("enqueued_sha256").type == pa.string() and BATCH_QUEUE_SCHEMA.field("materialized").type == pa.bool_() and BATCH_QUEUE_SCHEMA.field("parent_report").type == pa.string() and BATCH_QUEUE_SCHEMA.field("parent_seq").type == pa.string()
         base = {
             "status": "DONE", "missions_count": 1, "mission_ids": "147", "inv_model": DEFAULT_AGY_INV_MODEL,
             "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "", "ended_at": "", "duration_s": 10.0,
@@ -76,18 +77,23 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         # Orphan resilience when parent 94.0 is removed
         tool.write_queue_parquet_atomic([r for r in rows_df if r["batch_id"] != b94_0])
         assert [r["batch_id"] for r in tool.read_queue_rows()] == [b89, b90, b91, b94_1, b94_2, b95_0]
-        # Restore full queue & verify 19-col and 22-col backward compat inference for lot_minor, parent_lot, commit_sha & build_id
+        # Restore full queue & verify 19/22/24-col backward compat inference for lot_minor, parent_lot, commit_sha, build_id & JIT fields
         tool.write_queue_parquet_atomic(rows_df)
-        drop19 = ("lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id")
+        jit5 = ("enqueued_paths", "enqueued_sha256", "materialized", "parent_report", "parent_seq")
+        drop19 = ("lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id", *jit5)
         leg19_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in drop19])
         pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in drop19} for r in tool.read_queue_rows()], schema=leg19_schema), q_pq, compression="ZSTD")
         by_id19 = {r["batch_id"]: r for r in tool.read_queue_rows()}
-        assert by_id19[b94_2]["lot_minor"] == 2 and by_id19[b94_2]["parent_lot"] == 94 and by_id19[b90]["parent_lot"] == 89 and by_id19[b94_2]["queue_rank"] > 0.0 and by_id19[b94_2]["commit_sha"] == "" and by_id19[b94_2]["build_id"] == "b6-lot94.2"
-        drop22 = ("commit_sha", "build_id")
+        assert by_id19[b94_2]["lot_minor"] == 2 and by_id19[b94_2]["parent_lot"] == 94 and by_id19[b90]["parent_lot"] == 89 and by_id19[b94_2]["queue_rank"] > 0.0 and by_id19[b94_2]["commit_sha"] == "" and by_id19[b94_2]["build_id"] == "b6-lot94.2" and by_id19[b94_2]["materialized"] is True
+        drop22 = ("commit_sha", "build_id", *jit5)
         leg22_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in drop22])
         pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in drop22} for r in tool.read_queue_rows()], schema=leg22_schema), q_pq, compression="ZSTD")
         by_id22 = {r["batch_id"]: r for r in tool.read_queue_rows()}
-        assert by_id22[b94_2]["commit_sha"] == "" and by_id22[b94_2]["build_id"] == "b6-lot94.2"
+        assert by_id22[b94_2]["commit_sha"] == "" and by_id22[b94_2]["build_id"] == "b6-lot94.2" and by_id22[b94_2]["materialized"] is True
+        leg24_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in jit5])
+        pq.write_table(pa.Table.from_pylist([{k: v for k, v in r.items() if k not in jit5} for r in tool.read_queue_rows()], schema=leg24_schema), q_pq, compression="ZSTD")
+        by_id24 = {r["batch_id"]: r for r in tool.read_queue_rows()}
+        assert by_id24[b94_2]["materialized"] is True and by_id24[b94_2]["enqueued_paths"] == "" and by_id24[b94_2]["enqueued_sha256"] == "" and by_id24[b94_2]["parent_report"] == "" and by_id24[b94_2]["parent_seq"] == ""
         tool.write_queue_parquet_atomic(rows_df)
 
         # 4. 1-to-N grammar resolve_batch_targets() + Fail-Fast rejects + Ambiguous guard on duplicate (lot, lot_minor)
@@ -127,14 +133,14 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         (e2e_root / "docs/v1.62/prompt_initio.txt").write_text("# docs/v1.62/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
         e2e_tool = BatchSchedulerTool(root_dir=e2e_root)
         with patch.object(e2e_tool, "_check_git_clean"), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_all_headers"), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_repo_tree"):
-            root_bdir = e2e_tool.plan_batch("90", auto_start=False)
+            root_bdir = e2e_tool.plan_batch("90", auto_start=False, materialize=True)
             assert (root_bdir / "LOT_CONTEXT.md").is_file() and "**parent_report**: `none`" in (root_bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8") and "**build_id**: `b1-lot1.0`" in (root_bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
             assert yaml.safe_load((root_bdir / "batch_plan.yaml").read_text(encoding="utf-8"))["build_id"] == "b1-lot1.0"
             rep_p = root_bdir / "01__090_ro_audit/final_report.md"
             rep_p.write_text("<!-- >>> [AUTO_PLAN_MANIFEST_START] -->\nmode: WRITE_COMMIT\nmissions:\n  - slug: child_fix\n    title: Child fix\n    context_source: Audit\n    objectives: [Fix]\n    target_files: [tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: 'make check-q && make iso-activate stages=\"0-100\" release=2026-10-21.0 dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=ISO_ref'\n<!-- <<< [AUTO_PLAN_MANIFEST_END] -->\n", encoding="utf-8")
             sp = e2e_tool.spawn_plan_from_report(root_bdir, "01", auto_start=False)
         assert sp is not None and sp["child_batch_ids"]
-        child_dir = Path(sp["child_batch_dirs"][0]); exp_rep = f"data/batches/{root_bdir.name}/01__090_ro_audit/final_report.md"
+        child_dir = Path(sp["child_batch_dirs"][0]); e2e_tool.materialize_batch(child_dir.name); exp_rep = f"data/batches/{root_bdir.name}/01__090_ro_audit/final_report.md"
         child_ctx_txt = (child_dir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
         child_plan = yaml.safe_load((child_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert exp_rep in child_ctx_txt and "**build_id**: `b2-lot1.1`" in child_ctx_txt and child_plan["parent_report"] == exp_rep and child_plan["build_id"] == "b2-lot1.1"
@@ -167,7 +173,7 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
             build_consolidated_prompt("run", "ssot", "ssot_check", "log.txt", prompts_dir=ssot_root / "docs/prompts", prompt_file_rel="docs/ssot/prompt_initio.txt")
         ssot_tool = BatchSchedulerTool(root_dir=ssot_root)
         with patch.object(ssot_tool, "_check_git_clean"):
-            ssot_bdir = ssot_tool.plan_batch("091", auto_start=False)
+            ssot_bdir = ssot_tool.plan_batch("091", auto_start=False, materialize=True)
         step_dir = ssot_bdir / "01__091_ssot_check"
         assert "SSOT_MARKER" in (step_dir / "prompt_initio.txt").read_text(encoding="utf-8")
         p_rel = (step_dir / "prompt_initio.txt").relative_to(ssot_root).as_posix()

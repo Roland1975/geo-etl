@@ -35,9 +35,9 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         tool = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            parent_dir = tool.plan_batch("007,009", lot_override=10, runs_str=run_ref.name, inv_model="gemini-4-neon-high", run_model="gemini-4-neon-medium", timeout=5400.0, idle_timeout=600.0, auto_start=False)
-            wc_dir = tool.plan_batch("008", lot_override=11, auto_start=False)
-            eff_dir = tool.plan_batch("009", lot_override=12, inv_model="gemini-4-neon", run_model="gemini-4-neon", effort="high", timeout=7200.0, idle_timeout=900.0, auto_start=False)
+            parent_dir = tool.plan_batch("007,009", lot_override=10, runs_str=run_ref.name, inv_model="gemini-4-neon-high", run_model="gemini-4-neon-medium", timeout=5400.0, idle_timeout=600.0, auto_start=False, materialize=True)
+            wc_dir = tool.plan_batch("008", lot_override=11, auto_start=False, materialize=True)
+            eff_dir = tool.plan_batch("009", lot_override=12, inv_model="gemini-4-neon", run_model="gemini-4-neon", effort="high", timeout=7200.0, idle_timeout=900.0, auto_start=False, materialize=True)
         assert parent_dir.name.endswith("_lot10.0") and wc_dir.name.endswith("_lot11.0") and eff_dir.name.endswith("_lot12.0")
         tool.update_step_state(parent_dir, "01", "DONE", exit_code=0, commit_sha="READ_ONLY")
         tool.update_step_state(parent_dir, "02", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
@@ -136,7 +136,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         child1_dir, child2_dir = Path(res["child_batch_dirs"][0]), Path(res["child_batch_dirs"][1])
         assert child1_dir.name.endswith("_lot10.1") and child2_dir.name.endswith("_lot10.2") and res["child_batch_id"] == child1_dir.name
         for c_dir, exp_min in ((child1_dir, 1), (child2_dir, 2)):
-            c_plan = yaml.safe_load((c_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
+            tool.materialize_batch(c_dir.name); c_plan = yaml.safe_load((c_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
             assert c_plan["lot"] == 10 and c_plan["lot_minor"] == exp_min and c_plan["parent_lot"] == 10 and c_plan["spawn_depth"] == 1 and c_plan["parent_batch_id"] == parent_dir.name and c_plan["parent_seq"] == "01"
             assert c_plan["build_id"].endswith(f"-lot10.{exp_min}") and f"**build_id**: `{c_plan['build_id']}`" in (c_dir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
             assert c_plan["explicit_effort"] is None and c_plan["run_effort"] == "medium" and c_plan["timeout"] == 5400.0 and c_plan["idle_timeout"] == 600.0 and [r["run_id"] for r in c_plan["target_runs"]] == [run_ref.name]
@@ -148,7 +148,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             res_eff = tool.spawn_plan_from_report(eff_dir, "01", report_path=eff_rep, auto_start=False)
         assert res_eff is not None
-        eff_c_dir = Path(res_eff["child_batch_dirs"][0])
+        eff_c_dir = Path(res_eff["child_batch_dirs"][0]); tool.materialize_batch(eff_c_dir.name)
         eff_c_plan = yaml.safe_load((eff_c_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert eff_c_plan["explicit_effort"] == "high" and eff_c_plan["timeout"] == 7200.0 and eff_c_plan["idle_timeout"] == 900.0
         assert 'effort="high"' in (eff_c_dir / "batch_plan_command.txt").read_text(encoding="utf-8") and 'BATCH_RUN_EFFORT="${BATCH_RUN_EFFORT-${BATCH_EFFORT:-high}}"' in (eff_c_dir / "run_batch.sh").read_text(encoding="utf-8")
@@ -176,7 +176,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
 
         # 9. Depth-First ordering in batch_queue.parquet, orphan resilience & constitution/prompts SSOT sync
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 24
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 29
         expected_df = [parent_dir.name, child1_dir.name, child2_dir.name, child3_dir.name, wc_dir.name, eff_dir.name, eff_c_dir.name]
         assert [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)] == expected_df
         assert [r["batch_id"] for r in tool.bootstrap_queue_from_batches()] == expected_df
@@ -199,7 +199,7 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         (git_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8"); (git_root / "docs/missions/009_audit_rop.md").write_text(render_canonical_om("docs/missions/009_audit_rop.md", "009", mode="READ_ONLY_PLAN", title="Audit ROP"), encoding="utf-8")
         g_out: Any = lambda *a: subprocess.run(["git", *a], cwd=str(git_root), capture_output=True, text=True, check=True).stdout.strip()
         for gcmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"], ["add", "."], ["commit", "-q", "-m", "init"]): g_out(*gcmd)
-        gtool = BatchSchedulerTool(root_dir=git_root); gpar = gtool.plan_batch("009", lot_override=20, auto_start=False); gtool.update_step_state(gpar, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
+        gtool = BatchSchedulerTool(root_dir=git_root); gpar = gtool.plan_batch("009", lot_override=20, auto_start=False, materialize=True); gtool.update_step_state(gpar, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
         (gpar / "01__009_audit_rop/final_report.md").write_text(valid_manifest, encoding="utf-8"); gres = gtool.spawn_plan_from_report(gpar, "01", auto_start=False); g_bid = yaml.safe_load((gpar / "batch_plan.yaml").read_text(encoding="utf-8"))["build_id"]
         assert gres is not None and gres["parent_commit_sha"] == "" and g_out("status", "--porcelain") == "" and g_out("log", "-1", "--format=%s") == "init"
         assert g_out("ls-files", "docs/missions/050_fix_alpha_gap.md", "docs/missions/051_fix_beta_gap.md") == "" and pq.read_table(gpar / "batch_state.parquet").to_pylist()[0]["commit_sha"] == "READ_ONLY_PLAN" and next(r["commit_sha"] for r in gtool.read_queue_rows() if r["batch_id"] == gpar.name) == "READ_ONLY_PLAN"

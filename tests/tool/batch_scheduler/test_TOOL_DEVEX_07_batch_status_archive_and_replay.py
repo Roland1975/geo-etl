@@ -39,10 +39,10 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
 
         # 1. plan_batch immediately writes batch_plan_command.txt and persists batch_path & launch_command
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d48 = tool.plan_batch("001", lot_override=48, auto_start=False)
-            d49 = tool.plan_batch("001,002", lot_override=49, inv_model="neon-xhigh", run_model="argon-medium", runs_str=f"{r1.name},{r2.name}", effort="xhigh", auto_start=False)
-            d50 = tool.plan_batch("003", lot_override=50, auto_start=False)
-            d51 = tool.plan_batch("002", lot_override=51, auto_start=False)
+            d48 = tool.plan_batch("001", lot_override=48, auto_start=False, materialize=True)
+            d49 = tool.plan_batch("001,002", lot_override=49, inv_model="neon-xhigh", run_model="argon-medium", runs_str=f"{r1.name},{r2.name}", effort="xhigh", auto_start=False, materialize=True)
+            d50 = tool.plan_batch("003", lot_override=50, auto_start=False, materialize=True)
+            d51 = tool.plan_batch("002", lot_override=51, auto_start=False, materialize=True)
 
         expected_48 = 'make batch-plan ids="001" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         expected_49 = f'make batch-plan ids="001,002" inv_model="gemini-4-neon-xhigh" run_model="gemini-4-argon-medium" runs="{r1.name},{r2.name}" effort="xhigh"'
@@ -53,7 +53,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         assert p48["om_type"] == "om-write" and p48["missions"][0]["om_type"] == "om-write"
 
         q_tbl = pq.read_table(sim_root / "data/batches/batch_queue.parquet")
-        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 24
+        assert q_tbl.schema.equals(BATCH_QUEUE_SCHEMA) and len(q_tbl.schema) == 29
         st_tbl = pq.read_table(d48 / "batch_state.parquet")
         assert st_tbl.schema.equals(BATCH_STATE_SCHEMA) and len(st_tbl.schema) == 13
         q_map = {r["lot"]: r for r in q_tbl.to_pylist()}
@@ -133,27 +133,29 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         expected_50 = 'make batch-plan ids="003" inv_model="gemini-4-neon-high" run_model="gemini-4-neon-medium"'
         assert del_50["replay_command"] == expected_50 and f"🔁 [REPLAY COMMAND] {expected_50}" in out_del50
 
-        # 7. CLI status --lot and legacy 14/16/19/21/22-column batch_queue.parquet backward compatibility
+        # 7. CLI status --lot and legacy 14/16/19/21/22/24-column batch_queue.parquet backward compatibility
+        jit5 = ("enqueued_paths", "enqueued_sha256", "materialized", "parent_report", "parent_seq")
         for drop_cols in (
-            ("batch_path", "launch_command", "spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id"),
-            ("spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id"),
-            ("lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id"),
-            ("queue_rank", "commit_sha", "build_id"),
-            ("commit_sha", "build_id"),
+            ("batch_path", "launch_command", "spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id", *jit5),
+            ("spawn_depth", "fail_fast_lot", "parent_batch_id", "lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id", *jit5),
+            ("lot_minor", "parent_lot", "queue_rank", "commit_sha", "build_id", *jit5),
+            ("queue_rank", "commit_sha", "build_id", *jit5),
+            ("commit_sha", "build_id", *jit5),
+            jit5,
         ):
             leg_schema = pa.schema([f for f in BATCH_QUEUE_SCHEMA if f.name not in drop_cols])
             q_cur = [{k: v for k, v in r.items() if k not in drop_cols} for r in tool.read_queue_rows()]
             pq.write_table(pa.Table.from_pylist(q_cur, schema=leg_schema), sim_root / "data/batches/batch_queue.parquet", compression="ZSTD")
             compat = tool.read_queue_rows()
-            assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" and r["lot_minor"] == 0 and r["parent_lot"] == 0 and r["queue_rank"] == float((idx + 1) * 100) and r["commit_sha"] == "" and r["build_id"] == f"b{idx + 1}-lot{r['lot']}.{r['lot_minor']}" and "batch_path" in r and "launch_command" in r for idx, r in enumerate(compat))
+            assert all(r["spawn_depth"] == 0 and r["fail_fast_lot"] is True and r["parent_batch_id"] == "" and r["lot_minor"] == 0 and r["parent_lot"] == 0 and r["queue_rank"] == float((idx + 1) * 100) and r["commit_sha"] == "" and r["build_id"] == f"b{idx + 1}-lot{r['lot']}.{r['lot_minor']}" and r["materialized"] is True and r["enqueued_paths"] == "" and r["enqueued_sha256"] == "" and r["parent_report"] == "" and r["parent_seq"] == "" and "batch_path" in r and "launch_command" in r for idx, r in enumerate(compat))
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["status", "--lot", "49"]) == 0
 
         # 8. Open-ended lot=<N>, selector, ranges, Depth-First ordering, Fail-Fast rejections & parity across status/export/update/delete
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d52 = tool.plan_batch("001", lot_override=52, auto_start=False)
-            d53 = tool.plan_batch("002", lot_override=53, auto_start=False)
-            d54 = tool.plan_batch("003", lot_override=54, auto_start=False, spawn_depth=1, parent_batch_id=d49.name)
+            d52 = tool.plan_batch("001", lot_override=52, auto_start=False, materialize=True)
+            d53 = tool.plan_batch("002", lot_override=53, auto_start=False, materialize=True)
+            d54 = tool.plan_batch("003", lot_override=54, auto_start=False, spawn_depth=1, parent_batch_id=d49.name, materialize=True)
         for bdir, txt in ((d52, "# REP 52"), (d53, "# REP 53"), (d54, "# REP 54")):
             (bdir / f"01__{pq.read_table(bdir / 'batch_state.parquet').to_pylist()[0]['source_id']}_{pq.read_table(bdir / 'batch_state.parquet').to_pylist()[0]['slug']}" / "final_report.md").write_text(txt + "\n", encoding="utf-8")
         # Depth-First order: 49 -> 54 (child of 49) -> 51 -> 52 -> 53
@@ -177,7 +179,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         del_open = tool.delete_batch("53,")
         assert del_open["count"] == 2 and not d53.exists() and not d54.exists() and d52.is_dir()
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d49_1 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=d49.name)
+            d49_1 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=d49.name, materialize=True)
         p49_1 = yaml.safe_load((d49_1 / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert d49_1.name.endswith("_lot49.1") and p49_1["lot_minor"] == 1 and p49_1["parent_lot"] == 49
         st_fam = tool.render_batch_status(lot_query="49")
@@ -191,7 +193,7 @@ class TestToolDevex07BatchStatusArchiveAndReplay(BaseGeoETLTest):
         (sim_root / "docs/missions/004_plan_m.md").write_text(render_canonical_om("docs/missions/004_plan_m.md", "004", mode="READ_ONLY_PLAN", title="plan_m"), encoding="utf-8")
         (sim_root / "docs/missions/005_read_m.md").write_text(render_canonical_om("docs/missions/005_read_m.md", "005", mode="READ_ONLY", title="read_m"), encoding="utf-8")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc), patch("tools.batch_scheduler.now_brussels", return_value=cest_dt), patch("tools.mixins.batch_scheduler.mixin_batch_control.now_brussels", return_value=cest_dt):
-            d55 = tool.plan_batch("004,005", lot_override=55, auto_start=False)
+            d55 = tool.plan_batch("004,005", lot_override=55, auto_start=False, materialize=True)
             assert d55.name == "ISO_20260715_143000_lot55.0" and tool.resolve_om_type(d55) == "om-plan,om-read"
             capsys.readouterr(); tool.update_step_state(d55, "01", "RUNNING_INV"); upd_out = capsys.readouterr().out
             assert [c.strip() for c in next(ln for ln in upd_out.splitlines() if ln.startswith("| SEQ ")).strip("|").split("|")][:4] == ["SEQ", "ID", "SLUG", "TYPE"] and "om-plan" in upd_out and "om-read" in upd_out

@@ -18,6 +18,7 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("duration_s", pa.float64()), ("pid", pa.int32()), ("exit_code", pa.int32()), ("error_reason", pa.string()),
     ("batch_path", pa.string()), ("launch_command", pa.string()),
     ("spawn_depth", pa.int32()), ("fail_fast_lot", pa.bool_()), ("parent_batch_id", pa.string()), ("lot_minor", pa.int32()), ("parent_lot", pa.int32()), ("queue_rank", pa.float64()), ("commit_sha", pa.string()), ("build_id", pa.string()),
+    ("enqueued_paths", pa.string()), ("enqueued_sha256", pa.string()), ("materialized", pa.bool_()), ("parent_report", pa.string()), ("parent_seq", pa.string()),
 ])
 _QUEUE_LOT_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 
@@ -27,8 +28,7 @@ class BatchQueueMixin:
 
     def bootstrap_queue_from_batches(self: Any) -> List[Dict[str, Any]]:
         batches_dir = self.root_dir / "data/batches"
-        if not batches_dir.is_dir():
-            return []
+        if not batches_dir.is_dir(): return []
         cfg = getattr(self, "config", None) or CONFIG
         prefixes = [str(get_dag_spec(cfg, d)["prefix"]).strip() for d in list_registered_dags(cfg)]
         prefix_pat = "|".join(re.escape(p) for p in prefixes)
@@ -38,15 +38,11 @@ class BatchQueueMixin:
         batch_dirs = sorted({d for root in scan_roots for p in prefixes for d in root.glob(f"{p}_*_lot*") if d.is_dir()})
         for bdir in batch_dirs:
             m_lot = _QUEUE_LOT_RE.search(bdir.name)
-            if m_lot is None:
-                continue
+            if m_lot is None: continue
             lot_num, lot_minor, is_archived = int(m_lot.group(1)), int(m_lot.group(2) or 0), bdir.parent.name in ("_archive", "archived")
             plan_p, state_p, pid_p = bdir / "batch_plan.yaml", bdir / "batch_state.parquet", bdir / "batch.pid"
             plan: Dict[str, Any] = {}
-            if plan_p.is_file():
-                loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    plan = loaded
+            if plan_p.is_file() and isinstance((loaded := yaml.safe_load(plan_p.read_text(encoding="utf-8"))), dict): plan = loaded
             s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist() if state_p.is_file() else []
             raw_missions = plan.get("missions")
             plan_missions: List[Any] = raw_missions if isinstance(raw_missions, list) else []
@@ -55,8 +51,7 @@ class BatchQueueMixin:
             inv_m = str(plan.get("inv_model") or plan.get("model") or (s_rows[0].get("inv_model") if s_rows else "") or DEFAULT_AGY_INV_MODEL)
             run_m = str(plan.get("run_model") or plan.get("model") or (s_rows[0].get("run_model") if s_rows else "") or DEFAULT_AGY_RUN_MODEL)
             queued_at = str(plan.get("created_at") or "")
-            if not queued_at and (m_ts := ts_re.match(bdir.name)):
-                queued_at = f"{m_ts.group(1)}-{m_ts.group(2)}-{m_ts.group(3)} {m_ts.group(4)}:{m_ts.group(5)}:{m_ts.group(6)}"
+            if not queued_at and (m_ts := ts_re.match(bdir.name)): queued_at = f"{m_ts.group(1)}-{m_ts.group(2)}-{m_ts.group(3)} {m_ts.group(4)}:{m_ts.group(5)}:{m_ts.group(6)}"
             pid_val, pid_alive = 0, False
             if not is_archived and pid_p.is_file() and (raw_pid := pid_p.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
                 cand_pid = int(raw_pid)
@@ -70,14 +65,10 @@ class BatchQueueMixin:
             started_at, ended_at = (min(starts) if starts else ""), (max(ends) if ends else "")
             statuses = [str(r.get("status", "PENDING")) for r in s_rows]
             status, exit_code, err_reason = "DONE", 0, ""
-            if is_archived:
-                status, exit_code, err_reason = "ARCHIVED", 0, ""
-            elif pid_alive:
-                status, ended_at, exit_code, err_reason = "RUNNING", "", 0, ""
-            elif not statuses:
-                status = "QUEUED" if (bdir / "run_batch.sh").is_file() else "DONE"
-            elif all(s == "DONE" for s in statuses):
-                status, exit_code, err_reason = "DONE", 0, ""
+            if is_archived: status, exit_code, err_reason = "ARCHIVED", 0, ""
+            elif pid_alive: status, ended_at, exit_code, err_reason = "RUNNING", "", 0, ""
+            elif not statuses: status = "QUEUED" if (bdir / "run_batch.sh").is_file() else "DONE"
+            elif all(s == "DONE" for s in statuses): status, exit_code, err_reason = "DONE", 0, ""
             elif any(s == "FAILED" for s in statuses):
                 fail_rc = next((int(r.get("exit_code") or 1) for r in s_rows if r.get("status") == "FAILED"), 1)
                 status, exit_code, err_reason = "FAILED", fail_rc, "batch_script_failed"
@@ -105,6 +96,8 @@ class BatchQueueMixin:
             lot_min_val, parent_lot = (int(plan["lot_minor"]) if plan.get("lot_minor") is not None else lot_minor), (int(plan["parent_lot"]) if plan.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0))
             c_shas = [str(r.get("commit_sha") or "").strip() for r in s_rows if str(r.get("commit_sha") or "").strip()]
             commit_sha, build_id = (c_shas[-1] if c_shas else str(plan.get("commit_sha") or "").strip()), str(plan.get("build_id") or "").strip()
+            enq_paths = ",".join(str(m.get("source_file") or "") for m in plan_missions if isinstance(m, dict) and m.get("source_file"))
+            enq_shas = ",".join(str(m.get("draft_sha256") or "") for m in plan_missions if isinstance(m, dict) and m.get("draft_sha256"))
             rows.append({
                 "batch_id": bdir.name, "lot": lot_num, "status": status, "missions_count": missions_count, "mission_ids": ",".join(m_ids),
                 "inv_model": inv_m, "run_model": run_m, "queued_at": queued_at, "started_at": started_at, "ended_at": ended_at,
@@ -112,7 +105,8 @@ class BatchQueueMixin:
                 "launch_command": launch_cmd, "spawn_depth": int(plan.get("spawn_depth") or 0),
                 "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
                 "parent_batch_id": p_bid, "lot_minor": lot_min_val, "parent_lot": parent_lot, "queue_rank": 0.0,
-                "commit_sha": commit_sha, "build_id": build_id,
+                "commit_sha": commit_sha, "build_id": build_id, "enqueued_paths": enq_paths, "enqueued_sha256": enq_shas,
+                "materialized": True, "parent_report": str(plan.get("parent_report") or ""), "parent_seq": str(plan.get("parent_seq") or ""),
             })
         ordered = self.order_queue_rows(rows)
         for idx, r in enumerate(ordered, start=1):
@@ -140,6 +134,9 @@ class BatchQueueMixin:
                 "parent_lot": int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0),
                 "queue_rank": float(r["queue_rank"]) if r.get("queue_rank") is not None else 0.0,
                 "commit_sha": str(r.get("commit_sha") or ""), "build_id": str(r.get("build_id") or ""),
+                "enqueued_paths": str(r.get("enqueued_paths") or ""), "enqueued_sha256": str(r.get("enqueued_sha256") or ""),
+                "materialized": bool(True if r.get("materialized") is None else r.get("materialized")),
+                "parent_report": str(r.get("parent_report") or ""), "parent_seq": str(r.get("parent_seq") or ""),
             })
         norm_rows = self.order_queue_rows(norm_rows)
         for idx, r in enumerate(norm_rows, start=1):
@@ -167,16 +164,16 @@ class BatchQueueMixin:
                         r["parent_lot"] = int(r["parent_lot"]) if r.get("parent_lot") is not None else (int(m_par.group(1)) if m_par else 0)
                         raw_rk = r.get("queue_rank"); r["queue_rank"] = float(raw_rk) if (raw_rk is not None and float(raw_rk) > 0.0) else float((idx + 1) * 100)
                         r["commit_sha"], r["build_id"] = str(r.get("commit_sha") or ""), str(r.get("build_id") or "")
+                        r["enqueued_paths"], r["enqueued_sha256"], r["materialized"] = str(r.get("enqueued_paths") or ""), str(r.get("enqueued_sha256") or ""), bool(True if r.get("materialized") is None else r.get("materialized"))
+                        r["parent_report"], r["parent_seq"] = str(r.get("parent_report") or ""), str(r.get("parent_seq") or "")
                     rows.sort(key=lambda r: (float(r["queue_rank"]), int(r["lot"]), int(r["lot_minor"]), str(r.get("queued_at") or ""), str(r["batch_id"])))
                     for idx, r in enumerate(rows, start=1):
                         if not r["build_id"]: r["build_id"] = f"b{idx}-lot{int(r['lot'])}.{int(r['lot_minor'])}"
                     return rows
                 rows = self.bootstrap_queue_from_batches()
-                if ensure_exists:
-                    self.write_queue_parquet_atomic(rows)
+                if ensure_exists: self.write_queue_parquet_atomic(rows)
                 return rows
-            finally:
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+            finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
 
     def mutate_queue_row(self: Any, batch_id: str, updates: Optional[Dict[str, Any]] = None, append_row: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         batches_dir = self.root_dir / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)

@@ -57,12 +57,12 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         ]
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            lot1_dir = tool.plan_batch("1,94,100", lot_override=1, auto_start=False)
-            lot2_dir = tool.plan_batch("94", lot_override=2, auto_start=False)
-            lot3_dir = tool.plan_batch("100", lot_override=3, auto_start=False)
-            lot4_dir = tool.plan_batch("1", lot_override=4, auto_start=False)
-            lot5_dir = tool.plan_batch("94", lot_override=5, auto_start=False)
-            lot6_dir = tool.plan_batch("100", lot_override=6, auto_start=False)
+            lot1_dir = tool.plan_batch("1,94,100", lot_override=1, auto_start=False, materialize=True)
+            lot2_dir = tool.plan_batch("94", lot_override=2, auto_start=False, materialize=True)
+            lot3_dir = tool.plan_batch("100", lot_override=3, auto_start=False, materialize=True)
+            lot4_dir = tool.plan_batch("1", lot_override=4, auto_start=False, materialize=True)
+            lot5_dir = tool.plan_batch("94", lot_override=5, auto_start=False, materialize=True)
+            lot6_dir = tool.plan_batch("100", lot_override=6, auto_start=False, materialize=True)
         assert (lot1_dir / "01__001_alpha_one").is_dir() and (lot1_dir / "02__094_beta_ninetyfour").is_dir() and (lot1_dir / "03__100_gamma_hundred").is_dir()
 
         # Assign diverse non-active statuses to lots 1..5, and RUNNING + live PID to lot 6
@@ -155,7 +155,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
             {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "commit_sha": "abc", "build_id": "b1-lot11.0"},
             {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "commit_sha": "", "build_id": "b2-lot61.0"},
         ], schema=BATCH_QUEUE_SCHEMA), mig_root / "data/batches/batch_queue.parquet", compression="ZSTD")
-        assert len(pq.read_table(mig_root / "data/batches/batch_queue.parquet").schema) == 24
+        assert len(pq.read_table(mig_root / "data/batches/batch_queue.parquet").schema) == 29
 
         mig_tool = BatchSchedulerTool(root_dir=mig_root)
         m1 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
@@ -166,7 +166,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         assert json.loads((b_hist / "meta.json").read_text(encoding="utf-8")) == {"source_id": "007", "step": "01__007_old_audit"}
         assert pq.read_table(b_hist / "batch_state.parquet").to_pylist()[0]["source_id"] == "007"
         q_mig_tbl = pq.read_table(mig_root / "data/batches/batch_queue.parquet")
-        assert len(q_mig_tbl.schema) == 24 and {r["lot"]: (r["mission_ids"], r["commit_sha"], r["build_id"]) for r in q_mig_tbl.to_pylist()} == {11: ("007", "abc", "b1-lot11.0"), 61: ("095", "", "b2-lot61.0")}
+        assert len(q_mig_tbl.schema) == 29 and {r["lot"]: (r["mission_ids"], r["commit_sha"], r["build_id"]) for r in q_mig_tbl.to_pylist()} == {11: ("007", "abc", "b1-lot11.0"), 61: ("095", "", "b2-lot61.0")}
 
         # Second pass is strictly idempotent (0 changes)
         m2 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
@@ -174,7 +174,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
 
         # 8. Open-ended lot=<N>, archiving parity + Makefile dry-run CLI surface
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d7, d8, d9, d10 = [tool.plan_batch("1", lot_override=n, auto_start=False) for n in (7, 8, 9, 10)]
+            d7, d8, d9, d10 = [tool.plan_batch("1", lot_override=n, auto_start=False, materialize=True) for n in (7, 8, 9, 10)]
         for ld in (d7, d8, d9, d10):
             tool.mutate_queue_row(ld.name, updates={"status": "DONE"})
         assert tool.archive_batches("8,", dry_run=True)["lots_archived"] == [8, 9, 10] and d8.is_dir()
@@ -190,9 +190,9 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         r_mk_open = subprocess.run(["make", "-n", "batch-archive", "lot=91,", "dry_run=1"], cwd=str(repo_root), env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         assert 'TARGET="91,"' in r_mk_open.stdout and 'batch_scheduler.py archive --lot "$TARGET" --dry-run' in r_mk_open.stdout
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d11_0 = tool.plan_batch("1", lot_override=11, auto_start=False)
-            d11_1 = tool.plan_batch("94", auto_start=False, spawn_depth=1, parent_batch_id=d11_0.name)
-            d11_2 = tool.plan_batch("100", auto_start=False, spawn_depth=1, parent_batch_id=d11_0.name)
+            d11_0 = tool.plan_batch("1", lot_override=11, auto_start=False, materialize=True)
+            d11_1 = tool.plan_batch("94", auto_start=False, spawn_depth=1, parent_batch_id=d11_0.name, materialize=True)
+            d11_2 = tool.plan_batch("100", auto_start=False, spawn_depth=1, parent_batch_id=d11_0.name, materialize=True)
         for ld in (d11_0, d11_1, d11_2):
             tool.mutate_queue_row(ld.name, updates={"status": "DONE"})
         assert tool.archive_batches("11.0", dry_run=False)["lot_labels_archived"] == ["lot11.0"]
