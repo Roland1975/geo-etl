@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 import re
+import shutil
 from typing import Any, Dict, Mapping, Optional
 import duckdb
 import yaml
@@ -13,6 +14,7 @@ from core.mixins.exp_assemble_portal_kits_and_map import (
     LotsInteractiveSvgMixin,
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
+    PortalPricingMatricesMixin,
     PortalSqlAndNotebooksMixin,
     PortalSvgMapsMixin,
     PortalThematicSvgMapsMixin,
@@ -30,6 +32,7 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 class ExpAssemblePortalKitsAndMapProcessor(
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
+    PortalPricingMatricesMixin,
     PortalSqlAndNotebooksMixin,
     PortalThematicSvgMapsMixin,
     PortalSvgMapsMixin,
@@ -85,8 +88,10 @@ class ExpAssemblePortalKitsAndMapProcessor(
         lineage_meta: Optional[Mapping[str, Any]] = None,
         overture_divisions_dir: Optional[Path] = None,
         root_dir: Optional[Path] = None,
+        run_dir: Optional[Path] = None,
+        prune_shared_staging_data: bool = False,
     ) -> Dict[str, Any]:
-        """Assembles 4 sealed self-contained portal kits sharing root data/, dual notebooks, Enterprise DDL, interactive SVG map and manifests."""
+        """Assembles 4 autonomous sealed portal kits ({portal}/data/), pricing matrices, dual notebooks, Enterprise DDL, interactive SVG map and manifests."""
         base_root = Path(root_dir) if root_dir is not None else Path(".")
         catalog_version = str(self.config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
         release_mode = str(self.config["exp_build_canonical_packs.release_mode"]).strip().strip('"').strip("'").upper()
@@ -151,56 +156,42 @@ class ExpAssemblePortalKitsAndMapProcessor(
 
         rel_root = Path(release_dir)
         features_by_slug, territory_metrics = self.build_territory_boundaries_geojson(
-            canonical_root=Path(canonical_root),
-            rollups_root=Path(rollups_root),
-            territories_cfg=catalog["territories"],
+            canonical_root=Path(canonical_root), rollups_root=Path(rollups_root), territories_cfg=catalog["territories"],
         )
+        portal_data_counts = {
+            portal: len(self.materialize_portal_data_tree(Path(canonical_root), Path(rollups_root), rel_root / portal, scope))
+            for portal, scope in portal_scopes.items()
+        }
         dict_paths, changelog_paths = self.build_data_dictionary_and_changelog(
-            release_dir=rel_root,
-            portal_scopes=portal_scopes,
-            columns_cfg=catalog["columns"],
-            lineage_meta=lineage,
-            templates=pb_templates,
-            catalog_version=catalog_version,
-            release_mode=release_mode,
-            s3_bucket_uri=s3_bucket_uri,
-            s3_region=s3_region,
-            gtfs_rows=gtfs_rows,
+            release_dir=rel_root, portal_scopes=portal_scopes, columns_cfg=catalog["columns"], lineage_meta=lineage,
+            templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode,
+            s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows,
         )
         docs_res = self.render_portal_playbooks_and_listings(
-            release_dir=rel_root,
-            catalog=catalog,
-            territory_metrics=territory_metrics,
-            templates=pb_templates,
-            catalog_version=catalog_version,
-            s3_bucket_uri=s3_bucket_uri,
-            s3_region=s3_region,
-            gtfs_count=gtfs_count,
+            release_dir=rel_root, catalog=catalog, territory_metrics=territory_metrics, templates=pb_templates,
+            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count,
         )
         legal_res = self.render_legal_and_manifests(
-            release_dir=rel_root,
-            portal_scopes=portal_scopes,
-            catalog=catalog,
-            lineage_meta=lineage,
-            templates=pb_templates,
-            catalog_version=catalog_version,
-            s3_bucket_uri=s3_bucket_uri,
-            s3_region=s3_region,
-            gtfs_rows=gtfs_rows,
+            release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, lineage_meta=lineage, templates=pb_templates,
+            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows,
         )
         sql_files = self.render_portal_sql_scripts(
-            release_dir=rel_root,
-            portal_scopes=portal_scopes,
-            templates=sql_templates,
-            catalog_version=catalog_version,
-            s3_bucket_uri=s3_bucket_uri,
-            s3_region=s3_region,
+            release_dir=rel_root, portal_scopes=portal_scopes, templates=sql_templates,
+            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region,
         )
         nb_res = self.render_portal_notebooks(
-            release_dir=rel_root,
-            portal_scopes=portal_scopes,
-            templates=sql_templates,
-            catalog_version=catalog_version,
+            release_dir=rel_root, portal_scopes=portal_scopes, templates=sql_templates, catalog_version=catalog_version,
+        )
+        eff_run_dir = Path(run_dir) if run_dir is not None else rel_root.parent
+        master_pricing_matrix = self.render_master_pricing_matrix(
+            run_dir=eff_run_dir, release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog,
+            territory_metrics=territory_metrics, templates=pb_templates, catalog_version=catalog_version,
+            release_mode=release_mode, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count,
+        )
+        portal_pricing_matrices = self.render_portal_pricing_matrices(
+            release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, territory_metrics=territory_metrics,
+            templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode,
+            s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count,
         )
 
         map_geom = self._extract_res6_tile_matrix_and_contours(
@@ -223,58 +214,36 @@ class ExpAssemblePortalKitsAndMapProcessor(
             map_geom=map_geom, templates=pb_templates, svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         asset_svgs = [*editorial_svgs, *thematic_svgs]
+        if prune_shared_staging_data and (rel_root / "data").exists():
+            shutil.rmtree(rel_root / "data")
 
         client_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values())
         qa_nb_cnt = 1 if nb_res["qa_notebook"] is not None else 0
         summary_metrics = {
-            "territories_count": int(catalog["territories_count"]),
-            "active_routes_count": int(docs_res["total_active_routes"]),
-            "portal_kits_count": len(portal_scopes),
-            "playbooks_count": len(docs_res["playbooks"]),
-            "listings_count": len(docs_res["listings"]),
-            "legal_files_count": len(legal_res["legal_files"]),
-            "sql_scripts_count": len(sql_files),
-            "client_notebooks_count": client_nb_cnt,
-            "qa_notebooks_count": qa_nb_cnt,
-            "notebooks_count": len(nb_res["all_notebooks"]),
-            "asset_svgs_count": len(asset_svgs),
-            "portal_coverage_maps_count": len(maps_res["portal_maps"]),
-            "portal_manifests_count": len(portal_scopes),
-            "gtfs_operators_count": int(legal_res["gtfs_operators_count"]),
-            "svg_size_bytes": int(maps_res["root_size_bytes"]),
+            "territories_count": int(catalog["territories_count"]), "active_routes_count": int(docs_res["total_active_routes"]),
+            "portal_kits_count": len(portal_scopes), "playbooks_count": len(docs_res["playbooks"]),
+            "listings_count": len(docs_res["listings"]), "legal_files_count": len(legal_res["legal_files"]),
+            "sql_scripts_count": len(sql_files), "client_notebooks_count": client_nb_cnt, "qa_notebooks_count": qa_nb_cnt,
+            "notebooks_count": len(nb_res["all_notebooks"]), "asset_svgs_count": len(asset_svgs),
+            "portal_coverage_maps_count": len(maps_res["portal_maps"]), "portal_manifests_count": len(portal_scopes),
+            "portal_pricing_matrices_count": len(portal_pricing_matrices), "portal_data_files_total": sum(portal_data_counts.values()),
+            "gtfs_operators_count": int(legal_res["gtfs_operators_count"]), "svg_size_bytes": int(maps_res["root_size_bytes"]),
             "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
         }
         manifest_res = self.write_release_manifest_and_audit_report(
-            release_dir=rel_root,
-            portal_scopes=portal_scopes,
-            features_by_slug=features_by_slug,
-            reports_out_dir=reports_out_dir,
-            lineage_meta=lineage,
-            catalog_version=catalog_version,
-            release_mode=release_mode,
-            summary_metrics=summary_metrics,
-            export_ascii=export_ascii,
+            release_dir=rel_root, portal_scopes=portal_scopes, features_by_slug=features_by_slug,
+            reports_out_dir=reports_out_dir, lineage_meta=lineage, catalog_version=catalog_version,
+            release_mode=release_mode, summary_metrics=summary_metrics, export_ascii=export_ascii,
         )
         return {
-            "portal_scopes": portal_scopes,
-            "playbooks": docs_res["playbooks"],
-            "listings": docs_res["listings"],
-            "data_dictionaries": dict_paths,
-            "changelogs": changelog_paths,
-            "legal_files": legal_res["legal_files"],
-            "delta_sharing_config": legal_res["delta_sharing_config"],
-            "territory_boundaries": manifest_res["portal_geojsons"],
-            "sql_files": sql_files,
-            "notebooks": nb_res["all_notebooks"],
-            "qa_notebook": nb_res["qa_notebook"],
-            "client_notebooks": nb_res["client_notebooks"],
-            "root_interactive_svg": maps_res["root_svg_path"],
-            "interactive_svg": maps_res["mirror_svg_path"],
-            "portal_coverage_maps": maps_res["portal_maps"],
-            "asset_svgs": asset_svgs,
-            "portal_manifests": manifest_res["portal_manifests"],
-            "release_manifest": manifest_res["release_manifest"],
-            "reports": manifest_res["reports"],
-            "audit_parquet": manifest_res["audit_parquet"],
-            "summary_metrics": summary_metrics,
+            "portal_scopes": portal_scopes, "playbooks": docs_res["playbooks"], "listings": docs_res["listings"],
+            "data_dictionaries": dict_paths, "changelogs": changelog_paths, "legal_files": legal_res["legal_files"],
+            "delta_sharing_config": legal_res["delta_sharing_config"], "territory_boundaries": manifest_res["portal_geojsons"],
+            "sql_files": sql_files, "notebooks": nb_res["all_notebooks"], "qa_notebook": nb_res["qa_notebook"],
+            "client_notebooks": nb_res["client_notebooks"], "master_pricing_matrix": master_pricing_matrix,
+            "portal_pricing_matrices": portal_pricing_matrices, "portal_data_counts": portal_data_counts,
+            "root_interactive_svg": maps_res["root_svg_path"], "interactive_svg": maps_res["mirror_svg_path"],
+            "portal_coverage_maps": maps_res["portal_maps"], "asset_svgs": asset_svgs,
+            "portal_manifests": manifest_res["portal_manifests"], "release_manifest": manifest_res["release_manifest"],
+            "reports": manifest_res["reports"], "audit_parquet": manifest_res["audit_parquet"], "summary_metrics": summary_metrics,
         }

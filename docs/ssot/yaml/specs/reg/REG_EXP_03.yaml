@@ -3,35 +3,35 @@ specifications:
   - id: "REG-EXP-03"
     perimeters:
       - "exp_assemble_portal_kits_and_map"
-    title: "EXPORTS Stage 30 : 4 Kits Portails Étanches, Gouvernance Dual Notebooks, DDL Enterprise & Cartes SVG"
+    title: "EXPORTS Stage 30 : 4 Kits Portails Autonomes ({portal}/data/), Matrices Tarifaires, Dual Notebooks, DDL & SVGs"
     description: >-
       Spécifie l'étape 30 exp_assemble_portal_kits_and_map du DAG exports (depends_on =
       ['exp_build_canonical_packs', 'exp_build_rollups_and_gis']) pilotée déclarativement par
       commercial_portal_routing_cfg.csv et config/templates/exports/*.yaml (0 CRS legacy banni,
       0 Cloudflare R2, AWS S3 eu-west-1/eu-central-1 unique) :
-      1) 4 kits portails étanches sous release_<ver>/{snowflake,datarade,databricks,carto}/ partageant
-      release_<ver>/data/ à la racine via hardlinks zéro-copie Stages 30-40 (0 duplication Parquet, 0
-      dossier plat racine) : docs/ (PUBLISH_PLAYBOOK_*.md séquence dynamique Image #1..#N, sous-titres
-      uniques <= 160 car., listing, CHANGELOG.md scopé, DATA_DICTIONARY.csv sans colonne interne), 3
-      legal/ (EULA + 13 GTFS + RGPD 0 PII), 39 SVGs assets 1600x900 (20 éditoriaux courts 01..04/06 +
-      4 05_map_samples + 15 05_map_{territory_slug} pleine page, 0 fuite) et manifests/ filtrés
+      1) 4 kits portails 100% autonomes et étanches sous release_<ver>/{snowflake,datarade,databricks,carto}/
+      avec {portal}/data/ matérialisé par hardlinks zéro-copie (repli shutil.copy2 sur EXDEV, 0 symlink,
+      0 ../data/, purge de release_<ver>/data/ post-Stage 30, 0 dossier plat racine) : 5 docs/
+      (PUBLISH_PLAYBOOK_*.md Image #1..#N, sous-titres uniques <= 160 car., listing,
+      PORTAL_OFFERS_AND_PRICING_MATRIX.md étanche, CHANGELOG.md scopé, DATA_DICTIONARY.csv sans colonne
+      interne) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (PortalPricingMatricesMixin, EUR / yr),
+      3 legal/ (EULA + 13 GTFS + RGPD 0 PII), 39 SVGs assets 1600x900 (20 éditoriaux 01..04/06 + 4
+      05_map_samples + 15 05_map_{territory_slug}, 0 fuite) et manifests/ filtrés
       (territory_boundaries.geojson OGC:CRS84 CCW sans micro-trou < 1e-4 deg², release_manifest.json
-      0 rollup_res8 non routé via cache SHA-256 partagé, delta_sharing_config.json databricks seul).
+      data_files_count sans rollup_res8 non routé via cache SHA-256 (st_dev, st_ino), delta_sharing_config.json databricks seul).
       2) Scripts SQL confinés par portail (0 sql/ sous datarade/) + DDL Snowflake Enterprise complet
       (PACK_MAGNETS_RES12_ENT 28c, PACK_GTFS_TT_RES12_FULL 58c, POLES_HIERARCHY_REF 14c, SECURE VIEW
       ENTERPRISE_FULL_SPATIAL_MART alignés 100% contract_exp_commercial_packs.yaml, 0 CREATE EXTERNAL TABLE,
       H3_LATLNG_TO_CELL/H3_LATLNG_TO_CELL_STRING, CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12),
       filtre qa_status_code).
       3) Gouvernance dual notebooks nbformat 4.5 : QA interne opérateur sous reports/qa_notebooks/executive_demo.ipynb
-      (../../data/{canonical,rollups/parquet}) vs notebooks clients exclusivement sous
-      databricks/notebooks/quickstart_databricks.ipynb (../../data/{delta,canonical}) et
-      snowflake/notebooks/quickstart_snowflake.ipynb (hors-ligne DuckDB/Snowpark ../../data/canonical),
-      0 notebooks/ sous carto/ et datarade/.
+      (../../datarade/data/{canonical,rollups/parquet}) vs notebooks clients autonomes sous
+      databricks/notebooks/quickstart_databricks.ipynb (../data/{delta,canonical}) et
+      snowflake/notebooks/quickstart_snowflake.ipynb (DuckDB/Snowpark ../data/canonical), 0 notebooks/ carto/datarade.
       4) Cartes & SVGs stricts (45 SVGs : 39 assets + 6 interactifs, PortalThematicSvgMapsMixin +
       PortalSvgMapsMixin + LotsInteractiveSvgMixin) : fond clair #F8FAFC, saphir #1E40AF/#2563EB, 100%
-      YAML (variables {...}, gloses, svg_ui_labels, 14 map_reference_cities), XML CDATA + ET.fromstring()
-      + >= 4 <text> avec font-family, 0% violet, double halo <text> #FFFFFF/#0F172A (0 paint-order),
-      zoom serré viewport-matched sur 05_map_{territory_slug}/05_map_samples, frontières <clipPath>,
-      pas 52px + toggleLot(k,event), fill statiques, tooltip CTM getScreenCTM().inverse() (< 1.5 MB).
+      YAML ({...}, gloses, svg_ui_labels, 14 map_reference_cities), XML CDATA + ET.fromstring() + >= 4
+      <text> avec font-family, 0% violet, double halo <text> #FFFFFF/#0F172A (0 paint-order), zoom serré
+      05_map_{territory_slug}/05_map_samples, <clipPath>, pas 52px + toggleLot(k,event), fill statiques, tooltip CTM (< 1.5 MB).
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
     test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py"

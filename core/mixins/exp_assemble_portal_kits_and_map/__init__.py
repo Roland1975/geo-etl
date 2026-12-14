@@ -17,6 +17,7 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_playbooks_and_doc
     PORTAL_PLAYBOOK_FILENAMES,
     PortalPlaybooksAndDocsMixin,
 )
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_pricing_matrices import PortalPricingMatricesMixin
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks import (
     ASSET_SVG_FILENAMES,
     PortalSqlAndNotebooksMixin,
@@ -41,6 +42,7 @@ __all__ = [
     "LotsInteractiveSvgMixin",
     "PortalKitScopingMixin",
     "PortalPlaybooksAndDocsMixin",
+    "PortalPricingMatricesMixin",
     "PortalSqlAndNotebooksMixin",
     "PortalSvgMapsMixin",
     "PortalThematicSvgMapsMixin",

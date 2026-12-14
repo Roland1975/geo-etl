@@ -104,7 +104,7 @@ playbooks:
     hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) backing Unity Catalog / Delta Sharing (delta_res12 with _delta_log/, INT32/INT64 strict)."
     eu_mcd_rule: "DIFFERENTIATION: Exclude standalone raw blocks (B1_SPINE, B2_LOCAL). Ship derived products (B5_GTFS_PEAK_TT, B4_N1_N2_N3, V3, V6, PRO_FULL) with country keywords first."
     ui_checklist_extra:
-      - "Format: Native Delta Lake (delta_res12 with _delta_log/ in release/data/delta)."
+      - "Format: Native Delta Lake (delta_res12 with _delta_log/ in data/delta)."
       - "Title SEO: Start every title with Belgium, Luxembourg, or Benelux."
       - "Verticals: Expose V1..V6 via sql/databricks_views_v1_v6.sql with zero duplication."
       - "Notebook: Attach notebooks/quickstart_databricks.ipynb (validated on sample_arlon_lux_border)."
@@ -131,11 +131,11 @@ listings:
     - **OSM & GTFS Drop**: `{drop_date}` (`{gtfs_count}` GTFS (official transit schedules))
     - **Hosting**: Single AWS S3 `{s3_bucket_uri}` (`{s3_region}`) | **Privacy**: `0 PII (no mobile tracking, GDPR-safe)`
     - **Routed Territories**: `{routed_territories_csv}` | **Formats**: `{required_formats_csv}`
-    - **Docs & License**: `docs/{playbook_filename}`, `docs/{listing_filename}`, `docs/DATA_DICTIONARY.csv`, `legal/{eula_template}`
+    - **Docs & License**: `docs/{playbook_filename}`, `docs/{listing_filename}`, `docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md`, `docs/DATA_DICTIONARY.csv`, `legal/{eula_template}`
     - **Spatial & Types**: `OGC:CRS84` (H3 Res 12 (~10 m street cells) tabular; H3 Res 9 (~175 m blocks) GeoParquet 1.1); strict `INT32`/`INT64`
 
     ## v1.0.0 — Initial {portal_label} Commercial Release
-    - Sealed `{portal_slug}` kit sharing root `../data/` with zero Parquet duplication.
+    - Sealed `{portal_slug}` kit with 100% autonomous `{portal_slug}/data/` tree materialized via zero-copy hardlinks (0 `../data/`) and scoped `docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md`.
     - Scoped `manifests/territory_boundaries.geojson` (`OGC:CRS84`), `docs/DATA_DICTIONARY.csv`, playbook, listing, and EULA.
 
 legal:
@@ -359,8 +359,9 @@ pricing_matrices:
     duckdb_snippet: |
       ```sql
       -- Inspect H3 Res 12 (~10 m street cells) canonical spine on a Free Sample
-      SELECT country_iso2, COUNT(*) AS res12_cells, ROUND(AVG(far_3d_index), 3) AS avg_far_3d
-      FROM read_parquet('data/packs/territory=sample_arlon_lux_border/pack_spine_res12.parquet')
+      SELECT country_iso2, COUNT(*) AS res12_cells, ROUND(AVG(data_confidence_score), 3) AS avg_confidence
+      FROM read_parquet('release_{catalog_version}/snowflake/data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-*.parquet')
+      WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
       GROUP BY 1 ORDER BY 2 DESC;
       ```
     footer: "Generated declaratively from `config/csv/commercial_*_cfg.csv` | OGC:CRS84 | INT32/INT64 strict | 0 PII (no mobile tracking, GDPR-safe)."
@@ -382,9 +383,10 @@ pricing_matrices:
     duckdb_snippet: |
       ```sql
       -- Verify local portal kit data/ partition (OGC:CRS84, INT32/INT64)
-      SELECT territory_slug, COUNT(*) AS rows_cnt
-      FROM read_parquet('data/packs/territory=*/pack_spine_res12.parquet', hive_partitioning=true)
-      GROUP BY 1 ORDER BY 2 DESC;
+      SELECT territory, COUNT(*) AS rows_cnt
+      FROM read_parquet('data/canonical/pack_spine_res12/territory=*/part-*.parquet', hive_partitioning=true)
+      WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
+      GROUP BY territory ORDER BY 2 DESC;
       ```
     footer: "{portal_label} autonomous portal kit | Overture (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | {gtfs_count} GTFS (official transit schedules) | 0 PII (no mobile tracking, GDPR-safe)."
 

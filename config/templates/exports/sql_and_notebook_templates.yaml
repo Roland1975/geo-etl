@@ -605,8 +605,8 @@ notebooks:
                   spark = builder.getOrCreate()
 
           sample_slug = "sample_arlon_lux_border"
-          delta_root = Path("../../data/delta")
-          canon_root = Path("../../data/canonical")
+          delta_root = Path("../data/delta")
+          canon_root = Path("../data/canonical")
 
           def load_pack(pack_name: str):
               d_path = delta_root / pack_name
@@ -644,7 +644,7 @@ notebooks:
       - cell_type: "markdown"
         source: |
           # Benelux Cross-Border Multimodal Accessibility — Snowflake Quickstart ({catalog_version})
-          Offline-validated Snowflake / Snowpark H3 quickstart over `../../data/canonical` (`sample_arlon_lux_border`, fallback `sample_brussels_uccle`). Validates strict Lakehouse `INT32`/`INT64` Arrow types (0 unsigned, 0 `int8`/`int16`), runs a QA-filtered DuckDB join (`qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`), and prints native Snowflake H3 SQL (`H3_LATLNG_TO_CELL`, `H3_LATLNG_TO_CELL_STRING`).
+          Offline-validated Snowflake / Snowpark H3 quickstart over `../data/canonical` (`sample_arlon_lux_border`, fallback `sample_brussels_uccle`). Validates strict Lakehouse `INT32`/`INT64` Arrow types (0 unsigned, 0 `int8`/`int16`), runs a QA-filtered DuckDB join (`qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`), and prints native Snowflake H3 SQL (`H3_LATLNG_TO_CELL`, `H3_LATLNG_TO_CELL_STRING`).
       - cell_type: "code"
         source: |
           from pathlib import Path
@@ -653,7 +653,7 @@ notebooks:
           import pyarrow as pa
           import pyarrow.parquet as pq
 
-          canon = Path("../../data/canonical")
+          canon = Path("../data/canonical")
           sample_slug = "sample_arlon_lux_border"
           if not list((canon / "pack_spine_res12" / f"territory={sample_slug}").glob("*.parquet")):
               sample_slug = "sample_brussels_uccle"
@@ -736,7 +736,7 @@ notebooks:
       - cell_type: "markdown"
         source: |
           # Benelux Commercial Spatial Data Mart — Internal Operator QA Executive Demo ({catalog_version})
-          Internal Operator QA notebook (`reports/qa_notebooks/executive_demo.ipynb`) validating DuckDB + Pandas analytics over `../../data/canonical` and `../../data/rollups/parquet` (`sample_arlon_lux_border` / `sample_brussels_uccle`) with `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
+          Internal Operator QA notebook (`reports/qa_notebooks/executive_demo.ipynb`) validating DuckDB + Pandas analytics over `../../datarade/data/canonical` and `../../datarade/data/rollups/parquet` (`sample_arlon_lux_border` / `sample_brussels_uccle`) with `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
       - cell_type: "code"
         source: |
           from pathlib import Path
@@ -744,8 +744,8 @@ notebooks:
           import pandas as pd
 
           con = duckdb.connect(":memory:")
-          canon = Path("../../data/canonical")
-          rollups = Path("../../data/rollups/parquet")
+          canon = Path("../../datarade/data/canonical")
+          rollups = Path("../../datarade/data/rollups/parquet")
 
           sample_slug = "sample_arlon_lux_border"
           if not list((canon / "pack_spine_res12" / f"territory={sample_slug}").glob("part-*.parquet")):

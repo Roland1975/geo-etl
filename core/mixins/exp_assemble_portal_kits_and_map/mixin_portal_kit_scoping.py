@@ -1,10 +1,12 @@
 # core/mixins/exp_assemble_portal_kits_and_map/mixin_portal_kit_scoping.py
 
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 import pyarrow.parquet as pq
 
@@ -49,7 +51,7 @@ _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 
 
 class PortalKitScopingMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] Declarative per-portal scope resolution, column filtering, shared data inventory and scoped manifests."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] Declarative per-portal scope resolution, column filtering, autonomous data materialization and scoped manifests."""
 
     def resolve_portal_scope(self: Any, portal: str, catalog: Mapping[str, Any]) -> Dict[str, Any]:
         """1. Resolves declarative routes, territories, SKUs, formats, EULA, packs, SQL and notebooks for a single target portal."""
@@ -113,42 +115,70 @@ class PortalKitScopingMixin:
                 rows_out.append([col_name, "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", dtype, "ROLLUP_DERIVED", lic, qa_pol])
         return rows_out
 
-    def collect_portal_shared_data_paths(self: Any, release_dir: Path, scope: Mapping[str, Any]) -> List[Path]:
-        """3. Collects all existing shared release_dir/data/ files required by a portal's routed+sample territories and formats."""
-        data_dir, formats, territories = Path(release_dir) / "data", set(scope["formats"]), list(scope["all_territories"])
-        found: List[Path] = []
+    def materialize_portal_data_tree(
+        self: Any, canonical_root: Path, rollups_root: Path, portal_dir: Path, scope: Mapping[str, Any],
+    ) -> List[Path]:
+        """3. Materializes autonomous {portal}/data/ tree via zero-copy hardlinks (shutil.copy2 on EXDEV, 0 symlinks, 0 unrouted files)."""
+        c_root, r_root = Path(canonical_root), Path(rollups_root)
+        portal_data_dir = Path(portal_dir) / "data"
+        if portal_data_dir.exists():
+            p_res = portal_data_dir.resolve()
+            c_res, r_res = c_root.resolve(), r_root.resolve()
+            if p_res != c_res and p_res != r_res and p_res not in c_res.parents and p_res not in r_res.parents:
+                shutil.rmtree(portal_data_dir)
+        formats, territories = set(scope["formats"]), list(scope["all_territories"])
+        pairs: List[Tuple[Path, Path]] = []
         if "parquet_res12" in formats or "delta_res12" in formats:
             for pack_id in scope["canonical_packs"]:
                 for slug in territories:
-                    t_dir = data_dir / "canonical" / pack_id / f"territory={slug}"
-                    if t_dir.is_dir():
-                        found.extend(sorted(p for p in t_dir.glob("*.parquet") if p.is_file()))
+                    src_d = c_root / pack_id / f"territory={slug}"
+                    if src_d.is_dir():
+                        dst_d = portal_data_dir / "canonical" / pack_id / f"territory={slug}"
+                        pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob("*.parquet")) if p.is_file())
         for res_key in ("res9", "res8"):
             if f"geoparquet_{res_key}" in formats:
                 for slug in territories:
-                    gpq_dir = data_dir / "rollups" / "geoparquet" / f"rollup_geo_{res_key}" / f"territory={slug}"
-                    pq_dir = data_dir / "rollups" / "parquet" / f"rollup_{res_key}" / f"territory={slug}"
-                    if gpq_dir.is_dir():
-                        found.extend(sorted(p for p in gpq_dir.glob("*.geoparquet") if p.is_file()))
-                    if pq_dir.is_dir():
-                        found.extend(sorted(p for p in pq_dir.glob("*.parquet") if p.is_file()))
+                    for sub, pat, ext in (("geoparquet", f"rollup_geo_{res_key}", "*.geoparquet"), ("parquet", f"rollup_{res_key}", "*.parquet")):
+                        src_d = r_root / sub / pat / f"territory={slug}"
+                        if src_d.is_dir():
+                            dst_d = portal_data_dir / "rollups" / sub / pat / f"territory={slug}"
+                            pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(ext)) if p.is_file())
             if f"gpkg_{res_key}" in formats:
                 for slug in territories:
-                    gpkg_dir = data_dir / "rollups" / "gpkg" / f"territory={slug}"
-                    if gpkg_dir.is_dir():
-                        found.extend(sorted(p for p in gpkg_dir.glob(f"rollup_{res_key}.gpkg") if p.is_file()))
+                    src_d = r_root / "gpkg" / f"territory={slug}"
+                    if src_d.is_dir():
+                        dst_d = portal_data_dir / "rollups" / "gpkg" / f"territory={slug}"
+                        pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(f"rollup_{res_key}.gpkg")) if p.is_file())
             if f"csv_{res_key}" in formats:
                 for slug in territories:
-                    csv_dir = data_dir / "rollups" / "csv_gz" / f"territory={slug}"
-                    if csv_dir.is_dir():
-                        found.extend(sorted(p for p in csv_dir.glob(f"rollup_{res_key}.csv.gz") if p.is_file()))
-        return sorted(dict.fromkeys(found))
+                    src_d = r_root / "csv_gz" / f"territory={slug}"
+                    if src_d.is_dir():
+                        dst_d = portal_data_dir / "rollups" / "csv_gz" / f"territory={slug}"
+                        pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(f"rollup_{res_key}.csv.gz")) if p.is_file())
+        materialized: List[Path] = []
+        for src_file, dst_file in pairs:
+            real_src = src_file.resolve()
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            if dst_file.exists() or dst_file.is_symlink():
+                if not dst_file.is_symlink() and dst_file.exists() and os.path.samefile(real_src, dst_file):
+                    materialized.append(dst_file)
+                    continue
+                dst_file.unlink()
+            try:
+                os.link(real_src, dst_file)
+            except OSError as exc:
+                if exc.errno == errno.EXDEV:
+                    shutil.copy2(real_src, dst_file)
+                else:
+                    raise OSError(f"[REG-EXP-03] [GLOBAL-ARC-27] Failed to link '{real_src.as_posix()}' -> '{dst_file.as_posix()}': {exc}") from exc
+            materialized.append(dst_file)
+        return sorted(dict.fromkeys(materialized))
 
     def write_portal_scoped_manifests_and_geojson(
         self: Any, release_dir: Path, portal: str, scope: Mapping[str, Any], features_by_slug: Mapping[str, Dict[str, Any]],
-        lineage_meta: Mapping[str, Any], catalog_version: str, release_mode: str, file_hash_cache: Dict[Path, Dict[str, Any]],
+        lineage_meta: Mapping[str, Any], catalog_version: str, release_mode: str, file_hash_cache: Dict[Tuple[int, int], Dict[str, Any]],
     ) -> Dict[str, Any]:
-        """4. Writes portal-scoped manifests/territory_boundaries.geojson and manifests/release_manifest.json using shared hash cache."""
+        """4. Writes portal-scoped manifests/territory_boundaries.geojson and manifests/release_manifest.json (0 ../data/, inode SHA-256 cache)."""
         rel_root = Path(release_dir)
         portal_dir = rel_root / portal
         manifests_dir = portal_dir / "manifests"
@@ -163,25 +193,28 @@ class PortalKitScopingMixin:
         os.replace(tmp_gj, gj_path)
 
         manifest_path = manifests_dir / "release_manifest.json"
-        kit_paths = [p for p in sorted(portal_dir.rglob("*")) if p.is_file() and p != manifest_path and ".tmp." not in p.name]
-        shared_paths = self.collect_portal_shared_data_paths(rel_root, scope)
+        all_paths = [p for p in sorted(portal_dir.rglob("*")) if p.is_file() and p != manifest_path and ".tmp." not in p.name]
         entries: List[Dict[str, Any]] = []
         total_bytes = 0
-        for rel_p, fpath in [*[(p.relative_to(portal_dir).as_posix(), p) for p in kit_paths], *[("../" + p.relative_to(rel_root).as_posix(), p) for p in shared_paths]]:
-            if fpath not in file_hash_cache:
-                f_bytes = int(fpath.stat().st_size)
+        for fpath in all_paths:
+            rel_p = fpath.relative_to(portal_dir).as_posix()
+            st = fpath.stat()
+            inode_key = (int(st.st_dev), int(st.st_ino))
+            if inode_key not in file_hash_cache:
                 h = hashlib.sha256()
                 with fpath.open("rb") as fh:
                     for chunk in iter(lambda: fh.read(65536), b""):
                         h.update(chunk)
-                cached: Dict[str, Any] = {"size_bytes": f_bytes, "sha256": h.hexdigest()}
+                cached: Dict[str, Any] = {"size_bytes": int(st.st_size), "sha256": h.hexdigest()}
                 if fpath.suffix in (".parquet", ".geoparquet"):
                     cached["num_rows"] = int(pq.read_metadata(fpath.as_posix()).num_rows)
-                file_hash_cache[fpath] = cached
-            meta = file_hash_cache[fpath]
+                file_hash_cache[inode_key] = cached
+            meta = file_hash_cache[inode_key]
             total_bytes += int(meta["size_bytes"])
             entries.append({"path": rel_p, **meta})
 
+        data_files_count = sum(1 for e in entries if str(e["path"]).startswith("data/"))
+        kit_files_count = len(entries) - data_files_count
         mf_doc = {
             "schema_version": "1.0.0", "catalog_version": catalog_version, "release_mode": release_mode, "portal": portal, "crs": "OGC:CRS84",
             "parent_iso_run_id": str(lineage_meta["parent_iso_run_id"]) if "parent_iso_run_id" in lineage_meta else "UNKNOWN",
@@ -190,7 +223,7 @@ class PortalKitScopingMixin:
             "drop_date": str(lineage_meta["drop_date"]) if "drop_date" in lineage_meta else "UNKNOWN",
             "routed_territories": list(scope["routed_territories"]), "sample_territories": list(scope["sample_territories"]),
             "skus": list(scope["skus"]), "required_formats": list(scope["formats"]), "eula_template": str(scope["eula_templates"][0]),
-            "files_count": len(entries), "kit_files_count": len(kit_paths), "shared_data_files_count": len(shared_paths),
+            "files_count": len(entries), "kit_files_count": kit_files_count, "data_files_count": data_files_count,
             "total_size_bytes": total_bytes, "files": entries,
         }
         tmp_mf = manifest_path.with_suffix(f".tmp.{os.getpid()}.json")
@@ -198,5 +231,5 @@ class PortalKitScopingMixin:
         os.replace(tmp_mf, manifest_path)
         return {
             "territory_boundaries": gj_path, "release_manifest": manifest_path, "files_count": len(entries),
-            "kit_files_count": len(kit_paths), "shared_data_files_count": len(shared_paths), "total_size_bytes": total_bytes,
+            "kit_files_count": kit_files_count, "data_files_count": data_files_count, "total_size_bytes": total_bytes,
         }

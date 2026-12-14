@@ -147,7 +147,7 @@ class PortalPlaybooksAndDocsMixin:
                     f"- [ ] **Use Cases**: `{' | '.join(r['portal_use_cases'])}` | **Attributes**: `{' | '.join(r['portal_attributes'])}`",
                     f"- [ ] **Cadence**: `Quarterly` | **Required Formats**: `{' | '.join(r['required_formats'])}`",
                     f"- [ ] **Pricing / Subscription**: `{r['portal_pricing_hint']}` | **allow_mcd_eu**: `{str(r['allow_mcd_eu']).lower()}`",
-                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`../data/canonical/*/territory={s_slug}/`)",
+                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/canonical/*/territory={s_slug}/`)",
                     f"- [ ] **EULA Template**: `legal/{r['eula_template']}` | **Boundary Exclusions**: `{territories[t_slug]['bounds_caveat_note']}`",
                 ])
             routed_non_sample = [s for s in routed_slugs if str(territories[s]["category"]) != "FREE_SAMPLE"]
@@ -220,7 +220,7 @@ class PortalPlaybooksAndDocsMixin:
                 dbx_tables.append({
                     "route_id": str(route["route_id"]), "sku_id": sku_id, "territory_slug": str(route["territory_slug"]),
                     "exposure_mode": str(route["exposure_mode"]), "name": f"{pack_id}__{route['territory_slug']}", "format": "delta",
-                    "location": f"{s3_bucket_uri.rstrip('/')}/release_{catalog_version}/data/delta/{pack_id}/territory={route['territory_slug']}",
+                    "location": f"{s3_bucket_uri.rstrip('/')}/release_{catalog_version}/databricks/data/delta/{pack_id}/territory={route['territory_slug']}",
                 })
         ds_payload = {"version": 1, "storage_provider": "aws_s3", "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region, "catalog_version": catalog_version, "shares": [{"name": f"geo_commercial_benelux_{catalog_version.replace('.', '_')}", "schemas": [{"name": "derived_multimodal", "tables": dbx_tables}]}]}
         dbx_manifests_dir = Path(release_dir) / "databricks" / "manifests"
@@ -238,31 +238,31 @@ class PortalPlaybooksAndDocsMixin:
     ) -> Dict[str, Any]:
         """4. Writes 4 portal scoped manifests/GeoJSON + root manifests/release_manifest.json (shared hash cache) and Stage 30 audits."""
         rel_root = Path(release_dir)
-        file_hash_cache: Dict[Path, Dict[str, Any]] = {}
+        file_hash_cache: Dict[Tuple[int, int], Dict[str, Any]] = {}
         portal_manifests, portal_geojsons, portals_summary = {}, {}, {}
         for portal, scope in portal_scopes.items():
             p_res = self.write_portal_scoped_manifests_and_geojson(rel_root, portal, scope, features_by_slug, lineage_meta, catalog_version, release_mode, file_hash_cache)
             portal_manifests[portal], portal_geojsons[portal] = p_res["release_manifest"], p_res["territory_boundaries"]
-            portals_summary[portal] = {k: int(p_res[k]) for k in ("files_count", "kit_files_count", "shared_data_files_count", "total_size_bytes")}
-
+            portals_summary[portal] = {k: int(p_res[k]) for k in ("files_count", "kit_files_count", "data_files_count", "total_size_bytes")}
         manifest_path = rel_root / "manifests" / "release_manifest.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         files_inventory: List[Dict[str, Any]] = []
         total_bytes = 0
         for fpath in sorted(rel_root.rglob("*")):
-            if not fpath.is_file() or fpath == manifest_path or ".tmp." in fpath.name:
+            if not fpath.is_file() or fpath == manifest_path or ".tmp." in fpath.name or fpath.relative_to(rel_root).as_posix().startswith("data/"):
                 continue
-            if fpath not in file_hash_cache:
-                f_bytes = int(fpath.stat().st_size)
+            st = fpath.stat()
+            ik = (int(st.st_dev), int(st.st_ino))
+            if ik not in file_hash_cache:
                 h = hashlib.sha256()
                 with fpath.open("rb") as fh:
                     for chunk in iter(lambda: fh.read(65536), b""):
                         h.update(chunk)
-                cached: Dict[str, Any] = {"size_bytes": f_bytes, "sha256": h.hexdigest()}
+                cached: Dict[str, Any] = {"size_bytes": int(st.st_size), "sha256": h.hexdigest()}
                 if fpath.suffix in (".parquet", ".geoparquet"):
                     cached["num_rows"] = int(pq.read_metadata(fpath.as_posix()).num_rows)
-                file_hash_cache[fpath] = cached
-            meta = file_hash_cache[fpath]
+                file_hash_cache[ik] = cached
+            meta = file_hash_cache[ik]
             total_bytes += int(meta["size_bytes"])
             files_inventory.append({"path": fpath.relative_to(rel_root).as_posix(), **meta})
 
