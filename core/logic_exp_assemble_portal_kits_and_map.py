@@ -143,7 +143,9 @@ class ExpAssemblePortalKitsAndMapProcessor(
             raise FileNotFoundError(tagged_msg)
 
         catalog = validate_commercial_exports_catalog(root_dir=base_root)
-        portal_scopes = {portal: self.resolve_portal_scope(portal, catalog) for portal in PORTAL_ORDER}
+        enabled_portals = {str(r["target_portal"]) for r in catalog["routes"].values() if bool(r["enabled"])}
+        active_portals = tuple(p for p in PORTAL_ORDER if p in enabled_portals)
+        portal_scopes = {portal: self.resolve_portal_scope(portal, catalog) for portal in active_portals}
         gtfs_csv = self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"]), base_root)
         gtfs_rows = load_ssot_csv_rows(gtfs_csv.parent)[gtfs_csv.name]
         gtfs_count = sum(1 for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true")
@@ -155,6 +157,13 @@ class ExpAssemblePortalKitsAndMapProcessor(
         )
 
         rel_root = Path(release_dir)
+        for inactive_p in PORTAL_ORDER:
+            if inactive_p not in portal_scopes:
+                stale_p = rel_root / inactive_p
+                if stale_p.is_symlink():
+                    stale_p.unlink()
+                elif stale_p.is_dir():
+                    shutil.rmtree(stale_p)
         features_by_slug, territory_metrics = self.build_territory_boundaries_geojson(
             canonical_root=Path(canonical_root), rollups_root=Path(rollups_root), territories_cfg=catalog["territories"],
         )

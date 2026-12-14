@@ -141,6 +141,8 @@ class LotsInteractiveSvgMixin:
         active_routes = [r for r in catalog["routes"].values() if bool(r["enabled"])]
         for portal, label in portal_preset_labels.items():
             p_routes = [r for r in active_routes if str(r["target_portal"]) == portal]
+            if not p_routes:
+                continue
             mask, selected_slugs = 0, []
             for r in p_routes:
                 mode, slug = str(r["exposure_mode"]), str(r["territory_slug"])
@@ -243,7 +245,7 @@ class LotsInteractiveSvgMixin:
         safe_payload_json = json.dumps({"initial_sel": initial_bitmask, "lots": lots_payload, "presets": presets, "countries": list(_COUNTRY_ORDER), "tiles": map_geom["tile_tuples"]}, separators=(",", ":")).replace("]]>", r"]]\u003e")
         land_svg, borders_cities_svg = self._render_light_basemap_and_cities(map_geom["country_rings_xy"], map_geom["cities"], (24.0, 70.0, 1156.0, 806.0), map_geom["bounds"], None, ("major",), True)
         r_title = html.escape(str(mui["root_title"]).format(catalog_version=catalog_version))
-        r_sub = html.escape(str(mui["root_subtitle"]).format(territories_count=len(lots_payload)))
+        r_sub = html.escape(str(mui["root_subtitle"]).format(territories_count=len(lots_payload), active_portals_count=len(presets)))
         r_lots_hdr = html.escape(str(mui["root_lots_heading"]).format(territories_count=len(lots_payload)))
         svg_text = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
@@ -259,7 +261,7 @@ class LotsInteractiveSvgMixin:
             '<rect x="24" y="70" width="1156" height="806" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1"/>',
             '<rect x="1200" y="16" width="384" height="868" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>',
             '<g font-family="DejaVu Sans, Arial, sans-serif">',
-            f'<text x="1216" y="42" font-size="15" font-weight="700" fill="#1E40AF">{html.escape(str(mui["root_presets_heading"]))}</text>',
+            f'<text x="1216" y="42" font-size="15" font-weight="700" fill="#1E40AF">{html.escape(str(mui["root_presets_heading"]).format(active_portals_count=len(presets)))}</text>',
             f'<text x="1216" y="58" font-size="10.5" fill="#475569">{html.escape(str(mui["root_presets_caption"]))}</text>', *portal_btns_svg,
             f'<text x="1216" y="152" font-size="11.5" font-weight="600" fill="#334155">{r_lots_hdr}</text>', *tier_btns_svg, *lot_chks_svg,
             f'<g onclick="resetSelection()" style="cursor:pointer"><rect x="1216" y="624" width="120" height="26" rx="6" fill="#E2E8F0" stroke="#94A3B8"/><text x="1276" y="641" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F172A">{html.escape(str(mui["reset_label"]))}</text></g>',

@@ -89,7 +89,7 @@ playbooks:
     listing_filename: "LISTING_DATARADE.md"
     subtitle: "Belgium, Luxembourg & Benelux H3 Res 12 (~10 m street cells) & H3 Res 9 (~175 m blocks): {gtfs_count} GTFS & 3D FAR."
     hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) serving pre-signed B2B links (parquet_res12, geoparquet_res9, gpkg_res9, csv_res9)."
-    eu_mcd_rule: "SHOWCASE GOVERNANCE: 3 PUBLIC_LISTING storefronts + 8 PRIVATE_OFFER verticals V1..V6. Display 'Starts at EUR ... / yr' annual pricing and 'Free sample preview' badge."
+    eu_mcd_rule: "SHOWCASE GOVERNANCE: 3 PUBLIC_LISTING storefronts + 8 PRIVATE_OFFER verticals V1..V6 + 2 FREE_SAMPLE previews (EUR 0 / yr). Display 'Starts at EUR ... / yr' annual pricing and 'Free sample preview' badge."
     ui_checklist_extra:
       - "Categories: Geospatial Data | Transit, Mobility, Building Footprint, POI, GIS, Location Data."
       - "Use Cases: Real Estate, Urban & Transport Planning, O-D Mobility, ESG Risk, Data Science, BI."
@@ -309,8 +309,8 @@ svg_ui_labels:
   edition_suffix: "{portal_label} Edition"
   map_ui_labels:
     root_title: "Benelux Cross-Border Commercial Territories ({catalog_version} | OGC:CRS84)"
-    root_subtitle: "{territories_count} Canonical Lots | 4 Portal Presets | H3 Res 6 Grid | Click=Solo, Shift/Ctrl=Multi"
-    root_presets_heading: "Portal Quick Presets (4 Portals)"
+    root_subtitle: "{territories_count} Canonical Lots | {active_portals_count} Active Portal Preset(s) | H3 Res 6 Grid | Click=Solo, Shift/Ctrl=Multi"
+    root_presets_heading: "Active Portal Presets ({active_portals_count})"
     root_presets_caption: "Driven declaratively by commercial_portal_routing_cfg.csv"
     root_lots_heading: "Pricing Tier & {territories_count} Canonical Lots"
     portal_title: "{portal_label} — Territory Coverage ({catalog_version} | OGC:CRS84)"
@@ -360,7 +360,7 @@ pricing_matrices:
       ```sql
       -- Inspect H3 Res 12 (~10 m street cells) canonical spine on a Free Sample
       SELECT country_iso2, COUNT(*) AS res12_cells, ROUND(AVG(data_confidence_score), 3) AS avg_confidence
-      FROM read_parquet('release_{catalog_version}/snowflake/data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-*.parquet')
+      FROM read_parquet('release_{catalog_version}/{primary_portal}/data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-*.parquet')
       WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
       GROUP BY 1 ORDER BY 2 DESC;
       ```

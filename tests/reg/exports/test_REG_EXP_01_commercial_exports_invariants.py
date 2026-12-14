@@ -56,7 +56,10 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         routes = load_commercial_portal_routing_cfg(root)
         columns = load_commercial_columns_cfg(root)
         assert summary["territories_count"] == len(territories) == 10 and "hainaut_namur_ardennes_crossborder" in territories
-        assert summary["datarade_public_count"] == 3 and summary["routes_count"] == 27 and summary["columns_count"] >= 100 and {"dr_eurometropole_v6_crossborder", "dr_hainaut_ardennes_v6_crossborder"}.issubset(routes)
+        assert summary["active_portals"] == ["datarade"] and summary["routes_count"] == 13 and summary["columns_count"] >= 100
+        assert (summary["datarade_public_count"], summary["datarade_private_count"], summary["datarade_free_samples_count"]) == (3, 8, 2)
+        assert sum(1 for r in routes.values() if not r["enabled"] and r["target_portal"] != "datarade") == 16
+        assert {"dr_eurometropole_v6_crossborder", "dr_hainaut_ardennes_v6_crossborder", "dr_sample_brussels_free", "dr_sample_arlon_lux_border"}.issubset(routes)
         assert all(t["country_iso2"] in VALID_TERRITORY_ISO2 for t in territories.values())
         assert not any(k.startswith(("nl_national", "de_national")) for k in territories)
         assert all(not r["allow_mcd_eu"] for r in routes.values() if r["target_portal"] == "snowflake")
@@ -64,7 +67,14 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         assert all(any(r["portal_title_template"].startswith(p) for p in DATABRICKS_TITLE_PREFIXES) for r in routes.values() if r["target_portal"] == "databricks")
         assert all(CARTO_TITLE_RE.match(r["portal_title_template"]) for r in routes.values() if r["target_portal"] == "carto")
         assert all(ANNUAL_EUR_PRICE_RE.search(r["portal_pricing_hint"]) for r in routes.values()) and "/ purchase" not in (root / COMMERCIAL_PORTAL_ROUTING_CSV).read_text(encoding="utf-8").lower()
-        assert routes["dr_lu_cb_public"]["portal_pricing_hint"] == "Starts at EUR 4900 / yr" and routes["dr_be_public"]["portal_pricing_hint"] == "Starts at EUR 6900 / yr" and routes["dr_corridor_public"]["portal_pricing_hint"] == "Starts at EUR 9900 / yr"
+        exp_dr_prices = {
+            "dr_corridor_public": "Starts at EUR 19500 / yr", "dr_be_public": "Starts at EUR 13900 / yr", "dr_lu_cb_public": "Starts at EUR 9900 / yr",
+            "dr_corridor_v3_mobility": "Starts at EUR 13900 / yr", "dr_corridor_v6_crossborder": "Starts at EUR 11900 / yr",
+            "dr_be_v2_retail": "Starts at EUR 9800 / yr", "dr_be_v1_proptech": "Starts at EUR 8900 / yr", "dr_be_v4_insurance": "Starts at EUR 8400 / yr",
+            "dr_scheldt_v5_logistics": "Starts at EUR 7800 / yr", "dr_eurometropole_v6_crossborder": "Starts at EUR 6900 / yr",
+            "dr_hainaut_ardennes_v6_crossborder": "Starts at EUR 6900 / yr", "dr_sample_brussels_free": "EUR 0 / yr", "dr_sample_arlon_lux_border": "EUR 0 / yr",
+        }
+        assert all(routes[rid]["enabled"] and routes[rid]["portal_pricing_hint"] == p for rid, p in exp_dr_prices.items())
         pb_raw = (root / "config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8")
         pb_yaml = yaml.safe_load(pb_raw)
         assert "/ purchase" not in pb_raw.lower() and {"master", "portal", "sku_descriptions"}.issubset(pb_yaml["pricing_matrices"])
@@ -91,7 +101,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         s1 = self.tmp_path / "sim_fk_terr"
         shutil.copytree(base_sim, s1)
         p_rt = s1 / COMMERCIAL_PORTAL_ROUTING_CSV
-        p_rt.write_text(p_rt.read_text(encoding="utf-8").replace(",be_national,", ",ghost_territory,", 1), encoding="utf-8")
+        p_rt.write_text(p_rt.read_text(encoding="utf-8").replace("dr_be_public,be_national,", "dr_be_public,ghost_territory,", 1), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
             validate_commercial_exports_catalog(s1)
 
@@ -139,18 +149,19 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
                 validate_commercial_exports_catalog(sc)
 
-        # 5) Portal & annual pricing rule violations (MCD, PUBLIC_LISTING, raw SKU, prefix, CARTO title, /purchase, non-annual, hierarchy, FREE_SAMPLE)
+        # 5) Mono-portal Datarade & annual pricing rule violations (reactivated snowflake, PUBLIC_LISTING, missing V5/sample, /purchase, non-annual, hierarchy, FREE_SAMPLE, EULA)
         for idx, (old, new) in enumerate((
-            (",false,parquet_res12,CUSTOM_EULA_SNOWFLAKE.md,", ",true,parquet_res12,CUSTOM_EULA_SNOWFLAKE.md,"),
+            ("CUSTOM_EULA_SNOWFLAKE.md,sample_brussels_uccle,false,", "CUSTOM_EULA_SNOWFLAKE.md,sample_brussels_uccle,true,"),
             ("dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PRIVATE_OFFER,", "dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PUBLIC_LISTING,"),
-            ("dbx_be_b4_poles,be_national,B4_N1_N2_N3,databricks,", "dbx_be_b4_poles,be_national,B1_SPINE,databricks,"),
-            (",Belgium Urban Hierarchy N1-N2-N3 Gravity & Pole Accessibility (H3 Res 12 Delta),", ",European Urban Hierarchy N1-N2-N3 Gravity & Pole Accessibility (H3 Res 12 Delta),"),
-            (",Housing - Belgium (H3 Resolution 9),", ",Belgium Housing Data H3 Res 9,"),
-            ("Starts at EUR 4900 / yr", "Starts at EUR 4900 / purchase"),
-            ("Premium Data Annual Subscription (EUR 4900 / yr)", "Premium data (Quarterly Subscription)"),
-            ("Starts at EUR 4500 / yr", "Starts at EUR 7500 / yr"),
-            ("EUR 24000 / yr", "EUR 14900 / yr"),
-            ("Free Sample Preview (EUR 0 / yr)", "Free Sample Preview (EUR 100 / yr)"),
+            ("Starts at EUR 7800 / yr,false,parquet_res12|geoparquet_res9|gpkg_res9|csv_res9,DIRECT_B2B_EULA_TEMPLATE.md,sample_brussels_uccle,true,", "Starts at EUR 7800 / yr,false,parquet_res12|geoparquet_res9|gpkg_res9|csv_res9,DIRECT_B2B_EULA_TEMPLATE.md,sample_brussels_uccle,false,"),
+            ("EUR 0 / yr,false,parquet_res12|geoparquet_res9|gpkg_res9|csv_res9,DIRECT_B2B_EULA_TEMPLATE.md,sample_brussels_uccle,true,", "EUR 0 / yr,false,parquet_res12|geoparquet_res9|gpkg_res9|csv_res9,DIRECT_B2B_EULA_TEMPLATE.md,sample_brussels_uccle,false,"),
+            ("Starts at EUR 9900 / yr", "Starts at EUR 9900 / purchase"),
+            ("Starts at EUR 9800 / yr", "Starts at EUR 9800 / quarter"),
+            ("Starts at EUR 8900 / yr", "Starts at EUR 14500 / yr"),
+            (",EUR 0 / yr,", ",EUR 100 / yr,"),
+            (",EUR 0 / yr,", ",Starts at EUR 0 / yr,"),
+            ("DIRECT_B2B_EULA_TEMPLATE.md", "CUSTOM_EULA_SNOWFLAKE.md"),
+            ("dr_be_v4_insurance,be_national,V4_INSURANCE_CLIMATE_ENV,datarade,PRIVATE_OFFER,", "dr_be_v4_insurance,be_national,V4_INSURANCE_CLIMATE_ENV,datarade,BYOC_TEMPLATE,"),
         )):
             sp = self.tmp_path / f"sim_portal_{idx}"
             shutil.copytree(base_sim, sp)

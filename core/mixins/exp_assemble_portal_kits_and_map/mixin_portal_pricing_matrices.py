@@ -110,21 +110,25 @@ class PortalPricingMatricesMixin:
         sec = m_tpl["section_headers"]
         territories = catalog["territories"]
         active_routes = [r for r in catalog["routes"].values() if bool(r["enabled"])]
+        active_portals = [p for p in PORTAL_ORDER if p in portal_scopes]
+        ctx["primary_portal"] = active_portals[0]
+        ctx["active_portals_count"] = len(active_portals)
 
         p_rows = ["| Portal | Routes | Scoped Territories | Annual Price Range (EUR / yr) | Required Formats | Autonomous Kit Path |", "| :--- | ---: | ---: | :--- | :--- | :--- |"]
-        for portal in PORTAL_ORDER:
+        for portal in active_portals:
             sc = portal_scopes[portal]
             prices = [int(m.group(1)) for r in sc["routes"] for m in (ANNUAL_EUR_PRICE_RE.search(str(r["portal_pricing_hint"])),) if m]
             paid = [p for p in prices if p > 0]
             p_rng = f"EUR {min(paid)}..{max(paid)} / yr (incl. EUR 0 / yr sample)" if (paid and 0 in prices) else (f"EUR {min(paid)}..{max(paid)} / yr" if paid else "EUR 0 / yr")
             p_rows.append(f"| `{portal}` | {len(sc['routes'])} | {len(sc['all_territories'])} | {p_rng} | `{'|'.join(sc['formats'])}` | `release_{catalog_version}/{portal}/` |")
 
-        t_rows = ["| Territory | Category | Coverage | Snowflake | Datarade | Databricks | CARTO |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"]
+        portal_hdrs = [str(templates["playbooks"][p]["portal_label"]) for p in active_portals]
+        t_rows = [f"| Territory | Category | Coverage | {' | '.join(portal_hdrs)} |", "| :--- | :--- | :--- |" + " :--- |" * len(active_portals)]
         for slug, t_info in territories.items():
             if not bool(t_info["enabled"]):
                 continue
             cells: List[str] = []
-            for portal in PORTAL_ORDER:
+            for portal in active_portals:
                 matched = [f"{r['sku_id']}: {r['portal_pricing_hint']}" for r in portal_scopes[portal]["routes"] if str(r["territory_slug"]) == slug]
                 cells.append("<br>".join(matched) if matched else "-")
             t_rows.append(f"| `{slug}` ({t_info['display_name']}) | `{t_info['category']}` | `{t_info['coverage_completeness']}` | {' | '.join(cells)} |")
@@ -191,7 +195,7 @@ class PortalPricingMatricesMixin:
         territories = catalog["territories"]
         written: Dict[str, Path] = {}
 
-        for portal in PORTAL_ORDER:
+        for portal in [p for p in PORTAL_ORDER if p in portal_scopes]:
             sc = portal_scopes[portal]
             p_label = str(templates["playbooks"][portal]["portal_label"])
             p_ctx = {

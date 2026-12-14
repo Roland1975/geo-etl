@@ -16,14 +16,8 @@ from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
 logger = logging.getLogger(__name__)
 
-PORTAL_PLAYBOOK_FILENAMES: Dict[str, str] = {
-    "snowflake": "PUBLISH_PLAYBOOK_SNOWFLAKE.md", "datarade": "PUBLISH_PLAYBOOK_DATARADE.md",
-    "databricks": "PUBLISH_PLAYBOOK_DATABRICKS.md", "carto": "PUBLISH_PLAYBOOK_CARTO.md",
-}
-PORTAL_LISTING_FILENAMES: Dict[str, str] = {
-    "snowflake": "LISTING_SNOWFLAKE.md", "datarade": "LISTING_DATARADE.md",
-    "databricks": "README_DATABRICKS.md", "carto": "LISTING_CARTO.md",
-}
+PORTAL_PLAYBOOK_FILENAMES: Dict[str, str] = {"snowflake": "PUBLISH_PLAYBOOK_SNOWFLAKE.md", "datarade": "PUBLISH_PLAYBOOK_DATARADE.md", "databricks": "PUBLISH_PLAYBOOK_DATABRICKS.md", "carto": "PUBLISH_PLAYBOOK_CARTO.md"}
+PORTAL_LISTING_FILENAMES: Dict[str, str] = {"snowflake": "LISTING_SNOWFLAKE.md", "datarade": "LISTING_DATARADE.md", "databricks": "README_DATABRICKS.md", "carto": "LISTING_CARTO.md"}
 _ROLLUP_EXTRA_DICT_COLS: Tuple[Tuple[str, str, str, str], ...] = (
     ("h3_res9_hex", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"), ("h3_res8_hex", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"),
     ("country_iso2_dominant", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"), ("is_border_hex", "BOOLEAN", "CDLA_2_0", "rollup_bi_res9_res8"),
@@ -102,9 +96,12 @@ class PortalPlaybooksAndDocsMixin:
         dyn_ctx: Dict[str, Any] = {"res12_cells": f"{r12_n:,}", "res12_cells_short": r12_s, "res9_hexes": f"{r9_n:,}", "res9_hexes_short": r9_s, "gtfs_count": int(gtfs_count), "countries_count": cc_cnt, "territories_count": int(catalog["territories_count"]), "basins_count": basins_cnt, "catalog_version": catalog_version, "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region}
         playbook_paths, listing_paths = {}, {}
         for portal, pb_name in PORTAL_PLAYBOOK_FILENAMES.items():
+            p_routes = routes_by_portal[portal]
+            if not p_routes:
+                continue
             docs_dir = Path(release_dir) / portal / "docs"
             docs_dir.mkdir(parents=True, exist_ok=True)
-            p_routes, pb_spec = routes_by_portal[portal], templates["playbooks"][portal]
+            pb_spec = templates["playbooks"][portal]
             routed_slugs = list(dict.fromkeys(str(r["territory_slug"]) for r in p_routes))
             portal_terr_cnt = len(list(dict.fromkeys([*routed_slugs, *(str(r["sample_territory_slug"]) for r in p_routes)])))
             p_ctx = {**dyn_ctx, "portal_label": str(pb_spec["portal_label"]), "portal_territories_count": portal_terr_cnt}
@@ -177,7 +174,7 @@ class PortalPlaybooksAndDocsMixin:
             tmp_ls.write_text("\n".join(ls_lines) + "\n", encoding="utf-8")
             os.replace(tmp_ls, ls_path)
             playbook_paths[portal], listing_paths[portal] = pb_path, ls_path
-        return {"playbooks": playbook_paths, "listings": listing_paths, "routes_by_portal": {p: len(v) for p, v in routes_by_portal.items()}, "total_active_routes": len(active_routes)}
+        return {"playbooks": playbook_paths, "listings": listing_paths, "routes_by_portal": {p: len(v) for p, v in routes_by_portal.items() if v}, "total_active_routes": len(active_routes)}
 
     def render_legal_and_manifests(
         self: Any, release_dir: Path, portal_scopes: Mapping[str, Mapping[str, Any]], catalog: Mapping[str, Any],
@@ -209,26 +206,28 @@ class PortalPlaybooksAndDocsMixin:
                 os.replace(tmp_p, out_p)
                 legal_paths.append(out_p)
 
-        dbx_tables: List[Dict[str, Any]] = []
-        for route in catalog["routes"].values():
-            if not bool(route["enabled"]) or str(route["target_portal"]) != "databricks":
-                continue
-            sku_id = str(route["sku_id"])
-            if sku_id in DATABRICKS_FORBIDDEN_RAW_SKUS:
-                raise ValueError(f"[REG-EXP-03] Forbidden standalone raw SKU '{sku_id}' in Databricks route '{route['route_id']}'.")
-            for pack_id in (_DATABRICKS_SKU_PACK_MAP[sku_id] if sku_id in _DATABRICKS_SKU_PACK_MAP else ("pack_gtfs_tt_res12_mob",)):
-                dbx_tables.append({
-                    "route_id": str(route["route_id"]), "sku_id": sku_id, "territory_slug": str(route["territory_slug"]),
-                    "exposure_mode": str(route["exposure_mode"]), "name": f"{pack_id}__{route['territory_slug']}", "format": "delta",
-                    "location": f"{s3_bucket_uri.rstrip('/')}/release_{catalog_version}/databricks/data/delta/{pack_id}/territory={route['territory_slug']}",
-                })
-        ds_payload = {"version": 1, "storage_provider": "aws_s3", "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region, "catalog_version": catalog_version, "shares": [{"name": f"geo_commercial_benelux_{catalog_version.replace('.', '_')}", "schemas": [{"name": "derived_multimodal", "tables": dbx_tables}]}]}
-        dbx_manifests_dir = Path(release_dir) / "databricks" / "manifests"
-        dbx_manifests_dir.mkdir(parents=True, exist_ok=True)
-        ds_path = dbx_manifests_dir / "delta_sharing_config.json"
-        tmp_ds = ds_path.with_suffix(f".tmp.{os.getpid()}.json")
-        tmp_ds.write_text(json.dumps(ds_payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp_ds, ds_path)
+        ds_path: Optional[Path] = None
+        if "databricks" in portal_scopes:
+            dbx_tables: List[Dict[str, Any]] = []
+            for route in catalog["routes"].values():
+                if not bool(route["enabled"]) or str(route["target_portal"]) != "databricks":
+                    continue
+                sku_id = str(route["sku_id"])
+                if sku_id in DATABRICKS_FORBIDDEN_RAW_SKUS:
+                    raise ValueError(f"[REG-EXP-03] Forbidden standalone raw SKU '{sku_id}' in Databricks route '{route['route_id']}'.")
+                for pack_id in (_DATABRICKS_SKU_PACK_MAP[sku_id] if sku_id in _DATABRICKS_SKU_PACK_MAP else ("pack_gtfs_tt_res12_mob",)):
+                    dbx_tables.append({
+                        "route_id": str(route["route_id"]), "sku_id": sku_id, "territory_slug": str(route["territory_slug"]),
+                        "exposure_mode": str(route["exposure_mode"]), "name": f"{pack_id}__{route['territory_slug']}", "format": "delta",
+                        "location": f"{s3_bucket_uri.rstrip('/')}/release_{catalog_version}/databricks/data/delta/{pack_id}/territory={route['territory_slug']}",
+                    })
+            ds_payload = {"version": 1, "storage_provider": "aws_s3", "s3_bucket_uri": s3_bucket_uri, "s3_region": s3_region, "catalog_version": catalog_version, "shares": [{"name": f"geo_commercial_benelux_{catalog_version.replace('.', '_')}", "schemas": [{"name": "derived_multimodal", "tables": dbx_tables}]}]}
+            dbx_manifests_dir = Path(release_dir) / "databricks" / "manifests"
+            dbx_manifests_dir.mkdir(parents=True, exist_ok=True)
+            ds_path = dbx_manifests_dir / "delta_sharing_config.json"
+            tmp_ds = ds_path.with_suffix(f".tmp.{os.getpid()}.json")
+            tmp_ds.write_text(json.dumps(ds_payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp_ds, ds_path)
         return {"legal_files": legal_paths, "delta_sharing_config": ds_path, "gtfs_operators_count": len(gtfs_active)}
 
     def write_release_manifest_and_audit_report(

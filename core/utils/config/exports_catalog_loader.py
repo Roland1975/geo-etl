@@ -16,6 +16,7 @@ VALID_COMMERCIAL_BLOCKS: FrozenSet[str] = frozenset({"B1_SPINE", "B2_LOCAL", "B3
 VALID_COMMERCIAL_DTYPES: FrozenSet[str] = frozenset({"BIGINT", "INTEGER", "FLOAT", "DOUBLE", "BOOLEAN", "VARCHAR"})
 VALID_COMMERCIAL_LICENSES: FrozenSet[str] = frozenset({"CDLA_2_0", "ODBL_1_0", "GTFS"})
 VALID_COMMERCIAL_PORTALS: FrozenSet[str] = frozenset({"snowflake", "datarade", "databricks", "carto"})
+ACTIVE_COMMERCIAL_PORTALS: FrozenSet[str] = frozenset({"datarade"})
 VALID_EXPOSURE_MODES: FrozenSet[str] = frozenset({"PUBLIC_LISTING", "PRIVATE_OFFER", "FREE_SAMPLE", "BYOC_TEMPLATE"})
 VALID_COMMERCIAL_TIERS: FrozenSet[str] = frozenset({"DISCOVERY", "PRO", "ENTERPRISE"})
 VALID_COMMERCIAL_VERTICALS: FrozenSet[str] = frozenset({"V1_PROPTECH_RESIDENTIAL", "V2_RETAIL_FRANCHISE", "V3_MOBILITY_GTFS", "V4_INSURANCE_CLIMATE_ENV", "V5_INDUSTRY_LOGISTICS", "V6_CROSSBORDER_BENELUX"})
@@ -35,6 +36,7 @@ FORBIDDEN_INTERNAL_COL_PATTERNS: Tuple[re.Pattern[str], ...] = (
 CARTO_TITLE_RE = re.compile(r"^[A-Za-z0-9 &/+-]+ - [A-Za-z0-9 &/+-]+ \(H3 Resolution (?:8|9|12)\)$")
 ANNUAL_EUR_PRICE_RE = re.compile(r"\bEUR\s+(\d+)\s*/\s*yr\b")
 _DATARADE_ANNUAL_PRICE_RE = re.compile(r"^Starts at EUR (\d+) / yr$")
+_DATARADE_FREE_PRICE_RE = re.compile(r"^EUR 0 / yr$")
 _FORBIDDEN_PURCHASE_PRICE_RE = re.compile(r"/\s*purchase\b", re.IGNORECASE)
 DATABRICKS_FORBIDDEN_RAW_SKUS: FrozenSet[str] = frozenset({"B1_SPINE", "B2_LOCAL", "pack_spine_res12", "pack_local_res12"})
 DATABRICKS_TITLE_PREFIXES: Tuple[str, ...] = ("Belgium", "Luxembourg", "Benelux")
@@ -186,6 +188,7 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
         raise ValueError("[REG-EXP-01] [GLOBAL-ARC-30] commercial_portal_routing_cfg.csv has 0 enabled routes.")
     datarade_public_territories: List[str] = []
     datarade_private_verticals: List[str] = []
+    datarade_free_samples: List[str] = []
     portals_seen: set[str] = set()
     pricing_by_pair: Dict[Tuple[str, str], Dict[str, List[Tuple[str, str, int]]]] = {}
     for r in active_routes:
@@ -209,12 +212,25 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
             if r["allow_mcd_eu"] or r["required_formats"] != ["parquet_res12"] or r["eula_template"] != "CUSTOM_EULA_SNOWFLAKE.md":
                 raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Snowflake route '{rid}' violates EU MCD=false / parquet_res12 / EULA invariant.")
         elif portal == "datarade":
-            if set(r["required_formats"]) != _DATARADE_REQUIRED_FORMATS or not _DATARADE_REQUIRED_ATTRS.issubset(set(r["portal_attributes"])) or not _DATARADE_ANNUAL_PRICE_RE.match(pricing_hint) or r["eula_template"] != "DIRECT_B2B_EULA_TEMPLATE.md":
-                raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade route '{rid}' violates dual-format / attributes / pricing / EULA invariant.")
-            if r["exposure_mode"] == "PUBLIC_LISTING":
-                datarade_public_territories.append(t_slug)
-            elif r["exposure_mode"] == "PRIVATE_OFFER" and sku in VALID_COMMERCIAL_VERTICALS:
-                datarade_private_verticals.append(sku)
+            if set(r["required_formats"]) != _DATARADE_REQUIRED_FORMATS or not _DATARADE_REQUIRED_ATTRS.issubset(set(r["portal_attributes"])) or r["eula_template"] != "DIRECT_B2B_EULA_TEMPLATE.md":
+                raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade route '{rid}' violates dual-format / attributes / EULA invariant.")
+            if r["exposure_mode"] == "FREE_SAMPLE":
+                if sku != "FREE_SAMPLE" or territories[t_slug]["category"] != "FREE_SAMPLE" or not _DATARADE_FREE_PRICE_RE.match(pricing_hint) or price_eur != 0:
+                    raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade FREE_SAMPLE route '{rid}' must use FREE_SAMPLE SKU/territory and 'EUR 0 / yr'.")
+                datarade_free_samples.append(t_slug)
+            elif r["exposure_mode"] in ("PUBLIC_LISTING", "PRIVATE_OFFER"):
+                if not _DATARADE_ANNUAL_PRICE_RE.match(pricing_hint) or price_eur <= 0:
+                    raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade paid route '{rid}' must use 'Starts at EUR <int> / yr' (>0): {pricing_hint!r}.")
+                if r["exposure_mode"] == "PUBLIC_LISTING":
+                    if sku != "PRO_FULL":
+                        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade PUBLIC_LISTING route '{rid}' must use PRO_FULL SKU (got '{sku}').")
+                    datarade_public_territories.append(t_slug)
+                else:
+                    if sku not in VALID_COMMERCIAL_VERTICALS:
+                        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade PRIVATE_OFFER route '{rid}' must use V1..V6 vertical SKU (got '{sku}').")
+                    datarade_private_verticals.append(sku)
+            else:
+                raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Unsupported Datarade exposure_mode '{r['exposure_mode']}' on route '{rid}'.")
         elif portal == "databricks":
             if sku in DATABRICKS_FORBIDDEN_RAW_SKUS or r["required_formats"] != ["delta_res12"] or r["eula_template"] != "CUSTOM_EULA_DATABRICKS.md" or not any(r["portal_title_template"].startswith(pfx) for pfx in DATABRICKS_TITLE_PREFIXES):
                 raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Databricks route '{rid}' violates derived-only SKU / delta_res12 / country-prefix / EULA invariant.")
@@ -227,24 +243,31 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
                 for hi_rid, hi_sku, hi_p in buckets[hi_key]:
                     if lo_p >= hi_p:
                         raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Pricing hierarchy violation on ({p_name}, {t_name}): {lo_rid} ({lo_sku}=EUR {lo_p}) >= {hi_rid} ({hi_sku}=EUR {hi_p}).")
-    if portals_seen != VALID_COMMERCIAL_PORTALS:
-        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Missing target portals: {sorted(VALID_COMMERCIAL_PORTALS - portals_seen)}.")
+    if portals_seen != ACTIVE_COMMERCIAL_PORTALS:
+        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Expected active mono-portal {sorted(ACTIVE_COMMERCIAL_PORTALS)}, got {sorted(portals_seen)}.")
     if len(datarade_public_territories) != 3 or set(datarade_public_territories) != {"benelux_fr_de_corridor", "be_national", "lu_crossborder_basin"}:
         raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade must expose exactly 3 PUBLIC_LISTING cap listings (got {datarade_public_territories}).")
-    if set(datarade_private_verticals) != VALID_COMMERCIAL_VERTICALS:
-        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade PRIVATE_OFFER must cover all 6 verticals V1..V6.")
+    if len(datarade_private_verticals) != 8 or set(datarade_private_verticals) != VALID_COMMERCIAL_VERTICALS:
+        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade PRIVATE_OFFER must expose 8 routes covering V1..V6 (got {len(datarade_private_verticals)}).")
+    if len(datarade_free_samples) != 2 or set(datarade_free_samples) != {"sample_brussels_uccle", "sample_arlon_lux_border"}:
+        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Datarade FREE_SAMPLE must expose exactly 2 samples (got {datarade_free_samples}).")
+    if len(active_routes) != 13:
+        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Expected exactly 13 active Datarade routes, found {len(active_routes)}.")
     active_cols = [c for c in columns.values() if c["enabled"]]
     if {c["block_id"] for c in active_cols} != VALID_COMMERCIAL_BLOCKS or {c["tier_min"] for c in active_cols} != VALID_COMMERCIAL_TIERS or {v for c in active_cols for v in c["verticals"]} != VALID_COMMERCIAL_VERTICALS:
         raise ValueError("[REG-EXP-01] [GLOBAL-ARC-30] Incomplete columns catalog coverage across 5 blocks, 3 tiers, and 6 verticals.")
     return {
         "territories": territories, "routes": routes, "columns": columns,
         "territories_count": len(active_territories), "routes_count": len(active_routes),
-        "columns_count": len(active_cols), "datarade_public_count": len(datarade_public_territories),
+        "columns_count": len(active_cols), "active_portals": sorted(portals_seen),
+        "datarade_public_count": len(datarade_public_territories),
+        "datarade_private_count": len(datarade_private_verticals),
+        "datarade_free_samples_count": len(datarade_free_samples),
     }
 
 
 __all__ = [
-    "ANNUAL_EUR_PRICE_RE", "CARTO_TITLE_RE", "COMMERCIAL_COLUMNS_CSV", "COMMERCIAL_PORTAL_ROUTING_CSV", "COMMERCIAL_TERRITORIES_CSV",
+    "ACTIVE_COMMERCIAL_PORTALS", "ANNUAL_EUR_PRICE_RE", "CARTO_TITLE_RE", "COMMERCIAL_COLUMNS_CSV", "COMMERCIAL_PORTAL_ROUTING_CSV", "COMMERCIAL_TERRITORIES_CSV",
     "DATABRICKS_FORBIDDEN_RAW_SKUS", "DATABRICKS_TITLE_PREFIXES", "FORBIDDEN_INTERNAL_COL_PATTERNS",
     "VALID_CARTO_CATEGORIES", "VALID_COMMERCIAL_BLOCKS", "VALID_COMMERCIAL_DTYPES", "VALID_COMMERCIAL_LICENSES",
     "VALID_COMMERCIAL_PORTALS", "VALID_COMMERCIAL_TIERS", "VALID_COMMERCIAL_VERTICALS",

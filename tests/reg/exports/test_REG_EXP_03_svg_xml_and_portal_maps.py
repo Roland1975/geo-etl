@@ -92,21 +92,23 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
             overture_divisions_dir=ov_div_dir, root_dir=Path("."),
         )
 
-        # 1) Exact 45 SVGs inventory (39 assets + 4 coverage maps + 2 lots maps), root==mirror parity, < 1.5 MB ceiling & summary metrics
-        assert res["summary_metrics"]["portal_coverage_maps_count"] == 4 and res["summary_metrics"]["asset_svgs_count"] == 39 and THEMATIC_MAP_ASSET_FILENAMES == ("05_map_samples.svg",)
+        # 1) Exact 15 SVGs inventory (12 Datarade assets + 1 coverage map + 2 lots maps), root==mirror parity, < 1.5 MB ceiling & summary metrics
+        active_portals = ("datarade",)
+        assert res["summary_metrics"]["portal_coverage_maps_count"] == 1 and res["summary_metrics"]["asset_svgs_count"] == 12 and THEMATIC_MAP_ASSET_FILENAMES == ("05_map_samples.svg",)
+        assert all(not (rel_dir / p).exists() for p in PORTAL_ORDER if p not in active_portals)
         root_map, mirror_map = rel_dir / "reports" / "commercial_lots_map.svg", run_rep_dir / "commercial_lots_map.svg"
         assert root_map.is_file() and mirror_map.is_file() and root_map.read_text(encoding="utf-8") == mirror_map.read_text(encoding="utf-8")
-        portal_cov_maps = {p: rel_dir / p / "reports" / f"coverage_map_{p}.svg" for p in PORTAL_ORDER}
-        editorial_svgs = [rel_dir / p / "assets" / f for p in PORTAL_ORDER for f in ASSET_SVG_FILENAMES if not f.startswith("05")]
-        samples_svgs = [rel_dir / p / "assets" / "05_map_samples.svg" for p in PORTAL_ORDER]
-        terr_map_svgs = [p_svg for p in PORTAL_ORDER for p_svg in sorted((rel_dir / p / "assets").glob("05_map_*.svg")) if p_svg.name != "05_map_samples.svg"]
-        all_45_svgs = [root_map, mirror_map, *portal_cov_maps.values(), *editorial_svgs, *samples_svgs, *terr_map_svgs]
-        assert len(editorial_svgs) == 20 and len(samples_svgs) == 4 and len(terr_map_svgs) == 15 and len(all_45_svgs) == 45
-        assert all(p.is_file() and p.stat().st_size < 1_500_000 for p in all_45_svgs)
-        assert all(not any((rel_dir / p / "assets" / leg).exists() for leg in ("05_territory_coverage_map.svg", "05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg")) for p in PORTAL_ORDER)
+        portal_cov_maps = {p: rel_dir / p / "reports" / f"coverage_map_{p}.svg" for p in active_portals}
+        editorial_svgs = [rel_dir / p / "assets" / f for p in active_portals for f in ASSET_SVG_FILENAMES if not f.startswith("05")]
+        samples_svgs = [rel_dir / p / "assets" / "05_map_samples.svg" for p in active_portals]
+        terr_map_svgs = [p_svg for p in active_portals for p_svg in sorted((rel_dir / p / "assets").glob("05_map_*.svg")) if p_svg.name != "05_map_samples.svg"]
+        all_15_svgs = [root_map, mirror_map, *portal_cov_maps.values(), *editorial_svgs, *samples_svgs, *terr_map_svgs]
+        assert len(editorial_svgs) == 5 and len(samples_svgs) == 1 and len(terr_map_svgs) == 6 and len(all_15_svgs) == 15
+        assert all(p.is_file() and p.stat().st_size < 1_500_000 for p in all_15_svgs)
+        assert all(not any((rel_dir / p / "assets" / leg).exists() for leg in ("05_territory_coverage_map.svg", "05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg")) for p in active_portals)
 
-        # 2) Strict ET.fromstring(), 1600x900, 0 violet, 0 paint-order, 0 legacy CRS, Light-Mode #F8FAFC & explicit font-family on 39 assets
-        for svg_p in all_45_svgs:
+        # 2) Strict ET.fromstring(), 1600x900, 0 violet, 0 paint-order, 0 legacy CRS, Light-Mode #F8FAFC & explicit font-family on 12 assets
+        for svg_p in all_15_svgs:
             txt = svg_p.read_text(encoding="utf-8")
             root = ET.fromstring(txt)
             assert root.attrib["viewBox"] == "0 0 1600 900" and root.attrib["width"] == "1600" and root.attrib["height"] == "900"
@@ -121,10 +123,10 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
             ed_txt = ed_p.read_text(encoding="utf-8")
             assert 'fill="#FFFFFF"' in ed_txt and 'fill="#0F172A"' in ed_txt and "~10 m" in ed_txt and "~175 m" in ed_txt and all(j not in ed_txt for j in banned_jargon)
 
-        # 3) Dissociated 05_map_{slug}.svg (3+6+3+3=15) & 05_map_samples.svg: double-text halo, sapphire palette, 0 #005A9C & inter-portal sealing
-        exp_tmaps = {"snowflake": 3, "datarade": 6, "databricks": 3, "carto": 3}
+        # 3) Dissociated 05_map_{slug}.svg (6) & 05_map_samples.svg: double-text halo, sapphire palette, 0 #005A9C & inter-portal sealing
+        exp_tmaps = {"datarade": 6}
         halo_toks = ('fill="none" stroke="#FFFFFF"', 'stroke-linejoin="round"', 'fill="#0F172A" stroke="none"')
-        for portal in PORTAL_ORDER:
+        for portal in active_portals:
             other_p = [o for o in PORTAL_ORDER if o != portal]
             p_tmaps = [p_svg for p_svg in sorted((rel_dir / portal / "assets").glob("05_map_*.svg")) if p_svg.name != "05_map_samples.svg"]
             assert len(p_tmaps) == exp_tmaps[portal]
@@ -178,7 +180,7 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
         ):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
                 proc.validate_svg_xml_and_palette(bad_svg, "neg_case.svg")
-        for lbl in ("generic.svg", "snowflake/assets/05_map_be_national.svg"):
+        for lbl in ("generic.svg", "datarade/assets/05_map_be_national.svg"):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*font-family"):
                 proc.validate_svg_xml_and_palette(missing_font_svg, lbl, require_explicit_text_font=(lbl == "generic.svg"))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*svg_max_bytes"):
