@@ -17,14 +17,12 @@ from shapely.ops import unary_union
 logger = logging.getLogger(__name__)
 
 ASSET_SVG_FILENAMES: Tuple[str, ...] = (
-    "01_architecture_h3_res12.svg",
-    "02_crossborder_proof_benelux.svg",
-    "03_multimodal_gtfs_13_ops.svg",
-    "04_urban_micro_granularity.svg",
-    "05a_corridor_and_countries.svg",
-    "05b_regional_packs_split.svg",
-    "05c_free_samples_zoom.svg",
-    "06_build_vs_buy_roi.svg",
+    "01_layers_res12.svg",
+    "02_crossborder_5_countries.svg",
+    "03_gtfs_13_operators.svg",
+    "04_scales_10m_175m.svg",
+    "05_map_samples.svg",
+    "06_build_vs_buy.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = (

@@ -70,7 +70,7 @@ class SandboxValidatorTool(SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin
                 return {"status": "SKIPPED", "reason": f"Portal '{portal}' has no GeoParquet/GPKG/CSV rollup formats", "geoparquet": r4a, "gpkg_and_csv": r4b}
             return {"status": "PASS", "geoparquet": r4a, "gpkg_and_csv": r4b}
         if gate_id == "5":
-            return self.rasterize_and_validate_svg_assets(release_dir, out_dir, portal=portal)
+            return self.rasterize_and_validate_svg_assets(release_dir, out_dir, portal=portal, portal_manifest=manifest if portal else None)
         raise ValueError(f"[REG-EXP-04] Unsupported sandbox gate '{gate_id}'.")
 
     def execute(  # type: ignore[override]

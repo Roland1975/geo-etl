@@ -171,10 +171,10 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         assert guide_p.is_file()
         guide_txt = guide_p.read_text(encoding="utf-8")
         assert guide_txt.splitlines()[0] == "# docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
-        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring", "37", "05a_corridor_and_countries", "pixel-diff", "unrouted_rollup_res8"):
+        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring", "45", "44", "05_map_", "pixel-diff", "unrouted_rollup_res8"):
             assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md token: {gtok}"
-        assert EXPECTED_ASSET_SVGS == ASSET_SVG_FILENAMES and len(EXPECTED_ASSET_SVGS) == 8
-        assert {"05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg"}.issubset(set(EXPECTED_ASSET_SVGS))
+        assert EXPECTED_ASSET_SVGS == ASSET_SVG_FILENAMES and len(EXPECTED_ASSET_SVGS) == 6
+        assert {"01_layers_res12.svg", "05_map_samples.svg", "06_build_vs_buy.svg"}.issubset(set(EXPECTED_ASSET_SVGS)) and not any(s.startswith(("05a_", "05b_", "05c_")) for s in EXPECTED_ASSET_SVGS)
 
         # 7) Zero banned violet hex codes in Stage 30 templates & code
         banned_v = {h.upper() for h in BANNED_VIOLET_HEX_CODES}

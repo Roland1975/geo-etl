@@ -72,7 +72,7 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
         for nb_name in ("quickstart_databricks.ipynb", "executive_demo.ipynb"):
             (nb_dir / nb_name).write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [{"cell_type": "code", "execution_count": None, "outputs": [], "source": ["x = 1"]}]}), encoding="utf-8")
         svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#F8FAFC"/><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">Metric A</text><text font-family="DejaVu Sans">Metric B</text><text font-family="DejaVu Sans">Footer</text></svg>'
-        for svg_n in EXPECTED_ASSET_SVGS:
+        for svg_n in (*EXPECTED_ASSET_SVGS, "05_map_be_national.svg"):
             (assets_dir / svg_n).write_text(svg_ok, encoding="utf-8")
 
         mf_files = [{"path": p.relative_to(rel).as_posix(), "num_rows": n} for p, n in ((spine_p, 3), (r9_pq, 2), (gpq_p, 2))]
@@ -153,7 +153,7 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
             assert tool.validate_pyspark_delta_and_iceberg(rel, out_dir, manifest, sample_only=True)["delta_tables_verified"] == 1
             assert tool.validate_sql_dialects_and_h3_ast(rel)["files_parsed"] == 4
             assert tool.validate_notebooks_headless(rel, out_dir)["code_cells_executed"] == 2
-            assert len(EXPECTED_ASSET_SVGS) == 8 and tool.rasterize_and_validate_svg_assets(rel, out_dir)["pngs_validated"] == 8
+            assert len(EXPECTED_ASSET_SVGS) == 6 and tool.rasterize_and_validate_svg_assets(rel, out_dir)["pngs_validated"] == 7
 
             fake_fields.append(types.SimpleNamespace(name="bad_short", dataType=_ShortT()))
             with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):

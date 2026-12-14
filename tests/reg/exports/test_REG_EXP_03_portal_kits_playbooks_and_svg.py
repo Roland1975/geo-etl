@@ -71,14 +71,14 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         # 1) Non-Cartesian counts, 0 root flat folders & 0 Parquet duplication under 4 portal kits
         sm = res["summary_metrics"]
         assert sm["active_routes_count"] == 27 and sm["portal_kits_count"] == 4 and sm["portal_manifests_count"] == 4
-        assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 12, 4, 2, 1, 3, 32)
+        assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 12, 4, 2, 1, 3, 39)
         for flat_bad in ("docs", "legal", "sql", "notebooks", "assets", "manifests/delta_sharing_config.json", "manifests/territory_boundaries.geojson"):
             assert not (rel_dir / flat_bad).exists(), f"Unexpected flat root artifact: {flat_bad}"
         assert all(not list((rel_dir / p).rglob("*.parquet")) for p in PORTAL_ORDER)
 
         # 2) Per-portal sealing: docs/, DATA_DICTIONARY.csv, CHANGELOG.md, legal/ (3 files/portal), assets/ & manifests/
         expected_eula = {"snowflake": "CUSTOM_EULA_SNOWFLAKE.md", "datarade": "DIRECT_B2B_EULA_TEMPLATE.md", "databricks": "CUSTOM_EULA_DATABRICKS.md", "carto": "EULA_CARTO_SPATIAL.md"}
-        expected_gj_cnt, expected_rt_cnt = {"snowflake": 5, "datarade": 8, "databricks": 5, "carto": 5}, {"snowflake": 7, "datarade": 11, "databricks": 5, "carto": 4}
+        expected_gj_cnt, expected_rt_cnt, exp_img_cnt = {"snowflake": 5, "datarade": 8, "databricks": 5, "carto": 5}, {"snowflake": 7, "datarade": 11, "databricks": 5, "carto": 4}, {"snowflake": 9, "datarade": 12, "databricks": 9, "carto": 9}
         gtfs_ops = [r["operator_name"] for r in load_ssot_csv_rows(Path("config/csv"))["gtfs_sources_cfg.csv"] if r["enabled"].strip().lower() == "true"]
         assert len(gtfs_ops) == 13
         unres_re = re.compile(r"\{[a-z][a-z0-9_]*\}")
@@ -89,7 +89,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             pb_txt = (p_dir / "docs" / PORTAL_PLAYBOOK_FILENAMES[portal]).read_text(encoding="utf-8")
             ls_txt = (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).read_text(encoding="utf-8")
             assert not unres_re.search(pb_txt) and not unres_re.search(ls_txt) and all(g in pb_txt for g in glosses)
-            assert "Image #1 (Hero Cover)" in pb_txt and "assets/05a_corridor_and_countries.png" in pb_txt and "assets/05b_regional_packs_split.png" in pb_txt and "assets/05c_free_samples_zoom.png" in pb_txt and "Image #8" in pb_txt and "05_territory_coverage_map" not in pb_txt
+            assert "Image #1 (Hero Cover)" in pb_txt and f"Image #{exp_img_cnt[portal]}" in pb_txt and "assets/05_map_benelux_fr_de_corridor.png" in pb_txt and "assets/05_map_samples.png" in pb_txt and "assets/01_layers_res12.png" in pb_txt and "assets/06_build_vs_buy.png" in pb_txt and not any(k in pb_txt for k in ("05a_", "05b_", "05c_", "05_territory_coverage_map"))
             assert "s3://geo-etl-commercial-eu-west-1" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
             subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
             assert len(subs) == expected_rt_cnt[portal] and len(set(subs)) == len(subs) and all(0 < len(s) <= 160 for s in subs)
@@ -107,10 +107,10 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             assert all(not unres_re.search((p_dir / "legal" / fn).read_text(encoding="utf-8")) for fn in legal_names)
             attr_txt = (p_dir / "legal" / "ATTRIBUTION_AND_LICENSES.txt").read_text(encoding="utf-8")
             assert all(op in attr_txt for op in gtfs_ops) and "0 PII" in (p_dir / "legal" / "PRIVACY_GDPR_STATEMENT.md").read_text(encoding="utf-8")
-            assert len(ASSET_SVG_FILENAMES) == 8 and all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES)
-            ed_txts = [(p_dir / "assets" / s).read_text(encoding="utf-8") for s in ASSET_SVG_FILENAMES if not s.startswith("05")]
-            assert all(not unres_re.search(t) and "#005A9C" not in t.upper() for t in ed_txts) and "#1E40AF" in ed_txts[0]
-            assert all("<script" not in (p_dir / "assets" / s).read_text(encoding="utf-8") for s in ASSET_SVG_FILENAMES if s.startswith("05"))
+            p_svgs = sorted((p_dir / "assets").glob("*.svg"))
+            assert len(ASSET_SVG_FILENAMES) == 6 and len(p_svgs) == exp_img_cnt[portal] and all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES) and not any(p.name.startswith(("05a_", "05b_", "05c_")) for p in p_svgs)
+            a_txts = [p.read_text(encoding="utf-8") for p in p_svgs]
+            assert all(not unres_re.search(t) and "#005A9C" not in t.upper() and "paint-order" not in t.lower() and "<script" not in t for t in a_txts) and "#1E40AF" in (p_dir / "assets" / "01_layers_res12.svg").read_text(encoding="utf-8")
             cov_xml = (p_dir / "reports" / f"coverage_map_{portal}.svg").read_text(encoding="utf-8").split("<script", 1)[0]
             assert not unres_re.search(cov_xml) and "#1E40AF" in cov_xml and "#005A9C" not in cov_xml.upper() and ",event)" in cov_xml
             gj_raw = (p_dir / "manifests" / "territory_boundaries.geojson").read_text(encoding="utf-8")
@@ -124,7 +124,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
 
         assert "allow_mcd_eu=false" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8") and "quickstart_snowflake.ipynb" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8")
         dr_pb = (rel_dir / "datarade/docs/PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
-        assert dr_pb.count("(`PUBLIC_LISTING`") == 3 and dr_pb.count("(`PRIVATE_OFFER`") == 8 and "Starts at EUR " in dr_pb
+        assert dr_pb.count("(`PUBLIC_LISTING`") == 3 and dr_pb.count("(`PRIVATE_OFFER`") == 8 and "Starts at EUR " in dr_pb and "assets/05_map_hainaut_namur_ardennes_crossborder.png" in dr_pb
         dbx_pb = (rel_dir / "databricks/docs/PUBLISH_PLAYBOOK_DATABRICKS.md").read_text(encoding="utf-8")
         assert "(`B1_SPINE`" not in dbx_pb and "(`B2_LOCAL`" not in dbx_pb and "delta_res12" in dbx_pb
         carto_titles = re.findall(r"\*\*Title \(copy-paste\)\*\*: `([^`]+)`", (rel_dir / "carto/docs/PUBLISH_PLAYBOOK_CARTO.md").read_text(encoding="utf-8"))

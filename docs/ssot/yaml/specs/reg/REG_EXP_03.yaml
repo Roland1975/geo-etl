@@ -11,12 +11,12 @@ specifications:
       0 Cloudflare R2, AWS S3 eu-west-1/eu-central-1 unique) :
       1) 4 kits portails étanches sous release_<ver>/{snowflake,datarade,databricks,carto}/ partageant
       release_<ver>/data/ à la racine via hardlinks zéro-copie Stages 30-40 (0 duplication Parquet, 0
-      dossier plat racine) : docs/ (PUBLISH_PLAYBOOK_*.md Image #1..#8, sous-titres uniques <= 160 car.,
-      listing, CHANGELOG.md scopé, DATA_DICTIONARY.csv filtré sans colonne interne bannie), 3 legal/
-      (EULA + 13 opérateurs GTFS + RGPD 0 PII), 8 SVGs 1600x900 sous assets/ ({01..04,05a,05b,05c,06},
-      0 fuite inter-portails) et manifests/ filtrés (territory_boundaries.geojson OGC:CRS84 CCW sans
-      micro-trou < 1e-4 deg², release_manifest.json 0 rollup_res8 non routé via cache SHA-256 partagé,
-      delta_sharing_config.json exclusivement sous databricks/manifests/).
+      dossier plat racine) : docs/ (PUBLISH_PLAYBOOK_*.md séquence dynamique Image #1..#N, sous-titres
+      uniques <= 160 car., listing, CHANGELOG.md scopé, DATA_DICTIONARY.csv sans colonne interne), 3
+      legal/ (EULA + 13 GTFS + RGPD 0 PII), 39 SVGs assets 1600x900 (20 éditoriaux courts 01..04/06 +
+      4 05_map_samples + 15 05_map_{territory_slug} pleine page, 0 fuite) et manifests/ filtrés
+      (territory_boundaries.geojson OGC:CRS84 CCW sans micro-trou < 1e-4 deg², release_manifest.json
+      0 rollup_res8 non routé via cache SHA-256 partagé, delta_sharing_config.json databricks seul).
       2) Scripts SQL confinés par portail (0 sql/ sous datarade/) + DDL Snowflake Enterprise complet
       (PACK_MAGNETS_RES12_ENT 28c, PACK_GTFS_TT_RES12_FULL 58c, POLES_HIERARCHY_REF 14c, SECURE VIEW
       ENTERPRISE_FULL_SPATIAL_MART alignés 100% contract_exp_commercial_packs.yaml, 0 CREATE EXTERNAL TABLE,
@@ -27,12 +27,11 @@ specifications:
       databricks/notebooks/quickstart_databricks.ipynb (../../data/{delta,canonical}) et
       snowflake/notebooks/quickstart_snowflake.ipynb (hors-ligne DuckDB/Snowpark ../../data/canonical),
       0 notebooks/ sous carto/ et datarade/.
-      4) Cartes & SVGs stricts (38 SVGs, PortalThematicSvgMapsMixin + PortalSvgMapsMixin + LotsInteractiveSvgMixin) :
-      fond clair B2B #F8FAFC, accent bleu saphir #1E40AF/#2563EB, externalisation 100 % YAML (variables
-      {res12_cells_short}/{res9_hexes_short}/{gtfs_count}/{countries_count}/{territories_count}/{basins_count},
-      gloses concrètes entre parenthèses, svg_ui_labels, 14 map_reference_cities), XML CDATA (échappement ]]>)
-      + ET.fromstring() + >= 4 <text> avec font-family sur 100 % des 38 SVGs, palette 0 % violet, frontières
-      <clipPath> alignées map-clip + villes, pas 52px + toggleLot(k,event) sur coverage_map_{portal}.svg,
-      fill/fill-opacity statiques, tooltip CTM getScreenCTM().inverse() + 05a/05b/05c (< 1.5 MB).
+      4) Cartes & SVGs stricts (45 SVGs : 39 assets + 6 interactifs, PortalThematicSvgMapsMixin +
+      PortalSvgMapsMixin + LotsInteractiveSvgMixin) : fond clair #F8FAFC, saphir #1E40AF/#2563EB, 100%
+      YAML (variables {...}, gloses, svg_ui_labels, 14 map_reference_cities), XML CDATA + ET.fromstring()
+      + >= 4 <text> avec font-family, 0% violet, double halo <text> #FFFFFF/#0F172A (0 paint-order),
+      zoom serré viewport-matched sur 05_map_{territory_slug}/05_map_samples, frontières <clipPath>,
+      pas 52px + toggleLot(k,event), fill statiques, tooltip CTM getScreenCTM().inverse() (< 1.5 MB).
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
     test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py"

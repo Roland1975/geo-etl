@@ -89,6 +89,8 @@ class SandboxPortalOrchestratorMixin:
                 errs.append(f"forbidden_sql_dir:{rel}")
             if portal in ("datarade", "carto") and rel.startswith("notebooks/"):
                 errs.append(f"forbidden_notebooks_dir:{rel}")
+            if rel.startswith("assets/") and fp.name.startswith(("05a_", "05b_", "05c_")):
+                errs.append(f"legacy_05_asset:{rel}")
             if fp.suffix.lower() in _TEXT_SCAN_EXTS:
                 raw = fp.read_text(encoding="utf-8")
                 files_scanned += 1
@@ -98,6 +100,8 @@ class SandboxPortalOrchestratorMixin:
                     errs.append(f"uccle_churchill_leak:{rel}")
                 if fp.suffix.lower() == ".svg":
                     svgs_xml_checked += 1
+                    if "paint-order" in raw.lower():
+                        errs.append(f"svg_banned_paint_order:{rel}")
                     try:
                         svg_root = ET.fromstring(raw)
                     except ET.ParseError as exc:
@@ -106,6 +110,9 @@ class SandboxPortalOrchestratorMixin:
                         n_txt = sum(1 for el in svg_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
                         if n_txt < 4:
                             errs.append(f"svg_insufficient_text:{rel}:{n_txt}")
+        sample_set = {str(s) for s in portal_manifest.get("sample_territories", ())}
+        req_maps = ["assets/05_map_samples.svg", *(f"assets/05_map_{s}.svg" for s in portal_manifest.get("routed_territories", ()) if str(s) not in sample_set)]
+        errs.extend(f"missing_territory_map:{rel_m}" for rel_m in req_maps if not (portal_dir / rel_m).is_file())
         req_fmts = {str(f).strip() for f in portal_manifest.get("required_formats", ())}
         has_res8_fmt = any(f.endswith("_res8") for f in req_fmts)
         for entry in portal_manifest.get("files", ()):

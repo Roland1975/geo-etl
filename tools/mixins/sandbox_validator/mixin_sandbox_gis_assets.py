@@ -7,8 +7,7 @@ import xml.etree.ElementTree as ET
 import pyarrow.parquet as pq
 
 EXPECTED_ASSET_SVGS: Tuple[str, ...] = (
-    "01_architecture_h3_res12.svg", "02_crossborder_proof_benelux.svg", "03_multimodal_gtfs_13_ops.svg", "04_urban_micro_granularity.svg",
-    "05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg", "06_build_vs_buy_roi.svg",
+    "01_layers_res12.svg", "02_crossborder_5_countries.svg", "03_gtfs_13_operators.svg", "04_scales_10m_175m.svg", "05_map_samples.svg", "06_build_vs_buy.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _TEXT_TAG_RE = re.compile(r"<text\b[^>]*>.*?</text>", re.IGNORECASE | re.DOTALL)
@@ -153,7 +152,7 @@ class SandboxGisAssetsMixin:
         return {"status": "PASS", "gpkg_files": len(gpkg_files), "csv_gz_files": len(csv_files), "gpkg_rows": gpkg_rows, "csv_rows": csv_rows}
 
     @classmethod
-    def rasterize_and_validate_svg_assets(cls: Any, release_dir: Path, out_dir: Path, max_png_bytes: int = 512000, min_stddev: float = 5.0, portal: Optional[str] = None, svg_targets: Optional[Sequence[Tuple[Path, Path]]] = None) -> Dict[str, Any]:
+    def rasterize_and_validate_svg_assets(cls: Any, release_dir: Path, out_dir: Path, max_png_bytes: int = 512000, min_stddev: float = 5.0, portal: Optional[str] = None, svg_targets: Optional[Sequence[Tuple[Path, Path]]] = None, portal_manifest: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
         """Gate 5: Validates XML/text via ET.fromstring(), rasterizes 1600x900 PNGs and enforces stddev > 5.0, text pixel-diff and size < 500 KB."""
         try:
             from PIL import Image, ImageChops, ImageStat
@@ -164,7 +163,8 @@ class SandboxGisAssetsMixin:
         except ImportError:
             cairosvg = None
         p_dir = (Path(release_dir) / portal) if portal is not None else Path(release_dir)
-        pairs = [(Path(s), Path(d)) for s, d in svg_targets] if svg_targets is not None else [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in EXPECTED_ASSET_SVGS] + ([(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")] if portal is not None else [])
+        dyn_maps = [f"05_map_{s}.svg" for s in portal_manifest["routed_territories"] if str(s) not in set(portal_manifest.get("sample_territories", ()))] if (portal_manifest is not None and "routed_territories" in portal_manifest) else (sorted(p.name for p in (p_dir / "assets").glob("05_map_*.svg") if p.name not in EXPECTED_ASSET_SVGS) if (p_dir / "assets").is_dir() else [])
+        pairs = [(Path(s), Path(d)) for s, d in svg_targets] if svg_targets is not None else [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in dict.fromkeys((*EXPECTED_ASSET_SVGS, *dyn_maps))] + ([(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")] if portal is not None else [])
         assets_meta: List[Dict[str, Any]] = []
         for svg_p, png_p in pairs:
             if not svg_p.is_file():
@@ -189,7 +189,7 @@ class SandboxGisAssetsMixin:
                 size, mode, max_std = tuple(img.size), str(img.mode), float(max(ImageStat.Stat(rgb_img).stddev))
                 if size != (1600, 900) or mode not in ("RGB", "RGBA", "P") or max_std <= float(min_stddev):
                     raise ValueError(f"[REG-EXP-04] Gate 5 invalid PNG render for {svg_p.name}: size={size}, mode={mode}, stddev={max_std:.3f}")
-                if svg_p.name in _EDITORIAL_TEXT_DIFF_SVGS:
+                if svg_p.name in _EDITORIAL_TEXT_DIFF_SVGS or svg_p.name.startswith("05_map_"):
                     nt_svg = _TEXT_TAG_RE.sub("", svg_txt).encode("utf-8")
                     if cairosvg is not None:
                         nt_bytes: bytes = cairosvg.svg2png(bytestring=nt_svg, output_width=1600, output_height=900)

@@ -92,26 +92,28 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
             overture_divisions_dir=ov_div_dir, root_dir=Path("."),
         )
 
-        # 1) Exact 38 SVGs inventory, root==mirror parity, < 1.5 MB ceiling & summary metrics
-        assert res["summary_metrics"]["portal_coverage_maps_count"] == 4 and res["summary_metrics"]["asset_svgs_count"] == 32
+        # 1) Exact 45 SVGs inventory (39 assets + 4 coverage maps + 2 lots maps), root==mirror parity, < 1.5 MB ceiling & summary metrics
+        assert res["summary_metrics"]["portal_coverage_maps_count"] == 4 and res["summary_metrics"]["asset_svgs_count"] == 39 and THEMATIC_MAP_ASSET_FILENAMES == ("05_map_samples.svg",)
         root_map, mirror_map = rel_dir / "reports" / "commercial_lots_map.svg", run_rep_dir / "commercial_lots_map.svg"
         assert root_map.is_file() and mirror_map.is_file() and root_map.read_text(encoding="utf-8") == mirror_map.read_text(encoding="utf-8")
         portal_cov_maps = {p: rel_dir / p / "reports" / f"coverage_map_{p}.svg" for p in PORTAL_ORDER}
-        thematic_svgs = [rel_dir / p / "assets" / f for p in PORTAL_ORDER for f in THEMATIC_MAP_ASSET_FILENAMES]
         editorial_svgs = [rel_dir / p / "assets" / f for p in PORTAL_ORDER for f in ASSET_SVG_FILENAMES if not f.startswith("05")]
-        all_38_svgs = [root_map, mirror_map, *portal_cov_maps.values(), *thematic_svgs, *editorial_svgs]
-        assert len(all_38_svgs) == 38 and all(p.is_file() and p.stat().st_size < 1_500_000 for p in all_38_svgs)
-        assert all(not (rel_dir / p / "assets" / "05_territory_coverage_map.svg").exists() for p in PORTAL_ORDER)
+        samples_svgs = [rel_dir / p / "assets" / "05_map_samples.svg" for p in PORTAL_ORDER]
+        terr_map_svgs = [p_svg for p in PORTAL_ORDER for p_svg in sorted((rel_dir / p / "assets").glob("05_map_*.svg")) if p_svg.name != "05_map_samples.svg"]
+        all_45_svgs = [root_map, mirror_map, *portal_cov_maps.values(), *editorial_svgs, *samples_svgs, *terr_map_svgs]
+        assert len(editorial_svgs) == 20 and len(samples_svgs) == 4 and len(terr_map_svgs) == 15 and len(all_45_svgs) == 45
+        assert all(p.is_file() and p.stat().st_size < 1_500_000 for p in all_45_svgs)
+        assert all(not any((rel_dir / p / "assets" / leg).exists() for leg in ("05_territory_coverage_map.svg", "05a_corridor_and_countries.svg", "05b_regional_packs_split.svg", "05c_free_samples_zoom.svg")) for p in PORTAL_ORDER)
 
-        # 2) Strict ET.fromstring(), 1600x900, 0 violet, 0 legacy CRS, Light-Mode #F8FAFC (0 #0B1120) & explicit font-family on 32 assets
-        for svg_p in all_38_svgs:
+        # 2) Strict ET.fromstring(), 1600x900, 0 violet, 0 paint-order, 0 legacy CRS, Light-Mode #F8FAFC & explicit font-family on 39 assets
+        for svg_p in all_45_svgs:
             txt = svg_p.read_text(encoding="utf-8")
             root = ET.fromstring(txt)
             assert root.attrib["viewBox"] == "0 0 1600 900" and root.attrib["width"] == "1600" and root.attrib["height"] == "900"
-            assert 'fill="#F8FAFC"' in txt and "#0B1120" not in txt.upper() and _BANNED_CRS_4326 not in txt.upper() and _BANNED_CRS_3812 not in txt.upper()
+            assert 'fill="#F8FAFC"' in txt and "#0B1120" not in txt.upper() and "paint-order" not in txt.lower() and _BANNED_CRS_4326 not in txt.upper() and _BANNED_CRS_3812 not in txt.upper()
             assert all(code.upper() not in txt.upper() for code in BANNED_VIOLET_HEX_CODES), f"Violet color leaked in {svg_p}"
         banned_jargon = ("B1_SPINE", "is_partial_border_hex", "0 WKB overhead, 100k row groups", "ENCLAVE_BARRIER")
-        for asset_p in [*editorial_svgs, *thematic_svgs]:
+        for asset_p in [*editorial_svgs, *samples_svgs, *terr_map_svgs]:
             a_txt = asset_p.read_text(encoding="utf-8")
             a_texts = [el for el in ET.fromstring(a_txt).iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]
             assert len(a_texts) >= 8 and all(bool(el.attrib.get("font-family", "").strip()) for el in a_texts) and "<script" not in a_txt
@@ -119,24 +121,29 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
             ed_txt = ed_p.read_text(encoding="utf-8")
             assert 'fill="#FFFFFF"' in ed_txt and 'fill="#0F172A"' in ed_txt and "~10 m" in ed_txt and "~175 m" in ed_txt and all(j not in ed_txt for j in banned_jargon)
 
-        # 3) Thematic 05a/05b/05c geometry, clipped borders, white-halo cities & inter-portal sealing
+        # 3) Dissociated 05_map_{slug}.svg (3+6+3+3=15) & 05_map_samples.svg: double-text halo, sapphire palette, 0 #005A9C & inter-portal sealing
+        exp_tmaps = {"snowflake": 3, "datarade": 6, "databricks": 3, "carto": 3}
+        halo_toks = ('fill="none" stroke="#FFFFFF"', 'stroke-linejoin="round"', 'fill="#0F172A" stroke="none"')
         for portal in PORTAL_ORDER:
             other_p = [o for o in PORTAL_ORDER if o != portal]
-            t5a = (rel_dir / portal / "assets" / "05a_corridor_and_countries.svg").read_text(encoding="utf-8")
-            t5b = (rel_dir / portal / "assets" / "05b_regional_packs_split.svg").read_text(encoding="utf-8")
-            t5c = (rel_dir / portal / "assets" / "05c_free_samples_zoom.svg").read_text(encoding="utf-8")
-            assert "<clipPath" in t5a and 'id="country-contours"' in t5a and "Brussels" in t5a and 'paint-order="stroke"' in t5a and 'id="hex-grid"' not in t5a
-            assert "clip-05b-0" in t5b and "overlap-hatch" not in t5b and "clip-05c-0" in t5c and "Uccle" in t5c and "Arlon" in t5c
-            assert all(o not in t5a.lower() and o not in t5b.lower() and o not in t5c.lower() for o in other_p)
+            p_tmaps = [p_svg for p_svg in sorted((rel_dir / portal / "assets").glob("05_map_*.svg")) if p_svg.name != "05_map_samples.svg"]
+            assert len(p_tmaps) == exp_tmaps[portal]
             p_mf_paths = {f["path"] for f in json.loads((rel_dir / portal / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))["files"]}
-            assert f"reports/coverage_map_{portal}.svg" in p_mf_paths and all(f"assets/{f}" in p_mf_paths for f in THEMATIC_MAP_ASSET_FILENAMES)
+            assert f"reports/coverage_map_{portal}.svg" in p_mf_paths and "assets/05_map_samples.svg" in p_mf_paths
+            for mp in [*p_tmaps, rel_dir / portal / "assets" / "05_map_samples.svg"]:
+                m_txt = mp.read_text(encoding="utf-8")
+                assert f"assets/{mp.name}" in p_mf_paths and "<clipPath" in m_txt and "#1E40AF" in m_txt and "#2563EB" in m_txt and "#005A9C" not in m_txt.upper()
+                assert all(ht in m_txt for ht in halo_toks) and all(o not in m_txt.lower() for o in other_p)
+            assert 'id="country-contours"' in (rel_dir / portal / "assets" / "05_map_be_national.svg").read_text(encoding="utf-8")
+            s_txt = (rel_dir / portal / "assets" / "05_map_samples.svg").read_text(encoding="utf-8")
+            assert "clip-sample-0" in s_txt and "Uccle" in s_txt and "Arlon" in s_txt
 
-        # 4) Interactive maps: clip-path, borders AFTER hex-grid, cities halo, #kpi-cc-1/#kpi-cc-2, CTM, CDATA & 0 initial overlap on 4 portals
+        # 4) Interactive maps: clip-path, borders AFTER hex-grid, double-text halo, #kpi-cc-1/#kpi-cc-2, CTM, CDATA & 0 initial overlap on 4 portals
         active_fills = set(VIOLET_FREE_PALETTE) | {"url(#overlap-hatch)"}
         for imap in [root_map, *portal_cov_maps.values()]:
             txt = imap.read_text(encoding="utf-8")
             assert '<clipPath id="map-clip">' in txt and txt.index('id="hex-grid"') < txt.index('id="country-contours"')
-            assert 'paint-order="stroke"' in txt and 'id="kpi-cc-1"' in txt and 'id="kpi-cc-2"' in txt and 'id="kpi-cc"' not in txt
+            assert all(ht in txt for ht in halo_toks) and 'id="kpi-cc-1"' in txt and 'id="kpi-cc-2"' in txt and 'id="kpi-cc"' not in txt
             assert '<script type="application/json" id="lots-data"><![CDATA[' in txt and "e.offsetX" not in txt
             assert all(tok in txt for tok in ("getScreenCTM", "inverse()", "createSVGPoint", "Math.min(1300", "Math.min(876"))
             root = ET.fromstring(txt)
@@ -171,7 +178,7 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
         ):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
                 proc.validate_svg_xml_and_palette(bad_svg, "neg_case.svg")
-        for lbl in ("generic.svg", "snowflake/assets/05a_corridor_and_countries.svg"):
+        for lbl in ("generic.svg", "snowflake/assets/05_map_be_national.svg"):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*font-family"):
                 proc.validate_svg_xml_and_palette(missing_font_svg, lbl, require_explicit_text_font=(lbl == "generic.svg"))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*svg_max_bytes"):

@@ -150,12 +150,17 @@ class PortalPlaybooksAndDocsMixin:
                     f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`../data/canonical/*/territory={s_slug}/`)",
                     f"- [ ] **EULA Template**: `legal/{r['eula_template']}` | **Boundary Exclusions**: `{territories[t_slug]['bounds_caveat_note']}`",
                 ])
+            routed_non_sample = [s for s in routed_slugs if str(territories[s]["category"]) != "FREE_SAMPLE"]
+            upload_entries: List[Tuple[str, str]] = [
+                (str(img["filename"]).format(**ctx), str(img["caption"]).format(**ctx)) for img in img_seq
+                for ctx in ([{**p_ctx, "territory_slug": s, "territory_name": territories[s]["display_name"], "coverage_completeness": territories[s]["coverage_completeness"]} for s in routed_non_sample] if "{territory_slug}" in str(img["filename"]) else [p_ctx])
+            ]
             pb_lines.extend([
                 "", "## 3. Copy-Paste Pitch, Geographic Coverage Breakdown & GDPR Summary",
                 f"### Build vs Buy ROI Pitch\n{roi_txt}", f"### Geographic Coverage Breakdown\n{cov_table}",
                 f"### Boundary Honesty Notice\n{border_txt}", f"### Privacy & GDPR Summary\n{gdpr_txt}",
-                "", f"## 4. Exact Visual Upload Sequence (`Image #1..#{len(img_seq)}`)",
-                *[f"- [ ] **{img['slot']}**: `{img['filename']}` — {str(img['caption']).format(**p_ctx)}" for img in img_seq],
+                "", f"## 4. Exact Visual Upload Sequence (`Image #1..#{len(upload_entries)}`)",
+                *[f"- [ ] **{'Image #1 (Hero Cover)' if i == 1 else f'Image #{i}'}**: `{fn}` — {cap}" for i, (fn, cap) in enumerate(upload_entries, start=1)],
             ])
             pb_path, ls_path = docs_dir / pb_name, docs_dir / PORTAL_LISTING_FILENAMES[portal]
             tmp_pb, tmp_ls = pb_path.with_suffix(f".tmp.{os.getpid()}.md"), ls_path.with_suffix(f".tmp.{os.getpid()}.md")

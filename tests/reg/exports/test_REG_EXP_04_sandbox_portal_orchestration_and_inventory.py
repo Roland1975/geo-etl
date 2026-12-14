@@ -69,6 +69,9 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         svg_ok = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#F8FAFC"/><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI 1</text><text font-family="DejaVu Sans">KPI 2</text><text font-family="DejaVu Sans">Legend</text></svg>'
         nb_ok = json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [{"cell_type": "code", "execution_count": None, "outputs": [], "source": ["x = 1"]}]})
         portal_fmts = {"snowflake": ["parquet_res12"], "datarade": ["parquet_res12", "geoparquet_res9", "gpkg_res9", "csv_res9"], "databricks": ["delta_res12"], "carto": ["geoparquet_res9", "geoparquet_res8", "parquet_res12"]}
+        base_r = ["benelux_fr_de_corridor", "be_national", "lu_crossborder_basin"]
+        portal_routed = {"snowflake": base_r, "datarade": [*base_r, "scheldt_brabant_crossborder", "eurometropole_lille_courtrai_tournai", "hainaut_namur_ardennes_crossborder"], "databricks": base_r, "carto": base_r}
+        sample_slugs = ["sample_brussels_uccle", "sample_arlon_lux_border"]
         for portal in PORTAL_ORDER:
             pdir = rel / portal
             for rel_f in PORTAL_REQUIRED_KIT_FILES[portal]:
@@ -87,7 +90,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                     fp.write_text('{"type":"FeatureCollection","crs_name":"OGC:CRS84","features":[]}\n', encoding="utf-8")
                 elif rel_f != "manifests/release_manifest.json":
                     fp.write_text(f"# {portal} {rel_f} (sample_brussels_uccle ok)\n", encoding="utf-8")
-            for svg_n in EXPECTED_ASSET_SVGS:
+            for svg_n in (*EXPECTED_ASSET_SVGS, *(f"05_map_{s}.svg" for s in portal_routed[portal])):
                 sp = pdir / "assets" / svg_n
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.write_text(svg_ok, encoding="utf-8")
@@ -97,7 +100,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             elif portal == "carto":
                 for rk in ("res9", "res8"):
                     shared.extend([{"path": "../" + rollup_paths[rk]["pq"].relative_to(rel).as_posix(), "num_rows": 2}, {"path": "../" + rollup_paths[rk]["gpq"].relative_to(rel).as_posix(), "num_rows": 2}])
-            (pdir / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "portal": portal, "crs": "OGC:CRS84", "required_formats": portal_fmts[portal], "files_count": len(shared), "files": shared}), encoding="utf-8")
+            (pdir / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "portal": portal, "crs": "OGC:CRS84", "routed_territories": portal_routed[portal], "sample_territories": sample_slugs, "required_formats": portal_fmts[portal], "files_count": len(shared), "files": shared}), encoding="utf-8")
         for d in (rel / "manifests", rel / "reports", (rel / INTERNAL_QA_NOTEBOOK_REL).parent):
             d.mkdir(parents=True, exist_ok=True)
         (rel / "manifests/release_manifest.json").write_text(json.dumps({"catalog_version": "v1.0", "release_mode": "COMMERCIAL", "crs": "OGC:CRS84", "files_count": 1, "files": [{"path": spine_p.relative_to(rel).as_posix(), "num_rows": 3}]}), encoding="utf-8")
@@ -146,7 +149,8 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             assert all(rep["portals"][p]["gates"]["3"]["status"] == "PASS" for p in ("snowflake", "databricks")) and all(rep["portals"][p]["gates"]["3"]["status"] == "SKIPPED" for p in ("datarade", "carto"))
             assert rep["portals"]["datarade"]["gates"]["4"]["gpkg_and_csv"]["csv_gz_files"] == 1 and rep["portals"]["carto"]["gates"]["4"]["geoparquet"]["geoparquet_files"] == 2
             assert rep["portals"]["snowflake"]["gates"]["4"]["status"] == "SKIPPED" and rep["portals"]["databricks"]["gates"]["4"]["status"] == "SKIPPED"
-            assert len(EXPECTED_ASSET_SVGS) == 8 and all(rep["portals"][p]["gates"]["5"]["pngs_validated"] == 9 for p in PORTAL_ORDER) and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1
+            exp_pngs = {"snowflake": 10, "datarade": 13, "databricks": 10, "carto": 10}
+            assert len(EXPECTED_ASSET_SVGS) == 6 and all(rep["portals"][p]["gates"]["5"]["pngs_validated"] == exp_pngs[p] for p in PORTAL_ORDER) and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1 and sum(rep["portals"][p]["gates"]["5"]["pngs_validated"] for p in PORTAL_ORDER) + 1 == 44
             assert (out_dir / "_internal_qa/reports/commercial_lots_map.png").is_file() and (out_dir / "_internal_qa/executed_notebooks/executive_demo.ipynb").is_file()
 
             # 4) CLI --portals subset + --skip-spark + Fail-Fast unknown portal
@@ -159,15 +163,21 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 sandbox_main(["--release-dir", rel.as_posix(), "--out-dir", out_dir.as_posix(), "--portals", "unknown"])
 
             # 5) Four Fail-Fast hygiene guards: cross-portal leak, uccle_churchill, banned internal col & broken SVG XML
-            for leak_p, p_name, content in (
-                (rel / "snowflake/manifests/delta_sharing_config.json", "snowflake", "{}"),
-                (rel / "datarade/sql/leak.sql", "datarade", "SELECT 1;"),
-                (rel / "carto/notebooks/executive_demo.ipynb", "carto", nb_ok),
+            for leak_p, p_name, content, rx in (
+                (rel / "snowflake/manifests/delta_sharing_config.json", "snowflake", "{}", r"\[REG-EXP-04\]"),
+                (rel / "datarade/sql/leak.sql", "datarade", "SELECT 1;", r"\[REG-EXP-04\]"),
+                (rel / "carto/notebooks/executive_demo.ipynb", "carto", nb_ok, r"\[REG-EXP-04\]"),
+                (rel / "snowflake/assets/05a_corridor_and_countries.svg", "snowflake", svg_ok, r"\[REG-EXP-04\].*legacy_05_asset"),
             ):
                 leak_p.parent.mkdir(parents=True, exist_ok=True); leak_p.write_text(content, encoding="utf-8")
-                with pytest.raises(RuntimeError, match=r"\[REG-EXP-04\]"):
-                    tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{p_name}", portals=p_name, gates="1a")
+                with pytest.raises(RuntimeError, match=rx):
+                    tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{p_name}_{leak_p.stem}", portals=p_name, gates="1a")
                 leak_p.unlink()
+            miss_map = rel / "snowflake/assets/05_map_be_national.svg"
+            miss_map.unlink()
+            with pytest.raises(RuntimeError, match=r"\[REG-EXP-04\].*missing_territory_map"):
+                tool.execute(release_dir=rel, out_dir=self.tmp_path / "fail_miss_map", portals="snowflake", gates="1a")
+            miss_map.write_text(svg_ok, encoding="utf-8")
 
             dr_mf_p = rel / "datarade/manifests/release_manifest.json"
             dr_mf_orig = dr_mf_p.read_text(encoding="utf-8")
@@ -182,6 +192,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 (rel / "snowflake/reports/coverage_map_snowflake.svg", "snowflake", svg_low_txt, r"\[REG-EXP-04\].*svg_insufficient_text"),
                 (rel / "reports/commercial_lots_map.svg", "snowflake", "<svg><text>Lux & Bel</text></svg>", r"\[REG-EXP-04\]"),
                 (rel / "reports/commercial_lots_map.svg", "snowflake", svg_low_txt, r"\[REG-EXP-04\].*fewer than 4"),
+                (rel / "snowflake/reports/coverage_map_snowflake.svg", "snowflake", svg_ok.replace("</svg>", '<text paint-order="stroke">Bad</text></svg>'), r"\[REG-EXP-04\].*svg_banned_paint_order"),
                 (dr_mf_p, "datarade", json.dumps(dr_mf_bad), r"\[REG-EXP-04\].*unrouted_rollup_res8"),
             ):
                 orig = mut_p.read_text(encoding="utf-8")
