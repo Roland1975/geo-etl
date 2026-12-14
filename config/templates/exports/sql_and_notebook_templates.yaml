@@ -736,7 +736,7 @@ notebooks:
       - cell_type: "markdown"
         source: |
           # Benelux Commercial Spatial Data Mart — Internal Operator QA Executive Demo ({catalog_version})
-          Internal Operator QA notebook (`reports/qa_notebooks/executive_demo.ipynb`) validating DuckDB + Pandas analytics over `../../datarade/data/canonical` and `../../datarade/data/rollups/parquet` (`sample_arlon_lux_border` / `sample_brussels_uccle`) with `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
+          Internal Operator QA notebook (`reports/qa_notebooks/executive_demo.ipynb`) validating DuckDB + Pandas analytics over `../../datarade/data/free_sample` (`sample_arlon_lux_border` / `sample_brussels_uccle`) with `qa_status_code IN ('OK', 'ENCLAVE_BARRIER')`.
       - cell_type: "code"
         source: |
           from pathlib import Path
@@ -744,17 +744,17 @@ notebooks:
           import pandas as pd
 
           con = duckdb.connect(":memory:")
-          canon = Path("../../datarade/data/canonical")
-          rollups = Path("../../datarade/data/rollups/parquet")
+          samples_root = Path("../../datarade/data/free_sample")
 
           sample_slug = "sample_arlon_lux_border"
-          if not list((canon / "pack_spine_res12" / f"territory={sample_slug}").glob("part-*.parquet")):
+          if not (samples_root / sample_slug / "FREE_SAMPLE" / "sample_01_address_grid_res12.parquet").is_file():
               sample_slug = "sample_brussels_uccle"
 
-          spine_glob = (canon / "pack_spine_res12" / f"territory={sample_slug}" / "part-*.parquet").as_posix()
-          local_glob = (canon / "pack_local_res12" / f"territory={sample_slug}" / "part-*.parquet").as_posix()
-          gtfs_glob = (canon / "pack_gtfs_tt_res12_mob" / f"territory={sample_slug}" / "part-*.parquet").as_posix()
-          r9_path = (rollups / "rollup_res9" / f"territory={sample_slug}" / "rollup_res9.parquet").as_posix()
+          sku_dir = samples_root / sample_slug / "FREE_SAMPLE"
+          spine_path = (sku_dir / "sample_01_address_grid_res12.parquet").as_posix()
+          local_path = (sku_dir / "sample_02_buildings_street_res12.parquet").as_posix()
+          gtfs_path = (sku_dir / "sample_05_transit_mobility_res12.parquet").as_posix()
+          r9_path = (sku_dir / "sample_06_neighborhood_res9.geoparquet").as_posix()
 
           df_kpi = con.execute(f"""
               SELECT
@@ -763,9 +763,9 @@ notebooks:
                   ROUND(100.0 * AVG(CASE WHEN s.is_xborder_local THEN 1.0 ELSE 0.0 END), 2) AS xborder_local_pct,
                   ROUND(AVG(l.true_canopy_ratio), 3) AS avg_canopy_ratio,
                   ROUND(MEDIAN(g.tt1_rail_station_walk_s), 1) AS med_rail_walk_s
-              FROM read_parquet('{spine_glob}') AS s
-              INNER JOIN read_parquet('{local_glob}') AS l ON s.h3_res12 = l.h3_res12
-              INNER JOIN read_parquet('{gtfs_glob}') AS g ON s.h3_res12 = g.h3_res12
+              FROM read_parquet('{spine_path}') AS s
+              INNER JOIN read_parquet('{local_path}') AS l ON s.h3_res12 = l.h3_res12
+              INNER JOIN read_parquet('{gtfs_path}') AS g ON s.h3_res12 = g.h3_res12
               WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
               GROUP BY 1
               ORDER BY 1

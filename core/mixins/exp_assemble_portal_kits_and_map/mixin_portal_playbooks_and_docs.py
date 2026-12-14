@@ -144,7 +144,7 @@ class PortalPlaybooksAndDocsMixin:
                     f"- [ ] **Use Cases**: `{' | '.join(r['portal_use_cases'])}` | **Attributes**: `{' | '.join(r['portal_attributes'])}`",
                     f"- [ ] **Cadence**: `Quarterly` | **Required Formats**: `{' | '.join(r['required_formats'])}`",
                     f"- [ ] **Pricing / Subscription**: `{r['portal_pricing_hint']}` | **allow_mcd_eu**: `{str(r['allow_mcd_eu']).lower()}`",
-                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/canonical/*/territory={s_slug}/`)",
+                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/free_sample/{s_slug}/FREE_SAMPLE/sample_01_address_grid_res12.parquet`)" if portal == "datarade" else f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/canonical/*/territory={s_slug}/`)",
                     f"- [ ] **EULA Template**: `legal/{r['eula_template']}` | **Boundary Exclusions**: `{territories[t_slug]['bounds_caveat_note']}`",
                 ])
             routed_non_sample = [s for s in routed_slugs if str(territories[s]["category"]) != "FREE_SAMPLE"]
@@ -263,7 +263,7 @@ class PortalPlaybooksAndDocsMixin:
                 file_hash_cache[ik] = cached
             meta = file_hash_cache[ik]
             total_bytes += int(meta["size_bytes"])
-            files_inventory.append({"path": fpath.relative_to(rel_root).as_posix(), **meta})
+            rel_p = fpath.relative_to(rel_root).as_posix(); files_inventory.append({"path": rel_p, "artifact_role": "qa_companion_txt" if ("/data/" in rel_p and rel_p.endswith(".txt")) else ("deliverable" if "/data/" in rel_p else "portal_kit_doc"), **meta})
 
         lin = {k: (str(lineage_meta[k]) if k in lineage_meta else "UNKNOWN") for k in ("parent_iso_run_id", "overture_release", "overture_dataset", "drop_date")}
         manifest_doc = {

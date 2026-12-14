@@ -89,7 +89,7 @@ class PortalSqlAndNotebooksMixin:
         rel_root = Path(release_dir)
         nb_tpls = templates["notebooks"]
         plan: List[Tuple[str, Path, Optional[str], Tuple[str, ...]]] = [
-            ("executive_demo", rel_root / "reports" / "qa_notebooks", None, ("../../datarade/data/canonical", "../../datarade/data/rollups/parquet")),
+            ("executive_demo", rel_root / "reports" / "qa_notebooks", None, ("../../datarade/data/free_sample", "sample_01_address_grid_res12.parquet", "sample_06_neighborhood_res9.geoparquet")),
         ]
         for portal, scope in portal_scopes.items():
             for nb_key in scope["notebook_keys"]:

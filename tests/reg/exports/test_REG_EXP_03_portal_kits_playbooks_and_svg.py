@@ -73,9 +73,9 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
 
         # 1) Mono-portal Datarade counts, stale portal purge, 0 root flat folders, hardlinks & master pricing matrix
         sm = res["summary_metrics"]
-        assert sm["active_routes_count"] == 13 and sm["portal_kits_count"] == 1 and sm["portal_manifests_count"] == 1 and sm["portal_pricing_matrices_count"] == 1 and sm["portal_data_files_total"] > 0
+        assert sm["active_routes_count"] == 13 and sm["portal_kits_count"] == 1 and sm["portal_manifests_count"] == 1 and sm["portal_pricing_matrices_count"] == 1 and sm["portal_data_files_total"] > 0 and sm["txt_companions_count"] > 0
         assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (1, 1, 3, 0, 0, 1, 1, 12)
-        assert res["delta_sharing_config"] is None and all(not (rel_dir / p).exists() for p in ("carto", "databricks", "snowflake"))
+        assert res["delta_sharing_config"] is None and res["s3_upload_manifest"] is not None and res["s3_upload_manifest"].is_file() and all(not (rel_dir / p).exists() for p in ("carto", "databricks", "snowflake"))
         for flat_bad in ("docs", "legal", "sql", "notebooks", "assets", "manifests/delta_sharing_config.json", "manifests/territory_boundaries.geojson"):
             assert not (rel_dir / flat_bad).exists(), f"Unexpected flat root artifact: {flat_bad}"
         master_mx_txt = (self.tmp_path / "MASTER_CATALOG_AND_PRICING_MATRIX.md").read_text(encoding="utf-8")
@@ -90,9 +90,11 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         p_dir = rel_dir / portal
         assert len(list((p_dir / "docs").iterdir())) == 5 and not (p_dir / "sql").exists() and not (p_dir / "notebooks").exists()
         pmx_txt = (p_dir / "docs" / "PORTAL_OFFERS_AND_PRICING_MATRIX.md").read_text(encoding="utf-8")
-        assert not unres_re.search(pmx_txt) and "../data/" not in pmx_txt and "/ purchase" not in pmx_txt.lower() and "EUR 19500 / yr" in pmx_txt and "EUR 0 / yr" in pmx_txt and all(other not in pmx_txt.lower() for other in PORTAL_ORDER if other != portal)
-        p_sample = p_dir / "data" / "canonical" / "pack_spine_res12" / "territory=sample_arlon_lux_border" / "part-00000.parquet"
+        assert not unres_re.search(pmx_txt) and "../data/" not in pmx_txt and "data/canonical/" not in pmx_txt and "/ purchase" not in pmx_txt.lower() and "EUR 19500 / yr" in pmx_txt and "EUR 0 / yr" in pmx_txt and all(other not in pmx_txt.lower() for other in PORTAL_ORDER if other != portal)
+        p_sample = p_dir / "data" / "free_sample" / "sample_arlon_lux_border" / "FREE_SAMPLE" / "sample_01_address_grid_res12.parquet"
+        p_be = p_dir / "data" / "public" / "be_national" / "PRO_FULL" / "pro_full_01_address_grid_res12.parquet"
         assert p_sample.is_file() and not p_sample.is_symlink() and os.stat(p_sample).st_ino == os.stat(canonical_root / "pack_spine_res12/territory=sample_arlon_lux_border/part-00000.parquet").st_ino
+        assert p_be.is_file() and p_sample.with_suffix(".txt").is_file() and p_be.with_suffix(".txt").is_file() and not (p_dir / "data" / "canonical").exists() and not (p_dir / "data" / "rollups").exists()
         pb_txt = (p_dir / "docs" / PORTAL_PLAYBOOK_FILENAMES[portal]).read_text(encoding="utf-8")
         ls_txt = (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).read_text(encoding="utf-8")
         assert not unres_re.search(pb_txt) and not unres_re.search(ls_txt) and all(g in pb_txt for g in glosses)
@@ -107,7 +109,9 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
             d_rows = list(csv.DictReader(fh))
         d_cols = {dr["col_name"] for dr in d_rows}
+        d_packs = {dr["pack_sku"] for dr in d_rows}
         assert all(not any(pat.search(c) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS) for c in d_cols) and not any(dr["tier_min"] == "ENTERPRISE" for dr in d_rows) and "h3_res9_hex" in d_cols and "h3_res8_hex" not in d_cols
+        assert "has_cat_education_10m_ped" not in d_cols and "01_address_grid_res12" in d_packs and "06_neighborhood_res9" in d_packs and not any(pk.startswith("pack_") for pk in d_packs)
         legal_names = {f.name for f in (p_dir / "legal").iterdir() if f.is_file()}
         assert legal_names == {"DIRECT_B2B_EULA_TEMPLATE.md", "ATTRIBUTION_AND_LICENSES.txt", "PRIVACY_GDPR_STATEMENT.md"}
         assert all(not unres_re.search((p_dir / "legal" / fn).read_text(encoding="utf-8")) for fn in legal_names)
@@ -121,10 +125,11 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert _BANNED_CRS_STR not in gj_raw.upper() and json.loads(gj_raw)["crs_name"] == "OGC:CRS84" and len(json.loads(gj_raw)["features"]) == 8
         p_mf = json.loads((p_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
         dr_ps = [f["path"] for f in p_mf["files"]]
-        assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 17 and p_mf["data_files_count"] >= 5 and "shared_data_files_count" not in p_mf and not any(x.startswith("../data/") for x in dr_ps) and any(f["path"].startswith("data/") and "num_rows" in f for f in p_mf["files"])
-        assert not any("rollup_res8" in x for x in dr_ps) and sum(x.endswith("rollup_res9.gpkg") for x in dr_ps) == 8 and sum(x.endswith("rollup_res9.csv.gz") for x in dr_ps) == 8
+        assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 17 and p_mf["data_files_count"] >= 5 and p_mf["deliverable_files_count"] > 0 and p_mf["qa_companion_txt_count"] > 0 and "shared_data_files_count" not in p_mf and not any(x.startswith("../data/") for x in dr_ps) and any(f["path"].startswith("data/") and "num_rows" in f for f in p_mf["files"])
+        assert all("artifact_role" in f for f in p_mf["files"]) and "manifests/s3_upload_manifest.json" in dr_ps
+        assert not any("rollup_res8" in x or "data/canonical/" in x or "data/rollups/" in x for x in dr_ps) and sum(x.endswith("_06_neighborhood_res9.gpkg") for x in dr_ps) == 13 and sum(x.endswith("_06_neighborhood_res9.csv.gz") for x in dr_ps) == 13
         qa_nb = json.loads((rel_dir / "reports/qa_notebooks/executive_demo.ipynb").read_text(encoding="utf-8"))
-        assert qa_nb["nbformat"] == 4 and "../../datarade/data/canonical" in "".join(qa_nb["cells"][1]["source"]) and "../../datarade/data/rollups/parquet" in "".join(qa_nb["cells"][1]["source"])
+        assert qa_nb["nbformat"] == 4 and "../../datarade/data/free_sample" in "".join(qa_nb["cells"][1]["source"]) and "sample_01_address_grid_res12.parquet" in "".join(qa_nb["cells"][1]["source"]) and "sample_06_neighborhood_res9.geoparquet" in "".join(qa_nb["cells"][1]["source"])
 
         # 3) Root manifest, GeoJSON sliver cleanup, Interactive SVG map + E2E Executor zero-copy replay (hardlink + EXDEV fallback)
         real_h, sliver_h = [(4.2, 50.2), (4.22, 50.2), (4.22, 50.22), (4.2, 50.22), (4.2, 50.2)], [(4.5, 50.5), (4.501, 50.5), (4.501, 50.501), (4.5, 50.501), (4.5, 50.5)]
@@ -158,12 +163,12 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         exec_s30.execute()
         s30_dir = exp_run / get_stage_dir_name(self.config, "exp_assemble_portal_kits_and_map", dag_name="exports")
         audit_pq = s30_dir / "reports" / "audit_exp_portal_kits_and_map.parquet"
-        src_sp, dst_sp = canonical_root / "pack_spine_res12/territory=be_national/part-00000.parquet", exp_run / "release_v1.0/datarade/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet"
+        src_sp, dst_sp = canonical_root / "pack_spine_res12/territory=be_national/part-00000.parquet", exp_run / "release_v1.0/datarade/data/public/be_national/PRO_FULL/pro_full_01_address_grid_res12.parquet"
         assert not (exp_run / "release_v1.0/data").exists() and (exp_run / "MASTER_CATALOG_AND_PRICING_MATRIX.md").is_file() and all(not (exp_run / "release_v1.0" / p).exists() for p in ("carto", "databricks", "snowflake"))
-        assert dst_sp.is_file() and not dst_sp.is_symlink() and os.stat(dst_sp).st_ino == os.stat(src_sp).st_ino
+        assert dst_sp.is_file() and not dst_sp.is_symlink() and os.stat(dst_sp).st_ino == os.stat(src_sp).st_ino and dst_sp.with_suffix(".txt").is_file()
         assert not any("rollup_res8" in f["path"] for f in json.loads((exp_run / "release_v1.0/datarade/manifests/release_manifest.json").read_text(encoding="utf-8"))["files"])
         assert (exp_run / "reports/commercial_lots_map.svg").is_file() and (exp_run / "release_v1.0/manifests/release_manifest.json").is_file() and audit_pq.is_file() and pq.read_metadata(audit_pq.as_posix()).num_rows >= 5
         with patch("os.link", side_effect=OSError(errno.EXDEV, "xdev")):
-            exdev_files = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).materialize_portal_data_tree(canonical_root, rollups_root, self.tmp_path / "exdev_portal", res["portal_scopes"]["datarade"])
-        exdev_p = self.tmp_path / "exdev_portal/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet"
-        assert len(exdev_files) > 0 and exdev_p.is_file() and not exdev_p.is_symlink() and exdev_p.read_bytes() == src_sp.read_bytes()
+            exdev_res = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).materialize_datarade_flat_catalog(canonical_root, rollups_root, self.tmp_path / "exdev_portal", res["portal_scopes"]["datarade"])
+        exdev_p = self.tmp_path / "exdev_portal/data/public/be_national/PRO_FULL/pro_full_01_address_grid_res12.parquet"
+        assert len(exdev_res["files"]) > 0 and exdev_p.is_file() and not exdev_p.is_symlink() and exdev_p.read_bytes() == src_sp.read_bytes()

@@ -66,8 +66,13 @@ class PortalPricingMatricesMixin:
         }
 
     def _resolve_route_data_paths(self: Any, route: Mapping[str, Any], scope: Mapping[str, Any]) -> str:
-        """2. Resolves autonomous local data/... paths (0 ../data/) for a commercial route from SKU_CANONICAL_PACKS_MAP and required_formats."""
+        """2. Resolves autonomous local data/... paths (0 ../data/) for a commercial route from flat Datarade specs or SKU_CANONICAL_PACKS_MAP."""
         _ = scope
+        if str(route["target_portal"]) == "datarade":
+            spec = self.resolve_datarade_route_flat_specs(route)
+            rel_dir, pfx, f_packs = spec["rel_dir"], spec["prefix"], spec["flat_packs"]
+            extra = f" (+{len(f_packs) - 1} Res12)" if len(f_packs) > 1 else ""
+            return f"`{rel_dir}/{pfx}_01_address_grid_res12.parquet`{extra}; `{rel_dir}/{pfx}_06_neighborhood_res9.{{geoparquet,gpkg,csv.gz}}`"
         sku_id, t_slug = str(route["sku_id"]), str(route["territory_slug"])
         if sku_id not in SKU_CANONICAL_PACKS_MAP:
             raise KeyError(f"[REG-EXP-03] Unknown SKU '{sku_id}' in SKU_CANONICAL_PACKS_MAP for route '{route['route_id']}'.")

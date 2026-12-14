@@ -88,14 +88,14 @@ playbooks:
     filename: "PUBLISH_PLAYBOOK_DATARADE.md"
     listing_filename: "LISTING_DATARADE.md"
     subtitle: "Belgium, Luxembourg & Benelux H3 Res 12 (~10 m street cells) & H3 Res 9 (~175 m blocks): {gtfs_count} GTFS & 3D FAR."
-    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) serving pre-signed B2B links (parquet_res12, geoparquet_res9, gpkg_res9, csv_res9)."
+    hosting_policy: "Single AWS S3 bucket ({s3_bucket_uri}, {s3_region}) serving pre-signed B2B links over flat 01..06 buyer directories (`data/public/`, `data/private/`, `data/free_sample/`; parquet_res12, geoparquet_res9, gpkg_res9, csv_res9; S3 upload manifest in `manifests/s3_upload_manifest.json`)."
     eu_mcd_rule: "SHOWCASE GOVERNANCE: 3 PUBLIC_LISTING storefronts + 8 PRIVATE_OFFER verticals V1..V6 + 2 FREE_SAMPLE previews (EUR 0 / yr). Display 'Starts at EUR ... / yr' annual pricing and 'Free sample preview' badge."
     ui_checklist_extra:
       - "Categories: Geospatial Data | Transit, Mobility, Building Footprint, POI, GIS, Location Data."
       - "Use Cases: Real Estate, Urban & Transport Planning, O-D Mobility, ESG Risk, Data Science, BI."
       - "Filter Attributes: lat, lon, country_iso2, street_name."
-      - "Dual Format: H3 Res 12 (~10 m street cells) Parquet + H3 Res 9 (~175 m blocks) GeoParquet/GPKG/CSV."
-      - "Pricing & Preview: Transparent 'Starts at EUR ... / yr' annual subscription + Free sample preview."
+      - "Dual Format & Flat 01..06 Layout: H3 Res 12 (~10 m street cells) Parquet (`01..05_*.parquet`) + H3 Res 9 (~175 m blocks) GeoParquet/GPKG/CSV (`06_neighborhood_res9.*`) with sibling QA `.txt` companions (excluded from client S3 upload)."
+      - "Pricing & Preview: Transparent 'Starts at EUR ... / yr' annual subscription + Free sample preview (`data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/sample_01_address_grid_res12.parquet`)."
   databricks:
     portal_label: "Databricks Marketplace"
     filename: "PUBLISH_PLAYBOOK_DATABRICKS.md"
@@ -358,9 +358,9 @@ pricing_matrices:
       quickstart_duckdb: "## 5. Quickstart DuckDB Verification Snippet"
     duckdb_snippet: |
       ```sql
-      -- Inspect H3 Res 12 (~10 m street cells) canonical spine on a Free Sample
+      -- Inspect H3 Res 12 (~10 m street cells) flat 01..06 spine on a Free Sample
       SELECT country_iso2, COUNT(*) AS res12_cells, ROUND(AVG(data_confidence_score), 3) AS avg_confidence
-      FROM read_parquet('release_{catalog_version}/{primary_portal}/data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-*.parquet')
+      FROM read_parquet('release_{catalog_version}/{primary_portal}/data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/sample_01_address_grid_res12.parquet')
       WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
       GROUP BY 1 ORDER BY 2 DESC;
       ```
@@ -382,11 +382,11 @@ pricing_matrices:
       compliance_and_licensing: "## 4. Privacy, Attribution & Licensing"
     duckdb_snippet: |
       ```sql
-      -- Verify local portal kit data/ partition (OGC:CRS84, INT32/INT64)
-      SELECT territory, COUNT(*) AS rows_cnt
-      FROM read_parquet('data/canonical/pack_spine_res12/territory=*/part-*.parquet', hive_partitioning=true)
+      -- Verify local flat 01..06 Free Sample deliverable (OGC:CRS84, INT32/INT64)
+      SELECT country_iso2, COUNT(*) AS rows_cnt
+      FROM read_parquet('data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/sample_01_address_grid_res12.parquet')
       WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER')
-      GROUP BY territory ORDER BY 2 DESC;
+      GROUP BY country_iso2 ORDER BY 2 DESC;
       ```
     footer: "{portal_label} autonomous portal kit | Overture (CDLA-2.0) | OpenStreetMap (ODbL-1.0) | {gtfs_count} GTFS (official transit schedules) | 0 PII (no mobile tracking, GDPR-safe)."
 

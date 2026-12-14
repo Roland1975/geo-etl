@@ -1,10 +1,18 @@
 # core/mixins/exp_assemble_portal_kits_and_map/__init__.py
 
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import (
+    DATARADE_EXPOSURE_CATEGORY_MAP,
+    DATARADE_PACK_THEME_MAP,
+    DATARADE_SKU_FILE_PREFIX,
+    DATARADE_SKU_FLAT_PACKS,
+    DataradeFlatCatalogMixin,
+)
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import (
     BANNED_VIOLET_HEX_CODES,
     VIOLET_FREE_PALETTE,
     LotsInteractiveSvgMixin,
 )
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_parquet_txt_audit import ParquetTxtAuditMixin
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_kit_scoping import (
     PORTAL_NOTEBOOK_KEYS,
     PORTAL_ORDER,
@@ -31,6 +39,10 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_thematic_svgs imp
 __all__ = [
     "ASSET_SVG_FILENAMES",
     "BANNED_VIOLET_HEX_CODES",
+    "DATARADE_EXPOSURE_CATEGORY_MAP",
+    "DATARADE_PACK_THEME_MAP",
+    "DATARADE_SKU_FILE_PREFIX",
+    "DATARADE_SKU_FLAT_PACKS",
     "PORTAL_LISTING_FILENAMES",
     "PORTAL_NOTEBOOK_KEYS",
     "PORTAL_ORDER",
@@ -39,7 +51,9 @@ __all__ = [
     "SKU_CANONICAL_PACKS_MAP",
     "THEMATIC_MAP_ASSET_FILENAMES",
     "VIOLET_FREE_PALETTE",
+    "DataradeFlatCatalogMixin",
     "LotsInteractiveSvgMixin",
+    "ParquetTxtAuditMixin",
     "PortalKitScopingMixin",
     "PortalPlaybooksAndDocsMixin",
     "PortalPricingMatricesMixin",

@@ -10,6 +10,7 @@ import shutil
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 import pyarrow.parquet as pq
 
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import DATARADE_PACK_THEME_MAP
 from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS
 
 PORTAL_ORDER: Tuple[str, ...] = ("snowflake", "datarade", "databricks", "carto")
@@ -72,6 +73,8 @@ class PortalKitScopingMixin:
             if sku_id not in SKU_CANONICAL_PACKS_MAP:
                 raise ValueError(f"[REG-EXP-03] Unknown commercial SKU '{sku_id}' for portal '{portal}'.")
             for pack_id in SKU_CANONICAL_PACKS_MAP[sku_id]:
+                if portal == "datarade" and pack_id in ("pack_magnets_res12_bool", "pack_gtfs_tt_res12_bool"):
+                    continue
                 if pack_id not in canonical_packs:
                     canonical_packs.append(pack_id)
         rollup_res = {res for res in ("res9", "res8") if any(f.endswith(f"_{res}") for f in formats)}
@@ -101,14 +104,19 @@ class PortalKitScopingMixin:
             mapped = _PACK_SKU_TO_CANONICAL[raw_pack] if raw_pack in _PACK_SKU_TO_CANONICAL else (raw_pack,)
             if not any(pk in allowed_packs for pk in mapped):
                 continue
+            out_pack = raw_pack
+            if str(scope["portal"]) == "datarade":
+                matched_pk = next((pk for pk in mapped if pk in allowed_packs and pk in DATARADE_PACK_THEME_MAP), None)
+                if matched_pk is not None:
+                    out_pack = DATARADE_PACK_THEME_MAP[matched_pk]
             verts = "|".join(meta["verticals"]) if meta["verticals"] else "NONE"
             rows_out.append([
-                col_name, str(meta["block_id"]), raw_pack, str(meta["tier_min"]), verts,
+                col_name, str(meta["block_id"]), out_pack, str(meta["tier_min"]), verts,
                 str(meta["public_dtype"]), str(meta["rollup_agg_rule"]), str(meta["license_tag"]), str(meta["qa_policy"]),
             ])
         if bool(scope["has_rollups"]):
             rollup_res = set(scope["rollup_resolutions"])
-            rollup_sku = "|".join(f"rollup_{r}" for r in ("res9", "res8") if r in rollup_res)
+            rollup_sku = "06_neighborhood_res9" if str(scope["portal"]) == "datarade" else "|".join(f"rollup_{r}" for r in ("res9", "res8") if r in rollup_res)
             for col_name, dtype, lic, qa_pol in rollup_extra_cols:
                 if (col_name == "h3_res9_hex" and "res9" not in rollup_res) or (col_name == "h3_res8_hex" and "res8" not in rollup_res):
                     continue
@@ -211,9 +219,12 @@ class PortalKitScopingMixin:
                 file_hash_cache[inode_key] = cached
             meta = file_hash_cache[inode_key]
             total_bytes += int(meta["size_bytes"])
-            entries.append({"path": rel_p, **meta})
+            role = "qa_companion_txt" if (rel_p.startswith("data/") and rel_p.endswith(".txt")) else ("deliverable" if rel_p.startswith("data/") else "portal_kit_doc")
+            entries.append({"path": rel_p, "artifact_role": role, **meta})
 
         data_files_count = sum(1 for e in entries if str(e["path"]).startswith("data/"))
+        deliverable_files_count = sum(1 for e in entries if str(e["artifact_role"]) == "deliverable")
+        qa_companion_txt_count = sum(1 for e in entries if str(e["artifact_role"]) == "qa_companion_txt")
         kit_files_count = len(entries) - data_files_count
         mf_doc = {
             "schema_version": "1.0.0", "catalog_version": catalog_version, "release_mode": release_mode, "portal": portal, "crs": "OGC:CRS84",
@@ -224,6 +235,7 @@ class PortalKitScopingMixin:
             "routed_territories": list(scope["routed_territories"]), "sample_territories": list(scope["sample_territories"]),
             "skus": list(scope["skus"]), "required_formats": list(scope["formats"]), "eula_template": str(scope["eula_templates"][0]),
             "files_count": len(entries), "kit_files_count": kit_files_count, "data_files_count": data_files_count,
+            "deliverable_files_count": deliverable_files_count, "qa_companion_txt_count": qa_companion_txt_count,
             "total_size_bytes": total_bytes, "files": entries,
         }
         tmp_mf = manifest_path.with_suffix(f".tmp.{os.getpid()}.json")

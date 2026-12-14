@@ -11,7 +11,9 @@ import yaml
 from core.base_processor import BaseProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     PORTAL_ORDER,
+    DataradeFlatCatalogMixin,
     LotsInteractiveSvgMixin,
+    ParquetTxtAuditMixin,
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalPricingMatricesMixin,
@@ -30,6 +32,8 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 
 
 class ExpAssemblePortalKitsAndMapProcessor(
+    DataradeFlatCatalogMixin,
+    ParquetTxtAuditMixin,
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
     PortalPricingMatricesMixin,
@@ -167,10 +171,21 @@ class ExpAssemblePortalKitsAndMapProcessor(
         features_by_slug, territory_metrics = self.build_territory_boundaries_geojson(
             canonical_root=Path(canonical_root), rollups_root=Path(rollups_root), territories_cfg=catalog["territories"],
         )
-        portal_data_counts = {
-            portal: len(self.materialize_portal_data_tree(Path(canonical_root), Path(rollups_root), rel_root / portal, scope))
-            for portal, scope in portal_scopes.items()
-        }
+        portal_data_counts: Dict[str, int] = {}
+        s3_upload_manifest: Optional[Path] = None
+        txt_companions_count = 0
+        for portal, scope in portal_scopes.items():
+            if portal == "datarade":
+                flat_res = self.materialize_datarade_flat_catalog(Path(canonical_root), Path(rollups_root), rel_root / portal, scope)
+                txt_res = self.generate_parquet_txt_companions(rel_root / portal, flat_res["deliverables"], catalog_version, release_mode)
+                s3_upload_manifest = self.write_datarade_s3_upload_manifest(
+                    rel_root / portal, flat_res["deliverables"], txt_res["companions"],
+                    catalog_version, release_mode, s3_bucket_uri, s3_region,
+                )
+                portal_data_counts[portal] = len(flat_res["files"])
+                txt_companions_count += len(txt_res["companions"])
+            else:
+                portal_data_counts[portal] = len(self.materialize_portal_data_tree(Path(canonical_root), Path(rollups_root), rel_root / portal, scope))
         dict_paths, changelog_paths = self.build_data_dictionary_and_changelog(
             release_dir=rel_root, portal_scopes=portal_scopes, columns_cfg=catalog["columns"], lineage_meta=lineage,
             templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode,
@@ -236,6 +251,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "notebooks_count": len(nb_res["all_notebooks"]), "asset_svgs_count": len(asset_svgs),
             "portal_coverage_maps_count": len(maps_res["portal_maps"]), "portal_manifests_count": len(portal_scopes),
             "portal_pricing_matrices_count": len(portal_pricing_matrices), "portal_data_files_total": sum(portal_data_counts.values()),
+            "txt_companions_count": txt_companions_count,
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]), "svg_size_bytes": int(maps_res["root_size_bytes"]),
             "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
         }
@@ -251,6 +267,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "sql_files": sql_files, "notebooks": nb_res["all_notebooks"], "qa_notebook": nb_res["qa_notebook"],
             "client_notebooks": nb_res["client_notebooks"], "master_pricing_matrix": master_pricing_matrix,
             "portal_pricing_matrices": portal_pricing_matrices, "portal_data_counts": portal_data_counts,
+            "s3_upload_manifest": s3_upload_manifest, "txt_companions_count": txt_companions_count,
             "root_interactive_svg": maps_res["root_svg_path"], "interactive_svg": maps_res["mirror_svg_path"],
             "portal_coverage_maps": maps_res["portal_maps"], "asset_svgs": asset_svgs,
             "portal_manifests": manifest_res["portal_manifests"], "release_manifest": manifest_res["release_manifest"],
