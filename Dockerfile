@@ -1,7 +1,7 @@
 # Dockerfile
 # Unified Conda environment for Geospatial ETL and QGIS (GeoParquet & H3)
 
-FROM condaforge/miniforge3:latest
+FROM condaforge/miniforge3:24.11.3-0
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -40,12 +40,14 @@ RUN wget https://github.com/duckdb/duckdb/releases/download/v1.0.0/duckdb_cli-li
 WORKDIR /app
 
 # 3. QGIS, GDAL (with Parquet/Arrow), and pinned H3 Installation via Conda
-RUN mamba update -n base -c conda-forge conda mamba -y && \
-    conda install -y -c conda-forge \
+RUN conda install -y -c conda-forge \
     python=3.11 \
     qgis \
     libgdal-arrow-parquet \
     h3-py=4.5.0 \
+    libstdcxx-ng \
+    && echo "/opt/conda/lib" > /etc/ld.so.conf.d/conda.conf \
+    && ldconfig \
     && conda clean -afy
 
 # 4. Install remaining specific ETL dependencies (pinned with == in requirements.txt)
