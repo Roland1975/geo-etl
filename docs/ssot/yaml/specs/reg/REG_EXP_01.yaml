@@ -5,29 +5,29 @@ specifications:
       - "CONFIG"
       - "GLOBAL"
       - "exp_build_canonical_packs"
-    title: "Charte Commerciale Exports, 3 CSV SSOT, Invariants Multi-Portails & Stage 10 Packs Canoniques"
+    title: "Charte Commerciale Exports, 3 CSV SSOT, Mono-Portail Datarade & Stage 10 Packs Canoniques"
     description: >-
       Ancre de manière pérenne les décisions produit, commerciales et techniques du DAG exports :
       1) Charte versionnée docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md (Sections 1 à 7), guide
       opérateur docs/guides/GEO_SANDBOX_TEST_GUIDE.md et AGENTS.md ([DAG: exports — Règles Métier &
-      Portails]) : baseline commerciale benelux_fr_de vs TEST_ONLY, hébergement unique AWS S3, 4
-      PUBLISH_PLAYBOOK_*.md et honnêteté frontalière (0 pack national NL/DE).
+      Portails]) : baseline commerciale benelux_fr_de vs TEST_ONLY, hébergement unique AWS S3,
+      PUBLISH_PLAYBOOK_DATARADE.md et honnêteté frontalière (0 pack national NL/DE).
       2) 3 catalogues CSV SSOT sous config/csv/ chargés en Fail-Fast par exports_catalog_loader.py :
       commercial_territories_cfg.csv (10 territoires canoniques dont hainaut_namur_ardennes_crossborder,
       prédicats DuckDB alignés sur ov_division_lookup avec strip_accents/LIKE),
-      commercial_portal_routing_cfg.csv (27 routes actives, routage sélectif 4 portails : Snowflake
-      allow_mcd_eu=false, Datarade 3 PUBLIC_LISTING vitrines 4900/6900/9900 EUR/yr + 8 PRIVATE_OFFER
-      V1..V6 dont 2 bassins FR-BE, Databricks 0 brut seul + delta_res12, CARTO GeoParquet res9/res8 ;
+      commercial_portal_routing_cfg.csv (29 routes = 13 actives datarade sur 8 territoires + 16
+      routes snowflake/databricks/carto désactivées enabled=false : 3 PUBLIC_LISTING PRO_FULL tarifs x2
+      19500/13900/9900 EUR/yr + 8 PRIVATE_OFFER V1..V6 dont 2 bassins FR-BE + 2 FREE_SAMPLE EUR 0 / yr ;
       tarification annuelle stricte 'EUR <int> / yr', 0 '/ purchase', garde Fail-Fast hiérarchique
       Verticale/Bloc < PRO_FULL < ENTERPRISE par couple (target_portal, territory_slug)) et
       commercial_columns_cfg.csv (5 blocs B1..B5, typage strict INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR,
       0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84 strict).
       3) Symétrie [dags.exports] run_id_fields (global.overture_source_dataset inclus), héritage
       parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), gouvernance
-      exclusive par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans
-      CleanWhitelistMixin, AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus
-      (présence GEO_SANDBOX_TEST_GUIDE.md, jetons AGENTS.md 45 SVGs / 44 PNGs / 05_map_* / Image #1..#N,
-      0 paint-order, 0 hex violet Stage 30, symétrie EXP_*).
+      exclusive par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans CleanWhitelistMixin,
+      AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus (GEO_SANDBOX_TEST_GUIDE.md,
+      jetons 15 SVGs / 14 PNGs / 05_map_* / Image #1..#N / docs/portal/index.html /
+      s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 hex violet Stage 30).
       4) Stage 10 exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql,
       ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) : dérivation
       autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), export partitionné

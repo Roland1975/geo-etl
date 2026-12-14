@@ -4,33 +4,27 @@ specifications:
     perimeters:
       - "DEVEX"
       - "GLOBAL"
-    title: "Conteneur Compagnon geo-sandbox Offline & Validateur Fractal par Portail (5 Portes + Hygiène)"
+    title: "Conteneur geo-sandbox Offline & Validateur Fractal (Portes 1..5 + Hygiène + flat_portal Datarade)"
     description: >-
       Spécifie le conteneur compagnon éphémère geo-sandbox isolé (Dockerfile.sandbox sur python:3.11-slim-bookworm +
-      OpenJDK 17 + Cairo/Pango/librsvg2/fonts + JARs Delta/Spark pré-téléchargés dans /opt/spark-jars/ et
-      /opt/spark-ivy/ + spark-defaults.conf pour exécution 100 % hors-ligne --network none ; requirements-sandbox.txt
-      épinglé 100 % == ; service geo-sandbox sous profiles: [sandbox], mem_limit 8g, cpus 8, user 1000:1000, volumes
-      :ro sur /app, data/runs, data/pins et :rw sur /sandbox_out) ainsi que le validateur CLI fractal
-      tools/sandbox_validator.py (BaseCLITool + SandboxPortalOrchestratorMixin + SandboxGisAssetsMixin +
-      SandboxLakehouseSqlMixin) supportant --portals (all ou sous-ensemble snowflake,datarade,databricks,carto),
-      isolant les sorties dans {out_dir}/{portal}/ et {out_dir}/_internal_qa/, et persistant
-      sandbox_validation_report.json (status, global_status, exit_code, portals, internal_qa, gates agrégées,
-      command_inventory 5 clés et test_guide_ref docs/guides/GEO_SANDBOX_TEST_GUIDE.md). Applique par portail autonome
-      ({portal}/data/) : garde hygiene (étanchéité inter-portails, docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md requis,
-      3 gardes autonomes Fail-Fast external_data_ref / missing_autonomous_data_dir / forbidden_shared_data_dir, 0
-      colonne interne bannie dans DATA_DICTIONARY.csv, 0 uccle_churchill en mode COMMERCIAL, 0 CRS legacy banni, 0
-      rollup_res8/rollup_geo_res8 non routé hors required_formats, ET.fromstring() XML + >= 4 <text> + 0 paint-order
-      [svg_banned_paint_order], 0 legacy 05a/b/c [legacy_05_asset], présence 05_map_samples + 05_map_{territory_slug}
-      [missing_territory_map]), Porte 1a (0 uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b
-      (Delta Lake ZSTD databricks / PyIceberg SQLite snowflake, SKIP datarade/carto), Porte 2 (sqlglot strict + tables
-      Enterprise Snowflake PACK_MAGNETS_RES12_ENT/PACK_GTFS_TT_RES12_FULL/POLES_HIERARCHY_REF, SKIP datarade), Porte 3
-      (nbconvert headless sur notebooks clients snowflake/databricks + reports/qa_notebooks/executive_demo.ipynb sous
-      _internal_qa, SKIP datarade/carto), Porte 4 (GeoParquet 1.1 OGC:CRS84 ignorant geometry/bbox + GPKG/CSV.gz
-      filtrés sur required_formats + parité scalaire {portal}/data/rollups/parquet + DATA_DICTIONARY.csv, SKIP
-      snowflake/databricks) et Porte 5 dynamique (XML ET.fromstring() + >= 4 <text> + 44 PNGs 1600x900 stddev > 5.0
-      < 500 KB : 6 EXPECTED_ASSET_SVGS communs/portail + 15 05_map_{territory_slug} + 4 coverage_map +
-      commercial_lots_map + pixel-diff <text> éditoriaux + 05_map_*). Le guide docs/guides/GEO_SANDBOX_TEST_GUIDE.md
-      documente l'architecture, les 5 commandes, le schéma JSON, les codes d'erreur, le debug isolé, les codes CI et
-      la QA SVG/PNG.
+      OpenJDK 17 + Cairo/Pango/librsvg2/fonts + JARs Delta/Spark pré-téléchargés /opt/spark-jars/ et /opt/spark-ivy/
+      pour exécution 100% hors-ligne --network none ; requirements-sandbox.txt épinglé 100% == ; service geo-sandbox
+      profiles: [sandbox], mem_limit 8g, cpus 8, user 1000:1000, volumes :ro /app, data/runs, data/pins et :rw
+      /sandbox_out) ainsi que le validateur CLI fractal tools/sandbox_validator.py (BaseCLITool +
+      SandboxFlatPortalMixin + SandboxPortalOrchestratorMixin + SandboxGisAssetsMixin + SandboxLakehouseSqlMixin),
+      par défaut --portals datarade (override all/sous-ensemble), isolant {out_dir}/{portal}/ et {out_dir}/_internal_qa/,
+      et persistant sandbox_validation_report.json (status, global_status, exit_code, portals, internal_qa, gates,
+      command_inventory 5 clés, test_guide_ref docs/guides/GEO_SANDBOX_TEST_GUIDE.md). Applique par portail :
+      garde hygiene (14 fichiers requis Datarade incl. manifests/s3_upload_manifest.json + docs/portal/{index.html,
+      style.css}, 3 gardes autonomes external_data_ref / missing_autonomous_data_dir / forbidden_shared_data_dir,
+      0 colonne interne bannie, 0 uccle_churchill en COMMERCIAL, 0 CRS legacy, 0 rollup_res8 non routé, ET.fromstring()
+      + >= 4 <text> + 0 paint-order + 0 legacy 05a/b/c + 05_map_*), porte flat_portal (SandboxFlatPortalMixin : 0
+      portail inactif, 0 canonical/rollups, conformité 01..06, parité .txt 1:1, s3_upload_manifest.json artifact_role
+      deliverable/qa_companion_txt, cohérence release_manifest.json, 0 zebra CSS, 100% liens relatifs docs/portal/),
+      Porte 1a (0 uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta/Iceberg, SKIP
+      datarade), Porte 2 (sqlglot, SKIP datarade), Porte 3 (nbconvert _internal_qa executive_demo.ipynb, SKIP datarade),
+      Porte 4a/4b plat (*_06_neighborhood_res9.{geoparquet,gpkg,csv.gz} GeoParquet 1.1 OGC:CRS84 + parité directe
+      contre .geoparquet voisin hors geometry/bbox) et Porte 5 (14 PNGs 1600x900 pour 15 SVGs, stddev > 5.0, < 500 KB,
+      pixel-diff <text> éditoriaux + 05_map_*). Guide complet : docs/guides/GEO_SANDBOX_TEST_GUIDE.md.
     implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
     test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py"

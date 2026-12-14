@@ -3,35 +3,31 @@ specifications:
   - id: "REG-EXP-03"
     perimeters:
       - "exp_assemble_portal_kits_and_map"
-    title: "EXPORTS Stage 30 : 4 Kits Portails Autonomes ({portal}/data/), Matrices Tarifaires, Dual Notebooks, DDL & SVGs"
+    title: "EXPORTS Stage 30 : Kit Mono-Portail Datarade Plat 01..06, Compagnons .txt, Portail HTML & 15 SVGs"
     description: >-
       Spécifie l'étape 30 exp_assemble_portal_kits_and_map du DAG exports (depends_on =
       ['exp_build_canonical_packs', 'exp_build_rollups_and_gis']) pilotée déclarativement par
-      commercial_portal_routing_cfg.csv et config/templates/exports/*.yaml (0 CRS legacy banni,
-      0 Cloudflare R2, AWS S3 eu-west-1/eu-central-1 unique) :
-      1) 4 kits portails 100% autonomes et étanches sous release_<ver>/{snowflake,datarade,databricks,carto}/
-      avec {portal}/data/ matérialisé par hardlinks zéro-copie (repli shutil.copy2 sur EXDEV, 0 symlink,
-      0 ../data/, purge de release_<ver>/data/ post-Stage 30, 0 dossier plat racine) : 5 docs/
-      (PUBLISH_PLAYBOOK_*.md Image #1..#N, sous-titres uniques <= 160 car., listing,
-      PORTAL_OFFERS_AND_PRICING_MATRIX.md étanche, CHANGELOG.md scopé, DATA_DICTIONARY.csv sans colonne
-      interne) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (PortalPricingMatricesMixin, EUR / yr),
-      3 legal/ (EULA + 13 GTFS + RGPD 0 PII), 39 SVGs assets 1600x900 (20 éditoriaux 01..04/06 + 4
-      05_map_samples + 15 05_map_{territory_slug}, 0 fuite) et manifests/ filtrés
-      (territory_boundaries.geojson OGC:CRS84 CCW sans micro-trou < 1e-4 deg², release_manifest.json
-      data_files_count sans rollup_res8 non routé via cache SHA-256 (st_dev, st_ino), delta_sharing_config.json databricks seul).
-      2) Scripts SQL confinés par portail (0 sql/ sous datarade/) + DDL Snowflake Enterprise complet
-      (PACK_MAGNETS_RES12_ENT 28c, PACK_GTFS_TT_RES12_FULL 58c, POLES_HIERARCHY_REF 14c, SECURE VIEW
-      ENTERPRISE_FULL_SPATIAL_MART alignés 100% contract_exp_commercial_packs.yaml, 0 CREATE EXTERNAL TABLE,
-      H3_LATLNG_TO_CELL/H3_LATLNG_TO_CELL_STRING, CARTODB.H3_FROMGEOGPOINT(ST_GEOGPOINT(lon, lat), 12),
-      filtre qa_status_code).
-      3) Gouvernance dual notebooks nbformat 4.5 : QA interne opérateur sous reports/qa_notebooks/executive_demo.ipynb
-      (../../datarade/data/{canonical,rollups/parquet}) vs notebooks clients autonomes sous
-      databricks/notebooks/quickstart_databricks.ipynb (../data/{delta,canonical}) et
-      snowflake/notebooks/quickstart_snowflake.ipynb (DuckDB/Snowpark ../data/canonical), 0 notebooks/ carto/datarade.
-      4) Cartes & SVGs stricts (45 SVGs : 39 assets + 6 interactifs, PortalThematicSvgMapsMixin +
-      PortalSvgMapsMixin + LotsInteractiveSvgMixin) : fond clair #F8FAFC, saphir #1E40AF/#2563EB, 100%
-      YAML ({...}, gloses, svg_ui_labels, 14 map_reference_cities), XML CDATA + ET.fromstring() + >= 4
-      <text> avec font-family, 0% violet, double halo <text> #FFFFFF/#0F172A (0 paint-order), zoom serré
-      05_map_{territory_slug}/05_map_samples, <clipPath>, pas 52px + toggleLot(k,event), fill statiques, tooltip CTM (< 1.5 MB).
+      commercial_portal_routing_cfg.csv (13 routes actives datarade / 8 territoires + 16 routes
+      inactives purgées) et config/templates/exports/*.yaml (0 CRS legacy, AWS S3 unique) :
+      1) Kit mono-portail 100% autonome sous release_<ver>/datarade/ (DataradeFlatCatalogMixin) en
+      arborescence acheteur plate data/{public|private|free_sample}/{territory_slug}/{SKU_ID}/
+      {prefix}_{01..06}_{theme}_{res}[_partNN].{ext} via hardlinks zéro-copie (repli EXDEV, 0 ../data/,
+      purge release_<ver>/data/ et portails inactifs snowflake/databricks/carto, 0 canonical/, 0
+      rollups/, 0 rollup_res8, 0 sql/, 0 notebooks/) ; docs/ (PUBLISH_PLAYBOOK_DATARADE.md Image
+      #1..#N + 13 sous-titres <= 160 car., PORTAL_OFFERS_AND_PRICING_MATRIX.md, CHANGELOG.md,
+      DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (EUR / yr) + 3 legal/ (0 PII).
+      2) Audits .txt compagnons 1:1 cachés par inode (st_dev, st_ino) via ParquetTxtAuditMixin ;
+      manifests/s3_upload_manifest.json distinguant artifact_role (deliverable upload_to_client_s3=true
+      vs qa_companion_txt upload_to_client_s3=false) ; release_manifest.json tagué artifact_role
+      (deliverable/qa_companion_txt/portal_kit_doc) + territory_boundaries.geojson OGC:CRS84.
+      3) Portail HTML multi-pages autonome datarade/docs/portal/ (DataradeHtmlPortalMixin : 5 niveaux à
+      fil d'Ariane 1-N, 100% liens relatifs, style.css sombre #0B1120/#0F172A + #22D3EE/#F59E0B/#EC4899,
+      0 zebra striping, 0 violet, tableaux 4 col. Res 12 vs 5 col. Res 9 + lien .txt compagnon) et QA
+      notebook opérateur reports/qa_notebooks/executive_demo.ipynb (../../datarade/data/free_sample/...).
+      4) 15 SVGs natifs 1600x900 (12 assets Datarade : 5 éditoriaux 01..04/06 + 1 05_map_samples + 6
+      05_map_{territory_slug} + 1 coverage_map_datarade.svg + 2 commercial_lots_map.svg) : fond clair
+      #F8FAFC, saphir #1E40AF/#2563EB, 0% violet, 100% YAML, XML CDATA + ET.fromstring() + >= 4 <text>
+      font-family, double halo #FFFFFF/#0F172A (0 paint-order), <clipPath> + 14 villes, fill statiques,
+      tooltip CTM (< 1.5 MB).
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
     test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py, test_REG_EXP_03_flat_catalog_and_txt_audits.py, test_REG_EXP_03_datarade_html_portal.py"

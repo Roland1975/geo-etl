@@ -41,8 +41,10 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
 
         agents_txt = agents_p.read_text(encoding="utf-8")
         assert agents_txt.splitlines()[0] == "# AGENTS.md"
-        for tok in ("[DAG: exports — Règles Métier & Portails]", "benelux_fr_de", "TEST_ONLY", "AWS S3", "INT32", "INT64", "OGC:CRS84", "PUBLISH_PLAYBOOK_", "commercial_portal_routing_cfg.csv", "commercial_territories_cfg.csv", "commercial_columns_cfg.csv", "COMMERCIAL_EXPORTS_CHARTER.md", "45 SVGs", "44 PNGs", "05_map_", "Image #1..#N"):
+        for tok in ("[DAG: exports — Règles Métier & Portails]", "benelux_fr_de", "TEST_ONLY", "AWS S3", "INT32", "INT64", "OGC:CRS84", "PUBLISH_PLAYBOOK_", "commercial_portal_routing_cfg.csv", "commercial_territories_cfg.csv", "commercial_columns_cfg.csv", "COMMERCIAL_EXPORTS_CHARTER.md", "15 SVGs", "14 PNGs", "05_map_", "Image #1..#N", "docs/portal/index.html", "s3_upload_manifest.json", "artifact_role", "qa_companion_txt", "19500/13900/9900 EUR / yr", "01..06"):
             assert tok in agents_txt, f"Missing AGENTS.md token: {tok}"
+        for ctok in ("15", "14", "docs/portal/index.html", "s3_upload_manifest.json", "artifact_role", "qa_companion_txt", "19500", "13900", "9900"):
+            assert ctok in charter_txt, f"Missing COMMERCIAL_EXPORTS_CHARTER.md token: {ctok}"
 
         spec_lines = spec_p.read_text(encoding="utf-8").splitlines()
         assert len(spec_lines) <= 45 and yaml.safe_load("\n".join(spec_lines))["specifications"][0]["id"] == "REG-EXP-01"
@@ -175,7 +177,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         assert guide_p.is_file()
         guide_txt = guide_p.read_text(encoding="utf-8")
         assert guide_txt.splitlines()[0] == "# docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
-        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring", "45", "44", "05_map_", "pixel-diff", "unrouted_rollup_res8"):
+        for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring", "15", "14", "05_map_", "pixel-diff", "unrouted_rollup_res8", "flat_portal", "s3_upload_manifest.json", "artifact_role", "qa_companion_txt", "docs/portal/index.html"):
             assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md token: {gtok}"
         assert EXPECTED_ASSET_SVGS == ASSET_SVG_FILENAMES and len(EXPECTED_ASSET_SVGS) == 6
         assert {"01_layers_res12.svg", "05_map_samples.svg", "06_build_vs_buy.svg"}.issubset(set(EXPECTED_ASSET_SVGS)) and not any(s.startswith(("05a_", "05b_", "05c_")) for s in EXPECTED_ASSET_SVGS)
