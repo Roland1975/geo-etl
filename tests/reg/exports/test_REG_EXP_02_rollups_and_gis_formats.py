@@ -87,7 +87,7 @@ class TestRegExp02RollupsAndGisFormats(BaseGeoETLTest):
                 pq_src = self.given_parquet(f"t_{slug}_{pid}", pack_contracts[pid], rows, filename=f"src_{slug}_{pid}.parquet")
                 (dst_dir / "part-00000.parquet").write_bytes(pq_src.read_bytes())
 
-        # 1) Execute Stage 20 processor across all 9 territories (including empty-state territories)
+        # 1) Execute Stage 20 processor across all 10 territories (including empty-state territories)
         cfg_s20 = dict(self.config, **{
             "exp_build_canonical_packs.catalog_version": "v1.0",
             "exp_build_rollups_and_gis.partial_border_coverage_threshold": 0.85,
@@ -98,7 +98,7 @@ class TestRegExp02RollupsAndGisFormats(BaseGeoETLTest):
         proc = ExpBuildRollupsAndGisProcessor(self.db, config=cfg_s20)
         res = proc.process_rollups_and_gis(canonical_root, rel_dir, reports_out_dir=rep_out, root_dir=Path("."))
 
-        assert res["rollup_stats"]["bundles_verified"] == 18 and res["rollup_stats"]["files_exported"] == 72
+        assert res["rollup_stats"]["bundles_verified"] == 20 and res["rollup_stats"]["files_exported"] == 80
         assert (rep_out / "reports/audit_exp_rollups_and_gis.parquet").is_file()
         assert (rep_out / "reports/01_report_exp_rollups_and_gis.txt").is_file()
 

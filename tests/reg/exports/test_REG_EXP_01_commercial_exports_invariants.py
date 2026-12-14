@@ -73,8 +73,8 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         territories = load_commercial_territories_cfg(root)
         routes = load_commercial_portal_routing_cfg(root)
         columns = load_commercial_columns_cfg(root)
-        assert summary["territories_count"] == len(territories) == 9
-        assert summary["datarade_public_count"] == 3 and summary["routes_count"] >= 20 and summary["columns_count"] >= 100
+        assert summary["territories_count"] == len(territories) == 10 and "hainaut_namur_ardennes_crossborder" in territories
+        assert summary["datarade_public_count"] == 3 and summary["routes_count"] == 27 and summary["columns_count"] >= 100 and {"dr_eurometropole_v6_crossborder", "dr_hainaut_ardennes_v6_crossborder"}.issubset(routes)
         assert all(t["country_iso2"] in VALID_TERRITORY_ISO2 for t in territories.values())
         assert not any(k.startswith(("nl_national", "de_national")) for k in territories)
         assert all(not r["allow_mcd_eu"] for r in routes.values() if r["target_portal"] == "snowflake")
@@ -97,7 +97,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
         (base_sim / "config/csv").mkdir(parents=True)
         for rel_csv in (COMMERCIAL_TERRITORIES_CSV, COMMERCIAL_PORTAL_ROUTING_CSV, COMMERCIAL_COLUMNS_CSV):
             shutil.copy2(root / rel_csv, base_sim / rel_csv)
-        assert validate_commercial_exports_catalog(base_sim)["territories_count"] == 9
+        assert validate_commercial_exports_catalog(base_sim)["territories_count"] == 10
 
         # 1) Broken territory FK & non-sample sample_territory_slug
         s1 = self.tmp_path / "sim_fk_terr"
@@ -178,7 +178,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
 
         # 7) Zero banned violet hex codes in Stage 30 templates & code
         banned_v = {h.upper() for h in BANNED_VIOLET_HEX_CODES}
-        assert not (banned_v & {h.upper() for h in VIOLET_FREE_PALETTE})
+        assert len(VIOLET_FREE_PALETTE) == 10 and VIOLET_FREE_PALETTE[:2] == ("#1E40AF", "#2563EB") and not (banned_v & {h.upper() for h in VIOLET_FREE_PALETTE})
         s30_files = [*sorted((root / "config/templates/exports").glob("*.yaml")), *sorted((root / "core/mixins/exp_assemble_portal_kits_and_map").glob("*.py")), root / "core/logic_exp_assemble_portal_kits_and_map.py"]
         for fp in s30_files:
             lines = [ln for ln in fp.read_text(encoding="utf-8").splitlines() if not (fp.name == "mixin_lots_interactive_svg.py" and "BANNED_VIOLET_HEX_CODES" in ln)]

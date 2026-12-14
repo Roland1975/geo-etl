@@ -15,7 +15,7 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
 3. **Routage sélectif non-cartésien par portail (`0` règle portail codée en dur en Python)** :
    - Le routage commercial est piloté exclusivement de façon déclarative par `config/csv/commercial_portal_routing_cfg.csv` (jamais d'export générique uniforme `Territoire × Offre × 4 Portails`).
    - **Snowflake Marketplace** : `allow_mcd_eu=false` strict en UE (programme MCD fermé en UE), tables managées / Apache Iceberg + Secure Views (`0` External Table en Listing natif), format `parquet_res12`, `CUSTOM_EULA_SNOWFLAKE.md`.
-   - **Datarade** : exactement `3` fiches vitrines chapeaux `PUBLIC_LISTING` (`benelux_fr_de_corridor`, `be_national`, `lu_crossborder_basin`), les `6` verticales `V1..V6` en `PRIVATE_OFFER`, double format `parquet_res12|geoparquet_res9|gpkg_res9|csv_res9`, attributs `lat|lon|country_iso2|street_name`, prix transparent `Starts at EUR ...`, `DIRECT_B2B_EULA_TEMPLATE.md`.
+   - **Datarade** : exactement `3` fiches vitrines chapeaux `PUBLIC_LISTING` (`benelux_fr_de_corridor`, `be_national`, `lu_crossborder_basin`), `8` offres `PRIVATE_OFFER` couvrant les `6` verticales `V1..V6` (dont les `2` bassins FR-BE `dr_eurometropole_v6_crossborder` et `dr_hainaut_ardennes_v6_crossborder`, soit `11` routes Datarade et `27` routes actives), double format `parquet_res12|geoparquet_res9|gpkg_res9|csv_res9`, attributs `lat|lon|country_iso2|street_name`, prix transparent `Starts at EUR ...`, `DIRECT_B2B_EULA_TEMPLATE.md`.
    - **Databricks Marketplace** : exclusion absolue des blocs bruts seuls (`B1_SPINE`, `B2_LOCAL`) ; exclusivement produits dérivés lourds (`B5_GTFS_PEAK_TT`, `B4_N1_N2_N3`, `V3_MOBILITY_GTFS`, `V6_CROSSBORDER_BENELUX`, `PRO_FULL`) au format Delta Lake (`delta_res12`, `_delta_log/`), mots-clés pays (`Belgium`, `Luxembourg`, `Benelux`) en tête de titre, `CUSTOM_EULA_DATABRICKS.md`.
    - **CARTO Data Observatory & BYOC** : `GeoParquet 1.1` (`OGC:CRS84`) à `H3 res9`/`res8` + tabulaire `parquet_res12`, catégories cibles `Housing`, `Derived`, `Human Mobility`, motif de titre strict `[Theme] - [Zone] (H3 Resolution X)`, `EULA_CARTO_SPATIAL.md`.
 
@@ -25,7 +25,7 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
    - `0` colonne interne bannie exposée (`ov_*`, `lineage_*`, `*_3812`, `*_3035`, `magnet_id`, `segment_id`, `div_hash_id`, `anchor_res*`, `street_norm_*`, `house_numbers`, `geometry`, `l1_id..l5_id`, `sncb_rail`, `x_3812`, `y_3812`, `batch_id`, `build_id`, `git_commit`, `opt_a_priority`, `h3_res6_v3`, `overture_v3`).
 
 5. **Partitionnement `territory={slug}` & honnêteté frontalière** :
-   - Exactement `9` territoires canoniques définis dans `config/csv/commercial_territories_cfg.csv` (`country_iso2` dans `{"*", "BE", "LU"}`, `0` pack national `NL` ou `DE` sur ce millésime).
+   - Exactement `10` territoires canoniques définis dans `config/csv/commercial_territories_cfg.csv` (dont le bassin franco-belge `hainaut_namur_ardennes_crossborder` ; `country_iso2` dans `{"*", "BE", "LU"}`, `0` pack national `NL` ou `DE` sur ce millésime).
    - Caveats frontaliers obligatoires et transparents sur les limites du corridor (`49.30N` / `6.95E` / `51.80N` excluant Metz, Nancy, Saarbrücken, Bonn, Rotterdam/Randstad et coupant Cologne).
 
 6. **Livrables éditoriaux copier-coller** :

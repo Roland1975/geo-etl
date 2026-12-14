@@ -176,8 +176,8 @@ def validate_commercial_exports_catalog(root_dir: Path = Path(".")) -> Dict[str,
     routes = load_commercial_portal_routing_cfg(root_dir)
     columns = load_commercial_columns_cfg(root_dir)
     active_territories = {k: v for k, v in territories.items() if v["enabled"]}
-    if len(active_territories) != 9:
-        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Expected exactly 9 enabled canonical territories, found {len(active_territories)}.")
+    if len(active_territories) != 10:
+        raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Expected exactly 10 enabled canonical territories, found {len(active_territories)}.")
     active_routes = [r for r in routes.values() if r["enabled"]]
     if not active_routes:
         raise ValueError("[REG-EXP-01] [GLOBAL-ARC-30] commercial_portal_routing_cfg.csv has 0 enabled routes.")

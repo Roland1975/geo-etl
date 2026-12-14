@@ -13,10 +13,11 @@ specifications:
       Portails]) : baseline commerciale benelux_fr_de vs TEST_ONLY, hébergement unique AWS S3, 4
       PUBLISH_PLAYBOOK_*.md et honnêteté frontalière (0 pack national NL/DE).
       2) 3 catalogues CSV SSOT sous config/csv/ chargés en Fail-Fast par exports_catalog_loader.py :
-      commercial_territories_cfg.csv (9 territoires canoniques, prédicats DuckDB alignés sur
-      ov_division_lookup avec strip_accents/LIKE), commercial_portal_routing_cfg.csv (routage
-      sélectif 4 portails : Snowflake allow_mcd_eu=false, Datarade 3 PUBLIC_LISTING + V1..V6
-      PRIVATE_OFFER, Databricks 0 brut seul + delta_res12, CARTO GeoParquet res9/res8) et
+      commercial_territories_cfg.csv (10 territoires canoniques dont hainaut_namur_ardennes_crossborder,
+      prédicats DuckDB alignés sur ov_division_lookup avec strip_accents/LIKE),
+      commercial_portal_routing_cfg.csv (27 routes actives, routage sélectif 4 portails : Snowflake
+      allow_mcd_eu=false, Datarade 3 PUBLIC_LISTING + 8 PRIVATE_OFFER V1..V6 dont 2 bassins FR-BE,
+      Databricks 0 brut seul + delta_res12, CARTO GeoParquet res9/res8) et
       commercial_columns_cfg.csv (5 blocs B1..B5, typage strict INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR,
       0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84 strict).
       3) Symétrie [dags.exports] run_id_fields (global.overture_source_dataset inclus), héritage

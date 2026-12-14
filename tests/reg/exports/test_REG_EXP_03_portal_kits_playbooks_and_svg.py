@@ -85,7 +85,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
 
         # 1) Non-Cartesian counts, 0 root flat folders & 0 Parquet duplication under 4 portal kits
         sm = res["summary_metrics"]
-        assert sm["active_routes_count"] == 25 and sm["portal_kits_count"] == 4 and sm["portal_manifests_count"] == 4
+        assert sm["active_routes_count"] == 27 and sm["portal_kits_count"] == 4 and sm["portal_manifests_count"] == 4
         assert (sm["playbooks_count"], sm["listings_count"], sm["legal_files_count"], sm["sql_scripts_count"], sm["client_notebooks_count"], sm["qa_notebooks_count"], sm["notebooks_count"], sm["asset_svgs_count"]) == (4, 4, 12, 4, 2, 1, 3, 32)
         for flat_bad in ("docs", "legal", "sql", "notebooks", "assets", "manifests/delta_sharing_config.json", "manifests/territory_boundaries.geojson"):
             assert not (rel_dir / flat_bad).exists(), f"Unexpected flat root artifact: {flat_bad}"
@@ -93,7 +93,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
 
         # 2) Per-portal sealing: docs/, DATA_DICTIONARY.csv, CHANGELOG.md, legal/ (3 files/portal), assets/ & manifests/
         expected_eula = {"snowflake": "CUSTOM_EULA_SNOWFLAKE.md", "datarade": "DIRECT_B2B_EULA_TEMPLATE.md", "databricks": "CUSTOM_EULA_DATABRICKS.md", "carto": "EULA_CARTO_SPATIAL.md"}
-        expected_gj_cnt, expected_rt_cnt = {"snowflake": 5, "datarade": 6, "databricks": 5, "carto": 5}, {"snowflake": 7, "datarade": 9, "databricks": 5, "carto": 4}
+        expected_gj_cnt, expected_rt_cnt = {"snowflake": 5, "datarade": 8, "databricks": 5, "carto": 5}, {"snowflake": 7, "datarade": 11, "databricks": 5, "carto": 4}
         gtfs_ops = [r["operator_name"] for r in load_ssot_csv_rows(Path("config/csv"))["gtfs_sources_cfg.csv"] if r["enabled"].strip().lower() == "true"]
         assert len(gtfs_ops) == 13
         for portal in PORTAL_ORDER:
@@ -126,12 +126,12 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
             assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 16 and p_mf["shared_data_files_count"] >= 5 and any(f["path"].startswith("../data/") and "num_rows" in f for f in p_mf["files"])
             if portal == "datarade":
                 dr_ps = [f["path"] for f in p_mf["files"]]
-                assert not any("rollup_res8" in x for x in dr_ps) and sum(x.endswith("rollup_res9.gpkg") for x in dr_ps) == 6 and sum(x.endswith("rollup_res9.csv.gz") for x in dr_ps) == 6
+                assert not any("rollup_res8" in x for x in dr_ps) and sum(x.endswith("rollup_res9.gpkg") for x in dr_ps) == 8 and sum(x.endswith("rollup_res9.csv.gz") for x in dr_ps) == 8
             assert (p_dir / "manifests" / "delta_sharing_config.json").is_file() is (portal == "databricks")
 
         assert "allow_mcd_eu=false" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8") and "quickstart_snowflake.ipynb" in (rel_dir / "snowflake/docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md").read_text(encoding="utf-8")
         dr_pb = (rel_dir / "datarade/docs/PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
-        assert dr_pb.count("(`PUBLIC_LISTING`") == 3 and dr_pb.count("(`PRIVATE_OFFER`") == 6 and "Starts at EUR " in dr_pb
+        assert dr_pb.count("(`PUBLIC_LISTING`") == 3 and dr_pb.count("(`PRIVATE_OFFER`") == 8 and "Starts at EUR " in dr_pb
         dbx_pb = (rel_dir / "databricks/docs/PUBLISH_PLAYBOOK_DATABRICKS.md").read_text(encoding="utf-8")
         assert "(`B1_SPINE`" not in dbx_pb and "(`B2_LOCAL`" not in dbx_pb and "delta_res12" in dbx_pb
         carto_titles = re.findall(r"\*\*Title \(copy-paste\)\*\*: `([^`]+)`", (rel_dir / "carto/docs/PUBLISH_PLAYBOOK_CARTO.md").read_text(encoding="utf-8"))
@@ -183,7 +183,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert set(rel_mf["portals"].keys()) == set(PORTAL_ORDER) and rel_mf["files_count"] >= 60 and any("num_rows" in f for f in rel_mf["files"])
         svg_path = run_rep_dir / "commercial_lots_map.svg"
         svg_txt = svg_path.read_text(encoding="utf-8")
-        assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper() and svg_txt.count('class="lot-chk"') == 9 and svg_txt.count('class="portal-btn"') == 4
+        assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper() and svg_txt.count('class="lot-chk"') == 10 and svg_txt.count('class="portal-btn"') == 4 and "ev.shiftKey" in svg_txt and "#1E40AF" in svg_txt
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
             ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.svg_max_bytes": 500})).process_portal_kits_and_map(
                 canonical_root=canonical_root, rollups_root=rollups_root, release_dir=self.tmp_path / "rel_fail", run_reports_dir=self.tmp_path / "rep_fail", root_dir=Path("."),
