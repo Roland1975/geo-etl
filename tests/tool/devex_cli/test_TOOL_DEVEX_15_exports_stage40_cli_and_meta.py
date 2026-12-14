@@ -70,7 +70,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             if mock_state["popen_rc"] == 0:
                 for p in PORTAL_ORDER:
                     (val_out / p / "assets").mkdir(parents=True, exist_ok=True); (val_out / p / "reports").mkdir(parents=True, exist_ok=True)
-                    (val_out / p / "assets/01_architecture_h3_res12.png").write_bytes(f"PNG_ASSET_{p}".encode())
+                    (val_out / p / "assets/01_layers_res12.png").write_bytes(f"PNG_ASSET_{p}".encode())
                     (val_out / p / f"reports/coverage_map_{p}.png").write_bytes(f"PNG_MAP_{p}".encode())
                 (val_out / "_internal_qa/reports").mkdir(parents=True, exist_ok=True)
                 (val_out / "_internal_qa/reports/commercial_lots_map.png").write_bytes(b"PNG_LOTS_ROOT")
@@ -113,11 +113,11 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             assert active_lnk.is_symlink() and not Path(os.readlink(active_lnk)).is_absolute() and active_lnk.resolve() == rel_dir.resolve()
             assert (rel_dir / "reports/commercial_lots_map.png").is_file() and (exp_run_dir / "reports/commercial_lots_map.png").is_file()
             for p in PORTAL_ORDER:
-                assert (rel_dir / p / "assets/01_architecture_h3_res12.png").is_file() and (rel_dir / p / f"reports/coverage_map_{p}.png").is_file()
+                assert (rel_dir / p / "assets/01_layers_res12.png").is_file() and (rel_dir / p / f"reports/coverage_map_{p}.png").is_file()
                 p_doc = json.loads((rel_dir / p / "manifests/release_manifest.json").read_text(encoding="utf-8"))
                 p_map = {e["path"]: e for e in p_doc["files"]}
                 assert p_doc["files_count"] == len(p_doc["files"]) == 3 and p_doc["kit_files_count"] == 3
-                assert p_map["assets/01_architecture_h3_res12.png"]["sha256"] == hashlib.sha256(f"PNG_ASSET_{p}".encode()).hexdigest()
+                assert p_map["assets/01_layers_res12.png"]["sha256"] == hashlib.sha256(f"PNG_ASSET_{p}".encode()).hexdigest()
                 assert p_map[f"reports/coverage_map_{p}.png"]["sha256"] == hashlib.sha256(f"PNG_MAP_{p}".encode()).hexdigest()
             r_doc = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
             r_map = {e["path"]: e for e in r_doc["files"]}
@@ -126,7 +126,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             ExpSandboxCommandsMixin.refresh_release_manifests_png_entries(rel_dir, [Path(s) for s in res_ok["sync"]["synced_release_pngs"]])
             assert json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))["files_count"] == 13
             rep_txt = res_ok["report_txt"].read_text(encoding="ascii")
-            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF):
+            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "44 rasterized PNGs", "05_map_*"):
                 assert k in rep_txt
             assert json.loads((exp_run_dir / "lineage_manifest.json").read_text(encoding="utf-8"))["sandbox_image_digest"] == "sha256:abc123def456"
             assert pq.ParquetFile(res_ok["audit_parquet"]).metadata.row_group(0).column(0).compression == "ZSTD"
@@ -148,7 +148,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         with patch(f"{mod_p}.ExpSandboxDockerMixin.run_sandbox_docker", return_value={"status": "PASS"}) as m_run, contextlib.redirect_stdout(cli_buf):
             assert ExpSandboxCommandsMixin.run_sandbox_validate_cli(["--release-dir", rel_dir.as_posix(), "--portals", "snowflake,carto", "--gates", "1a,5", "--sample-only", "1"]) == 0
         cli_out = cli_buf.getvalue()
-        for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF):
+        for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "44 rasterized PNGs", "05_map_*"):
             assert tok in cli_out
         assert m_run.call_count == 1 and m_run.call_args.kwargs["portals"] == "snowflake,carto" and m_run.call_args.kwargs["gates"] == "1a,5"
 

@@ -58,7 +58,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             "[DAG: exports — Règles Métier & Portails]", "benelux_fr_de", "TEST_ONLY", "AWS S3",
             "INT32", "INT64", "OGC:CRS84", "PUBLISH_PLAYBOOK_", "commercial_portal_routing_cfg.csv",
             "commercial_territories_cfg.csv", "commercial_columns_cfg.csv", "COMMERCIAL_EXPORTS_CHARTER.md",
-            "38 SVGs", "37 PNGs", "Image #1..#8",
+            "45 SVGs", "44 PNGs", "05_map_", "Image #1..#N",
         ):
             assert tok in agents_txt, f"Missing AGENTS.md token: {tok}"
 

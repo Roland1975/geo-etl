@@ -16,7 +16,7 @@ specifications:
       --cpus 8 --portals all --sample-only) sous heartbeat_monitor et vérifie sandbox_validation_report.json.
       2) ExpSandboxCommandsMixin (mixin_exp_sandbox_commands.py) construit command_inventory (5 clés),
       porte le CLI propre de make sandbox-validate (portals=, 0 one-liner python -c), synchronise
-      atomiquement les 37 PNGs 1600x900 (+ miroir reports/commercial_lots_map.png), ré-indexe SHA-256
+      atomiquement les 44 PNGs 1600x900 (incl. 05_map_* + miroir reports/commercial_lots_map.png), ré-indexe SHA-256
       les 5 release_manifest.json (racine + 4 portails), inscrit sandbox_image_digest dans
       lineage_manifest.json et émet le résumé docs/guides/GEO_SANDBOX_TEST_GUIDE.md dans
       01_report_exp_validate_sandbox_and_publish.txt.

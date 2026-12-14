@@ -23,7 +23,8 @@ specifications:
       3) Symétrie [dags.exports] run_id_fields (global.overture_source_dataset inclus), héritage
       parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), protection whitelist
       de data/exports/active (+ parent ISO) dans CleanWhitelistMixin et garde-fous statiques étendus
-      (présence GEO_SANDBOX_TEST_GUIDE.md, 0 hex violet Stage 30, symétrie EXP_*).
+      (présence GEO_SANDBOX_TEST_GUIDE.md, jetons AGENTS.md 45 SVGs / 44 PNGs / 05_map_* / Image #1..#N,
+      0 paint-order, 0 hex violet Stage 30, symétrie EXP_*).
       4) Stage 10 exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql,
       ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) : dérivation
       autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), export partitionné
